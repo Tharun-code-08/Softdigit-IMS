@@ -1,5 +1,5 @@
-import type { CountedWages, FullPayslipLine, LineDetail, PayslipFacts, SalaryWageGroup } from '@/hooks/use-payroll';
-import { eachDay, formatMonth } from '../../data/dates';
+import type { CountedWages, FullPayslipLine, LineDetail, LinePart, PayslipFacts, SalaryWageGroup } from '@/hooks/use-payroll';
+import { eachDay, formatDate, formatMonth } from '../../data/dates';
 import { halfYearText } from '../../salary/salary-text';
 import { rupees } from '../payroll-format';
 import { numberText } from './input-text';
@@ -32,6 +32,7 @@ function extraText({ pay, rate, hours, extraHours }: Extract<LineDetail, { of: '
   return `${anHour.length > 1 ? `(${anHour.join(' + ')})` : anHour[0]} × 2 × ${numberText('EXTRA_HOURS', extraHours)}`;
 }
 
+const shareText = ({ percent, wages }: { percent: number; wages: string | null }) => `${percent}% of ${wages === null ? 'the wages that count' : rupees(wages)}`;
 const PF_ON = { WAGES: '', CEILING: ', the most that counts', FULL_PAY: ', on full pay' };
 
 function missedText({ month, employee, paidBy, consent }: Extract<LineDetail, { of: 'PF_MISSED' }>): string {
@@ -49,7 +50,23 @@ function taxText({ halfYear, place, income, amount, taken, chosen }: Extract<Lin
   return `${from}: ${rupees(amount)} for ${halfYearText(halfYear)}${chosen ? ', chosen by HR' : ''}${before}`;
 }
 
-export function lineText({ kind, source, reason, detail }: Pick<FullPayslipLine, 'source' | 'reason' | 'detail'> & Partial<Pick<FullPayslipLine, 'kind'>>): string {
+/** ": Basic pay ₹700, House rent -₹100" */
+const partsText = (parts: readonly LinePart[]) => (parts.length ? `: ${parts.map(({ name, amount }) => `${name} ${rupees(amount)}`).join(', ')}` : '');
+
+function arrearsText({ should, paid, givenUp, parts }: Extract<LineDetail, { of: 'ARREARS' }>, month: string | null | undefined): string {
+  const amounts = should === null || paid === null ? '' : `, ${rupees(paid)} in place of ${rupees(should)}`;
+  return `Too little was paid${month ? ` for ${formatMonth(month)}` : ''}${amounts}${partsText(parts)}${isNone(givenUp) ? '' : `. Less ${rupees(givenUp)}, which was given up`}`;
+}
+const restText = (left: string) => (isNone(left) ? 'Nothing is open any more' : `${rupees(left)} is still open`);
+const advanceText = ({ givenOn, open, asked, left }: Extract<LineDetail, { of: 'ADVANCE' }>, amount: string | undefined) =>
+  `Of ${formatDate(givenOn)}, ${rupees(open)} was open.${amount !== undefined && Number(amount) < Number(asked) ? ` ${rupees(asked)} was planned and did not fit whole.` : ''} ${restText(left)}`;
+const overpaidText = ({ month, open, left, parts }: Extract<LineDetail, { of: 'OVERPAID' }>) =>
+  `Overpaid in ${formatMonth(month)}, ${rupees(open)} was open${partsText(parts)}. ${restText(left)}`;
+/** What was taken with another run for the same month. */
+const lessBefore = (before: string | null | undefined) => (before && !isNone(before) ? `, less ${rupees(before)} taken with another run` : '');
+
+type Line = Pick<FullPayslipLine, 'source' | 'reason' | 'detail'> & Partial<Pick<FullPayslipLine, 'kind' | 'month' | 'amount'>>;
+export function lineText({ kind, source, reason, detail, month, amount }: Line): string {
   const typed = source === 'INPUT' ? `Typed: ${reason ?? ''}` : '';
   switch (detail?.of) {
     case 'CUT': return [`${rupees(detail.asked)} is due. ${rupees(detail.left)} did not fit into ${detail.percent}% of the pay and is still open.`, typed].filter(Boolean).join(' ');
@@ -61,10 +78,13 @@ export function lineText({ kind, source, reason, detail }: Pick<FullPayslipLine,
     case 'MONTH': return monthText(detail);
     case 'HOURS': return hoursText(detail);
     case 'EXTRA': return extraText(detail);
-    case 'PF': return `${detail.percent}% of ${rupees(detail.wages)}${PF_ON[detail.on]}`;
-    case 'ESI': return `${detail.percent}% of ${rupees(detail.wages)}, rounded up to the next rupee`;
+    case 'PF': return `${shareText(detail)}${PF_ON[detail.on]}${lessBefore(detail.before)}`;
+    case 'ESI': return `${shareText(detail)}, rounded up to the next rupee${lessBefore(detail.before)}`;
     case 'PROFESSIONAL_TAX': return taxText(detail);
     case 'OWED': return owedText(detail);
+    case 'ARREARS': return arrearsText(detail, month);
+    case 'ADVANCE': return advanceText(detail, amount);
+    case 'OVERPAID': return overpaidText(detail);
     case 'HOLIDAY': return `${detail.days} ${detail.days === '1' ? 'day' : 'days'} at ${rupees(detail.dayPay)}`;
     default: return 'In full, as set in the pay';
   }

@@ -8,6 +8,7 @@ import { WAYS } from '../employees/check-in-text';
 import { RELATIVES } from '../employees/employee-status';
 import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
 import { CREDITS, forWhomText, JOINING, LEAVE_KINDS, PARTS } from '../leave/leave-text';
+import { HOW } from '../payroll/owed/owed-text';
 import { PART_CALCS, PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
 import { capital, ESI_WORDS, PF_BASES, PF_WORDS } from '../salary/salary-text';
@@ -62,6 +63,11 @@ const ACTIONS: Record<string, string> = {
   PAY_PF_SET: 'PF decided',
   PAY_ESI_SET: 'ESI decided',
   PAY_TAX_SET: 'Professional tax decided',
+  PAY_ADVANCE_GIVEN: 'Advance given',
+  PAY_ADVANCE_CHANGED: 'Plan of an advance changed',
+  PAY_OWED_PAID_BACK: 'Paid back outside payroll',
+  PAY_OWED_CLOSED: 'Debt closed',
+  PAY_OWED_TAKEN_BACK: 'Payment or closing of a debt taken back',
   PERSON_FACTS_SET: 'Facts for PF, ESI and tax changed',
   PAYROLL_STARTED: 'New payroll started',
   PAYROLL_START_TAKEN_BACK: 'Start of the new payroll taken back',
@@ -189,6 +195,7 @@ const FIELDS: Record<string, string> = {
   ptFirstHalf: 'Professional tax, April to September', ptSecondHalf: 'Professional tax, October to March',
   hours: 'Normal hours', freeDays: 'Paid free days', reducedForUnpaid: 'Reduced for unpaid days',
   halfYear: 'Half-year from', professionalTax: 'Professional tax', notBefore: 'Not taken before', countsForPt: 'Counts for professional tax', taxable: 'Counts as taxable pay',
+  givenOn: 'Given on', monthlyCut: 'Planned a month', firstCut: 'First cut', skipped: 'Skipped months', what: 'What was owed', how: 'How', leaveOut: 'Left out of the run', afterApproval: 'After the approval',
   missedMonth: 'PF of', paidBy: 'Who pays the share of the employee', consent: 'Consent of the inspector',
 };
 
@@ -219,6 +226,10 @@ const VALUES: Record<string, Record<string, string>> = {
   esiRegistered: YES_OR_NO,
   reducedForUnpaid: YES_OR_NO,
   countsForPt: YES_OR_NO,
+  leaveOut: YES_OR_NO,
+  afterApproval: YES_OR_NO,
+  what: { ADVANCE: 'Advance', OVERPAID: 'Overpaid pay' },
+  how: { ...HOW, GIVEN_UP: 'Given up', MISTAKE: 'Entered by mistake' },
   taxable: YES_OR_NO,
   paidBy: { COMPANY: 'The company', EMPLOYEE: 'The employee' },
   allShops: { true: 'Yes', false: 'No' },
@@ -255,9 +266,9 @@ const VALUES: Record<string, Record<string, string>> = {
   decidesPermission: titles(DECIDES_CHOICES),
   leavePart: words(PARTS),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'halfYear']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'halfYear', 'givenOn']);
 /** As in 2027-01. */
-const MONTHS = new Set(['payslipMonth', 'firstMonth', 'month', 'missedMonth', 'notPaidFrom', 'notBefore']);
+const MONTHS = new Set(['payslipMonth', 'firstMonth', 'month', 'missedMonth', 'notPaidFrom', 'notBefore', 'firstCut']);
 const LENGTHS = new Set(['found', 'minutes', 'unpaidMinutes']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);
@@ -280,6 +291,7 @@ export function valueText(field: string, value: string | null): string {
   if (TIMES.has(field)) return `${formatDate(value)}, ${value.slice(11)}`;
   // One day, two with "to" between them, or a list. The period of a payroll run is a month, and stays as it is.
   if (field === 'days' || field === 'period' || field === 'takenOut') return value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => formatDate(day));
+  if (field === 'skipped') return value.replace(/\d{4}-\d{2}/g, (month) => formatMonth(month));
   if (field === 'forWhom') return forWhomText(value === 'EVERYBODY' ? [] : value.split(', '));
   return VALUES[field]?.[value] ?? value;
 }

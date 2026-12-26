@@ -142,8 +142,8 @@ export type LineDetail =
   | { of: 'EXTRA'; pay: string; rate: string; hours: string; extraHours: string }
   | { of: 'HOLIDAY'; dayPay: string; days: string }
   /** CEILING: only so much of the wages counts. FULL_PAY: the employee pays on more than that. */
-  | { of: 'PF'; percent: number; wages: string; on: 'WAGES' | 'CEILING' | 'FULL_PAY' }
-  | { of: 'ESI'; percent: number; wages: string }
+  | { of: 'PF'; percent: number; /** Null when this person may not know them. */ wages: string | null; on: 'WAGES' | 'CEILING' | 'FULL_PAY'; /** What other runs took for the same month. */ before?: string | null }
+  | { of: 'ESI'; percent: number; wages: string | null; before?: string | null }
   /** `income`: of half of the tax year before; null: not known. `amount`: of the whole half-year. `taken`: before this month. Whole rupees but for `taken`. Without the last two the line says only what this month takes. */
   | { of: 'PROFESSIONAL_TAX'; halfYear: string; place: { id: string; name: string }; income: number | null; amount: number | null; taken: string | null; chosen: boolean }
   /** The share of the employee for an earlier month, and what the company pays for it. */
@@ -151,15 +151,24 @@ export type LineDetail =
   /** A deduction that did not fit whole into so many percent of the pay. */
   | { of: 'CUT'; asked: string; left: string; percent: number }
   /** What an earlier month left over: so much was open, and so much still is. */
-  | { of: 'OWED'; month: string; open: string; left: string };
+  | { of: 'OWED'; month: string; open: string; left: string }
+  /** For an earlier month. `should`, `paid`: null when this person may not know them. */
+  | { of: 'ARREARS'; should: string | null; paid: string | null; givenUp: string; counts: string; parts: readonly LinePart[]; withOwners: boolean }
+  /** `open`: before this payslip. `asked`: what was planned. `left`: after it. */
+  | { of: 'ADVANCE'; givenOn: string; open: string; asked: string; left: string }
+  | { of: 'OVERPAID'; month: string; open: string; left: string; found: boolean; parts: readonly LinePart[] };
+/** The parts of the pay in a difference. They add up to it, so one of them can be below 0. */
+export type LinePart = { componentId: string | null; name: string; amount: string };
 /** Who pays the share of the employee of PF that was missed. */
 export type PfMissedPayer = 'COMPANY' | 'EMPLOYEE';
 
 export type FullPayslipLine = PayslipLine & {
   isManual: false;
-  kind: Exclude<SalaryPartKind, 'OLD_STATUTORY'> | 'EXTRA_TIME' | 'HOLIDAY_WORK' | 'ARREARS_BY_HAND' | 'PF' | 'ESI' | 'INCOME_TAX' | 'COURT_ORDER' | 'PF_MISSED' | 'PROFESSIONAL_TAX' | 'WELFARE_FUND';
-  /** From the pay, by a rule, typed for the month, or left over from an earlier one. */
-  source: 'PAY' | 'RULE' | 'INPUT' | 'OWED';
+  kind: Exclude<SalaryPartKind, 'OLD_STATUTORY'> | 'EXTRA_TIME' | 'HOLIDAY_WORK' | 'ARREARS_BY_HAND' | 'PF' | 'ESI' | 'INCOME_TAX' | 'COURT_ORDER' | 'PF_MISSED' | 'PROFESSIONAL_TAX' | 'WELFARE_FUND' | 'ARREARS' | 'ADVANCE' | 'OVERPAID';
+  /** From the pay, by a rule, typed for the month, left over from an earlier one, or for an earlier month that was paid too little. */
+  source: 'PAY' | 'RULE' | 'INPUT' | 'OWED' | 'ARREARS';
+  /** The earlier month (YYYY-MM). Only with the source ARREARS. */
+  month?: string | null;
   /** How an earning counted for PF and ESI. Null for a deduction; without PF and ESI the server leaves it out. */
   wageGroup?: SalaryWageGroup | null;
   /** Why it was typed. */
@@ -184,6 +193,10 @@ export type PayslipFacts = {
 };
 export type FullPayslip = Omit<Payslip, 'lines'> & {
   lines: FullPayslipLine[];
+  /** The month that it is for (YYYY-MM): somebody can have one for an earlier month beside that of the run. An older server leaves out both. */
+  month?: string;
+  /** Whether it has the normal pay of that month, and not only arrears. */
+  holdsMonth?: boolean;
   /** Both null or left out for a draft that was calculated before there were PF and ESI. */
   employer?: CompanyPart | null;
   wages?: CountedWages | null;
@@ -216,6 +229,8 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   /** In review: why this person may not approve it. Null: they may. */
   cannotApprove?: string | null;
   payslips: FullPayslip[];
+  /** People whose month another run has. Only those whom this person may know of. */
+  elsewhere?: { id: string; name: string; runId: string }[];
   /** All payslips together. `pfAdmin`: the admin charge for the PF of the payslips that this person sees. */
   employer?: (CompanyPart & { pfAdmin: string }) | null;
 };

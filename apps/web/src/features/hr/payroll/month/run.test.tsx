@@ -443,6 +443,64 @@ describe('who sees what', () => {
     expect(drawer.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
+  describe('goes by the month of the person', () => {
+    beforeEach(() => {
+      run = full({ status: 'APPROVED', actions: [] });
+      people = [person('1', 'Asha Rao', { state: 'APPROVED', changedAfter: true, inputs: [input('i1', 'UNPAID_DAYS', { number: '2' })] }), person('2', 'Bala Kumar', { state: 'NOT_PAID' }), person('3', 'Devi Nair', { state: 'IN_REVIEW' })];
+    });
+
+    it('after the approval a number is put right, a month without a payslip is typed, and one in review is only read', async () => {
+      await open('?part=Inputs');
+      const inputs = await table('Typed for January 2027');
+      expect(screen.getByText('The payroll of January 2027 is approved.')).toBeInTheDocument();
+      expect(row(inputs, /Asha/).getByRole('button', { name: 'Put right for Asha Rao' })).toBeInTheDocument();
+      expect(row(inputs, /Asha/).getByText('A number was changed after the approval')).toBeInTheDocument();
+      expect(row(inputs, /Bala/).getByText('Not paid yet')).toBeInTheDocument();
+      expect(row(inputs, /Bala/).getByRole('button', { name: 'Type in for Bala Kumar' })).toBeInTheDocument();
+      expect(row(inputs, /Devi/).queryByRole('button', { name: /for Devi/ })).not.toBeInTheDocument();
+    });
+
+    it('somebody who only reads has no button and no word about putting right', async () => {
+      signIn('ACCOUNTANT', ['payroll:read']);
+      people = people.map((one) => ({ ...one, mayType: false }));
+      await open('?part=Inputs');
+      await table('Typed for January 2027');
+      expect(screen.queryByText('The payroll of January 2027 is approved.')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^(Put right|Type in)/ })).not.toBeInTheDocument();
+    });
+  });
+
+  it('two payslips of a person stand below each other, each with its month, and each opens', async () => {
+    const november = { ...asha, id: 'p0', month: '2026-11', holdsMonth: true, net: '1570.00' };
+    run = full({ employeeCount: 1, payslips: [{ ...asha, month: '2027-01', holdsMonth: true }, november] });
+    await open('?part=Payslips');
+    const payslips = await table('Payslips for January 2027');
+    expect(payslips.getAllByRole('row').slice(1).map((one) => within(one).getAllByRole('cell')[0].textContent)).toEqual(['ARAsha RaoEMP-1, November 2026', 'ARAsha RaoEMP-1, January 2027']);
+    fireEvent.click(payslips.getAllByRole('button', { name: 'Asha Rao' })[0]);
+    expect(within(await screen.findByRole('dialog', { name: 'Asha Rao' })).getByText('EMP-1, November 2026')).toBeInTheDocument();
+    expect(screen.getByTestId('address')).toHaveTextContent('open=p0');
+  });
+
+  it('a link with the person opens the payslip of the month of the run', async () => {
+    run = full({ payslips: [{ ...asha, id: 'p0', month: '2026-11' }, { ...asha, month: '2027-01' }] });
+    await open('?part=Payslips&open=1');
+    expect(within(await screen.findByRole('dialog', { name: 'Asha Rao' })).getByText('EMP-1, January 2027')).toBeInTheDocument();
+  });
+
+  it('names whose month another run has, and leads there', async () => {
+    run = full({ elsewhere: [{ id: '9', name: 'Farid Khan', runId: 'run-9' }] });
+    await open('?part=Payslips');
+    expect(await screen.findByRole('region', { name: 'In another run: 1 person' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Farid Khan' })).toHaveAttribute('href', '/hr/payroll/runs/run-9');
+  });
+
+  it('arrears do not say that they count for the PF and ESI of this month', async () => {
+    const of = { of: 'ARREARS', should: null, paid: null, givenUp: '0.00', counts: '0.00', parts: [], withOwners: true } as const;
+    run = full({ payslips: [{ ...asha, lines: [line('r1', 'Arrears for November 2026', { kind: 'ARREARS', source: 'ARREARS', month: '2026-11', wageGroup: 'FULL', detail: of })] }] });
+    await open('?part=Payslips&open=1');
+    expect(within(await screen.findByRole('dialog', { name: 'Asha Rao' })).getByRole('listitem').textContent).toBe('Arrears for November 2026Too little was paid for November 2026₹100');
+  });
+
   it('a month without anybody says so', async () => {
     people = [];
     run = full({ payslips: [] });
