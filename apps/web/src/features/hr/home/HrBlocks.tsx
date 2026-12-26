@@ -15,15 +15,17 @@ export function HrBlocks({ home: { attendance, owner, people, phoneApp, document
   return (
     <>
       {attendance && <ToDo approvals={approvals} isOwner={owner !== null} />}
-      <Card aria-label="People">
-        <CardTitle action={<TextLink to="/hr/employees">Employees</TextLink>}>People</CardTitle>
-        <ul>
-          <CountRow label="Work here today" count={people.working} />
-          <CountRow label="On notice" count={people.onNotice} to="/hr/employees?status=ON_NOTICE" />
-          <CountRow label="Joined in the last 30 days" count={people.joined} />
-          <CountRow label="Last day within the next 30 days" count={people.leaving} />
-        </ul>
-      </Card>
+      {people && (
+        <Card aria-label="People">
+          <CardTitle action={<TextLink to="/hr/employees">Employees</TextLink>}>People</CardTitle>
+          <ul>
+            <CountRow label="Work here today" count={people.working} />
+            <CountRow label="On notice" count={people.onNotice} to="/hr/employees?status=ON_NOTICE" />
+            <CountRow label="Joined in the last 30 days" count={people.joined} />
+            <CountRow label="Last day within the next 30 days" count={people.leaving} />
+          </ul>
+        </Card>
+      )}
       {phoneApp && (
         <Card aria-label="Phone app">
           <CardTitle action={<TextLink to="/hr/employees" aria-label="Employees, with their app access">App access</TextLink>}>Phone app</CardTitle>

@@ -25,7 +25,7 @@ export function HomePage() {
     <Loaded query={home}>
       {(data) => {
         if (data === 'OFF') return <Navigate to="/hr/employees" replace />;
-        if (data === 'READ_ONLY') return firstPage;
+        if (data === 'READ_ONLY' || !data.people) return firstPage;
         return <Home home={data} query={home} name={user?.name ?? ''} />;
       }}
     </Loaded>

@@ -49,7 +49,8 @@ export type HrHome = {
   attendance: boolean;
   /** Null when nothing is missing. */
   setup: { missing: number } | null;
-  people: { working: number; onNotice: number; joined: number; leaving: number };
+  /** Null for somebody who may not change staff records. What such a person sees is on the pages of payroll. */
+  people: { working: number; onNotice: number; joined: number; leaving: number } | null;
   /** With attendance, the phones that wait and those who do not agree are null: they stand in Approvals, and nothing is counted twice. */
   phoneApp: { joined: number; invited: number; expired: number; notInvited: number; blocked: number; phonesWaiting: number | null } | null;
   documents: { over: number; soon: number; people: NameList } | null;

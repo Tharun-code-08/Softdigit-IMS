@@ -64,11 +64,12 @@ export function RunsPage() {
   // Also while the new payroll is switched off, because the runs of before stay. Before its start there are none.
   const hasAll = isOwner || setup === null || !!firstMonth;
   const all = useAllPayrollRuns(hasAll);
+  const hasOthers = !!firstMonth || !!all.data?.some(isOtherRun);
   const [leaver, setLeaver] = useParam('leaver');
   const [isExtra, setExtra] = useState(false);
   return (
     <>
-      <PageHeader crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Payroll', to: '/hr/payroll' }, { label: 'Runs' }]} title="Payroll" subtitle={firstMonth ? 'One monthly run for each month, and leaver and extra runs beside them. Newest first.' : 'One run for each month, newest first.'} />
+      <PageHeader crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Payroll', to: '/hr/payroll' }, { label: 'Runs' }]} title="Payroll" subtitle={hasOthers ? 'One monthly run for each month, and leaver and extra runs beside them. Newest first.' : 'One run for each month, newest first.'} />
       <PayrollTabs />
       {canManage && <StartRun runs={runs.data ?? []} own={isOwner ? all.data?.filter((run) => run.ownerOnly && !isOtherRun(run)) : undefined}>
         {firstMonth && (

@@ -15,7 +15,7 @@ import { EmployeePicker } from '../../employees/EmployeePicker';
 import { employeePath } from '../../home/home-parts';
 import { PeopleField } from '../../employees/PeopleField';
 import { saveProblem } from '../../roster/save-problem';
-import { Banner, Note, TextLink } from '../../ui/basics';
+import { Banner, Button, Note, TextLink } from '../../ui/basics';
 import { Confirm } from '../../ui/dialogs';
 import { Checkbox, ChoiceCards, Field, SelectField } from '../../ui/fields';
 import { isUnanswered } from '../month/unanswered';
@@ -45,8 +45,10 @@ export function LeaverRunDialog({ employeeId, onClose }: { employeeId: string; o
   const isOwn = useOwnRecord();
   // Without this right nobody can search for anybody, and only the list is left.
   const maySearch = useAuthStore((s) => hasPermission(s.user, 'employee:read'));
-  const home = useHrHome().data;
-  const lastPays = ((home && typeof home === 'object' && home.lastPays) || []).filter((one) => !isOwn(one));
+  const home = useHrHome();
+  // Undefined while it is loading, or when this person or this server has none: then nobody knows who is in it.
+  const listed = (typeof home.data === 'object' && home.data?.lastPays) || undefined;
+  const lastPays = (listed ?? []).filter((one) => !isOwn(one));
   const open = [...lastPays.filter(({ payOpen }) => payOpen), ...lastPays.filter(({ payOpen }) => !payOpen)];
   const named = useEmployee(employeeId, maySearch).data;
   const isAboutMe = employeeId !== '' && isOwn({ id: employeeId });
@@ -86,7 +88,10 @@ export function LeaverRunDialog({ employeeId, onClose }: { employeeId: string; o
     >
       <p className="hr-body">It has the last pay of one person: every month that is not paid yet, and what you type for it.</p>
       {isAboutMe && <Note icon="lock">This is your own last pay. Only the Owner can start this run.</Note>}
-      {!maySearch && <Note icon="info">You can choose only somebody of this list, because you may not see the employees.{open.length === 0 && ' Nobody is in it now.'}</Note>}
+      {!maySearch && <Note icon="info">You can choose only somebody of this list, because you may not see the employees.{listed && open.length === 0 && ' Nobody is in it now.'}</Note>}
+      {!maySearch && !listed && (home.isFetching
+        ? <p role="status" className="hr-sub text-hr-muted">The list is loading.</p>
+        : <Banner tone="warning" title="The list could not be loaded." message="Somebody who may see the employees can start this run too." action={<Button look="secondary" size="small" onClick={() => void home.refetch()}>Try again</Button>} />)}
       {!isAboutMe && open.length > 0 && (
         <ChoiceCards
           legend="Who has left"

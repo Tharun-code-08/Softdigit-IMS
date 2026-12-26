@@ -468,12 +468,12 @@ describe('the last day', () => {
       await press('Take back the last day');
       expect(await (await dialog()).findByText(DRAFT_GOES)).toBeInTheDocument();
       cleanup();
-      runs = [{ ...draft, people: [{ id: 'e9', name: 'Priya Raman' }] }];
+      // The run of the namesake would win over the own draft.
+      runs = [{ ...draft, id: 'l9', status: 'APPROVED', people: [{ id: 'e9', name: 'Priya Raman' }] }, draft];
       open();
       await press('Take back the last day');
-      await dialog();
-      await waitFor(() => expect(api.get).toHaveBeenCalledWith('/payroll/runs', { params: { types: 'ALL' } }));
-      expect(screen.queryByText(DRAFT_GOES)).not.toBeInTheDocument();
+      expect(await (await dialog()).findByText(DRAFT_GOES)).toBeInTheDocument();
+      expect(screen.queryByText(/^There is a leaver run for this day that is no draft/)).not.toBeInTheDocument();
     });
 
     it('that is no draft any more has to go back first', async () => {

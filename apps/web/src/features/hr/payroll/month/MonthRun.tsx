@@ -108,7 +108,8 @@ export function MonthRun({ run }: { run: FullRun }) {
         actions={(
           <>
             {!hasPayslips && button('Calculate')}
-            {isOther && run.status === 'DRAFT' && !isOff && canManage && !run.people?.some(isOwnRecord) && !activeSupportSessionId() && <Button look="secondary" onClick={() => ask({ step: 'delete' })}>Delete this draft</Button>}
+            {/* Their own last pay is for the Owner. An extra run with them among others is not. */}
+            {isOther && run.status === 'DRAFT' && !isOff && canManage && !(run.type === 'LEAVER' && run.people?.some(isOwnRecord)) && !activeSupportSessionId() && <Button look="secondary" onClick={() => ask({ step: 'delete' })}>Delete this draft</Button>}
             {/* Whoever may approve has it beside the yes. */}
             {may('return') && !may('approve') && <Button look="secondary" onClick={() => ask({ step: 'return' })}>Send back to draft</Button>}
           </>

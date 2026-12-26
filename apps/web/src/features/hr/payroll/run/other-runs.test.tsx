@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AxiosError } from 'axios';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { InputPerson, PayInput, RunTyped } from '@/hooks/use-pay-inputs';
@@ -179,6 +180,26 @@ describe('whom the window of a leaver run offers', () => {
     expect((await screen.findAllByRole('menuitem')).map(({ textContent }) => textContent)).toEqual(['Leaver run']);
   });
 
+  it('says that nobody is in the list only when it knows the list', async () => {
+    signIn('CUSTOM', ['payroll:read', 'payroll:manage']);
+    const answer = api.get.getMockImplementation()!;
+    let home: () => Promise<unknown> = () => new Promise(() => undefined);
+    api.get.mockImplementation((url: string, config?: object) => (url === '/hr-home' ? home() : answer(url, config)));
+    open('/hr/payroll?leaver=choose');
+    expect((await window_('Leaver run')).getByText('The list is loading.')).toBeInTheDocument();
+    expect(screen.queryByText(/Nobody is in it now/)).not.toBeInTheDocument();
+    cleanup();
+    home = async () => { throw refusal(403, 'FORBIDDEN', 'No'); };
+    open('/hr/payroll?leaver=choose');
+    const dialog = await window_('Leaver run');
+    expect(await dialog.findByText('The list could not be loaded.')).toBeInTheDocument();
+    expect(dialog.queryByText(/Nobody is in it now/)).not.toBeInTheDocument();
+    home = async () => ok({ lastPays: [] });
+    press(dialog, 'Try again');
+    expect(await dialog.findByText(/Nobody is in it now\.$/)).toBeInTheDocument();
+    expect(dialog.queryByText('The list could not be loaded.')).not.toBeInTheDocument();
+  });
+
   it('has no link to a run that this person may not see', async () => {
     open('/hr/payroll?leaver=e1');
     const dialog = await window_('Leaver run');
@@ -209,6 +230,26 @@ describe('starting an extra run', () => {
     const [lost, again, other] = api.post.mock.calls.map(([, body]) => body.key);
     expect(again).toBe(lost);
     expect(other).not.toBe(lost);
+  });
+
+  it('keeps the key of a lost start when the window stops the next press', async () => {
+    open();
+    await pickFromMenu('Extra run');
+    const dialog = await window_('Extra run');
+    const add = async () => { fireEvent.click(dialog.getByRole('combobox', { name: 'People' })); fireEvent.click(await screen.findByRole('option', { name: /Asha Rao/ })); };
+    await add();
+    api.post.mockRejectedValueOnce(new AxiosError('Network Error', 'ERR_NETWORK'));
+    press(dialog, 'Start the run');
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Start the run' })).toBeEnabled());
+    fireEvent.click(dialog.getByRole('button', { name: /^Take out Asha Rao/ }));
+    press(dialog, 'Start the run');
+    expect(dialog.getByRole('combobox', { name: 'People' })).toHaveAccessibleDescription(/Choose at least one person\./);
+    await add();
+    press(dialog, 'Start the run');
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    const [lost, again] = api.post.mock.calls.map(([, body]) => body);
+    expect(again).toEqual(lost);
   });
 
   it('is for a month since the start and the chosen people; only the Owner can have one for hidden pay', async () => {
@@ -386,6 +427,7 @@ it('leaver and extra runs stay in the list while the new payroll is switched off
   api.get.mockImplementation(async (url: string, config?: object) => { if (url === '/payroll/setup') throw refusal(403, 'PAYROLL_OFF', 'Off'); return answer(url, config); });
   open();
   expect(await screen.findByRole('link', { name: 'Open Leaver run: Asha Rao' })).toBeInTheDocument();
+  expect(screen.getByText('One monthly run for each month, and leaver and extra runs beside them. Newest first.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Start another run' })).not.toBeInTheDocument();
 });
 
@@ -406,6 +448,11 @@ describe('the own last pay of somebody who works for HR', () => {
     open('/hr/payroll/runs/l1');
     await card('Last pay');
     expect(screen.queryByRole('button', { name: 'Delete this draft' })).not.toBeInTheDocument();
+  });
+
+  it('but the draft of an extra run with them among others is', async () => {
+    open('/hr/payroll/runs/x1');
+    expect(await screen.findByRole('button', { name: 'Delete this draft' })).toBeInTheDocument();
   });
 });
 
