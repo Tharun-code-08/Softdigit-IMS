@@ -12,6 +12,7 @@ export function payrollPortStub(): { [K in keyof PayrollPort]: jest.Mock<ReturnT
     onRunSentBack: jest.fn().mockResolvedValue(undefined),
     onMoneyMoved: jest.fn().mockResolvedValue(undefined),
     hasMoneyEntry: jest.fn().mockResolvedValue(false),
+    onSettled: jest.fn().mockResolvedValue([]),
     onMoneyUndone: jest.fn().mockResolvedValue(undefined),
   };
 }

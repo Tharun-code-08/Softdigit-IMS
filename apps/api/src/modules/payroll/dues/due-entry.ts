@@ -65,25 +65,27 @@ export function clearedBy(open: Open, amount: Money, mainShop: string): AtShop[]
   return cleared.filter((one) => !one.amount.isZero());
 }
 
-/** As it is kept with the payment. `later`: from an entry of its own, which put the admin charge right after a run was approved again. */
-export type Kept = { line: Amount['line']; shopId: string; amount: string; later?: true }[];
+/** As it is kept with the payment. An older server put a difference of the admin charge into this entry too, on the line EMPLOYER_PF. */
+export type Kept = { line: Amount['line']; shopId: string; amount: string }[];
 /** A payment of the same due from before that still counts, the oldest first. `kept`: null when it made no entry. */
 export type Earlier = { amount: Money; kept: Kept | null };
 const on = (kept: Kept, line: Amount['line']): AtShop[] => kept.filter((one) => one.line === line).map(({ shopId, amount }) => ({ shopId, amount: new Prisma.Decimal(amount) }));
 
 /**
- * The admin charge of a month is known only when all of its runs are. `difference`: what the entries have too little or too much of it,
- * without what earlier payments put right. Where a run without an entry carries some, somebody has said that the unpaid amount stands in
- * the books, and that is the right one: then nothing is missing. `due`: on everybody of the month together.
+ * The admin charge of a month is known only when all of its runs are. `due`: on everybody of the month together. `booked`: what the entries
+ * of the runs have. `notBooked`: what runs without an entry carry, as far as it is due, because somebody has said that the unpaid amount
+ * stands in the books. `difference`: what is still missing or too much, without what entries of payments put right.
  */
-export function chargeOf(charges: readonly Charge[], due: Money, earlier: readonly Earlier[], mainShop: string): { shopId: string; booked: AtShop[]; notBooked: AtShop[]; difference: Money } {
-  const at = (charge?: Charge) => charge?.shopId ?? mainShop;
-  const isThere = ({ amount }: Charge) => !amount.isZero();
-  const booked = charges.filter((charge) => charge.isBooked && isThere(charge)).map((charge) => ({ shopId: at(charge), amount: charge.amount }));
-  const open = due.minus(totalOf(booked)).minus(totalOf(earlier.flatMap(({ kept }) => on(kept ?? [], 'EMPLOYER_PF'))));
-  const byHand = charges.find((charge) => !charge.isBooked && isThere(charge));
-  const isByHand = !!byHand && open.gt(0);
-  return { shopId: at(charges.find(isThere)), booked, notBooked: isByHand ? [{ shopId: at(byHand), amount: open }] : [], difference: isByHand ? ZERO : open };
+export function chargeOf(charges: readonly Charge[], due: Money, payments: readonly Earlier[], mainShop: string): { shopId: string; booked: AtShop[]; notBooked: AtShop[]; difference: Money } {
+  const those = (isBooked: boolean) => charges.filter((charge) => charge.isBooked === isBooked && !charge.amount.isZero()).map(({ shopId, amount }) => ({ shopId: shopId ?? mainShop, amount }));
+  const [booked, carried] = [those(true), those(false)];
+  let open = due.minus(totalOf(booked));
+  const notBooked = carried.map(({ shopId, amount }) => {
+    const part = Prisma.Decimal.max(0, Prisma.Decimal.min(amount, open));
+    open = open.minus(part);
+    return { shopId, amount: part };
+  });
+  return { shopId: [...booked, ...carried][0]?.shopId ?? mainShop, booked, notBooked, difference: open.minus(totalOf(payments.flatMap(({ kept }) => on(kept ?? [], 'EMPLOYER_PF')))) };
 }
 
 /** `noPay`: tax that no pay took. No run owes it in the books. */
@@ -111,7 +113,7 @@ export function totalsOf(facts: DueFacts, loaded: LoadedDues, earlier: readonly 
   const charge = chargeOf(facts.charges ?? [], adminDue(facts, loaded), earlier, '');
   const those = (is: (piece: DuePiece) => boolean) => pieces.filter(is);
   return {
-    booked: totalOf([...those(({ isBooked }) => isBooked), ...charge.booked]), notBooked: totalOf([...those(({ payslipId, isBooked }) => !!payslipId && !isBooked), ...charge.notBooked]),
+    booked: totalOf([...those(({ isBooked }) => isBooked), ...charge.booked, { amount: charge.difference }]), notBooked: totalOf([...those(({ payslipId, isBooked }) => !!payslipId && !isBooked), ...charge.notBooked]),
     noPay: totalOf(those(({ payslipId }) => !payslipId)),
   };
 }
@@ -130,27 +132,25 @@ const without = (at: Open, gone: readonly AtShop[]): Open => addedUp([...listOf(
 
 /** What the payslips of the runs owe for the due at each shop, without the admin charge. */
 export type Stands = { booked: AtShop[]; notBooked: AtShop[] };
-type Asked = {
+type State = {
   kind: HrDueKind;
   stands: Stands;
   noPay: Money;
   charges: readonly Charge[];
   /** The admin charge on everybody of the month together. */
   admin: Money;
-  earlier: readonly Earlier[];
-  amount: Money;
-  /** Interest and fee. */
-  interest: Money;
+  /** The payments that count, the oldest first. */
+  paid: readonly Earlier[];
   mainShop: string;
 };
 /**
- * The entry of a payment without the line of the bank. What the entries of the runs have too little or too much of the admin charge goes
- * in here, once: as a cost, and as owed. A payment that made no entry has cleared what does not stand in the books before anything else.
+ * What is open at each shop, with the difference of the admin charge at `shopId`. Below zero where too much was cleared. A payment that made
+ * no entry has cleared what does not stand in the books before anything else.
  */
-export function entryOf({ kind, stands, noPay, charges, admin, earlier, amount, interest, mainShop }: Asked): Amount[] {
-  const charge = chargeOf(charges, admin, earlier, mainShop);
-  let [booked, notBooked, noPayLeft]: [Open, Open, Money] = [addedUp([...stands.booked, ...charge.booked]), addedUp([...stands.notBooked, ...charge.notBooked]), noPay];
-  for (const one of earlier) {
+function openAt({ kind, stands, noPay, charges, admin, paid, mainShop }: State): { open: Open; difference: Money; shopId: string } {
+  const { shopId, difference, ...charge } = chargeOf(charges, admin, paid, mainShop);
+  let [booked, notBooked, noPayLeft]: [Open, Open, Money] = [addedUp([...stands.booked, ...charge.booked, { shopId, amount: difference }]), addedUp([...stands.notBooked, ...charge.notBooked]), noPay];
+  for (const one of paid) {
     if (one.kept) continue;
     const first = spread(notBooked, one.amount);
     const toNoPay = Prisma.Decimal.min(first.left, noPayLeft);
@@ -158,12 +158,29 @@ export function entryOf({ kind, stands, noPay, charges, admin, earlier, amount, 
     const last = spread(booked, first.left.minus(toNoPay));
     [booked, notBooked] = [without(last.rest, [{ shopId: mainShop, amount: last.left }]), first.rest];
   }
-  const cleared = earlier.flatMap(({ kept }) => on(kept ?? [], kind));
-  const open = addedUp([...listOf(without(addedUp([...listOf(booked), ...listOf(notBooked)]), cleared)), { shopId: charge.shopId, amount: charge.difference }]);
-  const owed = addedUp([...clearedBy(open, amount, mainShop), { shopId: charge.shopId, amount: charge.difference.negated() }]);
+  return { open: without(addedUp([...listOf(booked), ...listOf(notBooked)]), paid.flatMap(({ kept }) => on(kept ?? [], kind))), difference, shopId };
+}
+
+/** The entry of a payment without the line of the bank. `paid`: the payments before it. `interest`: with the fee. */
+export function entryOf({ amount, interest, ...state }: State & { amount: Money; interest: Money }): Amount[] {
+  const { kind, mainShop } = state;
   return [
-    ...listOf(owed).map((one) => ({ line: kind, partId: null, ...one })), { line: 'EMPLOYER_PF' as const, partId: null, shopId: charge.shopId, amount: charge.difference },
-    { line: 'DUES_CHARGES' as const, partId: null, shopId: mainShop, amount: interest },
+    ...clearedBy(openAt(state).open, amount, mainShop).map((one) => ({ line: kind, partId: null, ...one })), { line: 'DUES_CHARGES' as const, partId: null, shopId: mainShop, amount: interest },
+  ].filter((one) => !one.amount.isZero());
+}
+
+/**
+ * What the entry of the admin charge of a due has to be. It goes by the runs and the payments of now alone, so it is the same whatever
+ * came first: the difference as a cost and as owed, and once all is paid what is left at one shop and missing at another. What was paid too
+ * much stays, at the main shop. `isWaiting`: no run is approved, so nobody knows what each shop owes.
+ */
+export function chargeEntryOf(state: State, isWaiting: boolean): Amount[] {
+  const { kind, mainShop } = state;
+  const { open, difference, shopId } = openAt(state);
+  const all = totalOf(listOf(open));
+  const moved = isWaiting || all.gt(0) ? [] : [...listOf(open), { shopId: mainShop, amount: all.negated() }];
+  return [
+    { line: 'EMPLOYER_PF' as const, partId: null, shopId, amount: difference }, ...listOf(addedUp([{ shopId, amount: difference.negated() }, ...moved])).map((one) => ({ line: kind, partId: null, ...one })),
   ].filter((one) => !one.amount.isZero());
 }
 

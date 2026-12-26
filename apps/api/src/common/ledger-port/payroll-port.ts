@@ -48,6 +48,9 @@ export type MoneyMove = {
   companyId: string; userId: string; source: MoneySource; id: string; out: boolean; day: Date; accountId: string; shopId: string; reference: string; text: string; amounts: Amount[];
 };
 
+/** What the entry for the PF of a month has to be, on EMPLOYER_PF and PF. Without `amounts` none stands. `day`: of the entry, and `today` when that month is closed in the books. */
+export type Settled = Omit<MoneyMove, 'out' | 'accountId' | 'shopId'> & { today: Date; chosen: Chosen };
+
 export type RowGroup = 'COST' | 'OWED' | 'DEDUCTION' | 'ADVANCE';
 export type BooksAccount = { id: string; name: string };
 /** `account`: null when none can take an entry. Its id is null while the account can still be made. `isStart`: nobody has chosen another one. */
@@ -70,5 +73,10 @@ export interface PayrollPort {
   onMoneyMoved(tx: Db, moves: MoneyMove[], chosen: Chosen): Promise<void>;
   /** Whether an entry stands for this money. */
   hasMoneyEntry(db: Db, ask: { companyId: string; source: MoneySource; id: string }): Promise<boolean>;
+  /**
+   * Makes the entry for the PF of a month what it has to be: one that says something else is turned round, on its own day or today, and a new one is
+   * made. An entry without a bank or cash account, so the amounts are 0 together. Answers what stops it, and then nothing was written.
+   */
+  onSettled(tx: Db, ask: Settled): Promise<BooksProblem[]>;
   onMoneyUndone(tx: Db, ask: { companyId: string; userId: string; source: MoneySource; id: string; day: Date }): Promise<void>;
 }

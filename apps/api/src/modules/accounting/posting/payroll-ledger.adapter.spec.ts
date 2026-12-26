@@ -35,6 +35,54 @@ const move = (more: Partial<MoneyMove> = {}): MoneyMove => ({
   amounts: [{ line: 'NET_SALARY', partId: null, shopId: 'A', amount: D(40) }, { line: 'NET_SALARY', partId: null, shopId: 'B', amount: D(60) }], ...more,
 });
 
+describe('the entry for the PF of a month', () => {
+  const [day, today] = [parseDay('2027-02-10'), parseDay('2027-04-20')];
+  const ask = (cost: number) => ({
+    companyId: 'c1', userId: 'u1', source: 'PAYROLL_DUES_CHARGE' as const, id: 'due-1', day, today, reference: 'PF 2027-01', text: 'Correction of PF for January 2027', chosen: NONE,
+    amounts: cost ? [{ line: 'EMPLOYER_PF' as const, partId: null, shopId: 'A', amount: D(cost) }, { line: 'PF' as const, partId: null, shopId: 'A', amount: D(-cost) }] : [],
+  });
+  /** An entry of 200 that stands. */
+  const withEntry = (chart = TEMPLATE) => {
+    const live = { id: 'v1', sourceEvent: 'POST', postingDate: day };
+    const entry = (rootType: string, debit: number, credit: number) => ({ shopId: 'A', debit: D(debit), credit: D(credit), account: { rootType } });
+    const all = setup({ live, before: 1, chart });
+    (all.tx.glVoucher.findUniqueOrThrow as jest.Mock).mockResolvedValue({ ...live, entries: [entry('EXPENSE', 200, 0), entry('LIABILITY', 0, 200)] });
+    // Asked for twice until it is turned round, and then there is none.
+    (all.tx.glVoucher.findMany as jest.Mock).mockResolvedValueOnce([live]).mockResolvedValueOnce([live]).mockResolvedValue([]);
+    return all;
+  };
+
+  it('is made once, and only when it says something else than the one that stands', async () => {
+    const first = setup();
+    expect(await first.adapter.onSettled(first.tx, ask(200))).toEqual([]);
+    expect(first.ledger.post.mock.calls[0][1]).toMatchObject({ sourceEvent: 'POST', postingDate: day, lines: [{ accountId: '5225', shopId: 'A', debit: D(200) }, { accountId: '2172', shopId: 'A', credit: D(200) }] });
+    const same = withEntry();
+    await same.adapter.onSettled(same.tx, ask(200));
+    expect([same.ledger.post, same.ledger.reverse].map((write) => write.mock.calls.length)).toEqual([0, 0]);
+    // The same amounts on the other side are something else.
+    const other = withEntry();
+    await other.adapter.onSettled(other.tx, ask(-200));
+    expect([other.ledger.post, other.ledger.reverse].map((write) => write.mock.calls.length)).toEqual([1, 1]);
+    const none = withEntry();
+    await none.adapter.onSettled(none.tx, ask(0));
+    expect([none.ledger.post, none.ledger.reverse].map((write) => write.mock.calls.length)).toEqual([0, 1]);
+  });
+
+  it('is dated today when its month is closed, and nothing is written when that is closed too or an account takes no entry', async () => {
+    const late = withEntry();
+    const closed = (...months: string[]) => ({ where }: { where: { startDate: { lte: Date } } }) => Promise.resolve({ status: months.includes(where.startDate.lte.toISOString().slice(0, 7)) ? 'LOCKED' : 'OPEN' });
+    (late.tx.accountingPeriod.findFirst as jest.Mock).mockImplementation(closed('2027-02'));
+    expect(await late.adapter.onSettled(late.tx, ask(300))).toEqual([]);
+    expect([late.ledger.reverse.mock.calls[0][1].postingDate, late.ledger.post.mock.calls[0][1].postingDate]).toEqual([today, today]);
+    const never = withEntry();
+    (never.tx.accountingPeriod.findFirst as jest.Mock).mockImplementation(closed('2027-02', '2027-04'));
+    expect(await never.adapter.onSettled(never.tx, ask(300))).toMatchObject([{ code: 'PERIOD_CLOSED', day: today }]);
+    const frozen = withEntry([...TEMPLATE, own('5225', { templateKey: 'employer_pf', isFrozen: true })]);
+    expect(await frozen.adapter.onSettled(frozen.tx, ask(300))).toEqual([{ code: 'NO_ACCOUNT', names: ['Employer PF and charges'] }]);
+    for (const { ledger } of [never, frozen]) expect([ledger.post, ledger.reverse].map((write) => write.mock.calls.length)).toEqual([0, 0]);
+  });
+});
+
 describe('the entry of a run', () => {
   it('has the month and no word about whose run it is', async () => {
     const { adapter, tx, ledger } = setup();

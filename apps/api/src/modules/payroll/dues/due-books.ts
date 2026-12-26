@@ -1,15 +1,17 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
-import { type HrDuePayment, type Prisma, RoleName } from '@prisma/client';
+import type { HrDuePayment, Prisma } from '@prisma/client';
 import { LINE_NAMES, PAYROLL_PORT, type PayrollPort } from '../../../common/ledger-port/payroll-port';
 import type { RequestUser } from '../../../common/types/request-user';
+import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { inWords, refused } from '../../hr-setup/refusals';
 import { PayrollBooks } from '../books/payroll-books.service';
 import type { ShopDays } from '../books/shop-days';
 import { rupees } from '../statutory/covers';
 import { money } from '../statutory/pay-view';
 import { adminDue, aloneText, courseOf, entryOf, entryText, type Kept, piecesOf, totalsOf } from './due-entry';
-import { dueId } from './due-kinds';
-import { newerFirst, noPayment } from './due-refusals';
+import { settleCharge } from './due-charge';
+import { type Due, dueId } from './due-kinds';
+import { newerFirst } from './due-refusals';
 import { type DueFacts, holdsOwnersPay, type LoadedDues } from './due-rules';
 import { earlierOf, loadPaid, loadStands } from './due-stands';
 
@@ -85,7 +87,7 @@ export class DueBooks {
     const mainShop = payroll?.defaultShopId;
     if (!mainShop) throw new ConflictException({ message: 'Choose the default shop on Pay setup first.', code: 'NO_DEFAULT_SHOP' });
     const amounts = entryOf({
-      kind: due.kind, stands: await loadStands(tx, companyId, loaded, facts), noPay: totals.noPay, charges: facts.charges ?? [], admin: adminDue(facts, loaded), earlier, amount, interest: payment.interest.plus(payment.fee), mainShop,
+      kind: due.kind, stands: await loadStands(tx, companyId, loaded, facts), noPay: totals.noPay, charges: facts.charges ?? [], admin: adminDue(facts, loaded), paid: earlier, amount, interest: payment.interest.plus(payment.fee), mainShop,
     });
     const account = await this.books.owedMoved(tx, user, companyId, { source: 'PAYROLL_DUES', id, out: true, day: paidOn, shopId: mainShop, amounts, reference: payment.challan, text: entryText(due), how: null, booksAccountId });
     if (!account) return null;
@@ -101,10 +103,14 @@ export class DueBooks {
   async takenBack(tx: Tx, user: RequestUser, payment: Pick<HrDuePayment, 'id' | 'companyId' | 'kind' | 'period' | 'enteredAt' | 'paidOn' | 'booksAccountId'>): Promise<void> {
     const { id, companyId, paidOn, booksAccountId } = payment;
     const newer = (await loadPaid(tx, companyId, payment, id)).find((one) => isNewerInBooks(one, payment));
-    // Whoever does not see that payment does not see this one either.
-    if (newer) throw newer.ownerOnly && user.role !== RoleName.OWNER ? noPayment() : newerFirst();
-    if (!booksAccountId) return;
-    for (const source of ['PAYROLL_DUES_CHARGE', 'PAYROLL_DUES'] as const) await this.books.owedUndone(tx, user, { companyId, id, day: paidOn, source });
+    if (newer) throw newerFirst();
+    if (booksAccountId) await this.books.owedUndone(tx, user, { companyId, id, day: paidOn, source: 'PAYROLL_DUES' });
+  }
+
+  /** Once a payment was entered or taken back: what the entries of the runs have of the admin charge can be too little or too much. */
+  async settle(tx: Tx, user: RequestUser, loaded: LoadedDues, due: Due, today: Date): Promise<void> {
+    const companyId = requireCompanyId(user);
+    if (await this.isInUse(tx, companyId)) await settleCharge(tx, this.port, { companyId, userId: user.id, today }, loaded, due);
   }
 }
 
