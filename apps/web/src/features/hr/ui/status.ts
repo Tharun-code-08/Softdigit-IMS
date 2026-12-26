@@ -106,6 +106,9 @@ export const STATUS = status({
   'pay-came-back': { label: 'Came back', icon: 'warning', tone: 'danger' },
   'pay-mistake': { label: 'Recorded by mistake', icon: 'minus', tone: 'neutral' },
   'run-paid': { label: 'Paid', icon: 'check-circle', tone: 'success' },
+  'due-open': { label: 'To pay', icon: 'clock', tone: 'neutral' },
+  'due-part': { label: 'Partly paid', icon: 'clock', tone: 'warning' },
+  'due-late': { label: 'Late', icon: 'warning', tone: 'danger' },
 });
 
 export type StatusName = keyof typeof STATUS;

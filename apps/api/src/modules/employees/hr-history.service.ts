@@ -10,6 +10,9 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LINE_FIELDS } from '../hr-job/job-lines';
+import { dueInHistory, salaryMonthsOf } from '../payroll/dues/due-kinds';
+import { ownersMonths } from '../payroll/dues/owners-months';
+import { monthText } from '../payroll/pay-months';
 import { runsNotThere } from '../payroll/seen-pay';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
 import { ACCOUNT_ACTIONS, ACCOUNT_REQUESTS, DOCUMENT_ACTIONS, JOB_ACTIONS, OWNERS_FILES, PAY_REQUESTS, PAYMENT_STEPS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type MonthAction, type NoticeAction, type PermissionAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
@@ -29,11 +32,16 @@ const RECORD: RecordAction[] = ['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED'];
 const PAY = Object.keys({
   PAY_SET: 1, PAY_ENDED: 1, PAY_TAKEN_OUT: 1, COMPONENT_CHANGED: 1, PAY_HIDDEN: 1, PAY_SHOWN: 1, PAYSLIP_LINE_ADDED: 1, PAYSLIP_LINE_REMOVED: 1,
   PAYSLIP_RELEASED: 1, PAYSLIP_TAKEN_BACK: 1, PAYSLIP_DOWNLOADED: 1, PAYSLIP_EMAILED: 1,
+  PAY_DUE_MOVED: 1, PAY_DUE_PAID: 1, PAY_DUE_PAYMENT_TAKEN_BACK: 1, PAY_DUE_FILE_MADE: 1, PAY_DUE_FILE_APPROVED: 1, PAY_DUE_LIST_MADE: 1, PAY_REPORT_EXPORTED: 1,
   PAY_SETUP_CHANGED: 1, PAY_PLACE_ADDED: 1, PAY_PLACE_REMOVED: 1, PAY_PLACE_CONFIRMED: 1, PAY_SHOP_PLACE_SET: 1, PAY_PART_ADDED: 1,
   PAYROLL_STARTED: 1, PAYROLL_START_TAKEN_BACK: 1, PAY_PF_SET: 1, PAY_ESI_SET: 1, PAY_TAX_SET: 1, PAY_TAX_LEFT: 1, PAY_INPUT_ADDED: 1, PAY_INPUT_TAKEN_OUT: 1,
   PAY_CHANGE_ASKED: 1, PAY_CHANGE_REFUSED: 1, PAY_OPENING_SET: 1, PAY_ADVANCE_GIVEN: 1, PAY_ADVANCE_CHANGED: 1, PAY_OWED_PAID_BACK: 1, PAY_OWED_CLOSED: 1, PAY_OWED_TAKEN_BACK: 1,
   PAYMENT_PAID: 1, PAYMENT_HELD: 1, PAYMENT_RELEASED: 1, PAYMENT_CAME_BACK: 1, PAYMENT_MISTAKE: 1, PAYMENT_FILE_MADE: 1,
 } satisfies Record<PayAction, 1>);
+/** Lines with an amount that was added up from the pay of everybody of a month, or with how many people a file has, and where it stands. */
+const DUE_AMOUNTS: Partial<Record<HrAction, readonly string[]>> = {
+  PAY_DUE_PAID: ['amount', 'interest', 'fee'], PAY_DUE_PAYMENT_TAKEN_BACK: ['amount', 'interest', 'fee'], PAY_DUE_FILE_MADE: ['employeeCount'], PAY_DUE_FILE_APPROVED: ['employeeCount'],
+};
 const FACTS: FactsAction[] = ['PERSON_FACTS_SET'];
 const STAFF = Object.keys({ STAFF_EXPORTED: 1 } satisfies Record<StaffAction, 1>);
 const RUN = Object.keys({ RUN_REVIEW: 1, RUN_APPROVED: 1, RUN_RETURNED: 1, RUN_PAID: 1, RUN_EXPORTED: 1, RUN_DELETED: 1, RUN_MADE: 1 } satisfies Record<RunAction, 1>);
@@ -146,13 +154,19 @@ export class HrHistoryService {
     const { items, meta } = buildMeta(rows, take);
 
     const withHidden = await this.runsWithHiddenPay(hidden, companyId, items);
+    const isDue = (action: string) => action in DUE_AMOUNTS;
+    const ownersOnly = user.role !== RoleName.OWNER && items.some(({ action }) => isDue(action)) ? await ownersMonths(this.prisma, companyId) : new Set<string>();
     const shown = items.map((row) => {
       const changes = (Array.isArray(row.changes) ? row.changes : []) as HrChange[];
+      const due = isDue(row.action) ? dueInHistory(changes) : null;
+      const isOwners = !!due && salaryMonthsOf(due).some((month) => ownersOnly.has(monthText(month)));
       const mayShow = ({ field }: HrChange) => {
         if (OWNERS_FILES.includes(field)) return user.role === RoleName.OWNER;
         if ((RECORD as string[]).includes(row.action)) return (row.employeeId && hidden.ids.includes(row.employeeId) ? plainFields : fields).has(field as never);
-        // The total from before somebody was hidden, less the total after it, is their pay. The last day and its reference can be theirs too.
-        const holdsHidden = (hidden.since && row.createdAt < hidden.since) || (row.runId && withHidden.has(row.runId));
+        // The total from before somebody was hidden, less the total after it, is their pay. The last day and its reference can be theirs too, and what is due for PF and ESI gives it away.
+        const isOld = hidden.since && row.createdAt < hidden.since;
+        if ((isOld || isOwners) && DUE_AMOUNTS[row.action as HrAction]?.includes(field)) return false;
+        const holdsHidden = isOld || (row.runId && withHidden.has(row.runId));
         return !(OF_THE_WHOLE_RUN.includes(field) && RUN.includes(row.action) && holdsHidden);
       };
       return { row, changes: changes.filter(mayShow), reason: !seesAll && withoutReason(row.action, changes) ? null : row.reason };

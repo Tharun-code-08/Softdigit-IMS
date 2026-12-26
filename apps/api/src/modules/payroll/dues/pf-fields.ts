@@ -26,17 +26,42 @@ export type PfMonthPerson = PfMember & PfAmounts & Employment & {
 
 /**
  * What is added to months that were filed before. `arrearsOf` makes it: each amount of each month is the new one less the old
- * one and never below 0, and only then are the months added up.
+ * one and never below 0, and only then are the months added up. What only went from one share of the employer to the other is not in it.
  */
 export type PfArrearsPerson = PfMember & PfAmounts;
 
 /** The amounts of a month as they should be now, and as they were filed. */
 export type PfCorrection = { now: PfAmounts; filed: PfAmounts };
 
-/** Rounding alone can make a share a rupee lower while the wages go up. Nothing is given back, so that counts as 0. */
+const ZERO = new Prisma.Decimal(0);
+
+/** One share of the employer is higher now and the other one lower, by more than the rupee that rounding can make. */
+export function isSplitAnew({ now, filed }: PfCorrection): boolean {
+  const [pension, own] = [now.pensionPart.sub(filed.pensionPart), now.employerShare.sub(filed.employerShare)];
+  return pension.times(own).isNegative() && Prisma.Decimal.min(pension.abs(), own.abs()).gt(1);
+}
+
+/**
+ * Rounding alone can make a share a rupee lower while the wages go up. Nothing is given back, so that counts as 0. A share that went
+ * over to the other one is paid already: only what the employer pays more in all counts then, split as the whole is now.
+ */
+function addedTo({ now, filed }: PfCorrection): PfAmounts {
+  const more = (key: keyof PfAmounts) => Prisma.Decimal.max(0, now[key].sub(filed[key]));
+  const added = {
+    pfWages: more('pfWages'), pensionWages: more('pensionWages'), insuranceWages: more('insuranceWages'),
+    employeeShare: more('employeeShare'), pensionPart: more('pensionPart'), employerShare: more('employerShare'),
+  };
+  if (!isSplitAnew({ now, filed })) return added;
+  const whole = now.pensionPart.add(now.employerShare);
+  const real = Prisma.Decimal.max(0, whole.sub(filed.pensionPart).sub(filed.employerShare));
+  // Not 0 here: one of the two shares went up.
+  const pensionPart = wholeRupees(real.times(now.pensionPart).div(whole));
+  return { ...added, pensionWages: Prisma.Decimal.min(added.pensionWages, added.pfWages), pensionPart, employerShare: real.sub(pensionPart) };
+}
+
 export function arrearsOf(months: PfCorrection[]): PfAmounts {
-  const added = (key: keyof PfAmounts) =>
-    months.reduce((sum, { now, filed }) => sum.add(Prisma.Decimal.max(0, now[key].sub(filed[key]))), new Prisma.Decimal(0));
+  const parts = months.map(addedTo);
+  const added = (key: keyof PfAmounts) => parts.reduce((sum, part) => sum.add(part[key]), ZERO);
   return {
     pfWages: added('pfWages'), pensionWages: added('pensionWages'), insuranceWages: added('insuranceWages'),
     employeeShare: added('employeeShare'), pensionPart: added('pensionPart'), employerShare: added('employerShare'),

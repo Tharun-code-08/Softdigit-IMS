@@ -23,6 +23,9 @@ const MAX_PDF_LINES = 2000;
 
 export const fill = <T>(lines: T[], columns: Columns<T>): Table => ({ columns: columns.map(([name]) => name), rows: lines.map((line) => columns.map(([, value]) => value(line))) });
 
+/** Below the table, in its first column: what the page says beside it, for whoever gets only the file. */
+export const withNotes = ({ columns, rows }: Table, notes: string[]): Table => ({ columns, rows: [...rows, ...notes.map((note) => [note, ...columns.slice(1).map(() => '')])] });
+
 /** With the mark that tells Excel the letters are UTF-8. */
 export const csvOf = ({ columns, rows }: Table): Buffer => Buffer.from(`\uFEFF${[columns, ...rows].map((row) => row.map(reportCsvCell).join(',')).join('\r\n')}\r\n`);
 

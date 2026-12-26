@@ -9,6 +9,8 @@ export type HrAction =
   | 'PAY_HIDDEN' | 'PAY_SHOWN'
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
   | PayslipAction
+  | PayDueAction
+  | PayReportAction
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED' | 'RUN_DELETED'
   // A run beside the monthly ones.
   | 'RUN_MADE'
@@ -37,6 +39,12 @@ export type HrAction =
 
 /** What became of somebody's payslip of the new payroll. The changes name its month and its version. */
 export type PayslipAction = 'PAYSLIP_RELEASED' | 'PAYSLIP_TAKEN_BACK' | 'PAYSLIP_DOWNLOADED' | 'PAYSLIP_EMAILED';
+
+/** What was entered about a due for PF or ESI, and the files for it. The changes name the due and its month. */
+export type PayDueAction = 'PAY_DUE_MOVED' | 'PAY_DUE_PAID' | 'PAY_DUE_PAYMENT_TAKEN_BACK' | 'PAY_DUE_FILE_MADE' | 'PAY_DUE_FILE_APPROVED' | 'PAY_DUE_LIST_MADE';
+
+/** A report about pay that was taken out as a file. A line is about no one employee. */
+export type PayReportAction = 'PAY_REPORT_EXPORTED';
 
 /** What was entered for the new payroll, a pay part that was added there, and the start and its end. Only whoever sees pay reads these. */
 export type PaySetupAction =
@@ -209,11 +217,11 @@ export async function recordHrChange(
 }
 
 type OfPerson = { employeeId: string; changes: HrChange[] };
-/** What was typed for a month, and what became of a payslip, says of each person whether nobody but the Owner reads it: one change of inputs can be about people of both kinds. */
+/** What was typed for a month, what became of a payslip and who is in a file for PF says of each person whether nobody but the Owner reads it: one change of inputs can be about people of both kinds. */
 type ManyChanges = { reason?: string } & (
-  | { action: PayInputAction; runId?: undefined; ownerOnly?: undefined; people: (OfPerson & { ownerOnly: boolean })[] }
+  | { action: PayInputAction | PayDueAction; runId?: undefined; ownerOnly?: undefined; people: (OfPerson & { ownerOnly: boolean })[] }
   | { action: PayslipAction; runId: string; ownerOnly?: undefined; people: (OfPerson & { ownerOnly: boolean })[] }
-  | ({ action: Exclude<HrAction, PayInputAction | PayslipAction>; people: (OfPerson & { ownerOnly?: undefined })[] } & AboutRun));
+  | ({ action: Exclude<HrAction, PayInputAction | PayDueAction | PayslipAction>; people: (OfPerson & { ownerOnly?: undefined })[] } & AboutRun));
 
 /** The same for one change to many employees, in few statements: a line for each of them, and what the Owner has to be told of it. */
 export async function recordHrChanges(tx: Prisma.TransactionClient, user: HrActor, { action, reason, runId, ownerOnly, people }: ManyChanges) {

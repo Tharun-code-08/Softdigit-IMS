@@ -1,6 +1,6 @@
 import { payMonth } from '../month-pay';
 import { formatDay, parseDay } from '../pay-lines';
-import { dueNextMonth, incomeTaxDue, professionalTaxDue, welfareFundDue } from './due-days';
+import { dueNextMonth, incomeTaxDue, lateCutDue, professionalTaxDue, welfareFundDue } from './due-days';
 
 describe('PF and ESI', () => {
   const due = (year: number, month: number, day = 15) => formatDay(dueNextMonth(payMonth(year, month), day));
@@ -36,6 +36,10 @@ describe('professional tax', () => {
 
   it('takes the last day of February as it is in that year', () => {
     expect([due('2026-10-01', '09-30', '02-29'), due('2027-10-01', '09-30', '02-29')]).toEqual(['2027-02-28', '2028-02-29']);
+  });
+
+  it('is due so many days after the pay when that came later than usual', () => {
+    expect([lateCutDue(parseDay('2027-03-05'), { days: 15 }), lateCutDue(parseDay('2027-12-20'), { days: 15 })].map(formatDay)).toEqual(['2027-03-20', '2028-01-04']);
   });
 
   it('knows only the two half-years', () => {
