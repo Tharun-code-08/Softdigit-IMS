@@ -107,7 +107,7 @@ function hoursNote(entry: PaidHours): string {
 }
 
 function printedLine(line: PrintedLine) {
-  const notes = [line.hours?.map(hoursNote).join(', '), line.days && `${counted(line.days.count, 'day')} at ₹${money(line.days.rate)} a day`, line.parts?.map((part) => `${part.name} ${money(part.amount)}`).join(', ')];
+  const notes = [line.dayOff && `Weekly day off on ${day(line.dayOff)}`, line.hours?.map(hoursNote).join(', '), line.days && `${counted(line.days.count, 'day')} at ₹${money(line.days.rate)} a day`, line.parts?.map((part) => `${part.name} ${money(part.amount)}`).join(', ')];
   return { name: line.month ? `${line.name} for ${month(line.month)}` : line.name, amount: money(line.amount), note: notes.filter(Boolean).join('. ') };
 }
 

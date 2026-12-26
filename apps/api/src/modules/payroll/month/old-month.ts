@@ -39,6 +39,8 @@ export type PartAmount = { componentId: string | null; kind: PayslipLineKind; na
 export type OldMonth = MonthDays & {
   /** Whether ESI paid the maternity leave in it. */
   esiPays: boolean;
+  /** For the month before it, of which the last week can end in this one. */
+  typedBefore: MonthInput[];
   month: Date; slip: StoredSlip; employed: Span; numbers: MonthInput[]; paid: PartAmount[]; booked: PartAmount[]; givenUp: Decimal; typed: SlipLine[];
   /** Whether a run of the Owner's had a part in it. */
   withOwners: boolean;
@@ -68,13 +70,13 @@ export function attendanceThen(slip: Pick<StoredSlip, 'lines'>, now: AttendanceR
 }
 
 /** A month that one of these payslips holds, with everything that was paid for it. `inputs`: what counts for it now. `days`: by the settings. */
-export function oldMonthOf(month: Date, slips: readonly StoredSlip[], booked: readonly Booked[], inputs: readonly MonthInput[], days: MonthDays): OldMonth {
+export function oldMonthOf(month: Date, slips: readonly StoredSlip[], booked: readonly Booked[], { inputs, typedBefore }: { inputs: readonly MonthInput[]; typedBefore: readonly MonthInput[] }, days: MonthDays): OldMonth {
   const slip = slips.find((one) => one.holdsMonth && isSame(one.month, month))!;
   const since = slips.flatMap(({ lines, run }) => lines.filter((line) => line.kind === 'ARREARS' && isSame(line.month, month)).map((line) => ({ run, parts: (detailOf(line) as Extract<LineDetail, { of: 'ARREARS' }>).parts })));
   const tooMuch = booked.filter((one) => isSame(one.month, month));
   const details = slip.lines.map(detailOf);
   return {
-    attendance: attendanceThen(slip, days.attendance), daysBefore: days.daysBefore, esiPays: details.some((detail) => (detail?.of === 'MONTH' && !!detail.closed?.esiPays) || (detail?.of === 'HOURS' && !!detail.esiPays)),
+    attendance: attendanceThen(slip, days.attendance), daysBefore: days.daysBefore, typedBefore: [...typedBefore], esiPays: details.some((detail) => (detail?.of === 'MONTH' && !!detail.closed?.esiPays) || (detail?.of === 'HOURS' && !!detail.esiPays)),
     month, slip, employed: employedThen(slip), numbers: inputs.filter(({ kind }) => isNumberKind(kind)),
     paid: [...slip.lines.filter(isOfMonth).map(({ componentId, kind, name, amount }) => ({ componentId, kind: kind!, name, amount })), ...since.flatMap(({ parts }) => amountsOf(parts))],
     booked: tooMuch.flatMap(({ parts }) => amountsOf(parts)), givenUp: addUp(tooMuch.map(({ givenUp }) => givenUp)),
@@ -106,17 +108,17 @@ type OldPay = { pay: Pay; lines: MonthLine[] };
  */
 function asThen<P extends PayPerson>(person: P, { month, employed: { first, last }, esiPays }: OldMonth): P {
   const { start, end } = monthOf(month);
-  const { joiningDate, exitDate, paidAhead = [] } = person;
-  const hadLeft = last < end || exitDate?.getTime() === end.getTime() || paidAhead.some((date) => date >= formatDay(start) && date <= formatDay(end));
-  return { ...person, status: 'ACTIVE', isActive: true, joiningDate: joiningDate && joiningDate > first ? first : joiningDate, exitDate: hadLeft ? last : null, maternity: esiPays ? { paidBy: 'ESI', saidOn: start } : null };
+  const { joiningDate, paidAhead = [] } = person;
+  const hadLeft = last < end || paidAhead.some((date) => date >= formatDay(start) && date <= formatDay(end));
+  return { ...person, status: 'ACTIVE', isActive: true, notPaidFrom: null, joiningDate: joiningDate && joiningDate > first ? first : joiningDate, exitDate: hadLeft ? last : null, maternity: esiPays ? { paidBy: 'ESI', saidOn: start } : null };
 }
 
 /** What the month pays by the pay of `lines` and the numbers and closed days of now, or what has to be put right before anybody can say it. */
 export function shouldBe(person: PayPerson, parts: Parts, old: OldMonth, ownRunId?: string): OldPay | { problem: Problem } {
-  const { month, employed, numbers, attendance, daysBefore } = old;
+  const { month, employed, numbers, typedBefore, attendance, daysBefore } = old;
   const thatMonth = { ...monthOf(month), ...(ownRunId && { ownRunId }) };
   const lines = person.lines.filter(({ componentId }) => parts.get(componentId)?.type === 'EARNING');
-  const pay = payIn({ ...(attendance ? asThen(person, old) : person), lines, inputs: numbers }, { parts, attendance, daysBefore }, thatMonth, employed);
+  const pay = payIn({ ...(attendance ? asThen(person, old) : person), lines, inputs: numbers, typedBefore }, { parts, attendance, daysBefore }, thatMonth, employed);
   return 'problem' in pay ? pay : { pay, lines: payLines(pay, employed, thatMonth) };
 }
 

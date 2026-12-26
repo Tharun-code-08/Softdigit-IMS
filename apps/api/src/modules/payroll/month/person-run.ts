@@ -10,7 +10,7 @@ import { MONTHS_BACK, plusMissed, takenFor } from './finished';
 import type { LineDetail, MonthLine, Span } from './month-lines';
 import type { Note } from './month-notes';
 import { type Booked, employedThen, isFromClosed, type OldMonth, oldMonthOf, oldMonthProblem, settle, type StoredSlip } from './old-month';
-import { type Before, type Earned, employedIn, type MonthCompany, type MonthDays, monthEarnings, type MonthPerson, ofMonth as closedDaysIn, type PersonMonth, type Problem, ptIncomeOf, runPage, slipOf, taxableOf, TYPED_DAYS, worksOf } from './person-month';
+import { type Before, type Earned, employedIn, type MonthCompany, type MonthDays, monthEarnings, type MonthPerson, type PersonMonth, type Problem, ptIncomeOf, runPage, slipOf, taxableOf, TYPED_DAYS, worksOf } from './person-month';
 import type { Statutory } from './statutory';
 import type { MonthInput } from './typed-inputs';
 import { type Away, awayIn, type HeldMonth, isOwedIn, type LookedBack, type LookedBackCompany, monthsOf, type RunScope } from './whose-months';
@@ -86,7 +86,7 @@ export function personRun(person: RunPerson, company: RunCompany, run: RunScope,
 /** The pay of a month and what is typed for it, or what somebody has to say first. Null: the person does not work here then. */
 export function earnedIn(person: RunPerson, company: MonthCompany, month: PayMonth, tellsFacts: boolean): Earned | { problem: Problem } | null {
   const inputs = typedFor(person, month.start);
-  const earned = monthEarnings({ ...person, inputs }, company, month, tellsFacts);
+  const earned = monthEarnings({ ...person, inputs, typedBefore: typedFor(person, monthsLater(month.start, -1)) }, company, month, tellsFacts);
   const employed = employedIn(person, month);
   // Hours that are missing are asked for with the reason. Closed days say by themselves whether they were worked.
   const isAsked = !!earned && !company.attendance && (!('problem' in earned) || earned.problem.code === 'HOURS_MISSING');
@@ -137,7 +137,7 @@ function settleAll(person: RunPerson, company: RunCompany, run: RunScope, old: r
   }
   return all;
 }
-export const oldOf = (person: RunPerson, company: Pick<RunCompany, 'days'>, month: Date): OldMonth => oldMonthOf(month, person.slips, person.booked, typedFor(person, month), daysIn(company, month));
+export const oldOf = (person: RunPerson, company: Pick<RunCompany, 'days'>, month: Date): OldMonth => oldMonthOf(month, person.slips, person.booked, { inputs: typedFor(person, month), typedBefore: typedFor(person, monthsLater(month, -1)) }, daysIn(company, month));
 
 /**
  * For somebody whose pay is shown again, and whose month belongs to the run of HR: what months of the Owner's own runs still bring comes
@@ -228,8 +228,9 @@ function employedChanged(person: RunPerson, { month, ownerOnly, runId }: HeldMon
   const point = (text: string, link: string): Note => ({ code: 'EMPLOYED_CHANGED', text, link, onlyHr: false });
   if (isFromClosed(slip)) {
     // Nothing is typed for such a month: what is changed under Month close comes with the next run.
-    const isWorked = ({ date, kind, unpaidHalves }: ReturnType<typeof closedDaysIn>[number]) => kind === 'SHIFT' && unpaidHalves < 2 && (date < formatDay(now.first) || date > formatDay(now.last));
-    const toChange = closedDaysIn(person, monthOf(month)).filter(({ date }) => date >= formatDay(then.first) && date <= formatDay(then.last)).filter(isWorked).length;
+    const isPaid = (date: string) => date >= formatDay(then.first) && date <= formatDay(then.last);
+    const isGone = (date: string) => date < formatDay(now.first) || date > formatDay(now.last);
+    const toChange = (person.closedDays ?? []).filter(({ date, kind, unpaidHalves }) => isPaid(date) && isGone(date) && kind === 'SHIFT' && unpaidHalves < 2).length;
     if (!isLonger && !toChange) return [];
     const [change, type] = [`Change the paid days of ${monthInWords(month)} under Month close${toChange ? `: ${counted(toChange, 'day', 'days')} to absent` : ''}`, 'type what was paid too little as an earning'];
     if (isLonger) return [point(`${was}, and pay does not follow by itself. ${toChange ? `${change}, and ${type}` : `T${type.slice(1)}`}.`, inputsOfRun)];

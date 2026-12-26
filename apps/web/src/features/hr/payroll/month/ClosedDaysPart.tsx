@@ -34,7 +34,7 @@ export function ClosedDaysPart({ month, person: { closed } }: { month: string; p
           </DetailList>
         )}
       {untimedDays > 0 && !openDays && <Banner tone="info" title={`${untimedDays} working ${untimedDays === 1 ? 'day was' : 'days were'} before attendance began`} message="Nobody recorded a time on them, so their hours are typed." />}
-      {isAbsent && <Banner tone="warning" title="Absent on every working day" message="Then days off and holidays are not paid either." />}
+      {isAbsent && <Banner tone="warning" title="Absent on every working day" message="Only time that was worked is paid, and no days off or holidays." />}
       <p className="hr-sub"><MonthCloseLink month={month} /></p>
     </section>
   );

@@ -49,6 +49,10 @@ export type MonthPerson = TaxPerson & Pick<Employee, 'employeeCode' | 'payType'>
   closedDays?: readonly ClosedDay[];
   /** Days off that a finished payslip of their month paid before their week ended. */
   paidAhead?: readonly string[];
+  /** The weekly days off of each usual shift. */
+  usual?: readonly { validFrom: Date; weeklyOffs: readonly number[] }[];
+  /** What was typed for the month before, for days before attendance began. */
+  typedBefore?: readonly MonthInput[];
   /** Who pays maternity leave, and since when that is said. */
   maternity?: { paidBy: 'COMPANY' | 'ESI'; saidOn: Date } | null;
 };
@@ -162,22 +166,58 @@ function weekNotes(person: MonthPerson, { parts, attendance, daysBefore }: Month
   return [{ code: 'DAY_OFF_BEFORE', text, link, onlyHr: false }];
 }
 
+/** By the usual shift of that day; before the first one by that. Null: the person has none, or its days off are only planned by hand. */
+function isWeeklyOff({ usual = [] }: Pick<MonthPerson, 'usual'>, date: string): boolean | null {
+  const day = parseDay(date);
+  const line = versionOn(usual, day) ?? [...usual].sort((a, b) => a.validFrom.getTime() - b.validFrom.getTime())[0];
+  return line?.weeklyOffs.length ? line.weeklyOffs.includes(day.getUTCDay()) : null;
+}
+
+type KeptPerson = Pick<MonthPerson, 'closedDays' | 'usual' | 'joiningDate' | 'exitDate'>;
+/**
+ * The closed days on which the person works here: a last day can be entered after the days behind it were closed. A day before attendance
+ * began that has no shift is a day off when the first usual shift has one then.
+ */
+const keptDays = (person: KeptPerson): ClosedDay[] => (person.closedDays ?? []).flatMap((day) => {
+  const at = parseDay(day.date);
+  if ((person.joiningDate && at < person.joiningDate) || (person.exitDate && at > person.exitDate)) return [];
+  const isOff = day.noShift && untimedDays([day]) > 0 && isWeeklyOff(person, day.date);
+  return [isOff ? { ...day, kind: 'OFF' as const, noAttendance: undefined } : day];
+});
+
+/**
+ * The days before attendance began of which nobody can say whether they were days off, because the person has no usual shift. Only where a
+ * day off is paid beside the hours: the pay of a month holds it, and managers and people who travel get none.
+ */
+function shiftNotes(person: MonthPerson, pays: readonly PartPay[], month: PayMonth, link: string): Note[] {
+  const isPaidByHour = (day: Date) => pays.some((pay) => isHourly(pay) && pay.amounts.some(({ from, to }) => from <= day && day <= to)) && !EXTRAS_FOR_NOBODY.includes(versionOn(person.jobLines, day)?.legalGroup);
+  const days = person.usual?.length ? [] : ofMonth(person, month).filter(({ noShift, date }) => noShift && isPaidByHour(parseDay(date)));
+  if (!days.length) return [];
+  const [first, last] = [days[0], days[days.length - 1]].map(({ date }) => inWords(parseDay(date)));
+  const when = days.length === 1 ? `on ${first}` : `on ${days.length} days from ${first} to ${last}`;
+  return [{ code: 'NO_SHIFT_DAYS', text: `Had no usual shift ${when}, before attendance began, so no weekly day off is known. If one was earned, add it as an earning.`, link, onlyHr: false }];
+}
+
 /** The days of the month itself: a run knows those of other months too. */
-export const ofMonth = ({ closedDays = [] }: Pick<MonthPerson, 'closedDays'>, { start, end }: PayMonth) => closedDays.filter(({ date }) => date >= formatDay(start) && date <= formatDay(end));
+export const ofMonth = (person: KeptPerson, { start, end }: PayMonth) => keptDays(person).filter(({ date }) => date >= formatDay(start) && date <= formatDay(end));
 /** On how many days of a month from attendance nobody recorded anything, because it began later. */
-export const untimedOf = (person: Pick<MonthPerson, 'closedDays'>, month: PayMonth): number => untimedDays(ofMonth(person, month));
+export const untimedOf = (person: KeptPerson, month: PayMonth): number => untimedDays(ofMonth(person, month));
 
 /** What was kept of the days of somebody, as the pay needs it, with what is typed for days before attendance began. */
 export function closedOf(person: PayPerson, { parts, daysBefore }: Pick<MonthCompany, 'parts' | 'daysBefore'>, month: PayMonth): ClosedDays {
   const week = daysBefore === 'ATTENDANCE' ? weekBefore(person, month) : null;
   const paysBefore = week ? partPays(person.lines, parts, week) : [];
   const [start, weekStart] = [month.start, new Date(Date.UTC(month.start.getUTCFullYear(), month.start.getUTCMonth(), -5))].map(formatDay);
-  const before = (person.closedDays ?? []).filter(({ date }) => date >= weekStart && date < start);
+  // The whole month before, as far as it was read, because the typed days are its first ones. Of it only the last week counts.
+  const before = withTyped(ofMonth(person, monthOf(dayBefore(month.start))), typedDays(daysBefore === 'ATTENDANCE' ? (person.typedBefore ?? []) : [])).filter(({ date }) => date >= weekStart);
+  // Nobody whose pay ends with the month gets anything in the next one.
+  const isLast = !!person.notPaidFrom && person.notPaidFrom <= dayAfter(month.end);
   const withoutExtras = (date: string) => EXTRAS_FOR_NOBODY.includes(versionOn(person.jobLines, parseDay(date))?.legalGroup);
   // Those of the month itself stand on the payslip that holds it: what it has paid ahead stays paid by it.
   const [paidAhead, keptAhead] = [(person.paidAhead ?? []).filter((date) => date < start), (person.paidAhead ?? []).filter((date) => date >= start)];
   return {
-    days: [...before, ...withTyped(ofMonth(person, month), typedDays(person.inputs))], paysBefore, paidAhead, keptAhead, joined: person.joiningDate, left: person.exitDate, esiPays: maternityPaidBy(person, month) === 'ESI', withoutExtras,
+    days: [...before, ...withTyped(ofMonth(person, month), typedDays(person.inputs))], paysBefore, paidAhead, keptAhead, joined: person.joiningDate,
+    left: isLast && !(person.exitDate && person.exitDate <= month.end) ? month.end : person.exitDate, isWeeklyOff: (date) => isWeeklyOff(person, date), esiPays: maternityPaidBy(person, month) === 'ESI', withoutExtras,
   };
 }
 
@@ -314,7 +354,7 @@ export const problem = (code: ProblemCode, text: string, link: string): { proble
 export const undecided = (person: Named) => problem('NOT_DECIDED', `Something about ${person.name} is not decided yet. The Owner and HR see what it is.`, salaryTab(person));
 
 /** What decides the pay of some days: how it was agreed, what is typed, and what was kept of them. */
-export type PayPerson = Employment & Pick<MonthPerson, 'id' | 'name' | 'payType' | 'jobLines' | 'lines' | 'inputs' | 'closedDays' | 'paidAhead' | 'maternity'>;
+export type PayPerson = Employment & Pick<MonthPerson, 'id' | 'name' | 'payType' | 'jobLines' | 'lines' | 'inputs' | 'closedDays' | 'paidAhead' | 'maternity' | 'usual' | 'typedBefore' | 'notPaidFrom'>;
 /** `days`: those with an earning. `closed`: null where HR types the days. */
 export type Pay = { pays: PartPay[]; works: Works; numbers: TypedDays; days: { day: Date; perHour: boolean }[]; closed: { days: ClosedDays; rules: AttendanceRules } | null };
 
@@ -424,7 +464,10 @@ export function slipOf(person: MonthPerson, company: MonthCompany, month: PayMon
   const payslip = payslipOf(person, company, month, earned, arrears, tax, kind);
   // One such payslip could not be saved, and would stop the run for everybody.
   if (isTooMuch(payslip.lines)) return problem('INPUT_DOES_NOT_FIT', `The amounts for ${monthInWords(month.start)} are too large for a payslip. Look at the hours and amounts that are typed.`, typed);
-  const notes = kind.withoutPay ? [] : [...changedCovers(person, company, month, earned.covers, salary), ...weekNotes(person, company, month, typed)];
+  const notes = kind.withoutPay ? [] : [
+    ...changedCovers(person, company, month, earned.covers, salary), ...weekNotes(person, company, month, typed),
+    ...(company.attendance ? shiftNotes(person, partPays(person.lines, company.parts, earned.employed), month, typed) : []),
+  ];
   return { ...payslip, daysWithoutPay: earned.daysWithoutPay, notes: [...payslip.notes, ...notes] };
 }
 

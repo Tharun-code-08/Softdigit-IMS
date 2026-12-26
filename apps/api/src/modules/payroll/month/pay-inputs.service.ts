@@ -292,7 +292,7 @@ const heldSlip = ({ slips }: LoadedPerson, month: Date): StoredSlip | undefined 
 /** What an own run of the Owner's paid too much to somebody who is not the Owner's any more: that run is over, and HR's may not touch the month. */
 function tooMuchFor(person: LoadedPerson, company: LoadedMonth, slip: StoredSlip, month: Date): string | null {
   if (person.whose.isHidden) return null;
-  const settled = settle(person, company, oldMonthOf(month, person.slips, person.booked, person.inputs, company), person.slips, slip.run.id);
+  const settled = settle(person, company, oldMonthOf(month, person.slips, person.booked, { inputs: person.inputs, typedBefore: person.typedBefore ?? [] }, company), person.slips, slip.run.id);
   return settled && 'overpaid' in settled ? money(settled.overpaid.open) : null;
 }
 

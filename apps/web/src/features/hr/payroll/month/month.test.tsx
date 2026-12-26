@@ -70,6 +70,14 @@ describe('with the days from attendance', () => {
     expect(screen.getByRole('button', { name: 'Take out 2 unpaid days' })).toBeInTheDocument();
   });
 
+  it('does not ask to take out hours while the month is open again', async () => {
+    signIn('OWNER', ['payroll:manage']);
+    people = [person('1', 'Asha Rao', { takes: [], closed: { ...closed, openDays: 31 }, inputs: [input('a', 'HOURS', { number: '64' })] })];
+    await open();
+    expect(screen.getByText('64 hours')).toBeInTheDocument();
+    expect(screen.queryByText('Days or hours are typed for this month')).not.toBeInTheDocument();
+  });
+
   it('has fields only for days before attendance began', async () => {
     signIn('OWNER', ['payroll:manage']);
     people = [person('1', 'Asha Rao', { takes: ['UNPAID_DAYS', 'HOURS'], closed: { ...closed, untimedDays: 8 }, inputs: [input('a', 'FREE_DAYS', { number: '1' })] })];

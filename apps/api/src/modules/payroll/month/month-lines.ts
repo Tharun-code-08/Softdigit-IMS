@@ -32,8 +32,8 @@ type Piece = { from: string; to: string; amount: string };
 /**
  * Behind the pay of a month whose days come from attendance. `divisor`: so many days the pay of the month is divided by. `cutMinutes`: not
  * worked and not paid. `isCapped`: less was cut than day by day, because no more may be cut than the time that was missed. `isAbsent`:
- * absent on every working day, so nothing is paid. `oneDayPay`, `cutsLate`: the settings that counted, by which the month is worked out
- * again later, whatever they are then. `esiPays`: ESI paid the maternity leave in it.
+ * absent on every working day, so only what was worked is paid. `oneDayPay`, `cutsLate`: the settings that counted, by which the month is
+ * worked out again later, whatever they are then. `esiPays`: ESI paid the maternity leave in it.
  */
 export type ClosedMonth = { divisor: number; cutMinutes: number; isCapped: boolean; isAbsent: boolean; oneDayPay: RuleValues['ONE_DAY_PAY']; cutsLate: boolean; esiPays?: true };
 type Days = { from: string; to: string };

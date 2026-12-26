@@ -13,7 +13,7 @@ const isNone = (number: string) => Number(number) === 0;
 /** The days come from the closed month, so the pay is cut by the minutes that were not worked. */
 function closedMonthText(paid: string, { divisor, cutMinutes, isCapped, isAbsent }: ClosedMonth, { monthDays, reduced }: Extract<LineDetail, { of: 'MONTH' }>): string {
   const counted = divisor === monthDays ? paid : `${paid}, divided by ${divisor} days without the weekly days off`;
-  if (isAbsent) return `${counted}. Absent on every working day, so nothing is paid`;
+  if (isAbsent) return `${counted}. Absent on every working day, so only the time that was worked is paid`;
   if (!cutMinutes) return counted;
   if (!reduced) return `${counted}, not reduced for ${lengthText(cutMinutes)} that are not paid`;
   return `${counted}, less ${lengthText(cutMinutes)} that are not paid${isCapped ? '. Not more was cut than the share of these in the working time' : ''}`;

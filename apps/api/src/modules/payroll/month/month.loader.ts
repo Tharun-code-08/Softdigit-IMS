@@ -54,21 +54,24 @@ const maternityOf = (facts: { maternityPaidBy: string | null; maternitySaidOn: D
 const weekBefore = (start: Date) => new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), -5));
 
 /**
- * The closed days from a month to a later one, and of the last week before them: a day off in that week can still be paid. All with what HR
- * changed since the month was paid. A month that is paid is worked out again with them, and one that this person was not paid for yet is
- * paid by them, so that the same day is never put right twice. `paidAhead`: by the payslips of `otherRun`.
+ * The closed days from a month to a later one, and of the last week before them: a day off in that week can still be paid. The whole month
+ * before is read only when a number was typed for it (`isTypedBefore`), because these have no date. All with what HR changed since the month
+ * was paid. A month that is paid is worked out again with them, and one that this person was not paid for yet is paid by them, so that the
+ * same day is never put right twice. `paidAhead`: by the payslips of `otherRun`.
  */
-async function loadClosed(db: Tx, companyId: string, employeeIds: string[], from: Date, to: Date, otherRun: Prisma.PayrollRunWhereInput) {
-  const months: Date[] = [];
-  for (let month = monthsLater(from, -1); month <= to; month = monthsLater(month, 1)) months.push(month);
-  const days = await loadPayDaysOf(db, companyId, employeeIds, [weekBefore(from), monthOf(to).end], 'NOW');
+async function loadClosed(db: Tx, companyId: string, employeeIds: string[], { from, to, isTypedBefore }: { from: Date; to: Date; isTypedBefore: boolean }, otherRun: Prisma.PayrollRunWhereInput) {
+  const theirs = { companyId, employeeId: { in: employeeIds } };
+  const before = monthsLater(from, -1);
+  const days = await loadPayDaysOf(db, companyId, employeeIds, [isTypedBefore ? before : weekBefore(from), monthOf(to).end], 'NOW');
+  const usual = await db.hrUsualShift.findMany({ where: theirs, select: { employeeId: true, validFrom: true, weeklyOffs: true } });
   const lines = await db.payslipLine.findMany({
-    where: { detail: { path: ['paidAhead'], not: Prisma.AnyNull }, payslip: { companyId, employeeId: { in: employeeIds }, holdsMonth: { in: months }, run: otherRun } },
+    where: { detail: { path: ['paidAhead'], not: Prisma.AnyNull }, payslip: { ...theirs, holdsMonth: { gte: before, lte: to }, run: otherRun } },
     select: { detail: true, payslip: { select: { employeeId: true } } },
   });
-  const linesOf = groupBy(lines, ({ payslip }) => payslip.employeeId);
+  const [linesOf, usualOf] = [groupBy(lines, ({ payslip }) => payslip.employeeId), groupBy(usual, ({ employeeId }) => employeeId)];
   return {
     daysOf: (id: string) => days.get(id) ?? [],
+    usualOf: (id: string) => usualOf.get(id) ?? [],
     // Every line per hour says it.
     paidAheadOf: (id: string) => [...new Set((linesOf.get(id) ?? []).flatMap(({ detail }) => (detail as { paidAhead?: string[] } | null)?.paidAhead ?? []))],
   };
@@ -113,8 +116,8 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
     }),
     db.salaryComponent.findMany({ where: { companyId }, select: { id: true, code: true, name: true, type: true, kind: true, wageGroup: true, percentOfId: true, reducedForUnpaid: true, countsForPt: true, taxable: true, isActive: true } }),
     db.hrPayInput.findMany({
-      // PF of an earlier month can be typed for another month that is not paid yet either.
-      where: { ...ofPerson, runId: null, takenOutAt: null, OR: [{ month: { gte: from, lte: start } }, { kind: 'PF_MISSED', month: { gte: back, lte: start } }] },
+      // PF of an earlier month can be typed for another month that is not paid yet either. The numbers of the month before count for a week that ends in the first one.
+      where: { ...ofPerson, runId: null, takenOutAt: null, OR: [{ month: { gte: from, lte: start } }, { kind: 'PF_MISSED', month: { gte: back, lte: start } }, { kind: { in: ['UNPAID_DAYS', 'HOURS'] }, month: monthsLater(from, -1) }] },
       select: { employeeId: true, id: true, month: true, kind: true, componentId: true, amount: true, number: true, missedMonth: true, paidBy: true, consent: true, reason: true, enteredAt: true },
     }),
     db.hrJobLine.findMany({ where: ofPerson, select: { employeeId: true, validFrom: true, legalGroup: true, employmentType: true, apprentice: true } }),
@@ -191,7 +194,8 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
   // A payslip that was made from closed days needs them again, whatever the settings are now.
   const madeFromClosed = new Set(payslips.filter((slip) => slip.holdsMonth && isFromClosed(slip)).map(({ holdsMonth }) => holdsMonth!.getTime()));
   const firstClosed = [...days].find(([time, { attendance }]) => attendance || madeFromClosed.has(time))?.[0];
-  const closed = firstClosed === undefined ? null : await loadClosed(db, companyId, employees.map(({ id }) => id), new Date(firstClosed), start, otherRun);
+  const isTypedBefore = inputs.some((input) => input.month.getTime() === monthsLater(new Date(firstClosed ?? start), -1).getTime());
+  const closed = firstClosed === undefined ? null : await loadClosed(db, companyId, employees.map(({ id }) => id), { from: new Date(firstClosed), to: start, isTypedBefore }, otherRun);
   const [daysFrom, { attendance }] = [ruleOn(rules, 'DAYS_FROM', start), days.get(start.getTime())!];
   return {
     rules: daysFrom && (attendance ? { DAYS_FROM: 'ATTENDANCE', ONE_DAY_PAY: attendance.oneDayPay, CUT_LATE: attendance.cutsLate } : { DAYS_FROM: 'TYPED' }), days,
@@ -233,7 +237,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
         addedIn: person.joiningDate ? null : monthsLater(dayOf(createdAt), 0),
         away: awayDays(lastDaysOf(id).map(({ day, takenBackAt }) => ({ day, backOn: dayOf(takenBackAt!) })), marksOf(id).flatMap(({ changes, createdAt: at }) => markBack(changes as HrChange[], dayOf(at)))),
         ...taxes.of({ id, shopId }, isTheirs), isFree: !!factsOf(id)[0]?.ptFreeReason,
-        ...(closed && { closedDays: closed.daysOf(id), paidAhead: closed.paidAheadOf(id), maternity: maternityOf(factsOf(id)[0]) }),
+        ...(closed && { closedDays: closed.daysOf(id), paidAhead: closed.paidAheadOf(id), usual: closed.usualOf(id), typedBefore: typed.filter((input) => input.month.getTime() === monthsLater(start, -1).getTime()), maternity: maternityOf(factsOf(id)[0]) }),
       };
     }),
   };
