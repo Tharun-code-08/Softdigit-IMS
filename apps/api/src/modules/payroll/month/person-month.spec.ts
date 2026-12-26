@@ -10,6 +10,7 @@ import {
   amountOf, CHENNAI, COMPANY, december, esiFrom, IN_BOTH, january, jobFrom, MADURAI, missedOf, november, numberOf, PARTS, personWith, pfFrom, REGISTERED, shopIn, shopsIn,
 } from './month.testing';
 import { type MonthLine, NO_MARKS } from './month-lines';
+import { shownNotes } from './month-notes';
 import { type MonthPerson, missingPf, type PersonMonth, personMonth, periodsWithoutExtras, worksOf } from './person-month';
 import { NO_TAXES } from './statutory';
 import { numbersFor } from './typed-inputs';
@@ -513,6 +514,11 @@ describe('professional tax and the welfare fund', () => {
     expect(month.lines.find(({ kind }) => kind === 'PROFESSIONAL_TAX')!.detail).toEqual({
       of: 'PROFESSIONAL_TAX', halfYear: '2026-10-01', place: { id: 'Madurai', name: 'Madurai' }, income: null, amount: null, taken: null, chosen: false, law: { PT_TOWN: '2018-04-01', PT_LIMIT: '1900-01-01' },
     });
+    // While the own run is a draft only the Owner reads of it.
+    const back = payslip(taxed([basic()], [], { finishedTax: [{ ...owners, isDraft: true }] }), february, JANUARY);
+    const text = 'Your own run that takes the professional tax for October 2026 to March 2027 is a draft. This run takes none of it by itself. Finish yours, or calculate it again.';
+    expect(back.notes).toEqual([{ code: 'PT_WITH_OWNER', text, link: SALARY, onlyHr: true, onlyOwner: true }]);
+    expect([shownNotes(back.notes, true, true), shownNotes(back.notes, true, false), shownNotes(back.notes, false, false)]).toEqual([[{ code: 'PT_WITH_OWNER', text, link: SALARY }], [], []]);
     // Too little pay: HR is not told to move a tax that only the Owner moves.
     const small = payslip(taxed([entry('basic', 15_500, start)], [numberOf('UNPAID_DAYS', 27)], { finishedTax: [owners], choices: [{ ...chosen, amount: 1_250 }], pfCovers: [pfFrom('2026-10', 'OUT')], esiCovers: [esiFrom('2026-10', 'OUT')] }), february, JANUARY);
     expect(small.notes.find(({ code }) => code === 'NEGATIVE_NET')).toEqual({ code: 'NEGATIVE_NET', text: '₹6.43 more is taken than there is pay. Change what is typed for this month.', link: '/hr/payroll/runs/2027-02?part=Inputs&open=asha', onlyHr: false });

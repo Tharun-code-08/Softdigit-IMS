@@ -19,15 +19,17 @@ export type TaxPlace = Named & { kind: HrLocalBodyKind; rates: (FromDay & { amou
 export type TaxShop = Named & { state: string | null; place: TaxPlace | null };
 /**
  * The finished payslips of a month, added up. `ptIncome`, `taxablePay`: the earnings with that mark. `taxBefore`: for the half-year
- * before. `ofOwner`: a run of the Owner's holds the month, and HR pays the person now. What it took is taken, and its pay counts only
- * for a half-year that is settled.
+ * before. `ofOwner`: a run of the Owner's has the payslip, and HR pays the person now. What it took is taken, and its pay counts only
+ * for a half-year that is settled. `isDraft`: only of the Owner's, and then the month can have a finished payslip beside it.
  */
-export type FinishedTax = { month: Date; ptIncome: Prisma.Decimal; taxablePay: Prisma.Decimal; tax: Prisma.Decimal; taxBefore: Prisma.Decimal; ofOwner?: boolean };
-/** `byOwner`: the Owner made it. */
+export type FinishedTax = { month: Date; ptIncome: Prisma.Decimal; taxablePay: Prisma.Decimal; tax: Prisma.Decimal; taxBefore: Prisma.Decimal; ofOwner?: boolean; isDraft?: boolean };
+/** `byOwner`: the Owner made it while the pay was hidden, or for a half-year that was settled. */
 export type TaxChoice = Pick<HrPtChoice, 'halfYear' | 'amount' | 'proposed' | 'notBefore'> & { byOwner?: boolean };
 export type TaxPerson = Named & Employment & Pick<RosterPerson, 'homeShops'> & {
   /** Free from professional tax. */
   isFree: boolean;
+  /** The Owner pays the person now, so nothing is settled for anybody. */
+  withOwner?: boolean;
   /** The first of the month from which on the payroll does not pay this person. */
   notPaidFrom: Date | null;
   choices: TaxChoice[];
@@ -47,11 +49,13 @@ export type HalfYearTax = {
   amount: number | null;
   /** What the server proposes, and HR has to confirm. */
   proposal: number | null;
-  /** Whether somebody has picked the amount. */
+  /** Whether somebody has picked the amount. Of a settled half-year only what the Owner picked. */
   chosen: boolean;
   taken: Prisma.Decimal | null;
   /** As in isSettled. Then the numbers here are for the Owner alone. */
   settled: boolean;
+  /** Whether a run takes what is left by itself. */
+  isDue: boolean;
   open: OpenTax | null;
   /** What would tell the income: the opening totals, or the payslip of this month, which can be in a run of the Owner's. Null: nothing, or nothing is missing. */
   missing: 'TOTALS' | Date | null;
@@ -85,16 +89,33 @@ function taxFor({ month, tax, taxBefore }: FinishedTax, halfYear: Date): Prisma.
   const isIn = (start: Date) => month >= start && month < monthsLater(start, HALF_YEAR);
   return isIn(halfYear) ? tax : isIn(monthsLater(halfYear, HALF_YEAR)) ? taxBefore : ZERO;
 }
+/** The payslips of the Owner's runs that took something of a half-year, once HR pays the person. */
+const ownersFor = ({ finishedTax }: Pick<TaxPerson, 'finishedTax'>, halfYear: Date) => finishedTax.filter((one) => one.ofOwner && taxFor(one, halfYear).gt(0));
+/** How much that is together. */
+export const takenByOwner = (person: Pick<TaxPerson, 'finishedTax'>, halfYear: Date): Prisma.Decimal => addUp(ownersFor(person, halfYear).map((one) => taxFor(one, halfYear)));
+const isTakenByOwner = (person: Pick<TaxPerson, 'finishedTax'>, halfYear: Date) => ownersFor(person, halfYear).length > 0;
 /**
- * Whether a run of the Owner's took something of a half-year, and HR pays the person now. Then the run of HR neither asks for a
- * decision nor takes a rest by itself, also when the amount rises later: only a choice of the Owner's takes one.
+ * Whether a half-year is in the hands of the Owner although HR pays the person now: a run of the Owner's, in whatever state, took
+ * something of it, or there is a choice of the Owner's. Then the run of HR neither asks for a decision nor takes a rest by itself, also
+ * when the amount rises later: only a choice of the Owner's takes one.
  */
-export const isSettled = ({ finishedTax }: Pick<TaxPerson, 'finishedTax'>, halfYear: Date): boolean => finishedTax.some((one) => one.ofOwner && taxFor(one, halfYear).gt(0));
+export const isSettled = (person: Pick<TaxPerson, 'finishedTax' | 'choices' | 'withOwner'>, halfYear: Date): boolean =>
+  !person.withOwner && (isTakenByOwner(person, halfYear) || person.choices.some((one) => one.byOwner && isSame(one.halfYear, halfYear)));
+/** Whether a month lies before the first one in which a run of the Owner's took something of a half-year. */
+const isBeforeOwner = (person: TaxPerson, halfYear: Date, month: Date): boolean => {
+  const theirs = ownersFor(person, halfYear);
+  return theirs.length > 0 && theirs.every((one) => month < one.month);
+};
+/** The payslip that says what a month brought: a finished one before a draft. */
+export const payslipOf = ({ finishedTax }: Pick<TaxPerson, 'finishedTax'>, month: Date): FinishedTax | undefined => {
+  const ofMonth = finishedTax.filter((one) => isSame(one.month, month));
+  return ofMonth.find(({ isDraft }) => !isDraft) ?? ofMonth[0];
+};
 
 type LastYearPay = { pay: Prisma.Decimal } | { unfinished: Date } | { withOwner: Date } | { untold: true } | null;
 /**
  * What somebody was paid in the tax year before that of a half-year, or the month whose payslip is not finished. `withOwner`: the month
- * that a run of the Owner's holds, unless the half-year is settled. `untold`: the opening totals can say it. Null: nothing here can.
+ * that a run of the Owner's has, unless the half-year is settled. `untold`: the opening totals can say it. Null: nothing here can.
  */
 function lastYearPay(person: TaxPerson, { firstMonth }: TaxCompany, halfYear: Date): LastYearPay {
   const thisYear = taxYearStart(halfYear);
@@ -113,7 +134,7 @@ function lastYearPay(person: TaxPerson, { firstMonth }: TaxCompany, halfYear: Da
   }
   for (let month = firstMonth > lastYear ? firstMonth : lastYear; month < thisYear; month = monthsLater(month, 1)) {
     if (!isPaidIn(person, monthOf(month))) continue;
-    const finished = person.finishedTax.find((one) => isSame(one.month, month));
+    const finished = payslipOf(person, month);
     if (!finished) return { unfinished: month };
     if (finished.ofOwner && !isSettled(person, halfYear)) return { withOwner: month };
     pay = pay.plus(finished.ptIncome);
@@ -169,20 +190,24 @@ export function halfYearTax(person: TaxPerson, company: TaxCompany, halfYear: Da
   const shop = shopOf(person, company, works.first);
   const place = shop?.place ?? null;
   const settled = isSettled(person, halfYear);
-  const taken = takenFor(person, company, halfYear) ?? (settled ? takenOnPayslips(person, halfYear) : null);
+  const said = takenFor(person, company, halfYear);
+  const taken = said ?? (settled ? takenOnPayslips(person, halfYear) : null);
   const wrong = wrongPlace(shop, halfYear);
-  if (wrong !== null || !place) return { halfYear, place: settled ? null : place, income: null, amount: null, proposal: null, chosen: false, taken, settled, open: settled ? null : 'PLACE', missing: null, why: wrong ?? '' };
+  if (wrong !== null || !place) return { halfYear, place: settled ? null : place, income: null, amount: null, proposal: null, chosen: false, taken, settled, isDue: false, open: settled ? null : 'PLACE', missing: null, why: wrong ?? '' };
 
   const known = lastYearPay(person, company, halfYear);
   const income = halfOf(known);
   const joined = person.joiningDate && person.joiningDate > halfYear ? person.joiningDate : null;
   const byRule = income === null || joined ? null : bandAmount(income, ruleOf(company, place.kind, halfYear).upTo, versionOn(place.rates, halfYear)!.amounts);
   const proposal = isOnlyProposed(place) && !settled ? byRule : null;
-  // A choice that was made for another proposal does not count any more. Of a settled half-year that of the Owner always does, and no other.
-  const choice = person.choices.find((one) => isSame(one.halfYear, halfYear) && (settled ? one.byOwner : one.proposed === null || one.proposed === proposal));
+  // A choice that was made for another proposal does not count any more. Of a settled half-year it stays, because nobody else is asked again.
+  const choice = person.choices.find((one) => isSame(one.halfYear, halfYear) && (settled || one.proposed === null || one.proposed === proposal));
   const picked = choice?.amount ?? null;
   const amount = picked ?? (isOnlyProposed(place) ? null : byRule);
-  const isUnsaid = !!amount && taken === null;
+  const isUnsaid = !!amount && said === null;
+  const chosen = picked !== null && (!settled || !!choice?.byOwner);
+  // The Owner can have moved the tax without an amount: then the rule gives it, as long as no run of the Owner's took anything.
+  const isDue = !settled || (!isUnsaid && !!choice?.byOwner && (chosen || !isTakenByOwner(person, halfYear)));
   const undecided = joined ? 'JOINED_LATER' : byRule === null ? 'NO_INCOME' : 'CONFIRM';
 
   const missing = known && 'unfinished' in known ? known.unfinished : known && 'withOwner' in known ? known.withOwner : known && 'untold' in known ? 'TOTALS' as const : null;
@@ -191,7 +216,7 @@ export function halfYearTax(person: TaxPerson, company: TaxCompany, halfYear: Da
   const lastYearInWords = monthsInWords(lastYear, monthsLater(lastYear, 11));
   const why = (): string => {
     if (isUnsaid) return `Nobody has said what was taken for ${halfYearInWords(halfYear)} before ${monthInWords(company.firstMonth)}.`;
-    if (picked !== null && (settled || choice!.proposed === null)) return `${settled ? 'The Owner' : 'HR'} chose ${rupees(picked)}.${byRule !== null && byRule !== picked ? ` By last year's pay it is ${rupees(byRule)} now.` : ''}`;
+    if (picked !== null && (settled || choice!.proposed === null)) return `${settled && choice!.byOwner ? 'The Owner' : 'HR'} chose ${rupees(picked)}.${byRule !== null && byRule !== picked ? ` By last year's pay it is ${rupees(byRule)} now.` : ''}`;
     if (joined) return `Joined on ${inWords(joined)}. The tax is owed where somebody works on ${inWords(halfYear)}: say what this person pays here.`;
     if (known && 'withOwner' in known) return 'Worked out with months that the Owner has.';
     if (byRule === null) return missing instanceof Date ? `The pay of ${monthInWords(missing)} is not finished yet.` : `The pay of ${lastYearInWords} is not known.`;
@@ -200,19 +225,28 @@ export function halfYearTax(person: TaxPerson, company: TaxCompany, halfYear: Da
     if (picked === null) return `${rule} by the rule of the towns. ${place.name} describes the income in another way, so somebody has to look at it.`;
     return `${rule} by the rule of the towns.${picked === byRule ? '' : ` HR chose ${rupees(picked)}.`}`;
   };
-  return { halfYear, place, income, amount, proposal, chosen: picked !== null, taken, settled, open: settled ? null : amount === null ? undecided : isUnsaid ? 'NOT_SAID' : null, missing, why: why() };
+  return { halfYear, place, income, amount, proposal, chosen, taken, settled, isDue, open: settled ? null : amount === null ? undecided : isUnsaid ? 'NOT_SAID' : null, missing, why: why() };
 }
 
 /** `untold`: others would learn from the numbers behind the amount what a run of the Owner's took. */
 export type TaxTake = { tax: HalfYearTax; amount: Prisma.Decimal; untold: boolean };
 /** `notTaken`: what is above the most for a tax year, and that most. `moved`: what HR has moved past the last pay. */
-export type MonthTax = { takes: TaxTake[]; notTaken: (Omit<TaxTake, 'untold'> & { yearly: number })[]; moved: (Omit<TaxTake, 'untold'> & { to: Date })[] };
+export type MonthTax = { takes: TaxTake[]; notTaken: (Omit<TaxTake, 'untold'> & { yearly: number })[]; moved: (Omit<TaxTake, 'untold'> & { to: Date })[]; forOwner: ForOwner[] };
+/**
+ * What only the Owner is told about a settled half-year. DRAFT: the own run that took something is one again. CHOICE: no own run took
+ * anything, and only the choice is left. EARLIER: this month takes `amount`, and an own run of a later month took a part. MOVED: this is
+ * the last pay, and the Owner has moved `amount` past it.
+ */
+export type ForOwner = { tax: HalfYearTax } & ({ about: 'DRAFT' | 'CHOICE' } | { about: 'EARLIER'; amount: Prisma.Decimal; byOwner: Prisma.Decimal } | { about: 'MOVED'; amount: Prisma.Decimal; to: Date });
 
 const isLastPay = ({ exitDate }: TaxPerson, month: PayMonth): boolean => !!exitDate && exitDate <= month.end;
 const choiceFor = ({ choices }: TaxPerson, halfYear: Date) => choices.find((one) => isSame(one.halfYear, halfYear));
 
-function hasOwnersRest(person: TaxPerson, company: TaxCompany, halfYear: Date): boolean {
-  const tax = isSettled(person, halfYear) ? halfYearTax(person, company, halfYear) : null;
+/** Whether a settled half-year is not over: the Owner has chosen a rest, or has to look at it because no finished run of the Owner's took anything. */
+function staysWithOwner(person: TaxPerson, company: TaxCompany, halfYear: Date): boolean {
+  if (!isSettled(person, halfYear)) return false;
+  if (ownersFor(person, halfYear).every(({ isDraft }) => isDraft)) return true;
+  const tax = halfYearTax(person, company, halfYear);
   return !!tax && amountDue(tax).gt(0);
 }
 
@@ -221,8 +255,10 @@ function lookedAt(person: TaxPerson, company: TaxCompany, month: PayMonth): Date
   const current = halfYearStart(month.start);
   const before = monthsLater(current, -HALF_YEAR);
   const to = choiceFor(person, before)?.notBefore;
-  // One that ended before the first month is no business of this payroll. Of the others: when nothing was taken for it, HR has moved the rest here, or the Owner has chosen one.
-  const isLeft = company.firstMonth < current && ((!!to && to >= current) || !takenFor(person, company, before)?.gt(0) || hasOwnersRest(person, company, before));
+  // What a run of the Owner's took in a later month was not taken yet.
+  const then = isBeforeOwner(person, before, month.start) ? { ...person, finishedTax: person.finishedTax.filter(({ ofOwner }) => !ofOwner) } : person;
+  // One that ended before the first month is no business of this payroll. Of the others: when nothing was taken for it, HR has moved the rest here, or it stays with the Owner.
+  const isLeft = company.firstMonth < current && ((!!to && to >= current) || !takenFor(then, company, before)?.gt(0) || staysWithOwner(person, company, before));
   return [...(isLeft ? [before] : []), ...(month.start >= cutOf(person, company, current) || isLastPay(person, month) ? [current] : [])];
 }
 const looksAt = (person: TaxPerson, company: TaxCompany, month: Date, halfYear: Date) => lookedAt(person, company, monthOf(month)).some((one) => isSame(one, halfYear));
@@ -233,24 +269,37 @@ const looksAt = (person: TaxPerson, company: TaxCompany, month: Date, halfYear: 
  */
 export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMonth): { open: HalfYearTax } | MonthTax {
   // A finished payslip of this month itself has not taken anything from what this month takes.
-  const person = { ...someone, finishedTax: someone.finishedTax.filter((one) => !isSame(one.month, month.start)) };
+  const person = { ...someone, finishedTax: someone.finishedTax.filter((one) => one.ofOwner || !isSame(one.month, month.start)) };
   const isLast = isLastPay(person, month);
-  const result: MonthTax = { takes: [], notTaken: [], moved: [] };
+  const result: MonthTax = { takes: [], notTaken: [], moved: [], forOwner: [] };
   for (const halfYear of lookedAt(person, company, month)) {
     const tax = halfYearTax(person, company, halfYear);
     if (!tax) continue;
-    const to = choiceFor(person, halfYear)?.notBefore;
+    // What HR's run of an earlier month took itself stays in it, whatever the Owner has chosen for the rest.
+    const isEarlier = tax.settled && isBeforeOwner(person, halfYear, month.start);
+    const to = isEarlier ? null : choiceFor(person, halfYear)?.notBefore;
     // With the last pay there is no later one that could ask.
     if (to && to > month.start && !(isLast && tax.open)) {
-      if (isLast && !tax.settled && amountDue(tax).gt(0)) result.moved.push({ tax, amount: amountDue(tax), to });
+      const [amount, isLost] = [amountDue(tax), isLast && amountDue(tax).gt(0)];
+      if (isLost && tax.settled) result.forOwner.push({ tax, about: 'MOVED', amount, to });
+      else if (isLost) result.moved.push({ tax, amount, to });
       continue;
     }
     if (tax.open) return { open: tax };
-    const asked = amountDue(tax);
+    // Without an amount what this run took would be gone, so it waits. The numbers are for the Owner alone.
+    if (isEarlier && tax.amount === null) return { open: { ...tax, open: tax.place ? 'NO_INCOME' : 'PLACE', income: null, taken: null, missing: null, why: tax.place ? 'Ask the Owner.' : tax.why } };
+    const asked = isEarlier ? restOf(tax) : amountDue(tax);
     const { room, yearly, withOwner } = roomOf(person, company, halfYear, result.takes);
     const amount = Prisma.Decimal.min(asked, room);
     const untold = tax.settled || (withOwner && asked.gt(room));
     if (amount.gt(0)) result.takes.push({ tax, amount, untold });
+    if (isEarlier) result.forOwner.push({ tax, about: 'EARLIER', amount, byOwner: takenByOwner(person, halfYear) });
+    else if (tax.settled) {
+      const theirs = ownersFor(person, halfYear);
+      if (theirs.length && theirs.every(({ isDraft }) => isDraft)) result.forOwner.push({ tax, about: 'DRAFT' });
+      // Nothing is left to do once it was taken as chosen, or 0 was.
+      else if (!theirs.length && (!tax.isDue || tax.amount === null || asked.gt(0))) result.forOwner.push({ tax, about: 'CHOICE' });
+    }
     // Said once, and not again in every month after it.
     if (asked.gt(amount) && !untold && (amount.gt(0) || isSame(month.start, cutOf(person, company, halfYear)))) result.notTaken.push({ tax, amount: asked.minus(amount), yearly });
   }
@@ -260,7 +309,7 @@ export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMo
 /** What the amount is above what was taken. */
 export const restOf = ({ amount, taken }: HalfYearTax): Prisma.Decimal => Prisma.Decimal.max(0, new Prisma.Decimal(amount ?? 0).minus(taken ?? 0));
 /** What is still to be taken. */
-export const amountDue = (tax: HalfYearTax): Prisma.Decimal => (tax.settled && !tax.chosen ? ZERO : restOf(tax));
+export const amountDue = (tax: HalfYearTax): Prisma.Decimal => (tax.isDue ? restOf(tax) : ZERO);
 
 /** How much the law still allows for the tax year of a half-year. What nobody has said beside the payslips counts as 0. `withOwner`: a run of the Owner's took some of it. */
 function roomOf(person: TaxPerson, company: TaxCompany, halfYear: Date, takes: readonly TaxTake[]): { room: Prisma.Decimal; yearly: number; withOwner: boolean } {
@@ -269,7 +318,7 @@ function roomOf(person: TaxPerson, company: TaxCompany, halfYear: Date, takes: r
   const halves = [start, monthsLater(start, HALF_YEAR)];
   const taken = halves.map((half) => takenFor(person, company, half) ?? takenOnPayslips(person, half));
   const now = takes.filter(({ tax }) => isSame(taxYearStart(tax.halfYear), start)).map(({ amount }) => amount);
-  return { room: Prisma.Decimal.max(0, new Prisma.Decimal(yearly).minus(addUp([...taken, ...now]))), yearly, withOwner: halves.some((half) => isSettled(person, half)) };
+  return { room: Prisma.Decimal.max(0, new Prisma.Decimal(yearly).minus(addUp([...taken, ...now]))), yearly, withOwner: halves.some((half) => isTakenByOwner(person, half)) };
 }
 /** Whether the most for the tax year keeps something of a half-year back, and a run of the Owner's took some of that most. */
 export function isCutByOwner(person: TaxPerson, company: TaxCompany, tax: HalfYearTax): boolean {
@@ -285,7 +334,7 @@ function monthsFrom(from: Date, to: Date): Date[] {
 /** The last month that looks at a half-year: the end of the next one. */
 const lastLook = (halfYear: Date): Date => monthsLater(halfYear, 2 * HALF_YEAR - 1);
 /** Whether a month still brings the person a payslip. A finished one asks nothing and takes nothing any more. */
-const isAhead = (person: TaxPerson, month: Date): boolean => isPaidIn(person, monthOf(month)) && !person.finishedTax.some((one) => isSame(one.month, month));
+const isAhead = (person: TaxPerson, month: Date): boolean => isPaidIn(person, monthOf(month)) && !person.finishedTax.some((one) => !one.isDraft && isSame(one.month, month));
 
 /** The first half-year that a month of the span has to wait for. `from`, `to`: the first days of months. */
 export function openTax(person: TaxPerson, company: TaxCompany, from: Date, to: Date): HalfYearTax | null {

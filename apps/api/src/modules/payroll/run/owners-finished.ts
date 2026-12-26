@@ -60,8 +60,8 @@ export async function keepPlaces(tx: Tx, companyId: string, employeeId: string):
 }
 
 /**
- * What the Owner reads before an own run is sent for review or back to draft. A run of HR's counts with what the finished runs took, so
- * one in review that holds the same people can be out of date by this step. Null: there is none.
+ * What the Owner reads before an own run is sent for review or back to draft. A run of HR's counts with what this one took, so one in
+ * review that holds the same people can be out of date once this one changes. Null: there is none.
  */
 export async function warningBeforeStep(db: Pick<Tx, 'payrollRun'>, { id: runId, companyId }: Pick<RunOf, 'id' | 'companyId'>): Promise<string | null> {
   const takes = { runId, OR: [{ statutory: { some: { OR: [{ professionalTax: { gt: 0 } }, { professionalTaxBefore: { gt: 0 } }] } } }, { lines: { some: FOR_EARLIER_MONTHS } }] } satisfies Prisma.PayslipWhereInput;
@@ -70,7 +70,7 @@ export async function warningBeforeStep(db: Pick<Tx, 'payrollRun'>, { id: runId,
     orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }], select: { periodYear: true, periodMonth: true },
   });
   if (!inReview.length) return null;
-  return `The payroll of ${inReview.map((run) => monthInWords(monthOfRun(run).start)).join(' and ')} is in review and counts with what this run takes. It can be out of date after this step.`;
+  return `The payroll of ${inReview.map((run) => monthInWords(monthOfRun(run).start)).join(' and ')} is in review and counts with what this run takes. It can be out of date when this run changes.`;
 }
 
 /** Before a run of HR's goes back to draft, which gives up whoever was hidden since. */

@@ -5,7 +5,7 @@ import { halfYearStart, monthsLater, monthText } from '../pay-months';
 import { later } from './covers';
 import { money } from './pay-view';
 import {
-  aheadFor, amountDue, dueWith, type HalfYearTax, halfYearTax, isCutByOwner, isEverLookedAt, isSettled, isStillLookedAt, laterMonths, moveThatStays, openTax, type OpenTax, restOf, takenNext, type TaxCompany, type TaxPerson,
+  aheadFor, amountDue, dueWith, type HalfYearTax, halfYearTax, isCutByOwner, isEverLookedAt, isSettled, isStillLookedAt, laterMonths, moveThatStays, openTax, type OpenTax, restOf, takenByOwner, takenNext, type TaxCompany, type TaxPerson,
 } from './professional-tax';
 import type { PersonTaxFacts } from './tax-facts';
 
@@ -56,8 +56,9 @@ export function keptMove(person: ViewedPerson, company: TaxCompany, halfYear: Da
 export type ShownHalfYear = {
   halfYear: string; dueWith: string | null; takenWith: string | null; place: string | null; income: number | null; amount: number | null; proposal: number | null; chosen: boolean; open: OpenTax | null; why: string; link: string | null; taken: string | null;
   laterMonths: string[]; notBefore: string | null; canTakeBack: boolean; outdated: number | null; reason: string | null; by: string | null; at: string | null; amounts: { upTo: number | null; amount: number }[];
-  /** Only for the Owner, who alone decides about it: a run of the Owner's took something of it. */
+  /** Only for the Owner, who alone decides about it: as in isSettled, with what the own runs took. */
   settled?: true;
+  ownTook?: string;
 };
 /** Who reads, and what only they can say. */
 export type TaxReader = { isOwner: boolean; nameOf: (id: string) => string; runOf: RunOfMonth };
@@ -75,6 +76,6 @@ export function shownHalfYear(person: ViewedPerson, company: TaxCompany, tax: Ha
     notBefore: choice?.notBefore ? monthText(choice.notBefore) : null, canTakeBack: !!choice && !(stays && stays.getTime() === choice.notBefore?.getTime()),
     outdated: choice && choice.amount !== amount ? choice.amount : null, reason: choice?.reason ?? null, by: choice ? nameOf(choice.enteredById) : null, at: choice?.enteredAt.toISOString() ?? null,
     amounts: (place && versionOn(place.rates, halfYear)?.amounts.map((one, band) => ({ upTo: upTo[band] ?? null, amount: one }))) ?? [],
-    ...(settled && { settled }),
+    ...(settled && { settled, ownTook: money(takenByOwner(person, halfYear)) }),
   };
 }

@@ -156,7 +156,7 @@ describe('the card of professional tax', () => {
 
   it('the Owner reads what an own run took, and that a rest is taken only for an amount they choose', async () => {
     signIn('OWNER', HR);
-    const settled = half({ settled: true, amount: 1_400, taken: '1250.00', takenWith: null, dueWith: '2027-02', laterMonths: ['2027-03'], amounts: [...BANDS.slice(0, 5), { upTo: null, amount: 1_400 }] });
+    const settled = half({ settled: true, ownTook: '1250.00', amount: 1_400, taken: '1250.00', takenWith: null, dueWith: '2027-02', laterMonths: ['2027-03'], amounts: [...BANDS.slice(0, 5), { upTo: null, amount: 1_400 }] });
     const shown = await show(settled);
     expect(shown.getByText('October 2026 to March 2027: ₹1,400')).toBeInTheDocument();
     expect(shown.getByText('Taken: ₹1,250. The rest of ₹150 is taken only when you choose the amount.')).toBeInTheDocument();
@@ -165,9 +165,14 @@ describe('the card of professional tax', () => {
     const dialog = await window_();
     expect(dialog.getByLabelText('Reason')).toHaveAccessibleDescription('Only the Owner can read it.');
     fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'The rest' } });
+    const tick = dialog.getByRole('checkbox', { name: 'HR and the Accountant can work out from the rest what your own run took.' });
+    press(dialog, 'Save');
+    expect(dialog.getByRole('alert')).toHaveTextContent('Set the tick first.');
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(tick);
     press(dialog, 'Save');
     await isClosed();
-    expect(sent()?.[1]).toEqual({ halfYear: '2026-10-01', amount: 1_400, notBefore: null, reason: 'The rest', version: 3 });
+    expect(sent()?.[1]).toEqual({ halfYear: '2026-10-01', amount: 1_400, notBefore: null, reason: 'The rest', confirmsRest: true, version: 3 });
     cleanup();
     expect((await show({ ...settled, chosen: true, takenWith: '2027-02', canTakeBack: true })).getByText('Taken: ₹1,250. It comes with the pay of February 2027.')).toBeInTheDocument();
     cleanup();

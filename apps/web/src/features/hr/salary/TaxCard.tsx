@@ -37,7 +37,7 @@ function titleOf({ halfYear, amount, proposal, settled }: HalfYearTax): string {
 /** Whether the tax still waits for the later month that HR chose. */
 const isMoved = ({ notBefore, laterMonths }: HalfYearTax) => notBefore !== null && laterMonths.includes(notBefore);
 
-/** Of a half-year of which the Owner's own run took something, while the Owner has not chosen an amount. */
+/** Of a half-year that only the Owner decides about, while no pay takes more of it by itself. */
 function settledText(amount: number | null, taken: string): string {
   const rest = amount === null ? null : amount - Number(taken);
   if (rest !== null && rest <= 0) return `Taken: ${rupees(taken)}.`;
@@ -47,7 +47,7 @@ function settledText(amount: number | null, taken: string): string {
 /** What was taken so far, and when the rest comes. The server says with which pay. */
 function takenText(of: HalfYearTax): string {
   const { amount, taken, takenWith, notBefore, settled, chosen } = of;
-  if (settled && !chosen && taken !== null) return settledText(amount, taken);
+  if (settled && !chosen && takenWith === null && taken !== null) return settledText(amount, taken);
   const moved = isMoved(of) ? `Moved to ${formatMonth(notBefore!)}.` : '';
   if (amount === null || taken === null) return moved;
   const rest = () => {
