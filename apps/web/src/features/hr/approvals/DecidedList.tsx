@@ -46,14 +46,14 @@ export function DecidedList({ asked, onOpen, onShowAll }: DecidedListProps) {
         {(lines) => (lines.length === 0 ? (
           asked.kind || asked.shopId
             ? <EmptyState icon="filter" title="Nothing of this was decided" body="Choose another kind or another shop, or show everything." action={<Button look="secondary" size="small" onClick={onShowAll}>Show everything</Button>} />
-            : <EmptyState icon="clock" title="Nothing decided yet" body={`What HR decides stands here for ${SHOWN_DAYS} days.`} />
+            : <EmptyState icon="clock" title="Nothing decided yet" body={`What is decided stands here for ${SHOWN_DAYS} days.`} />
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-3">
               <p className="hr-foot min-w-0 flex-1 text-hr-muted">Everything older is in the change history.</p>
               <ExportButton file={{ name: `approvals-decided-${today}`, from: addDays(today, -SHOWN_DAYS), to: today, shopId: asked.shopId, rows: () => fetchApprovals('DECIDED', asked), columns: EXPORT }} />
             </div>
-            <DataTable caption="What HR decided" columns={columns} rows={lines} rowKey={(line) => `${line.kind} ${line.id}`} onOpen={onOpen}>
+            <DataTable caption="What was decided" columns={columns} rows={lines} rowKey={(line) => `${line.kind} ${line.id}`} onOpen={onOpen}>
               <ListFoot list={list} text={`${lines.length} decided`} />
             </DataTable>
           </>

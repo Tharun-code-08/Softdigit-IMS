@@ -161,7 +161,7 @@ export function useLeaveMutation<Input, Result>(mutationFn: (input: Input) => Pr
   });
 }
 /** The first balance or leave closes two settings. Leave makes the result of a day, and new days can turn unpaid leave into paid leave. */
-const RELOADED = [...ALL, 'attendance', 'hr-history', 'hr-settings'];
+const RELOADED = [...ALL, 'hr-permission', 'attendance', 'hr-history', 'hr-settings'];
 
 /** `key`: made once for each type that is added, so sending it twice adds it once. */
 export const useAddLeaveType = () =>

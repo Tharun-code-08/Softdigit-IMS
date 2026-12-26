@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { EmployeeRef } from '@/hooks/use-employees';
 import { useLeaveAvailable, useLeaveTypes } from '@/hooks/use-leave';
-import { useRecordLeave, type LeavePart, type Recorded, type RecordedLine } from '@/hooks/use-leave-requests';
+import { useRecordLeave, type LeavePart, type RecordAs, type Recorded, type RecordedLine } from '@/hooks/use-leave-requests';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 import { PeopleField } from '../employees/PeopleField';
@@ -11,7 +11,7 @@ import { Banner, Button, LoadProblem, TextLink } from '../ui/basics';
 import { CancelButton, Modal } from '../ui/dialogs';
 import { SelectField, TextArea } from '../ui/fields';
 import { InView } from './InView';
-import { countText, REASON_HELP } from './leave-text';
+import { countText, deciderText, REASON_HELP, RECORD_AS } from './leave-text';
 import { mayBeHalf, PeriodFields, type Period } from './PeriodFields';
 
 /** The server's own limit for one save. */
@@ -27,7 +27,7 @@ type RecordLeaveProps = {
 };
 
 /**
- * Leave for one person or many. The server first says what it takes from each, and nothing is saved before that was on
+ * Leave for one person or many, which counts at once or goes to whoever decides about each of them. The server first says what it takes from each, and nothing is saved before that was on
  * screen. After a change of the form it is asked again.
  */
 export function RecordLeaveDialog({ people: start = [], day, part = 'WHOLE', onClose }: RecordLeaveProps) {
@@ -42,6 +42,7 @@ export function RecordLeaveDialog({ people: start = [], day, part = 'WHOLE', onC
     const first = day ?? (leaveFrom && leaveFrom > today ? leaveFrom : today);
     return { from: first, to: first, part };
   });
+  const [as, setAs] = useState<RecordAs>('RECORDED');
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState(NO_PROBLEM);
   const [preview, setPreview] = useState<{ of: string; answer: Recorded } | null>(null);
@@ -50,11 +51,17 @@ export function RecordLeaveDialog({ people: start = [], day, part = 'WHOLE', onC
   const offered = (types.data ?? []).filter(({ archived }) => !archived);
   const type = offered.find(({ id }) => id === typeId);
   const hasHalves = mayBeHalf(period, type);
-  const asked = { employeeIds: people.map(({ id }) => id), typeId, ...period, part: hasHalves ? period.part : 'WHOLE' as const };
+  const asked = { employeeIds: people.map(({ id }) => id), typeId, ...period, part: hasHalves ? period.part : 'WHOLE' as const, as };
   const shown = preview?.of === JSON.stringify(asked) ? preview.answer.results : null;
   const possible = shown?.filter(({ ok }) => ok).length ?? 0;
   const one = people.length <= 1;
-  const text = (line: RecordedLine) => line.count && countText(line.count, { type: type?.name ?? 'Left', from: period.from, yearStart });
+  const isSent = as === 'FILED';
+  const text = ({ count, decides }: RecordedLine) => {
+    if (!count) return null;
+    const takes = countText(count, { type: type?.name ?? 'Left', from: period.from, yearStart });
+    return isSent ? `${takes} ${decides ? `It goes to ${deciderText(decides)}.` : 'It counts at once.'}` : takes;
+  };
+  const verb = isSent ? { label: 'Send request', busy: 'Sending', done: 'Request sent', past: 'sent' } : { label: 'Record leave', busy: 'Recording', done: 'Leave recorded', past: 'recorded' };
 
   async function submit() {
     const saving = possible > 0;
@@ -74,7 +81,7 @@ export function RecordLeaveDialog({ people: start = [], day, part = 'WHOLE', onC
       // Of one person the window stays, with what stands in the way.
       if (!isAll && one) return setPreview({ of: JSON.stringify(asked), answer });
       if (!isAll) return setSaved(answer);
-      showActionSuccess({ message: one ? 'Leave recorded' : `Leave recorded for ${peopleText(answer.done)}` });
+      showActionSuccess({ message: one ? verb.done : `${verb.done} for ${peopleText(answer.done)}` });
       onClose();
     } catch (err: unknown) {
       setProblem(saveProblem(err, ['employeeIds', 'typeId', 'from', 'to', 'reason', ...(hasHalves ? ['part'] : [])]));
@@ -84,8 +91,8 @@ export function RecordLeaveDialog({ people: start = [], day, part = 'WHOLE', onC
   if (saved) {
     const left = saved.results.filter(({ ok }) => !ok);
     return (
-      <Modal title={saved.done > 0 ? `Recorded for ${saved.done} of ${peopleText(saved.results.length)}` : 'Nothing was recorded'} onClose={onClose} footer={<Button onClick={onClose}>Done</Button>}>
-        <Banner tone="warning" title={`Not recorded: ${peopleText(left.length)}`} />
+      <Modal title={saved.done > 0 ? `${isSent ? 'Sent' : 'Recorded'} for ${saved.done} of ${peopleText(saved.results.length)}` : `Nothing was ${verb.past}`} onClose={onClose} footer={<Button onClick={onClose}>Done</Button>}>
+        <Banner tone="warning" title={`Not ${verb.past}: ${peopleText(left.length)}`} />
         <Lines label="People without this leave" lines={left} textOf={text} onLeave={onClose} />
       </Modal>
     );
@@ -104,7 +111,7 @@ export function RecordLeaveDialog({ people: start = [], day, part = 'WHOLE', onC
       footer={(
         <>
           <CancelButton busy={busy} onClick={onClose} />
-          <Button type="submit" busy={busy && (possible > 0 ? 'Recording' : 'Working it out')}>{possible === 0 ? 'See what it takes' : one ? 'Record leave' : `Record leave for ${peopleText(possible)}`}</Button>
+          <Button type="submit" busy={busy && (possible > 0 ? verb.busy : 'Working it out')}>{possible === 0 ? 'See what it takes' : one ? verb.label : `${verb.label} for ${peopleText(possible)}`}</Button>
         </>
       )}
     >
@@ -114,6 +121,7 @@ export function RecordLeaveDialog({ people: start = [], day, part = 'WHOLE', onC
         ? <LoadProblem what="list of leave types" error={types.error} onRetry={() => void types.refetch()} />
         : <SelectField label="Leave type" placeholder="Choose one" value={typeId} onChange={setTypeId} options={offered.map(({ id, name }) => ({ value: id, label: name }))} error={errors.typeId} />}
       <PeriodFields period={period} hasHalves={hasHalves} errors={errors} onChange={(patch) => setPeriod((now) => ({ ...now, ...patch }))} />
+      <SelectField label="What happens with it" value={as} onChange={(next) => setAs(next as RecordAs)} options={RECORD_AS} />
       <TextArea label="Reason" helper={REASON_HELP} maxLength={500} value={reason} onChange={setReason} error={errors.reason} />
       {shown && (
         <InView>

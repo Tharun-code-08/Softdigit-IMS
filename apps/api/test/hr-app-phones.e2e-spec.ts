@@ -474,6 +474,7 @@ const SETTINGS: Record<string, string> = {
         phone: { state: 'APPROVED' },
         hrContact: null,
         parts: { attendance: false, leave: false, permission: false, payslips: false, team: false, messages: false },
+        approvals: null,
         notice: null,
       });
       expect(JSON.stringify(answer)).not.toMatch(/31313|somebody@upi|Colleague/);

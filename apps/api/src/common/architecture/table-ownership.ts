@@ -62,7 +62,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'HrCompanyRule', 'HrSettingVersion', 'HrLawValue',
     'HrPayroll', 'HrLocalBody', 'HrLocalBodyRate', 'HrPersonStatutory', 'HrPfCover', 'HrEsiCover', 'HrPayChange', 'HrOpeningTotals', 'HrPayInput', 'HrOwed', 'PayslipStatutory',
     'HrNotice', 'HrNoticeAnswer',
-    'HrLeaveType', 'HrLeaveTypeVersion', 'HrLeaveLine', 'HrLeaveImport', 'HrRequest', 'HrRequestStep', 'HrLeaveRequest', 'HrLeaveDay',
+    'HrLeaveType', 'HrLeaveTypeVersion', 'HrLeaveLine', 'HrLeaveImport', 'HrRequest', 'HrRequestStep', 'HrLeaveRequest', 'HrPermissionRequest', 'HrLeaveDay',
   ],
   accounting: [
     // Billing documents
@@ -175,7 +175,7 @@ export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
   inventory: [
     'modules/attendance', 'modules/barcodes', 'modules/contracts', 'modules/crm-groups', 'modules/customers', 'modules/damaged-stock',
     'modules/dashboard', 'modules/dispatch', 'modules/employee-import', 'modules/employees', 'modules/goods-issues', 'modules/goods-receipts',
-    'modules/hr-documents', 'modules/hr-job', 'modules/hr-leave', 'modules/hr-messages', 'modules/hr-notice', 'modules/hr-owner-alerts', 'modules/hr-settings', 'modules/hr-setup', 'modules/landed-cost', 'modules/material-requests', 'modules/party-book', 'modules/payroll', 'modules/pos',
+    'modules/hr-documents', 'modules/hr-job', 'modules/hr-leave', 'modules/hr-messages', 'modules/hr-notice', 'modules/hr-owner-alerts', 'modules/hr-permission', 'modules/hr-settings', 'modules/hr-setup', 'modules/landed-cost', 'modules/material-requests', 'modules/party-book', 'modules/payroll', 'modules/pos',
     'modules/pricing', 'modules/products', 'modules/purchase-orders', 'modules/quotation-portal', 'modules/quotations',
     'modules/returns', 'modules/rfqs', 'modules/sales-orders', 'modules/sales-quotations', 'modules/serials',
     'modules/stock', 'modules/stock-transfers', 'modules/stocktake', 'modules/storage-locations', 'modules/supplier-portal',
