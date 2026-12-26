@@ -138,24 +138,31 @@ export class DueFilesService {
     });
   }
 
-  /** What the file needs of people beside their PF: the number, the pay of the month and its unpaid days. */
+  /**
+   * What the file needs of people beside their PF: the number, the pay of the month and its unpaid days. The pay is everything that was
+   * ever paid for this month: a later run can bring arrears for it, and those are not pay of the month in which they come.
+   */
   private async peopleOf(companyId: string, { period }: Due, ids: string[], ownerOnly: boolean): Promise<(employeeId: string) => PfMember & Omit<PfMonthPerson, keyof PfAmounts>> {
-    const [employees, secrets, payslips] = await Promise.all([
+    const ofPeople = { companyId, employeeId: { in: ids }, run: { ...APPROVED, ...(ownerOnly ? {} : { ownerOnly: false }) } };
+    const [employees, secrets, payslips, arrears] = await Promise.all([
       this.prisma.employee.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, name: true, joiningDate: true, exitDate: true } }),
       this.prisma.employeeSecret.findMany({ where: { companyId, employeeId: { in: ids }, kind: 'UAN' } }),
       this.prisma.payslip.findMany({
-        where: { companyId, employeeId: { in: ids }, forYear: period.getUTCFullYear(), forMonth: period.getUTCMonth() + 1, run: { ...APPROVED, ...(ownerOnly ? {} : { ownerOnly: false }) } },
-        select: { employeeId: true, gross: true, lines: { where: { source: 'PAY' }, select: { detail: true } } },
+        where: { ...ofPeople, forYear: period.getUTCFullYear(), forMonth: period.getUTCMonth() + 1 },
+        select: { employeeId: true, lines: { where: { type: 'EARNING', source: { not: 'ARREARS' } }, select: { source: true, amount: true, detail: true } } },
       }),
+      this.prisma.payslipLine.findMany({ where: { type: 'EARNING', source: 'ARREARS', month: period, payslip: ofPeople }, select: { amount: true, payslip: { select: { employeeId: true } } } }),
     ]);
     const [personOf, uanOf, slipsOf] = [new Map(employees.map((person) => [person.id, person])), new Map(secrets.map((secret) => [secret.employeeId, openEmployeeSecret(secret)])), groupBy(payslips, ({ employeeId }) => employeeId)];
+    const arrearsOf = groupBy(arrears, ({ payslip }) => payslip.employeeId);
     return (employeeId) => {
-      const [{ name, joiningDate, exitDate }, slips] = [personOf.get(employeeId)!, slipsOf.get(employeeId) ?? []];
+      const { name, joiningDate, exitDate } = personOf.get(employeeId)!;
+      const pay = (slipsOf.get(employeeId) ?? []).flatMap(({ lines }) => lines);
       // Every line of the pay per month has the same number. Somebody who is paid by the hour has none.
-      const month = slips.flatMap(({ lines }) => lines.map(({ detail }) => detail as LineDetail | null)).find((detail) => detail?.of === 'MONTH');
+      const month = pay.filter(({ source }) => source === 'PAY').map(({ detail }) => detail as LineDetail | null).find((detail) => detail?.of === 'MONTH');
       return {
         employeeId, name, uan: uanOf.get(employeeId) ?? null, joiningDate, exitDate,
-        gross: slips.reduce((sum, { gross }) => sum.plus(gross), NOTHING), unpaidDays: month?.of === 'MONTH' ? Number(month.unpaidDays) : 0,
+        gross: [...pay, ...(arrearsOf.get(employeeId) ?? [])].reduce((sum, { amount }) => sum.plus(amount), NOTHING), unpaidDays: month?.of === 'MONTH' ? Number(month.unpaidDays) : 0,
       };
     };
   }

@@ -87,6 +87,14 @@ describe('the cost by shop', () => {
     expect(screen.queryByText(/payroll of before/)).toBeNull();
   });
 
+  it('shows overpaid pay that was taken back only where there is some', async () => {
+    shownCosts = { ...costs, rows: [{ ...costs.rows[0], takenBack: '600.00', total: '39980.00' }], total: '39980.00' };
+    show('cost-by-shop');
+    const table = within(await screen.findByRole('table', { name: 'Cost by shop' }));
+    expect(table.getAllByRole('columnheader').map((cell) => cell.textContent).slice(2, 4)).toEqual(['Gross pay', 'Overpaid pay taken back']);
+    expect(within(table.getByRole('row', { name: /North Street/ })).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['North Street', '2', '₹36,000', '₹600', '₹4,500', '₹0', '₹80', '₹39,980']);
+  });
+
   it('has a dash and says why where the payroll of before does not know what the company paid', async () => {
     shownCosts = { rows: [{ shop: null, people: 1, gross: '18000.00', pf: null, pension: null, insurance: null, esi: null, welfareFund: null, total: '18000.00' }], withoutCompanyPart: 1, adminCharge: null, total: '18000.00' };
     show('cost-by-shop');
