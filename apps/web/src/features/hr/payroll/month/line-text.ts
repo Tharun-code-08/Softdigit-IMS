@@ -1,6 +1,6 @@
 import type { ClosedMonth, CountedWages, FullPayslipLine, LineDetail, PayslipFacts, SalaryWageGroup } from '@/hooks/use-payroll';
 import { lengthText } from '../../attendance/day-text';
-import { eachDay, formatMonth } from '../../data/dates';
+import { eachDay, formatDate, formatMonth } from '../../data/dates';
 import { halfYearText } from '../../salary/salary-text';
 import { rupees } from '../payroll-format';
 import { numberText } from './input-text';
@@ -77,6 +77,7 @@ export function lineText({ kind, source, reason, detail }: Pick<FullPayslipLine,
     case 'ESI': return `${detail.percent}% of ${rupees(detail.wages)}, rounded up to the next rupee`;
     case 'PROFESSIONAL_TAX': return taxText(detail);
     case 'OWED': return owedText(detail);
+    case 'DAY_OFF': return `Weekly day off on ${formatDate(detail.date)}, whose week ended in this month: ${numberText('HOURS', detail.hours)} at ${rupees(detail.rate)}`;
     case 'HOLIDAY': return `${detail.days} ${detail.days === '1' ? 'day' : 'days'} at ${rupees(detail.dayPay)}`;
     default: return 'In full, as set in the pay';
   }

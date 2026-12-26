@@ -21,7 +21,7 @@ import type { Shared } from './shared-numbers';
 
 /** In the order in which the page shows them. */
 const LOOK_AT = [
-  'NET_CHANGED', 'JOINED', 'LEFT', 'PAY_GAP', 'NO_BANK', 'NEW_BANK', 'SAME_ACCOUNT', 'SAME_PHONE', 'SAME_ID', 'FEW_HOURS', 'ONLY_FREE_DAYS', 'NEVER_CHECKED_IN',
+  'NET_CHANGED', 'JOINED', 'LEFT', 'PAY_GAP', 'NO_BANK', 'NEW_BANK', 'SAME_ACCOUNT', 'SAME_PHONE', 'SAME_ID', 'FEW_HOURS', 'ONLY_FREE_DAYS', 'DAY_OFF_BEFORE', 'NEVER_CHECKED_IN',
   'COVER_CHANGED', 'OVER_HALF', 'HELD', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT', 'PT_WITH_OWNER',
 ] as const;
 type LookAt = (typeof LOOK_AT)[number];
@@ -64,10 +64,10 @@ const findingOf = ({ id: employeeId, name }: Named, { code, text, link, values =
 /** What stops the entry of the run in the books. It is about nobody. */
 export const aboutBooks = ({ code, text, link }: BooksPoint): Finding => ({ code, employeeId: null, name: null, text, link, hash: idempotencyFingerprint({ code, text }) });
 
-/** The days come from closed months, and nobody can close one or open one again. */
+/** Days of the month are not closed, and nobody can close them. */
 export const monthCloseOff = (): Finding => {
-  const [code, text, link] = ['MONTH_CLOSE_OFF' as const, 'The days of this month come from attendance, but month close is switched off. Ask SoftDigit to switch it on, or let HR type the days.', '/hr/payroll/setup'];
-  return { code, employeeId: null, name: 'Your company', text, link, hash: idempotencyFingerprint({ code, text }) };
+  const [code, text] = ['MONTH_CLOSE_OFF' as const, 'The days of this month come from attendance, and some are not closed yet, but month close is switched off. Ask SoftDigit to switch it on.'];
+  return { code, employeeId: null, name: 'Your company', text, link: null, hash: idempotencyFingerprint({ code, text }) };
 };
 
 export function findingsOf(person: CheckedPerson, month: PayMonth, reader: Reader): { mustFix: Finding[]; lookAt: Finding[] } {

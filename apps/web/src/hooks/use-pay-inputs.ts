@@ -50,7 +50,8 @@ export type InputPerson = {
   /** Only with maternity leave in a month whose days come from attendance, and for whoever decides. `paidBy` null: nobody has said it. */
   maternity?: { paidBy: 'COMPANY' | 'ESI' | null; version: number } | null;
 };
-export type ClosedDays = { openDays: number; unpaidDays: number; missedMinutes: number; normalMinutes: number; permissionMinutes: number; extraMinutes: number; holidaysWorked: number; isAbsent: boolean };
+/** `untimedDays`: working days before attendance began, of which HR types the hours and the unpaid days. */
+export type ClosedDays = { openDays: number; untimedDays: number; unpaidDays: number; missedMinutes: number; normalMinutes: number; permissionMinutes: number; extraMinutes: number; holidaysWorked: number; isAbsent: boolean };
 export type MissedPf = { month: string; employee: string; company: string };
 export type PayInputs = { month: string; daysFrom?: 'TYPED' | 'ATTENDANCE' | null; people: InputPerson[] };
 

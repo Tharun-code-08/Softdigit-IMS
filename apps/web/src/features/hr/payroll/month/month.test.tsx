@@ -57,7 +57,7 @@ async function partsOffered(field: HTMLElement) {
   return names;
 }
 describe('with the days from attendance', () => {
-  const closed = { openDays: 0, unpaidDays: 1.5, missedMinutes: 45, normalMinutes: 30, permissionMinutes: 0, extraMinutes: 0, holidaysWorked: 0, isAbsent: false };
+  const closed = { openDays: 0, untimedDays: 0, unpaidDays: 1.5, missedMinutes: 45, normalMinutes: 30, permissionMinutes: 0, extraMinutes: 0, holidaysWorked: 0, isAbsent: false };
 
   it('shows them as they were closed, with a link and no field, and lets typed numbers only be taken out', async () => {
     signIn('OWNER', ['payroll:manage', 'employee:write']);
@@ -67,6 +67,15 @@ describe('with the days from attendance', () => {
     expect(screen.getByText('45 minutes')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open the month close of January 2027' })).toHaveAttribute('href', '/hr/month-close?month=2027-01');
     expect(screen.getByRole('button', { name: 'Take out 2 unpaid days' })).toBeInTheDocument();
+  });
+
+  it('has fields only for days before attendance began', async () => {
+    signIn('OWNER', ['payroll:manage']);
+    people = [person('1', 'Asha Rao', { takes: ['UNPAID_DAYS', 'HOURS'], closed: { ...closed, untimedDays: 8 }, inputs: [input('a', 'FREE_DAYS', { number: '1' })] })];
+    await open();
+    expect(fields()).toEqual(['Unpaid days', 'Normal hours', 'Reason']);
+    expect(screen.getByText(/^Hours worked on the 8 working days before attendance began/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Take out 1 free day' })).toBeInTheDocument();
   });
 
   it('asks who pays maternity leave', async () => {

@@ -35,7 +35,8 @@ async function checkOf(db: Tx, { user, rules, hasAttendance, hasMonthClose, book
     ...leftLater.map(({ person, lastDay, paid }) => ({ ...person, mustFix: [], lookAt: [leftAfterReview(person, lastDay, paid)] })),
   ].sort(byName);
   const ofBooks = (await books.points(db, run)).map(aboutBooks);
-  const ofCompany = now.rules?.DAYS_FROM === 'ATTENDANCE' && !hasMonthClose ? [monthCloseOff()] : [];
+  const isOpen = now.left.some(({ problem }) => problem.code === 'NOT_LOCKED');
+  const ofCompany = isOpen && !hasMonthClose ? [monthCloseOff()] : [];
   return {
     calculation: calculationOf(slips), reviewedAt: run.reviewedAt?.toISOString() ?? null, upToDate: slips.length > 0 && isSameAsNow(now, slips),
     mustFix: [...ofCompany, ...found.flatMap(({ mustFix }) => mustFix), ...ofBooks], lookAt: found.flatMap(({ lookAt }) => lookAt), since: since?.toISOString() ?? null, ...facts,

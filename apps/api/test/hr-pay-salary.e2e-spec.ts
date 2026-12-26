@@ -571,6 +571,26 @@ import { decideCovers, enterTotals, freeFromTax, stored, payReady } from './help
         ]);
       });
 
+      it('who pays maternity leave is kept with its day, and stays when another fact changes', async () => {
+        const own = await payCompany();
+        const mine = await hire(own, 'Meena', { userId: own.hr.id });
+        const boss = await hire(own, 'Director', { payHiddenAt: new Date() });
+        const granted = await login(own.companyId, 'Ravi', RoleName.ACCOUNTANT);
+        const say = (paidBy: 'COMPANY' | 'ESI', version: number, user = own.hr, employeeId = own.employeeId) => refusal(as(own, () => pay.setMaternity(user, employeeId, { paidBy, version })));
+        const stored = () => prisma.hrPersonStatutory.findUnique({ where: { employeeId: own.employeeId }, select: { version: true, maternityPaidBy: true, maternitySaidOn: true } });
+        expect([await say('ESI', 0, own.hr, mine), await say('ESI', 0, own.hr, boss), await say('ESI', 0, granted)]).toEqual(['403 OWN_RECORD', '403 PAY_HIDDEN', '403 PEOPLE_READ_ONLY']);
+        expect(await stored()).toBeNull();
+        expect(await say('ESI', 0)).toBe('done');
+        expect(await stored()).toEqual({ version: 1, maternityPaidBy: 'ESI', maternitySaidOn: expect.any(Date) });
+        expect(await say('COMPANY', 0)).toBe('409 CHANGED_MEANWHILE');
+        expect(await say('COMPANY', 1)).toBe('done');
+        await setFacts(own, { disabilityFrom: '2026-12-01', version: 2 });
+        expect(await stored()).toEqual({ version: 3, maternityPaidBy: 'COMPANY', maternitySaidOn: expect.any(Date) });
+        expect((await story(own, own.owner, /FACTS/)).slice(0, 2)).toEqual(['PERSON_FACTS_SET: maternityPaidBy - > ESI', 'PERSON_FACTS_SET: maternityPaidBy ESI > COMPANY']);
+        // Whoever only has the right to pay reads nothing of it.
+        expect(await story(own, granted, /FACTS/)).toEqual([]);
+      });
+
       it('nobody but the Owner changes their own record, nobody but the Owner a hidden one, and nobody else decides at all', async () => {
         const own = await payCompany();
         const mine = await hire(own, 'Meena', { userId: own.hr.id });

@@ -17,7 +17,7 @@ export function MonthCloseLink({ month }: { month: string }) {
 /** The days of somebody as they were closed. They are changed there, and not here. */
 export function ClosedDaysPart({ month, person: { closed } }: { month: string; person: InputPerson }) {
   if (!closed) return null;
-  const { openDays, unpaidDays, missedMinutes, normalMinutes, permissionMinutes, extraMinutes, holidaysWorked, isAbsent } = closed;
+  const { openDays, untimedDays, unpaidDays, missedMinutes, normalMinutes, permissionMinutes, extraMinutes, holidaysWorked, isAbsent } = closed;
   return (
     <section className="flex flex-col gap-3">
       <h3 className="hr-headline">Days from attendance</h3>
@@ -33,6 +33,7 @@ export function ClosedDaysPart({ month, person: { closed } }: { month: string; p
             <DetailRow label="Holidays with double pay">{holidaysWorked}</DetailRow>
           </DetailList>
         )}
+      {untimedDays > 0 && !openDays && <Banner tone="info" title={`${untimedDays} working ${untimedDays === 1 ? 'day was' : 'days were'} before attendance began`} message="Nobody recorded a time on them, so their hours are typed." />}
       {isAbsent && <Banner tone="warning" title="Absent on every working day" message="Then days off and holidays are not paid either." />}
       <p className="hr-sub"><MonthCloseLink month={month} /></p>
     </section>

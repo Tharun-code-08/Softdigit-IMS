@@ -765,16 +765,18 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
         return { companyId, employeeId, date: parseDay(date), day: {}, pay };
       });
       await prisma.hrMonthLock.create({ data: { companyId, month: parseDay('2027-01-01'), key: randomUUID(), lockedAt: new Date(), days: { create: days } } as never });
-      expect(await read(own, runId)).toMatchObject({ outOfDate: true });
+      // Without payslips nothing can be out of date.
+      expect(await read(own, runId)).toMatchObject({ outOfDate: false, notCalculated: [] });
       await calculate(own, runId);
       // 18,000 less one of 31 days.
       expect((await prisma.payslip.findFirstOrThrow({ where: { runId } })).gross.toFixed(2)).toBe('17419.35');
       expect(await prisma.payrollRun.findUniqueOrThrow({ where: { id: runId } })).toMatchObject({ rules: { DAYS_FROM: 'ATTENDANCE', ONE_DAY_PAY: 'MONTH_DAYS', CUT_LATE: false } });
       expect((await as(own, () => inputs.list(own.hr, JANUARY)))).toMatchObject({ daysFrom: 'ATTENDANCE', people: [{ takes: [], closed: { openDays: 0, unpaidDays: 1, missedMinutes: 480 } }] });
-      // Nobody could open the month again while the switch is off.
-      expect((await check(own, runId)).mustFix).toMatchObject([{ code: 'MONTH_CLOSE_OFF', employeeId: null }]);
+      // Every day is closed, so the switch is not needed any more.
+      expect((await check(own, runId)).mustFix).toEqual([]);
       await prisma.hrLockedDay.updateMany({ where: { companyId }, data: { standing: false } });
       expect(await read(own, runId)).toMatchObject({ outOfDate: true, notCalculated: [{ reason: 'NOT_LOCKED' }] });
+      expect((await check(own, runId)).mustFix.map(({ code }) => code)).toEqual(['MONTH_CLOSE_OFF', 'NOT_LOCKED']);
     });
 
     it('the pay is due before a Sunday and before a holiday of the default shop', async () => {

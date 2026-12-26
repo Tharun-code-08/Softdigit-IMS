@@ -1,10 +1,10 @@
-import type { Prisma, SalaryComponent } from '@prisma/client';
+import { Prisma, type SalaryComponent } from '@prisma/client';
 import { loadPayDaysOf } from '../../hr-months/pay-days';
 import { ruleOn } from '../../hr-settings/company-rules';
 import { loadCompanyRules } from '../../hr-settings/company-rules.loader';
 import { loadLawValues } from '../../hr-settings/law-values';
-import { monthOf } from '../month-pay';
-import { NOT_CORRECTED } from '../pay-lines';
+import { monthOf, type PayMonth } from '../month-pay';
+import { dayBefore, NOT_CORRECTED } from '../pay-lines';
 import { monthsLater } from '../pay-months';
 import { isOwners, type WhoseMonth } from '../run/whose-month';
 import { loadWhose } from '../run/whose-month.loader';
@@ -29,6 +29,28 @@ export type LoadedMonth = Omit<MonthCompany, 'parts'> & { rules: RunRules | null
 const maternityOf = (facts: { maternityPaidBy: string | null; maternitySaidOn: Date | null } | undefined): MonthPerson['maternity'] =>
   (facts?.maternityPaidBy && facts.maternitySaidOn ? { paidBy: facts.maternityPaidBy as 'COMPANY' | 'ESI', saidOn: facts.maternitySaidOn } : null);
 
+/** Six days earlier: a week that ends in the month began then at the earliest. */
+const weekBefore = (start: Date) => new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), -5));
+
+/**
+ * The closed days of a month, and of the last week before it: a day off in that week can still be paid. That week is read with what HR
+ * changed since the month before was paid, because the payslip of now is the first that decides about the day off.
+ */
+async function loadClosed(db: Tx, companyId: string, employeeIds: string[], { start, end }: PayMonth, before: Date) {
+  const week = [weekBefore(start), dayBefore(start)] as const;
+  const [earlier, own, lines] = [
+    await loadPayDaysOf(db, companyId, employeeIds, week, 'NOW'), await loadPayDaysOf(db, companyId, employeeIds, [start, end], 'LOCKED'),
+    await db.payslipLine.findMany({
+      where: { detail: { path: ['paidAhead'], not: Prisma.AnyNull }, payslip: { companyId, employeeId: { in: employeeIds }, forYear: before.getUTCFullYear(), forMonth: before.getUTCMonth() + 1, run: { status: { not: 'DRAFT' } } } },
+      select: { detail: true, payslip: { select: { employeeId: true } } },
+    }),
+  ];
+  return {
+    daysOf: (id: string) => [...(earlier.get(id) ?? []), ...(own.get(id) ?? [])],
+    paidAheadOf: (id: string) => lines.filter(({ payslip }) => payslip.employeeId === id).flatMap(({ detail }) => (detail as { paidAhead?: string[] } | null)?.paidAhead ?? []),
+  };
+}
+
 /**
  * Everything that the payslips of a month are made from, in as many queries for 200 people as for one. `start`: its first day.
  * The people are those who can belong to it, and whoever has something typed for it. `employeeId`: only that person. `runId`: the
@@ -36,6 +58,8 @@ const maternityOf = (facts: { maternityPaidBy: string | null; maternitySaidOn: D
  */
 export async function loadMonth(db: Tx, companyId: string, start: Date, { runId, employeeId }: { runId?: string; employeeId?: string } = {}): Promise<LoadedMonth> {
   const month = monthOf(start);
+  // A day off of the month before can be paid in this one, by the pay of that day.
+  const lastWeek = weekBefore(start);
   const typed = { month: start, takenOutAt: null };
   const ofPerson = { companyId, employeeId };
   const lookedAt = { month: { gte: monthsLater(start, -MONTHS_BACK), lt: start } };
@@ -53,7 +77,7 @@ export async function loadMonth(db: Tx, companyId: string, start: Date, { runId,
       select: { id: true, name: true, employeeCode: true, userId: true, status: true, isActive: true, payType: true, joiningDate: true, exitDate: true, payHiddenAt: true, shopId: true },
     }),
     db.employeeSalaryStructureLine.findMany({
-      where: { ...ofPerson, effectiveFrom: { lte: month.end }, AND: [NOT_CORRECTED, { OR: [{ effectiveTo: null }, { effectiveTo: { gte: month.start } }] }] },
+      where: { ...ofPerson, effectiveFrom: { lte: month.end }, AND: [NOT_CORRECTED, { OR: [{ effectiveTo: null }, { effectiveTo: { gte: lastWeek } }] }] },
       orderBy: [{ componentId: 'asc' }, { effectiveFrom: 'asc' }],
       select: { employeeId: true, componentId: true, unit: true, amount: true, payType: true, effectiveFrom: true, effectiveTo: true, endReason: true, createdAt: true },
     }),
@@ -89,13 +113,12 @@ export async function loadMonth(db: Tx, companyId: string, start: Date, { runId,
   const [pfOf, esiOf, owedOf, payslipsOf] = [byPerson(pfCovers), byPerson(esiCovers), byPerson(owed), byPerson(payslips)];
   const daysFrom = ruleOn(rules, 'DAYS_FROM', month.start);
   const isClosed = daysFrom === 'ATTENDANCE';
-  // With the last week before it, whose days off can still be paid.
-  const closedDays = isClosed ? await loadPayDaysOf(db, companyId, employees.map(({ id }) => id), [new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), -5)), month.end], 'LOCKED') : null;
   const [oneDayPay, cutsLate, before] = [ruleOn(rules, 'ONE_DAY_PAY', month.start), ruleOn(rules, 'CUT_LATE', month.start), monthsLater(start, -1)];
-  const followsOne = !!payroll?.firstMonth && before >= payroll.firstMonth && ruleOn(rules, 'DAYS_FROM', before) === 'ATTENDANCE';
+  const daysBefore = payroll?.firstMonth && before >= payroll.firstMonth ? ruleOn(rules, 'DAYS_FROM', before) : null;
+  const closed = isClosed ? await loadClosed(db, companyId, employees.map(({ id }) => id), month, before) : null;
   return {
     rules: daysFrom && (isClosed ? { DAYS_FROM: 'ATTENDANCE', ONE_DAY_PAY: oneDayPay, CUT_LATE: cutsLate } : { DAYS_FROM: 'TYPED' }),
-    attendance: isClosed ? { oneDayPay, cutsLate, followsOne } : null,
+    attendance: isClosed ? { oneDayPay, cutsLate } : null, daysBefore,
     parts: new Map(parts.map((part) => [part.id, part])),
     law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null, firstMonth: payroll?.firstMonth ?? month.start, defaultShopId: payroll?.defaultShopId ?? null, shops: taxes.shops,
     mostPeople: mostPeople(everybody, twelveMonthsTo(month), month.end),
@@ -112,7 +135,7 @@ export async function loadMonth(db: Tx, companyId: string, start: Date, { runId,
         // What a run of the Owner's has taken of a rest is taken, whoever pays the month.
         owed: stillOwed(owedOf(person.id).filter(mayHold), payslipsOf(person.id)), finished,
         ...taxes.of({ id: person.id, shopId }, isOwners(whose)), isFree: !!factsOf(person.id)[0]?.ptFreeReason,
-        ...(closedDays && { closedDays: closedDays.get(person.id) ?? [], maternity: maternityOf(factsOf(person.id)[0]) }),
+        ...(closed && { closedDays: closed.daysOf(person.id), paidAhead: closed.paidAheadOf(person.id), maternity: maternityOf(factsOf(person.id)[0]) }),
       };
     }),
   };

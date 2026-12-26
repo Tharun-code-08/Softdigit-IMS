@@ -1,19 +1,21 @@
-import type { PayDay } from '../../attendance/pay-day';
+import { Prisma } from '@prisma/client';
+import type { ClosedDay } from '../../hr-months/pay-days';
+import { payMonth } from '../month-pay';
 import { formatDay, parseDay } from '../pay-lines';
 import { pricedLines } from '../pay-amounts';
 import { entry } from '../pay-entries.testing';
-import { type AttendanceRules, type ClosedDays, closedMonthPay, closedSums, divisorOf } from './closed-month';
+import { type AttendanceRules, type ClosedDays, closedMonthPay, closedSums, divisorOf, untimedDays, withTyped } from './closed-month';
 import { type LineDetail, partPays, type Span } from './month-lines';
 import { amountOf, COMPANY, december, january, jobFrom, november, numberOf, PARTS, personWith } from './month.testing';
 import { closedOf, type MonthCompany, type MonthPerson, personMonth } from './person-month';
 
 const HOURLY = { payType: 'HOURLY' } as const;
-const MONTH_DAYS: AttendanceRules = { oneDayPay: 'MONTH_DAYS', cutsLate: false, followsOne: false };
+const MONTH_DAYS: AttendanceRules = { oneDayPay: 'MONTH_DAYS', cutsLate: false };
 const WORKING_DAYS: AttendanceRules = { ...MONTH_DAYS, oneDayPay: 'WORKING_DAYS' };
 const HALF = { due: 240, unpaid: 0, overLimit: 0, missed: 0, permission: 0, normal: 240 };
 
 /** 8 hours of work on every day but Sunday. */
-function dayOn(date: string, more: Partial<PayDay> = {}): PayDay {
+function dayOn(date: string, more: Partial<ClosedDay> = {}): ClosedDay {
   const isOff = parseDay(date).getUTCDay() === 0;
   return {
     date, employed: true, kind: isOff ? 'OFF' : 'SHIFT', holidayKind: null, unpaidHalves: 0, absentHalves: 0, unpaidHalfMinutes: 0, overLimitMinutes: 0, missedMinutes: 0,
@@ -23,14 +25,14 @@ function dayOn(date: string, more: Partial<PayDay> = {}): PayDay {
 }
 const ABSENT = { unpaidHalves: 2, absentHalves: 2, unpaidHalfMinutes: 480, normalMinutes: 0 } as const;
 const UNPAID_LEAVE = { ...ABSENT, absentHalves: 0 } as const;
-type Others = Record<string, Partial<PayDay>>;
-function daysFrom(first: string, last: string, others: Others = {}): PayDay[] {
-  const days: PayDay[] = [];
+type Others = Record<string, Partial<ClosedDay>>;
+function daysFrom(first: string, last: string, others: Others = {}): ClosedDay[] {
+  const days: ClosedDay[] = [];
   for (let at = parseDay(first); at <= parseDay(last); at = new Date(at.getTime() + 24 * 3600_000)) days.push(dayOn(formatDay(at), others[formatDay(at)]));
   return days;
 }
 const NOVEMBER: Span = { first: november.start, last: november.end };
-const closed = (days: PayDay[], more: Partial<ClosedDays> = {}): ClosedDays => ({ days, joined: parseDay('2024-03-04'), left: null, esiPays: false, withoutExtras: () => false, ...more });
+const closed = (days: ClosedDay[], more: Partial<ClosedDays> = {}): ClosedDays => ({ days, joined: parseDay('2024-03-04'), left: null, esiPays: false, paysBefore: [], paidAhead: [], withoutExtras: () => false, ...more });
 type Entries = Parameters<typeof pricedLines>[0];
 const pay = (entries: Entries, days: ClosedDays, rules = MONTH_DAYS, employed = NOVEMBER, month = november) =>
   closedMonthPay(partPays(pricedLines(entries), PARTS, employed), days, employed, month, rules);
@@ -88,8 +90,15 @@ describe('pay per month', () => {
     expect(amounts([basic(18_000)], days, WORKING_DAYS, { first: joined, last: november.end })).toEqual(['Basic pay 7920.00']);
   });
 
+  it('counts a weekday before the joining day as off when only a holiday lies on the nearest one', () => {
+    // Joined on 12 August 2027. Sunday the 15th is a holiday, so 31 days less the Sundays 1, 8, 22 and 29 are 27, and 18 of them are paid.
+    const [joined, august] = [parseDay('2027-08-12'), payMonth(2027, 8)];
+    const days = closed(daysFrom('2027-08-12', '2027-08-31', { '2027-08-15': { kind: 'HOLIDAY', holidayKind: 'NATIONAL' } }), { joined });
+    expect(amounts([basic(18_000)], days, WORKING_DAYS, { first: joined, last: august.end }, august)).toEqual(['Basic pay 12000.00']);
+  });
+
   it('is nothing for somebody who was absent on every working day, and the days off after a month of agreed leave', () => {
-    const every = (more: Partial<PayDay>) => closed(daysFrom('2026-11-01', '2026-11-30').map((day) => (day.kind === 'SHIFT' ? { ...day, ...more } : day)));
+    const every = (more: Partial<ClosedDay>) => closed(daysFrom('2026-11-01', '2026-11-30').map((day) => (day.kind === 'SHIFT' ? { ...day, ...more } : day)));
     const parts = [basic(18_000), entry('phone', 2_000, '2026-01-01')];
     expect(amounts(parts, every(ABSENT)).every((line) => line.endsWith(' 0.00'))).toBe(true);
     expect(detail('MONTH', parts, every(ABSENT))).toMatchObject({ unpaidDays: '30', closed: { isAbsent: true } });
@@ -117,7 +126,12 @@ describe('pay per month', () => {
 
 describe('pay per hour', () => {
   const rate = (amount = 90) => [entry('basic', amount, '2026-01-01', HOURLY)];
-  const oneDay = (date: string, more: Partial<PayDay>, month = november) => amounts(rate(), closed([dayOn(date, more)]), MONTH_DAYS, { first: parseDay(date), last: parseDay(date) }, month);
+  const oneDay = (date: string, more: Partial<ClosedDay>, month = november) => amounts(rate(), closed([dayOn(date, more)]), MONTH_DAYS, { first: parseDay(date), last: parseDay(date) }, month);
+
+  /** The hourly pay of the last week of November. */
+  const before = (entries: Entries) => partPays(pricedLines(entries), PARTS, { first: parseDay('2026-11-29'), last: november.end });
+  const inDecember = (paysBefore: ClosedDays['paysBefore'], entries: Entries = rate(), more: Partial<ClosedDays> = {}) =>
+    amounts(entries, closed(daysFrom('2026-11-26', '2026-12-31'), { paysBefore, ...more }), MONTH_DAYS, { first: december.start, last: december.end }, december);
 
   it('pays the hours, and twice the rate only for extra time that HR confirmed', () => {
     expect(oneDay('2026-11-10', { normalMinutes: 480, extraMinutes: 120 })).toEqual(['Basic pay 720.00', 'Extra time 360.00']);
@@ -126,6 +140,21 @@ describe('pay per hour', () => {
 
   it('pays a holiday, and once more for work on it', () => {
     expect(oneDay('2027-01-26', { kind: 'HOLIDAY', holidayKind: 'NATIONAL', holidayHalves: 2, normalMinutes: 0 }, january)).toEqual(['Basic pay 720.00', 'Work on a holiday 720.00']);
+  });
+
+  it('pays every minute of work on a holiday that is longer than the usual shift', () => {
+    // 4 hours for the holiday and 8 for the work on it.
+    const short = { kind: 'HOLIDAY', holidayKind: 'NATIONAL', holidayHalves: 2, normalMinutes: 0, dueMinutes: 240 } as const;
+    expect(oneDay('2027-01-26', { ...short, holidayMinutes: 480 }, january)).toEqual(['Basic pay 360.00', 'Work on a holiday 720.00']);
+    expect(oneDay('2027-01-26', { ...short, holidayMinutes: 60 }, january)).toEqual(['Basic pay 360.00', 'Work on a holiday 360.00']);
+  });
+
+  it('pays the work on a day off or a holiday also of somebody who was absent on every working day', () => {
+    const joined = parseDay('2026-11-28');
+    const days = daysFrom('2026-11-28', '2026-11-30', { '2026-11-28': ABSENT, '2026-11-29': { normalMinutes: 480 }, '2026-11-30': ABSENT });
+    expect(amounts(rate(), closed(days, { joined }), MONTH_DAYS, { first: joined, last: november.end })).toEqual(['Basic pay 720.00']);
+    const worked = closed([dayOn('2027-01-25', ABSENT), dayOn('2027-01-26', { kind: 'HOLIDAY', holidayKind: 'NATIONAL', holidayHalves: 2, normalMinutes: 0 })]);
+    expect(amounts(rate(), worked, MONTH_DAYS, { first: parseDay('2027-01-25'), last: parseDay('2027-01-26') }, january)).toEqual(['Basic pay 720.00', 'Work on a holiday 720.00']);
   });
 
   it('pays a festival holiday only after 30 days here', () => {
@@ -147,14 +176,27 @@ describe('pay per hour', () => {
     expect(amounts(rate(), inNovember())).toEqual(['Basic pay 20880.00']);
     // The absent day costs itself and the Sunday of its week.
     expect(amounts(rate(), inNovember({ '2026-11-10': ABSENT }))).toEqual(['Basic pay 19440.00']);
-    const inDecember = (followsOne: boolean) => amounts(rate(), closed(daysFrom('2026-11-26', '2026-12-31')), { ...MONTH_DAYS, followsOne }, { first: december.start, last: december.end }, december);
-    // 27 days of work and the Sundays 6, 13 and 20; the 27th waits, and the 29th of November came along.
-    expect([inDecember(true), inDecember(false)]).toEqual([['Basic pay 22320.00'], ['Basic pay 21600.00']]);
+    // 27 days of work and the Sundays 6, 13 and 20; the 27th waits.
+    expect(inDecember([])).toEqual(['Basic pay 21600.00']);
+  });
+
+  it('pays a day off of the month before by the pay of that day, however the person is paid now', () => {
+    const perHour = before(rate());
+    // 29 November, 8 hours at 90, once: whether December pays 90, 100 or by the month.
+    expect(inDecember(perHour)).toEqual(['Basic pay 21600.00', 'Basic pay 720.00']);
+    expect(inDecember(perHour, rate(100))).toEqual(['Basic pay 24000.00', 'Basic pay 720.00']);
+    expect(inDecember(perHour, [basic(18_600)])).toEqual(['Basic pay 18600.00', 'Basic pay 720.00']);
+    // November paid the 29th with the month.
+    expect(inDecember(before([basic(18_000)]))).toEqual(['Basic pay 21600.00']);
+    expect(inDecember(perHour, rate(), { paidAhead: ['2026-11-29'] })).toEqual(['Basic pay 21600.00']);
   });
 
   it('pays whoever leaves the day off of the last week at once', () => {
     const last = parseDay('2026-11-30');
     expect(amounts(rate(), { ...inNovember(), left: last })).toEqual(['Basic pay 21600.00']);
+    // So that nobody pays it once more should the last day change.
+    expect(detail('HOURS', rate(), { ...inNovember(), left: last }).paidAhead).toEqual(['2026-11-29']);
+    expect(detail('HOURS', rate(), inNovember())).not.toHaveProperty('paidAhead');
   });
 
   it('pays managers and people who travel no free days', () => {
@@ -186,7 +228,7 @@ it('the sums for the page', () => {
 
 describe('a person', () => {
   const company: MonthCompany = { ...COMPANY, attendance: MONTH_DAYS };
-  const person = (closedDays: PayDay[], more: Partial<MonthPerson> = {}, inputs: MonthPerson['inputs'] = []) => personWith([basic(18_000)], inputs, { closedDays, ...more });
+  const person = (closedDays: ClosedDay[], more: Partial<MonthPerson> = {}, inputs: MonthPerson['inputs'] = []) => personWith([basic(18_000)], inputs, { closedDays, ...more });
   const whole = daysFrom('2026-11-01', '2026-11-30');
   const problemOf = (one: MonthPerson) => { const result = personMonth(one, company, november); return result && 'problem' in result ? result.problem : null; };
 
@@ -221,8 +263,57 @@ describe('a person', () => {
     expect(problemOf(changed)).toBeNull();
   });
 
+  describe('with working days before attendance began', () => {
+    /** The first 8 working days of November: 2 to 7, 9 and 10. */
+    const FIRST = ['02', '03', '04', '05', '06', '07', '09', '10'].map((day) => `2026-11-${day}`);
+    const days = daysFrom('2026-11-01', '2026-11-30', Object.fromEntries(FIRST.map((date) => [date, { normalMinutes: 0, noAttendance: true }])));
+    const hourly = (...inputs: MonthPerson['inputs']) => personWith([entry('basic', 90, '2026-01-01', HOURLY)], inputs, { closedDays: days, payType: 'HOURLY' });
+    const payOf = (one: MonthPerson) => { const result = personMonth(one, company, november); return result && 'lines' in result ? result.lines.map(({ name, amount }) => `${name} ${amount.toFixed(2)}`) : result; };
+
+    it('waits until their hours are typed, also 0', () => {
+      expect(untimedDays(days)).toBe(8);
+      expect(problemOf(hourly())).toMatchObject({ code: 'HOURS_MISSING', text: expect.stringMatching(/^Attendance began later: 8 working days of Asha Rao/) });
+      expect(problemOf(person(days))?.code).toBe('HOURS_MISSING');
+      // 17 days of work and four Sundays.
+      expect(payOf(hourly(numberOf('HOURS', 0)))).toEqual(['Basic pay 15120.00']);
+    });
+
+    it('pays what is typed for them', () => {
+      expect(payOf(hourly(numberOf('HOURS', 64)))).toEqual(['Basic pay 20880.00']);
+      // The 2nd is unpaid, and with it the Sunday of its week.
+      expect(payOf(hourly(numberOf('HOURS', 56), numberOf('UNPAID_DAYS', 1)))).toEqual(['Basic pay 19440.00']);
+      expect(payOf(person(days, {}, [numberOf('HOURS', 56), numberOf('UNPAID_DAYS', 1)]))).toEqual(['Basic pay 17400.00']);
+    });
+
+    it('takes no more than these days, and no other number', () => {
+      expect(problemOf(hourly(numberOf('HOURS', 64), numberOf('UNPAID_DAYS', 8.5)))).toMatchObject({ code: 'INPUT_DOES_NOT_FIT', text: expect.stringContaining('0.5 to 8 days') });
+      expect(problemOf(hourly(numberOf('HOURS', 64), numberOf('FREE_DAYS', 1)))?.code).toBe('INPUT_DOES_NOT_FIT');
+    });
+
+    it('spreads the hours evenly in whole minutes', () => {
+      const spread = withTyped(days, { hours: new Prisma.Decimal('0.25'), unpaidDays: new Prisma.Decimal(0) }).filter(({ noAttendance }) => noAttendance);
+      expect(spread.map(({ normalMinutes }) => normalMinutes)).toEqual([2, 2, 2, 2, 2, 2, 2, 1]);
+    });
+  });
+
+  it('says when nobody knows whether a day off of the month before was paid', () => {
+    const inBoth = (more: Partial<MonthCompany>, one = personWith([entry('basic', 90, '2026-01-01', HOURLY)], [numberOf('HOURS', 200)], { payType: 'HOURLY' })) => {
+      const result = personMonth(one, { ...COMPANY, ...more }, december);
+      return result && 'notes' in result ? result.notes.map(({ code }) => code) : result;
+    };
+    const closedOne = personWith([entry('basic', 90, '2026-01-01', HOURLY)], [], { payType: 'HOURLY', closedDays: daysFrom('2026-11-26', '2026-12-31') });
+    expect([inBoth({ daysBefore: 'TYPED' }), inBoth({ daysBefore: 'ATTENDANCE' })]).toEqual([[], ['DAY_OFF_BEFORE']]);
+    const attendance = MONTH_DAYS;
+    expect([inBoth({ attendance, daysBefore: 'ATTENDANCE' }, closedOne), inBoth({ attendance, daysBefore: 'TYPED' }, closedOne)]).toEqual([[], ['DAY_OFF_BEFORE']]);
+  });
+
+  it('is not paid while the last week of the month before is open', () => {
+    const open = personWith([entry('basic', 90, '2026-01-01', HOURLY)], [], { payType: 'HOURLY', closedDays: daysFrom('2026-12-01', '2026-12-31') });
+    expect(personMonth(open, { ...company, daysBefore: 'ATTENDANCE' }, december)).toMatchObject({ problem: { code: 'NOT_LOCKED', link: '/hr/month-close?month=2026-11' } });
+  });
+
   it('without extras is known by the day', () => {
-    const { withoutExtras } = closedOf(person(whole, { jobLines: [jobFrom(null, null), jobFrom('2026-11-16', 'MANAGER')] }), november);
+    const { withoutExtras } = closedOf(person(whole, { jobLines: [jobFrom(null, null), jobFrom('2026-11-16', 'MANAGER')] }), company, november);
     expect([withoutExtras('2026-11-15'), withoutExtras('2026-11-16')]).toEqual([false, true]);
   });
 });

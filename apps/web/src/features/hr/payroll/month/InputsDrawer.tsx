@@ -85,8 +85,8 @@ function PersonDrawer({ month, person, nextId, isClosed, read, onOpen, onClose }
     setSavedBefore([]);
   }
 
-  // Numbers that were typed before the days came from attendance are only taken out.
-  const kinds = person.closed ? [] : NUMBER_KINDS.filter((kind) => takes.includes(kind) || inputOf(record, kind));
+  // With the days from attendance other numbers that were typed are only taken out.
+  const kinds = NUMBER_KINDS.filter((kind) => takes.includes(kind) || (!person.closed && inputOf(record, kind)));
   const valueOf = (kind: NumberKind, of = record) => typed[kind] ?? numberOf(of, kind);
   const isBusy = save.isPending || isReading;
 
@@ -172,7 +172,8 @@ function PersonDrawer({ month, person, nextId, isClosed, read, onOpen, onClose }
 
   /** What is stored is not what stands in the field. */
   const isStoredElse = (kind: NumberKind) => !!inputOf(record, kind) && !isSame(valueOf(kind).trim(), numberOf(record, kind));
-  const listed = person.inputs.filter(({ number }) => !mayType || person.closed || number === null);
+  const isGone = ({ kind, number }: PayInput) => !!person.closed && number !== null && !takes.includes(kind as NumberKind);
+  const listed = person.inputs.filter((input) => !mayType || input.number === null || isGone(input));
   const isHere = employedDays > 0;
   const hasFields = mayType && kinds.length > 0;
   return (
@@ -197,7 +198,7 @@ function PersonDrawer({ month, person, nextId, isClosed, read, onOpen, onClose }
         {!mayType && <WhyNot isClosed={isClosed} />}
         <ClosedDaysPart month={month} person={person} />
         <MaternityPart key={employee.id} person={person} />
-        {person.closed && listed.some(({ number }) => number !== null) && <Banner tone="warning" title="Days or hours are typed for this month" message="The days come from attendance now, so they have to be taken out." />}
+        {listed.some(isGone) && <Banner tone="warning" title="Days or hours are typed for this month" message="The days come from attendance now, so they have to be taken out." />}
         {hasFields && (
           <div ref={fields} className="flex flex-col gap-4">
             {kinds.map((kind) => (

@@ -140,6 +140,8 @@ export type LineDetail =
   | { of: 'MONTH'; amounts: AmountOfDays[]; monthDays: number; employed: { from: string; to: string }; unpaidDays: string; reduced: boolean; closed?: ClosedMonth }
   /** `rate`: the average an hour, for the hours and for the free days. `freeDayHours`: so many hours a free day counts. */
   | { of: 'HOURS'; amounts: AmountOfDays[]; employed: { from: string; to: string }; hours: string; freeDays: string; freeDayHours: number; rate: string; closed?: true }
+  /** A weekly day off of the month before, whose week ended in this one. */
+  | { of: 'DAY_OFF'; date: string; hours: string; rate: string }
   /** `pay`: the earnings per month. `rate`: those per hour. Extra time is paid at twice the two together. */
   | { of: 'EXTRA'; pay: string; rate: string; hours: string; extraHours: string; closed?: true }
   | { of: 'HOLIDAY'; dayPay: string; days: string }
@@ -176,7 +178,7 @@ export type CompanyPart = { pf: string; pension: string; insurance: string; esi:
 /** What counts for PF and ESI: `above` is the part of the allowances above `percent` of both. */
 export type CountedWages = { full: string; allowance: string; percent: number; above: string; counted: string };
 /** Something to look at on a payslip that can be calculated. */
-export type PayslipNote = { code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED' | 'INCOME_TAX_LIKELY' | 'NO_PAN' | 'PT_MOVED' | 'PT_OVER_LIMIT' | 'PT_WITH_OWNER'; text: string; link: string };
+export type PayslipNote = { code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED' | 'INCOME_TAX_LIKELY' | 'NO_PAN' | 'PT_MOVED' | 'PT_OVER_LIMIT' | 'DAY_OFF_BEFORE' | 'PT_WITH_OWNER'; text: string; link: string };
 /** What stands on a payslip about the person and the month, as it was when the run was sent for review. */
 export type PayslipFacts = {
   designation: string | null;

@@ -71,9 +71,13 @@ export function extrasText({ withoutExtras }: Pick<InputPerson, 'withoutExtras'>
 const FIRST_HOURS = 'Leave out the first 8 hours of a day under Holidays worked.';
 
 /** What to type into a field, for this person. */
-export function helpText(kind: NumberKind, person: Pick<InputPerson, 'takes' | 'withoutExtras'>, month: string): string {
-  const { takes } = person;
+export function helpText(kind: NumberKind, person: Pick<InputPerson, 'takes' | 'withoutExtras' | 'closed'>, month: string): string {
+  const { takes, closed } = person;
   if (!takes.includes(kind)) return 'This does not count for this person any more. Empty the field to take it out.';
+  if (closed) {
+    const days = `the ${closed.untimedDays} working ${closed.untimedDays === 1 ? 'day' : 'days'} before attendance began`;
+    return kind === 'HOURS' ? `Hours worked on ${days}. Type 0 when there were none.` : `Whole or half days of ${days}. Leave it empty when there were none.`;
+  }
   // Without pay for the month there is pay by the hour, and free days are asked for only with it.
   const isPerHour = takes.includes('FREE_DAYS') || !takes.includes('UNPAID_DAYS');
   const sentences = (...texts: string[]) => texts.filter(Boolean).join(' ');

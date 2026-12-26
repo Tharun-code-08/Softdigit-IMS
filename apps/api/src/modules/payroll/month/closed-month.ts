@@ -1,6 +1,6 @@
 import { type PayslipLineKind, Prisma, type SalaryWageGroup } from '@prisma/client';
 import { roundMoney } from '../../../common/utils/money';
-import type { PayDay } from '../../attendance/pay-day';
+import type { ClosedDay } from '../../hr-months/pay-days';
 import type { RuleValues } from '../../hr-settings/company-rules';
 import type { PayMonth } from '../month-pay';
 import { dayBefore, daysInclusive, formatDay, parseDay } from '../pay-lines';
@@ -14,13 +14,15 @@ import { FOR_BOTH, isEarning, type LineDetail, type MonthLine, type PartPay, typ
  */
 
 /** How a day of such a month is paid. `cutsLate`: late and early minutes too. */
-export type AttendanceRules = { oneDayPay: RuleValues['ONE_DAY_PAY']; cutsLate: boolean; /** The month before took its days from attendance as well, so its last days off are still to be paid. */ followsOne: boolean };
+export type AttendanceRules = { oneDayPay: RuleValues['ONE_DAY_PAY']; cutsLate: boolean };
 /**
  * What was kept of somebody. `days`: of the month, and of the last week before it. `esiPays`: ESI pays the maternity leave.
- * `withoutExtras`: a manager, or somebody whose work is travelling, on that day.
+ * `withoutExtras`: a manager, or somebody whose work is travelling, on that day. `paysBefore`: the pay of the last week before the month,
+ * when that month took its days from attendance too, so that its last days off are still to be paid. `paidAhead`: those that were paid.
  */
-export type ClosedDays = { days: readonly PayDay[]; joined: Date | null; left: Date | null; esiPays: boolean; withoutExtras: (date: string) => boolean };
+export type ClosedDays = { days: readonly ClosedDay[]; joined: Date | null; left: Date | null; esiPays: boolean; withoutExtras: (date: string) => boolean; paysBefore: readonly PartPay[]; paidAhead: readonly string[] };
 
+type PayHalves = ClosedDay['unpaidHalves'];
 const HALF_DAY = 240;
 /** The most of a day that is one day's pay of somebody paid by the hour. */
 const FULL_DAY = 480;
@@ -36,19 +38,19 @@ const total = (some: number[]) => some.reduce((all, one) => all + one, 0);
 const toMoney = (amount: Prisma.Decimal) => roundMoney(new Prisma.Decimal(amount.toDecimalPlaces(30).toFixed()));
 const inHours = (minutes: number) => exact(minutes).div(60).toDecimalPlaces(2).toString();
 
-const isMaternity = (day: PayDay) => day.leaveKind === 'MATERNITY' && day.paidLeaveHalves > 0;
+const isMaternity = (day: ClosedDay) => day.leaveKind === 'MATERNITY' && day.paidLeaveHalves > 0;
 /** The halves of a day that nobody here pays. */
-export const unpaidHalves = (day: PayDay, esiPays: boolean): number => day.unpaidHalves + (esiPays && isMaternity(day) ? day.paidLeaveHalves : 0);
+export const unpaidHalves = (day: ClosedDay, esiPays: boolean): number => day.unpaidHalves + (esiPays && isMaternity(day) ? day.paidLeaveHalves : 0);
 /** Whether somebody has to say who pays the maternity leave. */
-export const hasMaternity = (days: readonly PayDay[]): boolean => days.some(isMaternity);
-/** Absent on every working day, without a word: then days off and holidays are not paid either. */
-export function isAbsentAllMonth(days: readonly PayDay[]): boolean {
+export const hasMaternity = (days: readonly ClosedDay[]): boolean => days.some(isMaternity);
+/** Absent on every working day, without a word, and nothing worked on any other: then days off and holidays are not paid either. */
+export function isAbsentAllMonth(days: readonly ClosedDay[]): boolean {
   const working = days.filter(({ kind }) => kind === 'SHIFT');
-  return working.length > 0 && working.every(({ absentHalves }) => absentHalves === 2);
+  return working.length > 0 && working.every(({ absentHalves }) => absentHalves === 2) && days.every((day) => day.normalMinutes + day.extraMinutes <= 0 && day.holidayHalves === 0);
 }
 
 /** Minutes of a day that are not paid, at most the whole day. */
-function missedOf(day: PayDay, { esiPays }: Pick<ClosedDays, 'esiPays'>, { cutsLate }: Pick<AttendanceRules, 'cutsLate'>): number {
+function missedOf(day: ClosedDay, { esiPays }: Pick<ClosedDays, 'esiPays'>, { cutsLate }: Pick<AttendanceRules, 'cutsLate'>): number {
   // A day off or a holiday is paid, whoever came late to it.
   if (day.kind !== 'SHIFT') return 0;
   const maternity = esiPays && isMaternity(day) ? (day.dueMinutes * day.paidLeaveHalves) / 2 : 0;
@@ -62,40 +64,66 @@ const endOfWeek = (day: Date) => daysLater(day, 6 - weekday(day));
 
 /**
  * By how many days the pay of a month is divided. A day on which the person did not work here yet, or no more, is a day off when the
- * nearest one with the same weekday was. Without one it is when it is a Sunday.
+ * nearest one with the same weekday was. A holiday does not say which one it would have been. Without one it is when it is a Sunday.
  */
-export function divisorOf(days: readonly PayDay[], month: PayMonth, oneDayPay: AttendanceRules['oneDayPay']): number {
+export function divisorOf(days: readonly ClosedDay[], month: PayMonth, oneDayPay: AttendanceRules['oneDayPay']): number {
   if (oneDayPay === 'MONTH_DAYS') return month.days;
   const known = new Map(days.map((day) => [day.date, day.kind]));
   const isOff = (at: number) => {
     const day = new Date(Date.UTC(month.start.getUTCFullYear(), month.start.getUTCMonth(), at));
     const kind = known.get(formatDay(day));
     if (kind) return kind === 'OFF';
-    const alike = days.filter(({ date }) => weekday(parseDay(date)) === weekday(day)).sort((a, b) => Math.abs(Date.parse(a.date) - day.getTime()) - Math.abs(Date.parse(b.date) - day.getTime()));
+    const alike = days.filter(({ date, kind: one }) => one !== 'HOLIDAY' && weekday(parseDay(date)) === weekday(day)).sort((a, b) => Math.abs(Date.parse(a.date) - day.getTime()) - Math.abs(Date.parse(b.date) - day.getTime()));
     return alike.length ? alike[0].kind === 'OFF' : weekday(day) === 0;
   };
   // With only days off there is nothing to divide by.
   return Array.from({ length: month.days }, (_, at) => at + 1).filter((at) => !isOff(at)).length || month.days;
 }
 
-/** The days off of a month that are paid now, with the day whose rate they have: each in the month in which its week ends. */
-function freeDaysOff({ days, esiPays, left }: ClosedDays, { first, last }: Span, month: PayMonth, followsOne: boolean): { day: PayDay; rateOf: Date }[] {
+/** The first and the last day of the week, from Sunday to Saturday. */
+const weekOf = (day: Date) => { const ends = endOfWeek(day); return { starts: daysLater(ends, -6), ends }; };
+
+/**
+ * The weekly days off that are paid now: each in the month in which its week ends, when nothing was unpaid on the other days of the week.
+ * Days off of the month before are among them. `isAhead`: its week is not over, but the person has left, and nobody comes back for it.
+ */
+function freeDaysOff({ days, esiPays, left, paidAhead }: ClosedDays, last: Date, month: PayMonth): { day: ClosedDay; isBefore: boolean; isAhead: boolean }[] {
   return days.flatMap((day) => {
     const at = parseDay(day.date);
-    if (day.kind !== 'OFF' || at > last) return [];
-    const ends = endOfWeek(at);
-    // Of the month before it only what waited for its week. Without attendance somebody has typed those days.
-    if (at < month.start && (!followsOne || ends < month.start)) return [];
-    // Whoever stays gets it with the next month. Nobody comes back for it who has left.
-    if (ends > month.end && !(left && left <= month.end)) return [];
-    const starts = daysLater(ends, -6);
+    const { starts, ends } = weekOf(at);
+    const [isBefore, isAhead] = [at < month.start, ends > month.end];
+    if (day.kind !== 'OFF' || at > last || ends < month.start || paidAhead.includes(day.date)) return [];
+    if (isAhead && !(left && left <= month.end)) return [];
     const others = days.filter((other) => other !== day && parseDay(other.date) >= starts && parseDay(other.date) <= ends);
-    return others.every((other) => unpaidHalves(other, esiPays) === 0) ? [{ day, rateOf: at < first ? first : at }] : [];
+    return others.every((other) => unpaidHalves(other, esiPays) === 0) ? [{ day, isBefore, isAhead }] : [];
   });
 }
 
+/** Working days before attendance began, of which HR says what nobody recorded. */
+const isUntimed = ({ noAttendance, unpaidHalves, paidLeaveHalves }: ClosedDay) => !!noAttendance && unpaidHalves + paidLeaveHalves < 2;
+export const untimedDays = (days: readonly ClosedDay[]): number => days.filter(isUntimed).length;
+
+/**
+ * The days with what HR typed for those before attendance began. No number has a date: the unpaid days are the first of them, and the
+ * hours are spread evenly over the others, whole minutes and the rest on the first ones.
+ */
+export function withTyped(days: readonly ClosedDay[], { hours, unpaidDays }: { hours: Prisma.Decimal | null; unpaidDays: Prisma.Decimal }): ClosedDay[] {
+  let halves = unpaidDays.times(2).toNumber();
+  const taken = days.map((day) => {
+    if (!isUntimed(day)) return day;
+    const now = Math.min(halves, 2 - day.unpaidHalves - day.paidLeaveHalves);
+    halves -= now;
+    return { ...day, unpaidHalves: (day.unpaidHalves + now) as PayHalves, unpaidHalfMinutes: day.unpaidHalfMinutes + (day.dueMinutes * now) / 2 };
+  });
+  // With every one of them unpaid the hours still belong to somebody who worked.
+  const worked = taken.some(isUntimed) ? isUntimed : (_: ClosedDay, at: number) => isUntimed(days[at]);
+  const [minutes, count] = [(hours ?? exact(0)).times(60).round().toNumber(), taken.filter(worked).length];
+  let at = 0;
+  return taken.map((day, index) => (worked(day, index) ? { ...day, normalMinutes: day.normalMinutes + Math.floor(minutes / count) + (at++ < minutes % count ? 1 : 0) } : day));
+}
+
 /** What somebody paid by the hour gets for time off on a day of the month, in minutes. Days off come from freeDaysOff. */
-function freeMinutes(day: PayDay, { joined, esiPays }: ClosedDays): number {
+function freeMinutes(day: ClosedDay, { joined, esiPays }: ClosedDays): number {
   const leave = isMaternity(day) && esiPays ? 0 : Math.min(HALF_DAY, day.dueMinutes / 2) * day.paidLeaveHalves;
   if (day.kind !== 'HOLIDAY') return leave;
   const before = dayBefore(parseDay(day.date));
@@ -109,14 +137,14 @@ function freeMinutes(day: PayDay, { joined, esiPays }: ClosedDays): number {
 export type ClosedSums = { unpaidDays: number; missedMinutes: number; normalMinutes: number; permissionMinutes: number; extraMinutes: number; holidaysWorked: number; isAbsent: boolean };
 export function closedSums(closed: ClosedDays, { first, last }: Span, rules: Pick<AttendanceRules, 'cutsLate'>): ClosedSums {
   const days = closed.days.filter(({ date }) => date >= formatDay(first) && date <= formatDay(last));
-  const sumOf = (of: (day: PayDay) => number) => total(days.map(of));
+  const sumOf = (of: (day: ClosedDay) => number) => total(days.map(of));
   return {
     unpaidDays: sumOf((day) => unpaidHalves(day, closed.esiPays)) / 2, missedMinutes: sumOf((day) => missedOf(day, closed, rules)), normalMinutes: sumOf(({ normalMinutes }) => normalMinutes),
     permissionMinutes: sumOf(({ permissionMinutes }) => permissionMinutes), extraMinutes: sumOf(({ extraMinutes }) => extraMinutes), holidaysWorked: sumOf(({ holidayHalves }) => holidayHalves) / 2, isAbsent: isAbsentAllMonth(days),
   };
 }
 
-type Rated = { day: PayDay; perMonth: Prisma.Decimal; perHour: Prisma.Decimal };
+type Rated = { day: ClosedDay; perMonth: Prisma.Decimal; perHour: Prisma.Decimal };
 
 /** Extra time in a month without a normal hour on the days that are paid per month: there is nothing to divide their pay by. */
 export function hasExtraWithoutHours(pays: readonly PartPay[], closed: ClosedDays, employed: Span): boolean {
@@ -165,17 +193,18 @@ export function closedMonthPay(pays: readonly PartPay[], closed: ClosedDays, emp
     });
   };
 
-  const daysOff = isAbsent ? [] : freeDaysOff(closed, employed, month, rules.followsOne).filter(({ day }) => !closed.withoutExtras(day.date));
+  const daysOff = freeDaysOff(closed, employed.last, month).filter(({ day }) => !closed.withoutExtras(day.date));
   const hourly = (pay: PartPay) => {
     const own = days.flatMap((day) => { const amount = amountOn(pay, parseDay(day.date)); return amount ? [{ day, rate: exact(amount) }] : []; });
-    const free = (day: PayDay) => (isAbsent || closed.withoutExtras(day.date) ? 0 : freeMinutes(day, closed));
-    const off = daysOff.flatMap(({ day, rateOf }) => { const amount = amountOn(pay, rateOf); return amount ? [{ minutes: Math.min(FULL_DAY, day.dueMinutes), rate: exact(amount) }] : []; });
+    const free = (day: ClosedDay) => (isAbsent || closed.withoutExtras(day.date) ? 0 : freeMinutes(day, closed));
+    const off = (isAbsent ? [] : daysOff).flatMap(({ day, isBefore, isAhead }) => { const amount = isBefore ? null : amountOn(pay, parseDay(day.date)); return amount ? [{ date: day.date, isAhead, minutes: Math.min(FULL_DAY, day.dueMinutes), rate: exact(amount) }] : []; });
+    const paidAhead = off.filter(({ isAhead }) => isAhead).map(({ date }) => date);
     const worked = total(own.map(({ day }) => day.normalMinutes + day.permissionMinutes));
     const freeTime = total(own.map(({ day }) => free(day))) + total(off.map(({ minutes }) => minutes));
     const paid = isAbsent ? exact(0) : add([...own.map(({ day, rate }) => rate.times(day.normalMinutes + day.permissionMinutes + free(day))), ...off.map(({ minutes, rate }) => rate.times(minutes))]).div(60);
     const rate = worked + freeTime > 0 ? paid.times(60).div(worked + freeTime) : add(own.map((one) => one.rate)).div(own.length || 1);
     return ofPart(pay, toMoney(paid), {
-      of: 'HOURS', amounts: piecesOf(pay), employed: span, hours: inHours(worked), freeDays: exact(freeTime).div(FULL_DAY).toDecimalPlaces(2).toString(), freeDayHours: FREE_DAY_HOURS, rate: money(toMoney(rate)), closed: true,
+      of: 'HOURS', amounts: piecesOf(pay), employed: span, hours: inHours(worked), freeDays: exact(freeTime).div(FULL_DAY).toDecimalPlaces(2).toString(), freeDayHours: FREE_DAY_HOURS, rate: money(toMoney(rate)), closed: true, ...(paidAhead.length && { paidAhead }),
     });
   };
 
@@ -183,8 +212,14 @@ export function closedMonthPay(pays: readonly PartPay[], closed: ClosedDays, emp
     if (!isEarning(pay)) return ofPart(pay, pay.amounts.at(-1)!.amount, null);
     return pay.payType === 'HOURLY' ? hourly(pay) : monthly(pay);
   });
-  if (isAbsent) return lines;
-  return [...lines, ...extraTime(lines, rated), ...holidayWork(rated, divisor)];
+  // By the pay of that day, however the person is paid now.
+  const ofBefore = daysOff.filter(({ isBefore }) => isBefore).flatMap(({ day }) => closed.paysBefore.filter((pay) => isEarning(pay) && pay.payType === 'HOURLY').flatMap((pay) => {
+    const rate = amountOn(pay, parseDay(day.date));
+    const minutes = Math.min(FULL_DAY, day.dueMinutes);
+    return rate ? [ofPart(pay, toMoney(exact(rate).times(minutes).div(60)), { of: 'DAY_OFF', date: day.date, hours: inHours(minutes), rate: money(rate) })] : [];
+  }));
+  if (isAbsent) return [...lines, ...ofBefore];
+  return [...lines, ...ofBefore, ...extraTime(lines, rated), ...holidayWork(rated, divisor)];
 }
 
 const byRule = (kind: 'EXTRA_TIME' | 'HOLIDAY_WORK', wageGroup: SalaryWageGroup, name: string, amount: Prisma.Decimal, detail: LineDetail): MonthLine =>
@@ -204,10 +239,10 @@ function extraTime(lines: readonly MonthLine[], rated: readonly Rated[]): MonthL
   })];
 }
 
-/** One whole day's pay on top, however short the work was: the choice was double pay for that day. */
+/** One whole day's pay on top, however short the work was: the choice was double pay for that day. By the hour every minute of longer work counts. */
 function holidayWork(rated: readonly Rated[], divisor: number): MonthLine[] {
   const worked = rated.filter(({ day }) => day.holidayHalves === 2);
   if (!worked.length) return [];
-  const paid = add(worked.map(({ day, perMonth, perHour }) => perMonth.div(divisor).plus(perHour.times(Math.min(FULL_DAY, day.dueMinutes)).div(60))));
+  const paid = add(worked.map(({ day, perMonth, perHour }) => perMonth.div(divisor).plus(perHour.times(Math.max(Math.min(FULL_DAY, day.dueMinutes), day.holidayMinutes ?? 0)).div(60))));
   return [byRule('HOLIDAY_WORK', 'FULL', 'Work on a holiday', toMoney(paid), { of: 'HOLIDAY', dayPay: money(toMoney(paid.div(worked.length))), days: String(worked.length) })];
 }

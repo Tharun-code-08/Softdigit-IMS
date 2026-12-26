@@ -272,7 +272,7 @@ function Inputs({ run, inputs: { month, daysFrom, people }, read }: InputsProps)
   const inOrder = found.some(({ employee }) => employee.id === openId) ? found : people;
   return (
     <>
-      {daysFrom === 'ATTENDANCE' && <Note icon="calendar">The days and hours come from the closed month. Only earnings and deductions are typed here. <MonthCloseLink month={month} /></Note>}
+      {daysFrom === 'ATTENDANCE' && <Note icon="calendar">The days and hours come from the closed month. Only earnings and deductions are typed here, and the hours of days before attendance began. <MonthCloseLink month={month} /></Note>}
       {people.length === 0 ? (
         run.ownerOnly
           ? <EmptyState icon="people" title={`Nobody is in your own run of ${formatMonth(month)}`} body="The people whose pay you hid are listed here." />

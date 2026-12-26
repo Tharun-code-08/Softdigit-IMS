@@ -38,7 +38,9 @@ type Days = { from: string; to: string };
 export type LineDetail =
   | { of: 'MONTH'; amounts: Piece[]; monthDays: number; employed: Days; unpaidDays: string; reduced: boolean; closed?: ClosedMonth }
   /** `rate`: the average an hour, for the hours and for the free days. `freeDayHours`: so many hours a free day counts. */
-  | { of: 'HOURS'; amounts: Piece[]; employed: Days; hours: string; freeDays: string; freeDayHours: number; rate: string; closed?: true }
+  | { of: 'HOURS'; amounts: Piece[]; employed: Days; hours: string; freeDays: string; freeDayHours: number; rate: string; closed?: true; /** Days off that were paid before their week ended, because the person left. */ paidAhead?: string[] }
+  /** A weekly day off of the month before, whose week ended in this one. */
+  | { of: 'DAY_OFF'; date: string; hours: string; rate: string }
   /** `pay`: the earnings per month. `rate`: those per hour. Extra time is paid at twice the two together. */
   | { of: 'EXTRA'; pay: string; rate: string; hours: string; extraHours: string; closed?: true }
   | { of: 'HOLIDAY'; dayPay: string; days: string }

@@ -175,6 +175,9 @@ export class ClosedDaysDto {
   @ApiProperty({ description: 'Days on which the person works here and that are not closed yet' })
   openDays!: number;
 
+  @ApiProperty({ description: 'Working days before attendance began in the shop. HR types the hours and the unpaid days of them' })
+  untimedDays!: number;
+
   @ApiProperty({ description: 'Absent, or on unpaid leave. Half days count 0.5' })
   unpaidDays!: number;
 

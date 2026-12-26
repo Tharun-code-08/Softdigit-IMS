@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
-import { loadCopies } from '../attendance/locked-days';
+import { NORMAL_DAY } from '../attendance/extra-days';
+import { type Copy, loadCopies } from '../attendance/locked-days';
 import type { PayDay } from '../attendance/pay-day';
 import { monthOf } from '../attendance/person-days';
 
@@ -11,10 +12,23 @@ export async function loadPayDays(db: Pick<Prisma.TransactionClient, 'hrLockedDa
   return loadPayDaysOf(db, companyId, employeeIds, monthOf(month), which);
 }
 
+/**
+ * With what the copy says beside the pay. `noAttendance`: a working day before attendance began in the shop, so nobody knows its hours.
+ * `holidayMinutes`: what was worked on a holiday with double pay, up to 8 hours.
+ */
+export type ClosedDay = PayDay & { noAttendance?: true; holidayMinutes?: number };
+function closedDay({ day, pay, change }: Copy, which: 'LOCKED' | 'NOW'): ClosedDay {
+  const of = which === 'NOW' && change ? change.pay : pay;
+  return {
+    ...of, ...(day.state === 'NO_ATTENDANCE' && of.kind === 'SHIFT' && { noAttendance: true }),
+    ...(of.holidayHalves === 2 && { holidayMinutes: Math.min(NORMAL_DAY, day.workedMinutes) }),
+  };
+}
+
 /** The same from one day to another, both included. */
-export async function loadPayDaysOf(db: Parameters<typeof loadPayDays>[0], companyId: string, employeeIds: string[], [from, to]: readonly [Date, Date], which: 'LOCKED' | 'NOW'): Promise<Map<string, PayDay[]>> {
+export async function loadPayDaysOf(db: Parameters<typeof loadPayDays>[0], companyId: string, employeeIds: string[], [from, to]: readonly [Date, Date], which: 'LOCKED' | 'NOW'): Promise<Map<string, ClosedDay[]>> {
   const copies = await loadCopies(db, companyId, employeeIds, from, to);
-  return new Map([...copies].map(([id, days]) => [id, [...days.values()].map(({ pay, change }) => (which === 'NOW' && change ? change.pay : pay)).sort((a, b) => a.date.localeCompare(b.date))]));
+  return new Map([...copies].map(([id, days]) => [id, [...days.values()].map((copy) => closedDay(copy, which)).sort((a, b) => a.date.localeCompare(b.date))]));
 }
 
 /** The same for one person. */

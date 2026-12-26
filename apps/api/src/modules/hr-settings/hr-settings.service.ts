@@ -121,6 +121,8 @@ export class HrSettingsService {
   ): Promise<HrSettingDto> {
     const changes = await this.prisma.$transaction(async (tx) => {
       await lockHrSetup(tx, companyId, `setting:${key}`);
+      // Each of these is checked against the others, so two of them never change at the same moment.
+      if (BELONG_TOGETHER.includes(key)) await lockHrSetup(tx, companyId, 'setting:days');
       await assertUnchanged(tx, version, await tx.hrSettingVersion.findUnique({ where: { companyId_key: { companyId, key } } }));
       const today = await companyToday(tx, companyId);
       const changes = await work(tx, today);
@@ -186,6 +188,8 @@ function assertFirstOfMonth(from: string, today: Date, lastFinished: Date | unde
 /** Also when both are the same: a line that is replaced or taken back stands only in the history. */
 const valueChange = (key: RuleKey, from: Value, to: Value): HrChange => ({ field: RULE_FORMS[key].field, from: kept(key, from), to: kept(key, to) });
 const kept = <K extends RuleKey>(key: K, value: RuleValues[K]): string | null => (value === null ? null : (RULE_FORMS[key].kept?.(value) ?? String(value)));
+
+const BELONG_TOGETHER: readonly RuleKey[] = ['DAYS_FROM', 'CLOSE_FROM', 'PAY_DAY'];
 
 const needsOf = <K extends RuleKey>(key: K, value: RuleValues[K]) => RULE_FORMS[key].needs?.(value) ?? null;
 const inWords = <K extends RuleKey>(key: K, value: RuleValues[K], names: Names): string => RULE_FORMS[key].text(value, names);
