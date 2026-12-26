@@ -137,7 +137,7 @@ const SETTINGS: Record<string, string> = {
     strategy = new JwtStrategy(prisma, config);
     logins = new StaffLoginsService(prisma, config, subscriptions, audit, staffJoin, { isEnabled: async () => true } as unknown as FeatureFlagsService, new HrOffice({ isEnabled: async () => false } as never));
     phones = new StaffPhonesService(prisma, audit);
-    hrApp = new HrAppService(prisma, config, staffJoin, phones, { isEnabled: async (companyId: string) => switchedOn.has(companyId) } as unknown as FeatureFlagsService, { onStart: async () => null } as never);
+    hrApp = new HrAppService(prisma, config, staffJoin, phones, { isEnabled: async (companyId: string) => switchedOn.has(companyId) } as unknown as FeatureFlagsService, { onStart: async () => null } as never, { isOnIn: async () => false } as never);
     employees = new EmployeesService(prisma, {} as never, audit, new HrOffice({ isEnabled: async () => false } as never), { isNeeded: async () => false } as never);
   });
 
@@ -473,7 +473,7 @@ const SETTINGS: Record<string, string> = {
         employee: { id: who.employeeId, code: expect.any(String), name: expect.any(String), designation: 'Cashier', department: `Sales ${tag}`, shop: { id: shop.shopId, name: expect.any(String) }, joiningDate: '2026-01-05', leads: 1 },
         phone: { state: 'APPROVED' },
         hrContact: null,
-        parts: { attendance: false, leave: false, permission: false, payslips: false, team: false, messages: false },
+        parts: { attendance: false, leave: false, permission: false, payslips: false, team: false, messages: false, push: false },
         approvals: null,
         notice: null,
       });

@@ -18,6 +18,7 @@ import { MyNoticeController } from '../hr-notice/my-notice.controller';
 import { MyPermissionController } from '../hr-permission/my-permission.controller';
 import { MyPayslipsController } from '../payroll/payslips/my-payslips.controller';
 import { HrAppController } from './hr-app.controller';
+import { PushTokenController } from '../hr-messages/push-token.controller';
 
 /** Counts as the script in ThrottlerRedisStorage does: a counter for each key, and a block once it is above the limit. */
 function countingRedis() {
@@ -51,6 +52,8 @@ describe('how often one internet address may call the HR app', () => {
     days: () => http().get('/hr/me/days?from=2026-12-01&to=2026-12-31'),
     checkIn: () => http().post('/hr/me/punches').send(PUNCH),
     photo: () => http().post(`/hr/me/punches/${KEY}/photo`).attach('photo', Buffer.from('x'), 'photo.jpg'),
+    keepPhone: () => http().put('/hr/me/push-token').send({ token: 'token-of-a-phone' }),
+    forgetPhone: () => http().delete('/hr/me/push-token'),
     corrections: () => http().get('/hr/me/corrections'),
     askCorrection: () => http().post('/hr/me/corrections').send({ key: KEY, date: '2026-12-24', checkOut: '19:05', reason: 'x' }),
     cancelCorrection: () => http().post(`/hr/me/corrections/${KEY}/cancel`),
@@ -85,7 +88,10 @@ describe('how often one internet address may call the HR app', () => {
     const module = await Test.createTestingModule({
       // The numbers of a server without settings of its own.
       imports: [ThrottlerModule.forRoot({ storage: new ThrottlerRedisStorage(redis as never), throttlers: namedThrottlers({ get: () => undefined }) })],
-      controllers: [HrAppController, PunchesController, MyAttendanceController, MyCorrectionsController, MyLeaveController, MyPermissionController, TeamController, TeamTodayController, MyNoticeController, MyNoticesController, MyPayslipsController, AuthController],
+      controllers: [
+        PushTokenController,
+        HrAppController, PunchesController, MyAttendanceController, MyCorrectionsController, MyLeaveController, MyPermissionController, TeamController, TeamTodayController, MyNoticeController, MyNoticesController, MyPayslipsController, AuthController,
+      ],
       providers: [{ provide: APP_GUARD, useClass: SecurityThrottlerGuard }],
     })
       .useMocker(() => new Proxy({}, { get: (_, name) => (name === 'then' ? undefined : async () => ({ accessToken: 'a', refreshCookieValue: 'r', user: {} })) }))
@@ -110,5 +116,9 @@ describe('how often one internet address may call the HR app', () => {
   it('the other addresses keep theirs', async () => {
     expect([await refused('login', 10), await refused('login', 1)]).toEqual([0, 1]);
     expect([await refused('me', 120), await refused('me', 1)]).toEqual([0, 1]);
+  }, 60_000);
+
+  it('the address for pushes has a limit like the rest of the HR app', async () => {
+    for (const name of ['keepPhone', 'forgetPhone'] as const) expect([name, await refused(name, 600), await refused(name, 2)]).toEqual([name, 0, 2]);
   }, 60_000);
 });

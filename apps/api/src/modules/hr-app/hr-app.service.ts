@@ -11,6 +11,7 @@ import { companyTimeZone } from '../../common/utils/tenant-today';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StaffJoinService } from '../auth/staff-join.service';
+import { HrPushSwitch } from '../hr-messages/hr-push-switch.service';
 import { MyNoticeService } from '../hr-notice/my-notice.service';
 import { teamApprovals } from '../hr-leave/team-approvals';
 import { ruleOn } from '../hr-settings/company-rules';
@@ -30,7 +31,7 @@ const EMPLOYEE = {
 type EmployeeRow = Prisma.EmployeeGetPayload<{ select: typeof EMPLOYEE }>;
 
 /** Each becomes true when the part exists and the company switched it on. */
-const PARTS = { attendance: false, leave: false, permission: false, payslips: false, team: false, messages: false };
+const PARTS = { attendance: false, leave: false, permission: false, payslips: false, team: false, messages: false, push: false };
 
 @Injectable()
 export class HrAppService {
@@ -41,6 +42,7 @@ export class HrAppService {
     private readonly phones: StaffPhonesService,
     private readonly flags: FeatureFlagsService,
     private readonly notice: MyNoticeService,
+    private readonly pushes: HrPushSwitch,
   ) {}
 
   async start(user: RequestUser, headers: Record<string, string | string[] | undefined>): Promise<HrAppStartDto> {
@@ -79,6 +81,7 @@ export class HrAppService {
         permission: leave.hasPermission,
         team: await this.hasTeam(user, companyId, employee, leads, timeZone),
         messages: employee !== null && (await this.flags.isEnabled(companyId, 'hr-messages')),
+        push: employee !== null && access.state === 'OPEN' && (await this.pushes.isOnIn(companyId)),
         // They close with the last working day, and their addresses answer nothing then.
         payslips: employee !== null && access.state === 'OPEN' && (await this.hasPayslips(companyId, timeZone)),
       },
