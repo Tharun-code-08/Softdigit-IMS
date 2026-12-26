@@ -111,7 +111,7 @@ const NUMBERS: Record<NumberKind, [one: string, many: string]> = {
 
 const OUT: PfCover = { cover: 'OUT', employeeOn: 'CEILING', employerOn: 'CEILING' };
 /** What holds in a month, null where nobody has decided. A company that is registered by the last day of the person counts as registered for the whole month. */
-function coversIn({ pfCovers, esiCovers }: MonthPerson, { pfSince, esiSince }: MonthCompany, { start }: PayMonth, lastDay: Date): { [K in keyof Covers]: Covers[K] | null } {
+export function coversIn({ pfCovers, esiCovers }: MonthPerson, { pfSince, esiSince }: MonthCompany, { start }: PayMonth, lastDay: Date): { [K in keyof Covers]: Covers[K] | null } {
   const isRegistered = (since: Date | null) => !!since && since <= lastDay;
   return { pf: isRegistered(pfSince) ? pfIn(pfCovers, start) : OUT, esi: isRegistered(esiSince) ? (esiIn(esiCovers, start)?.cover ?? null) : 'OUT' };
 }

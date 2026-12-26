@@ -128,6 +128,9 @@ export function ownerAlertKinds({ action, changes }: { action: HrAction; changes
   return [...(isBank ? (['BANK'] as const) : []), ...(isPay ? (['PAY'] as const) : []), ...(staffSteps({ action, changes }).length ? (['STAFF'] as const) : [])];
 }
 
+/** `ownerOnly`: nobody but the Owner ever reads the line. One about a run always says it, so that nobody forgets a run of the Owner's. */
+type AboutRun = { runId: string; ownerOnly: boolean } | { runId?: undefined; ownerOnly?: boolean };
+
 type Actor = Pick<RequestUser, 'id' | 'companyId' | 'isHr' | 'seesPay'>;
 
 const alertsOf = (companyId: string, user: Actor, entry: { action: HrAction; changes: HrChange[] }) =>
@@ -142,7 +145,7 @@ const alertsOf = (companyId: string, user: Actor, entry: { action: HrAction; cha
 export async function recordHrChange(
   tx: Prisma.TransactionClient,
   user: Actor,
-  { byTime, ...entry }: { action: HrAction; employeeId?: string; runId?: string; changes: HrChange[]; reason?: string; byTime?: boolean },
+  { byTime, ...entry }: { action: HrAction; employeeId?: string; changes: HrChange[]; reason?: string; byTime?: boolean } & AboutRun,
 ) {
   const companyId = requireCompanyId(user as RequestUser);
   const alerts = byTime ? [] : alertsOf(companyId, user, entry);
@@ -153,10 +156,10 @@ export async function recordHrChange(
 export async function recordHrChanges(
   tx: Prisma.TransactionClient,
   user: RequestUser,
-  { action, reason, people }: { action: HrAction; reason?: string; people: { employeeId: string; changes: HrChange[] }[] },
+  { action, reason, ownerOnly, people }: { action: HrAction; reason?: string; ownerOnly?: boolean; people: { employeeId: string; changes: HrChange[] }[] },
 ) {
   const companyId = requireCompanyId(user);
-  const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, companyId, actorId: user.id }));
+  const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, ownerOnly, companyId, actorId: user.id }));
   await tx.hrHistory.createMany({ data: lines });
   const alerts = lines.flatMap((line) => alertsOf(companyId, user, line).map((alert) => ({ ...alert, historyId: line.id })));
   if (alerts.length) await tx.hrOwnerAlert.createMany({ data: alerts });
