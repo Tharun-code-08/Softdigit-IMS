@@ -2,33 +2,27 @@ import type { HrLeavePart } from '@prisma/client';
 import { refused } from '../hr-setup/refusals';
 import type { Employment } from '../hr-setup/roster-day';
 import { formatDay, parseDay } from '../payroll/pay-lines';
-import type { Day, DayState, HalfResult } from './day-result';
+import type { Day, DayState } from './day-result';
 import { monthOf } from './person-days';
-import { leavePart } from './team-today';
+import { leavePart, toldHalf, type ToldResult } from './team-today';
 import { placeOf } from './today';
 
 /** What a manager sees of the month of one of their people in the HR app. No database here. Never what HR has to look into, nor whether leave is paid. */
 
-export type ToldResult = Exclude<HalfResult, 'UNPAID_LEAVE'>;
 export type MemberDay = Pick<Day, 'date' | 'kind' | 'holiday' | 'checkIn' | 'checkOut' | 'workFrom' | 'workTo'> & {
   state: DayState; first: ToldResult | null; second: ToldResult | null; late: boolean; leave: HrLeavePart | null; closedAutomatically: boolean; closed: boolean;
 };
 
-const told = (half: HalfResult | null): ToldResult | null => (half === 'UNPAID_LEAVE' ? 'LEAVE' : half);
-
 export function memberDay(day: Day): MemberDay {
   const { date, state, first, second, kind, holiday, checkIn, checkOut, workFrom, workTo, lateMinutes, closedAt, locked } = day;
   const isOpen = first === null && second === null;
-  // Leave shortens the times of the shift, and a result that HR set by hand does not: beside it they would say that it is unpaid.
-  const hasLeaveResult = told(first) === 'LEAVE' || told(second) === 'LEAVE';
   return {
-    date, state, first: told(first), second: told(second), kind, holiday, checkIn, checkOut,
-    workFrom: hasLeaveResult ? null : workFrom, workTo: hasLeaveResult ? null : workTo,
+    date, state, first: toldHalf(day, 'first'), second: toldHalf(day, 'second'), kind, holiday, checkIn, checkOut, workFrom, workTo,
     // As the list of today says it.
     late: placeOf(day) === 'IN' && lateMinutes > 0,
-    // Only without a result: beside one, a result that HR set by hand would look different from leave, and so say that it is unpaid.
     leave: isOpen ? leavePart(day.leave) : null,
-    closedAutomatically: closedAt !== null, closed: locked !== undefined,
+    // HR can have chosen a check-out that came later.
+    closedAutomatically: closedAt !== null && checkOut === null, closed: locked !== undefined,
   };
 }
 
