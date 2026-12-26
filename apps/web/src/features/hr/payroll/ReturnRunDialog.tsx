@@ -13,9 +13,9 @@ const MAX_REASON = 500;
 /** The later run that already stands on this one, when the server named it. */
 function laterRunOf(err: unknown, isOwn: boolean): (ReturnType<typeof periodOf> & { id?: string; ownerOnly: boolean }) | null {
   if (getApiErrorCode(err) !== 'LATER_RUN_USES_IT') return null;
-  const later = (err as { response?: { data?: { error?: { details?: { run?: { id?: string; month?: string } } } } } }).response?.data?.error?.details?.run;
-  // On a run of the Owner's own only another one of them can stand, and those open by their id.
-  return later?.month && monthInAddress(later.month) ? { ...periodOf(later.month), id: later.id, ownerOnly: isOwn } : null;
+  const later = (err as { response?: { data?: { error?: { details?: { run?: { id?: string; month?: string; ownerOnly?: boolean } } } } } }).response?.data?.error?.details?.run;
+  // An own run of the Owner can stand on one of HR. An older server does not say which one it is: then it is of the same kind.
+  return later?.month && monthInAddress(later.month) ? { ...periodOf(later.month), id: later.id, ownerOnly: later.ownerOnly ?? isOwn } : null;
 }
 
 /** Sends a reviewed or approved run back to draft, with the reason for whoever corrects it. */

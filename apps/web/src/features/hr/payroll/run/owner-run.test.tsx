@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { FullRun, ListedRun } from '@/hooks/use-payroll';
+import { getDocumentTitlePageOverride } from '@/lib/document-title-override';
 import { useAuthStore } from '@/store/authStore';
 import { RunPage } from '../RunPage';
 import { RunsPage } from '../RunsPage';
@@ -178,7 +179,7 @@ describe('the page of a run', () => {
     expect(await screen.findByRole('button', { name: 'Type in for Farid Khan' })).toBeInTheDocument();
     expect(asked('/payroll/inputs')).toEqual([{ month: '2027-01', ownerOnly: true }]);
     // The browser keeps it for whoever uses it next.
-    expect(document.title).not.toMatch(/own run/i);
+    expect(getDocumentTitlePageOverride()).toBe('January 2027');
   });
 
   it('of the Owner can be empty, when everybody is shown again', async () => {
@@ -200,6 +201,17 @@ describe('the page of a run', () => {
     const dialog = within(await screen.findByRole('dialog'));
     fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Wrong month' } });
     api.post.mockRejectedValueOnce({ response: { status: 409, data: { success: false, error: { code: 'LATER_RUN_USES_IT', message: 'x', details: { run: { id: 'own-2', month: '2027-02' } } } } } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Send back to draft' }));
+    expect(await dialog.findByRole('link', { name: 'Open your own run of February 2027' })).toHaveAttribute('href', '/hr/payroll/runs/own-2');
+  });
+
+  it('of HR can be held by an own one of the Owner, which opens by its id', async () => {
+    all = [run({ status: 'APPROVED', actions: ['return'], notCalculated: null }), own];
+    open('/hr/payroll/runs/2027-01');
+    fireEvent.click(await screen.findByRole('button', { name: 'Send back to draft' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Wrong month' } });
+    api.post.mockRejectedValueOnce({ response: { status: 409, data: { success: false, error: { code: 'LATER_RUN_USES_IT', message: 'x', details: { run: { id: 'own-2', month: '2027-02', ownerOnly: true } } } } } });
     fireEvent.click(dialog.getByRole('button', { name: 'Send back to draft' }));
     expect(await dialog.findByRole('link', { name: 'Open your own run of February 2027' })).toHaveAttribute('href', '/hr/payroll/runs/own-2');
   });

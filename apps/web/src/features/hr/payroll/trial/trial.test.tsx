@@ -99,6 +99,15 @@ describe('a month on trial', () => {
     await waitFor(() => expect(screen.queryByText(/^You typed something since/)).not.toBeInTheDocument());
   });
 
+  it('counts nobody as a difference whose month could not be worked out, although they were paid before', async () => {
+    trial.people = [asha, { ...devi, before: sums('10000.00', '0.00', '10000.00') }];
+    trial.totals.before = sums('28000.00', '1800.00', '26200.00');
+    await open();
+    await press('Work it out');
+    expect(cells(await table(), /Devi/).slice(1, 4)).toEqual(['₹10,000', '—', '—']);
+    expect(screen.getByText('for 1 of 2 people').parentElement).toHaveTextContent('₹495 less');
+  });
+
   it('leaves the page for nothing that is open, because what is typed is only here', async () => {
     trial.people = [devi, { ...asha, said: [{ code: 'NOT_DECIDED', text: 'Not decided yet.', link: '/hr/employees/1?tab=salary' }] }];
     await open();
