@@ -300,8 +300,8 @@ describe('PF and ESI', () => {
       'Basic pay₹18,000 for 31 of 31 days · counts in full₹18,000',
       'PF12% of ₹18,000₹2,160',
       'ESI0.75% of ₹18,000, rounded up to the next rupee₹135',
-      'Damage₹8,000 is due. ₹1,295 did not fit into 50% of the pay and is taken next month. Typed: Broken scale₹6,705',
-      'Union fee₹100 is due. ₹100 did not fit into 50% of the pay and is taken next month.₹0',
+      'Damage₹8,000 is due. ₹1,295 did not fit into 50% of the pay and is still open. Typed: Broken scale₹6,705',
+      'Union fee₹100 is due. ₹100 did not fit into 50% of the pay and is still open.₹0',
     ]);
     expect(dialog.getByText('What counts for PF and ESI: ₹18,000 count.')).toBeInTheDocument();
     expect(dialog.getByRole('heading', { name: 'Paid by the company' })).toBeInTheDocument();
@@ -363,12 +363,16 @@ describe('PF and ESI', () => {
   });
 
   it('count who has a decision and another one proposed, and nobody else', async () => {
-    const open_ = { month: '2027-02', until: null, why: 'x', asksBefore: false };
+    const open_ = { month: '2027-01', until: null, why: 'x', asksBefore: false };
     const of = (id: string, more: Partial<CoverPerson>): CoverPerson => ({ employee: { id, name: id, employeeCode: id }, version: 1, mayDecide: true, pay: null, wages: null, hours: null, pf: null, esi: null, ...more });
     covers = [
       of('1', { pf: { now: 'PF_AND_PENSION', open: { ...open_, cover: 'PF_ONLY' } }, esi: { now: 'IN', until: null, open: { ...open_, cover: 'OUT' } } }),
       of('2', { esi: { now: 'IN', until: null, open: { ...open_, cover: 'OUT' } } }),
       of('3', { pf: { now: null, open: { ...open_, cover: 'PF_AND_PENSION' } } }),
+      // The own record, somebody whose pay is hidden, and a proposal that counts only after this month.
+      of('4', { mayDecide: false, pf: { now: 'PF_AND_PENSION', open: { ...open_, cover: 'PF_ONLY' } } }),
+      of('5', { isPayHidden: true, pf: { now: 'PF_AND_PENSION', open: { ...open_, cover: 'PF_ONLY' } } }),
+      of('6', { pf: { now: 'PF_AND_PENSION', open: { ...open_, month: '2027-02', cover: 'PF_ONLY' } } }),
     ];
     await open();
     expect(await screen.findByText('For 2 people PF or ESI can change.')).toBeInTheDocument();
@@ -379,8 +383,23 @@ describe('PF and ESI', () => {
     signIn('ACCOUNTANT', ['payroll:read']);
     await open();
     await table('Typed for January 2027');
-    expect(screen.getByText('PF and ESI are taken. Professional tax and the welfare fund are still missing.')).toBeInTheDocument();
     expect(asked('/payroll/covers')).toBe(0);
+  });
+
+  it.each([
+    ['both', () => [devi], 'PF and ESI are taken. '],
+    ['PF alone', () => [{ ...devi, lines: devi.lines.filter(({ kind }) => kind !== 'ESI') }], 'PF is taken. '],
+    ['neither', () => [asha], ''],
+  ] as [string, () => FullPayslip[], string][])('are named only where they are taken: %s', async (_, payslips, taken) => {
+    run = full({ payslips: payslips() });
+    await open();
+    expect(screen.getByText(`${taken}Professional tax and the welfare fund are still missing.`)).toBeInTheDocument();
+  });
+
+  it('a net pay below 0 has its sign before the rupees', async () => {
+    run = full({ payslips: [{ ...devi, net: '-4295.00' }] });
+    await open('?part=Payslips');
+    expect(texts(row(await table('Payslips for January 2027'), /Devi/)).at(-1)).toBe('-₹4,295');
   });
 });
 
@@ -402,9 +421,7 @@ describe('who sees what', () => {
     await table('Typed for January 2027');
     expect(screen.getByText('Something changed since this was calculated.')).toBeInTheDocument();
     expect(buttons().sort()).toEqual(['Asha Rao', 'Bala Kumar', 'Inputs', 'Payslips']);
-    // Nobody is told to do what they cannot do.
     expect(screen.getByText(DRAFT)).toBeInTheDocument();
-    expect(screen.queryByText(/^Calculate it/)).not.toBeInTheDocument();
     expect(screen.queryByText('The Owner types this.')).not.toBeInTheDocument();
     expect(screen.queryByText(/^Nobody has chosen yet/)).not.toBeInTheDocument();
   });

@@ -74,10 +74,10 @@ export function MonthRun({ run }: { run: FullRun }) {
           <Banner
             tone="info"
             title="This is a draft for comparing with your present payroll. It cannot be sent for review yet, so pay nobody by it."
-            message="PF and ESI are taken. Professional tax and the welfare fund are still missing."
+            message={`${takenText(run)}Professional tax and the welfare fund are still missing.`}
           />
         )}
-      {!!inputs.data && run.status === 'DRAFT' && <OpenCovers />}
+      {!!inputs.data && run.status === 'DRAFT' && <OpenCovers month={month} />}
       {isWithoutDays && <Banner tone="warning" title="Nobody has chosen yet where the days of a month come from." message="Choose it on Pay setup first." action={<ButtonLink look="secondary" size="small" to="/hr/payroll/setup">Open Pay setup</ButtonLink>} />}
       {/* Payslips that are up to date say it themselves. */}
       {isLost && !(hasPayslips && !run.outOfDate) && <Banner tone="warning" title="No answer came. Look below whether it was calculated." />}
@@ -110,19 +110,27 @@ export function MonthRun({ run }: { run: FullRun }) {
   );
 }
 
-/** For whoever may decide: people whose PF or ESI is decided, and for whom another answer is proposed. */
-function OpenCovers() {
+/** "PF is taken. ": only what somebody is in here. A company can be registered for one of them or for none, and an old draft has neither. */
+function takenText({ payslips, employer }: FullRun): string {
+  const isTaken = (kind: 'PF' | 'ESI', paid: string | undefined) => Number(paid ?? 0) > 0 || payslips.some(({ lines }) => lines.some((line) => line.kind === kind));
+  const taken = [...(isTaken('PF', employer?.pf) ? ['PF'] : []), ...(isTaken('ESI', employer?.esi) ? ['ESI'] : [])];
+  return taken.length ? `${taken.join(' and ')} ${taken.length === 1 ? 'is' : 'are'} taken. ` : '';
+}
+
+/** For whoever may decide: people of this month whose PF or ESI is decided, and for whom another answer is proposed that counts in it. */
+function OpenCovers({ month }: { month: string }) {
   const isOwnerOrHr = useIsOwnerOrHr();
   const covers = useCovers({ month: '', onlyOpen: true }, isOwnerOrHr);
   if (covers.isError) return <LoadProblem what="list of open decisions about PF and ESI" error={covers.error} onRetry={() => void covers.refetch()} />;
   // Whoever has no decision at all stands under "Not calculated".
-  const count = (covers.data?.people ?? []).filter(({ pf, esi }) => (pf?.now && pf.open) || (esi?.now && esi.open)).length;
+  const isOpen = (cover: { now: unknown; open: { month: string } | null } | null) => !!cover?.now && !!cover.open && cover.open.month <= month;
+  const count = (covers.data?.people ?? []).filter(({ pf, esi, mayDecide, isPayHidden }) => mayDecide && !isPayHidden && (isOpen(pf) || isOpen(esi))).length;
   if (count === 0) return null;
   return (
     <Banner
       tone="warning"
       title={`For ${peopleText(count)} PF or ESI can change.`}
-      message="Until you decide, the run uses what holds now."
+      message="Until you decide, the run uses what was decided before."
       action={<ButtonLink look="secondary" size="small" to="/hr/payroll/covers?show=open">Decide</ButtonLink>}
     />
   );
