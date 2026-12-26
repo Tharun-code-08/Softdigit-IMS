@@ -75,6 +75,7 @@ export class HrAppService {
         attendance: employee !== null && (await this.hasAttendance(companyId, employee, timeZone)),
         leave: leave.isOn,
         permission: leave.hasPermission,
+        team: await this.hasTeam(user, companyId, leads),
         messages: employee !== null && (await this.flags.isEnabled(companyId, 'hr-messages')),
       },
       approvals: leave.approvals,
@@ -100,6 +101,16 @@ export class HrAppService {
     if (!workingPeriod(employee, businessDate(new Date(), timeZone), null)) return false;
     if (!(await this.flags.isEnabled(companyId, 'hr-attendance'))) return false;
     if (employee.shop) return Boolean(employee.shop.hrRules?.attendanceFrom);
+    return this.someShopHasAttendance(companyId);
+  }
+
+  /** Where their people are today, GET /hr/team/today: for whoever leads somebody, and for an Owner. */
+  private async hasTeam(user: RequestUser, companyId: string, leads: number): Promise<boolean> {
+    if (!leads && user.role !== RoleName.OWNER) return false;
+    return (await this.flags.isEnabled(companyId, 'hr-attendance')) && this.someShopHasAttendance(companyId);
+  }
+
+  private async someShopHasAttendance(companyId: string): Promise<boolean> {
     return (await this.prisma.hrShopRules.count({ where: { companyId, attendanceFrom: { not: null } } })) > 0;
   }
 
