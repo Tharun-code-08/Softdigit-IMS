@@ -169,6 +169,17 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await refusal(preview(arun, { date: '2026-12-16', from: '17:00', to: '18:00' }))).toBe('done');
   });
 
+  it('says the first day that can be asked for: that one is taken, and the day before is not', async () => {
+    const { arun } = await office();
+    const answers = async (...dates: string[]) => { const all: string[] = []; for (const date of dates) all.push(await refusal(preview(arun, { date, from: '16:00', to: '17:00' }))); return all; };
+    // The same whatever month is shown.
+    expect([(await own(arun)).firstDay, (await own(arun, '2026-11')).firstDay]).toEqual(['2026-12-07', '2026-12-07']);
+    expect(await answers('2026-12-06', '2026-12-07')).toEqual(['409 TOO_FAR_BACK', 'done']);
+    await prisma.employee.update({ where: { id: arun.id }, data: { joiningDate: parseDay('2026-12-10') } });
+    expect((await own(arun)).firstDay).toBe('2026-12-10');
+    expect(await answers('2026-12-09', '2026-12-10')).toEqual(['409 NO_SHIFT_THEN', 'done']);
+  });
+
   it('the manager approves what they have seen, and it fills the time that was missed', async () => {
     const { of, arun, ravi } = await office();
     const key = randomUUID();
