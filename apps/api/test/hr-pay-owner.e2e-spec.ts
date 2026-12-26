@@ -477,20 +477,84 @@ import { payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-r
       await finish(own, ofHr);
       await hide(own, devi, false);
       await as(own, () => inputs.takeOut(own.owner, hours));
-      // A second time as well.
+      // The payslip of before is still there, so calculating helps once. A second time changes nothing.
+      expect(await read(own, ownRun)).toMatchObject({ outOfDate: true });
       for (const round of [1, 2]) {
         expect([round, await calculate(own, ownRun)]).toMatchObject([round, { created: 0, removed: [], netTotal: '0.00', employeeCount: 0, notCalculated: [{ employeeId: devi, reason: 'HOURS_MISSING' }] }]);
-        expect(await read(own, ownRun)).toMatchObject({ payslips: [], employeeCount: 0, netTotal: '0.00', outOfDate: true, actions: ['generate'], notCalculated: [{ employeeId: devi }] });
-        expect(await check(own, ownRun)).toMatchObject({ upToDate: false, mustFix: [{ code: 'HOURS_MISSING', employeeId: devi }], lookAt: [] });
-        expect(await outcome(review(own, ownRun))).toBe('409 RUN_OUT_OF_DATE');
+        expect(await read(own, ownRun)).toMatchObject({ payslips: [], employeeCount: 0, netTotal: '0.00', outOfDate: false, notCalculated: [{ employeeId: devi }] });
+        expect(await check(own, ownRun)).toMatchObject({ upToDate: true, mustFix: [{ code: 'HOURS_MISSING', employeeId: devi }], lookAt: [] });
+        expect(await refusedWith(review(own, ownRun))).toMatchObject({ status: 409, code: 'RUN_NOT_READY', message: 'This run cannot be sent for review yet. 1 point must be put right first.' });
       }
       expect(await prisma.payslipStatutory.count({ where: { payslip: { runId: ownRun } } })).toBe(0);
       expect([await namesIn(own, own.owner), await namesIn(own, own.owner, JANUARY, true)]).toEqual([['Asha'], ['Devi']]);
 
       await type(own, devi, 'HOURS', '100', { user: own.owner });
+      expect(await read(own, ownRun)).toMatchObject({ outOfDate: true, notCalculated: [] });
       expect(await calculate(own, ownRun)).toMatchObject({ created: 1, netTotal: '9680.00', employeeCount: 1 });
       expect(await read(own, ownRun)).toMatchObject({ outOfDate: false, payslips: [{ net: '9680.00' }] });
       await finish(own, ownRun);
+    });
+
+    it('shown when the payroll is finished and the own draft was not calculated with him yet: the draft says so, and takes him', async () => {
+      const { own, farid } = await two();
+      await hide(own, await paid(own, 'Gita', 40_000, { esi: 'OUT' }));
+      const ownRun = await runOf(own, JANUARY, true);
+      const ofHr = await runOf(own);
+      await hide(own, farid);
+      await calculate(own, ofHr);
+      await finish(own, ofHr);
+      await hide(own, farid, false);
+      const places = () => prisma.payslip.findMany({ where: { employeeId: farid }, select: { runId: true, calcHash: true, lines: true } });
+      expect(await places()).toEqual([{ runId: ownRun, calcHash: null, lines: [] }]);
+      const waiting = { outOfDate: true, employeeCount: 1, netTotal: '37000.00', notCalculated: [], payslips: [{ employee: { name: 'Gita' } }] };
+      expect(await read(own, ownRun)).toMatchObject(waiting);
+      expect(await outcome(review(own, ownRun))).toBe('409 RUN_OUT_OF_DATE');
+      // Hidden and shown once more, there is still one.
+      await hide(own, farid);
+      await hide(own, farid, false);
+      expect(await places()).toHaveLength(1);
+      // Nobody else hears of it.
+      expect(await read(own, ofHr, own.hr)).toMatchObject({ status: 'APPROVED', employeeCount: 1, netTotal: '15705.00', ownerOnlyCount: 0, hiddenSinceCount: 0 });
+      expect(await calculate(own, ownRun)).toMatchObject({ created: 2, netTotal: '74000.00', employeeCount: 2 });
+      expect(await read(own, ownRun)).toMatchObject({ outOfDate: false });
+      await finish(own, ownRun);
+      expect((await places()).map(({ runId }) => runId)).toEqual([ownRun]);
+    });
+
+    it('and so does somebody whose hours were missing all the time', async () => {
+      const { own } = await two();
+      const devi = await paid(own, 'Devi', 110, { esi: 'OUT', payType: 'HOURLY' });
+      await hide(own, await paid(own, 'Gita', 40_000, { esi: 'OUT' }));
+      await hide(own, devi);
+      const [ofHr, ownRun] = [await runOf(own), await runOf(own, JANUARY, true)];
+      const missing = { outOfDate: false, employeeCount: 1, netTotal: '37000.00', notCalculated: [{ employeeId: devi, reason: 'HOURS_MISSING' }] };
+      expect(await read(own, ownRun)).toMatchObject(missing);
+      await finish(own, ofHr);
+      await hide(own, devi, false);
+      expect(await read(own, ownRun)).toMatchObject(missing);
+      expect(await outcome(review(own, ownRun))).toBe('409 RUN_NOT_READY');
+      await type(own, devi, 'HOURS', '100', { user: own.owner });
+      // 37,000 and 11,000 less 12%.
+      expect(await calculate(own, ownRun)).toMatchObject({ created: 2, netTotal: '46680.00', notCalculated: [] });
+      await finish(own, ownRun);
+    });
+
+    it('nobody gets a place for a month that is held, that another run can still take, or in which they do not work here', async () => {
+      const { own, farid } = await two();
+      await hide(own, await paid(own, 'Gita', 40_000, { esi: 'OUT' }));
+      const newcomer = await paid(own, 'Hari', 40_000, { esi: 'OUT', joiningDate: parseDay('2027-02-01') });
+      const [ofHr, ownRun] = [await runOf(own), await runOf(own, JANUARY, true)];
+      const again = async (employeeId: string) => { await hide(own, employeeId); await hide(own, employeeId, false); };
+      const count = () => prisma.payslip.count({ where: { runId: ownRun } });
+      // The payroll of January is a draft, so it takes him.
+      await again(farid);
+      expect(await count()).toBe(1);
+      await calculate(own, ofHr);
+      await finish(own, ofHr);
+      await again(farid);
+      await again(newcomer);
+      expect(await count()).toBe(1);
+      expect(await read(own, ownRun)).toMatchObject({ outOfDate: false });
     });
 
     it('nobody is hidden for a month whose own run is finished while the payroll of it is not', async () => {
@@ -774,6 +838,39 @@ import { payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-r
         if (answers[0] === 'done') await sendBack(own, ownRun);
         else await hide(own, farid, false);
         await calculate(own, ownRun);
+      }
+    });
+
+    it('somebody is shown twice, or while the own run is calculated: one payslip keeps the place', async () => {
+      const { own, farid } = await two();
+      await hide(own, await paid(own, 'Gita', 40_000, { esi: 'OUT' }));
+      await hide(own, farid);
+      await finish(own, await runOf(own));
+      const { id: ownRun } = await create(own, JANUARY, true);
+      for (const round of FIVE_TIMES) {
+        expect([round, await both(() => hide(own, farid, false), () => hide(own, farid, false), () => calculate(own, ownRun))]).toEqual([round, ['done', 'done', 'done']]);
+        expect([round, await prisma.payslip.count({ where: { runId: ownRun, employeeId: farid } })]).toEqual([round, 1]);
+        expect([round, (await calculate(own, ownRun)).netTotal]).toEqual([round, '74000.00']);
+        await hide(own, farid);
+        await prisma.payslip.deleteMany({ where: { runId: ownRun, employeeId: farid } });
+      }
+    });
+
+    it('somebody is shown while the payroll is sent for review: it is out of date, or the own run keeps the place', async () => {
+      const { own, farid } = await two();
+      await hide(own, await paid(own, 'Gita', 40_000, { esi: 'OUT' }));
+      const ownRun = await runOf(own, JANUARY, true);
+      await hide(own, farid);
+      const ofHr = await runOf(own);
+      for (const round of FIVE_TIMES) {
+        const { calculation, lookAt } = await check(own, ofHr);
+        const send = () => as(own, () => payroll.review(own.hr, ofHr, { calculation, confirmed: lookAt.map(({ code, employeeId, hash }) => ({ code, employeeId, hash })) }));
+        const answers = await both(send, () => hide(own, farid, false));
+        const places = await prisma.payslip.count({ where: { runId: ownRun, employeeId: farid } });
+        expect([round, [[['done', 'done'], 1], [['409 RUN_OUT_OF_DATE', 'done'], 0]]]).toEqual([round, expect.arrayContaining([[answers, places]])]);
+        if (answers[0] === 'done') await sendBack(own, ofHr);
+        await hide(own, farid);
+        await prisma.payslip.deleteMany({ where: { runId: ownRun, employeeId: farid } });
       }
     });
 

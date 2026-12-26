@@ -54,9 +54,10 @@ export async function monthNow(db: Prisma.TransactionClient, user: RequestUser, 
 
 type StoredHash = { employeeId: string; calcHash: string | null };
 
-/** Whether these are the payslips that calculating would give now. */
-export function isSameAsNow({ included }: Pick<MonthNow, 'included'>, payslips: readonly StoredHash[]): boolean {
-  const stored = new Map(payslips.map(({ employeeId, calcHash: hash }) => [employeeId, hash]));
+/** Whether these are the payslips that calculating would give now. Calculating again changes nothing for somebody who only keeps a place and still has a problem. */
+export function isSameAsNow({ included, left }: Pick<MonthNow, 'included' | 'left'>, payslips: readonly StoredHash[]): boolean {
+  const waiting = new Set(left.map(({ person }) => person.id));
+  const stored = new Map(payslips.filter(({ employeeId, calcHash: hash }) => hash !== null || !waiting.has(employeeId)).map(({ employeeId, calcHash: hash }) => [employeeId, hash]));
   return stored.size === included.length && included.every(({ person, hash }) => hash !== null && stored.get(person.id) === hash);
 }
 

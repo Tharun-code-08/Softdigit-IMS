@@ -27,8 +27,8 @@ import type { Note } from './month-notes';
 type Tx = Prisma.TransactionClient;
 
 /**
- * A payslip without lines keeps the place of somebody in the Owner's own draft while something about them has to be put right: only the
- * draft that holds them can still take the month. It is no payslip to anybody, and it keeps the run out of date.
+ * A payslip without lines keeps the place of somebody in the Owner's own draft, until it is calculated again or while something about
+ * them has to be put right: only the draft that holds them can still take the month. It is no payslip to anybody.
  */
 export const KEEPS_PLACE = { run: { method: 'FULL' }, lines: { none: {} } } satisfies Prisma.PayslipWhereInput;
 
