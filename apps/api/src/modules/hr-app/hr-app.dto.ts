@@ -134,7 +134,7 @@ class StartPartsDto {
   @ApiProperty()
   payslips!: boolean;
 
-  @ApiProperty()
+  @ApiProperty({ description: 'Where their people are today, GET /hr/team/today: for whoever leads somebody, and for an Owner' })
   team!: boolean;
 
   @ApiProperty({ description: 'The list of notices, GET /hr/me/notices' })
