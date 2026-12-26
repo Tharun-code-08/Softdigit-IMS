@@ -97,6 +97,9 @@ export const closedSentence = ({ month, isPaid }: Pick<ClosedMonth, 'month' | 'i
 export const monthIsClosed = (closed: ClosedMonth) =>
   new ConflictException({ code: closed.isPaid ? 'MONTH_PAID' : 'MONTH_LOCKED', message: closedSentence(closed), details: { month: closed.month.slice(0, 7), by: closed.by, at: closed.at.toISOString() } });
 
+/** Whether a day of this time is closed for the person. */
+export const isClosedFor = async (db: Raw, companyId: string, employeeId: string, days: Days): Promise<boolean> => (await closedMonth(db, companyId, [employeeId], [days])) !== null;
+
 /** The days of one person that are closed, each with the sentence that says so. */
 export async function closedDays(db: Raw, companyId: string, employeeId: string, dates: readonly string[]): Promise<ReadonlyMap<string, string>> {
   if (!dates.length) return new Map();

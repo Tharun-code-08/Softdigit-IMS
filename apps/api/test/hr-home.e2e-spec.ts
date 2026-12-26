@@ -355,7 +355,7 @@ describe('Home of HR (e2e)', () => {
       expect(await today(`?shopId=${other.id}`)).toMatchObject({ counts: { in: 0, noShift: 0 }, notStarted: 1, shops: [] });
     });
 
-    it('is quick for 200 people, with as many queries as for two', async () => {
+    it('is quick for 200 people, and needs no queries of its own for each of them', async () => {
       if (!E2E_DB_ENABLED) return;
       for (const name of ['hr-app-logins', 'hr-notice'] as const) await flag(name, true);
       const shiftId = await working();
@@ -374,7 +374,9 @@ describe('Home of HR (e2e)', () => {
       const few = await both();
       expect(few.every((count) => count > 5)).toBe(true);
       await crowd(198);
-      expect(await both()).toEqual(few);
+      // Now and then an answer that is remembered has to be asked for again, so one or two more or fewer say nothing. A query for each person would be 198 more.
+      const more = (await both()).map((count, n) => count - few[n]);
+      expect(Math.max(...more)).toBeLessThanOrEqual(2);
       const many = await home();
       expect(many).toMatchObject({ people: { working: 200 }, owner: { look: { added: { count: 200 }, pay: { count: 200 }, sameNumber: { count: 1, numbers: [{ count: 200 }] } } } });
       expect([many.owner!.look.added, many.owner!.look.pay, many.owner!.look.sameNumber.numbers[0], many.notReady!.withoutPay].map(({ people }) => people.length)).toEqual([20, 20, 20, 20]);

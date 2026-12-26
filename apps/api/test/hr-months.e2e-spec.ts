@@ -92,10 +92,10 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
   const lock = (of: Company, month = '2026-12', key = randomUUID()) => as(of, () => months.lock(of.owner, month, { key }));
   const list = async (of: Company) => (await as(of, () => months.list(of.owner))).map(({ month, status, whyNotLock, whyNotReopen }) => [month, status, whyNotLock?.code ?? null, whyNotReopen?.code ?? null]);
   /** Check-ins of a day. They reach the server now and without a photo, or at once and with one when they are `prompt`. */
-  async function came({ of, id }: Person, day: string, from: string, to: string, { prompt = false } = {}) {
+  async function came({ of, id }: Person, day: string, from: string, to: string, { prompt = false, refused = false } = {}) {
     for (const [kind, clock] of [['IN', from], ['OUT', to]] as const) {
       const time = `${day}T${clock}:00+05:30`;
-      await prisma.hrPunch.create({ data: { companyId: of.companyId, employeeId: id, key: randomUUID(), kind, time: new Date(time), phoneTime: time, receivedAt: prompt ? new Date(time) : new Date(), secondsAgo: 0, timeSure: true, refused: false, marks: [], place: 'AT_SHOP', shopId: of.shop, photo: prompt ? 'HERE' : 'NONE', deviceId: 'd' } });
+      await prisma.hrPunch.create({ data: { companyId: of.companyId, employeeId: id, key: randomUUID(), kind, time: new Date(time), phoneTime: time, receivedAt: prompt ? new Date(time) : new Date(), secondsAgo: 0, timeSure: true, refused, marks: [], place: 'AT_SHOP', shopId: of.shop, photo: prompt ? 'HERE' : 'NONE', deviceId: 'd' } });
     }
   }
   const at = (instant: string) => jest.setSystemTime(new Date(`${instant}:00+05:30`));
@@ -265,12 +265,13 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await prisma.employee.update({ where: { id: arun.id }, data: { exitDate: parseDay('2026-12-20') } });
     const kala = await hire(of, 'Kala', { way: 'PHONE', joiningDate: parseDay('2026-12-15') });
     at('2027-02-05T10:00');
-    const [january] = (await as(of, () => months.list(of.owner))).filter(({ month }) => month === '2027-01');
-    expect(january.whyNotLock).toEqual({ code: 'EARLIER_MONTH', text: expect.stringMatching(/^Arun \(E-\d+\) has days in December 2026 that are not closed, and 1 more person has such days\. Close them with "Close one person" first\.$/) });
+    const text = expect.stringMatching(/^Arun \(E-\d+\) has days in December 2026 that are not closed, and 1 more person has such days\. Close them with "Close one person"\.$/);
+    expect(await as(of, () => months.list(of.owner))).toMatchObject([{ month: '2027-02', notClosed: null }, { month: '2027-01', notClosed: null, whyNotLock: { code: 'EARLIER_MONTH', text } }, { month: '2026-12', notClosed: text }]);
     // Kala never checked in, and nobody can settle a day of December any more.
     for (const who of [arun, kala]) expect(await as(of, () => months.lockPerson(of.owner, who.id, { key: randomUUID() }))).toEqual({ months: ['2026-12'] });
     expect(await as(of, () => payDays(prisma, of.companyId, arun.id, parseDay('2026-12-01'), 'LOCKED'))).toHaveLength(20);
-    expect((await as(of, () => months.list(of.owner))).find(({ month }) => month === '2027-01')!.whyNotLock?.code).not.toBe('EARLIER_MONTH');
+    const [, january, december] = await as(of, () => months.list(of.owner));
+    expect([january.whyNotLock?.code, december.notClosed]).toEqual([expect.not.stringMatching('EARLIER_MONTH'), null]);
   });
 
   it('days of somebody added late that nobody settled count as HR says, never by themselves as paid', async () => {
@@ -356,8 +357,8 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
       return foundOn((await loadExtra(prisma, asked)).get(arun.id)!.view, '2027-01-02', 'WEEK');
     });
     expect(await found()).toBe(480);
-    // Without a photo, so it waits for HR.
-    await came(arun, '2026-12-31', '19:30', '19:40');
+    // One that was refused makes a day wait for HR as long as it is open.
+    await came(arun, '2026-12-31', '19:30', '19:40', { refused: true });
     expect(await found()).toBe(480);
     await run(of, 'PAID');
     await as(of, () => days.changePaid(of.owner, { employeeId: arun.id, date: '2026-12-30', first: 'ABSENT', second: 'ABSENT', reason: 'Somebody else checked in' }));

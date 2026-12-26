@@ -13,7 +13,7 @@ import { readPhoneTime } from '../attendance/punch';
 import { ruleOn } from '../hr-settings/company-rules';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { PATIENT } from '../hr-setup/hr-setup-changes';
-import { loadOpenDays } from '../hr-setup/month-lock';
+import { assertOpen, closedDays, loadOpenDays } from '../hr-setup/month-lock';
 import { assertOpenDay, firstOpenDay, refused } from '../hr-setup/refusals';
 import { toMinutes } from '../hr-setup/shift-times';
 import { formatDay, parseDay } from '../payroll/pay-lines';
@@ -100,6 +100,9 @@ export class MyPermissionService {
       const employee = await tx.employee.findFirst({ where: { id: employeeId, companyId }, select: { userId: true } });
       if (employee?.userId !== userId) throw notAnEmployee();
       const { about, asked } = await this.plan(tx, me, askOf(body));
+      // What waits can be asked for. An Owner's own counts at once.
+      const { date } = asked.planned.times;
+      if (!asked.waits) await assertOpen(tx, companyId, [employeeId], [{ from: date, to: date }]);
       const now = new Date();
       const askedAt = phone <= now && now.getTime() - phone.getTime() <= PHONE_TIME ? phone : now;
       await saveAsk(tx, user, about, asked, { now, askedAt, key, reason, filedBy: null });
@@ -177,13 +180,14 @@ export class MyPermissionService {
     const [counts, leaveCounts] = await Promise.all([
       permissionCounts(this.prisma, companyId, rows.filter(({ permission }) => permission), { toPerson: true, decidesOf }), this.leaveCounts(me, today, rows.filter(({ leave }) => leave), decidesOf),
     ]);
+    const closed = await closedDays(this.prisma, companyId, employeeId, rows.filter(({ status }) => status === 'WAITING').map((row) => formatDay(dateOf(row))));
     return rows.map((row): MyPermissionDto => {
-      const { id, status, reason, permission, leave, steps } = row;
-      const date = permission?.date ?? leave!.firstDay;
+      const { id, status, reason, leave, steps } = row;
+      const date = dateOf(row);
       const isEntered = steps.some(({ kind, byId }) => (kind === 'FILED' || kind === 'RECORDED') && byId !== userId);
       return {
         id, date: formatDay(date), ...clockTimesOf(askedTimes(row)), status, count: (counts.get(id) ?? leaveCounts.get(id))!, asLeave: leave && { requestId: id, shortName: leave.type.shortName },
-        waitingFor: decidesOf(id), reason: isEntered ? null : reason, cancel: cancelOf(status, date, today), monthClosed: false,
+        waitingFor: decidesOf(id), reason: isEntered ? null : reason, cancel: cancelOf(status, date, today), monthClosed: status === 'WAITING' && closed.has(formatDay(date)),
       };
     });
   }
@@ -214,6 +218,7 @@ export class MyPermissionService {
   }
 }
 
+const dateOf = ({ permission, leave }: Row): Date => permission?.date ?? leave!.firstDay;
 const askedTimes = ({ permission, leave }: Row) => permission ?? { fromMinute: leave!.askedFrom!, toMinute: leave!.askedTo! };
 export const askOf = ({ date, from, to, over, typeId }: PermissionAskDto): NewAsk => ({ times: { date: parseDay(date), fromMinute: toMinutes(from), toMinute: toMinutes(to) }, over, typeId });
 
