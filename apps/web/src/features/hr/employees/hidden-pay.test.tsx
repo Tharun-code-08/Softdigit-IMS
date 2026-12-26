@@ -272,6 +272,16 @@ describe('the Owner', () => {
     expect(dialog.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['November 2026', '/hr/payroll/runs/2026-11'], ['December 2026', '/hr/payroll/runs/2026-12']]);
   });
 
+  it('is told that a run of the new payroll only has to be approved', async () => {
+    record = { ...hidden, ...pay, payHidden: false };
+    answers['/payroll/runs'] = [{ id: 'r1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'REVIEW' }];
+    api.put.mockRejectedValue(refusal(409, { code: 'RUN_NOT_FINISHED', message: 'From the server', details: { periods: ['2027-01'] } }));
+    open('/hr/employees/e1?tab=bank');
+    const dialog = await ask('Hide this pay');
+    fireEvent.click(dialog.getByRole('button', { name: 'Hide the pay' }));
+    expect(await dialog.findByText('Send it back to draft, or approve it. Then hide the pay.')).toBeInTheDocument();
+  });
+
   it('shows the pay again, also after the HR role was switched off', async () => {
     record = { ...hidden, ...pay };
     access = { ...access, applies: false };

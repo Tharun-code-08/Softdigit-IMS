@@ -13,6 +13,7 @@ export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE' | 'PAYR
   CORRECTION_DAYS: { group: 'COMPANY', title: 'Days to ask for a correction', about: 'How many days back somebody can ask HR for a correction in the phone app. Days before last month cannot be asked about.', button: 'Change the number of days' },
   LEAVE_YEAR_START: { group: 'LEAVE', title: 'Start of the leave year', about: 'The days of a year are given for twelve months from this day on.', button: 'Choose the month' },
   LEAVE_FROM: { group: 'LEAVE', title: 'First day of leave', about: 'From this day on leave is kept here. What people have left from before goes into the opening balance.', button: 'Choose the first day' },
+  PAY_DAY: { group: 'PAYROLL', title: 'Pay day', about: 'The day of the month after on which salaries are due. A Sunday or a holiday of the default shop: the working day before.', button: 'Change the day' },
   DAYS_FROM: { group: 'PAYROLL', title: 'Days of the month', about: 'Where the new payroll gets the unpaid days and hours of each person from.', button: 'Choose where they come from' },
 };
 

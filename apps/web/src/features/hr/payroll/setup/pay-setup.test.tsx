@@ -488,7 +488,7 @@ describe('Pay setup', () => {
       Object.assign(setup, { firstMonth: '2027-01', endedPeople: 12, missing: [{ code: 'SHOP_PLACE', text: 'Velachery has no town or village yet.', link: null }] });
       await openSetup('?month=2027-03');
       expect(await screen.findByText('The new payroll makes the runs from January 2027 on. Months before it stay as they are.')).toBeInTheDocument();
-      expect(screen.getByText('Its runs can be calculated, but not sent for review yet.')).toBeInTheDocument();
+      expect(screen.getByText('Payments are not ready yet.')).toBeInTheDocument();
       expect(screen.getByText('Still missing for January 2027:')).toBeInTheDocument();
       expect(screen.queryByLabelText('First month')).not.toBeInTheDocument();
       expect(api.get.mock.calls.filter(([url]) => url === '/payroll/setup').every(([, config]) => !config?.params)).toBe(true);
@@ -688,6 +688,25 @@ describe('Pay setup', () => {
       await openSetup();
       expect(await screen.findByText('HR types them')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /^Choose where/ })).not.toBeInTheDocument();
+    });
+
+    it('has the day on which salaries are due beside it, which counts from the salary of a month on', async () => {
+      const day: HrSetting = { ...daysFrom, key: 'PAY_DAY', version: 3, now: { ...nothing, value: 5, text: 'The 5th of the month after' } };
+      answers['/hr-settings'] = () => [typed, day];
+      await openSetup();
+      const card = within((await screen.findByRole('heading', { name: 'Pay day' })).closest('section')!);
+      expect(card.getByText('The 5th of the month after')).toBeInTheDocument();
+      expect(card.getByText(/A Sunday or a holiday of the default shop: the working day before\.$/)).toBeInTheDocument();
+      fireEvent.click(card.getByRole('button', { name: 'Change the day' }));
+      const dialog = await window_();
+      expect(optionsOf(dialog.getByLabelText('Salaries are due on'))).toEqual(['The 1st', 'The 2nd', 'The 3rd', 'The 4th', 'The 5th']);
+      choose(dialog.getByLabelText('Salaries are due on'), 'The 4th');
+      choose(dialog.getByLabelText('From the salary of'), 'January 2027');
+      fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Agreed with the staff' } });
+      api.post.mockRejectedValueOnce(refusal(400, 'INVALID', 'Choose a month from March 2027 to December 2027.', { field: 'from' }));
+      send(dialog, 'Save');
+      await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/PAY_DAY', { value: 4, from: '2027-01-01', reason: 'Agreed with the staff', version: 3 }));
+      expect(await dialog.findByText('Choose a month from March 2027 to December 2027.')).toBeInTheDocument();
     });
 
     it('does not stand among the settings of the company', async () => {

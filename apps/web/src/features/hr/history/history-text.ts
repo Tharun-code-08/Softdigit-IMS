@@ -137,6 +137,7 @@ const FIELDS: Record<string, string> = {
   askedCheckIn: 'Check-in asked for', askedCheckOut: 'Check-out asked for', comment: 'Answer',
   part: 'Extra time', found: 'Found', minutes: 'Confirmed', choice: 'Choice', madeBy: 'Who chose', otherDay: 'Other day off', dayOff: 'The free day',
   newPhone: 'New phone',
+  pointsConfirmed: 'Points confirmed',
   setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
   version: 'Version', signedOn: 'Signed on',
   legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends', document: 'Kind',

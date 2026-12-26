@@ -13,6 +13,7 @@ import { useParam } from '../../ui/use-param';
 import { companyToday } from '../payroll-format';
 import { PayrollTabs } from '../PayrollTabs';
 import { NumbersCard } from './NumbersCard';
+import { PayDayCard } from './PayDayCard';
 import { PlacesCard } from './PlacesCard';
 import { firstMonths } from './setup-text';
 import { StartCard } from './StartCard';
@@ -43,6 +44,7 @@ function Cards({ setup }: { setup: PaySetup }) {
   return (
     <>
       <StartCard firstMonth={setup.firstMonth} month={chosen || setup.month} asked={chosen} months={months} onMonth={setMonth} />
+      <PayDayCard mayChange={mayChange} />
       <PartsCard />
       <DaysCard mayChange={mayChange} />
       <Loaded query={bodies}>

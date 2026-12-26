@@ -21,12 +21,12 @@ export function salaryText(person: HrRolePerson): string {
   return person.salaryRule === 'YES' ? `Sees ${what}, because you allowed it.` : `Sees ${what}, because the role allows it.`;
 }
 
-/** `ofRole`: what the role alone allows. */
-type Question = { title: (name: string) => string; text: (person: HrRolePerson, ofRole: HrRights[]) => string; confirm: string; done: string; danger?: boolean };
+/** `ofRole`: what the role alone allows. `approval`: who approves a payroll run. */
+type Question = { title: (name: string) => string; text: (person: HrRolePerson, ofRole: HrRights[], approval: string) => string; confirm: string; done: string; danger?: boolean };
 export const QUESTIONS: Record<HrRoleStep, Question> = {
   give: {
     title: (name) => `Give ${name} the HR role?`,
-    text: () => 'They can then add and change staff, see and change pay and bank details, and prepare payroll. They keep the role they have. Only you can approve a payroll run.',
+    text: (_, _ofRole, approval) => `They can then add and change staff, see and change pay and bank details, and prepare payroll. They keep the role they have. ${approval}`,
     confirm: 'Give the HR role',
     done: 'HR role given',
   },
