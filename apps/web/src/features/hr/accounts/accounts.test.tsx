@@ -671,6 +671,11 @@ describe('what waits for the Owner, and what the Owner refused', () => {
     expect(items(card, 'UPI ID')[0]).not.toMatch(/has passed/);
   });
 
+  it('a coming account has no button to take it back, because only the Owner can', async () => {
+    accounts = { ...accounts, waits: true, lines: [coming, line()] };
+    expect(buttons(await openCard())).toEqual(['Enter an account', 'Show full number', 'Enter a UPI ID']);
+  });
+
   const NOTE = /^Bank details of this person wait for the Owner\./;
   it('the page of the person says it on every other tab, with the way there', async () => {
     accounts.changes = [change()];

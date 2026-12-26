@@ -87,7 +87,7 @@ function AccountsCard({ employee, accounts, reload }: AccountsProps) {
 type WayPartProps = AccountsProps & { way: AccountWay; onEnter: () => void; onTakeBack: (line: AccountLine) => void };
 
 /** The bank account, or the UPI ID: what counts today, and what comes. */
-function WayPart({ way, employee, accounts: { lines, yes, canChange, changes = [] }, reload, onEnter, onTakeBack }: WayPartProps) {
+function WayPart({ way, employee, accounts: { lines, yes, canChange, waits, changes = [] }, reload, onEnter, onTakeBack }: WayPartProps) {
   const { title, enter, one, none } = WORDS[way];
   const ofWay = lines.filter((line) => line.way === way && line.state !== 'PAST');
   const current = ofWay.find(({ state }) => state === 'CURRENT');
@@ -110,7 +110,8 @@ function WayPart({ way, employee, accounts: { lines, yes, canChange, changes = [
       {ofWay.filter(({ state }) => state === 'COMING').map((line) => (
         <div key={line.id} className={`flex flex-wrap items-start justify-between gap-4 ${PART}`}>
           <LineText line={line} />
-          {canChange && change('Take it back', () => onTakeBack(line), `Take it back: ${isNone(line) ? none : one} from ${formatDate(line.from!)}`)}
+          {/* It cannot wait, so only somebody whose changes count at once takes it back. */}
+          {canChange && !waits && change('Take it back', () => onTakeBack(line), `Take it back: ${isNone(line) ? none : one} from ${formatDate(line.from!)}`)}
         </div>
       ))}
       <ChangeList label={title} changes={changes.filter(({ kind }) => kind === way)} />
