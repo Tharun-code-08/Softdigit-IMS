@@ -1,7 +1,7 @@
 import type { RosterPerson } from '../hr-setup/roster-day';
 import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
-import { accepted, at, checkIn, checkOut, confirmedAt, dayOf, GENERAL, INDIA, keptAt, MAIN, NIGHT, rejected, SECOND, shift, typed, byHand, workDay } from './attendance.testing';
-import { attendanceDays, HALVES_WAIT_FROM, type Day } from './day-result';
+import { accepted, at, checkIn, checkOut, confirmedAt, dayOf, GENERAL, INDIA, keptAt, leave, MAIN, NIGHT, rejected, SECOND, shift, typed, byHand, workDay } from './attendance.testing';
+import { attendanceDays, HALVES_WAIT_FROM, spansIn, type Day } from './day-result';
 import type { PunchFacts } from './punch';
 import { workDays, type WorkDay } from './punch-days';
 
@@ -251,6 +251,42 @@ describe('waiting for HR', () => {
     const result = day(GENERAL, [IN, checkIn('24 09:30'), OUT], '24 19:00');
     expect(result).toMatchObject({ state: 'DONE', waitingForHr: true, workedMinutes: 480, lateMinutes: 0 });
     expect(result.punches).toHaveLength(3);
+  });
+
+  describe('when somebody came back after the shift without a check-out before', () => {
+    const [back, home] = [checkIn('24 22:30'), checkOut('25 01:05')];
+
+    it('the first work ends with the shift, and the time in between is no work', () => {
+      const result = day(GENERAL, [IN, back, home], '25 02:00');
+      // 9 hours less the rest, and 2 h 35.
+      expect(result).toMatchObject({ state: 'DONE', first: 'PRESENT', second: 'PRESENT', waitingForHr: true, closedAt: null, workedMinutes: 480 + 155, earlyMinutes: 0, extraMinutes: 155 });
+      expect([clock(result.checkIn), clock(result.checkOut)]).toEqual(['24 09:00', '25 01:05']);
+      expect(spansIn(result).map(({ from, to }) => [clock(new Date(from).toISOString()), clock(new Date(to).toISOString())])).toEqual([['24 09:00', '24 18:00'], ['24 22:30', '25 01:05']]);
+    });
+
+    it('from the end of the shift on; before it the first check-in goes on', () => {
+      const worked = (time: string) => day(GENERAL, [IN, checkIn(`24 ${time}`), checkOut('24 20:00')], '24 20:01').workedMinutes;
+      expect([worked('17:59'), worked('18:00'), worked('19:00')]).toEqual([600, 600, 540]);
+    });
+
+    it('while they are there: the first work counts, and the day is open', () => {
+      expect(day(GENERAL, [IN, back], '24 23:00')).toMatchObject({ state: 'NOT_CHECKED_OUT', workedMinutes: 480, checkOut: null, closedAt: null, waitingForHr: true });
+      expect(day(GENERAL, [IN, back], '25 10:31')).toMatchObject({ state: 'NOT_COMPLETE', workedMinutes: 480, waitingForHr: true });
+    });
+
+    it('with leave in the second half the work ends where the leave starts', () => {
+      expect(day(GENERAL, [IN, back, home], '25 02:00', { day: { leave: leave(null, 'PAID') } })).toMatchObject({ workedMinutes: 240 + 155, waitingForHr: true });
+    });
+
+    it('without a shift nothing says when the first work ended: it goes on', () => {
+      expect(day('OFF', [IN, checkIn('24 19:00'), checkOut('24 20:00')], '24 20:01')).toMatchObject({ workedMinutes: 660, waitingForHr: true });
+    });
+
+    it('both times typed by HR are the work', () => {
+      const typedBoth = (to: string) => day(GENERAL, [IN, back, home], '26 12:00', { corrections: [typed('24 09:00', to)] });
+      expect(typedBoth('24 18:00')).toMatchObject({ workedMinutes: 480, waitingForHr: false });
+      expect(typedBoth('25 01:05')).toMatchObject({ workedMinutes: 965 - 60, waitingForHr: false });
+    });
   });
 
   it('when a second check-out in a row was left out: the first one counts', () => {
