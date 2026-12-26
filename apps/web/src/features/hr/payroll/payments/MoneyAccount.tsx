@@ -57,7 +57,7 @@ export function MoneyAccountField({ money: { query, isAsked, accounts, accountId
         <>
           <Checkbox showLabel label="The unpaid salaries stand in the books already, under Net Salary Payable." checked={isUnpaidThere} onChange={setUnpaidThere} />
           <p className="hr-foot text-hr-muted">
-            The books do not have this run, because {run.books && startsOn && run.books.day < startsOn ? 'its month ended before they started' : 'it was approved before they were in use'}. If the salaries do not stand there, {run.books?.mayApproveAgain ? 'the Owner can send the run back and approve it again.' : 'ask your accountant to enter them first.'}
+            The books do not have this run, because {run.books && startsOn && run.books.day < startsOn ? `${run.type === 'LEAVER' ? 'the last working day was' : 'its month ended'} before they started` : 'it was approved before they were in use'}. If the salaries do not stand there, {run.books?.mayApproveAgain ? 'the Owner can send the run back and approve it again.' : 'ask your accountant to enter them first.'}
           </p>
         </>
       )}

@@ -54,6 +54,14 @@ export class PayrollLedgerAdapter implements PayrollPort {
     };
   }
 
+  async accountNow(db: Tx, companyId: string, id: string): Promise<BooksAccount> {
+    const { chart } = await this.chart(db, companyId);
+    const now = mergedInto(chart, id);
+    const account = chart.find((one) => one.id === now);
+    if (!account) throw new InternalServerErrorException('An account of payroll is not in the chart');
+    return { id: now, name: `${account.code} ${account.name}` };
+  }
+
   async problems(db: Tx, { companyId, day, rows, chosen }: { companyId: string; day: Date; rows: (PayrollLine | string)[]; chosen: Chosen }): Promise<BooksProblem[]> {
     const period = await db.accountingPeriod.findFirst({ where: { companyId, startDate: { lte: day }, endDate: { gte: day } }, select: { status: true } });
     const month = day.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });

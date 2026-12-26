@@ -10,12 +10,15 @@ import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { recordHrChange, recordLoginEvent } from '../employees/hr-history';
+import { type OwedAction, recordHrChange, recordLoginEvent } from '../employees/hr-history';
 import type { HidePayDto, HidePayResult, PayInBooksDto } from './dto/hide-pay.dto';
 import { isInPaidDue } from './dues/due-stands';
 import { payMonth } from './month-pay';
 import { PayrollService } from './payroll.service';
 import { assertOwnersRunsTake, keepPlaces } from './run/owners-finished';
+
+/** Lines of the history that name the account when there was an entry. */
+const IN_BOOKS = ['PAY_ADVANCE_GIVEN', 'PAY_OWED_PAID_BACK'] as const satisfies readonly OwedAction[];
 
 /**
  * The Owner hides a person's pay and shows it again. A hidden person is in no run but the Owner's own, so the mark takes them out of
@@ -34,16 +37,18 @@ export class HiddenPayService {
   async inBooks(user: RequestUser, employeeId: string): Promise<PayInBooksDto> {
     if (user.role !== RoleName.OWNER) throw hrRefusal('OWNER_ONLY', "Only the Owner hides somebody's pay or shows it again.");
     const companyId = requireCompanyId(user);
-    const [payslip, payment, owed, person, sentBack] = await Promise.all([
+    const [payslip, payment, owed, told, person, sentBack] = await Promise.all([
       this.prisma.payslip.findFirst({ where: { companyId, employeeId, lines: { some: {} }, run: { bookedOn: { not: null } } }, select: { id: true } }),
       this.prisma.hrPayment.findFirst({ where: { companyId, employeeId, booksAccountId: { not: null } }, select: { id: true } }),
       this.prisma.hrOwed.findFirst({ where: { companyId, employeeId, OR: [{ booksAccountId: { not: null } }, { payments: { some: { booksAccountId: { not: null } } } }] }, select: { id: true } }),
+      // A run that goes back takes its debts with it, also one that was paid back once. The history keeps that there was an entry.
+      this.prisma.hrHistory.findFirst({ where: { companyId, employeeId, action: { in: [...IN_BOOKS] }, changes: { array_contains: [{ field: 'account' }] } }, select: { id: true } }),
       this.prisma.employee.findFirst({ where: { companyId, id: employeeId }, select: { joiningDate: true } }),
       this.prisma.payrollRun.findMany({ where: { companyId, entryNo: { gt: 0 } }, select: { periodYear: true, periodMonth: true } }),
     ]);
     // The entry of a run that was sent back stays there, and nobody knows any more who was in it: rather said once too often than never.
     const mayHaveBeenIn = sentBack.some(({ periodYear, periodMonth }) => !person?.joiningDate || payMonth(periodYear, periodMonth).end >= person.joiningDate);
-    return { inBooks: payslip !== null || payment !== null || owed !== null || mayHaveBeenIn || (await isInPaidDue(this.prisma, companyId, employeeId)) };
+    return { inBooks: payslip !== null || payment !== null || owed !== null || told !== null || mayHaveBeenIn || (await isInPaidDue(this.prisma, companyId, employeeId)) };
   }
 
   async set(user: RequestUser, employeeId: string, { hidden, reason }: HidePayDto): Promise<HidePayResult> {

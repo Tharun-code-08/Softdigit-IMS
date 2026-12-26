@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { Due, FileCheck, PfFinding } from '@/hooks/use-dues';
 import { useAuthStore } from '@/store/authStore';
+import { choose } from '@/test/choose';
 import { DuesPage } from './DuesPage';
 
 // The real hooks run against a fake API, so these tests see exactly what is sent.
@@ -106,8 +107,8 @@ describe('what is due', () => {
     dues = [pf({ books: books() })];
     await open();
     press('Enter a payment');
-    expect((await paid() as HTMLSelectElement).value).toBe('bank');
-    fireEvent.change(await paid(), { target: { value: 'cash' } });
+    expect(await paid()).toHaveTextContent('1121 Bank');
+    choose(await paid(), '1111 Cash');
     fireEvent.change(screen.getByLabelText('Challan number'), { target: { value: 'CH-2' } });
     press('Enter');
     await waitFor(() => expect(sent()).toMatchObject({ booksAccountId: 'cash' }));
