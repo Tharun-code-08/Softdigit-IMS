@@ -30,6 +30,7 @@ import { Confirm, Modal } from '../ui/dialogs';
 import { Loaded, PageHeader } from '../ui/page';
 import { DataTable, PersonCell, type Column } from '../ui/table';
 import { AddLineDialog } from './AddLineDialog';
+import { MonthRun } from './month/MonthRun';
 import { NotCalculatedList, PayGapList } from './NotCalculatedList';
 import { OwnerOnlyNote } from './OwnerOnlyNote';
 import { PayRunDialog } from './PayRunDialog';
@@ -63,14 +64,14 @@ function LoadedRun({ id }: { id: string }) {
   const run = usePayrollRun(id);
   async function reload() {
     const { data } = await run.refetch({ throwOnError: true });
-    if (!data) throw new Error('Could not load the payroll run.');
+    if (!data || data.method === 'FULL') throw new Error('Could not load the payroll run.');
     return data;
   }
   return (
     <Loaded query={run}>
       {(data) => (
         <>
-          <Run run={data} canManage={canManage} onReload={reload} />
+          {data.method === 'FULL' ? <MonthRun run={data} /> : <Run run={data} canManage={canManage} onReload={reload} />}
           {run.isRefetchError && <LoadProblem what="newest version of this run" error={run.error} onRetry={() => void run.refetch()} />}
         </>
       )}

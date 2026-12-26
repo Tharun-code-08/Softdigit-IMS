@@ -2641,7 +2641,7 @@ exports[`every email, with sample data hr-waiting matches its snapshot 1`] = `
         </tr>
         <tr>
           <td style="padding:20px 32px 28px;font-size:15px;line-height:1.6;color:#334155;" class="em-pad em-text">
-            <!--em-body-start--><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">This waits for a decision.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">To keep it private, this email has no names. You see them in Approvals.</p><ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#334155;" class="em-text"><li style="margin:0 0 6px;">2 requests for a correction</li><li style="margin:0 0 6px;">1 check-in to look at</li><li style="margin:0 0 6px;">4 days that are not complete</li><li style="margin:0 0 6px;">1 new phone to approve</li></ul><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
+            <!--em-body-start--><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">This waits for a decision.</p><p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;" class="em-text">To keep it private, this email has no names. You see them in Approvals.</p><ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#334155;" class="em-text"><li style="margin:0 0 6px;">2 requests for a correction</li><li style="margin:0 0 6px;">1 check-in to look at</li><li style="margin:0 0 6px;">4 days that are not complete</li><li style="margin:0 0 6px;">3 entries of extra time to confirm</li><li style="margin:0 0 6px;">1 new phone to approve</li></ul><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 18px;">
   <tr><td style="border-radius:8px;background:#2D2BB8;">
     <a href="https://app.softdigitconsulting.com/hr/approvals" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;">Open Approvals</a>
   </td></tr>
@@ -2668,6 +2668,7 @@ To keep it private, this email has no names. You see them in Approvals.
 - 2 requests for a correction
 - 1 check-in to look at
 - 4 days that are not complete
+- 3 entries of extra time to confirm
 - 1 new phone to approve
 
 Open Approvals: https://app.softdigitconsulting.com/hr/approvals

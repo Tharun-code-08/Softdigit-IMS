@@ -39,8 +39,9 @@ const builtPayslip = {
 function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manage'], hrIsOn = false } = {}) {
   const run = { id: 'run-9', companyId: 'co-1', periodYear: 2027, periodMonth: 5, status, netTotal: D('6400'), reviewedAt: new Date('2027-06-01T05:00:00.123Z') };
   const tx = {
-    $executeRaw: jest.fn().mockResolvedValue(1),
+    // The lock on the row of the run.
     $queryRaw: jest.fn(),
+    $executeRaw: jest.fn().mockResolvedValue(1),
     hrHistory: { create: jest.fn() },
     hrPayroll: { findUnique: jest.fn().mockResolvedValue(null) },
     salaryComponent: {

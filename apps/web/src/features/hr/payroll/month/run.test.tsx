@@ -1,0 +1,348 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import type { InputPerson, PayInput } from '@/hooks/use-pay-inputs';
+import type { FullPayslipLine, FullRun, PayrollRun } from '@/hooks/use-payroll';
+import { useAuthStore } from '@/store/authStore';
+import { RunPage } from '../RunPage';
+
+// The real hooks run against a fake API, so these tests see exactly what is sent.
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn(), defaults: { headers: { common: {} } } }));
+vi.mock('@/api/client', () => ({ api }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }, Toaster: () => null }));
+
+const ok = (data: unknown) => ({ data: { success: true, data, meta: {} } });
+const refusal = (status: number, code: string, message: string) => ({ response: { status, data: { success: false, error: { code, message } } } });
+
+const input = (id: string, kind: PayInput['kind'], more: Partial<PayInput>): PayInput =>
+  ({ id, kind, component: null, amount: null, number: null, reason: 'Register', by: 'Meena Iyer', at: '2027-01-30T06:00:00.000Z', ...more });
+const person = (id: string, name: string, more: Partial<InputPerson> = {}): InputPerson =>
+  ({ employee: { id, name, employeeCode: `EMP-${id}` }, mayType: true, employedDays: 31, takes: ['UNPAID_DAYS'], withoutExtras: [], inputs: [], ...more });
+const line = (id: string, name: string, more: Partial<FullPayslipLine>): FullPayslipLine =>
+  ({ id, name, type: 'EARNING', amount: '100.00', isManual: false, kind: 'BASIC', source: 'PAY', reason: null, detail: null, ...more });
+const january = { from: '2027-01-01', to: '2027-01-31' };
+const asha: FullRun['payslips'][number] = {
+  id: 'p1', employeeId: '1', employee: { id: '1', name: 'Asha Rao', employeeCode: 'EMP-1' }, gross: '25580.65', deductions: '1000.00', net: '24580.65',
+  lines: [
+    line('l1', 'Basic pay', { amount: '20580.65', detail: { of: 'MONTH', amounts: [{ ...january, amount: '22000.00' }], monthDays: 31, employed: january, unpaidDays: '2', reduced: true } }),
+    line('l2', 'Festival bonus', { amount: '5000.00', kind: 'BONUS', source: 'INPUT', reason: 'Pongal' }),
+    line('l3', 'Damage', { amount: '1000.00', type: 'DEDUCTION', kind: 'DAMAGE', source: 'INPUT', reason: 'Broken glass' }),
+  ],
+};
+const calculated = { created: 1, removed: [], notCalculated: [], payGaps: [], ownerOnlyCount: 0, grossTotal: '1', deductionsTotal: '0', netTotal: '1', employeeCount: 1 };
+
+let run: FullRun | PayrollRun;
+let people: InputPerson[];
+const full = (more: Partial<FullRun> = {}): FullRun => ({
+  id: 'run-1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'DRAFT', actions: ['generate'], grossTotal: '25580.65', deductionsTotal: '1000.00', netTotal: '24580.65', employeeCount: 1,
+  notCalculated: [], payGaps: [], ownerOnlyCount: 0, outOfDate: false, payslips: [asha], ...more,
+});
+const signIn = (role: string, permissions: string[] = []) =>
+  useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role, permissions } } as never);
+
+const Address = () => { const { pathname, search } = useLocation(); return <output data-testid="address">{pathname + search}</output>; };
+async function open(search = '') {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[`/hr/payroll/runs/2027-01${search}`]}><Routes><Route path="/hr/payroll/runs/:month" element={<RunPage />} /><Route path="*" element={null} /></Routes><Address /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('heading', { level: 1, name: 'January 2027' });
+}
+const table = async (name: string) => within(await screen.findByRole('table', { name }));
+const row = (inside: ReturnType<typeof within>, name: RegExp) => within(inside.getByRole('row', { name }));
+const texts = (inside: ReturnType<typeof within>) => inside.getAllByRole('cell').map((cell: HTMLElement) => cell.textContent);
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const asked = (url: string) => api.get.mock.calls.filter(([called]) => called === url).length;
+const buttons = () => screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  signIn('OWNER');
+  run = full();
+  people = [person('1', 'Asha Rao', { inputs: [input('i1', 'UNPAID_DAYS', { number: '2' }), input('i2', 'EARNING', { component: { id: 'b', name: 'Festival bonus' }, amount: '5000.00' })] }), person('2', 'Bala Kumar', { employedDays: 13 })];
+  api.get.mockImplementation(async (url: string) => {
+    if (url === '/payroll/runs') return ok([{ id: 'run-1', periodYear: 2027, periodMonth: 1, status: run.status }]);
+    if (url === '/payroll/runs/run-1') return ok(run);
+    if (url === '/payroll/inputs') return ok({ month: '2027-01', people });
+    return ok([]);
+  });
+  api.post.mockResolvedValue(ok(calculated));
+});
+
+describe('the run of the new payroll', () => {
+  it('starts with what is typed for everybody of the month', async () => {
+    people.push(person('3', 'Devi Nair', { takes: ['HOURS'] }), person('4', 'Kiran', { employedDays: 0, takes: [], inputs: [input('i4', 'ARREARS_BY_HAND', { amount: '750.00' })] }));
+    run = full({ notCalculated: [{ employeeId: '3', name: 'Devi Nair', employeeCode: 'EMP-3', reason: 'HOURS_MISSING', text: 'No hours are typed.', link: '/x' }, { employeeId: '2', name: 'Bala Kumar', employeeCode: 'EMP-2', reason: 'NO_PAY_LINES', text: 'No pay is set.', link: '/x' }] });
+    await open();
+    const inputs = await table('Typed for January 2027');
+    expect(texts(row(inputs, /Asha/)).slice(1, 3)).toEqual(['31 of 31 days', '2 unpaid days · Festival bonus ₹5,000']);
+    expect(texts(row(inputs, /Bala/)).slice(1, 3)).toEqual(['13 of 31 days', '']);
+    expect(texts(row(inputs, /Devi/)).slice(1, 3)).toEqual(['31 of 31 days', 'Hours are missing']);
+    expect(texts(row(inputs, /Kiran/)).slice(1, 3)).toEqual(['Not in the payroll of this month', 'Arrears ₹750']);
+    expect(screen.getByText('This run cannot be sent for review yet.')).toBeInTheDocument();
+    expect(['earnings', 'taken off', 'to pay'].map((caption) => screen.getByText(caption).parentElement!.textContent)).toEqual(['₹25,580.65earnings', '₹1,000taken off', '₹24,580.65to pay']);
+  });
+
+  it('opens the drawer of a person, keeps it in the address, and goes on in the order of the search', async () => {
+    people.push(person('3', 'Asha Bose'));
+    await open();
+    fireEvent.change(await screen.findByLabelText('Search people'), { target: { value: 'asha' } });
+    await waitFor(() => expect(screen.queryByText('Bala Kumar')).not.toBeInTheDocument());
+    press('Type in for Asha Rao');
+    expect(await screen.findByRole('dialog', { name: 'Asha Rao' })).toBeInTheDocument();
+    expect(screen.getByTestId('address')).toHaveTextContent('open=1');
+    press('Save and next');
+    expect(await screen.findByRole('dialog', { name: 'Asha Bose' })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.getByTestId('address')).not.toHaveTextContent('open='));
+  });
+
+  it('opens from a link somebody whom the search leaves out', async () => {
+    await open('?part=Inputs&search=bala&open=1');
+    expect(await screen.findByRole('dialog', { name: 'Asha Rao' })).toBeInTheDocument();
+  });
+
+  it('shows each payslip with what every line comes from', async () => {
+    await open('?part=Payslips');
+    const payslips = await table('Payslips for January 2027');
+    expect(texts(row(payslips, /Asha/)).slice(1)).toEqual(['₹25,580.65', '₹1,000', '₹24,580.65']);
+    fireEvent.click(payslips.getByRole('button', { name: 'Asha Rao' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Asha Rao' }));
+    expect(dialog.getByText('Net pay').parentElement).toHaveTextContent('Net pay₹24,580.65');
+    const items = dialog.getAllByRole('listitem').map(({ textContent }) => textContent);
+    expect(items).toEqual(['Basic pay₹22,000 for 31 of 31 days, less 2 unpaid days₹20,580.65', 'Festival bonusTyped: Pongal₹5,000', 'DamageTyped: Broken glass₹1,000']);
+  });
+
+  it('names who is not calculated with the way to put it right, and who has days without pay', async () => {
+    run = full({
+      notCalculated: [{ employeeId: '3', name: 'Devi Nair', employeeCode: 'EMP-3', reason: 'HOURS_MISSING', text: 'No hours are typed.', link: '/hr/payroll/runs/2027-01?part=Inputs&open=3' }],
+      payGaps: [{ employeeId: '2', name: 'Bala Kumar', employeeCode: 'EMP-2', unpaidDays: 1 }],
+    });
+    await open('?part=Payslips');
+    const card = within(await screen.findByRole('region', { name: 'Not calculated: 1 person' }));
+    expect(card.getByRole('link', { name: 'Devi Nair' })).toHaveAttribute('href', '/hr/payroll/runs/2027-01?part=Inputs&open=3');
+    expect(card.getByText('(EMP-3): No hours are typed.')).toBeInTheDocument();
+    const gaps = within(screen.getByRole('region', { name: 'Days without pay: 1 person' }));
+    expect(gaps.getByRole('link', { name: 'Bala Kumar' })).toHaveAttribute('href', '/hr/employees/2?tab=salary');
+    expect(gaps.getByText('(EMP-2): 1 day without pay')).toBeInTheDocument();
+  });
+});
+
+describe('the lists of a run', () => {
+  const gap = { employeeId: '2', name: 'Bala Kumar', employeeCode: 'EMP-2', unpaidDays: 1 };
+
+  it('have the payslips by name', async () => {
+    const of = (id: string, name: string) => ({ ...asha, id, employeeId: id, employee: { id, name, employeeCode: `EMP-${id}` } });
+    run = full({ payslips: [of('7', 'Chitra'), of('8', 'Asha Rao'), of('9', 'Bala Kumar')] });
+    await open('?part=Payslips');
+    const payslips = await table('Payslips for January 2027');
+    expect(payslips.getAllByRole('button').map(({ textContent }) => textContent)).toEqual(['Asha Rao', 'Bala Kumar', 'Chitra']);
+  });
+
+  it('say nothing of days without pay while the payslips are out of date', async () => {
+    run = full({ outOfDate: true, payGaps: [gap] });
+    await open('?part=Payslips');
+    await table('Payslips for January 2027');
+    expect(screen.queryByRole('region', { name: /^Days without pay/ })).not.toBeInTheDocument();
+  });
+
+  it('tell the Owner how many hidden people are not in the run', async () => {
+    run = full({ ownerOnlyCount: 1 });
+    await open('?part=Payslips');
+    expect(await screen.findByRole('heading', { name: '1 person of this month, whose pay you hid, is not in this run' })).toBeInTheDocument();
+  });
+
+  it('stay when a refresh of the inputs fails, which is told', async () => {
+    run = full({ outOfDate: true });
+    await open();
+    await table('Typed for January 2027');
+    const answer = api.get.getMockImplementation()!;
+    api.get.mockImplementation(async (url: string) => { if (url === '/payroll/inputs') throw refusal(500, 'INTERNAL', 'Server trouble'); return answer(url); });
+    api.post.mockRejectedValueOnce(refusal(409, 'RUN_STATUS_CHANGED', 'x'));
+    press('Calculate again');
+    expect(await screen.findByText('The newest version of this list did not load')).toBeInTheDocument();
+    expect(screen.getByText('Server trouble')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Typed for January 2027' })).toBeInTheDocument();
+  });
+
+  it('keep the window of the only person when nobody is left in the month', async () => {
+    people = [person('1', 'Asha Rao')];
+    await open('?open=1');
+    const drawer = within(await screen.findByRole('dialog', { name: 'Asha Rao' }));
+    fireEvent.change(drawer.getByLabelText('Unpaid days'), { target: { value: '2' } });
+    fireEvent.change(drawer.getByLabelText('Reason'), { target: { value: 'Register' } });
+    api.post.mockImplementationOnce(async () => { people = []; throw refusal(403, 'PAY_HIDDEN', 'Only the Owner sees this pay.'); });
+    fireEvent.click(drawer.getByRole('button', { name: 'Save' }));
+    expect(await drawer.findByText('Only the Owner sees this pay.')).toBeInTheDocument();
+  });
+});
+
+describe('calculating', () => {
+  it('has no button while the payslips are up to date', async () => {
+    await open();
+    await table('Typed for January 2027');
+    expect(buttons().sort()).toEqual(['Asha Rao', 'Bala Kumar', 'Inputs', 'Payslips', 'Type in for Asha Rao', 'Type in for Bala Kumar']);
+  });
+
+  it('calculates a first time, tells what it did, and shows the payslips', async () => {
+    run = full({ payslips: [] });
+    await open();
+    api.post.mockImplementationOnce(async () => {
+      run = full({ notCalculated: [{ employeeId: '3', name: 'Devi Nair', employeeCode: 'EMP-3', reason: 'HOURS_MISSING', text: 'No hours are typed.', link: '/x' }] });
+      return ok({ ...calculated, removed: [{ employeeId: '9', name: 'Hari', employeeCode: 'EMP-9', manualLines: 0 }], notCalculated: [{}, {}] });
+    });
+    press('Calculate');
+    expect(await screen.findByText('Calculated for 1 person.')).toBeInTheDocument();
+    expect(screen.getByText('Taken out of this run: Hari (EMP-9).')).toBeInTheDocument();
+    // As the list below has it now, and not as the answer had it.
+    expect(await screen.findByText('1 person not calculated. The names and reasons are under Payslips.')).toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'Payslips for January 2027' })).toBeInTheDocument();
+    expect(api.post.mock.calls).toEqual([['/payroll/runs/run-1/generate']]);
+    expect(screen.queryByRole('button', { name: /^Calculate/ })).not.toBeInTheDocument();
+  });
+
+  it('says when something changed since, and calculates again', async () => {
+    run = full({ outOfDate: true });
+    await open();
+    expect(screen.getByText('Something changed since this was calculated.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Calculate' })).not.toBeInTheDocument();
+    api.post.mockImplementationOnce(async () => { run = full(); return ok(calculated); });
+    press('Calculate again');
+    await waitFor(() => expect(screen.queryByText('Something changed since this was calculated.')).not.toBeInTheDocument());
+  });
+
+  it("shows the server's sentence when it is refused, until the next try", async () => {
+    run = full({ outOfDate: true });
+    await open();
+    api.post.mockRejectedValueOnce(refusal(400, 'DATABASE_ERROR', 'A number is too large to be saved.'));
+    const before = asked('/payroll/runs/run-1');
+    press('Calculate again');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The run was not calculatedA number is too large to be saved.');
+    // The payslips of before are still there, and the run was read again.
+    expect(screen.getByText('₹24,580.65')).toBeInTheDocument();
+    await waitFor(() => expect(asked('/payroll/runs/run-1')).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Calculate again' })).toBeEnabled());
+    press('Calculate again');
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('does not tell what it did once something has changed again', async () => {
+    run = full({ outOfDate: true });
+    await open();
+    press('Calculate again');
+    expect(await screen.findByRole('table', { name: 'Payslips for January 2027' })).toBeInTheDocument();
+    expect(screen.getByText('Something changed since this was calculated.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Calculated for/)).not.toBeInTheDocument();
+  });
+
+  it('says that no answer came, and nothing when the payslips are there and up to date', async () => {
+    run = full({ outOfDate: true });
+    await open();
+    api.post.mockRejectedValueOnce(new Error('Network Error'));
+    press('Calculate again');
+    expect(await screen.findByText('No answer came. Look below whether it was calculated.')).toBeInTheDocument();
+    expect(screen.queryByText('The run was not calculated')).not.toBeInTheDocument();
+    api.post.mockImplementationOnce(async () => { run = full(); throw { response: { status: 504 } }; });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Calculate again' })).toBeEnabled());
+    press('Calculate again');
+    await waitFor(() => expect(screen.queryByText('Something changed since this was calculated.')).not.toBeInTheDocument());
+    expect(screen.queryByText(/^No answer came/)).not.toBeInTheDocument();
+  });
+
+  it.each([['the first time', []], ['with payslips that exist already', [asha]]])('has the way to Pay setup in place of the button while nobody has chosen where the days come from, %s', async (_, payslips) => {
+    run = full({ actions: [], outOfDate: payslips.length > 0, payslips });
+    await open();
+    expect(await screen.findByText('Nobody has chosen yet where the days of a month come from.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Pay setup' })).toHaveAttribute('href', '/hr/payroll/setup');
+    expect(screen.queryByRole('button', { name: /^Calculate/ })).not.toBeInTheDocument();
+  });
+
+  it('leads to Pay setup when nobody has chosen where the days come from', async () => {
+    run = full({ payslips: [] });
+    await open();
+    api.post.mockRejectedValueOnce(refusal(409, 'DAYS_FROM', 'Nobody has chosen yet where the days of a month come from. Choose it on Pay setup first.'));
+    press('Calculate');
+    expect(await screen.findByText(/^Nobody has chosen yet/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Pay setup' })).toHaveAttribute('href', '/hr/payroll/setup');
+  });
+});
+
+describe('who sees what', () => {
+  it('somebody who works for HR does not type for themselves', async () => {
+    signIn('STAFF', ['payroll:read', 'payroll:manage']);
+    people[0].mayType = false;
+    await open();
+    const inputs = await table('Typed for January 2027');
+    expect(row(inputs, /Asha/).getByText('The Owner types this.')).toBeInTheDocument();
+    expect(row(inputs, /Bala/).getByRole('button', { name: 'Type in for Bala Kumar' })).toBeInTheDocument();
+  });
+
+  it('somebody who only reads has no button for a change', async () => {
+    signIn('ACCOUNTANT', ['payroll:read']);
+    people = people.map((one) => ({ ...one, mayType: false }));
+    run = full({ actions: [], outOfDate: true });
+    await open();
+    await table('Typed for January 2027');
+    expect(screen.getByText('Something changed since this was calculated.')).toBeInTheDocument();
+    expect(buttons().sort()).toEqual(['Asha Rao', 'Bala Kumar', 'Inputs', 'Payslips']);
+    // Nobody is told to do what they cannot do.
+    expect(screen.getByText('This run cannot be sent for review yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Calculate it/)).not.toBeInTheDocument();
+    expect(screen.queryByText('The Owner types this.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Nobody has chosen yet/)).not.toBeInTheDocument();
+  });
+
+  it('while the new payroll is switched off there are only the payslips', async () => {
+    run = full({ actions: [], payGaps: [{ employeeId: '2', name: 'Bala Kumar', employeeCode: 'EMP-2', unpaidDays: 1 }], notCalculated: [{ employeeId: '3', name: 'Devi Nair', employeeCode: 'EMP-3', reason: 'HOURS_MISSING', text: 'No hours are typed.', link: '/x' }] });
+    api.get.mockImplementation(async (url: string) => {
+      if (url === '/payroll/runs') return ok([run]);
+      if (url === '/payroll/inputs') throw refusal(403, 'PAYROLL_OFF', 'Off');
+      return ok(run);
+    });
+    await open();
+    expect(await screen.findByText('The new payroll is switched off for your company at the moment, so this run waits.')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Payslips for January 2027' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Part of the run' })).not.toBeInTheDocument();
+    expect(screen.queryByText('This run cannot be sent for review yet.')).not.toBeInTheDocument();
+    // Their names would lead to pages that are closed.
+    expect(screen.queryByRole('region', { name: /^(Not calculated|Days without pay)/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Nobody has chosen yet/)).not.toBeInTheDocument();
+  });
+
+  it('past the draft nothing can be typed', async () => {
+    run = full({ status: 'REVIEW', actions: [] });
+    await open();
+    const inputs = await table('Typed for January 2027');
+    expect(screen.queryByRole('button', { name: /^Type in/ })).not.toBeInTheDocument();
+    fireEvent.click(inputs.getByRole('button', { name: 'Asha Rao' }));
+    const drawer = within(await screen.findByRole('dialog', { name: 'Asha Rao' }));
+    expect(drawer.getByText('The run is no longer a draft, so nothing can be typed for it.')).toBeInTheDocument();
+    expect(drawer.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('a month without anybody says so', async () => {
+    people = [];
+    run = full({ payslips: [] });
+    await open();
+    expect(await screen.findByText('Nobody works here in January 2027')).toBeInTheDocument();
+  });
+
+  it('200 people stand on pages, and the search goes through all of them', async () => {
+    people = Array.from({ length: 200 }, (_, at) => person(String(at), `Worker ${String(at).padStart(3, '0')}`));
+    await open();
+    const inputs = await table('Typed for January 2027');
+    expect(inputs.getAllByRole('row')).toHaveLength(26);
+    expect(screen.getByText('1 to 25 of 200')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Search people'), { target: { value: 'emp-199' } });
+    expect(await screen.findByText('Worker 199')).toBeInTheDocument();
+  });
+
+  it('a run of the payroll of before has its page as it was, and asks for no inputs', async () => {
+    run = { ...full(), method: 'SIMPLE', actions: ['generate', 'review'], notCalculated: [], payslips: [] };
+    await open();
+    expect(screen.getByRole('button', { name: 'Build payslips' })).toBeInTheDocument();
+    expect(asked('/payroll/inputs')).toBe(0);
+  });
+});

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -221,6 +221,106 @@ describe('the numbers of a month', () => {
     expect(sent(2).replaces).toBe('i9');
   });
 
+  it('says after Reload what stands there now, beside what is typed', async () => {
+    people[0].inputs = [input('i1', 'UNPAID_DAYS', { number: '2' })];
+    await open();
+    expect(screen.getByLabelText('Unpaid days')).toHaveAccessibleDescription(/^Whole or half days/);
+    type('Unpaid days', '3');
+    type('Reason', 'Register');
+    api.post.mockImplementationOnce(async () => { people[0] = { ...people[0], inputs: [input('i9', 'UNPAID_DAYS', { number: '5' })] }; throw refusal(409, 'CHANGED_MEANWHILE', 'x', { by: 'Meena Iyer' }); });
+    press('Save');
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(screen.getByLabelText('Unpaid days')).toHaveAccessibleDescription(/^Now 5\. Whole or half days/));
+    expect(screen.getByLabelText('Unpaid days')).toHaveValue('3');
+  });
+
+  it.each([['somebody else was faster', refusal(409, 'CHANGED_MEANWHILE', 'x', { by: 'Meena Iyer' }), 'This was not saved. Reload to see what is stored. What you typed stays.'], ['the connection breaks', new Error('Network Error'), 'Could not reach the API. Check your connection and try again.']])('says what was saved before when %s at the second number', async (_, error, text) => {
+    await open();
+    type('Unpaid days', '2');
+    type('Extra hours', '4');
+    type('Reason', 'Register');
+    api.post.mockImplementationOnce(store).mockRejectedValueOnce(error);
+    press('Save');
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByText('Saved before that: Unpaid days.')).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing was saved/)).not.toBeInTheDocument();
+    press('Save');
+    await waitFor(() => expect(screen.queryByText('Saved before that: Unpaid days.')).not.toBeInTheDocument());
+  });
+
+  it('closes when the answer was lost and the number is stored', async () => {
+    await open();
+    type('Unpaid days', '2');
+    type('Reason', 'Register');
+    api.post.mockImplementationOnce(async (url, body) => { await store(url, body); throw new Error('Network Error'); });
+    press('Save');
+    await isClosed();
+    expect(api.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes out a number whose answer was lost', async () => {
+    await open();
+    type('Unpaid days', '2');
+    type('Extra hours', '4');
+    type('Reason', 'Register');
+    api.post.mockImplementationOnce(async (url, body) => { await store(url, body); throw new Error('Network Error'); });
+    press('Save');
+    expect(await screen.findByText('No answer came for one number, so the ones after it were not sent. Save again.')).toBeInTheDocument();
+    expect(screen.getByText('Saved before that: Unpaid days.')).toBeInTheDocument();
+    type('Unpaid days', '');
+    type('Extra hours', '');
+    press('Save');
+    await isClosed();
+    expect(api.delete.mock.calls).toEqual([['/payroll/inputs/new-1']]);
+  });
+
+  it('reads again before the next save when nobody knows what is stored', async () => {
+    await open();
+    type('Unpaid days', '2');
+    type('Reason', 'Register');
+    const answer = api.get.getMockImplementation()!;
+    api.post.mockImplementationOnce(async (url, body) => { await store(url, body); api.get.mockRejectedValue(new Error('Network Error')); throw new Error('Network Error'); });
+    press('Save');
+    expect(await screen.findByText('Could not reach the API. Check your connection and try again.')).toBeInTheDocument();
+    type('Unpaid days', '');
+    press('Save');
+    expect(await screen.findByText('No answer came, so nobody can say what is stored. Check the connection, then save again.')).toBeInTheDocument();
+    api.get.mockImplementation(answer);
+    press('Save');
+    expect(await screen.findByText('The numbers were read again, and one is different now. Look at them, then save again.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Unpaid days')).toHaveAccessibleDescription(/^Now 2\. /);
+    press('Save');
+    await isClosed();
+    expect(api.delete.mock.calls).toEqual([['/payroll/inputs/new-1']]);
+  });
+
+  it('stays with the refusal when the person is not in the list any more', async () => {
+    await open();
+    type('Unpaid days', '2');
+    type('Reason', 'Register');
+    api.post.mockImplementationOnce(async () => { people = people.slice(1); throw refusal(403, 'PAY_HIDDEN', 'Only the Owner sees this pay.'); });
+    press('Save');
+    expect(await screen.findByText('Only the Owner sees this pay.')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Asha Rao' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Unpaid days')).toHaveValue('2');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]);
+    await isClosed();
+  });
+
+  it('does not close without a word when only the reason was changed', async () => {
+    people[0].inputs = [input('i1', 'UNPAID_DAYS', { number: '2' })];
+    await open();
+    type('Reason', 'It was sick leave');
+    press('Save');
+    expect(await screen.findByText('Change a number first. The reason is saved with it.')).toBeInTheDocument();
+    // To the next person the reason goes along.
+    press('Save and next');
+    expect(await screen.findByRole('dialog', { name: 'Devi Nair' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Reason')).toHaveValue('It was sick leave');
+    press('Save');
+    await isClosed();
+  });
+
   it('goes on with the next person who can be typed, with the same reason and no number', async () => {
     await open();
     type('Unpaid days', '2');
@@ -300,6 +400,16 @@ describe('earnings, deductions and arrears', () => {
     expect(sent(0)).toEqual({ employeeId: '1', month: '2027-01', kind: 'ARREARS_BY_HAND', amount: '700', reason: 'December', key: expect.any(String) });
   });
 
+  it.each(['0', '5,000', '1.005', '1234567890'])('does not send the amount %s', async (amount) => {
+    const dialog = await openDialog();
+    fireEvent.click(dialog.getByRole('radio', { name: 'Arrears of earlier months' }));
+    fireEvent.change(dialog.getByLabelText('Amount'), { target: { value: amount } });
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'December' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText('Type an amount above 0, such as 5000 or 5000.50.')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
   it('takes one out after asking once', async () => {
     people[0].inputs = [input('i5', 'EARNING', { component: { id: 'bonus', name: 'Festival bonus' }, amount: '5000.00', reason: 'Pongal' })];
     await open();
@@ -310,6 +420,44 @@ describe('earnings, deductions and arrears', () => {
     await waitFor(() => expect(screen.queryByText('Festival bonus')).not.toBeInTheDocument());
     expect(api.delete.mock.calls).toEqual([['/payroll/inputs/i5']]);
     expect(screen.getByRole('dialog', { name: 'Asha Rao' })).toBeInTheDocument();
+  });
+});
+
+describe('loading again', () => {
+  const bonus = input('i5', 'EARNING', { component: { id: 'bonus', name: 'Festival bonus' }, amount: '5000.00' });
+
+  it('comes after a refused amount, and after a refused taking out', async () => {
+    people[0].inputs = [bonus];
+    await open();
+    press('Add an earning or a deduction');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add an earning or a deduction' }));
+    fireEvent.click(dialog.getByRole('radio', { name: 'Arrears of earlier months' }));
+    fireEvent.change(dialog.getByLabelText('Amount'), { target: { value: '700' } });
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'December' } });
+    api.post.mockRejectedValueOnce(refusal(409, 'RUN_NOT_DRAFT', 'The run is no longer a draft.'));
+    const first = asked('/payroll/inputs');
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText('The run is no longer a draft.')).toBeInTheDocument();
+    expect(asked('/payroll/inputs') - first).toBe(1);
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+
+    press('Take out Festival bonus');
+    const question = within(await screen.findByRole('dialog', { name: 'Take out Festival bonus?' }));
+    api.delete.mockRejectedValueOnce(refusal(409, 'RUN_NOT_DRAFT', 'It cannot be taken out.'));
+    const second = asked('/payroll/inputs');
+    fireEvent.click(question.getByRole('button', { name: 'Take out' }));
+    expect(await question.findByText('It cannot be taken out.')).toBeInTheDocument();
+    expect(asked('/payroll/inputs') - second).toBe(1);
+  });
+
+  it('that fails is told apart from a first failure', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => usePayInputs('2027-01'), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+    await waitFor(() => expect(result.current.data).toBeTruthy());
+    api.get.mockRejectedValue(refusal(500, 'INTERNAL', 'Trouble'));
+    await result.current.refetch();
+    await waitFor(() => expect(result.current.isRefetchError).toBe(true));
+    expect([result.current.isError, !!result.current.data]).toEqual([false, true]);
   });
 });
 

@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import type { CheckInWay } from './use-check-in-rules';
+import type { DayExtra } from './use-hr-extra';
 import type { RosterDay } from './use-roster';
 
 /** Days are YYYY-MM-DD in the company's time zone. Times are instants, only the shift and what HR types are HH:MM. */
@@ -102,9 +103,10 @@ export type AskedCorrection = {
 };
 /**
  * `canChange` is false for the own record and for a day that is too old. `seen` goes back with a change: when the day is
- * another one by then, the server does not save it.
+ * another one by then, the server does not save it. `extra` is null while the company does not have it, and an older server
+ * sends nothing.
  */
-export type PersonDay = DayRow & { request: AskedCorrection | null; forgottenThisMonth: number; canChange: boolean; mayOpenPhotos: boolean; seen: string };
+export type PersonDay = DayRow & { request: AskedCorrection | null; forgottenThisMonth: number; canChange: boolean; mayOpenPhotos: boolean; seen: string; extra?: DayExtra | null };
 
 export type DayRef = { employeeId: string; date: string };
 export type Change =

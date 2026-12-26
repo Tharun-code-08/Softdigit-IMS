@@ -13,6 +13,9 @@ import { KIND } from './approval-text';
 import { DecidedList, SHOWN_DAYS } from './DecidedList';
 import { WaitingList } from './WaitingList';
 
+/** Only for a company that has this part. */
+const isOfExtra = (kind: string) => kind === 'EXTRA_TIME' || kind === 'HOLIDAY_WORK';
+
 const TABS = ['Waiting', 'Decided'] as const;
 
 /** Everything about attendance that waits for HR, in one list, and what HR has decided. */
@@ -28,8 +31,11 @@ export function ApprovalsPage() {
   const [open, setOpen] = useParam('open');
   const shops = useHrShops();
   const isDecided = tab === 'decided';
-  // Another way of checking in settles it, and that is no decision of this page.
-  const kinds = isDecided ? APPROVAL_KINDS.filter((one) => one !== 'NOTICE') : APPROVAL_KINDS;
+  // The number in the menu has read this already. Until it is here, a link to one of these kinds counts.
+  const { data: everywhere } = useApprovalCounts();
+  const hasExtra = everywhere ? everywhere.extra === true : isOfExtra(inAddress);
+  // Another way of checking in settles NOTICE, and that is no decision of this page.
+  const kinds = APPROVAL_KINDS.filter((one) => (one !== 'NOTICE' || !isDecided) && (hasExtra || !isOfExtra(one)));
   const kind = kinds.find((one) => one === inAddress);
   const forOwner = forWhom === 'owner' && !isDecided;
   const asked = { kind, shopId: shopIdOf(shop), forOwner };
@@ -74,7 +80,7 @@ export function ApprovalsPage() {
           <Button look="secondary" size="small" onClick={showAll}>Show everything</Button>
         </div>
       )}
-      {isDecided ? <DecidedList key={which} {...list} /> : <WaitingList key={which} {...list} />}
+      {isDecided ? <DecidedList key={which} {...list} /> : <WaitingList key={which} {...list} hasExtra={hasExtra} />}
       {openPerson && openDate && <DayDrawer key={open} employeeId={openPerson} date={dayIn(openDate, today)} onClose={() => setOpen(null)} />}
     </>
   );
