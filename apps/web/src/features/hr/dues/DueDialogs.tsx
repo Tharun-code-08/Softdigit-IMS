@@ -85,7 +85,7 @@ export function ApproveFileDialog({ due, file, onClose }: WindowProps & { file: 
   const submit = () => form.submit({ fileId: file.id, approvedOn }, { done: 'Return marked as approved', fields: ['approvedOn'] });
   return (
     <SetupWindow title="The portal approved the return" subtitle={`${dueName(due)}, ${fileName(file).toLowerCase()}`} form={form} onClose={onClose} onSubmit={() => void submit()}>
-      <p className="hr-body">From then on the {people(file.people)} in this file count as filed. Who comes later goes into another file for the same month.</p>
+      <p className="hr-body">From then on everybody in this file{file.people !== null && ` (${people(file.people)})`} counts as filed. Who comes later goes into another file for the same month.</p>
       <DateField label="Approved on" value={approvedOn} onChange={setApprovedOn} error={form.problem.fields.approvedOn} />
     </SetupWindow>
   );
