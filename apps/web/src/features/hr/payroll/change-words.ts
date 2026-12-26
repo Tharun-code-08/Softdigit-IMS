@@ -28,9 +28,9 @@ export const CHANGE_WORDS = {
 
 /** "Basic pay, ₹20,000 a month from 1 Jan 2027" */
 function whatText(change: PayChange): string {
-  const { kind, part, next, day } = change;
+  const { kind, part, now, next, day } = change;
   if (kind !== 'PAY_END') return `${part ? `${part}, ` : ''}${next} from ${formatDate(day)}`;
-  return isMistake(change) ? `${part}, ${next.charAt(0).toLowerCase()}${next.slice(1)}` : `${part} ends on ${formatDate(day)}`;
+  return isMistake(change) ? `${part}, ${now} from ${formatDate(day)}, taken out as a mistake` : `${part}, ${now}, ends on ${formatDate(day)}`;
 }
 
 const isAccount = ({ kind }: PayChange) => kind === 'BANK' || kind === 'UPI';
@@ -41,7 +41,7 @@ export const isLateAccount = (change: PayChange, today: string) => isAccount(cha
 export const whatOf = ({ kind, part }: PayChange) => (kind === 'BANK' ? 'Bank account' : kind === 'UPI' ? 'UPI ID' : part);
 /** "Basic pay of Asha Rao" */
 export const titleOf = (change: PayChange) => `${whatOf(change)} of ${change.employee.name}`;
-/** Taken out as if it had never been there. Then the day is the one before it started, and says nothing. */
+/** Taken out as if it had never been there. Then the day is the first one of the pay. */
 export const isMistake = ({ kind, next }: PayChange) => kind === 'PAY_END' && next !== 'Ends';
 
 /** What there is instead of an amount or an account, in the words of the server. */
@@ -56,7 +56,7 @@ export function yesText(change: PayChange, today: string): string {
     return `From ${from} on the ${kind === 'BANK' ? 'bank account' : 'UPI ID'} of ${employee.name} is: ${next}.${before ? ` Before: ${before}.` : ''}`;
   }
   const what = titleOf(change);
-  if (kind === 'PAY_END') return isMistake(change) ? `${what} is taken out as a mistake, and is never paid.` : `${what} ends on ${formatDate(day)}.`;
+  if (kind === 'PAY_END') return isMistake(change) ? `${what}, ${now} from ${formatDate(day)}, is taken out as a mistake, and is never paid.` : `${what}, ${now}, ends on ${formatDate(day)}.`;
   return `From ${formatDate(day)} on ${what} is ${next}${before ? ` in place of ${before}` : ''}.`;
 }
 

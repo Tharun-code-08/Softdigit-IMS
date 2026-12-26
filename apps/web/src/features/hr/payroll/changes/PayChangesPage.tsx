@@ -65,7 +65,7 @@ function ChangeCard({ change, onDecide }: { change: PayChange; onDecide: (isYes:
       <dl className="border-t border-hr-pressed">
         <DetailRow label="Now">{now}</DetailRow>
         <DetailRow label="New">{next}</DetailRow>
-        {!isMistake(change) && <DetailRow label={kind === 'PAY_END' ? 'Last day' : 'From'}>{formatDate(day)}</DetailRow>}
+        <DetailRow label={kind === 'PAY_END' && !isMistake(change) ? 'Last day' : 'From'}>{formatDate(day)}</DetailRow>
       </dl>
       <div className="flex flex-col gap-3 border-t border-hr-pressed px-4 py-3">
         <p className="hr-foot text-hr-muted wrap-anywhere">{askedText(change)}</p>

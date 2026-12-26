@@ -12,7 +12,7 @@ type Db = Pick<Prisma.TransactionClient, 'hrPayChange' | 'hrBankAccount' | 'empl
 const SHOWN = {
   employee: { select: { id: true, name: true, employeeCode: true } },
   component: { select: { id: true, name: true, percentOf: { select: { name: true } } } },
-  line: { select: { effectiveFrom: true } },
+  line: { select: { effectiveFrom: true, unit: true, amount: true, payType: true } },
 } satisfies Prisma.HrPayChangeInclude;
 type Row = Prisma.HrPayChangeGetPayload<{ include: typeof SHOWN }>;
 
@@ -29,11 +29,16 @@ const accountInWords = (way: 'BANK' | 'UPI', facts: AccountFacts | null): string
   return known || (way === 'BANK' ? 'No account' : 'No UPI ID');
 };
 
+/** The part that a percentage is taken of. Not of a refused one: the part can be a percentage of something else since. */
+const baseOf = ({ component, state }: Row) => (state === 'REFUSED' ? null : component!.percentOf);
+/** A last day before the first one says that the pay was a mistake. */
+const isMistake = ({ day, line }: Row) => !!line && day < line.effectiveFrom;
+
 /** What was asked for. Without the number and the UPI ID once it is decided. */
 function nextInWords(held: Held, row: Row): string {
-  const { kind, unit, amount, payType, component, line, day, isNone, holder, ifsc, hint, upiId, state } = row;
-  if (kind === 'PAY_SET') return payInWords({ unit: unit!, amount: amount!, payType: payType! }, component!.percentOf);
-  if (kind === 'PAY_END') return line && day < line.effectiveFrom ? 'Taken out as a mistake' : 'Ends';
+  const { kind, unit, amount, payType, isNone, holder, ifsc, hint, upiId, state } = row;
+  if (kind === 'PAY_SET') return payInWords({ unit: unit!, amount: amount!, payType: payType! }, baseOf(row));
+  if (kind === 'PAY_END') return isMistake(row) ? 'Taken out as a mistake' : 'Ends';
   if (isNone) return kind === 'BANK' ? 'No account' : 'No UPI ID';
   if (kind === 'UPI' && state !== 'WAITING') return 'Another UPI ID';
   return [holder, hint && `${maskNumber(hint)}${endsAsBefore(held, row) ? ' (another number)' : ''}`, ifsc, upiId].filter(Boolean).join(', ') || 'Another account';
@@ -65,8 +70,10 @@ function endsAsBefore(held: Held, row: Row): boolean {
 
 /** What holds on the day without the change. */
 function nowInWords(held: Held, row: Row): string {
-  const { kind, employeeId, componentId, day, component } = row;
+  const { kind, employeeId, componentId, day, component, line: ending } = row;
   if (kind === 'BANK' || kind === 'UPI') return accountInWords(kind, accountBefore(held, kind, row));
+  // The one that ends, and not what would count on that day.
+  if (ending) return payInWords(ending, baseOf(row));
   const { pay } = held;
   const line = pay.find((one) => one.employeeId === employeeId && one.componentId === componentId && paidDays(one, { from: day, to: day }));
   return line ? payInWords(line, component!.percentOf) : 'None';
@@ -78,10 +85,10 @@ async function shown(db: Db, companyId: string, rows: Row[]): Promise<PayChangeD
   const nameOf = (id: string) => users.get(id) ?? 'A former user';
   const held = await loadHeld(db, companyId, rows.filter(({ state }) => state === 'WAITING'));
   return rows.map((row) => {
-    const { id, kind, employee, component, day, reason, state, askedById, askedAt, decidedById, decidedAt, decisionReason } = row;
+    const { id, kind, employee, component, line, reason, state, askedById, askedAt, decidedById, decidedAt, decisionReason } = row;
     const isRefused = state === 'REFUSED';
     return {
-      id, kind, employee, part: component?.name ?? null, now: isRefused ? null : nowInWords(held, row), next: nextInWords(held, row), day: formatDay(day), reason, by: nameOf(askedById), at: askedAt.toISOString(),
+      id, kind, employee, part: component?.name ?? null, now: isRefused && !line ? null : nowInWords(held, row), next: nextInWords(held, row), day: formatDay(isMistake(row) ? line!.effectiveFrom : row.day), reason, by: nameOf(askedById), at: askedAt.toISOString(),
       refused: isRefused ? { by: nameOf(decidedById!), at: decidedAt!.toISOString(), reason: decisionReason! } : null,
     };
   });

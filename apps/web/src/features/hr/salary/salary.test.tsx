@@ -478,14 +478,25 @@ describe('the pay', () => {
     it('stands under the pay with who asked and why', async () => {
       pay.changes = [
         change(),
-        change({ id: 'c2', kind: 'PAY_END', part: 'House rent', next: 'Ends', day: '2027-03-31', reason: null }),
-        change({ id: 'c3', kind: 'PAY_END', part: 'Union fee', next: 'Taken out as a mistake', day: '2025-12-31', reason: 'Typed twice' }),
+        change({ id: 'c2', kind: 'PAY_END', part: 'House rent', now: '40% of Basic pay', next: 'Ends', day: '2027-03-31', reason: null }),
+        change({ id: 'c3', kind: 'PAY_END', part: 'Union fee', now: '₹50 a month', next: 'Taken out as a mistake', day: '2026-01-01', reason: 'Typed twice' }),
       ];
       open();
       expect(await lines()).toEqual([
         'Waits for the Owner: Basic pay, ₹20,000 a month from 1 Jan 2027. Meena Iyer, 24 Dec 2026. Reason: Raise',
-        'Waits for the Owner: House rent ends on 31 Mar 2027. Meena Iyer, 24 Dec 2026.',
-        'Waits for the Owner: Union fee, taken out as a mistake. Meena Iyer, 24 Dec 2026. Reason: Typed twice',
+        'Waits for the Owner: House rent, 40% of Basic pay, ends on 31 Mar 2027. Meena Iyer, 24 Dec 2026.',
+        'Waits for the Owner: Union fee, ₹50 a month from 1 Jan 2026, taken out as a mistake. Meena Iyer, 24 Dec 2026. Reason: Typed twice',
+      ]);
+    });
+
+    it('an end and a mistake name the pay that they are about, also once they are refused', async () => {
+      const mistake = change({ kind: 'PAY_END', now: '₹25,000 a month', next: 'Taken out as a mistake', day: '2027-02-01', reason: null });
+      pay.changes = [change({ id: 'c0', kind: 'PAY_END', now: '₹18,000 a month', next: 'Ends', day: '2027-03-31', reason: null }), mistake, { ...mistake, id: 'c2', refused: { by: 'Suganya', at: '2027-01-05T06:00:00.000Z', reason: 'No' } }];
+      open();
+      expect(await lines()).toEqual([
+        'Waits for the Owner: Basic pay, ₹18,000 a month, ends on 31 Mar 2027. Meena Iyer, 24 Dec 2026.',
+        'Waits for the Owner: Basic pay, ₹25,000 a month from 1 Feb 2027, taken out as a mistake. Meena Iyer, 24 Dec 2026.',
+        'The Owner said no on 5 Jan 2027. Reason: No. It was about: Basic pay, ₹25,000 a month from 1 Feb 2027, taken out as a mistake. Meena Iyer, 24 Dec 2026.',
       ]);
     });
 

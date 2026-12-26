@@ -69,11 +69,19 @@ describe('what waits for the Owner', () => {
     expect(shown.getByRole('link', { name: 'Asha Rao' })).toHaveAttribute('href', '/hr/employees/e1?tab=salary');
   });
 
+  it('of a mistake and of an end it says which pay, with its first or its last day', async () => {
+    waiting = [change({ kind: 'PAY_END', now: '₹25,000 a month', next: 'Taken out as a mistake', day: '2027-02-01' }), change({ id: 'c2', kind: 'PAY_END', part: 'House rent', next: 'Ends', day: '2027-03-31' })];
+    open();
+    const said = async (name: string) => (await card(name)).getAllByRole('term').map((term) => `${term.textContent}: ${term.nextSibling?.textContent}`);
+    expect(await said('Basic pay of Asha Rao')).toEqual(['Now: ₹25,000 a month', 'New: Taken out as a mistake', 'From: 1 Feb 2027']);
+    expect(await said('House rent of Asha Rao')).toEqual(['Now: ₹18,000 a month', 'New: Ends', 'Last day: 31 Mar 2027']);
+  });
+
   const ASKS: [string, Partial<PayChange>, string, string][] = [
     ['pay', {}, 'Basic pay of Asha Rao', 'From 1 Jan 2027 on Basic pay of Asha Rao is ₹20,000 a month in place of ₹18,000 a month.'],
     ['pay of a new part', { now: 'None' }, 'Basic pay of Asha Rao', 'From 1 Jan 2027 on Basic pay of Asha Rao is ₹20,000 a month.'],
-    ['a last day', { kind: 'PAY_END', next: 'Ends', day: '2027-03-31' }, 'Basic pay of Asha Rao', 'Basic pay of Asha Rao ends on 31 Mar 2027.'],
-    ['a mistake', { kind: 'PAY_END', next: 'Taken out as a mistake', day: '2026-12-31' }, 'Basic pay of Asha Rao', 'Basic pay of Asha Rao is taken out as a mistake, and is never paid.'],
+    ['a last day', { kind: 'PAY_END', next: 'Ends', day: '2027-03-31' }, 'Basic pay of Asha Rao', 'Basic pay of Asha Rao, ₹18,000 a month, ends on 31 Mar 2027.'],
+    ['a mistake', { kind: 'PAY_END', now: '₹25,000 a month', next: 'Taken out as a mistake', day: '2027-02-01' }, 'Basic pay of Asha Rao', 'Basic pay of Asha Rao, ₹25,000 a month from 1 Feb 2027, is taken out as a mistake, and is never paid.'],
     ['an account', { kind: 'BANK', part: null, now: 'Asha Rao, •••• 2222, HDFC0000123', next: 'Asha Rao, •••• 2222 (another number), HDFC0000123', reason: null }, 'Bank account of Asha Rao',
       'From 1 Jan 2027 on the bank account of Asha Rao is: Asha Rao, •••• 2222 (another number), HDFC0000123. Before: Asha Rao, •••• 2222, HDFC0000123.'],
     ['a UPI ID whose day has passed', { kind: 'UPI', part: null, now: 'No UPI ID', next: 'asha@bank', day: '2026-12-20', reason: null }, 'UPI ID of Asha Rao', 'From today on the UPI ID of Asha Rao is: asha@bank.'],

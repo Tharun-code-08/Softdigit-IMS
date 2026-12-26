@@ -11,11 +11,11 @@ export type PayChange = {
   employee: { id: string; name: string; employeeCode: string };
   /** The part of the pay. Null for an account. */
   part: string | null;
-  /** What holds on that day without the change, in words. Null once it is refused. */
+  /** What holds on that day without the change, in words. For PAY_END the pay that ends. Null once it is refused, but for PAY_END. */
   now: string | null;
   /** What was asked for, in words. Without the account number once it is refused. */
   next: string;
-  /** The first day, and for PAY_END the last one. */
+  /** The first day, and for PAY_END the last one. Of a mistake the first day of the pay that is taken out. */
   day: string;
   reason: string | null;
   by: string;

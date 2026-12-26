@@ -50,13 +50,13 @@ export class PayChangeDto {
   @ApiProperty({ type: String, nullable: true, description: 'The pay part; null for an account and a UPI ID', example: 'Basic pay' })
   part!: string | null;
 
-  @ApiProperty({ type: String, nullable: true, description: 'What holds on that day without the change; null when it is refused', example: '₹18,000 a month' })
+  @ApiProperty({ type: String, nullable: true, description: 'What holds on that day without the change, and when pay ends that pay; null when it is refused, but for pay that ends', example: '₹18,000 a month' })
   now!: string | null;
 
   @ApiProperty({ description: 'What was asked for. An account number and a UPI ID are not kept once it is refused', example: '₹20,000 a month' })
   next!: string;
 
-  @ApiProperty({ format: 'date', description: 'The first day, and when pay ends the last one', example: '2027-01-01' })
+  @ApiProperty({ format: 'date', description: 'The first day, and when pay ends the last one; of pay that is taken out as a mistake its own first day', example: '2027-01-01' })
   day!: string;
 
   @ApiProperty({ type: String, nullable: true })
