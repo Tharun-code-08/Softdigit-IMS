@@ -6,8 +6,8 @@ import { inWords, refused } from '../../hr-setup/refusals';
 import { formatDay } from '../pay-lines';
 import { monthInWords } from '../pay-months';
 import { payMonth } from '../month-pay';
-import { referenceOf } from '../payments/payment-lines';
-import { mustKnowText, problemText } from './books-text';
+import { MOVED, referenceOf } from '../payments/payment-lines';
+import { mustKnowText, PAYMENTS_SHOW, problemText } from './books-text';
 import { adminAmount, entryDay, paymentAmounts, rowsOf, salaryAmounts } from './salary-amounts';
 import { loadChosen, loadSlips } from './slips.loader';
 
@@ -15,13 +15,13 @@ type Tx = Prisma.TransactionClient;
 /** `lastDay`: of somebody whose last pay it is. */
 export type BooksRun = Pick<PayrollRun, 'id' | 'companyId' | 'type' | 'status' | 'ownerOnly' | 'periodYear' | 'periodMonth' | 'entryNo' | 'pfAdmin' | 'bookedOn' | 'bookedPfAdmin' | 'adminShopId'> & { lastDay?: Date | null };
 /** NO_ENTRY: approved without one, and the books are in use now. */
-export type RunBooks = { state: 'NOT_IN_USE' | 'BEFORE_START' | 'WILL_BOOK' | 'BOOKED' | 'NO_ENTRY' | 'NOTHING'; day: string; mustKnow: string | null };
+export type RunBooks = { state: 'NOT_IN_USE' | 'BEFORE_START' | 'WILL_BOOK' | 'BOOKED' | 'NO_ENTRY' | 'NOTHING'; day: string; mustKnow: string | null; /** Without an entry: nobody was paid yet, so sending the run back and approving it again makes one. */ mayApproveAgain: boolean };
 export type BooksPoint = { code: BooksProblem['code']; text: string; link: string | null };
 type PaidHow = { how: HrPayment['how']; paidOn: Date; reference: string | null; booksAccountId: string | null; unpaidInBooks: boolean };
 type Undone = Pick<HrPayment, 'id' | 'employeeId' | 'amount' | 'how' | 'paidOn' | 'booksAccountId'>;
 
 /** More at once would take longer than a transaction may. */
-const MOST_AT_ONCE = 500;
+const MOST_AT_ONCE = 200;
 const NO_CHOICE: Chosen = { lines: {}, parts: {} };
 
 /**
@@ -60,15 +60,16 @@ export class PayrollBooks {
   async ofRun(db: Tx, run: BooksRun, mayApprove: boolean): Promise<RunBooks> {
     const day = entryDay(run);
     const books = await this.port.books(db, run.companyId);
-    const at = (state: RunBooks['state'], mustKnow: string | null = null): RunBooks => ({ state, day: formatDay(run.bookedOn ?? day), mustKnow });
+    const at = (state: RunBooks['state'], mustKnow: string | null = null, mayApproveAgain = false): RunBooks => ({ state, day: formatDay(run.bookedOn ?? day), mustKnow, mayApproveAgain });
+    const asksNow = run.status === 'REVIEW' && mayApprove;
     if (!books) return at('NOT_IN_USE');
     if (run.bookedOn) return at('BOOKED');
     const isDone = run.status === 'APPROVED' || run.status === 'PAID';
-    if (day < books.startsOn) return at(isDone ? 'NO_ENTRY' : 'BEFORE_START');
+    if (day < books.startsOn) return isDone ? at('NO_ENTRY') : at('BEFORE_START', asksNow ? await this.paymentsShow(db, run) : null);
     const { slips, amounts } = await this.factsOf(db, run);
     if (!amounts.length) return at('NOTHING');
-    if (isDone) return at('NO_ENTRY');
-    return at('WILL_BOOK', run.status === 'REVIEW' && mayApprove ? await this.mustKnow(db, run, slips) : null);
+    if (isDone) return at('NO_ENTRY', null, !(await this.wasPaid(db, run.id, [])));
+    return at('WILL_BOOK', asksNow ? await this.mustKnow(db, run, slips) : null);
   }
 
   /** Keeps the days in each shop with the payslips, books or not. For the review. */
@@ -95,13 +96,16 @@ export class PayrollBooks {
   }
 
   private async enter(tx: Tx, user: RequestUser, run: BooksRun, knowsBooks: boolean): Promise<boolean> {
-    const day = entryDay(run);
-    if (!(await this.isInBooks(tx, run.companyId, day))) return false;
+    const [day, books] = [entryDay(run), await this.port.books(tx, run.companyId)];
+    if (!books) return false;
+    if (day < books.startsOn) {
+      if (!knowsBooks) assertKnown(await this.paymentsShow(tx, run));
+      return false;
+    }
     const { slips, amounts, chosen } = await this.factsOf(tx, run);
     if (!amounts.length) return false;
     this.assertNone(await this.problemsOf(tx, run, day, amounts, chosen));
-    const mustKnow = knowsBooks ? null : await this.mustKnow(tx, run, slips);
-    if (mustKnow) throw new ConflictException({ message: `${mustKnow} Load the page again and confirm it.`, code: 'BOOKS_SHOW_PAY' });
+    if (!knowsBooks) assertKnown(await this.mustKnow(tx, run, slips));
     return this.port.onRunApproved(tx, { companyId: run.companyId, userId: user.id, runId: run.id, entryNo: run.entryNo, day, month: this.monthOf(run), amounts, chosen });
   }
 
@@ -127,7 +131,10 @@ export class PayrollBooks {
     }
     if (payments.length > MOST_AT_ONCE) throw refused('ids', `Record at most ${MOST_AT_ONCE} people at once.`);
     const { id: accountId, name } = await this.moneyAccount(tx, run.companyId, how, booksAccountId, 'Choose the account that the money left.');
-    if (!run.bookedOn && !unpaidInBooks) throw noApprovalEntry(entryDay(run) < books.startsOn);
+    if (!run.bookedOn && !unpaidInBooks) {
+      const isBefore = entryDay(run) < books.startsOn;
+      throw noApprovalEntry(isBefore, isBefore || (await this.wasPaid(tx, run.id, payments.map(({ id }) => id))));
+    }
     const chosen = await loadChosen(tx, run.companyId);
     this.assertNone(await this.port.problems(tx, { companyId: run.companyId, day: paidOn, rows: ['NET_SALARY'], chosen }));
     const slips = await loadSlips(tx, run, payments.map(({ employeeId }) => employeeId));
@@ -208,6 +215,17 @@ export class PayrollBooks {
     return mustKnowText(run, slips, (id) => names.get(id)!);
   }
 
+  /** A run without an entry of its own, whose payments get one each: whoever approves it has to know that, when some of the pay is hidden. */
+  private async paymentsShow(db: Tx, run: BooksRun): Promise<string | null> {
+    const isHidden = run.ownerOnly || (await db.payslip.findFirst({ where: { runId: run.id, companyId: run.companyId, net: { gt: 0 }, employee: { payHiddenAt: { not: null } } }, select: { id: true } })) !== null;
+    return isHidden ? PAYMENTS_SHOW : null;
+  }
+
+  /** Whether money went out by the run before these payments, also when it came back. Then it is not sent back any more. */
+  private async wasPaid(db: Tx, runId: string, but: string[]): Promise<boolean> {
+    return (await db.hrPayment.findFirst({ where: { runId, id: { notIn: but }, state: { in: [...MOVED] } }, select: { id: true } })) !== null;
+  }
+
   private assertNone([problem]: BooksProblem[]) {
     if (problem) throw new ConflictException({ message: problemText(problem), code: problem.code });
   }
@@ -222,10 +240,14 @@ export class PayrollBooks {
   }
 }
 
-function noApprovalEntry(isBeforeStart: boolean) {
+function assertKnown(mustKnow: string | null) {
+  if (mustKnow) throw new ConflictException({ message: `${mustKnow} Load the page again and confirm it.`, code: 'BOOKS_SHOW_PAY' });
+}
+
+/** `isTooLate`: the run cannot be approved again. */
+function noApprovalEntry(isBeforeStart: boolean, isTooLate: boolean) {
   const THERE = 'Confirm that the unpaid salaries stand there already, under Net Salary Payable. If not,';
-  const message = isBeforeStart
-    ? `The books do not have this run, because its month ended before they started. ${THERE} ask your accountant to enter them first.`
-    : `The books do not have this run, because it was approved before they were in use. ${THERE} the Owner can send the run back and approve it again.`;
+  const why = isBeforeStart ? 'its month ended before they started' : 'it was approved before they were in use';
+  const message = `The books do not have this run, because ${why}. ${THERE} ${isTooLate ? 'ask your accountant to enter them first' : 'the Owner can send the run back and approve it again'}.`;
   return new ConflictException({ message, code: 'NO_APPROVAL_ENTRY' });
 }

@@ -204,7 +204,7 @@ export type PaidState = 'NONE' | 'PART' | 'ALL';
  * Where a run stands in the books. NO_ENTRY: approved without one, and the books are in use now. NOTHING: every amount is 0. `mustKnow`:
  * whose pay can be read there. Only whoever may approve the run is told, and says that they know it.
  */
-export type RunBooks = { state: 'NOT_IN_USE' | 'BEFORE_START' | 'WILL_BOOK' | 'BOOKED' | 'NO_ENTRY' | 'NOTHING'; day: string; mustKnow: string | null };
+export type RunBooks = { state: 'NOT_IN_USE' | 'BEFORE_START' | 'WILL_BOOK' | 'BOOKED' | 'NO_ENTRY' | 'NOTHING'; day: string; mustKnow: string | null; /** Without an entry: nobody was paid yet, so approving it again makes one. */ mayApproveAgain: boolean };
 /** A sum of a run of the new payroll. Null: the run holds pay that is hidden from this person. */
 type RunSum = string | null;
 type RunSums = { grossTotal?: RunSum; deductionsTotal?: RunSum; netTotal?: RunSum };

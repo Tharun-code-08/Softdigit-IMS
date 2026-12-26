@@ -783,6 +783,25 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       expect((await story(own, 'run', own.hr)).sort()).toEqual(['RUN_DELETED: period - > 2027-01', 'RUN_RETURNED: ']);
     });
 
+    it('needs an account for every row while the books are in use, and makes those of payroll', async () => {
+      const own = await company();
+      await ready(own);
+      await decideCovers(prisma, { companyId: own.companyId, userId: own.owner.id }, '2027-01');
+      const port = payrollPortStub();
+      port.books.mockResolvedValue({ startsOn: parseDay('2026-10-01') });
+      const rowsWith = (canPost: boolean) => ({ rows: [{ row: 'NET_SALARY', name: 'Net salary', group: 'OWED' as const, account: null, isStart: true, canPost }], choices: { COST: [], OWED: [], DEDUCTION: [], ADVANCE: [] } });
+      port.accountRows.mockResolvedValue(rowsWith(false));
+      const withBooks = new PaySetupService(prisma, new AuditService(prisma), payroll, new PayrollBooks(port));
+      const { version, missing } = await as(own, (owner) => withBooks.get(owner, '2027-01'));
+      expect(missing).toEqual([{ code: 'BOOK_ACCOUNTS', text: 'Net salary has no account in the books yet.', link: null }]);
+      const begin = () => as(own, (owner) => withBooks.start(owner, { firstMonth: '2027-01', endOldDeductions: false, deleteDrafts: false, version }));
+      expect(await openPoints(begin())).toEqual(['SETUP_OPEN']);
+      expect(port.makeAccounts).not.toHaveBeenCalled();
+      port.accountRows.mockResolvedValue(rowsWith(true));
+      await begin();
+      expect(port.makeAccounts).toHaveBeenCalledWith(expect.anything(), own.companyId, own.owner.id);
+    });
+
     it('is done once when it is asked for twice in the same moment', async () => {
       const { own } = await paid();
       await decideCovers(prisma, { companyId: own.companyId, userId: own.owner.id }, '2027-01');

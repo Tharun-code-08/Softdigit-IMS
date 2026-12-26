@@ -12,6 +12,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { recordHrChange, recordLoginEvent } from '../employees/hr-history';
 import type { HidePayDto, HidePayResult, PayInBooksDto } from './dto/hide-pay.dto';
+import { payMonth } from './month-pay';
 import { PayrollService } from './payroll.service';
 import { assertOwnersRunsTake, keepPlaces } from './run/owners-finished';
 
@@ -32,8 +33,15 @@ export class HiddenPayService {
   async inBooks(user: RequestUser, employeeId: string): Promise<PayInBooksDto> {
     if (user.role !== RoleName.OWNER) throw hrRefusal('OWNER_ONLY', "Only the Owner hides somebody's pay or shows it again.");
     const companyId = requireCompanyId(user);
-    const payslip = await this.prisma.payslip.findFirst({ where: { companyId, employeeId, lines: { some: {} }, run: { bookedOn: { not: null } } }, select: { id: true } });
-    return { inBooks: payslip !== null };
+    const [payslip, payment, person, sentBack] = await Promise.all([
+      this.prisma.payslip.findFirst({ where: { companyId, employeeId, lines: { some: {} }, run: { bookedOn: { not: null } } }, select: { id: true } }),
+      this.prisma.hrPayment.findFirst({ where: { companyId, employeeId, booksAccountId: { not: null } }, select: { id: true } }),
+      this.prisma.employee.findFirst({ where: { companyId, id: employeeId }, select: { joiningDate: true } }),
+      this.prisma.payrollRun.findMany({ where: { companyId, entryNo: { gt: 0 } }, select: { periodYear: true, periodMonth: true } }),
+    ]);
+    // The entry of a run that was sent back stays there, and nobody knows any more who was in it: rather said once too often than never.
+    const mayHaveBeenIn = sentBack.some(({ periodYear, periodMonth }) => !person?.joiningDate || payMonth(periodYear, periodMonth).end >= person.joiningDate);
+    return { inBooks: payslip !== null || payment !== null || mayHaveBeenIn };
   }
 
   async set(user: RequestUser, employeeId: string, { hidden, reason }: HidePayDto): Promise<HidePayResult> {

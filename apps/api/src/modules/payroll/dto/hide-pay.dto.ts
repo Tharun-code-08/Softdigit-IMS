@@ -39,6 +39,6 @@ export class HidePayResult {
 }
 
 export class PayInBooksDto {
-  @ApiProperty({ description: 'A run that stands in the books has a payslip of this person' })
+  @ApiProperty({ description: 'An entry in the books holds the pay of this person, or can hold it' })
   inBooks!: boolean;
 }

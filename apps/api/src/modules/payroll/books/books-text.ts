@@ -17,6 +17,9 @@ export function problemText(problem: BooksProblem): string {
 
 const WITHOUT_NAME = 'with PF, ESI and taxes, but without a name.';
 
+/** A run without an entry of its own, with pay that is hidden. */
+export const PAYMENTS_SHOW = 'This run makes no entry, because your books start later. But each payment after that day is an entry of its own: everybody who can open the books sees its amount, but no name.';
+
 /** Whose pay the books show to everybody who can open them. The one who approves has to know it first. Null: nobody's. */
 export function mustKnowText({ ownerOnly }: { ownerOnly: boolean }, slips: readonly BookedSlip[], nameOf: (employeeId: string) => string): string | null {
   const alone = standsAlone(slips);
