@@ -120,12 +120,13 @@ export function dayResult(day: WorkDay, placed: PlacedPunch[], confirmed: Confir
   // A day without attendance never waits for HR.
   if (found.state === 'NO_ATTENDANCE') return { ...found, corrected: { ...told, lookAgain: null } };
   const handed = result && { first: result.first && handedHalf(result.first, day), second: result.second && handedHalf(result.second, day) };
-  // A half that HR did not set is its leave, or what the work says.
-  const halfOf = (half: 'first' | 'second') => handed?.[half] ?? leaveHalf(day.leave?.[half]) ?? found[half];
-  const byHand = handed && outcome('DONE', endOpen || (cameOnLeave && !kept), halfOf('first'), halfOf('second'));
-  const isOldResult = handed !== null && newest === times && takesPay(handed, found);
   // HR kept the day of leave after that, and so has seen what changed.
   const isSeen = day.leave !== null && kept !== null && kept.at > newest.at;
+  const ofLeave = (half: 'first' | 'second') => leaveHalf(day.leave?.[half]);
+  // A half that HR did not set is its leave, or what the work says. Leave that HR kept is stronger than a result from before.
+  const halfOf = (half: 'first' | 'second') => (isSeen ? ofLeave(half) : null) ?? handed?.[half] ?? ofLeave(half) ?? found[half];
+  const byHand = handed && outcome('DONE', endOpen || (cameOnLeave && !kept), halfOf('first'), halfOf('second'));
+  const isOldResult = handed !== null && newest === times && takesPay(handed, found);
   const lookAgain = (isSeen ? null : lookAgainAt(newest, day, punches)) ?? (isOldResult ? 'TIMES_AFTER_RESULT' : null);
   const shown = { ...found, ...byHand };
   return { ...shown, waitingForHr: shown.waitingForHr || lookAgain !== null, corrected: { ...told, lookAgain } };

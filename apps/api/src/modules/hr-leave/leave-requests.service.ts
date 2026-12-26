@@ -14,7 +14,7 @@ import { PATIENT } from '../hr-setup/hr-setup-changes';
 import { assertOpenDay, firstOpenDay, inWords, period, refused } from '../hr-setup/refusals';
 import { rosterDays } from '../hr-setup/roster-day';
 import { loadRoster } from '../hr-setup/roster.loader';
-import { formatDay, parseDay } from '../payroll/pay-lines';
+import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
 import { leaveCount, type LeaveCount } from './leave-count';
 import { addAskedLeave, notEnoughOn, saveRecorded } from './leave-asked';
 import { countHalves, sharedHalf, type LeaveAsk, type NotCounted } from './leave-halves';
@@ -196,8 +196,10 @@ export class LeaveRequestsService {
       const isCancelled = isCancelling(next.step);
       const { halves, notCounted } = await this.recounted(tx, companyId, person, leave, next.ask, id, isCancelled);
       const type = facts.types.find(({ id: typeId }) => typeId === leave.typeId)!;
+      // HR changes nothing about their own days until today, also not what is paid. What somebody cancels in the app pays for it as for everybody.
+      const changesOwn = isOwnRecord(user, person) && next.step !== 'CANCELLED';
       const settled = settle(person, new Map(facts.types.map((one) => [one.id, one])), facts.start, {
-        stored, counted: new Map([[id, { typeId: leave.typeId, halves }]]), payFrom: formatDay(firstOpenDay(facts.today)),
+        stored, counted: new Map([[id, { typeId: leave.typeId, halves }]]), payFrom: formatDay(changesOwn ? dayAfter(facts.today) : firstOpenDay(facts.today)),
       });
       const moved = [...settled.gone, ...settled.added].map(({ date }) => date).sort();
       if (moved[0] < formatDay(firstOpenDay(facts.today))) throw next.closed(moved[0]);
