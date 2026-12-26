@@ -4,8 +4,10 @@ import { formatDate } from '../data/dates';
 import { unfinishedInputs } from '../employees/typed-inputs';
 import { companyToday } from '../payroll/payroll-format';
 import { SetupWindow, useSetupForm } from '../payroll/setup/setup-window';
+import { CHANGE_WORDS } from '../payroll/change-words';
+import { WaitsNote } from '../payroll/waits-note';
 import { Checkbox, TextField } from '../ui/fields';
-import { accountText, isNone, WORDS } from './account-text';
+import { accountText, isNone, waitingOf, WORDS } from './account-text';
 
 type WindowProps = { employeeId: string; name: string; accounts: BankAccounts; onClose: () => void };
 
@@ -22,7 +24,7 @@ const EMPTY = {
 export function AccountDialog({ employeeId, name, accounts: openedWith, way, onClose }: WindowProps & { way: AccountWay }) {
   const form = useSetupForm(useEnterAccount(employeeId), onClose);
   // As it was when the window opened: a refusal loads the accounts again behind it.
-  const [{ version, yes, lines }] = useState(openedWith);
+  const [{ version, yes, lines, waits, changes }] = useState(openedWith);
   const canOnlyEnd = yes === 'MISSING';
   const [from, setFrom] = useState(companyToday);
   const [ends, setEnds] = useState(canOnlyEnd);
@@ -30,7 +32,16 @@ export function AccountDialog({ employeeId, name, accounts: openedWith, way, onC
   const dayBox = useRef<HTMLDivElement>(null);
   const { title, enter, one, none, saved } = WORDS[way];
   const ofWay = lines.filter((line) => line.way === way && line.state !== 'PAST');
-  const hasOne = ofWay.some((line) => !isNone(line));
+  const isEntered = ofWay.some((line) => !isNone(line));
+  // "None" also takes back what waits.
+  const hasOne = isEntered || waitingOf(way, changes).length > 0;
+
+  function doneText({ version: newVersion, changes: now, takenBack }: BankAccounts): string {
+    // Also one that this page did not know of.
+    if (takenBack) return CHANGE_WORDS.takenBack;
+    if (waitingOf(way, now).length > 0) return CHANGE_WORDS.sent;
+    return newVersion !== version ? `${ends ? none : saved} from ${formatDate(from)}` : `Nothing was changed. The same is saved for ${formatDate(from)} already.`;
+  }
 
   function submit() {
     const fields = ends ? [] : FIELDS[way];
@@ -38,7 +49,7 @@ export function AccountDialog({ employeeId, name, accounts: openedWith, way, onC
     return form.submit(
       { way, from, version, ...Object.fromEntries(FIELDS[way].map((field) => [field, ends ? null : typed[field].trim()])) },
       {
-        done: (answer) => (answer.version === version ? `Nothing was changed. The same is saved for ${formatDate(from)} already.` : `${ends ? none : saved} from ${formatDate(from)}`),
+        done: doneText,
         fields: ['from', ...fields],
         wrong: { ...(!from && { from: 'Choose a day.' }), ...Object.fromEntries(empty), ...unfinishedInputs(dayBox.current) },
       },
@@ -59,6 +70,8 @@ export function AccountDialog({ employeeId, name, accounts: openedWith, way, onC
   const field = (key: keyof typeof typed) => ({ value: typed[key], onChange: (value: string) => setTyped({ ...typed, [key]: value }), error: form.problem.fields[key], autoComplete: 'off' });
   return (
     <SetupWindow title={canOnlyEnd ? `${none} from a day` : enter} subtitle={name} form={form} onClose={onClose} onSubmit={() => void submit()}>
+      {/* Without an account "none" only takes something back, and that needs no yes. */}
+      {waits && (isEntered || !ends) && <WaitsNote what="account" />}
       <div ref={dayBox}><TextField label="From" name="from" type="date" helper={dayHelp()} value={from} onChange={setFrom} error={form.problem.fields.from} /></div>
       {hasOne && !canOnlyEnd && <Checkbox showLabel label={`${none} from this day`} checked={ends} onChange={setEnds} />}
       {!ends && way === 'BANK' && (

@@ -115,7 +115,7 @@ describe('rewrapStaleSecrets', () => {
 
 type NumberRow = { id: string; companyId: string; employeeId: string; kind?: string; kekId: string | null; wrappedKey: string | null; ciphertext: string | null };
 
-/** An in-memory employee_secrets or hr_bank_accounts. As in SQL, `not` never finds a row without a key. */
+/** An in-memory employee_secrets, hr_bank_accounts or hr_pay_changes. As in SQL, `not` never finds a row without a key. */
 const numbersIn = (rows: NumberRow[]) => ({
   findMany: async ({ where, take }: { where: { kekId: { not: string }; companyId?: string; id?: { gt: string } }; take: number }) =>
     rows
@@ -134,9 +134,9 @@ describe('the account numbers of staff', () => {
   const newOnly = keyringFromEnv({ SECRET_VAULT_KEYS: `k2:${keyB}` });
   const inLine = (id: string, value: string) => ({ id, companyId: A, employeeId: 'asha', ...sealSecret(oldOnly, A, NAME, value) });
   const inRecord = (id: string, value: string) => ({ ...inLine(id, value), kind: 'BANK_ACCOUNT' });
-  function staff(records: NumberRow[], lines: NumberRow[] = []) {
+  function staff(records: NumberRow[], lines: NumberRow[] = [], changes: NumberRow[] = []) {
     const { raw, audits } = vault([]);
-    return { audits, db: { ...raw, employeeSecret: numbersIn(records), hrBankAccount: numbersIn(lines) } as unknown as RotationDb };
+    return { audits, db: { ...raw, employeeSecret: numbersIn(records), hrBankAccount: numbersIn(lines), hrPayChange: numbersIn(changes) } as unknown as RotationDb };
   }
 
   it('one that does not open is reported, from the record and from a line, and not tried again, and the next one is sealed all the same', async () => {
@@ -161,5 +161,16 @@ describe('the account numbers of staff', () => {
     expect(audits.map(({ entityId }) => entityId)).toEqual(['1', '2', '3']);
     expect(audits[1]).toMatchObject({ companyId: A, action: 'SECRET_REWRAPPED', entityType: 'HrBankAccount', newValues: { kind: 'BANK_ACCOUNT', fromKey: 'k1', toKey: 'k2' } });
     expect(await secretsByKey(db)).toEqual({ k2: 3 });
+  });
+
+  it('one that waits for the Owner is sealed again too, and counted', async () => {
+    const waits = { ...inLine('5', '600033334444'), kind: 'BANK' };
+    const withoutNumber = { id: '6', companyId: A, employeeId: 'asha', kind: 'PAY_SET', kekId: null, wrappedKey: null, ciphertext: null };
+    const { db, audits } = staff([], [], [waits, withoutNumber]);
+    expect(await secretsByKey(db)).toEqual({ k1: 1 });
+    expect(await rewrapStaleSecrets(db, both)).toEqual({ rewrapped: 1, changedMeanwhile: 0, failed: [] });
+    expect(openSecret(newOnly, A, NAME, waits)).toBe('600033334444');
+    expect(audits).toEqual([expect.objectContaining({ entityType: 'HrPayChange', entityId: '5', newValues: { kind: 'BANK_ACCOUNT', fromKey: 'k1', toKey: 'k2' } })]);
+    expect(await secretsByKey(db)).toEqual({ k2: 1 });
   });
 });

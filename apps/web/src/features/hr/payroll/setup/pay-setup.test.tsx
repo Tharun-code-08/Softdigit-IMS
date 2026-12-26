@@ -86,6 +86,7 @@ beforeEach(() => {
     '/auth/hr-access': () => ({ applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true }, twoStep: null }),
     '/payroll/setup': (params) => ({ ...setup, month: setup.firstMonth ?? params?.month ?? setup.month }),
     '/payroll/runs': () => [],
+    '/payroll/opening-totals': () => { throw refusal(404, 'NOT_FOUND', 'Cannot GET'); },
     '/payroll/components': () => [part('basic', 'Basic pay'), part('pf', 'Provident fund', { type: 'DEDUCTION', isStatutory: true })],
     '/payroll/employees/e1/structure': () => [],
     '/employees/e1': () => ({ id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', isActive: true, payType: 'HOURLY', joiningDate: null }),
@@ -309,6 +310,38 @@ describe('pay parts', () => {
     await waitFor(() => expect(box).toBeChecked());
     choose(screen.getByLabelText('Type'), 'Deduction');
     expect(screen.queryByRole('checkbox', { name: 'Reduced for unpaid days' })).not.toBeInTheDocument();
+  });
+
+  describe('while changes of pay wait for the Owner', () => {
+    const NOTE = 'Whatever waits for the Owner with this part ends. Ask for it again afterwards.';
+    const approval = (value: string) => ({ ...daysFrom, key: 'PAYROLL_APPROVAL', now: { ...daysFrom.now, value } });
+    const parts = () => openParts(
+      part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL', calc: 'FIXED' }), part('other', 'Other pay', { kind: 'OTHER', wageGroup: 'FULL', calc: 'FIXED' }),
+      part('travel', 'Travel', { kind: 'TRAVEL', wageGroup: 'ALLOWANCE', calc: 'PERCENT', percentOfId: 'basic' }),
+    );
+
+    it('a part that is typed in another way says what ends, and another kind does not', async () => {
+      answers['/hr-settings'] = () => [daysFrom, approval('OWNER_ALL')];
+      await parts();
+      const dialog = await openMenu('Travel', 'Change the kind');
+      choose(dialog.getByLabelText('Kind'), 'Bonus');
+      expect(dialog.queryByText(NOTE)).not.toBeInTheDocument();
+      choose(dialog.getByLabelText('Percentage of'), 'Other pay');
+      expect(await dialog.findByText(NOTE)).toBeInTheDocument();
+      choose(dialog.getByLabelText('Percentage of'), 'Basic pay');
+      expect(dialog.queryByText(NOTE)).not.toBeInTheDocument();
+      choose(dialog.getByLabelText('Typed as'), 'An amount');
+      expect(dialog.getByText(NOTE)).toBeInTheDocument();
+    });
+
+    it('nothing is said where changes count at once', async () => {
+      answers['/hr-settings'] = () => [daysFrom, approval('OWNER')];
+      await parts();
+      const dialog = await openMenu('Travel', 'Change the kind');
+      choose(dialog.getByLabelText('Typed as'), 'An amount');
+      await waitFor(() => expect(asked('/hr-settings')).toBeGreaterThan(0));
+      expect(dialog.queryByText(NOTE)).not.toBeInTheDocument();
+    });
   });
 
   it('are added as a percentage, with a refusal at its field', async () => {
@@ -846,6 +879,49 @@ describe('Pay setup', () => {
       expect(await dialog.findByText('T. Nagar is in Chennai. Choose another place for it first.')).toBeInTheDocument();
       expect(api.delete).toHaveBeenCalledWith('/payroll/local-bodies/p1', { params: { version: 4 } });
     });
+  });
+});
+
+describe('whether changes of pay wait for the Owner', () => {
+  const approval: HrSetting = { ...daysFrom, key: 'PAYROLL_APPROVAL', version: 2, whoMayChange: 'OWNER', now: { ...nothing, value: 'OWNER', text: 'Changes of pay and accounts count at once, and the Owner is told' } };
+  const card = async () => within((await screen.findByRole('heading', { name: 'Changes of pay and accounts' })).closest('section')!);
+  beforeEach(() => { answers['/hr-settings'] = () => [daysFrom, approval]; });
+
+  it('the Owner chooses the other way, from today and with a reason', async () => {
+    open('/hr/payroll/setup');
+    const shown = await card();
+    expect(shown.getByText(approval.now.text)).toBeInTheDocument();
+    fireEvent.click(shown.getByRole('button', { name: 'Choose what happens' }));
+    const dialog = await window_();
+    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).checked)).toEqual([false, true]);
+    expect(dialog.getByRole('radio', { name: /^They wait until I say yes/ })).toBeChecked();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(dialog.getByLabelText('Reason')).toHaveAccessibleDescription('Write why.');
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'I look at each one' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/PAYROLL_APPROVAL', { value: 'OWNER_ALL', from: '2026-12-25', reason: 'I look at each one', version: 2 }));
+  });
+
+  it('says that what waits goes on waiting when it is switched back', async () => {
+    answers['/hr-settings'] = () => [{ ...approval, now: { ...approval.now, value: 'OWNER_ALL' } }];
+    open('/hr/payroll/setup');
+    fireEvent.click((await card()).getByRole('button', { name: 'Choose what happens' }));
+    const dialog = await window_();
+    expect(dialog.getByRole('radio', { name: /^They count at once, and I am told/ })).toBeChecked();
+    expect(dialog.getByText('What waits already goes on waiting for you.')).toBeInTheDocument();
+  });
+
+  it('HR reads it and has no button', async () => {
+    signIn('STAFF', HR);
+    open('/hr/payroll/setup');
+    expect((await card()).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('is not on the page of the company settings', async () => {
+    open('/hr/settings/company');
+    await waitFor(() => expect(asked('/hr-settings')).toBeGreaterThan(0));
+    await screen.findByRole('heading', { name: 'Company settings' });
+    expect(screen.queryByRole('heading', { name: 'Changes of pay and accounts' })).not.toBeInTheDocument();
   });
 });
 

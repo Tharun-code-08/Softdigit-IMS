@@ -14,7 +14,7 @@ export type HrSettingLine = {
 };
 export type HrSettingKey =
   | 'NEW_PHONE' | 'HR_CONTACT' | 'FORGOTTEN_CHECK_OUT' | 'CORRECTION_DAYS'
-  | 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'DAYS_FROM';
+  | 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'DAYS_FROM' | 'PAYROLL_APPROVAL';
 export type HrSetting = {
   key: HrSettingKey;
   /** Goes up with every change. Sent back, it tells the server which one this page has seen. */
@@ -53,6 +53,11 @@ export function useHrSettings(enabled = true) {
   });
   // A failed refresh keeps the page, with the window that is open on it.
   return { ...query, isError: query.isLoadingError };
+}
+
+/** Whether changes of pay and accounts wait for the Owner today. False while nobody can tell. */
+export function useChangesWait(enabled = true): boolean {
+  return useHrSettings(enabled).data?.find(({ key }) => key === 'PAYROLL_APPROVAL')?.now.value === 'OWNER_ALL';
 }
 
 export function useHrContacts() {

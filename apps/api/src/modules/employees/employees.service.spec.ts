@@ -55,6 +55,7 @@ function setup({ hrIsOn = false, peopleIsOn = false } = {}) {
     hrLastDay: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn(), updateMany: jest.fn() },
     hrBankAccount: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn(), createMany: jest.fn(), updateMany: jest.fn() },
     hrCompanyRule: { findMany: jest.fn().mockResolvedValue([]) },
+    hrPayChange: { findMany: jest.fn().mockResolvedValue([]) },
     // No department is found by it.
     $queryRaw: jest.fn().mockResolvedValue([]),
     $executeRaw: jest.fn(),

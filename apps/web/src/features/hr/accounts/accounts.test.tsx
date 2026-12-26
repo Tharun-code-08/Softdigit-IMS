@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { AccountLine, BankAccounts } from '@/hooks/use-bank-accounts';
+import type { PayChange } from '@/hooks/use-pay-changes';
 import { useAuthStore } from '@/store/authStore';
 import { actionText, changeText } from '../history/history-text';
 import { HrApp } from '../HrApp';
@@ -27,6 +28,11 @@ const line = (more: Partial<AccountLine> = {}): AccountLine =>
 const coming = line({ id: 'l2', state: 'COMING', from: '2027-02-01', holder: 'Asha Raman', account: '•••• 4444', ifsc: 'ICIC0000456', by: 'Meena Iyer', at: '2026-12-20T06:00:00.000Z' });
 const upi = line({ id: 'u1', way: 'UPI', from: '2026-10-01', holder: null, account: null, ifsc: null, upi: 'asha@bank', by: 'Meena Iyer', at: '2026-10-01T06:00:00.000Z' });
 const none = { holder: null, account: null, ifsc: null };
+
+const change = (more: Partial<PayChange> = {}): PayChange => ({
+  id: 'c1', kind: 'BANK', employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1' }, part: null, now: null, next: 'Asha Raman, •••• 4444, ICIC0000456', day: '2027-01-01', reason: null, by: 'Meena Iyer',
+  at: '2026-12-24T06:00:00.000Z', refused: null, ...more,
+});
 
 const HR = ['employee:read', 'employee:write', 'employee:private', 'payroll:read', 'payroll:manage'];
 let accounts: BankAccounts;
@@ -76,7 +82,7 @@ beforeEach(() => {
   signIn('OWNER');
   record = { ...plain, ...bank };
   access = { applies: false, can: { changePeople: true } };
-  accounts = { version: 7, canChange: true, yes: 'NOT_NEEDED', lines: [line()] };
+  accounts = { version: 7, canChange: true, yes: 'NOT_NEEDED', lines: [line()], waits: false, changes: [] };
   answers = {
     '/auth/hr-access': () => ({ state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, ...access }),
     '/employees/e1': () => record,
@@ -386,6 +392,69 @@ describe('entering an account', () => {
     expect(toast.success).toHaveBeenCalledWith('Nothing was changed. The same is saved for 25 Dec 2026 already.', expect.anything());
   });
 
+  it('says that it was sent when it waits for the Owner, and that nothing was changed when nothing waits', async () => {
+    const waiting = { id: 'c1', kind: 'BANK' as const, employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1' }, part: null, now: 'Asha Rao, •••• 2222, HDFC0000123', next: 'Asha Rao, •••• 6789, HDFC0000123', day: '2026-12-25', reason: null, by: 'Meena Iyer', at: '2026-12-25T06:00:00.000Z', refused: null };
+    const refused = { ...waiting, id: 'c2', refused: { by: 'Suganya', at: '2026-12-25T06:00:00.000Z', reason: 'No' } };
+    accounts = { ...accounts, waits: true };
+    for (const [changes, message] of [[[waiting], 'Sent to the Owner'], [[refused, { ...waiting, kind: 'UPI' as const }], 'Nothing was changed. The same is saved for 25 Dec 2026 already.']] as const) {
+      api.post.mockImplementation(async () => ok({ ...accounts, changes }));
+      const dialog = await enter();
+      expect(dialog.getByText('The Owner has to say yes. Until then the old account counts.')).toBeInTheDocument();
+      fill(dialog);
+      press(dialog, 'Save');
+      await isClosed();
+      expect(toast.success).toHaveBeenLastCalledWith(message, expect.anything());
+      cleanup();
+    }
+  });
+
+  it.each([['BANK', 'Enter an account'], ['UPI', 'Enter a UPI ID']] as const)('the same as before takes back what waits, and says so: %s', async (kind, button) => {
+    const other = change({ id: 'other', kind: kind === 'BANK' ? 'UPI' : 'BANK' });
+    // This page is older than the request.
+    accounts = { ...accounts, waits: true, changes: [other] };
+    api.post.mockImplementation(async () => ok({ ...accounts, takenBack: true }));
+    const dialog = await enter(button);
+    if (kind === 'BANK') fill(dialog);
+    else type(dialog, 'UPI ID', 'asha@bank');
+    press(dialog, 'Save');
+    await isClosed();
+    expect(toast.success).toHaveBeenCalledWith('The change that was waiting is taken back.', expect.anything());
+  });
+
+  it('says nothing of a yes where saving only takes something back', async () => {
+    const NOTE = 'The Owner has to say yes. Until then the old account counts.';
+    accounts = { ...accounts, waits: true, lines: [], changes: [change()] };
+    const dialog = await enter();
+    expect(dialog.getByText(NOTE)).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'No account from this day' }));
+    expect(dialog.queryByText(NOTE)).not.toBeInTheDocument();
+    cleanup();
+    accounts = { ...accounts, lines: [line()] };
+    const other = await enter();
+    fireEvent.click(other.getByRole('checkbox', { name: 'No account from this day' }));
+    expect(other.getByText(NOTE)).toBeInTheDocument();
+  });
+
+  it('nothing was taken back when the Owner refused it meanwhile', async () => {
+    accounts = { ...accounts, waits: true, changes: [change()] };
+    api.post.mockImplementation(async () => ok({ ...accounts, changes: [change({ refused: { by: 'Suganya', at: '2026-12-25T06:00:00.000Z', reason: 'No' } })] }));
+    const dialog = await enter();
+    fill(dialog);
+    press(dialog, 'Save');
+    await isClosed();
+    expect(toast.success).toHaveBeenCalledWith('Nothing was changed. The same is saved for 25 Dec 2026 already.', expect.anything());
+  });
+
+  it('somebody without an account can take back the one that waits, also without the yes of the person', async () => {
+    accounts = { ...accounts, waits: true, lines: [], changes: [change()] };
+    const dialog = await enter();
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'No account from this day' }));
+    expect(await sentBy(dialog)).toEqual([['account', 'from', 'holder', 'ifsc', 'version', 'way'], { way: 'BANK', from: '2026-12-25', version: 7, ...none }]);
+    cleanup();
+    accounts = { ...accounts, yes: 'MISSING', lines: [], changes: [change()] };
+    expect(buttons(await openCard())).toEqual(['No account from a day']);
+  });
+
   it('shows a refusal at its field, and keeps what was typed', async () => {
     api.post.mockRejectedValueOnce(refusal(400, 'BAD_REQUEST', 'Choose a day from 25 December 2026 to 25 December 2027.', { field: 'from' }));
     const dialog = await enter();
@@ -628,6 +697,83 @@ describe('the form', () => {
     expect(screen.getByLabelText('IFSC code')).toHaveValue('ICIC0000456');
     press(screen, 'Save changes');
     await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { bankIfsc: 'ICIC0000456' }));
+  });
+});
+
+describe('what waits for the Owner, and what the Owner refused', () => {
+  const refused = { by: 'Suganya', at: '2026-12-25T06:00:00.000Z', reason: 'Not this one' };
+  const items = (card: Queries, name: string) => card.queryAllByRole('list', { name }).flatMap((list: HTMLElement) => within(list).getAllByRole('listitem').map((item) => item.textContent));
+
+  it('stands under the account, and under the UPI ID', async () => {
+    accounts.changes = [change(), change({ id: 'c2', kind: 'UPI', next: 'Another UPI ID', refused })];
+    const card = await openCard();
+    expect(items(card, 'Bank account')).toEqual(['Waits for the Owner: Asha Raman, •••• 4444, ICIC0000456 from 1 Jan 2027. Meena Iyer, 24 Dec 2026.']);
+    expect(items(card, 'UPI ID')).toEqual(['The Owner said no on 25 Dec 2026. Reason: Not this one. It was about: Another UPI ID from 1 Jan 2027. Meena Iyer, 24 Dec 2026.']);
+  });
+
+  it('an account whose first day has passed says when it will start', async () => {
+    accounts.changes = [change({ day: '2026-12-24' }), change({ id: 'c2', kind: 'UPI', next: 'a@bank', day: '2026-12-25' })];
+    const card = await openCard();
+    expect(items(card, 'Bank account')[0]).toMatch(/That day has passed, so it starts on the day of the yes\.$/);
+    expect(items(card, 'UPI ID')[0]).not.toMatch(/has passed/);
+  });
+
+  it('a coming account has no button to take it back, because only the Owner can', async () => {
+    accounts = { ...accounts, waits: true, lines: [coming, line()] };
+    expect(buttons(await openCard())).toEqual(['Enter an account', 'Show full number', 'Enter a UPI ID']);
+  });
+
+  const NOTE = /^Bank details of this person wait for the Owner\./;
+  it('the page of the person says it on every other tab, with the way there', async () => {
+    accounts.changes = [change()];
+    open('/hr/employees/e1');
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Open Bank and pay' }));
+    await screen.findByRole('heading', { name: 'Bank account' });
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  });
+
+  it('the page of the person says nothing when they were only refused', async () => {
+    accounts.changes = [change({ refused })];
+    open('/hr/employees/e1');
+    await waitFor(() => expect(askedFor(ADDRESS)).toBe(1));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  });
+
+  it.each([[true, 'Employee updated. The bank details wait for the Owner.'], [undefined, 'Employee updated']])('saving the form says it when the answer has bankWaits: %s', async (bankWaits, message) => {
+    answers['/payroll/setup'] = () => { throw refusal(403, 'PAYROLL_OFF', 'x'); };
+    api.patch.mockResolvedValue(ok({ ...record, bankWaits }));
+    open('/hr/employees/e1/edit');
+    fireEvent.change(await screen.findByLabelText('IFSC code'), { target: { value: 'ICIC0000456' } });
+    press(screen, 'Save changes');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(message, expect.anything()));
+  });
+
+  it.each([
+    ['an Admin', 'ADMIN', ['employee:read', 'employee:write']],
+    ['an Accountant', 'ACCOUNTANT', ['employee:read', 'payroll:read', 'payroll:manage']],
+    ['a salesperson', 'SALES', ['employee:read']],
+  ])('%s is told nothing of accounts that wait', async (_, role, permissions) => {
+    accounts.changes = [change()];
+    record = plain;
+    signIn(role, permissions);
+    open('/hr/employees/e1?tab=bank');
+    await screen.findByRole('heading', { name: 'Asha Rao' });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(askedFor(ADDRESS)).toBe(0);
+    expect(screen.queryByText(/4444|wait for the Owner/)).not.toBeInTheDocument();
+  });
+
+  it('HR is told nothing of a hidden person', async () => {
+    accounts.changes = [change()];
+    record = { ...plain, payHidden: true };
+    signIn('SALES', HR, { isHr: true });
+    open('/hr/employees/e1?tab=bank');
+    await screen.findByRole('heading', { name: 'Asha Rao' });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(askedFor(ADDRESS)).toBe(0);
+    expect(screen.queryByText(/4444|wait for the Owner/)).not.toBeInTheDocument();
   });
 });
 

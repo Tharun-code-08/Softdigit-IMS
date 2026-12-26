@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { useEmployee, type EmployeeRef } from '@/hooks/use-employees';
 import { usePaySetup } from '@/hooks/use-pay-setup';
+import { isWaiting } from '@/hooks/use-pay-changes';
 import { useAddStructureLine, useEmployeeStructure, useSalaryComponents, type StructureLine } from '@/hooks/use-payroll';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
@@ -16,6 +17,7 @@ import { Badge, Banner, Button, Card, EmptyState, LoadProblem, Note, TextLink } 
 import { Field, SelectField, TextField } from '../ui/fields';
 import { Loaded, PageHeader } from '../ui/page';
 import { DataTable, type Column } from '../ui/table';
+import { CHANGE_WORDS } from './change-words';
 import { EndPayLineDialog } from './EndPayLineDialog';
 import { PayIsHidden } from './OwnerOnlyNote';
 import { LINE_STATE, monthInAddress, percentText, rupees, suggestedFrom } from './payroll-format';
@@ -143,6 +145,12 @@ function SetLineCard({ employeeId, lines, joiningDate, runMonth, hourly }: Omit<
     if (!component || Object.keys(next).length > 0) return;
     try {
       const saved = await addLine.mutateAsync({ componentId: draft.componentId, amount, effectiveFrom });
+      // Switched on since this page was opened.
+      if (isWaiting(saved)) {
+        showActionSuccess({ message: CHANGE_WORDS.sent });
+        setDraft(BLANK);
+        return;
+      }
       // This form is only there without the new payroll. When a company has started it all the same, an old deduction ends with the
       // older payroll, and a server that has it switched on again takes a deduction per month.
       const until = saved?.effectiveTo ? ` to ${formatDate(saved.effectiveTo)}${component.kind === 'OLD_STATUTORY' ? '' : ', when the next amount follows'}` : '';
