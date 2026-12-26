@@ -38,4 +38,7 @@ it('says what to do about a closed day', () => {
   expect(closedSentence({ month: '2026-12-01', isPaid: true })).toBe('December 2026 is closed and paid. Change the paid day under Month close instead.');
   expect(closedSentence({ month: '2026-12-01', isPaid: true, isPaidToOthers: true })).toBe('December 2026 is closed and paid. Change the paid day under Month close instead.');
   expect(closedSentence({ month: '2026-12-01', isPaid: false, isPaidToOthers: true })).toBe('December 2026 is closed, and paid to others already, so it stays closed. Once this person is paid for it too, the day can be changed under Month close.');
+  // Everybody who was paid is hidden.
+  expect(closedSentence({ month: '2026-12-01', isPaid: true, onlyOwnerKnows: true })).toBe('December 2026 is closed. Only the Owner can open this month again now.');
+  expect(closedSentence({ month: '2026-12-01', isPaid: false, onlyOwnerKnows: true })).toBe('December 2026 is closed. Open the month again first, under Month close.');
 });
