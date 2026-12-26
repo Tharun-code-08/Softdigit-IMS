@@ -5,7 +5,7 @@ import { noteTyping } from '../door/typing';
 import { HrIcon } from '../ui/icons';
 import { STATUS, type StatusName, type Tone } from '../ui/status';
 import { PersonCell } from '../ui/table';
-import { monthDayText, resultOf } from './day-text';
+import { isWithoutResult, monthDayText, resultOf } from './day-text';
 
 const NAME_WIDTH = 208;
 const DAY_WIDTH = 26;
@@ -19,7 +19,8 @@ const marksOf = (day: MonthDay): StatusName[] => {
   const results = resultOf(day);
   return day.lateMinutes > 0 && results.length === 1 && results[0] === 'present' ? ['late'] : results;
 };
-const isEmpty = ({ state }: MonthDay) => state === 'NO_ATTENDANCE' || state === 'COMING';
+/** Leave shows also on a day that is still to come. */
+const isEmpty = (day: MonthDay) => isWithoutResult(day) && !day.leave;
 
 export type ChosenDay = { employeeId: string; name: string; date: string };
 export const keyOf = ({ employeeId, date }: Pick<ChosenDay, 'employeeId' | 'date'>) => `${employeeId} ${date}`;
@@ -31,12 +32,12 @@ type MonthTableProps = { month: string; today: string; rows: MonthRow[]; onOpen:
 /** One row a person, one narrow column a day. On a narrow window it scrolls sideways while the names stay. */
 export function MonthTable({ month, today, rows, onOpen, choosing }: MonthTableProps) {
   const dates = rows[0]?.days.map((day) => day.date) ?? [];
-  const daysOf = (row: MonthRow, days = row.days) => days.filter((day) => !isEmpty(day)).map((day): ChosenDay => ({ employeeId: row.employeeId, name: row.name, date: day.date }));
+  const daysOf = (row: MonthRow, days = row.days) => days.filter((day) => !isWithoutResult(day)).map((day): ChosenDay => ({ employeeId: row.employeeId, name: row.name, date: day.date }));
   /**
    * In a whole row or date: "Present" on a day off or a holiday means extra work, so HR chooses these days one by one.
-   * A holiday stays one for somebody who has a shift on it.
+   * A holiday stays one for somebody who has a shift on it, and leave has no result by hand.
    */
-  const withoutFree = (days: MonthDay[]) => days.filter(({ kind, holiday }) => kind !== 'OFF' && kind !== 'HOLIDAY' && !holiday);
+  const withoutFree = (days: MonthDay[]) => days.filter(({ kind, holiday, leave }) => kind !== 'OFF' && kind !== 'HOLIDAY' && !holiday && !leave);
   /** Chooses all of them, or none when all are chosen already. */
   function toggle(days: ChosenDay[], button: Element) {
     // Pressing a button sends no change event, and the choice has to outlast the lock of the HR pages.
@@ -104,6 +105,9 @@ function Cell({ name, day, chosen, onPress }: { name: string; day: MonthDay; cho
   const text = `${formatDay(day.date)}: ${monthDayText(day)}`;
   if (isEmpty(day)) return <span title={text} className="text-hr-muted"><span aria-hidden="true">{day.state === 'COMING' ? '' : '–'}</span><span className="sr-only">{monthDayText(day)}</span></span>;
   const marks = marksOf(day);
+  const icons = marks.map((mark, index) => <HrIcon key={index} name={STATUS[mark].icon} size={marks.length > 1 ? 12 : 14} className={chosen ? 'text-white' : INK[STATUS[mark].tone]} />);
+  // It can be opened, but there is nothing to change yet.
+  if (chosen !== undefined && isWithoutResult(day)) return <span title={text} className="inline-flex size-6 items-center justify-center">{icons}<span className="sr-only">{monthDayText(day)}</span></span>;
   return (
     <button
       type="button"
@@ -113,7 +117,7 @@ function Cell({ name, day, chosen, onPress }: { name: string; day: MonthDay; cho
       onClick={(event) => onPress(event.currentTarget)}
       className={cn('inline-flex size-6 items-center justify-center rounded-md', chosen ? 'bg-hr-accent' : day.waiting ? 'bg-hr-warning-bg hover:bg-hr-pressed' : 'hover:bg-hr-subtle')}
     >
-      {marks.map((mark, index) => <HrIcon key={index} name={STATUS[mark].icon} size={marks.length > 1 ? 12 : 14} className={chosen ? 'text-white' : INK[STATUS[mark].tone]} />)}
+      {icons}
     </button>
   );
 }

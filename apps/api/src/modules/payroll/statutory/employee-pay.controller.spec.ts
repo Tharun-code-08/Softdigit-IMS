@@ -136,7 +136,7 @@ describe('the addresses of the pay of a person over HTTP', () => {
   it('declare what they answer, field by field', () => {
     const { schemas } = SwaggerModule.createDocument(app, new DocumentBuilder().build()).components as { schemas: Record<string, { properties: Record<string, object> }> };
     const fields = (name: string) => Object.keys(schemas[name].properties).sort();
-    expect(fields('EmployeePayDto')).toEqual(['canChange', 'esi', 'facts', 'firstMonth', 'lines', 'payType', 'pf', 'tellsEsi', 'version', 'wholeMonth', 'withoutKind']);
+    expect(fields('EmployeePayDto')).toEqual(['canChange', 'changes', 'esi', 'facts', 'firstMonth', 'lines', 'payType', 'pf', 'tellsEsi', 'version', 'waits', 'wholeMonth', 'withoutKind']);
     expect(fields('CoverPersonDto')).toEqual(['employee', 'esi', 'hours', 'isPayHidden', 'mayDecide', 'pay', 'pf', 'version', 'wages']);
     expect(fields('CoversDto')).toEqual(['month', 'open', 'people', 'tellsEsi']);
   });

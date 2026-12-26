@@ -4,12 +4,14 @@ import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
 import type { CheckInWay } from './check-in-rule';
 import { handedHalf, keptOf, lookAgainAt, neverCut, standing, withTyped, type Correction, type Kept, type LookAgain, type ResultCorrection, type TimesCorrection } from './corrections';
 import { counts, showPunch, wholeMinute, type Punch, type PunchFacts, type ShopName } from './punch';
-import { lastCheckOut, punchesByDay, shiftSpan, type PlacedPunch, type ShiftSpan, type Span, type WorkDay, type WorkShift } from './punch-days';
+import { isLeaveAllDay, lastCheckOut, middleOf, punchesByDay, shiftSpan, workSpan, type DayLeave, type LeaveHalves, type PlacedPunch, type ShiftSpan, type Span, type WorkDay, type WorkShift } from './punch-days';
 
 /** The result of a day. Worked out when somebody asks and never stored. No database here, and `now` always comes from outside. */
 const MINUTE = 60_000;
 /** Work above this in one day is extra time. */
 const NORMAL_MINUTES = 8 * 60;
+/** So much work in the half that is leave says nothing, such as staying to hand over. */
+const MOST_ON_LEAVE = 60;
 /**
  * From this day on one missed half waits for HR, and so does a shift on a holiday where no check-in is needed. The days before
  * it keep the result they had when this came.
@@ -29,6 +31,11 @@ export type Day = {
   kind: RosterDayKind;
   shift: Omit<WorkShift, 'graceMinutes'> | null;
   holiday: string | null;
+  /** Also for a day still to come. */
+  leave: LeaveHalves | null;
+  /** What is worked of the shift, without the half on leave. Null without a shift, and when the whole day is leave. */
+  workFrom: string | null;
+  workTo: string | null;
   /** Where the person worked, else the home shop. */
   shop: ShopName | null;
   way: CheckInWay;
@@ -43,6 +50,8 @@ export type Day = {
   waitingForHr: boolean;
   /** Only for HR: when the work ended is not settled. HR confirms a time, chooses one or types one. */
   endOpen?: boolean;
+  /** Only for HR: they worked on leave. HR takes the leave back, or keeps the day. */
+  cameOnLeave?: boolean;
   workedMinutes: number;
   lateMinutes: number;
   earlyMinutes: number;
@@ -97,25 +106,46 @@ const outcome = (state: DayState, waitingForHr = false, first: HalfResult | null
 
 type AskedDay = Pick<Asked, 'now' | 'timeZone' | 'forHr'>;
 
+const leaveHalf = (leave: DayLeave | null | undefined): HalfResult | null => (leave ? (leave.paid ? 'LEAVE' : 'UNPAID_LEAVE') : null);
+
 /** `punches` are those of this day, in the order of their time. */
-export function dayResult(day: WorkDay, punches: PlacedPunch[], confirmed: ConfirmedEnd | null, asked: AskedDay, corrections: Correction[] = [], keptLines: Kept[] = []): Day {
+export function dayResult(day: WorkDay, placed: PlacedPunch[], confirmed: ConfirmedEnd | null, asked: AskedDay, corrections: Correction[] = [], keptLines: Kept[] = []): Day {
+  const punches = inTimeOnLeave(day, placed, asked.timeZone);
   const { times, result, newest } = standing(corrections);
   const kept = keptOf(keptLines, day, punches, corrections);
-  const { endOpen, ...byDay } = byTimes(day, punches, { confirmed, typed: times, kept: kept !== null }, asked);
-  const found = { ...byDay, ...(asked.forHr && { endOpen, kept: kept && { reason: kept.reason, by: kept.by, at: kept.at.toISOString() } }) };
+  const { endOpen, cameOnLeave, ...byDay } = byTimes(day, punches, { confirmed, typed: times, kept: kept !== null }, asked);
+  const found = { ...byDay, ...(asked.forHr && { endOpen, cameOnLeave, kept: kept && { reason: kept.reason, by: kept.by, at: kept.at.toISOString() } }) };
   if (!newest) return { ...found, corrected: null };
   const told = { times: times && tellTimes(times), result: result && tellResult(result) };
   // A day without attendance never waits for HR.
   if (found.state === 'NO_ATTENDANCE') return { ...found, corrected: { ...told, lookAgain: null } };
-  const byHand = result && outcome('DONE', endOpen, handedHalf(result.first, day), handedHalf(result.second, day));
-  const isOldResult = byHand !== null && newest === times && takesPay(byHand, found);
-  const lookAgain = lookAgainAt(newest, day, punches) ?? (isOldResult ? 'TIMES_AFTER_RESULT' : null);
+  const handed = result && { first: result.first && handedHalf(result.first, day), second: result.second && handedHalf(result.second, day) };
+  // A half that HR did not set is its leave, or what the work says.
+  const halfOf = (half: 'first' | 'second') => handed?.[half] ?? leaveHalf(day.leave?.[half]) ?? found[half];
+  const byHand = handed && outcome('DONE', endOpen || (cameOnLeave && !kept), halfOf('first'), halfOf('second'));
+  const isOldResult = handed !== null && newest === times && takesPay(handed, found);
+  // HR kept the day of leave after that, and so has seen what changed.
+  const isSeen = day.leave !== null && kept !== null && kept.at > newest.at;
+  const lookAgain = (isSeen ? null : lookAgainAt(newest, day, punches)) ?? (isOldResult ? 'TIMES_AFTER_RESULT' : null);
   const shown = { ...found, ...byHand };
   return { ...shown, waitingForHr: shown.waitingForHr || lookAgain !== null, corrected: { ...told, lookAgain } };
 }
 
+/** By the whole shift a check-out can be too late that is in time once the work ends with the leave. */
+function inTimeOnLeave(day: WorkDay, punches: PlacedPunch[], timeZone: string): PlacedPunch[] {
+  if (!day.leave) return punches;
+  const shift = shiftSpan(day, timeZone);
+  const work = workSpan(shift, day.leave);
+  let lastIn: number | null = null;
+  return punches.map((punch) => {
+    const time = punch.time.getTime();
+    if (punch.kind === 'IN' && counts(punch)) lastIn = time;
+    return punch.afterTime && lastIn !== null && time <= lastCheckOut(shift, lastIn, work)! ? { ...punch, afterTime: false } : punch;
+  });
+}
+
 /** The result takes the pay of a half in which they worked, or of the whole day although they worked at some time. */
-function takesPay(byHand: Outcome, { first, second, workedMinutes }: Pick<Day, 'first' | 'second' | 'workedMinutes'>): boolean {
+function takesPay(byHand: Pick<Outcome, 'first' | 'second'>, { first, second, workedMinutes }: Pick<Day, 'first' | 'second' | 'workedMinutes'>): boolean {
   const isCut = (half: HalfResult | null) => half === 'ABSENT' || half === 'UNPAID_LEAVE';
   const cut = [isCut(byHand.first), isCut(byHand.second)];
   return workedMinutes > 0 && (cut.every(Boolean) || [first, second].some((half, index) => cut[index] && half !== 'ABSENT'));
@@ -128,21 +158,26 @@ const tellTimes = ({ id, checkIn, checkOut, reason, by, at, request }: TimesCorr
 const tellResult = ({ id, first, second, reason, by, at }: ResultCorrection) => ({ id, first, second, reason, by, at: at.toISOString() });
 
 /** `endOpen`: when the work ended is not settled, so a result by hand does not settle the day either. */
-type FromTimes = Omit<Day, 'corrected' | 'endOpen' | 'kept'> & { endOpen: boolean };
+type FromTimes = Omit<Day, 'corrected' | 'endOpen' | 'cameOnLeave' | 'kept'> & { endOpen: boolean; cameOnLeave: boolean };
 /** What HR said about the day, without a result. */
 type Said = { confirmed: ConfirmedEnd | null; typed: TimesCorrection | null; kept: boolean };
 
 /** The day by its check-ins and the times HR typed. */
 function byTimes(day: WorkDay, punches: PlacedPunch[], { confirmed, typed, kept }: Said, { now, timeZone, forHr }: AskedDay): FromTimes {
-  const { date, kind, holiday, way } = day;
+  const { date, kind, holiday, way, leave } = day;
+  const shift = shiftSpan(day, timeZone);
+  const workTime = workSpan(shift, leave);
   const empty = {
+    leave, workFrom: isoAt(workTime?.from), workTo: isoAt(workTime?.to), cameOnLeave: false,
     date, kind, holiday, way, shift: day.shift && withoutGrace(day.shift), shop: day.shop,
     checkIn: null, checkOut: null, checkOutUntil: null, closedAt: null, workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, extraMinutes: 0,
     punches: punches.map((punch) => showPunch(punch, now, forHr)), endOpen: false,
   };
-  if (kind === 'NOT_WORKING' || !day.attendance) return { ...empty, ...outcome('NO_ATTENDANCE') };
+  if (kind === 'NOT_WORKING' || !day.attendance) {
+    const isOver = !isAfterToday(date, now, timeZone);
+    return { ...empty, ...outcome('NO_ATTENDANCE', false, isOver ? leaveHalf(leave?.first) : null, isOver ? leaveHalf(leave?.second) : null) };
+  }
 
-  const shift = shiftSpan(day, timeZone);
   const counted = punches.filter(counts);
   const taps = typed ? withTyped(counted, typedTap('IN', typed.checkIn, typed), typedTap('OUT', typed.checkOut, typed)) : counted;
   const work = pairUp(taps);
@@ -158,37 +193,39 @@ function byTimes(day: WorkDay, punches: PlacedPunch[], { confirmed, typed, kept 
     workedMinutes: minutesOf(spansOf(work, null), shift?.rest),
   };
   // On a day with a shift only somebody who checks in by phone gets the result from the check-ins, or from times HR typed when both ends are there.
-  if (shift && way !== 'PHONE' && !(typed && work.pairs.length && !work.open)) {
-    const result = !taps.length && isAfterToday(date, now, timeZone) ? outcome('COMING') : withoutPhone(day, shift, now, kept);
+  if (workTime && way !== 'PHONE' && !(typed && work.pairs.length && !work.open)) {
+    const result = !taps.length && isAfterToday(date, now, timeZone) ? outcome('COMING') : withLeave(withoutPhone(day, workTime, now, kept), leave);
     // Once HR has typed a check-in, its end is asked for here too.
     return { ...came, ...result, waitingForHr: result.waitingForHr || toCheck || typed !== null, endOpen: typed !== null && work.open !== null };
   }
 
   // Also a check-in that a typed one replaced: it still says that the person was there.
   const lastIn = lastCheckInOf([...counted, ...taps]);
-  const until = lastCheckOut(shift, lastIn);
-  const checkOutUntil = until === null ? null : new Date(until).toISOString();
-  if (!taps.length) return { ...came, checkOutUntil, ...nobodyCame(day, shift, now, timeZone) };
+  const until = lastCheckOut(shift, lastIn, workTime);
+  const checkOutUntil = isoAt(until);
+  if (!taps.length) return { ...came, checkOutUntil, ...withLeave(nobodyCame(day, workTime, now, timeZone), leave) };
 
-  const closing = typed?.checkOut ? { at: null, waits: false } : closingOf(work, punches, { shift, lastIn, until, forgotten: day.forgotten }, confirmed, now);
+  const closing = typed?.checkOut ? { at: null, waits: false } : closingOf(work, punches, { shift: workTime, lastIn, until, forgotten: day.forgotten }, confirmed, now);
   const spans = spansOf(work, closing.at);
-  const result = byPunches(day, shift, work, spans, closing.at !== null, until, now);
+  const result = withLeave(byPunches(day, shift, work, spans, closing.at !== null, until, now), leave);
   const done = result.state === 'DONE';
+  const cameOnLeave = done && isWorkOnLeave(spans, shift, leave);
   const twoEnds = done && !typed?.checkOut && work.pairs.length > 0 && taps.slice(-2).every(({ kind }) => kind === 'OUT');
   const workedMinutes = minutesOf(spans, shift?.rest);
   return {
-    ...came, ...result, checkOutUntil, workedMinutes,
-    waitingForHr: result.waitingForHr || closing.waits || toCheck,
+    ...came, ...result, checkOutUntil, workedMinutes, cameOnLeave,
+    waitingForHr: result.waitingForHr || closing.waits || toCheck || (cameOnLeave && !kept),
     endOpen: closing.waits || twoEnds || (work.open !== null && closing.at === null && now.getTime() > until!),
     closedAt: closing.at === null ? null : new Date(closing.at).toISOString(),
-    lateMinutes: shift && came.checkIn ? lateMinutesOf(shift, day.shift!.graceMinutes, wholeMinute(new Date(came.checkIn))) : 0,
-    earlyMinutes: shift && done ? minutesOf([{ from: Math.max(shift.from, spans.at(-1)!.to), to: shift.to }], shift.rest) : 0,
+    lateMinutes: workTime && came.checkIn ? lateMinutesOf({ ...workTime, rest: shift!.rest }, day.shift!.graceMinutes, wholeMinute(new Date(came.checkIn))) : 0,
+    earlyMinutes: workTime && done ? minutesOf([{ from: Math.max(workTime.from, spans.at(-1)!.to), to: workTime.to }], shift!.rest) : 0,
     extraMinutes: done && !closing.waits ? Math.max(0, workedMinutes - NORMAL_MINUTES) : 0,
   };
 }
 
 const withoutGrace = ({ id, name, starts, ends, restFrom, restTo }: WorkShift) => ({ id, name, starts, ends, restFrom, restTo });
 const isoOf = (time: Date | null | undefined): string | null => time?.toISOString() ?? null;
+const isoAt = (time: number | null | undefined): string | null => (typeof time === 'number' ? new Date(time).toISOString() : null);
 const isAfterToday = (date: string, now: Date, timeZone: string) => date > formatDay(businessDate(now, timeZone));
 const lastCheckInOf = (taps: Tap[]): number | null => {
   const times = taps.filter(({ kind }) => kind === 'IN').map(({ time }) => time.getTime());
@@ -220,6 +257,19 @@ export function pairUp<T extends Pick<Tap, 'kind'>>(taps: T[]): Work<T> {
   return work;
 }
 
+/** Once the day is over, a half on leave is leave, whatever the check-ins say. */
+function withLeave(found: Outcome, leave: LeaveHalves | null): Outcome {
+  return leave && found.state === 'DONE' ? { ...found, first: leaveHalf(leave.first) ?? found.first, second: leaveHalf(leave.second) ?? found.second } : found;
+}
+
+/** All day any work, and in half a day more than people stay without saying so. The rest is no work. */
+function isWorkOnLeave(spans: Span[], shift: ShiftSpan | null, leave: LeaveHalves | null): boolean {
+  if (isLeaveAllDay(leave)) return true;
+  if (!shift || !leave) return false;
+  const middle = middleOf(shift);
+  return minutesOf(spans, shift.rest, leave.first ? { from: shift.from, to: middle } : { from: middle, to: shift.to }) > MOST_ON_LEAVE;
+}
+
 function withoutPhone({ date, way, holiday }: WorkDay, shift: Span, now: Date, kept: boolean): Outcome {
   const begun = now.getTime() >= shift.from;
   // Nothing says whether they worked, and a paid holiday stays one.
@@ -228,8 +278,9 @@ function withoutPhone({ date, way, holiday }: WorkDay, shift: Span, now: Date, k
   return begun ? outcome('DONE', false, 'PRESENT') : outcome('STARTS_LATER');
 }
 
-function nobodyCame({ date, kind, holiday }: WorkDay, shift: Span | null, now: Date, timeZone: string): Outcome {
+function nobodyCame({ date, kind, holiday, leave }: WorkDay, shift: Span | null, now: Date, timeZone: string): Outcome {
   if (isAfterToday(date, now, timeZone)) return outcome('COMING');
+  if (isLeaveAllDay(leave)) return outcome('DONE');
   if (kind === 'OFF' || kind === 'HOLIDAY') return outcome('FREE', false, kind);
   if (!shift) return outcome('NO_SHIFT', true);
   if (now.getTime() < shift.from) return outcome('STARTS_LATER');
@@ -241,18 +292,20 @@ function nobodyCame({ date, kind, holiday }: WorkDay, shift: Span | null, now: D
 }
 
 function byPunches(day: WorkDay, shift: ShiftSpan | null, { open }: Work, spans: Span[], closed: boolean, until: number | null, now: Date): Outcome {
+  const work = workSpan(shift, day.leave);
   // Also between two check-ins, such as for lunch.
-  if (shift && now.getTime() < shift.to) return outcome('WORKING');
+  if (work && now.getTime() < work.to) return outcome('WORKING');
   if (open && !closed) {
     if (now.getTime() > until!) return outcome('NOT_COMPLETE', true);
-    return outcome(shift ? 'NOT_CHECKED_OUT' : 'WORKING');
+    return outcome(work ? 'NOT_CHECKED_OUT' : 'WORKING');
   }
   if (!spans.length) return outcome('NOT_COMPLETE', true);
   const free = neverCut(day);
   if (free) return outcome('DONE', false, free);
+  if (isLeaveAllDay(day.leave)) return outcome('DONE');
   if (!shift) return outcome('DONE', true);
   const [first, second] = halvesOf(spans, shift);
-  const missed = [first, second].filter((half) => half === 'ABSENT').length;
+  const missed = [day.leave?.first ? null : first, day.leave?.second ? null : second].filter((half) => half === 'ABSENT').length;
   // An absent half is not paid, so HR says something about it.
   return outcome('DONE', missed === 2 || (missed === 1 && day.date >= HALVES_WAIT_FROM), first, second);
 }
@@ -305,13 +358,6 @@ function minutesOf(spans: Span[], rest: Span | null = null, within: Span = { fro
 function halvesOf(spans: Span[], shift: ShiftSpan): HalfResult[] {
   const middle = middleOf(shift);
   return [{ from: shift.from, to: middle }, { from: middle, to: shift.to }].map((half) => (minutesOf(spans, shift.rest, half) > 0 ? 'PRESENT' : 'ABSENT'));
-}
-
-/** Where the rest ends, or the middle of the working time. After a rest at the start or the end of the shift one half would hold no work. */
-function middleOf({ from, to, rest }: ShiftSpan): number {
-  if (rest && rest.from > from && rest.to < to) return rest.to;
-  const [starts, ends] = [rest?.from === from ? rest.to : from, rest?.to === to ? rest.from : to];
-  return (starts + ends) / 2;
 }
 
 /** After the grace minutes, and then from the start of the shift. The rest is not missed. */

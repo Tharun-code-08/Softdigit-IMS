@@ -20,7 +20,7 @@ import { PayrollService } from '../src/modules/payroll/payroll.service';
 import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
-import { decideCovers, payReady, startedFrom } from './helpers/pay-ready';
+import { decideCovers, payReady, startedFrom, stored } from './helpers/pay-ready';
 
 const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpaid_days', '20270724042000_hr_payslip_hash', '20270724043000_hr_payslip_line_facts'];
 
@@ -277,7 +277,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
     const hire = async ({ companyId, shopId }: Own, name: string, more: Partial<Prisma.EmployeeUncheckedCreateInput> = {}) =>
       (await prisma.employee.create({ data: { companyId, shopId, employeeCode: `E-${String(++seq).padStart(5, '0')}`, name, joiningDate: parseDay('2024-03-04'), ...more } })).id;
     const setPay = (of: Own, employeeId: string, componentId: string, amount: number, effectiveFrom = '2026-01-01') =>
-      as(of, () => payroll.addStructureLine(of.owner, employeeId, { componentId, amount, effectiveFrom, reason: 'As agreed' }));
+      as(of, async () => stored(await payroll.addStructureLine(of.owner, employeeId, { componentId, amount, effectiveFrom, reason: 'As agreed' })));
     /** Somebody with basic pay. */
     const paid = async (of: Own, name: string, amount: number, more: Partial<Prisma.EmployeeUncheckedCreateInput> = {}) => {
       const id = await hire(of, name, more);

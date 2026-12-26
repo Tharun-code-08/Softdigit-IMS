@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import type { PayChange } from './use-pay-changes';
 import type { StructureLine } from './use-payroll';
 
 /**
@@ -51,7 +52,11 @@ export type EmployeePay = {
   esi: { covers: EsiDecision[]; open: OpenCover<EsiKind> | null } | null;
   /** False for everybody but the Owner and HR: nobody else is told anything about ESI of a person. */
   tellsEsi: boolean;
-  facts: { disabilityFrom: string | null; notPaidFrom: string | null; notPaidReason: string | null } | null;
+  facts: { disabilityFrom: string | null; notPaidFrom: string | null; notPaidReason: string | null; /** An older server leaves it out. */ ptFreeReason?: string | null } | null;
+  /** Whether a change of pay by this person waits for the Owner. An older server leaves out both. */
+  waits?: boolean;
+  /** What waits, and what the Owner refused in the last 30 days, newest first. */
+  changes?: PayChange[];
 };
 
 export type CoverPerson = {

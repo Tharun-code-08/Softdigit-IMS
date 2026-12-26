@@ -1,7 +1,7 @@
 import type { AskedCorrection, Day } from '@/hooks/use-attendance';
 import type { Approval, ApprovalKind, Decided } from '@/hooks/use-hr-approvals';
 import { stampText, timeOn } from '../attendance/clock';
-import { MARK, placeText, punchName, REASON, reasonsOf, resultText, shiftText } from '../attendance/day-text';
+import { handText, MARK, placeText, punchName, REASON, reasonsOf, resultText, shiftText } from '../attendance/day-text';
 import { formatDay, monthName } from '../data/dates';
 import { extraDecided, extraDetails, partText } from '../extra/extra-text';
 import { STATUS, type StatusName } from '../ui/status';
@@ -48,8 +48,6 @@ function nowText(date: string, recorded: AskedCorrection['recorded'], day: Day):
   const byHand = corrected?.result ? `. HR has set the result: ${handText(corrected.result)}` : corrected ? ', corrected by HR' : '';
   return `Now: ${recordedText(date, day)}${byHand}`;
 }
-
-const handText = ({ first: morning, second }: NonNullable<Decided['result']>) => resultText({ state: 'DONE', first: morning, second, kind: 'SHIFT', holiday: null });
 
 /** 1st, 2nd, 3rd, 4th, 11th */
 export function countText(count: number): string {

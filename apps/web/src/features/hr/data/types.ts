@@ -25,17 +25,10 @@ export type EmployeeForm = {
 export type Employee = EmployeeForm & { id: string; access: AppAccess; shiftId: string };
 
 export type Shift = { id: string; name: string; starts: string; ends: string };
-export type Holiday = { id: string; date: string; name: string; appliesTo: string };
 export type ShopRule = 'flag' | 'refuse';
 export type Shop = { id: string; name: string; latitude: string; longitude: string; radius: number; outside: ShopRule; noLocation: ShopRule };
 
-export type AttendanceStatus = 'present' | 'late' | 'absent' | 'leave';
-export type AttendanceFlag = 'outside' | 'sent-late' | 'no-location';
-/** P present, L late, A absent, V leave, H holiday, W week off, R needs review, a dot for a day that has not come. */
-export type DayCode = 'P' | 'L' | 'A' | 'V' | 'H' | 'W' | 'R' | '.';
-export type MonthRow = { employeeId: string; shopId: string; name: string; days: DayCode[] };
 export type MonthLock = { by: string; at: string };
-export type AttendanceMonth = { month: string; rows: MonthRow[]; lock: MonthLock | null; review: { employeeId: string; name: string; date: string }[] };
 
 export type RequestStatus = 'waiting' | 'approved' | 'rejected' | 'cancelled';
 type RequestBase = { id: string; employeeId: string; name: string; status: RequestStatus; decidedBy: string | null; sentAt: string; comment?: string };
@@ -44,9 +37,6 @@ export type PermissionRequest = RequestBase & { kind: 'permission'; date: string
 export type CorrectionRequest = RequestBase & { kind: 'correction'; date: string; what: string; time: string };
 export type HrRequest = LeaveRequest | PermissionRequest | CorrectionRequest;
 export type RequestKind = HrRequest['kind'];
-export type Fact = { label: string; value: string };
-/** What the approver sees before deciding. */
-export type RequestFacts = { request: HrRequest; effect: Fact[]; context: Fact[] };
 
 export type PermissionPolicy = { hoursPerMonth: string; whenOver: 'leave' | 'refuse' };
 

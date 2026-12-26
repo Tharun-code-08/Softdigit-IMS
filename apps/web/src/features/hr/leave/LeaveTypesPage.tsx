@@ -57,7 +57,7 @@ export function LeaveTypesPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Leave', to: '/hr/leave/balances' }, { label: 'Leave types' }]}
+        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Leave', to: '/hr/leave/requests' }, { label: 'Leave types' }]}
         title="Leave types"
         subtitle="How many days each type gives, and when. No rule can be below the law."
         actions={<Button icon="plus" onClick={() => setOpen({ what: 'ADD' })}>Add leave type</Button>}
