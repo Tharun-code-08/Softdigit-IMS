@@ -16,7 +16,7 @@ const LINES: [string, LineDetail | null, string][] = [
   ['a closed month', month({ closed: { divisor: 30, cutMinutes: 0, isCapped: false, isAbsent: false } }), '₹22,000 for 30 of 30 days'],
   ['minutes that a closed month does not pay', month({ unpaidDays: '2', closed: { divisor: 25, cutMinutes: 45, isCapped: false, isAbsent: false } }), '₹22,000 for 30 of 30 days, divided by 25 days without the weekly days off, less 45 minutes that are not paid'],
   ['a closed month in which nobody came', month({ unpaidDays: '30', closed: { divisor: 30, cutMinutes: 12000, isCapped: false, isAbsent: true } }), '₹22,000 for 30 of 30 days. Absent on every working day, so only the time that was worked is paid'],
-  ['a day off of the month before', { of: 'DAY_OFF', date: '2026-10-31', hours: '8', rate: '90.00' }, 'Weekly day off on 31 October 2026, whose week ended in this month: 8 hours at ₹90'],
+  ['a day off of the month before', { of: 'DAY_OFF', date: '2026-10-31', hours: '8', rate: '90.00' }, 'Weekly day off on 31 Oct 2026, whose week ended in this month: 8 hours at ₹90'],
   ['half an unpaid day', month({ unpaidDays: '0.5' }), '₹22,000 for 30 of 30 days, less 0.5 unpaid days'],
   ['a part that is paid in full', month({ amounts: all('2000.00'), unpaidDays: '2', reduced: false }), '₹2,000 for 30 of 30 days, not reduced for 2 unpaid days'],
   ['a part that is paid in full, without a paid day', month({ amounts: all('2000.00'), unpaidDays: '30', reduced: false }), '₹2,000 for 30 of 30 days, less 30 unpaid days'],

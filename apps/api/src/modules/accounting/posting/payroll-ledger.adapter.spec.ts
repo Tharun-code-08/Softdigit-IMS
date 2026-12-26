@@ -62,7 +62,7 @@ describe('the entry of a run', () => {
   it('is turned round on its own day, and without one nothing happens', async () => {
     const { adapter, tx, ledger } = setup({ live: { id: 'v1', sourceEvent: 'POST', postingDate: parseDay('2027-01-31') } });
     await adapter.onRunSentBack(tx, { companyId: 'c1', userId: 'u1', runId: 'run-1' });
-    expect(ledger.reverse).toHaveBeenCalledWith(tx, { companyId: 'c1', voucherId: 'v1', postingDate: parseDay('2027-01-31'), createdById: 'u1' });
+    expect(ledger.reverse).toHaveBeenCalledWith(tx, { companyId: 'c1', voucherId: 'v1', postingDate: parseDay('2027-01-31'), createdById: 'u1', accountOf: expect.any(Function) });
     const without = setup();
     await without.adapter.onRunSentBack(without.tx, { companyId: 'c1', userId: 'u1', runId: 'run-1' });
     expect(without.ledger.reverse).not.toHaveBeenCalled();
@@ -126,7 +126,7 @@ it('offers the bank and cash accounts that take money, and proposes the one of e
   const chart = [...TEMPLATE, own('1122', bank), own('1121', bank), own('1123', { ...bank, isFrozen: true }), own('1124', { ...bank, currency: 'USD' })].sort((a, b) => (a.code < b.code ? -1 : 1));
   const { adapter, tx } = setup({ chart, modes: [{ name: 'UPI', accountId: '1122' }, { name: 'Cheque', accountId: '1131' }] });
   const { accounts, suggested } = await adapter.moneyAccounts(tx, 'c1');
-  expect(accounts.map(({ id, kind }) => [id, kind])).toEqual([['1121', 'BANK'], ['1122', 'BANK'], ['1131', 'CASH'], ['1132', 'CASH']]);
-  // A cheque never comes out of the cash box, whatever the mode of payment says.
+  expect(accounts.map(({ id, kind }) => [id, kind])).toEqual([['1121', 'BANK'], ['1122', 'BANK'], ['1131', 'CASH'], ['1132', 'CASH'], ['2203', 'BANK']]);
+  // The overdraft can be chosen, and is never proposed. A cheque never comes out of the cash box, whatever the mode of payment says.
   expect(suggested).toEqual({ BANK: '1121', UPI: '1122', CHEQUE: '1121', CASH: '1131' });
 });
