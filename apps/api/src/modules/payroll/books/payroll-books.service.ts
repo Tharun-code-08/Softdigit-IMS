@@ -8,7 +8,7 @@ import { formatDay } from '../pay-lines';
 import { monthInWords } from '../pay-months';
 import { payMonth } from '../month-pay';
 import { MOVED, referenceOf } from '../payments/payment-lines';
-import { correctCharge } from '../dues/due-charge';
+import { settleRun } from '../dues/due-charge';
 import { mustKnowText, PAYMENTS_SHOW, problemText } from './books-text';
 import { adminAmount, entryDay, paymentAmounts, rowsOf, salaryAmounts } from './salary-amounts';
 import { loadChosen, loadSlips } from './slips.loader';
@@ -91,7 +91,7 @@ export class PayrollBooks {
     const booked = { ...run, adminShopId: defaultShopId };
     const isIn = await this.enter(tx, user, booked, knowsBooks);
     await tx.payrollRun.update({ where: { id: runId }, data: { adminShopId: defaultShopId, ...(isIn && { bookedOn: entryDay(run), bookedPfAdmin: run.pfAdmin }) }, select: { id: true } });
-    if (isIn) await correctCharge(tx, this.port, user.id, booked, entryDay(run));
+    await settleRun(tx, this.port, user.id, run);
     return isIn ? entryDay(run) : null;
   }
 
@@ -116,6 +116,7 @@ export class PayrollBooks {
   /** `run`: as it was before it was sent back. */
   async unbook(tx: Tx, user: RequestUser, run: BooksRun): Promise<void> {
     await tx.payslip.updateMany({ where: { runId: run.id, companyId: run.companyId }, data: { shopDays: Prisma.DbNull } });
+    await settleRun(tx, this.port, user.id, run);
     if (!run.bookedOn) return;
     this.assertNone(await this.port.problems(tx, { companyId: run.companyId, day: run.bookedOn, rows: [], chosen: NO_CHOICE }));
     await this.port.onRunSentBack(tx, { companyId: run.companyId, userId: user.id, runId: run.id });
@@ -133,7 +134,7 @@ export class PayrollBooks {
     const { id: accountId, name } = await this.moneyAccount(tx, run.companyId, how, booksAccountId, 'Choose the account that the money left.');
     if (!run.bookedOn && !unpaidInBooks) {
       const isBefore = entryDay(run) < books.startsOn;
-      throw noApprovalEntry(isBefore, isBefore || (await this.wasPaid(tx, run.id, payments.map(({ id }) => id))));
+      throw noApprovalEntry(isBefore && run.type, isBefore || (await this.wasPaid(tx, run.id, payments.map(({ id }) => id))));
     }
     const chosen = await loadChosen(tx, run.companyId);
     this.assertNone(await this.port.problems(tx, { companyId: run.companyId, day: paidOn, rows: ['NET_SALARY'], chosen }));
@@ -184,6 +185,13 @@ export class PayrollBooks {
     this.assertNone(await this.port.problems(tx, { companyId, day: move.day, rows: rowsOf(move.amounts.map((amount) => ({ ...amount, of: 'DEDUCTION' as const })), chosen.parts), chosen }));
     await this.port.onMoneyMoved(tx, [{ ...money, companyId, userId: user.id, source, accountId: account.id, reference: reference ?? 'Advance' }], chosen);
     return { id: account.id, name: account.name };
+  }
+
+  /** For money that is booked again: the account of the entry before, as it is now. Nobody chooses one, so a refusal names it. */
+  async accountAgain(db: Tx, companyId: string, accountId: string): Promise<string> {
+    const { id, name } = await this.port.accountNow(db, companyId, accountId);
+    if ((await this.port.moneyAccounts(db, companyId)).accounts.some((account) => account.id === id)) return id;
+    throw new ConflictException({ message: `${name} takes no entries any more. Ask your accountant to open it again, or enter the advance as a new one.`, code: 'ACCOUNT_CLOSED' });
   }
 
   /** The home shop of somebody on a day, where money that has nothing to do with a run stands. */
@@ -253,10 +261,10 @@ function assertKnown(mustKnow: string | null) {
   if (mustKnow) throw new ConflictException({ message: `${mustKnow} Load the page again and confirm it.`, code: 'BOOKS_SHOW_PAY' });
 }
 
-/** `isTooLate`: the run cannot be approved again. */
-function noApprovalEntry(isBeforeStart: boolean, isTooLate: boolean) {
+/** `beforeStart`: the type of a run whose day lies before the books started. `isTooLate`: the run cannot be approved again. */
+function noApprovalEntry(beforeStart: PayrollRun['type'] | false, isTooLate: boolean) {
   const THERE = 'Confirm that the unpaid salaries stand there already, under Net Salary Payable. If not,';
-  const why = isBeforeStart ? 'its month ended before they started' : 'it was approved before they were in use';
+  const why = beforeStart ? `${beforeStart === 'LEAVER' ? 'the last working day was' : 'its month ended'} before they started` : 'it was approved before they were in use';
   const message = `The books do not have this run, because ${why}. ${THERE} ${isTooLate ? 'ask your accountant to enter them first' : 'the Owner can send the run back and approve it again'}.`;
   return new ConflictException({ message, code: 'NO_APPROVAL_ENTRY' });
 }

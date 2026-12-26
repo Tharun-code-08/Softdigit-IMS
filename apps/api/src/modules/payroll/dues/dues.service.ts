@@ -11,12 +11,13 @@ import { assertUnchanged } from '../../hr-setup/changed-meanwhile';
 import { refused } from '../../hr-setup/refusals';
 import { formatDay, parseDay } from '../pay-lines';
 import { monthInWords, monthText } from '../pay-months';
+import { lockCharge } from '../run/locks';
 import { groupBy } from '../run-staff';
 import { money } from '../statutory/pay-view';
 import { type FiledPerson, openForFile, pfByPerson, type PfPart, stateOf, totalOf } from './due-amounts';
 import { accountName, DueBooks, isNewerInBooks } from './due-books';
 import { type Due, dueId, dueOfId, named, salaryMonthsOf } from './due-kinds';
-import { challanTwice, keyUsed, noDue, noPayment, ownersDue, runSentBack, sayWhose } from './due-refusals';
+import { challanTwice, keyUsed, noDue, noPayment, ownersDue, ownersPayments, runSentBack, sayWhose } from './due-refusals';
 import { asksWhose, type DueFacts, factsFor, holdsOwnersPay, inOrder, isFromBefore, isOwnersPayment, lastDaysOf, linesOf, type LoadedDues, paymentsFor, takenBefore } from './due-rules';
 import { APPROVED, loadDues } from './dues.loader';
 import type { DueDto, DueFileDto, DuePaymentDto, MoveDueDto, OpenFileDto, PayDueDto } from './dues.dto';
@@ -84,12 +85,14 @@ export class DuesService {
         if (contentOf(before) !== contentOf(sent) || (before.booksAccountId && before.booksAccountId !== dto.booksAccountId) || (isAsked && before.ownerOnly !== dto.holdsHidden)) throw keyUsed();
         return;
       }
+      if (!(await this.knowsPayments(tx, user, companyId, loaded, facts))) throw ownersPayments();
       if (facts.waits) throw runSentBack();
       if (await tx.hrDuePayment.findFirst({ where: { companyId, kind: due.kind, period: due.period, challan: dto.challan, takenBackAt: null }, select: { id: true } })) throw challanTwice(due.kind);
       if (isAsked && dto.holdsHidden === undefined) throw sayWhose();
       const ownerOnly = holdsOwnersPay(facts) || (isAsked && dto.holdsHidden === true);
       const payment = await tx.hrDuePayment.create({ data: { ...sent, companyId, key: dto.key, ownerOnly, enteredById: user.id, enteredAt: new Date() } });
       const account = await this.books.paid(tx, user, { loaded, facts }, payment, { booksAccountId: dto.booksAccountId ?? null, unpaidInBooks: dto.unpaidInBooks ?? false, knowsBooks: dto.knowsBooks ?? false });
+      await this.books.settle(tx, user, loaded, due, today);
       await recordAboutDue(tx, user, 'PAY_DUE_PAID', due, ownerOnly, [...amountsOf(sent), { field: 'paymentDate', to: dto.paidOn }, { field: 'challan', to: dto.challan }, ...(account ? [{ field: 'account', to: account }] : [])]);
     });
     // Somebody sent the same in the same moment: the second time it is found.
@@ -107,11 +110,12 @@ export class DuesService {
       const { loaded, facts } = await this.ownersNow(tx, user, companyId, due, today);
       const payment = await tx.hrDuePayment.findFirst({ where: { id: paymentId, companyId, kind: due.kind, period: due.period } });
       const ownerOnly = !!payment && isOwnersPayment(payment, facts, loaded);
-      if (!payment || (ownerOnly && !isOwner(user))) throw noPayment();
+      if (!payment || (ownerOnly && !isOwner(user)) || !(await this.knowsPayments(tx, user, companyId, loaded, facts))) throw noPayment();
       // Pressed twice, or by two people: it is done, as asked.
       if (payment.takenBackAt) return;
       await this.books.takenBack(tx, user, payment);
       await tx.hrDuePayment.update({ where: { id: paymentId }, data: { takenBackById: user.id, takenBackAt: new Date(), takeBackReason: reason } });
+      await this.books.settle(tx, user, loaded, due, today);
       await recordAboutDue(tx, user, 'PAY_DUE_PAYMENT_TAKEN_BACK', due, ownerOnly, [...amountsOf(payment), { field: 'challan', to: payment.challan }], reason);
     });
     return this.one(user, companyId, due, today);
@@ -146,11 +150,23 @@ export class DuesService {
     const runs = { companyId, run: { ...APPROVED, OR: salaryMonthsOf(due).map((month) => ({ periodYear: month.getUTCFullYear(), periodMonth: month.getUTCMonth() + 1 })) } };
     const people = [...paid, ...(await tx.payslip.findMany({ where: { OR: [ofMonths, others, ...(due.kind === 'INCOME_TAX' ? [runs] : [])] }, select: { employeeId: true }, distinct: ['employeeId'] }))];
     await lockPeople(tx, companyId, [...new Set(people.map(({ employeeId }) => employeeId))]);
+    // As an approval does it: what the runs and the payments have of the charge is worked out by one after the other.
+    await lockCharge(tx, companyId);
     const loaded = await loadDues(tx, companyId, today);
     const facts = factsFor(isOwner(user), loaded, dueId(due));
     if (!facts) throw noDue();
     if (holdsOwnersPay(facts) && !isOwner(user)) throw ownersDue();
     return { loaded, facts };
+  }
+
+  /**
+   * With books in use the entry of a payment goes by those before it, and so does every refusal. Whoever may not know one of these waits for
+   * the Owner, as the page says it.
+   */
+  private async knowsPayments(tx: Tx, user: RequestUser, companyId: string, loaded: LoadedDues, facts: DueFacts): Promise<boolean> {
+    if (isOwner(user) || !(await this.books.isInUse(tx, companyId))) return true;
+    const { kind, period } = facts.due;
+    return paymentsFor(false, await tx.hrDuePayment.findMany({ where: { companyId, kind, period } }), facts, loaded).shown !== null;
   }
 
   /** Leaves out what this person may not hear of. */

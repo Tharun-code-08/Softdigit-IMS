@@ -39,7 +39,7 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     loadLawValues(db),
     db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true, firstMonth: true } }),
     db.employee.findMany({ where: { companyId, payHiddenAt: { not: null } }, orderBy: { payHiddenAt: 'desc' }, select: { payHiddenAt: true, joiningDate: true, exitDate: true } }),
-    db.payrollRun.findMany({ where: { companyId, method: 'FULL', ...HAS_PEOPLE }, select: { ...OF_RUN, ownerOnly: true, status: true, bookedOn: true, pfAdmin: true, bookedPfAdmin: true, adminShopId: true } }),
+    db.payrollRun.findMany({ where: { companyId, method: 'FULL', ...HAS_PEOPLE }, select: { ...OF_RUN, ownerOnly: true, status: true, bookedOn: true, pfAdmin: true, bookedPfAdmin: true, adminShopId: true }, orderBy: { id: 'asc' } }),
     db.payslip.findMany({
       where: { companyId, run: APPROVED, OR: [{ forYear: { gt: from.getUTCFullYear() } }, { forYear: from.getUTCFullYear(), forMonth: { gt: from.getUTCMonth() } }] },
       select: {

@@ -211,6 +211,14 @@ describe('the account that the money left', () => {
     expect(await dialog.findByText('There is no cash account in the books yet. Ask for one in Accounting.')).toBeInTheDocument();
   });
 
+  it('of a last pay from before the books says that it is the last working day that lies before them', async () => {
+    money.startsOn = '2027-01-16';
+    run = runIn('APPROVED', books('NO_ENTRY', { day: '2027-01-15' }), { type: 'LEAVER', lastDay: '2027-01-15' });
+    const dialog = await record('Cash');
+    await dialog.findByRole('checkbox', { name: 'The unpaid salaries stand in the books already, under Net Salary Payable.' });
+    expect(dialog.getByText(/because the last working day was before they started\./)).toBeInTheDocument();
+  });
+
   it('is never asked without books', async () => {
     run = runIn('APPROVED', books('NOT_IN_USE'));
     const dialog = await record('Cash');

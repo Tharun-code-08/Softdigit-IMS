@@ -21,7 +21,7 @@ export function AccountsCard({ mayChange }: { mayChange: boolean }) {
     <Card aria-label="Accounts in the books">
       <CardTitle>Accounts in the books</CardTitle>
       <p className="hr-sub border-t border-hr-pressed px-4 py-3 text-hr-muted">
-        A run goes into the books when it is approved, dated the last day of its month. Runs of the payroll of before never do.
+        A run goes into the books when it is approved, dated the last day of its month, or for a last pay the last working day. Runs of the payroll of before never do.
       </p>
       {GROUPS.map(([group, title]) => {
         const rows = data.rows.filter((row) => row.group === group);

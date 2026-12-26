@@ -9,6 +9,8 @@ export const noDue = () => new NotFoundException({ code: 'NOT_FOUND', message: '
 export const noPayment = () => new NotFoundException({ code: 'NOT_FOUND', message: 'This payment is not there any more.' });
 export const noFile = () => new NotFoundException({ code: 'NOT_FOUND', message: 'This file is not there any more.' });
 export const ownersDue = () => new ForbiddenException({ code: 'OWNER_ONLY', message: "Somebody of this month is in the Owner's run. Only the Owner enters what was paid." });
+/** Without an amount: from one others could work out what was paid. */
+export const ownersPayments = () => new ForbiddenException({ code: 'OWNER_ONLY', message: 'What was paid for this is with the Owner, who also enters payments.' });
 export const ownersFile = () => new ForbiddenException({ code: 'OWNER_ONLY', message: "Only the Owner makes the file of the people in the Owner's run." });
 
 /** Never guessed from the amounts: from a wrong guess others could work out the pay. */

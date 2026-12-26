@@ -19,6 +19,7 @@ const GROUP_OF: Record<PayrollLine, Exclude<RowGroup, 'DEDUCTION'>> = {
   EMPLOYER_PF: 'COST', EMPLOYER_ESI: 'COST', EMPLOYER_WELFARE_FUND: 'COST', DUES_CHARGES: 'COST',
   NET_SALARY: 'OWED', PF: 'OWED', ESI: 'OWED', PROFESSIONAL_TAX: 'OWED', WELFARE_FUND: 'OWED', INCOME_TAX: 'OWED', OTHER_DEDUCTIONS: 'OWED', ADVANCES: 'ADVANCE',
 };
+export const isCost = (line: PayrollLine): boolean => GROUP_OF[line] === 'COST';
 const isLine = (row: string): row is PayrollLine => (PAYROLL_LINES as readonly string[]).includes(row);
 /** A part of the pay costs. One that is taken off can be owed to somebody, lower a cost, or pay something back. */
 const PART = { EARNING: { group: 'COST', line: 'SALARIES' }, DEDUCTION: { group: 'DEDUCTION', line: 'OTHER_DEDUCTIONS' } } as const;

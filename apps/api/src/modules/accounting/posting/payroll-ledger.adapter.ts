@@ -1,13 +1,13 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { AccountingBooksStatus, type GlAccount, GlVoucherType, Prisma } from '@prisma/client';
 import {
-  type AccountRow, type BooksAccount, type BooksProblem, type Chosen, LINE_NAMES, type MoneyAccounts, type MoneyMove, type PayrollLine, type PayrollPort, type RowGroup, rowOf, type RunApprovedFact,
+  type AccountRow, type BooksAccount, type BooksProblem, type Chosen, LINE_NAMES, type MoneyAccounts, type MoneyMove, type PayrollLine, type PayrollPort, type RowGroup, rowOf, type RunApprovedFact, type Settled,
 } from '../../../common/ledger-port/payroll-port';
 import { accountsToMake, type ChartAccount, loadChart, makePayrollAccounts } from '../chart/payroll-accounts';
 import { LedgerPostingService, toLedgerHttpError } from '../ledger/ledger-posting.service';
 import { liveVoucher } from '../ledger/voucher-lookup';
 import { REPOST_PREFIX, type VoucherLine } from './document-voucher.service';
-import { mergedInto, moneyLines, resolveAccounts, rowsAndChoices, runLines } from './payroll-voucher-lines';
+import { isCost, mergedInto, moneyLines, resolveAccounts, rowsAndChoices, runLines } from './payroll-voucher-lines';
 
 type Tx = Prisma.TransactionClient;
 const RUN = 'PAYROLL_RUN';
@@ -54,6 +54,14 @@ export class PayrollLedgerAdapter implements PayrollPort {
     };
   }
 
+  async accountNow(db: Tx, companyId: string, id: string): Promise<BooksAccount> {
+    const { chart } = await this.chart(db, companyId);
+    const now = mergedInto(chart, id);
+    const account = chart.find((one) => one.id === now);
+    if (!account) throw new InternalServerErrorException('An account of payroll is not in the chart');
+    return { id: now, name: `${account.code} ${account.name}` };
+  }
+
   async problems(db: Tx, { companyId, day, rows, chosen }: { companyId: string; day: Date; rows: (PayrollLine | string)[]; chosen: Chosen }): Promise<BooksProblem[]> {
     const period = await db.accountingPeriod.findFirst({ where: { companyId, startDate: { lte: day }, endDate: { gte: day } }, select: { status: true } });
     const month = day.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -96,6 +104,28 @@ export class PayrollLedgerAdapter implements PayrollPort {
 
   async hasMoneyEntry(db: Tx, { companyId, source, id }: { companyId: string; source: MoneyMove['source']; id: string }): Promise<boolean> {
     return (await liveVoucher(db, companyId, source, id)) !== null;
+  }
+
+  async onSettled(tx: Tx, { day, today, chosen, amounts, ...ask }: Settled): Promise<BooksProblem[]> {
+    const { companyId, userId, source, id } = ask;
+    const live = await liveVoucher(tx, companyId, source, id);
+    const stands = live ? await tx.glVoucher.findUniqueOrThrow({
+      where: { id: live.id }, select: { postingDate: true, entries: { select: { shopId: true, debit: true, credit: true, account: { select: { rootType: true } } } } },
+    }) : null;
+    const before = (stands?.entries ?? []).map(({ shopId, debit, credit, account }) => ({ isCost: account.rootType === 'EXPENSE', shopId: shopId ?? '', amount: new Prisma.Decimal(debit).minus(credit) }));
+    if (sidesOf(before) === sidesOf(amounts.map(({ line, shopId, amount }) => ({ isCost: isCost(line), shopId, amount })))) return [];
+
+    const openDay = async (wanted: Date) => ((await this.problems(tx, { companyId, day: wanted, rows: [], chosen })).length ? today : wanted);
+    const [undoneOn, madeOn] = [stands && (await openDay(stands.postingDate)), amounts.length ? await openDay(day) : null];
+    const hasCost = before.some((one) => one.isCost) || amounts.some(({ line }) => isCost(line));
+    const rows: PayrollLine[] = hasCost ? ['EMPLOYER_PF', 'PF'] : ['PF'];
+    for (const one of [undoneOn, madeOn]) {
+      const problems = one ? await this.problems(tx, { companyId, day: one, rows, chosen }) : [];
+      if (problems.length) return problems;
+    }
+    if (undoneOn) await this.onMoneyUndone(tx, { companyId, userId, source, id, day: undoneOn });
+    if (madeOn) await this.onMoneyMoved(tx, [{ ...ask, amounts, day: madeOn, out: true, accountId: '', shopId: amounts[0].shopId }], chosen);
+    return [];
   }
 
   onMoneyUndone(tx: Tx, { companyId, userId, source, id, day }: { companyId: string; userId: string; source: MoneyMove['source']; id: string; day: Date }): Promise<void> {
@@ -151,4 +181,10 @@ export class PayrollLedgerAdapter implements PayrollPort {
   }
 }
 
+/** What an entry says, whichever accounts it stands on: these can be chosen anew, and then the old entry stays where it is. */
+function sidesOf(amounts: readonly { isCost: boolean; shopId: string; amount: Prisma.Decimal }[]): string {
+  const sums = new Map<string, Prisma.Decimal>();
+  for (const { isCost: cost, shopId, amount } of amounts) sums.set(`${cost} ${shopId}`, (sums.get(`${cost} ${shopId}`) ?? new Prisma.Decimal(0)).plus(amount));
+  return [...sums].filter(([, amount]) => !amount.isZero()).map(([side, amount]) => `${side} ${amount.toFixed(2)}`).sort().join();
+}
 const kindOf = ({ accountType }: Pick<GlAccount, 'accountType'>) => (accountType === 'BANK' || accountType === 'CASH' ? accountType : null);

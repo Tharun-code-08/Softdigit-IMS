@@ -204,7 +204,10 @@ export class AdvancesService {
       const { amount, paidOn, how } = payment;
       if (!isClosing(how)) await this.books.owedUndone(tx, user, { companyId, id: paymentId, day: paidOn });
       // It was given after all, from the same account.
-      if (how === 'MISTAKE' && row.booksAccountId) await this.enterGiven(tx, user, { ...row, givenOn: row.givenOn! });
+      if (how === 'MISTAKE' && row.booksAccountId) {
+        const account = await this.enterGiven(tx, user, { ...row, givenOn: row.givenOn!, booksAccountId: await this.books.accountAgain(tx, companyId, row.booksAccountId) });
+        if (account) await tx.hrOwed.update({ where: { id: row.id }, data: { booksAccountId: account.id }, select: { id: true } });
+      }
       return { action: 'PAY_OWED_TAKEN_BACK', reason, changes: [...about(row), { field: 'amount', from: money(amount) }, { field: 'day', from: formatDay(paidOn) }, { field: 'how', from: how }] };
     });
   }

@@ -116,6 +116,34 @@ describe('the last week of a paid month', () => {
     expect(runs.calculate('2027-02')).toBeNull();
   });
 
+  it('comes once from a leaver run beside the later monthly ones, whichever is first', () => {
+    const DECEMBERS_END = '2026-12-31';
+    const missed = () => {
+      const runs = paidByHour();
+      runs.finish('2026-11', '2026-12-03');
+      runs.finished.push({ id: 'december', month: monthStart('2026-12'), ownerOnly: false });
+      runs.more = perHour({ notPaidFrom: parseDay('2026-12-01'), exitDate: parseDay(DECEMBERS_END) });
+      return runs;
+    };
+    const leaverFirst = missed();
+    expect(linesOf(leaverFirst.finishOther('2026-12', '2027-01-05', lastPay(DECEMBERS_END)))).toEqual(['Arrears for November 2026 720.00']);
+    expect(leaverFirst.calculate('2027-01')).toBeNull();
+    const monthlyFirst = missed();
+    expect(linesOf(monthlyFirst.finish('2027-01', '2027-02-02'))).toEqual(['Arrears for November 2026 720.00']);
+    expect(monthlyFirst.calculateOther('2026-12', lastPay(DECEMBERS_END))).toMatchObject({ slips: [] });
+  });
+
+  it('comes with the run of the Owner when that one paid the month, and the pay is shown again', () => {
+    const runs = paidByHour();
+    runs.isHidden = true;
+    expect(netsOf(runs.finish('2026-11', '2026-12-03', { ownerOnly: true }))).toEqual(['2026-11 20880.00']);
+    runs.isHidden = false;
+    runs.more = perHour({ notPaidFrom: parseDay('2026-12-01') });
+    expect(runs.calculate('2026-12')).toBeNull();
+    expect(linesOf(runs.finish('2026-12', '2027-01-03', { ownerOnly: true }))).toEqual(['Arrears for November 2026 720.00']);
+    expect([runs.calculate('2027-01'), runs.calculate('2027-01', { ownerOnly: true })]).toEqual([null, null]);
+  });
+
   it('is not paid again when the month after has paid it already, whatever ends then', () => {
     const paidTwice = () => {
       const runs = paidByHour();
@@ -155,6 +183,17 @@ describe('a last day that is moved back after the payment', () => {
     runs.finishOther('2026-11', '2026-12-04', { type: 'LEAVER', lastDay: '2026-11-20', typed });
     // 10 of 30 days of 18,000: eight days of work and two Sundays.
     expect(overpaid(runs)).toEqual(['6000.00']);
+  });
+
+  it('takes its share of a part that unpaid days make no smaller', () => {
+    const entries = [basic, entry('phone', 3_000, '2026-01-01')];
+    const runs = new Runs({ entries, more: { closedDays: closedDays('2026-11-01', '2026-11-30') }, company: companyWith(ALL) });
+    expect(netsOf(runs.finish('2026-11', '2026-12-03'))).toEqual(['2026-11 21000.00']);
+    const absent = ['21', '23', '24', '25', '26', '27', '28', '30'].map((day) => `2026-11-${day}`);
+    runs.more = { exitDate: parseDay('2026-11-20'), closedDays: closedDays('2026-11-01', '2026-11-30', absent) };
+    runs.finishOther('2026-11', '2026-12-04', { type: 'LEAVER', lastDay: '2026-11-20', typed });
+    // 6,000 of the basic pay, and 10 of 30 days of 3,000.
+    expect(overpaid(runs)).toEqual(['7000.00']);
   });
 
   it('leaves the day off of a week that began before it', () => {
