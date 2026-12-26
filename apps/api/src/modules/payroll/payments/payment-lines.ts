@@ -68,8 +68,8 @@ export function holdOf<H extends HeldBy>(holds: readonly H[], run: RunOfPayments
 export type PaidSlip = { employeeId: string; net: Prisma.Decimal; holdsMonth: Date | null };
 export type NewLine = { employeeId: string; amount: Prisma.Decimal; hold: Hold | null };
 /**
- * One line for each person who gets something, over all payslips of the person. Null when the payslips do not add up to the total that
- * was approved, or somebody would get less than nothing.
+ * One line for each person who gets something, over all payslips of the person: the pay with arrears, less what is overpaid and advances.
+ * Nobody is paid 0 or less. Null when the payslips do not add up to the total that was approved.
  */
 export function newLines(slips: readonly PaidSlip[], netTotal: Prisma.Decimal, run: RunOfPayments, holdsOf: ReadonlyMap<string, readonly Hold[]>): NewLine[] | null {
   const people = new Map<string, PaidSlip[]>();
@@ -77,8 +77,7 @@ export function newLines(slips: readonly PaidSlip[], netTotal: Prisma.Decimal, r
   const lines = [...people].map(([employeeId, own]): NewLine => ({
     employeeId, amount: sumOf(own.map(({ net }) => ({ amount: net }))), hold: holdOf(holdsOf.get(employeeId) ?? [], run, own.flatMap(({ holdsMonth }) => holdsMonth ?? [])),
   }));
-  if (!sumOf(lines).eq(netTotal) || lines.some(({ amount }) => amount.lt(0))) return null;
-  return lines.filter(({ amount }) => amount.gt(0));
+  return sumOf(lines).eq(netTotal) ? lines.filter(({ amount }) => amount.gt(0)) : null;
 }
 
 /**

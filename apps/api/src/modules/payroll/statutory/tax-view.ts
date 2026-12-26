@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { versionOn } from '../../hr-setup/shift-times';
 import { lawOn, TAMIL_NADU } from '../../hr-settings/law-values';
 import { formatDay } from '../pay-lines';
@@ -5,7 +6,7 @@ import { halfYearStart, monthsLater, monthText } from '../pay-months';
 import { later } from './covers';
 import { money } from './pay-view';
 import {
-  aheadFor, amountDue, dueWith, type HalfYearTax, halfYearTax, isCutByOwner, isEverLookedAt, isSettled, isStillLookedAt, laterMonths, moveThatStays, openTax, type OpenTax, restOf, takenByOwner, takenNext, type TaxCompany, type TaxPerson,
+  aheadFor, amountDue, dueWith, type HalfYearTax, halfYearTax, isCutByOwner, isEverLookedAt, isSettled, isStillLookedAt, laterMonths, moveThatStays, openRest, openTax, type OpenTax, takenNext, type TaxCompany, type TaxPerson,
 } from './professional-tax';
 import type { PersonTaxFacts } from './tax-facts';
 
@@ -25,7 +26,7 @@ export const openTaxIn = (person: ViewedPerson, company: TaxCompany, { from, to 
  */
 export function decidableHalfYears(person: ViewedPerson, company: TaxCompany, { from, to }: { from: Date; to: Date }, today: Date, isOwner = false): HalfYearTax[] {
   const now = halfYearStart(later(from, today));
-  const isOver = (tax: HalfYearTax) => !tax.open && !tax.chosen && (tax.settled ? tax.amount !== null && restOf(tax).isZero() : amountDue(tax).isZero());
+  const isOver = (tax: HalfYearTax) => !tax.open && !tax.chosen && (tax.settled ? tax.asOfNow !== null && openRest(tax).isZero() : amountDue(tax).isZero());
   const canTakeRest = (day: Date) => isOwner && isSettled(person, day) && aheadFor(person, company, day, today).length > 0;
   const days = [...new Set([halfYearStart(to), now, halfYearStart(openFrom(from, today))].map((day) => day.getTime()))].map((time) => new Date(time));
   const before = [-6, -12].map((months) => monthsLater(now, months)).filter((day) => days.every((one) => day < one) && (canTakeRest(day) || isStillLookedAt(person, company, day, to)));
@@ -56,13 +57,15 @@ export function keptMove(person: ViewedPerson, company: TaxCompany, halfYear: Da
 export type ShownHalfYear = {
   halfYear: string; dueWith: string | null; takenWith: string | null; place: string | null; income: number | null; amount: number | null; proposal: number | null; chosen: boolean; open: OpenTax | null; why: string; link: string | null; taken: string | null;
   laterMonths: string[]; notBefore: string | null; canTakeBack: boolean; outdated: number | null; reason: string | null; by: string | null; at: string | null; amounts: { upTo: number | null; amount: number }[];
-  /** Only for the Owner, who alone decides about it: as in isSettled, with what the own runs took. */
+  /** Only for the Owner, who alone decides about it: as in isSettled. */
   settled?: true;
+  /** Only for the Owner: what the own runs took. Left out when that is nothing and it is not settled. */
   ownTook?: string;
 };
-/** Who reads, and what only they can say. */
-export type TaxReader = { isOwner: boolean; nameOf: (id: string) => string; runOf: RunOfMonth };
-export function shownHalfYear(person: ViewedPerson, company: TaxCompany, tax: HalfYearTax, today: Date, { isOwner, nameOf, runOf }: TaxReader): ShownHalfYear {
+/** Who reads, and what only they can say. `ownTook`: asked only for the Owner. */
+export type TaxReader = { isOwner: boolean; nameOf: (id: string) => string; runOf: RunOfMonth; ownTook: (halfYear: Date) => Prisma.Decimal };
+export function shownHalfYear(person: ViewedPerson, company: TaxCompany, tax: HalfYearTax, today: Date, { isOwner, nameOf, runOf, ownTook }: TaxReader): ShownHalfYear {
+  const byOwnRuns = isOwner ? ownTook(tax.halfYear) : null;
   const { halfYear, place, income, amount, proposal, chosen, settled, open, why } = tax;
   // What is kept back would tell others what a run of the Owner's took.
   const taken = isOwner || !isCutByOwner(person, company, tax) ? tax.taken : null;
@@ -76,6 +79,6 @@ export function shownHalfYear(person: ViewedPerson, company: TaxCompany, tax: Ha
     notBefore: choice?.notBefore ? monthText(choice.notBefore) : null, canTakeBack: !!choice && !(stays && stays.getTime() === choice.notBefore?.getTime()),
     outdated: choice && choice.amount !== amount ? choice.amount : null, reason: choice?.reason ?? null, by: choice ? nameOf(choice.enteredById) : null, at: choice?.enteredAt.toISOString() ?? null,
     amounts: (place && versionOn(place.rates, halfYear)?.amounts.map((one, band) => ({ upTo: upTo[band] ?? null, amount: one }))) ?? [],
-    ...(settled && { settled, ownTook: money(takenByOwner(person, halfYear)) }),
+    ...(settled && { settled }), ...(byOwnRuns && (settled || byOwnRuns.gt(0)) && { ownTook: money(byOwnRuns) }),
   };
 }

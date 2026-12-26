@@ -16,7 +16,7 @@ import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
 const OF_THE_WHOLE_RUN = ['netTotal', 'paymentDate', 'paymentReference'];
-/** Why somebody is in PF or not, is not paid with a run, or why their money is held or came back, is for the Owner and HR alone. */
+/** Why somebody is in PF or not, is left out of a run, or why their money is held or came back, is for the Owner and HR alone. */
 const withoutReason = (action: string, changes: HrChange[]) =>
   action === 'PAY_PF_SET' || (PAYMENT_STEPS as readonly string[]).includes(action) || (action.startsWith('PAY_INPUT_') && changes.some(({ field }) => field === 'hold' || field === 'leaveOut'));
 
@@ -29,7 +29,7 @@ const PAY = Object.keys({
   PAY_SET: 1, PAY_ENDED: 1, PAY_TAKEN_OUT: 1, COMPONENT_CHANGED: 1, PAY_HIDDEN: 1, PAY_SHOWN: 1, PAYSLIP_LINE_ADDED: 1, PAYSLIP_LINE_REMOVED: 1,
   PAYSLIP_RELEASED: 1, PAYSLIP_TAKEN_BACK: 1, PAYSLIP_DOWNLOADED: 1, PAYSLIP_EMAILED: 1,
   PAY_SETUP_CHANGED: 1, PAY_PLACE_ADDED: 1, PAY_PLACE_REMOVED: 1, PAY_PLACE_CONFIRMED: 1, PAY_SHOP_PLACE_SET: 1, PAY_PART_ADDED: 1,
-  PAYROLL_STARTED: 1, PAYROLL_START_TAKEN_BACK: 1, PAY_PF_SET: 1, PAY_ESI_SET: 1, PAY_TAX_SET: 1, PAY_INPUT_ADDED: 1, PAY_INPUT_TAKEN_OUT: 1,
+  PAYROLL_STARTED: 1, PAYROLL_START_TAKEN_BACK: 1, PAY_PF_SET: 1, PAY_ESI_SET: 1, PAY_TAX_SET: 1, PAY_TAX_LEFT: 1, PAY_INPUT_ADDED: 1, PAY_INPUT_TAKEN_OUT: 1,
   PAY_CHANGE_ASKED: 1, PAY_CHANGE_REFUSED: 1, PAY_OPENING_SET: 1, PAY_ADVANCE_GIVEN: 1, PAY_ADVANCE_CHANGED: 1, PAY_OWED_PAID_BACK: 1, PAY_OWED_CLOSED: 1, PAY_OWED_TAKEN_BACK: 1,
   PAYMENT_PAID: 1, PAYMENT_HELD: 1, PAYMENT_RELEASED: 1, PAYMENT_CAME_BACK: 1, PAYMENT_MISTAKE: 1, PAYMENT_FILE_MADE: 1,
 } satisfies Record<PayAction, 1>);

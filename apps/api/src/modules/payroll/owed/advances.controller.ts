@@ -116,7 +116,7 @@ export class AdvancesController {
   @ApiResponse({ status: 200, type: OwedAnswerDto })
   @ApiResponse({ status: 400, description: FIELD })
   @ApiResponse({ status: 404, description: 'Nothing like this in the company, or nothing that this reader is told of.' })
-  @ApiResponse({ status: 409, description: 'NOT_STARTED. OVER_THE_LIMIT: another advance was given since this one was closed, and both together are too much.' })
+  @ApiResponse({ status: 409, description: 'NOT_STARTED. OVER_THE_LIMIT: another advance was given or opened again since this one was closed, and both together are too much.' })
   takeBack(
     @CurrentUser() user: RequestUser, @Id() id: string, @Param('paymentId', new ParseUUIDPipe()) paymentId: string, @Body(new NamedFields(TakeBackPaymentDto)) { reason }: Checked<TakeBackPaymentDto>,
   ): Promise<OwedDto> {

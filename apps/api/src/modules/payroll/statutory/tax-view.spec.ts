@@ -4,7 +4,7 @@ import { CHENNAI, MADURAI, shopIn, shopsIn } from '../month/month.testing';
 import { formatDay, parseDay } from '../pay-lines';
 import { monthStart } from '../pay-months';
 import { coverSpan } from './covers';
-import { halfYearTax, type TaxCompany, type TaxPlace } from './professional-tax';
+import { halfYearTax, takenByOwner, type TaxCompany, type TaxPlace } from './professional-tax';
 import { decidableHalfYears, openTaxIn, shownHalfYear, type ViewedPerson } from './tax-view';
 
 const D = (amount: number) => new Prisma.Decimal(amount);
@@ -38,13 +38,19 @@ describe("a half-year of which a run of the Owner's took something", () => {
 
   const today = parseDay('2027-02-05');
   const runOf = () => 'own-1';
-  const shownTo = (who: ViewedPerson, halfYear: string, isOwner: boolean) => shownHalfYear(who, of, halfYearTax(who, of, parseDay(halfYear))!, today, { isOwner, nameOf: () => 'Suganya', runOf: isOwner ? runOf : () => null });
+  const shownTo = (who: ViewedPerson, halfYear: string, isOwner: boolean) => shownHalfYear(who, of, halfYearTax(who, of, parseDay(halfYear))!, today, { isOwner, nameOf: () => 'Suganya', runOf: isOwner ? runOf : () => null, ownTook: (day) => takenByOwner(who, day) });
 
   it('says what the rule gives and what was taken, and with which pay a rest comes once the Owner has chosen it', () => {
     const who = person({ totals, finishedTax: [month('2027-01', 690, true)] });
     expect(shownTo(who, '2026-10-01', true)).toMatchObject({ settled: true, ownTook: '690.00', amount: 1_250, taken: '690.00', chosen: false, open: null, takenWith: null, canTakeBack: false });
     const choice = { id: 'c', companyId: 'co', employeeId: 'asha', halfYear: parseDay('2026-10-01'), amount: 1_250, proposed: null, notBefore: null, reason: 'As told', enteredById: 'u', enteredAt: today, byOwner: true };
     expect(shownTo({ ...who, choices: [choice] }, '2026-10-01', true)).toMatchObject({ amount: 1_250, taken: '690.00', chosen: true, takenWith: '2027-02', canTakeBack: true, by: 'Suganya' });
+  });
+
+  it('what an own run took is there for the Owner while the pay is hidden too, and for nobody else', () => {
+    const hidden = person({ totals, withOwner: true, finishedTax: [month('2027-01', 690)] });
+    const shownFor = (isOwner: boolean) => shownHalfYear(hidden, of, halfYearTax(hidden, of, parseDay('2026-10-01'))!, today, { isOwner, nameOf: () => '', runOf, ownTook: () => D(690) });
+    expect([shownFor(true).ownTook, shownFor(true).settled, shownFor(false).ownTook]).toEqual(['690.00', undefined, undefined]);
   });
 
   it('nor does anybody else see a choice of the Owner, or is asked', () => {
@@ -66,7 +72,7 @@ describe("a half-year of which a run of the Owner's took something", () => {
     // 1,400 for April to September and 1,100 of the 1,250 for October to March.
     const who = person({ totals: { ...totals, firstMonth: monthStart('2027-04') }, finishedTax: [month('2027-08', 1_400, true), month('2028-01', 1_100)] });
     const here = company('2027-04', MADURAI);
-    const taken = [true, false].map((isOwner) => shownHalfYear(who, here, halfYearTax(who, here, parseDay('2027-10-01'))!, parseDay('2028-02-05'), { isOwner, nameOf: () => '', runOf }).taken);
+    const taken = [true, false].map((isOwner) => shownHalfYear(who, here, halfYearTax(who, here, parseDay('2027-10-01'))!, parseDay('2028-02-05'), { isOwner, nameOf: () => '', runOf, ownTook: (day) => takenByOwner(who, day) }).taken);
     expect(taken).toEqual(['1100.00', null]);
   });
 });

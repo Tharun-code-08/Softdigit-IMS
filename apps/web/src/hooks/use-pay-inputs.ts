@@ -18,16 +18,16 @@ export type HoldKind = 'HOLD';
 export type PayInput = {
   id: string;
   /** LEAVE_OUT: the person is not in the monthly run. It has neither an amount nor a number. */
-  kind: NumberKind | MoneyKind | HoldKind | 'LEAVE_OUT';
+  kind: NumberKind | MoneyKind | 'LEAVE_OUT' | HoldKind;
   component: { id: string; name: string } | null;
-  /** One of the two, by the kind; with PF of an earlier month and a hold none. */
+  /** One of the two, by the kind; with PF of an earlier month, a hold and leaving out none. */
   amount: string | null;
   number: string | null;
   /** Only with PF of an earlier month. The reference: only when the employee pays. */
   missedMonth?: string | null;
   paidBy?: PfMissedPayer | null;
   consentReference?: string | null;
-  /** Null: this person is not told why somebody is left out, or why a salary is held. */
+  /** Null: why somebody is left out, or why a salary is held, is only for the Owner and HR. */
   reason: string | null;
   by: string;
   at: string;

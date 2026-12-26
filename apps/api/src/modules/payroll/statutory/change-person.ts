@@ -16,9 +16,9 @@ import { refused } from '../../hr-setup/refusals';
 import { formatDay, parseDay } from '../pay-lines';
 import { checkedPayMonth, monthsLater, monthStart, monthText } from '../pay-months';
 import { seesOwnersRuns } from '../run/whose-month';
-import { loadCoverFacts, monthAsked, openFor, type PayCompany, type PayPerson, taxCompanyOf, taxPersonOf } from './cover-facts';
+import { loadCoverFacts, monthAsked, openFor, ownRunsTook, type PayCompany, type PayPerson, taxCompanyOf, taxPersonOf } from './cover-facts';
 import { checkedEsi, checkedPf, coverSpan, esiIn, openCovers, pfIn, type SentEsi, type SentPf } from './covers';
-import { checkedTaxChoice, halfYearTax, isSettled, moveThatStays, takenByOwner, takenFor, type TaxChoice } from './professional-tax';
+import { checkedTaxChoice, halfYearTax, isSettled, moveThatStays, takenFor, type TaxChoice } from './professional-tax';
 import { loadTaxFacts } from './tax-facts';
 import { decidableHalfYears, keptMove, type ViewedPerson } from './tax-view';
 
@@ -111,7 +111,11 @@ export async function decideEsi(tx: Tx, user: RequestUser, now: PersonNow, { mon
 /** The professional tax of the person, as a page sees it that asks for a month, or for none. */
 async function taxNow(tx: Tx, user: RequestUser, { person, company, today }: PersonNow, month: Date) {
   const taxes = await loadTaxFacts(tx, requireCompanyId(user), monthsLater(today, -1), { employeeIds: [person.id] });
-  return { person: taxPersonOf(person, taxes), company: taxCompanyOf(company, taxes, month) };
+  const taxed = { person: taxPersonOf(person, taxes), company: taxCompanyOf(company, taxes, month) };
+  // A rest is one of the amounts of the place less what was taken, and everybody who reads pay knows these amounts. While the pay is
+  // hidden as well: it can be shown again before an own run takes the rest.
+  const isRest = (halfYear: Date, amount: number | null) => ownRunsTook(person, taxes, halfYear).gt(0) && !!takenFor(taxed.person, taxed.company, halfYear)?.lt(amount ?? 0);
+  return { ...taxed, isRest };
 }
 
 /** Of a half-year that is in the hands of the Owner. Before anything else is said of it. */
@@ -122,7 +126,7 @@ function assertMayChoose(user: RequestUser, person: ViewedPerson, halfYear: Date
 /** Stores what was decided about professional tax for a half-year, or takes it away. Null: nothing is different. `month`: the first one, while there is no start. */
 export async function decideTax(tx: Tx, user: RequestUser, now: PersonNow, { halfYear: sentHalfYear, month, notBefore, reason, amount, confirmsRest }: { halfYear: string; month?: string; amount: number | null; notBefore: string | null; reason: string | null; confirmsRest?: boolean }): Promise<Line | null> {
   const from = monthAsked(openFor(user, now.person), month, now.today);
-  const { person, company } = await taxNow(tx, user, now, from);
+  const { person, company, isRest } = await taxNow(tx, user, now, from);
   const halfYear = parseDay(sentHalfYear);
   assertMayChoose(user, person, halfYear);
   const isKnown = person.isFree || decidableHalfYears(person, company, coverSpan(from, now.today), now.today, seesOwnersRuns(user)).some((one) => one.halfYear.getTime() === halfYear.getTime());
@@ -132,9 +136,7 @@ export async function decideTax(tx: Tx, user: RequestUser, now: PersonNow, { hal
   const before = stays && person.choices.find((one) => one.halfYear.getTime() === halfYear.getTime());
   const why = reason ?? (before ? before.reason : null);
   const chosen = checkedTaxChoice(person, company, halfYear, { amount: amount ?? (before ? before.amount : null), reason: why, notBefore: notBefore === null ? stays : monthStart(notBefore) }, now.today);
-  // A rest is one of the amounts of the place less what was taken, and everybody who reads pay knows these amounts.
-  const isRest = takenByOwner(person, halfYear).gt(0) && !!takenFor(person, company, halfYear)?.lt(chosen?.amount ?? 0);
-  if (isRest && !confirmsRest) throw refused('confirmsRest', 'HR and the Accountant can work out from the rest what your own run took. Confirm that you have read this.');
+  if (!confirmsRest && isRest(halfYear, chosen?.amount ?? null)) throw refused('confirmsRest', 'HR and the Accountant can work out from the rest what your own run took. Confirm that you have read this.');
   return storeTax(tx, user, person, halfYear, chosen, why);
 }
 
@@ -160,10 +162,12 @@ async function storeTax(tx: Tx, user: RequestUser, person: ViewedPerson & Pick<P
 /** The amount has to be the one that was shown, and still the one that waits for a yes. */
 async function acceptTax(tx: Tx, user: RequestUser, now: PersonNow, { halfYear: shown, amount, month }: NonNullable<Accepted['tax']>): Promise<Line | null> {
   const halfYear = parseDay(shown);
-  const { person, company } = await taxNow(tx, user, now, monthAsked(openFor(user, now.person), month, now.today));
+  const { person, company, isRest } = await taxNow(tx, user, now, monthAsked(openFor(user, now.person), month, now.today));
   assertMayChoose(user, person, halfYear);
   const tax = halfYearTax(person, company, halfYear);
   if (tax?.open !== 'CONFIRM' || tax.proposal !== amount) throw new ConflictException('The amount is another one now. Look again.');
+  // Only the Owner gets this far with one.
+  if (isRest(halfYear, amount)) throw new ConflictException('Your own run took a part of it. Choose the amount on the tab Salary.');
   const { notBefore, reason } = keptMove(person, company, halfYear, now.today) ?? { notBefore: null, reason: null };
   return storeTax(tx, user, person, halfYear, checkedTaxChoice(person, company, halfYear, { amount, notBefore, reason }, now.today), reason);
 }

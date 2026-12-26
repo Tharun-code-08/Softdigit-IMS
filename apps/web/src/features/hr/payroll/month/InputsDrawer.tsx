@@ -236,8 +236,8 @@ function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = fals
         {banner}
         <TypedList inputs={listed} mayType={mayType} mayTakeOut={mayTypeMoney} onTakeOut={setAsking} />
         {mayTypeMoney && isHere && <Button look="secondary" icon="plus" className="self-start" onClick={() => setAsking('ADD')}>Add an earning or a deduction</Button>}
+        {mayTypeMoney && isHere && !person.inputs.some(({ kind }) => kind === 'HOLD') && <Button look="secondary" className="self-start" onClick={() => setAsking('HOLD')}>Hold the salary</Button>}
         {mayLeaveOut && isHere && !leftOut && <Button look="secondary" className="self-start" onClick={() => setAsking('LEAVE_OUT')}>Leave out of this run</Button>}
-        {mayTypeMoney && isHere && !leftOut && !person.inputs.some(({ kind }) => kind === 'HOLD') && <Button look="secondary" className="self-start" onClick={() => setAsking('HOLD')}>Hold the salary</Button>}
       </Drawer>
       {/* Beside the drawer and not in it: a form inside another one would send both. */}
       {asking === 'ADD' && <AmountDialog employee={employee} month={month} missedPf={person.missedPf} onClose={() => setAsking(null)} />}

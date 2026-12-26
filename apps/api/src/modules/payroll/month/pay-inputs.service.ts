@@ -94,7 +94,7 @@ export class PayInputsService {
       this.prisma.hrPayInput.findMany({ where: { companyId, month: start, runId: null, takenOutAt: null }, include: WITH_PART, orderBy: [{ enteredAt: 'asc' }, { id: 'asc' }] }),
       this.prisma.hrPayInput.findMany({ where: { companyId, month: start, runId: null, takenOutAt: { not: null }, kind: { in: [...NUMBER_KINDS] } }, select: { employeeId: true, kind: true, takenOutAt: true } }),
     ]);
-    const [rowsOf, nameOf, seesWhy] = [groupBy(rows, ({ employeeId }) => employeeId), await this.namesOf(rows), isOwnerOrHr(user)];
+    const [rowsOf, nameOf] = [groupBy(rows, ({ employeeId }) => employeeId), await this.namesOf(rows)];
     const people = loaded.people.filter((person) => (run || isOwners(person.whose) === ownerOnly) && !isPayHiddenFrom(user, person)).sort(byName);
     const forRun = run && (await this.forRun(user, run, new Set(people.map(({ id }) => id))));
     const leaverOf = await loadLeavers(this.prisma, companyId, people, await companyToday(this.prisma, companyId));
@@ -106,7 +106,7 @@ export class PayInputsService {
         const works = worksOf(person, loaded.parts, month, slip && employedThen(slip));
         const counts = new Set(person.inputs.map((input) => input.id));
         const counting = (rowsOf.get(id) ?? []).filter((row) => counts.has(row.id));
-        const inputs = counting.map((row) => shown(row, nameOf(row.enteredById), seesWhy));
+        const inputs = counting.map((row) => shown(row, nameOf(row.enteredById), user));
         if (!run && !works && !inputs.length) return [];
         const approvedAt = state === 'APPROVED' ? slip?.run.approvedAt : null;
         const numbersAt = [...counting.filter(({ kind }) => isNumberKind(kind)).map(({ enteredAt }) => enteredAt), ...takenOut.filter(({ employeeId }) => employeeId === id).map(({ takenOutAt }) => takenOutAt!)];
@@ -129,7 +129,7 @@ export class PayInputsService {
     const [rowsOf, nameOf] = [groupBy(rows, ({ employeeId }) => employeeId), await this.namesOf(rows)];
     return {
       months,
-      people: people.filter(({ employeeId }) => seen.has(employeeId)).map((one) => ({ ...one, inputs: (rowsOf.get(one.employeeId) ?? []).map((row) => shown(row, nameOf(row.enteredById), isOwnerOrHr(user))) })),
+      people: people.filter(({ employeeId }) => seen.has(employeeId)).map((one) => ({ ...one, inputs: (rowsOf.get(one.employeeId) ?? []).map((row) => shown(row, nameOf(row.enteredById), user)) })),
     };
   }
 
@@ -178,7 +178,7 @@ export class PayInputsService {
       throw error;
     });
     if (isNew) await this.log(user, 'PAY_INPUT_ADDED', row, ownerOnly);
-    return shown(row, (await this.namesOf([row]))(row.enteredById), isOwnerOrHr(user));
+    return shown(row, (await this.namesOf([row]))(row.enteredById), user);
   }
 
   async takeOut(user: RequestUser, id: string): Promise<{ ok: true }> {
@@ -224,22 +224,21 @@ export class PayInputsService {
   }
 }
 
-/** `seesWhy`: whether the reader may know why somebody is not paid, or why the money is held. */
-const shown = ({ id, runId, kind, component, amount, number, missedMonth, paidBy, consent, reason, enteredAt }: WithPart, by: string, seesWhy: boolean): PayInputDto => ({
+/** Why somebody is not paid is for the Owner and HR alone. */
+const shown = ({ id, runId, kind, component, amount, number, missedMonth, paidBy, consent, reason, enteredAt }: WithPart, by: string, reader: RequestUser): PayInputDto => ({
   id, kind, component: component && { id: component.id, name: component.name }, amount: amount && money(amount), number: number?.toString() ?? null,
-  missedMonth: missedMonth && monthText(missedMonth), paidBy, consentReference: consent, reason: (kind === 'LEAVE_OUT' || kind === 'HOLD') && !seesWhy ? null : reason, by, at: enteredAt.toISOString(), ...(runId && { runId }),
+  missedMonth: missedMonth && monthText(missedMonth), paidBy, consentReference: consent, reason: (kind === 'LEAVE_OUT' || kind === 'HOLD') && !isOwnerOrHr(reader) ? null : reason, by, at: enteredAt.toISOString(), ...(runId && { runId }),
 });
 
 function sentOf({ employeeId, month, runId, kind, componentId, amount, number, missedMonth, paidBy, consentReference, reason }: NewPayInputDto): Sent {
   const none = { componentId: null, amount: null, number: null, missedMonth: null, paidBy: null, consent: null };
   const sent = { ...none, employeeId, month: monthStart(month), runId: runId ?? null, kind, reason };
   if (isNumberKind(kind) || (isLeaveNumber(kind) && !(kind === 'PAY_BEFORE' || kind === 'EARLIER_PAY'))) return { ...sent, number: new Prisma.Decimal(number!) };
-  if (kind === 'HOLD') return sent;
+  if (kind === 'LEAVE_OUT' || kind === 'HOLD') return sent;
   if (kind === 'PF_MISSED') {
     if (paidBy === 'COMPANY' && consentReference) throw refused('consentReference', 'Leave this empty when the company pays.');
     return { ...sent, missedMonth: monthStart(missedMonth!), paidBy: paidBy!, consent: paidBy === 'EMPLOYEE' ? consentReference! : null };
   }
-  if (kind === 'LEAVE_OUT') return sent;
   return { ...sent, amount: new Prisma.Decimal(amount!), componentId: kind === 'EARNING' || kind === 'DEDUCTION' ? componentId! : null };
 }
 

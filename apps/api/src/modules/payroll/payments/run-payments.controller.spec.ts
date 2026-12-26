@@ -47,7 +47,8 @@ describe('the addresses of the payments of a run over HTTP', () => {
   it('hand on what is sent', async () => {
     const user = expect.objectContaining({ companyId: 'c1' });
     for (const body of [PAID, { ...PAID, fileId: null, how: 'UPI', notPaidBy: [FILE] }, { ...PAID, fileId: null, how: 'CASH', reference: null }]) {
-      await post(`runs/${ID}/payments`, body).expect(200);
+      payments.record.mockResolvedValue({ ok: true, released: 2 });
+      expect((await post(`runs/${ID}/payments`, body).expect(200)).body).toEqual({ ok: true, released: 2 });
       expect(payments.record).toHaveBeenLastCalledWith(user, ID, body);
     }
     await post(`payments/${ID}/hold`, { reason: '  Keys  not back ', notPaidBy: [FILE] }).expect(200);
@@ -89,10 +90,10 @@ describe('the addresses of the payments of a run over HTTP', () => {
     const { components } = SwaggerModule.createDocument(app, new DocumentBuilder().build());
     const { schemas } = components as { schemas: Record<string, { properties: Record<string, object> }> };
     const fields = (name: string) => Object.keys(schemas[name].properties).sort();
-    expect(fields('RunPaymentsDto')).toEqual(['files', 'made', 'mayMakeFile', 'mayRecord', 'paid', 'payDue', 'payments', 'seesAccounts', 'total', 'withOwner']);
+    expect(fields('RunPaymentsDto')).toEqual(['files', 'made', 'mayMakeFile', 'mayRecord', 'paid', 'payDue', 'payments', 'payslipsLeft', 'seesAccounts', 'total', 'withOwner']);
     expect(fields('PaymentFileDto')).toEqual(['at', 'by', 'format', 'gone', 'id', 'no', 'own', 'people', 'total']);
     expect(fields('RunPaymentDto')).toEqual([
-      'account', 'accountNow', 'amount', 'employee', 'fileId', 'how', 'id', 'inFiles', 'isHidden', 'isOwn', 'mayChange', 'mayPutInFile', 'other', 'paidOn', 'problem', 'reason', 'reference', 'state', 'undoneOn', 'upi',
+      'account', 'accountNow', 'amount', 'employee', 'fileId', 'givesPayslip', 'how', 'id', 'inFiles', 'isHidden', 'isOwn', 'mayChange', 'mayPutInFile', 'other', 'paidOn', 'problem', 'reason', 'reference', 'state', 'undoneOn', 'upi',
     ]);
   });
 });

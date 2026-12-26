@@ -19,6 +19,7 @@ export type HrAction =
   | OwedAction
   | PaymentAction
   | CoverAction
+  | typeof TAX_LEFT
   | FactsAction
   | JobAction
   | AccountAction
@@ -47,6 +48,7 @@ export type PayInputAction = 'PAY_INPUT_ADDED' | 'PAY_INPUT_TAKEN_OUT';
 
 /** What somebody owes: an advance with its plan, and what came back of a debt outside payroll or was given up. */
 export type OwedAction = 'PAY_ADVANCE_GIVEN' | 'PAY_ADVANCE_CHANGED' | 'PAY_OWED_PAID_BACK' | 'PAY_OWED_CLOSED' | 'PAY_OWED_TAKEN_BACK';
+
 /** What was done about the payment of a person from a run, and a bank file of the run. Never the account, and of a file no total. */
 export const PAYMENT_STEPS = ['PAYMENT_HELD', 'PAYMENT_RELEASED', 'PAYMENT_CAME_BACK', 'PAYMENT_MISTAKE'] as const;
 export type PaymentAction = (typeof PAYMENT_STEPS)[number] | 'PAYMENT_PAID' | 'PAYMENT_FILE_MADE';
@@ -55,6 +57,9 @@ export const OWNERS_FILES: readonly string[] = ['fileOwn', 'notPaidByOwn'];
 
 /** Whether somebody is in PF or in ESI from a month on. The changes begin with that month. */
 export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET' | 'PAY_TAX_SET';
+
+/** Somebody else approved a payroll of this month, and only the Owner decides about the professional tax of a person in it. Nobody else reads the line. */
+export const TAX_LEFT = 'PAY_TAX_LEFT';
 
 /** What PF, ESI and the runs ask about a person. One of the facts is a disability, so only the Owner and HR read these. */
 export type FactsAction = 'PERSON_FACTS_SET';
@@ -166,7 +171,7 @@ export function ownerAlertKinds({ action, changes }: { action: HrAction; changes
   const isBank = (['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED', ...ACCOUNT_ACTIONS, 'BANK_CHANGE_ASKED'] as HrAction[]).includes(action) && has(...BANK_FIELDS);
   const isPay =
     (PAYMENT_STEPS as readonly HrAction[]).includes(action) ||
-    action === 'PAY_SET' || action === 'PAY_ENDED' || action === 'PAY_TAKEN_OUT' || action === 'PAY_CHANGE_ASKED' || action === GIVES_ADVANCE ||
+    action === 'PAY_SET' || action === 'PAY_ENDED' || action === 'PAY_TAKEN_OUT' || action === 'PAY_CHANGE_ASKED' || action === GIVES_ADVANCE || action === TAX_LEFT ||
     // Everybody new has a pay type, also without pay.
     (action === 'EMPLOYEE_ADDED' && has('basicSalary')) ||
     (action === 'EMPLOYEE_CHANGED' && has('basicSalary', 'payType')) ||

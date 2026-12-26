@@ -29,7 +29,11 @@ const finishedTaxes = (db: Pick<Tx, '$queryRaw'>, companyId: string, month: Date
   return db.$queryRaw<TaxRow[]>`
     SELECT p.employee_id AS "employeeId", make_date(p.for_year, p.for_month, 1) AS month, r.owner_only AS "ofOwner", r.status = 'DRAFT' AS "isDraft",
       bool_or(CASE WHEN r.status = 'DRAFT' THEN line.has_pay ELSE p.holds_month IS NOT NULL END) AS holds, COALESCE(r.reviewed_at >= ${reviewedBefore}::timestamptz, false) AS "isLater",
-      COALESCE(sum(line.pt_income), 0) AS "ptIncome", COALESCE(sum(line.taxable), 0) AS "taxablePay", sum(own.tax) AS tax, sum(own.tax_before) AS "taxBefore"
+      COALESCE(sum(line.pt_income), 0) AS "ptIncome", COALESCE(sum(line.taxable), 0) AS "taxablePay", sum(own.tax) AS tax, sum(own.tax_before) AS "taxBefore",
+      EXISTS (
+        SELECT 1 FROM payroll_runs h
+        WHERE h.company_id = ${companyId}::uuid AND h.period_year = p.for_year AND h.period_month = p.for_month AND h.type = 'MONTHLY' AND h.method = 'FULL' AND NOT h.owner_only AND h.status <> 'DRAFT'
+      ) AS "isLastWay"
     FROM payslips p
     JOIN payroll_runs r ON r.id = p.run_id AND r.method = 'FULL' AND (r.status <> 'DRAFT' OR r.owner_only)
     JOIN (
@@ -44,7 +48,7 @@ const finishedTaxes = (db: Pick<Tx, '$queryRaw'>, companyId: string, month: Date
     WHERE p.company_id = ${companyId}::uuid AND make_date(p.for_year, p.for_month, 1) >= ${from}::date
       AND (${runId}::uuid IS NULL OR r.id <> ${runId}::uuid)
       AND (${employeeIds}::uuid[] IS NULL OR p.employee_id = ANY(${employeeIds}::uuid[]))
-    GROUP BY 1, 2, 3, 4, 6`;
+    GROUP BY 1, p.for_year, p.for_month, 3, 4, 6`;
 };
 
 /**
@@ -57,12 +61,12 @@ export function finishedTaxOf(rows: readonly Omit<TaxRow, 'employeeId'>[], isOwn
   return [...groupBy(counted, ({ month, isDraft }) => `${formatDay(month)} ${isDraft}`).values()].flatMap((ofMonth): FinishedTax[] => {
     const holder = ofMonth.find(({ holds }) => holds);
     if (!holder) return [];
-    const { month, isDraft } = holder;
+    const { month, isDraft, isLastWay } = holder;
     const ofOwner = holder.ofOwner && !isOwners;
     const sumOf = (of: 'ptIncome' | 'taxablePay' | 'tax' | 'taxBefore', some = ofMonth) => some.reduce((sum, row) => sum.plus(row[of]), new Prisma.Decimal(0));
     // Beside the pay that HR's run has, what a run of the Owner's settled is told to nobody else.
     const told = isOwners || ofOwner ? ofMonth : ofMonth.filter((row) => !row.ofOwner);
-    return [{ month, ptIncome: sumOf('ptIncome', told), taxablePay: sumOf('taxablePay', told), tax: sumOf('tax'), taxBefore: sumOf('taxBefore'), ofOwner, isDraft }];
+    return [{ month, ptIncome: sumOf('ptIncome', told), taxablePay: sumOf('taxablePay', told), tax: sumOf('tax'), taxBefore: sumOf('taxBefore'), ofOwner, isDraft, isLastWay }];
   });
 }
 

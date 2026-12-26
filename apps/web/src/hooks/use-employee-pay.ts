@@ -69,8 +69,9 @@ export type HalfYearTax = {
   at: string | null;
   /** By the income of half a year. `upTo` null: above the last limit. */
   amounts: { upTo: number | null; amount: number }[];
-  /** Only for the Owner, who alone decides about it: a rest is taken only once the Owner chooses the amount. `ownTook`: what the own runs took. */
+  /** Only for the Owner, who alone decides about it: a rest is taken only once the Owner chooses the amount. */
   settled?: boolean;
+  /** Only for the Owner: what the own runs took, also while the pay is hidden. */
   ownTook?: string;
 };
 export type EmployeeTax = { free: boolean; halfYears: HalfYearTax[] };
@@ -115,9 +116,10 @@ export type CoverPerson = {
   esi: { now: EsiKind | null; until: string | null; open: OpenCover<EsiKind> | null } | null;
   /**
    * The half-year whose professional tax somebody has to decide about. `amount`: what can be accepted; null: nothing. `notBefore`: a
-   * later month that stays then. `link`: where it is put right; null: on the tab Salary. An older server leaves it out.
+   * later month that stays then. `link`: where it is put right; null: on the tab Salary. `asksOwner`:
+   * only the Owner chooses it, and somebody else reads this. An older server leaves it out.
    */
-  tax?: { halfYear: string; open: OpenTax; amount: number | null; notBefore: string | null; why: string; link: string | null } | null;
+  tax?: { halfYear: string; open: OpenTax; amount: number | null; notBefore: string | null; why: string; link: string | null; asksOwner?: boolean } | null;
 };
 /** `open`: how many people wait for a decision; 0 also for whoever is not told about them. `tellsEsi`: as on the page of a person. */
 export type Covers = { month: string; people: CoverPerson[]; open: number; tellsEsi: boolean };

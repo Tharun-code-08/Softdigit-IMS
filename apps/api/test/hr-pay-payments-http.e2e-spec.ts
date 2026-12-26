@@ -4,6 +4,7 @@ import { RoleName } from '@prisma/client';
 import request = require('supertest');
 import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import { AuthService } from '../src/modules/auth/auth.service';
+import { PayslipFilesQueue } from '../src/modules/payroll/payslips/payslip-files.jobs';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { todayDateString, unwrap } from './helpers/e2e-http';
@@ -96,7 +97,7 @@ describe('The payments of a run of the new payroll over HTTP (e2e)', () => {
     const { payments, ...rest } = unwrap<Json>(res.body);
     expect(rest).toMatchObject({ made: true, withOwner: false, paid: 'NONE', total: '38000.00', mayRecord: true, mayMakeFile: true, seesAccounts: true, files: [] });
     expect(Object.keys(payments[0]).sort()).toEqual([
-      'account', 'accountNow', 'amount', 'employee', 'fileId', 'how', 'id', 'inFiles', 'isHidden', 'isOwn', 'mayChange', 'mayPutInFile', 'other', 'paidOn', 'problem', 'reason', 'reference', 'state', 'undoneOn', 'upi',
+      'account', 'accountNow', 'amount', 'employee', 'fileId', 'givesPayslip', 'how', 'id', 'inFiles', 'isHidden', 'isOwn', 'mayChange', 'mayPutInFile', 'other', 'paidOn', 'problem', 'reason', 'reference', 'state', 'undoneOn', 'upi',
     ]);
     const [asha, bala] = payments;
 
@@ -111,7 +112,10 @@ describe('The payments of a run of the new payroll over HTTP (e2e)', () => {
       expect(await call(owner.token, 'post', path, 403, body)).toMatchObject({ code: 'HR_CODE_REQUIRED' });
     }
     await code(new Date());
-    expect(await call(owner.token, 'post', `/payroll/runs/${run}/payments`, 200, both)).toEqual({ ok: true });
+    // The PDFs are not made here.
+    const begin = jest.spyOn(app.get(PayslipFilesQueue, { strict: false }), 'begin').mockResolvedValue(undefined);
+    expect(await call(owner.token, 'post', `/payroll/runs/${run}/payments`, 200, both)).toEqual({ ok: true, released: 2 });
+    expect(begin).toHaveBeenCalledTimes(1);
     expect(await call(accountant, 'get', `/payroll/runs/${run}`, 200)).toMatchObject({ status: 'PAID', paid: 'ALL' });
     await call(owner.token, 'post', `${steps}/undo`, 200, { as: 'CAME_BACK', date: todayDateString(), reason: 'Not given' });
     expect((await list()).payments.map(({ employee, state }: Json) => [employee.name, state])).toEqual([['Asha', 'CAME_BACK'], ['Asha', 'OPEN'], ['Bala', 'PAID']]);

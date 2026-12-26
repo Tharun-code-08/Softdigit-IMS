@@ -12,11 +12,13 @@ import type { Named } from '../../hr-setup-list/setup-facts';
 import type { Note } from '../month/month-notes';
 import type { MonthNow, RunNow } from '../month/month-now';
 import type { LoadedPerson } from '../month/month.loader';
-import { employedIn } from '../month/person-month';
+import { employedIn, runPage } from '../month/person-month';
+import { pageMonth } from '../month/person-run';
 import { monthOf, payMonth } from '../month-pay';
 import { dayAfter, dayBefore, formatDay } from '../pay-lines';
-import { holdOf } from '../payments/payment-lines';
 import { monthText } from '../pay-months';
+import { holdOf } from '../payments/payment-lines';
+import { loadHolds } from '../payments/payment-store';
 import { RUN_OF_A_MONTH } from '../run-method';
 import { groupBy } from '../run-staff';
 import { runsFrom } from '../setup/setup.loader';
@@ -61,13 +63,13 @@ export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyI
   // Whoever has nothing but arrears in a monthly run is looked at in the run that has the month.
   const inRun = [...groupBy(now.included, ({ person }) => person.id).values()].filter((slips) => !isMonthly || slips.some(({ holdsMonth }) => holdsMonth));
   const inMonth = [
-    ...inRun.map((slips) => ({ person: slips[0].person, notes: [...slips.flatMap(({ notes }) => notes), ...(pointsOf.get(slips[0].person.id) ?? [])], problem: null })),
-    ...now.left.map(({ person, problem }) => ({ person, notes: [], problem })),
+    ...inRun.map((slips) => ({ person: slips[0].person, notes: [...slips.flatMap(({ notes }) => notes), ...(pointsOf.get(slips[0].person.id) ?? [])], problem: null, holdsMonths: slips.flatMap((slip) => (slip.holdsMonth ? [slip.month] : [])) })),
+    ...now.left.map(({ person, problem }) => ({ person, notes: [], problem, holdsMonths: [] })),
   ].filter(isShown);
   const leftOut = now.points.filter((one) => one.isLeftOut && isShown(one)).map(({ person, notes }) => ({ person: named(person), notes }));
   const ids = inMonth.map(({ person }) => person.id);
   const seesAll = seesOwnersRuns(user);
-  const [everybody, held, last, timeZone, covers, heldBefore] = await Promise.all([
+  const [everybody, held, last, timeZone, covers, heldBefore, holds] = await Promise.all([
     db.employee.findMany({
       where: { companyId },
       select: {
@@ -83,6 +85,7 @@ export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyI
     companyTimeZone(db, companyId),
     loadCoverFacts(db, companyId, ids),
     heldMonths(db, companyId, { employeeId: { in: ids }, runId: { not: runId }, ...forMonthOf(monthBefore.start) }),
+    loadHolds(db, companyId, ids),
   ]);
   const visible = everybody.filter((person) => !isPayHiddenFrom(user, person));
   const heldBy = ids.flatMap((id) => held.get(id) ?? []);
@@ -119,11 +122,12 @@ export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyI
     return [...(pf && person.pf.length ? (['PF'] as const) : []), ...(esi && person.esi.length ? (['ESI'] as const) : [])];
   };
 
-  // As the approval finds them: what is typed for this run, and for each month that it has for the person.
-  const holdsOf = (person: LoadedPerson) => [...person.typed.map((input) => ({ ...input, runId: null })), ...(now.typedFor.get(person.id) ?? []).map((input) => ({ ...input, runId }))].filter(({ kind }) => kind === 'HOLD');
-  const monthsOf = new Map([...groupBy(now.included.filter(({ holdsMonth }) => holdsMonth), ({ person }) => person.id)].map(([id, slips]) => [id, slips.map((slip) => slip.month)]));
+  const holdFor = ({ id }: LoadedPerson, months: readonly Date[]): CheckedPerson['hold'] => {
+    const hold = holdOf(holds.get(id) ?? [], { id: runId, type, month: month.start }, months);
+    return hold && { id: hold.id, month: hold.month, link: runPage({ id }, pageMonth(now, { month, ownerOnly }, hold.month), 'Inputs') };
+  };
 
-  const people = inMonth.map(({ person, notes, problem }): CheckedPerson => {
+  const people = inMonth.map(({ person, notes, problem, holdsMonths }): CheckedPerson => {
     const { id, name, joiningDate, exitDate } = person;
     const { homeShops, shopId, dateOfBirth } = recordOf.get(id)!;
     // As loadRoster does it: without lines the shop of the record holds on every day.
@@ -134,7 +138,7 @@ export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyI
     return {
       id, name, joiningDate, exitDate, problem, notes, holidays, lines: slips.get(id) ?? null, isOtherRun: !isMonthly, openCovers: openCoversOf(id), before: beforeOf(person),
       hasAccount: !reader.numbers || accountsOn(accountsOf(id), accountDay).length > 0, newAccounts: newAccountsOf(id), shared: sharedBy.get(id) ?? [],
-      holdId: holdOf(holdsOf(person), { id: runId, type, month: month.start }, monthsOf.get(id) ?? [])?.id ?? null,
+      hold: holdFor(person, holdsMonths),
       neverCheckedIn: !!employed && isNeverIn({ id, dateOfBirth, shop: shopOn(home, employed.last) }, employed.last, month.start),
     };
   });

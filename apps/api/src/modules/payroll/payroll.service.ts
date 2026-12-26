@@ -33,6 +33,7 @@ import type { PayslipLineDto } from './dto/payslip-line.dto';
 import type { ReturnRunDto } from './dto/return-run.dto';
 import type { ReviewRunDto } from './dto/review-run.dto';
 import { calculateRun, countPeople, fullRun, KEEPS_PLACE, raiseOwnersPfAdmin, savePfAdmin } from './month/full-run';
+import { addUp } from './month/finished';
 import { type LoadedPerson, loadRun } from './month/month.loader';
 import { personRun } from './month/person-run';
 import { inputMonth } from './month/typed-inputs';
@@ -42,7 +43,7 @@ import { endComponent, endedChanges, paySetChanges } from './pay-line-writes';
 import { askOwner, endWaiting, onlyOwnerNow, waitsForOwner } from './changes/pay-changes';
 import { pricedLines } from './pay-amounts';
 import type { PaidState } from './payments/payment-lines';
-import { dropPayments, makePayments, paidOfRuns } from './payments/payment-store';
+import { assertNobodyPaid, dropPayments, makePayments, paidOfRuns } from './payments/payment-store';
 import { formatDay, NOT_CORRECTED, parseDay, payLineState, type PayLineSpan } from './pay-lines';
 import { FIRST_PAY_MONTH, methodOf, monthInWords, monthStart, monthText } from './pay-months';
 import { maySendForReview } from './run/approval';
@@ -54,7 +55,7 @@ import { makeOtherRun } from './run/make-run';
 import { aboutOther, deleteOtherDrafts } from './run/other-drafts';
 import { loadRunPeople, shownDay } from './run/other.loader';
 import { isOtherType, leaveChanged, type OtherType, whyNotDelete } from './run/other-runs';
-import { assertOwnersRunTakes } from './run/owners-finished';
+import { assertOwnersRunTakes, leaveToOwner } from './run/owners-finished';
 import { refusalOf } from './run/refusal';
 import { loadDues } from './run/pay-day.loader';
 import { type Asker, assertReady, checkRun, outOfDate } from './run/run-check';
@@ -692,16 +693,20 @@ export class PayrollService {
     assertRunIs(run, 'PAID', 'Salaries can be exported');
     const period = periodLabel(run);
     const { payslips } = run;
+    // Somebody can have several payslips in a run, and is paid once.
+    const people = [...groupBy(payslips.map(({ employee, gross, deductions, net }) => ({ employee, amounts: [gross, deductions, net].map(String) })), ({ employee }) => employee.id).values()];
     const { ownerOnly, type } = await this.prisma.payrollRun.findUniqueOrThrow({ where: { id }, select: { ownerOnly: true, type: true } });
     // The Owner's file of a run of HR also has whoever was hidden since. Everybody else's leaves them out.
     const hasHidden = user.role === RoleName.OWNER && !ownerOnly && !!(await this.prisma.payslip.findFirst({ where: { runId: id, employee: { payHiddenAt: { not: null } } }, select: { id: true } }));
     await this.prisma.$transaction((tx) =>
-      recordHrChange(tx, user, { action: 'RUN_EXPORTED', runId: id, ownerOnly, changes: [{ field: 'period', to: period }, { field: 'employeeCount', to: String(payslips.length) }] }),
+      recordHrChange(tx, user, { action: 'RUN_EXPORTED', runId: id, ownerOnly, changes: [{ field: 'period', to: period }, { field: 'employeeCount', to: String(people.length) }] }),
     );
     // The audit log is read by others too, and for them there is no such run.
     if (!ownerOnly) await this.auditStrict(user, { action: AuditAction.EXPORT_REPORT, entityType: 'PAYROLL_RUN', entityId: id, newValues: { period, payslips: payslips.length } });
-    const amount = (value: Prisma.Decimal | string) => Number(new Prisma.Decimal(value).toFixed(2));
-    const rows = payslips.map(({ employee, gross, deductions, net }) => [employee.employeeCode, employee.name, amount(gross), amount(deductions), amount(net)]);
+    const rows = people.map((slips) => {
+      const [{ employee }] = slips;
+      return [employee.employeeCode, employee.name, ...[0, 1, 2].map((at) => Number(addUp(slips.map(({ amounts }) => amounts[at])).toFixed(2)))];
+    });
     // The exports of a month lie in one folder, and not each of them is for others.
     const mark = ownerOnly || hasHidden ? [['This file holds pay that only the Owner sees. Do not pass it on.']] : [];
     const kind = type === 'MONTHLY' ? '' : `-${type.toLowerCase()}-${id.slice(0, 4)}`;
@@ -1074,6 +1079,7 @@ export class PayrollService {
         await lockCharge(tx, companyId);
         await savePfAdmin(tx, run);
       }
+      if (isFull && !seesOwnersRuns(user)) await leaveToOwner(tx, user, run);
       await this.moveRun(tx, companyId, runId, 'REVIEW', { status: 'APPROVED', approvedById: user.id, approvedAt: new Date() });
       if (isFull) await makePayments(tx, user, run);
       if (isFull && !run.ownerOnly) await raiseOwnersPfAdmin(tx, run);
@@ -1115,6 +1121,8 @@ export class PayrollService {
       if (run.status === 'APPROVED' && (isFull ? user.role !== RoleName.OWNER : !rules.mayDoOwnerSteps)) throw hrRefusal('OWNER_ONLY', 'Only the Owner can send back a run that is approved.');
       let notPaidBy: HrChange[] = [];
       if (isFull) {
+        // Before what somebody could put right, which would not help then.
+        if (run.status === 'APPROVED') await assertNobodyPaid(tx, runId);
         if (!run.ownerOnly && run.type === 'MONTHLY') await assertOwnersRunTakes(tx, run);
         await assertNothingStandsOnIt(tx, user, run);
         if (run.status === 'APPROVED') notPaidBy = await dropPayments(tx, user, run, dto.notPaidBy ?? []);

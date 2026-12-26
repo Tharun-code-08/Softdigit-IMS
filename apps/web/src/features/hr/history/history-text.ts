@@ -64,6 +64,7 @@ const ACTIONS: Record<string, string> = {
   PAY_PF_SET: 'PF decided',
   PAY_ESI_SET: 'ESI decided',
   PAY_TAX_SET: 'Professional tax decided',
+  PAY_TAX_LEFT: 'Professional tax left to the Owner',
   PAY_ADVANCE_GIVEN: 'Advance given',
   PAY_ADVANCE_CHANGED: 'Plan of an advance changed',
   PAY_OWED_PAID_BACK: 'Paid back outside payroll',

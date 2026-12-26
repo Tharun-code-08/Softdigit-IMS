@@ -9,6 +9,7 @@ import { addUp, leftOverOf } from '../month/finished';
 import { type MonthNow, monthOfRun, type RunNow, type RunOf } from '../month/month-now';
 import { monthOf } from '../month-pay';
 import { monthInWords, monthText } from '../pay-months';
+import { hasMoneyMoved } from '../payments/payment-store';
 import { groupBy } from '../run-staff';
 import { later, rupees } from '../statutory/covers';
 import { forMonthOf } from './held';
@@ -132,7 +133,7 @@ export async function assertNothingStandsOnIt(tx: Tx, user: RequestUser, run: Ru
     const { id, ownerOnly, type } = other;
     const month = monthOfRun(other).start;
     throw new ConflictException({
-      message: `${type === 'MONTHLY' ? `${ownerOnly ? 'Your own run' : 'The run'} for ${monthInWords(month)}` : `${ownerOnly ? 'Your own' : 'The'} ${runInWords({ type, month })}`} already stands on this one: it takes what was left over here, or PF that was missed. Send that run back first.`,
+      message: `${type === 'MONTHLY' ? `${ownerOnly ? 'Your own run' : 'The run'} for ${monthInWords(month)}` : `${ownerOnly ? 'Your own' : 'The'} ${runInWords({ type, month })}`} already stands on this one: it takes what was left over here, or PF that was missed. ${(await hasMoneyMoved(tx, id)) ? 'Somebody was paid from that run, so neither of the two can go back.' : 'Send that run back first.'}`,
       code: 'LATER_RUN_USES_IT', details: { run: { id, month: monthText(month), ownerOnly, type } },
     });
   }

@@ -527,6 +527,19 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
       expect(await step(hr)).toEqual(ONLY_THE_OWNER);
       expect(await step(of.owner)).toMatchObject({ status: 409, message: own });
     }
+    // A run that is paid never goes back, so nobody is told to send it back.
+    const paidBy = (run: string) => ({ code: 'MONTH_PAID', text: `Days of December 2026 are paid by ${run} for January 2027, so December 2026 stays closed.` });
+    await prisma.payrollRun.update({ where: { id: january }, data: { status: 'PAID' } });
+    expect([(await seenBy(hr)).whyNotReopen, (await seenBy(of.owner)).whyNotReopen]).toEqual([null, paidBy('your own run')]);
+    for (const step of [reopen, reopenBala]) {
+      expect(await step(hr)).toEqual(ONLY_THE_OWNER);
+      expect(await step(of.owner)).toMatchObject({ status: 409, code: 'MONTH_PAID', message: paidBy('your own run').text });
+    }
+    await prisma.payrollRun.update({ where: { id: january }, data: { ownerOnly: false } });
+    for (const user of [hr, of.owner]) {
+      expect(await seenBy(user)).toMatchObject({ run: 'DRAFT', status: 'LOCKED', whyNotReopen: paidBy('the payroll') });
+      for (const step of [reopen, reopenBala]) expect(await step(user)).toMatchObject({ status: 409, code: 'MONTH_PAID', message: paidBy('the payroll').text });
+    }
     await prisma.payrollRun.update({ where: { id: january }, data: { status: 'DRAFT' } });
     expect(await reopen(hr)).toBe('done');
   });

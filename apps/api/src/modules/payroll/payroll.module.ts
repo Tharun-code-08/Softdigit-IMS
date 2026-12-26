@@ -16,6 +16,7 @@ import { RunPaymentsController } from './payments/run-payments.controller';
 import { RunPaymentsService } from './payments/run-payments.service';
 import { PayrollController } from './payroll.controller';
 import { PayrollService } from './payroll.service';
+import { PayslipsModule } from './payslips/payslips.module';
 import { OpeningTotalsController } from './opening/opening-totals.controller';
 import { OpeningTotalsService } from './opening/opening-totals.service';
 import { RunCheckController } from './run/run-check.controller';
@@ -29,7 +30,7 @@ import { TrialController } from './trial/trial.controller';
 import { TrialService } from './trial/trial.service';
 
 @Module({
-  imports: [HrOfficeModule, WorkflowEngineModule],
+  imports: [HrOfficeModule, WorkflowEngineModule, PayslipsModule],
   controllers: [
     PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController, OpeningTotalsController, PayChangesController, PayInputsController,
     RunCheckController, RunPaymentsController, TrialController, AdvancesController,

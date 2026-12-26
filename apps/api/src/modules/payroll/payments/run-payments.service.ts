@@ -20,6 +20,9 @@ import { inWords, refused } from '../../hr-setup/refusals';
 import { byName, type Named } from '../../hr-setup-list/setup-facts';
 import { formatDay, parseDay } from '../pay-lines';
 import { PayrollService, runChanges } from '../payroll.service';
+import { PayslipFilesQueue } from '../payslips/payslip-files.jobs';
+import { releasePayslips, withoutPayslip, withPrinted } from '../payslips/payslip-versions';
+import { seenPayslips } from '../seen-pay';
 import { accountsOn } from '../run/accounts';
 import { lockRun } from '../run/locks';
 import { loadDues } from '../run/pay-day.loader';
@@ -30,7 +33,7 @@ import { fileNameOf, isMade, lastPayment, LIVE, paidState, referenceOf, sumOf } 
 import { assertNotInFile, fileChanges, type NamedLine, runOfPayments, tellOfPayments, WITH_PERSON } from './payment-store';
 import { goneFrom, isTheirs, isWithOwner, readerOf, shownPayment } from './payment-view';
 import {
-  accountChanged, accountMissing, fileNotReady, filesChanged, ownInFile, ownPayment, paymentNotFound, paymentsChanged, runMoved, runNotFull, totalChanged, withTheOwner,
+  accountChanged, accountMissing, fileNotReady, filesChanged, ownInFile, ownPayment, paymentNotFound, paymentsChanged, runMoved, runNotFound, runNotFull, totalChanged, withTheOwner,
 } from './refusals';
 import type { HoldPaymentDto, MakePaymentFileDto, RecordPaymentsDto, ReleasePaymentDto, RunPaymentsDto, UndoPaymentDto } from './run-payments.dto';
 
@@ -59,6 +62,7 @@ export class RunPaymentsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly payroll: PayrollService,
+    private readonly payslipFiles: PayslipFilesQueue,
   ) {}
 
   /** Everything in the answer is of one moment, or a payment could seem to stand in no file. */
@@ -74,6 +78,11 @@ export class RunPaymentsService {
       // By the payslip and not by the payment, because somebody can have one that pays nothing.
       const withOwner = hidden.length > 0 && (await tx.payslip.findFirst({ where: { runId, employeeId: { in: hidden } }, select: { id: true } })) !== null;
 
+      const made = isMade(run, all);
+      const waiting = made && (run.status === 'APPROVED' || run.status === 'PAID') ? await withoutPayslip(tx, user, run) : [];
+      const canGet = new Set(await withPrinted(tx, run, waiting.map(({ id }) => id)));
+      const unpaid = new Set(all.filter(({ state }) => state === 'OPEN' || state === 'HELD').map(({ employeeId }) => employeeId));
+
       const [dueOf, timeZone, accounts, makers] = await Promise.all([
         loadDues(tx, companyId, [run]), companyTimeZone(tx, companyId),
         reader.seesAccounts ? loadLinesOf(tx, companyId, shown.map(({ employeeId }) => employeeId)) : new Map<string, AccountLine[]>(),
@@ -88,10 +97,11 @@ export class RunPaymentsService {
         cameBackFrom: all.filter(({ employeeId, state }) => employeeId === line.employeeId && state === 'CAME_BACK').at(-1)?.bankAccountId ?? null,
       });
       return {
-        made: isMade(run, all), withOwner, payDue: due && formatDay(due), paid: paidState(run, all, shown), total: withOwner ? null : money(sumOf(all.filter(({ state }) => LIVE.includes(state)))),
+        made, withOwner, payDue: due && formatDay(due), paid: paidState(run, all, shown), total: withOwner ? null : money(sumOf(all.filter(({ state }) => LIVE.includes(state)))),
         mayRecord: reader.mayRecord, mayMakeFile: reader.mayMakeFile, seesAccounts: reader.seesAccounts,
         // The sorting keeps the order of those of one person.
-        payments: [...shown].sort((a, b) => byName(a.employee, b.employee)).map((line) => shownPayment(line, reader, files, accountsAbout(line))),
+        payments: [...shown].sort((a, b) => byName(a.employee, b.employee)).map((line) => ({ ...shownPayment(line, reader, files, accountsAbout(line)), givesPayslip: line.state === 'OPEN' && canGet.has(line.employeeId) })),
+        payslipsLeft: waiting.filter(({ id }) => !unpaid.has(id)).sort(byName),
         files: files.map((file) => {
           const { id, no, ownerOnly, format, employeeIds, total, madeById, madeAt } = file;
           const seen = employeeIds.filter((employeeId) => !hidden.includes(employeeId));
@@ -107,8 +117,8 @@ export class RunPaymentsService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 });
   }
 
-  /** Says how these people were paid. The run is paid once nobody is left. */
-  async record(user: RequestUser, runId: string, { ids, how, date, reference: typed, fileId: sentFile, notPaidBy, expectedTotal }: RecordPaymentsDto): Promise<Done> {
+  /** Says how these people were paid, and gives out their payslips that are not given out yet: `released` says how many. The run is paid once nobody is left. */
+  async record(user: RequestUser, runId: string, { ids, how, date, reference: typed, fileId: sentFile, notPaidBy, expectedTotal }: RecordPaymentsDto): Promise<Done & { released: number }> {
     assertSignedIn(user);
     const companyId = requireCompanyId(user);
     const [reference, fileId, paidOn] = [typed || null, sentFile?.toLowerCase() ?? null, parseDay(date)];
@@ -118,7 +128,7 @@ export class RunPaymentsService {
     // An older server may have changed only the records of people.
     if (byHand) await bringCompanyAccounts(this.prisma, companyId, new Date());
 
-    const { run, lines } = await runSerializableTxWithRetry(this.prisma, async (tx) => {
+    const { run, lines, released } = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const run = await this.approvedRun(tx, user, runId);
       const lines = await this.openPayments(tx, user, run, ids);
       if (lines.some(({ employee }) => isTheirs(user, employee))) throw ownPayment();
@@ -138,6 +148,8 @@ export class RunPaymentsService {
       if (count !== lines.length) throw paymentsChanged();
 
       // Whatever else follows from the payment of these people belongs here: in the same transaction, before the run is closed.
+      // A payslip is due with the payment at the latest. One that cannot be given out does not keep anybody from being paid.
+      const released = await releasePayslips(tx, user, run, await withPrinted(tx, run, lines.map(({ employeeId }) => employeeId)));
       await tellOfPayments(tx, user, run, 'PAYMENT_PAID', lines.map((line) => ({
         employeeId: line.employeeId, isHidden: isHidden(line),
         changes: [
@@ -146,10 +158,11 @@ export class RunPaymentsService {
         ],
       })));
       await this.finish(tx, user, run, now);
-      return { run, lines };
+      return { run, lines, released };
     });
+    if (released) await this.payslipFiles.begin();
     if (isTold(run, lines)) await this.log(user, runId, { event: 'PAYMENT_PAID', how });
-    return DONE;
+    return { ...DONE, released };
   }
 
   /**
@@ -282,9 +295,11 @@ export class RunPaymentsService {
     return DONE;
   }
 
-  /** The run, once it is one of the new payroll that this person may know of. */
+  /** The run, once it is one of the new payroll that this person may know of. One in which every payslip is hidden from them is not there. */
   private async fullRunOf(tx: Tx, user: RequestUser, runId: string): Promise<PayrollRun> {
     const run = await this.payroll.requireRun(tx, user, runId);
+    const seen = await tx.payslip.findFirst({ where: { AND: [{ runId }, seenPayslips(user)] }, select: { id: true } });
+    if (!seen && (await tx.payslip.findFirst({ where: { runId }, select: { id: true } }))) throw runNotFound();
     if (run.method !== 'FULL') throw runNotFull();
     return run;
   }

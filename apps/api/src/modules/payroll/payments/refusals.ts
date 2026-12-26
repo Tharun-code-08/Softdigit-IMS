@@ -15,6 +15,8 @@ export const WITH_THE_OWNER = 'The Owner has made a bank file with this person, 
 
 const conflict = (code: string, message: string, details?: object) => new ConflictException({ message, code, ...(details && { details }) });
 
+/** As for a run that does not exist. */
+export const runNotFound = () => new NotFoundException('Payroll run not found');
 export const runNotFull = () => conflict('RUN_IS_SIMPLE', 'This run belongs to the payroll of before. It is paid as a whole on its own page.');
 export const runMoved = (message = 'Payments are recorded only while the run is approved. Load the page again.') => conflict('RUN_STATUS_CHANGED', message);
 /** The same for an unknown payment, one of another company, of a run of the Owner's and of somebody whose pay is hidden. */

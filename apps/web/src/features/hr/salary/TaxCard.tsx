@@ -83,6 +83,8 @@ function HalfYear({ of, employeeId, version, mayDecide, month, onOpen }: HalfYea
   const openFor = (what: TaxOpen['for']) => (event: { currentTarget: HTMLElement }) => { focusCard(event.currentTarget); setProblem(''); onOpen({ halfYear, for: what }); };
   // In a town the rule gives the amount, and nobody chooses one. For a rest that is taken by no rule the Owner does.
   const canChoose = (of.settled && of.amounts.length > 0) || open === 'CONFIRM' || open === 'JOINED_LATER' || open === 'NO_INCOME' || chosen || proposal !== null;
+  // For a rest the window has something to read first.
+  const isRest = proposal !== null && Number(of.ownTook ?? 0) > 0 && proposal > Number(of.taken ?? 0);
   const canWait = amount !== null && takenWith !== null && of.laterMonths.length > 0;
   const status = takenText(of);
   return (
@@ -98,8 +100,8 @@ function HalfYear({ of, employeeId, version, mayDecide, month, onOpen }: HalfYea
       {link && <div><TextLink to={link}>{linkText(link)}</TextLink></div>}
       {mayDecide && open !== 'PLACE' && (
         <div className="flex flex-wrap gap-3">
-          {open === 'CONFIRM' && proposal !== null && <Button size="small" busy={set.isPending && 'Saving'} onClick={(event) => { focusCard(event.currentTarget); void save(proposal, 'Professional tax confirmed', isMoved(of)); }}>Confirm {rupees(proposal)}</Button>}
-          {canChoose && <Button look="secondary" size="small" disabled={set.isPending} onClick={openFor('amount')}>{amount === null && proposal === null ? 'Choose the amount' : 'Choose another amount'}</Button>}
+          {open === 'CONFIRM' && proposal !== null && !isRest && <Button size="small" busy={set.isPending && 'Saving'} onClick={(event) => { focusCard(event.currentTarget); void save(proposal, 'Professional tax confirmed', isMoved(of)); }}>Confirm {rupees(proposal)}</Button>}
+          {canChoose && <Button look="secondary" size="small" disabled={set.isPending} onClick={openFor('amount')}>{amount === null && (proposal === null || isRest) ? 'Choose the amount' : 'Choose another amount'}</Button>}
           {canWait && <Button look="secondary" size="small" disabled={set.isPending} onClick={openFor('month')}>Take it later</Button>}
           {canTakeBack && <Button look="tertiary" size="small" disabled={set.isPending} onClick={(event) => { focusCard(event.currentTarget); void save(null, 'The choice is taken back'); }}>Take the choice back</Button>}
         </div>

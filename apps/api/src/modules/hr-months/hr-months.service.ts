@@ -28,7 +28,7 @@ import { BLOCKERS, type Blocker } from './blockers';
 import type { ListOpenDto, LockMonthDto, LockPersonDto, MonthDto, OpenLineDto, OpenLinesDto, ReopenMonthDto } from './hr-months.dto';
 import { sumsOf, type LeaveLeft, type MonthSums } from './locked-day';
 import { copyOf, loadKinds, loadLeaveLeft, loadMonth, settledAs, unsettledBefore, type CopiedDay, type SaidOfDays } from './month-data';
-import { cannot, cannotBecause, daysNotSettled, lastDayToCome, laterRunStands, noLastDay, noOpenDays, notReady, onlyOwnerOpens, ownRunStands, personHasOpenDays, whyNotText, type WhyNot } from './month-refusals';
+import { cannot, cannotBecause, daysNotSettled, lastDayToCome, laterRunPaid, laterRunStands, noLastDay, noOpenDays, notReady, onlyOwnerOpens, ownRunStands, personHasOpenDays, whyNotText, type WhyNot } from './month-refusals';
 
 type Tx = Prisma.TransactionClient;
 const PAGE = 100;
@@ -180,9 +180,9 @@ export class HrMonthsService {
       const open = locks.filter(({ month }) => shownRun(months, month) !== 'PAID');
       // Only a run with a payslip of this person uses these days.
       const using = ((await heldMonths(tx, companyId, { employeeId })).get(employeeId) ?? []).filter((held) => open.some(({ month }) => month.getTime() === held.month.getTime()));
-      const ofHr = using.find(({ ownerOnly }) => !ownerOnly);
+      const ofHr = furthestHeld(using, false);
       if (ofHr) throw cannotBecause(runStands(ofHr));
-      if (using.length) throw months.seesOwn ? cannotBecause(runStands(using[0])) : onlyOwnerOpens();
+      if (using.length) throw months.seesOwn ? cannotBecause(runStands(furthestHeld(using, true)!)) : onlyOwnerOpens();
       // Behind a later month that is closed for everybody nobody could settle these days again.
       const newest = months.locks[months.locks.length - 1];
       if (newest && open.some(({ month }) => month < newest.month)) throw cannot('LATER_MONTH', monthKey(open[0].month));
@@ -330,9 +330,15 @@ const shownRun = ({ runs, ownRuns, seesOwn }: Pick<Months, 'runs' | 'ownRuns' | 
 /** From review on a run stands on the days as they were closed. */
 const isFinished = (run: PayrollRunStatus | null | undefined): boolean => !!run && run !== 'DRAFT';
 
+/** Of the runs of HR, or of the Owner's, one that is paid, because that one can never go back. Otherwise the first. */
+const furthestHeld = (held: readonly HeldBy[], ownerOnly: boolean): HeldBy | undefined => {
+  const theirs = held.filter((one) => one.ownerOnly === ownerOnly);
+  return theirs.find(({ status }) => status === 'PAID') ?? theirs[0];
+};
 /** Which run stands on the days of somebody. One of the Owner's only for the Owner. */
-const runStands = ({ month, runMonth, ownerOnly }: HeldBy): { code: WhyNot; text: string } => {
+const runStands = ({ month, runMonth, ownerOnly, status }: HeldBy): { code: WhyNot; text: string } => {
   const [run, key] = [monthKey(runMonth), monthKey(month)];
+  if (status === 'PAID' && run !== key) return laterRunPaid(run, key, ownerOnly);
   if (ownerOnly) return ownRunStands(run);
   return run === key ? told('RUN_NOT_DRAFT', key) : laterRunStands(run, key);
 };
@@ -346,10 +352,11 @@ function whyStaysClosed(months: Months, month: Date): { code: WhyNot; text: stri
   if (shownRun(months, month) === 'PAID') return told('MONTH_PAID', key);
   if (newest.month.getTime() !== month.getTime()) return told('LATER_MONTH', key);
   if (isFinished(runs.get(key))) return told('RUN_NOT_DRAFT', key);
-  const later = laterRuns.find(({ ownerOnly }) => !ownerOnly);
+  const later = furthestHeld(laterRuns, false);
   if (later) return runStands(later);
   if (seesOwn && isFinished(ownRuns.get(key))) return ownRunStands(key);
-  return seesOwn && laterRuns.length ? runStands(laterRuns[0]) : null;
+  const own = seesOwn && furthestHeld(laterRuns, true);
+  return own ? runStands(own) : null;
 }
 
 function countsOf(lines: readonly { code: Blocker }[]): Partial<Record<Blocker, number>> {

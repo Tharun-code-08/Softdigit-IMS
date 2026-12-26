@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import type { FullRun, ListedRun } from '@/hooks/use-payroll';
+import { toast } from 'sonner';
+import type { FullPayslip, FullRun, ListedRun } from '@/hooks/use-payroll';
 import type { PaymentFile, RunPayment, RunPayments } from '@/hooks/use-run-payments';
 import { useAuthStore } from '@/store/authStore';
 import { changeText, actionText } from '../../history/history-text';
@@ -42,6 +43,11 @@ const approved = (more: Partial<FullRun> = {}): FullRun => ({
   id: 'run-1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'APPROVED', actions: ['return'], payDue: '2027-02-05', paid: 'NONE', calculation: 'c1', reviewedAt: '2027-02-01T05:00:00.000Z',
   grossTotal: '72000.00', deductionsTotal: '32339.00', netTotal: '39661.00', employeeCount: 5, notCalculated: null, payGaps: [], ownerOnlyCount: 0, outOfDate: false, payslips: [], ...more,
 });
+
+/** The payslip of one of these people, not given out yet. */
+const slipOf = ({ employee, amount }: RunPayment): FullPayslip =>
+  ({ id: `p-${employee.id}`, employeeId: employee.id, employee, gross: amount, deductions: '0.00', net: amount, lines: [], release: { released: null, version: 0, file: null, opened: null } });
+const paidOf = (payment: RunPayment): RunPayment => ({ ...payment, state: 'PAID', how: 'CASH', paidOn: '2027-02-04' });
 
 async function open(path = '/hr/payroll/runs/2027-01') {
   render(
@@ -223,6 +229,70 @@ describe('recording a payment', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('No answer came. Look at the list whether the payment is recorded, before you record it again.');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(api.post).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the payslips of the people who are paid', () => {
+  const GIVES = 'Their payslips are given out with it.';
+  const LEFT = /^Payslips that have still to be given out/;
+  async function recordCash(...names: string[]) {
+    await tick(...names);
+    press(`Record payment (${names.length})`);
+    const dialog = await window_();
+    fireEvent.click(dialog.getByRole('radio', { name: 'Cash' }));
+    return dialog;
+  }
+
+  it.each([[2, '2 payslips'], [1, '1 payslip']] as const)('are given out with the payment, and the page says so before and after: %i', async (released, text) => {
+    payments.payments = [{ ...asha, givesPayslip: released === 2 }, { ...bala, givesPayslip: true }];
+    await open();
+    const dialog = await recordCash('Asha Rao', 'Bala Kumar');
+    expect(dialog.getByText(GIVES)).toBeInTheDocument();
+    api.post.mockResolvedValueOnce(ok({ ok: true, released }));
+    click(dialog, 'Record payment');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(`Recorded for 2 people, ${text} given out`, expect.anything()));
+  });
+
+  it.each([['the payment gives none out', { ...asha, givesPayslip: false }], ['the server is an older one', asha]] as [string, RunPayment][])('are not promised when %s', async (_, payment) => {
+    payments.payments = [payment];
+    await open();
+    const dialog = await recordCash('Asha Rao');
+    expect(dialog.queryByText(GIVES)).not.toBeInTheDocument();
+    click(dialog, 'Record payment');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Recorded for 1 person', expect.anything()));
+  });
+
+  it('are named when no payment gives them out any more, with the way to them', async () => {
+    const farah = pay('6', 'Farah', '0.00');
+    Object.assign(payments, { payments: [paidOf(asha), chitra], payslipsLeft: [asha.employee, farah.employee] });
+    run = approved({ paid: 'PART', actions: ['release'], payslips: [asha, chitra, farah].map(slipOf) });
+    await open();
+    expect(await screen.findByText('Payslips that have still to be given out: Asha Rao and Farah')).toBeInTheDocument();
+    press('Open the payslips');
+    expect(await screen.findByText('0 of 3 payslips are released')).toBeInTheDocument();
+  });
+
+  it('are named without a button for whoever cannot give them out', async () => {
+    Object.assign(payments, { payments: [paidOf(asha)], payslipsLeft: [asha.employee] });
+    run = approved({ paid: 'ALL', actions: [] });
+    await open();
+    expect(await screen.findByText(LEFT)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open the payslips' })).not.toBeInTheDocument();
+  });
+
+  it('are not named by a run that is older than the list of payments', async () => {
+    Object.assign(payments, { payments: [paidOf(asha)], payslipsLeft: [] });
+    run = approved({ actions: ['release'], payslips: [slipOf(asha)] });
+    await open();
+    await recorded();
+    expect(screen.queryByText(LEFT)).not.toBeInTheDocument();
+  });
+
+  it('are named for each person, with the employee number where somebody else on the page has the same name', async () => {
+    const [second, third] = [pay('7', 'Asha Rao', '100.00'), pay('8', 'Bala Kumar', '100.00')];
+    Object.assign(payments, { payments: [paidOf(asha), paidOf(second), bala, paidOf(third), paidOf(chitra)], payslipsLeft: [asha, second, third, chitra].map(({ employee }) => employee) });
+    await open();
+    expect(await screen.findByText('Payslips that have still to be given out: Asha Rao (EMP-1), Asha Rao (EMP-7), Bala Kumar (EMP-8) and Chitra')).toBeInTheDocument();
   });
 });
 

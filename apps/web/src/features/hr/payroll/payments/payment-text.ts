@@ -1,5 +1,5 @@
 import type { FullRun } from '@/hooks/use-payroll';
-import type { PaymentFile, PaymentAccount, PaymentHow, PaymentState, RunPayment } from '@/hooks/use-run-payments';
+import type { PaidEmployee, PaymentFile, PaymentAccount, PaymentHow, PaymentState, RunPayment } from '@/hooks/use-run-payments';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import type { StatusName } from '../../ui/status';
 import { inOneLine } from '../../job/job-text';
@@ -37,6 +37,12 @@ export function filesOf(payments: readonly RunPayment[], paidBy: string | null =
 }
 const NAMES = 5;
 export const named = (names: string[]) => (names.length > NAMES ? `${names.slice(0, NAMES).join(', ')} and ${names.length - NAMES} more` : inOneLine(names));
+/** The names of these people, with the employee number behind a name that somebody else of all who are `shown` has too. */
+export function namesApart(people: readonly PaidEmployee[], shown: readonly PaidEmployee[]): string[] {
+  const idsOf = new Map<string, Set<string>>();
+  for (const { id, name } of [...people, ...shown]) idsOf.set(name, (idsOf.get(name) ?? new Set()).add(id));
+  return people.map(({ name, employeeCode }) => (idsOf.get(name)!.size > 1 ? `${name} (${employeeCode})` : name));
+}
 /** What somebody has to say before a person leaves a file. Otherwise the file can still be uploaded, and the person is paid twice. */
 export const notPaidText = (names: string[], file: string) => `The bank did not pay ${named(names)} from ${file}, and will not. The file was never uploaded, or the bank refused this payment.`;
 

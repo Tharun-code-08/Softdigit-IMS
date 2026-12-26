@@ -7,5 +7,5 @@ import { PayrollController } from './payroll.controller';
 import { RunCheckController } from './run/run-check.controller';
 
 it('all steps of a run, what people owe, and hiding pay, count under one name in the usage of the organisation, which others than the Owner read', () => {
-  expect([PayrollController, RunCheckController, PayInputsController, RunPaymentsController, AdvancesController, HiddenPayController].map(oneNameInUsage)).toEqual(Array(6).fill('PayrollController'));
+  expect([PayrollController, RunCheckController, PayInputsController, AdvancesController, RunPaymentsController, HiddenPayController].map(oneNameInUsage)).toEqual(Array(6).fill('PayrollController'));
 });

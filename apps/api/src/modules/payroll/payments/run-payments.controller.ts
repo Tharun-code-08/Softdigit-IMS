@@ -48,12 +48,12 @@ export class RunPaymentsController {
   @RequireHrCode()
   @Post('runs/:id/payments')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Record how people were paid. The run is paid once nobody is left' })
+  @ApiOperation({ summary: 'Record how people were paid, and give out their payslips with it. The run is paid once nobody is left' })
   @ApiBody({ type: RecordPaymentsDto })
-  @ApiResponse({ status: 200, description: OK })
+  @ApiResponse({ status: 200, description: '{ ok: true, released: 2 }. released: how many payslips were given out with it. Those that were given out before stay as they are.' })
   @ApiResponse({ status: 400, description: FIELD })
   @ApiResponse({ status: 409, description: `RUN_IS_SIMPLE. ${MOVED} ${IN_FILE} ${SHOWN} PAY_ACCOUNT_MISSING: somebody has no account or UPI ID here.` })
-  record(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body(new NamedFields(RecordPaymentsDto)) dto: Checked<RecordPaymentsDto>): Promise<{ ok: true }> {
+  record(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body(new NamedFields(RecordPaymentsDto)) dto: Checked<RecordPaymentsDto>): Promise<{ ok: true; released: number }> {
     return this.payments.record(user, id, dto);
   }
 
