@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
-import { type PayrollRun, Prisma, RoleName } from '@prisma/client';
+import { type Payslip, type PayrollRun, Prisma, RoleName } from '@prisma/client';
 import { isPayHiddenFrom } from '../../../common/auth/hidden-pay';
 import { isOwnerOrHr } from '../../../common/auth/hr-office.service';
 import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
 import { loadLawValues } from '../../hr-settings/law-values';
 import { payMonth, type PayMonth } from '../month-pay';
+import { releasesOf } from '../payslips/release-state';
 import type { PayGap } from '../run-staff';
 import { addUpHidden, withoutHidden } from '../run-totals';
 import { pfAdminCharge } from '../statutory/contributions';
@@ -136,7 +137,12 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, isOn: bo
   const visible = payslips.filter(({ employee }) => !isPayHiddenFrom(user, employee));
   const isWhole = visible.length === payslips.length;
   const totals = isWhole ? run : withoutHidden(run, addUpHidden(payslips));
-  const mayCalculate = isOn && run.status === 'DRAFT' && holdsPermission(user.permissions ?? [], 'payroll:manage') && !user.apiKeyId && !user.supportSessionId;
+  const mayManage = holdsPermission(user.permissions ?? [], 'payroll:manage') && !user.apiKeyId && !user.supportSessionId;
+  const mayCalculate = isOn && run.status === 'DRAFT' && mayManage;
+  const isApproved = run.status === 'APPROVED' || run.status === 'PAID';
+  const mayRelease = isOn && isApproved && mayManage;
+  const releases = releasesOf(isApproved ? await db.payslipVersion.findMany({ where: { companyId: run.companyId, runId }, include: { file: { select: { id: true } } } }) : []);
+  const releaseOf = ({ employeeId, forYear, forMonth }: Pick<Payslip, 'employeeId' | 'forYear' | 'forMonth'>) => releases({ employeeId, month: payMonth(forYear, forMonth).start });
   const { hasRules, notesOf, ...points } = run.status === 'DRAFT' ? await openPoints(db, user, { ...run, pfAdmin }, payslips) : NO_POINTS;
   const law = await loadLawValues(db);
   const paidOnTop = companyPart(visible.flatMap(({ statutory }) => statutory), visible.flatMap(({ lines }) => lines));
@@ -148,11 +154,11 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, isOn: bo
     method: 'FULL' as const,
     grossTotal: money(totals.grossTotal), deductionsTotal: money(totals.deductionsTotal), netTotal: money(totals.netTotal), employeeCount: totals.employeeCount,
     // Without a choice of where the days come from a calculation is always refused.
-    actions: mayCalculate && hasRules ? (['generate'] as const) : [],
+    actions: [...(mayCalculate && hasRules ? (['generate'] as const) : []), ...(mayRelease && visible.some((payslip) => !releaseOf(payslip).released) ? (['release'] as const) : [])],
     /** Null: calculated by an older server, or not at all. */
     employer: paidOnTop && { ...paidOnTop, pfAdmin: money(charge), total: money(addUp([paidOnTop.total, charge])) },
-    payslips: visible.map(({ id, employeeId, employee: { payHiddenAt: _payHiddenAt, ...employee }, gross, deductions, net, lines, statutory }) => ({
-      id, employeeId, employee, gross: money(gross), deductions: money(deductions), net: money(net),
+    payslips: visible.map(({ id, employeeId, employee: { payHiddenAt: _payHiddenAt, ...employee }, gross, deductions, net, lines, statutory, forYear, forMonth }) => ({
+      id, employeeId, employee, release: isApproved ? releaseOf({ employeeId, forYear, forMonth }) : undefined, gross: money(gross), deductions: money(deductions), net: money(net),
       employer: companyPart(statutory, lines), wages: countedWages(statutory, lines, law), notes: notesOf.get(employeeId) ?? [],
       lines: lines.sort(inOrder).map(({ amount, detail, input, inputId: _inputId, ...line }) => ({
         ...line, amount: money(amount), isManual: false as const, reason: input?.reason ?? null, detail: detail as LineDetail | null,
