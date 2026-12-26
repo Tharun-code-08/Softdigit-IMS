@@ -48,7 +48,7 @@ export class TeamTodayService {
       counts: { ...counts, onLeave: counts.onLeave ?? 0, notStarted },
       people: rows.map(({ employeeId, name, designation, place, day }) => ({
         employeeId, name, designation, place, late: place === 'IN' && day.lateMinutes > 0,
-        checkIn: day.checkIn, checkOut: day.checkOut, workFrom: day.workFrom, leave: leavePart(day.leave), marks: teamMarks(day.punches),
+        checkIn: day.checkIn, checkOut: day.checkOut, closedAt: day.closedAt, workFrom: day.workFrom, leave: leavePart(day.leave), marks: teamMarks(day.punches),
       })),
     };
   }
@@ -67,7 +67,7 @@ export class TeamTodayService {
 
   /** Whoever leads nobody gets empty lists. Without an employee record, as an Owner can be, there is no phone to look at. */
   private async open(user: RequestUser, headers: Headers): Promise<Caller> {
-    await this.me.find(user, headers);
+    await this.me.forTeam(user, headers);
     const companyId = requireCompanyId(user);
     if (!(await this.flags.isEnabled(companyId, 'hr-attendance'))) throw attendanceOff();
     const [now, timeZone] = [new Date(), await companyTimeZone(this.prisma, companyId)];

@@ -1,6 +1,7 @@
-import type { NotCalculated, PayrollRun, StructureLine } from '@/hooks/use-payroll';
+import type { NotCalculated, PayrollRun, RunType, StructureLine } from '@/hooks/use-payroll';
 import { MONTH_NAMES } from '@/hooks/use-payroll';
 import { getRegionalFormat } from '@/lib/regional-format';
+import { longDate, longDayText } from '../data/dates';
 
 export const STATUS_LABEL: Record<PayrollRun['status'], string> = {
   DRAFT: 'Draft',
@@ -83,7 +84,7 @@ export const rupees = (value: string | number | null | undefined) => {
   return Number(value) < 0 ? `-₹${money(-Number(value))}` : `₹${money(value)}`;
 };
 
-/** Why a run of the new payroll shows a dash in place of its totals. `count`: how many people of the month have their pay with the Owner. */
+/** Why a run of the new payroll shows a dash in place of its totals. `count`: whose payslips in it were hidden since. */
 export const noTotalText = (count = 0) => `No total, because the pay of ${count > 0 ? people(count) : 'somebody'} is with the Owner.`;
 
 /** "40% of Basic pay" */
@@ -91,6 +92,32 @@ export const percentText = (percent: string, of: string | null | undefined) => `
 
 /** The month of a run as its address has it: 2026-12. */
 export const monthOf = (run: Pick<PayrollRun, 'periodYear' | 'periodMonth'>) => `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}`;
+/** What tells the files of a month apart: nothing for the monthly run. */
+export const kindInName = ({ id, type }: { id: string; type?: RunType }) => (!type || type === 'MONTHLY' ? '' : `-${type.toLowerCase()}-${id.slice(0, 4)}`);
 /** A month like "2026-12", as the server names the period of a run. */
 export const periodOf = (month: string) => ({ periodYear: Number(month.slice(0, 4)), periodMonth: Number(month.slice(5, 7)) });
-export const runPath = (run: Pick<PayrollRun, 'periodYear' | 'periodMonth'>) => `/hr/payroll/runs/${monthOf(run)}`;
+/** A month in the address is the monthly run of HR. Every other run has its id there. */
+export const runPath = (run: Pick<PayrollRun, 'periodYear' | 'periodMonth'> & { id?: string; ownerOnly?: boolean; type?: RunType }) =>
+  `/hr/payroll/runs/${(run.ownerOnly || isOtherRun(run)) && run.id ? run.id : monthOf(run)}`;
+
+/** A leaver or an extra run, beside the monthly ones. */
+export const isOtherRun = ({ type }: { type?: RunType }) => type === 'LEAVER' || type === 'EXTRA';
+
+type NamedRun = Pick<PayrollRun, 'periodYear' | 'periodMonth'> & { type?: RunType; ownerOnly?: boolean; people?: { name: string }[] };
+/** "January 2027", "Your own run, January 2027", "Leaver run: Asha Rao", "Extra run, January 2027" */
+export function titleOfRun(run: NamedRun): string {
+  if (run.type === 'LEAVER') return `Leaver run: ${run.people?.[0]?.name ?? periodLabel(run)}`;
+  if (run.type === 'EXTRA') return `${run.ownerOnly ? 'Your own extra run' : 'Extra run'}, ${periodLabel(run)}`;
+  return run.ownerOnly ? `Your own run, ${periodLabel(run)}` : periodLabel(run);
+}
+/** Inside a sentence: "January 2027 run", "leaver run of Asha Rao", "extra run of January 2027" */
+export function runInWords(run: NamedRun): string {
+  if (run.type === 'LEAVER') return `leaver run of ${run.people?.[0]?.name ?? periodLabel(run)}`;
+  return run.type === 'EXTRA' ? `extra run of ${periodLabel(run)}` : `${periodLabel(run)} run`;
+}
+
+export const LEAVE_MAY_BE_OPEN = 'Unused leave, notice pay or gratuity may still be open.';
+export const lastPayText = ({ lastDay, due, payOpen }: { lastDay: string; due: string; payOpen: boolean }) =>
+  `Last working day ${longDate(lastDay)}. ${payOpen ? `Due on ${longDayText(due)}.` : LEAVE_MAY_BE_OPEN}`;
+/** The list of runs with the window "Leaver run" open for this person. */
+export const leaverRunPath = (employeeId: string) => `/hr/payroll?leaver=${encodeURIComponent(employeeId)}`;

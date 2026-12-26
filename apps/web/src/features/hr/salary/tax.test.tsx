@@ -154,6 +154,55 @@ describe('the card of professional tax', () => {
     expect(shown.queryAllByRole('link').map((one) => [one.textContent, one.getAttribute('href')])).toEqual(link ? [[link, to]] : []);
   });
 
+  it('the Owner reads what an own run took, and that a rest is taken only for an amount they choose', async () => {
+    signIn('OWNER', HR);
+    const settled = half({ settled: true, ownTook: '1250.00', amount: 1_400, taken: '1250.00', takenWith: null, dueWith: '2027-02', laterMonths: ['2027-03'], amounts: [...BANDS.slice(0, 5), { upTo: null, amount: 1_400 }] });
+    const shown = await show(settled);
+    expect(shown.getByText('October 2026 to March 2027: ₹1,400')).toBeInTheDocument();
+    expect(shown.getByText('Taken: ₹1,250. The rest of ₹150 is taken only when you choose the amount.')).toBeInTheDocument();
+    expect(buttons(shown)).toEqual(['Choose another amount']);
+    press(shown, 'Choose another amount');
+    const dialog = await window_();
+    expect(dialog.getByLabelText('Reason')).toHaveAccessibleDescription('Only the Owner can read it.');
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'The rest' } });
+    const tick = dialog.getByRole('checkbox', { name: 'HR and the Accountant can work out from the rest what your own run took.' });
+    press(dialog, 'Save');
+    expect(dialog.getByRole('alert')).toHaveTextContent('Set the tick first.');
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(tick);
+    press(dialog, 'Save');
+    await isClosed();
+    expect(sent()?.[1]).toEqual({ halfYear: '2026-10-01', amount: 1_400, notBefore: null, reason: 'The rest', confirmsRest: true, version: 3 });
+    cleanup();
+    expect((await show({ ...settled, chosen: true, takenWith: '2027-02', canTakeBack: true })).getByText('Taken: ₹1,250. It comes with the pay of February 2027.')).toBeInTheDocument();
+    cleanup();
+    // Nobody knows what the year before brought.
+    const unknown = await show({ ...settled, amount: null });
+    expect(unknown.getByText('October 2026 to March 2027')).toBeInTheDocument();
+    expect(unknown.getByText('Taken: ₹1,250. More is taken only when you choose the amount.')).toBeInTheDocument();
+    expect(buttons(unknown)).toEqual(['Choose the amount']);
+  });
+
+  it('what was taken can be chosen as the end of it, also when the place has other amounts since', async () => {
+    signIn('OWNER', HR);
+    const amounts = [...BANDS.slice(0, 4), { upTo: null, amount: 1_400 }];
+    press(await show(half({ settled: true, ownTook: '1250.00', amount: 1_400, taken: '1250.00', takenWith: null, laterMonths: [], amounts })), 'Choose another amount');
+    const dialog = await window_();
+    choose(dialog.getByLabelText('Amount'), 'What was taken: ₹1,250');
+    expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'No more' } });
+    press(dialog, 'Save');
+    await isClosed();
+    expect(sent()?.[1]).toEqual({ halfYear: '2026-10-01', amount: 1_250, notBefore: null, reason: 'No more', version: 3 });
+  });
+
+  it('a proposal above what an own run took goes through the window, which has something to read first', async () => {
+    signIn('OWNER', HR);
+    expect(buttons(await show({ ...proposed, taken: '690.00', ownTook: '690.00' }))).toEqual(['Choose the amount']);
+    cleanup();
+    expect(buttons(await show({ ...proposed, taken: '930.00', ownTook: '930.00' }))).toEqual(['Confirm ₹930', 'Choose another amount']);
+  });
+
   it('of somebody who is free says only that, with the reason', async () => {
     pay = { ...pay, tax: { free: true, halfYears: [] }, facts: { ...pay.facts!, ptFreeReason: 'By the rule' } };
     open();

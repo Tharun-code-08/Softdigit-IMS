@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { PayrollRunStatus } from '@prisma/client';
+import { HrOwedKind, PayrollRunStatus, PayrollRunType } from '@prisma/client';
 import { IsUUID, ValidateIf } from 'class-validator';
 import { AttendanceShopDto } from '../attendance/punches.dto';
 import type { Counts } from '../attendance/today';
@@ -79,10 +79,26 @@ class HomeNotReadyDto {
 }
 
 export class HomeRunSinceDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+  @ApiProperty({ description: "The Owner's own run, for the people whose pay is hidden. It opens by its id, and the other one by its month" })
+  ownerOnly!: boolean;
   @ApiProperty({ example: '2026-12' })
   month!: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   since!: string | null;
+  @ApiProperty({ enum: PayrollRunType })
+  type!: PayrollRunType;
+  @ApiPropertyOptional({ type: [NamedDto], description: 'Who is in a leaver or an extra run' })
+  people?: NamedDto[];
+}
+export class HomeLateRunDto extends HomeRunSinceDto {
+  @ApiPropertyOptional({ type: String, format: 'date', nullable: true, description: 'This and the next two only of the new payroll: when the pay was due. Null for a run without such a day' })
+  due?: string | null;
+  @ApiPropertyOptional({ type: 'integer', description: 'How many people are still to be paid. None, and nobody held: nobody can be paid by it before it is approved again' })
+  open?: number;
+  @ApiPropertyOptional({ type: 'integer', description: 'How many salaries are held' })
+  held?: number;
 }
 class HomeRunBeforeDto {
   @ApiProperty({ example: '2026-11' })
@@ -167,8 +183,8 @@ export class HomeOwnerDto {
   needsYou!: HomeRunSinceDto[];
   @ApiProperty({ type: HomeRunDto, nullable: true, description: 'The newest run; null when there is none' })
   run!: HomeRunDto | null;
-  @ApiProperty({ type: [HomeRunSinceDto], description: 'Payroll runs that are approved and not paid' })
-  late!: HomeRunSinceDto[];
+  @ApiProperty({ type: [HomeLateRunDto], description: 'Payroll runs that are approved and not paid. Those of the new payroll from the day after their pay was due, and on every day while a salary is held' })
+  late!: HomeLateRunDto[];
   @ApiProperty({ type: HomeSinceDto, description: 'The last approval of a run: `look` and `hrChanged` begin here' })
   since!: HomeSinceDto;
   @ApiProperty({ type: HomeLookDto, description: 'Never an amount, an account number or a mobile number' })
@@ -177,6 +193,56 @@ export class HomeOwnerDto {
   hrChanged!: HomeHrChangesDto;
   @ApiProperty({ type: HomeLeaverLoginsDto, nullable: true, description: 'Somebody has left, and their paid login still opens; null when there is none' })
   leaverLogins!: HomeLeaverLoginsDto | null;
+}
+
+export class HomeLastPayDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+  @ApiProperty()
+  name!: string;
+  @ApiProperty({ format: 'date' })
+  lastDay!: string;
+  @ApiProperty({ format: 'date', description: 'When the last pay is due' })
+  due!: string;
+  @ApiProperty({ description: 'Whether a month is not paid yet. Otherwise only unused leave, notice pay or a gratuity can be open' })
+  payOpen!: boolean;
+}
+
+export class HomeDebtDto {
+  @ApiProperty({ format: 'uuid', description: 'It opens on the page Advances' })
+  id!: string;
+  @ApiProperty({ type: NamedDto })
+  employee!: NamedDto;
+  @ApiProperty({ enum: HrOwedKind })
+  kind!: HrOwedKind;
+  @ApiProperty({ type: String, nullable: true, example: '2026-11', description: 'In which it came up. Null for an advance' })
+  month!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'The part of the pay, only with OTHER' })
+  part!: string | null;
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Only of an advance' })
+  givenOn!: string | null;
+  @ApiProperty({ example: '2870.45' })
+  left!: string;
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The last working day of somebody who has left. Null: they work here, and no month that is still to be paid takes a cut of the advance' })
+  lastDay!: string | null;
+}
+export class HomeDebtsDto {
+  @ApiProperty({ type: 'integer', description: 'How many there are' })
+  count!: number;
+  @ApiProperty({ type: [HomeDebtDto], description: 'At most 20 of them' })
+  debts!: HomeDebtDto[];
+}
+export class HomePayslipsLeftDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+  @ApiProperty({ example: '2026-12' })
+  month!: string;
+  @ApiProperty({ enum: PayrollRunType })
+  type!: PayrollRunType;
+  @ApiProperty({ description: "The Owner's own run, of which nobody else is told" })
+  ownerOnly!: boolean;
+  @ApiProperty({ type: NameListDto, description: 'Who still waits for a payslip of this run' })
+  left!: NameListDto;
 }
 
 export class HomeDto {
@@ -190,8 +256,8 @@ export class HomeDto {
   attendance!: boolean;
   @ApiProperty({ type: HomeSetupDto, nullable: true, description: 'Null when nothing is missing' })
   setup!: HomeSetupDto | null;
-  @ApiProperty({ type: HomePeopleDto })
-  people!: HomePeopleDto;
+  @ApiProperty({ type: HomePeopleDto, nullable: true, description: 'Null for somebody who may not change staff records' })
+  people!: HomePeopleDto | null;
   @ApiProperty({ type: HomePhoneAppDto, nullable: true, description: HIDDEN_BLOCK })
   phoneApp!: HomePhoneAppDto | null;
   @ApiProperty({ type: HomeDocumentsDto, nullable: true, description: HIDDEN_BLOCK })
@@ -200,6 +266,12 @@ export class HomeDto {
   notice!: HomeNoticeDto | null;
   @ApiProperty({ type: HomeNotReadyDto, nullable: true, description: HIDDEN_BLOCK })
   notReady!: HomeNotReadyDto | null;
+  @ApiProperty({ type: [HomeLastPayDto], nullable: true, description: 'Whose last pay still needs somebody, the one that is due first at the top. Null without the right to see pay, or before the new payroll' })
+  lastPays!: HomeLastPayDto[] | null;
+  @ApiProperty({ type: HomeDebtsDto, nullable: true, description: 'What no monthly run takes by itself any more: what people owe who have left, and advances without a next cut. Null as with lastPays' })
+  openDebts!: HomeDebtsDto | null;
+  @ApiProperty({ type: [HomePayslipsLeftDto], nullable: true, description: 'Runs that are paid, and in which somebody has no payslip yet. Null as with lastPays' })
+  payslipsLeft!: HomePayslipsLeftDto[] | null;
 }
 export class HomeAnswerDto extends HrSetupAnswer {
   @ApiProperty({ type: HomeDto })

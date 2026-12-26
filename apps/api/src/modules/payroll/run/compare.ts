@@ -21,9 +21,14 @@ export const netOf = (lines: readonly SlipLine[]): Prisma.Decimal => amountOf(li
 /** More than a tenth of what it was. */
 export const isBigChange = (before: Prisma.Decimal, now: Prisma.Decimal): boolean => now.minus(before).abs().times(10).gt(before.abs());
 
+const OF_ANOTHER: readonly SlipLine['kind'][] = ['ARREARS', 'ADVANCE', 'OVERPAID'];
+const isOfAnother = ({ kind, name }: Pick<SlipLine, 'kind' | 'name'>) => OF_ANOTHER.includes(kind) || ((kind === 'PF' || kind === 'ESI') && name !== kind);
+
 /** Every part whose amount is another one, the biggest difference first. `then`: "in December 2026". */
 export function causesOf(before: readonly SlipLine[], now: readonly SlipLine[], then: string): string[] {
-  const keyOf = ({ componentId, kind, name }: SlipLine) => (componentId ? `part ${componentId}` : kind ? `kind ${kind}` : `name ${name}`);
+  // One month can take professional tax for two half-years, and each is a part of its own. So is what settles an earlier month, and each advance: the name says which.
+  const keyOf = ({ componentId, kind, name, detail }: SlipLine) =>
+    (componentId ? `part ${componentId}` : detail?.of === 'PROFESSIONAL_TAX' ? `tax ${detail.halfYear}` : kind && !isOfAnother({ kind, name }) ? `kind ${kind}` : `name ${name}`);
   const [old, own] = [before, now].map((lines) => groupBy([...lines], keyOf));
   const causes = [...new Set([...own.keys(), ...old.keys()])].map((key) => {
     const [was, is] = [old.get(key) ?? [], own.get(key) ?? []];

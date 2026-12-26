@@ -27,7 +27,7 @@ import { leaveYearOf } from './leave-year';
 import { leaveFactsOf, loadLeavePeople, lockLeave, readLeaveFacts, type LeaveFacts } from './leave.loader';
 import type { AskCountDto, LeaveAskDto, MyLeaveDetailDto, MyLeaveDto, MyLeavePageDto, SendLeaveDto } from './my-leave.dto';
 import { askCounts, workOnHalves } from './request-counts';
-import { loadRequestPeople } from './request-people';
+import { firstDayFor, loadRequestPeople } from './request-people';
 import { loginNames, loginsIn, OLDEST_FIRST, stepViews } from './request-steps';
 import { cancelRequest, keptRules, lockRequest, waitsFor } from './request-store';
 import { whoHasIt } from './request-turn';
@@ -61,7 +61,8 @@ export class MyLeaveService {
     if (!person) throw notAnEmployee();
     const asOf = asOfDay(person, start, today);
     const { from, to } = leaveYearOf(asOf, start.yearStart);
-    return { balances: balancesOf(person, types, start, asOf), leaveYear: { from: formatDay(from), to: formatDay(to) }, firstDay: formatDay(latestDay(firstDayToAsk(settings, today), start.from, person.joiningDate)), requests: await this.tell(me, facts, rows) };
+    const firstDay = await firstDayFor(this.prisma, companyId, employeeId, latestDay(firstDayToAsk(settings, today), start.from, person.joiningDate));
+    return { balances: balancesOf(person, types, start, asOf), leaveYear: { from: formatDay(from), to: formatDay(to) }, firstDay: formatDay(firstDay), requests: await this.tell(me, facts, rows) };
   }
 
   /** What it would take, and who would decide. Nothing is saved. */

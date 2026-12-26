@@ -9,6 +9,7 @@ import { FirebaseAway } from './firebase-push.client';
 import { HrPushSwitch } from './hr-push-switch.service';
 import { MORNING, type NoticeKind } from './my-notices';
 import { MyNoticesService } from './my-notices.service';
+import { isHeard } from './notification-topics';
 import { pushesFor } from './push-choice';
 import { newsSince } from './push-news';
 import { isNight, LATE_LINES, NIGHT_ENDS, nextAt, TRY_AGAIN_AFTER } from './push-times';
@@ -125,12 +126,11 @@ export class HrPushService {
     }
   }
 
-  /**
-   * What the person has switched off in the app does not make the phone ring. This is the only place that asks. Until there
-   * are switches everything is heard.
-   */
-  private async heardBy(_employeeId: string): Promise<(kind: NoticeKind) => boolean> {
-    return () => true;
+  /** What the person has switched off in the app does not make the phone ring. */
+  private async heardBy(employeeId: string): Promise<(kind: NoticeKind) => boolean> {
+    const off = await this.prisma.hrSilentTopic.findMany({ where: { employeeId }, select: { topic: true } });
+    const silent = new Set(off.map(({ topic }) => topic));
+    return (kind) => isHeard(kind, silent);
   }
 
   /** The phones this run looks at. Another server that looks at the same moment finds the time of the last look changed, and leaves them out. */

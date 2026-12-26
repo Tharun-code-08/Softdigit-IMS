@@ -38,6 +38,16 @@ const LINES: [string, LineDetail | null, string][] = [
   ['a deduction that did not fit', { of: 'CUT', asked: '8000.00', left: '1295.00', percent: 50 }, '₹8,000 is due. ₹1,295 did not fit into 50% of the pay and is still open.'],
   ['what an earlier month left', { of: 'OWED', month: '2026-11', open: '1295.00', left: '0.00' }, '₹1,295 left from November 2026'],
   ['what an earlier month left, and still does not fit', { of: 'OWED', month: '2026-11', open: '1295.00', left: '295.00' }, '₹1,295 left from November 2026. ₹295 did not fit and is still open.'],
+  ['PF of which another run took a part', { of: 'PF', percent: 12, wages: '18000.00', on: 'WAGES', before: '300.00' }, '12% of ₹18,000, less ₹300 taken with another run'],
+  ['PF of which no other run took anything', { of: 'PF', percent: 12, wages: '18000.00', on: 'WAGES', before: '0.00' }, '12% of ₹18,000'],
+  ['PF whose wages are not told', { of: 'PF', percent: 12, wages: null, on: 'WAGES', before: null }, '12% of the wages that count'],
+  ['ESI whose wages are not told', { of: 'ESI', percent: 0.75, wages: null, before: null }, '0.75% of the wages that count, rounded up to the next rupee'],
+  ['an advance', { of: 'ADVANCE', givenOn: '2026-12-03', open: '4000.00', asked: '2000.00', left: '2000.00' }, 'Of 3 Dec 2026, ₹4,000 was open. ₹2,000 is still open'],
+  ['the last of an advance', { of: 'ADVANCE', givenOn: '2026-12-03', open: '2000.00', asked: '2000.00', left: '0.00' }, 'Of 3 Dec 2026, ₹2,000 was open. Nothing is open any more'],
+  ['pay that was too much', { of: 'OVERPAID', month: '2026-11', open: '600.00', left: '0.00', found: true, parts: [{ componentId: 'b', name: 'Basic pay', amount: '700.00' }, { componentId: 'h', name: 'House rent', amount: '-100.00' }] }, 'Overpaid in November 2026, ₹600 was open: Basic pay ₹700, House rent -₹100. Nothing is open any more'],
+  ['a deduction that this run does not take', { of: 'CUT', asked: '100.00', left: '100.00', percent: null }, '₹100 is due. This run does not take it, so it is still open.'],
+  ['unused leave after months without work', { of: 'LEAVE', days: '5', pay: '18000.00', worked: '24', from: null, to: null }, '5 days of unused leave: ₹18,000 of the last month with work ÷ 24 days worked × 5'],
+  ['unused leave', { of: 'LEAVE', days: '5', pay: '54000.00', worked: '77', from: '2026-09', to: '2026-11' }, '5 days of unused leave: ₹54,000 of September to November 2026 ÷ 77 days worked × 5'],
   ['a deduction of the pay', null, 'In full, as set in the pay'],
 ];
 
@@ -48,6 +58,25 @@ describe('what a line comes from', () => {
 
   it('something typed says why', () => {
     expect(lineText({ source: 'INPUT', reason: 'Festival bonus', detail: null } satisfies Pick<FullPayslipLine, 'source' | 'reason' | 'detail'>)).toBe('Typed: Festival bonus');
+  });
+});
+
+describe('an earlier month', () => {
+  const arrears = { of: 'ARREARS', should: '20000.00', paid: '18000.00', givenUp: '0.00', counts: '2000.00', parts: [{ componentId: 'b', name: 'Basic pay', amount: '2000.00' }], withOwners: false } as const;
+  const textOf = (more: object = {}) => lineText({ source: 'ARREARS', reason: null, month: '2026-11', detail: { ...arrears, ...more } as LineDetail });
+
+  it('that was paid too little says what was due, and by which part', () => {
+    expect(textOf()).toBe('Too little was paid for November 2026, ₹18,000 in place of ₹20,000: Basic pay ₹2,000');
+    expect(textOf({ givenUp: '600.00' })).toBe('Too little was paid for November 2026, ₹18,000 in place of ₹20,000: Basic pay ₹2,000. Less ₹600, which was given up');
+  });
+
+  it('says no amounts to whoever is not told them', () => {
+    expect(textOf({ should: null, paid: null, withOwners: true })).toBe('Too little was paid for November 2026: Basic pay ₹2,000');
+  });
+
+  it('a cut that did not fit whole says so', () => {
+    expect(lineText({ source: 'OWED', reason: null, amount: '1200.00', detail: { of: 'ADVANCE', givenOn: '2026-12-03', open: '4000.00', asked: '2000.00', left: '2800.00' } }))
+      .toBe('Of 3 Dec 2026, ₹4,000 was open. ₹2,000 was planned and did not fit whole. ₹2,800 is still open');
   });
 });
 

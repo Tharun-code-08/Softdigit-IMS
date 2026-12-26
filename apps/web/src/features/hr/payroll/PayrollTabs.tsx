@@ -29,8 +29,11 @@ function NewTabs({ firstMonth }: { firstMonth: string | null }) {
       label="Payroll"
       tabs={[
         RUNS,
+        { label: 'Advances', to: '/hr/advances' },
         ...(isOwner && (changesWait || waiting > 0) ? [{ label: waiting ? `Waiting for you (${waiting})` : 'Waiting for you', to: '/hr/payroll/changes' }] : []),
         { label: open ? `PF, ESI and tax (${open})` : 'PF, ESI and tax', to: coversPath(month, !!open) },
+        { label: 'Registers and dues', to: '/hr/statutory' },
+        { label: 'Reports', to: '/hr/reports/salary-register' },
         { label: 'Pay parts', to: COMPONENTS },
         { label: 'Pay setup', to: '/hr/payroll/setup' },
       ]}

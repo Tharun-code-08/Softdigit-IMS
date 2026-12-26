@@ -1,5 +1,5 @@
 import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { usePayrollRuns, useReadAgain, useReviewPayrollRun, useRunCheck, type Finding, type FullRun, type RunCheck } from '@/hooks/use-payroll';
+import { useAllPayrollRuns, usePayrollRuns, useReadAgain, useReviewPayrollRun, useRunCheck, type Finding, type FullRun, type RunCheck } from '@/hooks/use-payroll';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
@@ -12,7 +12,7 @@ import { Banner, Button, Card, CardTitle, DetailList, DetailRow, LoadProblem, No
 import { Checkbox } from '../../ui/fields';
 import { Loaded } from '../../ui/page';
 import { isUnanswered } from '../month/unanswered';
-import { monthOf, noTotalText, people as peopleText, rupees } from '../payroll-format';
+import { isOtherRun, monthOf, noTotalText, people as peopleText, rupees } from '../payroll-format';
 import { inGroups, NOT_TOLD, whyNotSend } from './check-text';
 import { NO_TICKS, type Ticks } from './use-ticks';
 
@@ -110,6 +110,7 @@ function DraftCheck({ run, check, isReady, ticks: { ticked, known }, onTicks }: 
       <LookAt check={check} known={known} tickOf={maySend ? ({ hash }) => <Checkbox showLabel label="Looked at" checked={isSent || ticked.has(hash)} onChange={(on) => tick(hash, on)} /> : undefined} />
       <NotTold />
       {problem && <Banner tone="danger" {...problem} />}
+      {maySend && run.warning && <Banner tone="warning" title={run.warning} />}
       {maySend && (
         <div className="flex flex-wrap items-center gap-3">
           <Button disabled={!isSent && (why !== '' || !isReady)} busy={(review.isPending || isSent) && 'Sending'} onClick={() => void send()}>Send for review</Button>
@@ -155,19 +156,22 @@ function ApprovalSteps({ run, reviewedAt, onApprove, onReturn }: CheckProps & { 
     <div className="flex flex-wrap items-center gap-3">
       <Button disabled={!hasTotal || !reviewedAt} onClick={() => reviewedAt && onApprove(reviewedAt)}>Approve</Button>
       {run.actions?.includes('return') && <Button look="secondary" onClick={onReturn}>Send back to draft</Button>}
-      {!hasTotal && <p className="hr-sub text-hr-muted">{noTotalText(run.ownerOnlyCount)}</p>}
+      {!hasTotal && <p className="hr-sub text-hr-muted">{noTotalText(run.hiddenSinceCount)}</p>}
     </div>
   );
 }
 
 /** What nobody could compare. */
 function Limits({ run, check: { comparedWith, unread } }: { run: FullRun; check: RunCheck }) {
-  const runs = usePayrollRuns().data;
+  // Of the same kind: the Owner's own run is compared with the own one of the month before.
+  const [ofHr, all] = [usePayrollRuns(!run.ownerOnly).data, useAllPayrollRuns(!!run.ownerOnly).data];
+  const runs = run.ownerOnly ? all?.filter((one) => one.ownerOnly && !isOtherRun(one)) : ofHr;
   const before = addMonths(monthOf(run), -1);
   return (
     <>
       {unread > 0 && <Banner tone="warning" title={`The bank or ID numbers of ${peopleText(unread)} could not be read, so nobody can say whether two people share one.`} />}
-      {comparedWith === null && runs && (
+      {/* Nothing is compared for a leaver or an extra run. */}
+      {comparedWith === null && runs && !isOtherRun(run) && (
         <Banner
           tone="info"
           title={runs.some((one) => monthOf(one) === before) ? `The payroll of ${formatMonth(before)} is not finished, so nothing is compared with it.` : `There is no payroll of ${formatMonth(before)} to compare with.`}

@@ -1,8 +1,10 @@
 import { type PayslipLineKind, Prisma } from '@prisma/client';
-import { paidDays } from '../pay-lines';
-import { monthText } from '../pay-months';
+import { inWords } from '../../hr-setup/refusals';
+import { formatDay, paidDays } from '../pay-lines';
+import { monthInWords, monthText } from '../pay-months';
 import { money } from '../statutory/pay-view';
-import { type LineDetail, type MonthLine, NO_MARKS, type MonthPart, type Span, sum } from './month-lines';
+import { type Advance, cutOf, type Limits } from '../owed/advance-plan';
+import { type LineDetail, type LinePart, type MonthLine, NO_MARKS, type MonthPart, type Span, sum } from './month-lines';
 import type { MonthPerson } from './person-month';
 
 /** Which deductions a month takes, and in which order. No database here. */
@@ -10,8 +12,12 @@ import type { MonthPerson } from './person-month';
 /** What an earlier month left over of a deduction. `open`: what is still to be taken. */
 export type Owed = { id: string; month: Date; componentId: string; open: Prisma.Decimal };
 
-/** The pay that the limit is a part of: all earnings but refunded bills and what else never counts. */
-export const payOf = (earnings: readonly MonthLine[]): Prisma.Decimal => sum(earnings.filter(({ wageGroup }) => wageGroup !== 'NEVER').map(({ amount }) => amount));
+/** Pay of an earlier month that was too much. `id`: null while no finished run says so. `parts`: of all that was too much. */
+export type Overpaid = { id: string | null; month: Date; parts: LinePart[]; open: Prisma.Decimal };
+
+/** The pay that the limit is a part of: all earnings but refunded bills and what else never counts. Arrears count with the parts of them that do. */
+export const payOf = (earnings: readonly MonthLine[]): Prisma.Decimal =>
+  sum(earnings.filter(({ wageGroup }) => wageGroup !== 'NEVER').map(({ amount, detail }) => (detail?.of === 'ARREARS' ? new Prisma.Decimal(detail.counts) : amount)));
 
 /** So many percent of the pay, cut down to the paisa. */
 export const limitOf = (pay: Prisma.Decimal, percent: number): Prisma.Decimal => pay.times(percent).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_DOWN);
@@ -30,6 +36,28 @@ export function owedLines(owed: readonly Owed[], parts: ReadonlyMap<string, Mont
       detail: { of: 'OWED', month: monthText(month), open: money(open), left: money(open) },
     };
   });
+}
+
+const owedLine = { source: 'OWED', componentId: null, inputId: null, type: 'DEDUCTION', wageGroup: null, ...NO_MARKS } as const;
+
+/** The oldest advance first. Each asks for the cut of its plan from so much pay. */
+export function advanceLines(advances: readonly Advance[], pay: Prisma.Decimal, month: Date, limits: Limits): MonthLine[] {
+  const oldestFirst = [...advances].sort((a, b) => a.givenOn.getTime() - b.givenOn.getTime() || (a.id < b.id ? -1 : 1));
+  return oldestFirst.flatMap((advance): MonthLine[] => {
+    const cut = cutOf(advance, pay, month, limits);
+    if (!cut) return [];
+    const { id: owedId, givenOn, open } = advance;
+    return [{ ...owedLine, kind: 'ADVANCE', owedId, name: `Advance of ${inWords(givenOn)}`, amount: cut, detail: { of: 'ADVANCE', givenOn: formatDay(givenOn), open: money(open), asked: money(cut), left: money(open) } }];
+  });
+}
+
+/** The oldest month first. Each asks for all that is open. */
+export function overpaidLines(overpaid: readonly Overpaid[]): MonthLine[] {
+  const oldestFirst = [...overpaid].sort((a, b) => a.month.getTime() - b.month.getTime() || ((a.id ?? '~') < (b.id ?? '~') ? -1 : 1));
+  return oldestFirst.map(({ id: owedId, month, parts, open }) => ({
+    ...owedLine, kind: 'OVERPAID', owedId, name: `Overpaid in ${monthInWords(month)}`, amount: open,
+    detail: { of: 'OVERPAID', month: monthText(month), open: money(open), left: money(open), found: owedId === null, parts },
+  }));
 }
 
 /** Deductions of the pay and typed ones together, in the order in which somebody typed them. */
@@ -53,12 +81,13 @@ export function takeDeductions(limit: Prisma.Decimal, percent: number, inFull: r
   const taken = ifRoom.map((line) => {
     const amount = Prisma.Decimal.min(line.amount, room);
     room = room.minus(amount);
-    return { ...line, amount, detail: detailOf(line, line.amount.minus(amount), percent) };
+    return { ...line, amount, detail: detailOf(line, amount, percent) };
   });
   return [...inFull, ...taken];
 }
 
-function detailOf({ amount, detail }: MonthLine, left: Prisma.Decimal, percent: number): LineDetail | null {
-  if (detail?.of === 'OWED') return { ...detail, left: money(left) };
+function detailOf({ amount, detail }: MonthLine, taken: Prisma.Decimal, percent: number): LineDetail | null {
+  if (detail && 'open' in detail) return { ...detail, left: money(new Prisma.Decimal(detail.open).minus(taken)) };
+  const left = amount.minus(taken);
   return left.isZero() ? detail : { of: 'CUT', asked: money(amount), left: money(left), percent };
 }

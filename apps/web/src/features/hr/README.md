@@ -9,6 +9,8 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | The job history of an employee, with the joining day and the last day | **Connected** to the API. Part of every build, for companies with it switched on |
 | The documents of an employee, and PAN, PF, ESI and ID numbers | **Connected** to the API. Part of every build, for companies with the job history switched on |
 | Payslips of the new payroll: giving them out, the PDFs, emails, and the tab of an employee | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
+| What is due for PF and ESI, the challans, and the files for the PF portal | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
+| Reports about pay: salary register and cost by shop, as Excel or CSV too | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
 | The bank accounts of an employee, each from its own day | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
 | The lock of the HR pages, and who works for HR and sees salaries | **Connected** to the API. Part of every build, for companies with an HR role |
 | The privacy notice, and who has read it | **Connected** to the API. Part of every build, for companies with the notice switched on |
@@ -33,17 +35,20 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 
 | Address | Page | Needs |
 |---|---|---|
-| `/hr` | Home: what is to do, how many people there are, and who is in today. Loads again every minute. Without `employee:write` or the switch it leads to the first page somebody may open | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR. The cards on top: the Owner |
+| `/hr` | Home: what is to do, how many people there are, who is in today, what somebody owes that no run takes any more, and paid runs of which somebody still waits for a payslip. Loads again every minute. Without `employee:write` or the switch it leads to the first page somebody may open | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR. The cards on top: the Owner |
 | `/hr/employees` | List, search, export, inviting to the phone app | the employees module |
 | `/hr/employees/new`, `/hr/employees/:id/edit` | The employee form | `employee:write` |
 | `/hr/employees/:id` | One employee. `?tab=job`, `leave`, `salary`, `payslips`, `bank`, `documents`, `login` or `history`. The tab `login` also has the card "How this person checks in" | the employees module; each tab its own right. The tab `job`: `employee:write` and its own switch. The tab `leave`: as the pages of leave. The tab `documents`: `employee:private` and the same switch, changes also `employee:write`. The tab `salary`: `payroll:read` and the switch `hr-payroll`; `&month=2027-01` is the month it is about, as on Pay setup, and the one a first amount starts with. The card: `employee:read`, changes `employee:write`, and the switch |
 | `/hr/history` | Every change in HR | `employee:write` |
-| `/hr/payroll` | Runs | `payroll:read` |
-| `/hr/payroll/runs/2026-12?part=Check&open=` | One run: build, review, approve, send back, pay. `part` and `open` are for a run of the new payroll: `Inputs`, `Check` or `Payslips`, and the employee whose window is open | `payroll:read`, changes `payroll:manage` |
+| `/hr/payroll?leaver=` | Runs. `leaver` opens the window "Leaver run", with the id of the person or `choose` | `payroll:read` |
+| `/hr/payroll/runs/2026-12?part=Check&open=` | One run: build, review, approve, send back, pay. `part` and `open` are for a run of the new payroll: `Inputs`, `Check`, `Payslips` or `Payments`, and the employee whose window is open | `payroll:read`, changes `payroll:manage` |
 | `/hr/payroll/runs/2026-12?part=Payslips` | An approved run of the new payroll: which payslips the people have, giving out the others, download and email. A PDF is made after the release, one at a time, and the page looks again until it is there | `payroll:read`; giving out `payroll:manage`; the files also `employee:private`, because they have the whole PF and ESI number |
+| `/hr/advances?show=all&open=` | "Advances": advances, pay that was too much, and deductions that did not fit. `show=all` also has the closed ones, `open` is the one whose panel is open | the same, and the switch `hr-payroll`. Somebody whose pay is hidden stands there only for the Owner |
 | `/hr/payroll/structures?employee=` | What one person is paid. With the new payroll it leads to the tab `salary` of the person, with its `month` | the same |
 | `/hr/payroll/covers?month=2027-01&show=open` | "PF, ESI and tax": who is in, whose professional tax has to be decided, and what is proposed. `show=open` has only the people about whom somebody has to decide. `month` counts only before the start | the same, and the switch `hr-payroll`. Only the Owner and HR see proposals and decide |
+| `/hr/statutory?open=PF-2027-01&kind=PROFESSIONAL_TAX` | "Registers and dues": what is due for PF, ESI, professional tax, the welfare fund and income tax by the approved runs, the challans, the files for the PF portal, and lists of the people behind the taxes. `open` is the due whose panel is open, `kind` the only one that is listed. A month whose run was sent back stays while it has payments or files. While somebody of the month is in the Owner's run, only the Owner sees and enters payments | `payroll:read`, changes `payroll:manage`, the files also `employee:private`; and the switch `hr-payroll` |
 | `/hr/payroll/components` | Earnings and deductions. With the new payroll "Pay parts", each with its kind | the same |
+| `/hr/payroll/trial?month=2026-12` | "Try a month": a month before the start worked out in the new way, beside the present run. What is typed stays on the page, and nothing is saved | `payroll:manage`, and the switch `hr-payroll` |
 | `/hr/payroll/setup?month=2027-01` | What the new payroll needs before it can start, and its start. `month` is the one to start with; after the start nothing looks at it | the same, and the switch `hr-payroll`. Only the Owner starts it, takes the start back, and chooses who approves payroll and whether changes of pay wait |
 | `/hr/payroll/changes` | "Waiting for you": the changes of pay and accounts that count only once the Owner has said yes | the same, and the switch `hr-payroll`. Only the Owner; everybody else reads that. In the tabs while changes wait or something is left |
 | `/hr/payroll/opening?month=2027-01&show=missing` | "Opening totals": what each person was paid in the tax year before the first month of the new payroll. `show=missing` has only the people without them. `month` counts only before the start | the same, and the switch `hr-payroll`; changes `payroll:manage` |
@@ -68,6 +73,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/reports?from=2026-12-01&to=2026-12-25&shop=none&search=` | How many days everybody was present, absent, late or off, for at most 92 days. Without a period: this month up to today | the same |
 | `/hr/reports/late`, `/hr/reports/absent` | Every late or absent day. `open` is a person and a day (`id:2026-12-23`), the rest as above | the same |
 | `/hr/reports/joiners-and-leavers` | Who joined and who left, with the job of that day. The period, the shop and the search as above. No pay is in it, so it also has people whose pay is hidden. Unlike the reports above, its file needs a fresh code, and each one stands in the change history | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
+| `/hr/reports/salary-register?from=2027-01&to=2027-03&shop=none&search=`, `/hr/reports/cost-by-shop` | Every payslip of the approved runs line by line, and what each shop costs, for at most 12 salary months. Without months: last month. A file needs a fresh code, and each one stands in the change history | `payroll:read`, and the switch `hr-payroll` |
 | `/hr/employees/import` | New people from an Excel file: template, check, save | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/setup` | What is entered and what is still missing, with the page of each line. `?show=Still+open` leaves out what is done | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/settings/company` | What happens with a new phone and after a forgotten check-out, how many days back somebody can ask for a correction, and who stands for HR: today, coming and earlier values. `/hr/settings` leads here | `employee:write`, and the switch `hr-people` |
@@ -130,7 +136,13 @@ Messages have their own switch, the `hr-messages` feature flag, off by default. 
   whether pushes go out. A locked phone shows a fixed phrase for each kind (`hr-messages/push-text.ts`). From 21:00 to 07:00
   only the own request, the own shift and the login make it ring (`push-times.ts`); the rest comes at 07:00.
 
+What a person wants to hear about on their phone is kept without that switch: `GET /hr/me/notification-choices`. Which notices
+a switch can keep from the phone, and which never, is in `hr-messages/notification-topics.ts`. The list always shows all.
+
 What waits needs attendance switched on too.
+
+The HR app shows people their own record, `GET /hr/me/profile`: the work as HR entered it, and of the mobile number, the
+email, the PAN and the bank account only the end or the first letters. It has no switch, and never what is said of pay.
 
 App logins show only for companies with the `hr-app-logins` feature flag. A login that is already open, and the phones it
 is used on, still show on the employee's page without it. A new phone waits until the Owner or HR approves it, unless the company accepts new phones at once (`/hr/settings/company`).
@@ -267,13 +279,33 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   `CompanyPart.tsx` is what the company pays on top, for a run and for one payslip. A draft that was calculated before there were PF
   and ESI has no `employer` and no `wages`, and shows neither. The notes of a payslip are of now, so they are hidden while the run is
   out of date.
+- `payroll/owed/` is the page "Advances", with `@/hooks/use-advances`. What is left, the limits and the next planned cut are the
+  server's. A run takes only what fits into the pay, so no page says that a rest will be taken, only that it is still open. The page
+  adds nothing up: a total could tell of somebody who is not shown. Giving, paying back and closing go with a key made once.
+- `payroll/month/`: what can be typed for a person depends on how far the month of this person is (`state`), not on the run:
+  `mayTypeNow` in `input-text.ts`. A person can have more than one payslip in a run, each with its `month`.
+- Leaver and extra runs (`type`) stand beside the monthly ones: `isOtherRun` in `payroll/payroll-format.ts`. Their address has the id,
+  a month in the address is always the monthly run. `payroll/run/OtherRunDialogs.tsx` starts and deletes them, `RunInputs.tsx` is
+  what is typed for the run itself (`runId`), which counts nowhere else. `/hr/payroll?leaver=<id>` opens the window with the person.
 - `payroll/run/` has the steps of a run of the new payroll. `CheckPart.tsx` shows what must be put right and what to look at. The
   server leaves out what somebody may not know, so the page filters nothing and only says that such points are for the Owner and HR.
   Each point is ticked alone and named by its `hash`, which is another one as soon as anything about the point is. The hashes of the
   ticks stay in the browser tab until the run goes for review (`use-ticks.ts`). After
   `FINDINGS_CHANGED` the list of the refusal is shown and what is new has a mark. Approving names the total and the review that were
   shown, sending back the state. The run and its check are two requests: only with the same `calculation` and `reviewedAt` do they
-  belong together, and until then there is no step but sending back. No page tells anybody to pay by such a run (`Pay nobody by this run`) until there are payments.
+  belong together, and until then there is no step but sending back. A server without `paid` in the run has no payments: then the page says `Pay nobody by this run`.
+- A run with `ownerOnly` is the Owner's own, for the people whose pay is hidden. Only the Owner ever gets one, and only from
+  `useAllPayrollRuns`: `usePayrollRuns` has at most one run for each month, the one of HR. So the address of such a run has its id and
+  not its month. For everybody else nothing on the page may tell that it exists.
+- `payroll/trial/` works out nothing itself: the server answers with both sides and the causes of each difference.
+- `payroll/payments/` is who was paid from an approved run, with `@/hooks/use-run-payments`. Nothing there moves money. Somebody who stands
+  in a bank file leaves it only after a tick of `NotPaidTicks`, for a second file, a payment by hand, a hold and when the run goes
+  back: without it the file can still be uploaded, and the person is paid twice. The windows keep the list with which they were
+  opened, and close when the server says that it is another one now. While the new payroll is switched off this part goes on working.
+  What stopped a step is said above the parts of the run (`onNotice`), because this part goes away when the run went back to draft.
+  A person has one payment for a run, over all payslips in it, also those for earlier months. So the hold of a month that is paid late
+  stops the whole payment, and the point `HELD` under Check says which month it is.
+  Recording a payment gives out all payslips of these people too. This part names whoever is left, each once: paid by an older server, or without money from the run.
 - `payroll/setup/PayDayCard.tsx` is the setting "Pay day", which counts for the salary of whole months.
 - `approvals/` is one list of what waits for HR. The server puts it together from the days, the requests and the phones each
   time, so nothing has to be ticked off: what is decided is gone from it. Many lines go together only within one kind, and

@@ -36,6 +36,11 @@ export type LawValues = {
   PF_INSURANCE: { percent: number };
   /** For the whole company and month: at least so much, and so much without any member. */
   PF_ADMIN: { percent: number; least: number; leastWithoutMembers: number };
+  /** The day of the month after the salary month until which it is paid and filed. */
+  PF_DUE: { day: number };
+  ESI_DUE: { day: number };
+  /** Of the month after the payment; what is paid in March has a last day of its own, such as 04-30. */
+  INCOME_TAX_DUE: { day: number; march: string };
   /** From so many people on a company has to register. Apprentices do not count for PF. */
   PF_PEOPLE: { people: number };
   /** Wages of a month up to which somebody is in ESI. */
@@ -48,11 +53,22 @@ export type LawValues = {
   WAGES_ALLOWANCES: { percent: number };
   /** So much of the pay of a month can all its deductions take together. */
   DEDUCTIONS_LIMIT: { percent: number };
+  /**
+   * All open advances of a person together: so many months of pay. An advance is paid back within so many cuts, one a month, and each is
+   * at most the pay divided by `part`.
+   */
+  ADVANCE_LIMITS: { months: number; cuts: number; part: number };
   /** The pay of a month is due on this day of the next one at the latest. */
   PAY_DAY: { latest: number };
+  /** Whoever leaves has to be paid within so many working days. */
+  LEAVER_PAY: { workingDays: number };
+  /** A day of leave is worth the average of a day worked in so many months before the last one. */
+  LEAVE_DAY_PAY: { months: number };
   PT_TOWN: ProfessionalTax;
   PT_CHENNAI: ProfessionalTax;
   PT_VILLAGE: ProfessionalTax;
+  /** In towns: when there was no pay in the month of the cut, it is paid so many days after the first pay that follows. */
+  PT_LATE_CUT: { days: number };
   /** The most that one person pays in a year. */
   PT_LIMIT: { yearly: number };
   /** The labour welfare fund, once a year. */

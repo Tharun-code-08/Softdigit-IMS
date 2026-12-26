@@ -8,10 +8,11 @@ import { companyToday } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { workingPeriod } from '../../hr-setup/roster-day';
+import { seesOwnersRuns } from '../run/whose-month';
 import { formatDay } from '../pay-lines';
 import { monthsLater, monthText } from '../pay-months';
 import { acceptProposals, assertMayDecide, changePerson, logDecided, mayDecide } from './change-person';
-import { loadCoverFacts, monthAsked, taxCompanyOf, taxPersonOf } from './cover-facts';
+import { loadCoverFacts, monthAsked, openFor, taxCompanyOf, taxPersonOf } from './cover-facts';
 import { coverSpan, esiIn, later, openCovers, pfIn } from './covers';
 import type { AcceptCoversDto, CoversAcceptedDto, CoversDto, CoversQuery } from './employee-pay.dto';
 import { fullMonth, shownOpen } from './pay-view';
@@ -35,21 +36,24 @@ export class CoversService {
     const rules = await this.hrOffice.rulesFor(user);
     const today = await companyToday(this.prisma, companyId);
     const { company, people } = await loadCoverFacts(this.prisma, companyId);
-    const { from, to } = coverSpan(monthAsked(company, month, today), today);
-    const now = later(from, monthsLater(today, 0));
     const seesAll = isOwnerOrHr(user);
     // Who is free from it or pays nothing is told to nobody else, not even by an empty answer.
     const taxes = seesAll ? await loadTaxFacts(this.prisma, companyId, monthsLater(today, -1)) : null;
-    const taxCompany = taxes && taxCompanyOf(company, taxes, from);
 
-    const all = people.filter((person) => !isPayHiddenFrom(user, person) && workingPeriod(person, from, null)).map((person) => {
+    const all = people.filter((person) => !isPayHiddenFrom(user, person)).flatMap((person) => {
+      const { from, to } = coverSpan(monthAsked(openFor(user, person), month, today), today);
+      if (!workingPeriod(person, from, null)) return [];
+      const now = later(from, monthsLater(today, 0));
       const { wholeMonth } = fullMonth(person, company, later(from, today));
       const open = seesAll ? openCovers(person, company, from, to) : { pf: null, esi: null };
       const esi = esiIn(person.esi, now);
-      const taxed = taxes && taxPersonOf(person, taxes);
-      const tax = taxed && openTaxIn(taxed, taxCompany!, { from, to }, today);
-      const move = tax && keptMove(taxed, taxCompany!, tax.halfYear, today);
-      return {
+      const taxed = taxes && { person: taxPersonOf(person, taxes), company: taxCompanyOf(company, taxes, from) };
+      const tax = taxed && openTaxIn(taxed.person, taxed.company, { from, to }, today);
+      // Only the Owner chooses this one, so nobody else is told more of it. What a place misses anybody can put right.
+      const isLeftToOwner = !!tax?.settled && tax.open === 'NO_INCOME';
+      const asksOwner = isLeftToOwner && !seesOwnersRuns(user);
+      const move = tax && !asksOwner ? keptMove(taxed.person, taxed.company, tax.halfYear, today) : null;
+      return [{
         employee: { id: person.id, name: person.name, employeeCode: person.employeeCode },
         version: seesAll ? (person.statutory?.version ?? 0) : 0,
         mayDecide: mayDecide(user, rules, person),
@@ -60,14 +64,14 @@ export class CoversService {
         // Only the Owner and HR are told about ESI, as on the page of the person.
         esi: seesAll && company.esiSince ? { now: esi?.cover ?? null, until: esi?.until ? formatDay(esi.until) : null, open: shownOpen(open.esi) } : null,
         tax: tax && {
-          halfYear: formatDay(tax.halfYear), open: tax.open!, amount: tax.open === 'CONFIRM' ? tax.proposal : null, notBefore: move && monthText(move.notBefore), why: tax.why,
+          halfYear: formatDay(tax.halfYear), open: tax.open!, amount: tax.open === 'CONFIRM' ? tax.proposal : null, notBefore: move && monthText(move.notBefore), why: isLeftToOwner && !asksOwner ? 'Your own run of a later month took a part of it.' : tax.why,
           // The pay of the year before is entered or replaced by a choice on the tab of the person.
-          link: tax.open === 'NO_INCOME' ? null : taxLink(tax, taxCompany!),
+          link: tax.open === 'NO_INCOME' ? null : taxLink(tax, taxed.company, () => null), ...(asksOwner && { asksOwner }),
         },
-      };
+      }];
     });
     const undecided = all.filter(({ pf, esi, tax }) => pf?.open || esi?.open || tax);
-    return { month: monthText(from), people: show === 'open' ? undecided : all, open: undecided.length, tellsEsi: seesAll };
+    return { month: monthText(monthAsked(company, month, today)), people: show === 'open' ? undecided : all, open: undecided.length, tellsEsi: seesAll };
   }
 
   /** One person after the other, so somebody who cannot be saved stops nobody else. */

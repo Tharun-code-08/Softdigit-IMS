@@ -9,22 +9,28 @@ import type { PfMissedPayer } from './use-payroll';
 
 export const NUMBER_KINDS = ['UNPAID_DAYS', 'HOURS', 'EXTRA_HOURS', 'HOLIDAYS_WORKED', 'FREE_DAYS'] as const;
 export type NumberKind = (typeof NUMBER_KINDS)[number];
-export type AmountKind = 'EARNING' | 'DEDUCTION' | 'ARREARS_BY_HAND' | 'INCOME_TAX' | 'COURT_ORDER';
+export type AmountKind = 'EARNING' | 'DEDUCTION' | 'ARREARS_BY_HAND' | 'INCOME_TAX' | 'COURT_ORDER' | 'NOTICE_PAY' | 'GRATUITY';
+/** Typed for a leaver run, to work out what the unused leave is worth. EARLIER: of the last month with work, when none of the months that count has any. */
+export type RunNumberKind = 'LEAVE_DAYS' | 'DAYS_WORKED' | 'PAY_BEFORE' | 'EARLIER_DAYS' | 'EARLIER_PAY';
 /** With an amount, or PF of an earlier month, whose amounts the server knows. */
 export type MoneyKind = AmountKind | 'PF_MISSED';
+/** The salary of the month is made as usual, and not paid until somebody releases it. */
+export type HoldKind = 'HOLD';
 
 export type PayInput = {
   id: string;
-  kind: NumberKind | MoneyKind;
+  /** LEAVE_OUT: the person is not in the monthly run. It has neither an amount nor a number. */
+  kind: NumberKind | MoneyKind | RunNumberKind | 'LEAVE_OUT' | HoldKind;
   component: { id: string; name: string } | null;
-  /** One of the two, by the kind; with PF of an earlier month none. */
+  /** One of the two, by the kind; with PF of an earlier month, a hold and leaving out none. */
   amount: string | null;
   number: string | null;
   /** Only with PF of an earlier month. The reference: only when the employee pays. */
   missedMonth?: string | null;
   paidBy?: PfMissedPayer | null;
   consentReference?: string | null;
-  reason: string;
+  /** Null: why somebody is left out, or why a salary is held, is only for the Owner and HR. */
+  reason: string | null;
   by: string;
   at: string;
 };
@@ -42,25 +48,53 @@ export type InputPerson = {
   inputs: PayInput[];
   /** Finished months for which PF is missing, with the share of each side. */
   missedPf?: MissedPf[];
+  /** How far the month of this person is. NOT_PAID: its run is finished without them. An older server leaves it out. */
+  state?: 'OPEN' | 'NOT_PAID' | 'IN_REVIEW' | 'APPROVED';
+  /** Whether a number was typed after the approval. */
+  changedAfter?: boolean;
+  /** The last working day of somebody who has left. Null: they work here. */
+  lastDay?: string | null;
+  /** Whether a month of somebody who has left still goes into a monthly run. Only sent with a last day. */
+  inMonthlyRun?: boolean;
+  /** Too much was paid, and no run takes it back. Only the Owner is told, and only for a month of their own run. */
+  collectOutside?: string | null;
 };
 export type MissedPf = { month: string; employee: string; company: string };
-export type PayInputs = { month: string; people: InputPerson[] };
+/** What is typed for one person of a leaver or an extra run, and counts in this run alone. */
+export type RunTyped = {
+  employeeId: string;
+  takes: (RunNumberKind | MoneyKind)[];
+  inputs: PayInput[];
+  /**
+   * Null in an extra run. `left`: the days by the leave here; null when it is not in use. `months`: in which the days worked count.
+   * `before`: those whose pay has to be typed; null: none.
+   */
+  leave: { /** False: an earlier leaver run has asked, and more can still be typed. */ isAsked?: boolean; left: string | null; months: { from: string; to: string }; before: { from: string; to: string } | null } | null;
+};
+/** `run`: only when a leaver or an extra run was asked for. `months`: those that it can pay. */
+export type PayInputs = { month: string; people: InputPerson[]; run?: { months: string[]; people: RunTyped[] } };
 
 type NewInput = { employeeId: string; month: string; reason: string; /** Made once, so that sending it twice adds it once. */ key: string };
 export type NewNumber = NewInput & { kind: NumberKind; number: string; /** The id of the number that the window showed; null: it showed none. */ replaces: string | null };
-export type NewAmount = NewInput & { kind: AmountKind; componentId?: string; amount: string };
+export type NewAmount = NewInput & { kind: AmountKind; componentId?: string; amount: string; /** Counts in this run alone. */ runId?: string };
+export type NewRunNumber = NewInput & { runId: string; kind: RunNumberKind; number?: string; amount?: string; replaces: string | null };
+export type NewLeaveOut = NewInput & { kind: 'LEAVE_OUT' };
 export type NewMissedPf = NewInput & { kind: 'PF_MISSED'; missedMonth: string; paidBy: PfMissedPayer; consentReference: string | null };
+export type NewHold = NewInput & { kind: HoldKind };
 
 const PATH = '/payroll/inputs';
 
-/** Null while the new payroll is not switched on for the company, or the server does not know it. */
-export function usePayInputs(month: string) {
+/**
+ * Null while the new payroll is not switched on for the company, or the server does not know it. `ownerOnly`: the people of the Owner's
+ * own run. `runId`: a leaver or an extra run, for a month of it and its people alone.
+ */
+export function usePayInputs(month: string, ownerOnly = false, runId = '') {
   const query = useQuery({
     // Under "payroll", so the lock of the HR pages takes it away too.
-    queryKey: ['payroll', 'inputs', month],
+    queryKey: ['payroll', 'inputs', month, ownerOnly, runId],
     queryFn: async () => {
       try {
-        return apiData(await api.get(PATH, { params: { month } })) as PayInputs;
+        return apiData(await api.get(PATH, { params: { month, ...(ownerOnly && { ownerOnly: true }), ...(runId && { runId }) } })) as PayInputs;
       } catch (error: unknown) {
         if (getApiErrorCode(error) === 'PAYROLL_OFF' || isOff(error)) return null;
         throw error;
@@ -71,7 +105,7 @@ export function usePayInputs(month: string) {
   return { ...query, isError: query.isLoadingError };
 }
 
-const send = async (input: NewNumber | NewAmount | NewMissedPf) => apiData(await api.post(PATH, input)) as PayInput;
+const send = async (input: NewNumber | NewAmount | NewMissedPf | NewLeaveOut | NewHold | NewRunNumber) => apiData(await api.post(PATH, input)) as PayInput;
 const takeOut = (id: string) => api.delete(`${PATH}/${id}`);
 
 /** Loads everything again, also after a refusal, which often means that somebody else was faster. The window waits for it. */
@@ -80,7 +114,7 @@ function usePayInputMutation<Input, Answer>(mutationFn: (input: Input) => Promis
   return useMutation({ mutationFn, onSettled: () => Promise.all([['payroll'], ['hr-history']].map((queryKey) => qc.invalidateQueries({ queryKey }))) });
 }
 
-export const useAddPayInput = () => usePayInputMutation((input: NewAmount | NewMissedPf) => send(input));
+export const useAddPayInput = () => usePayInputMutation((input: NewAmount | NewMissedPf | NewLeaveOut | NewHold) => send(input));
 export const useTakeOutPayInput = () => usePayInputMutation((id: string) => takeOut(id));
 
 /** A number to save, or the id of the one to take out. */
@@ -102,6 +136,20 @@ export const useSaveNumbers = () =>
         }
       } catch (error: unknown) {
         return { saved, refused: { kind, error } };
+      }
+    }
+    return { saved, refused: null };
+  });
+
+/** The same for the numbers of a leaver run. */
+export const useSaveRunNumbers = () =>
+  usePayInputMutation(async (inputs: NewRunNumber[]) => {
+    const saved: PayInput[] = [];
+    for (const input of inputs) {
+      try {
+        saved.push(await send(input));
+      } catch (error: unknown) {
+        return { saved, refused: { kind: input.kind, error } };
       }
     }
     return { saved, refused: null };

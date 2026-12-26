@@ -1,6 +1,6 @@
 import { randomBytes } from 'crypto';
 import { plaintextCredentialFindings, resolveSecretRefs } from './secret-vault.service';
-import { keyringFromEnv, openSecret, rewrapSecret, sealSecret, VaultUnavailableError } from './vault-crypto';
+import { isMarkOf, keyringFromEnv, markValue, openSecret, rewrapSecret, sealSecret, VaultUnavailableError } from './vault-crypto';
 
 const k1 = randomBytes(32).toString('base64');
 const k2 = randomBytes(32).toString('base64');
@@ -27,6 +27,16 @@ describe('vault crypto (envelope encryption)', () => {
     expect(() => openSecret(ring(), 'co-a', 'OTHER', sealed)).toThrow(VaultUnavailableError);
     const twoKeys = ring('k1', `k1:${k1},k2:${k1}`);
     expect(() => openSecret(twoKeys, 'co-a', 'ERP_TOKEN', { ...sealed, kekId: 'k2' })).toThrow(VaultUnavailableError);
+  });
+
+  it('marks a value so that it is known again and cannot be read, also after the active key changed', () => {
+    const mark = markValue(ring(), 'co-a', 'X', '100000000001');
+    expect(mark).not.toContain('100000000001');
+    const both = ring('k2', `k1:${k1},k2:${k2}`);
+    expect([isMarkOf(both, 'co-a', 'X', '100000000001', mark), isMarkOf(both, 'co-a', 'X', '100000000002', mark)]).toEqual([true, false]);
+    expect([isMarkOf(both, 'co-b', 'X', '100000000001', mark), isMarkOf(both, 'co-a', 'Y', '100000000001', mark)]).toEqual([false, false]);
+    // Its key is gone: nobody can say.
+    expect(isMarkOf(ring('k2', `k2:${k2}`), 'co-a', 'X', '100000000001', mark)).toBeNull();
   });
 
   it('detects tampering', () => {

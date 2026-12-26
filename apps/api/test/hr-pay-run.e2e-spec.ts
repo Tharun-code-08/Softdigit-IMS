@@ -10,6 +10,7 @@ import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-f
 import { AuditService } from '../src/modules/audit/audit.service';
 import { HrHistoryService } from '../src/modules/employees/hr-history.service';
 import { HrSettingsService } from '../src/modules/hr-settings/hr-settings.service';
+import { DuesService } from '../src/modules/payroll/dues/dues.service';
 import { HiddenPayService } from '../src/modules/payroll/hidden-pay.service';
 import type { fullRun } from '../src/modules/payroll/month/full-run';
 import type { NewPayInputDto } from '../src/modules/payroll/month/pay-inputs.dto';
@@ -261,7 +262,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
         company: expect.stringContaining('Run'), name: 'Asha', shop: 'Town', joined: '2024-03-04', lastDay: null, days: { month: 31, employed: 31, unpaid: '0', hours: null },
         rates: [{ name: 'Basic pay', amount: '18000.00', per: 'MONTH' }], account: { way: 'UPI', ending: null }, leave: null,
       });
-      expect([printed.Devi.account, printed.Esha.days.unpaid]).toEqual([null, '31']);
+      expect([printed.Devi.account, printed.Esha.days!.unpaid]).toEqual([null, '31']);
       expect(await prisma.hrOwed.findMany({ where: { companyId: own.companyId } })).toMatchObject([
         { employeeId: asha, kind: 'OTHER', month: monthStart(JANUARY), componentId: own.damage, amount: new Prisma.Decimal(545), runId: january },
       ]);
@@ -306,7 +307,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       expect(await outcome(sendBack(own, january, 'APPROVED', own.hr))).toBe('403 OWNER_ONLY');
       expect(await outcome(sendBack(own, january, 'REVIEW', own.hr))).toBe('409 RUN_STATUS_CHANGED');
       expect(await refusedWith(sendBack(own, january, 'APPROVED'))).toMatchObject({
-        status: 409, code: 'LATER_RUN_USES_IT', details: { run: { id: february, month: FEBRUARY } },
+        status: 409, code: 'LATER_RUN_USES_IT', details: { run: { id: february, month: FEBRUARY, ownerOnly: false } },
         message: 'The run for February 2027 already stands on this one: it takes what was left over here, or PF that was missed. Send that run back first.',
       });
       await sendBack(own, february, 'REVIEW', own.hr);
@@ -483,7 +484,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       const january = await runOf(own);
       const points = async (runId: string) => (await check(own, runId)).lookAt.filter(({ code }) => code === 'LEFT' || code === 'JOINED').map(({ code, name, text }) => [code, name, text]);
       expect(await points(january)).toEqual([
-        ['LEFT', 'Devi', 'Last working day: 20 December 2026, entered after the payroll of December 2026 was sent for review.'],
+        ['LEFT', 'Devi', 'Last working day: 20 December 2026, entered after the payroll of December 2026 was sent for review. Unused leave, notice pay and gratuity are not in this run: make a leaver run for them.'],
         ['JOINED', 'Farid', 'Works here since 4 March 2024, and was not in the payroll of December 2026.'],
       ]);
       await review(own, january);
@@ -491,7 +492,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       await leave(asha, '2027-01-28', '2027-02-05');
       at('2027-03-02');
       expect(await points(await runOf(own, FEBRUARY))).toEqual([
-        ['LEFT', 'Asha', 'Last working day: 28 January 2027, entered after the payroll of January 2027 was sent for review. That payslip counts 31 days.'],
+        ['LEFT', 'Asha', 'Last working day: 28 January 2027, entered after the payroll of January 2027 was sent for review. That payslip counts 31 days. Unused leave, notice pay and gratuity are not in this run: make a leaver run for them.'],
       ]);
     });
 
@@ -623,17 +624,96 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       expect(await outcome(approve(own, runId))).toBe('done');
     });
 
-    it('nobody is paid by it: an approved run takes no payment and is not exported', async () => {
+    it('is not paid as a whole, and is not exported before everybody is paid', async () => {
       const own = await payCompany();
       await paid(own, 'Asha', 18_000);
       const runId = await runOf(own);
       await review(own, runId);
       await approve(own, runId);
       expect(await refusedWith(as(own, () => payroll.pay(own.owner, runId, { expectedNetTotal: '15705.00', paymentReference: 'B-1', paymentDate: '2027-02-02' })))).toMatchObject({
-        status: 409, code: 'USE_PAYMENTS', message: 'Payments of this run are not ready on the website yet, so pay nobody by it.',
+        status: 409, code: 'USE_PAYMENTS', message: 'Who was paid is recorded in the list of payments of this run on the website.',
       });
       expect(await outcome(as(own, () => payroll.exportRun(own.owner, runId)))).toBe('409 RUN_STATUS_CHANGED');
     });
+  });
+
+  it('professional tax that HR has moved past the half-year is owed all the same, beside what the pay took', async () => {
+    const own = await payCompany();
+    const more = { shopId: await townShop(own) };
+    const [asha] = [await taxed(own, 'Asha', 18_000, { more }), await taxed(own, 'Bala', 9_500, { more })];
+    await decideTax(own, asha, { notBefore: monthStart('2027-04'), reason: 'Asked for it' });
+    const dues = new DuesService(prisma);
+    const half = async () => (await as(own, () => dues.list(own.hr))).find(({ kind }) => kind === 'PROFESSIONAL_TAX');
+    const runId = await runOf(own);
+    await review(own, runId);
+    expect(await half()).toBeUndefined();
+    await approve(own, runId);
+    // 1,08,000 in half of the year before is 1,250, and 57,000 is 690.
+    expect(await half()).toMatchObject({
+      id: 'PROFESSIONAL-2026-10', takenBefore: JANUARY, amount: '1940.00', dueOn: '2027-03-31', state: 'OPEN', lines: [{ name: 'Madurai', amount: '690.00' }, { name: 'Madurai, not taken from the pay', amount: '1250.00' }],
+    });
+  });
+
+  it('professional tax of somebody who leaves is owed by the usual day once no pay can take it any more', async () => {
+    const own = await payCompany();
+    const more = { shopId: await townShop(own) };
+    const dues = new DuesService(prisma);
+    const half = async () => (await as(own, () => dues.list(own.hr))).find(({ kind }) => kind === 'PROFESSIONAL_TAX');
+    // Bala gets nothing for January, which is his last month. The 57,000 of last year give 690.
+    const bala = await taxed(own, 'Bala', 9_500, { more: { ...more, status: 'EXITED', exitDate: parseDay('2027-01-31') } });
+    await paid(own, 'Devi', 18_000);
+    await type(own, bala, 'UNPAID_DAYS', '31');
+    const january = await runOf(own);
+    await review(own, january);
+    expect(await half()).toBeUndefined();
+    await approve(own, january);
+    expect(await half()).toMatchObject({ amount: '690.00', dueOn: '2027-03-31', state: 'OPEN', lines: [{ name: 'Madurai, not taken from the pay', amount: '690.00', dueOn: '2027-03-31' }] });
+  });
+
+  it('professional tax that was moved past the last pay of somebody who leaves before the month of the cut is owed', async () => {
+    const own = await payCompany();
+    await startedFrom(prisma, own.companyId, '2027-04');
+    const asha = await taxed(own, 'Asha', 18_000, { more: { shopId: await townShop(own), status: 'EXITED', exitDate: parseDay('2027-04-20') } });
+    await prisma.hrOpeningTotals.update({ where: { employeeId: asha }, data: { firstMonth: monthStart('2027-04'), pay: 0, payWithoutBonus: 0 } });
+    await decideTax(own, asha, { halfYear: parseDay('2027-04-01'), notBefore: monthStart('2027-08'), reason: 'Asked for it' });
+    const dues = new DuesService(prisma);
+    at('2027-05-02');
+    const april = await runOf(own, '2027-04');
+    await review(own, april);
+    await approve(own, april);
+    // For April to September it is taken from the pay of August, and is due on 30 September.
+    expect((await as(own, () => dues.list(own.hr))).find(({ kind }) => kind === 'PROFESSIONAL_TAX')).toMatchObject({
+      id: 'PROFESSIONAL-2027-04', amount: '1250.00', dueOn: '2027-09-30', lines: [{ name: 'Madurai, not taken from the pay', amount: '1250.00' }],
+    });
+  });
+
+  it('professional tax stays in the due while the run that takes it is in review, and waits for pay where there was none', async () => {
+    const own = await payCompany();
+    const more = { shopId: await townShop(own) };
+    const [asha, bala] = [await taxed(own, 'Asha', 18_000, { more }), await taxed(own, 'Bala', 9_500, { more })];
+    await decideTax(own, asha, { notBefore: monthStart(FEBRUARY), reason: 'Asked for it' });
+    await type(own, bala, 'UNPAID_DAYS', '31');
+    const dues = new DuesService(prisma);
+    const half = async () => (await as(own, () => dues.list(own.hr))).find(({ kind }) => kind === 'PROFESSIONAL_TAX');
+    const ofAsha = { name: 'Madurai, not taken from the pay', amount: '1250.00', dueOn: '2027-03-31' };
+    const january = await runOf(own);
+    await review(own, january);
+    await approve(own, january);
+    // Bala had a payslip of 0, so nothing is owed for him yet.
+    expect(await half()).toMatchObject({ amount: '1250.00', lines: [ofAsha] });
+
+    at('2027-03-02');
+    const february = await runOf(own, FEBRUARY);
+    await review(own, february);
+    expect(await half()).toMatchObject({ amount: '1250.00', lines: [ofAsha] });
+    await approve(own, february);
+    // The pay of February is due on 5 March, and 15 days later the 690.
+    expect(await half()).toMatchObject({
+      amount: '1940.00', dueOn: '2027-03-20', lines: [{ name: 'Madurai', amount: '1250.00', dueOn: '2027-03-31' }, { name: 'Madurai, taken with a later pay', amount: '690.00', dueOn: '2027-03-20' }],
+    });
+    // With January a draft again nobody can say that there was no pay in it: the usual day for both.
+    await sendBack(own, january);
+    expect(await half()).toMatchObject({ amount: '1940.00', dueOn: '2027-03-31', lines: [{ name: 'Madurai', amount: '1940.00', dueOn: '2027-03-31' }] });
   });
 
   describe('hidden pay', () => {
@@ -651,7 +731,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       // 15,705 and 20,000 less 2,400 and 150.
       expect(whole.netTotal).toBe('33155.00');
       await hide(own, boss);
-      expect(await read(own, runId)).toMatchObject({ netTotal: '33155.00', employeeCount: 2, employer: whole.employer });
+      expect(await read(own, runId)).toMatchObject({ netTotal: '33155.00', employeeCount: 2, employer: whole.employer, hiddenSinceCount: 0, ownerOnlyCount: 0 });
 
       const told = async () => {
         const answers: string[] = [];
@@ -659,7 +739,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
           const [run, list] = [await read(own, runId, user), await as(own, () => payroll.listRuns(user))];
           answers.push(JSON.stringify([run, list, await as(own, () => history.list(user, { kind: 'run', take: 100 }))]));
           if (run.status === 'APPROVED') {
-            const none = { grossTotal: null, deductionsTotal: null, netTotal: null, employeeCount: 1 };
+            const none = { grossTotal: null, deductionsTotal: null, netTotal: null, employeeCount: 1, hiddenSinceCount: 1 };
             expect(run).toMatchObject({ ...none, employer: null, ownerOnlyCount: 0, actions: user === own.hr ? ['release'] : [], payslips: [{ employee: { name: 'Asha' }, net: '15705.00' }] });
             expect(list).toMatchObject([{ ...none, method: 'FULL', payDue: '2027-02-05' }]);
           }

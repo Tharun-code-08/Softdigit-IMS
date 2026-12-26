@@ -319,6 +319,15 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await ask(arun, { date: '2026-12-10', ...at })).toMatchObject({ status: 'WAITING', monthClosed: false, waitingFor: { as: 'MANAGER', name: 'Ravi' } });
   });
 
+  it('the first day to ask for is an open one for an Owner, and the same as before for everybody else', async () => {
+    const { of, arun } = await office();
+    const owner = await hire(of, 'The Owner', undefined, { isOwner: true });
+    for (const who of [owner, arun]) for (const day of ['2026-12-07', '2026-12-08']) await close(who, day);
+    expect([(await own(owner)).firstDay, (await own(arun)).firstDay]).toEqual(['2026-12-09', '2026-12-07']);
+    const at = { from: '16:00', to: '17:00' };
+    expect([await refusal(ask(owner, { date: '2026-12-08', ...at })), await refusal(ask(owner, { date: '2026-12-09', ...at })), await refusal(ask(arun, { date: '2026-12-07', ...at }))]).toEqual(['409 MONTH_LOCKED', 'done', 'done']);
+  });
+
   it('one from before the shift was changed still takes its time', async () => {
     const { of, arun } = await office();
     await record(of, arun, { date: '2026-12-16', from: '10:00', to: '12:00' });

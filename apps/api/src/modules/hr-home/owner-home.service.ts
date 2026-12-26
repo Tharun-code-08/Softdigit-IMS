@@ -5,12 +5,15 @@ import type { RequestUser } from '../../common/types/request-user';
 import { businessDate } from '../../common/utils/business-date';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ACCOUNT_ACTIONS, BANK_FIELDS, type HrAction, type HrChange } from '../employees/hr-history';
-import { formatDay } from '../payroll/pay-lines';
+import { formatDay, parseDay } from '../payroll/pay-lines';
+import { statesOf } from '../payroll/payments/payment-store';
 import { type ListedRun, PayrollService } from '../payroll/payroll.service';
-import { lastApproval, leftBy, listOf, LONGEST, newestRun, runsIn, sameNumbers } from './home-facts';
+import { lastApproval, lateRun, leftBy, listOf, LONGEST, newestRun, runsIn, sameNumbers } from './home-facts';
 import type { HomeOwnerDto } from './home.dto';
 
 type Person = Pick<Employee, 'id' | 'name' | 'status' | 'isActive' | 'phone'>;
+/** No total is hidden from the Owner. */
+type OwnersRun = ListedRun & { netTotal: Prisma.Decimal };
 type Asked = { companyId: string; now: Date; timeZone: string; /** The hidden ones too: only the Owner asks. */ everybody: Person[] };
 
 const anyOf = (changes: HrChange[]): Prisma.HrHistoryWhereInput => ({ OR: changes.map((change) => ({ changes: { array_contains: [change] } })) });
@@ -34,25 +37,25 @@ export class OwnerHomeService {
   ) {}
 
   async blocks(user: RequestUser, { companyId, now, timeZone, everybody }: Asked): Promise<Omit<HomeOwnerDto, 'leaverLogins'>> {
-    // No total is hidden from the Owner.
-    const runs = (await this.payroll.listRuns(user)) as (ListedRun & { netTotal: Prisma.Decimal })[];
+    // The newest run and the last approval are those of the whole staff, so they know nothing of the Owner's own runs.
+    const [runs, all] = (await Promise.all([this.payroll.listRuns(user), this.payroll.listRuns(user, { types: 'ALL' })])) as OwnersRun[][];
     const { at, month } = lastApproval(runs, now);
     const since = { companyId, createdAt: { gt: at } };
     const byId = new Map(everybody.map((person) => [person.id, person]));
-    const [added, bank, pay, left, ended, hrChanged] = await Promise.all([
+    const [added, bank, pay, left, ended, hrChanged, late, needsYou] = await Promise.all([
       this.changed({ ...since, action: 'EMPLOYEE_ADDED' }, byId),
       this.changed({ ...since, ...BANK }, byId),
       this.changed({ ...since, ...PAY }, byId),
       this.prisma.hrHistory.findMany({ where: { ...since, ...LEFT }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { employeeId: true, changes: true } }),
       this.prisma.hrHistory.findMany({ where: { ...since, action: 'COMPONENT_CHANGED', ...fields('lastDay') }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { changes: true } }),
       this.hrChanged(companyId, since),
+      this.late(all, { now, timeZone }),
+      this.named(all, runsIn(all, 'REVIEW')),
     ]);
     const numbers = sameNumbers(everybody);
     const endedParts = partsEnded(ended.map(({ changes }) => changes as HrChange[]));
     return {
-      needsYou: runsIn(runs, 'REVIEW'), run: newestRun(runs),
-      // Nobody can be paid by a run of the new payroll yet, so none of them is late.
-      late: runsIn(runs.filter(({ method }) => method !== 'FULL'), 'APPROVED'),
+      needsYou, run: newestRun(runs), late,
       since: { at: at.toISOString(), day: formatDay(businessDate(at, timeZone)), month },
       look: {
         added, left: listOf(leftBy(left, byId)), bank, pay,
@@ -61,6 +64,25 @@ export class OwnerHomeService {
       },
       hrChanged,
     };
+  }
+
+  /** A run of the payroll of before is late as soon as it is approved, because it is paid as a whole. */
+  private async late(all: readonly OwnersRun[], { now, timeZone }: Pick<Asked, 'now' | 'timeZone'>): Promise<HomeOwnerDto['late']> {
+    const approved = all.filter(({ status }) => status === 'APPROVED');
+    const full = approved.filter(({ method }) => method === 'FULL').map(({ id }) => id);
+    const states = await statesOf(this.prisma, full, true);
+    const today = businessDate(now, timeZone);
+    const rows = approved.flatMap((run) => {
+      if (run.method !== 'FULL') return runsIn([run], 'APPROVED');
+      return lateRun(run, { states: states.get(run.id) ?? [], due: run.payDue ? parseDay(run.payDue) : null, approvedOn: businessDate(run.approvedAt ?? now, timeZone) }, today) ?? [];
+    });
+    return this.named(all, rows);
+  }
+
+  /** These rows with the kind of their run, and with whoever is in a leaver or an extra one. */
+  private named<Row extends { id: string }>(all: readonly OwnersRun[], rows: Row[]) {
+    const byId = new Map(all.map((run) => [run.id, run]));
+    return rows.map((row) => { const { type, people } = byId.get(row.id)!; return { ...row, type: type!, ...(people && { people }) }; });
   }
 
   /** The people of these lines, each once, the newest change first. */

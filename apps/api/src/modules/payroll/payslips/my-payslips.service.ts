@@ -3,7 +3,10 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { FeatureFlagsService } from '../../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { type Headers, type Me, MeService } from '../../attendance/me.service';
+import { payMonth } from '../month-pay';
 import { monthText } from '../pay-months';
+import { belongs } from '../run/whose-month';
+import { loadWhose } from '../run/whose-month.loader';
 import { payrollOff } from '../setup/payroll-switch.guard';
 import { PayslipFilesService } from './payslip-files.service';
 import { payslipNotFound, payslipTakenBack } from './payslip-refusals';
@@ -49,10 +52,22 @@ export class MyPayslipsService {
     return me;
   }
 
-  /** Whether a run still has a payslip of the person for a month. Without one the person was left out of it. */
+  /**
+   * Whether a run still has a payslip of the person for a month. Without one the person was left out of it. A draft of the Owner's can
+   * still have that of somebody whose month belongs to the run of HR now, and it gives them none any more, but for one with nothing but
+   * arrears of the Owner's months, which comes with that draft whoever has the month.
+   */
   private async runsOf({ companyId, employeeId }: Me): Promise<(place: Place) => boolean> {
-    const payslips = await this.prisma.payslip.findMany({ where: { companyId, employeeId }, select: { runId: true, forYear: true, forMonth: true } });
-    const places = new Set(payslips.map(({ runId, forYear, forMonth }) => placeOf(runId, `${forYear}-${String(forMonth).padStart(2, '0')}`)));
+    const payslips = await this.prisma.payslip.findMany({
+      where: { companyId, employeeId }, select: { runId: true, forYear: true, forMonth: true, run: { select: { ownerOnly: true, status: true } }, lines: { select: { source: true } }, employee: { select: { id: true, payHiddenAt: true } } },
+    });
+    const places = new Set<string>();
+    for (const { runId, forYear, forMonth, run: { ownerOnly, status }, lines, employee } of payslips) {
+      const { start } = payMonth(forYear, forMonth);
+      const isOnlyArrears = lines.length > 0 && !lines.some(({ source }) => source === 'PAY');
+      if (ownerOnly && status === 'DRAFT' && !isOnlyArrears && !belongs((await loadWhose(this.prisma, companyId, start))(employee), { id: runId, ownerOnly })) continue;
+      places.add(placeOf(runId, monthText(start)));
+    }
     return ({ runId, month }) => places.has(placeOf(runId, monthText(month)));
   }
 }

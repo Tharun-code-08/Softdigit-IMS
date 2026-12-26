@@ -12,6 +12,9 @@ const MOST_AFTER_CHECK_IN = 16 * 60 * 60_000;
 const ALSO_CHECK_IN = 'Also enter the check-in.';
 const NOT_AFTER = 'The check-out must be after the check-in.';
 const ALSO_CHECK_OUT = 'The check-in must be before the check-out. Also enter the check-out.';
+/** What to enter instead. Only HR can reject a check-in, and without one before the end of the work that one is what is missing. */
+const laterCheckIn = (isInMissing: boolean, forHr: boolean) =>
+  `There is a check-in after this check-out. ${isInMissing ? 'Enter only the check-in.' : `Enter only the last check-out${forHr ? ', or reject the later check-in' : ''}.`}`;
 const STILL_TO_COME = 'This time is still to come. Enter a time that is over.';
 
 export const NOT_AN_OPEN_DAY = 'Choose a day from the first day of last month to today.';
@@ -42,18 +45,23 @@ export type TypedInstants = { checkIn: Date | null; checkOut: Date | null };
  * typed before stays when only the other one is typed now: the newest correction takes the place of the older one, and the
  * person would lose it.
  */
-export function typedInstants(day: Day, typed: TypedTimes, { now, timeZone }: Pick<Asked, 'now' | 'timeZone'>): TypedInstants | string {
+export function typedInstants(day: Day, typed: TypedTimes, { now, timeZone, forHr }: Pick<Asked, 'now' | 'timeZone' | 'forHr'>): TypedInstants | string {
   const before = day.corrected?.times;
   const checkIn = typed.checkIn === undefined ? toDate(before?.checkIn) : checkInAt(day, typed.checkIn, timeZone);
   if (checkIn && checkIn > now) return STILL_TO_COME;
-  const starts = startsOf(day, checkIn);
+  const workTo = day.workTo === null ? null : Date.parse(day.workTo);
+  // With both typed now the end is that of the typed check-in, and only when it does not fit that of a check-in after the shift.
+  const starts = (typed.checkIn === undefined ? [workTo] : [null, workTo]).flatMap((end) => startsOf(day, checkIn, end));
   if (!starts.length) return ALSO_CHECK_IN;
 
   if (typed.checkOut !== undefined) {
     const ends = starts.flatMap((start) => checkOutAt(start, typed.checkOut!, timeZone) ?? []);
     if (!ends.length) return NOT_AFTER;
     const checkOut = ends.find((end) => end <= now);
-    return checkOut ? { checkIn, checkOut } : STILL_TO_COME;
+    if (!checkOut) return STILL_TO_COME;
+    // With one time typed the other end is looked for by the server, so it is clear what the person means.
+    if (typed.checkIn === undefined || !cameBackAfter(day, checkIn!, checkOut, workTo)) return { checkIn, checkOut };
+    return laterCheckIn(!tapsOf(day).some(({ kind, time }) => kind === 'IN' && time.getTime() < workTo!), forHr);
   }
   const checkOut = toDate(before?.checkOut);
   const fits = checkOut ? starts.some((start) => isAfter(checkOut, start)) : hasWorkFrom(day, checkIn!);
@@ -65,12 +73,22 @@ const isAfter = (time: Date, checkIn: Date): boolean => time > checkIn && time.g
 
 /**
  * After which check-ins the end of the work is looked for: first the one that is still open, then the first of the day, then
- * the last. Not `day.checkIn`: a check-out typed before can hide the check-in of the phone.
+ * the last. Not `day.checkIn`: a check-out typed before can hide the check-in of the phone. `workTo`: the end of the work. When
+ * somebody came back after it without a check-out before, the last check-in is the first one to look at.
  */
-function startsOf(day: Pick<Day, 'punches'>, typed: Date | null): Date[] {
-  const taps = withTyped(tapsOf(day), typed && { kind: 'IN', time: typed }, null);
+function startsOf(day: Pick<Day, 'punches'>, typed: Date | null, workTo: number | null): Date[] {
+  const taps = tapsWith(day, typed, workTo);
   const checkIns = taps.filter(({ kind }) => kind === 'IN');
-  return [pairUp(taps).open, checkIns[0], checkIns.at(-1)].flatMap((tap) => tap?.time ?? []);
+  const { open, cameBack } = pairUp(taps, workTo);
+  return [open ?? (cameBack ? checkIns.at(-1) : null), checkIns[0], checkIns.at(-1)].flatMap((tap) => tap?.time ?? []);
+}
+
+const tapsWith = (day: Pick<Day, 'punches'>, typed: Date | null, workTo: number | null) => withTyped(tapsOf(day), typed && { kind: 'IN', time: typed }, null, workTo);
+
+/** Somebody came back after the shift without a check-out before, and later than this check-out: it would hide that check-in. */
+function cameBackAfter(day: Pick<Day, 'punches'>, checkIn: Date, checkOut: Date, workTo: number | null): boolean {
+  const taps = tapsWith(day, checkIn, workTo);
+  return pairUp(taps, workTo).cameBack && taps.some(({ kind, time }) => kind === 'IN' && time >= checkOut);
 }
 
 /**

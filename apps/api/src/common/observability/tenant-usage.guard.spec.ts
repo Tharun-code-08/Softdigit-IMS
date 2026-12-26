@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { TenantUsageGuard } from './tenant-usage.guard';
 import { RequestContextStore } from '../context/request-context';
-import { ONE_NAME_IN_USAGE_KEY } from '../decorators/one-name-in-usage.decorator';
+import { ONE_NAME_IN_USAGE_KEY, oneNameInUsage } from '../decorators/one-name-in-usage.decorator';
 const actor = { id: '22222222-2222-4222-8222-222222222222', companyId: '11111111-1111-4111-8111-111111111111' };
 function context(name = 'OrdersController') {
   return { getType: () => 'http', getClass: () => ({ name }), getHandler: () => ({ name: 'create' }), switchToHttp: () => ({ getRequest: () => ({ user: actor, method: 'POST' }), getResponse: () => ({ setHeader: jest.fn() }) }) } as never;
@@ -25,6 +25,14 @@ describe('tenant request accounting guard', () => {
     expect(usage.admitRequest).toHaveBeenCalledWith(actor, expect.any(String), 'PeopleController', undefined, undefined);
     // What the answer is recorded with.
     expect(request).toMatchObject({ tenantUsageEndpoint: 'PeopleController', tenantUsageMethod: undefined });
+  });
+  it('counts a controller under the name of another one when it says so', () => {
+    const named = (name?: string | true) => {
+      const controller = { name: 'CheckController' };
+      if (name) Reflect.defineMetadata(ONE_NAME_IN_USAGE_KEY, name, controller);
+      return oneNameInUsage(controller);
+    };
+    expect([named(), named(true), named('RunsController')]).toEqual([null, 'CheckController', 'RunsController']);
   });
   it('refuses execution if atomic durable admission fails', async () => {
     const usage = { effectiveRate: jest.fn().mockResolvedValue(null), effectivePolicies: jest.fn().mockResolvedValue({ plan: 'PLUS' }), admitRequest: jest.fn().mockRejectedValue(new Error('database unavailable')) };

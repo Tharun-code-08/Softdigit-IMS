@@ -1,7 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { hrRefusal } from '../../common/auth/hr-office.service';
+import { monthInWords, type ClosedMonth } from '../hr-setup/month-lock';
 import { inWords } from '../hr-setup/refusals';
-import { formatDay } from '../payroll/pay-lines';
+import { formatDay, parseDay } from '../payroll/pay-lines';
 import { inDays, type Wrong } from './leave-rules';
 
 /** Every refusal has a code. One about a field names it as the body does, so the page puts the sentence beside it. */
@@ -46,6 +47,18 @@ export const tooManyTaken = (most: number) => conflict('BELOW_ZERO', `At most ${
 export const notHereThen = (name: string, day: Date) => conflict('NOT_HERE_THEN', `${name} did not work here on ${inWords(day)}.`);
 export const typeNotForThem = (typeId: string) => wrong('TYPE_NOT_POSSIBLE', 'This type is not for this person.', { field: 'typeId', typeId });
 export const openingTooLow = (typeId: string, least: number) => conflict('BELOW_ZERO', `At least ${inDays(least)}. Otherwise a balance falls below zero.`, { field: 'days', typeId, least });
+/** A paid month is never opened again, so then only a line on an open day is left. `inFile`: in a row of a file, which cannot be saved with it. */
+export function whyOpeningIsKept({ month, isPaid, onlyOwnerKnows }: Pick<ClosedMonth, 'month' | 'isPaid' | 'onlyOwnerKnows'>, name: string, { inFile = false } = {}): { code: 'MONTH_PAID' | 'MONTH_LOCKED'; text: string } {
+  const instead = `${inFile ? 'delete the row and ' : ''}use "Add or take days" instead.`;
+  return {
+    code: isPaid && !onlyOwnerKnows ? 'MONTH_PAID' : 'MONTH_LOCKED',
+    text: `${monthInWords(parseDay(month))} is closed and keeps what ${name} had left then. ${isPaid ? `${instead[0].toUpperCase()}${instead.slice(1)}` : `Open the month again first, or ${instead}`}`,
+  };
+}
+export const openingIsKept = (closed: ClosedMonth, name: string) => {
+  const { code, text } = whyOpeningIsKept(closed, name);
+  return conflict(code, text, { month: closed.month.slice(0, 7), by: closed.by, at: closed.at.toISOString() });
+};
 
 /** Of the end of a leave year. The page reads the code, people read the message. */
 export const WHY_NOT_CONFIRM = ['MONTH_OPEN', 'EARLIER_YEAR', 'ALREADY_CONFIRMED'] as const;

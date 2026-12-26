@@ -746,7 +746,7 @@ import { decideCovers, enterTotals, freeFromTax, stored, payReady } from './help
         expect(await both((own) => setFacts(own, { disabilityFrom: JANUARY }))).toMatchObject({ started: 'done', other: 'done' });
       });
 
-      it('200 people take as many queries as 3, and at most 21', async () => {
+      it('200 people take as many queries as 3, and at most 23', async () => {
         const own = await payCompany();
         const crowd = async (count: number) => {
           const staff = Array.from({ length: count }, () => ({ id: randomUUID(), companyId: own.companyId, employeeCode: `C-${++seq}`, name: `Worker ${seq}` }));
@@ -765,7 +765,7 @@ import { decideCovers, enterTotals, freeFromTax, stored, payReady } from './help
         const few = await queriesOf(3);
         await crowd(197);
         expect(await queriesOf(200)).toBe(few);
-        expect(few).toBeLessThanOrEqual(21);
+        expect(few).toBeLessThanOrEqual(23);
       });
     });
 

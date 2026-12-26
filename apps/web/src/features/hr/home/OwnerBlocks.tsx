@@ -1,15 +1,17 @@
-import type { OwnerHome } from '@/hooks/use-hr-home';
+import type { OwnerHome, RunSince } from '@/hooks/use-hr-home';
 import { usePayChanges } from '@/hooks/use-pay-changes';
 import { stampText } from '../attendance/clock';
 import { formatDate, formatMonth } from '../data/dates';
-import { periodOf, runPath } from '../payroll/payroll-format';
+import { isOtherRun, periodOf, runPath, titleOfRun } from '../payroll/payroll-format';
 import { RUN_STATUS } from '../payroll/RunsPage';
 import { Card, CardTitle, TextLink } from '../ui/basics';
-import { hrChangedText, runText, sinceText } from './home-text';
+import { hrChangedText, lateText, runText, sinceText } from './home-text';
 import { Calm, employeePath, LinkRow, NameRow, Names } from './home-parts';
 import { APPROVALS, FOR_OWNER } from './ToDo';
 
 const runOf = (month: string) => runPath(periodOf(month));
+/** A month can have the run of HR, the Owner's own, and leaver and extra runs. */
+const runRow = ({ month, id, ownerOnly, type, people }: RunSince) => ({ to: runPath({ ...periodOf(month), id, ownerOnly, type }), title: isOtherRun({ type }) ? titleOfRun({ ...periodOf(month), ownerOnly, type, people }) : `${ownerOnly ? 'Your own payroll' : 'Payroll'} of ${formatMonth(month)}` });
 
 /** What only the Owner sees. Each is a card in the columns of the page. */
 export function OwnerBlocks({ owner, approvals }: { owner: OwnerHome; /** How many wait, and how many of them only the Owner can decide. Undefined until it is known. */ approvals?: { total: number; forOwner: number } }) {
@@ -23,8 +25,8 @@ export function OwnerBlocks({ owner, approvals }: { owner: OwnerHome; /** How ma
         <CardTitle>Needs you</CardTitle>
         {isNothing && <Calm>Nothing waits for you.</Calm>}
         <ul>
-          {needsYou.map(({ month, since }) => (
-            <LinkRow key={month} to={runOf(month)} title={`Payroll of ${formatMonth(month)}`} text={since ? `Waits for your yes since ${stampText(since)}` : 'Waits for your yes'} status="run-review" />
+          {needsYou.map((waiting) => ({ ...runRow(waiting), since: waiting.since })).map(({ to, title, since }) => (
+            <LinkRow key={to} to={to} title={title} text={since ? `Waits for your yes since ${stampText(since)}` : 'Waits for your yes'} status="run-review" />
           ))}
           {changes && changes.length > 0 && <LinkRow to="/hr/payroll/changes" title={`Changes of pay and accounts: ${changes.length}`} text="They count only once you say yes" />}
           {approvals && approvals.forOwner > 0 && <LinkRow to={FOR_OWNER} title={`Approvals for you alone: ${approvals.forOwner}`} text="About somebody who works for HR, or a login that only you can approve" />}
@@ -42,8 +44,8 @@ export function OwnerBlocks({ owner, approvals }: { owner: OwnerHome; /** How ma
         <Card aria-label="Late">
           <CardTitle>Late</CardTitle>
           <ul>
-            {late.map(({ month, since }) => (
-              <LinkRow key={month} to={runOf(month)} title={`Payroll of ${formatMonth(month)}`} text={since ? `Approved ${stampText(since)}, and not paid yet` : 'Approved, and not paid yet'} status="run-approved" />
+            {late.map((unpaid) => ({ ...runRow(unpaid), text: lateText(unpaid) })).map(({ to, title, text }) => (
+              <LinkRow key={to} to={to} title={title} text={text} status="run-approved" />
             ))}
           </ul>
         </Card>

@@ -29,13 +29,16 @@ export const incomeTaxDue = (paidIn: PayMonth, { day, march }: { day: number; ma
 
 /**
  * Professional tax of the half-year that begins on 1 April or 1 October, when it was cut in the usual month. A later cut has
- * a last day of its own, which is not here. `payBy`: that of April to September first.
+ * a last day of its own: lateCutDue. `payBy`: that of April to September first.
  */
 export function professionalTaxDue(halfYearStart: Date, { payBy }: { payBy: string[] }): Date {
   const half = ['04-01', '10-01'].indexOf(halfYearStart.toISOString().slice(5, 10));
   if (half < 0) throw new RangeError('A half-year begins on 1 April or 1 October.');
   return firstAfter(halfYearStart, payBy[half]);
 }
+
+/** Professional tax of somebody who had no pay in the month of the cut. `payDay`: of the first pay that follows. */
+export const lateCutDue = (payDay: Date, { days }: { days: number }): Date => new Date(Date.UTC(payDay.getUTCFullYear(), payDay.getUTCMonth(), payDay.getUTCDate() + days));
 
 /** The welfare fund of a calendar year. `month` is the one whose pay it is taken from. */
 export const welfareFundDue = (year: number, { month, payBy }: { month: number; payBy: string }): Date => firstAfter(payMonth(year, month).end, payBy);

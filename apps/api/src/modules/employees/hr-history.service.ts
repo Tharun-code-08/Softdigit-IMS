@@ -10,11 +10,20 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LINE_FIELDS } from '../hr-job/job-lines';
+import { dueInHistory, salaryMonthsOf } from '../payroll/dues/due-kinds';
+import { ownersMonths } from '../payroll/dues/owners-months';
+import { monthText } from '../payroll/pay-months';
+import { runsNotThere } from '../payroll/seen-pay';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
-import { ACCOUNT_ACTIONS, ACCOUNT_REQUESTS, DOCUMENT_ACTIONS, JOB_ACTIONS, PAY_REQUESTS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type MonthAction, type NoticeAction, type PermissionAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
+import { ACCOUNT_ACTIONS, ACCOUNT_REQUESTS, DOCUMENT_ACTIONS, JOB_ACTIONS, OWNERS_FILES, PAY_REQUESTS, PAYMENT_STEPS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type MonthAction, type NoticeAction, type PermissionAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
+const OF_THE_WHOLE_RUN = ['netTotal', 'paymentDate', 'paymentReference'];
+/** Why somebody is in PF or not, is left out of a run, or why their money is held or came back, is for the Owner and HR alone. */
+const withoutReason = (action: string, changes: HrChange[]) =>
+  action === 'PAY_PF_SET' || (PAYMENT_STEPS as readonly string[]).includes(action) || (action.startsWith('PAY_INPUT_') && changes.some(({ field }) => field === 'hold' || field === 'leaveOut'));
+
 type PayAction = Extract<HrAction, `PAY${string}` | 'COMPONENT_CHANGED'>;
 type RunAction = Extract<HrAction, `RUN_${string}`>;
 
@@ -23,13 +32,19 @@ const RECORD: RecordAction[] = ['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED'];
 const PAY = Object.keys({
   PAY_SET: 1, PAY_ENDED: 1, PAY_TAKEN_OUT: 1, COMPONENT_CHANGED: 1, PAY_HIDDEN: 1, PAY_SHOWN: 1, PAYSLIP_LINE_ADDED: 1, PAYSLIP_LINE_REMOVED: 1,
   PAYSLIP_RELEASED: 1, PAYSLIP_TAKEN_BACK: 1, PAYSLIP_DOWNLOADED: 1, PAYSLIP_EMAILED: 1,
+  PAY_DUE_MOVED: 1, PAY_DUE_PAID: 1, PAY_DUE_PAYMENT_TAKEN_BACK: 1, PAY_DUE_FILE_MADE: 1, PAY_DUE_FILE_APPROVED: 1, PAY_DUE_LIST_MADE: 1, PAY_REPORT_EXPORTED: 1,
   PAY_SETUP_CHANGED: 1, PAY_PLACE_ADDED: 1, PAY_PLACE_REMOVED: 1, PAY_PLACE_CONFIRMED: 1, PAY_SHOP_PLACE_SET: 1, PAY_PART_ADDED: 1,
-  PAYROLL_STARTED: 1, PAYROLL_START_TAKEN_BACK: 1, PAY_PF_SET: 1, PAY_ESI_SET: 1, PAY_TAX_SET: 1, PAY_INPUT_ADDED: 1, PAY_INPUT_TAKEN_OUT: 1,
-  PAY_CHANGE_ASKED: 1, PAY_CHANGE_REFUSED: 1, PAY_OPENING_SET: 1,
+  PAYROLL_STARTED: 1, PAYROLL_START_TAKEN_BACK: 1, PAY_PF_SET: 1, PAY_ESI_SET: 1, PAY_TAX_SET: 1, PAY_TAX_LEFT: 1, PAY_INPUT_ADDED: 1, PAY_INPUT_TAKEN_OUT: 1,
+  PAY_CHANGE_ASKED: 1, PAY_CHANGE_REFUSED: 1, PAY_OPENING_SET: 1, PAY_ADVANCE_GIVEN: 1, PAY_ADVANCE_CHANGED: 1, PAY_OWED_PAID_BACK: 1, PAY_OWED_CLOSED: 1, PAY_OWED_TAKEN_BACK: 1,
+  PAYMENT_PAID: 1, PAYMENT_HELD: 1, PAYMENT_RELEASED: 1, PAYMENT_CAME_BACK: 1, PAYMENT_MISTAKE: 1, PAYMENT_FILE_MADE: 1,
 } satisfies Record<PayAction, 1>);
+/** Lines with an amount that was added up from the pay of everybody of a month, or with how many people a file has, and where it stands. */
+const DUE_AMOUNTS: Partial<Record<HrAction, readonly string[]>> = {
+  PAY_DUE_PAID: ['amount', 'interest', 'fee'], PAY_DUE_PAYMENT_TAKEN_BACK: ['amount', 'interest', 'fee'], PAY_DUE_FILE_MADE: ['employeeCount'], PAY_DUE_FILE_APPROVED: ['employeeCount'],
+};
 const FACTS: FactsAction[] = ['PERSON_FACTS_SET'];
 const STAFF = Object.keys({ STAFF_EXPORTED: 1 } satisfies Record<StaffAction, 1>);
-const RUN = Object.keys({ RUN_REVIEW: 1, RUN_APPROVED: 1, RUN_RETURNED: 1, RUN_PAID: 1, RUN_EXPORTED: 1, RUN_DELETED: 1 } satisfies Record<RunAction, 1>);
+const RUN = Object.keys({ RUN_REVIEW: 1, RUN_APPROVED: 1, RUN_RETURNED: 1, RUN_PAID: 1, RUN_EXPORTED: 1, RUN_DELETED: 1, RUN_MADE: 1 } satisfies Record<RunAction, 1>);
 const LOGIN = Object.keys({
   LOGIN_INVITED: 1, LOGIN_NUMBER_CORRECTED: 1, LOGIN_INVITATION_CANCELLED: 1, LOGIN_CODE_SHOWN: 1, LOGIN_JOINED: 1, LOGIN_CODE_USED: 1,
   LOGIN_BLOCKED: 1, LOGIN_UNBLOCKED: 1, LOGIN_RESET: 1, LOGIN_CLOSED: 1, LOGIN_OPENED_AGAIN: 1, PHONE_NEW: 1, PHONE_APPROVED: 1, PHONE_SIGNED_OUT: 1,
@@ -47,7 +62,7 @@ const ATTENDANCE = Object.keys({
   REQUEST_APPROVED: 1, REQUEST_REJECTED: 1, EXTRA_TIME_CONFIRMED: 1, HOLIDAY_WORK_SET: 1, HOLIDAY_WORK_TAKEN_BACK: 1,
   MONTH_LOCKED: 1, MONTH_REOPENED: 1, PAID_DAY_CHANGED: 1, PAID_DAY_TAKEN_BACK: 1, LOCKED_DAY_KEPT: 1,
 } satisfies Record<AttendanceAction | MonthAction, 1>);
-const LEAVE = Object.keys({ LEAVE_TYPE_ADDED: 1, LEAVE_TYPE_CHANGED: 1, LEAVE_TYPE_ARCHIVED: 1, LEAVE_OPENING_SET: 1, LEAVE_DAYS_ADJUSTED: 1, LEAVE_FILED: 1, LEAVE_APPROVED: 1, LEAVE_REJECTED: 1, LEAVE_RECORDED: 1, LEAVE_CHANGED: 1, LEAVE_CANCELLED: 1, LEAVE_COUNTED_AGAIN: 1, LEAVE_YEAR_CONFIRMED: 1, PERMISSION_FILED: 1, PERMISSION_APPROVED: 1, PERMISSION_REJECTED: 1, PERMISSION_RECORDED: 1, PERMISSION_CHANGED: 1, PERMISSION_CANCELLED: 1, PERMISSION_COUNTED_AGAIN: 1 } satisfies Record<LeaveAction | PermissionAction, 1>);
+const LEAVE = Object.keys({ LEAVE_TYPE_ADDED: 1, LEAVE_TYPE_CHANGED: 1, LEAVE_TYPE_ARCHIVED: 1, LEAVE_OPENING_SET: 1, LEAVE_DAYS_ADJUSTED: 1, LEAVE_FILED: 1, LEAVE_APPROVED: 1, LEAVE_REJECTED: 1, LEAVE_RECORDED: 1, LEAVE_CHANGED: 1, LEAVE_CANCELLED: 1, LEAVE_COUNTED_AGAIN: 1, LEAVE_YEAR_CONFIRMED: 1, LEAVE_PAID_OUT: 1, PERMISSION_FILED: 1, PERMISSION_APPROVED: 1, PERMISSION_REJECTED: 1, PERMISSION_RECORDED: 1, PERMISSION_CHANGED: 1, PERMISSION_CANCELLED: 1, PERMISSION_COUNTED_AGAIN: 1 } satisfies Record<LeaveAction | PermissionAction, 1>);
 
 /** What people do themselves. After a reset their login is no longer of this company, but the employee still is. */
 const OWN = new Set<string>(['LOGIN_JOINED', 'LOGIN_CODE_USED', 'PHONE_NEW'] satisfies LoginAction[]);
@@ -112,7 +127,7 @@ export class HrHistoryService {
       ],
       login: [{ action: { in: LOGIN } }],
       pay: seesPay ? [{ action: { in: [...PAY, ...FACTS].filter((action) => !isUntold(action)) }, ...notHidden }] : [],
-      run: seesPay ? [{ action: { in: RUN } }] : [],
+      run: seesPay ? [{ action: { in: RUN }, ...notHidden }] : [],
       rights: [{ action: { in: RIGHTS } }],
       setup: [{ action: { in: mayChangePeople ? [...SETUP, ...ATTENDANCE] : SETUP } }],
       leave: mayChangePeople ? [{ action: { in: LEAVE } }] : [],
@@ -120,10 +135,14 @@ export class HrHistoryService {
     const allowed = query.kind ? kinds[query.kind] : Object.values(kinds).flat();
     if (!allowed.length) return { data: [], meta: { nextCursor: null, limit: take, hasMore: false } };
 
+    const notThere = hidden.ids.length ? await this.runsNotThere(user, companyId) : new Set<string>();
     const zone = query.from || query.to ? await companyTimeZone(this.prisma, companyId) : undefined;
     const rows = await this.prisma.hrHistory.findMany({
       where: {
         companyId,
+        // In the query and not afterwards, so that no page has a gap that tells of such a line.
+        ...(user.role === RoleName.OWNER ? {} : { ownerOnly: false }),
+        ...(notThere.size ? { OR: [{ runId: null }, { runId: { notIn: [...notThere] } }] } : {}),
         ...(query.employeeId ? { employeeId: query.employeeId } : {}),
         ...(zone ? { createdAt: { ...(query.from ? { gte: startOfDayIn(query.from, zone) } : {}), ...(query.to ? { lt: startOfDayIn(nextDay(query.to), zone) } : {}) } } : {}),
         AND: [{ OR: allowed }],
@@ -135,16 +154,22 @@ export class HrHistoryService {
     const { items, meta } = buildMeta(rows, take);
 
     const withHidden = await this.runsWithHiddenPay(hidden, companyId, items);
+    const isDue = (action: string) => action in DUE_AMOUNTS;
+    const ownersOnly = user.role !== RoleName.OWNER && items.some(({ action }) => isDue(action)) ? await ownersMonths(this.prisma, companyId) : new Set<string>();
     const shown = items.map((row) => {
       const changes = (Array.isArray(row.changes) ? row.changes : []) as HrChange[];
+      const due = isDue(row.action) ? dueInHistory(changes) : null;
+      const isOwners = !!due && salaryMonthsOf(due).some((month) => ownersOnly.has(monthText(month)));
       const mayShow = ({ field }: HrChange) => {
+        if (OWNERS_FILES.includes(field)) return user.role === RoleName.OWNER;
         if ((RECORD as string[]).includes(row.action)) return (row.employeeId && hidden.ids.includes(row.employeeId) ? plainFields : fields).has(field as never);
-        // The total from before somebody was hidden, less the total after it, is their pay.
-        const holdsHidden = (hidden.since && row.createdAt < hidden.since) || (row.runId && withHidden.has(row.runId));
-        return !(field === 'netTotal' && RUN.includes(row.action) && holdsHidden);
+        // The total from before somebody was hidden, less the total after it, is their pay. The last day and its reference can be theirs too, and what is due for PF and ESI gives it away.
+        const isOld = hidden.since && row.createdAt < hidden.since;
+        if ((isOld || isOwners) && DUE_AMOUNTS[row.action as HrAction]?.includes(field)) return false;
+        const holdsHidden = isOld || (row.runId && withHidden.has(row.runId));
+        return !(OF_THE_WHOLE_RUN.includes(field) && RUN.includes(row.action) && holdsHidden);
       };
-      // Why somebody is in PF or not is for the Owner and HR alone.
-      return { row, changes: changes.filter(mayShow), reason: row.action === 'PAY_PF_SET' && !seesAll ? null : row.reason };
+      return { row, changes: changes.filter(mayShow), reason: !seesAll && withoutReason(row.action, changes) ? null : row.reason };
     });
     const names = await this.namesFor(companyId, shown);
     const named = ({ field, from, to }: HrChange) => {
@@ -165,6 +190,15 @@ export class HrHistoryService {
       })),
       meta,
     };
+  }
+
+  /** Also those that are deleted, when their deletion is told to the Owner alone. */
+  private async runsNotThere(user: RequestUser, companyId: string): Promise<Set<string>> {
+    const [there, deleted] = await Promise.all([
+      runsNotThere(this.prisma, user, { companyId }),
+      this.prisma.hrHistory.findMany({ where: { companyId, action: 'RUN_DELETED', ownerOnly: true, runId: { not: null } }, select: { runId: true } }),
+    ]);
+    return new Set([...there, ...deleted.map(({ runId }) => runId!)]);
   }
 
   /** Whose pay this person may not see, and since when the last of them is hidden. Nobody's for the Owner. */

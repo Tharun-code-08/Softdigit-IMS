@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { type HrPayroll, RoleName } from '@prisma/client';
+import { type HrPayroll, type Prisma, RoleName } from '@prisma/client';
 import { isPayHiddenFrom } from '../../../common/auth/hidden-pay';
 import { hrRefusal, isOwnerOrHr } from '../../../common/auth/hr-office.service';
 import type { RequestUser } from '../../../common/types/request-user';
@@ -16,6 +16,7 @@ import { takeOutInputs } from '../month/pay-inputs.service';
 import { payMonth } from '../month-pay';
 import { formatDay, parseDay } from '../pay-lines';
 import { checkedPayMonth, firstOpenMonth, monthInWords, monthText, setupMonth } from '../pay-months';
+import { leftOf, OWED_ROW } from '../owed/advances.view';
 import { PayrollService } from '../payroll.service';
 import { loadWithoutTotals } from '../opening/totals.loader';
 import { loadUndecided } from '../statutory/cover-facts';
@@ -125,10 +126,10 @@ export class PaySetupService {
     return this.change(user, version, async (tx, { companyId, payroll }) => {
       if (!payroll?.firstMonth) throw new ConflictException({ message: 'The new payroll has not been started.', code: 'NOT_STARTED' });
       const { firstMonth } = payroll;
-      const run = await tx.payrollRun.findFirst({ where: { companyId, method: 'FULL', status: { not: 'DRAFT' } }, orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }] });
+      const run = await tx.payrollRun.findFirst({ where: { companyId, method: 'FULL', status: { not: 'DRAFT' } }, orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }, { ownerOnly: 'asc' }] });
       if (run) {
         const month = monthInWords(payMonth(run.periodYear, run.periodMonth).start);
-        throw new ConflictException({ message: `The run for ${month} is no longer a draft, so the start stays. Send it back to draft first.`, code: 'RUN_NOT_DRAFT' });
+        throw new ConflictException({ message: `${run.ownerOnly ? 'Your own run' : 'The run'} for ${month} is no longer a draft, so the start stays. Send it back to draft first.`, code: 'RUN_NOT_DRAFT' });
       }
       const percentages = await tx.employeeSalaryStructureLine.findMany({ where: { companyId, ...PERCENTAGES }, select: { employee: { select: { id: true, name: true } } } });
       if (percentages.length) {
@@ -137,6 +138,7 @@ export class PaySetupService {
           message: `${who(people, 'has', 'have')} a percentage in their pay, and the payroll of before would pay it in rupees. Take these lines out first.`, code: 'PERCENT_LINES', details: { people },
         });
       }
+      await assertNoOpenAdvance(tx, companyId);
       await this.payroll.deleteDrafts(tx, user, { method: 'FULL' });
       await takeOutInputs(tx, user, companyId, firstMonth);
       if (withDeductions) await bringBack(tx, user, payroll, firstMonth);
@@ -157,6 +159,16 @@ export class PaySetupService {
     await changeSetup({ prisma: this.prisma, audit: this.audit }, user, version, work);
     return this.get(user);
   }
+}
+
+/** The payroll of before takes no advance that was entered here, and the next start would take what it took by a typed deduction once more. */
+async function assertNoOpenAdvance(tx: Prisma.TransactionClient, companyId: string): Promise<void> {
+  const advances = await tx.hrOwed.findMany({ where: { companyId, kind: 'ADVANCE' }, include: OWED_ROW });
+  const people = distinct(advances.filter((row) => leftOf(row).gt(0)).map(({ employee: { id, name } }) => ({ id, name })));
+  if (!people.length) return;
+  throw new ConflictException({
+    message: `${who(people, 'has', 'have')} an open advance here, and the payroll of before does not know it. Record what was paid back, or close it first.`, code: 'ADVANCES_OPEN', details: { people },
+  });
 }
 
 /** By the role alone: who starts it is the same with the switch of the HR role on or off. */

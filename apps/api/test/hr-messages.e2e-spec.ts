@@ -20,6 +20,7 @@ import { EmployeesService } from '../src/modules/employees/employees.service';
 import { recordHrChange, type HrAction, type HrChange } from '../src/modules/employees/hr-history';
 import { HrWaitingService } from '../src/modules/hr-messages/hr-waiting.service';
 import { MyNoticesService } from '../src/modules/hr-messages/my-notices.service';
+import { NotificationChoicesService } from '../src/modules/hr-messages/notification-choices.service';
 import { NoticePeopleService } from '../src/modules/hr-notice/notice-people.service';
 import { HrShopsService } from '../src/modules/hr-setup/hr-shops.service';
 import { RosterService } from '../src/modules/hr-setup/roster.service';
@@ -319,6 +320,49 @@ const RIGHTS = ['employee:read', 'employee:write'];
       expect((await bell(of.owner.id)).map(([message, , isRead]) => [message, isRead])).toEqual([['1 request for a correction.', true], ['2 requests for a correction.', false]]);
     });
 
+    it('takes the unread notice away from somebody who no longer works for HR, and tells them again when they are back', async () => {
+      const of = await company();
+      const meena = await worker(of, 'Meena', { isHr: true, joiningDate: '2026-12-23' });
+      await standsForHr(meena);
+      const asha = await worker(of, 'Asha', { joiningDate: '2026-12-22' });
+      await works(asha, ['22']);
+      clock('23 08:01');
+      await ask(asha, '22');
+      await run('23 08:02');
+      expect(await bell(meena.userId)).toEqual([['1 request for a correction.', '/hr/approvals', false]]);
+
+      const worksForHr = (isHr: boolean) => prisma.companyMembership.updateMany({ where: { userId: meena.userId, companyId: of.companyId }, data: { isHr } });
+      await worksForHr(false);
+      await run('23 08:20');
+      expect(await bell(meena.userId)).toEqual([]);
+      // The Owner has it now.
+      expect(await bell(of.owner.id)).toHaveLength(1);
+      await worksForHr(true);
+      await run('23 08:40');
+      expect(await bell(meena.userId)).toEqual([['1 request for a correction.', '/hr/approvals', false]]);
+    });
+
+    it('takes every unread notice away while attendance is off, and leaves what was read', async () => {
+      const of = await company();
+      const asha = await worker(of, 'Asha', { joiningDate: '2026-12-21' });
+      await works(asha, ['21', '22']);
+      clock('23 08:01');
+      await ask(asha, '21');
+      await run('23 08:02');
+      await prisma.notification.updateMany({ where: { userId: of.owner.id, type: 'HR_WAITING' }, data: { isRead: true } });
+      clock('23 08:03');
+      await ask(asha, '22');
+      await run('23 08:04');
+      expect((await bell(of.owner.id)).map(([, , isRead]) => isRead)).toEqual([true, false]);
+
+      off.add(`${of.companyId} hr-attendance`);
+      await run('23 08:05');
+      expect((await bell(of.owner.id)).map(([, , isRead]) => isRead)).toEqual([true]);
+      off.delete(`${of.companyId} hr-attendance`);
+      await run('23 08:20');
+      expect((await bell(of.owner.id)).map(([message, , isRead]) => [message, isRead])).toEqual([['1 request for a correction.', true], ['2 requests for a correction.', false]]);
+    });
+
     it('tries the email again at the next look when the mail server is away', async () => {
       const of = await company();
       const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
@@ -446,6 +490,29 @@ const RIGHTS = ['employee:read', 'employee:write'];
       await Promise.all([opens(asha, notice.id), opens(asha, notice.id)]);
       expect((await listOf(asha)).map(({ isNew }) => isNew)).toEqual([false]);
       expect((await listOf(bala)).map(({ isNew }) => isNew)).toEqual([true]);
+    });
+
+    it('keeps the switches of each person, sent once or twice, and the list still shows everything', async () => {
+      const of = await company();
+      const [asha, bala] = [await worker(of, 'Asha', { joiningDate: '2026-12-23' }), await worker(of, 'Bala', { joiningDate: '2026-12-23' })];
+      const choices = new NotificationChoicesService(prisma, new MeService(prisma, new StaffPhonesService(prisma, new AuditService(prisma))));
+      const ofThem = async (who: Worker) => (await as(who.of, () => choices.get(...appOf(who)))).on;
+      const turn = async (who: Worker, topic: string, on: boolean) => (await as(who.of, () => choices.choose(...appOf(who), topic, on))).on;
+      expect(await ofThem(asha)).toEqual(['APPROVALS', 'ATTENDANCE', 'PAYSLIPS', 'GENERAL']);
+      expect(await turn(asha, 'GENERAL', false)).toEqual(['APPROVALS', 'ATTENDANCE', 'PAYSLIPS']);
+      expect(await turn(asha, 'GENERAL', false)).toEqual(['APPROVALS', 'ATTENDANCE', 'PAYSLIPS']);
+      expect(await ofThem(asha)).toEqual(['APPROVALS', 'ATTENDANCE', 'PAYSLIPS']);
+      expect(await ofThem(bala)).toHaveLength(4);
+      clock('24 12:00');
+      await wrote(asha, 'LEAVE_DAYS_ADJUSTED', [{ field: 'days', from: '10', to: '12' }]);
+      expect((await listOf(asha)).map(({ kind }) => kind)).toContain('LEAVE_BALANCE');
+      await expect(turn(asha, 'general', true)).rejects.toMatchObject({ response: { details: { field: 'topic' } } });
+      expect(await turn(asha, 'GENERAL', true)).toHaveLength(4);
+      expect(await turn(asha, 'GENERAL', true)).toHaveLength(4);
+      expect(await prisma.hrSilentTopic.count({ where: { companyId: of.companyId } })).toBe(0);
+      await turn(asha, 'PAYSLIPS', false);
+      const other = await company();
+      expect(await as(other, () => prisma.hrSilentTopic.count())).toBe(0);
     });
 
     it('keeps each company to itself', async () => {

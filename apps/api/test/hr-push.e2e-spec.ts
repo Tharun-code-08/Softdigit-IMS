@@ -314,6 +314,22 @@ const JOB: HrChange[] = [{ field: 'designation', from: null, to: 'Cashier' }];
     });
   });
 
+  it('what somebody has switched off does not ring, also not after it is on again; what has no switch does', async () => {
+    const [asha, ravi] = [await worker(await company()), await worker(await company(), 'Ravi')];
+    await prisma.hrSilentTopic.create({ data: { companyId: asha.of.companyId, employeeId: asha.id, topic: 'GENERAL' } });
+    clock('23 11:00');
+    for (const who of [asha, ravi]) {
+      await wrote(who, 'EMPLOYEE_CHANGED', JOB);
+      await wrote(who, 'EMPLOYEE_CHANGED', UPI);
+    }
+    expect((await run('23 11:01')).sort()).toEqual([...says(asha, BANK), ...says(ravi, BANK, WORK)].sort());
+    await prisma.hrSilentTopic.deleteMany({ where: { employeeId: asha.id } });
+    expect(await run('24 09:00')).toEqual([]);
+    clock('24 10:00');
+    await wrote(asha, 'EMPLOYEE_CHANGED', JOB);
+    expect(await run('24 10:01')).toEqual(says(asha, WORK));
+  });
+
   it('two servers at the same moment, or one shortly after the other, tell it once', async () => {
     const asha = await worker(await company());
     const other = newJob();

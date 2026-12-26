@@ -1,6 +1,6 @@
 import type { RequestUser } from '../../src/common/types/request-user';
 import type { FeatureFlagsService } from '../../src/common/workflow-engine/ops/feature-flags.service';
-import type { HrEsiCoverKind, HrPfCoverKind } from '@prisma/client';
+import type { HrEsiCoverKind, HrPfCoverKind, PayrollRunStatus } from '@prisma/client';
 import { parseDay } from '../../src/modules/payroll/pay-lines';
 import { monthStart } from '../../src/modules/payroll/pay-months';
 import { loadWithoutTotals } from '../../src/modules/payroll/opening/totals.loader';
@@ -86,6 +86,19 @@ export async function setCovers(prisma: PrismaService, { companyId, userId, empl
   const row = { companyId, employeeId, month: monthStart(month), enteredById: userId, enteredAt: new Date() };
   await prisma.hrPfCover.create({ data: { ...row, cover: pf, employeeOn: 'CEILING', employerOn: 'CEILING' } });
   await prisma.hrEsiCover.create({ data: { ...row, cover: esi } });
+}
+
+/**
+ * Moves a run of the new payroll without its steps, for a test about something else. As a review does it, each payslip with the pay of its
+ * month holds that month from then on, and the time of the review stays until the run is a draft again.
+ */
+export async function setRunStatus(prisma: PrismaService, id: string, status: PayrollRunStatus) {
+  const { reviewedAt } = await prisma.payrollRun.findUniqueOrThrow({ where: { id }, select: { reviewedAt: true } });
+  const payslips = await prisma.payslip.findMany({ where: { runId: id, lines: { some: { source: 'PAY' } } }, select: { id: true, forYear: true, forMonth: true } });
+  for (const { id: payslipId, forYear, forMonth } of payslips) {
+    await prisma.payslip.update({ where: { id: payslipId }, data: { holdsMonth: status === 'DRAFT' ? null : new Date(Date.UTC(forYear, forMonth - 1, 1)) } });
+  }
+  return prisma.payrollRun.update({ where: { id }, data: { status, reviewedAt: status === 'DRAFT' ? null : (reviewedAt ?? new Date()) } });
 }
 
 /** Reads the check of a run of the new payroll and sends the run for review with every point confirmed, as the page does. */

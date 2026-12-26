@@ -68,7 +68,8 @@ export class MyAttendanceService {
     if (!person) throw notAnEmployee();
     const { joiningDate } = person.person;
     const shown = { from: formatDay(joiningDate && joiningDate > from ? joiningDate : from), to: formatDay(to) };
-    const days = attendanceDays({ days: workDays(person, first, last), ...came }, { ...shown, now, timeZone: me.timeZone, forHr: false });
-    return (await withCopies(this.prisma, me.companyId, new Map([[me.employeeId, { person, days }]]), from, to)).get(me.employeeId)!;
+    const facts = { days: workDays(person, first, last), ...came };
+    const days = attendanceDays(facts, { ...shown, now, timeZone: me.timeZone, forHr: false });
+    return (await withCopies(this.prisma, me.companyId, new Map([[me.employeeId, { person, facts, days }]]), from, to)).get(me.employeeId)!;
   }
 }

@@ -43,8 +43,16 @@ describe('the door of the HR pages', () => {
 
   it('asks for a fresh code at exactly these addresses; a bank change asks in its service', () => {
     expect(routes.filter(({ read }) => read(HR_CODE_KEY) === true).map(({ name }) => name).sort()).toEqual([
+      'AdvancesController.close',
+      'AdvancesController.give',
+      'AdvancesController.payBack',
+      'AdvancesController.takeBack',
       'BankAccountsController.add',
       'BankAccountsController.takeBack',
+      'DuesController.file',
+      'DuesController.listFile',
+      'DuesController.pay',
+      'DuesController.takeBack',
       'EmployeesController.reveal',
       'HiddenPayController.set',
       'HrDocumentsController.open',
@@ -54,11 +62,16 @@ describe('the door of the HR pages', () => {
       'JoinersLeaversController.file',
       'PayChangesController.confirm',
       'PayChangesController.refuse',
+      'PayReportsController.costsFile',
+      'PayReportsController.registerFile',
       'PaySetupController.start',
       'PaySetupController.takeBackStart',
       'PayrollController.approve',
       'PayrollController.exportRun',
       'PayrollController.pay',
+      'RunPaymentsController.file',
+      'RunPaymentsController.record',
+      'RunPaymentsController.undo',
     ]);
   });
 

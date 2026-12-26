@@ -33,7 +33,7 @@ const OPEN_TO_STAFF = [
   'AuthController.mfaStatus',
   // The HR app's first call: the person's own name, companies, employee record and phone.
   'HrAppController.start',
-  // The HR app: the person's own check-ins and days, what they ask HR to correct, their leave, the privacy notice, what they are told, and their own payslips. Every address under /hr/me: see test/hr-check-in-http.e2e-spec.ts.
+  // The HR app: the person's own check-ins and days, what they ask HR to correct, their leave, their own record, the privacy notice, what they are told and want to be told, and their own payslips. Every address under /hr/me: see test/hr-check-in-http.e2e-spec.ts.
   'MyAttendanceController.now',
   'MyAttendanceController.ofDays',
   'MyCorrectionsController.ask',
@@ -55,6 +55,9 @@ const OPEN_TO_STAFF = [
   'MyNoticesController.opened',
   'MyPayslipsController.list',
   'MyPayslipsController.pdf',
+  'MyProfileController.get',
+  'NotificationChoicesController.choose',
+  'NotificationChoicesController.get',
   'PunchesController.send',
   'PunchesController.sendPhoto',
   // The HR app: where this phone gets its pushes, for the own sign-in alone.
@@ -107,6 +110,7 @@ const OPEN_AFTER_LAST_DAY = {
   'AuthController.staffInvitations': 'LEAVE',
   'AuthController.switchWorkspace': 'LEAVE',
   'HrAppController.start': 'SEND',
+  'MyAttendanceController.now': 'SEND',
   'PunchesController.send': 'SEND',
   'PunchesController.sendPhoto': 'SEND',
 };

@@ -24,7 +24,7 @@ export function assertGoesOn(isOn: boolean): void {
 
 const REFUSALS = {
   LINES: { message: 'Bonuses and deductions of this run are typed under Inputs on the website.', code: 'USE_INPUTS' },
-  PAY: { message: 'Payments of this run are not ready on the website yet, so pay nobody by it.', code: 'USE_PAYMENTS' },
+  PAY: { message: 'Who was paid is recorded in the list of payments of this run on the website.', code: 'USE_PAYMENTS' },
 };
 
 /** Before a change of the payslip lines of a run, or its payment. A run without a method is one of the older payroll. */
