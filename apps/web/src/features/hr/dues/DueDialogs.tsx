@@ -6,7 +6,7 @@ import { companyToday, people, rupees } from '../payroll/payroll-format';
 import { SetupWindow, useSetupForm } from '../payroll/setup/setup-window';
 import { Banner, Button, DetailList, DetailRow, TextLink } from '../ui/basics';
 import { CancelButton, Modal } from '../ui/dialogs';
-import { Checkbox, DateField, TextArea, TextField } from '../ui/fields';
+import { Checkbox, ChoiceCards, DateField, TextArea, TextField } from '../ui/fields';
 import { Loaded } from '../ui/page';
 import { saveFile } from '../ui/save-file';
 import { dueName, fileName } from './due-text';
@@ -15,6 +15,11 @@ type WindowProps = { due: Due; onClose: () => void };
 const AMOUNT = /^\d{1,10}(\.\d{1,2})?$/;
 const amountProblem = (text: string) => (AMOUNT.test(text.trim()) ? '' : 'Type an amount such as 5000 or 5000.50.');
 const found = (problems: Record<string, string>) => Object.fromEntries(Object.entries(problems).filter(([, problem]) => problem));
+
+const WHOSE = [
+  { value: 'NO', title: 'No', body: 'HR sees this payment.' },
+  { value: 'YES', title: 'Yes', body: 'It is also for somebody whose pay is hidden. Only you see what was paid for this month then.' },
+] as const;
 
 /** What is still to be paid; 0 when more was paid. */
 const openAmount = ({ amount, paid }: Due) => Math.max(0, Number(amount) - Number(paid ?? 0)).toFixed(2);
@@ -28,11 +33,14 @@ export function PayDueDialog({ due, onClose }: WindowProps) {
   const [interest, setInterest] = useState('');
   const [fee, setFee] = useState('');
   const [challan, setChallan] = useState('');
+  const [whose, setWhose] = useState<(typeof WHOSE)[number]['value'] | ''>('');
+  // Also when the server asks for it because somebody was hidden since the page was read.
+  const asksWhose = due.asksWhose || !!whose || !!form.problem.fields.holdsHidden;
   function submit() {
     const more = { interest: interest.trim(), fee: fee.trim() };
-    const problems = { amount: amountProblem(amount), interest: more.interest && amountProblem(more.interest), fee: more.fee && amountProblem(more.fee), challan: challan.trim() ? '' : 'Type the challan number.' };
+    const problems = { amount: amountProblem(amount), interest: more.interest && amountProblem(more.interest), fee: more.fee && amountProblem(more.fee), challan: challan.trim() ? '' : 'Type the challan number.', holdsHidden: asksWhose && !whose ? 'Choose one of the two.' : '' };
     return form.submit(
-      { paidOn, amount: amount.trim(), ...(more.interest && { interest: more.interest }), ...(more.fee && { fee: more.fee }), challan: challan.trim(), key },
+      { paidOn, amount: amount.trim(), ...(more.interest && { interest: more.interest }), ...(more.fee && { fee: more.fee }), challan: challan.trim(), ...(whose && { holdsHidden: whose === 'YES' }), key },
       { done: 'Payment entered', fields: ['paidOn', ...Object.keys(problems)], wrong: found(problems) },
     );
   }
@@ -45,6 +53,7 @@ export function PayDueDialog({ due, onClose }: WindowProps) {
       <TextField label="Interest (optional)" inputMode="decimal" placeholder="0" value={interest} onChange={setInterest} error={fields.interest} />
       <TextField label="Fee or damages (optional)" inputMode="decimal" placeholder="0" value={fee} onChange={setFee} error={fields.fee} />
       <TextField label="Challan number" maxLength={60} value={challan} onChange={setChallan} error={fields.challan} />
+      {asksWhose && <ChoiceCards legend="Does this payment hold pay that only you see?" quietLegend value={whose} onChange={setWhose} choices={WHOSE} error={fields.holdsHidden} />}
     </SetupWindow>
   );
 }
