@@ -89,8 +89,7 @@ async function workOut(tx: Tx, user: RequestUser, { month: asked, numbers }: Wor
     else if ('problem' in result) said.push(result.problem.link.startsWith('/hr/payroll/runs/') ? { ...result.problem, link: trialPage(asked) } : result.problem);
     return { person, employedDays: works?.days ?? 0, takes: works ? numbersFor(works) : [], said, result: result && 'lines' in result ? result : null, before: paidBefore };
   };
-  const everybody = loaded.sort(byName).flatMap((person) => tryOut(person) ?? []);
-  const people = everybody.filter(({ person }) => !isPayHiddenFrom(user, person));
+  const people = loaded.filter((person) => !isPayHiddenFrom(user, person)).sort(byName).flatMap((person) => tryOut(person) ?? []);
   assertKnown(numbers, people);
 
   const results = people.flatMap(({ result }) => result ?? []);
@@ -99,7 +98,6 @@ async function workOut(tx: Tx, user: RequestUser, { month: asked, numbers }: Wor
     month: asked,
     notes: companyNotes({ pfRegistered: setup?.pfRegistered ?? null, esiRegistered: setup?.esiRegistered ?? null }),
     hasRun: paidBefore.length > 0,
-    ownerOnlyCount: everybody.length - people.length,
     employer: employerOf(results, setup?.pfSince ?? null, month, company.law),
     totals: { now: inTexts(together(results.map(({ lines }) => sumsOf(lines)))), before: paidBefore.length ? inTexts(together(paidBefore)) : null },
     people: people.map(shown),

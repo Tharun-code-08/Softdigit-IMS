@@ -109,7 +109,7 @@ import { payReady, startedFrom } from './helpers/pay-ready';
     const november = await workOut(own, NOVEMBER);
     const now = { gross: '18000.00', deductions: '2295.00', net: '15705.00' };
     expect(november).toMatchObject({
-      month: NOVEMBER, notes: [], hasRun: true, ownerOnlyCount: 0, totals: { now, before },
+      month: NOVEMBER, notes: [], hasRun: true, totals: { now, before },
       // 12% of 18,000 is 2,160, of which 1,499 go to the pension, and 3.25% are 585. The admin charge is the least one.
       employer: { pf: '661.00', pension: '1499.00', insurance: '90.00', esi: '585.00', missedPf: '0.00', pfAdmin: '500.00', total: '3335.00' },
     });
@@ -180,12 +180,12 @@ import { payReady, startedFrom } from './helpers/pay-ready';
     await prisma.employee.update({ where: { id: boss }, data: { payHiddenAt: new Date() } });
     for (const user of [own.hr, own.manager]) {
       const answer = await workOut(own, NOVEMBER, [], user);
-      expect(answer).toMatchObject({ ownerOnlyCount: 1, people: [{ employee: { name: 'Asha' } }], totals: { now: { net: '15705.00' }, before: { net: '16200.00' } }, employer: { total: '3335.00' } });
+      expect(answer).toMatchObject({ people: [{ employee: { name: 'Asha' } }], totals: { now: { net: '15705.00' }, before: { net: '16200.00' } }, employer: { total: '3335.00' } });
       expect(JSON.stringify(answer)).not.toMatch(/Boss|90000\.00/);
       // As for somebody who is not there.
       expect(await refusal(workOut(own, NOVEMBER, [{ employeeId: boss, kind: 'UNPAID_DAYS', number: '1' }], user))).toEqual([400, 'numbers', 'Load the page again.']);
     }
-    expect(await workOut(own, NOVEMBER, [], own.owner)).toMatchObject({ ownerOnlyCount: 0, people: [{}, { employee: { name: 'Boss' }, before: { net: '90000.00' } }], totals: { before: { net: '106200.00' } } });
+    expect(await workOut(own, NOVEMBER, [], own.owner)).toMatchObject({ people: [{}, { employee: { name: 'Boss' }, before: { net: '90000.00' } }], totals: { before: { net: '106200.00' } } });
   });
 
   it('tells others than the Owner and HR only that something is open', async () => {

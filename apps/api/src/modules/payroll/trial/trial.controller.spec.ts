@@ -85,7 +85,7 @@ describe('the address of a month on trial over HTTP', () => {
     const { components } = SwaggerModule.createDocument(app, new DocumentBuilder().build());
     const { schemas } = components as { schemas: Record<string, { properties: Record<string, object> }> };
     const fields = (name: string) => Object.keys(schemas[name].properties).sort();
-    expect(fields('TrialDto')).toEqual(['employer', 'hasRun', 'month', 'notes', 'ownerOnlyCount', 'people', 'totals']);
+    expect(fields('TrialDto')).toEqual(['employer', 'hasRun', 'month', 'notes', 'people', 'totals']);
     expect(fields('TrialPersonDto')).toEqual(['before', 'causes', 'difference', 'employedDays', 'employee', 'now', 'said', 'takes']);
     expect(fields('TrialEmployerDto')).toEqual(['esi', 'insurance', 'missedPf', 'pension', 'pf', 'pfAdmin', 'total']);
   });

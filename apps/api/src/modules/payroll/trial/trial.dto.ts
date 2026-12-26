@@ -158,9 +158,6 @@ export class TrialDto {
   @ApiProperty({ description: 'Whether there is a run of before with payslips to compare with' })
   hasRun!: boolean;
 
-  @ApiProperty({ description: 'People who are left out, because only the Owner sees their pay. 0 for the Owner' })
-  ownerOnlyCount!: number;
-
   @ApiProperty({ type: TrialEmployerDto, description: 'What the company pays on top' })
   employer!: TrialEmployerDto;
 

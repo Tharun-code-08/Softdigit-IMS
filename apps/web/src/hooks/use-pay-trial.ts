@@ -26,8 +26,6 @@ export type Trial = {
   notes: string[];
   /** Whether there is a run of the payroll of before to compare with. */
   hasRun: boolean;
-  /** People who are left out, because only the Owner sees their pay. */
-  ownerOnlyCount: number;
   employer: CompanyPart & { pfAdmin: string };
   totals: { now: TrialSums; before: TrialSums | null };
   people: TrialPerson[];
