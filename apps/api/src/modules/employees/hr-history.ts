@@ -36,7 +36,7 @@ export type PaySetupAction =
 export type PayInputAction = 'PAY_INPUT_ADDED' | 'PAY_INPUT_TAKEN_OUT';
 
 /** Whether somebody is in PF or in ESI from a month on. The changes begin with that month. */
-export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET';
+export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET' | 'PAY_TAX_SET';
 
 /** What PF, ESI and the runs ask about a person. One of the facts is a disability, so only the Owner and HR read these. */
 export type FactsAction = 'PERSON_FACTS_SET';

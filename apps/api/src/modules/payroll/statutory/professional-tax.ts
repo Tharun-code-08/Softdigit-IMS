@@ -235,6 +235,14 @@ export function openTax(person: TaxPerson, company: TaxCompany, from: Date, to: 
   return null;
 }
 
+/** The months to which the tax of a half-year can be moved: after the one of its cut and before the next one. */
+export function laterMonths(person: TaxPerson, company: TaxCompany, halfYear: Date): Date[] {
+  const next = cutOf(person, company, monthsLater(halfYear, HALF_YEAR));
+  const months: Date[] = [];
+  for (let month = monthsLater(cutOf(person, company, halfYear), 1); month < next; month = monthsLater(month, 1)) months.push(month);
+  return months;
+}
+
 /** `notBefore`: the first of a month. */
 export type SentTax = { amount: number | null; notBefore: Date | null; reason: string | null };
 
@@ -256,9 +264,8 @@ export function checkedTaxChoice(person: TaxPerson, company: TaxCompany, halfYea
     if (amount !== 0 && !versionOn(place.rates, halfYear)!.amounts.includes(amount)) throw refused('amount', `Choose one of the amounts of ${place.name}.`);
   }
   if (notBefore) {
-    const first = monthsLater(cutOf(person, company, halfYear), 1);
-    const last = monthsLater(cutOf(person, company, monthsLater(halfYear, HALF_YEAR)), -1);
-    if (notBefore < first || notBefore > last) throw refused('notBefore', `Choose a month from ${monthsInWords(first, last)}.`);
+    const months = laterMonths(person, company, halfYear);
+    if (!months.some((month) => isSame(month, notBefore))) throw refused('notBefore', `Choose a month from ${monthsInWords(months[0], months.at(-1)!)}.`);
   }
   const isProposal = amount !== null && amount === tax.proposal && notBefore === null;
   if (!isProposal && !reason) throw refused('reason', 'Write why.');
