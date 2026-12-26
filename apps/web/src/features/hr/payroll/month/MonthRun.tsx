@@ -20,7 +20,8 @@ import { OwnerOnlyNote } from '../OwnerOnlyNote';
 import { monthOf, noTotalText, people as peopleText, rupees } from '../payroll-format';
 import { ReturnRunDialog } from '../ReturnRunDialog';
 import { ApproveDialog } from '../run/ApproveDialog';
-import { CheckPart, NO_TICKS } from '../run/CheckPart';
+import { CheckPart } from '../run/CheckPart';
+import { useTicks } from '../run/use-ticks';
 import { RUN_STATUS } from '../RunsPage';
 import { CompanyCard, CompanySection } from './CompanyPart';
 import { typedText } from './input-text';
@@ -51,7 +52,7 @@ export function MonthRun({ run }: { run: FullRun }) {
   const part = isOff ? 'Payslips' : (parts.find((one) => one === inAddress) ?? start);
   const hasPayslips = run.payslips.length > 0;
   const openPeople = run.notCalculated ?? [];
-  const [ticks, setTicks] = useState(NO_TICKS);
+  const [ticks, setTicks] = useTicks(run);
   const [asking, setAsking] = useState<'approve' | 'return' | null>(null);
   /** What stopped the last step. */
   const [notice, setNotice] = useState('');

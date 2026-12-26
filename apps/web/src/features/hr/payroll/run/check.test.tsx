@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { Finding, FullPayslip, FullRun, ListedRun, RunCheck } from '@/hooks/use-payroll';
@@ -55,6 +55,7 @@ const askedCheck = () => api.get.mock.calls.filter(([url]) => url === '/payroll/
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.sessionStorage.clear();
   signIn('OWNER');
   run = full();
   runs = [{ id: 'run-1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'DRAFT' }];
@@ -69,7 +70,7 @@ beforeEach(() => {
   });
   api.post.mockResolvedValue(ok({}));
 });
-afterEach(() => useHrDoor.setState({ access: null }));
+afterEach(() => { vi.restoreAllMocks(); useHrDoor.setState({ access: null }); });
 
 describe('the words of the check', () => {
   it('has every point under a heading, also one that the page does not know', () => {
@@ -157,6 +158,60 @@ describe('the check of a draft', () => {
     await screen.findByRole('table', { name: 'Payslips for January 2027' });
     press('Check');
     expect(within(await screen.findByRole('group', { name: /^Asha Rao/ })).getByRole('checkbox')).toBeChecked();
+  });
+
+  describe('after a look at another page', () => {
+    const KEY = 'hr-run-ticks:u1:run-1';
+    const isTicked = async (name: RegExp) => (within(await screen.findByRole('group', { name })).getByRole('checkbox') as HTMLInputElement).checked;
+    async function comeBack() {
+      cleanup();
+      await open();
+    }
+
+    it('has the ticks still, and a point that has changed is open again', async () => {
+      check = { ...NOTHING, lookAt: [less, noBank] };
+      await open();
+      await sendButton();
+      tick(/^Asha Rao/);
+      tick(/^Devi Nair/);
+      // Only the hashes: no name and no amount.
+      await waitFor(() => expect(JSON.parse(window.sessionStorage.getItem(KEY)!)).toEqual(['NET_CHANGED-1', 'NO_BANK-4']));
+      check = { ...NOTHING, lookAt: [{ ...less, hash: 'NET_CHANGED-1-other' }, noBank] };
+      await comeBack();
+      expect(await isTicked(/^Asha Rao/)).toBe(false);
+      expect(await isTicked(/^Devi Nair/)).toBe(true);
+    });
+
+    it('has none of another person', async () => {
+      window.sessionStorage.setItem('hr-run-ticks:u2:run-1', JSON.stringify(['NET_CHANGED-1']));
+      await open();
+      expect(await isTicked(/^Asha Rao/)).toBe(false);
+    });
+
+    it('keeps none once the run has gone for review', async () => {
+      check = { ...NOTHING, lookAt: [less] };
+      await open();
+      await sendButton();
+      tick(/^Asha Rao/);
+      api.post.mockImplementationOnce(async () => { run = inReview(); return ok({}); });
+      press('Send for review');
+      expect(await screen.findByRole('heading', { name: 'Before you say yes' })).toBeInTheDocument();
+      await waitFor(() => expect(window.sessionStorage.getItem(KEY)).toBeNull());
+    });
+
+    it('works while the page is open when the storage is blocked', async () => {
+      const { getItem } = Storage.prototype;
+      const blocked = (): never => { throw new DOMException('Blocked', 'SecurityError'); };
+      // Other parts of the site read it too, so only the ticks are blocked.
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key: string) { return key === KEY ? blocked() : getItem.call(this, key); });
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
+      vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(blocked);
+      await open();
+      await sendButton();
+      tick(/^Asha Rao/);
+      expect(await isTicked(/^Asha Rao/)).toBe(true);
+      expect(screen.getByText('1 point is not ticked yet.')).toBeInTheDocument();
+    });
   });
 
   it('says what comes first while the server offers no review', async () => {

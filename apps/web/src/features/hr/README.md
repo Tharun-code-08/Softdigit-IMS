@@ -238,7 +238,8 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   out of date.
 - `payroll/run/` has the steps of a run of the new payroll. `CheckPart.tsx` shows what must be put right and what to look at. The
   server leaves out what somebody may not know, so the page filters nothing and only says that such points are for the Owner and HR.
-  Each point is ticked alone and named by its `hash`, which is another one as soon as anything about the point is. After
+  Each point is ticked alone and named by its `hash`, which is another one as soon as anything about the point is. The hashes of the
+  ticks stay in the browser tab until the run goes for review (`use-ticks.ts`). After
   `FINDINGS_CHANGED` the list of the refusal is shown and what is new has a mark. Approving names the total and the review that were
   shown, sending back the state. No page tells anybody to pay by such a run (`Pay nobody by this run`) until there are payments.
 - `payroll/setup/PayDayCard.tsx` is the setting "Pay day", which counts for the salary of whole months.

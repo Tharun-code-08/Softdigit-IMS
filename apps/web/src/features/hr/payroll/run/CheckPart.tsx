@@ -15,14 +15,11 @@ import { Loaded } from '../../ui/page';
 import { isUnanswered } from '../month/unanswered';
 import { monthOf, noTotalText, people as peopleText, rupees } from '../payroll-format';
 import { inGroups, NOT_TOLD, whyNotSend } from './check-text';
-
-/** The points that were looked at, by their hash. `known`: what the list held when the server refused it; every other point is new. */
-export type Ticks = { ticked: ReadonlySet<string>; known: ReadonlySet<string> | null };
-export const NO_TICKS: Ticks = { ticked: new Set(), known: null };
+import { NO_TICKS, type Ticks } from './use-ticks';
 
 type CheckProps = {
   run: FullRun;
-  /** Kept by the page, so that they are still there after a look at another part of the run. */
+  /** Kept by the page, so that they are still there after a look at another part of the run or another page. */
   ticks: Ticks;
   onTicks: Dispatch<SetStateAction<Ticks>>;
   onApprove: () => void;
