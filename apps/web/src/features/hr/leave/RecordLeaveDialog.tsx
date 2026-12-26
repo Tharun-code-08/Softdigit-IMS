@@ -10,6 +10,7 @@ import { NO_PROBLEM, saveProblem } from '../roster/save-problem';
 import { Banner, Button, LoadProblem, TextLink } from '../ui/basics';
 import { CancelButton, Modal } from '../ui/dialogs';
 import { SelectField, TextArea } from '../ui/fields';
+import { InView } from './InView';
 import { countText, REASON_HELP } from './leave-text';
 import { mayBeHalf, PeriodFields, type Period } from './PeriodFields';
 
@@ -114,12 +115,16 @@ export function RecordLeaveDialog({ people: start = [], day, part = 'WHOLE', onC
         : <SelectField label="Leave type" placeholder="Choose one" value={typeId} onChange={setTypeId} options={offered.map(({ id, name }) => ({ value: id, label: name }))} error={errors.typeId} />}
       <PeriodFields period={period} hasHalves={hasHalves} errors={errors} onChange={(patch) => setPeriod((now) => ({ ...now, ...patch }))} />
       <TextArea label="Reason" helper={REASON_HELP} maxLength={500} value={reason} onChange={setReason} error={errors.reason} />
-      {shown && (one ? shown.map((line) => <OnePerson key={line.employeeId} line={line} text={text(line)} onLeave={onClose} />) : (
-        <>
-          <Banner tone={possible === shown.length ? 'info' : 'warning'} title={`Possible for ${possible} of ${peopleText(shown.length)}`} message={possible < shown.length && 'The others get no leave. The list says why.'} />
-          <Lines label="What it takes" lines={shown} textOf={text} onLeave={onClose} />
-        </>
-      ))}
+      {shown && (
+        <InView>
+          {one ? shown.map((line) => <OnePerson key={line.employeeId} line={line} text={text(line)} onLeave={onClose} />) : (
+            <>
+              <Banner tone={possible === shown.length ? 'info' : 'warning'} title={`Possible for ${possible} of ${peopleText(shown.length)}`} message={possible < shown.length && 'The others get no leave. The list says why.'} />
+              <Lines label="What it takes" lines={shown} textOf={text} onLeave={onClose} />
+            </>
+          )}
+        </InView>
+      )}
       {problem.window && <Banner tone="danger" title={problem.window} />}
     </Modal>
   );
