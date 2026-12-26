@@ -729,7 +729,7 @@ export class PayrollService {
     const { year, month } = periodOf(dto.periodYear!, dto.periodMonth!);
     const { start } = payMonth(year, month);
     const hasNewPayroll = await this.hrOffice.has(companyId, 'hr-payroll');
-    const run = await runSerializableTxWithRetry(this.prisma, async (tx) => {
+    const make = () => runSerializableTxWithRetry(this.prisma, async (tx) => {
       const firstMonth = await firstPayMonth(tx, companyId);
       const method = methodOfNewRun(start, firstMonth, hasNewPayroll);
       // The payroll of before has no run of the Owner's, so a month of it is refused here.
@@ -762,6 +762,11 @@ export class PayrollService {
         },
         select: { id: true, periodYear: true, periodMonth: true, status: true },
       });
+    });
+    // Made twice at once: the second time the run of the first one is there, and the answer names it.
+    const run = await make().catch((error: unknown) => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return make();
+      throw error;
     });
     // Whoever reads the audit log sees every line of it, so a run of the Owner's has none at any step. Its history is for the Owner alone.
     if (!ownerOnly) {

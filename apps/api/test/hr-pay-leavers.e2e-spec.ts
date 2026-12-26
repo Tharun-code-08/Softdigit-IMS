@@ -183,7 +183,8 @@ const OF_RUN: readonly HrPayInputKind[] = ['LEAVE_DAYS', 'DAYS_WORKED', 'EARLIER
   /** Leave has begun here, and these people have days of earned leave. */
   async function withLeave(of: Own, days: Record<string, number>): Promise<string> {
     const { companyId, owner } = of;
-    await flags.setEnabled(companyId, 'hr-leave', true);
+    // Leave works only beside attendance.
+    for (const feature of ['hr-attendance', 'hr-leave'] as const) await flags.setEnabled(companyId, feature, true);
     await prisma.hrCompanyRule.create({ data: { companyId, key: 'LEAVE_FROM', value: '2026-12-01', validFrom: parseDay('2026-01-01'), reason: 'Leave starts here', setById: owner.id } });
     const rules = { credit: 'NONE' as const, days: 0, afterMonths: 0, joining: 'ALL' as const, carryOver: null, halfDays: true, forWhom: [], onlyHr: false };
     const { id: typeId } = await prisma.hrLeaveType.create({ data: { companyId, kind: 'EARNED', name: 'Earned leave', shortName: 'Earned', versions: { create: { ...rules, companyId } } } });
