@@ -203,7 +203,9 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     // What the Owner puts right is a newer line, and has no amount either.
     later();
     await dues.takeBack(owner, PF, payments![0].id, 'Entered again');
-    expect(JSON.stringify(await historyOf(hr))).not.toContain('9320');
+    // Nothing is paid now, and others do not hear what was taken back.
+    expect(await pfOf(hr)).toMatchObject({ amount: '4910.00', paid: '0.00', state: 'OPEN', payments: [] });
+    expect(JSON.stringify([await dues.list(hr), await historyOf(hr)])).not.toContain('9320');
     // Shown again, there is nothing to keep back.
     await prisma.employee.updateMany({ where: { companyId }, data: { payHiddenAt: null } });
     expect(await pfOf(hr)).toMatchObject({ paid: '0.00', payments: [{ amount: '9320.00' }] });
@@ -250,7 +252,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await hide(one, bala);
     await prisma.payslip.delete({ where: { id: slip } });
     // One challan for everybody: twice 4,410 and the charge of 500.
-    expect(await dues.pay(owner, PF, challan({ amount: '9320' }))).toMatchObject({ amount: '4910.00', paid: '9320.00', payments: [{ amount: '9320.00' }] });
+    expect(await dues.pay(owner, PF, challan({ amount: '9320', holdsHidden: true }))).toMatchObject({ amount: '4910.00', paid: '9320.00', payments: [{ amount: '9320.00' }] });
     expect(await pfOf(hr)).toMatchObject({ amount: '4910.00', paid: null, state: null, payments: null });
     expect(JSON.stringify([await dues.list(hr), await historyOf(hr)])).not.toContain('9320');
 
@@ -260,21 +262,55 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await slipIn((await runOf({ type: 'EXTRA' })).id, asha, { ...inPf, pfWages: 1_000, pensionWages: 1_000, insuranceWages: 1_000, pfEmployee: 120, pension: 83, pfEmployer: 37, insurance: 5 });
     // 245 and the charge of 500.
     expect(await pfOf(hr)).toMatchObject({ amount: '745.00', waits: false });
-    await dues.pay(owner, PF, challan({ amount: '9320' }));
+    await dues.pay(owner, PF, challan({ amount: '9320', holdsHidden: true }));
     expect(await pfOf(hr)).toMatchObject({ amount: '745.00', paid: null, payments: null });
   });
 
-  it('what the Owner pays of the amount that others see is told as always, and the first payment above it is not', async () => {
+  /** Asha is in the run of HR. Bala is hidden and in no approved run. */
+  const withHidden = async () => {
     const one = await company();
-    const { run, person, slipIn, owner, hr } = one;
-    await slipIn(run.id, await person('ASHA'));
-    await hide(one, await person('BALA'));
-    await dues.pay(owner, PF, challan({ amount: '4910' }));
-    expect(await pfOf(hr)).toMatchObject({ paid: '4910.00', state: 'PAID', payments: [{ amount: '4910.00' }] });
-    await dues.pay(owner, PF, challan({ amount: '4410' }));
-    expect(await pfOf(hr)).toMatchObject({ paid: null, payments: null });
-    expect((await historyOf(hr)).map(([, { amount }]) => amount)).toEqual(['4910.00', undefined]);
+    await one.slipIn(one.run.id, await one.person('ASHA'));
+    const bala = await one.person('BALA');
+    await hide(one, bala);
+    return { ...one, bala };
+  };
+
+  for (const last of ['the Owner', 'HR']) it(`the Owner says of each payment whether it holds hidden pay, and the order tells nothing: ${last} enters the last one`, async () => {
+    const { owner, hr } = await withHidden();
+    expect([(await pfOf(owner)).asksWhose, (await pfOf(hr)).asksWhose]).toEqual([true, false]);
+    // Below what others see as due, and still theirs alone.
+    const hidden = challan({ amount: '4410' });
+    await expect(dues.pay(owner, PF, hidden)).rejects.toMatchObject({ status: 400, response: { details: { field: 'holdsHidden' } } });
+    await dues.pay(owner, PF, { ...hidden, holdsHidden: true });
+    expect(await pfOf(hr)).toMatchObject({ paid: null, state: null, payments: null });
+    await dues.pay(...(last === 'HR' ? [hr, PF, challan({ amount: '4910' })] as const : [owner, PF, challan({ amount: '4910', holdsHidden: false })] as const));
+    expect(await pfOf(hr)).toMatchObject({ amount: '4910.00', paid: null, state: null, payments: null });
+    expect((await historyOf(hr)).map(([, { amount }]) => amount)).toEqual([undefined, '4910.00']);
+    expect(JSON.stringify([await dues.list(hr), await historyOf(hr)])).not.toMatch(/4410|9320/);
     expect(await pfOf(owner)).toMatchObject({ paid: '9320.00' });
+  });
+
+  it('a payment of which the Owner says no is told as always, also when it is more than is due, and one that was taken back shuts nobody out', async () => {
+    const { owner, hr } = await withHidden();
+    const wrong = await dues.pay(owner, PF, challan({ amount: '49100', holdsHidden: true }));
+    await dues.takeBack(owner, PF, wrong.payments![0].id, 'A wrong amount');
+    // Twelve rupees of interest stand in the amount.
+    const sent = challan({ amount: '4922', holdsHidden: false });
+    await dues.pay(owner, PF, sent);
+    expect(await pfOf(hr)).toMatchObject({ paid: '4922.00', state: 'PAID', payments: [{ amount: '4922.00' }] });
+    expect(JSON.stringify([await dues.list(hr), await historyOf(hr)])).not.toContain('49100');
+    expect((await pfOf(owner)).payments).toHaveLength(2);
+    // The same once more adds nothing. With another answer it is not the same.
+    await dues.pay(owner, PF, sent);
+    expect((await pfOf(owner)).payments).toHaveLength(2);
+    await expect(dues.pay(owner, PF, { ...sent, holdsHidden: true })).rejects.toMatchObject({ response: { code: 'KEY_USED' } });
+  });
+
+  it('asks nothing for a month in which nobody who is hidden worked here', async () => {
+    const { owner, bala } = await withHidden();
+    await prisma.employee.update({ where: { id: bala }, data: { joiningDate: parseDay('2026-12-01') } });
+    expect((await pfOf(owner)).asksWhose).toBe(false);
+    expect(await dues.pay(owner, PF, challan({ amount: '4910' }))).toMatchObject({ paid: '4910.00', state: 'PAID' });
   });
 
   it('somebody who is hidden in the same moment as a payment is entered: it waits, and is then for the Owner', async () => {

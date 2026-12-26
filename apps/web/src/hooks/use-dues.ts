@@ -35,6 +35,8 @@ export type Due = {
   /** Null too while the due waits. */
   state: DueState | null;
   payments: DuePayment[] | null;
+  /** Only for the Owner: a payment has to say whether it holds pay that only they see. An older server leaves it out. */
+  asksWhose?: boolean;
   openFiles: OpenFile[];
   files: DueFile[];
 };
@@ -54,7 +56,7 @@ function useDueMutation<Input, Answer>(mutationFn: (input: Input) => Promise<Ans
   return useMutation({ mutationFn, onSettled: () => Promise.all([KEY, ['hr-history']].map((queryKey) => client.invalidateQueries({ queryKey }))) });
 }
 
-export type PaymentEntry = { paidOn: string; amount: string; interest?: string; fee?: string; challan: string; key: string };
+export type PaymentEntry = { paidOn: string; amount: string; interest?: string; fee?: string; challan: string; holdsHidden?: boolean; key: string };
 export const useMoveDue = (id: string) => useDueMutation((change: { dueOn: string | null; reason: string; version: number }) => api.patch(`/payroll/dues/${id}`, change));
 export const usePayDue = (id: string) => useDueMutation((payment: PaymentEntry) => api.post(`/payroll/dues/${id}/paid`, payment));
 export const useTakeBackDuePayment = (id: string) => useDueMutation(({ paymentId, reason }: { paymentId: string; reason: string }) => api.post(`/payroll/dues/${id}/paid/${paymentId}/take-back`, { reason }));
