@@ -1,5 +1,5 @@
 import { type ArgumentMetadata, ValidationPipe } from '@nestjs/common';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsNumber, IsObject, IsString, IsUUID, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { HrSetupAnswer } from '../hr-setup/hr-setup.dto';
@@ -9,7 +9,7 @@ import { HAND_RESULTS, type HandResult, type LookAgain } from './corrections';
 import type { Answered, Corrected, Day, DayState, HalfResult } from './day-result';
 import { AskedTimesDto } from './my-corrections.dto';
 import { readPhoneTime, STORED_MARKS, type Place, type Punch, type PunchMark, type PunchState } from './punch';
-import type { DayLeave, LeaveHalves } from './punch-days';
+import type { ClockTimes, DayLeave, DayPermission, LeaveHalves } from './punch-days';
 import { badCheckIn } from './punch-refusals';
 
 const KINDS = ['IN', 'OUT'] as const;
@@ -252,6 +252,22 @@ class DayLeaveTypeDto {
   shortName!: string;
 }
 
+class ClockTimesDto implements ClockTimes {
+  @ApiProperty({ description: 'By the clocks of the company. A time before the start of the shift is on the next day', example: '16:00' })
+  from!: string;
+
+  @ApiProperty({ example: '18:00' })
+  to!: string;
+}
+
+class DayPermissionDto extends ClockTimesDto implements DayPermission {
+  @ApiProperty({ format: 'uuid' })
+  requestId!: string;
+
+  @ApiProperty({ type: 'integer', description: 'How many of its minutes are paid at most' })
+  paidMinutes!: number;
+}
+
 class DayLeaveDto implements DayLeave {
   @ApiProperty({ format: 'uuid' })
   requestId!: string;
@@ -261,6 +277,9 @@ class DayLeaveDto implements DayLeave {
 
   @ApiProperty({ description: 'From the balance. False: this half is not paid' })
   paid!: boolean;
+
+  @ApiPropertyOptional({ type: ClockTimesDto, description: 'Only of half a day that was asked for as permission: those times' })
+  asked?: ClockTimesDto;
 }
 
 export class LeaveHalvesDto implements LeaveHalves {
@@ -295,6 +314,15 @@ export class AttendanceDayDto implements Day {
 
   @ApiProperty({ type: LeaveHalvesDto, nullable: true, description: 'Approved leave of this day, also of one still to come; null without leave, on a day off and on a holiday' })
   leave!: LeaveHalvesDto | null;
+
+  @ApiPropertyOptional({ type: [DayPermissionDto], description: 'Approved permission of this day, also of one still to come. Left out without any' })
+  permissions?: DayPermissionDto[];
+
+  @ApiPropertyOptional({ type: 'integer', description: 'Only with permission: minutes of it that the person was really away, as far as they are paid. They are in no other minutes' })
+  permissionMinutes?: number;
+
+  @ApiPropertyOptional({ type: 'integer', description: 'The other minutes of it that they were away: not paid, and neither late nor early' })
+  unpaidMinutes?: number;
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'When the work starts: the shift without the half on leave. Null without a shift, and when the whole day is leave' })
   workFrom!: string | null;

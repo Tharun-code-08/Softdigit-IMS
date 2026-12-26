@@ -4,7 +4,7 @@ import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
 import type { CheckInWay } from './check-in-rule';
 import { handedHalf, keptOf, lookAgainAt, neverCut, standing, withTyped, type Correction, type Kept, type LookAgain, type ResultCorrection, type TimesCorrection } from './corrections';
 import { counts, showPunch, wholeMinute, type Punch, type PunchFacts, type ShopName } from './punch';
-import { isLeaveAllDay, lastCheckOut, middleOf, punchesByDay, shiftSpan, workSpan, type DayLeave, type LeaveHalves, type PlacedPunch, type ShiftSpan, type Span, type WorkDay, type WorkShift } from './punch-days';
+import { isLeaveAllDay, lastCheckOut, middleOf, permissionSpans, punchesByDay, shiftSpan, timesOn, workSpan, type DayLeave, type DayPermission, type LeaveHalves, type PlacedPunch, type ShiftSpan, type Span, type WorkDay, type WorkShift } from './punch-days';
 
 /** The result of a day. Worked out when somebody asks and never stored. No database here, and `now` always comes from outside. */
 const MINUTE = 60_000;
@@ -33,7 +33,13 @@ export type Day = {
   holiday: string | null;
   /** Also for a day still to come. */
   leave: LeaveHalves | null;
-  /** What is worked of the shift, without the half on leave. Null without a shift, and when the whole day is leave. */
+  /** Approved permission; left out without any. Also for a day still to come. */
+  permissions?: DayPermission[];
+  /** Only with permission: how many of its minutes the person was really away. The first ones are paid, as many as the permission has. */
+  permissionMinutes?: number;
+  /** The rest of these minutes. Neither is ever late or early. */
+  unpaidMinutes?: number;
+  /** What is worked of the shift, without the half on leave and without permission at its start or its end. Null without a shift, and when the whole day is leave. */
   workFrom: string | null;
   workTo: string | null;
   /** Where the person worked, else the home shop. */
@@ -115,7 +121,7 @@ export function dayResult(day: WorkDay, placed: PlacedPunch[], confirmed: Confir
   const kept = keptOf(keptLines, day, punches, corrections);
   const { endOpen, cameOnLeave, ...byDay } = byTimes(day, punches, { confirmed, typed: times, kept: kept !== null }, asked);
   const found = { ...byDay, ...(asked.forHr && { endOpen, cameOnLeave, kept: kept && { reason: kept.reason, by: kept.by, at: kept.at.toISOString() } }) };
-  if (!newest) return { ...found, corrected: null };
+  if (!newest) return withPermission({ ...found, corrected: null });
   const told = { times: times && tellTimes(times), result: result && tellResult(result) };
   // A day without attendance never waits for HR.
   if (found.state === 'NO_ATTENDANCE') return { ...found, corrected: { ...told, lookAgain: null } };
@@ -128,14 +134,17 @@ export function dayResult(day: WorkDay, placed: PlacedPunch[], confirmed: Confir
   const isSeen = day.leave !== null && kept !== null && kept.at > newest.at;
   const lookAgain = (isSeen ? null : lookAgainAt(newest, day, punches)) ?? (isOldResult ? 'TIMES_AFTER_RESULT' : null);
   const shown = { ...found, ...byHand };
-  return { ...shown, waitingForHr: shown.waitingForHr || lookAgain !== null, corrected: { ...told, lookAgain } };
+  return withPermission({ ...shown, waitingForHr: shown.waitingForHr || lookAgain !== null, corrected: { ...told, lookAgain } });
 }
 
-/** By the whole shift a check-out can be too late that is in time once the work ends with the leave. */
+/** Somebody who was absent has used no permission. */
+const withPermission = (day: Day): Day => (day.permissions && day.first !== 'PRESENT' && day.second !== 'PRESENT' ? { ...day, permissionMinutes: 0, unpaidMinutes: 0 } : day);
+
+/** By the whole shift a check-out can be too late that is in time once the work ends with the leave or a permission. */
 function inTimeOnLeave(day: WorkDay, punches: PlacedPunch[], timeZone: string): PlacedPunch[] {
-  if (!day.leave) return punches;
+  if (!day.leave && !day.permissions) return punches;
   const shift = shiftSpan(day, timeZone);
-  const work = workSpan(shift, day.leave);
+  const work = workSpan(shift, day.leave, permissionSpans(day, timeZone));
   let lastIn: number | null = null;
   return punches.map((punch) => {
     const time = punch.time.getTime();
@@ -164,14 +173,17 @@ type Said = { confirmed: ConfirmedEnd | null; typed: TimesCorrection | null; kep
 
 /** The day by its check-ins and the times HR typed. */
 function byTimes(day: WorkDay, punches: PlacedPunch[], { confirmed, typed, kept }: Said, { now, timeZone, forHr }: AskedDay): FromTimes {
-  const { date, kind, holiday, way, leave } = day;
+  const { date, kind, holiday, way, leave, permissions } = day;
   const shift = shiftSpan(day, timeZone);
-  const workTime = workSpan(shift, leave);
+  const allowed = permissionSpans(day, timeZone);
+  const workTime = workSpan(shift, leave, allowed);
+  // Without check-ins to compare with, all of it counts as away.
+  const away = (spans: Span[] = []) => permissions && awayOf(allowed, spans, shift);
   const empty = {
     leave, workFrom: isoAt(workTime?.from), workTo: isoAt(workTime?.to), cameOnLeave: false,
     date, kind, holiday, way, shift: day.shift && withoutGrace(day.shift), shop: day.shop,
     checkIn: null, checkOut: null, checkOutUntil: null, closedAt: null, workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, extraMinutes: 0,
-    punches: punches.map((punch) => showPunch(punch, now, forHr)), endOpen: false,
+    punches: punches.map((punch) => showPunch(punch, now, forHr)), endOpen: false, ...(permissions && { permissions, ...away() }),
   };
   if (kind === 'NOT_WORKING' || !day.attendance) {
     const isOver = !isAfterToday(date, now, timeZone);
@@ -207,18 +219,18 @@ function byTimes(day: WorkDay, punches: PlacedPunch[], { confirmed, typed, kept 
 
   const closing = typed?.checkOut ? { at: null, waits: false } : closingOf(work, punches, { shift: workTime, lastIn, until, forgotten: day.forgotten }, confirmed, now);
   const spans = spansOf(work, closing.at);
-  const result = withLeave(byPunches(day, shift, work, spans, closing.at !== null, until, now), leave);
+  const result = withLeave(byPunches(day, { shift, work: workTime, allowed }, work, spans, closing.at !== null, until, now), leave);
   const done = result.state === 'DONE';
-  const cameOnLeave = done && isWorkOnLeave(spans, shift, leave);
+  const cameOnLeave = done && isWorkOnLeave(day, spans, shift, timeZone);
   const twoEnds = done && !typed?.checkOut && work.pairs.length > 0 && taps.slice(-2).every(({ kind }) => kind === 'OUT');
   const workedMinutes = minutesOf(spans, shift?.rest);
   return {
-    ...came, ...result, checkOutUntil, workedMinutes, cameOnLeave,
+    ...came, ...result, checkOutUntil, workedMinutes, cameOnLeave, ...away(spans),
     waitingForHr: result.waitingForHr || closing.waits || toCheck || (cameOnLeave && !kept),
     endOpen: closing.waits || twoEnds || (work.open !== null && closing.at === null && now.getTime() > until!),
     closedAt: closing.at === null ? null : new Date(closing.at).toISOString(),
-    lateMinutes: workTime && came.checkIn ? lateMinutesOf({ ...workTime, rest: shift!.rest }, day.shift!.graceMinutes, wholeMinute(new Date(came.checkIn))) : 0,
-    earlyMinutes: workTime && done ? minutesOf([{ from: Math.max(workTime.from, spans.at(-1)!.to), to: workTime.to }], shift!.rest) : 0,
+    lateMinutes: workTime && came.checkIn ? lateMinutesOf({ ...workTime, rest: shift!.rest }, day.shift!.graceMinutes, wholeMinute(new Date(came.checkIn)), allowed) : 0,
+    earlyMinutes: workTime && done ? missedIn({ from: Math.max(workTime.from, spans.at(-1)!.to), to: workTime.to }, shift!.rest, allowed) : 0,
     extraMinutes: done && !closing.waits ? Math.max(0, workedMinutes - NORMAL_MINUTES) : 0,
   };
 }
@@ -263,11 +275,14 @@ function withLeave(found: Outcome, leave: LeaveHalves | null): Outcome {
 }
 
 /** All day any work, and in half a day more than people stay without saying so. The rest is no work. */
-function isWorkOnLeave(spans: Span[], shift: ShiftSpan | null, leave: LeaveHalves | null): boolean {
+function isWorkOnLeave({ date, shift: planned, leave }: WorkDay, spans: Span[], shift: ShiftSpan | null, timeZone: string): boolean {
   if (isLeaveAllDay(leave)) return true;
   if (!shift || !leave) return false;
   const middle = middleOf(shift);
-  return minutesOf(spans, shift.rest, leave.first ? { from: shift.from, to: middle } : { from: middle, to: shift.to }) > MOST_ON_LEAVE;
+  const half = leave.first ? { from: shift.from, to: middle } : { from: middle, to: shift.to };
+  const asked = (leave.first ?? leave.second)?.asked;
+  // Asked for as permission: work beside those times is what was agreed.
+  return minutesOf(spans, shift.rest, asked ? shared(half, timesOn(date, planned!, asked, timeZone)) : half) > MOST_ON_LEAVE;
 }
 
 function withoutPhone({ date, way, holiday }: WorkDay, shift: Span, now: Date, kept: boolean): Outcome {
@@ -291,8 +306,8 @@ function nobodyCame({ date, kind, holiday, leave }: WorkDay, shift: Span | null,
   return holiday === null ? outcome('DONE', true, 'ABSENT') : outcome('FREE', false, 'HOLIDAY');
 }
 
-function byPunches(day: WorkDay, shift: ShiftSpan | null, { open }: Work, spans: Span[], closed: boolean, until: number | null, now: Date): Outcome {
-  const work = workSpan(shift, day.leave);
+type Planned = { shift: ShiftSpan | null; /** What of it is worked. */ work: Span | null; allowed: Allowed[] };
+function byPunches(day: WorkDay, { shift, work, allowed }: Planned, { open }: Work, spans: Span[], closed: boolean, until: number | null, now: Date): Outcome {
   // Also between two check-ins, such as for lunch.
   if (work && now.getTime() < work.to) return outcome('WORKING');
   if (open && !closed) {
@@ -304,7 +319,7 @@ function byPunches(day: WorkDay, shift: ShiftSpan | null, { open }: Work, spans:
   if (free) return outcome('DONE', false, free);
   if (isLeaveAllDay(day.leave)) return outcome('DONE');
   if (!shift) return outcome('DONE', true);
-  const [first, second] = halvesOf(spans, shift);
+  const [first, second] = halvesOf(spans, shift, allowed);
   const missed = [day.leave?.first ? null : first, day.leave?.second ? null : second].filter((half) => half === 'ABSENT').length;
   // An absent half is not paid, so HR says something about it.
   return outcome('DONE', missed === 2 || (missed === 1 && day.date >= HALVES_WAIT_FROM), first, second);
@@ -354,14 +369,30 @@ function minutesOf(spans: Span[], rest: Span | null = null, within: Span = { fro
   return spans.map(inside).reduce((sum, span) => sum + (Math.max(0, span.to - span.from) - (rest ? overlap(span, rest) : 0)) / MINUTE, 0);
 }
 
-/** Work outside the shift is in neither half: it would hide one that was missed. */
-function halvesOf(spans: Span[], shift: ShiftSpan): HalfResult[] {
-  const middle = middleOf(shift);
-  return [{ from: shift.from, to: middle }, { from: middle, to: shift.to }].map((half) => (minutesOf(spans, shift.rest, half) > 0 ? 'PRESENT' : 'ABSENT'));
+/** Work outside the shift is in neither half: it would hide one that was missed. Permission that fills some of a half makes it present. */
+function halvesOf(spans: Span[], { rest, ...shift }: ShiftSpan, allowed: Allowed[]): HalfResult[] {
+  const middle = middleOf({ ...shift, rest });
+  return [{ from: shift.from, to: middle }, { from: middle, to: shift.to }].map((half) => (minutesOf([...spans, ...allowed.map(({ span }) => span)], rest, half) > 0 ? 'PRESENT' : 'ABSENT'));
 }
 
+type Allowed = ReturnType<typeof permissionSpans>[number];
+const shared = (a: Span, b: Span): Span => ({ from: Math.max(a.from, b.from), to: Math.min(a.to, b.to) });
+
+/** The minutes inside the permissions that were not worked and are no rest. */
+function awayOf(allowed: Allowed[], spans: Span[], shift: ShiftSpan | null): Required<Pick<Day, 'permissionMinutes' | 'unpaidMinutes'>> {
+  const each = allowed.map(({ span, paidMinutes }) => {
+    const minutes = minutesOf([span], shift?.rest) - minutesOf(spans, shift?.rest, span);
+    return { paid: Math.min(minutes, paidMinutes), minutes };
+  });
+  const paid = each.reduce((sum, one) => sum + one.paid, 0);
+  return { permissionMinutes: paid, unpaidMinutes: each.reduce((sum, { minutes }) => sum + minutes, 0) - paid };
+}
+
+/** The minutes of a time that was not worked, without the rest and without permission. */
+const missedIn = (missed: Span, rest: Span | null, allowed: Allowed[]): number => minutesOf([missed], rest) - minutesOf(allowed.map(({ span }) => span), rest, missed);
+
 /** After the grace minutes, and then from the start of the shift. The rest is not missed. */
-function lateMinutesOf(shift: ShiftSpan, graceMinutes: number, checkIn: number): number {
+function lateMinutesOf(shift: ShiftSpan, graceMinutes: number, checkIn: number, allowed: Allowed[]): number {
   if ((checkIn - shift.from) / MINUTE <= graceMinutes) return 0;
-  return minutesOf([{ from: shift.from, to: Math.min(checkIn, shift.to) }], shift.rest);
+  return missedIn({ from: shift.from, to: Math.min(checkIn, shift.to) }, shift.rest, allowed);
 }

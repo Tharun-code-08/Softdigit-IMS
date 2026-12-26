@@ -1,6 +1,7 @@
 import type { WorkflowFeature } from '../../common/workflow-engine/ops/feature-flags.service';
 import type { UnansweredDays } from '../hr-leave/request-clock';
 import type { RequestPath } from '../hr-leave/request-turn';
+import type { PermissionLimits } from '../hr-permission/permission-count';
 import { versionOn } from '../hr-setup/shift-times';
 
 /**
@@ -27,6 +28,9 @@ export type RuleValues = {
   DECIDES_LEAVE: RequestPath;
   /** The same for a correction. Only with the switch hr-leave: without it managers have no inbox, and HR decides. */
   DECIDES_CORRECTION: RequestPath;
+  DECIDES_PERMISSION: RequestPath;
+  /** How long one permission can be paid, and how many a month. Asked for the day on which the server has the request. */
+  PERMISSION_LIMITS: PermissionLimits;
   /** After how many days without an answer the one who has a request is reminded, HR gets it, and the Owner is told. */
   UNANSWERED: UnansweredDays;
   /** Where the days of a month come from for the pay. TYPED: HR types them. Null: nobody has chosen yet. */
@@ -63,6 +67,8 @@ export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
   NOT_ENOUGH_LEAVE: { start: 'UNPAID', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-leave' },
   DECIDES_LEAVE: { start: 'MANAGER', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-leave' },
   DECIDES_CORRECTION: { start: 'MANAGER', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-leave' },
+  DECIDES_PERMISSION: { start: 'MANAGER', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-permission' },
+  PERMISSION_LIMITS: { start: { longestMinutes: 120, perMonth: 2 }, part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-permission' },
   UNANSWERED: { start: { remind: 1, toHr: 2, tellOwner: 4 }, part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-leave' },
   DAYS_FROM: { start: null, part: 'PAYROLL', whoMayChange: 'HR', starts: 'MONTH', feature: 'hr-payroll' },
 };

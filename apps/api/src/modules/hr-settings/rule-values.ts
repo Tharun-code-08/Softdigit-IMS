@@ -6,6 +6,7 @@ import type { PrismaService } from '../../prisma/prisma.service';
 import { assertStartMayChange, leaveHasBegun } from '../hr-leave/leave.loader';
 import type { UnansweredDays } from '../hr-leave/request-clock';
 import { REQUEST_PATHS, type RequestPath } from '../hr-leave/request-turn';
+import type { PermissionLimits } from '../hr-permission/permission-count';
 import { firstOpenDay, inWords, refused } from '../hr-setup/refusals';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import type { RuleKey, RuleValues } from './company-rules';
@@ -61,6 +62,16 @@ function unanswered(value: unknown): UnansweredDays {
   const isGood = !Object.keys(rest).length && days.every((one, place) => Number.isInteger(one) && (one as number) > ((days[place - 1] as number) ?? 0));
   if (!isGood || (tellOwner as number) > MOST_UNANSWERED) throw refused('value', `Enter whole days from 1 to ${MOST_UNANSWERED}, each number larger than the one before.`);
   return { remind, toHr, tellOwner } as UnansweredDays;
+}
+
+const LIMITS = { longest: [15, 240], perMonth: [1, 31] } as const;
+function permissionLimits(value: unknown): PermissionLimits {
+  const { longestMinutes, perMonth, ...rest } = (typeof value === 'object' && value !== null ? value : {}) as Partial<Record<keyof PermissionLimits, unknown>>;
+  const isWithin = (one: unknown, [least, most]: readonly [number, number]) => Number.isInteger(one) && (one as number) >= least && (one as number) <= most;
+  if (Object.keys(rest).length || !isWithin(longestMinutes, LIMITS.longest) || !isWithin(perMonth, LIMITS.perMonth)) {
+    throw refused('value', `Enter ${LIMITS.longest.join(' to ')} minutes, and ${LIMITS.perMonth.join(' to ')} a month.`);
+  }
+  return { longestMinutes, perMonth } as PermissionLimits;
 }
 
 /** What each setting takes, and how its value reads. */
@@ -133,6 +144,13 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
   },
   DECIDES_LEAVE: decides('decidesLeave'),
   DECIDES_CORRECTION: decides('decidesCorrection'),
+  DECIDES_PERMISSION: decides('decidesPermission'),
+  PERMISSION_LIMITS: {
+    field: 'permissionLimits',
+    check: permissionLimits,
+    text: ({ longestMinutes, perMonth }) => `At most ${longestMinutes} minutes each, ${perMonth} a month`,
+    kept: ({ longestMinutes, perMonth }) => `${longestMinutes}, ${perMonth}`,
+  },
   UNANSWERED: {
     field: 'unanswered',
     check: unanswered,

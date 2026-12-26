@@ -694,6 +694,7 @@ model Company {
   hrRequests                  HrRequest[]
   hrRequestSteps              HrRequestStep[]
   hrLeaveRequests             HrLeaveRequest[]
+  hrPermissionRequests        HrPermissionRequest[]
   hrLeaveDays                 HrLeaveDay[]
   partyAddresses              PartyAddress[]
   partyContacts               PartyContact[]
@@ -13543,6 +13544,7 @@ model HrRequest {
   decidedBy  User?                @relation(fields: [decidedById], references: [id], onDelete: SetNull)
   steps      HrRequestStep[]
   leave      HrLeaveRequest?
+  permission HrPermissionRequest?
   correction HrCorrectionRequest?
   leaveDays HrLeaveDay[]
   lines     HrLeaveLine[]
@@ -13637,6 +13639,9 @@ model HrLeaveRequest {
   takenOut  DateTime[]  @default([]) @map("taken_out") @db.Date
   /// Of the day the request came. Empty for leave that HR recorded.
   notEnough HrLeaveNotEnough? @map("not_enough")
+  /// Of half a day that was asked for as permission: the times, as in HrPermissionRequest.
+  askedFrom Int?              @map("asked_from")
+  askedTo   Int?              @map("asked_to")
 
   company Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
   request HrRequest   @relation(fields: [requestId], references: [id], onDelete: Cascade)
@@ -13645,6 +13650,31 @@ model HrLeaveRequest {
   @@index([typeId])
   @@index([companyId, firstDay])
   @@map("hr_leave_requests")
+}
+
+/// HR: permission to be away for some of a shift.
+model HrPermissionRequest {
+  requestId      String   @id @map("request_id") @db.Uuid
+  companyId      String   @map("company_id") @db.Uuid
+  /// The day of the shift.
+  date           DateTime @db.Date
+  /// Minutes after midnight by the clocks of the company. One before the start of the shift is on the next day.
+  fromMinute     Int      @map("from_minute")
+  toMinute       Int      @map("to_minute")
+  /// The limits of the day on which the server had it.
+  longestMinutes Int      @map("longest_minutes")
+  perMonth       Int      @map("per_month")
+  /// Together its length without the rest. What of it the person was away stands in the result of the day.
+  paidMinutes    Int      @map("paid_minutes")
+  unpaidMinutes  Int      @map("unpaid_minutes")
+  /// The month had no permission left, so all of it is unpaid.
+  monthUsed      Boolean  @default(false) @map("month_used")
+
+  company Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  request HrRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, date])
+  @@map("hr_permission_requests")
 }
 
 enum HrHalf {
