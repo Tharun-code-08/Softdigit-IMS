@@ -6,14 +6,14 @@ import { unpaidDaysInFile, wholeRupees, type PfAmounts, type PfArrearsPerson, ty
 export type PfCode =
   | 'NOBODY' | 'NO_UAN' | 'UAN_FORM' | 'UAN_TWICE' | 'NO_NAME' | 'NAME_SIGN' | 'NAME_UNUSUAL' | 'NOT_WHOLE' | 'NOT_EMPLOYED' | 'UNPAID_DAYS' | 'HALF_DAY'
   | 'PF_ABOVE_GROSS' | 'PENSION_WAGES_ABOVE_PF' | 'PENSION_PART_TOO_HIGH';
-/** `employeeId` is null when it is about the whole file. */
-export type PfFinding = { code: PfCode; employeeId: string | null; text: string };
+/** `employeeId` and `name` are null when it is about the whole file. The name stands in the text as it is here. */
+export type PfFinding = { code: PfCode; employeeId: string | null; name: string | null; text: string };
 /** What stops a file, and what HR only has to know. */
 export type PfFindings = { stops: PfFinding[]; warnings: PfFinding[] };
 
 /** The texts that hold, as findings about one person. */
-const findingsOf = ({ employeeId }: PfMember, texts: Partial<Record<PfCode, string | false>>): PfFinding[] =>
-  Object.entries(texts).flatMap(([code, text]) => (text ? [{ code: code as PfCode, employeeId, text }] : []));
+const findingsOf = ({ employeeId, name }: PfMember, texts: Partial<Record<PfCode, string | false>>): PfFinding[] =>
+  Object.entries(texts).flatMap(([code, text]) => (text ? [{ code: code as PfCode, employeeId, name: name || null, text }] : []));
 
 const isWhole = (amount: PfAmounts[keyof PfAmounts]) => amount.isInteger() && !amount.isNegative();
 
@@ -65,7 +65,7 @@ const halfDayWarnings = (person: PfMonthPerson, month: PayMonth) =>
 /** The people who can stand in a file, and what is said when somebody cannot. */
 function sorted<P extends PfMember>(people: P[]) {
   const inFile = people.filter(({ uan }) => uan);
-  const nobody: PfFinding[] = inFile.length ? [] : [{ code: 'NOBODY', employeeId: null, text: 'There is nobody for this file.' }];
+  const nobody: PfFinding[] = inFile.length ? [] : [{ code: 'NOBODY', employeeId: null, name: null, text: 'There is nobody for this file.' }];
   const without = people.flatMap((person) => findingsOf(person, { NO_UAN: !person.uan && `${person.name} has no UAN and is not in the file.` }));
   return { inFile, nobody, without };
 }

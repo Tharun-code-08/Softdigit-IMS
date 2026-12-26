@@ -8,7 +8,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { todayDateString, unwrap } from './helpers/e2e-http';
 import { openHr } from './helpers/open-hr';
-import { payReady, startedFrom } from './helpers/pay-ready';
+import { freeFromTax, payReady, startedFrom } from './helpers/pay-ready';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 type Json = Record<string, any>;
@@ -44,6 +44,7 @@ describe('The month of the new payroll over HTTP (e2e)', () => {
     ({ basic } = await payReady(prisma, flags, { ...owner, userId: owner.user.id }, { registered: false }));
     await startedFrom(prisma, owner.companyId, month);
     asha = await prisma.employee.create({ data: { companyId: owner.companyId, employeeCode: 'M-1', name: 'Asha', shopId: owner.shopId, joiningDate: new Date('2025-01-01') } });
+    await freeFromTax(prisma, owner.companyId, asha.id);
     await call(owner.token, 'post', `/payroll/employees/${asha.id}/structure`, 201, { componentId: basic.id, amount: 18_000, effectiveFrom: '2026-01-01', reason: 'New contract' });
   });
   afterAll(async () => {
@@ -70,7 +71,7 @@ describe('The month of the new payroll over HTTP (e2e)', () => {
   const INPUTS = '/payroll/inputs';
   const run = () => ({ periodYear: Number(month.slice(0, 4)), periodMonth: Number(month.slice(5)) });
 
-  it('HR types, makes the run and calculates it, and can do nothing more with it', async () => {
+  it('HR types, makes the run and calculates it; without a look at its check it stays a draft, and nobody is paid by it', async () => {
     if (!E2E_DB_ENABLED) return;
     const typed = await call(hr, 'post', INPUTS, 201, days('1'));
     expect(typed).toMatchObject({ kind: 'UNPAID_DAYS', number: '1', by: 'The SALES' });
@@ -81,8 +82,10 @@ describe('The month of the new payroll over HTTP (e2e)', () => {
     const page = await call(accountant, 'get', `/payroll/runs/${id}`, 200);
     expect(page).toMatchObject({ method: 'FULL', netTotal, actions: [], payslips: [{ net: netTotal, lines: [{ kind: 'BASIC', source: 'PAY', detail: { of: 'MONTH', unpaidDays: '1' } }] }] });
     expect((await call(hr, 'get', '/payroll/runs', 200)).map((one: Json) => one.id)).toEqual([id]);
-    for (const [step, body] of [['review', {}], ['return', { reason: 'Once more' }]] as const) expect(await call(owner.token, 'post', `/payroll/runs/${id}/${step}`, 409, body)).toMatchObject({ code: 'RUN_NOT_READY' });
-    expect(await call(owner.token, 'post', `/payroll/runs/${id}/approve`, 409, { expectedNetTotal: netTotal })).toMatchObject({ code: 'RUN_NOT_READY' });
+    expect(await call(owner.token, 'post', `/payroll/runs/${id}/review`, 409, {})).toMatchObject({ code: 'FINDINGS_CHANGED' });
+    for (const [step, body] of [['return', { reason: 'Once more' }], ['approve', { expectedNetTotal: netTotal }]] as const) {
+      expect(await call(owner.token, 'post', `/payroll/runs/${id}/${step}`, 409, body)).toMatchObject({ code: 'RUN_STATUS_CHANGED' });
+    }
     expect(await call(owner.token, 'post', `/payroll/runs/${id}/pay`, 409, { expectedNetTotal: netTotal, paymentReference: 'B-1', paymentDate: todayDateString() })).toMatchObject({ code: 'USE_PAYMENTS' });
     expect(await call(owner.token, 'post', `/payroll/payslips/${page.payslips[0].id}/lines`, 409, { name: 'Gift', type: 'EARNING', amount: 5 })).toMatchObject({ code: 'USE_INPUTS' });
     expect(await call(hr, 'delete', `${INPUTS}/${typed.id}`, 200)).toEqual({ ok: true });

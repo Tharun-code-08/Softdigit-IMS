@@ -9,7 +9,7 @@ import type { ExtraPart, ExtraTime, HolidayWork, MadeBy } from './use-hr-extra';
 /** What waits for HR about attendance and leave, and what was decided. The other approvals of the site are in use-approvals. */
 
 /** In the order of the page. The lines of a day are all of one kind. NOTICE: does not agree to the privacy notice, and checks in by phone. */
-export const APPROVAL_KINDS = ['CORRECTION', 'CHECK_IN', 'CHECK_OUT', 'DAY', 'EXTRA_TIME', 'HOLIDAY_WORK', 'LEAVE', 'PERMISSION', 'NEW_PHONE', 'NOTICE'] as const;
+export const APPROVAL_KINDS = ['CORRECTION', 'CHECK_IN', 'CHECK_OUT', 'DAY', 'EXTRA_TIME', 'HOLIDAY_WORK', 'LEAVE', 'PERMISSION', 'AFTER_LOCK', 'NEW_PHONE', 'NOTICE'] as const;
 export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
 
 /** `days`: what it takes now. Of one that is rejected: what it would have taken. */
@@ -26,8 +26,8 @@ export type Approval = Person & {
   since: string;
   /** The person signed in cannot decide about it, only the Owner can. */
   onlyOwner: boolean;
-  /** Why it is decided by itself. TOO_OLD: a request that can only be rejected. */
-  alone: 'TWO_TIMES' | 'FORGOTTEN_OFTEN' | 'TOO_OLD' | null;
+  /** Why it is decided by itself. TOO_OLD: a request that can only be rejected. MONTH_CLOSED: the same until the month is open again. */
+  alone: 'TWO_TIMES' | 'FORGOTTEN_OFTEN' | 'TOO_OLD' | 'MONTH_CLOSED' | null;
   /** CHECK_OUT: which forgotten check-out of the month it is. */
   forgotten: number;
   /** Null for LEAVE, for a phone, for NOTICE, and for a day that is too old. */

@@ -15,7 +15,8 @@ import { decidedAlready, movedOn, noSuchRequest, ownerDecides, ownRequest, seenN
 import { answerRequest, lockRequest, nextAfter, waitsFor } from '../hr-leave/request-store';
 import { whyNotTheirs } from '../hr-leave/request-turn';
 import { PATIENT } from '../hr-setup/hr-setup-changes';
-import { firstOpenDay, refused } from '../hr-setup/refusals';
+import { assertOpen, loadOpenDays, shareMonths } from '../hr-setup/month-lock';
+import { refused } from '../hr-setup/refusals';
 import { countOf, planPermission } from './permission-plan';
 import { PERMISSION_ABOUT_THEM, permissionCountChanged, permissionTooOld } from './permission-refusals';
 import { asPermissionStep, permissionChanges, storedOf } from './permission-writes';
@@ -43,6 +44,7 @@ export class PermissionDecisionsService {
     const { employeeId } = found;
 
     const isFinal = await this.prisma.$transaction(async (tx) => {
+      await shareMonths(tx, companyId);
       await lockPeople(tx, companyId, [employeeId]);
       await lockRequest(tx, companyId, id);
       const request = await tx.hrRequest.findUniqueOrThrow({ where: { id }, include: { permission: true, employee: { select: { id: true, userId: true } }, steps: { where: { kind: 'FILED' }, select: { byId: true } } } });
@@ -62,7 +64,9 @@ export class PermissionDecisionsService {
       const [now, today] = [new Date(), await companyToday(tx, companyId)];
       let before = asPermissionStep(times, { paidMinutes, unpaidMinutes });
       if (isYes) {
-        if (date < firstOpenDay(today)) throw permissionTooOld(firstOpenDay(today));
+        const { open } = await loadOpenDays(tx, companyId, today);
+        if (date < open) throw permissionTooOld(open);
+        await assertOpen(tx, companyId, [employeeId], [{ from: date, to: date }]);
         const planned = await planPermission(tx, { companyId, employeeId, timeZone: await companyTimeZone(tx, companyId) }, { times, limits: { longestMinutes, perMonth }, requestId: id, sentBefore: null }, PERMISSION_ABOUT_THEM);
         if (planned.minutes !== seen!.minutes || planned.unpaidMinutes !== seen!.unpaidMinutes) throw permissionCountChanged(countOf(planned));
         before = asPermissionStep(times, planned);

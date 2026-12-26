@@ -68,7 +68,7 @@ describe('unpaid days in the PF file', () => {
   it('are whole: a half is cut off, and HR hears of it', () => {
     expect([days({ unpaidDays: 2.5 }), days({ unpaidDays: 0.5 }), days({ unpaidDays: 29.5 })]).toEqual(['2', '0', '29']);
     expect(file([person({ unpaidDays: 2.5 })]).warnings).toEqual([
-      { code: 'HALF_DAY', employeeId: 'meena', text: 'MEENA R has 2.5 unpaid days. The file says 2, because it has no half days.' },
+      { code: 'HALF_DAY', employeeId: 'meena', name: 'MEENA R', text: 'MEENA R has 2.5 unpaid days. The file says 2, because it has no half days.' },
     ]);
   });
 
@@ -88,7 +88,7 @@ describe('unpaid days in the PF file', () => {
     expect(days({ ...joiner, unpaidDays: 0 })).toBe('0');
     expect(codes(file([person({ ...joiner, unpaidDays: 13 })]))).toEqual(made());
     expect(file([person({ ...joiner, unpaidDays: 17 })]).stops).toEqual([
-      { code: 'UNPAID_DAYS', employeeId: 'meena', text: 'The unpaid days of MEENA R must be from 0 to 13, the days of employment in this month.' },
+      { code: 'UNPAID_DAYS', employeeId: 'meena', name: 'MEENA R', text: 'The unpaid days of MEENA R must be from 0 to 13, the days of employment in this month.' },
     ]);
   });
 
@@ -102,13 +102,13 @@ describe('who can be in the PF file', () => {
   it('leaves out somebody without a UAN and names them', () => {
     const without = file([person(), other({ uan: null })]);
     expect(without.text!.split('\r\n')).toHaveLength(2);
-    expect(without.warnings).toEqual([{ code: 'NO_UAN', employeeId: 'bala', text: 'BALA S has no UAN and is not in the file.' }]);
+    expect(without.warnings).toEqual([{ code: 'NO_UAN', employeeId: 'bala', name: 'BALA S', text: 'BALA S has no UAN and is not in the file.' }]);
     // Nothing else is said about somebody who is not in it.
     expect(codes(file([person(), other({ uan: '', name: '', unpaidDays: 99 })]))).toEqual(made('NO_UAN'));
   });
 
   it('is not made for nobody', () => {
-    expect(file([])).toEqual({ text: null, stops: [{ code: 'NOBODY', employeeId: null, text: 'There is nobody for this file.' }], warnings: [] });
+    expect(file([])).toEqual({ text: null, stops: [{ code: 'NOBODY', employeeId: null, name: null, text: 'There is nobody for this file.' }], warnings: [] });
     expect(codes(file([person({ uan: null })]))).toEqual({ made: false, stops: ['NOBODY'], warnings: ['NO_UAN'] });
   });
 

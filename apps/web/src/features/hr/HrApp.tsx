@@ -21,8 +21,10 @@ import { LeaveStarted, LeaveSwitch } from './leave/LeaveSwitch';
 import { LeaveTypesPage } from './leave/LeaveTypesPage';
 import { OpeningImportPage } from './leave/OpeningImportPage';
 import { RequestsPage } from './leave/RequestsPage';
+import { YearEndPage } from './leave/YearEndPage';
 import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
 import { DuesPage } from './dues/DuesPage';
+import { MonthClosePage } from './months/MonthClosePage';
 import { PayChangesPage } from './payroll/changes/PayChangesPage';
 import { PermissionPage } from './permission/PermissionPage';
 import { ComponentsPage } from './payroll/ComponentsPage';
@@ -93,6 +95,7 @@ export function HrApp() {
         </Route>
         <Route path="reports/salary-register" element={allowed('payroll:read', <PayReportPage report="salary-register" />)} />
         <Route path="reports/cost-by-shop" element={allowed('payroll:read', <PayReportPage report="cost-by-shop" />)} />
+        <Route path="month-close" element={allowed('employee:write', <MonthClose />)} />
         <Route path="reports/joiners-and-leavers" element={allowed('employee:write', <JoinersLeavers />)} />
         <Route element={allowed('employee:write', <Reports />)}>
           <Route path="reports" element={<ReportPage report="attendance" />} />
@@ -114,6 +117,7 @@ export function HrApp() {
             <Route path="leave/calendar" element={<LeaveCalendarPage />} />
             <Route path="leave/away" element={<AwayPage />} />
             <Route path="leave/balances" element={<BalancesPage />} />
+            <Route path="leave/year-end" element={<YearEndPage />} />
             <Route path="leave/balances/import" element={<OpeningImportPage />} />
           </Route>
         </Route>
@@ -125,6 +129,7 @@ export function HrApp() {
 
 /** In a company with an HR role an Admin may look at people, but not change them. */
 const PeopleForm = () => <ForPeople><EmployeeFormPage /></ForPeople>;
+const MonthClose = () => <ForPeople><MonthClosePage /></ForPeople>;
 const Import = () => <ForPeople><ImportSwitch /></ForPeople>;
 
 function ForPeople({ children }: { children: ReactNode }) {

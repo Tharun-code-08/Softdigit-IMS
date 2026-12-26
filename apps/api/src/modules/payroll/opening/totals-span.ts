@@ -32,7 +32,7 @@ export function halvesInWords(firstMonth: Date): Record<'ptFirstHalf' | 'ptSecon
 }
 
 /** "April 2027", "April to December 2026", "April 2026 to February 2027" */
-function monthsInWords(from: Date, to: Date): string {
+export function monthsInWords(from: Date, to: Date): string {
   const [first, last] = [monthInWords(from), monthInWords(to)];
   return first === last ? first : `${from.getUTCFullYear() === to.getUTCFullYear() ? nameOfMonth(from) : first} to ${last}`;
 }

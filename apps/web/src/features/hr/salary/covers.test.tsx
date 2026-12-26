@@ -92,7 +92,7 @@ it('shows what is proposed and why, and leads to the person where nothing can be
 
 it('says on the tab how many people wait, and leads there', async () => {
   open('/hr/payroll/covers');
-  await waitFor(() => expect(tabs().map(({ textContent }) => textContent)).toEqual(['Runs', 'PF and ESI (2)', 'Registers and dues', 'Reports', 'Pay parts', 'Pay setup']));
+  await waitFor(() => expect(tabs().map(({ textContent }) => textContent)).toEqual(['Runs', 'PF, ESI and tax (2)', 'Registers and dues', 'Reports', 'Pay parts', 'Pay setup']));
   expect(tabs()[1]).toHaveAttribute('href', '/hr/payroll/covers?show=open');
 });
 
@@ -182,7 +182,7 @@ it('somebody who only sees salaries sees who is in PF, and nothing about ESI or 
   expect(screen.getByLabelText('From which month')).toHaveAccessibleDescription('PF is shown for this month.');
   expect(screen.queryByText('Everything is decided')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /To decide|Everybody|Accept/ })).not.toBeInTheDocument();
-  expect(tabs().map(({ textContent }) => textContent)).toEqual(['Runs', 'PF and ESI', 'Registers and dues', 'Reports', 'Pay parts', 'Pay setup']);
+  expect(tabs().map(({ textContent }) => textContent)).toEqual(['Runs', 'PF, ESI and tax', 'Registers and dues', 'Reports', 'Pay parts', 'Pay setup']);
   expect(asked()).toEqual([{ month: '2027-04' }]);
 });
 
@@ -230,13 +230,72 @@ it('asks for no month after the start', async () => {
   expect(screen.queryByLabelText('From which month')).not.toBeInTheDocument();
 });
 
-it('leads to Pay setup while the company is registered for neither', async () => {
+it('leads to Pay setup while the company is registered for neither, whoever hears nothing of professional tax', async () => {
+  signIn('ACCOUNTANT', ['payroll:read']);
   setup = { ...setup, pfRegistered: false, esiRegistered: null };
   people = [];
   open();
   expect(await screen.findByText('Not registered for PF or ESI')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open Pay setup' })).toHaveAttribute('href', '/hr/payroll/setup');
-  expect(tabs()[1]).toHaveTextContent(/^PF and ESI$/);
+  expect(tabs()[1]).toHaveTextContent(/^PF, ESI and tax$/);
+});
+
+describe('professional tax', () => {
+  const WHY = '₹57,000 in half of April 2025 to March 2026: ₹930 by the rule of the towns.';
+  const decided = { pf: { now: 'PF_ONLY', open: null }, esi: { now: 'IN', until: null, open: null } } as const;
+  const low = person('e4', 'Bala Kumar', { ...decided, tax: { halfYear: '2026-10-01', open: 'CONFIRM', amount: 930, notBefore: null, why: WHY, link: null } });
+  const joined = person('e5', 'Devi Nair', { ...decided, tax: { halfYear: '2026-10-01', open: 'JOINED_LATER', amount: null, notBefore: null, why: 'Joined on 18 November 2026.', link: null } });
+  const free = person('e6', 'Esha Nair', { ...decided, tax: null });
+
+  it('has a column with what is proposed, and leads to the person where somebody has to choose', async () => {
+    people = [low, joined, free];
+    open('/hr/payroll/covers');
+    expect((await cells('Bala Kumar')).at(-1)).toBe(`October 2026 to March 2027: ₹930${WHY}`);
+    expect((await cells('Devi Nair')).at(-1)).toBe('October 2026 to March 2027: please decideJoined on 18 November 2026.Decide');
+    expect(screen.getByRole('link', { name: 'Decide about the professional tax of Devi Nair' })).toHaveAttribute('href', '/hr/employees/e5?tab=salary');
+    expect((await cells('Esha Nair')).at(-1)).toBe('Nothing to decide');
+  });
+
+  it('offers nothing to accept while something is missing elsewhere, and leads there; a later month that stays is named', async () => {
+    const unsaid = { ...joined, tax: { ...joined.tax!, open: 'NOT_SAID' as const, why: 'Nobody has said what was taken.', link: '/hr/payroll/opening?month=2027-02' } };
+    people = [unsaid, { ...low, tax: { ...low.tax!, notBefore: '2027-03' } }];
+    open('/hr/payroll/covers');
+    expect((await cells('Bala Kumar')).at(-1)).toBe(`October 2026 to March 2027: ₹930${WHY} Moved to March 2027.`);
+    expect(screen.getByRole('link', { name: 'Decide about the professional tax of Devi Nair' })).toHaveAttribute('href', '/hr/payroll/opening?month=2027-02');
+    expect(screen.getByRole('button', { name: 'Accept the proposals for 1 person' })).toBeInTheDocument();
+  });
+
+  it('is accepted with the others, and counted in the question', async () => {
+    setup = { ...setup, firstMonth: null };
+    people = [low, joined, { ...asha, tax: null }];
+    open('/hr/payroll/covers?month=2027-02');
+    await row('Bala Kumar');
+    press('Accept the proposals for 2 people');
+    const dialog = await window_();
+    expect(dialog.getByText('PF: 1 in, 0 out. ESI: 1 in, 0 out. Professional tax: 1 person.')).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/covers/accept', { people: [
+      { employeeId: 'e4', version: 0, pf: null, esi: null, tax: { halfYear: '2026-10-01', amount: 930, month: '2027-02' } },
+      { employeeId: 'e1', version: 2, pf: { month: '2027-01', cover: 'PF_AND_PENSION' }, esi: { month: '2027-01', cover: 'IN', until: null } },
+    ] }));
+  });
+
+  it('is the only column of a company that is registered for neither', async () => {
+    setup = { ...setup, pfRegistered: false, esiRegistered: false };
+    people = [{ ...low, pf: null, esi: null }];
+    open('/hr/payroll/covers');
+    await row('Bala Kumar');
+    expect(screen.getAllByRole('columnheader').map(({ textContent }) => textContent)).toEqual(['Name', 'A full month', 'Professional tax']);
+  });
+
+  it('is told to nobody but the Owner and HR', async () => {
+    signIn('ACCOUNTANT', ['payroll:read']);
+    tellsEsi = false;
+    people = [{ ...free, version: 0, mayDecide: false, esi: null }];
+    open('/hr/payroll/covers');
+    await row('Esha Nair');
+    expect(screen.queryByText('Professional tax')).not.toBeInTheDocument();
+  });
 });
 
 it('shows only the one that the company is registered for', async () => {

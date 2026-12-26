@@ -19,6 +19,7 @@ import { OpeningTotalsController } from './opening/opening-totals.controller';
 import { OpeningTotalsService } from './opening/opening-totals.service';
 import { PayReportsController } from './reports/pay-reports.controller';
 import { PayReportsService } from './reports/pay-reports.service';
+import { RunCheckController } from './run/run-check.controller';
 import { LocalBodiesService } from './setup/local-bodies.service';
 import { PaySetupController } from './setup/pay-setup.controller';
 import { PaySetupService } from './setup/pay-setup.service';
@@ -29,8 +30,8 @@ import { EmployeePayService } from './statutory/employee-pay.service';
 @Module({
   imports: [HrOfficeModule, WorkflowEngineModule],
   controllers: [
-    PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController, OpeningTotalsController, PayChangesController, PayInputsController, DuesController,
-    PayReportsController,
+    PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController, OpeningTotalsController, PayChangesController, PayInputsController,
+    RunCheckController, DuesController, PayReportsController,
   ],
   providers: [
     PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes, OpeningTotalsService, PayChangesService, PayInputsService,

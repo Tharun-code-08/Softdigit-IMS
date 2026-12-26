@@ -2,8 +2,8 @@ import { Prisma } from '@prisma/client';
 import { lawOn, TAMIL_NADU, type LawRow } from '../../hr-settings/law-values';
 import { amountsOn, type Parts, type PricedLine, type PricedPart } from '../pay-amounts';
 
-/** A full month of somebody who is paid by the hour. Only for limits: it decides who is covered, and pays nobody. */
-const HOURS_OF_A_MONTH = 8 * 26;
+/** The hours of a full month. Only for limits and for what HR should look at: it pays nobody. */
+export const HOURS_OF_A_MONTH = 8 * 26;
 
 /**
  * The wages that count for PF and ESI. Allowances count only with what is above so many percent of all pay. `full` and

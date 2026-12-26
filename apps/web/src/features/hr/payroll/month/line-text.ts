@@ -1,5 +1,6 @@
-import type { CountedWages, FullPayslipLine, LineDetail, SalaryWageGroup } from '@/hooks/use-payroll';
+import type { CountedWages, FullPayslipLine, LineDetail, PayslipFacts, SalaryWageGroup } from '@/hooks/use-payroll';
 import { eachDay, formatMonth } from '../../data/dates';
+import { halfYearText } from '../../salary/salary-text';
 import { rupees } from '../payroll-format';
 import { numberText } from './input-text';
 
@@ -40,19 +41,27 @@ function owedText({ month, open, left }: Extract<LineDetail, { of: 'OWED' }>): s
   return `${rupees(open)} left from ${formatMonth(month)}${isNone(left) ? '' : `. ${rupees(left)} did not fit and is still open.`}`;
 }
 
-export function lineText({ source, reason, detail }: Pick<FullPayslipLine, 'source' | 'reason' | 'detail'>): string {
+function taxText({ halfYear, place, income, amount, taken, chosen }: Extract<LineDetail, { of: 'PROFESSIONAL_TAX' }>): string {
+  const year = Number(halfYear.slice(0, 4));
+  const from = income === null ? place.name : `${rupees(income)} in half of April ${year - 1} to March ${year}, ${place.name}`;
+  return `${from}: ${rupees(amount)} for ${halfYearText(halfYear)}${chosen ? ', chosen by HR' : ''}${isNone(taken) ? '' : `. ${rupees(taken)} was taken before`}`;
+}
+
+export function lineText({ kind, source, reason, detail }: Pick<FullPayslipLine, 'source' | 'reason' | 'detail'> & Partial<Pick<FullPayslipLine, 'kind'>>): string {
   const typed = source === 'INPUT' ? `Typed: ${reason ?? ''}` : '';
   switch (detail?.of) {
     case 'CUT': return [`${rupees(detail.asked)} is due. ${rupees(detail.left)} did not fit into ${detail.percent}% of the pay and is still open.`, typed].filter(Boolean).join(' ');
     case 'PF_MISSED': return [missedText(detail), typed].filter(Boolean).join('. ');
   }
   if (typed) return typed;
+  if (kind === 'WELFARE_FUND') return 'Once a year, with the pay of this month';
   switch (detail?.of) {
     case 'MONTH': return monthText(detail);
     case 'HOURS': return hoursText(detail);
     case 'EXTRA': return extraText(detail);
     case 'PF': return `${detail.percent}% of ${rupees(detail.wages)}${PF_ON[detail.on]}`;
     case 'ESI': return `${detail.percent}% of ${rupees(detail.wages)}, rounded up to the next rupee`;
+    case 'PROFESSIONAL_TAX': return taxText(detail);
     case 'OWED': return owedText(detail);
     case 'HOLIDAY': return `${detail.days} ${detail.days === '1' ? 'day' : 'days'} at ${rupees(detail.dayPay)}`;
     default: return 'In full, as set in the pay';
@@ -68,4 +77,17 @@ export function countedText({ full, allowance, percent, above, counted }: Counte
   return isNone(above)
     ? `${both} That is not more than ${percent}% of both, so ${rupees(counted)} count.`
     : `${both} ${rupees(above)} of these are above ${percent}% of both, so ${rupees(counted)} count.`;
+}
+
+/** How much more or less the net pay is than in the month before. */
+export function netChangeText(now: string, before: string | null | undefined): string {
+  if (before === null || before === undefined) return '—';
+  // Whole paise, so that no part of one is left over.
+  const more = Math.round(Number(now) * 100) - Math.round(Number(before) * 100);
+  return more === 0 ? 'None' : `${rupees(Math.abs(more) / 100)} ${more > 0 ? 'more' : 'less'}`;
+}
+
+/** "31 of 31 days, 2 unpaid days", and for somebody paid by the hour the hours too. */
+export function daysText({ month, employed, unpaid, hours }: PayslipFacts['days']): string {
+  return [`${employed} of ${month} days`, ...(isNone(unpaid) ? [] : [numberText('UNPAID_DAYS', unpaid)]), ...(hours === null ? [] : [numberText('HOURS', hours)])].join(', ');
 }

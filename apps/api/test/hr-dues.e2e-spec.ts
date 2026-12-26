@@ -180,6 +180,67 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect((await historyOf(owner)).map(([, { amount }]) => amount)).toEqual(['9320.00', '9320.00', '9320.00']);
   });
 
+  for (const state of ['approved', 'a draft']) it(`a payment from before somebody was hidden, while the run was ${state}, stays with the Owner when the run is approved again without them`, async () => {
+    const one = await company();
+    const { companyId, run, person, slipIn, owner, hr } = one;
+    const [asha, bala] = [await person('ASHA'), await person('BALA')];
+    await slipIn(run.id, asha);
+    const { id: slip } = await slipIn(run.id, bala);
+    const { payments } = await dues.pay(hr, PF, challan({ amount: '9320', challan: 'CH-A' }));
+    const move = (status: 'DRAFT' | 'APPROVED') => prisma.payrollRun.update({ where: { id: run.id }, data: { status } });
+    if (state === 'a draft') await move('DRAFT');
+    await hide(one, bala);
+    if (state === 'approved') await move('DRAFT');
+    // Calculated again: somebody who is hidden is in no run of HR.
+    await prisma.payslip.delete({ where: { id: slip } });
+    await move('APPROVED');
+
+    const due = await pfOf(hr);
+    expect(due).toMatchObject({ amount: '4910.00', inOwnersRun: 0, paid: null, state: null, payments: null });
+    expect(JSON.stringify(due)).not.toMatch(/9320|4410|CH-A/);
+    await expect(dues.takeBack(hr, PF, payments![0].id, 'x')).rejects.toMatchObject({ status: 404 });
+    expect(await pfOf(owner)).toMatchObject({ paid: '9320.00', state: 'PAID' });
+    // What the Owner puts right is a newer line, and has no amount either.
+    later();
+    await dues.takeBack(owner, PF, payments![0].id, 'Entered again');
+    expect(JSON.stringify(await historyOf(hr))).not.toContain('9320');
+    // Shown again, there is nothing to keep back.
+    await prisma.employee.updateMany({ where: { companyId }, data: { payHiddenAt: null } });
+    expect(await pfOf(hr)).toMatchObject({ paid: '0.00', payments: [{ amount: '9320.00' }] });
+  });
+
+  it('a payment that is entered after somebody was hidden, for a month without them, is told as always', async () => {
+    const one = await company();
+    const { run, person, slipIn, hr } = one;
+    await slipIn(run.id, await person('ASHA'));
+    await hide(one, await person('BALA'));
+    expect(await dues.pay(hr, PF, challan({ amount: '4910' }))).toMatchObject({ paid: '4910.00', state: 'PAID', payments: [{ amount: '4910.00' }] });
+  });
+
+  it('a month whose run was sent back stays with its challans and files, and takes no payment until the run is approved again', async () => {
+    const { run, person, slipIn, hr } = await company();
+    await slipIn(run.id, await person('ASHA'));
+    const { payments } = await dues.pay(hr, PF, challan({ amount: '4910' }));
+    await files.make(hr, PF, { what: 'MONTH' });
+    const move = (status: 'DRAFT' | 'APPROVED') => prisma.payrollRun.update({ where: { id: run.id }, data: { status } });
+    await move('DRAFT');
+    expect(await pfOf(hr)).toMatchObject({ waits: true, amount: '0.00', lines: [], paid: '4910.00', state: null, payments: [{ amount: '4910.00' }], openFiles: [], files: [{ people: 1 }] });
+    await expect(dues.pay(hr, PF, challan())).rejects.toMatchObject({ response: { code: 'RUN_NOT_APPROVED' } });
+    expect(await dues.takeBack(hr, PF, payments![0].id, 'Wrong month')).toMatchObject({ waits: true, paid: '0.00' });
+    await move('APPROVED');
+    expect(await pfOf(hr)).toMatchObject({ waits: false, amount: '4910.00', paid: '0.00', state: 'OPEN', files: [{ people: 1 }] });
+  });
+
+  it("a month that only the Owner had stays with the Owner when its run was sent back", async () => {
+    const { run, person, slipIn, owner, hr } = await company();
+    await prisma.payrollRun.update({ where: { id: run.id }, data: { ownerOnly: true } });
+    await slipIn(run.id, await person('FARID'));
+    await dues.pay(owner, PF, challan());
+    await prisma.payrollRun.update({ where: { id: run.id }, data: { status: 'DRAFT' } });
+    expect(await dues.list(hr)).toEqual([]);
+    expect(await pfOf(owner)).toMatchObject({ waits: true, paid: '4000.00' });
+  });
+
   it('somebody who is hidden in the same moment as a payment is entered: it waits, and is then for the Owner', async () => {
     const one = await company();
     const { companyId, run, person, slipIn, hr } = one;

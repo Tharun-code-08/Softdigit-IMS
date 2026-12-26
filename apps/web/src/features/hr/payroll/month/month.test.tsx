@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { AxiosError } from 'axios';
 import { MemoryRouter } from 'react-router-dom';
 import { toast } from 'sonner';
 import { usePayInputs, type InputPerson, type NumberKind, type PayInput } from '@/hooks/use-pay-inputs';
@@ -167,7 +168,7 @@ describe('the numbers of a month', () => {
     await open();
     type('Extra hours', '4');
     type('Reason', 'Register');
-    api.post.mockRejectedValueOnce(new Error('Network Error'));
+    api.post.mockRejectedValueOnce(new AxiosError('Network Error', 'ERR_NETWORK'));
     press('Save');
     await screen.findByRole('alert');
     press('Save');
@@ -234,7 +235,7 @@ describe('the numbers of a month', () => {
     expect(screen.getByLabelText('Unpaid days')).toHaveValue('3');
   });
 
-  it.each([['somebody else was faster', refusal(409, 'CHANGED_MEANWHILE', 'x', { by: 'Meena Iyer' }), 'This was not saved. Reload to see what is stored. What you typed stays.'], ['the connection breaks', new Error('Network Error'), 'Could not reach the API. Check your connection and try again.']])('says what was saved before when %s at the second number', async (_, error, text) => {
+  it.each([['somebody else was faster', refusal(409, 'CHANGED_MEANWHILE', 'x', { by: 'Meena Iyer' }), 'This was not saved. Reload to see what is stored. What you typed stays.'], ['the connection breaks', new AxiosError('Network Error', 'ERR_NETWORK'), 'Could not reach the API. Check your connection and try again.']])('says what was saved before when %s at the second number', async (_, error, text) => {
     await open();
     type('Unpaid days', '2');
     type('Extra hours', '4');
@@ -252,7 +253,7 @@ describe('the numbers of a month', () => {
     await open();
     type('Unpaid days', '2');
     type('Reason', 'Register');
-    api.post.mockImplementationOnce(async (url, body) => { await store(url, body); throw new Error('Network Error'); });
+    api.post.mockImplementationOnce(async (url, body) => { await store(url, body); throw new AxiosError('Network Error', 'ERR_NETWORK'); });
     press('Save');
     await isClosed();
     expect(api.post).toHaveBeenCalledTimes(1);
@@ -263,7 +264,7 @@ describe('the numbers of a month', () => {
     type('Unpaid days', '2');
     type('Extra hours', '4');
     type('Reason', 'Register');
-    api.post.mockImplementationOnce(async (url, body) => { await store(url, body); throw new Error('Network Error'); });
+    api.post.mockImplementationOnce(async (url, body) => { await store(url, body); throw new AxiosError('Network Error', 'ERR_NETWORK'); });
     press('Save');
     expect(await screen.findByText('No answer came for one number, so the ones after it were not sent. Save again.')).toBeInTheDocument();
     expect(screen.getByText('Saved before that: Unpaid days.')).toBeInTheDocument();
@@ -279,7 +280,7 @@ describe('the numbers of a month', () => {
     type('Unpaid days', '2');
     type('Reason', 'Register');
     const answer = api.get.getMockImplementation()!;
-    api.post.mockImplementationOnce(async (url, body) => { await store(url, body); api.get.mockRejectedValue(new Error('Network Error')); throw new Error('Network Error'); });
+    api.post.mockImplementationOnce(async (url, body) => { await store(url, body); api.get.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK')); throw new AxiosError('Network Error', 'ERR_NETWORK'); });
     press('Save');
     expect(await screen.findByText('Could not reach the API. Check your connection and try again.')).toBeInTheDocument();
     type('Unpaid days', '');

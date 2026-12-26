@@ -37,6 +37,14 @@ export function setupMonth(firstMonth: Date | null, today: Date): Date {
   return today.getUTCDate() <= 10 ? thisMonth : monthsLater(today, 1);
 }
 
+/** The first month from the first one of the new payroll on that has no finished run. `finished`: the months that have one. */
+export function firstOpenMonth(firstMonth: Date, finished: readonly Date[]): Date {
+  const isFinished = new Set(finished.map((month) => month.getTime()));
+  let month = firstMonth;
+  while (isFinished.has(month.getTime())) month = monthsLater(month, 1);
+  return month;
+}
+
 /** The first day of the half-year for professional tax: the last 1 April or 1 October up to the day. */
 export function halfYearStart(day: Date): Date {
   const april = new Date(Date.UTC(day.getUTCFullYear(), 3, 1));

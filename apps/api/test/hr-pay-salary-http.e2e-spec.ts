@@ -13,7 +13,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { todayDateString, unwrap } from './helpers/e2e-http';
 import { openHr } from './helpers/open-hr';
-import { enterTotals, PAY_SWITCHES, payReady } from './helpers/pay-ready';
+import { enterTotals, freeFromTax, PAY_SWITCHES, payReady } from './helpers/pay-ready';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 type Json = Record<string, any>;
@@ -70,7 +70,11 @@ describe('Salary of a person over HTTP (e2e)', () => {
     await openHr(prisma, id);
     return accessToken;
   }
-  const hire = (name: string) => prisma.employee.create({ data: { companyId: owner.companyId, employeeCode: `S-${randomUUID().slice(0, 6)}`, name, shopId: owner.shopId, joiningDate: new Date('2025-01-01') } });
+  const hire = async (name: string) => {
+    const person = await prisma.employee.create({ data: { companyId: owner.companyId, employeeCode: `S-${randomUUID().slice(0, 6)}`, name, shopId: owner.shopId, joiningDate: new Date('2025-01-01') } });
+    await freeFromTax(prisma, owner.companyId, person.id);
+    return person;
+  };
   async function call(token: string, method: Method, path: string, status: number, body?: Json) {
     const sent = request(app.getHttpServer())[method](`/api/v1/payroll${path}`).set('Authorization', `Bearer ${token}`);
     const res = await (body ? sent.send(body) : sent);

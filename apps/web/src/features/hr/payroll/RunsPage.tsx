@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useCreatePayrollRun, usePayrollRuns, type PayrollRun } from '@/hooks/use-payroll';
+import { useCreatePayrollRun, usePayrollRuns, type ListedRun, type PayrollRun } from '@/hooks/use-payroll';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
@@ -10,14 +10,22 @@ import { SelectField } from '../ui/fields';
 import { Loaded, PageHeader } from '../ui/page';
 import type { StatusName } from '../ui/status';
 import { DataTable, type Column } from '../ui/table';
-import { MONTH_OPTIONS } from '../data/dates';
-import { companyToday, monthOf, periodLabel, runPath, rupees } from './payroll-format';
+import { formatDay, MONTH_OPTIONS } from '../data/dates';
+import { companyToday, monthOf, noTotalText, periodLabel, runPath, rupees } from './payroll-format';
 import { PayrollTabs } from './PayrollTabs';
 
 export const RUN_STATUS: Record<PayrollRun['status'], StatusName> = { DRAFT: 'run-draft', REVIEW: 'run-review', APPROVED: 'run-approved', PAID: 'run-paid' };
 
-const COLUMNS: Column<PayrollRun>[] = [
-  { key: 'period', header: 'Period', cell: periodLabel },
+const COLUMNS: Column<ListedRun>[] = [
+  {
+    key: 'period', header: 'Period',
+    cell: (run) => (
+      <>
+        {periodLabel(run)}
+        {run.netTotal === null && <span className="hr-foot mt-1 block text-hr-muted">{noTotalText(run.ownerOnlyCount)}</span>}
+      </>
+    ),
+  },
   { key: 'status', header: 'Status', width: 140, cell: (run) => <Badge status={RUN_STATUS[run.status]} /> },
   { key: 'staff', header: 'Staff', width: 80, right: true, cell: (run) => run.employeeCount ?? '—' },
   { key: 'gross', header: 'Gross', width: 140, right: true, cell: (run) => rupees(run.grossTotal) },
@@ -27,6 +35,7 @@ const COLUMNS: Column<PayrollRun>[] = [
     cell: (run) => <ButtonLink look="secondary" size="small" to={runPath(run)} aria-label={`Open ${periodLabel(run)}`}>Open</ButtonLink>,
   },
 ];
+const DUE: Column<ListedRun> = { key: 'due', header: 'Salaries due', width: 140, cell: ({ payDue }) => payDue && formatDay(payDue) };
 
 export function RunsPage() {
   const navigate = useNavigate();
@@ -39,14 +48,14 @@ export function RunsPage() {
       {canManage && <StartRun runs={runs.data ?? []} />}
       <Loaded query={runs}>
         {(all) => (all.length
-          ? <DataTable caption="Payroll runs" columns={COLUMNS} rows={all} rowKey={(run) => run.id} onOpen={(run) => navigate(runPath(run))} />
+          ? <DataTable caption="Payroll runs" columns={all.some(({ payDue }) => payDue) ? [...COLUMNS.slice(0, 2), DUE, ...COLUMNS.slice(2)] : COLUMNS} rows={all} rowKey={(run) => run.id} onOpen={(run) => navigate(runPath(run))} />
           : <EmptyState icon="file" title="No runs yet" body={canManage ? 'Start your first run for a month.' : 'They are listed here once somebody starts one.'} />)}
       </Loaded>
     </>
   );
 }
 
-function StartRun({ runs }: { runs: PayrollRun[] }) {
+function StartRun({ runs }: { runs: ListedRun[] }) {
   const navigate = useNavigate();
   const createRun = useCreatePayrollRun();
   const [today] = useState(() => companyToday());
