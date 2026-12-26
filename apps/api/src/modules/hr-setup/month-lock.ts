@@ -60,9 +60,9 @@ export function isMonthDone({ closeFrom, locked }: Closing, month: Date, today: 
   return closeFrom ? day < closeFrom || (locked ?? []).includes(day) : nextMonth(month) <= firstOpenDay(today);
 }
 /** For several months at once. */
-export async function monthsDone(db: Raw, companyId: string, today: Date): Promise<(month: Date) => boolean> {
+export async function monthsDone(db: Raw, companyId: string, today: Date): Promise<{ isDone: (month: Date) => boolean; /** Whether the company closes its months. */ closes: boolean }> {
   const closing = await loadClosing(db, companyId);
-  return (month) => isMonthDone(closing, month, today);
+  return { isDone: (month) => isMonthDone(closing, month, today), closes: closing.closeFrom !== null };
 }
 
 /** Without `to` there is no end. */
@@ -96,6 +96,10 @@ export const closedSentence = ({ month, isPaid }: Pick<ClosedMonth, 'month' | 'i
 };
 export const monthIsClosed = (closed: ClosedMonth) =>
   new ConflictException({ code: closed.isPaid ? 'MONTH_PAID' : 'MONTH_LOCKED', message: closedSentence(closed), details: { month: closed.month.slice(0, 7), by: closed.by, at: closed.at.toISOString() } });
+
+/** Whether one of these days, written as 2027-01-15, is closed for the person. */
+export const isClosedFor = async (db: Raw, companyId: string, employeeId: string, dates: readonly string[]): Promise<boolean> =>
+  (await closedMonth(db, companyId, [employeeId], [...new Set(dates)].map((date) => ({ from: parseDay(date), to: parseDay(date) })))) !== null;
 
 /** The days of one person that are closed, each with the sentence that says so. */
 export async function closedDays(db: Raw, companyId: string, employeeId: string, dates: readonly string[]): Promise<ReadonlyMap<string, string>> {

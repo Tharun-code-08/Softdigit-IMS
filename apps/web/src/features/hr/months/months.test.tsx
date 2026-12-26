@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch
 vi.mock('@/api/client', () => ({ api }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }, Toaster: () => null }));
 
-const month = (patch: Partial<ClosingMonth> = {}): ClosingMonth => ({ month: '2026-12', status: 'OPEN', version: null, lockedAt: null, lockedBy: null, people: null, closedAlone: 0, run: null, whyNotLock: null, whyNotReopen: { code: 'NOT_LOCKED', text: 'It is open.' }, ...patch });
+const month = (patch: Partial<ClosingMonth> = {}): ClosingMonth => ({ month: '2026-12', status: 'OPEN', version: null, lockedAt: null, lockedBy: null, people: null, closedAlone: 0, run: null, whyNotLock: null, whyNotReopen: { code: 'NOT_LOCKED', text: 'It is open.' }, notClosed: null, ...patch });
 const CLOSED = { status: 'LOCKED' as const, version: 4, lockedAt: '2027-01-02T04:56:00Z', lockedBy: 'Meena', people: 14, whyNotLock: { code: 'ALREADY_LOCKED', text: 'It is closed.' }, whyNotReopen: null };
 const JANUARY = month({ month: '2027-01', whyNotLock: { code: 'TOO_EARLY', text: 'January is not over.' } });
 const person = { employeeId: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', designation: 'Cashier', shop: { id: 's1', name: 'T. Nagar' } };
@@ -93,6 +93,15 @@ describe('Month close', () => {
     answers['/hr-months'] = () => [];
     open();
     expect(await screen.findByText('No first month is set')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Close one person' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open one person again' })).toBeNull();
+  });
+
+  it('names who has days in a closed month that are not closed', async () => {
+    const text = 'Kavya (EMP-3) has days in December 2026 that are not closed. Close them with "Close one person".';
+    answers['/hr-months'] = () => [JANUARY, month({ ...CLOSED, notClosed: text })];
+    open('/hr/month-close?month=2026-12');
+    expect(await screen.findByText(text)).toBeTruthy();
   });
 
   it('starts with the oldest month that is open, and lists what has to be settled', async () => {

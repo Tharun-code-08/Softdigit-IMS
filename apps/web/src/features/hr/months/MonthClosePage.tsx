@@ -43,7 +43,7 @@ function Months() {
       <PageHeader
         {...HEADER}
         subtitle="Settle what is open, then close the month. Nothing changes its days any more, until you open it again."
-        actions={(
+        actions={Boolean(months.data?.length) && (
           <>
             <Button look="secondary" onClick={() => setPerson('REOPEN')}>Open one person again</Button>
             <Button look="secondary" icon="people" onClick={() => setPerson('CLOSE')}>Close one person</Button>
@@ -92,6 +92,7 @@ function MonthView({ month, onAsk }: { month: ClosingMonth; onAsk: () => void })
           {!isOpen && month.whyNotReopen && <Note icon="lock">{month.whyNotReopen.text}</Note>}
         </div>
       </Card>
+      {!isOpen && month.notClosed && <Banner tone="warning" title="Somebody is missing here" message={month.notClosed} />}
       <div className="flex flex-wrap items-center gap-3"><ShopField shops={shops} value={shop} onChange={setShop} /></div>
       {shops.isLoadingError && <LoadProblem what="list of shops" error={shops.error} onRetry={() => void shops.refetch()} />}
       {isOpen ? <OpenLines month={month.month} shopId={shopIdOf(shop)} /> : <People month={month} shopId={shopIdOf(shop)} />}

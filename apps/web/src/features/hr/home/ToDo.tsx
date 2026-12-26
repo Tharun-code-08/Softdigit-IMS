@@ -3,7 +3,7 @@ import { KIND } from '../approvals/approval-text';
 import { Card, CardTitle, LoadProblem, TextLink } from '../ui/basics';
 import { Calm, CountRow, LINE } from './home-parts';
 
-const APPROVALS = '/hr/approvals';
+export const APPROVALS = '/hr/approvals';
 /** Approvals with nothing but what the Owner alone can decide. */
 export const FOR_OWNER = `${APPROVALS}?for=owner`;
 const pathOf = (kind: keyof typeof KIND) => `${APPROVALS}?kind=${kind}`;

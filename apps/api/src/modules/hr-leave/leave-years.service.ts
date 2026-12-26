@@ -10,15 +10,18 @@ import { recordHrChange } from '../employees/hr-history';
 import { loadLawValues, type LawRow } from '../hr-settings/law-values';
 import { about, PATIENT } from '../hr-setup/hr-setup-changes';
 import { assertOpen, monthsDone, monthStart } from '../hr-setup/month-lock';
+import { rosterDays } from '../hr-setup/roster-day';
+import { loadRoster } from '../hr-setup/roster.loader';
 import { dayAfter, formatDay } from '../payroll/pay-lines';
 import { sumOf } from './balance';
 import { writeDueCredits } from './due-credits';
+import { countHalves, type LeaveAsk } from './leave-halves';
 import { payWhatFits } from './leave-recount';
 import { cannotConfirm, notAsMany, notInTheYear, noSuchYear, ownRecord, whyNotConfirmText, yearHasChanged, type WhyNotConfirm } from './leave-refusals';
 import { leastOf } from './leave-rules';
 import { leaveYearOf, leaveYears, type LeaveYear } from './leave-year';
 import type { ConfirmLeaveYearDto, EndingDto, LeaveYearDto, LeaveYearPageDto, LeaveYearsDto, ListLeaveYearDto } from './leave-years.dto';
-import { leaveFactsOf, loadLeavePeople, lockLeave, readLeaveFacts, type LeaveFacts, type LeaveStaff, type StoredType } from './leave.loader';
+import { leaveFactsOf, leaveOf, loadLeavePeople, lockLeave, readLeaveFacts, type LeaveFacts, type LeaveStaff, type StoredType } from './leave.loader';
 import { lastCounts } from './request-counts';
 import { endingLines, endingsOf, isOpen, leastCarried, type Ending } from './year-end';
 
@@ -26,7 +29,9 @@ type Tx = Prisma.TransactionClient;
 type Line = { person: LeaveStaff; type: StoredType; ending: Ending };
 type Yes = { year: number; confirmedAt: Date; confirmedBy: { name: string } | null };
 /** Everything about the ends of the leave years. */
-type Known = { facts: LeaveFacts; people: LeaveStaff[]; yeses: Yes[]; isDone: (month: Date) => boolean };
+type Known = { facts: LeaveFacts; people: LeaveStaff[]; yeses: Yes[] } & Awaited<ReturnType<typeof monthsDone>>;
+
+type Roster = Awaited<ReturnType<typeof loadRoster>>;
 
 const PAGE = 100;
 const ROWS_AT_ONCE = 1000;
@@ -85,8 +90,10 @@ export class LeaveYearsService {
       if (checkedOf(lines) !== checked) throw yearHasChanged();
       const why = whyNot(known, year);
       const stops = why === 'ALREADY_CONFIRMED' && changes.length ? whyItWaits(known, year) : why;
-      if (stops) throw cannotConfirm(stops, year.to);
-      const others = chosen(user, lines, changes, known.facts, await loadLawValues(tx), year);
+      if (stops) throw cannotConfirm(stops, year.to, known.closes);
+      const others = chosen(user, known, lines, changes, await loadLawValues(tx), year);
+      // The numbers that are there already, sent once more because the first answer was lost.
+      if (why && !others.size) return null;
       // Another number changes the balance from the first day of the new year on, like days added by hand.
       const newYear = dayAfter(year.to);
       await assertOpen(tx, companyId, [...new Set([...others.values()].map(({ person }) => person.id))], [{ from: newYear, to: newYear }]);
@@ -123,25 +130,37 @@ export class LeaveYearsService {
   private async known(db: Tx | PrismaService, companyId: string, facts: LeaveFacts): Promise<Known> {
     const people = await loadLeavePeople(db, companyId);
     const yeses = await db.hrLeaveYear.findMany({ where: { companyId }, orderBy: { nr: 'asc' }, select: { year: true, confirmedAt: true, confirmedBy: { select: { name: true } } } });
-    return { facts, people: people.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)), yeses, isDone: await monthsDone(db, companyId, facts.today) };
+    return { facts, people: people.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)), yeses, ...(await monthsDone(db, companyId, facts.today)) };
   }
 
-  /** By the person and the type, of requests that begin in the year. */
+  /** By the person and the type: the days that lie in the year. */
   private async rejectedDays(companyId: string, lines: Line[], { from, to }: LeaveYear): Promise<Map<string, number>> {
     const earned = lines.filter(({ type }) => type.kind === 'EARNED');
     if (!earned.length) return new Map();
     const leaves = await this.prisma.hrLeaveRequest.findMany({
-      where: { companyId, typeId: { in: [...new Set(earned.map(({ type }) => type.id))] }, firstDay: { gte: from, lte: to }, request: { status: 'REJECTED', employeeId: { in: earned.map(({ person }) => person.id) } } },
-      select: { requestId: true, typeId: true, request: { select: { employeeId: true } } },
+      where: { companyId, typeId: { in: [...new Set(earned.map(({ type }) => type.id))] }, firstDay: { lte: to }, lastDay: { gte: from }, request: { status: 'REJECTED', employeeId: { in: earned.map(({ person }) => person.id) } } },
+      include: { request: { select: { employeeId: true } } },
     });
-    const counts = await lastCounts(this.prisma, leaves.map(({ requestId }) => requestId));
+    // A request keeps only the sum of its days, so what lies in the year is counted by the roster where it is not all of them.
+    const isInside = ({ firstDay, lastDay }: { firstDay: Date; lastDay: Date }) => firstDay >= from && lastDay <= to;
+    const across = leaves.filter((leave) => !isInside(leave)).map(({ request: { employeeId } }) => employeeId);
+    const [counts, roster] = await Promise.all([
+      lastCounts(this.prisma, leaves.filter(isInside).map(({ requestId }) => requestId)), across.length ? loadRoster(this.prisma, companyId, [...new Set(across)], from, to) : null,
+    ]);
     const days = new Map<string, number>();
-    for (const { requestId, typeId, request: { employeeId } } of leaves) {
-      const whose = `${employeeId} ${typeId}`;
-      days.set(whose, sumOf([days.get(whose) ?? 0, counts.get(requestId)?.days ?? 0]));
+    for (const { request: { employeeId }, ...leave } of leaves) {
+      const whose = `${employeeId} ${leave.typeId}`;
+      const own = isInside(leave) ? (counts.get(leave.requestId)?.days ?? 0) : daysWithin(leaveOf(leave, employeeId), roster!, employeeId, { from, to });
+      days.set(whose, sumOf([days.get(whose) ?? 0, own]));
     }
     return days;
   }
+}
+
+/** How many days of a leave count between two days. */
+function daysWithin(ask: LeaveAsk, { people, holidays }: Roster, employeeId: string, { from, to }: Pick<LeaveYear, 'from' | 'to'>): number {
+  const part = { ...ask, from: ask.from < from ? from : ask.from, to: ask.to > to ? to : ask.to };
+  return countHalves(part, rosterDays(people.get(employeeId)!, holidays, part.from, part.to)).halves.length / 2;
 }
 
 /** Oldest first. */
@@ -178,7 +197,7 @@ function yearOf(known: Known, year: LeaveYear): LeaveYearDto {
   const [yes, why] = [yesOf(known, year), whyNot(known, year)];
   return {
     year: year.year, from: formatDay(year.from), to: formatDay(year.to), confirmedAt: yes?.confirmedAt.toISOString() ?? null, confirmedBy: yes?.confirmedBy?.name ?? null,
-    open: openIn(known, year), whyNot: why && { code: why, text: whyNotConfirmText(why, year.to) },
+    open: openIn(known, year), whyNot: why && { code: why, text: whyNotConfirmText(why, year.to, known.closes) },
   };
 }
 
@@ -187,15 +206,16 @@ const leastFor = ({ person, type, ending }: Line, { start }: LeaveFacts, law: re
 
 type Chosen = Line & { carriedOver: number; reason: string };
 /** Where HR wants another number, by the person and the type. */
-function chosen(user: RequestUser, lines: Line[], changes: ConfirmLeaveYearDto['changes'], facts: LeaveFacts, law: readonly LawRow[], year: LeaveYear): Map<string, Chosen> {
+function chosen(user: RequestUser, { facts, people }: Known, lines: Line[], changes: ConfirmLeaveYearDto['changes'], law: readonly LawRow[], year: LeaveYear): Map<string, Chosen> {
   const byId = new Map(lines.map((line) => [`${line.person.id} ${line.type.id}`, line]));
   const others = changes.map(({ employeeId, typeId, carriedOver, reason }): [string, Chosen] => {
     const whose = `${employeeId} ${typeId}`;
     const line = byId.get(whose);
-    if (!line) throw notInTheYear({ employeeId, typeId });
+    const whom = { employeeId, typeId, person: people.find(({ id }) => id === employeeId)?.name ?? 'This person', type: facts.types.find(({ id }) => id === typeId)?.name ?? 'this type' };
+    if (!line) throw notInTheYear(whom);
     if (isOwnRecord(user, line.person)) throw ownRecord();
     const least = leastFor(line, facts, law, year);
-    if (carriedOver < least || carriedOver > line.ending.left) throw notAsMany({ employeeId, typeId }, least, line.ending.left);
+    if (carriedOver < least || carriedOver > line.ending.left) throw notAsMany(whom, least, line.ending.left);
     return [whose, { ...line, carriedOver, reason }];
   });
   return new Map(others.filter(([, { carriedOver, ending }]) => carriedOver !== ending.carriedOver));
