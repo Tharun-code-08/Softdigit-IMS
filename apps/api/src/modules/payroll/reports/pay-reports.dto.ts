@@ -43,7 +43,7 @@ export class PayReportAboutDto {
 }
 
 export class RegisterAnswerDto extends HrSetupAnswer {
-  @ApiProperty({ type: Object, description: 'columns: { type, name }[]; rows: a payslip each, with an amount or null for each column; totals' })
+  @ApiProperty({ type: Object, description: 'columns: { type, name }[]; rows: a payslip each, with an amount or null for each column, and what the company paid on top, null for a month of the older payroll; withoutCompanyPart: how many of those; totals' })
   data!: Register;
 
   @ApiProperty({ type: PayReportAboutDto })
@@ -51,7 +51,7 @@ export class RegisterAnswerDto extends HrSetupAnswer {
 }
 
 export class CostsAnswerDto extends HrSetupAnswer {
-  @ApiProperty({ type: Object, description: 'rows: a shop each; adminCharge: that for PF of the whole company, null when it would tell the pay of somebody hidden; total' })
+  @ApiProperty({ type: Object, description: 'rows: a shop each, null where nobody knows what the company paid on top; withoutCompanyPart: how many payslips are of the older payroll; adminCharge: that for PF of the whole company, null when it would tell the pay of somebody hidden; total' })
   data!: Costs;
 
   @ApiProperty({ type: PayReportAboutDto })

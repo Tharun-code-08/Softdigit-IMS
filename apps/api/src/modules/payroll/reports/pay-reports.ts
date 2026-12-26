@@ -16,7 +16,9 @@ export type ReportSlip = {
   /** The home shop on the last day of the month on which the person worked. */
   shop: Named | null;
   lines: { name: string; type: SalaryComponentType; amount: Prisma.Decimal }[];
-  gross: Prisma.Decimal; deductions: Prisma.Decimal; net: Prisma.Decimal; company: CompanyPart;
+  gross: Prisma.Decimal; deductions: Prisma.Decimal; net: Prisma.Decimal;
+  /** Null for a month of the older payroll, which keeps nothing of it. */
+  company: CompanyPart | null;
 };
 
 const ZERO = new Prisma.Decimal(0);
@@ -24,15 +26,22 @@ const sum = (amounts: Prisma.Decimal[]) => amounts.reduce((all, amount) => all.p
 export const NO_COMPANY_PART: CompanyPart = { pf: ZERO, pension: ZERO, insurance: ZERO, esi: ZERO };
 export const addParts = (parts: CompanyPart[]): CompanyPart =>
   ({ pf: sum(parts.map(({ pf }) => pf)), pension: sum(parts.map(({ pension }) => pension)), insurance: sum(parts.map(({ insurance }) => insurance)), esi: sum(parts.map(({ esi }) => esi)) });
+/** Of those that are known; null when none is. */
+const knownParts = (slips: readonly Pick<ReportSlip, 'company'>[]) => {
+  const known = slips.flatMap(({ company }) => company ?? []);
+  return known.length ? addParts(known) : null;
+};
 const allOf = ({ pf, pension, insurance, esi }: CompanyPart) => sum([pf, pension, insurance, esi]);
 
 /** Two lines with one name on a payslip are one amount in the register. */
 type Column = { type: SalaryComponentType; name: string };
-export type RegisterRow = Pick<ReportSlip, 'employeeId' | 'name' | 'employeeCode' | 'month' | 'type' | 'shop'> & { id: string; amounts: (string | null)[]; gross: string; deductions: string; net: string; company: string };
-export type Register = { columns: Column[]; rows: RegisterRow[]; totals: Pick<RegisterRow, 'amounts' | 'gross' | 'deductions' | 'net' | 'company'> };
+export type RegisterRow = Pick<ReportSlip, 'employeeId' | 'name' | 'employeeCode' | 'month' | 'type' | 'shop'> & { id: string; amounts: (string | null)[]; gross: string; deductions: string; net: string; company: string | null };
+/** `withoutCompanyPart`: payslips of the older payroll, for which nobody knows what the company paid on top. */
+export type Register = { columns: Column[]; rows: RegisterRow[]; withoutCompanyPart: number; totals: Pick<RegisterRow, 'amounts' | 'gross' | 'deductions' | 'net' | 'company'> };
 
 /** A row for each payslip, and a column for each line that one of them has: earnings first, in the order in which they come. */
 export function registerOf(slips: readonly ReportSlip[]): Register {
+  const parts = knownParts(slips);
   const columns = new Map<string, Column>();
   const keyOf = ({ type, name }: Column) => `${type} ${name}`;
   for (const side of ['EARNING', 'DEDUCTION'] as const) for (const { lines } of slips) for (const { type, name } of lines) if (type === side) columns.set(keyOf({ type, name }), { type, name });
@@ -44,18 +53,19 @@ export function registerOf(slips: readonly ReportSlip[]): Register {
   return {
     columns: [...columns.values()],
     rows: slips.map(({ lines, gross, deductions, net, company, ...slip }) => ({
-      ...slip, amounts: inOrder.map((key) => amountOf(lines, key)).map((amount) => amount && money(amount)), gross: money(gross), deductions: money(deductions), net: money(net), company: money(allOf(company)),
+      ...slip, amounts: inOrder.map((key) => amountOf(lines, key)).map((amount) => amount && money(amount)), gross: money(gross), deductions: money(deductions), net: money(net), company: company && money(allOf(company)),
     })),
     totals: {
       amounts: inOrder.map((key) => money(sum(slips.map(({ lines }) => amountOf(lines, key) ?? ZERO)))),
-      gross: money(sum(slips.map(({ gross }) => gross))), deductions: money(sum(slips.map(({ deductions }) => deductions))), net: money(sum(slips.map(({ net }) => net))), company: money(sum(slips.map(({ company }) => allOf(company)))),
+      gross: money(sum(slips.map(({ gross }) => gross))), deductions: money(sum(slips.map(({ deductions }) => deductions))), net: money(sum(slips.map(({ net }) => net))), company: parts && money(allOf(parts)),
     },
+    withoutCompanyPart: slips.filter(({ company }) => !company).length,
   };
 }
 
-export type ShopCost = { shop: Named | null; people: number; gross: string; pf: string; pension: string; insurance: string; esi: string; total: string };
+export type ShopCost = { shop: Named | null; people: number; gross: string; pf: string | null; pension: string | null; insurance: string | null; esi: string | null; total: string };
 /** `adminCharge`: that for PF, which is worked out for the whole company. Null when it would tell what somebody hidden earns. */
-export type Costs = { rows: ShopCost[]; adminCharge: string | null; total: string };
+export type Costs = { rows: ShopCost[]; withoutCompanyPart: number; adminCharge: string | null; total: string };
 
 /** What each shop costs: the pay before deductions, and what the company pays on top. By name, and people without a shop last. */
 export function costsOf(slips: readonly ReportSlip[], adminCharge: Prisma.Decimal | null): Costs {
@@ -63,16 +73,17 @@ export function costsOf(slips: readonly ReportSlip[], adminCharge: Prisma.Decima
   for (const slip of slips) shops.set(slip.shop?.id ?? '', [...(shops.get(slip.shop?.id ?? '') ?? []), slip]);
   const totals: Prisma.Decimal[] = [];
   const rows = [...shops.values()].map((ofShop) => {
-    const [gross, company] = [sum(ofShop.map(({ gross }) => gross)), addParts(ofShop.map(({ company }) => company))];
-    const total = gross.plus(allOf(company));
+    const [gross, company] = [sum(ofShop.map(({ gross }) => gross)), knownParts(ofShop)];
+    const total = company ? gross.plus(allOf(company)) : gross;
+    const shown = (amount: Prisma.Decimal | undefined) => (amount ? money(amount) : null);
     totals.push(total);
     return {
       shop: ofShop[0].shop, people: new Set(ofShop.map(({ employeeId }) => employeeId)).size, gross: money(gross),
-      pf: money(company.pf), pension: money(company.pension), insurance: money(company.insurance), esi: money(company.esi), total: money(total),
+      pf: shown(company?.pf), pension: shown(company?.pension), insurance: shown(company?.insurance), esi: shown(company?.esi), total: money(total),
     };
   });
   rows.sort((a, b) => Number(!a.shop) - Number(!b.shop) || (a.shop?.name ?? '').localeCompare(b.shop?.name ?? ''));
-  return { rows, adminCharge: adminCharge && money(adminCharge), total: money(sum([...totals, adminCharge ?? ZERO])) };
+  return { rows, withoutCompanyPart: slips.filter(({ company }) => !company).length, adminCharge: adminCharge && money(adminCharge), total: money(sum([...totals, adminCharge ?? ZERO])) };
 }
 
 const TYPES: Record<PayrollRunType, string> = { MONTHLY: 'Monthly', LEAVER: 'Final pay', EXTRA: 'Extra pay' };

@@ -39,6 +39,17 @@ describe('the cost by shop', () => {
     expect(total).toBe('79250.00');
   });
 
+  it('has nothing in place of what the company paid in a month of the older payroll, and counts these payslips', () => {
+    const older = slip('Bala', { shop: null, company: null });
+    const { rows, total, withoutCompanyPart } = costsOf([slip('Asha'), older], null);
+    expect(rows.map(({ pf, esi, total }) => [pf, esi, total])).toEqual([['661.00', '0.00', '20250.00'], [null, null, '18000.00']]);
+    expect([total, withoutCompanyPart]).toEqual(['38250.00', 1]);
+    expect(costsTable(costsOf([older], null)).rows[0]).toEqual(['No shop', 1, 18_000, '', '', '', '', 18_000]);
+    const register = registerOf([slip('Asha'), older]);
+    expect([register.rows.map(({ company }) => company), register.totals.company, register.withoutCompanyPart]).toEqual([['2250.00', null], '2250.00', 1]);
+    expect(registerOf([older]).totals.company).toBeNull();
+  });
+
   it('leaves the admin charge out where nobody may know it', () => {
     const costs = costsOf(slips, null);
     expect([costs.adminCharge, costs.total]).toEqual([null, '78750.00']);

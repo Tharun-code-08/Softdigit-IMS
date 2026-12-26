@@ -34,7 +34,7 @@ function monthsOf({ from, to }: Pick<PayReportDto, 'from' | 'to'>): PayMonth[] {
   return months.map((start) => payMonth(start.getUTCFullYear(), start.getUTCMonth() + 1));
 }
 
-/** Of a run of the older payroll the company's part is not known. */
+/** What the company paid on top, by a payslip of the new payroll. */
 function companyPart(statutory: Pick<PayslipStatutory, 'pfEmployer' | 'pension' | 'insurance' | 'esiEmployer'>[], details: (LineDetail | null)[]): CompanyPart {
   const missed = details.flatMap((detail): CompanyPart[] => (detail?.of === 'PF_MISSED'
     ? [{ ...NO_COMPANY_PART, pf: new Prisma.Decimal(detail.employer).plus(detail.paidBy === 'COMPANY' ? detail.employee : 0), pension: new Prisma.Decimal(detail.pension), insurance: new Prisma.Decimal(detail.insurance) }]
@@ -88,7 +88,7 @@ export class PayReportsService {
       this.prisma.payslip.findMany({
         where: { AND: [inMonths, seenPayslips(user)] },
         select: {
-          id: true, employeeId: true, forYear: true, forMonth: true, gross: true, deductions: true, net: true, printed: true, run: { select: { type: true } },
+          id: true, employeeId: true, forYear: true, forMonth: true, gross: true, deductions: true, net: true, printed: true, run: { select: { type: true, method: true } },
           lines: { select: { name: true, type: true, amount: true, detail: true }, orderBy: [{ kind: 'asc' }, { createdAt: 'asc' }, { name: 'asc' }] },
           statutory: { select: { pfEmployer: true, pension: true, insurance: true, esiEmployer: true } },
           employee: { select: { name: true, employeeCode: true, joiningDate: true, exitDate: true, shopId: true, homeShops: { select: { validFrom: true, shopId: true } } } },
@@ -107,7 +107,7 @@ export class PayReportsService {
       const { name, employeeCode } = (printed as Printed | null) ?? employee;
       return {
         ...totals, id, employeeId, name, employeeCode, month: monthText(month.start), type: run.type, shop: (home && shopOf.get(home)) || null,
-        lines, company: companyPart(statutory, lines.map(({ detail }) => detail as LineDetail | null)),
+        lines, company: run.method === 'FULL' ? companyPart(statutory, lines.map(({ detail }) => detail as LineDetail | null)) : null,
       };
     });
     slips.sort((a, b) => a.month.localeCompare(b.month) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));

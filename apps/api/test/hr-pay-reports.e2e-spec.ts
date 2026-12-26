@@ -93,6 +93,14 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(audit.logRequired).toHaveBeenCalledTimes(1);
   });
 
+  it('know nothing of what the company paid on top in a month of the older payroll', async () => {
+    const { runOf, slipOf, accountant } = await company();
+    await slipOf(await runOf({ method: 'SIMPLE', pfAdmin: 0 }), 'Asha', null);
+    await slipOf(await runOf({ periodMonth: 2 }), 'Bala', null);
+    const { data } = await reports.register(accountant, { from: '2027-01', to: '2027-02' });
+    expect([data.rows.map(({ name, company }) => [name, company]), data.withoutCompanyPart]).toEqual([[['Asha', null], ['Bala', '0.00']], 1]);
+  });
+
   it('another company sees nothing of them', async () => {
     const [here, there] = [await company(), await company()];
     await here.slipOf(await here.runOf(), 'Asha', null);

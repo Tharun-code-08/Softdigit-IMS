@@ -19,18 +19,19 @@ const row = (id: string, name: string, amounts: (string | null)[]): RegisterRow 
   ({ id: `p${id}`, employeeId: id, name, employeeCode: `EMP-${id}`, month: '2027-01', type: 'MONTHLY', shop: null, amounts, gross: '18000.00', deductions: '2160.00', net: '15840.00', company: '2250.00' });
 const register: Register = {
   columns: [{ type: 'EARNING', name: 'Basic pay' }, { type: 'EARNING', name: 'Bonus' }], rows: [row('1', 'Asha', ['18000.00', null]), row('2', 'Bala', ['17500.00', '500.00'])],
-  totals: { amounts: ['35500.00', '500.00'], gross: '36000.00', deductions: '4320.00', net: '31680.00', company: '4500.00' },
+  totals: { amounts: ['35500.00', '500.00'], gross: '36000.00', deductions: '4320.00', net: '31680.00', company: '4500.00' }, withoutCompanyPart: 0,
 };
-const costs: Costs = { rows: [{ shop: { id: 's1', name: 'North Street' }, people: 2, gross: '36000.00', pf: '1322.00', pension: '2998.00', insurance: '180.00', esi: '0.00', total: '40500.00' }], adminCharge: null, total: '40500.00' };
+const costs: Costs = { rows: [{ shop: { id: 's1', name: 'North Street' }, people: 2, gross: '36000.00', pf: '1322.00', pension: '2998.00', insurance: '180.00', esi: '0.00', total: '40500.00' }], withoutCompanyPart: 0, adminCharge: null, total: '40500.00' };
 let hasPayroll: boolean;
 let inOwnersRun: number;
+let shownCosts: Costs;
 
 const show = (report: PayReport, search = '?from=2027-01&to=2027-01') =>
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={[`/hr/reports/${report}${search}`]}><PayReportPage report={report} /></MemoryRouter></QueryClientProvider>);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  [hasPayroll, inOwnersRun] = [true, 0];
+  [hasPayroll, inOwnersRun, shownCosts] = [true, 0, costs];
   useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role: 'ACCOUNTANT', permissions: ['payroll:read'] } } as never);
   api.get.mockImplementation(async (url: string) => {
     if (url === '/payroll/setup') {
@@ -38,7 +39,7 @@ beforeEach(() => {
       throw { response: { status: 403, data: { success: false, error: { code: 'PAYROLL_OFF', message: 'Off' } } } };
     }
     if (url === '/payroll/reports/salary-register') return ok(register, { inOwnersRun });
-    if (url === '/payroll/reports/cost-by-shop') return ok(costs, { inOwnersRun });
+    if (url === '/payroll/reports/cost-by-shop') return ok(shownCosts, { inOwnersRun });
     return ok([]);
   });
   api.post.mockResolvedValue({ data: new Blob(['x']) });
@@ -81,6 +82,15 @@ describe('the cost by shop', () => {
     const table = within(await screen.findByRole('table', { name: 'Cost by shop' }));
     expect(within(table.getByRole('row', { name: /North Street/ })).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['North Street', '2', '₹36,000', '₹4,500', '₹0', '₹40,500']);
     expect(screen.queryByText('PF admin charge')).toBeNull();
+    expect(screen.queryByText(/payroll of before/)).toBeNull();
+  });
+
+  it('has a dash and says why where the payroll of before does not know what the company paid', async () => {
+    shownCosts = { rows: [{ shop: null, people: 1, gross: '18000.00', pf: null, pension: null, insurance: null, esi: null, total: '18000.00' }], withoutCompanyPart: 1, adminCharge: null, total: '18000.00' };
+    show('cost-by-shop');
+    const table = within(await screen.findByRole('table', { name: 'Cost by shop' }));
+    expect(within(table.getByRole('row', { name: /No shop/ })).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['No shop', '1', '₹18,000', '—', '—', '₹18,000']);
+    expect(screen.getByText(/^1 payslip is of the payroll of before/)).toBeTruthy();
   });
 });
 

@@ -97,6 +97,8 @@ function Report({ report }: { report: PayReport }) {
 }
 
 const LeftOut = ({ count }: { count: number }) => count > 0 && <Banner tone="neutral" icon="lock" title={`${people(count)} ${count === 1 ? 'is' : 'are'} in the Owner's run`} message="Only the Owner sees this pay, so it is not in this report." />;
+/** Only where the report shows what the company paid on top. */
+const OlderPayroll = ({ count }: { count: number }) => count > 0 && <Note icon="info">{`${count} ${count === 1 ? 'payslip is' : 'payslips are'} of the payroll of before, which does not know what the company paid on top. So that is not in the cost.`}</Note>;
 const Nothing = (): ReactNode => <EmptyState icon="file" title="No approved payroll" body="Payslips show here once the run of their month is approved. Choose other months or another shop." />;
 
 function SalaryRegister({ asked, search, onClearSearch }: { asked: PayReportAsked; search: string; onClearSearch: () => void }) {
@@ -138,7 +140,7 @@ const COST_COLUMNS: Column<ShopCost>[] = [
   { key: 'shop', header: 'Shop', cell: ({ shop }) => <span className="hr-sub-strong">{shop?.name ?? 'No shop'}</span>, sortBy: ({ shop }) => shop?.name ?? '' },
   { key: 'people', header: 'People', width: 80, right: true, cell: ({ people: count }) => count, sortBy: ({ people: count }) => count },
   { key: 'gross', header: 'Gross pay', width: 130, right: true, cell: ({ gross }) => rupees(gross) },
-  { key: 'pf', header: 'PF, pension and insurance', width: 160, right: true, cell: ({ pf, pension, insurance }) => rupees(Number(pf) + Number(pension) + Number(insurance)) },
+  { key: 'pf', header: 'PF, pension and insurance', width: 160, right: true, cell: ({ pf, pension, insurance }) => rupees(pf === null ? null : Number(pf) + Number(pension) + Number(insurance)) },
   { key: 'esi', header: 'ESI', width: 110, right: true, cell: ({ esi }) => rupees(esi) },
   { key: 'total', header: 'Cost', width: 130, right: true, cell: ({ total }) => <span className="font-semibold">{rupees(total)}</span>, sortBy: ({ total }) => Number(total) },
 ];
@@ -147,7 +149,7 @@ function CostByShop({ asked }: { asked: PayReportAsked }) {
   const query = useCostByShop(asked);
   return (
     <Loaded query={query}>
-      {({ report: { rows, adminCharge, total }, inOwnersRun }) => (
+      {({ report: { rows, adminCharge, total, withoutCompanyPart }, inOwnersRun }) => (
         <>
           <LeftOut count={inOwnersRun} />
           {rows.length === 0 ? <Nothing /> : (
@@ -158,6 +160,7 @@ function CostByShop({ asked }: { asked: PayReportAsked }) {
               </div>
               <DataTable caption="Cost by shop" columns={COST_COLUMNS} rows={rows} rowKey={({ shop }) => shop?.id ?? 'none'} />
               <Note icon="info">A month of a person counts whole for the home shop at the end of that month, also when they worked in two shops.</Note>
+              <OlderPayroll count={withoutCompanyPart} />
             </>
           )}
         </>
