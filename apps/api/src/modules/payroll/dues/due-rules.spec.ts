@@ -13,10 +13,20 @@ it('only the half-year in which the new payroll began misses what was taken befo
 });
 
 it('dues stand by the day on which they have to be paid, and what is paid comes last, the newest first', () => {
-  const due = (kind: 'PF' | 'ESI' | 'INCOME_TAX' | 'PROFESSIONAL_TAX', month: string, dueOn: string | null, state: 'OPEN' | 'LATE' | 'PAID' | null) => ({ kind, month, dueOn, state });
-  const [income, esi, sentBack, noDay] = [due('INCOME_TAX', '2027-01', '2027-02-07', 'OPEN'), due('ESI', '2026-12', '2027-01-15', 'LATE'), due('PF', '2026-12', '2027-01-15', null), due('PROFESSIONAL_TAX', '2026-10', null, null)];
+  const due = (kind: 'PF' | 'ESI' | 'INCOME_TAX' | 'PROFESSIONAL_TAX', month: string, dueOn: string | null, state: 'OPEN' | 'LATE' | 'PAID' | null) => ({ kind, month, dueOn, state, waits: false, payments: [] });
+  const [income, esi, sentBack, noDay] = [due('INCOME_TAX', '2027-01', '2027-02-07', 'OPEN'), due('ESI', '2026-12', '2027-01-15', 'LATE'), { ...due('PF', '2026-12', '2027-01-15', null), waits: true }, due('PROFESSIONAL_TAX', '2026-10', null, null)];
   const [older, newer, newest] = [due('PF', '2026-10', '2026-11-15', 'PAID'), due('PF', '2026-11', '2026-12-15', 'PAID'), due('ESI', '2026-11', '2026-12-15', 'PAID')];
-  expect(inOrder([income, older, noDay, newest, esi, newer, sentBack])).toEqual([sentBack, esi, income, noDay, newer, newest, older]);
+  expect(inOrder([income, older, noDay, newest, esi, newer, sentBack], parseDay('2027-06-01'))).toEqual([sentBack, esi, income, noDay, newer, newest, older]);
+});
+
+it('for whoever may not know the payments only the day decides, and what is long over stands behind the current dues', () => {
+  const untold = (month: string, dueOn: string, more: object = {}) => ({ kind: 'PF' as const, month, dueOn, state: null, waits: false, payments: null, ...more });
+  const [old, older, recent, current] = [untold('2028-01', '2028-02-07'), untold('2027-12', '2028-01-15'), untold('2028-01', '2028-02-08'), untold('2028-02', '2028-03-15')];
+  // One that waits for its run stays with those that somebody has to look at.
+  const waiting = untold('2027-06', '2027-07-15', { waits: true });
+  const paid = { ...untold('2028-01', '2028-02-15'), kind: 'ESI' as const, state: 'PAID' as const, payments: [] };
+  // 31 days before 10 March 2028 is 8 February.
+  expect(inOrder([old, paid, older, current, waiting, recent], parseDay('2028-03-10'))).toEqual([waiting, recent, current, old, paid, older]);
 });
 
 describe('a due waits', () => {

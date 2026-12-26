@@ -1,6 +1,7 @@
 import type { HrDueKind, Prisma } from '@prisma/client';
 import type { LawRow } from '../../hr-settings/law-values';
 import { employedDays, type Employment } from '../month-pay';
+import { formatDay } from '../pay-lines';
 import { monthsLater } from '../pay-months';
 import { type ByDay, dueByLaw, type DueState, esiDue, type EsiPart, openDay, pfDue, type PfPart, totalOf } from './due-amounts';
 import { type Due, DUE_KINDS, spanOf } from './due-kinds';
@@ -15,7 +16,7 @@ export const NO_PARTS = (): DueParts => ({ pf: [], esi: [], pt: [], fund: [], in
 /** Who knows of something: everybody who may read dues, or the Owner alone. Null: there is nothing. */
 export type Known = 'ALL' | 'OWNER' | null;
 export const knownWith = (before: Known, ownerOnly: boolean): Known => (before === 'ALL' || !ownerOnly ? 'ALL' : 'OWNER');
-const isKnown = (isOwner: boolean, known: Known): boolean => known === 'ALL' || (isOwner && known !== null);
+export const isKnown = (isOwner: boolean, known: Known): boolean => known === 'ALL' || (isOwner && known !== null);
 
 /** As it is loaded. What of it a person may hear, and whether it waits for them, says factsFor. */
 export type StoredDue = {
@@ -77,17 +78,23 @@ export function lastDaysOf(facts: DueFacts, loaded: LoadedDues, paid: Prisma.Dec
   return { byDay: moved ? lines.map(({ amount }) => ({ amount, day: moved })) : lines, byLaw, dueOn: moved ?? byLaw };
 }
 
-type Listed = { kind: HrDueKind; month: string; dueOn: string | null; state: DueState | null };
-/** As the page lists them: what is still to pay by its last day, without a known one last, and then what is paid, the newest first. */
-export function inOrder<T extends Listed>(dues: readonly T[]): T[] {
+type Listed = { kind: HrDueKind; month: string; dueOn: string | null; state: DueState | null; waits: boolean; payments: readonly unknown[] | null };
+/** After so many days a due whose payments somebody may not know does not stand among the current ones any more. */
+const LONG_OVER = 31;
+/**
+ * As the page lists them: what is still to pay by its last day, without a known one last, and then what is paid, the newest first. Whoever
+ * may not know the payments has no word about them from the order: only the day decides whether such a due stands with the current ones.
+ */
+export function inOrder<T extends Listed>(dues: readonly T[], today: Date): T[] {
+  const border = formatDay(new Date(today.getTime() - LONG_OVER * 86_400_000));
   const byKind = (a: T, b: T) => DUE_KINDS.indexOf(a.kind) - DUE_KINDS.indexOf(b.kind);
-  const isPaid = ({ state }: T) => state === 'PAID';
+  const isBehind = ({ state, payments, waits, dueOn }: T) => state === 'PAID' || (payments === null && !waits && dueOn !== null && dueOn < border);
   // This sign comes after every digit.
   const dayOf = ({ dueOn }: T) => dueOn ?? '~';
   const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   return [
-    ...dues.filter((due) => !isPaid(due)).sort((a, b) => compare(dayOf(a), dayOf(b)) || compare(a.month, b.month) || byKind(a, b)),
-    ...dues.filter(isPaid).sort((a, b) => compare(b.month, a.month) || byKind(a, b)),
+    ...dues.filter((due) => !isBehind(due)).sort((a, b) => compare(dayOf(a), dayOf(b)) || compare(a.month, b.month) || byKind(a, b)),
+    ...dues.filter(isBehind).sort((a, b) => compare(b.month, a.month) || byKind(a, b)),
   ];
 }
 
@@ -127,6 +134,16 @@ export const isFromBefore = (at: Date, hiddenSince: Date | null): boolean => hid
 /** Whether nobody but the Owner may know a payment. */
 export const isOwnersPayment = ({ ownerOnly, enteredAt }: { ownerOnly: boolean; enteredAt: Date }, facts: DueFacts, { hiddenSince }: LoadedDues): boolean =>
   ownerOnly || isFromBefore(enteredAt, hiddenSince) || holdsOwnersPay(facts);
+type Payment = { amount: Prisma.Decimal; ownerOnly: boolean; enteredAt: Date; takenBackAt: Date | null };
+/** What a person sees of the payments of a due. `shown`: null when they may not know them, and then `paid` is 0. */
+export function paymentsFor<T extends Payment>(isOwner: boolean, payments: readonly T[], facts: DueFacts, loaded: LoadedDues): { shown: T[] | null; paid: Prisma.Decimal } {
+  const isOwners = (payment: T) => isOwnersPayment(payment, facts, loaded);
+  // What the Owner has taken back counts for nobody, and others hear nothing of it.
+  const own = payments.filter((payment) => isOwner || !payment.takenBackAt || !isOwners(payment));
+  // From a payment of the whole amount anybody could work out what is hidden.
+  const isSeen = isOwner || !(holdsOwnersPay(facts) || own.some(isOwners));
+  return { shown: isSeen ? own : null, paid: totalOf(isSeen ? own.filter(({ takenBackAt }) => !takenBackAt) : []) };
+}
 /**
  * Somebody hidden can be paid for with this due although no approved run has them. Whether a payment is also for them only the Owner
  * knows. In a half-year or a year one day of work is enough.

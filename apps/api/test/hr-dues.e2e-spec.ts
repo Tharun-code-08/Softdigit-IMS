@@ -590,6 +590,9 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
         // The other office can give the same number.
         await expect(dues.pay(hr, HALF, challan({ amount: '1250', challan: '112' }))).rejects.toMatchObject({ response: { code: 'CHALLAN_TWICE', message: expect.stringMatching(/add the place to the number/) } });
         await dues.move(hr, HALF, { dueOn: '2027-04-20', reason: 'More time', version: 0 });
+        // The day that the page showed before, with the 300 paid.
+        const [line] = await prisma.hrHistory.findMany({ where: { companyId: one.companyId, action: 'PAY_DUE_MOVED' } });
+        expect(line.changes).toContainEqual({ field: 'dueOn', from: '2027-03-31', to: '2027-04-20' });
         expect([await on('2027-04-20'), await on('2027-04-21')]).toEqual([['PART', '2027-04-20'], ['LATE', '2027-04-20']]);
       } finally {
         jest.setSystemTime(now);

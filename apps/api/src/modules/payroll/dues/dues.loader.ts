@@ -8,7 +8,7 @@ import { loadPayDays } from '../run/pay-day.loader';
 import { isFundMonth } from '../statutory/welfare-fund';
 import { missedPfPart, pfPart } from './due-amounts';
 import { type Due, dueId, dueOf, salaryMonthsOf } from './due-kinds';
-import { isFromBefore, type Known, knownWith, type LoadedDues, NO_PARTS, type StoredDue } from './due-rules';
+import { isFromBefore, isKnown, type Known, knownWith, type LoadedDues, NO_PARTS, type StoredDue } from './due-rules';
 import { owedTax, type PaidMonth } from './owed-tax';
 import { ownersMonths } from './owners-months';
 import { ptPart, type PtPart } from './tax-dues';
@@ -72,12 +72,14 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     if (part.isOwners) facts.owners.add(part.employeeId);
     else facts.isShown = true;
   };
-  const open = new Map<string, Known>();
+  const [open, openMonths] = [new Map<string, Known>(), new Map<string, Known>()];
   for (const { periodYear, periodMonth, ownerOnly, status } of runs) {
     const { start } = payMonth(periodYear, periodMonth);
     if (start < from) continue;
+    const isOpen = status === 'DRAFT' || status === 'REVIEW';
+    if (isOpen) openMonths.set(monthText(start), knownWith(openMonths.get(monthText(start)) ?? null, ownerOnly));
     for (const due of duesOf(start)) {
-      if (status === 'DRAFT' || status === 'REVIEW') {
+      if (isOpen) {
         open.set(dueId(due), knownWith(open.get(dueId(due)) ?? null, ownerOnly));
         continue;
       }
@@ -117,7 +119,8 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     }
   }
   const halfYears = [...dues.values()].filter(({ due: { kind, period } }) => kind === 'PROFESSIONAL_TAX' && period >= from).map(({ due }) => due.period).sort((a, b) => a.getTime() - b.getTime());
-  for (const part of places.length ? await owedTax(db, companyId, halfYears, paid, takenTax, payDays.dueOf) : takenTax) addTax(part);
+  const isOpen = (month: Date, isOwners: boolean) => isKnown(isOwners, openMonths.get(monthText(month)) ?? null);
+  for (const part of places.length ? await owedTax(db, companyId, halfYears, { from, paid, taken: takenTax, payDay: payDays.dueOf, isOpen }) : takenTax) addTax(part);
   // Others hear nothing of what the Owner has taken back.
   const told = payments.map(({ enteredAt, takenBackAt, ownerOnly, ...payment }) => ({ ...payment, ownerOnly: ownerOnly || (!!takenBackAt && isFromBefore(enteredAt, hiddenSince)) }));
   for (const { kind, period, ownerOnly } of [...told, ...files]) {

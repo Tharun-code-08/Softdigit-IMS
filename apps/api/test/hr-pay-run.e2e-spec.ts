@@ -654,6 +654,39 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     });
   });
 
+  it('professional tax of somebody who leaves is owed by the usual day once no pay can take it any more', async () => {
+    const own = await payCompany();
+    const more = { shopId: await townShop(own) };
+    const dues = new DuesService(prisma);
+    const half = async () => (await as(own, () => dues.list(own.hr))).find(({ kind }) => kind === 'PROFESSIONAL_TAX');
+    // Bala gets nothing for January, which is his last month. The 57,000 of last year give 690.
+    const bala = await taxed(own, 'Bala', 9_500, { more: { ...more, status: 'EXITED', exitDate: parseDay('2027-01-31') } });
+    await paid(own, 'Devi', 18_000);
+    await type(own, bala, 'UNPAID_DAYS', '31');
+    const january = await runOf(own);
+    await review(own, january);
+    expect(await half()).toBeUndefined();
+    await approve(own, january);
+    expect(await half()).toMatchObject({ amount: '690.00', dueOn: '2027-03-31', state: 'OPEN', lines: [{ name: 'Madurai, not taken from the pay', amount: '690.00', dueOn: '2027-03-31' }] });
+  });
+
+  it('professional tax that was moved past the last pay of somebody who leaves before the month of the cut is owed', async () => {
+    const own = await payCompany();
+    await startedFrom(prisma, own.companyId, '2027-04');
+    const asha = await taxed(own, 'Asha', 18_000, { more: { shopId: await townShop(own), status: 'EXITED', exitDate: parseDay('2027-04-20') } });
+    await prisma.hrOpeningTotals.update({ where: { employeeId: asha }, data: { firstMonth: monthStart('2027-04'), pay: 0, payWithoutBonus: 0 } });
+    await decideTax(own, asha, { halfYear: parseDay('2027-04-01'), notBefore: monthStart('2027-08'), reason: 'Asked for it' });
+    const dues = new DuesService(prisma);
+    at('2027-05-02');
+    const april = await runOf(own, '2027-04');
+    await review(own, april);
+    await approve(own, april);
+    // For April to September it is taken from the pay of August, and is due on 30 September.
+    expect((await as(own, () => dues.list(own.hr))).find(({ kind }) => kind === 'PROFESSIONAL_TAX')).toMatchObject({
+      id: 'PROFESSIONAL-2027-04', amount: '1250.00', dueOn: '2027-09-30', lines: [{ name: 'Madurai, not taken from the pay', amount: '1250.00' }],
+    });
+  });
+
   it('professional tax stays in the due while the run that takes it is in review, and waits for pay where there was none', async () => {
     const own = await payCompany();
     const more = { shopId: await townShop(own) };
@@ -678,6 +711,9 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     expect(await half()).toMatchObject({
       amount: '1940.00', dueOn: '2027-03-20', lines: [{ name: 'Madurai', amount: '1250.00', dueOn: '2027-03-31' }, { name: 'Madurai, taken with a later pay', amount: '690.00', dueOn: '2027-03-20' }],
     });
+    // With January a draft again nobody can say that there was no pay in it: the usual day for both.
+    await sendBack(own, january);
+    expect(await half()).toMatchObject({ amount: '1940.00', dueOn: '2027-03-31', lines: [{ name: 'Madurai', amount: '1940.00', dueOn: '2027-03-31' }] });
   });
 
   describe('hidden pay', () => {

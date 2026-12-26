@@ -16,13 +16,12 @@ import { money } from '../statutory/pay-view';
 import { type FiledPerson, openForFile, pfByPerson, type PfPart, stateOf, totalOf } from './due-amounts';
 import { type Due, dueId, dueOfId, named, salaryMonthsOf } from './due-kinds';
 import { challanTwice, keyUsed, noDue, noPayment, ownersDue, runSentBack, sayWhose } from './due-refusals';
-import { asksWhose, type DueFacts, factsFor, holdsOwnersPay, inOrder, isFromBefore, isOwnersPayment, lastDaysOf, linesOf, type LoadedDues, takenBefore } from './due-rules';
+import { asksWhose, type DueFacts, factsFor, holdsOwnersPay, inOrder, isFromBefore, isOwnersPayment, lastDaysOf, linesOf, type LoadedDues, paymentsFor, takenBefore } from './due-rules';
 import { APPROVED, loadDues } from './dues.loader';
 import type { DueDto, DueFileDto, DuePaymentDto, MoveDueDto, OpenFileDto, PayDueDto } from './dues.dto';
 
 type Tx = Prisma.TransactionClient;
 const isOwner = ({ role }: RequestUser) => role === RoleName.OWNER;
-const NOTHING = new Prisma.Decimal(0);
 const isUniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 export const filedIn = ({ people }: Pick<HrDueFile, 'people'>) => people as unknown as FiledPerson[];
 
@@ -41,7 +40,7 @@ export class DuesService {
     const companyId = requireCompanyId(user);
     const today = await companyToday(this.prisma, companyId);
     const loaded = await loadDues(this.prisma, companyId, today);
-    return inOrder(await this.shown(user, companyId, loaded, [...loaded.dues.values()].map(({ due }) => due), today));
+    return inOrder(await this.shown(user, companyId, loaded, [...loaded.dues.values()].map(({ due }) => due), today), today);
   }
 
   /** The last day, which an authority sometimes moves. */
@@ -49,12 +48,13 @@ export class DuesService {
     const { companyId, due, loaded, facts, today } = await this.open(user, id);
     // Others read the line when the due is there for them, and then with the day by the law that they see.
     const seen = factsFor(false, loaded, id);
-    const law = lastDaysOf(seen ?? facts, loaded, NOTHING).byLaw;
     if (dueOn && dueOn <= formatDay(due.month.end)) throw refused('dueOn', `Choose a day after ${monthInWords(due.period)}.`);
     const place = { companyId, kind: due.kind, period: due.period };
     await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const before = await tx.hrDue.findUnique({ where: { companyId_kind_period: place } });
       await assertUnchanged(tx, version, before);
+      const payments = await tx.hrDuePayment.findMany({ where: place });
+      const law = lastDaysOf(seen ?? facts, loaded, paymentsFor(!seen, payments, seen ?? facts, loaded).paid).byLaw;
       const next = { dueOn: dueOn ? parseDay(dueOn) : null, reason, version: (before?.version ?? 0) + 1, changedById: user.id, changedAt: new Date() };
       await tx.hrDue.upsert({ where: { companyId_kind_period: place }, create: { ...place, ...next }, update: next });
       const day = (moved: Date | null | undefined) => (moved ?? law ? formatDay((moved ?? law)!) : null);
@@ -165,18 +165,13 @@ export class DuesService {
       const lines = linesOf(facts, loaded);
       const amount = totalOf(lines);
       const before = takenBefore(due, loaded);
-      const isOwners = (payment: HrDuePayment) => isOwnersPayment(payment, facts, loaded);
-      // What the Owner has taken back counts for nobody, and others hear nothing of it.
-      const ofDue = (paymentsOf.get(key) ?? []).filter((payment) => isOwner(user) || !payment.takenBackAt || !isOwners(payment));
-      // From a payment of the whole amount anybody could work out what is hidden.
-      const seesPayments = isOwner(user) || !(holdsOwnersPay(facts) || ofDue.some(isOwners));
-      const paid = ofDue.filter(({ takenBackAt }) => !takenBackAt).reduce((sum, payment) => sum.plus(payment.amount), NOTHING);
-      const { byDay, byLaw: law, dueOn } = lastDaysOf(facts, loaded, seesPayments ? paid : NOTHING, own?.dueOn);
+      const { shown: ofDue, paid } = paymentsFor(isOwner(user), paymentsOf.get(key) ?? [], facts, loaded);
+      const { byDay, byLaw: law, dueOn } = lastDaysOf(facts, loaded, paid, own?.dueOn);
       const itsFiles = (filesOf.get(key) ?? []).filter(({ ownerOnly }) => !ownerOnly || isOwner(user));
       return {
         id: key, kind: due.kind, month: monthText(due.period), dueOn: dueOn && formatDay(dueOn), dueByLaw: law && formatDay(law), movedReason: own?.dueOn ? own.reason : null, version: own?.version ?? 0,
         waits, inOwnersRun: owners.size, amount: money(amount), lines: lines.map(({ name, amount: own, place, dueOn: day }) => ({ name, amount: money(own), placeId: place?.id ?? null, place: place?.name ?? null, dueOn: day ? formatDay(day) : null })),
-        paid: seesPayments ? money(paid) : null, state: seesPayments && !waits ? stateOf(byDay, paid, today) : null, payments: seesPayments ? ofDue.map((payment) => shownPayment(payment, nameOf)) : null, asksWhose: asksWhose(isOwner(user), facts, loaded), takenBefore: before && monthText(before),
+        paid: ofDue && money(paid), state: ofDue && !waits ? stateOf(byDay, paid, today) : null, payments: ofDue && ofDue.map((payment) => shownPayment(payment, nameOf)), asksWhose: asksWhose(isOwner(user), facts, loaded), takenBefore: before && monthText(before),
         openFiles: due.kind === 'PF' ? openFiles(parts.pf, filesOf.get(key) ?? []) : [], files: itsFiles.map((file) => shownFile(file, nameOf, isOwner(user) || !(hasOwnersRun || isFromBefore(file.madeAt, loaded.hiddenSince)))),
       };
     });
