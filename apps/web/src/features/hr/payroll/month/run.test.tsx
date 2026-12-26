@@ -318,17 +318,8 @@ describe('PF and ESI', () => {
   it('have a card with what the company pays on top, without the rows of 0', async () => {
     run = full({ employer: { pf: '661.00', pension: '1499.00', insurance: '90.00', pfAdmin: '500.00', esi: '0.00', missedPf: '2250.00', total: '5000.00' } });
     await open('?part=Payslips');
-    const card = within(await screen.findByRole('region', { name: 'Paid by the company on top' }));
+    await screen.findByRole('region', { name: 'Paid by the company on top' });
     expect(rowsOf(screen.getByRole('region', { name: 'Paid by the company on top' }))).toEqual(['PF: ₹661', 'Pension: ₹1,499', 'Insurance: ₹90', 'Admin charge: ₹500', 'PF of earlier months: ₹2,250', 'Together: ₹5,000']);
-    expect(card.queryByText(/^Only the Owner sees/)).not.toBeInTheDocument();
-  });
-
-  it('say why the admin charge is missing when the run holds hidden pay', async () => {
-    run = full({ employer: { pf: '661.00', pension: '1499.00', insurance: '90.00', pfAdmin: null, esi: '0.00', missedPf: '0.00', total: '2250.00' } });
-    await open('?part=Payslips');
-    const card = within(await screen.findByRole('region', { name: 'Paid by the company on top' }));
-    expect(card.getByText('Only the Owner sees the admin charge of this run, because it holds hidden pay.')).toBeInTheDocument();
-    expect(card.queryByText('Admin charge')).not.toBeInTheDocument();
   });
 
   it('have no card when the company pays nothing', async () => {

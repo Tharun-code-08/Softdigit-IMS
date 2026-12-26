@@ -1,4 +1,4 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { useAuthStore } from '@/store/authStore';
 
 /** The points that were looked at, by their hash. `known`: what the list held when the server refused it; every other point is new. */
@@ -26,14 +26,17 @@ function keep(key: string, { ticked }: Ticks) {
 
 /**
  * The ticks of one person for one run. They stay in this browser tab, so that a look at another page does not lose them. Only the
- * hashes are kept: a point that has changed has another one, so it is open again by itself. They go once the run is no draft.
+ * hashes are kept: a point that has changed has another one, so it is open again by itself. They go once the run is no draft, and
+ * none from before it was sent back counts afterwards, also when this page never saw it in review.
  */
-export function useTicks({ id, status }: { id: string; status: string }): [Ticks, Dispatch<SetStateAction<Ticks>>] {
+export function useTicks({ id, status, returnedAt }: { id: string; status: string; returnedAt?: string | null }): [Ticks, Dispatch<SetStateAction<Ticks>>] {
   const userId = useAuthStore((s) => s.user?.id);
-  const key = `hr-run-ticks:${userId ?? ''}:${id}`;
+  const key = `hr-run-ticks:${userId ?? ''}:${id}${returnedAt ? `:${returnedAt}` : ''}`;
   const isDraft = status === 'DRAFT';
-  const [ticks, setTicks] = useState(() => (isDraft ? read(key) : NO_TICKS));
-  if (!isDraft && ticks !== NO_TICKS) setTicks(NO_TICKS);
-  useEffect(() => keep(key, ticks), [key, ticks]);
-  return [ticks, setTicks];
+  const [kept, setKept] = useState(() => ({ key, ticks: isDraft ? read(key) : NO_TICKS }));
+  if (kept.key !== key) setKept({ key, ticks: isDraft ? read(key) : NO_TICKS });
+  else if (!isDraft && kept.ticks !== NO_TICKS) setKept({ key, ticks: NO_TICKS });
+  useEffect(() => keep(kept.key, kept.ticks), [kept]);
+  const setTicks = useCallback((next: SetStateAction<Ticks>) => setKept((now) => ({ ...now, ticks: typeof next === 'function' ? next(now.ticks) : next })), []);
+  return [kept.ticks, setTicks];
 }

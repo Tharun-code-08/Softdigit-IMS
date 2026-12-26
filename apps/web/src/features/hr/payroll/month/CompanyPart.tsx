@@ -2,7 +2,7 @@ import type { CompanyPart } from '@/hooks/use-payroll';
 import { Card, DetailList, DetailRow } from '../../ui/basics';
 import { rupees } from '../payroll-format';
 
-type Paid = CompanyPart & { pfAdmin?: string | null };
+type Paid = CompanyPart & { pfAdmin?: string };
 const ROWS: [keyof Paid, string][] = [
   ['pf', 'PF'], ['pension', 'Pension'], ['insurance', 'Insurance'], ['pfAdmin', 'Admin charge'], ['esi', 'ESI'], ['missedPf', 'PF of earlier months'],
 ];
@@ -18,14 +18,13 @@ function PaidList({ paid }: { paid: Paid }) {
 }
 
 /** What the company pays for all payslips of a run, on top of the pay. */
-export function CompanyCard({ paid }: { paid: CompanyPart & { pfAdmin: string | null } }) {
+export function CompanyCard({ paid }: { paid: CompanyPart & { pfAdmin: string } }) {
   if (rowsOf(paid).length === 0) return null;
   return (
     <Card aria-label="Paid by the company on top" className="p-5">
       <h2 className="hr-headline">Paid by the company on top</h2>
       <p className="hr-sub mb-3 mt-1 text-hr-muted">None of it is taken from anybody&apos;s pay.</p>
       <PaidList paid={paid} />
-      {paid.pfAdmin === null && <p className="hr-foot mt-3 text-hr-muted">Only the Owner sees the admin charge of this run, because it holds hidden pay.</p>}
     </Card>
   );
 }

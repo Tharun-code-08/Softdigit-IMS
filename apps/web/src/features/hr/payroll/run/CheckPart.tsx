@@ -32,10 +32,10 @@ export function CheckPart(props: CheckProps) {
   const { run } = props;
   const check = useRunCheck(run.id);
   const { run: readRun, both: readBoth, isReading } = useReadAgain(run.id);
-  // The check is newer than the run: only the run says that it has to be calculated again.
-  const isBehind = !!check.data && !check.data.upToDate && !run.outOfDate && run.payslips.length > 0;
+  // The check is newer than the run: only the run says whether it has to be calculated again.
+  const isBehind = !!check.data && check.data.upToDate === !!run.outOfDate && run.payslips.length > 0;
   useEffect(() => { if (isBehind) readRun(); }, [isBehind, check.dataUpdatedAt, readRun]);
-  // They are about other payslips or another review: somebody was at work between the two requests. '' while they fit.
+  // They are about other payslips or another review, because one of them is older. '' while they fit.
   const [ofRun, ofCheck] = [stateOf(run), check.data ? stateOf(check.data) : ''];
   const difference = check.data && ofRun !== ofCheck ? `${ofRun} ${ofCheck}` : '';
   /** Each difference is read again once by itself, so that it can never go round in a circle. */
@@ -51,7 +51,7 @@ export function CheckPart(props: CheckProps) {
   return (
     <>
       {difference && !check.isRefetchError && (isReading || isNewDifference
-        ? <Banner tone="info" title="Somebody has just worked on this run. It is read again." />
+        ? <Banner tone="info" title="The check is read again." />
         : <Banner tone="danger" title="The run and its check do not fit together" message="Somebody may be working on the run." action={<Button look="secondary" size="small" onClick={readBoth}>Try again</Button>} />)}
       {check.isRefetchError && <LoadProblem what="newest version of this check" error={check.error} onRetry={() => void check.refetch()} />}
       <Loaded query={check}>{(data) => (run.status === 'DRAFT' ? <DraftCheck {...props} check={data} isReady={isReady} /> : <ReviewCheck run={run} check={data} />)}</Loaded>

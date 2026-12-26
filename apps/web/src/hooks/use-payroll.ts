@@ -200,8 +200,8 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   /** In review: why this person may not approve it. Null: they may. */
   cannotApprove?: string | null;
   payslips: FullPayslip[];
-  /** All payslips together. `pfAdmin` null: the run holds pay that is hidden from this person, and `total` is without the charge. */
-  employer?: (CompanyPart & { pfAdmin: string | null }) | null;
+  /** All payslips together. `pfAdmin`: the admin charge for the PF of the payslips that this person sees. */
+  employer?: (CompanyPart & { pfAdmin: string }) | null;
 };
 /** A run in the list of runs, which has both payrolls. The new one also says when the salaries are due. */
 export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null };
