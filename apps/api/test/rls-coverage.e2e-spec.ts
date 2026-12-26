@@ -267,6 +267,8 @@ describe('Row-level security coverage (e2e)', () => {
     const leave = await asTenant(companyId, async () => {
       const employee = await prisma.employee.create({ data: { companyId, employeeCode: 'E-1', name: 'Probe' } });
       const type = await prisma.hrLeaveType.create({ data: { companyId, kind: 'CASUAL', name: 'Casual leave', shortName: 'Casual' } });
+      // No company has leave without its first day. These rows stay, and the work at night of other tests finds them.
+      await prisma.hrCompanyRule.create({ data: { companyId, key: 'LEAVE_FROM', value: '2026-01-01', validFrom: new Date('2026-01-01'), reason: 'x', setById: randomUUID() } });
       const days = { companyId, employeeId: employee.id, typeId: type.id, day: new Date('2027-01-01'), days: 12, kind: 'CREDIT', enteredAt: new Date() } as const;
       const request = await prisma.hrRequest.create({ data: { ...asked(), employeeId: employee.id } });
       const [step, whole] = [{ companyId, requestId: request.id, kind: 'RECORDED', at: new Date() } as const, { companyId, requestId: request.id, typeId: type.id, firstDay: days.day, lastDay: days.day, part: 'WHOLE' } as const];

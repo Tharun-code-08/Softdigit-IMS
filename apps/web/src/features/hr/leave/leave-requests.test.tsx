@@ -276,6 +276,10 @@ describe('the calendar', () => {
     expect(row.getByTitle('Fri 25 Dec 2026: Christmas')).toBeInTheDocument();
     expect(row.getByTitle('Sun 27 Dec 2026: Day off')).toBeInTheDocument();
     expect(row.getByRole('button', { name: 'Asha Rao, Sat 26 Dec 2026: Casual leave, unpaid, second half' })).toBeInTheDocument();
+    // Not by its colour alone.
+    const half = (day: string) => within(row.getByRole('button', { name: day })).getByText('½');
+    expect(half('Asha Rao, Sat 26 Dec 2026: Casual leave, unpaid, second half')).toHaveClass('line-through');
+    expect(screen.getByText('Crossed out: unpaid')).toBeInTheDocument();
     press(row, 'Asha Rao, Thu 24 Dec 2026: Casual leave');
     await window_('Asha Rao');
     expect(address()).toBe('/hr/leave/calendar?open=l1');

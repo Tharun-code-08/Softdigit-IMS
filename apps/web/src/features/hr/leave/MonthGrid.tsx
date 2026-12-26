@@ -60,7 +60,7 @@ function Cell({ person: { name, off, holidays, notHere, leave }, date, onOpen }:
         onClick={() => onOpen(requestId)}
         className={cn('inline-flex size-6 items-center justify-center rounded-md hover:bg-hr-subtle', paid ? 'text-hr-info' : 'text-hr-danger')}
       >
-        {isHalf ? <span aria-hidden="true" className="hr-sub-strong">{HALF_SIGN}</span> : <HrIcon name={STATUS.leave.icon} size={14} />}
+        {isHalf ? <span aria-hidden="true" className={cn('hr-sub-strong', !paid && 'line-through')}>{HALF_SIGN}</span> : <HrIcon name={STATUS[paid ? 'leave' : 'unpaid-leave'].icon} size={14} />}
       </button>
     ));
   }
@@ -77,7 +77,7 @@ export function MonthMarks() {
     <ul aria-label="Marks" className="hr-foot flex flex-wrap gap-4 text-hr-muted">
       <li className="flex items-center gap-1.5"><HrIcon name={STATUS.leave.icon} size={14} className="text-hr-info" />On leave</li>
       <li className="flex items-center gap-1.5"><span aria-hidden="true" className="hr-sub-strong text-hr-info">{HALF_SIGN}</span>Half a day of leave</li>
-      <li className="flex items-center gap-1.5"><HrIcon name={STATUS.leave.icon} size={14} className="text-hr-danger" />In red: unpaid</li>
+      <li className="flex items-center gap-1.5"><HrIcon name={STATUS['unpaid-leave'].icon} size={14} className="text-hr-danger" />Crossed out: unpaid</li>
       <li className="flex items-center gap-1.5"><HrIcon name={STATUS.holiday.icon} size={14} className="text-hr-accent" />Holiday</li>
       <li className="flex items-center gap-1.5"><HrIcon name={STATUS['day-off'].icon} size={14} />Day off</li>
     </ul>
