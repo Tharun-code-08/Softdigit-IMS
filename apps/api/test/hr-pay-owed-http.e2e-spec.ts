@@ -88,7 +88,7 @@ describe('What is owed in the new payroll over HTTP (e2e)', () => {
 
   it('HR gives an advance within the limits, changes its plan, records what comes back, and closes it', async () => {
     if (!E2E_DB_ENABLED) return;
-    expect(await call(hr, 'get', limits(), 200)).toEqual({ fullMonth: '18000.00', open: '0.00', most: '36000.00', mostCut: '6000.00', cuts: 12, firstCuts: [month, next] });
+    expect(await call(hr, 'get', limits(), 200)).toEqual({ fullMonth: '18000.00', open: '0.00', most: '36000.00', mostCut: '6000.00', cuts: 12, firstCuts: [month, next], inBooks: false });
     const { id } = await call(hr, 'post', OWED, 201, advance());
     const res = await send(accountant, 'get', OWED);
     expect([res.status, res.headers['cache-control']]).toEqual([200, 'no-store']);
