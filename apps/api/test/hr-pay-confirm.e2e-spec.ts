@@ -321,7 +321,12 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       };
       const edit = (dto: object, user = hr) => as(() => services.employees.update(user, employeeId, dto)) as Promise<Record<string, unknown>>;
       const list = async () => (await as(() => services.changes.list(owner))).waiting;
-      const confirm = async (user = owner, id?: string) => { const of = id ?? (await list())[0].id; return as(() => services.changes.confirm(user, of)); };
+      /** As the page does it: with what the Owner saw. */
+      const confirm = async (user = owner, id?: string) => {
+        const [first, ...more] = await list();
+        const seen = id ? [first, ...more].find((change) => change?.id === id) : first;
+        return as(() => services.changes.confirm(user, id ?? first.id, seen?.seen ?? null));
+      };
       const refuse = async (reason = 'Too early') => { const { id } = (await list())[0]; return as(() => services.changes.refuse(owner, id, reason)); };
       /** "18000 from 2027-01-01 to 2026-12-31", what counts of the part. */
       const lines = async () => (await prisma.employeeSalaryStructureLine.findMany({ where: { employeeId, componentId, ...NOT_CORRECTED }, orderBy: { effectiveFrom: 'asc' } }))
@@ -441,7 +446,7 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       const { hr, owner, setPay, list, confirm, lines, as } = await waiting();
       await setPay(20_000, { effectiveFrom: '2027-02-01' });
       const [{ id }] = await list();
-      for (const work of [() => services.changes.list(hr), () => services.changes.confirm(hr, id), () => services.changes.refuse(hr, id, 'x')]) expect(await refusal(as<unknown>(work))).toBe('403 OWNER_ONLY');
+      for (const work of [() => services.changes.list(hr), () => services.changes.confirm(hr, id, null), () => services.changes.refuse(hr, id, 'x')]) expect(await refusal(as<unknown>(work))).toBe('403 OWNER_ONLY');
       expect((await Promise.all([confirm(owner, id), confirm(owner, id)].map(refusal))).sort()).toEqual(['409 CHANGE_DECIDED', 'done']);
       expect(await lines()).toHaveLength(2);
     });
@@ -827,6 +832,43 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       await endPay(await lineOf(25_000), '2027-01-31');
       await refuse();
       expect((await as(() => services.pay.of(hr, employeeId))).changes).toMatchObject([{ now: '₹25,000 a month', next: 'Taken out as a mistake', day: '2027-02-01', refused: { reason: 'Too early' } }]);
+    });
+
+    it('planned pay that a yes takes out is named, and a yes that was given for something else is refused', async () => {
+      const { owner, setPay, list, lines, confirm, as } = await waiting();
+      await setPay(25_000, { effectiveFrom: '2027-02-01' }, owner);
+      await setPay(20_000);
+      const [before] = await list();
+      const planned = { pay: '₹25,000 a month', from: '2027-02-01', until: null };
+      expect(before).toMatchObject({ now: '₹18,000 a month', next: '₹20,000 a month', until: '2027-01-31', others: [{ ...planned, effect: 'STAYS' }] });
+      at('2027-02-02');
+      for (const seen of [before.seen, null]) expect(await refusal(as(() => services.changes.confirm(owner, before.id, seen)))).toBe('409 CHANGE_LOOKS_DIFFERENT');
+      expect(await lines()).toEqual(['18000 from 2027-01-01 to 2027-01-31', '25000 from 2027-02-01']);
+      expect(await list()).toMatchObject([{ now: '₹18,000 a month', until: null, others: [{ ...planned, effect: 'TAKEN_OUT' }] }]);
+      expect(await confirm()).toEqual({ waiting: [] });
+      expect(await lines()).toEqual(['20000 from 2027-01-01']);
+    });
+
+    it('after a mistake the pay before it is named, because it goes on', async () => {
+      const { owner, employeeId, setPay, endPay, list, confirm, lines } = await waiting();
+      await setPay(25_000, { effectiveFrom: '2027-02-01' }, owner);
+      const { id } = await prisma.employeeSalaryStructureLine.findFirstOrThrow({ where: { employeeId, amount: 25_000 } });
+      await endPay(id, '2027-01-31');
+      expect(await list()).toMatchObject([{ until: null, others: [{ pay: '₹18,000 a month', from: '2027-01-01', until: null, effect: 'CHANGES' }] }]);
+      await confirm();
+      expect(await lines()).toEqual(['18000 from 2027-01-01']);
+    });
+
+    it('for somebody who has left HR can ask and the Owner can say yes, and the list says since when', async () => {
+      const { employeeId, setPay, enter, list, confirm } = await waiting();
+      await setPay(20_000);
+      expect(await list()).toMatchObject([{ employee: { left: null } }]);
+      await prisma.employee.update({ where: { id: employeeId }, data: { status: 'EXITED', exitDate: parseDay('2026-12-20') } });
+      expect(await setPay(21_000, { effectiveFrom: '2026-12-01' })).toEqual({ waits: true });
+      await enter(NUMBER, '2026-12-26');
+      expect(await list()).toMatchObject([{ kind: 'PAY_SET', employee: { left: { on: '2026-12-20' } } }, { kind: 'BANK', employee: { left: { on: '2026-12-20' } }, seen: null }]);
+      await confirm();
+      expect(await confirm()).toEqual({ waiting: [] });
     });
 
     it('a refused percentage does not name another part later', async () => {

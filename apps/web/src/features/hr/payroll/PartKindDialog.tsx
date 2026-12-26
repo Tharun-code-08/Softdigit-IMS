@@ -18,9 +18,9 @@ export function PartKindDialog({ part, onClose }: { part: SalaryComponent; onClo
   const parts = useSalaryComponents().data ?? [];
   const [before] = useState({ calc: part.calc ?? 'FIXED', percentOfId: part.percentOfId ?? '' });
   const [calc, setCalc] = useState(before);
+  const changesWait = useChangesWait();
   const [reducedBefore] = useState(part.reducedForUnpaid ?? true);
   const [reducedForUnpaid, setReduced] = useState(reducedBefore);
-  const changesWait = useChangesWait();
   const isEarning = part.type === 'EARNING';
   // Only when it changes: a part that somebody has a percentage of already stays as it is.
   const hasNewCalc = calc.calc !== before.calc || (calc.calc === 'PERCENT' && calc.percentOfId !== before.percentOfId);
@@ -60,8 +60,8 @@ export function PartKindDialog({ part, onClose }: { part: SalaryComponent; onClo
       )}
       {groups.length === 1 && <p className="hr-body">{groups[0] === 'NEVER' ? 'It never counts for PF and ESI.' : 'It counts for PF and ESI in full.'}</p>}
       {isEarning && <PartCalcFields value={calc} onChange={setCalc} parts={parts} partId={part.id} errors={form.problem.fields} />}
-      {isEarning && <Checkbox showLabel label="Reduced for unpaid days" checked={reducedForUnpaid} onChange={setReduced} />}
       {hasNewCalc && changesWait && <Note icon="info">{CHANGE_WORDS.partEnds}</Note>}
+      {isEarning && <Checkbox showLabel label="Reduced for unpaid days" checked={reducedForUnpaid} onChange={setReduced} />}
     </SetupWindow>
   );
 }

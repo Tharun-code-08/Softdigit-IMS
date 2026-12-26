@@ -23,6 +23,8 @@ type Tx = Prisma.TransactionClient;
 
 const decidedAlready = () => new ConflictException({ message: 'This is decided already, or a newer change took its place. Load the page again.', code: 'CHANGE_DECIDED' });
 
+const lookAgain = () => new ConflictException({ message: 'Other pay of this person changed since you opened the page. Load it again and look once more.', code: 'CHANGE_LOOKS_DIFFERENT' });
+
 /** The changes of pay and accounts that wait for the Owner, and the yes or no. */
 @Injectable()
 export class PayChangesService {
@@ -38,8 +40,11 @@ export class PayChangesService {
     return { waiting: await waitingChanges(this.prisma, requireCompanyId(user)) };
   }
 
-  /** The change is made now, by the same rules as one that counts at once. When one of them refuses it, it goes on waiting. */
-  async confirm(user: RequestUser, id: string): Promise<PayChangesDto> {
+  /**
+   * The change is made now, by the same rules as one that counts at once. When one of them refuses it, it goes on waiting. `seen`:
+   * of the change as the Owner saw it, because what else it does to the pay depends on the day and on the other lines.
+   */
+  async confirm(user: RequestUser, id: string, seen: string | null): Promise<PayChangesDto> {
     const companyId = requireCompanyId(user);
     const rules = await this.ownerRules(user);
     const needsYes = await this.bankYes.isNeeded(companyId);
@@ -48,6 +53,8 @@ export class PayChangesService {
     // As before every change of an account, and in a transaction of its own, so that it stays when the change is refused.
     if (isAccount(waiting)) await bringPersonUpToDate(this.prisma, { companyId, employeeId: waiting.employeeId });
     const change = await runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const [asked] = await waitingChanges(tx, companyId, id);
+      if (asked?.seen && asked.seen !== seen) throw lookAgain();
       const change = await decide(tx, user, id, { state: 'CONFIRMED' });
       if (isAccount(change)) await this.confirmAccount(tx, user, rules, change, needsYes);
       else await confirmPay(tx, user, rules, change);

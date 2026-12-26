@@ -4,11 +4,15 @@ import { apiData } from '@/lib/api-data';
 import { getApiErrorCode } from '@/lib/api-error';
 import { isOff } from './use-employee-job';
 
+/** `until`: its last day after the yes, and of pay that is taken out the one before it. Null: none. CHANGES: another last day, or none. */
+export type OtherPay = { pay: string; from: string; until: string | null; effect: 'TAKEN_OUT' | 'STAYS' | 'CHANGES' | 'COMES_BACK' };
+
 /** Changes of pay and of accounts that count only once the Owner has said yes. Days are YYYY-MM-DD, in the company's time zone. */
 export type PayChange = {
   id: string;
   kind: 'PAY_SET' | 'PAY_END' | 'BANK' | 'UPI';
-  employee: { id: string; name: string; employeeCode: string };
+  /** `left`: null for somebody who works here; `on`: the last working day, when it is known. */
+  employee: { id: string; name: string; employeeCode: string; left: { on: string | null } | null };
   /** The part of the pay. Null for an account. */
   part: string | null;
   /** What holds on that day without the change, in words. For PAY_END the pay that ends. Null once it is refused, but for PAY_END. */
@@ -17,6 +21,12 @@ export type PayChange = {
   next: string;
   /** The first day, and for PAY_END the last one. Of a mistake the first day of the pay that is taken out. */
   day: string;
+  /** The last day of new pay, when other pay is planned after it. */
+  until: string | null;
+  /** Other pay of the same part: what a yes today does to it, and what of it stays after that day. */
+  others: OtherPay[];
+  /** Goes back with the yes. Null for an account. */
+  seen: string | null;
   reason: string | null;
   by: string;
   /** A moment, not a day. */
@@ -60,5 +70,5 @@ function useDecision<Input>(send: (input: Input) => Promise<unknown>) {
   });
 }
 
-export const useConfirmPayChange = () => useDecision(({ id }: { id: string }) => api.post(`/payroll/changes/${id}/confirm`));
+export const useConfirmPayChange = () => useDecision(({ id, seen }: Pick<PayChange, 'id' | 'seen'>) => api.post(`/payroll/changes/${id}/confirm`, { seen }));
 export const useRefusePayChange = () => useDecision(({ id, reason }: { id: string; reason: string }) => api.post(`/payroll/changes/${id}/refuse`, { reason }));

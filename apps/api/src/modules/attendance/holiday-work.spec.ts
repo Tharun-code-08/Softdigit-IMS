@@ -1,4 +1,4 @@
-import { byHand, checkIn, checkOut, GENERAL, rejected, typed, workDay } from './attendance.testing';
+import { byHand, checkIn, checkOut, GENERAL, leave, rejected, typed, workDay } from './attendance.testing';
 import { choiceProblem } from './extra-changes';
 import { dayExtra } from './extra-day';
 import { whyNoOtherDay } from './holiday-work';
@@ -156,6 +156,11 @@ describe('the other day', () => {
     expect(why({ corrections: { 13: [typedOn('13', '09:00', '18:00')] } }, '13')).toMatch('HR has entered something');
     expect(why({ asked: ['13'] }, '13')).toMatch('asked for a correction');
     expect(why({ days: { 13: usual('13', { way: 'NOT_NEEDED' }) } }, '13')).toBeNull();
+  });
+
+  it('is no day of leave, not even of half a day', () => {
+    for (const halves of [leave('PAID', 'PAID'), leave(null, 'UNPAID')]) expect(why({ days: { 13: usual('13', { leave: halves }) } }, '13')).toMatch('has leave on the other day');
+    expect(works({ ...GIVEN, days: { ...GIVEN.days, 13: usual('13', { leave: leave('PAID', 'PAID') }) } })[0].work.otherDays).not.toContain(full('13'));
   });
 
   it('is not one of another choice', () => {

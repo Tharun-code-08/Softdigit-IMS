@@ -1,6 +1,8 @@
+import * as XLSX from 'xlsx';
 import { formatDay } from '../pay-lines';
 import { monthStart } from '../pay-months';
 import { totalsColumns, totalsSpan } from './totals-span';
+import { totalsTemplate } from './totals-template';
 
 const span = (month: string) => {
   const { from, until, lastYear, fields } = totalsSpan(monthStart(month));
@@ -35,6 +37,14 @@ describe('the columns of the file', () => {
     expect(names('2027-05')[2]).toBe('Salary of April 2027');
     expect(names('2027-03')[2]).toBe('Salary from April 2026 to February 2027');
     expect(names('2027-04')).toEqual(['Employee number', 'Name', 'Salary from April 2026 to March 2027 without bonus and gratuity']);
+  });
+
+  it('the file says that an empty cell leaves what is saved', () => {
+    const { Sheets } = XLSX.read(totalsTemplate(monthStart('2027-01'), []), { type: 'buffer' });
+    const about = new Map(XLSX.utils.sheet_to_json<string[]>(Sheets['How to'], { header: 1 }).map(([name, text]) => [name, text]));
+    expect(about.get('Income tax taken from it')).toBe('The income tax that was taken from these salaries. An empty cell leaves what is saved, and is 0 when nothing is.');
+    expect(about.get('Professional tax April to September 2026')).toMatch(/Leave it empty when you do not know it\. An empty cell leaves what is saved\.$/);
+    expect(about.get('Name')).toBe('Only for you to read.');
   });
 
   it('say which salaries belong to them', () => {

@@ -26,7 +26,7 @@ import type { PayRunDto } from './dto/pay-run.dto';
 import type { PayslipLineDto } from './dto/payslip-line.dto';
 import type { ReturnRunDto } from './dto/return-run.dto';
 import type { ReviewRunDto } from './dto/review-run.dto';
-import { calculateRun, fullRun } from './month/full-run';
+import { calculateRun, fullRun, savePfAdmin } from './month/full-run';
 import { inputMonth } from './month/typed-inputs';
 import { payMonth, type PayMonth } from './month-pay';
 import { assertKindFits, checkPay, checkPayEnd, getComponent, requireEmployee, type SentPay, WHOSE, writePay, writePayEnd } from './pay-line-changes';
@@ -83,7 +83,7 @@ async function assertNoPercentageOf(tx: Tx, companyId: string, id: string) {
   const where = { companyId, percentOfId: id, isActive: true };
   if (await tx.salaryComponent.findFirst({ where })) throw percentOfIt(await tx.salaryComponent.findMany({ where, orderBy: { name: 'asc' }, select: { id: true, name: true } }));
 }
-/** Before a part counts in another way on unpaid days: that changes the pay of everybody who has it from the first month on. Before a start that can be the earliest one. */
+/** Before a part counts in another way on unpaid days, or for PF and ESI: that changes the pay of everybody who has it from the first month on. Before a start that can be the earliest one. */
 async function assertMayChangePay(tx: Tx, user: RequestUser, rules: HrRules, { id, name, companyId }: { id: string; name: string; companyId: string }, firstMonth: Date | null) {
   const lines = await tx.employeeSalaryStructureLine.findMany({
     where: { companyId, componentId: id, AND: [NOT_CORRECTED, { OR: [{ effectiveTo: null }, { effectiveTo: { gte: firstMonth ?? monthStart(FIRST_PAY_MONTH) } }] }] },
@@ -269,7 +269,12 @@ export class PayrollService {
         await endWaiting(tx, { componentId: id }, user);
       } else if (dto.isActive && !existing.isActive) assertPercentage(next, base, { percentLines: 0, asBase: [] });
       const reducedForUnpaid = reducedSetting({ ...existing, kind: settings.kind }, dto.reducedForUnpaid);
-      if (reducedForUnpaid !== existing.reducedForUnpaid) await assertMayChangePay(tx, user, rules, existing, await firstPayMonth(tx, companyId));
+      const [isOtherOnUnpaid, isOtherGroup] = [reducedForUnpaid !== existing.reducedForUnpaid, settings.wageGroup !== existing.wageGroup];
+      if (isOtherOnUnpaid || isOtherGroup) {
+        const firstMonth = await firstPayMonth(tx, companyId);
+        // Before a start the group is only being set up, and the payroll of before does not read it.
+        if (isOtherOnUnpaid || firstMonth) await assertMayChangePay(tx, user, rules, existing, firstMonth);
+      }
       if (dto.isActive === false) await assertNoPercentageOf(tx, companyId, id);
       if (dto.isActive === false && (dto.lastDay || existing.isActive)) {
         const lines = await tx.employeeSalaryStructureLine.findMany({
@@ -1044,7 +1049,7 @@ export class PayrollService {
   async takeOutOfDrafts(tx: Tx, companyId: string, employeeId: string) {
     const payslips = await tx.payslip.findMany({
       where: { companyId, employeeId, run: { status: { not: 'PAID' } } },
-      select: { id: true, runId: true, run: { select: { periodYear: true, periodMonth: true, status: true } }, _count: { select: { lines: { where: { source: null, NOT: CALCULATED } } } } },
+      select: { id: true, runId: true, run: { select: { periodYear: true, periodMonth: true, status: true, wageMethod: true } }, _count: { select: { lines: { where: { source: null, NOT: CALCULATED } } } } },
     });
     const periods = payslips.filter(({ run }) => run.status !== 'DRAFT').map(({ run }) => periodLabel(run)).sort();
     if (periods.length) {
@@ -1055,7 +1060,11 @@ export class PayrollService {
       });
     }
     await tx.payslip.deleteMany({ where: { id: { in: payslips.map(({ id }) => id) } } });
-    for (const { runId } of payslips) await this.recalculateTotals(tx, companyId, runId);
+    for (const { runId, run } of payslips) {
+      await this.recalculateTotals(tx, companyId, runId);
+      // The charge would go on holding the pay that is gone. Only a run that was calculated with PF has one.
+      if (run.wageMethod) await savePfAdmin(tx, companyId, runId);
+    }
     return payslips.map(({ runId, run, _count }) => ({ runId, period: periodLabel(run), manualLines: _count.lines }));
   }
 

@@ -8,7 +8,7 @@ import { RequirePermission } from '../../../common/decorators/require-permission
 import type { RequestUser } from '../../../common/types/request-user';
 import { NamedFields, type Checked } from '../../hr-setup/refusals';
 import { PayrollSwitchGuard } from '../setup/payroll-switch.guard';
-import { PayChangesAnswerDto, RefusePayChangeDto, type PayChangesDto } from './pay-changes.dto';
+import { ConfirmPayChangeDto, PayChangesAnswerDto, RefusePayChangeDto, type PayChangesDto } from './pay-changes.dto';
 import { PayChangesService } from './pay-changes.service';
 
 const DECIDED = 'CHANGE_DECIDED: it is decided already, or a newer change took its place.';
@@ -37,10 +37,11 @@ export class PayChangesController {
   @Post(':id/confirm')
   @HttpCode(200)
   @ApiOperation({ summary: 'Yes: the change is made now, by the same rules as any other. When one of them refuses it, it goes on waiting' })
+  @ApiBody({ type: ConfirmPayChangeDto })
   @ApiResponse({ status: 200, type: PayChangesAnswerDto })
-  @ApiResponse({ status: 409, description: `${DECIDED} Or what refuses the change itself, such as BANK_YES_MISSING.` })
-  confirm(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string): Promise<PayChangesDto> {
-    return this.changes.confirm(user, id);
+  @ApiResponse({ status: 409, description: `${DECIDED} CHANGE_LOOKS_DIFFERENT: other pay changed since it was shown. Or what refuses the change itself, such as BANK_YES_MISSING.` })
+  confirm(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body(new NamedFields(ConfirmPayChangeDto)) { seen }: Checked<ConfirmPayChangeDto>): Promise<PayChangesDto> {
+    return this.changes.confirm(user, id, seen ?? null);
   }
 
   @RequirePermission('payroll:manage')

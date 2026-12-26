@@ -66,7 +66,8 @@ function useExtraMutation<Input, Result>(mutationFn: (input: Input) => Promise<R
   return useMutation({
     mutationFn,
     onSettled: () => {
-      for (const key of ['attendance', 'roster', 'hr-history']) void qc.invalidateQueries({ queryKey: [key] });
+      // A day that is worked again counts as leave again.
+      for (const key of ['attendance', 'roster', 'hr-leave', 'hr-history']) void qc.invalidateQueries({ queryKey: [key] });
     },
   });
 }

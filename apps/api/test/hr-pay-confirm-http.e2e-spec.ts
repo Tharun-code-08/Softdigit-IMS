@@ -88,7 +88,7 @@ describe('Changes that wait and opening totals over HTTP (e2e)', () => {
     expect(await choose()).toMatchObject({ now: { value: 'OWNER_ALL', text: 'Changes of pay and accounts wait until the Owner says yes' } });
 
     expect(await setPay(hr, 20_000)).toEqual({ waits: true });
-    const { waiting: [{ id }] } = await call(owner.token, 'get', '/payroll/changes', 200);
+    const { waiting: [{ id, seen }] } = await call(owner.token, 'get', '/payroll/changes', 200);
     for (const token of [hr, accountant]) await call(token, 'get', '/payroll/changes', 403);
     await call(hr, 'post', `/payroll/changes/${id}/confirm`, 403);
     await code(null);
@@ -96,7 +96,8 @@ describe('Changes that wait and opening totals over HTTP (e2e)', () => {
     expect(await call(owner.token, 'post', `/payroll/changes/${id}/refuse`, 403, { reason: 'No' })).toMatchObject({ code: 'HR_CODE_REQUIRED' });
     await code(new Date());
     expect(await call(owner.token, 'post', `/payroll/changes/${id}/refuse`, 400, { reason: ' ' })).toMatchObject({ details: { field: 'reason' } });
-    expect(await call(owner.token, 'post', `/payroll/changes/${id}/confirm`, 200)).toEqual({ waiting: [] });
+    expect(await call(owner.token, 'post', `/payroll/changes/${id}/confirm`, 409)).toMatchObject({ code: 'CHANGE_LOOKS_DIFFERENT' });
+    expect(await call(owner.token, 'post', `/payroll/changes/${id}/confirm`, 200, { seen })).toEqual({ waiting: [] });
     expect(await call(owner.token, 'post', `/payroll/changes/${id}/refuse`, 409, { reason: 'No' })).toMatchObject({ code: 'CHANGE_DECIDED' });
     expect((await call(hr, 'get', `/payroll/employees/${asha.id}/pay`, 200)).lines).toMatchObject([{ amount: '20000', by: 'The SALES' }]);
 

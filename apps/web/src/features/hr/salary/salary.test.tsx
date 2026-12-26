@@ -45,7 +45,7 @@ const pfDecision = (more: Partial<PfDecision> = {}): PfDecision =>
 const esiDecision = (more: Partial<EsiDecision> = {}): EsiDecision => ({ month: '2027-01', state: 'CURRENT', cover: 'IN', until: null, reason: null, by: 'Meena Iyer', at: '2026-12-20T06:00:00.000Z', ...more });
 
 const change = (more: Partial<PayChange> = {}): PayChange => ({
-  id: 'c1', kind: 'PAY_SET', employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1' }, part: 'Basic pay', now: null, next: '₹20,000 a month', day: '2027-01-01', reason: 'Raise', by: 'Meena Iyer',
+  id: 'c1', kind: 'PAY_SET', employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', left: null }, until: null, others: [], seen: null, part: 'Basic pay', now: null, next: '₹20,000 a month', day: '2027-01-01', reason: 'Raise', by: 'Meena Iyer',
   at: '2026-12-24T06:00:00.000Z', refused: null, ...more,
 });
 
@@ -618,6 +618,7 @@ describe('PF and ESI of a person', () => {
     const dialog = await window_();
     expect(dialog.getByText('₹14,000 a month counts, at most ₹25,000.')).toBeInTheDocument();
     expect(dialog.getByLabelText('Reason')).toHaveAccessibleDescription('Needed for new full pay, and when you decide something else than what is proposed. Only the Owner and HR can read it.');
+    expect(dialog.getByText(/^Another PF rate, pension on higher wages or an extra voluntary amount cannot be worked out here\./)).toBeInTheDocument();
     expect(dialog.getByRole('radio', { name: 'In PF and in the pension scheme' })).toBeChecked();
     fireEvent.click(dialog.getByRole('radio', { name: 'In PF, without pension' }));
     choose(dialog.getByLabelText('What PF is paid on'), 'Both sides on full pay');

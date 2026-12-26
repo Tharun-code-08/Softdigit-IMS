@@ -685,18 +685,22 @@ model Company {
   hrPersonStatutory           HrPersonStatutory[]
   hrPfCovers                  HrPfCover[]
   hrEsiCovers                 HrEsiCover[]
-  hrPayInputs                 HrPayInput[]
-  hrOwed                      HrOwed[]
-  payslipStatutory            PayslipStatutory[]
   hrPayChanges                HrPayChange[]
   hrOpeningTotals             HrOpeningTotals[]
   hrPtChoices                 HrPtChoice[]
+  hrPayInputs                 HrPayInput[]
+  hrOwed                      HrOwed[]
+  payslipStatutory            PayslipStatutory[]
   hrNotices                   HrNotice[]
   hrNoticeAnswers             HrNoticeAnswer[]
   hrLeaveTypes                HrLeaveType[]
   hrLeaveTypeVersions         HrLeaveTypeVersion[]
   hrLeaveLines                HrLeaveLine[]
   hrLeaveImports              HrLeaveImport[]
+  hrRequests                  HrRequest[]
+  hrRequestSteps              HrRequestStep[]
+  hrLeaveRequests             HrLeaveRequest[]
+  hrLeaveDays                 HrLeaveDay[]
   partyAddresses              PartyAddress[]
   partyContacts               PartyContact[]
   posProfiles                 PosProfile[]
@@ -1843,6 +1847,7 @@ model User {
   hrHolidayWorkEntered     HrHolidayWork[]             @relation("HrHolidayWorkEnterer")
   hrHolidayWorkTakenBack   HrHolidayWork[]             @relation("HrHolidayWorkUndoer")
   hrCorrectionRequests     HrCorrectionRequest[]
+  hrRequestsDecided        HrRequest[]
   hrWaitingMessages        HrWaitingMessage[]
   hrNoticesPublished       HrNotice[]                  @relation("HrNoticePublisher")
   hrNoticesEdited          HrNotice[]                  @relation("HrNoticeEditor")
@@ -12128,11 +12133,11 @@ model Employee {
   statutory     HrPersonStatutory?
   pfCovers      HrPfCover[]
   esiCovers     HrEsiCover[]
-  payInputs     HrPayInput[]
-  owed          HrOwed[]
   payChanges    HrPayChange[]
   openingTotals HrOpeningTotals?
   ptChoices     HrPtChoice[]
+  payInputs     HrPayInput[]
+  owed          HrOwed[]
   /// Their invitation to the HR app, and the login it became.
   staffLogin    StaffLogin?
   /// The phones they used the HR app on.
@@ -12163,6 +12168,8 @@ model Employee {
   openedNotices      HrOpenedNotice[]
   noticeAnswers HrNoticeAnswer[]
   leaveLines    HrLeaveLine[]
+  requests      HrRequest[]
+  leaveDays     HrLeaveDay[]
 
   @@unique([companyId, employeeCode])
   @@unique([companyId, userId])
@@ -13109,7 +13116,7 @@ model HrDayCorrection {
   /// For TIMES at least one of the two.
   checkIn       DateTime?        @map("check_in") @db.Timestamptz(6)
   checkOut      DateTime?        @map("check_out") @db.Timestamptz(6)
-  /// Both for RESULT: the halves of the day.
+  /// For RESULT the halves of the day. Empty for one that was leave when HR set the other; at least one is set.
   first         HrHandResult?
   second        HrHandResult?
   reason        String           @db.VarChar(500)
@@ -13404,6 +13411,8 @@ model HrLeaveType {
   company  Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
   versions HrLeaveTypeVersion[]
   lines    HrLeaveLine[]
+  requests HrLeaveRequest[]
+  days     HrLeaveDay[]
 
   @@unique([companyId, key])
   @@map("hr_leave_types")
@@ -13466,14 +13475,18 @@ model HrLeaveLine {
   /// A plain id: a line cannot change when a login goes. Empty for the server.
   enteredById String?         @map("entered_by_id") @db.Uuid
   enteredAt   DateTime        @map("entered_at") @db.Timestamptz(6)
+  /// The leave behind it: always for TAKEN and RETURNED, never for the others.
+  requestId   String?         @map("request_id") @db.Uuid
 
   company  Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   type     HrLeaveType @relation(fields: [typeId], references: [id], onDelete: NoAction)
+  request  HrRequest?  @relation(fields: [requestId], references: [id], onDelete: NoAction)
 
   @@unique([employeeId, typeId, key])
   @@index([companyId])
   @@index([typeId])
+  @@index([requestId])
   @@map("hr_leave_lines")
 }
 
@@ -13495,6 +13508,134 @@ model HrLeaveImport {
 
   @@unique([companyId, key])
   @@map("hr_leave_imports")
+}
+
+enum HrRequestKind {
+  LEAVE
+  PERMISSION
+  CORRECTION
+}
+
+/// HR: something about a person that somebody decides, with the answer. Never deleted, also not a cancelled one.
+model HrRequest {
+  id          String          @id @default(uuid()) @db.Uuid
+  companyId   String          @map("company_id") @db.Uuid
+  employeeId  String          @map("employee_id") @db.Uuid
+  kind        HrRequestKind
+  status      HrRequestStatus
+  /// Made once by the page or the app, so one that is sent twice is there once.
+  key         String          @db.Uuid
+  reason      String          @db.VarChar(500)
+  askedAt     DateTime        @map("asked_at") @db.Timestamptz(6)
+  /// Empty while it waits. Who recorded it, or cancelled it.
+  decidedAt   DateTime?       @map("decided_at") @db.Timestamptz(6)
+  decidedById String?         @map("decided_by_id") @db.Uuid
+  /// Goes up with every change, also when its days are counted again.
+  version     Int             @default(1)
+  changedById String?         @map("changed_by_id") @db.Uuid
+  changedAt   DateTime?       @map("changed_at") @db.Timestamptz(6)
+
+  company   Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee  Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  decidedBy User?           @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+  steps     HrRequestStep[]
+  leave     HrLeaveRequest?
+  leaveDays HrLeaveDay[]
+  lines     HrLeaveLine[]
+
+  @@unique([employeeId, key])
+  @@index([companyId, askedAt, id])
+  @@index([decidedById])
+  @@map("hr_requests")
+}
+
+enum HrRequestStepKind {
+  SENT
+  COUNTED
+  FILED
+  RECORDED
+  MOVED
+  APPROVED
+  REJECTED
+  CHANGED
+  RECOUNTED
+  CANCELLED
+  CANCELLED_BY
+}
+
+/// HR: what happened to a request. Append-only by trigger.
+model HrRequestStep {
+  id        String            @id @default(uuid()) @db.Uuid
+  companyId String            @map("company_id") @db.Uuid
+  requestId String            @map("request_id") @db.Uuid
+  kind      HrRequestStepKind
+  at        DateTime          @db.Timestamptz(6)
+  /// A plain id: a line cannot change when a login goes. Empty for the server.
+  byId      String?           @map("by_id") @db.Uuid
+  comment   String?           @db.VarChar(500)
+  /// The dates, days and unpaid days until then: StepBefore in hr-leave/leave-writes.ts.
+  before    Json?
+
+  company Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  request HrRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId])
+  @@index([companyId])
+  @@map("hr_request_steps")
+}
+
+/// HR: what part of its days a leave takes. FIRST and SECOND only for a single day.
+enum HrLeavePart {
+  WHOLE
+  FIRST
+  SECOND
+}
+
+/// HR: the leave that a request asks for. What of it counts stands in hr_leave_days.
+model HrLeaveRequest {
+  requestId String      @id @map("request_id") @db.Uuid
+  companyId String      @map("company_id") @db.Uuid
+  typeId    String      @map("type_id") @db.Uuid
+  firstDay  DateTime    @map("first_day") @db.Date
+  lastDay   DateTime    @map("last_day") @db.Date
+  part      HrLeavePart
+  /// Single days that HR took out again.
+  takenOut  DateTime[]  @default([]) @map("taken_out") @db.Date
+
+  company Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  request HrRequest   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  type    HrLeaveType @relation(fields: [typeId], references: [id], onDelete: NoAction)
+
+  @@index([typeId])
+  @@index([companyId, firstDay])
+  @@map("hr_leave_requests")
+}
+
+enum HrHalf {
+  FIRST
+  SECOND
+}
+
+/// HR: a half day of approved leave that counts. The key makes sure that nobody has two leaves on one half.
+model HrLeaveDay {
+  employeeId String   @map("employee_id") @db.Uuid
+  date       DateTime @db.Date
+  half       HrHalf
+  companyId  String   @map("company_id") @db.Uuid
+  requestId  String   @map("request_id") @db.Uuid
+  typeId     String   @map("type_id") @db.Uuid
+  paid       Boolean
+
+  company  Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  request  HrRequest   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  type     HrLeaveType @relation(fields: [typeId], references: [id], onDelete: NoAction)
+
+  @@id([employeeId, date, half])
+  @@index([requestId])
+  @@index([typeId])
+  @@index([companyId, date])
+  @@map("hr_leave_days")
 }
 
 /// Payroll: whether a component adds to the pay or takes from it.
@@ -13621,9 +13762,9 @@ model SalaryComponent {
   percentages SalaryComponent[] @relation("PercentOfPart")
   structureLines EmployeeSalaryStructureLine[]
   payslipLines PayslipLine[]
+  payChanges HrPayChange[]
   payInputs HrPayInput[]
   owed      HrOwed[]
-  payChanges HrPayChange[]
 
   @@unique([companyId, code])
   @@index([companyId, isActive])
@@ -13788,6 +13929,128 @@ model HrEsiCover {
   @@map("hr_esi_covers")
 }
 
+/// HR: a change that can wait for the Owner: pay from a day on, its last day, and another bank account or UPI ID.
+enum HrPayChangeKind {
+  PAY_SET
+  PAY_END
+  BANK
+  UPI
+}
+
+/// REPLACED: a newer change took its place.
+enum HrPayChangeState {
+  WAITING
+  CONFIRMED
+  REFUSED
+  REPLACED
+}
+
+/// HR: a change of pay or of an account that somebody asked for, and what the Owner decided. Which columns each kind has is
+/// checked in the migration. One waits for each part of a person and for each way to be paid, by partial indexes
+/// hr_pay_changes_one_part_key and hr_pay_changes_one_account_key (Prisma cannot express them).
+model HrPayChange {
+  id          String           @id @default(uuid()) @db.Uuid
+  companyId   String           @map("company_id") @db.Uuid
+  employeeId  String           @map("employee_id") @db.Uuid
+  kind        HrPayChangeKind
+  componentId String?          @map("component_id") @db.Uuid
+  /// The line that ends.
+  lineId      String?          @map("line_id") @db.Uuid
+  unit        PayLineUnit?
+  amount      Decimal?         @db.Decimal(14, 2)
+  /// As it was when somebody asked: the person can be paid in another way before the Owner decides.
+  payType     PayType?         @map("pay_type")
+  /// The first day, and for PAY_END the last one.
+  day         DateTime         @db.Date
+  holder      String?
+  ifsc        String?
+  /// The account number, sealed as in HrBankAccount. It and the UPI ID are there only while the change waits.
+  hint        String?          @db.VarChar(4)
+  kekId       String?          @map("kek_id") @db.VarChar(32)
+  wrappedKey  String?          @map("wrapped_key")
+  ciphertext  String?
+  upiId       String?          @map("upi_id")
+  /// No account, or no UPI ID, from the day on.
+  isNone      Boolean          @default(false) @map("is_none")
+  reason      String?          @db.VarChar(500)
+  state       HrPayChangeState @default(WAITING)
+  /// Plain ids, so the row outlives the logins.
+  askedById   String           @map("asked_by_id") @db.Uuid
+  askedAt     DateTime         @map("asked_at") @db.Timestamptz(6)
+  /// The line of HrHistory that asks. The notice to the Owner hangs on it, and goes when the change is decided.
+  historyId   String           @map("history_id") @db.Uuid
+  decidedById String?          @map("decided_by_id") @db.Uuid
+  decidedAt   DateTime?        @map("decided_at") @db.Timestamptz(6)
+  /// Why the Owner said no.
+  decisionReason String?       @map("decision_reason") @db.VarChar(500)
+
+  company   Company                      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee  Employee                     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  component SalaryComponent?             @relation(fields: [componentId], references: [id], onDelete: NoAction)
+  line      EmployeeSalaryStructureLine? @relation(fields: [lineId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, state])
+  @@index([componentId])
+  @@index([lineId])
+  @@index([kekId])
+  @@map("hr_pay_changes")
+}
+
+/// HR: what a person was paid before the first month of the new payroll, and what was taken from it: the salaries of the months
+/// from April up to the one before, whenever they were paid.
+model HrOpeningTotals {
+  employeeId      String   @id @map("employee_id") @db.Uuid
+  companyId       String   @map("company_id") @db.Uuid
+  /// The first of the month that the totals go up to.
+  firstMonth      DateTime @map("first_month") @db.Date
+  pay             Decimal  @db.Decimal(14, 2)
+  /// Of it, without bonus and gratuity.
+  payWithoutBonus Decimal  @map("pay_without_bonus") @db.Decimal(14, 2)
+  incomeTax       Decimal  @map("income_tax") @db.Decimal(14, 2)
+  /// Of the tax year before, without bonus and gratuity. Empty: not known.
+  lastYearPay     Decimal? @map("last_year_pay") @db.Decimal(14, 2)
+  /// Professional tax of April to September, and of October to March. 0: not taken yet. Empty: nobody has said.
+  ptFirstHalf     Decimal? @map("pt_first_half") @db.Decimal(8, 2)
+  ptSecondHalf    Decimal? @map("pt_second_half") @db.Decimal(8, 2)
+  /// Goes up with every change; a page that was opened with an older one is refused.
+  version         Int
+  /// A plain id, so the row outlives the login.
+  changedById     String   @map("changed_by_id") @db.Uuid
+  changedAt       DateTime @map("changed_at") @db.Timestamptz(6)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("hr_opening_totals")
+}
+
+/// HR: what HR decided about the professional tax of a person for a half-year: the amount, a later month, or both.
+model HrPtChoice {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  employeeId  String    @map("employee_id") @db.Uuid
+  /// 1 April or 1 October, by a check in the migration.
+  halfYear    DateTime  @map("half_year") @db.Date
+  /// Empty: as the rule says.
+  amount      Int?
+  /// What was proposed when HR decided. Empty without a proposal.
+  proposed    Int?
+  /// The first month in which it may be taken. Empty: when it is due.
+  notBefore   DateTime? @map("not_before") @db.Date
+  reason      String?   @db.VarChar(500)
+  /// A plain id, so the row outlives the login.
+  enteredById String    @map("entered_by_id") @db.Uuid
+  enteredAt   DateTime  @map("entered_at") @db.Timestamptz(6)
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, halfYear])
+  @@index([companyId])
+  @@map("hr_pt_choices")
+}
+
 /// HR: what can be typed for a person and a month: numbers of days or hours, amounts, and PF that was missed in an earlier month.
 enum HrPayInputKind {
   EARNING
@@ -13918,128 +14181,6 @@ model HrOwed {
   @@index([componentId])
   @@index([runId])
   @@map("hr_owed")
-}
-
-/// HR: a change that can wait for the Owner: pay from a day on, its last day, and another bank account or UPI ID.
-enum HrPayChangeKind {
-  PAY_SET
-  PAY_END
-  BANK
-  UPI
-}
-
-/// REPLACED: a newer change took its place.
-enum HrPayChangeState {
-  WAITING
-  CONFIRMED
-  REFUSED
-  REPLACED
-}
-
-/// HR: a change of pay or of an account that somebody asked for, and what the Owner decided. Which columns each kind has is
-/// checked in the migration. One waits for each part of a person and for each way to be paid, by partial indexes
-/// hr_pay_changes_one_part_key and hr_pay_changes_one_account_key (Prisma cannot express them).
-model HrPayChange {
-  id          String           @id @default(uuid()) @db.Uuid
-  companyId   String           @map("company_id") @db.Uuid
-  employeeId  String           @map("employee_id") @db.Uuid
-  kind        HrPayChangeKind
-  componentId String?          @map("component_id") @db.Uuid
-  /// The line that ends.
-  lineId      String?          @map("line_id") @db.Uuid
-  unit        PayLineUnit?
-  amount      Decimal?         @db.Decimal(14, 2)
-  /// As it was when somebody asked: the person can be paid in another way before the Owner decides.
-  payType     PayType?         @map("pay_type")
-  /// The first day, and for PAY_END the last one.
-  day         DateTime         @db.Date
-  holder      String?
-  ifsc        String?
-  /// The account number, sealed as in HrBankAccount. It and the UPI ID are there only while the change waits.
-  hint        String?          @db.VarChar(4)
-  kekId       String?          @map("kek_id") @db.VarChar(32)
-  wrappedKey  String?          @map("wrapped_key")
-  ciphertext  String?
-  upiId       String?          @map("upi_id")
-  /// No account, or no UPI ID, from the day on.
-  isNone      Boolean          @default(false) @map("is_none")
-  reason      String?          @db.VarChar(500)
-  state       HrPayChangeState @default(WAITING)
-  /// Plain ids, so the row outlives the logins.
-  askedById   String           @map("asked_by_id") @db.Uuid
-  askedAt     DateTime         @map("asked_at") @db.Timestamptz(6)
-  /// The line of HrHistory that asks. The notice to the Owner hangs on it, and goes when the change is decided.
-  historyId   String           @map("history_id") @db.Uuid
-  decidedById String?          @map("decided_by_id") @db.Uuid
-  decidedAt   DateTime?        @map("decided_at") @db.Timestamptz(6)
-  /// Why the Owner said no.
-  decisionReason String?       @map("decision_reason") @db.VarChar(500)
-
-  company   Company                      @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  employee  Employee                     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  component SalaryComponent?             @relation(fields: [componentId], references: [id], onDelete: NoAction)
-  line      EmployeeSalaryStructureLine? @relation(fields: [lineId], references: [id], onDelete: Cascade)
-
-  @@index([companyId, state])
-  @@index([componentId])
-  @@index([lineId])
-  @@index([kekId])
-  @@map("hr_pay_changes")
-}
-
-/// HR: what a person was paid before the first month of the new payroll, and what was taken from it: the salaries of the months
-/// from April up to the one before, whenever they were paid.
-model HrOpeningTotals {
-  employeeId      String   @id @map("employee_id") @db.Uuid
-  companyId       String   @map("company_id") @db.Uuid
-  /// The first of the month that the totals go up to.
-  firstMonth      DateTime @map("first_month") @db.Date
-  pay             Decimal  @db.Decimal(14, 2)
-  /// Of it, without bonus and gratuity.
-  payWithoutBonus Decimal  @map("pay_without_bonus") @db.Decimal(14, 2)
-  incomeTax       Decimal  @map("income_tax") @db.Decimal(14, 2)
-  /// Of the tax year before, without bonus and gratuity. Empty: not known.
-  lastYearPay     Decimal? @map("last_year_pay") @db.Decimal(14, 2)
-  /// Professional tax of April to September, and of October to March. 0: not taken yet. Empty: nobody has said.
-  ptFirstHalf     Decimal? @map("pt_first_half") @db.Decimal(8, 2)
-  ptSecondHalf    Decimal? @map("pt_second_half") @db.Decimal(8, 2)
-  /// Goes up with every change; a page that was opened with an older one is refused.
-  version         Int
-  /// A plain id, so the row outlives the login.
-  changedById     String   @map("changed_by_id") @db.Uuid
-  changedAt       DateTime @map("changed_at") @db.Timestamptz(6)
-
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-
-  @@index([companyId])
-  @@map("hr_opening_totals")
-}
-
-/// HR: what HR decided about the professional tax of a person for a half-year: the amount, a later month, or both.
-model HrPtChoice {
-  id          String    @id @default(uuid()) @db.Uuid
-  companyId   String    @map("company_id") @db.Uuid
-  employeeId  String    @map("employee_id") @db.Uuid
-  /// 1 April or 1 October, by a check in the migration.
-  halfYear    DateTime  @map("half_year") @db.Date
-  /// Empty: as the rule says.
-  amount      Int?
-  /// What was proposed when HR decided. Empty without a proposal.
-  proposed    Int?
-  /// The first month in which it may be taken. Empty: when it is due.
-  notBefore   DateTime? @map("not_before") @db.Date
-  reason      String?   @db.VarChar(500)
-  /// A plain id, so the row outlives the login.
-  enteredById String    @map("entered_by_id") @db.Uuid
-  enteredAt   DateTime  @map("entered_at") @db.Timestamptz(6)
-
-  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-
-  @@unique([employeeId, halfYear])
-  @@index([companyId])
-  @@map("hr_pt_choices")
 }
 
 /// Payroll: a month's run for the company, from draft to paid. A month has one MONTHLY run that is not the Owner's and one

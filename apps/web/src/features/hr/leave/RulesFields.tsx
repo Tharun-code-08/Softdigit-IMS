@@ -75,7 +75,7 @@ export function RulesFields({ kind, least, form, before, atStart, errors, onChan
           )}
         </>
       )}
-      <Note icon="info">Half days and who may ask count as soon as leave is recorded.{before && hasBalance(kind) ? ' Days that were given stay. Yearly days follow the rules of their own day.' : ''}</Note>
+      <Note icon="info">Half days and who may ask count for leave recorded from now on.{before && hasBalance(kind) ? ' Days that were given stay. Yearly days follow the rules of their own day.' : ''}</Note>
     </>
   );
 }

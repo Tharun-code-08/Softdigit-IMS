@@ -4,7 +4,7 @@ import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
 import { neverCut, withTyped, type HandResult } from './corrections';
 import { pairUp, type Asked, type Day } from './day-result';
 import { isCounted } from './punch';
-import { shiftSpan, WINDOW } from './punch-days';
+import { isLeaveAllDay, shiftSpan, WINDOW } from './punch-days';
 
 /** What HR may enter for a day, and which instants typed times are. Every refusal is a sentence for HR. No database here. */
 const MOST_AFTER_CHECK_IN = 16 * 60 * 60_000;
@@ -24,7 +24,10 @@ export function whyNoCorrection({ date, kind, state }: Pick<Day, 'date' | 'kind'
 }
 
 /** Why this result cannot be set by hand; null when it can. */
-export function whyNoResult(day: Pick<Day, 'kind' | 'holiday'>, halves: { first: HandResult; second: HandResult }): string | null {
+export function whyNoResult(day: Pick<Day, 'kind' | 'holiday' | 'leave'>, halves: { first?: HandResult | null; second?: HandResult | null }): string | null {
+  const sides = ['first', 'second'] as const;
+  if (isLeaveAllDay(day.leave) || sides.some((half) => day.leave?.[half] && halves[half])) return 'This is leave. Take the leave back first.';
+  if (sides.some((half) => !day.leave?.[half] && !halves[half])) return 'Choose a result for both halves of this day.';
   const free = neverCut(day);
   if (!free || (halves.first === 'PRESENT' && halves.second === 'PRESENT')) return null;
   return `This is a ${free === 'OFF' ? 'day off' : 'holiday'}, which is never cut from pay. Choose "Present" for both halves, or change the day in the roster.`;

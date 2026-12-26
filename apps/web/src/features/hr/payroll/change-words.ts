@@ -1,4 +1,4 @@
-import type { PayChange } from '@/hooks/use-pay-changes';
+import type { OtherPay, PayChange } from '@/hooks/use-pay-changes';
 import { formatDate } from '../data/dates';
 import { dayOf } from '../job/job-text';
 
@@ -19,6 +19,8 @@ export const CHANGE_WORDS = {
   accountDayHasPassed: 'That day has passed, so it starts on the day of the yes.',
   /** A newer change took its place, somebody took it back, or another Owner was faster. */
   decided: 'This is decided already, or a newer change took its place.',
+  /** Other pay of the person is another one than on the page. */
+  looksDifferent: 'Something else about this pay changed meanwhile. Look at it again before you say yes.',
   saidYes: 'Changed',
   saidNo: 'Refused',
   staysAsItIs: 'What counts now goes on.',
@@ -39,8 +41,12 @@ export const isLateAccount = (change: PayChange, today: string) => isAccount(cha
 
 /** What is changed: "Basic pay", "Bank account" */
 export const whatOf = ({ kind, part }: PayChange) => (kind === 'BANK' ? 'Bank account' : kind === 'UPI' ? 'UPI ID' : part);
-/** "Basic pay of Asha Rao" */
-export const titleOf = (change: PayChange) => `${whatOf(change)} of ${change.employee.name}`;
+/** "Asha Rao (EMP-00012)": two people can have the same name. */
+const personOf = ({ employee: { name, employeeCode } }: PayChange) => `${name} (${employeeCode})`;
+/** "Basic pay of Asha Rao (EMP-00012)" */
+export const titleOf = (change: PayChange) => `${whatOf(change)} of ${personOf(change)}`;
+/** "Left on 31 Jan 2027." Null for somebody who works here. */
+export const leftText = ({ employee: { left } }: PayChange) => left && (left.on ? `Left on ${formatDate(left.on)}.` : 'Has left.');
 /** Taken out as if it had never been there. Then the day is the first one of the pay. */
 export const isMistake = ({ kind, next }: PayChange) => kind === 'PAY_END' && next !== 'Ends';
 
@@ -49,15 +55,25 @@ const NOTHING = new Set(['None', 'No account', 'No UPI ID']);
 
 /** What a yes does, asked once more before it. */
 export function yesText(change: PayChange, today: string): string {
-  const { kind, next, day, now, employee } = change;
+  const { kind, next, day, now, until } = change;
   const before = now && !NOTHING.has(now) ? now : null;
   if (isAccount(change)) {
     const from = isLateAccount(change, today) ? 'today' : formatDate(day);
-    return `From ${from} on the ${kind === 'BANK' ? 'bank account' : 'UPI ID'} of ${employee.name} is: ${next}.${before ? ` Before: ${before}.` : ''}`;
+    return `From ${from} on the ${kind === 'BANK' ? 'bank account' : 'UPI ID'} of ${personOf(change)} is: ${next}.${before ? ` Before: ${before}.` : ''}`;
   }
   const what = titleOf(change);
   if (kind === 'PAY_END') return isMistake(change) ? `${what}, ${now} from ${formatDate(day)}, is taken out as a mistake, and is never paid.` : `${what}, ${now}, ends on ${formatDate(day)}.`;
-  return `From ${formatDate(day)} on ${what} is ${next}${before ? ` in place of ${before}` : ''}.`;
+  return `From ${formatDate(day)} ${until ? `to ${formatDate(until)}` : 'on'} ${what} is ${next}${before ? ` in place of ${before}` : ''}.`;
+}
+
+/** What a yes means for other pay of the same part. */
+export function otherText({ pay, from, until, effect }: OtherPay): string {
+  const what = `${pay} from ${formatDate(from)}`;
+  const span = `${what}${until ? ` to ${formatDate(until)}` : ''}`;
+  if (effect === 'TAKEN_OUT') return `${span} is taken out and does not count any more.`;
+  if (effect === 'STAYS') return `${span} stays as it is.`;
+  if (effect === 'COMES_BACK') return `${span} counts again.`;
+  return until ? `${what} then ends on ${formatDate(until)}.` : `${what} then goes on without a last day.`;
 }
 
 const reasonText = (reason: string | null) => (reason ? ` Reason: ${reason}` : '');

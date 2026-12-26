@@ -20,11 +20,14 @@ export const typedOf = (totals: OpeningAmounts | null): TypedTotals => {
 };
 
 const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
-/** As the server takes it; null for an empty field. */
+/** The digits without groups, or as the import takes them: groups of two or three, and at the end three. */
+const GROUPED = /^₹?\s*(\d+|\d{1,3}(?:,\d{2,3})*,\d{3})(\.\d+)?$/;
+/** As the server takes it; null for an empty field. What is grouped wrongly stays as it was typed, so that it is refused. */
 function amountOf(field: TotalsField, typed: string): string | null {
-  const text = typed.replace(/[₹,\s]/g, '');
+  const text = typed.trim();
   if (!text) return null;
-  return isTax(field) && text.toLowerCase() === 'nottakenyet' ? '0' : text;
+  if (isTax(field) && text.toLowerCase().replace(/\s+/g, ' ') === NOT_TAKEN.toLowerCase()) return '0';
+  return GROUPED.test(text) ? text.replace(/[₹,\s]/g, '') : text;
 }
 
 /** What is sent, and what is wrong by field. What this first month does not ask for is 0, or null where null is possible. */

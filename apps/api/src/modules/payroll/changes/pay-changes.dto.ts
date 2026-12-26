@@ -1,9 +1,18 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { HrPayChangeKind } from '@prisma/client';
-import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { HrSetupAnswer, TidyText } from '../../hr-setup/hr-setup.dto';
+import type { LineEffectKind } from './pay-effects';
 
 const WHY_NOT = { message: 'Write why not.' };
+
+export class ConfirmPayChangeDto {
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 64, description: '`seen` of the change as it was shown. Needed for pay' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  seen?: string | null;
+}
 
 export class RefusePayChangeDto {
   @ApiProperty({ maxLength: 500 })
@@ -12,6 +21,11 @@ export class RefusePayChangeDto {
   @IsNotEmpty(WHY_NOT)
   @MaxLength(500, { message: 'The reason can have at most 500 letters.' })
   reason!: string;
+}
+
+class LeftDto {
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The last working day; null when nobody has entered it' })
+  on!: string | null;
 }
 
 class PayChangeEmployeeDto {
@@ -23,6 +37,26 @@ class PayChangeEmployeeDto {
 
   @ApiProperty({ example: 'EMP-00012' })
   employeeCode!: string;
+
+  @ApiProperty({ type: LeftDto, nullable: true, description: 'Null: works here' })
+  left!: LeftDto | null;
+}
+
+const EFFECTS: LineEffectKind[] = ['TAKEN_OUT', 'STAYS', 'CHANGES', 'COMES_BACK'];
+
+/** Pay of the same part that the request does not name. */
+class OtherPayDto {
+  @ApiProperty({ example: '₹25,000 a month' })
+  pay!: string;
+
+  @ApiProperty({ format: 'date' })
+  from!: string;
+
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Its last day after a yes, and of pay that is taken out the one before it; null: none' })
+  until!: string | null;
+
+  @ApiProperty({ enum: EFFECTS, description: 'CHANGES: it gets another last day, or none' })
+  effect!: LineEffectKind;
 }
 
 class RefusedDto {
@@ -58,6 +92,15 @@ export class PayChangeDto {
 
   @ApiProperty({ format: 'date', description: 'The first day, and when pay ends the last one; of pay that is taken out as a mistake its own first day', example: '2027-01-01' })
   day!: string;
+
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The last day of new pay, when other pay is planned after it. Only while it waits' })
+  until!: string | null;
+
+  @ApiProperty({ type: [OtherPayDto], description: 'What a yes today does to other pay of the same part, and what of it stays after that day. Only while it waits' })
+  others!: OtherPayDto[];
+
+  @ApiProperty({ type: String, nullable: true, description: 'Goes back with the yes: when what it does is another thing by then, it is refused. Null for an account, and once it is refused' })
+  seen!: string | null;
 
   @ApiProperty({ type: String, nullable: true })
   reason!: string | null;

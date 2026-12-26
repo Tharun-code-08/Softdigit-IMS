@@ -279,6 +279,38 @@ describe('pay parts', () => {
     expect((await openMenu('Union fee', 'Change the kind')).queryByLabelText('Typed as')).not.toBeInTheDocument();
   });
 
+  describe('while changes of pay wait for the Owner', () => {
+    const NOTE = 'Whatever waits for the Owner with this part ends. Ask for it again afterwards.';
+    const approval = (value: string) => ({ ...daysFrom, key: 'PAYROLL_APPROVAL', now: { ...daysFrom.now, value } });
+    const parts = () => openParts(
+      part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL', calc: 'FIXED' }), part('other', 'Other pay', { kind: 'OTHER', wageGroup: 'FULL', calc: 'FIXED' }),
+      part('travel', 'Travel', { kind: 'TRAVEL', wageGroup: 'ALLOWANCE', calc: 'PERCENT', percentOfId: 'basic' }),
+    );
+
+    it('a part that is typed in another way says what ends, and another kind does not', async () => {
+      answers['/hr-settings'] = () => [daysFrom, approval('OWNER_ALL')];
+      await parts();
+      const dialog = await openMenu('Travel', 'Change the kind');
+      choose(dialog.getByLabelText('Kind'), 'Bonus');
+      expect(dialog.queryByText(NOTE)).not.toBeInTheDocument();
+      choose(dialog.getByLabelText('Percentage of'), 'Other pay');
+      expect(await dialog.findByText(NOTE)).toBeInTheDocument();
+      choose(dialog.getByLabelText('Percentage of'), 'Basic pay');
+      expect(dialog.queryByText(NOTE)).not.toBeInTheDocument();
+      choose(dialog.getByLabelText('Typed as'), 'An amount');
+      expect(dialog.getByText(NOTE)).toBeInTheDocument();
+    });
+
+    it('nothing is said where changes count at once', async () => {
+      answers['/hr-settings'] = () => [daysFrom, approval('OWNER')];
+      await parts();
+      const dialog = await openMenu('Travel', 'Change the kind');
+      choose(dialog.getByLabelText('Typed as'), 'An amount');
+      await waitFor(() => expect(asked('/hr-settings')).toBeGreaterThan(0));
+      expect(dialog.queryByText(NOTE)).not.toBeInTheDocument();
+    });
+  });
+
   it('say whether unpaid days reduce them, and send only a change of it', async () => {
     await openParts(
       part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL', reducedForUnpaid: true }), part('phone', 'Phone', { kind: 'OTHER', wageGroup: 'FULL', reducedForUnpaid: false }),
@@ -310,38 +342,6 @@ describe('pay parts', () => {
     await waitFor(() => expect(box).toBeChecked());
     choose(screen.getByLabelText('Type'), 'Deduction');
     expect(screen.queryByRole('checkbox', { name: 'Reduced for unpaid days' })).not.toBeInTheDocument();
-  });
-
-  describe('while changes of pay wait for the Owner', () => {
-    const NOTE = 'Whatever waits for the Owner with this part ends. Ask for it again afterwards.';
-    const approval = (value: string) => ({ ...daysFrom, key: 'PAYROLL_APPROVAL', now: { ...daysFrom.now, value } });
-    const parts = () => openParts(
-      part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL', calc: 'FIXED' }), part('other', 'Other pay', { kind: 'OTHER', wageGroup: 'FULL', calc: 'FIXED' }),
-      part('travel', 'Travel', { kind: 'TRAVEL', wageGroup: 'ALLOWANCE', calc: 'PERCENT', percentOfId: 'basic' }),
-    );
-
-    it('a part that is typed in another way says what ends, and another kind does not', async () => {
-      answers['/hr-settings'] = () => [daysFrom, approval('OWNER_ALL')];
-      await parts();
-      const dialog = await openMenu('Travel', 'Change the kind');
-      choose(dialog.getByLabelText('Kind'), 'Bonus');
-      expect(dialog.queryByText(NOTE)).not.toBeInTheDocument();
-      choose(dialog.getByLabelText('Percentage of'), 'Other pay');
-      expect(await dialog.findByText(NOTE)).toBeInTheDocument();
-      choose(dialog.getByLabelText('Percentage of'), 'Basic pay');
-      expect(dialog.queryByText(NOTE)).not.toBeInTheDocument();
-      choose(dialog.getByLabelText('Typed as'), 'An amount');
-      expect(dialog.getByText(NOTE)).toBeInTheDocument();
-    });
-
-    it('nothing is said where changes count at once', async () => {
-      answers['/hr-settings'] = () => [daysFrom, approval('OWNER')];
-      await parts();
-      const dialog = await openMenu('Travel', 'Change the kind');
-      choose(dialog.getByLabelText('Typed as'), 'An amount');
-      await waitFor(() => expect(asked('/hr-settings')).toBeGreaterThan(0));
-      expect(dialog.queryByText(NOTE)).not.toBeInTheDocument();
-    });
   });
 
   it('are added as a percentage, with a refusal at its field', async () => {

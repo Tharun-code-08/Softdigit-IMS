@@ -4,6 +4,7 @@ import { ruleOn, type RuleLine, type RuleValues } from '../hr-settings/company-r
 import { rosterDays, shopOn, type RosterDay, type RosterHoliday, type RosterPerson, type RosterShift } from '../hr-setup/roster-day';
 import { toMinutes, toTime, versionOn, type FromDay, type ShiftTimes } from '../hr-setup/shift-times';
 import { checkInRuleOn, type CheckInRule, type CheckInWay } from './check-in-rule';
+import { neverCut } from './corrections';
 import { counts, type PunchFacts, type ShopName } from './punch';
 
 /** What a person's days are for attendance, and which day each check-in belongs to. No database here. */
@@ -14,6 +15,9 @@ export const WINDOW = 4 * HOUR;
 /** For a check-out where no shift says when the work ends. */
 const WITHOUT_SHIFT = 12 * HOUR;
 
+/** The leave of half a day. `paid`: from the balance. */
+export type DayLeave = { requestId: string; type: { id: string; name: string; shortName: string }; paid: boolean };
+export type LeaveHalves = { first: DayLeave | null; second: DayLeave | null };
 export type WorkShift = RosterShift & { restFrom: string | null; restTo: string | null; graceMinutes: number };
 /** A day of the roster with what else decides about its result. */
 export type WorkDay = Pick<RosterDay, 'date' | 'kind' | 'holiday'> & {
@@ -25,6 +29,8 @@ export type WorkDay = Pick<RosterDay, 'date' | 'kind' | 'holiday'> & {
   way: CheckInWay;
   /** What happens when nobody checks out. */
   forgotten: RuleValues['FORGOTTEN_CHECK_OUT'];
+  /** Null without leave, and on a day that costs no leave. */
+  leave: LeaveHalves | null;
 };
 
 export type AttendanceShop = ShopName & { attendanceFrom: Date | null };
@@ -39,9 +45,11 @@ export type WorkDayFacts = {
   dateOfBirth: Date | null;
   /** The settings of HR for the company. */
   settings: RuleLine[];
+  /** By the day: the halves that count as leave. */
+  leave: ReadonlyMap<string, LeaveHalves>;
 };
 
-export function workDays({ person, holidays, shifts, shops, rules, dateOfBirth, settings }: WorkDayFacts, from: Date, to: Date): WorkDay[] {
+export function workDays({ person, holidays, shifts, shops, rules, dateOfBirth, settings, leave }: WorkDayFacts, from: Date, to: Date): WorkDay[] {
   return rosterDays(person, holidays, from, to).map(({ date, kind, holiday, shift }) => {
     const day = parseDay(date);
     const shopId = shopOn(person, day);
@@ -53,6 +61,7 @@ export function workDays({ person, holidays, shifts, shops, rules, dateOfBirth, 
       attendance: hasBegun(shopId === null ? shops : shop ? [shop] : [], day),
       way: checkInRuleOn(rules, dateOfBirth, day).way,
       forgotten: ruleOn(settings, 'FORGOTTEN_CHECK_OUT', day),
+      leave: kind === 'NOT_WORKING' || neverCut({ kind, holiday }) ? null : (leave.get(date) ?? null),
     };
   });
 }
@@ -89,13 +98,29 @@ function findSpan(date: string, shift: Omit<WorkShift, 'graceMinutes'>, timeZone
   return { from: at(shift.starts), to: at(shift.ends), rest: shift.restFrom && shift.restTo ? { from: at(shift.restFrom), to: at(shift.restTo) } : null };
 }
 
+/** Where the two halves meet: where the rest ends, or the middle of the working time. After a rest at the start or the end of the shift one half would hold no work. */
+export function middleOf({ from, to, rest }: ShiftSpan): number {
+  if (rest && rest.from > from && rest.to < to) return rest.to;
+  const [starts, ends] = [rest?.from === from ? rest.to : from, rest?.to === to ? rest.from : to];
+  return (starts + ends) / 2;
+}
+
+export const isLeaveAllDay = (leave: LeaveHalves | null): boolean => !!leave?.first && !!leave.second;
+
+/** What is worked of a shift: all of it but the half on leave. Null without a shift, and when the whole day is leave. */
+export function workSpan(shift: ShiftSpan | null, leave: LeaveHalves | null): Span | null {
+  if (!shift || isLeaveAllDay(leave)) return null;
+  return { from: leave?.first ? middleOf(shift) : shift.from, to: leave?.second ? middleOf(shift) : shift.to };
+}
+
 /**
- * The last time for the check-out: 4 hours after the shift, or 12 hours after the last check-in on a day without one, or
- * when that check-in came at or after the end of the shift.
+ * The last time for the check-out: 4 hours after the shift. When the last check-in came at or after the end of the work, or on
+ * a day without any, 12 hours after it if that is later. `work`: the shift without the half on leave.
  */
-export function lastCheckOut(shift: Span | null, lastCheckIn: number | null): number | null {
-  if (shift && (lastCheckIn === null || lastCheckIn < shift.to)) return shift.to + WINDOW;
-  return lastCheckIn === null ? null : lastCheckIn + WITHOUT_SHIFT;
+export function lastCheckOut(shift: Span | null, lastCheckIn: number | null, work: Span | null = shift): number | null {
+  const afterShift = shift && shift.to + WINDOW;
+  if (lastCheckIn === null) return work && afterShift;
+  return work && lastCheckIn < work.to ? afterShift : Math.max(lastCheckIn + WITHOUT_SHIFT, afterShift ?? 0);
 }
 
 /** By the time of the tap. The rest only makes the order the same every time. */

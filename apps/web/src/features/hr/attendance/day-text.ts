@@ -1,11 +1,11 @@
-import type { Day, DayPlace, DayRow, HalfResult, MonthDay, PlacedRow, Punch, PunchMark } from '@/hooks/use-attendance';
+import type { Day, DayLeave, DayPlace, DayRow, HalfResult, HandHalves, MonthDay, PlacedRow, Punch, PunchMark } from '@/hooks/use-attendance';
 import { formatLength } from '../data/dates';
 import type { HrIconName } from '../ui/icons';
 import { STATUS, type StatusName } from '../ui/status';
 import { timeOn } from './clock';
 
 /** What a day of the panel and a day of the month both have. */
-type DayFacts = Pick<Day, 'date' | 'state' | 'first' | 'second' | 'kind' | 'holiday' | 'checkIn' | 'checkOut' | 'closedAt' | 'lateMinutes' | 'workedMinutes'>;
+type DayFacts = Pick<Day, 'date' | 'state' | 'first' | 'second' | 'kind' | 'holiday' | 'checkIn' | 'checkOut' | 'closedAt' | 'lateMinutes' | 'workedMinutes' | 'leave'>;
 
 const HALF: Record<HalfResult, StatusName> = {
   PRESENT: 'present', ABSENT: 'absent', LEAVE: 'leave', UNPAID_LEAVE: 'unpaid-leave', OFF: 'day-off', HOLIDAY: 'holiday',
@@ -24,18 +24,36 @@ export const PUNCH_STATE: Record<Punch['state'], StatusName> = {
   COUNTED: 'counts', TO_CHECK: 'to-look-at', REFUSED: 'refused', ACCEPTED: 'accepted', REJECTED: 'rejected',
 };
 
+/** Still to come, or before attendance started: only leave says something about such a day. */
+export const isWithoutResult = ({ state }: Pick<DayFacts, 'state'>) => state === 'COMING' || state === 'NO_ATTENDANCE';
+const leaveStatus = (leave: DayLeave | null): StatusName | null => leave && (leave.paid ? 'leave' : 'unpaid-leave');
+
 /** One for the day, or one for each half when they differ. */
-export function resultOf({ state, first, second }: Pick<DayFacts, 'state' | 'first' | 'second'>): StatusName[] {
-  if (!first || !second) return [STATE[state]];
-  return first === second ? [HALF[first]] : [HALF[first], HALF[second]];
+export function resultOf({ state, first, second, leave }: Pick<DayFacts, 'state' | 'first' | 'second' | 'leave'>): StatusName[] {
+  const known: (StatusName | null)[] = isWithoutResult({ state }) && leave
+    ? [leaveStatus(leave.first), leaveStatus(leave.second)]
+    : [first && HALF[first], second && HALF[second]];
+  // With one half on leave, the other one can still be open.
+  const [morning, afternoon] = known.map((status) => status || STATE[state]);
+  return morning === afternoon ? [morning] : [morning, afternoon];
 }
 
 /** "Present", "Christmas", or "First half present, second half absent". */
-export function resultText(day: Pick<DayFacts, 'state' | 'first' | 'second' | 'kind' | 'holiday'>): string {
+export function resultText(day: Pick<DayFacts, 'state' | 'first' | 'second' | 'kind' | 'holiday' | 'leave'>): string {
   if (day.kind === 'NOT_WORKING') return 'Does not work here';
   const words = resultOf(day).map((status) => (status === 'holiday' && day.holiday) || STATUS[status].label);
   return words.length === 1 ? words[0] : `First half ${words[0].toLowerCase()}, second half ${words[1].toLowerCase()}`;
 }
+
+/** What HR set by hand. Of a day with half a day of leave only the other half: "First half present". */
+export function handText({ first, second }: HandHalves): string {
+  if (first && second) return resultText({ state: 'DONE', first, second, kind: 'SHIFT', holiday: null });
+  const [half, result] = first ? ['First', first] : ['Second', second];
+  return result ? `${half} half ${STATUS[HALF[result]].label.toLowerCase()}` : '';
+}
+
+/** "Casual leave, unpaid" */
+export const leaveName = ({ type, paid }: DayLeave) => `${type.name}${paid ? '' : ', unpaid'}`;
 
 /** "22 minutes", and "1 h 5 min" from an hour on. */
 export const lengthText = (minutes: number) => (minutes >= 60 ? formatLength(minutes) : `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`);
@@ -100,10 +118,10 @@ export function inGroup({ day, waiting, place }: Pick<PlacedRow, 'day' | 'waitin
 
 export type Reason =
   | 'NEW_CHECK_IN' | 'DAY_CHANGED' | 'TIMES_AFTER_RESULT' | 'CHECK' | 'REFUSED' | 'REFUSED_CORRECTED' | 'CLOSED' | 'TWO_TIMES' | 'TWO_ENDS' | 'END'
-  | 'NO_SHIFT' | 'TO_BE_MARKED' | 'HOLIDAY_TO_MARK' | 'HOLIDAY_WORKED' | 'NOT_COMPLETE' | 'ABSENT' | 'HALF_ABSENT' | 'ABSENT_HOLIDAY' | 'OUTSIDE_SHIFT' | 'MISSING_IN' | 'NOT_SURE';
+  | 'NO_SHIFT' | 'TO_BE_MARKED' | 'HOLIDAY_TO_MARK' | 'HOLIDAY_WORKED' | 'NOT_COMPLETE' | 'ABSENT' | 'HALF_ABSENT' | 'ABSENT_HOLIDAY' | 'OUTSIDE_SHIFT' | 'MISSING_IN' | 'CAME_ON_LEAVE' | 'NOT_SURE';
 export const REASON: Record<Reason, string> = {
   NEW_CHECK_IN: 'After HR corrected the day, something came from the phone or was accepted.',
-  DAY_CHANGED: 'The shift, day off or holiday is another one than when HR corrected the day.',
+  DAY_CHANGED: 'The shift, day off, holiday or leave is another one than when HR corrected the day.',
   TIMES_AFTER_RESULT: 'They worked, but the result that HR set before the times takes the pay. Keep the result, or undo it so that the times count.',
   CHECK: 'Accept or reject what is marked “To look at”.',
   REFUSED: 'A check-in or check-out was refused at the phone. It counts only if you accept it.',
@@ -122,6 +140,7 @@ export const REASON: Record<Reason, string> = {
   ABSENT_HOLIDAY: 'They did not come. This is a holiday, which is never cut from pay. Choose “Present”, or take the shift away in the roster.',
   OUTSIDE_SHIFT: 'They worked, but only outside the shift, so the day counts as absent. Change the result, or the shift in the roster.',
   MISSING_IN: 'There are two check-outs in a row, and the work before the second one does not count. Reject the wrong one, or change the result.',
+  CAME_ON_LEAVE: 'They worked on a day of leave. Take the leave back, or keep it.',
   NOT_SURE: 'The check-ins and check-outs do not fit together, and one of them was left out. Reject the wrong one, or enter the times.',
 };
 
@@ -137,10 +156,11 @@ export function reasonsOf(day: Day): Reason[] {
     !settled && punches.some((punch) => punch.state === 'TO_CHECK') && 'CHECK',
     ...refused,
     endOpen && endReason(day),
-    (state === 'NO_SHIFT' || (state === 'DONE' && !day.first)) && 'NO_SHIFT',
+    (state === 'NO_SHIFT' || (state === 'DONE' && !(day.first && day.second))) && 'NO_SHIFT',
     state === 'TO_BE_MARKED' && markReason(day),
     state === 'NOT_COMPLETE' && !endOpen && 'NOT_COMPLETE',
     !corrected?.result && absentReason(day),
+    day.cameOnLeave && !day.kept && 'CAME_ON_LEAVE',
   ];
   const found = reasons.filter((reason): reason is Reason => Boolean(reason));
   // A missed half waits beside whatever else is wrong with the check-ins, unless HR typed times.
@@ -157,6 +177,9 @@ export function reasonsOf(day: Day): Reason[] {
 /** A shift on a holiday, and nothing says whether they worked. */
 export const canKeepDay = (day: Day) =>
   day.kept !== undefined && day.state === 'TO_BE_MARKED' && day.holiday !== null && day.waitingForHr && !countedOf(day).length && !day.corrected?.times;
+
+/** They worked on leave, and HR can leave it so once it is settled when the work ended. */
+export const canKeepLeave = ({ cameOnLeave, kept, endOpen }: Day) => cameOnLeave === true && kept === null && !endOpen;
 
 function markReason(day: Day): Reason {
   if (canKeepDay(day)) return 'HOLIDAY_TO_MARK';

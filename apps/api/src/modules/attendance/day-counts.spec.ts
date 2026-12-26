@@ -14,7 +14,7 @@ describe('the month page', () => {
   it('shows a day without its check-ins', () => {
     expect(monthDay(day(GENERAL, [checkIn('24 09:10'), OUT]))).toEqual({
       date: '2026-12-24', state: 'DONE', first: 'PRESENT', second: 'PRESENT', kind: 'SHIFT', holiday: null, checkIn: at('24 09:10').toISOString(), checkOut: at('24 18:00').toISOString(), closedAt: null,
-      lateMinutes: 10, workedMinutes: 470, waiting: false, corrected: false,
+      lateMinutes: 10, workedMinutes: 470, leave: null, waiting: false, corrected: false,
     });
     expect(monthDay(day(GENERAL, [], { corrections: [byHand('PRESENT')] }))).toMatchObject({ corrected: true, waiting: false });
     // Refused at the door: only HR can see that somebody was there.
@@ -26,8 +26,8 @@ describe('the month page', () => {
       day(GENERAL, []), day(GENERAL, [checkIn('24 09:10'), OUT]), day(GENERAL, [checkIn('24 14:30'), OUT]), day('OFF', []),
       day(GENERAL, [], { corrections: [byHand('UNPAID_LEAVE')] }), day(GENERAL, [IN]), day(GENERAL, [], { now: '24 12:00' }),
     ];
-    expect(countDays(days.map(monthDay))).toEqual({ waiting: 3, late: 2, absent: 1.5 });
-    expect(countDays([])).toEqual({ waiting: 0, late: 0, absent: 0 });
+    expect(countDays(days.map(monthDay))).toEqual({ waiting: 3, late: 2, absent: 1.5, leave: 0, unpaidLeave: 1 });
+    expect(countDays([])).toEqual({ waiting: 0, late: 0, absent: 0, leave: 0, unpaidLeave: 0 });
   });
 });
 
