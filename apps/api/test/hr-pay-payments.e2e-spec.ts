@@ -278,7 +278,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     await pay(cash.id);
     expect(port.onMoneyMoved.mock.calls[0][1]).toMatchObject([{ id: lines[0].id, out: true, accountId: cash.id, day: parseDay('2027-02-04') }]);
     expect(await one(own, runId, 'Asha', 'PAID')).toMatchObject({ inBooks: true });
-    expect((await story(own, owner)).find(({ action }) => action === 'PAYMENT_PAID')!.changes).toContainEqual({ field: 'account', to: '1131 Cash' });
+    expect((await story(own, owner)).find(({ action }) => action === 'PAYMENT_PAID')!.changes).toContainEqual({ field: 'account', from: null, to: '1131 Cash' });
     await as(own, () => pays.undo(hr, lines[0].id, { as: 'CAME_BACK', date: '2027-02-04', reason: 'The bank said so' }));
     expect(port.onMoneyUndone.mock.calls[0][1]).toMatchObject({ id: lines[0].id, day: parseDay('2027-02-04') });
 
