@@ -45,6 +45,21 @@ export const notHereThen = (name: string, day: Date) => conflict('NOT_HERE_THEN'
 export const typeNotForThem = (typeId: string) => wrong('TYPE_NOT_POSSIBLE', 'This type is not for this person.', { field: 'typeId', typeId });
 export const openingTooLow = (typeId: string, least: number) => conflict('BELOW_ZERO', `At least ${inDays(least)}. Otherwise a balance falls below zero.`, { field: 'days', typeId, least });
 
+/** Of the end of a leave year. The page reads the code, people read the message. */
+export const WHY_NOT_CONFIRM = ['MONTH_OPEN', 'EARLIER_YEAR', 'ALREADY_CONFIRMED'] as const;
+export type WhyNotConfirm = (typeof WHY_NOT_CONFIRM)[number];
+export const whyNotConfirmText = (code: WhyNotConfirm, lastDay: Date): string => ({
+  MONTH_OPEN: `The days until ${inWords(lastDay)} can still change. Close that month first, or wait until it can no longer change.`,
+  EARLIER_YEAR: 'Leave years are confirmed in order. An earlier one still waits.',
+  ALREADY_CONFIRMED: 'This leave year is confirmed, and nothing has changed since.',
+})[code];
+export const cannotConfirm = (code: WhyNotConfirm, lastDay: Date) => conflict(code, whyNotConfirmText(code, lastDay));
+export const noSuchYear = () => new NotFoundException({ code: 'NOT_FOUND', message: 'This leave year is not over, or leave was not kept here then.' });
+export const yearHasChanged = () => conflict('CHANGED_MEANWHILE', 'Something has changed since you opened this page. Look at the numbers again.');
+type Whose = { employeeId: string; typeId: string };
+export const notAsMany = (whose: Whose, least: number, most: number) => conflict('NOT_POSSIBLE', least === most ? `Only ${inDays(most)} can come over here.` : `Choose from ${least} to ${inDays(most)}.`, { ...whose, field: 'carriedOver', least, most });
+export const notInTheYear = (whose: Whose) => conflict('NOT_IN_THE_YEAR', 'This person has no days of this type at the end of the year. Load the page again.', whose);
+
 /** Of leave that is recorded or changed. In a list of many people they are the answer in the line of one of them. */
 export const noSuchLeave = () => new NotFoundException({ code: 'NOT_FOUND', message: 'This leave was not found. Load the page again.' });
 export const noSuchPerson = () => new NotFoundException({ code: 'NOT_FOUND', message: 'This person was not found. Load the page again.' });

@@ -46,11 +46,23 @@ export function openDaysOf({ closeFrom, locked }: Closing, today: Date): OpenDay
   return { open, payFrom: month > open && closed.size ? month : open };
 }
 
-export async function loadOpenDays(db: Raw, companyId: string, today: Date): Promise<OpenDays> {
+async function loadClosing(db: Raw, companyId: string): Promise<Closing> {
   const [found] = await db.$queryRaw<Closing[]>`
     SELECT (SELECT value #>> '{}' FROM hr_company_rules WHERE company_id = ${companyId}::uuid AND key = 'CLOSE_FROM' ORDER BY valid_from DESC LIMIT 1) AS "closeFrom",
       (SELECT array_agg(to_char(month, 'YYYY-MM-DD')) FROM hr_month_locks WHERE company_id = ${companyId}::uuid AND employee_id IS NULL AND reopened_at IS NULL) AS locked`;
-  return openDaysOf({ closeFrom: found?.closeFrom ?? null, locked: found?.locked ?? null }, today);
+  return { closeFrom: found?.closeFrom ?? null, locked: found?.locked ?? null };
+}
+export const loadOpenDays = async (db: Raw, companyId: string, today: Date): Promise<OpenDays> => openDaysOf(await loadClosing(db, companyId), today);
+
+/** Whether the days of a month are done with: it is closed, or lies before the first month that is closed here. Where nobody closes months, once its days can no longer change. */
+export function isMonthDone({ closeFrom, locked }: Closing, month: Date, today: Date): boolean {
+  const day = formatDay(month);
+  return closeFrom ? day < closeFrom || (locked ?? []).includes(day) : nextMonth(month) <= firstOpenDay(today);
+}
+/** For several months at once. */
+export async function monthsDone(db: Raw, companyId: string, today: Date): Promise<(month: Date) => boolean> {
+  const closing = await loadClosing(db, companyId);
+  return (month) => isMonthDone(closing, month, today);
 }
 
 /** Without `to` there is no end. */

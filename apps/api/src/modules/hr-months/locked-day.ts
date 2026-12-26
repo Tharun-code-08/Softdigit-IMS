@@ -4,7 +4,7 @@ import type { ExtraView } from '../attendance/extra-days';
 import { newestOf } from '../attendance/extra-time';
 import type { LockedDay } from '../attendance/locked-days';
 import type { PayDay } from '../attendance/pay-day';
-import { sumOf, type Entry } from '../hr-leave/balance';
+import { isOfYearEnd, sumOf, type Entry } from '../hr-leave/balance';
 
 /** What is kept of a month when it is closed. No database here. */
 
@@ -54,7 +54,7 @@ export function sumsOf(days: readonly { day: Pick<Day, 'first' | 'second' | 'sta
 export function leaveLeftOf(entries: readonly Entry[], firstDay: Date, left: number): Pick<LeaveLeft, 'credited' | 'taken' | 'left'> {
   const ofMonth = entries.filter(({ day }) => day >= firstDay);
   const isTaken = ({ kind }: Entry) => kind === 'TAKEN' || kind === 'RETURNED';
-  const [taken, others] = [ofMonth.filter(isTaken), ofMonth.filter((entry) => !isTaken(entry))].map((some) => sumOf(some.map(({ days }) => days)));
+  const [taken, others] = [ofMonth.filter(isTaken), ofMonth.filter((entry) => !isTaken(entry) && !isOfYearEnd(entry))].map((some) => sumOf(some.map(({ days }) => days)));
   // Not -0.
   return { credited: others, taken: taken ? -taken : 0, left };
 }

@@ -60,6 +60,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/leave/balances/import` | Opening balances from an Excel file: template, check, save | the same |
 | `/hr/month-close?month=2027-01&kind=DAY&shop=none` | Month close: what still has to be settled in a month, or the sums of everybody once it is closed | `employee:write`, and the switch `hr-month-close`. In a company with an HR role only the Owner and HR |
 | `/hr/leave/permission?month=2027-01&shop=none` | Permission: how many everybody has used and has left in a month, and what they asked for. `open` is the one that is open | the same, and the switch `hr-permission` |
+| `/hr/leave/year-end?year=2026&type=` | The end of a leave year: what everybody had left, what comes over and what lapses, and the yes of HR | the same |
 | `/hr/leave/types` | Leave types and their rules from a day on. `?archived=yes` shows the archived ones too | the same |
 | `/hr/approvals?tab=decided&kind=CORRECTION&shop=none` | What waits, the longest first, with `tab=managers` what a manager has to answer (only with leave), and what was decided in the last 30 days. `leave` is the request for leave whose panel is open, `permission` that for permission. `kind` is `CORRECTION`, `CHECK_IN`, `CHECK_OUT`, `DAY`, `EXTRA_TIME`, `HOLIDAY_WORK`, `LEAVE`, `PERMISSION`, `AFTER_LOCK`, `NEW_PHONE` or `NOTICE` (only what waits), `for=owner` leaves what the Owner alone can decide, `open` a person and a day (`id:2026-12-23`) | `employee:write`, and the switch. In a company with an HR role only the Owner and HR |
 | `/hr/reports?from=2026-12-01&to=2026-12-25&shop=none&search=` | How many days everybody was present, absent, late or off, for at most 92 days. Without a period: this month up to today | the same |
@@ -212,7 +213,8 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   must not use `useLeaveStart`.
   `leave/leave-form.ts` says which fields a kind of leave has, and sends for the others what the kind fixes: change it
   together with the server's `modules/hr-leave/leave-rules.ts`. An opening balance goes back with the number the window
-  showed, so nobody writes over what somebody else has entered.
+  showed, so nobody writes over what somebody else has entered. The page of year end (`@/hooks/use-leave-years`) sends `checked`
+  back with the yes, so nobody confirms numbers that they did not see.
 - `import/` adds new people from Excel. The server reads and checks the file, and says every problem of every row. Nothing is
   kept between the check and the save, so the file is sent twice; the key that goes with it adds nobody twice.
   `import/use-file-import.ts` has these steps and `import/Problems.tsx` the table of problems, for the opening balances too.

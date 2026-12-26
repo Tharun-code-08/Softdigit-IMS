@@ -29,11 +29,13 @@ import { REQUEST_UPKEEP_QUEUE, RequestUpkeepProcessor, RequestUpkeepScheduler } 
 import { RequestUpkeepService } from './request-upkeep.service';
 import { TeamController } from './team.controller';
 import { TeamService } from './team.service';
+import { LeaveYearsController } from './leave-years.controller';
+import { LeaveYearsService } from './leave-years.service';
 
 /** Leave types with their rules by date, how many days of leave everybody has, the leave and the permission that is recorded or asked for, and who decides about a request of any kind. */
 @Module({
   imports: [HrOfficeModule, WorkflowEngineModule, AttendanceModule, BullModule.registerQueue({ name: LEAVE_CREDITS_QUEUE }, { name: REQUEST_UPKEEP_QUEUE })],
-  controllers: [HrLeaveController, LeaveTypesController, LeaveBalancesController, LeaveOpeningController, LeaveRequestsController, DecideRequestsController, MyLeaveController, TeamController, PermissionsController, MyPermissionController],
-  providers: [LeaveTypesService, LeaveBalancesService, LeaveOpeningService, LeaveRequestsService, LeaveListsService, LeaveDecisionsService, DecideRequestsService, MyLeaveService, TeamService, PermissionsService, PermissionDecisionsService, MyPermissionService, LeaveCreditsService, LeaveCreditsScheduler, LeaveCreditsProcessor, RequestUpkeepService, RequestUpkeepScheduler, RequestUpkeepProcessor],
+  controllers: [HrLeaveController, LeaveTypesController, LeaveBalancesController, LeaveOpeningController, LeaveYearsController, LeaveRequestsController, DecideRequestsController, MyLeaveController, TeamController, PermissionsController, MyPermissionController],
+  providers: [LeaveTypesService, LeaveBalancesService, LeaveOpeningService, LeaveYearsService, LeaveRequestsService, LeaveListsService, LeaveDecisionsService, DecideRequestsService, MyLeaveService, TeamService, PermissionsService, PermissionDecisionsService, MyPermissionService, LeaveCreditsService, LeaveCreditsScheduler, LeaveCreditsProcessor, RequestUpkeepService, RequestUpkeepScheduler, RequestUpkeepProcessor],
 })
 export class HrLeaveModule {}
