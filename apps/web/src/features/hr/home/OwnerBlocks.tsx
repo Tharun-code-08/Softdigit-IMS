@@ -17,7 +17,7 @@ export function OwnerBlocks({ owner, forOwner }: { owner: OwnerHome; /** How man
     <>
       <Card aria-label="Needs you">
         <CardTitle>Needs you</CardTitle>
-        {needsYou.length === 0 && !leaverLogins && forOwner === 0 && <Calm>Nothing waits for you.</Calm>}
+        {needsYou.length === 0 && !leaverLogins && forOwner === 0 && <Calm>Nothing waits for you alone.</Calm>}
         <ul>
           {needsYou.map(({ month, since }) => (
             <LinkRow key={month} to={runOf(month)} title={`Payroll of ${formatMonth(month)}`} text={since ? `Waits for your yes since ${stampText(since)}` : 'Waits for your yes'} status="run-review" />

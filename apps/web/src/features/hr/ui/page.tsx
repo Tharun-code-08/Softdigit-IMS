@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useDocumentTitleOverride } from '@/hooks/use-document-title-override';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
@@ -34,15 +34,22 @@ export function PageHeader({ crumbs, title, subtitle, badge, actions }: PageHead
 }
 
 export function TabLinks({ label, tabs }: { label: string; tabs: { label: string; to: string }[] }) {
+  const nav = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  // On a small screen the page that is open can stand outside the row.
+  useEffect(() => {
+    const open = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (nav.current && open) nav.current.scrollLeft = open.offsetLeft - nav.current.offsetLeft - (nav.current.clientWidth - open.offsetWidth) / 2;
+  }, [pathname]);
   return (
-    <nav aria-label={label} className="flex overflow-x-auto">
+    <nav ref={nav} aria-label={label} className="flex overflow-x-auto">
       {tabs.map((tab) => (
         <NavLink
           key={tab.to}
           to={tab.to}
           end
           className={({ isActive }) => cn(
-            'hr-sub flex h-11 w-[190px] shrink-0 items-center justify-center whitespace-nowrap border-b',
+            'hr-sub flex h-11 min-w-fit max-w-[190px] flex-1 items-center px-4 justify-center whitespace-nowrap border-b',
             isActive ? 'border-b-2 border-hr-accent font-semibold text-hr-ink' : 'border-hr-line text-hr-muted hover:text-hr-ink',
           )}
         >
