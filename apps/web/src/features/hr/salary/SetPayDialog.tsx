@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
 import type { EmployeePay } from '@/hooks/use-employee-pay';
+import { isWaiting } from '@/hooks/use-pay-changes';
 import { useAddStructureLine, useSalaryComponents, type SalaryComponent, type StructureLine } from '@/hooks/use-payroll';
 import { formatDate, formatMonth } from '../data/dates';
 import { FIRST_PAYROLL_YEAR, unfinishedInputs, yearProblem } from '../employees/typed-inputs';
 import { dayBefore, suggestedFrom } from '../payroll/payroll-format';
 import { SetupWindow, useSetupForm } from '../payroll/setup/setup-window';
+import { SENT, WaitsNote } from '../payroll/waits-note';
 import { LoadProblem } from '../ui/basics';
 import { SelectField, TextArea, TextField } from '../ui/fields';
 
@@ -19,7 +21,7 @@ function endOf({ effectiveTo }: StructureLine, part: SalaryComponent, firstMonth
 type SetPayDialogProps = { employeeId: string; name: string; pay: EmployeePay; joiningDate: string | null; runMonth: string | null; onClose: () => void };
 
 /** Sets what one part is from a day on. The part and the day decide whether that is an amount or a percentage, as the server does. */
-export function SetPayDialog({ employeeId, name, pay: { lines, payType, firstMonth }, joiningDate, runMonth, onClose }: SetPayDialogProps) {
+export function SetPayDialog({ employeeId, name, pay: { lines, payType, firstMonth, waits }, joiningDate, runMonth, onClose }: SetPayDialogProps) {
   const form = useSetupForm(useAddStructureLine(employeeId), onClose);
   const parts = useSalaryComponents();
   const [componentId, setComponentId] = useState('');
@@ -54,7 +56,7 @@ export function SetPayDialog({ employeeId, name, pay: { lines, payType, firstMon
     return form.submit(
       { componentId, unit: isPercent ? 'PERCENT' : 'AMOUNT', amount: Number(amount), effectiveFrom, reason: reason.trim() },
       {
-        done: (saved) => `${part!.name} set from ${formatDate(effectiveFrom)}${endOf(saved, part!, firstMonth)}`,
+        done: (saved) => (isWaiting(saved) ? SENT : `${part!.name} set from ${formatDate(effectiveFrom)}${endOf(saved, part!, firstMonth)}`),
         fields: Object.keys(found),
         wrong: Object.fromEntries(Object.entries(found).filter(([, problem]) => problem)),
       },
@@ -63,6 +65,7 @@ export function SetPayDialog({ employeeId, name, pay: { lines, payType, firstMon
   const { fields } = form.problem;
   return (
     <SetupWindow title="Set pay" subtitle={name} form={form} onClose={onClose} onSubmit={() => void submit()}>
+      {waits && <WaitsNote what="amount" />}
       <SelectField
         label="Part"
         placeholder="Choose a part"

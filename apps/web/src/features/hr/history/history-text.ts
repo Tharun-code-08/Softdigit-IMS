@@ -22,6 +22,8 @@ const ACTIONS: Record<string, string> = {
   NUMBER_SHOWN: 'Full number shown',
   BANK_ACCOUNT_SET: 'Bank account entered',
   BANK_ACCOUNT_TAKEN_BACK: 'Coming bank account taken back',
+  BANK_CHANGE_ASKED: 'Bank account waits for the Owner',
+  BANK_CHANGE_REFUSED: 'Bank account refused by the Owner',
   STAFF_EXPORTED: 'Joiners and leavers exported',
   DOCUMENT_ADDED: 'Document added',
   DOCUMENT_OPENED: 'Document opened',
@@ -43,6 +45,9 @@ const ACTIONS: Record<string, string> = {
   PAY_SET: 'Pay line set',
   PAY_ENDED: 'Pay line ended',
   PAY_TAKEN_OUT: 'Pay line taken out',
+  PAY_CHANGE_ASKED: 'Pay change waits for the Owner',
+  PAY_CHANGE_REFUSED: 'Pay change refused by the Owner',
+  PAY_OPENING_SET: 'Opening totals entered',
   PAY_HIDDEN: 'Pay hidden: only the Owner sees it',
   PAY_SHOWN: 'Pay shown again',
   COMPONENT_CHANGED: 'Salary component changed',
@@ -141,7 +146,10 @@ const FIELDS: Record<string, string> = {
   place: 'Place', state: 'State', amounts: 'Amounts', checkedAgainst: 'Checked against', documentDate: 'Date of that document',
   firstMonth: 'First month', type: 'Type', wageGroup: 'Counts for PF and ESI', calc: 'Typed as', percent: 'Percentage', percentOf: 'Percentage of',
   month: 'From which month', pfCover: 'PF', esiCover: 'ESI', employeeOn: 'The employee pays on', employerOn: 'The company pays on', until: 'Until',
-  disabilityFrom: 'Disability from', notPaidFrom: 'Not paid through payroll from', notPaidReason: 'Why not paid through payroll',
+  disabilityFrom: 'Disability from', notPaidFrom: 'Not paid through payroll from', notPaidReason: 'Why not paid through payroll', ptFreeReason: 'Why free from professional tax',
+  confirmedBy: 'The Owner who said yes',
+  pay: 'Salary since April', payWithoutBonus: 'Salary without bonus', incomeTax: 'Income tax taken', lastYearPay: 'Salary of the tax year before',
+  ptFirstHalf: 'Professional tax, April to September', ptSecondHalf: 'Professional tax, October to March',
 };
 
 const HALVES = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', UNPAID_LEAVE: 'Unpaid leave', OFF: 'Day off', HOLIDAY: 'Holiday' };
@@ -172,8 +180,8 @@ const VALUES: Record<string, Record<string, string>> = {
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
-  setting: Object.fromEntries(Object.entries(SETTINGS).map(([key, { title }]) => [key, title])),
-  value: { ...titles([...NEW_PHONE_CHOICES, ...FORGOTTEN_CHOICES]), TYPED: DAYS_FROM_TYPED },
+  setting: { ...Object.fromEntries(Object.entries(SETTINGS).map(([key, { title }]) => [key, title])), PAYROLL_APPROVAL: 'Changes of pay and accounts' },
+  value: { ...titles([...NEW_PHONE_CHOICES, ...FORGOTTEN_CHOICES]), TYPED: DAYS_FROM_TYPED, OWNER: 'They count at once, and the Owner is told', OWNER_ALL: 'They wait until the Owner says yes' },
   way: { PHONE: WAYS.PHONE.title, HR_MARKS: WAYS.HR_MARKS.title, NOT_NEEDED: WAYS.NOT_NEEDED.title },
   // The home shop is always allowed and never named.
   shops: { none: 'No other shop' },

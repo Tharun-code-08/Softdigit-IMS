@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { getApiErrorCode } from '@/lib/api-error';
 import { isOff } from './use-employee-job';
+import type { PayChange } from './use-pay-changes';
 import { usePaySetup } from './use-pay-setup';
 
 /** Where the salary of a person can go, each from a day on. Days are YYYY-MM-DD, in the company's time zone. */
@@ -36,6 +37,10 @@ export type BankAccounts = {
   yes: 'NOT_NEEDED' | 'GIVEN' | 'MISSING';
   /** Newest first. */
   lines: AccountLine[];
+  /** Whether a change by this person waits for the Owner. An older server leaves out both. */
+  waits?: boolean;
+  /** What waits, and what the Owner refused in the last 30 days, newest first. */
+  changes?: PayChange[];
 };
 
 /** Under "payroll", so the lock of the HR pages takes it away too. */
@@ -79,7 +84,7 @@ function useAccountMutation<Input>(send: (input: Input) => Promise<{ data: unkno
 /** BANK with holder, account and ifsc, or UPI with upi; the server refuses the fields of the other way. Null in all of them: none from that day. */
 export type NewAccount = { way: AccountWay; from: string; version: number } & Partial<Record<'holder' | 'account' | 'ifsc' | 'upi', string | null>>;
 
-/** The version of the answer stays the same when nothing was different. */
+/** The version of the answer stays the same when nothing was different, and when the change waits. */
 export const useEnterAccount = (employeeId: string) => useAccountMutation((account: NewAccount) => api.post(`/payroll/employees/${employeeId}/bank-accounts`, account));
 
 export const useTakeBackAccount = (employeeId: string) =>

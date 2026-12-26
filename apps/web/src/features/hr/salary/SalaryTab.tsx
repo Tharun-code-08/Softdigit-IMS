@@ -58,7 +58,7 @@ export function SalaryTab({ employee: { id: employeeId, name, joiningDate }, isO
             {open === 'esi' && <EsiDialog {...ofCover} />}
             {open === 'facts' && <FactsDialog {...ofCover} />}
             {open !== null && typeof open === 'object' && (
-              <EndPayLineDialog line={open.ending} amount={open.ending.unit === 'PERCENT' ? percentText(open.ending.amount, open.ending.percentOf) : rupees(open.ending.amount)} employeeName={name} asksReason onClose={shared.onClose} />
+              <EndPayLineDialog line={open.ending} amount={open.ending.unit === 'PERCENT' ? percentText(open.ending.amount, open.ending.percentOf) : rupees(open.ending.amount)} employeeName={name} asksReason waits={pay.waits} onClose={shared.onClose} />
             )}
           </div>
         );

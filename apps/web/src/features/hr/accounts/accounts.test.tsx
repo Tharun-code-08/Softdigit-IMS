@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -76,7 +76,7 @@ beforeEach(() => {
   signIn('OWNER');
   record = { ...plain, ...bank };
   access = { applies: false, can: { changePeople: true } };
-  accounts = { version: 7, canChange: true, yes: 'NOT_NEEDED', lines: [line()] };
+  accounts = { version: 7, canChange: true, yes: 'NOT_NEEDED', lines: [line()], waits: false, changes: [] };
   answers = {
     '/auth/hr-access': () => ({ state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, ...access }),
     '/employees/e1': () => record,
@@ -384,6 +384,22 @@ describe('entering an account', () => {
     press(dialog, 'Save');
     await isClosed();
     expect(toast.success).toHaveBeenCalledWith('Nothing was changed. The same is saved for 25 Dec 2026 already.', expect.anything());
+  });
+
+  it('says that it was sent when it waits for the Owner, and that nothing was changed when nothing waits', async () => {
+    const waiting = { id: 'c1', kind: 'BANK' as const, employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1' }, part: null, now: 'Asha Rao, •••• 2222, HDFC0000123', next: 'Asha Rao, •••• 6789, HDFC0000123', day: '2026-12-25', reason: null, by: 'Meena Iyer', at: '2026-12-25T06:00:00.000Z', refused: null };
+    const refused = { ...waiting, id: 'c2', refused: { by: 'Suganya', at: '2026-12-25T06:00:00.000Z', reason: 'No' } };
+    accounts = { ...accounts, waits: true };
+    for (const [changes, message] of [[[waiting], 'Sent to the Owner'], [[refused, { ...waiting, kind: 'UPI' as const }], 'Nothing was changed. The same is saved for 25 Dec 2026 already.']] as const) {
+      api.post.mockImplementation(async () => ok({ ...accounts, changes }));
+      const dialog = await enter();
+      expect(dialog.getByText('The Owner has to say yes. Until then the old account counts.')).toBeInTheDocument();
+      fill(dialog);
+      press(dialog, 'Save');
+      await isClosed();
+      expect(toast.success).toHaveBeenLastCalledWith(message, expect.anything());
+      cleanup();
+    }
   });
 
   it('shows a refusal at its field, and keeps what was typed', async () => {

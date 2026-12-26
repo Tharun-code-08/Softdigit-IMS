@@ -91,7 +91,7 @@ beforeEach(() => {
     wholeMonth: { day: '2026-12-25', pay: '22000.00', wages: '14000.00', hours: null }, withoutKind: [],
     pf: { covers: [], open: { month: '2027-01', cover: 'PF_AND_PENSION', until: null, why: '₹14,000 a month counts, at most ₹25,000.', asksBefore: false } },
     esi: { covers: [esiDecision()], open: null }, tellsEsi: true,
-    facts: { disabilityFrom: null, notPaidFrom: null, notPaidReason: null },
+    facts: { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, ptFreeReason: null }, waits: false, changes: [],
   };
   answers = {
     '/auth/hr-access': () => ({ state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, ...access }),
@@ -425,6 +425,44 @@ describe('the pay', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/structure/l-rent/end', { lastDay: '2027-03-31', reason: 'Moved' }));
     expect(api.delete).not.toHaveBeenCalled();
     await isClosed();
+  });
+
+  describe('while the changes of this person wait for the Owner', () => {
+    const NOTE = 'The Owner has to say yes. Until then the old amount counts.';
+    beforeEach(() => { pay.waits = true; api.post.mockResolvedValue(ok({ waits: true })); });
+
+    it('the window says so before, and after saving that it was sent', async () => {
+      open();
+      press(await card('Pay'), 'Set pay');
+      const dialog = await window_();
+      expect(dialog.getByText(NOTE)).toBeInTheDocument();
+      await choosePart(dialog.getByLabelText('Part'), /Basic pay/);
+      type(dialog, 'Amount per month', '21000');
+      type(dialog, 'Reason', 'Raise');
+      press(dialog, 'Save');
+      await isClosed();
+      expect(toast.success).toHaveBeenCalledWith('Sent to the Owner', expect.anything());
+    });
+
+    it('a last day is sent too, and is no failure', async () => {
+      open();
+      press(await card('Pay'), 'End House rent from 1 Jan 2027');
+      const dialog = await window_();
+      expect(dialog.getByText(NOTE)).toBeInTheDocument();
+      type(dialog, 'Last day it is paid', '2027-03-31');
+      type(dialog, 'Reason', 'Moved');
+      press(dialog, 'End');
+      await isClosed();
+      expect(toast.success).toHaveBeenCalledWith('Sent to the Owner', expect.anything());
+    });
+
+    it('nobody is told that it waits where it counts at once', async () => {
+      pay.waits = false;
+      open();
+      press(await card('Pay'), 'Set pay');
+      await window_();
+      expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    });
   });
 
   it('that has ended has no button any more', async () => {
