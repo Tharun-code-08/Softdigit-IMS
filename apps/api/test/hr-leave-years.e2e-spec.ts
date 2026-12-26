@@ -74,7 +74,6 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
   }
   const casual = async (of: Company) => (await as(of, () => types.list(of.owner))).find(({ kind }) => kind === 'CASUAL')!.id;
   const lock = (of: Company, month = '2026-12', key = randomUUID()) => as(of, () => months.lock(of.owner, month, { key }));
-  const at = (instant: string) => jest.setSystemTime(new Date(`${instant}:00+05:30`));
   const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: HttpException) => {
     if (!error.getStatus) throw error;
     const { code, details } = error.getResponse() as { code?: string; details?: { field?: string } };
