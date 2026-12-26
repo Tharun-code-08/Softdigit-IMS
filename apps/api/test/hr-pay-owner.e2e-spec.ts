@@ -924,7 +924,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       const { own, january, february } = await withRest(true);
       expect(await read(own, february!)).toMatchObject({ netTotal: '36000.00' });
       expect(await refusedWith(sendBack(own, january))).toEqual({
-        status: 409, code: 'LATER_RUN_USES_IT', details: { run: { id: february, month: FEBRUARY, ownerOnly: true } },
+        status: 409, code: 'LATER_RUN_USES_IT', details: { run: { id: february, month: FEBRUARY, ownerOnly: true, type: 'MONTHLY' } },
         message: 'Your own run for February 2027 already stands on this one: it takes what was left over here, or PF that was missed. Send that run back first.',
       });
       await sendBack(own, february!);
