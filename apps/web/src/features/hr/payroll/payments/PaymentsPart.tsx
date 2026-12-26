@@ -130,7 +130,7 @@ function Lists({ run, onNotice, data }: PartProps & { data: RunPayments }) {
       )}
       {files.length > 0 && <Files files={files} />}
       {open?.window === 'record' && <RecordDialog runId={run.id} payments={open.payments} files={open.files} onClose={close} onOld={startAgain} />}
-      {open?.window === 'file' && <FileDialog run={run} payments={open.payments} files={open.files} onMade={() => setTicked(new Set())} onClose={close} onOld={startAgain} />}
+      {open?.window === 'file' && <FileDialog run={run} payments={open.payments} files={open.files} filesNow={files} onMade={() => setTicked(new Set())} onClose={close} onOld={startAgain} />}
       {open && 'payment' in open && <ChangePaymentDialog payment={open.payment} step={open.window} files={open.files} onClose={close} onOld={startAgain} />}
     </>
   );
