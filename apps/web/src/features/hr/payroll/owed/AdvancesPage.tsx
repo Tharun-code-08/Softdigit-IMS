@@ -56,6 +56,8 @@ function List() {
   const shown = opened ?? (kept?.id === openId ? kept : undefined);
   const source = isMissing ? all : query;
   const isLooked = !!query.data && (!isMissing || !!all.data);
+  // Both lists are there and lack it, such as after the run that found it was sent back.
+  const isGone = !opened && isLooked && !query.isFetching && !all.isFetching && !source.isRefetchError;
   return (
     <section tabIndex={-1} aria-label="Advances" className="flex flex-col gap-5 outline-none">
       <FilterChips label="Which are shown" value={show} onChange={(next) => setShow(next === 'all' ? next : null)} options={[{ value: 'open', label: 'Open' }, { value: 'all', label: 'All' }]} />
@@ -70,7 +72,7 @@ function List() {
           return <EmptyState icon="check-circle" title={isOwner ? 'Nobody owes anything.' : 'Nothing to show here.'} body="Advances stand here once they are given, and what a run could not take whole." />;
         }}
       </Loaded>
-      {shown && <OwedDrawer key={shown.id} owed={shown} oldBecause={source.isRefetchError || (isMissing && all.isError) ? source.error : null} onReload={() => void source.refetch()} onClose={() => setOpen(null)} />}
+      {shown && <OwedDrawer key={shown.id} owed={shown} isGone={isGone} oldBecause={source.isRefetchError || (isMissing && all.isError) ? source.error : null} onReload={() => void source.refetch()} onClose={() => setOpen(null)} />}
     </section>
   );
 }

@@ -52,6 +52,8 @@ export type InputPerson = {
   changedAfter?: boolean;
   /** The last working day of somebody who has left. Null: they work here. */
   lastDay?: string | null;
+  /** Whether a month of somebody who has left still goes into a monthly run. Only sent with a last day. */
+  inMonthlyRun?: boolean;
   /** Too much was paid, and no run takes it back. Only the Owner is told, and only for a month of their own run. */
   collectOutside?: string | null;
 };

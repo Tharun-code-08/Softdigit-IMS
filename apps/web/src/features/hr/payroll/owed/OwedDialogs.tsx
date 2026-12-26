@@ -5,6 +5,7 @@ import { formatMonth } from '../../data/dates';
 import { Banner, Button, Note } from '../../ui/basics';
 import { Checkbox, ChoiceCards, TextArea, TextField } from '../../ui/fields';
 import { AN_AMOUNT, WRONG_AMOUNT } from '../month/input-text';
+import { isUnanswered } from '../month/unanswered';
 import { companyToday, rupees } from '../payroll-format';
 import { SetupWindow, useSetupForm } from '../setup/setup-window';
 import { HOW_CHOICES, isOpen, moveText, owedName, paise } from './owed-text';
@@ -64,22 +65,27 @@ export function PayBackDialog({ owed, onClose }: DialogProps) {
   const [paidOn, setPaidOn] = useState(() => companyToday());
   const [how, setHow] = useState<PaidBackHow>('CASH');
   const [reference, setReference] = useState('');
+  /** What was sent and got no answer. It can be stored already, and then less is left than before. */
+  const [lost, setLost] = useState<string | null>(null);
   const amount = typed.trim();
   const needsReference = how !== 'CASH';
 
-  function submit() {
+  async function submit() {
     const payment = { amount, paidOn, how, reference: needsReference ? reference.trim() : null };
     // The same content again goes with the same key, so that a lost answer counts no money twice.
     sent.current = requestKeyFor(sent.current, payment);
-    return form.submit({ ...payment, key: sent.current.key }, {
+    const { key, payload } = sent.current;
+    const isTooMuch = lost !== payload && paise(amount) > paise(owed.left);
+    const error = await form.submit({ ...payment, key }, {
       done: `${rupees(amount)} recorded as paid back`,
       fields: ['amount', 'paidOn', 'how', ...(needsReference ? ['reference'] : [])],
       wrong: {
-        ...(!AN_AMOUNT.test(amount) ? { amount: WRONG_AMOUNT } : paise(amount) > paise(owed.left) && { amount: `At most ${rupees(owed.left)} is left.` }),
+        ...(!AN_AMOUNT.test(amount) ? { amount: WRONG_AMOUNT } : isTooMuch && { amount: `At most ${rupees(owed.left)} is left.` }),
         ...(!paidOn && { paidOn: 'Choose the day.' }),
         ...(needsReference && !reference.trim() && { reference: 'Type the number of the transfer or the cheque.' }),
       },
     });
+    if (error) setLost(isUnanswered(error) ? payload : null);
   }
   const { fields } = form.problem;
   return (
@@ -102,17 +108,21 @@ export function CloseDialog({ owed, as, onClose }: DialogProps & { as: 'GIVEN_UP
   const isMistake = as === 'MISTAKE';
   /** What this person has read and agreed to give up. */
   const [left, setLeft] = useState(owed.left);
-  const isOther = !isMistake && paise(owed.left) !== paise(left);
+  /** As in the window above. The closing itself leaves nothing open, and nobody else has changed anything then. */
+  const [lost, setLost] = useState<string | null>(null);
+  const closing = { as, reason: reason.trim(), ...(!isMistake && { left }) };
+  const isOther = !isMistake && !form.busy && lost !== JSON.stringify(closing) && paise(owed.left) !== paise(left);
 
-  function submit() {
-    const closing = { as, reason: reason.trim(), ...(!isMistake && { left }) };
+  async function submit() {
     sent.current = requestKeyFor(sent.current, closing);
-    return form.submit({ ...closing, key: sent.current.key }, { done: isMistake ? 'Closed as entered by mistake' : 'The rest is given up', fields: ['reason'], wrong: { ...(!closing.reason && { reason: 'Write why.' }) } });
+    const { key, payload } = sent.current;
+    const error = await form.submit({ ...closing, key }, { done: isMistake ? 'Closed as entered by mistake' : 'The rest is given up', fields: ['reason'], wrong: { ...(!closing.reason && { reason: 'Write why.' }) } });
+    if (error) setLost(isUnanswered(error) ? payload : null);
   }
   return (
     <SetupWindow title={isMistake ? 'Entered by mistake?' : 'Give up the rest?'} subtitle={about(owed)} form={isMistake ? form : { ...form, isOld: false }} isReady={!isOther} save={isMistake ? 'Close it' : 'Give it up'} saving="Closing" danger onClose={onClose} onSubmit={() => void submit()}>
       <p className="hr-body">{isMistake ? 'Only when the money was never given. Nothing is taken for it then.' : `${rupees(left)} will not be asked for any more.`}</p>
-      {isOther && <Banner tone="warning" title={`Now ${rupees(owed.left)} is open.`} message="Something was taken or paid back meanwhile." action={isOpen(owed) && <Button look="secondary" size="small" onClick={() => setLeft(owed.left)}>Give up {rupees(owed.left)}</Button>} />}
+      {isOther && <Banner tone="warning" title={`Now ${rupees(owed.left)} is open.`} message={lost ? 'Your last try got no answer, and may have been stored.' : 'Something was taken or paid back meanwhile.'} action={isOpen(owed) && <Button look="secondary" size="small" onClick={() => setLeft(owed.left)}>Give up {rupees(owed.left)}</Button>} />}
       <TextArea label="Reason" helper={READ_BY} maxLength={500} value={reason} onChange={setReason} error={form.problem.fields.reason} />
     </SetupWindow>
   );

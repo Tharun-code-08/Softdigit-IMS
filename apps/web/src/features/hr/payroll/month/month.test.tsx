@@ -618,15 +618,27 @@ describe('how far the month of a person is', () => {
   });
 
   it('of somebody who has left names the leaver run', async () => {
-    people[0] = { ...people[0], state: 'APPROVED', lastDay: '2027-01-15' };
+    people[0] = { ...people[0], state: 'APPROVED', lastDay: '2027-01-15', inMonthlyRun: false };
     await open();
     expect(screen.getByText(/The next leaver run settles the difference\.$/)).toBeInTheDocument();
     expect(screen.queryByText(/later monthly run/)).not.toBeInTheDocument();
   });
 
-  it('the Owner reads what no run takes back', async () => {
-    people[0] = { ...people[0], state: 'APPROVED', collectOutside: '600.00' };
+  it('names no leaver run while a month of somebody who has left goes into a monthly run', async () => {
+    people[0] = { ...people[0], state: 'NOT_PAID', lastDay: '2027-01-15', inMonthlyRun: true };
     await open();
+    expect(screen.getByText('It is still open. A later run pays it.')).toBeInTheDocument();
+    cleanup();
+    people[0].state = 'APPROVED';
+    await open();
+    expect(screen.getByText(/A later monthly run of this person takes the difference/)).toBeInTheDocument();
+    expect(screen.queryByText(/leaver run/)).not.toBeInTheDocument();
+  });
+
+  it('the Owner reads what no run takes back, and nothing that contradicts it', async () => {
+    people[0] = { ...people[0], state: 'APPROVED', collectOutside: '600.00', lastDay: '2027-01-15', inMonthlyRun: false };
+    await open();
+    expect(screen.queryByText(/leaver run|later/)).not.toBeInTheDocument();
     expect(screen.getByText('₹600 too much was paid.')).toBeInTheDocument();
     expect(screen.getByText('No run takes it back: collect it outside payroll.')).toBeInTheDocument();
   });

@@ -232,6 +232,10 @@ describe('giving an advance', () => {
     type(dialog, 'Given on', '2027-01-20');
     expect(await dialog.findByText('At most ₹35,000, and ₹6,000 a month.')).toBeInTheDocument();
     expect(asked()).toEqual({ employeeId: 'e1', givenOn: '2027-01-20' });
+    // While the year is typed.
+    type(dialog, 'Given on', '0002-12-03');
+    expect(asked()).toEqual({ employeeId: 'e1', givenOn: '2027-01-20' });
+    expect(dialog.getByText('At most ₹35,000, and ₹6,000 a month.')).toBeInTheDocument();
     expect(dialog.getByLabelText('First cut with the pay of')).toHaveTextContent('February 2027');
     limits = () => ({ fullMonth: '18000.00', open: '0.00', most: '34000.00', mostCut: '6000.00', cuts: 12, firstCuts: ['2026-12', '2027-01'] });
     type(dialog, 'Given on', '2026-12-03');
@@ -265,8 +269,16 @@ describe('one debt', () => {
     expect(drawer.queryByText(/Owner/)).not.toBeInTheDocument();
   });
 
+  it.each([[true], [undefined]])('of somebody who has left names no leaver run while a monthly run can hold them: %s', async (inMonthlyRun) => {
+    owed = [advance({ lastDay: '2027-01-15', inMonthlyRun })];
+    open('/hr/advances?open=a1');
+    const drawer = await window_('Asha Rao');
+    expect(drawer.getByText(/^A run takes only/)).toBeInTheDocument();
+    expect(drawer.queryByText(/leaver run/)).not.toBeInTheDocument();
+  });
+
   it('of somebody who has left names the run that can still take it', async () => {
-    owed = [advance({ lastDay: '2027-01-15' })];
+    owed = [advance({ lastDay: '2027-01-15', inMonthlyRun: false })];
     open('/hr/advances?open=a1');
     const drawer = await window_('Asha Rao');
     expect(drawer.getByText('Asha Rao left on 15 January 2027.')).toBeInTheDocument();
@@ -358,6 +370,59 @@ describe('one debt', () => {
     const [first, second] = api.post.mock.calls.map(([, body]) => body);
     expect([first.left, second.left]).toEqual(['3500.00', '5500.00']);
     expect(second.key).not.toBe(first.key);
+  });
+
+  it('one that is gone from both lists says so, and offers nothing', async () => {
+    open('/hr/advances?open=a1');
+    press(await window_('Asha Rao'), 'Take back: Paid back, in cash');
+    const dialog = await window_('Take it back?');
+    type(dialog, 'Reason', 'Typed twice');
+    api.post.mockImplementationOnce(async () => { owed = [overpaid]; throw refusal(404, 'NOT_FOUND', 'Not found.'); });
+    press(dialog, 'Take back');
+    expect(await dialog.findByText('Not found.')).toBeInTheDocument();
+    press(dialog, 'Cancel');
+    const drawer = await window_('Asha Rao');
+    expect(await drawer.findByText('This is not there any more.')).toBeInTheDocument();
+    expect(drawer.queryByRole('button', { name: /^(Change|Take back)/ })).not.toBeInTheDocument();
+  });
+
+  it('a payment whose answer got lost can be sent again with its key, although it is stored', async () => {
+    await pick('Paid back outside payroll');
+    const dialog = await window_('Paid back outside payroll');
+    type(dialog, 'Amount', '2000');
+    api.post.mockImplementationOnce(async () => { owed = [advance({ left: '1500.00' })]; throw new Error('Network Error'); });
+    press(dialog, 'Save');
+    expect(await dialog.findByText('₹1,500 is still open.')).toBeInTheDocument();
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled());
+    press(dialog, 'Save');
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    const [lost, again] = api.post.mock.calls.map(([, body]) => body);
+    expect(again).toEqual(lost);
+  });
+
+  it('too much is stopped each time, also when the same is pressed twice', async () => {
+    await pick('Paid back outside payroll');
+    const dialog = await window_('Paid back outside payroll');
+    type(dialog, 'Amount', '4000');
+    press(dialog, 'Save');
+    press(dialog, 'Save');
+    expect(dialog.getByLabelText('Amount')).toHaveAccessibleDescription('At most ₹3,500 is left.');
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('a closing whose answer got lost can be sent again, and blames nobody', async () => {
+    await pick('Give up the rest');
+    const dialog = await window_('Give up the rest?');
+    type(dialog, 'Reason', 'Has left');
+    api.post.mockImplementationOnce(async () => { closed = [advance({ left: '0.00' })]; owed = [overpaid]; throw new Error('Network Error'); });
+    press(dialog, 'Give it up');
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Give it up' })).toBeEnabled());
+    expect(dialog.queryByText(/taken or paid back meanwhile/)).not.toBeInTheDocument();
+    press(dialog, 'Give it up');
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    const [lost, again] = api.post.mock.calls.map(([, body]) => body);
+    expect(again).toEqual(lost);
   });
 
   it('paying back goes by what is left now', async () => {
