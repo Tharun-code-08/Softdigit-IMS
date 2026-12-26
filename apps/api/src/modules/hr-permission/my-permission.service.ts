@@ -205,7 +205,7 @@ export class MyPermissionService {
       const minutes = found ? lengthOf(found.span, found.shift) : 0;
       const { unpaidMinutes, monthUsed } = paidOf(minutes, used, limits);
       const { balance, unpaidDays } = counts.get(id)!;
-      const halfDay = { typeId: type.id, shortName: type.shortName, left: balance?.now ?? null, part: part as 'FIRST' | 'SECOND', unpaidDays };
+      const halfDay = { typeId: type.id, shortName: type.shortName, left: balance?.now ?? null, part: part as 'FIRST' | 'SECOND', unpaidDays, decides: decidesOf(id) };
       return [id, { ...limits, minutes, used, usedAfter: used, over: { why: monthUsed ? 'MONTH_USED' : 'TOO_LONG', minutes: unpaidMinutes, choice: 'HALF_DAY_LEAVE', halfDay }, decides: decidesOf(id) }];
     }));
   }
