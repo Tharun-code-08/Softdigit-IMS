@@ -28,12 +28,14 @@ export function moneyName({ kind, component, missedMonth }: Pick<PayInput, 'kind
   if (component) return component.name;
   if (kind === 'LEAVE_OUT') return 'Left out of the run';
   if (kind === 'PF_MISSED') return `PF of ${missedMonth ? formatMonth(missedMonth) : 'an earlier month'}`;
+  if (kind === 'HOLD') return 'Salary held';
   if (kind === 'INCOME_TAX') return 'Income tax';
   return kind === 'COURT_ORDER' ? 'Court order' : 'Arrears';
 }
 /** The second line under the name. */
 export function moneyText({ kind, paidBy, consentReference }: Pick<PayInput, 'kind' | 'paidBy' | 'consentReference'>): string | undefined {
   if (kind === 'PF_MISSED') return paidBy === 'EMPLOYEE' ? `Paid by the employee, with the consent ${consentReference}` : 'Paid by the company';
+  if (kind === 'HOLD') return 'The payslip is made as usual. The money waits until somebody releases it.';
   return MONEY_CHOICES.find(({ value }) => value === kind)?.title;
 }
 

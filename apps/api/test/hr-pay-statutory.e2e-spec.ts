@@ -24,7 +24,7 @@ import { payReady, setCovers, setRunStatus, startedFrom } from './helpers/pay-re
 
 const MIGRATIONS = [
   '20270724050000_hr_statutory_kinds', '20270724051000_hr_statutory', '20270724052000_hr_payslip_statutory', '20270724053000_hr_payslip_line_groups', '20270724054000_hr_missed_pf',
-  '20270724055000_hr_owed_run',
+  '20270724055000_hr_owed_run', '20270724122000_hr_hold_input',
   // Makes a check of the ones before once more with every kind, so it stays the last one.
   '20270724123000_hr_pay_input_kinds',
 ];

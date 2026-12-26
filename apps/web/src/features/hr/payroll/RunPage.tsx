@@ -146,7 +146,8 @@ function Run({ run, canManage, onReload }: RunProps) {
   async function onExport() {
     if (!checkExportAllowed()) return;
     try {
-      downloadCsv(`payroll-${monthOf(run)}.csv`, await exporting.mutateAsync(run.id));
+      const { content, name } = await exporting.mutateAsync(run.id);
+      downloadCsv(name ?? `payroll-${monthOf(run)}.csv`, content);
     } catch (err) {
       showActionError({ message: getApiErrorMessage(err, 'Could not export the salaries') });
     }

@@ -96,8 +96,9 @@ function corsOptions(): CorsOptions {
     credentials: true,
     // Expose RFC 8594 deprecation headers and request-correlation headers so
     // the SPA can surface them in dev tools / log them, and request warnings
-    // (X-Warnings, e.g. an expense over a budget) so it can show them.
-    exposedHeaders: ['Deprecation', 'Sunset', 'Link', 'x-request-id', 'traceparent', 'X-Warnings', 'X-Export-Truncated'],
+    // (X-Warnings, e.g. an expense over a budget) so it can show them. The desktop
+    // app is another origin, and without Content-Disposition it cannot read the name of a file.
+    exposedHeaders: ['Deprecation', 'Sunset', 'Link', 'x-request-id', 'traceparent', 'X-Warnings', 'X-Export-Truncated', 'Content-Disposition'],
   };
 }
 

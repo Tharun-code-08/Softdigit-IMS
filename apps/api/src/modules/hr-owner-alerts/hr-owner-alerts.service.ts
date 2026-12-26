@@ -10,7 +10,7 @@ import { resolvePublicWebOrigin } from '../../common/mail/portal-url';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
-import { ASKS_OWNER, GIVES_ADVANCE, staffSteps, TAX_LEFT, type HrChange } from '../employees/hr-history';
+import { ASKS_OWNER, GIVES_ADVANCE, PAYMENT_STEPS, staffSteps, TAX_LEFT, type HrChange } from '../employees/hr-history';
 import { PushService } from '../notifications/push/push.service';
 import { describeInApp, describeInMail, type OwnerAlert } from './owner-alert-text';
 import { DAY, isDue, lastEvening, MINUTE } from './owner-alert-times';
@@ -227,6 +227,7 @@ export class HrOwnerAlertsService {
       component: (changes as HrChange[]).find(({ field }) => field === 'component')?.to ?? null,
       knownTo: [actorId, ...(changes as HrChange[]).flatMap(({ field, to }) => (field === 'confirmedBy' && to ? [to] : []))],
       asks: (ASKS_OWNER as readonly string[]).includes(action), isAdvance: action === GIVES_ADVANCE, taxLeft: action === TAX_LEFT,
+      payment: PAYMENT_STEPS.find((step) => step === action),
       steps: kind === HrOwnerAlertKind.STAFF ? staffSteps({ action, changes: changes as HrChange[] }) : [],
     }));
   }
@@ -236,7 +237,7 @@ function byActorAndKind(alerts: Alert[]): Alert[][] {
   const groups = new Map<string, Alert[]>();
   for (const alert of alerts) {
     // One notice for each person whose tax is left to the Owner, because it leads to their page.
-    const key = `${alert.kind} ${alert.knownTo.join(' ')} ${alert.asks} ${alert.isAdvance} ${alert.taxLeft ? alert.employee?.id : ''}`;
+    const key = `${alert.kind} ${alert.knownTo.join(' ')} ${alert.asks} ${alert.isAdvance} ${alert.payment ?? ''} ${alert.taxLeft ? alert.employee?.id : ''}`;
     groups.set(key, [...(groups.get(key) ?? []), alert]);
   }
   return [...groups.values()];

@@ -1,14 +1,17 @@
 import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { usePayInputs, type InputPerson, type PayInputs } from '@/hooks/use-pay-inputs';
-import { useGeneratePayroll, type FullPayslip, type FullPayslipLine, type FullRun, type GenerateResult, type PayslipNote } from '@/hooks/use-payroll';
+import { useExportRun, useGeneratePayroll, type FullPayslip, type FullPayslipLine, type FullRun, type GenerateResult, type PayslipNote } from '@/hooks/use-payroll';
+import { showActionError } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { downloadCsv } from '@/lib/csv';
+import { checkExportAllowed } from '@/lib/export-gate';
 import { formatRegionalDate } from '@/lib/format-money';
 import { hasPermission } from '@/lib/permissions';
 import { activeSupportSessionId } from '@/lib/support-session';
 import { useAuthStore } from '@/store/authStore';
-import { addMonths, daysInMonth, formatLongDay, formatMonth } from '../../data/dates';
+import { addMonths, daysInMonth, formatDate, formatLongDay, formatMonth } from '../../data/dates';
 import { useIsOwnerOrHr } from '../../door/use-hr-can';
 import { salaryTabPath } from '../../employees/form-link';
 import { Badge, Banner, Button, ButtonLink, Card, DetailList, DetailRow, EmptyState, LoadProblem, Note, TextLink, Tile } from '../../ui/basics';
@@ -20,7 +23,8 @@ import { useParam } from '../../ui/use-param';
 import { useSearchBox } from '../../ui/use-search-box';
 import { ReleasePayslips } from '../../payslips/ReleasePayslips';
 import { OwnerOnlyNote } from '../OwnerOnlyNote';
-import { monthOf, noTotalText, people as peopleText, rupees } from '../payroll-format';
+import { companyToday, kindInName, monthOf, noTotalText, people as peopleText, rupees } from '../payroll-format';
+import { PaymentsPart } from '../payments/PaymentsPart';
 import { ReturnRunDialog } from '../ReturnRunDialog';
 import { ApproveDialog } from '../run/ApproveDialog';
 import { CheckPart } from '../run/CheckPart';
@@ -32,11 +36,17 @@ import { InputsDrawer } from './InputsDrawer';
 import { countedText, daysText, GROUP_TEXT, lineText, netChangeText } from './line-text';
 import { isUnanswered } from './unanswered';
 
-type Part = 'Inputs' | 'Check' | 'Payslips';
+type Part = 'Inputs' | 'Check' | 'Payslips' | 'Payments';
 /** Whether the server has the steps after the draft. An older one says no day for the salaries. */
 const hasSteps = ({ payDue }: FullRun) => payDue !== undefined;
-/** There is nothing to check any more once a run is approved. */
-const partsOf = (run: FullRun): Part[] => (hasSteps(run) && (run.status === 'DRAFT' || run.status === 'REVIEW') ? ['Inputs', 'Check', 'Payslips'] : ['Inputs', 'Payslips']);
+const isDone = ({ status }: FullRun) => status === 'APPROVED' || status === 'PAID';
+/**
+ * There is nothing to check any more once a run is approved, and then people can be paid. An older server does not say who is. While the
+ * new payroll is switched off what was typed is closed, but people have to be paid all the same.
+ */
+const partsOf = (run: FullRun, isOff: boolean): Part[] => [
+  ...(isOff ? [] : ['Inputs' as const]), ...(!isOff && hasSteps(run) && !isDone(run) ? ['Check' as const] : []), 'Payslips', ...(run.paid !== undefined && isDone(run) ? ['Payments' as const] : []),
+];
 
 /** A run of the new payroll: what is typed for its month, what has to be checked, the payslips that come out of it, and its steps. */
 export function MonthRun({ run }: { run: FullRun }) {
@@ -60,10 +70,10 @@ export function MonthRun({ run }: { run: FullRun }) {
   // While it is switched off, a run can only be looked at.
   const isOff = inputs.data === null;
   const may = (action: 'generate' | 'approve' | 'return') => run.actions?.includes(action) ?? false;
-  const parts = partsOf(run);
+  const parts = partsOf(run, isOff);
   // Whoever has to say yes starts with what to read before it.
-  const start: Part = run.status === 'REVIEW' && may('approve') ? 'Check' : run.status === 'DRAFT' || run.status === 'REVIEW' ? 'Inputs' : 'Payslips';
-  const part = isOff ? 'Payslips' : (parts.find((one) => one === inAddress) ?? start);
+  const start: Part = run.status === 'REVIEW' && may('approve') ? 'Check' : isDone(run) ? 'Payments' : 'Inputs';
+  const part = [inAddress, start].flatMap((wanted) => parts.find((one) => one === wanted) ?? [])[0] ?? 'Payslips';
   const hasPayslips = run.payslips.length > 0;
   const openPeople = run.notCalculated ?? [];
   const [ticks, setTicks] = useTicks(run);
@@ -99,22 +109,23 @@ export function MonthRun({ run }: { run: FullRun }) {
         crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Payroll', to: '/hr/payroll' }, { label: title }]}
         title={title}
         browserTitle={label}
-        badge={<Badge status={RUN_STATUS[run.status]} />}
-        subtitle={run.payDue ? `Salaries are due on ${formatLongDay(run.payDue).replace(',', '')}` : undefined}
+        badge={<Badge status={run.status === 'APPROVED' && run.paid === 'PART' ? 'run-part' : RUN_STATUS[run.status]} />}
+        subtitle={run.payDue ? <DueText run={run} payDue={run.payDue} /> : undefined}
         actions={(
           <>
             {!hasPayslips && button('Calculate')}
             {/* Whoever may approve has it beside the yes. */}
             {may('return') && !may('approve') && <Button look="secondary" onClick={() => ask({ step: 'return' })}>Send back to draft</Button>}
+            {run.status === 'PAID' && hasPayslips && <ExportButton run={run} />}
           </>
         )}
       />
       {run.ownerOnly && <Banner tone="neutral" icon="lock" title="Only you see this run. For everybody else it does not exist." />}
       {notice && <Banner tone="danger" title={notice} />}
-      {isOff && <Banner tone="warning" title="The new payroll is switched off for your company at the moment, so this run waits." />}
-      <Banner tone="info" title="Payments are not ready on the website yet. Pay nobody by this run." />
+      {isOff && <Banner tone="warning" title={`The new payroll is switched off for your company at the moment${parts.includes('Payments') ? '. The people of this run can still be paid.' : ', so this run waits.'}`} />}
+      {run.paid === undefined && <Banner tone="info" title="Payments are not ready on the website yet. Pay nobody by this run." />}
       {!hasSteps(run) && <Banner tone="info" title="This run cannot be sent for review yet." />}
-      {!isOff && <RunState run={run} mayApprove={may('approve')} />}
+      {(!isOff || isDone(run)) && <RunState run={run} mayApprove={may('approve')} />}
       {isWithoutDays && <Banner tone="warning" title="Nobody has chosen yet where the days of a month come from." message="Choose it on Pay setup first." action={<ButtonLink look="secondary" size="small" to="/hr/payroll/setup">Open Pay setup</ButtonLink>} />}
       {/* Payslips that are up to date say it themselves. */}
       {isLost && !(hasPayslips && !run.outOfDate) && <Banner tone="warning" title="No answer came. Look below whether it was calculated." />}
@@ -139,8 +150,9 @@ export function MonthRun({ run }: { run: FullRun }) {
           {run.netTotal === null && <Note icon="lock">{noTotalText(run.hiddenSinceCount)}</Note>}
         </>
       )}
-      {!isOff && <Segmented label="Part of the run" value={part} onChange={setPart} options={parts} />}
+      {parts.length > 1 && <Segmented label="Part of the run" value={part} onChange={setPart} options={parts} />}
       {part === 'Check' && <CheckPart run={run} ticks={ticks} onTicks={setTicks} onApprove={(reviewedAt) => ask({ step: 'approve', reviewedAt })} onReturn={() => ask({ step: 'return' })} />}
+      {part === 'Payments' && <PaymentsPart run={run} onNotice={setNotice} onPayslips={() => setPart('Payslips')} />}
       {part === 'Payslips' && <Payslips run={run} label={label} isOff={isOff} />}
       {part === 'Inputs' && (
         <>
@@ -154,14 +166,43 @@ export function MonthRun({ run }: { run: FullRun }) {
   );
 }
 
+/** When the salaries are due. Before there are payments nobody is told to pay by it. */
+function DueText({ run, payDue }: { run: FullRun; payDue: string }) {
+  const day = formatLongDay(payDue).replace(',', '');
+  if (run.paid === undefined) return `Salaries are due on ${day}`;
+  const isLate = run.status === 'APPROVED' && run.paid !== 'ALL' && payDue < companyToday();
+  return <span className={isLate ? 'text-hr-danger' : undefined}>Pay by {day}</span>;
+}
+
+/** The people and totals that this person sees, once the run is paid. */
+function ExportButton({ run }: { run: FullRun }) {
+  const exporting = useExportRun();
+  const isOwner = useAuthStore((s) => s.user?.role === 'OWNER');
+  // Not each export of a month is for others. That of HR's run has whoever was hidden since only for the Owner.
+  const mark = run.ownerOnly ? '-own' : isOwner && run.hiddenSinceCount ? '-with-hidden-pay' : '';
+  async function save() {
+    if (!checkExportAllowed()) return;
+    try {
+      const { content, name } = await exporting.mutateAsync(run.id);
+      downloadCsv(name ?? `payroll-${monthOf(run)}${kindInName(run)}${mark}.csv`, content);
+    } catch (error: unknown) {
+      showActionError({ message: getApiErrorMessage(error, 'Could not export the salaries') });
+    }
+  }
+  return <Button look="secondary" icon="download" busy={exporting.isPending && 'Exporting'} onClick={() => void save()}>Export</Button>;
+}
+
 /** Where the run stands, for everybody who sees it. */
-function RunState({ run: { status, outOfDate, returnReason, returnedAt, cannotApprove }, mayApprove }: { run: FullRun; mayApprove: boolean }) {
+function RunState({ run: { status, outOfDate, returnReason, returnedAt, cannotApprove, paid, paymentDate, paymentReference }, mayApprove }: { run: FullRun; mayApprove: boolean }) {
   if (status === 'DRAFT') {
     return returnReason
       ? <Banner tone="neutral" title={`Sent back to draft${returnedAt ? ` on ${formatRegionalDate(returnedAt)}` : ''}`} message={<span className="whitespace-pre-wrap break-words">{returnReason}</span>} />
       : null;
   }
-  if (status !== 'REVIEW') return <Banner tone="success" title="Approved" message="The payslips are fixed. Only the Owner can send the run back to draft." />;
+  if (status === 'PAID') return <Banner tone="success" title={`Paid${paymentDate ? `, the last one on ${formatDate(paymentDate)}` : ''}`} message={paymentReference && <span className="break-words">Reference: {paymentReference}</span>} />;
+  if (status === 'APPROVED') {
+    return <Banner tone="success" title="Approved" message={`The payslips are fixed. Only the Owner can send the run back to draft${paid === undefined ? '' : ', and only until somebody is paid'}.`} />;
+  }
   return (
     <>
       {!mayApprove && <Banner tone="info" title="Waiting for approval" message={cannotApprove} />}
