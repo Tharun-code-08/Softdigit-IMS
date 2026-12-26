@@ -44,7 +44,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/payroll/structures?employee=` | What one person is paid. With the new payroll it leads to the tab `salary` of the person, with its `month` | the same |
 | `/hr/payroll/covers?month=2027-01&show=open` | "PF and ESI": who is in, and what is proposed. `show=open` has only the people about whom somebody has to decide. `month` counts only before the start | the same, and the switch `hr-payroll`. Only the Owner and HR see proposals and decide |
 | `/hr/payroll/components` | Earnings and deductions. With the new payroll "Pay parts", each with its kind | the same |
-| `/hr/payroll/setup?month=2027-01` | What the new payroll needs before it can start, and its start. `month` is the one to start with; after the start nothing looks at it | the same, and the switch `hr-payroll`. Only the Owner starts it, takes the start back, and chooses whether changes of pay wait |
+| `/hr/payroll/setup?month=2027-01` | What the new payroll needs before it can start, and its start. `month` is the one to start with; after the start nothing looks at it | the same, and the switch `hr-payroll`. Only the Owner starts it, takes the start back, and chooses who approves payroll and whether changes of pay wait |
 | `/hr/payroll/changes` | "Waiting for you": the changes of pay and accounts that count only once the Owner has said yes | the same, and the switch `hr-payroll`. Only the Owner; everybody else reads that. In the tabs while changes wait or something is left |
 | `/hr/payroll/opening?month=2027-01&show=missing` | "Opening totals": what each person was paid in the tax year before the first month of the new payroll. `show=missing` has only the people without them. `month` counts only before the start | the same, and the switch `hr-payroll`; changes `payroll:manage` |
 | `/hr/payroll/opening/import?month=2027-01` | The same for many people from Excel | `payroll:manage`, and the switch `hr-payroll` |
@@ -230,7 +230,7 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   server does not save it, and HR looks again.
 - `payroll/setup/` is the page "Pay setup". Everything on it has one version, so a window closes only once the new version is
   loaded: the next window sends it. What is missing depends on the month, and the server says it. The settings "Days of the
-  month" and "Changes of pay and accounts" stand there and not under Company settings.
+  month" and "Who approves payroll" stand there and not under Company settings.
 - `payroll/change-words.ts` has every word about a change that waits for the Owner, for the page of the Owner, the tabs
   "Salary" and "Bank and pay" and the windows. The server says what counts now and what was asked for, in words. It answers
   `waits: true` in place of what was saved, so a window that saves pay has to look for that. Entering the account that counts

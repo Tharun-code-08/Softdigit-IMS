@@ -2,7 +2,6 @@ import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction
 import { usePayrollRuns, useReadAgain, useReviewPayrollRun, useRunCheck, type Finding, type FullRun, type RunCheck } from '@/hooks/use-payroll';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
-import { formatRegionalDate } from '@/lib/format-money';
 import { hasPermission } from '@/lib/permissions';
 import { activeSupportSessionId } from '@/lib/support-session';
 import { useAuthStore } from '@/store/authStore';
@@ -35,6 +34,9 @@ export function CheckPart(props: CheckProps) {
   // The check is newer than the run: only the run says whether it has to be calculated again.
   const isBehind = !!check.data && check.data.upToDate === !!run.outOfDate && run.payslips.length > 0;
   useEffect(() => { if (isBehind) readRun(); }, [isBehind, check.dataUpdatedAt, readRun]);
+  // Somebody approved the run meanwhile, and there is no check for it any more.
+  const isOver = getApiErrorCode(check.error) === 'RUN_STATUS_CHANGED';
+  useEffect(() => { if (isOver) readRun(); }, [isOver, check.errorUpdatedAt, readRun]);
   // They are about other payslips or another review, because one of them is older. '' while they fit.
   const [ofRun, ofCheck] = [stateOf(run), check.data ? stateOf(check.data) : ''];
   const difference = check.data && ofRun !== ofCheck ? `${ofRun} ${ofCheck}` : '';
@@ -133,7 +135,7 @@ function ReviewCheck({ run, check }: { run: FullRun; check: RunCheck }) {
       {since && salaryChanged.length > 0 && (
         <Card aria-label="Pay changed" className="p-5">
           <p className="hr-body break-words">
-            Pay changed since {formatRegionalDate(since)}: {salaryChanged.map(({ id, name }, at) => <span key={id}>{at > 0 && ', '}<TextLink to={salaryTabPath(id)}>{name}</TextLink></span>)}
+            Pay changed since the last payroll: {salaryChanged.map(({ id, name }, at) => <span key={id}>{at > 0 && ', '}<TextLink to={salaryTabPath(id)}>{name}</TextLink></span>)}
           </p>
         </Card>
       )}
