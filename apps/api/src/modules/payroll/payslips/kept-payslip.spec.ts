@@ -18,7 +18,7 @@ const pageOf = (more: Partial<FrozenPayslip> = {}) => payslipHtml(toPrint(kept(m
 const frozen = (more: Partial<FrozenPayslip> = {}): FrozenPayslip => ({
   month: JANUARY, printed, gross: decimal(18_000), deductions: decimal(2_160), net: decimal(15_840),
   lines: [line('Basic', 'EARNING', 'BASIC', 18_000, { of: 'MONTH' }), line('PF', 'DEDUCTION', 'PF', 2_160, { of: 'PF' })],
-  statutory: [{ month: JANUARY, pfEmployer: decimal(661), pension: decimal(1_499), insurance: decimal(90), esiEmployer: null, welfareEmployer: null }], ...more,
+  statutory: [{ month: JANUARY, pfEmployer: decimal(661), pension: decimal(1_499), insurance: decimal(90), esiEmployer: null, welfareEmployer: decimal(0) }], ...more,
 });
 const issue = { type: 'MONTHLY', version: 2, day: '2027-02-05', companyLines: ['1, Sample Street'] } satisfies Parameters<typeof keptPayslip>[1];
 const kept = (more: Partial<FrozenPayslip> = {}) => keptPayslip(frozen(more), issue);
