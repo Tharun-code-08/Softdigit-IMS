@@ -1,4 +1,5 @@
-import { at, checkIn, checkOut, INDIA, leave, shift, workDay } from './attendance.testing';
+import { at, byHand, checkIn, checkOut, INDIA, leave, shift, workDay } from './attendance.testing';
+import { basisOf, type Correction } from './corrections';
 import { attendanceDays, type Day } from './day-result';
 import type { PunchFacts } from './punch';
 import type { DayPermission, WorkDay } from './punch-days';
@@ -6,9 +7,9 @@ import type { DayPermission, WorkDay } from './punch-days';
 const TEN = shift('10:00', '19:00', '14:00', '15:00', 10);
 const allowed = (from: string, to: string, paidMinutes: number): DayPermission => ({ requestId: `${from}-${to}`, from, to, paidMinutes });
 
-function dayOf(permissions: DayPermission[], punches: PunchFacts[], { now = '27 12:00', ...more }: Partial<WorkDay> & { now?: string } = {}): Day {
+function dayOf(permissions: DayPermission[], punches: PunchFacts[], { now = '27 12:00', corrections = [], ...more }: Partial<WorkDay> & { now?: string; corrections?: Correction[] } = {}): Day {
   const days = ['22', '23', '24', '25', '26'].map((day) => workDay(day, day === '24' ? TEN : 'OFF', day === '24' ? { permissions, ...more } : {}));
-  return attendanceDays({ days, punches, confirmed: new Map(), corrections: new Map(), kept: new Map() }, { from: '2026-12-24', to: '2026-12-24', now: at(now), timeZone: INDIA, forHr: true })[0];
+  return attendanceDays({ days, punches, confirmed: new Map(), corrections: new Map([['2026-12-24', corrections]]), kept: new Map() }, { from: '2026-12-24', to: '2026-12-24', now: at(now), timeZone: INDIA, forHr: true })[0];
 }
 const worked = (...times: [string, string][]) => times.flatMap(([from, to]) => [checkIn(`24 ${from}`), checkOut(`24 ${to}`)]);
 const minutes = ({ workedMinutes, permissionMinutes, unpaidMinutes, lateMinutes, earlyMinutes, extraMinutes }: Day) => ({ workedMinutes, permissionMinutes, unpaidMinutes, lateMinutes, earlyMinutes, extraMinutes });
@@ -39,9 +40,35 @@ describe('permission in the result of a day', () => {
     expect(day).toMatchObject({ workTo: at('24 16:00').toISOString(), closedAt: at('24 16:00').toISOString(), checkOutUntil: at('24 23:00').toISOString(), permissionMinutes: 120, unpaidMinutes: 60, earlyMinutes: 0 });
   });
 
-  it('a half without work is present when permission fills some of it, and nobody who did not come has used any', () => {
+  it('a half without work is present only when permission covers all of it, and nobody who did not come has used any', () => {
     expect(dayOf([allowed('10:00', '15:00', 120)], worked(['15:00', '19:00']))).toMatchObject({ first: 'PRESENT', second: 'PRESENT', permissionMinutes: 120, unpaidMinutes: 120 });
     expect(dayOf([allowed('10:00', '11:30', 90)], [])).toMatchObject({ first: 'ABSENT', second: 'ABSENT', permissionMinutes: 0, unpaidMinutes: 0 });
+    // Half an hour was agreed, and the other three and a half were missed: HR hears of it, as without permission.
+    expect(dayOf([allowed('10:00', '10:30', 30)], worked(['15:30', '19:00']))).toMatchObject({ first: 'ABSENT', second: 'PRESENT', waitingForHr: true, permissionMinutes: 0 });
+    expect(dayOf([allowed('16:00', '16:30', 30)], worked(['10:00', '14:00']))).toMatchObject({ first: 'PRESENT', second: 'ABSENT', waitingForHr: true });
+  });
+
+  it('whoever has nothing left to work is not absent', () => {
+    const both = { leave: leave(null, 'PAID') };
+    expect(dayOf([allowed('10:00', '15:00', 120)], [], both)).toMatchObject({ state: 'DONE', first: 'PRESENT', second: 'LEAVE', waitingForHr: false, permissionMinutes: 120, unpaidMinutes: 120 });
+    expect(dayOf([allowed('10:00', '19:00', 120)], [])).toMatchObject({ state: 'DONE', first: 'PRESENT', second: 'PRESENT', waitingForHr: false, permissionMinutes: 120, unpaidMinutes: 360 });
+    // Half of the day was agreed, and they did not come for the other one.
+    expect(dayOf([allowed('10:00', '15:00', 120)], [])).toMatchObject({ first: 'PRESENT', second: 'ABSENT', waitingForHr: true, permissionMinutes: 120 });
+    expect(dayOf([allowed('10:00', '15:00', 120)], [], { now: '24 16:00' })).toMatchObject({ state: 'NOT_IN' });
+  });
+
+  it('keeps what lies inside another shift that starts later', () => {
+    const later = shift('11:00', '20:00', '14:00', '15:00', 10);
+    expect(dayOf([allowed('10:00', '12:00', 120)], worked(['12:00', '20:00']), { shift: later })).toMatchObject({ permissionMinutes: 60, unpaidMinutes: 0, lateMinutes: 0 });
+    expect(dayOf([allowed('10:00', '10:45', 45)], worked(['11:00', '20:00']), { shift: later })).toMatchObject({ permissionMinutes: 0, lateMinutes: 0 });
+  });
+
+  it('a result by hand: nobody has used permission in an absent half, and permission after it lets HR look again', () => {
+    const given = (basis: Partial<WorkDay>) => [{ ...byHand('ABSENT', 'PRESENT', '26 10:00'), basis: basisOf(workDay('24', TEN, basis)) }] as Correction[];
+    const permissions = [allowed('10:00', '11:30', 0)];
+    const came = worked(['15:00', '19:00']);
+    expect(dayOf(permissions, came, { corrections: given({ permissions }) })).toMatchObject({ first: 'ABSENT', second: 'PRESENT', unpaidMinutes: 0, waitingForHr: false });
+    expect(dayOf(permissions, came, { corrections: given({}) })).toMatchObject({ waitingForHr: true, corrected: { lookAgain: 'DAY_CHANGED' } });
   });
 
   it('where nobody checks in all of it counts as away', () => {

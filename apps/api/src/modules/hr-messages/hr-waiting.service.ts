@@ -75,8 +75,8 @@ export class HrWaitingService {
       const lines = waiting.filter(isTheirs);
       const reader: Reader = { id, email, forOwner: forOwner && lines.every((line) => line.forOwner), lines };
       const isNew = await this.tellInApp(companyId, reader, last?.toldUntil ?? null, now);
-      // Leave, and what the Owner is told of because nobody answers, stand only behind the bell.
-      const mailed = lines.filter((line) => line.kind !== 'LEAVE' && (!forOwner || isOwners(line) || line.manager));
+      // Leave and permission, and what the Owner is told of because nobody answers, stand only behind the bell.
+      const mailed = lines.filter((line) => line.kind !== 'LEAVE' && line.kind !== 'PERMISSION' && (!forOwner || isOwners(line) || line.manager));
       // Somebody in HR asks about their own day: only the Owner can answer, and may seldom look here.
       const asksNow = forOwner && isNew.some((line) => line.kind === 'CORRECTION' && line.forOwner && (!last?.toldUntil || line.since > last.toldUntil));
       if (mailed.length && (asksNow || isMailDue(last?.mailedAt ?? null, now, timeZone))) await this.mail(companyId, companyName, { ...reader, forOwner: forOwner && mailed.every((line) => line.forOwner), lines: mailed }, asksNow, now);

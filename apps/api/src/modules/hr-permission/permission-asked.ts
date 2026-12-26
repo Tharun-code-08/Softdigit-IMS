@@ -35,10 +35,10 @@ export async function planAsk(db: Tx, about: About, { times, over, typeId }: New
   const wantsLeave = over === 'HALF_DAY_LEAVE' && isOver(planned);
   if (wantsLeave && !halfDay) throw halfDayNotPossible();
   const leave = wantsLeave ? halfDay : null;
-  const path = pathOn(settings, leave ? 'LEAVE' : 'PERMISSION', today);
-  const waits = isAsked ? whoHasIt({ path, person: people.personOf(employeeId), filedBy, isPastManagers: false }, people.peopleOf(employeeId, filedBy)) : null;
+  const whoHas = (kind: 'LEAVE' | 'PERMISSION') => (isAsked ? whoHasIt({ path: pathOn(settings, kind, today), person: people.personOf(employeeId), filedBy, isPastManagers: false }, people.peopleOf(employeeId, filedBy)) : null);
+  const [waits, ofLeave] = [whoHas(leave ? 'LEAVE' : 'PERMISSION'), whoHas('LEAVE')];
   const decides = waits && people.viewOf(waits);
-  return { requestId, planned, leave, halfDay, waits, decides, count: countOf(planned, { halfDay: halfDay?.view, choice: leave ? 'HALF_DAY_LEAVE' : 'UNPAID', decides }) };
+  return { requestId, planned, leave, halfDay, waits, decides, count: countOf(planned, { halfDay: halfDay && { ...halfDay.view, decides: ofLeave && people.viewOf(ofLeave) }, choice: leave ? 'HALF_DAY_LEAVE' : 'UNPAID', decides }) };
 }
 
 type Saving = { now: Date; askedAt: Date; key: string; reason: string; /** Whoever sent it for the person; null when they sent it themself. */ filedBy: RequestUser | null };

@@ -246,7 +246,7 @@ export class LeaveRequestsService {
     await tx.hrRequest.update({
       where: { id }, data: { status, version: { increment: 1 }, changedById: user.id, changedAt: now, ...(status === 'CANCELLED' && { decidedAt: now, decidedById: user.id }) },
     });
-    await tx.hrLeaveRequest.update({ where: { requestId: id }, data: { firstDay: ask.from, lastDay: ask.to, part: ask.part, takenOut: ask.takenOut.map(parseDay) } });
+    await tx.hrLeaveRequest.update({ where: { requestId: id }, data: { firstDay: ask.from, lastDay: ask.to, part: ask.part, takenOut: ask.takenOut.map(parseDay), ...(!sameDates(leave, ask) && NOT_ASKED_AS_PERMISSION) } });
     const was: StepBefore = { from: formatDay(leave.from), to: formatDay(leave.to), part: leave.part, ...before };
     await tx.hrRequestStep.create({ data: { companyId, requestId: id, kind: step, at: now, byId: user.id, comment: reason || null, before: was } });
     await saveSettled(tx, { companyId, facts, changed: [{ person, settled }], own: new Set([id]), actorId: user.id, now });
@@ -271,6 +271,8 @@ type Change = {
   companyId: string; facts: LeaveFacts; person: LeaveStaff; id: string; leave: ApprovedLeave; next: Next; reason: string;
   settled: Settled; before: Counted; after: Counted; typeName: string; action: LeaveAction;
 };
+/** The times of half a day that was asked for as permission belong to the dates of then. */
+const NOT_ASKED_AS_PERMISSION = { askedFrom: null, askedTo: null };
 const isCancelling = (step: Next['step']) => step !== 'CHANGED';
 const NOT_APPROVED = { WAITING: stillWaits, REJECTED: wasRejected, CANCELLED: alreadyCancelled } as const;
 const NOTHING: Settled = { gone: [], added: [], nowPaid: [], lines: [] };

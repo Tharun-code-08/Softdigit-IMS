@@ -145,7 +145,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
   it('says first what it takes and who decides, and what half a day of leave would take', async () => {
     const { of, arun } = await office();
     expect(await preview(arun, { date: '2026-12-16', from: '14:00', to: '16:00' })).toEqual({ minutes: 60, used: 0, usedAfter: 1, perMonth: 2, longestMinutes: 120, over: null, decides: { as: 'MANAGER', name: 'Ravi', designation: null } });
-    expect((await preview(arun, { date: '2026-12-16', from: '15:30', to: '18:00' })).over).toEqual({ why: 'TOO_LONG', minutes: 30, choice: 'UNPAID', halfDay: { typeId: await casual(of), shortName: 'Casual', left: 4.5, part: 'SECOND', unpaidDays: 0 } });
+    expect((await preview(arun, { date: '2026-12-16', from: '15:30', to: '18:00' })).over).toEqual({ why: 'TOO_LONG', minutes: 30, choice: 'UNPAID', halfDay: { typeId: await casual(of), shortName: 'Casual', left: 4.5, part: 'SECOND', unpaidDays: 0, decides: { as: 'MANAGER', name: 'Ravi', designation: null } } });
     // In both halves.
     expect((await preview(arun, { date: '2026-12-16', from: '13:00', to: '18:00' })).over).toMatchObject({ minutes: 120, halfDay: null });
     expect(await prisma.hrRequest.count({ where: { employeeId: arun.id } })).toBe(0);
@@ -232,6 +232,23 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await refusal(change({ version: 1, to: '17:30' }))).toBe('409 CHANGED_MEANWHILE');
     await as(of, () => permissions.cancel(of.owner, id!, { reason: 'Not needed' }));
     expect(await refusal(change({}))).toBe('409 ALREADY_CANCELLED');
+  });
+
+  it('one that is paid keeps its place in the month when HR changes its times', async () => {
+    const { of, arun } = await office();
+    const ids: string[] = [];
+    for (const date of ['2026-12-17', '2026-12-18', '2026-12-21']) ids.push((await record(of, arun, { date, from: '10:00', to: '11:30' })).id!);
+    await as(of, () => permissions.change(of.owner, ids[0], { date: '2026-12-17', from: '11:00', to: '12:30', reason: 'One hour later' }));
+    expect(await Promise.all(ids.map(stored))).toMatchObject([{ paidMinutes: 90, monthUsed: false }, { paidMinutes: 90, monthUsed: false }, { paidMinutes: 0, monthUsed: true }]);
+    await as(of, () => permissions.change(of.owner, ids[2], { date: '2026-12-21', from: '11:00', to: '12:00', reason: 'Shorter' }));
+    expect(await stored(ids[2])).toEqual({ paidMinutes: 0, unpaidMinutes: 60, monthUsed: true });
+  });
+
+  it('new dates of half a day that was asked for as permission: the times of then go', async () => {
+    const { of, arun } = await office();
+    const { id } = await record(of, arun, { date: '2026-12-16', from: '15:30', to: '18:00', over: 'HALF_DAY_LEAVE' });
+    await as(of, () => leave.change(of.owner, id!, { from: '2026-12-16', to: '2026-12-16', part: 'WHOLE', reason: 'All day after all' } as never));
+    expect(await prisma.hrLeaveRequest.findUniqueOrThrow({ where: { requestId: id! } })).toMatchObject({ part: 'WHOLE', askedFrom: null, askedTo: null });
   });
 
   it('nobody of another company sees it', async () => {

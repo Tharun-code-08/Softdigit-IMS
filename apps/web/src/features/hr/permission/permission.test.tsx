@@ -95,6 +95,23 @@ describe('the page', () => {
     expect(api.get.mock.calls.some(([url]) => url === '/hr-permission')).toBe(false);
   });
 
+  it('names who decides about the choice that is made: leave can go another way than permission', async () => {
+    const [ravi, hema] = [{ as: 'MANAGER' as const, name: 'Ravi', designation: null }, { as: 'HR' as const, name: 'Hema', designation: null }];
+    const over = { ...TOO_LONG.over, halfDay: { ...HALF, decides: hema } };
+    api.post.mockResolvedValue(ok({ id: null, count: count({ ...TOO_LONG, over, decides: ravi }) }));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Record permission' }));
+    const box = await window_('Record permission');
+    fireEvent.click(box.getByRole('combobox', { name: 'People' }));
+    fireEvent.click(await screen.findByRole('option', { name: /Asha Rao/ }));
+    fill(box.getByRole('textbox', { name: /^From/ }), '15:30');
+    fill(box.getByRole('textbox', { name: /^To/ }), '18:00');
+    press(box, 'See what it takes');
+    expect(await box.findByText(/Ravi.* decides\./)).toBeInTheDocument();
+    fireEvent.click(box.getByRole('radio', { name: /Take half a day of leave instead/ }));
+    expect(box.getByText(/Hema.* decides\./)).toBeInTheDocument();
+  });
+
   it('one that is open says what happened to it, and is cancelled with a reason and its version', async () => {
     open('/hr/leave/permission?open=p1');
     const drawer = await window_('Asha Rao');

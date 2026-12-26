@@ -18,10 +18,10 @@ export type PermissionCount = {
   usedAfter: number;
   perMonth: number;
   longestMinutes: number;
-  /** Null within both limits. `halfDay` null: half a day of leave cannot stand for it. */
+  /** Null within both limits. `halfDay` null: half a day of leave cannot stand for it. Its `decides`: leave can go to somebody else. */
   over: {
     why: 'TOO_LONG' | 'MONTH_USED'; minutes: number; choice: OverChoice;
-    halfDay: { typeId: string; shortName: string; left: number | null; part: 'FIRST' | 'SECOND'; unpaidDays: number } | null;
+    halfDay: { typeId: string; shortName: string; left: number | null; part: 'FIRST' | 'SECOND'; unpaidDays: number; decides?: PermissionCount['decides'] } | null;
   } | null;
   decides: Decider | null;
 };

@@ -119,7 +119,8 @@ export class PermissionsService {
       assertOpenDay('date', body.date, today);
       if (isOwnRecord(user, employee) && times.date <= today) throw ownDaysUntilToday();
       const { date, longestMinutes, perMonth } = permission;
-      const planned = await planPermission(tx, { companyId, employeeId: employee.id, timeZone: await companyTimeZone(tx, companyId) }, { times, limits: { longestMinutes, perMonth }, requestId: id, sentBefore: null }, PERMISSION_ABOUT_THEM);
+      const staysInMonth = monthAround(date)[0].getTime() === monthAround(times.date)[0].getTime();
+      const planned = await planPermission(tx, { companyId, employeeId: employee.id, timeZone: await companyTimeZone(tx, companyId) }, { times, limits: { longestMinutes, perMonth }, requestId: id, sentBefore: null, staysInMonth }, PERMISSION_ABOUT_THEM);
       const [before, after] = [asPermissionStep(permission, permission), asPermissionStep(times, planned)];
       if (preview || JSON.stringify(before) === JSON.stringify(after)) return countOf(planned);
       await tx.hrPermissionRequest.update({ where: { requestId: id }, data: storedOf(planned) });
@@ -127,7 +128,7 @@ export class PermissionsService {
       await tx.hrRequestStep.create({ data: { companyId, requestId: id, kind: 'CHANGED', at: now, byId: user.id, comment: reason, before } });
       await recordHrChange(tx, user, { action: 'PERMISSION_CHANGED', employeeId: employee.id, reason, changes: permissionChanges(before, after) });
       // The month it left has one more again.
-      if (monthAround(date)[0].getTime() !== monthAround(times.date)[0].getTime()) await payAgain(tx, user, companyId, employee.id, date, { today, now });
+      if (!staysInMonth) await payAgain(tx, user, companyId, employee.id, date, { today, now });
       return countOf(planned);
     });
     if (!preview) await this.log(user, AuditAction.UPDATE, 'PERMISSION_CHANGED', id);

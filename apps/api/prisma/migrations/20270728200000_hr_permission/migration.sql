@@ -2,8 +2,16 @@
 -- became half a day of leave. Nothing old is changed. Idempotent.
 --
 -- Going back: deploy the older server, which does not know the table: approved permission then no longer counts in the result of a
--- day. Decide what waits before that. DROP TABLE hr_permission_requests; DELETE FROM hr_requests WHERE kind = 'PERMISSION';
+-- day. Decide what waits before that. SELECT set_config('app.allow_unscoped_access', 'true', false); DROP TABLE hr_permission_requests; DELETE FROM hr_requests WHERE kind = 'PERMISSION';
 -- ALTER TABLE hr_leave_requests DROP COLUMN asked_from, DROP COLUMN asked_to; loses what was asked for here.
+
+-- Only of half a day that was asked for as permission. First of all: the older server also takes hr_leave_requests before hr_requests, so
+-- the two cannot wait for each other.
+ALTER TABLE "hr_leave_requests" ADD COLUMN IF NOT EXISTS "asked_from" INTEGER, ADD COLUMN IF NOT EXISTS "asked_to" INTEGER;
+ALTER TABLE "hr_leave_requests" DROP CONSTRAINT IF EXISTS "hr_leave_requests_asked_check";
+ALTER TABLE "hr_leave_requests" ADD CONSTRAINT "hr_leave_requests_asked_check" CHECK (
+    ("asked_from" IS NULL AND "asked_to" IS NULL) OR ("asked_from" BETWEEN 0 AND 1439 AND "asked_to" BETWEEN 0 AND 1439 AND "part" <> 'WHOLE')
+);
 
 -- from_minute and to_minute are minutes after midnight, as the clocks show. One before the start of the shift is on the next day.
 -- longest_minutes and per_month: the limits of the day on which the server had it. month_used: the month had no permission left,
@@ -26,13 +34,6 @@ CREATE TABLE IF NOT EXISTS "hr_permission_requests" (
     CONSTRAINT "hr_permission_requests_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 CREATE INDEX IF NOT EXISTS "hr_permission_requests_company_id_date_idx" ON "hr_permission_requests"("company_id", "date");
-
--- Only of half a day that was asked for as permission.
-ALTER TABLE "hr_leave_requests" ADD COLUMN IF NOT EXISTS "asked_from" INTEGER, ADD COLUMN IF NOT EXISTS "asked_to" INTEGER;
-ALTER TABLE "hr_leave_requests" DROP CONSTRAINT IF EXISTS "hr_leave_requests_asked_check";
-ALTER TABLE "hr_leave_requests" ADD CONSTRAINT "hr_leave_requests_asked_check" CHECK (
-    ("asked_from" IS NULL AND "asked_to" IS NULL) OR ("asked_from" BETWEEN 0 AND 1439 AND "asked_to" BETWEEN 0 AND 1439 AND "part" <> 'WHOLE')
-);
 
 -- Tenant isolation (fail closed, company scoped), as for the other tables of requests.
 DO $$

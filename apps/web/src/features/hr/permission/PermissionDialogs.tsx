@@ -45,6 +45,7 @@ export function RecordPermissionDialog({ onClose }: { onClose: () => void }) {
   const asked = { employeeId: people[0]?.id ?? '', ...times, as };
   const count = preview?.of === JSON.stringify(asked) ? preview.count : null;
   const halfDay = count?.over?.halfDay ?? null;
+  const decides = halfDay && over === 'HALF_DAY_LEAVE' ? halfDay.decides : count?.decides;
   const isSent = as === 'FILED';
 
   async function submit() {
@@ -84,7 +85,7 @@ export function RecordPermissionDialog({ onClose }: { onClose: () => void }) {
       <TextArea label="Reason" helper={REASON_HELP} maxLength={500} value={reason} onChange={setReason} error={problem.fields.reason} />
       {count && (
         <InView>
-          <Banner tone="info" title="What it takes" message={`${countText(count)}${count.decides ? ` ${deciderText(count.decides)} decides.` : ''}`} />
+          <Banner tone="info" title="What it takes" message={`${countText(count)}${decides ? ` ${deciderText(decides)} decides.` : ''}`} />
           {halfDay && (
             <ChoiceCards<OverChoice>
               legend="What happens with the time above the limits"

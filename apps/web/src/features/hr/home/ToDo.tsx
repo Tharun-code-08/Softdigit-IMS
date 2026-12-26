@@ -23,6 +23,7 @@ export function ToDo({ approvals: { data, isLoadingError, error, refetch }, isOw
         <ul>
           <CountRow label="Requests waiting for you" count={kinds.CORRECTION} to={pathOf('CORRECTION')} />
           {kinds.LEAVE > 0 && <CountRow label="Requests for leave" count={kinds.LEAVE} to={pathOf('LEAVE')} />}
+          {(kinds.PERMISSION ?? 0) > 0 && <CountRow label="Requests for permission" count={kinds.PERMISSION} to={pathOf('PERMISSION')} />}
           <CountRow label="Check-ins to look at" count={kinds.CHECK_IN} to={pathOf('CHECK_IN')} />
           <CountRow label="Days not complete" count={kinds.CHECK_OUT + kinds.DAY} />
           {/* Approvals has these days under two kinds. */}
