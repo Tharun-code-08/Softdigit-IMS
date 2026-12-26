@@ -7,6 +7,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone, companyToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
+import { seesOwnersRuns } from '../payroll/run/whose-month';
 import { OWN } from '../attendance/attendance-changes.service';
 import { basisOn, momentAfter } from '../attendance/day-changes';
 import { COPY_KEPT, isAnotherDay, loadCopies, seenNow, type Copy } from '../attendance/locked-days';
@@ -21,7 +22,7 @@ import { closedMonth, shareMonths } from '../hr-setup/month-lock';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import type { ChangePaidDayDto, ClosedPeopleQueryDto, ClosedPersonDto, KeepLockedDayDto, PaidDayDto, TakeBackPaidDayDto } from './hr-months.dto';
 import type { LeaveLeft, MonthSums } from './locked-day';
-import { bothHalves, leaveStays, noChange, nothingToKeep, noSuchDay, notPaid, onlyWorkingDays, tooLongAgo } from './month-refusals';
+import { bothHalves, leaveStays, noChange, nothingToKeep, noSuchDay, notPaid, onlyOwnerOpens, onlyWorkingDays, tooLongAgo } from './month-refusals';
 import { isTooLongAgo } from './pay-days';
 
 type Tx = Prisma.TransactionClient;
@@ -83,7 +84,9 @@ export class LockedDaysService {
     let answer: { before: PayDay; after: PayDay } | null = null;
     const work = async (tx: Tx, companyId: string, copy: Copy): Promise<HrChange[]> => {
       const closed = await closedMonth(tx, companyId, [employeeId], [{ from: parseDay(date), to: parseDay(date) }]);
-      if (!closed?.isPaid) throw notPaid(closed);
+      const isOwner = seesOwnersRuns(user);
+      if (closed?.isPaid && closed.onlyOwnerKnows && !isOwner) throw onlyOwnerOpens();
+      if (!closed?.isPaid) throw notPaid(closed, isOwner);
       if (isTooLongAgo(parseDay(closed.month), await companyToday(tx, companyId))) throw tooLongAgo();
       const before = copy.change?.pay ?? copy.pay;
       if (before.kind !== 'SHIFT') throw onlyWorkingDays();

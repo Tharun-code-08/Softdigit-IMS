@@ -8,7 +8,7 @@ import type { FeatureFlagsService } from '../src/common/workflow-engine/ops/feat
 import { openClock } from '../src/modules/attendance/extra-days';
 import { foundOn } from '../src/modules/attendance/extra-time';
 import { loadExtra } from '../src/modules/attendance/extra.loader';
-import { closedMonth } from '../src/modules/hr-setup/month-lock';
+import { closedMonth, closedSentence } from '../src/modules/hr-setup/month-lock';
 import { ApprovalsService, type Approval, type ApprovalsPage } from '../src/modules/attendance/approvals.service';
 import { AttendanceChangesService } from '../src/modules/attendance/attendance-changes.service';
 import { AttendanceService } from '../src/modules/attendance/attendance.service';
@@ -542,6 +542,12 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     }
     expect([await change(hr, arun), await change(of.owner, arun)]).toEqual(['409 MONTH_NOT_PAID', '409 MONTH_NOT_PAID']);
     expect([(await seenBy(hr)).canChangePaidDays, (await seenBy(of.owner)).canChangePaidDays]).toEqual([false, false]);
+    // The Owner is told what is left to do; to others it is a month that is not paid.
+    const answer = (user: RequestUser, { id: employeeId }: Person) => answerTo(as(of, () => days.changePaid(user, { employeeId, date: '2026-12-09', second: 'UNPAID_LEAVE', reason: 'Was not here' })));
+    const stays = 'December 2026 is closed, and paid to others already, so it stays closed. Once this person is paid for it too, the day can be changed under Month close.';
+    expect(await answer(of.owner, arun)).toMatchObject({ code: 'MONTH_NOT_PAID', message: 'Your own run has paid December 2026 to this person, so the closed day stays. Type the difference on the next payslip.' });
+    expect(await answer(of.owner, chitra)).toMatchObject({ code: 'MONTH_NOT_PAID', message: stays });
+    for (const person of [arun, chitra]) expect(await answer(hr, person)).toMatchObject({ code: 'MONTH_NOT_PAID', message: 'This month is not paid. Open it again, and change the day itself.' });
     await prisma.payrollRun.update({ where: { id: january }, data: { ownerOnly: false } });
     for (const user of [hr, of.owner]) {
       expect(await seenBy(user)).toMatchObject({ run: 'DRAFT', status: 'LOCKED', whyNotReopen: paidBy('the payroll') });
@@ -550,9 +556,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect([await change(hr, arun), await change(hr, bala), await change(hr, chitra)]).toEqual(['done', 'done', '409 MONTH_NOT_PAID']);
     expect([(await seenBy(hr)).canChangePaidDays, (await seenBy(of.owner)).canChangePaidDays]).toEqual([true, true]);
     // Not paid yet, and the month stays closed: one answer that says when her day can be put right.
-    expect(await answerTo(as(of, () => days.changePaid(hr, { employeeId: chitra.id, date: '2026-12-09', second: 'UNPAID_LEAVE', reason: 'Was not here' })))).toMatchObject({
-      code: 'MONTH_NOT_PAID', message: 'December 2026 is closed, and paid to others already, so it stays closed. Once this person is paid for it too, the day can be changed under Month close.',
-    });
+    for (const user of [hr, of.owner]) expect(await answer(user, chitra)).toMatchObject({ code: 'MONTH_NOT_PAID', message: stays });
     const closedFor = async (whose: string[] | 'EVERYBODY') => (await as(of, () => closedMonth(prisma, of.companyId, whose, [{ from: parseDay('2026-12-09'), to: parseDay('2026-12-09') }])))?.isPaid;
     expect([await closedFor([arun.id]), await closedFor([chitra.id]), await closedFor('EVERYBODY')]).toEqual([true, false, true]);
     // Approved, it counts as soon as somebody was paid from it.
@@ -647,6 +651,11 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await payOut(arun, december);
     await nothing();
     expect(await seenBy(of.owner)).toMatchObject({ run: 'PAID', status: 'PAID', canChangePaidDays: true });
+    // Nor by what is said of a single day.
+    const change = (user: RequestUser, { id: employeeId }: Person) => answerTo(as(of, () => days.changePaid(user, { employeeId, date: '2026-12-16', second: 'UNPAID_LEAVE', reason: 'Was not here', preview: true })));
+    const saidOf = async ({ id }: Person) => closedSentence((await as(of, () => closedMonth(prisma, of.companyId, [id], [{ from: parseDay('2026-12-16'), to: parseDay('2026-12-16') }])))!);
+    for (const person of [arun, bala]) expect([await saidOf(person), await change(hr, person)]).toEqual(['December 2026 is closed. Only the Owner can open this month again now.', ONLY_THE_OWNER]);
+    expect(await change(of.owner, arun)).toBe('done');
 
     // January is there for everybody, because it has the pay of Bala. That it paid December to Arun is for the Owner.
     await prisma.payrollRun.delete({ where: { id: december } });
@@ -655,6 +664,11 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await payIn(arun, january);
     await nothing();
     expect(await seenBy(of.owner)).toMatchObject({ run: null, whyNotReopen: { code: 'MONTH_PAID' }, canChangePaidDays: true });
+    expect([await saidOf(arun), await saidOf(bala)]).toEqual(['December 2026 is closed. Only the Owner can open this month again now.', 'December 2026 is closed. Open the month again first, under Month close.']);
+    expect([await change(hr, arun), await change(of.owner, arun)]).toEqual([ONLY_THE_OWNER, 'done']);
+    // Bala is not paid for December, and the Owner knows why it stays closed.
+    expect(await change(of.owner, bala)).toMatchObject({ message: 'December 2026 is closed, and paid to others already, so it stays closed. Once this person is paid for it too, the day can be changed under Month close.' });
+    expect(await change(hr, bala)).toMatchObject({ message: 'This month is not paid. Open it again, and change the day itself.' });
   });
 
   it('one person stays closed only for a run with a payslip of theirs', async () => {

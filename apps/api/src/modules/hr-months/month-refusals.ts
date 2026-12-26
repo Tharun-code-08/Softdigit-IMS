@@ -1,6 +1,6 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { parseDay } from '../payroll/pay-lines';
-import { closedSentence, monthInWords } from '../hr-setup/month-lock';
+import { type ClosedMonth, monthInWords, paidToOthers } from '../hr-setup/month-lock';
 import { inWords } from '../hr-setup/refusals';
 import type { Blocker } from './blockers';
 
@@ -45,9 +45,13 @@ export const noOpenDays = () => conflict('NO_OPEN_DAYS', 'This person has no ope
 export const noLastDay = () => conflict('NO_LAST_DAY', 'Enter the last working day first. Somebody who stays is closed with the month.');
 export const lastDayToCome = () => conflict('TOO_EARLY', 'The last working day is not over yet.');
 export const noSuchDay = () => new NotFoundException({ code: 'NOT_FOUND', message: 'This closed day was not found. Load the page again.' });
-/** For the person of the day. */
-export const notPaid = (closed: Parameters<typeof closedSentence>[0] | null) =>
-  conflict('MONTH_NOT_PAID', closed?.isPaidToOthers ? closedSentence(closed) : 'This month is not paid. Open it again, and change the day itself.');
+/** For the person of the day. The Owner is also told where hidden pay or an own run keeps the month closed; others hear it when they open it. */
+export function notPaid(closed: ClosedMonth | null, isOwner: boolean) {
+  const say = (message: string) => conflict('MONTH_NOT_PAID', message);
+  if (isOwner && closed?.isPaidByOwnRun) return say(`Your own run has paid ${monthInWords(parseDay(closed.month))} to this person, so the closed day stays. Type the difference on the next payslip.`);
+  if (closed?.isPaidToOthers || (isOwner && closed?.isPaidToAnybody)) return say(paidToOthers(closed.month));
+  return say('This month is not paid. Open it again, and change the day itself.');
+}
 export const tooLongAgo = () => conflict('TOO_LONG_AGO', 'A paid day can change for 12 months after its month.');
 export const noChange = () => conflict('NOTHING_CHANGED', 'The day has these two halves already.');
 export const nothingToKeep = () => conflict('NOTHING_CHANGED', 'The day is as it was closed, so there is nothing to keep any more. Load the page again.');
