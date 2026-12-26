@@ -117,7 +117,10 @@ export const handedHalf = (half: HandResult, day: Pick<WorkDay, 'kind' | 'holida
 /** Why HR has to look at a corrected day again. Every correction, also "Keep it", settles what was there before it. */
 export function lookAgainAt({ at, basis }: Pick<Line, 'at' | 'basis'>, day: WorkDay, punches: PlacedPunch[]): LookAgain | null {
   if (punches.some((punch) => punch.receivedAt > at || madeToCountAfter(punch, at))) return 'NEW_CHECK_IN';
-  return isSame(basis, basisOf(day)) ? null : 'DAY_CHANGED';
+  const now = basisOf(day);
+  // An older server did not write down the permission. One that was there already when HR looked at the day has not changed it.
+  const isLeftOut = basis.permission === undefined && !!day.permissionSince && day.permissionSince <= at;
+  return isSame(isLeftOut ? { ...basis, permission: now.permission } : basis, now) ? null : 'DAY_CHANGED';
 }
 
 /**

@@ -219,6 +219,23 @@ describe('change many days', () => {
   // The address on the page is an output, which has the same role.
   const status = () => screen.getAllByRole('status').find((one) => one.tagName === 'SPAN');
 
+  it('is there for a closed month only while somebody has days in it that are not closed', async () => {
+    const read = api.get.getMockImplementation()!;
+    let notClosed: string | null = null;
+    api.get.mockImplementation(async (url: string, config?: { params?: Params }) => {
+      if (url === '/hr-settings') return ok([{ key: 'CLOSE_FROM' }]);
+      return url === '/hr-months' ? ok([{ month: '2026-11', status: 'LOCKED', notClosed }]) : read(url, config);
+    });
+    open('/hr/attendance/month?month=2026-11');
+    const button = () => screen.queryByRole('button', { name: 'Change many days' });
+    await cell(/^Asha Rao, Wed 2 Dec/);
+    await waitFor(() => expect(button()).not.toBeInTheDocument());
+    // Added after the month was closed for everybody else.
+    notClosed = 'Kala (EMP-3) has days in November 2026 that are not closed.';
+    await client.invalidateQueries({ queryKey: ['hr-months'] });
+    await waitFor(() => expect(button()).toBeInTheDocument());
+  });
+
   it('chooses single days, a date for everybody, and all working days of a person', async () => {
     open();
     await change();

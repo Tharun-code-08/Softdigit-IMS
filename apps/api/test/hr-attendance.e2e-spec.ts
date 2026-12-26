@@ -873,7 +873,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       for (const [day, sentence] of sentences) for (const preview of [true, false]) expect([day, problems(await asked(day, preview))]).toEqual([day, [sentence ? expect.stringMatching(sentence) : null]]);
       expect(problems(await confirm(of, [[who, '29']]))).toEqual([expect.stringMatching(/first day of last month/)]);
       // The next year: November is closed.
-      const [{ id }] = await corrections(who.id);
+      const { id } = await prisma.hrDayCorrection.findFirstOrThrow({ where: { employeeId: who.id, date: new Date('2026-11-03') } });
       at('2027-01-01T06:00:00Z');
       expect(await as(of, (hr) => attendance.ofPerson(hr, who.id, '2026-11-03'))).toMatchObject({ canChange: false });
       expect(await as(of, (hr) => attendance.ofPerson(hr, who.id, '2026-12-01'))).toMatchObject({ canChange: true });

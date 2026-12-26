@@ -172,6 +172,9 @@ export class MonthDto {
 
   @ApiProperty({ type: WhyNotDto, nullable: true, description: 'Null: it can be opened again' })
   whyNotReopen!: WhyNotDto | null;
+
+  @ApiProperty({ type: String, nullable: true, description: 'Of a closed month: who has days in it that are not closed, such as somebody who was added late' })
+  notClosed!: string | null;
 }
 
 export class OpenLineDto implements BlockingLine {
