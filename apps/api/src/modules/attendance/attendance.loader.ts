@@ -9,7 +9,7 @@ import { groupBy } from '../payroll/run-staff';
 import { withRequests, type Basis, type Correction, type Kept } from './corrections';
 import type { AttendanceFacts } from './day-result';
 import type { Arrival, PunchFacts, ShopPlace } from './punch';
-import type { AttendanceShop, DayPermission, LeaveHalves, WorkDayFacts } from './punch-days';
+import type { AgreedPermission, AttendanceShop, LeaveHalves, WorkDayFacts } from './punch-days';
 
 /** Each function here takes a fixed number of queries, however many people and days. Nobody of another company is in an answer. */
 export type AttendanceDb = Parameters<typeof loadRoster>[0] & Pick<Prisma.TransactionClient, '$queryRaw' | 'shop' | 'hrCompanyRule' | 'hrPersonCheckInRule' | 'hrPunchDecision' | 'hrConfirmedEnd' | 'hrDayCorrection' | 'hrDayKept'>;
@@ -45,8 +45,8 @@ export async function loadPeople(db: AttendanceDb, companyId: string, employeeId
 export const loadPerson = async (db: AttendanceDb, { companyId, employeeId }: Who, from: Date, to: Date): Promise<PersonFacts | null> =>
   (await loadPeople(db, companyId, [employeeId], from, to)).get(employeeId) ?? null;
 
-type LeaveRow = { half: HrHalf; paid: boolean; typeId: string; name: string; shortName: string; paidMinutes: null };
-type PermissionRow = { half: null; paidMinutes: number };
+type LeaveRow = { half: HrHalf; paid: boolean; typeId: string; name: string; shortName: string; paidMinutes: null; since: null };
+type PermissionRow = { half: null; paidMinutes: number; since: Date };
 /** `from` and `to` are minutes; of leave only for half a day that was asked for as permission. */
 type AgreedRow = { employeeId: string; date: string; requestId: string; from: number | null; to: number | null } & (LeaveRow | PermissionRow);
 type ByPersonAndDay<T> = Map<string, Map<string, T>>;
@@ -55,23 +55,23 @@ type ByPersonAndDay<T> = Map<string, Map<string, T>>;
  * What is approved on these days, by the person and the day: the halves that count as leave, and permission. In one query,
  * because every page of attendance needs both. Also of a company that has switched the part off: what is approved goes on.
  */
-async function loadAgreed(db: Pick<AttendanceDb, '$queryRaw'>, companyId: string, employeeIds: string[], from: Date, to: Date): Promise<{ leave: ByPersonAndDay<LeaveHalves>; permissions: ByPersonAndDay<DayPermission[]> }> {
+async function loadAgreed(db: Pick<AttendanceDb, '$queryRaw'>, companyId: string, employeeIds: string[], from: Date, to: Date): Promise<{ leave: ByPersonAndDay<LeaveHalves>; permissions: ByPersonAndDay<AgreedPermission[]> }> {
   const rows = await db.$queryRaw<AgreedRow[]>`
     SELECT d.employee_id AS "employeeId", to_char(d.date, 'YYYY-MM-DD') AS date, d.request_id AS "requestId", l.asked_from AS "from", l.asked_to AS "to",
-      d.half::text, d.paid, t.id AS "typeId", t.name, t.short_name AS "shortName", NULL::int AS "paidMinutes"
+      d.half::text, d.paid, t.id AS "typeId", t.name, t.short_name AS "shortName", NULL::int AS "paidMinutes", NULL::timestamptz AS since
     FROM hr_leave_days d JOIN hr_leave_types t ON t.id = d.type_id JOIN hr_leave_requests l ON l.request_id = d.request_id
     WHERE d.company_id = ${companyId}::uuid AND d.employee_id = ANY(${employeeIds}::uuid[]) AND d.date BETWEEN ${from}::date AND ${to}::date
     UNION ALL
-    SELECT r.employee_id, to_char(p.date, 'YYYY-MM-DD'), p.request_id, p.from_minute, p.to_minute, NULL, NULL, NULL, NULL, NULL, p.paid_minutes
+    SELECT r.employee_id, to_char(p.date, 'YYYY-MM-DD'), p.request_id, p.from_minute, p.to_minute, NULL, NULL, NULL, NULL, NULL, p.paid_minutes, GREATEST(r.received_at, r.decided_at, r.changed_at)
     FROM hr_permission_requests p JOIN hr_requests r ON r.id = p.request_id AND r.status = 'APPROVED'
     WHERE p.company_id = ${companyId}::uuid AND r.employee_id = ANY(${employeeIds}::uuid[]) AND p.date BETWEEN ${from}::date AND ${to}::date`;
-  const [leave, permissions]: [ByPersonAndDay<LeaveHalves>, ByPersonAndDay<DayPermission[]>] = [new Map(), new Map()];
+  const [leave, permissions]: [ByPersonAndDay<LeaveHalves>, ByPersonAndDay<AgreedPermission[]>] = [new Map(), new Map()];
   for (const row of rows) {
     const { employeeId, date, requestId } = row;
     const asked = row.from !== null && row.to !== null ? { from: toTime(row.from), to: toTime(row.to) } : null;
     if (row.half === null) {
       const ofDay = daysOf(permissions, employeeId);
-      ofDay.set(date, [...(ofDay.get(date) ?? []), { requestId, ...asked!, paidMinutes: row.paidMinutes }]);
+      ofDay.set(date, [...(ofDay.get(date) ?? []), { requestId, ...asked!, paidMinutes: row.paidMinutes, since: row.since }]);
       continue;
     }
     const ofDay = daysOf(leave, employeeId);
