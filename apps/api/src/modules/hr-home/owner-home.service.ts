@@ -6,7 +6,7 @@ import { businessDate } from '../../common/utils/business-date';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ACCOUNT_ACTIONS, BANK_FIELDS, type HrAction, type HrChange } from '../employees/hr-history';
 import { formatDay } from '../payroll/pay-lines';
-import { PayrollService } from '../payroll/payroll.service';
+import { type ListedRun, PayrollService } from '../payroll/payroll.service';
 import { lastApproval, leftBy, listOf, LONGEST, newestRun, runsIn, sameNumbers } from './home-facts';
 import type { HomeOwnerDto } from './home.dto';
 
@@ -34,7 +34,8 @@ export class OwnerHomeService {
   ) {}
 
   async blocks(user: RequestUser, { companyId, now, timeZone, everybody }: Asked): Promise<Omit<HomeOwnerDto, 'leaverLogins'>> {
-    const runs = await this.payroll.listRuns(user);
+    // No total is hidden from the Owner.
+    const runs = (await this.payroll.listRuns(user)) as (ListedRun & { netTotal: Prisma.Decimal })[];
     const { at, month } = lastApproval(runs, now);
     const since = { companyId, createdAt: { gt: at } };
     const byId = new Map(everybody.map((person) => [person.id, person]));
@@ -49,7 +50,9 @@ export class OwnerHomeService {
     const numbers = sameNumbers(everybody);
     const endedParts = partsEnded(ended.map(({ changes }) => changes as HrChange[]));
     return {
-      needsYou: runsIn(runs, 'REVIEW'), run: newestRun(runs), late: runsIn(runs, 'APPROVED'),
+      needsYou: runsIn(runs, 'REVIEW'), run: newestRun(runs),
+      // Nobody can be paid by a run of the new payroll yet, so none of them is late.
+      late: runsIn(runs.filter(({ method }) => method !== 'FULL'), 'APPROVED'),
       since: { at: at.toISOString(), day: formatDay(businessDate(at, timeZone)), month },
       look: {
         added, left: listOf(leftBy(left, byId)), bank, pay,

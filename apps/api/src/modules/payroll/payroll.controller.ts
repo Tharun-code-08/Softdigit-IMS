@@ -162,7 +162,7 @@ export class PayrollController {
 
   @RequirePermission('payroll:manage')
   @Post('runs/:id/review')
-  @ApiOperation({ summary: 'Send a draft run for review; the numbers freeze here' })
+  @ApiOperation({ summary: 'Send a draft run for review; the numbers freeze here. One of the new payroll with every point of its check confirmed' })
   review(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto?: ReviewRunDto) {
     return this.payroll.review(user, id, dto);
   }
@@ -170,7 +170,7 @@ export class PayrollController {
   @RequirePermission('payroll:manage')
   @RequireHrCode()
   @Post('runs/:id/approve')
-  @ApiOperation({ summary: 'Sign a reviewed run off, naming the net total that was shown' })
+  @ApiOperation({ summary: 'Sign a reviewed run off, naming the net total and the review that were shown' })
   approve(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: ApproveRunDto) {
     return this.payroll.approve(user, id, dto);
   }

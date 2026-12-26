@@ -1,5 +1,5 @@
 import { parseDay } from './pay-lines';
-import { checkedPayMonth, halfYearEnd, halfYearStart, methodOf, monthInWords, monthsLater, monthStart, monthText, setupMonth } from './pay-months';
+import { checkedPayMonth, firstOpenMonth, halfYearEnd, halfYearStart, methodOf, monthInWords, monthsLater, monthStart, monthText, setupMonth } from './pay-months';
 
 describe('a month of pay', () => {
   it('is its first day, and is shown like this', () => {
@@ -44,6 +44,11 @@ describe('a month of pay', () => {
   it.each([
     ['2026-12-28', '2027-02'], ['2027-02-01', '2027-02'], ['2027-02-28', '2027-02'], ['2027-03-01', '2027-03'], ['2027-05-31', '2027-05'],
   ])('with a start in February 2027 it is on %s about %s', (today, month) => expect(monthText(setupMonth(monthStart('2027-02'), parseDay(today)))).toBe(month));
+
+  it('is the first one without a finished run, from the first month of the new payroll on', () => {
+    const firstOpen = (...finished: string[]) => monthText(firstOpenMonth(monthStart('2027-01'), finished.map(monthStart)));
+    expect([firstOpen(), firstOpen('2027-01'), firstOpen('2027-02'), firstOpen('2027-01', '2027-02', '2027-04')]).toEqual(['2027-01', '2027-02', '2027-01', '2027-03']);
+  });
 
   it('is of the new payroll from the first month on, and of the one before without a first month', () => {
     const methods = (firstMonth: Date | null) => ['2026-12', '2027-01', '2027-02'].map((month) => methodOf(monthStart(month), firstMonth));

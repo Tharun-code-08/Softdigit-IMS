@@ -17,6 +17,11 @@ export type Note = {
   /** What everybody else reads in its place. */
   others?: { text: string; link: string };
 };
+/** What somebody may read of a note. */
+export type ShownNote = Omit<Note, 'onlyHr' | 'others'>;
+/** `tellsFacts`: for the Owner or HR. */
+export const shownNotes = (notes: readonly Note[], tellsFacts: boolean): ShownNote[] =>
+  notes.filter(({ onlyHr }) => tellsFacts || !onlyHr).map(({ onlyHr: _onlyHr, others, ...note }) => ({ ...note, ...(!tellsFacts && others) }));
 
 const amountOf = (lines: readonly MonthLine[]) => sum(lines.map(({ amount }) => amount));
 

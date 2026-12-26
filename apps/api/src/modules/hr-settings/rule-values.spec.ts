@@ -1,10 +1,11 @@
 import type { HttpException } from '@nestjs/common';
+import { PAY_LAW } from './law-rows.testing';
 import { RULE_FORMS } from './rule-values';
 
 /** A company in India without a time zone of its own. */
-const AT = { prisma: { tenantRegionalSettings: { findUnique: async () => null } } as never, companyId: 'c1' };
+const AT = { prisma: { tenantRegionalSettings: { findUnique: async () => null }, hrLawValue: { findMany: async () => PAY_LAW } } as never, companyId: 'c1', from: new Date('2027-01-01') };
 /** The value that is kept, or the status, the field and the sentence of the refusal. */
-const check = async (key: 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'CLOSE_FROM' | 'UNANSWERED' | 'PERMISSION_LIMITS' | 'PAYROLL_APPROVAL', value: unknown) => {
+const check = async (key: 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'CLOSE_FROM' | 'UNANSWERED' | 'PERMISSION_LIMITS' | 'PAY_DAY' | 'PAYROLL_APPROVAL', value: unknown) => {
   try {
     return await RULE_FORMS[key].check(value, AT);
   } catch (error) {
@@ -80,15 +81,29 @@ describe('the limits of permission', () => {
   });
 });
 
-describe('who confirms changes of pay and accounts', () => {
-  it('is one of two choices', async () => {
-    for (const value of ['OWNER', 'OWNER_ALL']) expect(await check('PAYROLL_APPROVAL', value)).toBe(value);
-    for (const value of ['HR', 'owner', '', null, undefined, true]) expect(await check('PAYROLL_APPROVAL', value)).toBe('400 value: Choose OWNER or OWNER_ALL.');
+describe('the day on which the pay is due', () => {
+  it('is a whole day up to the one that the law allows', async () => {
+    for (const day of [1, 3, 5]) expect(await check('PAY_DAY', day)).toBe(day);
+    for (const value of [0, 6, 4.5, -1, '5', null, undefined, true]) {
+      expect(await check('PAY_DAY', value)).toBe('400 value: Choose a day from 1 to 5. In Tamil Nadu the salary is due on the 5th at the latest.');
+    }
   });
 
-  it('reads as what happens with a change', () => {
-    expect((['OWNER', 'OWNER_ALL'] as const).map((value) => RULE_FORMS.PAYROLL_APPROVAL.text(value, new Map()))).toEqual([
-      'Changes of pay and accounts count at once, and the Owner is told', 'Changes of pay and accounts wait until the Owner says yes',
+  it('reads as a day of the next month', () => {
+    expect([1, 2, 3, 4, 5].map((day) => RULE_FORMS.PAY_DAY.text(day, new Map()))).toEqual(['1st', '2nd', '3rd', '4th', '5th'].map((day) => `The ${day} of the month after`));
+  });
+});
+
+describe('who approves payroll, and confirms changes of pay and accounts', () => {
+  it('is one of three choices', async () => {
+    for (const value of ['OWNER', 'HR', 'OWNER_ALL']) expect(await check('PAYROLL_APPROVAL', value)).toBe(value);
+    for (const value of ['hr', 'owner', '', null, undefined, true]) expect(await check('PAYROLL_APPROVAL', value)).toBe('400 value: Choose OWNER, HR or OWNER_ALL.');
+  });
+
+  it('reads as who says yes to a run, and what happens with a change', () => {
+    expect((['OWNER', 'HR', 'OWNER_ALL'] as const).map((value) => RULE_FORMS.PAYROLL_APPROVAL.text(value, new Map()))).toEqual([
+      'The Owner. Changes of pay and accounts count at once, and the Owner is told', 'The Owner or HR. Changes of pay and accounts count at once, and the Owner is told',
+      'The Owner. Changes of pay and accounts wait until the Owner says yes',
     ]);
   });
 });

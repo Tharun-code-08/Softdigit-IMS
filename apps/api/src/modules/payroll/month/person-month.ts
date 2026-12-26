@@ -4,6 +4,7 @@ import { hasLeft } from '../../employees/leaving';
 import { shopOn, workingPeriod } from '../../hr-setup/roster-day';
 import { type FromDay, versionOn } from '../../hr-setup/shift-times';
 import { inWords } from '../../hr-setup/refusals';
+import type { Named } from '../../hr-setup-list/setup-facts';
 import { monthOf, type PayMonth } from '../month-pay';
 import type { PricedLine } from '../pay-amounts';
 import { dayAfter, dayBefore, daysInclusive, paidDays } from '../pay-lines';
@@ -52,7 +53,8 @@ export type ProblemCode =
 /** `link`: the page where it is put right. */
 export type Problem = { code: ProblemCode; text: string; link: string };
 
-const inputsPage = ({ id }: MonthPerson, month: PayMonth) => `/hr/payroll/runs/${monthText(month.start)}?part=Inputs&open=${id}`;
+/** The page of a run with this person open. */
+export const runPage = ({ id }: Pick<Named, 'id'>, month: PayMonth, part: 'Inputs' | 'Payslips') => `/hr/payroll/runs/${monthText(month.start)}?part=${part}&open=${id}`;
 
 const salaryTab = ({ id }: MonthPerson) => `/hr/employees/${id}?tab=salary`;
 
@@ -176,7 +178,7 @@ function payslipOf(person: MonthPerson, company: MonthCompany, month: PayMonth, 
   const taxable = sum(earnings.filter((line) => line.taxable).map(({ amount }) => amount));
   const expected = expectedYearPay(person, company.firstMonth, month, taxable, fullTaxablePay(person.lines, parts, lastPaid));
   const hasTyped = inFull.some(({ kind }) => kind === 'INCOME_TAX');
-  const [typed, salary] = [inputsPage(person, month), salaryTab(person)];
+  const [typed, salary] = [runPage(person, month, 'Inputs'), salaryTab(person)];
   const canMove = tax.takes.some((take) => monthsAfter(person, take.tax.halfYear, month.start).length > 0);
   const notes = [
     ...deductionNotes(earnings, taken, inFull, limit, percent, typed, canMove ? salary : null),
@@ -203,7 +205,7 @@ export function personMonth(person: MonthPerson, company: MonthCompany, month: P
   const { id, name, inputs } = person;
   const { parts } = company;
   const [job, salary] = [`/hr/employees/${id}?tab=job`, salaryTab(person)];
-  const typed = inputsPage(person, month);
+  const typed = runPage(person, month, 'Inputs');
   const inThisMonth = monthInWords(month.start);
   const problem = (code: ProblemCode, text: string, link: string) => ({ problem: { code, text, link } });
 

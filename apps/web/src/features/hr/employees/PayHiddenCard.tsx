@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { useSetPayHidden, type Employee, type HidePayResult } from '@/hooks/use-employees';
+import { usePayrollRuns, type ListedRun } from '@/hooks/use-payroll';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
-import { periodLabel, periodOf, runPath } from '../payroll/payroll-format';
+import { inOneLine } from '../job/job-text';
+import { monthOf, periodLabel, periodOf, runPath } from '../payroll/payroll-format';
 import { Banner, Button, Card, CardTitle, TextLink } from '../ui/basics';
 import { CancelButton, Modal } from '../ui/dialogs';
 import { TextArea } from '../ui/fields';
@@ -27,6 +29,19 @@ function unfinishedRuns(err: unknown): string[] | null {
   return Array.isArray(periods) && periods.length > 0 ? periods.map(String) : null;
 }
 
+/** A run of the new payroll holds nobody back once it is approved, one of the payroll of before only once it is paid. */
+function whatToFinish(months: string[], runs: ListedRun[] | undefined): string {
+  const them = months.length === 1 ? 'it' : 'them';
+  const found = months.map((month) => runs?.find((run) => monthOf(run) === month));
+  // Right for both, while nobody knows which one it is.
+  if (found.includes(undefined)) return `Send ${them} back to draft.`;
+  const [toApprove, toPay] = [true, false].map((isNew) => months.filter((_, at) => (found[at]?.method === 'FULL') === isNew));
+  if (!toPay.length) return `Send ${them} back to draft, or approve ${them}.`;
+  if (!toApprove.length) return `Send ${them} back to draft, or finish the payment.`;
+  const named = (some: string[]) => inOneLine(some.map((month) => periodLabel(periodOf(month))));
+  return `Send them back to draft. Or approve ${named(toApprove)}, and finish the payment of ${named(toPay)}.`;
+}
+
 function PayHiddenDialog({ employeeId, name, wasHidden, onClose }: { employeeId: string; name: string; wasHidden: boolean; onClose: () => void }) {
   const save = useSetPayHidden(employeeId);
   // As it was when the window opened: the record is read again before the window closes.
@@ -35,6 +50,7 @@ function PayHiddenDialog({ employeeId, name, wasHidden, onClose }: { employeeId:
   const [failure, setFailure] = useState('');
   const [unfinished, setUnfinished] = useState<string[]>([]);
   const [result, setResult] = useState<HidePayResult | null>(null);
+  const runs = usePayrollRuns(unfinished.length > 0).data;
 
   async function submit() {
     setFailure('');
@@ -78,7 +94,7 @@ function PayHiddenDialog({ employeeId, name, wasHidden, onClose }: { employeeId:
               message={(
                 <>
                   {unfinished.map((month) => <TextLink key={month} to={runPath(periodOf(month))} className="mr-3">{periodLabel(periodOf(month))}</TextLink>)}
-                  <span className="block">Send {unfinished.length === 1 ? 'it' : 'them'} back to draft, or finish the payment. Then hide the pay.</span>
+                  <span className="block">{whatToFinish(unfinished, runs)} Then hide the pay.</span>
                 </>
               )}
             />

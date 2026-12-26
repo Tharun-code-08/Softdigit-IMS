@@ -18,7 +18,7 @@ const pageOf = (more: Partial<FrozenPayslip> = {}) => payslipHtml(toPrint(kept(m
 const frozen = (more: Partial<FrozenPayslip> = {}): FrozenPayslip => ({
   month: JANUARY, printed, gross: decimal(18_000), deductions: decimal(2_160), net: decimal(15_840),
   lines: [line('Basic', 'EARNING', 'BASIC', 18_000, { of: 'MONTH' }), line('PF', 'DEDUCTION', 'PF', 2_160, { of: 'PF' })],
-  statutory: [{ month: JANUARY, pfEmployer: decimal(661), pension: decimal(1_499), insurance: decimal(90), esiEmployer: null }], ...more,
+  statutory: [{ month: JANUARY, pfEmployer: decimal(661), pension: decimal(1_499), insurance: decimal(90), esiEmployer: null, welfareEmployer: decimal(0) }], ...more,
 });
 const issue = { type: 'MONTHLY', version: 2, day: '2027-02-05', companyLines: ['1, Sample Street'] } satisfies Parameters<typeof keptPayslip>[1];
 const kept = (more: Partial<FrozenPayslip> = {}) => keptPayslip(frozen(more), issue);
@@ -34,10 +34,11 @@ describe('what is kept of a payslip that is given out', () => {
   });
 
   it('has the part of the company apart, and names the month when it is for another one', () => {
-    const december = { month: parseDay('2026-12-01'), pfEmployer: decimal(37), pension: decimal(83), insurance: decimal(5), esiEmployer: decimal(0) };
+    const december = { month: parseDay('2026-12-01'), pfEmployer: decimal(37), pension: decimal(83), insurance: decimal(5), esiEmployer: decimal(0), welfareEmployer: decimal(40) };
     expect(kept({ statutory: [...frozen().statutory, december] }).paidByCompany).toEqual([
       { name: 'Provident fund', amount: '661.00' }, { name: 'Pension', amount: '1499.00' }, { name: 'Insurance', amount: '90.00' },
       { name: 'Provident fund', amount: '37.00', month: '2026-12' }, { name: 'Pension', amount: '83.00', month: '2026-12' }, { name: 'Insurance', amount: '5.00', month: '2026-12' },
+      { name: 'Welfare fund', amount: '40.00', month: '2026-12' },
     ]);
   });
 

@@ -12,6 +12,7 @@ import { firstOpenDay, inWords, refused } from '../hr-setup/refusals';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import type { RuleKey, RuleValues } from './company-rules';
 import { possibleContacts } from './hr-contact';
+import { lawOn, loadLawValues, TAMIL_NADU } from './law-values';
 
 /** The names of the logins that a setting or its lines mention. */
 export type Names = Map<string, string>;
@@ -21,7 +22,7 @@ type Form<V> = {
   /** How the history calls the value. */
   field: string;
   /** The value that is kept, or a refusal that names the field. */
-  check: (value: unknown, at: { prisma: PrismaService; companyId: string }) => V | Promise<V>;
+  check: (value: unknown, at: { prisma: PrismaService; companyId: string; /** The first day of the change. */ from: Date }) => V | Promise<V>;
   /** The value in words. */
   text: (value: V, names: Names) => string;
   /** The value as the history keeps it. Without it as it is; only for one of several numbers. */
@@ -43,9 +44,12 @@ const FORGOTTEN_CHECK_OUT: Record<RuleValues['FORGOTTEN_CHECK_OUT'], string> = {
 };
 
 const PAYROLL_APPROVAL: Record<RuleValues['PAYROLL_APPROVAL'], string> = {
-  OWNER: 'Changes of pay and accounts count at once, and the Owner is told',
-  OWNER_ALL: 'Changes of pay and accounts wait until the Owner says yes',
+  OWNER: 'The Owner. Changes of pay and accounts count at once, and the Owner is told',
+  HR: 'The Owner or HR. Changes of pay and accounts count at once, and the Owner is told',
+  OWNER_ALL: 'The Owner. Changes of pay and accounts wait until the Owner says yes',
 };
+/** 1st, 2nd, 3rd, 4th: for the first twenty days of a month. */
+const ordinal = (day: number): string => `${day}${['', 'st', 'nd', 'rd'][day] ?? 'th'}`;
 const NOT_ENOUGH_LEAVE: Record<RuleValues['NOT_ENOUGH_LEAVE'], string> = { UNPAID: 'The missing days are unpaid', REFUSE: 'The leave is refused' };
 
 const DECIDES: Record<RequestPath, string> = { MANAGER: 'The manager', HR_ONLY: 'Only HR', MANAGER_THEN_HR: 'The manager, and then HR' };
@@ -186,10 +190,21 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
     },
     text: (value) => (value === null ? 'Nobody has chosen yet' : 'HR types them'),
   },
+  PAY_DAY: {
+    field: 'value',
+    check: async (value, { prisma, from }) => {
+      const { latest } = lawOn(await loadLawValues(prisma), 'PAY_DAY', TAMIL_NADU, from)!;
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > latest) {
+        throw refused('value', `Choose a day from 1 to ${latest}. In Tamil Nadu the salary is due on the ${ordinal(latest)} at the latest.`);
+      }
+      return value;
+    },
+    text: (value) => `The ${ordinal(value)} of the month after`,
+  },
   PAYROLL_APPROVAL: {
     field: 'value',
     check: (value) => {
-      if (value !== 'OWNER' && value !== 'OWNER_ALL') throw refused('value', 'Choose OWNER or OWNER_ALL.');
+      if (value !== 'OWNER' && value !== 'HR' && value !== 'OWNER_ALL') throw refused('value', 'Choose OWNER, HR or OWNER_ALL.');
       return value;
     },
     text: (value) => PAYROLL_APPROVAL[value],

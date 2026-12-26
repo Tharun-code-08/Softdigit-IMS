@@ -48,6 +48,8 @@ export type LawValues = {
   WAGES_ALLOWANCES: { percent: number };
   /** So much of the pay of a month can all its deductions take together. */
   DEDUCTIONS_LIMIT: { percent: number };
+  /** The pay of a month is due on this day of the next one at the latest. */
+  PAY_DAY: { latest: number };
   PT_TOWN: ProfessionalTax;
   PT_CHENNAI: ProfessionalTax;
   PT_VILLAGE: ProfessionalTax;

@@ -39,12 +39,12 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/employees/:id` | One employee. `?tab=job`, `leave`, `salary`, `payslips`, `bank`, `documents`, `login` or `history`. The tab `login` also has the card "How this person checks in" | the employees module; each tab its own right. The tab `job`: `employee:write` and its own switch. The tab `leave`: as the pages of leave. The tab `documents`: `employee:private` and the same switch, changes also `employee:write`. The tab `salary`: `payroll:read` and the switch `hr-payroll`; `&month=2027-01` is the month it is about, as on Pay setup, and the one a first amount starts with. The card: `employee:read`, changes `employee:write`, and the switch |
 | `/hr/history` | Every change in HR | `employee:write` |
 | `/hr/payroll` | Runs | `payroll:read` |
-| `/hr/payroll/runs/2026-12` | One run: build, review, approve, send back, pay | `payroll:read`, changes `payroll:manage` |
+| `/hr/payroll/runs/2026-12?part=Check&open=` | One run: build, review, approve, send back, pay. `part` and `open` are for a run of the new payroll: `Inputs`, `Check` or `Payslips`, and the employee whose window is open | `payroll:read`, changes `payroll:manage` |
 | `/hr/payroll/runs/2026-12?part=Payslips` | An approved run of the new payroll: which payslips the people have, giving out the others, download and email. A PDF is made after the release, one at a time, and the page looks again until it is there | `payroll:read`; giving out `payroll:manage`; the files also `employee:private`, because they have the whole PF and ESI number |
 | `/hr/payroll/structures?employee=` | What one person is paid. With the new payroll it leads to the tab `salary` of the person, with its `month` | the same |
 | `/hr/payroll/covers?month=2027-01&show=open` | "PF, ESI and tax": who is in, whose professional tax has to be decided, and what is proposed. `show=open` has only the people about whom somebody has to decide. `month` counts only before the start | the same, and the switch `hr-payroll`. Only the Owner and HR see proposals and decide |
 | `/hr/payroll/components` | Earnings and deductions. With the new payroll "Pay parts", each with its kind | the same |
-| `/hr/payroll/setup?month=2027-01` | What the new payroll needs before it can start, and its start. `month` is the one to start with; after the start nothing looks at it | the same, and the switch `hr-payroll`. Only the Owner starts it, takes the start back, and chooses whether changes of pay wait |
+| `/hr/payroll/setup?month=2027-01` | What the new payroll needs before it can start, and its start. `month` is the one to start with; after the start nothing looks at it | the same, and the switch `hr-payroll`. Only the Owner starts it, takes the start back, and chooses who approves payroll and whether changes of pay wait |
 | `/hr/payroll/changes` | "Waiting for you": the changes of pay and accounts that count only once the Owner has said yes | the same, and the switch `hr-payroll`. Only the Owner; everybody else reads that. In the tabs while changes wait or something is left |
 | `/hr/payroll/opening?month=2027-01&show=missing` | "Opening totals": what each person was paid in the tax year before the first month of the new payroll. `show=missing` has only the people without them. `month` counts only before the start | the same, and the switch `hr-payroll`; changes `payroll:manage` |
 | `/hr/payroll/opening/import?month=2027-01` | The same for many people from Excel | `payroll:manage`, and the switch `hr-payroll` |
@@ -239,7 +239,7 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   server does not save it, and HR looks again.
 - `payroll/setup/` is the page "Pay setup". Everything on it has one version, so a window closes only once the new version is
   loaded: the next window sends it. What is missing depends on the month, and the server says it. The settings "Days of the
-  month" and "Changes of pay and accounts" stand there and not under Company settings.
+  month" and "Who approves payroll" stand there and not under Company settings.
 - `payroll/change-words.ts` has every word about a change that waits for the Owner, for the page of the Owner, the tabs
   "Salary" and "Bank and pay" and the windows. The server says what counts now and what was asked for, in words. It answers
   `waits: true` in place of what was saved, so a window that saves pay has to look for that. Entering the account that counts
@@ -264,6 +264,14 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   `CompanyPart.tsx` is what the company pays on top, for a run and for one payslip. A draft that was calculated before there were PF
   and ESI has no `employer` and no `wages`, and shows neither. The notes of a payslip are of now, so they are hidden while the run is
   out of date.
+- `payroll/run/` has the steps of a run of the new payroll. `CheckPart.tsx` shows what must be put right and what to look at. The
+  server leaves out what somebody may not know, so the page filters nothing and only says that such points are for the Owner and HR.
+  Each point is ticked alone and named by its `hash`, which is another one as soon as anything about the point is. The hashes of the
+  ticks stay in the browser tab until the run goes for review (`use-ticks.ts`). After
+  `FINDINGS_CHANGED` the list of the refusal is shown and what is new has a mark. Approving names the total and the review that were
+  shown, sending back the state. The run and its check are two requests: only with the same `calculation` and `reviewedAt` do they
+  belong together, and until then there is no step but sending back. No page tells anybody to pay by such a run (`Pay nobody by this run`) until there are payments.
+- `payroll/setup/PayDayCard.tsx` is the setting "Pay day", which counts for the salary of whole months.
 - `approvals/` is one list of what waits for HR. The server puts it together from the days, the requests and the phones each
   time, so nothing has to be ticked off: what is decided is gone from it. Many lines go together only within one kind, and
   a line with `alone` never. `approvals/approval-text.ts` has its words. `approvals/AnswerDialog.tsx` is the one window for a
