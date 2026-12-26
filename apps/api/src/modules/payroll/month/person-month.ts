@@ -200,8 +200,8 @@ export function openTaxProblem({ open, halfYear, why }: HalfYearTax, salary: str
   return { code: 'PT_NOT_DECIDED', text: `Nobody has ${open === 'CONFIRM' ? 'confirmed' : 'chosen'} the professional tax for ${halfYearInWords(halfYear)} yet.`, link: salary };
 }
 
-/** Null: not in this run. `daysWithoutPay`: days on which the person works here and has no earning. `tellsFacts`: as in whyNotIn. */
-export function personMonth(person: MonthPerson, company: MonthCompany, month: PayMonth, tellsFacts = true): PersonMonth | { problem: Problem } | null {
+/** Null: not in this run. `daysWithoutPay`: days on which the person works here and has no earning. `tellsFacts`: as in whyNotIn. `runEnd`: as in taxOfMonth. */
+export function personMonth(person: MonthPerson, company: MonthCompany, month: PayMonth, tellsFacts = true, runEnd?: Date): PersonMonth | { problem: Problem } | null {
   const { id, name, inputs } = person;
   const { parts } = company;
   const [job, salary] = [`/hr/employees/${id}?tab=job`, salaryTab(person)];
@@ -263,7 +263,7 @@ export function personMonth(person: MonthPerson, company: MonthCompany, month: P
   const lines = [...monthPay(pays, numbers, employed, month), ...typedLines(inputs, parts), ...missed];
   // Without pay the tax waits for the next one.
   const hasPay = payOf(lines.filter(({ type }) => type === 'EARNING')).gt(0);
-  const tax = hasPay ? taxOfMonth(person, company, month) : NO_TAX;
+  const tax = hasPay ? taxOfMonth(person, company, month, runEnd) : NO_TAX;
   if ('open' in tax) return tellsFacts || tax.open.open === 'PLACE' ? { problem: openTaxProblem(tax.open, salary, company.firstMonth) } : untold;
   const payslip = payslipOf(person, company, month, employed, lines, { pf, esi }, tax, days.at(-1)!.day);
   // One such payslip could not be saved, and would stop the run for everybody.

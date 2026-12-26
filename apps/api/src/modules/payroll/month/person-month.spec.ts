@@ -5,7 +5,9 @@ import { entry } from '../pay-entries.testing';
 import { payMonth } from '../month-pay';
 import { formatDay, parseDay } from '../pay-lines';
 import { monthStart } from '../pay-months';
+import { runEndOf } from '../run/leaver';
 import { pfAdminCharge } from '../statutory/contributions';
+import { payOf } from './deductions';
 import {
   amountOf, CHENNAI, COMPANY, december, esiFrom, IN_BOTH, january, jobFrom, MADURAI, missedOf, november, numberOf, PARTS, personWith, pfFrom, REGISTERED, shopIn, shopsIn,
 } from './month.testing';
@@ -470,6 +472,22 @@ describe('professional tax and the welfare fund', () => {
   it('the last pay takes the tax', () => {
     const leaves = payslip(taxed([basic()], [], { exitDate: parseDay('2026-12-11'), totals: totals('2026-12') }), december, from('2026-12'));
     expect([deductionsOf(leaves), netOf(leaves)]).toEqual([['PF 766.00', 'ESI 48.00', 'Professional tax 1250.00'], '4323.10']);
+  });
+
+  it('a moved tax is told by the last month of a leaver run with pay, when the month after it has only a pay-out', () => {
+    const none = { month: monthStart('2027-01'), ptIncome: D(0), taxablePay: D(0), tax: D(0), taxBefore: D(0) };
+    const leaves = (inputs: MonthPerson['inputs'] = []) => taxed([basic()], inputs, { exitDate: parseDay('2027-03-11'), finishedTax: [none], choices: [{ halfYear: monthStart('2026-10'), amount: null, proposed: null, notBefore: monthStart('2027-03') }] });
+    const run = (end: Date | undefined) => {
+      const of = (person: MonthPerson, month: number) => personMonth(person, JANUARY, payMonth(2027, month), true, end) as PersonMonth;
+      return [of(leaves(), 2), of(leaves([numberOf('UNPAID_DAYS', 11), amountOf('NOTICE_PAY', 18_000)]), 3)];
+    };
+    const pays = run(undefined).map(({ lines }, at) => ({ month: monthStart(`2027-0${at + 2}`), pay: payOf(lines.filter(({ type }) => type === 'EARNING')) }));
+    expect(pays.map(({ pay }) => pay.toNumber())).toEqual([18_000, 0]);
+    const months = run(runEndOf(pays));
+    expect(months.flatMap((month) => deductionsOf(month).filter((line) => line.startsWith('Professional tax')))).toEqual([]);
+    expect(months.map(({ notes }) => notes.filter(({ code }) => code === 'PT_MOVED').map(({ text }) => text))).toEqual([
+      ['₹1,250 of professional tax for October 2026 to March 2027 was moved to March 2027, and this is the last pay. Take the choice back to take it now.'], [],
+    ]);
   });
 
   it('a pay that is too small says that the tax can be taken later, and then it is', () => {

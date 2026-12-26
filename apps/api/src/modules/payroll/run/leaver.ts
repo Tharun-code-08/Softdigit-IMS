@@ -69,6 +69,10 @@ export function leaveLine(inputId: string, { days, pay, worked, amount, isEarlie
   return { kind: 'LEAVE_PAID_OUT', source: 'INPUT', componentId: null, inputId, owedId: null, name: 'Unused leave', type: 'EARNING', wageGroup: 'NEVER', countsForPt: true, taxable: true, amount, detail };
 }
 
+/** The last month of a leaver run with pay: the one that says which professional tax is moved past the run. Undefined: none of them has pay. `pay`: as payOf gives it. */
+export const runEndOf = (months: readonly { month: Date; pay: Prisma.Decimal }[]): Date | undefined =>
+  months.filter(({ pay }) => pay.gt(0)).map(({ month }) => month).sort((a, b) => b.getTime() - a.getTime())[0];
+
 const spanOf = (months: readonly LeaveMonth[]) => monthsInWords(months[0].month, months.at(-1)!.month);
 /** "from September to November 2026", "in December 2026" */
 const during = (months: readonly LeaveMonth[]) => (months.length === 1 ? `in ${monthInWords(months[0].month)}` : `from ${spanOf(months)}`);
