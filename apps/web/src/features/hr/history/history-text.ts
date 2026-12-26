@@ -150,6 +150,7 @@ const FIELDS: Record<string, string> = {
   month: 'From which month', pfCover: 'PF', esiCover: 'ESI', employeeOn: 'The employee pays on', employerOn: 'The company pays on', until: 'Until',
   disabilityFrom: 'Disability from', notPaidFrom: 'Not paid through payroll from', notPaidReason: 'Why not paid through payroll',
   hours: 'Normal hours', freeDays: 'Paid free days', reducedForUnpaid: 'Reduced for unpaid days',
+  missedMonth: 'PF of', paidBy: 'Who pays the share of the employee', consent: 'Consent of the inspector',
 };
 
 const HALVES = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', UNPAID_LEAVE: 'Unpaid leave', OFF: 'Day off', HOLIDAY: 'Holiday' };
@@ -178,6 +179,7 @@ const VALUES: Record<string, Record<string, string>> = {
   pfRegistered: YES_OR_NO,
   esiRegistered: YES_OR_NO,
   reducedForUnpaid: YES_OR_NO,
+  paidBy: { COMPANY: 'The company', EMPLOYEE: 'The employee' },
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
@@ -209,7 +211,7 @@ const VALUES: Record<string, Record<string, string>> = {
 };
 const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
 /** As in 2027-01. */
-const MONTHS = new Set(['firstMonth', 'month', 'notPaidFrom']);
+const MONTHS = new Set(['firstMonth', 'month', 'missedMonth', 'notPaidFrom']);
 const LENGTHS = new Set(['found', 'minutes']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);

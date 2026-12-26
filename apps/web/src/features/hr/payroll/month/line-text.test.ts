@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FullPayslipLine, LineDetail } from '@/hooks/use-payroll';
 import { extrasText, helpText, numberText } from './input-text';
-import { lineText } from './line-text';
+import { countedText, lineText } from './line-text';
 
 const november = { from: '2026-11-01', to: '2026-11-30' };
 const all = (amount: string) => [{ ...november, amount }];
@@ -31,6 +31,13 @@ const LINES: [string, LineDetail | null, string][] = [
   ['extra hours without a paid day', extra({ pay: '0.00' }), '₹0 ÷ 208 hours × 2 × 2 extra hours'],
   ['one holiday', { of: 'HOLIDAY', dayPay: '600.00', days: '1' }, '1 day at ₹600'],
   ['two holidays', { of: 'HOLIDAY', dayPay: '650.50', days: '2' }, '2 days at ₹650.50'],
+  ['PF', { of: 'PF', percent: 12, wages: '13067.00', on: 'WAGES' }, '12% of ₹13,067'],
+  ['PF on the most that counts', { of: 'PF', percent: 12, wages: '25000.00', on: 'CEILING' }, '12% of ₹25,000, the most that counts'],
+  ['PF on full pay', { of: 'PF', percent: 12, wages: '40000.00', on: 'FULL_PAY' }, '12% of ₹40,000, on full pay'],
+  ['ESI', { of: 'ESI', percent: 0.75, wages: '13066.67' }, '0.75% of ₹13,066.67, rounded up to the next rupee'],
+  ['a deduction that did not fit', { of: 'CUT', asked: '8000.00', left: '1295.00', percent: 50 }, '₹8,000 is due. ₹1,295 did not fit into 50% of the pay and is taken next month.'],
+  ['what an earlier month left', { of: 'OWED', month: '2026-11', open: '1295.00', left: '0.00' }, '₹1,295 left from November 2026'],
+  ['what an earlier month left, and still does not fit', { of: 'OWED', month: '2026-11', open: '1295.00', left: '295.00' }, '₹1,295 left from November 2026. ₹295 did not fit and is taken next month.'],
   ['a deduction of the pay', null, 'In full, as set in the pay'],
 ];
 
@@ -41,6 +48,24 @@ describe('what a line comes from', () => {
 
   it('something typed says why', () => {
     expect(lineText({ source: 'INPUT', reason: 'Festival bonus', detail: null } satisfies Pick<FullPayslipLine, 'source' | 'reason' | 'detail'>)).toBe('Typed: Festival bonus');
+  });
+});
+
+describe('missed PF', () => {
+  const missed = { of: 'PF_MISSED', month: '2027-01', wages: '18000.00', employee: '2160.00', pension: '1499.00', employer: '661.00', insurance: '90.00' } as const;
+
+  it('says who pays the share of the employee', () => {
+    const textOf = (detail: LineDetail) => lineText({ source: 'INPUT', reason: 'Forgotten', detail });
+    expect(textOf({ ...missed, paidBy: 'COMPANY', consent: null })).toBe('₹2,160 for January 2027, paid by the company. Typed: Forgotten');
+    expect(textOf({ ...missed, paidBy: 'EMPLOYEE', consent: 'PF/12' })).toBe('₹2,160 for January 2027, paid by the employee with the consent PF/12. Typed: Forgotten');
+  });
+});
+
+describe('what counts for PF and ESI', () => {
+  it('is the pay in full, and of the allowances what is above their share of both', () => {
+    expect(countedText({ full: '18000.00', allowance: '0.00', percent: 50, above: '0.00', counted: '18000.00' })).toBe('₹18,000 count.');
+    expect(countedText({ full: '13066.67', allowance: '7466.67', percent: 50, above: '0.00', counted: '13066.67' })).toBe('₹13,066.67 in full, and ₹7,466.67 in allowances. That is not more than 50% of both, so ₹13,066.67 count.');
+    expect(countedText({ full: '20000.00', allowance: '40000.00', percent: 50, above: '10000.00', counted: '30000.00' })).toBe('₹20,000 in full, and ₹40,000 in allowances. ₹10,000 of these are above 50% of both, so ₹30,000 count.');
   });
 });
 

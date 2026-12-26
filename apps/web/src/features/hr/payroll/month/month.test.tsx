@@ -423,6 +423,67 @@ describe('earnings, deductions and arrears', () => {
   });
 });
 
+describe('income tax, court orders and missed PF', () => {
+  const inWindow = async () => { await open(); press('Add an earning or a deduction'); return within(await screen.findByRole('dialog', { name: 'Add an earning or a deduction' })); };
+  const fill = (dialog: ReturnType<typeof within>, label: string, value: string) => fireEvent.change(dialog.getByLabelText(label), { target: { value } });
+  const choices = (dialog: ReturnType<typeof within>) => dialog.getAllByRole('radio').map((radio: HTMLElement) => (radio as HTMLInputElement).labels![0].textContent);
+  const save = (dialog: ReturnType<typeof within>) => fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+  const same = { employeeId: '1', month: '2027-01', key: expect.any(String) };
+
+  it.each([
+    ['Income tax', 'INCOME_TAX', 'The server does not work it out. Type what your accountant gives you, and write where it comes from.'],
+    ['Court order', 'COURT_ORDER', 'It is taken in full, before everything but PF, ESI and tax. Write the court and the number of the order.'],
+  ])('%s is sent as an amount without a part', async (title, kind, help) => {
+    const dialog = await inWindow();
+    fireEvent.click(dialog.getByRole('radio', { name: title }));
+    expect(dialog.queryByLabelText('Part')).not.toBeInTheDocument();
+    expect(dialog.getByLabelText('Reason')).toHaveAccessibleDescription(help);
+    fill(dialog, 'Amount', '1250');
+    fill(dialog, 'Reason', 'As written');
+    save(dialog);
+    expect(await screen.findByRole('button', { name: `Take out ${title}` })).toBeInTheDocument();
+    expect(sent(0)).toEqual({ ...same, kind, amount: '1250', reason: 'As written' });
+  });
+
+  it('PF of an earlier month is there only when some is missing', async () => {
+    expect(choices(await inWindow())).toEqual(['Earning', 'Deduction', 'Arrears of earlier months', 'Income tax', 'Court order']);
+  });
+
+  it('PF of an earlier month is paid by the company, or by the employee with the reference of the consent', async () => {
+    people[0].missedPf = [{ month: '2026-12', employee: '2160.00', company: '2250.00' }];
+    const dialog = await inWindow();
+    fireEvent.click(dialog.getByRole('radio', { name: 'PF of an earlier month' }));
+    expect(dialog.queryByLabelText('Amount')).not.toBeInTheDocument();
+    expect(dialog.getByLabelText('Month')).toHaveTextContent('December 2026: employee ₹2,160, company ₹2,250');
+    expect(dialog.getByRole('radio', { name: 'The company pays it' })).toBeChecked();
+    fill(dialog, 'Reason', 'Forgotten');
+    fireEvent.click(dialog.getByRole('radio', { name: 'The employee pays it, with the consent of the inspector' }));
+    save(dialog);
+    expect(await dialog.findByText("Type the reference of the inspector's written consent. Without it the company pays this share.")).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+    fill(dialog, 'Reference of the consent', ' PF/12 ');
+    api.post.mockRejectedValueOnce(refusal(409, 'ALREADY_TYPED', 'PF of December 2026 is typed for this month already. Take it out first.'));
+    save(dialog);
+    expect(await dialog.findByText('PF of December 2026 is typed for this month already. Take it out first.')).toBeInTheDocument();
+    expect(sent(0)).toEqual({ ...same, kind: 'PF_MISSED', missedMonth: '2026-12', paidBy: 'EMPLOYEE', consentReference: 'PF/12', reason: 'Forgotten' });
+    fireEvent.click(dialog.getByRole('radio', { name: 'The company pays it' }));
+    save(dialog);
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    expect(sent(1)).toEqual({ ...same, kind: 'PF_MISSED', missedMonth: '2026-12', paidBy: 'COMPANY', consentReference: null, reason: 'Forgotten' });
+  });
+
+  it('missed PF stands in the list with who pays it, and can be taken out', async () => {
+    people[0].inputs = [
+      input('i6', 'PF_MISSED', { missedMonth: '2026-11', paidBy: 'COMPANY', consentReference: null }), input('i7', 'PF_MISSED', { missedMonth: '2026-12', paidBy: 'EMPLOYEE', consentReference: 'PF/12' }),
+    ];
+    await open();
+    expect(screen.getByText('Paid by the company')).toBeInTheDocument();
+    expect(screen.getByText('Paid by the employee, with the consent PF/12')).toBeInTheDocument();
+    press('Take out PF of November 2026');
+    expect(await screen.findByText('Asha Rao, January 2027')).toBeInTheDocument();
+  });
+});
+
 describe('loading again', () => {
   const bonus = input('i5', 'EARNING', { component: { id: 'bonus', name: 'Festival bonus' }, amount: '5000.00' });
 
@@ -504,6 +565,9 @@ describe('the change history', () => {
     expect(changeText(change('freeDays', '2', null), 'PAY_INPUT_TAKEN_OUT')).toBe('Paid free days: 2');
     expect(['unpaidDays', 'extraHours', 'holidaysWorked'].map((field) => changeText(change(field, null, '1'), 'PAY_INPUT_ADDED'))).toEqual(['Unpaid days: 1', 'Extra hours: 1', 'Holidays worked: 1']);
     expect(changeText(change('reducedForUnpaid', 'true', 'false'), 'COMPONENT_CHANGED')).toBe('Reduced for unpaid days: Yes → No');
+    expect(changeText(change('missedMonth', null, '2026-12'), 'PAY_INPUT_ADDED')).toBe('PF of: December 2026');
+    expect(changeText(change('paidBy', null, 'COMPANY'), 'PAY_INPUT_ADDED')).toBe('Who pays the share of the employee: The company');
+    expect(changeText(change('incomeTax', null, '500.00'), 'PAY_INPUT_ADDED')).toBe('Income tax: 500.00');
     // A month from which on something holds keeps its words.
     expect(changeText(change('month', null, '2027-01'), 'PAY_PF_SET')).toBe('From which month: January 2027');
   });
