@@ -47,7 +47,8 @@ describe('the addresses of the payments of a run over HTTP', () => {
   it('hand on what is sent', async () => {
     const user = expect.objectContaining({ companyId: 'c1' });
     for (const body of [PAID, { ...PAID, fileId: null, how: 'UPI', notPaidBy: [FILE] }, { ...PAID, fileId: null, how: 'CASH', reference: null }]) {
-      await post(`runs/${ID}/payments`, body).expect(200);
+      payments.record.mockResolvedValue({ ok: true, released: 2 });
+      expect((await post(`runs/${ID}/payments`, body).expect(200)).body).toEqual({ ok: true, released: 2 });
       expect(payments.record).toHaveBeenLastCalledWith(user, ID, body);
     }
     await post(`payments/${ID}/hold`, { reason: '  Keys  not back ', notPaidBy: [FILE] }).expect(200);

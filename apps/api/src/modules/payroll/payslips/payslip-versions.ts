@@ -65,6 +65,13 @@ export async function releasePayslips(tx: Tx, user: RequestUser, run: Run, emplo
   return versions.length;
 }
 
+/** Those of these people whose payslips can be given out. An older server did not keep at the review what is printed on them. */
+export async function withPrinted(tx: Tx, { id: runId, companyId }: Pick<Run, 'id' | 'companyId'>, employeeIds: readonly string[]): Promise<string[]> {
+  const without = await tx.payslip.findMany({ where: { companyId, runId, employeeId: { in: [...employeeIds] }, lines: { some: {} }, printed: { equals: Prisma.DbNull } }, select: { employeeId: true } });
+  const left = new Set(without.map(({ employeeId }) => employeeId));
+  return employeeIds.filter((id) => !left.has(id));
+}
+
 /** All payslips of a run that goes back to draft: they do not count any more, and the next ones have a higher number. In its transaction. */
 export async function takeBackPayslips(tx: Tx, user: RequestUser, { id: runId, companyId, ownerOnly }: Pick<Run, 'id' | 'companyId' | 'ownerOnly'>): Promise<void> {
   const taken = await tx.payslipVersion.updateManyAndReturn({

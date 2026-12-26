@@ -18,6 +18,7 @@ import { formatDay, parseDay } from '../src/modules/payroll/pay-lines';
 import type { MakePaymentFileDto, RecordPaymentsDto, RunPaymentDto } from '../src/modules/payroll/payments/run-payments.dto';
 import { RunPaymentsService } from '../src/modules/payroll/payments/run-payments.service';
 import { PayrollService } from '../src/modules/payroll/payroll.service';
+import { PayslipsService } from '../src/modules/payroll/payslips/payslips.service';
 import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { countQueries } from './helpers/count-queries';
@@ -31,6 +32,9 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
   let flags: FeatureFlagsService;
   let payroll: PayrollService;
   let payments: RunPaymentsService;
+  let payslips: PayslipsService;
+  /** The PDFs are not made here. */
+  const payslipFiles = { begin: jest.fn(async () => undefined) };
   let inputs: PayInputsService;
   let hiddenPay: HiddenPayService;
   let history: HrHistoryService;
@@ -64,14 +68,18 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     flags = new FeatureFlagsService({ get: () => undefined } as never, prisma, { get: async () => null, set: async () => 'OK', del: async () => 1 } as never);
     const office = new HrOffice(flags);
     payroll = new PayrollService(prisma, audit, office);
-    payments = new RunPaymentsService(prisma, audit, payroll);
+    payments = new RunPaymentsService(prisma, audit, payroll, payslipFiles as never);
+    payslips = new PayslipsService(prisma, audit, {} as never, payslipFiles as never, {} as never);
     inputs = new PayInputsService(prisma, audit, office);
     hiddenPay = new HiddenPayService(prisma, payroll, office, audit);
     history = new HrHistoryService(prisma, office);
     home = new OwnerHomeService(prisma, payroll);
     setup = new PaySetupService(prisma, audit, payroll);
   });
-  beforeEach(() => { at('2027-02-02'); });
+  beforeEach(() => {
+    payslipFiles.begin.mockClear();
+    at('2027-02-02');
+  });
   afterEach(() => { jest.useRealTimers(); });
   afterAll(async () => {
     for (const [name, value] of [['SECRET_VAULT_KEYS', savedKeys.keys], ['SECRET_VAULT_ACTIVE_KEY', savedKeys.active]] as const) {
@@ -193,6 +201,10 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
   const release = (of: Own, id: string, user = of.hr) => as(of, () => payments.release(user, id, { reason: 'Keys are back' }));
   const undo = (of: Own, id: string, kind: 'CAME_BACK' | 'MISTAKE', { user = of.hr, date = '2027-02-04' }: { user?: RequestUser; date?: string } = {}) =>
     as(of, () => payments.undo(user, id, { as: kind, date, reason: 'The bank said so' }));
+  /** Of the run: whose payslip was given out, in which version, and whether it was taken back. */
+  const givenOut = async (runId: string) =>
+    (await prisma.payslipVersion.findMany({ where: { runId }, orderBy: [{ employee: { name: 'asc' } }, { version: 'asc' }], select: { version: true, takenBackAt: true, employee: { select: { name: true } } } }))
+      .map(({ employee, version, takenBackAt }) => [employee.name, version, takenBackAt ? 'taken back' : 'out']);
   const story = async (of: Own, user: RequestUser, query: object = {}) => (await as(of, () => history.list(user, { take: 100, ...query }))).data;
   const typeHold = (of: Own, employeeId: string, user = of.hr) => as(of, () => inputs.add(user, { employeeId, month: JANUARY, kind: 'HOLD', key: randomUUID(), reason: 'Advance is open' }));
   const liveHolds = (employeeId: string) => prisma.hrPayInput.findMany({ where: { employeeId, kind: 'HOLD', takenOutAt: null }, select: { month: true, reason: true, enteredById: true } });
@@ -237,7 +249,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     expect(await outcome(as(own, () => payroll.exportRun(own.hr, runId)))).toBe('409 RUN_STATUS_CHANGED');
     await record(own, runId, ['Chitra'], { how: 'CHEQUE', reference: 'C77' });
     const done = await read(own, runId);
-    expect(done).toMatchObject({ status: 'PAID', paid: 'ALL', actions: ['release'], paymentReference: null });
+    expect(done).toMatchObject({ status: 'PAID', paid: 'ALL', actions: [], paymentReference: null });
     expect(formatDay(done.paymentDate!)).toBe('2027-02-04');
     expect((await as(own, () => payroll.listRuns(own.accountant)))[0]).toMatchObject({ status: 'PAID', paid: 'ALL' });
     expect((await as(own, () => payroll.exportRun(own.hr, runId))).content.toString('utf8').trim().split('\r\n')).toHaveLength(4);
@@ -314,7 +326,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       expect(await outcome(undo(own, paidAsha.id, 'MISTAKE', { date: '2027-02-05' }))).toBe('400 date');
       await undo(own, paidAsha.id, 'MISTAKE');
       const opened = await read(own, runId);
-      expect(opened).toMatchObject({ status: 'APPROVED', paid: 'PART', paymentReference: null, paymentDate: null, paidAt: null, paidById: null, actions: ['release'] });
+      expect(opened).toMatchObject({ status: 'APPROVED', paid: 'PART', paymentReference: null, paymentDate: null, paidAt: null, paidById: null, actions: [] });
       const again = await one(own, runId, 'Asha');
       expect(again).toMatchObject({ fileId: first, account: { id: paidAsha.account!.id }, amount: '15705.00', state: 'OPEN' });
       expect(await outcome(record(own, runId, ['Asha']))).toBe('409 IN_A_FILE');
@@ -377,6 +389,75 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
         await reset();
         expect(await prisma.hrPayment.count({ where: { runId, state: { in: ['OPEN', 'HELD', 'PAID'] } } })).toBe(3);
       }
+    });
+  });
+
+  describe('gives out the payslips of the people who are paid', () => {
+    it('with the payment, but for those that are given out already', async () => {
+      const { own, runId, chitra } = await three();
+      expect(await as(own, () => payslips.release(own.hr, runId, [chitra]))).toEqual({ released: 1 });
+      payslipFiles.begin.mockClear();
+      expect(await record(own, runId, ['Asha', 'Bala'])).toEqual({ ok: true, released: 2 });
+      expect(payslipFiles.begin).toHaveBeenCalledTimes(1);
+      expect(await record(own, runId, ['Chitra'])).toEqual({ ok: true, released: 0 });
+      expect(payslipFiles.begin).toHaveBeenCalledTimes(1);
+      expect(await givenOut(runId)).toEqual([['Asha', 1, 'out'], ['Bala', 1, 'out'], ['Chitra', 1, 'out']]);
+      const told = (await story(own, own.hr, { kind: 'pay' })).filter(({ action }) => action === 'PAYSLIP_RELEASED');
+      expect(told.map(({ employee }) => employee?.name).sort()).toEqual(['Asha', 'Bala', 'Chitra']);
+      for (const { by, changes } of told) expect([by, changes.map(({ field, to }) => [field, to])]).toEqual(['Meena', [['payslipMonth', JANUARY], ['version', '1']]]);
+    });
+
+    it('and none when the payment is refused', async () => {
+      const { own, runId } = await three();
+      expect(await outcome(record(own, runId, ['Asha'], { expectedTotal: '1.00' }))).toBe('409 RUN_TOTAL_CHANGED');
+      expect(await outcome(record(own, runId, ['Asha', 'Bala', 'Chitra'], { how: 'UPI', reference: 'U1' }))).toBe('409 PAY_ACCOUNT_MISSING');
+      expect(await givenOut(runId)).toEqual([]);
+      expect(payslipFiles.begin).not.toHaveBeenCalled();
+    });
+
+    it('once, also when they are paid and released in the same moment', async () => {
+      const { own, runId } = await three();
+      const [asha, bala] = await open(own, runId, 'Asha', 'Bala');
+      const twice = await Promise.all([own.hr, own.owner].map((user) => outcome(as(own, () => payments.record(user, runId, recordOf([asha]))))));
+      expect(twice.sort()).toEqual(['409 PAYMENTS_CHANGED', 'done']);
+      expect(await givenOut(runId)).toEqual([['Asha', 1, 'out']]);
+      const [paidBala, byButton] = await Promise.all([as(own, () => payments.record(own.hr, runId, recordOf([bala]))), as(own, () => payslips.release(own.owner, runId))]);
+      expect(paidBala.released + byButton.released).toBe(2);
+      expect(await givenOut(runId)).toEqual([['Asha', 1, 'out'], ['Bala', 1, 'out'], ['Chitra', 1, 'out']]);
+    });
+
+    it('and they stay given out when the payment is undone, until the run is sent back', async () => {
+      const { own, runId } = await three();
+      await record(own, runId, ['Asha']);
+      await undo(own, (await one(own, runId, 'Asha', 'PAID')).id, 'MISTAKE');
+      expect(await givenOut(runId)).toEqual([['Asha', 1, 'out']]);
+      expect(await record(own, runId, ['Asha'])).toEqual({ ok: true, released: 0 });
+      await undo(own, (await one(own, runId, 'Asha', 'PAID')).id, 'MISTAKE');
+
+      await sendBack(own, runId);
+      expect(await givenOut(runId)).toEqual([['Asha', 1, 'taken back']]);
+      await approve(own, runId);
+      expect(await record(own, runId, ['Asha'])).toEqual({ ok: true, released: 1 });
+      await undo(own, (await one(own, runId, 'Asha', 'PAID')).id, 'CAME_BACK');
+      expect(await givenOut(runId)).toEqual([['Asha', 1, 'taken back'], ['Asha', 2, 'out']]);
+    });
+
+    it('and somebody who gets no money keeps theirs for the button', async () => {
+      const { own, runId, chitra } = await three();
+      await prisma.hrPayment.deleteMany({ where: { runId, employeeId: chitra } });
+      expect(await record(own, runId, ['Asha', 'Bala'])).toEqual({ ok: true, released: 2 });
+      expect(await read(own, runId)).toMatchObject({ status: 'PAID', paid: 'ALL', actions: ['release'] });
+      expect(await as(own, () => payslips.release(own.hr, runId))).toEqual({ released: 1 });
+      expect((await read(own, runId)).actions).toEqual([]);
+    });
+
+    it('and a payslip without what is printed on it keeps nobody from being paid', async () => {
+      const { own, runId, asha } = await three();
+      await prisma.$executeRaw`UPDATE payslips SET printed = NULL WHERE run_id = ${runId}::uuid AND employee_id = ${asha}::uuid`;
+      expect(await record(own, runId, ['Asha', 'Bala'])).toEqual({ ok: true, released: 1 });
+      expect((await list(own, runId)).payments.map(({ state }) => state)).toEqual(['PAID', 'PAID', 'OPEN']);
+      expect(await givenOut(runId)).toEqual([['Bala', 1, 'out']]);
+      expect((await read(own, runId)).actions).toEqual(['release']);
     });
   });
 
@@ -544,8 +625,9 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       await release(own, bala.id);
       await record(own, runId, ['Asha'], { how: 'BANK', reference: 'N1', fileId: first });
       await undo(own, (await one(own, runId, 'Asha', 'PAID')).id, 'CAME_BACK');
-      await record(own, runId, ['Asha', 'Bala', 'Chitra']);
-      expect(await read(own, runId)).toMatchObject({ status: 'PAID', paid: 'ALL', actions: ['release'] });
+      expect(await record(own, runId, ['Asha', 'Bala', 'Chitra'])).toEqual({ ok: true, released: 2 });
+      expect(await read(own, runId)).toMatchObject({ status: 'PAID', paid: 'ALL', actions: [] });
+      expect(await givenOut(runId)).toEqual([['Asha', 1, 'out'], ['Bala', 1, 'out'], ['Chitra', 1, 'out']]);
       expect(await outcome(sendBack(own, runId))).toBe('409 PAYROLL_PAUSED');
     });
   });
@@ -589,17 +671,17 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       expect(await Promise.all(steps(line.id))).toEqual(await Promise.all(steps(randomUUID())));
 
       await record(own, runId, ['Asha'], { how: 'BANK', reference: 'N1', fileId: first });
-      await record(own, runId, ['Chitra']);
+      expect(await record(own, runId, ['Chitra'])).toEqual({ ok: true, released: 1 });
       expect(await list(own, runId, own.hr)).toMatchObject({ paid: 'ALL' });
-      expect(await read(own, runId, own.hr)).toMatchObject({ status: 'APPROVED', paid: 'ALL' });
-      expect(await read(own, runId)).toMatchObject({ status: 'APPROVED', paid: 'PART' });
+      expect(await read(own, runId, own.hr)).toMatchObject({ status: 'APPROVED', paid: 'ALL', actions: [] });
+      expect(await read(own, runId)).toMatchObject({ status: 'APPROVED', paid: 'PART', actions: ['release'] });
 
       await makeFile(own, runId, ['Bala'], { user: own.owner, notPaidBy: [first] });
       const { files } = await list(own, runId);
       expect(files.map(({ no, own: isOwn }) => [no, isOwn])).toEqual([[1, true], [1, false]]);
       expect((await list(own, runId, own.hr)).files).toHaveLength(1);
       const ownFile = files[0].id;
-      await record(own, runId, ['Bala'], { user: own.owner, how: 'BANK', reference: 'SECRET-9', fileId: ownFile });
+      expect(await record(own, runId, ['Bala'], { user: own.owner, how: 'BANK', reference: 'SECRET-9', fileId: ownFile })).toEqual({ ok: true, released: 1 });
       expect(await read(own, runId)).toMatchObject({ status: 'PAID', paid: 'ALL' });
       expect(await read(own, runId, own.hr)).toMatchObject({ status: 'PAID', paymentDate: null, paymentReference: null });
       for (const user of [own.hr, own.accountant]) {
@@ -659,7 +741,9 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
 
       expect((await makeFile(own, runId, ['Farid'], { user: own.owner })).name).toBe('salaries-2027-01-own-file-1.xlsx');
       const { files: [{ id: fileId }] } = await list(own, runId);
-      await record(own, runId, ['Farid'], { user: own.owner, how: 'BANK', reference: 'N1', fileId });
+      expect(await record(own, runId, ['Farid'], { user: own.owner, how: 'BANK', reference: 'N1', fileId })).toEqual({ ok: true, released: 1 });
+      expect(await prisma.payslipVersion.findMany({ where: { runId }, select: { employeeId: true, version: true, ownerOnly: true } })).toEqual([{ employeeId: farid, version: 1, ownerOnly: true }]);
+      expect(await prisma.hrHistory.findMany({ where: { runId, action: 'PAYSLIP_RELEASED' }, select: { employeeId: true, ownerOnly: true } })).toEqual([{ employeeId: farid, ownerOnly: true }]);
       expect((await as(own, () => payroll.exportRun(own.owner, runId))).filename).toBe('payroll-2027-01-own.csv');
       expect(await prisma.auditLog.count({ where: { companyId: own.companyId, entityId: runId } })).toBe(0);
       expect(JSON.stringify([await story(own, own.hr), await as(own, () => payroll.listRuns(own.hr, { types: 'ALL' }))])).not.toMatch(new RegExp(`${runId}|37000\\.00`));

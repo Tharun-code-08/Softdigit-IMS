@@ -152,7 +152,7 @@ export function MonthRun({ run }: { run: FullRun }) {
       )}
       {parts.length > 1 && <Segmented label="Part of the run" value={part} onChange={setPart} options={parts} />}
       {part === 'Check' && <CheckPart run={run} ticks={ticks} onTicks={setTicks} onApprove={(reviewedAt) => ask({ step: 'approve', reviewedAt })} onReturn={() => ask({ step: 'return' })} />}
-      {part === 'Payments' && <PaymentsPart run={run} onNotice={setNotice} />}
+      {part === 'Payments' && <PaymentsPart run={run} onNotice={setNotice} onPayslips={() => setPart('Payslips')} />}
       {part === 'Payslips' && <Payslips run={run} label={label} isOff={isOff} />}
       {part === 'Inputs' && (
         <>

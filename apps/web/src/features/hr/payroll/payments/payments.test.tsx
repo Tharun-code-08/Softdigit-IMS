@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import type { FullRun, ListedRun } from '@/hooks/use-payroll';
+import { toast } from 'sonner';
+import type { FullPayslip, FullRun, ListedRun } from '@/hooks/use-payroll';
 import type { PaymentFile, RunPayment, RunPayments } from '@/hooks/use-run-payments';
 import { useAuthStore } from '@/store/authStore';
 import { changeText, actionText } from '../../history/history-text';
@@ -42,6 +43,13 @@ const approved = (more: Partial<FullRun> = {}): FullRun => ({
   id: 'run-1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'APPROVED', actions: ['return'], payDue: '2027-02-05', paid: 'NONE', calculation: 'c1', reviewedAt: '2027-02-01T05:00:00.000Z',
   grossTotal: '72000.00', deductionsTotal: '32339.00', netTotal: '39661.00', employeeCount: 5, notCalculated: null, payGaps: [], ownerOnlyCount: 0, outOfDate: false, payslips: [], ...more,
 });
+
+/** The payslip of one of these people. `facts`: what the review kept of it. */
+const slipOf = ({ employee, amount }: RunPayment, isOut: boolean, more: Partial<FullPayslip> = {}): FullPayslip => ({
+  id: `p-${employee.id}`, employeeId: employee.id, employee, gross: amount, deductions: '0.00', net: amount, lines: [], facts: { designation: null, department: null, shop: null, days: { month: 31, employed: 31, unpaid: '0', hours: null } },
+  release: { released: isOut ? '2027-02-04T06:00:00.000Z' : null, version: isOut ? 1 : 0, file: isOut ? 'READY' : null, opened: null }, ...more,
+});
+const paidOf = (payment: RunPayment): RunPayment => ({ ...payment, state: 'PAID', how: 'CASH', paidOn: '2027-02-04' });
 
 async function open(path = '/hr/payroll/runs/2027-01') {
   render(
@@ -223,6 +231,72 @@ describe('recording a payment', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('No answer came. Look at the list whether the payment is recorded, before you record it again.');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(api.post).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the payslips of the people who are paid', () => {
+  const GIVES = 'Their payslips are given out with it.';
+  const LEFT = /^Payslips that have still to be given out/;
+  async function recordCash(...names: string[]) {
+    await tick(...names);
+    press(`Record payment (${names.length})`);
+    const dialog = await window_();
+    fireEvent.click(dialog.getByRole('radio', { name: 'Cash' }));
+    return dialog;
+  }
+
+  it.each([[2, '2 payslips'], [1, '1 payslip']] as const)('are given out with the payment, and the page says so before and after: %i', async (released, text) => {
+    run = approved({ actions: ['return', 'release'], payslips: [slipOf(asha, released === 1), slipOf(bala, false)] });
+    await open();
+    const dialog = await recordCash('Asha Rao', 'Bala Kumar');
+    expect(dialog.getByText(GIVES)).toBeInTheDocument();
+    api.post.mockResolvedValueOnce(ok({ ok: true, released }));
+    click(dialog, 'Record payment');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(`Recorded for 2 people, ${text} given out`, expect.anything()));
+  });
+
+  it.each([
+    ['they have them already', slipOf(asha, true)], ['what is printed on them was not kept', slipOf(asha, false, { facts: null })], ['the server is an older one', slipOf(asha, false, { release: undefined })],
+  ] as [string, FullPayslip][])('are not promised when %s', async (_, payslip) => {
+    run = approved({ payslips: [payslip] });
+    await open();
+    const dialog = await recordCash('Asha Rao');
+    expect(dialog.queryByText(GIVES)).not.toBeInTheDocument();
+    click(dialog, 'Record payment');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Recorded for 1 person', expect.anything()));
+  });
+
+  it('are named when no payment gives them out any more, with the way to them', async () => {
+    payments.payments = [paidOf(asha), paidOf(bala), chitra, { ...devi, state: 'HELD' }];
+    run = approved({ paid: 'PART', actions: ['release'], payslips: [slipOf(asha, false), slipOf(bala, true), slipOf(chitra, false), slipOf(devi, false), slipOf(pay('6', 'Farah', '0.00'), false)] });
+    await open();
+    expect(await screen.findByText('Payslips that have still to be given out: Asha Rao and Farah')).toBeInTheDocument();
+    press('Open the payslips');
+    expect(await screen.findByText('1 of 5 payslips are released')).toBeInTheDocument();
+  });
+
+  it('are named without a button for whoever cannot give them out', async () => {
+    payments.payments = [paidOf(asha)];
+    run = approved({ paid: 'ALL', actions: [], payslips: [slipOf(asha, false)] });
+    await open();
+    expect(await screen.findByText(LEFT)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open the payslips' })).not.toBeInTheDocument();
+  });
+
+  it('are not named when everybody has theirs', async () => {
+    payments.payments = [paidOf(asha)];
+    run = approved({ payslips: [slipOf(asha, true)] });
+    await open();
+    await recorded();
+    expect(screen.queryByText(LEFT)).not.toBeInTheDocument();
+  });
+
+  it('are not named in a run that was approved before there were payments', async () => {
+    Object.assign(payments, { made: false, payments: [] });
+    run = approved({ payslips: [slipOf(asha, false)] });
+    await open();
+    expect(await screen.findByText('This run was approved before payments were recorded here.')).toBeInTheDocument();
+    expect(screen.queryByText(LEFT)).not.toBeInTheDocument();
   });
 });
 

@@ -92,7 +92,9 @@ function usePaymentMutation<Input, Answer>(mutationFn: (input: Input) => Promise
 
 /** `fileId`: the file that paid them, else null. `notPaidBy`: the files of which somebody has just said that the bank did not pay these people from them. */
 export type RecordedPayment = { ids: string[]; how: PaymentHow; date: string; reference: string | null; fileId: string | null; notPaidBy: string[]; expectedTotal: string };
-export const useRecordPayments = (runId: string) => usePaymentMutation((sent: RecordedPayment) => api.post(`/payroll/runs/${runId}/payments`, sent));
+/** `released`: how many payslips were given out with it. An older server gives none out, and leaves it out. */
+export const useRecordPayments = (runId: string) =>
+  usePaymentMutation(async (sent: RecordedPayment) => apiData(await api.post(`/payroll/runs/${runId}/payments`, sent)) as { released?: number });
 
 /** `no`: the number that the file will have, so that a second press makes no second file. `bankAccountId`: that of `accountNow`. */
 export type NewPaymentFile = { format: 'xlsx' | 'csv'; no: number; payments: { id: string; bankAccountId: string }[]; notPaidBy: string[]; expectedTotal: string };

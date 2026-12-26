@@ -20,6 +20,8 @@ import { inWords, refused } from '../../hr-setup/refusals';
 import { byName, type Named } from '../../hr-setup-list/setup-facts';
 import { formatDay, parseDay } from '../pay-lines';
 import { PayrollService, runChanges } from '../payroll.service';
+import { PayslipFilesQueue } from '../payslips/payslip-files.jobs';
+import { releasePayslips, withPrinted } from '../payslips/payslip-versions';
 import { accountsOn } from '../run/accounts';
 import { lockRun } from '../run/locks';
 import { dueOfRun, loadPayDays } from '../run/pay-day.loader';
@@ -59,6 +61,7 @@ export class RunPaymentsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly payroll: PayrollService,
+    private readonly payslipFiles: PayslipFilesQueue,
   ) {}
 
   /** Everything in the answer is of one moment, or a payment could seem to stand in no file. */
@@ -108,8 +111,8 @@ export class RunPaymentsService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 });
   }
 
-  /** Says how these people were paid. The run is paid once nobody is left. */
-  async record(user: RequestUser, runId: string, { ids, how, date, reference: typed, fileId: sentFile, notPaidBy, expectedTotal }: RecordPaymentsDto): Promise<Done> {
+  /** Says how these people were paid, and gives out their payslips that are not given out yet: `released` says how many. The run is paid once nobody is left. */
+  async record(user: RequestUser, runId: string, { ids, how, date, reference: typed, fileId: sentFile, notPaidBy, expectedTotal }: RecordPaymentsDto): Promise<Done & { released: number }> {
     assertSignedIn(user);
     const companyId = requireCompanyId(user);
     const [reference, fileId, paidOn] = [typed || null, sentFile?.toLowerCase() ?? null, parseDay(date)];
@@ -119,7 +122,7 @@ export class RunPaymentsService {
     // An older server may have changed only the records of people.
     if (byHand) await bringCompanyAccounts(this.prisma, companyId, new Date());
 
-    const { run, lines } = await runSerializableTxWithRetry(this.prisma, async (tx) => {
+    const { run, lines, released } = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const run = await this.approvedRun(tx, user, runId);
       const lines = await this.openPayments(tx, user, run, ids);
       if (lines.some(({ employee }) => isTheirs(user, employee))) throw ownPayment();
@@ -139,6 +142,8 @@ export class RunPaymentsService {
       if (count !== lines.length) throw paymentsChanged();
 
       // Whatever else follows from the payment of these people belongs here: in the same transaction, before the run is closed.
+      // A payslip is due with the payment at the latest. One that cannot be given out does not keep anybody from being paid.
+      const released = await releasePayslips(tx, user, run, await withPrinted(tx, run, lines.map(({ employeeId }) => employeeId)));
       await tellOfPayments(tx, user, run, 'PAYMENT_PAID', lines.map((line) => ({
         employeeId: line.employeeId, isHidden: isHidden(line),
         changes: [
@@ -147,10 +152,11 @@ export class RunPaymentsService {
         ],
       })));
       await this.finish(tx, user, run, now);
-      return { run, lines };
+      return { run, lines, released };
     });
+    if (released) await this.payslipFiles.begin();
     if (isTold(run, lines)) await this.log(user, runId, { event: 'PAYMENT_PAID', how });
-    return DONE;
+    return { ...DONE, released };
   }
 
   /**
