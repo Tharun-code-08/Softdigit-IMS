@@ -154,11 +154,11 @@ function weekNotes(person: MonthPerson, { parts, attendance, daysBefore }: Month
   return [{ code: 'DAY_OFF_BEFORE', text, link, onlyHr: false }];
 }
 
-/** By the usual shift of that day; before the first one by that. Null: the person has none. */
+/** By the usual shift of that day; before the first one by that. Null: the person has none, or its days off are only planned by hand. */
 function isWeeklyOff({ usual = [] }: Pick<MonthPerson, 'usual'>, date: string): boolean | null {
   const day = parseDay(date);
   const line = versionOn(usual, day) ?? [...usual].sort((a, b) => a.validFrom.getTime() - b.validFrom.getTime())[0];
-  return line ? line.weeklyOffs.includes(day.getUTCDay()) : null;
+  return line?.weeklyOffs.length ? line.weeklyOffs.includes(day.getUTCDay()) : null;
 }
 
 /**
@@ -172,9 +172,13 @@ const keptDays = (person: MonthPerson): ClosedDay[] => (person.closedDays ?? [])
   return [isOff ? { ...day, kind: 'OFF' as const, noAttendance: undefined } : day];
 });
 
-/** The days before attendance began of which nobody can say whether they were days off, because the person has no usual shift. */
-function shiftNotes(person: MonthPerson, month: PayMonth, link: string): Note[] {
-  const days = person.usual?.length ? [] : ofMonth(person, month).filter(({ noShift }) => noShift);
+/**
+ * The days before attendance began of which nobody can say whether they were days off, because the person has no usual shift. Only where a
+ * day off is paid beside the hours: the pay of a month holds it, and managers and people who travel get none.
+ */
+function shiftNotes(person: MonthPerson, pays: readonly PartPay[], month: PayMonth, link: string): Note[] {
+  const isPaidByHour = (day: Date) => pays.some((pay) => isHourly(pay) && pay.amounts.some(({ from, to }) => from <= day && day <= to)) && !EXTRAS_FOR_NOBODY.includes(versionOn(person.jobLines, day)?.legalGroup);
+  const days = person.usual?.length ? [] : ofMonth(person, month).filter(({ noShift, date }) => noShift && isPaidByHour(parseDay(date)));
   if (!days.length) return [];
   const [first, last] = [days[0], days[days.length - 1]].map(({ date }) => inWords(parseDay(date)));
   const when = days.length === 1 ? `on ${first}` : `on ${days.length} days from ${first} to ${last}`;
@@ -385,7 +389,7 @@ export function personMonth(person: MonthPerson, company: MonthCompany, month: P
   const payslip = payslipOf(person, company, month, employed, lines, { pf, esi }, tax, days.at(-1)!.day);
   // One such payslip could not be saved, and would stop the run for everybody.
   if (isTooMuch(payslip.lines)) return problem('INPUT_DOES_NOT_FIT', `The amounts for ${inThisMonth} are too large for a payslip. Look at the hours and amounts that are typed.`, typed);
-  return { ...payslip, daysWithoutPay: works.days - days.length, notes: [...payslip.notes, ...changedCovers(person, company, month, { pf, esi }, salary), ...weekNotes(person, company, month, typed), ...(closed ? shiftNotes(person, month, typed) : [])] };
+  return { ...payslip, daysWithoutPay: works.days - days.length, notes: [...payslip.notes, ...changedCovers(person, company, month, { pf, esi }, salary), ...weekNotes(person, company, month, typed), ...(closed ? shiftNotes(person, pays, month, typed) : [])] };
 }
 
 /** As in the payroll of before: only while there is pay for the month, or everybody who ever left would be named each time. */

@@ -809,7 +809,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
         await prisma.hrCompanyRule.updateMany({ where: { companyId, key: 'DAYS_FROM' }, data: { value: 'ATTENDANCE' } });
         const { id: employeeId } = await prisma.employee.create({ data: { companyId, shopId: own.shopId, employeeCode: `E-${String(++seq).padStart(5, '0')}`, name: 'Asha', payType: 'HOURLY', joiningDate: parseDay('2024-03-04') } });
         await payLine(own, employeeId, basic, 90, { payType: 'HOURLY', ...(until && { effectiveTo: parseDay(until) }) });
-        await setCovers(prisma, { companyId, userId: owner.id, employeeId }, '2027-03', { pf: 'OUT', esi: 'OUT' });
+        await setCovers(prisma, { companyId, userId: owner.id, employeeId }, '2027-03', { pf: 'PF_AND_PENSION', esi: 'IN' });
         await freeFromTax(prisma, companyId, employeeId);
         await prisma.hrBankAccount.create({ data: { companyId, employeeId, way: 'UPI', upiId: 'asha@bank', applied: true, enteredAt: parseDay('2026-01-01') } });
         return { own, employeeId };

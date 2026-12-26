@@ -228,7 +228,7 @@ export function closedMonthPay(pays: readonly PartPay[], closed: ClosedDays, emp
     const minutes = Math.min(FULL_DAY, day.dueMinutes);
     return rate ? [ofPart(pay, toMoney(exact(rate).times(minutes).div(60)), { of: 'DAY_OFF', date: day.date, hours: inHours(minutes), rate: money(rate) })] : [];
   }));
-  return [...lines, ...ofBefore, ...extraTime(lines, rated), ...holidayWork(rated, divisor)];
+  return [...lines, ...ofBefore, ...extraTime(lines, rated), ...holidayWork(rated, divisor, isAbsent)];
 }
 
 const byRule = (kind: 'EXTRA_TIME' | 'HOLIDAY_WORK', wageGroup: SalaryWageGroup, name: string, amount: Prisma.Decimal, detail: LineDetail): MonthLine =>
@@ -248,10 +248,17 @@ function extraTime(lines: readonly MonthLine[], rated: readonly Rated[]): MonthL
   })];
 }
 
-/** One whole day's pay on top, however short the work was: the choice was double pay for that day. By the hour every minute of longer work counts. */
-function holidayWork(rated: readonly Rated[], divisor: number): MonthLine[] {
+/**
+ * One whole day's pay on top, however short the work was: the choice was double pay for that day. By the hour every minute of longer work
+ * counts. In a month of absence only the time worked is paid.
+ */
+function holidayWork(rated: readonly Rated[], divisor: number, isAbsent: boolean): MonthLine[] {
   const worked = rated.filter(({ day }) => day.holidayHalves === 2);
   if (!worked.length) return [];
-  const paid = add(worked.map(({ day, perMonth, perHour }) => perMonth.div(divisor).plus(perHour.times(Math.max(Math.min(FULL_DAY, day.dueMinutes), day.holidayMinutes ?? 0)).div(60))));
+  const paid = add(worked.map(({ day, perMonth, perHour }) => {
+    const minutes = day.holidayMinutes ?? 0;
+    if (isAbsent) return perMonth.div(divisor).times(minutes).div(day.dueMinutes || FULL_DAY).plus(perHour.times(minutes).div(60));
+    return perMonth.div(divisor).plus(perHour.times(Math.max(Math.min(FULL_DAY, day.dueMinutes), minutes)).div(60));
+  }));
   return [byRule('HOLIDAY_WORK', 'FULL', 'Work on a holiday', toMoney(paid), { of: 'HOLIDAY', dayPay: money(toMoney(paid.div(worked.length))), days: String(worked.length) })];
 }
