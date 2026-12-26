@@ -545,7 +545,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       await record(own, runId, ['Asha'], { how: 'BANK', reference: 'N1', fileId: first });
       await undo(own, (await one(own, runId, 'Asha', 'PAID')).id, 'CAME_BACK');
       await record(own, runId, ['Asha', 'Bala', 'Chitra']);
-      expect(await read(own, runId)).toMatchObject({ status: 'PAID', paid: 'ALL', actions: ['release'] });
+      expect(await read(own, runId)).toMatchObject({ status: 'PAID', paid: 'ALL', actions: [] });
       expect(await outcome(sendBack(own, runId))).toBe('409 PAYROLL_PAUSED');
     });
   });
