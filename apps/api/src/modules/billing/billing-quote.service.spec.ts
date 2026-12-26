@@ -126,6 +126,16 @@ describe('BillingQuoteService with the switch on', () => {
     expect(q.creditPaise).toBeLessThan(400_000);
   });
 
+  it('passes over an older payment that is refunded in full, and credits the one before it', async () => {
+    const old = { amountPaise: 3_000_000, netPaise: null, taxPaise: 0, periodStartsAt: null, periodEndsAt: null };
+    const { service } = setup({
+      newRules: true, gst: 0, company: running('PRO', 180),
+      payments: [{ ...old, refundedPaise: 3_000_000, consumedAt: day(-10) }, { ...old, refundedPaise: 0, consumedAt: day(-180) }],
+    });
+    // Half of the time that was paid for is left.
+    expect((await service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW })).creditPaise).toBe(1_500_000);
+  });
+
   it('counts a later period that is already paid for as credit too', async () => {
     const { service } = setup({
       newRules: true, gst: 0, company: running('PRO', 465),

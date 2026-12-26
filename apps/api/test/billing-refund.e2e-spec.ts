@@ -17,6 +17,9 @@ const PAID = 100_000;
   let prisma: PrismaService;
   let refunds: BillingRefundService;
   let onboarding: OnboardingBillingService;
+  /** What the admins were told. */
+  const told: { paymentId: string; isClosed: boolean; recordedPaise: number | null; refundedPaise: number }[] = [];
+  const news = ({ paymentId }: { paymentId: string }) => told.filter((n) => n.paymentId === paymentId).map((n) => [n.refundedPaise, n.recordedPaise, n.isClosed]);
   let seq = 0;
   jest.setTimeout(120_000);
 
@@ -76,7 +79,7 @@ const PAID = 100_000;
     await prisma.$connect();
     const subscriptions = { clearWriteBlockCache: () => undefined } as never;
     onboarding = new OnboardingBillingService(prisma, {} as never, subscriptions, {} as never);
-    refunds = new BillingRefundService(prisma, onboarding, {} as never, { onPaymentRefunded: async () => undefined } as never, subscriptions);
+    refunds = new BillingRefundService(prisma, onboarding, {} as never, { onPaymentRefunded: async (notice: (typeof told)[number]) => void told.push(notice) } as never, subscriptions);
   });
   afterAll(async () => {
     if (!prisma) return;
@@ -97,6 +100,7 @@ const PAID = 100_000;
     expect(await now(first)).toEqual(open(50_000));
     await message(first, 50_000);
     expect(await now(first)).toEqual(CLOSED);
+    expect(news(first)).toEqual([[40_000, null, false], [10_000, null, false], [50_000, null, true]]);
     expect(await history(first)).toEqual([['partially_refunded', 40_000, 'razorpay-webhook'], ['partially_refunded', 10_000, 'razorpay-webhook'], ['refunded', 50_000, 'razorpay-webhook']]);
   });
 
@@ -125,6 +129,7 @@ const PAID = 100_000;
     const reopened = await reopen(first);
     expect(await message(first, PAID, refundId)).toBe('duplicate');
     expect(await company(first)).toEqual(reopened);
+    expect(news(first)).toEqual([[PAID, null, true]]);
   });
 
   it('a part recorded by hand and the message about the rest', async () => {
@@ -153,6 +158,34 @@ const PAID = 100_000;
     const reopened = await reopen(first);
     await message(first, 70_000, two);
     expect(await company(first)).toEqual(reopened);
+  });
+
+  it('the amount of the provider counts when another one was recorded by hand', async () => {
+    const first = await paid();
+    const refundId = await byHand(first, PAID);
+    expect(await message(first, 60_000, refundId)).toBe('duplicate');
+    expect(await now(first)).toEqual(open(60_000));
+    expect(await message(first, 60_000, refundId)).toBe('duplicate');
+    expect(await now(first)).toEqual(open(60_000));
+    await message(first, 40_000);
+    expect(await now(first)).toEqual(CLOSED);
+    expect(news(first)).toEqual([[60_000, PAID, false], [40_000, null, true]]);
+    expect(await history(first)).toEqual([['refunded', PAID, 'control-center'], ['partially_refunded', 60_000, 'razorpay-webhook'], ['refunded', 40_000, 'razorpay-webhook']]);
+  });
+
+  it('a purchase that is being applied at the same moment keeps the company open', async () => {
+    const first = await paid();
+    let refund: Promise<unknown> = Promise.resolve();
+    await sys(() => prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM companies WHERE id = ${first.companyId}::uuid FOR UPDATE`;
+      await tx.subscriptionPayment.create({ data: { companyId: first.companyId, plan: SubscriptionPlan.PRO, billingCycle: BillingCycle.YEARLY, amountPaise: PAID, razorpayOrderId: `rf-${tag}-${++seq}-order`, status: 'paid', consumedAt: new Date() } });
+      refund = message(first, PAID);
+      // Long enough for the refund to come to the company.
+      await new Promise((done) => setTimeout(done, 1_000));
+    }, { timeout: 20_000 }));
+    expect(await refund).toBe('recorded');
+    expect(await company(first)).toEqual({ subscriptionPlan: 'PRO', subscriptionStatus: 'ACTIVE', subscriptionEndsAt: first.endsAt });
+    expect(news(first)).toEqual([[PAID, null, false]]);
   });
 
   it('a refund that could not be finished leaves nothing behind, and its next message counts', async () => {

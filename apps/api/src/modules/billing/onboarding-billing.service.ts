@@ -107,22 +107,24 @@ export class OnboardingBillingService {
   /**
    * Everything of the payment is refunded, in the caller's transaction: the workspace it opened is suspended, and its paid
    * time ends, once. `isWholeSinceNow`: the refund at hand made it whole. A payment refunded in part can carry the status
-   * "refunded" from before, and is closed by its rest.
+   * "refunded" from before, and is closed by its rest. The answer: whether the workspace was closed now.
    */
-  async refund(tx: Prisma.TransactionClient, paymentId: string, { isWholeSinceNow }: { isWholeSinceNow: boolean }) {
+  async refund(tx: Prisma.TransactionClient, paymentId: string, { isWholeSinceNow }: { isWholeSinceNow: boolean }): Promise<boolean> {
     const payment = await tx.subscriptionPayment.findUniqueOrThrow({ where: { id: paymentId }, select: { razorpayOrderId: true } });
     const intent = await tx.signupIntent.findUnique({ where: { orderId: payment.razorpayOrderId } });
-    if (!intent?.companyId) return;
+    if (!intent?.companyId) return false;
     const claimed = await tx.subscriptionPayment.updateMany({ where: { id: paymentId, status: { not: 'refunded' } }, data: { status: 'refunded' } });
-    if (!claimed.count && !isWholeSinceNow) return;
+    if (!claimed.count && !isWholeSinceNow) return false;
     await tx.signupIntent.update({ where: { id: intent.id }, data: { status: 'CANCELLED' } });
-    // Only the most recent entitlement purchase ends the plan.
+    // Only the most recent entitlement purchase ends the plan. A purchase that is being applied holds the company's row.
+    await tx.$queryRaw`SELECT id FROM companies WHERE id = ${intent.companyId}::uuid FOR UPDATE`;
     const latest = await tx.subscriptionPayment.findFirst({ where: { companyId: intent.companyId, consumedAt: { not: null } }, orderBy: { consumedAt: 'desc' } });
-    if (latest?.id !== paymentId) return;
+    if (latest?.id !== paymentId) return false;
     const { subscriptionEndsAt } = await tx.company.findUniqueOrThrow({ where: { id: intent.companyId }, select: { subscriptionEndsAt: true } });
     const now = new Date();
     // Paid time that was over before stays as it was.
     const endsNow = !(subscriptionEndsAt && subscriptionEndsAt < now);
     await tx.company.update({ where: { id: intent.companyId }, data: { subscriptionStatus: 'SUSPENDED', ...(endsNow && { subscriptionEndsAt: now }) } });
+    return true;
   }
 }

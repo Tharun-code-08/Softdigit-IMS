@@ -9,6 +9,9 @@ import { SubscriptionService } from './subscription.service';
 
 export type RefundOutcome = 'recorded' | 'duplicate' | 'unknown_payment';
 
+/** A refund as a line of the status history. */
+type RefundLine = { source: string; reference?: string; amountPaise?: number };
+
 /** One refund of a payment: `amountPaise` is this one, `refundedPaise` all of them together. */
 type RefundEntry = { paymentId: string; refundedPaise: number; refundedAt: Date; amountPaise: number; reference?: string; status: 'refunded' | 'partially_refunded' };
 
@@ -33,28 +36,34 @@ export class BillingRefundService {
 
   /**
    * Counts a refund of the provider, all in the caller's transaction. Razorpay re-delivers webhooks, so its id is stored
-   * with the amount and it counts once. The row is locked, so refunds at the same moment add up, and one of them sees
-   * that everything is refunded. Without an amount it is all that is left.
+   * with the amount and it counts once: then the answer is null. The row is locked, so refunds at the same moment add up,
+   * and one of them sees that everything is refunded. Without an amount it is all that is left.
    */
-  private async count(tx: Prisma.TransactionClient, paymentId: string, args: { refundId?: string | null; amountPaise?: number | null }): Promise<{ outcome: RefundOutcome; amount: number }> {
+  private async count(tx: Prisma.TransactionClient, paymentId: string, args: { refundId?: string | null; amountPaise?: number | null }) {
     await tx.$queryRaw`SELECT id FROM subscription_payments WHERE id = ${paymentId}::uuid FOR UPDATE`;
     const key = args.refundId ? `razorpay:refund.processed:${args.refundId}` : null;
     const known = key ? await tx.idempotencyKey.findUnique({ where: { key }, select: { result: true } }) : null;
     // A platform admin has recorded and counted it already, and this is its first event.
     const isByHand = (known?.result as { recordedBy?: string } | undefined)?.recordedBy === 'control-center';
-    if (known && !isByHand) return { outcome: 'duplicate', amount: 0 };
+    if (known && !isByHand) return null;
 
-    const before = await tx.subscriptionPayment.findUniqueOrThrow({ where: { id: paymentId }, select: { amountPaise: true, refundedPaise: true } });
-    const amount = isByHand ? 0 : Math.max(0, Math.round(args.amountPaise ?? before.amountPaise - before.refundedPaise));
-    const refundedPaise = Math.min(before.amountPaise, before.refundedPaise + amount);
+    const before = await tx.subscriptionPayment.findUniqueOrThrow({ where: { id: paymentId }, select: { amountPaise: true, refundedPaise: true, refundedAt: true, statusHistory: true } });
+    const told = args.amountPaise == null ? null : Math.max(0, Math.round(args.amountPaise));
+    const line = isByHand ? (before.statusHistory as RefundLine[]).find((l) => l.source === 'control-center' && l.reference === args.refundId) : undefined;
+    const recordedPaise = isByHand ? (line?.amountPaise ?? told ?? 0) : 0;
+    const amount = told ?? (isByHand ? recordedPaise : before.amountPaise - before.refundedPaise);
+    // The amount of the provider counts, also when another one was recorded by hand.
+    const refundedPaise = Math.min(before.amountPaise, before.refundedPaise - recordedPaise + amount);
     const isWhole = refundedPaise >= before.amountPaise;
-    if (!isByHand) {
-      if (key) await tx.idempotencyKey.create({ data: { key, scope: 'razorpay-webhook', result: { paymentId } } });
-      await this.write(tx, 'razorpay-webhook', { paymentId, refundedPaise, refundedAt: new Date(), amountPaise: amount, reference: args.refundId ?? undefined, status: isWhole ? 'refunded' : 'partially_refunded' });
+    const isOther = isByHand && amount !== recordedPaise;
+    if (!isByHand || isOther) {
+      const refundedAt = (isByHand && before.refundedAt) || new Date();
+      await this.write(tx, 'razorpay-webhook', { paymentId, refundedPaise, refundedAt, amountPaise: amount, reference: args.refundId ?? undefined, status: isWhole ? 'refunded' : 'partially_refunded' });
     }
-    if (isWhole) await this.onboarding.refund(tx, paymentId, { isWholeSinceNow: before.refundedPaise < before.amountPaise });
+    if (key && !isByHand) await tx.idempotencyKey.create({ data: { key, scope: 'razorpay-webhook', result: { paymentId } } });
+    const isClosed = isWhole && (await this.onboarding.refund(tx, paymentId, { isWholeSinceNow: before.refundedPaise < before.amountPaise }));
     if (key && isByHand) await tx.idempotencyKey.update({ where: { key }, data: { result: { paymentId } } });
-    return { outcome: isByHand ? 'duplicate' : 'recorded', amount };
+    return { isByHand, amount, isClosed, recordedPaise: isOther ? recordedPaise : null };
   }
 
   async recordRefund(args: { razorpayPaymentId: string; refundId?: string | null; amountPaise?: number | null }): Promise<RefundOutcome> {
@@ -63,22 +72,27 @@ export class BillingRefundService {
       include: { company: { select: { companyName: true } } },
     });
     if (!payment) return 'unknown_payment';
-    const { outcome, amount } = await this.prisma.$transaction((tx) => this.count(tx, payment.id, args), { timeout: 20_000 });
+    const counted = await this.prisma.$transaction((tx) => this.count(tx, payment.id, args), { timeout: 20_000 });
+    if (!counted) return 'duplicate';
+    const { isByHand, amount, isClosed, recordedPaise } = counted;
     if (payment.companyId) this.subscriptions.clearWriteBlockCache(payment.companyId);
-    if (outcome === 'duplicate') return outcome;
 
-    if (payment.companyId) {
+    // One recorded by hand is news only when it closed the workspace or had another amount.
+    if (payment.companyId && (!isByHand || isClosed || recordedPaise !== null)) {
       await this.revenue
         .onPaymentRefunded({
           companyId: payment.companyId,
           companyName: payment.company?.companyName ?? 'A workspace',
           paymentId: payment.id,
+          refundId: args.refundId ?? null,
+          isClosed,
+          recordedPaise,
           refundedPaise: amount,
           totalPaise: payment.amountPaise,
         })
         .catch((err: unknown) => this.logger.warn(`Refund notice for payment ${payment.id} was not sent: ${(err as Error).message}`));
     }
-    return 'recorded';
+    return isByHand ? 'duplicate' : 'recorded';
   }
 
   /**

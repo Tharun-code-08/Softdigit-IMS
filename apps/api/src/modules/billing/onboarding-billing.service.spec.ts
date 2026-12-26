@@ -80,7 +80,9 @@ describe('Onboarding payment integrity', () => {
   ])('suspends the latest entitlement purchase once all of it is refunded, and ends its paid time, which %s', async (_, subscriptionEndsAt, endsNow) => {
     const { service, prisma } = setup(); prisma.company.findUniqueOrThrow.mockResolvedValue({ subscriptionEndsAt });
     const asked = Date.now(); prisma.subscriptionPayment.findFirst.mockResolvedValue({ id: 'p1' });
-    await service.refund(prisma as any, 'p1', { isWholeSinceNow: true });
+    expect(await service.refund(prisma as any, 'p1', { isWholeSinceNow: true })).toBe(true);
+    // The company is held before the latest purchase is looked up.
+    expect(prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(prisma.subscriptionPayment.findFirst.mock.invocationCallOrder[0]);
     expect(prisma.subscriptionPayment.updateMany).toHaveBeenCalledWith({ where: { id: 'p1', status: { not: 'refunded' } }, data: { status: 'refunded' } });
     expect(prisma.company.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { subscriptionStatus: 'SUSPENDED', ...(endsNow && { subscriptionEndsAt: expect.any(Date) }) } });
     const { subscriptionEndsAt: end } = prisma.company.update.mock.calls[0][0].data;
@@ -90,16 +92,16 @@ describe('Onboarding payment integrity', () => {
   it.each<[string, boolean]>([['the rest of one that is marked as refunded already closes it', true], ['a later message about one that was closed changes nothing', false]])('%s', async (_, isWholeSinceNow) => {
     const { service, prisma } = setup(); prisma.company.findUniqueOrThrow.mockResolvedValue({ subscriptionEndsAt: new Date(Date.now() + 90 * 86_400_000) });
     prisma.subscriptionPayment.findFirst.mockResolvedValue({ id: 'p1' }); prisma.subscriptionPayment.updateMany.mockResolvedValue({ count: 0 });
-    await service.refund(prisma as any, 'p1', { isWholeSinceNow });
+    expect(await service.refund(prisma as any, 'p1', { isWholeSinceNow })).toBe(isWholeSinceNow);
     expect(prisma.company.update.mock.calls).toEqual(isWholeSinceNow ? [[{ where: { id: 'c1' }, data: { subscriptionStatus: 'SUSPENDED', subscriptionEndsAt: expect.any(Date) } }]] : []);
   });
   it('does not suspend a later purchase when an older payment is refunded', async () => {
     const { service, prisma } = setup(); prisma.subscriptionPayment.findFirst.mockResolvedValue({ id: 'newer' });
-    await service.refund(prisma as any, 'older', { isWholeSinceNow: true }); expect(prisma.company.update).not.toHaveBeenCalled();
+    expect(await service.refund(prisma as any, 'older', { isWholeSinceNow: true })).toBe(false); expect(prisma.company.update).not.toHaveBeenCalled();
   });
   it('leaves a payment that opened no workspace alone', async () => {
     const { service, prisma } = setup(); prisma.signupIntent.findUnique.mockResolvedValue(null);
-    await service.refund(prisma as any, 'p1', { isWholeSinceNow: true });
+    expect(await service.refund(prisma as any, 'p1', { isWholeSinceNow: true })).toBe(false);
     expect(prisma.subscriptionPayment.updateMany).not.toHaveBeenCalled(); expect(prisma.company.update).not.toHaveBeenCalled();
   });
 });

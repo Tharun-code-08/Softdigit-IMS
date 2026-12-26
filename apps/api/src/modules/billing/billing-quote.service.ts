@@ -260,8 +260,9 @@ export class BillingQuoteService {
     let credit = 0;
     let legacyCounted = false;
     for (const payment of payments) {
+      if (payment.refundedPaise >= payment.amountPaise) continue;
       const netPaise = payment.netPaise ?? payment.amountPaise - payment.taxPaise;
-      const paidNetPaise = netPaise - Math.round((netPaise * payment.refundedPaise) / Math.max(1, payment.amountPaise));
+      const paidNetPaise = netPaise - Math.round((netPaise * payment.refundedPaise) / payment.amountPaise);
       if (payment.periodStartsAt && payment.periodEndsAt) {
         credit += upgradeCreditPaise({ paidNetPaise, periodStartsAt: payment.periodStartsAt, periodEndsAt: payment.periodEndsAt, now });
       } else if (!legacyCounted && payment.consumedAt && companyEndsAt) {

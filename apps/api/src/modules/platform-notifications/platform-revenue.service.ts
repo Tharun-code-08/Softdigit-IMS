@@ -125,20 +125,29 @@ export class PlatformRevenueService {
     });
   }
 
+  /** Told once for each refund, so the last part is told too. `recordedPaise`: another amount that was recorded by hand for it. */
   async onPaymentRefunded(args: {
     companyId: string;
     companyName: string;
     paymentId: string;
+    refundId: string | null;
+    isClosed: boolean;
+    recordedPaise: number | null;
     refundedPaise: number;
     totalPaise: number;
   }) {
+    const id = args.refundId ?? args.paymentId;
     const inr = (paise: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(paise / 100);
+    const difference = args.recordedPaise === null ? '' : ` ${inr(args.recordedPaise)} was recorded by hand for this refund; the amount of Razorpay counts.`;
+    const plan = args.isClosed
+      ? 'Everything is refunded, so the workspace was closed.'
+      : 'Their plan is unchanged; end it and issue the credit note if this was a cancellation.';
     return this.notifications.dispatch({
       category: PlatformNotificationCategory.REVENUE,
       severity: PlatformNotificationSeverity.HIGH,
-      notificationKey: PLATFORM_NOTIFICATION_KEYS.PAYMENT_REFUNDED,
+      notificationKey: `${PLATFORM_NOTIFICATION_KEYS.PAYMENT_REFUNDED}:${id}`,
       title: 'Subscription payment refunded',
-      message: `${args.companyName}: ${inr(args.refundedPaise)} of ${inr(args.totalPaise)} was refunded. Their plan is unchanged; end it and issue the credit note if this was a cancellation.`,
+      message: `${args.companyName}: ${inr(args.refundedPaise)} of ${inr(args.totalPaise)} was refunded.${difference} ${plan}`,
       actionUrl: '/platform/subscriptions',
       referenceType: 'SUBSCRIPTION_PAYMENT',
       referenceId: args.paymentId,
@@ -147,8 +156,8 @@ export class PlatformRevenueService {
       emailImmediate: true,
       emailDedupe: {
         templateId: 'platform_payment_refunded',
-        entityType: 'subscription_payment',
-        entityId: args.paymentId,
+        entityType: 'subscription_refund',
+        entityId: id,
       },
     });
   }
