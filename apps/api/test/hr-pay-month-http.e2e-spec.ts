@@ -41,7 +41,7 @@ describe('The month of the new payroll over HTTP (e2e)', () => {
     owner = await seedWorkflowMasterData(app);
     await openHr(prisma, owner.user.id);
     [hr, accountant] = [await login(RoleName.SALES, { isHr: true }), await login(RoleName.ACCOUNTANT)];
-    ({ basic } = await payReady(prisma, flags, { ...owner, userId: owner.user.id }));
+    ({ basic } = await payReady(prisma, flags, { ...owner, userId: owner.user.id }, { registered: false }));
     await startedFrom(prisma, owner.companyId, month);
     asha = await prisma.employee.create({ data: { companyId: owner.companyId, employeeCode: 'M-1', name: 'Asha', shopId: owner.shopId, joiningDate: new Date('2025-01-01') } });
     await call(owner.token, 'post', `/payroll/employees/${asha.id}/structure`, 201, { componentId: basic.id, amount: 18_000, effectiveFrom: '2026-01-01', reason: 'New contract' });

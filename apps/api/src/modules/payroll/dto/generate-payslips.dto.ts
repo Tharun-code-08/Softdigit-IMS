@@ -16,6 +16,7 @@ export class NotCalculatedDto {
   @ApiProperty({
     enum: [
       'NO_PAY_LINES', 'HOURLY', 'LEFT_WITHOUT_LAST_DAY', 'LAST_DAY_IN_PAST', 'INPUT_DOES_NOT_FIT', 'OLD_PART', 'PART_NOT_SET', 'HOURLY_DEDUCTION', 'CHANGE_ON_FIRST', 'HOURS_MISSING',
+      'NOT_DECIDED',
     ],
   })
   reason!: NotCalculatedReason | ProblemCode;

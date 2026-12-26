@@ -15,7 +15,7 @@ import { CancelButton, Drawer } from '../../ui/dialogs';
 import { TextArea, TextField } from '../../ui/fields';
 import { rupees } from '../payroll-format';
 import { AmountDialog, TakeOutDialog } from './AmountDialogs';
-import { amountName, helpText, kindText, NUMBER_LABELS, numberText } from './input-text';
+import { helpText, moneyName, moneyText, NUMBER_LABELS, numberText } from './input-text';
 import { isUnanswered } from './unanswered';
 
 type DrawerProps = {
@@ -170,7 +170,7 @@ function PersonDrawer({ month, person, nextId, isClosed, read, onOpen, onClose }
 
   /** What is stored is not what stands in the field. */
   const isStoredElse = (kind: NumberKind) => !!inputOf(record, kind) && !isSame(valueOf(kind).trim(), numberOf(record, kind));
-  const listed = person.inputs.filter(({ amount }) => !mayType || amount !== null);
+  const listed = person.inputs.filter(({ number }) => !mayType || number === null);
   const isHere = employedDays > 0;
   const hasFields = mayType && kinds.length > 0;
   return (
@@ -216,7 +216,7 @@ function PersonDrawer({ month, person, nextId, isClosed, read, onOpen, onClose }
         {mayType && isHere && <Button look="secondary" icon="plus" className="self-start" onClick={() => setAsking('ADD')}>Add an earning or a deduction</Button>}
       </Drawer>
       {/* Beside the drawer and not in it: a form inside another one would send both. */}
-      {asking === 'ADD' && <AmountDialog employee={employee} month={month} onClose={() => setAsking(null)} />}
+      {asking === 'ADD' && <AmountDialog employee={employee} month={month} missedPf={person.missedPf} onClose={() => setAsking(null)} />}
       {asking && asking !== 'ADD' && <TakeOutDialog input={asking} employee={employee} month={month} onClose={() => setAsking(null)} />}
     </>
   );
@@ -253,13 +253,13 @@ function TypedList({ inputs, mayType, onTakeOut }: { inputs: PayInput[]; mayType
           return (
             <li key={id} className="flex items-start gap-3 border-t border-hr-pressed px-4 py-3 first:border-t-0">
               <div className="min-w-0 flex-1">
-                <p className="hr-body-medium break-words">{number === null ? amountName(input) : numberText(kind as NumberKind, number)}</p>
-                {number === null && <p className="hr-foot text-hr-muted">{kindText(kind)}</p>}
+                <p className="hr-body-medium break-words">{number === null ? moneyName(input) : numberText(kind as NumberKind, number)}</p>
+                {number === null && <p className="hr-foot text-hr-muted">{moneyText(input)}</p>}
                 <p className="hr-foot wrap-anywhere">{reason}</p>
                 <p className="hr-foot text-hr-muted">{by}, {stampText(at)}</p>
               </div>
               {amount !== null && <span className="hr-body-medium shrink-0">{rupees(amount)}</span>}
-              {mayType && <Button look="tertiary" size="small" aria-label={`Take out ${amountName(input)}`} onClick={() => onTakeOut(input)}>Take out</Button>}
+              {mayType && <Button look="tertiary" size="small" aria-label={`Take out ${moneyName(input)}`} onClick={() => onTakeOut(input)}>Take out</Button>}
             </li>
           );
         })}

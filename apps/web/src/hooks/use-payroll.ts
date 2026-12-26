@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { addIn, draftRow, useOptimisticMutation } from '@/lib/optimistic';
+import type { Waits } from './use-pay-changes';
 
 /** What a pay part is, for the new payroll. */
 export type SalaryPartKind =
@@ -129,25 +130,54 @@ export type LineDetail =
   | { of: 'HOURS'; amounts: AmountOfDays[]; employed: { from: string; to: string }; hours: string; freeDays: string; freeDayHours: number; rate: string }
   /** `pay`: the earnings per month. `rate`: those per hour. Extra time is paid at twice the two together. */
   | { of: 'EXTRA'; pay: string; rate: string; hours: string; extraHours: string }
-  | { of: 'HOLIDAY'; dayPay: string; days: string };
+  | { of: 'HOLIDAY'; dayPay: string; days: string }
+  /** CEILING: only so much of the wages counts. FULL_PAY: the employee pays on more than that. */
+  | { of: 'PF'; percent: number; wages: string; on: 'WAGES' | 'CEILING' | 'FULL_PAY' }
+  | { of: 'ESI'; percent: number; wages: string }
+  /** The share of the employee for an earlier month, and what the company pays for it. */
+  | { of: 'PF_MISSED'; month: string; wages: string; employee: string; pension: string; employer: string; insurance: string; paidBy: PfMissedPayer; consent: string | null }
+  /** A deduction that did not fit whole into so many percent of the pay. */
+  | { of: 'CUT'; asked: string; left: string; percent: number }
+  /** What an earlier month left over: so much was open, and so much still is. */
+  | { of: 'OWED'; month: string; open: string; left: string };
+/** Who pays the share of the employee of PF that was missed. */
+export type PfMissedPayer = 'COMPANY' | 'EMPLOYEE';
 
 export type FullPayslipLine = PayslipLine & {
   isManual: false;
-  kind: Exclude<SalaryPartKind, 'OLD_STATUTORY'> | 'EXTRA_TIME' | 'HOLIDAY_WORK' | 'ARREARS_BY_HAND';
-  /** From the pay, by a rule, or typed for the month. */
-  source: 'PAY' | 'RULE' | 'INPUT';
+  kind: Exclude<SalaryPartKind, 'OLD_STATUTORY'> | 'EXTRA_TIME' | 'HOLIDAY_WORK' | 'ARREARS_BY_HAND' | 'PF' | 'ESI' | 'INCOME_TAX' | 'COURT_ORDER' | 'PF_MISSED';
+  /** From the pay, by a rule, typed for the month, or left over from an earlier one. */
+  source: 'PAY' | 'RULE' | 'INPUT' | 'OWED';
+  /** How an earning counted for PF and ESI. Null for a deduction; without PF and ESI the server leaves it out. */
+  wageGroup?: SalaryWageGroup | null;
   /** Why it was typed. */
   reason: string | null;
-  /** Null for a deduction of the pay and for what was typed. */
+  /** Null for a deduction of the pay that was taken whole, and for most of what was typed. */
   detail: LineDetail | null;
 };
 /** Somebody without a payslip: why, in a sentence, and the page where it is put right. */
 export type OpenPerson = { employeeId: string; name: string; employeeCode: string; reason: string; text: string; link: string };
+/** What the company pays on top of the pay. `missedPf`: for earlier months, with the share of the employee when the company pays it. */
+export type CompanyPart = { pf: string; pension: string; insurance: string; esi: string; missedPf: string; total: string };
+/** What counts for PF and ESI: `above` is the part of the allowances above `percent` of both. */
+export type CountedWages = { full: string; allowance: string; percent: number; above: string; counted: string };
+/** Something to look at on a payslip that can be calculated. */
+export type PayslipNote = { code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED'; text: string; link: string };
+export type FullPayslip = Omit<Payslip, 'lines'> & {
+  lines: FullPayslipLine[];
+  /** Both null or left out for a draft that was calculated before there were PF and ESI. */
+  employer?: CompanyPart | null;
+  wages?: CountedWages | null;
+  /** Of now, and only in a draft. */
+  notes?: PayslipNote[];
+};
 /** A run of the new payroll. */
 export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips'> & {
   method: 'FULL';
   notCalculated: OpenPerson[];
-  payslips: (Omit<Payslip, 'lines'> & { lines: FullPayslipLine[] })[];
+  payslips: FullPayslip[];
+  /** All payslips together. `pfAdmin` null: the run holds pay that is hidden from this person, and `total` is without the charge. */
+  employer?: (CompanyPart & { pfAdmin: string | null }) | null;
 };
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -234,7 +264,7 @@ export function useAddStructureLine(employeeId: string) {
     /** `unit` and `reason` go with the new payroll, which wants a reason for every change. Without it the server refuses them. */
     mutationFn: async (payload: { componentId: string; amount: number; effectiveFrom: string; unit?: StructureLine['unit']; reason?: string }) => {
       const res = await api.post(`/payroll/employees/${employeeId}/structure`, payload);
-      return apiData(res) as StructureLine;
+      return apiData(res) as StructureLine | Waits;
     },
     onSettled: invalidate,
   });
@@ -249,7 +279,7 @@ export function useRemoveStructureLine() {
   return useMutation({
     mutationFn: async ({ lineId, lastDay, reason }: { lineId: string; lastDay: string; reason?: string }) => {
       const res = reason ? await api.post(`/payroll/structure/${lineId}/end`, { lastDay, reason }) : await api.delete(`/payroll/structure/${lineId}`, { params: { lastDay } });
-      return apiData(res) as { endReason?: 'REPLACED' | 'REMOVED' | 'CORRECTED' | null };
+      return apiData(res) as { endReason?: 'REPLACED' | 'REMOVED' | 'CORRECTED' | null } | Waits;
     },
     onSettled: invalidate,
   });

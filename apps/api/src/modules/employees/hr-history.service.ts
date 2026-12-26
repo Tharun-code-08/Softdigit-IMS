@@ -11,7 +11,7 @@ import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LINE_FIELDS } from '../hr-job/job-lines';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
-import { ACCOUNT_ACTIONS, DOCUMENT_ACTIONS, JOB_ACTIONS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type NoticeAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
+import { ACCOUNT_ACTIONS, ACCOUNT_REQUESTS, DOCUMENT_ACTIONS, JOB_ACTIONS, PAY_REQUESTS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type NoticeAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
@@ -24,6 +24,7 @@ const PAY = Object.keys({
   PAY_SET: 1, PAY_ENDED: 1, PAY_TAKEN_OUT: 1, COMPONENT_CHANGED: 1, PAY_HIDDEN: 1, PAY_SHOWN: 1, PAYSLIP_LINE_ADDED: 1, PAYSLIP_LINE_REMOVED: 1,
   PAY_SETUP_CHANGED: 1, PAY_PLACE_ADDED: 1, PAY_PLACE_REMOVED: 1, PAY_PLACE_CONFIRMED: 1, PAY_SHOP_PLACE_SET: 1, PAY_PART_ADDED: 1,
   PAYROLL_STARTED: 1, PAYROLL_START_TAKEN_BACK: 1, PAY_PF_SET: 1, PAY_ESI_SET: 1, PAY_INPUT_ADDED: 1, PAY_INPUT_TAKEN_OUT: 1,
+  PAY_CHANGE_ASKED: 1, PAY_CHANGE_REFUSED: 1, PAY_OPENING_SET: 1,
 } satisfies Record<PayAction, 1>);
 const FACTS: FactsAction[] = ['PERSON_FACTS_SET'];
 const STAFF = Object.keys({ STAFF_EXPORTED: 1 } satisfies Record<StaffAction, 1>);
@@ -44,7 +45,7 @@ const ATTENDANCE = Object.keys({
   CHECK_INS_ACCEPTED: 1, CHECK_INS_REJECTED: 1, DAY_ENDS_CONFIRMED: 1, DAYS_CORRECTED: 1, CORRECTION_UNDONE: 1, CORRECTION_KEPT: 1, DAY_KEPT: 1,
   REQUEST_APPROVED: 1, REQUEST_REJECTED: 1, EXTRA_TIME_CONFIRMED: 1, HOLIDAY_WORK_SET: 1, HOLIDAY_WORK_TAKEN_BACK: 1,
 } satisfies Record<AttendanceAction, 1>);
-const LEAVE = Object.keys({ LEAVE_TYPE_ADDED: 1, LEAVE_TYPE_CHANGED: 1, LEAVE_TYPE_ARCHIVED: 1, LEAVE_OPENING_SET: 1, LEAVE_DAYS_ADJUSTED: 1 } satisfies Record<LeaveAction, 1>);
+const LEAVE = Object.keys({ LEAVE_TYPE_ADDED: 1, LEAVE_TYPE_CHANGED: 1, LEAVE_TYPE_ARCHIVED: 1, LEAVE_OPENING_SET: 1, LEAVE_DAYS_ADJUSTED: 1, LEAVE_RECORDED: 1, LEAVE_CHANGED: 1, LEAVE_CANCELLED: 1, LEAVE_COUNTED_AGAIN: 1 } satisfies Record<LeaveAction, 1>);
 
 /** What people do themselves. After a reset their login is no longer of this company, but the employee still is. */
 const OWN = new Set<string>(['LOGIN_JOINED', 'LOGIN_CODE_USED', 'PHONE_NEW'] satisfies LoginAction[]);
@@ -64,7 +65,7 @@ const privateFields = new Set<string>(PRIVATE_FIELDS);
 const ONLY_FOR_HR: readonly string[] = ['PAY_ESI_SET', 'PERSON_FACTS_SET'] satisfies (CoverAction | FactsAction)[];
 
 /** Fields whose value is an id, shown by name. */
-const NAMED = { departmentId: 'department', shopId: 'shop', reportsToId: 'employee', userId: 'person' } as const;
+const NAMED = { departmentId: 'department', shopId: 'shop', reportsToId: 'employee', userId: 'person', confirmedBy: 'person' } as const;
 
 /**
  * Who changed what in HR. A line holds salaries and (masked) bank numbers beside ordinary fields, so each field is left
@@ -86,6 +87,10 @@ export class HrHistoryService {
     // As on the pages of attendance and leave.
     const { mayChangePeople } = await this.hrOffice.rulesFor(user);
     const seesAll = isOwnerOrHr(user);
+    // What was only asked for or refused is for whoever may make the change, as on the pages of a person.
+    const seesPayRequests = holdsPermission(user.permissions ?? [], 'payroll:manage');
+    const seesAccountRequests = mayChangePeople && holdsPermission(user.permissions ?? [], 'employee:write');
+    const isUntold = (action: string) => (!seesAll && ONLY_FOR_HR.includes(action)) || (!seesPayRequests && (PAY_REQUESTS as readonly string[]).includes(action));
     const fields = new Set([...HISTORY_FIELDS, ...LINE_FIELDS, ...PRIVATE_FIELDS].filter((field) => (seesPay || !payFields.has(field)) && (seesPrivate || !privateFields.has(field))));
 
     const hidden = await this.hiddenPay(user, companyId);
@@ -100,11 +105,11 @@ export class HrHistoryService {
         { action: { in: [...JOB_ACTIONS, ...STAFF] } },
         { action: { in: RECORD }, AND: [notHidden, { OR: showsOne(fields) }] },
         ...(hidden.ids.length ? [{ action: { in: RECORD }, employeeId: { in: hidden.ids }, OR: showsOne(plainFields) }] : []),
-        ...(seesPrivate ? [{ action: { in: ['NUMBER_SHOWN', ...DOCUMENT_ACTIONS, ...ACCOUNT_ACTIONS] }, ...notHidden }] : []),
+        ...(seesPrivate ? [{ action: { in: ['NUMBER_SHOWN', ...DOCUMENT_ACTIONS, ...ACCOUNT_ACTIONS, ...(seesAccountRequests ? ACCOUNT_REQUESTS : [])] }, ...notHidden }] : []),
         { action: { in: NOTICE } },
       ],
       login: [{ action: { in: LOGIN } }],
-      pay: seesPay ? [{ action: { in: [...PAY, ...FACTS].filter((action) => seesAll || !ONLY_FOR_HR.includes(action)) }, ...notHidden }] : [],
+      pay: seesPay ? [{ action: { in: [...PAY, ...FACTS].filter((action) => !isUntold(action)) }, ...notHidden }] : [],
       run: seesPay ? [{ action: { in: RUN } }] : [],
       rights: [{ action: { in: RIGHTS } }],
       setup: [{ action: { in: mayChangePeople ? [...SETUP, ...ATTENDANCE] : SETUP } }],

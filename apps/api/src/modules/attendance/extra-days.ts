@@ -91,11 +91,12 @@ export function viewOf(days: Day[], facts: ExtraFacts, clock: Clock): ExtraView 
 
 /**
  * Check-ins stay as they came when HR sets a result by hand, but a half that is absent or unpaid holds no work. One half that
- * is left gives at most half of the shift, and no extra time of the day.
+ * is left gives at most half of the shift, and no extra time of the day. About a half on leave the result says nothing: what
+ * was worked in it stays.
  */
 function countedMinutes({ shift, corrected, workedMinutes, extraMinutes }: Day): { worked: number; extraMinutes: number } {
   const result = corrected?.result;
-  const present = result ? [result.first, result.second].filter((half) => half === 'PRESENT').length : 2;
+  const present = result ? [result.first, result.second].filter((half) => half === 'PRESENT' || half === null).length : 2;
   return present === 2 ? { worked: workedMinutes, extraMinutes } : { worked: Math.min(workedMinutes, present * halfOf(shift)), extraMinutes: 0 };
 }
 

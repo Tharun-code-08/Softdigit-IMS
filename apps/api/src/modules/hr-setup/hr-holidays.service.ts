@@ -1,14 +1,16 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, HrHolidayKind, Prisma } from '@prisma/client';
+import { lockPeople } from '../../common/auth/staff-phones';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { changedFields, recordHrChange, type HrChange, type SetupAction } from '../employees/hr-history';
+import { recountLeave } from '../hr-leave/leave-recount';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import type { HrHolidayDto, HrHolidayYearDto, SaveHrHolidayDto } from './hr-holidays.dto';
-import { about, lockHrSetup } from './hr-setup-changes';
+import { about, BEHIND_AN_IMPORT, lockHrSetup } from './hr-setup-changes';
 import { refused, taken } from './refusals';
 
 type Tx = Prisma.TransactionClient;
@@ -58,7 +60,7 @@ export class HrHolidaysService {
       const { id } = await tx.hrHoliday.create({ data: { ...rowOf(dto), companyId, shops: { create: shops.map((shop) => ({ shopId: shop.id, companyId })) } } });
       const { date, kind, allShops } = dto;
       const holiday = await this.get(tx, companyId, id);
-      return { holiday, action: 'HOLIDAY_ADDED', changes: [...changedFields<Facts>({}, { date, kind, allShops }, ['date', 'kind', 'allShops']), ...shopsChange([], shops)] };
+      return { holiday, days: [holiday.date], action: 'HOLIDAY_ADDED', changes: [...changedFields<Facts>({}, { date, kind, allShops }, ['date', 'kind', 'allShops']), ...shopsChange([], shops)] };
     });
   }
 
@@ -68,11 +70,11 @@ export class HrHolidaysService {
       const shops = await this.check(tx, companyId, today, dto, id);
       const { date, name, kind, allShops } = dto;
       const changes = [...changedFields<Facts>(factsOf(before), { date, name, kind, allShops }, ['name', 'date', 'kind', 'allShops']), ...shopsChange(shopsOf(before), shops)];
-      if (!changes.length) return { holiday: before, action: 'HOLIDAY_CHANGED', changes };
+      if (!changes.length) return { holiday: before, days: [], action: 'HOLIDAY_CHANGED', changes };
       assertReason([formatDay(before.date), date], dto.reason, today);
       await tx.hrHolidayShop.deleteMany({ where: { companyId, holidayId: id } });
       await tx.hrHoliday.update({ where: { id }, data: { ...rowOf(dto), shops: { create: shops.map((shop) => ({ shopId: shop.id, companyId })) } } });
-      return { holiday: await this.get(tx, companyId, id), action: 'HOLIDAY_CHANGED', changes };
+      return { holiday: await this.get(tx, companyId, id), days: [before.date, parseDay(date)], action: 'HOLIDAY_CHANGED', changes };
     });
   }
 
@@ -81,24 +83,27 @@ export class HrHolidaysService {
       const holiday = await this.get(tx, companyId, id);
       assertReason([formatDay(holiday.date)], reason, today);
       await tx.hrHoliday.delete({ where: { id } });
-      return { holiday, action: 'HOLIDAY_REMOVED', changes: [...changedFields<Facts>(factsOf(holiday), {}, ['date', 'kind', 'allShops']), ...shopsChange(shopsOf(holiday), [])] };
+      return { holiday, days: [holiday.date], action: 'HOLIDAY_REMOVED', changes: [...changedFields<Facts>(factsOf(holiday), {}, ['date', 'kind', 'allShops']), ...shopsChange(shopsOf(holiday), [])] };
     });
     return { ok: true };
   }
 
-  /** One change at a time, with its line in the history. No changes: no line. */
+  /** One change at a time, with its line in the history. No changes: no line. `days`: those that are another kind of day now. */
   private async change(
     user: RequestUser, reason: string | undefined,
-    work: (tx: Tx, companyId: string, today: Date) => Promise<{ holiday: HolidayRow; action: Extract<SetupAction, `HOLIDAY_${string}`>; changes: HrChange[] }>,
+    work: (tx: Tx, companyId: string, today: Date) => Promise<{ holiday: HolidayRow; days: Date[]; action: Extract<SetupAction, `HOLIDAY_${string}`>; changes: HrChange[] }>,
   ): Promise<HrHolidayDto> {
     const companyId = requireCompanyId(user);
     const { holiday, action, changes, today } = await this.prisma.$transaction(async (tx) => {
       await lockHrSetup(tx, companyId, 'holidays');
+      // Before the holiday is written: only then it is certain who has leave.
+      await lockPeople(tx, companyId);
       const today = await companyToday(tx, companyId);
       const done = await work(tx, companyId, today);
       if (done.changes.length) await recordHrChange(tx, user, { action: done.action, changes: [about('holiday', done.holiday.name), ...done.changes], reason: reason || undefined });
+      if (done.days.length) await recountLeave(tx, { companyId, days: done.days.map((day) => ({ from: day, to: day })), by: user.id });
       return { ...done, today };
-    });
+    }, BEHIND_AN_IMPORT);
     if (changes.length) {
       const step = { HOLIDAY_ADDED: AuditAction.CREATE, HOLIDAY_CHANGED: AuditAction.UPDATE, HOLIDAY_REMOVED: AuditAction.DELETE }[action];
       await this.audit.logTenant(user, { action: step, entityType: 'HR_HOLIDAY', entityId: holiday.id, newValues: { event: action, name: holiday.name, changes }, reason: reason || undefined });

@@ -68,6 +68,6 @@ export function whyNoOtherDay({ days, choices, facts, clock }: ExtraView, date: 
   if (facts.asked.has(otherDay)) return 'This person has asked for a correction of the other day. Decide the request first.';
   if (day.punches.some(({ state }) => state !== 'REJECTED')) return 'This person came on the other day. Choose a day on which they did not work.';
   if (day.corrected || day.kept) return 'HR has entered something for the other day. Choose another one.';
-  // The one place for the rule that a day of leave cannot be chosen.
+  if (day.leave) return 'This person has leave on the other day. Choose another day, or take the leave back first.';
   return null;
 }

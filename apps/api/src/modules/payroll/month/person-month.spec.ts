@@ -380,6 +380,19 @@ describe('PF of an earlier month', () => {
   });
 });
 
+describe('amounts that do not fit into a payslip', () => {
+  const problem = { code: 'INPUT_DOES_NOT_FIT', text: 'The amounts for January 2027 are too large for a payslip. Look at the hours and amounts that are typed.', link: '/hr/payroll/runs/2027-01?part=Inputs&open=asha' };
+  const start = '2026-01-01';
+
+  it('are a problem of the person: one line, or all of them together', () => {
+    // 7,000,000 for a hundredth of an hour, at twice that for 744 hours.
+    expect(outcome(personWith([entry('basic', 7_000_000, start)], [numberOf('HOURS', '0.01'), numberOf('EXTRA_HOURS', 744)]), january)).toEqual(problem);
+    expect(outcome(personWith([entry('basic', 600_000_000, start), entry('house', 600_000_000, start)]), january)).toEqual(problem);
+    expect(outcome(personWith([basic()], [amountOf('INCOME_TAX', '999999999.99'), amountOf('COURT_ORDER', '0.01')]), january)).toEqual(problem);
+    expect(outcome(personWith([entry('basic', '999999999.99', start)]), january)).toEqual(['Basic pay']);
+  });
+});
+
 describe('what HR should look at', () => {
   const notesOf = (...of: Parameters<typeof payslip>) => payslip(...of).notes;
   const texts = (...of: Parameters<typeof payslip>) => notesOf(...of).map(({ text }) => text);

@@ -20,7 +20,7 @@ import { PayrollService } from '../src/modules/payroll/payroll.service';
 import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
-import { decideCovers, payReady, startedFrom } from './helpers/pay-ready';
+import { decideCovers, payReady, startedFrom, stored } from './helpers/pay-ready';
 
 const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpaid_days', '20270724042000_hr_payslip_hash', '20270724043000_hr_payslip_line_facts'];
 
@@ -264,7 +264,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
       const [owner, hr] = [await login(companyId, 'Suganya', RoleName.OWNER), await login(companyId, 'Meena', RoleName.SALES, { isHr: true })];
       const accountant = await login(companyId, 'Kavin', RoleName.ACCOUNTANT, { permissions: ['employee:read', 'payroll:read'] });
       const shop = await prisma.shop.create({ data: { companyId, shopNumber: `MO-${tag}-${++seq}`, shopName: 'Main', address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `mo-${tag.toLowerCase()}-${seq}@e2e.local` } });
-      const parts = await payReady(prisma, flags, { companyId, shopId: shop.id, userId: owner.id });
+      const parts = await payReady(prisma, flags, { companyId, shopId: shop.id, userId: owner.id }, { registered: false });
       if (firstMonth) await startedFrom(prisma, companyId, firstMonth);
       return { companyId, shopId: shop.id, owner, hr, accountant, basic: parts.basic.id, pf: parts.pf.id };
     }
@@ -277,7 +277,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
     const hire = async ({ companyId, shopId }: Own, name: string, more: Partial<Prisma.EmployeeUncheckedCreateInput> = {}) =>
       (await prisma.employee.create({ data: { companyId, shopId, employeeCode: `E-${String(++seq).padStart(5, '0')}`, name, joiningDate: parseDay('2024-03-04'), ...more } })).id;
     const setPay = (of: Own, employeeId: string, componentId: string, amount: number, effectiveFrom = '2026-01-01') =>
-      as(of, () => payroll.addStructureLine(of.owner, employeeId, { componentId, amount, effectiveFrom, reason: 'As agreed' }));
+      as(of, async () => stored(await payroll.addStructureLine(of.owner, employeeId, { componentId, amount, effectiveFrom, reason: 'As agreed' })));
     /** Somebody with basic pay. */
     const paid = async (of: Own, name: string, amount: number, more: Partial<Prisma.EmployeeUncheckedCreateInput> = {}) => {
       const id = await hire(of, name, more);
@@ -347,11 +347,11 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         });
         const [basic, , , bonus] = first.payslips.find(({ employee }) => employee.name === 'Esha')!.lines;
         expect(basic).toEqual({
-          id: expect.any(String), componentId: own.basic, name: 'Basic pay', type: 'EARNING', amount: '13066.67', isManual: false, kind: 'BASIC', source: 'PAY', reason: null,
+          id: expect.any(String), componentId: own.basic, name: 'Basic pay', type: 'EARNING', amount: '13066.67', isManual: false, kind: 'BASIC', source: 'PAY', owedId: null, wageGroup: 'FULL', reason: null,
           detail: { of: 'MONTH', amounts: [{ from: '2026-11-01', to: '2026-11-30', amount: '14000.00' }], monthDays: 30, employed: { from: '2026-11-01', to: '2026-11-30' }, unpaidDays: '2', reduced: true },
         });
         expect(bonus).toMatchObject({ kind: 'BONUS', source: 'INPUT', reason: 'Pongal', detail: null });
-        expect(await prisma.payrollRun.findUniqueOrThrow({ where: { id: runId } })).toMatchObject({ rules: { DAYS_FROM: 'TYPED' }, wageMethod: null, pfAdmin: new Prisma.Decimal(0) });
+        expect(await prisma.payrollRun.findUniqueOrThrow({ where: { id: runId } })).toMatchObject({ rules: { DAYS_FROM: 'TYPED' }, wageMethod: 'CASH_PAY_1', pfAdmin: new Prisma.Decimal(0) });
         expect(await prisma.payslip.count({ where: { runId, calcHash: null } })).toBe(0);
 
         await calculate(own, runId);
@@ -796,7 +796,8 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         for (const user of [own.owner, own.hr]) expect(await texts(user)).toEqual([typed('Asha', 'is not paid through payroll'), typed('Bala', 'does not work here')]);
         expect(await texts(own.accountant)).toEqual([typed('Asha', 'is not in the payroll'), typed('Bala', 'is not in the payroll')]);
         const answers = JSON.stringify([await read(own, runId, own.accountant), await typedIn(own, own.accountant)]);
-        expect(answers).not.toMatch(/ESI|Partner|disab|notPaid|not paid|2026-01-01/i);
+        // The amount that the company pays for ESI has its own field, for whoever reads payslips.
+        expect(answers.replaceAll('"esi":"0.00"', '')).not.toMatch(/ESI|Partner|disab|notPaid|not paid|2026-01-01/i);
       });
 
       it('another company reads and changes nothing', async () => {

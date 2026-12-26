@@ -15,7 +15,7 @@ import { type FinishedPay, missedPf } from '../statutory/missed-pf';
 import { money } from '../statutory/pay-view';
 import { wholeMonth } from '../statutory/wages';
 import { asTyped, inFullOf, limitOf, type Owed, owedLines, payOf, takeDeductions } from './deductions';
-import { type MonthLine, monthPay, type MonthPart, type PartPay, partPays, type Span, typedLines } from './month-lines';
+import { type MonthLine, monthPay, type MonthPart, type PartPay, partPays, type Span, sum, typedLines } from './month-lines';
 import { type Covers, coverNotes, deductionNotes, type Note } from './month-notes';
 import { type Statutory, statutoryLines, statutoryOf } from './statutory';
 import { type MonthInput, NUMBER_KINDS, type NumberKind, typedDays, type Works, wrongNumber } from './typed-inputs';
@@ -157,6 +157,12 @@ function payslipOf(person: MonthPerson, { parts, law }: MonthCompany, month: Pay
   return { lines: [...earnings, ...taken], statutory, notes: deductionNotes(earnings, taken, inFull, limit, percent, runPage(person, month, 'Inputs')) };
 }
 
+/** Nobody earns so much in a month. Far below what a column holds, so the totals of a run with many people fit as well. */
+const MOST = 999_999_999.99;
+/** The sums hold every line, because none is below 0. */
+const isTooMuch = (lines: readonly MonthLine[]): boolean =>
+  (['EARNING', 'DEDUCTION'] as const).some((type) => sum(lines.filter((line) => line.type === type).map(({ amount }) => amount)).gt(MOST));
+
 /** Null: not in this run. `daysWithoutPay`: days on which the person works here and has no earning. `tellsFacts`: as in whyNotIn. */
 export function personMonth(person: MonthPerson, company: MonthCompany, month: PayMonth, tellsFacts = true): PersonMonth | { problem: Problem } | null {
   const { id, name, inputs } = person;
@@ -221,6 +227,8 @@ export function personMonth(person: MonthPerson, company: MonthCompany, month: P
 
   const lines = [...monthPay(pays, numbers, employed, month), ...typedLines(inputs, parts), ...missed];
   const payslip = payslipOf(person, company, month, employed, lines, { pf, esi }, days.at(-1)!.day);
+  // One such payslip could not be saved, and would stop the run for everybody.
+  if (isTooMuch(payslip.lines)) return problem('INPUT_DOES_NOT_FIT', `The amounts for ${inThisMonth} are too large for a payslip. Look at the hours and amounts that are typed.`, typed);
   return { ...payslip, daysWithoutPay: works.days - days.length, notes: [...payslip.notes, ...changedCovers(person, company, month, { pf, esi }, salary)] };
 }
 

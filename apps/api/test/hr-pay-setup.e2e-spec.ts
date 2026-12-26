@@ -24,7 +24,7 @@ import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service'
 import { ShopsService } from '../src/modules/shops/shops.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
-import { decideCovers, PAY_SWITCHES, payReady } from './helpers/pay-ready';
+import { decideCovers, enterTotals, stored, PAY_SWITCHES, payReady } from './helpers/pay-ready';
 
 const [SETUP, PAYSLIP_MONTHS] = ['20270724000000_hr_pay_setup', '20270724001000_hr_payslip_months'].map((name) => join(__dirname, '../prisma/migrations', name, 'migration.sql'));
 
@@ -111,7 +111,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
   /** From the day on; the line that was stored. */
   const setPay = async (of: Company, componentId: string, amount: number, effectiveFrom: string, employeeId = of.employeeId) => {
     const reason = await reasonIn(of);
-    return as(of, (owner) => payroll.addStructureLine(owner, employeeId, { componentId, amount, effectiveFrom, reason }));
+    return stored(await as(of, (owner) => payroll.addStructureLine(owner, employeeId, { componentId, amount, effectiveFrom, reason })));
   };
   /** Ends a line, or takes it out as a mistake with a day before its first one. */
   const endPay = async (of: Company, lineId: string, lastDay: string) => {
@@ -352,6 +352,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       const { id: simpleId } = await openRun(own, '2026-12');
       await as(own, (owner) => payroll.generate(owner, simpleId));
       const { runId } = await newRun(own);
+      await decideCovers(prisma, { companyId: own.companyId, userId: own.owner.id }, '2027-01');
       const [simple, full] = await as(own, (owner) => Promise.all([payroll.getRun(owner, simpleId), payroll.getRun(owner, runId)]));
       expect(simple).toMatchObject({ actions: ['generate', 'review'], outOfDate: false, payslips: [{ net: new Prisma.Decimal(18_000) }] });
       // Its payslips are not what building them the old way would give.
@@ -414,10 +415,10 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       await switchOn(own);
       expect(await setupOf(own)).toEqual({
         version: 0, firstMonth: null, month: '2027-01', defaultShopId: null, pfRegistered: null, pfCode: null, pfSince: null, esiRegistered: null, esiCode: null, esiSince: null,
-        endedPeople: null, missing: ['DAYS_FROM', 'PF_ESI', 'DEFAULT_SHOP', 'SHOP_PLACE'].map((code) => ({ code, text: expect.any(String), link: null })), tellsCovers: true, warnings: [],
+        endedPeople: null, missing: [...['DAYS_FROM', 'PF_ESI', 'DEFAULT_SHOP', 'SHOP_PLACE'].map((code) => ({ code, text: expect.any(String), link: null })), { code: 'OPENING_TOTALS', text: expect.any(String), link: '/hr/payroll/opening?month=2027-01&show=missing' }], tellsCovers: true, warnings: [],
       });
       const saved = await save(own, { ...REGISTERED, defaultShopId: own.shopId });
-      expect(saved).toMatchObject({ version: 1, ...REGISTERED, defaultShopId: own.shopId, missing: [{ code: 'DAYS_FROM' }, { code: 'SHOP_PLACE' }] });
+      expect(saved).toMatchObject({ version: 1, ...REGISTERED, defaultShopId: own.shopId, missing: [{ code: 'DAYS_FROM' }, { code: 'SHOP_PLACE' }, { code: 'OPENING_TOTALS' }] });
       // Saved as it is, it writes nothing. Without a registration there is no code and no day.
       expect(await save(own)).toEqual(saved);
       expect(await save(own, { pfRegistered: false })).toMatchObject({ version: 2, pfRegistered: false, pfCode: null, pfSince: null });
@@ -484,9 +485,10 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       const own = await company();
       await ready(own);
       await prisma.hrLocalBodyRate.updateMany({ where: { companyId: own.companyId }, data: { validFrom: parseDay('2027-04-01') } });
+      await enterTotals(prisma, { companyId: own.companyId, userId: own.owner.id }, '2027-04');
       expect(await setupOf(own)).toMatchObject({ month: '2027-04', missing: [] });
       expect(await setupOf(own, '2027-04')).toMatchObject({ month: '2027-04', missing: [] });
-      const march = { month: '2027-03', missing: [{ code: 'PLACE_OPEN', text: 'Nobody has confirmed the amounts of Chennai for the half-year from 1 October 2026.' }] };
+      const march = { month: '2027-03', missing: [{ code: 'PLACE_OPEN', text: 'Nobody has confirmed the amounts of Chennai for the half-year from 1 October 2026.' }, { code: 'OPENING_TOTALS' }] };
       expect(await setupOf(own, '2027-03')).toMatchObject(march);
       for (const month of ['2026-09', '2028-04', '2027', 'March']) expect(await refusal(setupOf(own, month))).toBe('400 month');
       expect(await openPoints(start(own, '2027-03'))).toEqual(['SETUP_OPEN']);
@@ -608,6 +610,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
     it('a shop that is switched off is there while its place is needed', async () => {
       const own = await company();
       await ready(own);
+      await enterTotals(prisma, { companyId: own.companyId, userId: own.owner.id }, '2027-01');
       const [closed, empty, long] = [await openShop(own.companyId, 'Closed'), await openShop(own.companyId, 'Empty'), await openShop(own.companyId, 'Long ago')];
       await prisma.shop.updateMany({ where: { id: { in: [closed, empty, long] } }, data: { isActive: false } });
       const line = (employeeId: string, shopId: string, validFrom: string | null) => prisma.hrHomeShop.create({ data: { companyId: own.companyId, employeeId, shopId, validFrom: validFrom ? parseDay(validFrom) : null } });
@@ -772,7 +775,10 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
 
     it('is done once when it is asked for twice in the same moment', async () => {
       const { own } = await paid();
-      const both = await Promise.all([start(own, '2027-01', ENDED), start(own, '2027-02', ENDED)].map(refusal));
+      await decideCovers(prisma, { companyId: own.companyId, userId: own.owner.id }, '2027-01');
+      const { version } = await setupOf(own);
+      const again = () => as(own, (owner) => setup.start(owner, { firstMonth: '2027-01', deleteDrafts: false, version, ...ENDED }));
+      const both = await Promise.all([again(), again()].map(refusal));
       expect(both.sort()).toEqual(['409 CHANGED_MEANWHILE', 'done']);
     });
 

@@ -35,7 +35,7 @@ describe('the totals of a person', () => {
     const { present, absent: missed, leave, unpaidLeave, off: free, holiday: holidays, open } = totals;
     expect(present + missed + leave + unpaidLeave + free + holidays + open).toBe(days.length);
     // The month page says the same.
-    expect(countDays(days.map(monthDay))).toEqual({ late: totals.late, absent: totals.absent, waiting: totals.waiting });
+    expect(countDays(days.map(monthDay))).toEqual({ late: totals.late, absent: totals.absent, leave: totals.leave, unpaidLeave: totals.unpaidLeave, waiting: totals.waiting });
   });
 
   it('leave out days to come and days before attendance started, and are none without any other', () => {

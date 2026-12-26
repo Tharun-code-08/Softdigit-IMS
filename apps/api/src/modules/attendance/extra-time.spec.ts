@@ -1,5 +1,5 @@
 import { parseDay } from '../payroll/pay-lines';
-import { byHand, shift, typed, workDay } from './attendance.testing';
+import { byHand, checkIn, checkOut, leave, shift, typed, workDay } from './attendance.testing';
 import { extraPeriod } from './extra-days';
 import { timesOf } from './extra-time';
 import { choice, clockAt, confirmation, daysOf, full, holiday, LATER, on, short, times, usual, view, worked, works, type Given } from './extra.testing';
@@ -125,6 +125,13 @@ describe('a result that HR set by hand', () => {
     // Half of 12 hours.
     const days = { 11: workDay(full('11'), shift('09:00', '22:00', '13:00', '14:00')) };
     expect(short({ ...week([4, 12, 8, 8, 8, 8, 8]), days, corrections: said('PRESENT', 'ABSENT') })).toEqual(['16 WEEK 120 waits']);
+  });
+
+  it('says nothing about the half on leave: what was worked in it stays', () => {
+    // Leave from 14:00 on, and 50 minutes more to hand over.
+    const given: Given = { punches: [checkIn(on('11 09:00')), checkOut(on('11 14:50'))], days: { 11: usual('11', { leave: leave(null, 'PAID') }) } };
+    const workedOn = (more: Given = {}) => view({ ...given, ...more }).days.get(full('11'))!.worked;
+    expect([workedOn(), workedOn({ corrections: said('PRESENT', null) }), workedOn({ corrections: said('ABSENT', null) })]).toEqual([290, 290, 240]);
   });
 
   it('present for the whole day leaves the hours as they are', () => {

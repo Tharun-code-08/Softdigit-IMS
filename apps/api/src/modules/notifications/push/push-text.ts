@@ -55,12 +55,14 @@ const BY_TYPE: Partial<Record<AlertType, string>> = {
 
 /**
  * Approval notifications reuse the purchase-order types: created = waiting on you, approved and
- * rejected = the answer to your request.
+ * rejected = the answer to your request. For HR the types of a change are reused: nothing has changed before the yes.
  */
 const APPROVAL: Partial<Record<AlertType, string>> = {
   PURCHASE_ORDER_CREATED: 'An approval is waiting for you',
   PURCHASE_ORDER_APPROVED: 'Your request was approved',
   PURCHASE_ORDER_REJECTED: 'Your request was rejected',
+  HR_PAY_CHANGED: 'A change of pay waits for your yes',
+  HR_BANK_CHANGED: 'A bank account waits for your yes',
 };
 
 export function pushTextFor(n: { module: NotificationModule; type: AlertType }): PushText {

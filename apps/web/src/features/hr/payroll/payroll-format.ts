@@ -77,8 +77,11 @@ export function employeeCountOf(err: unknown): number | null {
   return typeof details?.employeeCount === 'number' ? details.employeeCount : null;
 }
 
-/** An amount as HR shows it: "₹6,400.50", or a dash when there is none. */
-export const rupees = (value: string | number | null | undefined) => (value === null || value === undefined || value === '' ? '—' : `₹${money(value)}`);
+/** An amount as HR shows it: "₹6,400.50", "-₹4,295" below 0, or a dash when there is none. */
+export const rupees = (value: string | number | null | undefined) => {
+  if (value === null || value === undefined || value === '') return '—';
+  return Number(value) < 0 ? `-₹${money(-Number(value))}` : `₹${money(value)}`;
+};
 
 /** "40% of Basic pay" */
 export const percentText = (percent: string, of: string | null | undefined) => `${percent}% of ${of ?? 'another part'}`;
