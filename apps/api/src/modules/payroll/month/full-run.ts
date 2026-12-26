@@ -19,13 +19,13 @@ type Tx = Prisma.TransactionClient;
 export type OpenPerson = { employeeId: string; name: string; employeeCode: string; reason: ProblemCode; text: string; link: string };
 
 /** Who gets a payslip for the month and who does not. Of hidden people only the Owner hears, and only how many there are. */
-function staffOf({ rules, parts, people }: LoadedMonth, month: PayMonth, user: RequestUser) {
+function staffOf({ rules, people, ...company }: LoadedMonth, month: PayMonth, user: RequestUser) {
   const included: { person: LoadedPerson; lines: MonthLine[]; hash: string | null }[] = [];
   const notCalculated: OpenPerson[] = [];
   const payGaps: PayGap[] = [];
   let hidden = 0;
   for (const person of people) {
-    const result = personMonth(person, parts, month, isOwnerOrHr(user));
+    const result = personMonth(person, company, month, isOwnerOrHr(user));
     if (!result) continue;
     if (person.payHiddenAt) {
       hidden += 1;
@@ -37,8 +37,8 @@ function staffOf({ rules, parts, people }: LoadedMonth, month: PayMonth, user: R
       notCalculated.push({ ...named, reason: code, text, link });
       continue;
     }
-    const { lines, daysWithoutPay } = result;
-    included.push({ person, lines, hash: rules && calcHash(rules, lines) });
+    const { lines, statutory, daysWithoutPay } = result;
+    included.push({ person, lines, hash: rules && calcHash(rules, lines, statutory) });
     if (daysWithoutPay) payGaps.push({ ...named, unpaidDays: daysWithoutPay });
   }
   return { included, notCalculated, payGaps, ownerOnlyCount: user.role === RoleName.OWNER ? hidden : 0 };
@@ -121,7 +121,7 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, isOn: bo
         orderBy: { id: 'asc' },
         include: {
           employee: { select: { id: true, name: true, employeeCode: true, payHiddenAt: true } },
-          lines: { omit: { payslipId: true, createdAt: true, isManual: true }, include: { input: { select: { reason: true, enteredAt: true } } } },
+          lines: { omit: { payslipId: true, createdAt: true, isManual: true, wageGroup: true, owedId: true }, include: { input: { select: { reason: true, enteredAt: true } } } },
         },
       },
     },

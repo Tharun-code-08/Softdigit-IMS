@@ -13,6 +13,9 @@ export function payMonth(year: number, month: number): PayMonth {
   return { start, end, days: end.getUTCDate() };
 }
 
+/** The month of a day. */
+export const monthOf = (day: Date): PayMonth => payMonth(day.getUTCFullYear(), day.getUTCMonth() + 1);
+
 /** The days of the month the person was employed (joining and last day included), or null when there are none. */
 export function employedDays({ joiningDate, exitDate }: Employment, month: PayMonth): { from: Date; to: Date } | null {
   const from = joiningDate && joiningDate > month.start ? joiningDate : month.start;

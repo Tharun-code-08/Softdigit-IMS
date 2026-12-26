@@ -524,7 +524,7 @@ export class PayrollService {
           omit: { forYear: true, forMonth: true, calcHash: true },
           include: {
             employee: { select: { id: true, name: true, employeeCode: true, payHiddenAt: true } },
-            lines: { omit: { kind: true, source: true, inputId: true, detail: true }, orderBy: [{ type: 'asc' }, { id: 'asc' }] },
+            lines: { omit: { kind: true, source: true, inputId: true, owedId: true, wageGroup: true, detail: true }, orderBy: [{ type: 'asc' }, { id: 'asc' }] },
           },
         },
       },

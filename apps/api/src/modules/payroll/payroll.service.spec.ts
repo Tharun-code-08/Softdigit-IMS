@@ -40,6 +40,7 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
   const run = { id: 'run-9', companyId: 'co-1', periodYear: 2027, periodMonth: 5, status, netTotal: D('6400'), reviewedAt: new Date('2027-06-01T05:00:00.123Z') };
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(1),
+    $queryRaw: jest.fn(),
     hrHistory: { create: jest.fn() },
     hrPayroll: { findUnique: jest.fn().mockResolvedValue(null) },
     salaryComponent: {

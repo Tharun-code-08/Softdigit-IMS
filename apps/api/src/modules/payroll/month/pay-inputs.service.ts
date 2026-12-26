@@ -14,7 +14,7 @@ import { type HrChange, type PayInputAction, recordHrChange, recordHrChanges } f
 import { changedMeanwhile } from '../../hr-setup/changed-meanwhile';
 import { refused } from '../../hr-setup/refusals';
 import { byName } from '../../hr-setup-list/setup-facts';
-import { payMonth } from '../month-pay';
+import { monthOf } from '../month-pay';
 import { formatDay } from '../pay-lines';
 import { kindMissing } from '../pay-line-writes';
 import { monthInWords, monthStart, monthText } from '../pay-months';
@@ -36,7 +36,6 @@ const WITH_PART = { component: { select: { id: true, code: true, name: true } } 
 type WithPart = Prisma.HrPayInputGetPayload<{ include: typeof WITH_PART }>;
 
 const isUniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
-const monthOf = (day: Date) => payMonth(day.getUTCFullYear(), day.getUTCMonth() + 1);
 const notInRun = (message: string) => new ConflictException({ message, code: 'NOT_IN_RUN' });
 
 /** How the history calls a number. */

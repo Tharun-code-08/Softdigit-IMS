@@ -1,14 +1,23 @@
-import type { Employee, HrJobLine } from '@prisma/client';
+import { type Employee, type HrJobLine, Prisma } from '@prisma/client';
+import { lawOn, type LawRow, TAMIL_NADU } from '../../hr-settings/law-values';
 import { hasLeft } from '../../employees/leaving';
 import { type Employment, workingPeriod } from '../../hr-setup/roster-day';
 import { type FromDay, versionOn } from '../../hr-setup/shift-times';
 import { inWords } from '../../hr-setup/refusals';
 import type { Named } from '../../hr-setup-list/setup-facts';
-import type { PayMonth } from '../month-pay';
+import { monthOf, type PayMonth } from '../month-pay';
 import type { PricedLine } from '../pay-amounts';
 import { dayAfter, dayBefore, daysInclusive, paidDays } from '../pay-lines';
 import { monthInWords, monthText } from '../pay-months';
+import type { Pf, PfCover } from '../statutory/contributions';
+import { esiIn, type EsiLine, pfIn, type PfLine } from '../statutory/covers';
+import { type FinishedPay, missedPf } from '../statutory/missed-pf';
+import { money } from '../statutory/pay-view';
+import { wholeMonth } from '../statutory/wages';
+import { asTyped, inFullOf, limitOf, type Owed, owedLines, payOf, takeDeductions } from './deductions';
 import { type MonthLine, monthPay, type MonthPart, type PartPay, partPays, type Span, typedLines } from './month-lines';
+import { type Covers, coverNotes, deductionNotes, type Note } from './month-notes';
+import { type Statutory, statutoryLines, statutoryOf } from './statutory';
 import { type MonthInput, NUMBER_KINDS, type NumberKind, typedDays, type Works, wrongNumber } from './typed-inputs';
 
 /** What a month brings one person: the lines of the payslip, or what has to be put right first. No database here. */
@@ -20,13 +29,25 @@ export type MonthPerson = Named & Employment & Pick<Employee, 'employeeCode' | '
   lines: PricedLine[];
   /** What is typed for the month and was not taken out. */
   inputs: MonthInput[];
+  /** Every decision, also those for later months. */
+  pfCovers: PfLine[];
+  esiCovers: EsiLine[];
+  /** Of earlier months. */
+  owed: Owed[];
+  finished: FinishedPay[];
 };
 type Parts = ReadonlyMap<string, MonthPart>;
+/** `pfSince`, `esiSince`: null while the company is not registered. */
+export type MonthCompany = { parts: Parts; law: readonly LawRow[]; pfSince: Date | null; esiSince: Date | null };
+export type PersonMonth = { lines: MonthLine[]; statutory: Statutory; daysWithoutPay: number; notes: Note[] };
 
 export type ProblemCode =
-  | 'LAST_DAY_IN_PAST' | 'LEFT_WITHOUT_LAST_DAY' | 'INPUT_DOES_NOT_FIT' | 'NO_PAY_LINES' | 'OLD_PART' | 'PART_NOT_SET' | 'HOURLY_DEDUCTION' | 'CHANGE_ON_FIRST' | 'HOURS_MISSING';
+  | 'LAST_DAY_IN_PAST' | 'LEFT_WITHOUT_LAST_DAY' | 'INPUT_DOES_NOT_FIT' | 'NO_PAY_LINES' | 'OLD_PART' | 'PART_NOT_SET' | 'HOURLY_DEDUCTION' | 'CHANGE_ON_FIRST' | 'HOURS_MISSING'
+  | 'NOT_DECIDED';
 /** `link`: the page where it is put right. */
 export type Problem = { code: ProblemCode; text: string; link: string };
+
+const inputsPage = ({ id }: MonthPerson, month: PayMonth) => `/hr/payroll/runs/${monthText(month.start)}?part=Inputs&open=${id}`;
 
 const isPaid = ({ notPaidFrom }: MonthPerson, month: PayMonth) => !notPaidFrom || notPaidFrom > month.end;
 
@@ -88,11 +109,59 @@ const NUMBERS: Record<NumberKind, [one: string, many: string]> = {
   HOLIDAYS_WORKED: ['holiday worked is', 'holidays worked are'], FREE_DAYS: ['free day is', 'free days are'],
 };
 
+const OUT: PfCover = { cover: 'OUT', employeeOn: 'CEILING', employerOn: 'CEILING' };
+/** What holds in a month, null where nobody has decided. A company that is registered by the last day of the person counts as registered for the whole month. */
+function coversIn({ pfCovers, esiCovers }: MonthPerson, { pfSince, esiSince }: MonthCompany, { start }: PayMonth, lastDay: Date): { [K in keyof Covers]: Covers[K] | null } {
+  const isRegistered = (since: Date | null) => !!since && since <= lastDay;
+  return { pf: isRegistered(pfSince) ? pfIn(pfCovers, start) : OUT, esi: isRegistered(esiSince) ? (esiIn(esiCovers, start)?.cover ?? null) : 'OUT' };
+}
+
+/** For somebody who worked here in the month before too. The first decision holds for every month before it, so that month has one as well. */
+function changedCovers(person: MonthPerson, company: MonthCompany, month: PayMonth, now: Covers, link: string): Note[] {
+  const before = monthOf(dayBefore(month.start));
+  const worked = employedIn(person, before);
+  return worked ? coverNotes(coversIn(person, company, before, worked.last) as Covers, now, link) : [];
+}
+
+/** What is missing of PF of an earlier month, or null. */
+export function missingPf(person: MonthPerson, { pfSince, law }: MonthCompany, month: Date): Pf | null {
+  const finished = person.finished.find((pay) => pay.month.getTime() === month.getTime());
+  const worked = finished && employedIn(person, monthOf(month));
+  return worked ? missedPf(finished, person.pfCovers, pfSince, worked.last, law) : null;
+}
+
+/** The company pays the share of the employee too, unless the inspector has agreed that it is taken from the pay. */
+function missedLine({ id: inputId, paidBy, consent }: MonthInput, month: Date, { wages, employee, pension, employer, insurance }: Pf): MonthLine {
+  return {
+    kind: 'PF_MISSED', source: 'INPUT', componentId: null, inputId, owedId: null, name: `PF of ${monthInWords(month)}`, type: 'DEDUCTION', wageGroup: null,
+    amount: paidBy === 'EMPLOYEE' ? employee : new Prisma.Decimal(0),
+    detail: {
+      of: 'PF_MISSED', month: monthText(month), wages: money(wages), employee: money(employee), pension: money(pension), employer: money(employer), insurance: money(insurance), paidBy: paidBy!, consent,
+    },
+  };
+}
+
+/** The payslip of somebody in whose month nothing has to be put right. `lines`: the pay and what is typed. `lastPaid`: the last day with an earning. */
+function payslipOf(person: MonthPerson, { parts, law }: MonthCompany, month: PayMonth, employed: Span, lines: readonly MonthLine[], { pf, esi }: Covers, lastPaid: Date) {
+  // Every earning has a kind here, so its wages are known.
+  const { wages: fullMonth } = wholeMonth(person.lines, parts, law, lastPaid) as { wages: Prisma.Decimal };
+  const statutory = statutoryOf(lines, fullMonth, { pf, esi: esi !== 'OUT' }, law, month.end);
+  const earnings = lines.filter(({ type }) => type === 'EARNING');
+  const deductions = [...statutoryLines(statutory, law, month.end), ...lines.filter(({ type }) => type === 'DEDUCTION')];
+  const inFull = inFullOf(deductions);
+  const ifRoom = [...owedLines(person.owed, parts), ...asTyped(deductions.filter((line) => !inFull.includes(line)), person, employed)];
+  const { percent } = lawOn(law, 'DEDUCTIONS_LIMIT', TAMIL_NADU, month.end)!;
+  const limit = limitOf(payOf(earnings), percent);
+  const taken = takeDeductions(limit, percent, inFull, ifRoom);
+  return { lines: [...earnings, ...taken], statutory, notes: deductionNotes(earnings, taken, inFull, limit, percent, inputsPage(person, month)) };
+}
+
 /** Null: not in this run. `daysWithoutPay`: days on which the person works here and has no earning. `tellsFacts`: as in whyNotIn. */
-export function personMonth(person: MonthPerson, parts: Parts, month: PayMonth, tellsFacts = true): { lines: MonthLine[]; daysWithoutPay: number } | { problem: Problem } | null {
+export function personMonth(person: MonthPerson, company: MonthCompany, month: PayMonth, tellsFacts = true): PersonMonth | { problem: Problem } | null {
   const { id, name, inputs } = person;
+  const { parts } = company;
   const [job, salary] = ['job', 'salary'].map((tab) => `/hr/employees/${id}?tab=${tab}`);
-  const typed = `/hr/payroll/runs/${monthText(month.start)}?part=Inputs&open=${id}`;
+  const typed = inputsPage(person, month);
   const inThisMonth = monthInWords(month.start);
   const problem = (code: ProblemCode, text: string, link: string) => ({ problem: { code, text, link } });
 
@@ -134,7 +203,24 @@ export function personMonth(person: MonthPerson, parts: Parts, month: PayMonth, 
   if (works.perMonth && numbers.extraHours.gt(0) && !numbers.hours?.gt(0)) {
     return problem('HOURS_MISSING', 'Extra hours are typed without normal hours, and their rate is the pay divided by them.', typed);
   }
-  return { lines: [...monthPay(pays, numbers, employed, month), ...typedLines(inputs, parts)], daysWithoutPay: works.days - days.length };
+
+  const { pf, esi } = coversIn(person, company, month, employed.last);
+  if (!pf || !esi) {
+    // To others the same for both, or one that they see decided would tell them about the other one.
+    const text = tellsFacts ? `Nobody has decided yet whether ${name} is in ${pf ? 'ESI' : 'PF'}.` : `Something about ${name} is not decided yet. The Owner and HR see what it is.`;
+    return problem('NOT_DECIDED', text, salary);
+  }
+  const missed: MonthLine[] = [];
+  for (const input of inputs) {
+    if (!input.missedMonth) continue;
+    const missing = missingPf(person, company, input.missedMonth);
+    if (!missing) return problem('INPUT_DOES_NOT_FIT', `PF of ${monthInWords(input.missedMonth)} is typed, but nothing is missing for that month any more. Take it out.`, typed);
+    missed.push(missedLine(input, input.missedMonth, missing));
+  }
+
+  const lines = [...monthPay(pays, numbers, employed, month), ...typedLines(inputs, parts), ...missed];
+  const payslip = payslipOf(person, company, month, employed, lines, { pf, esi }, days.at(-1)!.day);
+  return { ...payslip, daysWithoutPay: works.days - days.length, notes: [...payslip.notes, ...changedCovers(person, company, month, { pf, esi }, salary)] };
 }
 
 /** As in the payroll of before: only while there is pay for the month, or everybody who ever left would be named each time. */
