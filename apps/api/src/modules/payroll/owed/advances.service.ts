@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, type HrOwedPayment, Prisma } from '@prisma/client';
+import { AuditAction, type HrOwed, type HrOwedKind, type HrOwedPayment, Prisma } from '@prisma/client';
 import { assertPayShown } from '../../../common/auth/hidden-pay';
 import { HrOffice, type HrRules } from '../../../common/auth/hr-office.service';
 import { lockEmployee } from '../../../common/auth/staff-phones';
@@ -14,6 +14,8 @@ import { changedFields, type HrChange, type OwedAction, recordHrChange } from '.
 import { lawOn, TAMIL_NADU } from '../../hr-settings/law-values';
 import { assertUnchanged } from '../../hr-setup/changed-meanwhile';
 import { inWords, refused } from '../../hr-setup/refusals';
+import { PayrollBooks } from '../books/payroll-books.service';
+import { owedAmounts } from '../books/salary-amounts';
 import { monthOfRun } from '../month/month-now';
 import { pricedLines } from '../pay-amounts';
 import { kindMissing } from '../pay-line-writes';
@@ -46,6 +48,10 @@ const onceMore = <T>(write: () => Promise<T>): Promise<T> => write().catch((erro
   throw error;
 });
 
+/** Never a name: whoever can open the books reads it. */
+const BACK_TEXT: Record<HrOwedKind, string> = { ADVANCE: 'Advance paid back', OVERPAID: 'Overpaid pay paid back', OTHER: 'Deduction paid back' };
+const accountChange = (account: { name: string } | null): HrChange[] => (account ? [{ field: 'account', to: account.name }] : []);
+
 /** How the history names a debt. */
 const about = ({ kind, month, component }: OwedRow): HrChange[] => [{ field: 'what', to: component?.name ?? kind }, ...(month ? [{ field: 'month', to: monthText(month) }] : [])];
 
@@ -56,6 +62,7 @@ export class AdvancesService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly hrOffice: HrOffice,
+    private readonly books: PayrollBooks,
   ) {}
 
   async list(user: RequestUser, { show = 'open', employeeId }: OwedQuery): Promise<OwedDto[]> {
@@ -71,8 +78,9 @@ export class AdvancesService {
     const person = await this.prisma.employee.findFirst({ where: { id: employeeId, companyId }, select: { payHiddenAt: true } });
     if (!person) throw new NotFoundException('Employee not found');
     assertPayShown(user, person);
-    const { fullMonth, open, limits, firstCuts } = await limitsOf(this.prisma, companyId, employeeId, parseDay(givenOn), await companyToday(this.prisma, companyId));
-    return { fullMonth: money(fullMonth), open: money(open), most: money(mostAdvance(fullMonth, open, limits)), mostCut: money(mostCut(fullMonth, limits)), cuts: limits.cuts, firstCuts: firstCuts.map(monthText) };
+    const day = parseDay(givenOn);
+    const { firstMonth, fullMonth, open, limits, firstCuts } = await limitsOf(this.prisma, companyId, employeeId, day, await companyToday(this.prisma, companyId));
+    return { fullMonth: money(fullMonth), open: money(open), most: money(mostAdvance(fullMonth, open, limits)), mostCut: money(mostCut(fullMonth, limits)), cuts: limits.cuts, firstCuts: firstCuts.map(monthText), inBooks: day >= firstMonth && (await this.books.isInBooks(this.prisma, companyId, day)) };
   }
 
   /** Records an advance. The same key again writes nothing, and gets the same answer. */
@@ -90,13 +98,13 @@ export class AdvancesService {
       if (before) {
         // The cut can have changed since. The first month of it never does.
         const isSamePlan = before.firstCut!.getTime() === sent.firstCut.getTime() && (before.version > 1 || before.monthlyCut!.eq(sent.monthlyCut));
-        const isSame = isSamePlan && before.employeeId === employeeId && before.amount.eq(sent.amount) && before.givenOn!.getTime() === sent.givenOn.getTime() && before.reason === reason;
+        const isSame = isSamePlan && before.employeeId === employeeId && before.amount.eq(sent.amount) && before.givenOn!.getTime() === sent.givenOn.getTime() && before.reason === reason && (!before.booksAccountId || before.booksAccountId === dto.booksAccountId);
         if (!isSame) throw keyUsed();
         return { id: before.id, isNew: false, ownerOnly: false };
       }
       const today = await companyToday(tx, companyId);
       if (sent.givenOn > today) throw refused('givenOn', 'Choose today or an earlier day.');
-      const { fullMonth, open, limits, firstCuts, joiningDate, isHeld } = await limitsOf(tx, companyId, employeeId, sent.givenOn, today);
+      const { firstMonth, fullMonth, open, limits, firstCuts, joiningDate, isHeld } = await limitsOf(tx, companyId, employeeId, sent.givenOn, today);
       if (joiningDate && sent.givenOn < joiningDate) throw refused('givenOn', `${person.name} joined on ${inWords(joiningDate)}. Choose that day or a later one.`);
       const most = mostAdvance(fullMonth, open, limits);
       if (sent.amount.gt(most)) throw refused('amount', `At most ${rupees(most)}: all open advances together may be two months of pay.`);
@@ -104,10 +112,13 @@ export class AdvancesService {
       const wrong = wrongPlan({ left: sent.amount, cut: sent.monthlyCut, months: notHeld(sent.firstCut, limits, isHeld), skipped: [], before: null }, fullMonth, limits);
       if (wrong) throw refused(wrong.field, wrong.text);
       const row = await tx.hrOwed.create({ data: { ...sent, companyId, key, kind: 'ADVANCE', madeById: user.id, madeAt: new Date() }, select: { id: true } });
+      // One from before the new payroll was booked by hand.
+      const account = sent.givenOn >= firstMonth ? await this.enterGiven(tx, user, { ...sent, id: row.id, companyId, booksAccountId: dto.booksAccountId ?? null }) : null;
+      if (account) await tx.hrOwed.update({ where: { id: row.id }, data: { booksAccountId: account.id }, select: { id: true } });
       const isHidden = person.payHiddenAt !== null;
       await recordHrChange(tx, user, {
         action: 'PAY_ADVANCE_GIVEN', employeeId, reason, ownerOnly: isHidden,
-        changes: [{ field: 'amount', to: money(sent.amount) }, { field: 'givenOn', to: dto.givenOn }, { field: 'monthlyCut', to: money(sent.monthlyCut) }, { field: 'firstCut', to: dto.firstCut }],
+        changes: [{ field: 'amount', to: money(sent.amount) }, { field: 'givenOn', to: dto.givenOn }, { field: 'monthlyCut', to: money(sent.monthlyCut) }, { field: 'firstCut', to: dto.firstCut }, ...accountChange(account)],
       });
       return { id: row.id, isNew: true, ownerOnly: isHidden };
     }));
@@ -148,15 +159,19 @@ export class AdvancesService {
     if (how !== 'CASH' && !reference) throw refused('reference', 'Type the number of the transfer or the cheque.');
     return this.write(user, id, async (step) => {
       const { tx, row, left, today } = step;
-      if (await isStored(step, key, (one) => one.how === how && one.amount.eq(amount) && one.paidOn.getTime() === paidOn.getTime() && one.reference === reference)) return null;
+      if (await isStored(step, key, (one) => one.how === how && one.amount.eq(amount) && one.paidOn.getTime() === paidOn.getTime() && one.reference === reference && (!one.booksAccountId || one.booksAccountId === dto.booksAccountId))) return null;
       assertRunApproved(row);
       if (left.lte(0)) throw nothingLeft();
       if (amount.gt(left)) throw refused('amount', `At most ${rupees(left)} is left.`);
       if (paidOn > today) throw refused('paidOn', 'Choose today or an earlier day.');
       const since = row.givenOn ?? businessDate(row.madeAt, await companyTimeZone(tx, step.companyId));
       if (paidOn < since) throw refused('paidOn', `This is owed since ${inWords(since)}. Choose that day or a later one.`);
-      await tx.hrOwedPayment.create({ data: { ...entered(step, user), how, amount, paidOn, reference, key } });
-      return { action: 'PAY_OWED_PAID_BACK', changes: [...about(row), { field: 'amount', to: money(amount) }, { field: 'day', to: dto.paidOn }, { field: 'how', to: how }] };
+      const { id: paymentId } = await tx.hrOwedPayment.create({ data: { ...entered(step, user), how, amount, paidOn, reference, key }, select: { id: true } });
+      const account = await this.enter(tx, user, row, {
+        id: paymentId, out: false, day: paidOn, amount, reference: reference ?? (row.kind === 'ADVANCE' ? 'Advance' : 'Paid back'), text: BACK_TEXT[row.kind], how, booksAccountId: dto.booksAccountId ?? null,
+      });
+      if (account) await tx.hrOwedPayment.update({ where: { id: paymentId }, data: { booksAccountId: account.id }, select: { id: true } });
+      return { action: 'PAY_OWED_PAID_BACK', changes: [...about(row), { field: 'amount', to: money(amount) }, { field: 'day', to: dto.paidOn }, { field: 'how', to: how }, ...accountChange(account)] };
     });
   }
 
@@ -172,6 +187,8 @@ export class AdvancesService {
       if (left.lte(0)) throw nothingLeft();
       if (how === 'GIVEN_UP' && !left.eq(shown!)) throw conflict('CHANGED_MEANWHILE', 'Something was taken or paid back meanwhile. Look at it once more.');
       await tx.hrOwedPayment.create({ data: { ...entered(step, user), how, amount: left, paidOn: today, reason, key } });
+      // Money that never left leaves nothing behind. What is given up stays in the books, until the accountant says what it was.
+      if (how === 'MISTAKE') await this.books.owedUndone(tx, user, { companyId: step.companyId, id: row.id, day: row.givenOn! });
       return { action: 'PAY_OWED_CLOSED', reason, changes: [...about(row), { field: 'amount', to: money(left) }, { field: 'day', to: formatDay(today) }, { field: 'how', to: how }] };
     });
   }
@@ -185,8 +202,25 @@ export class AdvancesService {
       if (row.kind === 'ADVANCE' && isClosing(payment.how)) await assertFitsAgain(tx, companyId, row, payment, today);
       await tx.hrOwedPayment.update({ where: { id: paymentId }, data: { takenBackById: user.id, takenBackAt: new Date(), takenBackReason: reason }, select: { id: true } });
       const { amount, paidOn, how } = payment;
+      if (!isClosing(how)) await this.books.owedUndone(tx, user, { companyId, id: paymentId, day: paidOn });
+      // It was given after all, from the same account.
+      if (how === 'MISTAKE' && row.booksAccountId) await this.enterGiven(tx, user, { ...row, givenOn: row.givenOn! });
       return { action: 'PAY_OWED_TAKEN_BACK', reason, changes: [...about(row), { field: 'amount', from: money(amount) }, { field: 'day', from: formatDay(paidOn) }, { field: 'how', from: how }] };
     });
+  }
+
+  /** An advance leaves the bank or the cash box, and stands with the person until it is taken. */
+  private enterGiven(tx: Tx, user: RequestUser, { id, companyId, employeeId, givenOn, amount, booksAccountId }: Pick<HrOwed, 'id' | 'companyId' | 'employeeId' | 'amount' | 'booksAccountId'> & { givenOn: Date }) {
+    const advance = { kind: 'ADVANCE' as const, companyId, employeeId, componentId: null, parts: null };
+    return this.enter(tx, user, advance, { id, out: true, day: givenOn, amount, reference: 'Advance', text: 'Advance to staff', how: null, booksAccountId });
+  }
+
+  /** Money that moves outside a run stands at the home shop of its day. Answers the account, or null without an entry. */
+  private async enter(tx: Tx, user: RequestUser, debt: Pick<HrOwed, 'kind' | 'companyId' | 'employeeId' | 'componentId' | 'parts'>, { amount, ...move }: Omit<Parameters<PayrollBooks['owedMoved']>[3], 'shopId' | 'amounts'> & { amount: Prisma.Decimal }) {
+    const { companyId, employeeId } = debt;
+    if (!(await this.books.isInBooks(tx, companyId, move.day))) return null;
+    const shopId = await this.books.shopOn(tx, companyId, employeeId, move.day);
+    return this.books.owedMoved(tx, user, companyId, { ...move, shopId, amounts: owedAmounts(debt, amount, shopId) });
   }
 
   /**
@@ -280,7 +314,7 @@ async function limitsOf(db: Tx, companyId: string, employeeId: string, givenOn: 
   const facts = await db.employee.findUniqueOrThrow({ where: { id: employeeId }, select: OWED_ROW.employee.select });
   const { isOpen, isHeld } = await loadOpenMonths(db, companyId, [facts], firstMonth);
   return {
-    limits, isHeld: (month: Date) => isHeld(employeeId, month), fullMonth, joiningDate: person.joiningDate, open: rows.reduce((sum, row) => sum.plus(leftOf(row)), new Prisma.Decimal(0)),
+    firstMonth, limits, isHeld: (month: Date) => isHeld(employeeId, month), fullMonth, joiningDate: person.joiningDate, open: rows.reduce((sum, row) => sum.plus(leftOf(row)), new Prisma.Decimal(0)),
     firstCuts: openMonthsFrom(isOpen, employeeId, later(firstMonth, givenOn), today, 2),
   };
 }

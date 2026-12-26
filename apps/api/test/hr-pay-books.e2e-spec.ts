@@ -387,6 +387,33 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
     expect(seen).toEqual(['6000.00', '0.00', '6000.00', '0.00']);
   });
 
+  it('the last pay of somebody who changed shop clears what is owed at each shop, over both payslips', async () => {
+    const own = await company();
+    const { companyId, shops } = own;
+    const { id: employeeId } = await prisma.employee.create({ data: { companyId, employeeCode: `E${++seq}`, name: 'Person asha', shopId: shops.B } });
+    const { id: runId } = await prisma.payrollRun.create({ data: { companyId, type: 'LEAVER', lastDay: parseDay('2027-02-15'), periodYear: 2027, periodMonth: 2, method: 'FULL', status: 'REVIEW', netTotal: 17_000, pfAdmin: 0 } });
+    const slips = [
+      { forMonth: 1, net: 9_000, shopId: shops.A, days: 31, lines: [['BASIC', 9_000]] },
+      { forMonth: 2, net: 8_000, shopId: shops.B, days: 15, lines: [['BASIC', 5_000], ['GRATUITY', 3_000]] },
+    ] as const;
+    for (const { forMonth, net, shopId, days, lines } of slips) {
+      await prisma.payslip.create({
+        data: { runId, companyId, employeeId, forYear: 2027, forMonth, net, shopDays: [{ shopId, days }], lines: { create: lines.map(([kind, amount]) => ({ name: kind, type: 'EARNING' as const, kind, source: 'RULE' as const, amount })) } },
+      });
+    }
+    await own.approve(runId);
+    expect(await own.readRun(runId)).toMatchObject({ bookedOn: parseDay('2027-02-15') });
+    expect([await own.balances('5201', '2171'), await own.owedAt('A'), await own.owedAt('B')]).toEqual([['17000.00', '-17000.00'], '-9000.00', '-8000.00']);
+    const payment = await prisma.hrPayment.create({ data: { companyId, runId, employeeId, amount: 17_000, changedById: own.userId, changedAt: new Date(), createdAt: new Date() } });
+    await own.pay(runId, [payment], { paidOn: parseDay('2027-02-17') });
+    expect([await own.balances('2171', '1121'), await own.owedAt('A'), await own.owedAt('B')]).toEqual([['0.00', '-17000.00'], '0.00', '0.00']);
+    expect((await own.vouchers())[0]).toMatchObject({ reference: 'Payroll 2027-02', description: 'Salaries for February 2027' });
+    // The money first, or the run cannot go back.
+    await own.step(async (tx) => books.paymentUndone(tx, own.owner, await tx.payrollRun.findUniqueOrThrow({ where: { id: runId } }), { ...payment, how: 'UPI', paidOn: parseDay('2027-02-17'), booksAccountId: own.bankId }, { as: 'MISTAKE', undoneOn: parseDay('2027-02-17'), booksAccountId: null }));
+    await own.sendBack(runId);
+    expect(await own.balances('5201', '2171', '1121')).toEqual(['0.00', '0.00', '0.00']);
+  });
+
   it('an advance without an entry is taken back whatever month it was in', async () => {
     const without = await company({ isActive: false });
     const undo = (own: Awaited<ReturnType<typeof company>>, day: string) => refusal(own.step((tx) => books.owedUndone(tx, own.owner, { companyId: own.companyId, id: randomUUID(), day: parseDay(day) })));

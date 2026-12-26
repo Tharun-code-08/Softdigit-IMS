@@ -28,7 +28,7 @@ import { PaymentsPart } from '../payments/PaymentsPart';
 import { ReturnRunDialog } from '../ReturnRunDialog';
 import { ApproveDialog } from '../run/ApproveDialog';
 import { CheckPart } from '../run/CheckPart';
-import { longDay, NOT_BOOKED as NOT_BOOKED_TEXT, NOTHING_IN_BOOKS } from '../run/check-text';
+import { longDay, NOTHING_IN_BOOKS } from '../run/check-text';
 import { DeleteDraftDialog } from '../run/OtherRunDialogs';
 import { RunInputsCard } from '../run/RunInputs';
 import { useTicks } from '../run/use-ticks';
@@ -189,7 +189,7 @@ function DueText({ run: { type, status, paid, lastDay, payDue } }: { run: FullRu
 
 /** Whether the entry of an approved run stands in the books. */
 function BooksState({ run: { books } }: { run: FullRun }) {
-  const text = books && { NOT_IN_USE: '', NOT_BOOKED: NOT_BOOKED_TEXT, WILL_BOOK: '', BEFORE_START: '', BOOKED: `In the books on ${longDay(books.day)}.`, NO_ENTRY: 'The books do not have this run.', NOTHING: NOTHING_IN_BOOKS }[books.state];
+  const text = books && { NOT_IN_USE: '', WILL_BOOK: '', BEFORE_START: '', BOOKED: `In the books on ${longDay(books.day)}.`, NO_ENTRY: 'The books do not have this run.', NOTHING: NOTHING_IN_BOOKS }[books.state];
   return text ? <p className="hr-sub text-hr-muted">{text}</p> : null;
 }
 
