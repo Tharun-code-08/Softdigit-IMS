@@ -58,7 +58,10 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
   const linesOf = ({ content }: { content: Buffer }) => content.toString('utf8').trim().split('\r\n').map((line) => line.split('#~#'));
   /** The clock stands still here, and what is entered later has to be later. */
   const later = () => jest.setSystemTime(Date.now() + 1000);
-  const challan = (more: object = {}) => (later(), { paidOn: '2026-12-10', amount: '4000', challan: `CH-${++seq}`, key: randomUUID(), ...more });
+  const challan = (more: object = {}) => {
+    later();
+    return { paidOn: '2026-12-10', amount: '4000', challan: `CH-${++seq}`, key: randomUUID(), ...more };
+  };
   /** As the Owner hides a pay. `before`: runs while the person is locked and not hidden yet for others. */
   const hide = ({ companyId }: { companyId: string }, employeeId: string, before: () => Promise<void> = async () => undefined) => runSerializableTxWithRetry(prisma, async (tx) => {
     await lockEmployee(tx, companyId, employeeId);
