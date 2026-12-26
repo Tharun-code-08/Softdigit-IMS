@@ -7,7 +7,7 @@ import { loadPayDays } from '../run/pay-day.loader';
 import { isFundMonth } from '../statutory/welfare-fund';
 import { missedPfPart, pfPart } from './due-amounts';
 import { type Due, dueId, dueOf, salaryMonthsOf } from './due-kinds';
-import { type DueFacts, type LoadedDues, NO_PARTS } from './due-rules';
+import { type DueFacts, isFromBefore, type LoadedDues, NO_PARTS } from './due-rules';
 import { ownersMonths } from './owners-months';
 import { ptPart, type PtPart } from './tax-dues';
 import { type PaidMonth, untakenTax } from './untaken-tax';
@@ -23,11 +23,11 @@ export const APPROVED = { method: 'FULL', status: { in: ['APPROVED', 'PAID'] } }
 /** The dues of every month with an approved run of the new payroll, and those for which something was paid or filed, in one read. A month counts what every run holds of it, also one of a later month. */
 export async function loadDues(db: Tx, companyId: string, today: Date): Promise<LoadedDues> {
   const from = monthsLater(today, -MONTHS);
-  const kept = { where: { companyId, period: { gte: from } }, select: { kind: true, period: true, ownerOnly: true } };
+  const kept = { companyId, period: { gte: from } };
   const [law, payroll, hidden, runs, payslips, payments, files, ofOwner, places, payDays] = await Promise.all([
     loadLawValues(db),
     db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true } }),
-    db.employee.aggregate({ where: { companyId }, _max: { payHiddenAt: true } }),
+    db.employee.findMany({ where: { companyId, payHiddenAt: { not: null } }, orderBy: { payHiddenAt: 'desc' }, select: { payHiddenAt: true, joiningDate: true, exitDate: true } }),
     db.payrollRun.findMany({ where: { companyId, ...APPROVED }, select: { periodYear: true, periodMonth: true, ownerOnly: true } }),
     db.payslip.findMany({
       where: { companyId, run: APPROVED, OR: [{ forYear: { gt: from.getUTCFullYear() } }, { forYear: from.getUTCFullYear(), forMonth: { gt: from.getUTCMonth() } }] },
@@ -36,12 +36,13 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
         lines: { where: { kind: { in: ['PF_MISSED', 'PROFESSIONAL_TAX', 'INCOME_TAX'] } }, select: { kind: true, amount: true, detail: true } },
       },
     }),
-    db.hrDuePayment.findMany(kept),
-    db.hrDueFile.findMany(kept),
+    db.hrDuePayment.findMany({ where: kept, select: { kind: true, period: true, ownerOnly: true, enteredAt: true, takenBackAt: true } }),
+    db.hrDueFile.findMany({ where: kept, select: { kind: true, period: true, ownerOnly: true } }),
     ownersMonths(db, companyId),
     db.hrLocalBody.findMany({ where: { companyId }, select: { id: true, kind: true } }),
     loadPayDays(db, companyId, from, monthsLater(today, 0)),
   ]);
+  const hiddenSince = hidden[0]?.payHiddenAt ?? null;
   const dues = new Map<string, DueFacts & { owners: Set<string> }>();
   // Until a run says when it was paid, its pay counts as paid on the day on which it is due.
   const paidIn = (month: Date) => monthsLater(payDays.dueOf(month), 0);
@@ -100,7 +101,9 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     for (const part of await untakenTax(db, companyId, halfYears, paid)) addTax(part);
   }
   const owed = new Set(dues.keys());
-  for (const { kind, period, ownerOnly } of [...payments, ...files]) {
+  // Others hear nothing of what the Owner has taken back.
+  const told = payments.map(({ enteredAt, takenBackAt, ownerOnly, ...payment }) => ({ ...payment, ownerOnly: ownerOnly || (!!takenBackAt && isFromBefore(enteredAt, hiddenSince)) }));
+  for (const { kind, period, ownerOnly } of [...told, ...files]) {
     const due = dueOf(kind, period);
     const facts = at(due);
     // The other months of a half-year can be approved while the one that took the tax is not.
@@ -111,5 +114,5 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
   }
   // The pay that was paid in the first month can be of the one before it, which is not read.
   for (const [key, { due: { kind, period } }] of dues) if (period < from || (kind === 'INCOME_TAX' && period.getTime() === from.getTime())) dues.delete(key);
-  return { law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null, hiddenSince: hidden._max.payHiddenAt, kindOfPlace: (placeId) => places.find(({ id }) => id === placeId)?.kind ?? null, dues };
+  return { law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null, hiddenSince, hidden, kindOfPlace: (placeId) => places.find(({ id }) => id === placeId)?.kind ?? null, dues };
 }

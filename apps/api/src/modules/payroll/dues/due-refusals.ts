@@ -1,4 +1,5 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { refused } from '../../hr-setup/refusals';
 import type { PfFindings } from './pf-checks';
 
 const conflict = (code: string, message: string, details?: object) => new ConflictException({ code, message, ...(details && { details }) });
@@ -8,6 +9,9 @@ export const noPayment = () => new NotFoundException({ code: 'NOT_FOUND', messag
 export const noFile = () => new NotFoundException({ code: 'NOT_FOUND', message: 'This file is not there any more.' });
 export const ownersDue = () => new ForbiddenException({ code: 'OWNER_ONLY', message: "Somebody of this month is in the Owner's run. Only the Owner enters what was paid." });
 export const ownersFile = () => new ForbiddenException({ code: 'OWNER_ONLY', message: "Only the Owner makes the file of the people in the Owner's run." });
+
+/** Never guessed from the amounts: from a wrong guess others could work out the pay. */
+export const sayWhose = () => refused('holdsHidden', 'Say whether this payment holds pay that only you see.');
 
 export const keyUsed = () => conflict('KEY_USED', 'This was sent before with other content.');
 export const challanTwice = () => conflict('CHALLAN_TWICE', 'This challan number is entered for this month already.');

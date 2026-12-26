@@ -1,6 +1,7 @@
 import type { HrDueKind } from '@prisma/client';
 import type { HrChange } from '../../employees/hr-history';
 import { payMonth, type PayMonth } from '../month-pay';
+import { daysInclusive } from '../pay-lines';
 import { monthsLater, monthStart, monthText } from '../pay-months';
 
 /** What a due is and what it is for. No database here. `period`: the first day of what it is for, which `month` begins with. */
@@ -39,6 +40,15 @@ export function dueOfId(id: string): Due | null {
 
 /** The salary months that can hold something of a due. */
 export const salaryMonthsOf = ({ kind, period }: Pick<Due, 'kind' | 'period'>): Date[] => KINDS[kind].months.map((count) => monthsLater(period, count));
+
+/** From the first to the last day on which somebody can work for what a due is about. The welfare fund is for a whole year. */
+export function spanOf(due: Pick<Due, 'kind' | 'period'>): PayMonth {
+  const year = due.period.getUTCFullYear();
+  const months = due.kind === 'WELFARE_FUND' ? [payMonth(year, 1).start, payMonth(year, 12).start] : salaryMonthsOf(due);
+  const [first, last] = [months[0], months[months.length - 1]];
+  const { end } = payMonth(last.getUTCFullYear(), last.getUTCMonth() + 1);
+  return { start: first, end, days: daysInclusive(first, end) };
+}
 
 /** How a line of the change history names a due, and back. Null for a line about something else. */
 export const named = ({ kind, period }: Due): HrChange[] => [{ field: 'due', to: kind }, { field: KINDS[kind].field, to: monthText(period) }];

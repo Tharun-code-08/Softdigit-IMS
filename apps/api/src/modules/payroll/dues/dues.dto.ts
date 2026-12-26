@@ -58,6 +58,11 @@ export class PayDueDto {
   @MaxLength(60, { message: 'The challan number can have at most 60 letters.' })
   challan!: string;
 
+  @ApiPropertyOptional({ description: 'Whether the payment holds pay that only the Owner sees. The Owner has to say it where the due has asksWhose; for others it changes nothing' })
+  @IsOptional()
+  @IsBoolean({ message: 'Say yes or no.' })
+  holdsHidden?: boolean;
+
   @ApiProperty({ format: 'uuid', description: 'Made once by the page. The same request again adds nothing' })
   @IsUUID(undefined, AGAIN)
   key!: string;
@@ -234,8 +239,11 @@ export class DueDto {
   @ApiProperty({ enum: ['OPEN', 'PART', 'PAID', 'LATE'], nullable: true, description: 'Null where `paid` is, and while the run was sent back' })
   state!: DueState | null;
 
-  @ApiProperty({ type: [DuePaymentDto], nullable: true })
+  @ApiProperty({ type: [DuePaymentDto], nullable: true, description: 'Null where `paid` is' })
   payments!: DuePaymentDto[] | null;
+
+  @ApiProperty({ description: 'Only for the Owner: somebody whose pay is hidden worked here in the month and is in no approved run of it, so a payment has to say with holdsHidden whether it is also for them' })
+  asksWhose!: boolean;
 
   @ApiProperty({ type: [OpenFileDto], description: 'Files that have to be made. For PF' })
   openFiles!: OpenFileDto[];

@@ -1,7 +1,8 @@
 import type { HrDueKind } from '@prisma/client';
 import type { LawRow } from '../../hr-settings/law-values';
+import { employedDays, type Employment } from '../month-pay';
 import { dueByLaw, esiDue, type EsiPart, pfDue, type PfPart, totalOf } from './due-amounts';
-import type { Due } from './due-kinds';
+import { type Due, spanOf } from './due-kinds';
 import { firstDay, fundDueOn, fundLines, type FundPart, incomeTaxDueOn, incomeTaxLines, type IncomeTaxPart, type KindOfPlace, ptLines, type PtPart, type TaxLine } from './tax-dues';
 
 /** What each kind of due is made of, and who may hear of it. One rule about hidden pay for all of them. No database here. */
@@ -28,6 +29,8 @@ export type LoadedDues = {
   law: LawRow[]; pfSince: Date | null; esiSince: Date | null;
   /** When the pay of somebody of the company was hidden last, of those who are hidden now. A payment from before can hold it. */
   hiddenSince: Date | null;
+  /** When those work here whose pay is hidden now. */
+  hidden: Employment[];
   kindOfPlace: KindOfPlace;
   /** By their id. */
   dues: ReadonlyMap<string, DueFacts>;
@@ -77,5 +80,11 @@ export const isFromBefore = (at: Date, hiddenSince: Date | null): boolean => hid
 /** Whether nobody but the Owner may know a payment. */
 export const isOwnersPayment = ({ ownerOnly, enteredAt }: { ownerOnly: boolean; enteredAt: Date }, facts: DueFacts, { hiddenSince }: LoadedDues): boolean =>
   ownerOnly || isFromBefore(enteredAt, hiddenSince) || holdsOwnersPay(facts);
-/** The amount that others than the Owner see as due. */
-export const amountForOthers = (facts: DueFacts, loaded: LoadedDues) => totalOf(linesOf(forOthers(facts), loaded));
+/**
+ * Somebody hidden can be paid for with this due although no approved run has them. Whether a payment is also for them only the Owner
+ * knows. In a half-year or a year one day of work is enough.
+ */
+export function asksWhose(isOwner: boolean, facts: DueFacts, { hidden }: LoadedDues): boolean {
+  const span = spanOf(facts.due);
+  return isOwner && !holdsOwnersPay(facts) && hidden.some((person) => employedDays(person, span));
+}
