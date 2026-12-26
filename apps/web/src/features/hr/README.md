@@ -5,7 +5,7 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | Part | State |
 |---|---|
 | Employees, app logins, change history, payroll | **Connected** to the API. Part of every build |
-| Pay setup, and the kinds of pay parts | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
+| Pay setup, the kinds of pay parts, the salary of an employee, and who is in PF and ESI | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
 | The job history of an employee, with the joining day and the last day | **Connected** to the API. Part of every build, for companies with it switched on |
 | The documents of an employee, and PAN, PF, ESI and ID numbers | **Connected** to the API. Part of every build, for companies with the job history switched on |
 | The lock of the HR pages, and who works for HR and sees salaries | **Connected** to the API. Part of every build, for companies with an HR role |
@@ -36,11 +36,12 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr` | Home: what is to do, how many people there are, and who is in today. Loads again every minute. Without `employee:write` or the switch it leads to the first page somebody may open | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR. The cards on top: the Owner |
 | `/hr/employees` | List, search, export, inviting to the phone app | the employees module |
 | `/hr/employees/new`, `/hr/employees/:id/edit` | The employee form | `employee:write` |
-| `/hr/employees/:id` | One employee. `?tab=job`, `bank`, `documents`, `login` or `history`. The tab `login` also has the card "How this person checks in" | the employees module; each tab its own right. The tab `job`: `employee:write` and its own switch. The tab `documents`: `employee:private` and the same switch, changes also `employee:write`. The card: `employee:read`, changes `employee:write`, and the switch |
+| `/hr/employees/:id` | One employee. `?tab=job`, `salary`, `bank`, `documents`, `login` or `history`. The tab `login` also has the card "How this person checks in" | the employees module; each tab its own right. The tab `job`: `employee:write` and its own switch. The tab `documents`: `employee:private` and the same switch, changes also `employee:write`. The tab `salary`: `payroll:read` and the switch `hr-payroll`; `&month=2027-01` is the month it is about, as on Pay setup, and the one a first amount starts with. The card: `employee:read`, changes `employee:write`, and the switch |
 | `/hr/history` | Every change in HR | `employee:write` |
 | `/hr/payroll` | Runs | `payroll:read` |
 | `/hr/payroll/runs/2026-12` | One run: build, review, approve, send back, pay | `payroll:read`, changes `payroll:manage` |
-| `/hr/payroll/structures?employee=` | What one person is paid | the same |
+| `/hr/payroll/structures?employee=` | What one person is paid. With the new payroll it leads to the tab `salary` of the person, with its `month` | the same |
+| `/hr/payroll/covers?month=2027-01&show=open` | "PF and ESI": who is in, and what is proposed. `show=open` has only the people about whom somebody has to decide. `month` counts only before the start | the same, and the switch `hr-payroll`. Only the Owner and HR see proposals and decide |
 | `/hr/payroll/components` | Earnings and deductions. With the new payroll "Pay parts", each with its kind | the same |
 | `/hr/payroll/setup?month=2027-01` | What the new payroll needs before it can start, and its start. `month` is the one to start with; after the start nothing looks at it | the same, and the switch `hr-payroll`. Only the Owner starts it and takes the start back |
 | `/hr/roster?week=2026-12-21&shop=none` | Who works which shift in one week, usual shifts and single days. `shop` is the id of a shop, or `none` for people without one; without it all shops show. `?assign=yes` opens the window to assign shifts | `employee:read`, changes `employee:write`, and the switch. In a company with an HR role only the Owner and HR change something, and HR their own days only from tomorrow on |
@@ -90,7 +91,9 @@ with the record: one from before these fields refuses their names.
 
 The new payroll has the `hr-payroll` feature flag, off by default. The payroll pages ask `GET /payroll/setup`: `PAYROLL_OFF`,
 or a server that does not know the address, means that it is off. While it is off, or nobody can tell, payroll is as it was
-without it.
+without it. With it on, what somebody is paid is set on the tab "Salary" of the employee, because every change needs a
+reason, and the page "Pay structures" and the field "Basic pay" of the form go. Every new page and field for it asks
+`usePaySetup` first.
 
 Extra time and work on holidays have the `hr-month-close` feature flag, off by default. It needs leave to be on too. No
 address says whether it is on: `extra` is true in the numbers of Approvals, and is there in the answer for one day. While it
@@ -163,9 +166,9 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
 - `HrApp.tsx` has the connected routes with their rights; `SampleApp.tsx` the made-up ones.
 - `HrLayout.tsx` is the frame: sidebar, top bar, and the menu of narrow windows. Add a page to `NAV` there.
   The name on top, "Switch app" and the button in the top bar open the switcher of the site (`@/components/ApplicationLauncher`).
-- `approvals/`, `attendance/`, `documents/`, `employees/`, `extra/`, `history/`, `home/`, `job/`, `notice/`, `payroll/`, `reports/`, `roles/` and `roster/` are the connected
-  pages. They use the site's hooks, such as `@/hooks/use-employees`, `@/hooks/use-employee-job`, `@/hooks/use-employee-documents`, `@/hooks/use-payroll`,
-  `@/hooks/use-pay-setup`, `@/hooks/use-hr-notice`, `@/hooks/use-hr-setup`, `@/hooks/use-roster`, `@/hooks/use-check-in-rules`, `@/hooks/use-attendance`, `@/hooks/use-attendance-reports`, `@/hooks/use-hr-extra`, `@/hooks/use-hr-home`
+- `approvals/`, `attendance/`, `documents/`, `employees/`, `extra/`, `history/`, `home/`, `job/`, `notice/`, `payroll/`, `reports/`, `roles/`, `roster/` and `salary/` are the
+  connected pages. They use the site's hooks, such as `@/hooks/use-employees`, `@/hooks/use-employee-job`, `@/hooks/use-employee-documents`, `@/hooks/use-payroll`,
+  `@/hooks/use-pay-setup`, `@/hooks/use-employee-pay`, `@/hooks/use-hr-notice`, `@/hooks/use-hr-setup`, `@/hooks/use-roster`, `@/hooks/use-check-in-rules`, `@/hooks/use-attendance`, `@/hooks/use-attendance-reports`, `@/hooks/use-hr-extra`, `@/hooks/use-hr-home`
   and `@/hooks/use-hr-approvals` (`@/hooks/use-approvals` belongs to the approvals of the site).
 - `home/` is the start page. For a part that is switched off, or that this person may not see, the server sends `null`: leave
   its card out, because a 0 would be read as a real count. Each number that leads somewhere leads to the same people. Somebody
@@ -205,6 +208,12 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
 - `payroll/setup/` is the page "Pay setup". Everything on it has one version, so a window closes only once the new version is
   loaded: the next window sends it. What is missing depends on the month, and the server says it. The setting "Days of the
   month" stands there and not under Company settings.
+- `salary/` is the tab "Salary" and the page "PF and ESI". The server says what is proposed, for which month and why; nothing
+  of that is worked out here. Everything decided about one person has one version. The answer to a decision is not kept, because
+  it is not about the month in the address: the page loads its own month again. Only the Owner and HR are told of
+  proposals, reasons of a decision and a disability; for everybody else null means "not told" and never "nothing open".
+  Nor is anybody else told anything about ESI of a person (`tellsEsi`), and Pay setup never says "Done" to whoever does not
+  see everybody who is undecided (`tellsCovers`).
 - `payroll/pay-part-text.ts` has the kinds of pay parts and how each can count for PF and ESI, by the same table as the
   server's `modules/payroll/setup/pay-parts.ts`. Change both together.
 - `approvals/` is one list of what waits for HR. The server puts it together from the days, the requests and the phones each

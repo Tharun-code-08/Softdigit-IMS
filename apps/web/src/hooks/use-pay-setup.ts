@@ -30,6 +30,8 @@ export type PaySetup = PaySetupValues & {
   /** After the start and for the Owner alone: how many people get their old deductions back when the start is taken back. */
   endedPeople: number | null;
   missing: OpenPoint[];
+  /** False: `missing` does not name everybody whose PF or ESI is not decided, so no page may say that all is done. An older server leaves it out. */
+  tellsCovers?: boolean;
   /** For a company that soon has to register for PF or ESI. */
   warnings: string[];
 };
@@ -66,9 +68,9 @@ const staleTime = 2_000;
 
 /**
  * Null while SoftDigit has not switched the new payroll on for the company, or the server does not know it. `month`: what is
- * missing for that one.
+ * missing for that one. Needs `payroll:read`.
  */
-export function usePaySetup(month = '') {
+export function usePaySetup(month = '', enabled = true) {
   const query = useQuery({
     queryKey: [...KEY, 'setup', month],
     queryFn: async () => {
@@ -79,6 +81,7 @@ export function usePaySetup(month = '') {
         throw error;
       }
     },
+    enabled,
     staleTime,
   });
   // A failed refresh keeps the page, with the window that is open on it.

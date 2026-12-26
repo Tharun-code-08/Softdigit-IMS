@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum, IsOptional } from 'class-validator';
-import { SalaryPartKind, SalaryWageGroup } from '@prisma/client';
+import { IsEnum, IsOptional, IsUUID } from 'class-validator';
+import { SalaryPartCalc, SalaryPartKind, SalaryWageGroup } from '@prisma/client';
 
 /** What a pay part is. Only for a company with the new payroll. */
 export class PartKindDto {
@@ -13,4 +13,14 @@ export class PartKindDto {
   @IsOptional()
   @IsEnum(SalaryWageGroup)
   wageGroup?: SalaryWageGroup;
+
+  @ApiPropertyOptional({ enum: SalaryPartCalc, description: 'How it is typed for people from now on. An earning with a kind can be a percentage of another earning' })
+  @IsOptional()
+  @IsEnum(SalaryPartCalc)
+  calc?: SalaryPartCalc;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'The earning that it is a percentage of. Counts only with PERCENT' })
+  @IsOptional()
+  @IsUUID()
+  percentOfId?: string;
 }

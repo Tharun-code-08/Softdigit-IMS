@@ -1,4 +1,4 @@
-import type { SalaryComponent, SalaryPartKind, SalaryWageGroup } from '@/hooks/use-payroll';
+import type { SalaryComponent, SalaryPartCalc, SalaryPartKind, SalaryWageGroup } from '@/hooks/use-payroll';
 
 type Kind = { value: SalaryPartKind; label: string; type: SalaryComponent['type']; groups: SalaryWageGroup[] };
 const earning = (value: SalaryPartKind, label: string, groups: SalaryWageGroup[]): Kind => ({ value, label, type: 'EARNING', groups });
@@ -25,6 +25,9 @@ export const PART_KINDS: readonly Kind[] = [
 ];
 
 export const WAGE_GROUPS: Record<SalaryWageGroup, string> = { FULL: 'In full', ALLOWANCE: 'Only what is above half of all pay', NEVER: 'Never' };
+
+/** How a part is typed for each person. */
+export const PART_CALCS: Record<SalaryPartCalc, string> = { FIXED: 'An amount', PERCENT: 'A percentage of another part' };
 
 export const kindsOf = (type: SalaryComponent['type']) => PART_KINDS.filter((kind) => kind.type === type);
 export const kindOf = (value: string | null | undefined) => PART_KINDS.find((kind) => kind.value === value);

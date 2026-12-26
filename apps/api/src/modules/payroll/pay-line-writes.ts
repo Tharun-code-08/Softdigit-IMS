@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import type { PayType, Prisma } from '@prisma/client';
+import type { PayLineUnit, PayType, Prisma } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { businessDate } from '../../common/utils/business-date';
 import { requireCompanyId } from '../../common/utils/shop-scope';
@@ -11,14 +11,17 @@ import type { PartFacts } from './setup/pay-parts';
 
 type Tx = Prisma.TransactionClient;
 
+/** `percentOf`: the part that this one is a percentage of. */
+type PayPart = { code: string; percentOf: { code: string } | null };
 /** `lastDay`: when it is known already as it is typed. */
-type PayEntry = { amount: Prisma.Decimal; payType: PayType; effectiveFrom: Date; lastDay: Date | null };
+type PayEntry = { unit: PayLineUnit; amount: Prisma.Decimal; payType: PayType; effectiveFrom: Date; lastDay: Date | null };
 
 /** What the history says about pay that somebody gets from a day on. */
-export const paySetChanges = (code: string, { amount, payType, effectiveFrom, lastDay }: PayEntry): HrChange[] => [
+export const paySetChanges = ({ code, percentOf }: PayPart, { unit, amount, payType, effectiveFrom, lastDay }: PayEntry): HrChange[] => [
   { field: 'component', to: code },
-  { field: 'amount', to: amount.toFixed(2) },
-  { field: 'payType', to: payType },
+  ...(unit === 'PERCENT'
+    ? [{ field: 'percent', to: amount.toString() }, { field: 'percentOf', to: percentOf?.code }]
+    : [{ field: 'amount', to: amount.toFixed(2) }, { field: 'payType', to: payType }]),
   { field: 'effectiveFrom', to: formatDay(effectiveFrom) },
   ...(lastDay ? [{ field: 'effectiveTo', to: formatDay(lastDay) }] : []),
 ];
@@ -27,8 +30,8 @@ export const paySetChanges = (code: string, { amount, payType, effectiveFrom, la
  * Stores what was typed for one person and one part as the last entry, works out what it does to the other lines, and writes
  * the history. Answers the id of the new line.
  */
-export async function enterPayLine(tx: Tx, user: RequestUser, employeeId: string, part: { id: string; code: string }, entry: PayEntry, timeZone: string): Promise<string> {
-  const { amount, payType, effectiveFrom, lastDay } = entry;
+export async function enterPayLine(tx: Tx, user: RequestUser, employeeId: string, part: PayPart & { id: string }, entry: PayEntry & { reason?: string }, timeZone: string): Promise<string> {
+  const { unit, amount, payType, effectiveFrom, lastDay, reason } = entry;
   const pay = { companyId: requireCompanyId(user), employeeId, componentId: part.id };
   const { _max } = await tx.employeeSalaryStructureLine.aggregate({ where: pay, _max: { createdAt: true } });
   // The order of the entries decides the result, so a new one is always the last, whatever the server's clock says.
@@ -36,9 +39,11 @@ export async function enterPayLine(tx: Tx, user: RequestUser, employeeId: string
   const { id } = await tx.employeeSalaryStructureLine.create({
     data: {
       ...pay,
+      unit,
       amount,
       payType,
       effectiveFrom,
+      reason,
       createdAt,
       createdById: user.id,
       typedOn: businessDate(createdAt, timeZone),
@@ -51,7 +56,7 @@ export async function enterPayLine(tx: Tx, user: RequestUser, employeeId: string
     select: { id: true },
   });
   await replayLines(tx, pay);
-  await recordHrChange(tx, user, { action: 'PAY_SET', employeeId, changes: paySetChanges(part.code, entry) });
+  await recordHrChange(tx, user, { action: 'PAY_SET', employeeId, changes: paySetChanges(part, entry), reason });
   return id;
 }
 
@@ -108,17 +113,17 @@ export async function assertKindIsSet(tx: Tx, companyId: string, employeeId: str
   throw new ConflictException({ message: `${name} has no kind yet. Set it under Pay parts first.`, code: 'PART_NOT_SET', details: { part: { id, name } } });
 }
 
-type EndedPay = { employeeId: string; component: { code: string }; amount: Prisma.Decimal; effectiveFrom: Date; effectiveTo: Date | null };
+type EndedPay = { employeeId: string; component: PayPart; unit: PayLineUnit; amount: Prisma.Decimal; effectiveFrom: Date; effectiveTo: Date | null };
 
 /** The lines of the history for pay that gets a last day, given as it was before. With a day before its first one it was taken out. */
 export async function recordPayEnded(tx: Tx, user: RequestUser, lines: EndedPay[], lastDay: Date, reason?: string): Promise<void> {
   const write = (action: 'PAY_ENDED' | 'PAY_TAKEN_OUT', some: EndedPay[]) => some.length && recordHrChanges(tx, user, {
     action, reason,
-    people: some.map(({ employeeId, component, amount, effectiveFrom, effectiveTo }) => ({
+    people: some.map(({ employeeId, component, unit, amount, effectiveFrom, effectiveTo }) => ({
       employeeId,
       changes: [
         { field: 'component', to: component.code },
-        { field: 'amount', from: amount.toFixed(2) },
+        ...(unit === 'PERCENT' ? [{ field: 'percent', from: amount.toString() }, { field: 'percentOf', from: component.percentOf?.code }] : [{ field: 'amount', from: amount.toFixed(2) }]),
         { field: 'effectiveFrom', from: formatDay(effectiveFrom) },
         ...(action === 'PAY_ENDED' ? [{ field: 'effectiveTo', from: effectiveTo && formatDay(effectiveTo), to: formatDay(lastDay) }] : []),
       ],
