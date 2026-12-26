@@ -4,7 +4,7 @@ import { TenantContext } from '../../common/tenant/tenant-context';
 import { companyToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PATIENT } from '../hr-setup/hr-setup-changes';
-import { firstOpenDay } from '../hr-setup/refusals';
+import { loadOpenDays } from '../hr-setup/month-lock';
 import { leaveDifferences } from './leave-check';
 import { giveDueCredits } from './leave-credits';
 import { recountLeave } from './leave-recount';
@@ -35,7 +35,7 @@ export class LeaveCreditsService {
    */
   async countAgain(): Promise<void> {
     await this.inEach('counted again', async (companyId) => {
-      const from = firstOpenDay(await companyToday(this.prisma, companyId));
+      const from = (await loadOpenDays(this.prisma, companyId, await companyToday(this.prisma, companyId))).payFrom;
       const leaves = await loadApprovedLeave(this.prisma, companyId, { lastDay: { gte: from } });
       const employeeIds = [...new Set(leaves.map(({ employeeId }) => employeeId))];
       if (!employeeIds.length) return;

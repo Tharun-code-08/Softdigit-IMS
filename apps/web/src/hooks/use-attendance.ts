@@ -87,6 +87,8 @@ export type Day = {
   permissions?: DayPermission[];
   permissionMinutes?: number;
   unpaidMinutes?: number;
+  /** Its month is closed, and this is the day as it was then. `changed`: something came or changed since. */
+  locked?: { month: string; changed: boolean };
   /** What is worked of the shift, without the half on leave and without permission at its start or its end. */
   workFrom?: string | null;
   workTo?: string | null;
@@ -122,9 +124,9 @@ export type AskedCorrection = {
 /**
  * `canChange` is false for the own record and for a day that is too old. `seen` goes back with a change: when the day is
  * another one by then, the server does not save it. `extra` is null while the company does not have it, and an older server
- * sends nothing.
+ * sends nothing. `isOwn`: the own record, also of an Owner.
  */
-export type PersonDay = DayRow & { request: AskedCorrection | null; forgottenThisMonth: number; canChange: boolean; mayOpenPhotos: boolean; seen: string; extra?: DayExtra | null };
+export type PersonDay = DayRow & { request: AskedCorrection | null; forgottenThisMonth: number; canChange: boolean; isOwn?: boolean; mayOpenPhotos: boolean; seen: string; extra?: DayExtra | null };
 
 export type DayRef = { employeeId: string; date: string };
 export type Change =

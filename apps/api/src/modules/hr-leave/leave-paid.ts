@@ -1,6 +1,5 @@
-import { versionOn } from '../hr-setup/shift-times';
 import { parseDay } from '../payroll/pay-lines';
-import { fromLastYear, type Days } from './balance';
+import { carryLimit, fromLastYear, isOfYearEnd, type Days } from './balance';
 import type { LeaveHalf } from './leave-halves';
 import { hasBalance, type LeaveStart, type TypeFacts } from './leave-rules';
 import { leaveYearOf, leaveYears } from './leave-year';
@@ -34,15 +33,15 @@ function yearsOf(entries: readonly Days[], type: TypeFacts, start: LeaveStart, h
   const [first] = [...halves].sort(inTime);
   const last = [...halves, ...entries.map(({ day }) => day)].sort(inTime).at(-1)!;
   let over = Math.round((fromLastYear(entries, type, start, leaveYearOf(first, start.yearStart)) ?? 0) * 100);
-  return leaveYears(first, last, start.yearStart).map(({ from, to }) => {
-    const own = entries.filter(({ day }) => day >= from && day <= to);
+  return leaveYears(first, last, start.yearStart).map((year) => {
+    const { from, to } = year;
+    const own = entries.filter((entry) => !isOfYearEnd(entry) && entry.day >= from && entry.day <= to);
     const days = [...new Set([from, ...own.map(({ day }) => day), ...halves.filter((day) => day >= from && day <= to)].map((day) => day.getTime()))].sort((a, b) => a - b);
     const added = new Map<number, number>();
     for (const { day, days: number } of own) added.set(day.getTime(), (added.get(day.getTime()) ?? 0) + Math.round(number * 100));
     let left = over;
     const lefts = days.map((day) => (left += added.get(day) ?? 0));
-    const carryOver = versionOn(type.versions, to)?.carryOver ?? null;
-    const limit = carryOver === null ? Infinity : Math.round(carryOver * 100);
+    const limit = Math.round(carryLimit(entries, type, year) * 100);
     over = Math.min(left, limit);
     return { to: to.getTime(), days, left: lefts, limit };
   });

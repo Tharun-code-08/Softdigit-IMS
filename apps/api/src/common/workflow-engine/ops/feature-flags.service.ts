@@ -143,7 +143,7 @@ export const FLAG_INFO: Record<WorkflowFeature, FeatureFlagInfo> = {
   'hr-permission': { description: 'Permission in HR: being away for some of a shift, with a longest time and a number a month.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-26', reviewBy: '2027-03-26' },
   'hr-payroll': { description: 'The new payroll with PF, ESI and taxes, from a month on that the Owner chooses.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-25', reviewBy: '2027-03-25' },
   'hr-messages': { description: 'What HR, the Owner and staff are told of: who joins or leaves, what waits in Approvals, and the notices in the HR app.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-25', reviewBy: '2027-03-25' },
-  'hr-month-close': { description: 'Extra time that HR confirms, and what somebody gets for work on a paid holiday.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-26', reviewBy: '2027-03-26' },
+  'hr-month-close': { description: 'Extra time that HR confirms, what somebody gets for work on a paid holiday, and closing a month before pay.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-26', reviewBy: '2027-03-26' },
 };
 
 /**

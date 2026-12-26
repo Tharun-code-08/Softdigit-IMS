@@ -5,6 +5,7 @@ import { ruleOn } from '../hr-settings/company-rules';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { loadLawValues } from '../hr-settings/law-values';
 import { BEHIND_AN_IMPORT, lockHrSetup } from '../hr-setup/hr-setup-changes';
+import { loadOpenDays, shareMonths, type OpenDays } from '../hr-setup/month-lock';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
 import { openingOf } from './balance';
@@ -23,6 +24,7 @@ type Tx = Prisma.TransactionClient;
  * the two settings or the job of one of them.
  */
 export async function lockLeave(tx: Tx, companyId: string, employeeIds: string[]): Promise<void> {
+  await shareMonths(tx, companyId);
   await lockHrSetup(tx, companyId, 'leave');
   await lockPeople(tx, companyId, employeeIds);
 }
@@ -71,14 +73,15 @@ export async function leaveTypesOf(prisma: PrismaService, companyId: string): Pr
   }, BEHIND_AN_IMPORT);
 }
 
-export type LeaveFacts = { types: readonly StoredType[]; start: LeaveStart; today: Date };
+/** With the first day that can still change, and the first one on which unpaid leave can still become paid. */
+export type LeaveFacts = { types: readonly StoredType[]; start: LeaveStart; today: Date } & OpenDays;
 
 /** What every page about days of leave needs. Refuses while leave has no first day; `refusal`: in the words of the app. */
 export async function leaveFactsOf(prisma: PrismaService, companyId: string, refusal = leaveOff): Promise<LeaveFacts> {
   const today = await companyToday(prisma, companyId);
   const start = await leaveStartOf(prisma, companyId, today);
   if (!start) throw refusal();
-  return { types: await leaveTypesOf(prisma, companyId), start, today };
+  return { types: await leaveTypesOf(prisma, companyId), start, today, ...(await loadOpenDays(prisma, companyId, today)) };
 }
 
 /** The same in a change, once it has its locks. */
@@ -86,7 +89,7 @@ export async function readLeaveFacts(tx: Tx, companyId: string, refusal = leaveO
   const today = await companyToday(tx, companyId);
   const start = await leaveStartOf(tx, companyId, today);
   if (!start) throw refusal();
-  return { types: await readTypes(tx, companyId), start, today };
+  return { types: await readTypes(tx, companyId), start, today, ...(await loadOpenDays(tx, companyId, today)) };
 }
 
 type Named = Pick<Employee, 'id' | 'name' | 'employeeCode' | 'designation' | 'shopId' | 'userId'>;
@@ -143,12 +146,15 @@ export function leaveOf({ requestId, typeId, firstDay, lastDay, part, takenOut }
 }
 
 /** By the person: the halves of these requests, and every unpaid half. */
-export async function loadStoredHalves(db: Pick<Tx, 'hrLeaveDay'>, companyId: string, employeeIds: string[], requestIds: string[]): Promise<Map<string, StoredHalf[]>> {
+export async function loadStoredHalves(db: Pick<Tx, 'hrLeaveDay' | 'hrLockedDay'>, companyId: string, employeeIds: string[], requestIds: string[]): Promise<Map<string, StoredHalf[]>> {
   const rows = await db.hrLeaveDay.findMany({
     where: { companyId, employeeId: { in: employeeIds }, OR: [{ requestId: { in: requestIds } }, { paid: false }] },
     select: { employeeId: true, date: true, half: true, requestId: true, typeId: true, paid: true },
   });
-  return new Map([...groupBy(rows, ({ employeeId }) => employeeId)].map(([id, halves]) => [id, halves.map(({ employeeId: _, date, ...half }) => ({ ...half, date: formatDay(date) }))]));
+  const unpaid = rows.filter(({ paid }) => !paid);
+  const closed = unpaid.length ? await db.hrLockedDay.findMany({ where: { companyId, employeeId: { in: employeeIds }, standing: true, date: { in: unpaid.map(({ date }) => date) } }, select: { employeeId: true, date: true } }) : [];
+  const isClosed = new Set(closed.map(({ employeeId, date }) => `${employeeId} ${formatDay(date)}`));
+  return new Map([...groupBy(rows, ({ employeeId }) => employeeId)].map(([id, halves]) => [id, halves.map(({ employeeId: _, date, ...half }) => ({ ...half, date: formatDay(date), ...(!half.paid && isClosed.has(`${id} ${formatDay(date)}`) && { isClosed: true }) }))]));
 }
 
 /** Whether anybody has a line in the ledger or had leave. From then on the first day of leave and the start of the leave year stay as they are: unpaid leave has no line. What was only asked for is no leave. */

@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { recordHrChanges, type HrChange } from '../employees/hr-history';
-import { firstOpenDay } from '../hr-setup/refusals';
+import { loadOpenDays } from '../hr-setup/month-lock';
 import { dayAfter, formatDay } from '../payroll/pay-lines';
 import { paidNow, type PermissionMinutes } from './permission-count';
 import type { Planned } from './permission-plan';
@@ -34,7 +34,10 @@ export function permissionChanges(was: PermissionBefore | null, is: PermissionBe
 export async function payAgain(tx: Tx, user: Pick<RequestUser, 'id' | 'companyId'>, companyId: string, employeeId: string, month: Date, { today, now, isOwn }: { today: Date; now: Date; isOwn: boolean }): Promise<void> {
   const [first, last] = monthAround(month);
   const ofMonth = (await loadOpenPermissions(tx, companyId, [employeeId], first, last)).filter(({ status }) => status === 'APPROVED');
-  const paid = paidNow(ofMonth).filter(({ date }) => date >= (isOwn ? dayAfter(today) : firstOpenDay(today)));
+  const from = isOwn ? dayAfter(today) : (await loadOpenDays(tx, companyId, today)).payFrom;
+  // Days that are closed stay as they are, also of somebody who was closed alone. None of these takes the place of one that can be paid.
+  const closed = new Set((await tx.hrLockedDay.findMany({ where: { companyId, employeeId, standing: true, date: { gte: first, lte: last } }, select: { date: true } })).map(({ date }) => date.getTime()));
+  const paid = paidNow(ofMonth.filter(({ monthUsed, date }) => !monthUsed || (date >= from && !closed.has(date.getTime()))));
   if (!paid.length) return;
   const rowOf = new Map(ofMonth.map((row) => [row.requestId, row]));
   for (const { requestId, paidMinutes, unpaidMinutes } of paid) {
