@@ -801,6 +801,40 @@ const migration = (name: string) => readFileSync(join(MIGRATIONS, name, 'migrati
       expect((await moved(id)).at(-1)).toEqual(['HR', hema.userId]);
     });
 
+    it('after their own last day a manager gets nothing of the team in the app and decides nothing, and the job gives what waits to the one above', async () => {
+      const { of, arun, ravi, meena } = await office();
+      const { id } = await ask(arun);
+      const dates = { from: '2026-12-24', to: '2026-12-31' };
+      const each = [
+        () => inbox(of, ravi), () => inbox(of, ravi, 'decided'), () => opened(of, ravi, id), () => as(of, () => team.calendar(ravi.user, headers(ravi), dates)),
+        () => decide(of, ravi, id, 'REJECTED'), () => decide(of, ravi, id, 'APPROVED', { seen: { days: 1, unpaidDays: 0 } }),
+      ];
+      // A login with other rights goes on, and nobody tells the requests anything on that evening.
+      await prisma.employee.update({ where: { id: ravi.id }, data: { status: 'ON_NOTICE', exitDate: parseDay('2026-12-24') } });
+      expect([(await inbox(of, ravi)).length, (await as(of, () => team.calendar(ravi.user, headers(ravi), dates))).data.length]).toEqual([1, 1]);
+      on('2026-12-25', '00:05');
+      for (const call of each) expect(await refusal(call())).toBe('403 NO_TEAM');
+      expect(await row(id)).toMatchObject({ status: 'WAITING', approverId: ravi.userId });
+      await look();
+      expect(await moved(id)).toEqual([['MANAGER', meena.userId]]);
+      expect((await decide(of, meena, id)).status).toBe('APPROVED');
+    });
+
+    it('the same for whoever stands for HR, by any login of theirs: then the Owner has it', async () => {
+      const { of, hema } = await office();
+      const bala = await hire(of, 'Bala');
+      const { id } = await ask(bala);
+      expect(await row(id)).toMatchObject({ waitingAs: 'HR', approverId: hema.userId });
+      const other = { user: { ...hema.user, id: await login('Hema at the desk', of.companyId, RoleName.SALES, { isHr: true, ownEmployeeId: hema.id }), ownEmployeeId: hema.id, appDeviceId: 'desk' } as RequestUser, device: 'desk' };
+      await prisma.employee.update({ where: { id: hema.id }, data: { status: 'ON_NOTICE', exitDate: parseDay('2026-12-24') } });
+      expect((await inbox(of, hema)).length).toBe(1);
+      on('2026-12-25', '00:05');
+      for (const who of [hema, other]) expect(await refusal(inbox(of, who))).toBe('403 NO_TEAM');
+      await look();
+      expect(await moved(id)).toEqual([['OWNER', null]]);
+      expect((await inbox(of, ownerApp(of))).map((one) => one.id)).toEqual([id]);
+    });
+
     it('the job finds what nobody told it: another person for HR, and leave that a manager goes on changes nothing', async () => {
       const { of, arun, ravi } = await office();
       const bala = await hire(of, 'Bala');
