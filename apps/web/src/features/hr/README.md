@@ -10,6 +10,7 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | The documents of an employee, and PAN, PF, ESI and ID numbers | **Connected** to the API. Part of every build, for companies with the job history switched on |
 | Payslips of the new payroll: giving them out, the PDFs, emails, and the tab of an employee | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
 | What is due for PF and ESI, the challans, and the files for the PF portal | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
+| Reports about pay: salary register and cost by shop, as Excel or CSV too | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
 | The bank accounts of an employee, each from its own day | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
 | The lock of the HR pages, and who works for HR and sees salaries | **Connected** to the API. Part of every build, for companies with an HR role |
 | The privacy notice, and who has read it | **Connected** to the API. Part of every build, for companies with the notice switched on |
@@ -63,6 +64,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/reports?from=2026-12-01&to=2026-12-25&shop=none&search=` | How many days everybody was present, absent, late or off, for at most 92 days. Without a period: this month up to today | the same |
 | `/hr/reports/late`, `/hr/reports/absent` | Every late or absent day. `open` is a person and a day (`id:2026-12-23`), the rest as above | the same |
 | `/hr/reports/joiners-and-leavers` | Who joined and who left, with the job of that day. The period, the shop and the search as above. No pay is in it, so it also has people whose pay is hidden. Unlike the reports above, its file needs a fresh code, and each one stands in the change history | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
+| `/hr/reports/salary-register?from=2027-01&to=2027-03&shop=none&search=`, `/hr/reports/cost-by-shop` | Every payslip of the approved runs line by line, and what each shop costs, for at most 12 salary months. Without months: last month. A file needs a fresh code, and each one stands in the change history | `payroll:read`, and the switch `hr-payroll` |
 | `/hr/employees/import` | New people from an Excel file: template, check, save | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/setup` | What is entered and what is still missing, with the page of each line. `?show=Still+open` leaves out what is done | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/settings/company` | What happens with a new phone and after a forgotten check-out, how many days back somebody can ask for a correction, and who stands for HR: today, coming and earlier values. `/hr/settings` leads here | `employee:write`, and the switch `hr-people` |

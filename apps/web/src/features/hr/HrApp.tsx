@@ -32,6 +32,7 @@ import { HolidaysPage } from './roster/HolidaysPage';
 import { RosterPage } from './roster/RosterPage';
 import { ShiftsPage } from './roster/ShiftsPage';
 import { ShopRulesPage } from './roster/ShopRulesPage';
+import { PayReportPage } from './reports/PayReportPage';
 import { RolesPage } from './roles/RolesPage';
 import { CoversPage } from './salary/CoversPage';
 import { CompanyPage } from './settings/CompanyPage';
@@ -84,6 +85,8 @@ export function HrApp() {
         <Route element={allowed('employee:write', <Approvals />)}>
           <Route path="approvals" element={<ApprovalsPage />} />
         </Route>
+        <Route path="reports/salary-register" element={allowed('payroll:read', <PayReportPage report="salary-register" />)} />
+        <Route path="reports/cost-by-shop" element={allowed('payroll:read', <PayReportPage report="cost-by-shop" />)} />
         <Route path="reports/joiners-and-leavers" element={allowed('employee:write', <JoinersLeavers />)} />
         <Route element={allowed('employee:write', <Reports />)}>
           <Route path="reports" element={<ReportPage report="attendance" />} />
