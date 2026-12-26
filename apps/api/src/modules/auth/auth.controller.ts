@@ -504,7 +504,8 @@ export class AuthController {
 
   @Public()
   @SystemAccess('Finds the account by its verified mobile number before any tenant context exists')
-  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  // A whole shop signs in on one internet connection on the first day; how many codes are sent is limited by OtpService.
+  @Throttle({ auth: { ttl: 60_000, limit: 60 } })
   @Post('mobile/phone/start')
   @ApiOperation({ summary: 'Phone app: send a sign-in code to the account’s mobile number; returns a ticket (same answer for every number)' })
   async mobilePhoneStart(@Req() req: Request, @Body() dto: PhoneStartDto) {
@@ -514,7 +515,8 @@ export class AuthController {
 
   @Public()
   @SystemAccess('Signs a user in by a phone code before any tenant context exists')
-  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  // As many as may ask for a code; each code allows five tries.
+  @Throttle({ auth: { ttl: 60_000, limit: 60 } })
   @Post('mobile/phone/verify')
   @ApiOperation({ summary: 'Phone app: sign in with the code; returns tokens, an authenticator challenge (two-step on), or an emailed-code step (a phone the account does not remember)' })
   async mobilePhoneVerify(@Req() req: Request, @Body() dto: PhoneVerifyDto) {
@@ -526,7 +528,7 @@ export class AuthController {
 
   @Public()
   @SystemAccess('Signs a user in by the code emailed for a new phone before any tenant context exists')
-  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Throttle({ auth: { ttl: 60_000, limit: 60 } })
   @Post('mobile/phone/email/verify')
   @ApiOperation({ summary: 'Phone app: finish a number sign-in on a new phone with the code sent to the account email' })
   async mobilePhoneEmailVerify(@Req() req: Request, @Body() dto: PhoneVerifyDto) {

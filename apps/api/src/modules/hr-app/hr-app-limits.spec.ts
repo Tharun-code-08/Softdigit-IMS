@@ -62,6 +62,9 @@ describe('how often one internet address may call the HR app', () => {
     messages: () => http().get('/hr/me/notices'),
     openMessage: () => http().post(`/hr/me/notices/${KEY}/opened`),
     renewal: () => http().post('/auth/mobile/refresh').send({ refreshToken: 'token' }),
+    code: () => http().post('/auth/mobile/phone/start').send({ phone: '9876543210' }),
+    signIn: () => http().post('/auth/mobile/phone/verify').send({ ticket: 'ticket', code: '000000' }),
+    emailCode: () => http().post('/auth/mobile/phone/email/verify').send({ ticket: 'ticket', code: '000000' }),
     login: () => http().post('/auth/mobile/login').send({ email: 'person@example.com', password: 'x' }),
     me: () => http().get('/auth/me'),
   };
@@ -91,13 +94,13 @@ describe('how often one internet address may call the HR app', () => {
   beforeEach(() => redis.clear());
   afterAll(() => app.close());
 
-  it('a whole shop in one minute: 100 check-ins with photos, 60 starts and 60 renewals', async () => {
-    const shop = { checkIn: 100, photo: 100, start: 60, renewal: 60, attendance: 100, days: 60 } as const;
+  it('a whole shop in one minute: 60 sign-ins, 100 check-ins with photos, 60 starts and 60 renewals', async () => {
+    const shop = { code: 60, signIn: 60, checkIn: 100, photo: 100, start: 60, renewal: 60, attendance: 100, days: 60 } as const;
     for (const [name, times] of Object.entries(shop)) expect([name, await refused(name as keyof typeof shop, times)]).toEqual([name, 0]);
   }, 60_000);
 
   it('and still a limit on each of them, counted alone', async () => {
-    const limits = { start: 600, attendance: 600, days: 600, checkIn: 600, photo: 600, corrections: 600, askCorrection: 600, cancelCorrection: 600, leave: 600, permission: 600, askLeave: 600, team: 600, decide: 600, notice: 600, answer: 600, renewal: 300 } as const;
+    const limits = { start: 600, attendance: 600, days: 600, checkIn: 600, photo: 600, corrections: 600, askCorrection: 600, cancelCorrection: 600, leave: 600, permission: 600, askLeave: 600, team: 600, decide: 600, notice: 600, answer: 600, renewal: 300, code: 60, signIn: 60, emailCode: 60 } as const;
     for (const [name, limit] of Object.entries(limits)) expect([name, await refused(name as keyof typeof limits, limit), await refused(name as keyof typeof limits, 2)]).toEqual([name, 0, 2]);
   }, 120_000);
 

@@ -227,6 +227,40 @@ describe('OtpService', () => {
       expect(prisma.phoneVerification.create).not.toHaveBeenCalled();
     });
 
+    describe('for one internet connection, in ten minutes and in a day', () => {
+      const HR = { client: 'hr-app' };
+      it.each<[string, object, string, number, number]>([
+        ['a sign-in in the HR app', HR, 'SIGN_IN', 60, 150],
+        ['a sign-in in the other phone app', { client: 'mobile-app' }, 'SIGN_IN', 10, 50],
+        ['a sign-in without the name of an app', {}, 'SIGN_IN', 10, 50],
+        ['a sign-up', HR, 'SIGN_UP', 10, 50],
+        ['adding a number', HR, 'LINK', 10, 50],
+      ])('%s', async (_label, client, purpose, perTenMinutes, perDay) => {
+        const answer = async (inTenMinutes: number, inDay: number) => {
+          const { service, prisma } = setup();
+          for (const count of [0, 0, inTenMinutes, inDay]) prisma.phoneVerification.count.mockResolvedValueOnce(count);
+          return start(service, { purpose, requester: { ...requester, ...client } }).then(() => 'sent', (error) => error.getResponse().code);
+        };
+        expect([await answer(perTenMinutes - 1, perDay - 1), await answer(perTenMinutes, perDay - 1), await answer(perTenMinutes - 1, perDay)]).toEqual(['sent', 'CODE_LIMIT', 'CODE_LIMIT']);
+      });
+
+      it('the same in the HR app for a number that no account uses', async () => {
+        const { service, prisma } = setup();
+        for (const count of [0, 0, 60, 60]) prisma.phoneVerification.count.mockResolvedValueOnce(count);
+        await expect(start(service, { userId: null, requester: { ...requester, ...HR } })).rejects.toMatchObject({ response: { code: 'CODE_LIMIT', details: { retryAfterSeconds: 600 } } });
+      });
+
+      it('and in the HR app still the limits of one phone and of one number', async () => {
+        const inHrApp = { requester: { ...requester, ...HR } };
+        const ofPhone = setup();
+        ofPhone.prisma.phoneVerification.count.mockResolvedValueOnce(3);
+        await expect(start(ofPhone.service, inHrApp)).rejects.toThrow('from this phone');
+        const ofNumber = setup();
+        ofNumber.prisma.phoneVerification.count.mockImplementation(async (args: { where: { phoneE164?: string } }) => (args.where.phoneE164 ? 5 : 0));
+        await expect(start(ofNumber.service, inHrApp)).rejects.toThrow('sent to this number');
+      });
+    });
+
     it('caps codes per number, except for a phone the account already trusts', async () => {
       const { service, prisma } = setup();
       prisma.phoneVerification.count.mockImplementation(async (args: { where: { phoneE164?: string } }) => (args.where.phoneE164 ? CHALLENGE_LIMITS.numberPerHour : 0));

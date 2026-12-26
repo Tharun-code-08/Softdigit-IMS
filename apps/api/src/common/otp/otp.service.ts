@@ -5,6 +5,7 @@ import type { PhoneVerificationPurpose } from '@prisma/client';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import { PlatformWhatsApp, WhatsAppCodeError } from '../whatsapp/platform-whatsapp';
 import { PrismaService } from '../../prisma/prisma.service';
+import { HR_APP_CLIENT } from '../auth/app-session';
 import { refusal } from '../auth/sign-in-refusals';
 import { TenantContext } from '../tenant/tenant-context';
 import { DummyOtpProvider } from './dummy-otp.provider';
@@ -29,6 +30,8 @@ export const HR_HOURLY_LIMIT = 15;
 export const CHALLENGE_LIMITS = {
   device: { perTenMinutes: 3, perDay: 10 },
   ip: { perTenMinutes: 10, perDay: 50 },
+  /** Sign-in codes for the HR app: on the first morning a whole shop signs in on one internet connection. */
+  hrAppIp: { perTenMinutes: 60, perDay: 150 },
   numberPerHour: 5,
 } as const;
 export const DEFAULT_DAILY_SMS_CAP = 500;
@@ -42,7 +45,8 @@ export type OtpChannel = 'sms' | 'whatsapp';
 export const WHATSAPP_CODE_PROVIDER = 'whatsapp';
 /** Locally, a "WhatsApp" code is the test code; its own name keeps the wait between codes per way of sending. */
 export const WHATSAPP_TEST_PROVIDER = 'whatsapp-test';
-export type OtpRequester = { deviceId?: string | null; ip?: string | null };
+/** `client`: the name of the phone app. */
+export type OtpRequester = { deviceId?: string | null; ip?: string | null; client?: string | null };
 /** userId is null for a SIGN_UP code and for an invited number: the account does not exist yet. */
 export type VerifiedChallenge = { id: string; userId: string | null; phoneE164: string };
 const TICKET_PURPOSES: TicketPurpose[] = ['SIGN_IN', 'LINK', 'SIGN_UP'];
@@ -135,8 +139,8 @@ export class OtpService {
     }
   }
 
-  private async assertRequesterLimits(requester: OtpRequester, now: number): Promise<void> {
-    const { deviceId, ip } = requester;
+  private async assertRequesterLimits(requester: OtpRequester, purpose: TicketPurpose, now: number): Promise<void> {
+    const { deviceId, ip, client } = requester;
     const sentIn = (who: { deviceId: string } | { ip: string }, windowMs: number) => ({ ...who, purpose: { in: TICKET_PURPOSES }, sentAt: { gt: new Date(now - windowMs) } });
     const isOver = async (where: ReturnType<typeof sentIn>, limit: number) => (await this.prisma.phoneVerification.count({ where })) >= limit;
     /** For the phone's own codes: seconds until the oldest of the last `limit` leaves the window. 0 when under the limit. */
@@ -149,7 +153,9 @@ export class OtpService {
     };
     /** A network is shared, so its wait is a fixed time. */
     const networkWait = async (address: string, limit: number, windowMs: number, seconds: number) => ((await isOver(sentIn({ ip: address }, windowMs), limit)) ? seconds : 0);
-    const { device, ip: network } = CHALLENGE_LIMITS;
+    const { device } = CHALLENGE_LIMITS;
+    // By the app alone, never by the number: the answers are the same for every number.
+    const network = purpose === 'SIGN_IN' && client === HR_APP_CLIENT ? CHALLENGE_LIMITS.hrAppIp : CHALLENGE_LIMITS.ip;
     const waits = await Promise.all([
       ...(deviceId ? [phoneWait(deviceId, device.perTenMinutes, TEN_MINUTES_MS), phoneWait(deviceId, device.perDay, DAY_MS)] : []),
       ...(ip ? [networkWait(ip, network.perTenMinutes, TEN_MINUTES_MS, TEN_MINUTES_MS / 1000), networkWait(ip, network.perDay, DAY_MS, HOUR_MS / 1000)] : []),
@@ -173,7 +179,7 @@ export class OtpService {
     const provider = this.requireProvider();
     return TenantContext.runWithSystemAccess(async () => {
       const now = Date.now();
-      await this.assertRequesterLimits(args.requester, now);
+      await this.assertRequesterLimits(args.requester, args.purpose, now);
       if (!args.trusted) {
         const byNumber = await this.prisma.phoneVerification.count({
           where: { phoneE164: args.phoneE164, purpose: { in: TICKET_PURPOSES }, sentAt: { gt: new Date(now - 3600_000) } },
