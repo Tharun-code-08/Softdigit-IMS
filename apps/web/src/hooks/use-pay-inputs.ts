@@ -12,19 +12,22 @@ export type NumberKind = (typeof NUMBER_KINDS)[number];
 export type AmountKind = 'EARNING' | 'DEDUCTION' | 'ARREARS_BY_HAND' | 'INCOME_TAX' | 'COURT_ORDER';
 /** With an amount, or PF of an earlier month, whose amounts the server knows. */
 export type MoneyKind = AmountKind | 'PF_MISSED';
+/** The salary of the month is made as usual, and not paid until somebody releases it. */
+export type HoldKind = 'HOLD';
 
 export type PayInput = {
   id: string;
-  kind: NumberKind | MoneyKind;
+  kind: NumberKind | MoneyKind | HoldKind;
   component: { id: string; name: string } | null;
-  /** One of the two, by the kind; with PF of an earlier month none. */
+  /** One of the two, by the kind; with PF of an earlier month and a hold none. */
   amount: string | null;
   number: string | null;
   /** Only with PF of an earlier month. The reference: only when the employee pays. */
   missedMonth?: string | null;
   paidBy?: PfMissedPayer | null;
   consentReference?: string | null;
-  reason: string;
+  /** Null: why a salary is held is only for the Owner and HR. */
+  reason: string | null;
   by: string;
   at: string;
 };
@@ -50,6 +53,7 @@ type NewInput = { employeeId: string; month: string; reason: string; /** Made on
 export type NewNumber = NewInput & { kind: NumberKind; number: string; /** The id of the number that the window showed; null: it showed none. */ replaces: string | null };
 export type NewAmount = NewInput & { kind: AmountKind; componentId?: string; amount: string };
 export type NewMissedPf = NewInput & { kind: 'PF_MISSED'; missedMonth: string; paidBy: PfMissedPayer; consentReference: string | null };
+export type NewHold = NewInput & { kind: HoldKind };
 
 const PATH = '/payroll/inputs';
 
@@ -71,7 +75,7 @@ export function usePayInputs(month: string, ownerOnly = false) {
   return { ...query, isError: query.isLoadingError };
 }
 
-const send = async (input: NewNumber | NewAmount | NewMissedPf) => apiData(await api.post(PATH, input)) as PayInput;
+const send = async (input: NewNumber | NewAmount | NewMissedPf | NewHold) => apiData(await api.post(PATH, input)) as PayInput;
 const takeOut = (id: string) => api.delete(`${PATH}/${id}`);
 
 /** Loads everything again, also after a refusal, which often means that somebody else was faster. The window waits for it. */
@@ -80,7 +84,7 @@ function usePayInputMutation<Input, Answer>(mutationFn: (input: Input) => Promis
   return useMutation({ mutationFn, onSettled: () => Promise.all([['payroll'], ['hr-history']].map((queryKey) => qc.invalidateQueries({ queryKey }))) });
 }
 
-export const useAddPayInput = () => usePayInputMutation((input: NewAmount | NewMissedPf) => send(input));
+export const useAddPayInput = () => usePayInputMutation((input: NewAmount | NewMissedPf | NewHold) => send(input));
 export const useTakeOutPayInput = () => usePayInputMutation((id: string) => takeOut(id));
 
 /** A number to save, or the id of the one to take out. */

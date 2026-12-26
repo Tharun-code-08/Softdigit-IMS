@@ -195,6 +195,8 @@ export type FullPayslip = Omit<Payslip, 'lines'> & {
   /** Null in a draft. */
   facts?: PayslipFacts | null;
 };
+/** Of a run that is approved: nobody, some or everybody. */
+export type PaidState = 'NONE' | 'PART' | 'ALL';
 /** A sum of a run of the new payroll. Null: the run holds pay that is hidden from this person. */
 type RunSum = string | null;
 type RunSums = { grossTotal?: RunSum; deductionsTotal?: RunSum; netTotal?: RunSum };
@@ -206,8 +208,12 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   payDue?: string;
   /** Another one after every calculation that changes a payslip. Null without payslips. */
   calculation?: string | null;
+  /** Whether the people that this person sees are paid. An older server, which has no payments, leaves it out. */
+  paid?: PaidState;
   /** For the people whose pay is hidden. Nobody but the Owner is ever told that it exists. */
   ownerOnly?: boolean;
+  /** LEAVER: the last pay of somebody. EXTRA: beside the monthly run. Left out, it is the monthly one. */
+  type?: 'MONTHLY' | 'LEAVER' | 'EXTRA';
   /** In review: why this person may not approve it. Null: they may. */
   cannotApprove?: string | null;
   payslips: FullPayslip[];
@@ -215,7 +221,7 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   employer?: (CompanyPart & { pfAdmin: string }) | null;
 };
 /** A run in the list of runs, which has both payrolls. The new one also says when the salaries are due. */
-export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null; ownerOnly?: boolean };
+export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null; ownerOnly?: boolean; paid?: PaidState };
 
 /** One point of the check of a run. The hash is another one as soon as anything about the point is. */
 export type Finding = { code: string; /** Null for a point about the company. */ employeeId: string | null; name: string; text: string; link: string; hash: string };
@@ -482,8 +488,8 @@ export function useApprovePayrollRun() {
 export function useReturnPayrollRun() {
   const invalidate = usePayrollInvalidate();
   return useMutation({
-    /** `status`: the state that was on the page, for a run of the new payroll. The server refuses when the run has another one now. */
-    mutationFn: async ({ runId, ...asked }: { runId: string; reason: string; status?: PayrollRun['status'] }) => {
+    /** `notPaidBy`: the bank files of which somebody has just said that they pay nobody. `status`: the state that was on the page, for a run of the new payroll. The server refuses when the run has another one now. */
+    mutationFn: async ({ runId, ...asked }: { runId: string; reason: string; status?: PayrollRun['status']; notPaidBy?: string[] }) => {
       const res = await api.post(`/payroll/runs/${runId}/return`, asked);
       return apiData(res) as PayrollRun;
     },
@@ -513,12 +519,18 @@ export function useAddPayslipLine() {
   });
 }
 
+/** The name that the server gave a file. Null when it cannot be read. */
+export const fileNameIn = (headers: unknown): string | null => /filename="?([^";]+)"?/.exec(String((headers as Record<string, unknown> | undefined)?.['content-disposition'] ?? ''))?.[1] ?? null;
+
 /** The salaries of a paid run, made by the server, which keeps in the history who exported them. */
 export function useExportRun() {
   const queryClient = useQueryClient();
   return useMutation({
     // Read as text and not as a file, so a refusal comes with its code and message like any other.
-    mutationFn: async (runId: string) => String((await api.get<unknown>(`/payroll/runs/${runId}/export`)).data).replace(/^\uFEFF/, ''),
+    mutationFn: async (runId: string) => {
+      const { data, headers } = await api.get<unknown>(`/payroll/runs/${runId}/export`);
+      return { content: String(data).replace(/^\uFEFF/, ''), name: fileNameIn(headers) };
+    },
     // The line is written before the file is sent, so it can be there even when the answer got lost.
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['hr-history'] }),
   });

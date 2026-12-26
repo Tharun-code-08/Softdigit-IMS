@@ -29,7 +29,7 @@ export function ApproveDialog({ run, reviewedAt, onClose, onRefused }: { run: Fu
         <DetailRow label="Deductions">{rupees(shown.deductionsTotal)}</DetailRow>
         <DetailRow label="Net pay">{rupees(shown.netTotal)}</DetailRow>
       </DetailList>
-      <Banner tone="info" title="No money moves now" message="The payslips stay as they are. Afterwards only the Owner can send the run back to draft, with a reason." />
+      <Banner tone="info" title="No money moves now" message="The payslips stay as they are. Afterwards only the Owner can send the run back to draft, with a reason, until somebody is paid." />
     </Confirm>
   );
 }

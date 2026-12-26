@@ -11,10 +11,15 @@ import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LINE_FIELDS } from '../hr-job/job-lines';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
-import { ACCOUNT_ACTIONS, ACCOUNT_REQUESTS, DOCUMENT_ACTIONS, JOB_ACTIONS, PAY_REQUESTS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type NoticeAction, type PermissionAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
+import { ACCOUNT_ACTIONS, ACCOUNT_REQUESTS, DOCUMENT_ACTIONS, JOB_ACTIONS, PAY_REQUESTS, PAYMENT_STEPS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type NoticeAction, type PermissionAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
+const OF_THE_WHOLE_RUN = ['netTotal', 'paymentDate', 'paymentReference'];
+/** Why somebody is in PF or not, or why their money is held or came back, is for the Owner and HR alone. */
+const withoutReason = (action: string, changes: HrChange[]) =>
+  action === 'PAY_PF_SET' || (PAYMENT_STEPS as readonly string[]).includes(action) || (action.startsWith('PAY_INPUT_') && changes.some(({ field }) => field === 'hold'));
+
 type PayAction = Extract<HrAction, `PAY${string}` | 'COMPONENT_CHANGED'>;
 type RunAction = Extract<HrAction, `RUN_${string}`>;
 
@@ -25,6 +30,7 @@ const PAY = Object.keys({
   PAY_SETUP_CHANGED: 1, PAY_PLACE_ADDED: 1, PAY_PLACE_REMOVED: 1, PAY_PLACE_CONFIRMED: 1, PAY_SHOP_PLACE_SET: 1, PAY_PART_ADDED: 1,
   PAYROLL_STARTED: 1, PAYROLL_START_TAKEN_BACK: 1, PAY_PF_SET: 1, PAY_ESI_SET: 1, PAY_TAX_SET: 1, PAY_INPUT_ADDED: 1, PAY_INPUT_TAKEN_OUT: 1,
   PAY_CHANGE_ASKED: 1, PAY_CHANGE_REFUSED: 1, PAY_OPENING_SET: 1,
+  PAYMENT_PAID: 1, PAYMENT_HELD: 1, PAYMENT_RELEASED: 1, PAYMENT_CAME_BACK: 1, PAYMENT_MISTAKE: 1, PAYMENT_FILE_MADE: 1,
 } satisfies Record<PayAction, 1>);
 const FACTS: FactsAction[] = ['PERSON_FACTS_SET'];
 const STAFF = Object.keys({ STAFF_EXPORTED: 1 } satisfies Record<StaffAction, 1>);
@@ -139,12 +145,11 @@ export class HrHistoryService {
       const changes = (Array.isArray(row.changes) ? row.changes : []) as HrChange[];
       const mayShow = ({ field }: HrChange) => {
         if ((RECORD as string[]).includes(row.action)) return (row.employeeId && hidden.ids.includes(row.employeeId) ? plainFields : fields).has(field as never);
-        // The total from before somebody was hidden, less the total after it, is their pay.
+        // The total from before somebody was hidden, less the total after it, is their pay. The last day and its reference can be theirs too.
         const holdsHidden = (hidden.since && row.createdAt < hidden.since) || (row.runId && withHidden.has(row.runId));
-        return !(field === 'netTotal' && RUN.includes(row.action) && holdsHidden);
+        return !(OF_THE_WHOLE_RUN.includes(field) && RUN.includes(row.action) && holdsHidden);
       };
-      // Why somebody is in PF or not is for the Owner and HR alone.
-      return { row, changes: changes.filter(mayShow), reason: row.action === 'PAY_PF_SET' && !seesAll ? null : row.reason };
+      return { row, changes: changes.filter(mayShow), reason: !seesAll && withoutReason(row.action, changes) ? null : row.reason };
     });
     const names = await this.namesFor(companyId, shown);
     const named = ({ field, from, to }: HrChange) => {

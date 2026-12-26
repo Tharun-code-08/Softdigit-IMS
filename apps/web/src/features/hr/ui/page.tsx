@@ -9,7 +9,7 @@ import { HrIcon } from './icons';
 export type Crumb = { label: string; to?: string };
 
 /** `browserTitle`: for the tab and the history of the browser, when the title is not for everybody who uses it. */
-type PageHeaderProps = { crumbs: Crumb[]; title: string; browserTitle?: string; subtitle?: string; badge?: ReactNode; actions?: ReactNode };
+type PageHeaderProps = { crumbs: Crumb[]; title: string; browserTitle?: string; subtitle?: ReactNode; badge?: ReactNode; actions?: ReactNode };
 
 export function PageHeader({ crumbs, title, browserTitle = title, subtitle, badge, actions }: PageHeaderProps) {
   useDocumentTitleOverride(browserTitle);
