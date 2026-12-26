@@ -4,16 +4,20 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformRevenueService } from '../platform-notifications/platform-revenue.service';
 import { SubscriptionInvoiceService } from '../subscription-lifecycle/subscription-invoice.service';
 import { OnboardingBillingService } from './onboarding-billing.service';
-import { appendPaymentStatus, historyEntry } from './payment-history';
+import { historyEntry } from './payment-history';
+import { SubscriptionService } from './subscription.service';
 
 export type RefundOutcome = 'recorded' | 'duplicate' | 'unknown_payment';
+
+/** One refund of a payment: `amountPaise` is this one, `refundedPaise` all of them together. */
+type RefundEntry = { paymentId: string; refundedPaise: number; refundedAt: Date; amountPaise: number; reference?: string; status: 'refunded' | 'partially_refunded' };
 
 /**
  * Refunds of subscription payments. A refund event records what was refunded on the payment and tells the platform
  * admins; it never ends anyone's plan by itself. Ending the paid period and issuing the credit note is a decision a
  * platform admin takes (issueCreditNote), because a refund can be a goodwill part-refund as well as a cancellation.
- * The one exception is a Google-onboarding payment, whose workspace is only opened by that payment: its refund
- * suspends the workspace, and the paid time ends once the whole amount is refunded.
+ * The one exception is a Google-onboarding payment, whose workspace is only opened by that payment: once the whole
+ * amount is refunded, the workspace is suspended and its paid time ends. A part changes neither.
  */
 @Injectable()
 export class BillingRefundService {
@@ -24,42 +28,33 @@ export class BillingRefundService {
     private readonly onboarding: OnboardingBillingService,
     private readonly invoices: SubscriptionInvoiceService,
     private readonly revenue: PlatformRevenueService,
+    private readonly subscriptions: SubscriptionService,
   ) {}
 
   /**
-   * Razorpay re-delivers webhooks, so a refund is recorded once however often its event arrives. BY_HAND: a platform admin has
-   * recorded it already, and this is its first event.
+   * Counts a refund of the provider, all in the caller's transaction. Razorpay re-delivers webhooks, so its id is stored
+   * with the amount and it counts once. The row is locked, so refunds at the same moment add up, and one of them sees
+   * that everything is refunded. Without an amount it is all that is left.
    */
-  private async claim(refundId: string, paymentId: string): Promise<'NEW' | 'BY_HAND' | 'KNOWN'> {
-    const key = `razorpay:refund.processed:${refundId}`;
-    try {
-      await this.prisma.idempotencyKey.create({ data: { key, scope: 'razorpay-webhook', result: { paymentId } } });
-      return 'NEW';
-    } catch (err) {
-      if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
+  private async count(tx: Prisma.TransactionClient, paymentId: string, args: { refundId?: string | null; amountPaise?: number | null }): Promise<{ outcome: RefundOutcome; amount: number }> {
+    await tx.$queryRaw`SELECT id FROM subscription_payments WHERE id = ${paymentId}::uuid FOR UPDATE`;
+    const key = args.refundId ? `razorpay:refund.processed:${args.refundId}` : null;
+    const known = key ? await tx.idempotencyKey.findUnique({ where: { key }, select: { result: true } }) : null;
+    // A platform admin has recorded and counted it already, and this is its first event.
+    const isByHand = (known?.result as { recordedBy?: string } | undefined)?.recordedBy === 'control-center';
+    if (known && !isByHand) return { outcome: 'duplicate', amount: 0 };
+
+    const before = await tx.subscriptionPayment.findUniqueOrThrow({ where: { id: paymentId }, select: { amountPaise: true, refundedPaise: true } });
+    const amount = isByHand ? 0 : Math.max(0, Math.round(args.amountPaise ?? before.amountPaise - before.refundedPaise));
+    const refundedPaise = Math.min(before.amountPaise, before.refundedPaise + amount);
+    const isWhole = refundedPaise >= before.amountPaise;
+    if (!isByHand) {
+      if (key) await tx.idempotencyKey.create({ data: { key, scope: 'razorpay-webhook', result: { paymentId } } });
+      await this.write(tx, 'razorpay-webhook', { paymentId, refundedPaise, refundedAt: new Date(), amountPaise: amount, reference: args.refundId ?? undefined, status: isWhole ? 'refunded' : 'partially_refunded' });
     }
-    const byHand = await this.prisma.idempotencyKey.updateMany({ where: { key, result: { path: ['recordedBy'], equals: 'control-center' } }, data: { result: { paymentId } } });
-    return byHand.count ? 'BY_HAND' : 'KNOWN';
-  }
-
-  /**
-   * Adds a refund to the payment, without an amount all that is left. The row is locked, so refunds at the same moment add up,
-   * and one of them sees that everything is refunded.
-   */
-  private add(paymentId: string, amountPaise?: number | null): Promise<{ amount: number; isWhole: boolean }> {
-    return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM subscription_payments WHERE id = ${paymentId}::uuid FOR UPDATE`;
-      const before = await tx.subscriptionPayment.findUniqueOrThrow({ where: { id: paymentId }, select: { amountPaise: true, refundedPaise: true } });
-      const amount = Math.max(0, Math.round(amountPaise ?? before.amountPaise - before.refundedPaise));
-      const refundedPaise = Math.min(before.amountPaise, before.refundedPaise + amount);
-      await tx.subscriptionPayment.update({ where: { id: paymentId }, data: { refundedPaise, refundedAt: new Date() } });
-      return { amount, isWhole: refundedPaise >= before.amountPaise };
-    });
-  }
-
-  private async isWhole(paymentId: string): Promise<boolean> {
-    const { amountPaise, refundedPaise } = await this.prisma.subscriptionPayment.findUniqueOrThrow({ where: { id: paymentId }, select: { amountPaise: true, refundedPaise: true } });
-    return refundedPaise >= amountPaise;
+    if (isWhole) await this.onboarding.refund(tx, paymentId, { isWholeSinceNow: before.refundedPaise < before.amountPaise });
+    if (key && isByHand) await tx.idempotencyKey.update({ where: { key }, data: { result: { paymentId } } });
+    return { outcome: isByHand ? 'duplicate' : 'recorded', amount };
   }
 
   async recordRefund(args: { razorpayPaymentId: string; refundId?: string | null; amountPaise?: number | null }): Promise<RefundOutcome> {
@@ -68,18 +63,9 @@ export class BillingRefundService {
       include: { company: { select: { companyName: true } } },
     });
     if (!payment) return 'unknown_payment';
-    const claim = args.refundId ? await this.claim(args.refundId, payment.id) : 'NEW';
-    if (claim === 'KNOWN') return 'duplicate';
-
-    const isOnboarding = (await this.prisma.signupIntent.findUnique({ where: { orderId: payment.razorpayOrderId }, select: { id: true } })) !== null;
-    if (claim === 'BY_HAND') {
-      // The amount is counted already.
-      if (isOnboarding && (await this.isWhole(payment.id))) await this.onboarding.refund(args.razorpayPaymentId, { isWhole: true });
-      return 'duplicate';
-    }
-    const { amount, isWhole } = await this.add(payment.id, args.amountPaise);
-    if (isOnboarding) await this.onboarding.refund(args.razorpayPaymentId, { isWhole });
-    await appendPaymentStatus(this.prisma, payment.razorpayOrderId, isWhole ? 'refunded' : 'partially_refunded', 'razorpay-webhook');
+    const { outcome, amount } = await this.prisma.$transaction((tx) => this.count(tx, payment.id, args), { timeout: 20_000 });
+    if (payment.companyId) this.subscriptions.clearWriteBlockCache(payment.companyId);
+    if (outcome === 'duplicate') return outcome;
 
     if (payment.companyId) {
       await this.revenue
@@ -97,10 +83,15 @@ export class BillingRefundService {
 
   /**
    * Records, inside the caller's transaction, a refund made outside SoftdigitIMS (release 13: the Control Center records
-   * refunds, it never moves money). Every refund is a line of its own in the status history, even a second part-refund.
+   * refunds, it never moves money).
    */
-  async recordManualRefund(tx: Prisma.TransactionClient, args: { paymentId: string; refundedPaise: number; refundedAt: Date; amountPaise: number; reference: string; status: 'refunded' | 'partially_refunded' }) {
-    const entry = JSON.stringify({ ...historyEntry(args.status, 'control-center'), amountPaise: args.amountPaise, reference: args.reference });
+  async recordManualRefund(tx: Prisma.TransactionClient, args: RefundEntry & { reference: string }) {
+    await this.write(tx, 'control-center', args);
+  }
+
+  /** Every refund is a line of its own in the status history, even a second part-refund. */
+  private async write(tx: Prisma.TransactionClient, source: 'razorpay-webhook' | 'control-center', args: RefundEntry) {
+    const entry = JSON.stringify({ ...historyEntry(args.status, source), amountPaise: args.amountPaise, reference: args.reference });
     await tx.subscriptionPayment.update({ where: { id: args.paymentId }, data: { refundedPaise: args.refundedPaise, refundedAt: args.refundedAt } });
     await tx.$executeRaw`UPDATE subscription_payments SET status_history = status_history || ${entry}::jsonb WHERE id = ${args.paymentId}::uuid`;
   }

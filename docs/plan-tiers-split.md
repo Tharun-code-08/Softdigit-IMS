@@ -281,10 +281,10 @@ Existing paying customers keep their paid period, get at least 30 days' notice a
 
 The existing rule is in `CancellationPolicyPage.tsx` (a yearly payment cancelled within 7 days, with minimal use, may be refunded pro rata for the unused months at our discretion). In code:
 
-1. The refund is made in the Razorpay dashboard by hand. The `refund.processed` webhook calls `BillingRefundService.recordRefund` (idempotent per refund id): it sets `refundedPaise` on the payment, appends a payment status and tells the platform admins. It never ends a plan.
+1. The refund is made in the Razorpay dashboard by hand. The `refund.processed` webhook calls `BillingRefundService.recordRefund` (idempotent per refund id): it adds to `refundedPaise` on the payment, writes a line with the amount and the refund id into its status history and tells the platform admins. It never ends a plan, except as in item 4.
 2. `issueCreditNote({ paymentId, refundedPaise })` creates a credit note (series `SCN`, GST split in the proportion of the payment, never more than the invoice in total). **No controller, script or screen calls it** [CHECK on `deploy`]. Until one does, a credit note is a manual developer action.
-3. Ending the paid period after a refund is a separate admin decision (`POST /platform/tenants/:companyId/plan`); nothing does it automatically.
-4. Google-onboarding payments are the one exception: their refund suspends the workspace.
+3. Ending the paid period after a refund is a separate admin decision (`POST /platform/tenants/:companyId/plan`); nothing does it automatically, except as in item 4.
+4. Google-onboarding payments are the one exception: once the whole amount is refunded, in one or several parts, the workspace is suspended and its paid time ends. A refund of a part changes nothing about the workspace; the payment stays `paid` with its refunded amount.
 
 ## 16. How to change a price or a limit safely
 

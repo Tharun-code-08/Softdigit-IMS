@@ -16,6 +16,7 @@ const PAID = 100_000;
   const keys: string[] = [];
   let prisma: PrismaService;
   let refunds: BillingRefundService;
+  let onboarding: OnboardingBillingService;
   let seq = 0;
   jest.setTimeout(120_000);
 
@@ -42,24 +43,40 @@ const PAID = 100_000;
   /** The message of the provider. */
   const message = ({ razorpayPaymentId }: Paid, amountPaise: number, refundId = newRefund()) => sys(() => refunds.recordRefund({ razorpayPaymentId, refundId, amountPaise }));
   /** As the Control Center records one, with its id. */
-  const byHand = ({ paymentId }: Paid, amountPaise: number, refundId = newRefund()) => sys(() => prisma.$transaction(async (tx) => {
+  const byHand = ({ paymentId }: Paid, amountPaise: number, before = 0, refundId = newRefund()) => sys(() => prisma.$transaction(async (tx) => {
     await tx.idempotencyKey.create({ data: { key: `razorpay:refund.processed:${refundId}`, scope: 'razorpay-webhook', result: { paymentId, recordedBy: 'control-center' } } });
-    await refunds.recordManualRefund(tx, { paymentId, refundedPaise: amountPaise, refundedAt: new Date(), amountPaise, reference: refundId, status: amountPaise >= PAID ? 'refunded' : 'partially_refunded' });
+    await refunds.recordManualRefund(tx, { paymentId, refundedPaise: before + amountPaise, refundedAt: new Date(), amountPaise, reference: refundId, status: before + amountPaise >= PAID ? 'refunded' : 'partially_refunded' });
     return refundId;
   }));
+  const company = ({ companyId }: Paid) => sys(() => prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { subscriptionPlan: true, subscriptionStatus: true, subscriptionEndsAt: true } }));
+  /** As support opens a company again. */
+  const reopen = async (first: Paid) => {
+    await sys(() => prisma.company.update({ where: { id: first.companyId }, data: { subscriptionStatus: 'ACTIVE', subscriptionEndsAt: new Date(Date.now() + 10 * DAY) } }));
+    return company(first);
+  };
+  const history = ({ paymentId }: Paid) => sys(async () => {
+    const { statusHistory } = await prisma.subscriptionPayment.findUniqueOrThrow({ where: { id: paymentId } });
+    return (statusHistory as { status: string; amountPaise: number; source: string }[]).map((line) => [line.status, line.amountPaise, line.source]);
+  });
+  /** What is refunded, and the state of the payment, the sign-up, the company and its paid time. */
+  const open = (refundedPaise: number) => [refundedPaise, 'paid', 'SUBSCRIPTION_ACTIVE', 'ACTIVE', 'goes on'];
+  const CLOSED = [PAID, 'refunded', 'CANCELLED', 'SUSPENDED', 'ended'];
   const now = ({ companyId, paymentId, endsAt }: Paid) => sys(async () => {
-    const { subscriptionStatus, subscriptionEndsAt } = await prisma.company.findUniqueOrThrow({ where: { id: companyId } });
-    const { refundedPaise } = await prisma.subscriptionPayment.findUniqueOrThrow({ where: { id: paymentId } });
+    const { subscriptionPlan, subscriptionStatus, subscriptionEndsAt } = await prisma.company.findUniqueOrThrow({ where: { id: companyId } });
+    expect(subscriptionPlan).toBe('PRO');
+    const { status: signup } = await prisma.signupIntent.findFirstOrThrow({ where: { companyId } });
+    const { refundedPaise, status } = await prisma.subscriptionPayment.findUniqueOrThrow({ where: { id: paymentId } });
     const hasEnded = subscriptionEndsAt!.getTime() <= Date.now();
     if (!hasEnded) expect(subscriptionEndsAt).toEqual(endsAt);
-    return [refundedPaise, subscriptionStatus, hasEnded ? 'ended' : 'goes on'];
+    return [refundedPaise, status, signup, subscriptionStatus, hasEnded ? 'ended' : 'goes on'];
   });
 
   beforeAll(async () => {
     prisma = new PrismaService();
     await prisma.$connect();
-    const onboarding = new OnboardingBillingService(prisma, {} as never, { clearWriteBlockCache: () => undefined } as never, {} as never);
-    refunds = new BillingRefundService(prisma, onboarding, {} as never, { onPaymentRefunded: async () => undefined } as never);
+    const subscriptions = { clearWriteBlockCache: () => undefined } as never;
+    onboarding = new OnboardingBillingService(prisma, {} as never, subscriptions, {} as never);
+    refunds = new BillingRefundService(prisma, onboarding, {} as never, { onPaymentRefunded: async () => undefined } as never, subscriptions);
   });
   afterAll(async () => {
     if (!prisma) return;
@@ -72,39 +89,100 @@ const PAID = 100_000;
     await prisma.$disconnect();
   });
 
-  it('a part leaves the paid time, and the rest ends it', async () => {
+  it('a part changes nothing but the refunded amount, and the rest closes the company', async () => {
     const first = await paid();
     await message(first, 40_000);
-    expect(await now(first)).toEqual([40_000, 'SUSPENDED', 'goes on']);
-    await message(first, 60_000);
-    expect(await now(first)).toEqual([PAID, 'SUSPENDED', 'ended']);
+    expect(await now(first)).toEqual(open(40_000));
+    await message(first, 10_000);
+    expect(await now(first)).toEqual(open(50_000));
+    await message(first, 50_000);
+    expect(await now(first)).toEqual(CLOSED);
+    expect(await history(first)).toEqual([['partially_refunded', 40_000, 'razorpay-webhook'], ['partially_refunded', 10_000, 'razorpay-webhook'], ['refunded', 50_000, 'razorpay-webhook']]);
   });
 
-  it('parts at the same moment add up, and the paid time ends', async () => {
+  it('the same message twice counts once, also at the same moment', async () => {
+    const first = await paid();
+    const refundId = newRefund();
+    expect((await Promise.all([message(first, 40_000, refundId), message(first, 40_000, refundId)])).sort()).toEqual(['duplicate', 'recorded']);
+    expect(await message(first, 40_000, refundId)).toBe('duplicate');
+    expect(await now(first)).toEqual(open(40_000));
+    expect(await history(first)).toHaveLength(1);
+  });
+
+  it('parts at the same moment add up, and the last one closes the company', async () => {
     const first = await paid();
     expect(await Promise.all([25_000, 25_000, 25_000, 25_000].map((part) => message(first, part)))).toEqual(Array(4).fill('recorded'));
-    expect(await now(first)).toEqual([PAID, 'SUSPENDED', 'ended']);
+    expect(await now(first)).toEqual(CLOSED);
   });
 
-  it('one recorded by hand before the message of the provider counts once, and the paid time ends with the message', async () => {
+  it('one recorded by hand before the message of the provider counts once, and the message closes the company', async () => {
     const first = await paid();
     const refundId = await byHand(first, PAID);
-    expect(await now(first)).toEqual([PAID, 'ACTIVE', 'goes on']);
+    expect(await now(first)).toEqual(open(PAID));
     expect(await message(first, PAID, refundId)).toBe('duplicate');
-    expect(await now(first)).toEqual([PAID, 'SUSPENDED', 'ended']);
+    expect(await now(first)).toEqual(CLOSED);
     // The same message once more changes nothing.
-    const later = new Date(Date.now() + 10 * DAY);
-    await sys(() => prisma.company.update({ where: { id: first.companyId }, data: { subscriptionStatus: 'ACTIVE', subscriptionEndsAt: later } }));
+    const reopened = await reopen(first);
     expect(await message(first, PAID, refundId)).toBe('duplicate');
-    expect(await sys(() => prisma.company.findUniqueOrThrow({ where: { id: first.companyId }, select: { subscriptionStatus: true, subscriptionEndsAt: true } }))).toEqual({ subscriptionStatus: 'ACTIVE', subscriptionEndsAt: later });
+    expect(await company(first)).toEqual(reopened);
   });
 
   it('a part recorded by hand and the message about the rest', async () => {
     const first = await paid();
     const refundId = await byHand(first, 30_000);
     expect(await message(first, 30_000, refundId)).toBe('duplicate');
-    expect(await now(first)).toEqual([30_000, 'ACTIVE', 'goes on']);
+    expect(await now(first)).toEqual(open(30_000));
     await message(first, 70_000);
-    expect(await now(first)).toEqual([PAID, 'SUSPENDED', 'ended']);
+    expect(await now(first)).toEqual(CLOSED);
+  });
+
+  it('a message about a part, and the rest recorded by hand', async () => {
+    const first = await paid();
+    await message(first, 30_000);
+    const refundId = await byHand(first, 70_000, 30_000);
+    expect(await message(first, 70_000, refundId)).toBe('duplicate');
+    expect(await now(first)).toEqual(CLOSED);
+  });
+
+  it('two parts recorded by hand close the company once', async () => {
+    const first = await paid();
+    const one = await byHand(first, 30_000);
+    const two = await byHand(first, 70_000, 30_000);
+    await message(first, 30_000, one);
+    expect(await now(first)).toEqual(CLOSED);
+    const reopened = await reopen(first);
+    await message(first, 70_000, two);
+    expect(await company(first)).toEqual(reopened);
+  });
+
+  it('a refund that could not be finished leaves nothing behind, and its next message counts', async () => {
+    const first = await paid();
+    const second = await paid();
+    const refundId = newRefund();
+    const marked = await byHand(second, PAID);
+    const closing = jest.spyOn(onboarding, 'refund').mockRejectedValue(new Error('stopped'));
+    await expect(message(first, PAID, refundId)).rejects.toThrow('stopped');
+    await expect(message(second, PAID, marked)).rejects.toThrow('stopped');
+    closing.mockRestore();
+    expect(await now(first)).toEqual(open(0));
+    expect(await history(first)).toEqual([]);
+    expect(await now(second)).toEqual(open(PAID));
+    expect(await message(first, PAID, refundId)).toBe('recorded');
+    expect(await now(first)).toEqual(CLOSED);
+    expect(await message(second, PAID, marked)).toBe('duplicate');
+    expect(await now(second)).toEqual(CLOSED);
+  });
+
+  it('a company that a part has suspended before stays so, and the rest ends its paid time', async () => {
+    const first = await paid();
+    await sys(async () => {
+      await prisma.subscriptionPayment.update({ where: { id: first.paymentId }, data: { status: 'refunded', refundedPaise: 40_000, refundedAt: new Date() } });
+      await prisma.signupIntent.updateMany({ where: { companyId: first.companyId }, data: { status: 'CANCELLED' } });
+      await prisma.company.update({ where: { id: first.companyId }, data: { subscriptionStatus: 'SUSPENDED' } });
+    });
+    await message(first, 10_000);
+    expect(await now(first)).toEqual([50_000, 'refunded', 'CANCELLED', 'SUSPENDED', 'goes on']);
+    await message(first, 50_000);
+    expect(await now(first)).toEqual(CLOSED);
   });
 });

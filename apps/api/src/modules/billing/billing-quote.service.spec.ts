@@ -98,7 +98,7 @@ describe('BillingQuoteService with the switch on', () => {
     const paidNet = 3_000_000;
     const { service } = setup({
       newRules: true, gst: 18, company: running('PRO', 100),
-      payments: [{ amountPaise: 3_540_000, netPaise: paidNet, taxPaise: 540_000, periodStartsAt: day(-265), periodEndsAt: day(100), consumedAt: day(-265) }],
+      payments: [{ amountPaise: 3_540_000, netPaise: paidNet, taxPaise: 540_000, refundedPaise: 0, periodStartsAt: day(-265), periodEndsAt: day(100), consumedAt: day(-265) }],
     });
     const q = await service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW });
     expect(q.changeMode).toBe('now');
@@ -108,10 +108,18 @@ describe('BillingQuoteService with the switch on', () => {
     expect(q.totalPaise).toBe(q.netPaise + q.taxPaise);
   });
 
+  it.each([['a quarter', 885_000, 2_250_000], ['everything', 3_540_000, 0]])('credits only what was not refunded: %s', async (_, refundedPaise, credit) => {
+    const { service } = setup({
+      newRules: true, gst: 18, company: running('PRO', 365),
+      payments: [{ amountPaise: 3_540_000, netPaise: 3_000_000, taxPaise: 540_000, refundedPaise, periodStartsAt: day(0), periodEndsAt: day(365), consumedAt: day(0) }],
+    });
+    expect((await service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW })).creditPaise).toBe(credit);
+  });
+
   it('spreads an older payment (no stored period) over the time up to the workspace end date', async () => {
     const { service } = setup({
       newRules: true, gst: 0, company: running('PRO', 100),
-      payments: [{ amountPaise: 400_000, netPaise: null, taxPaise: 0, periodStartsAt: null, periodEndsAt: null, consumedAt: day(-265) }],
+      payments: [{ amountPaise: 400_000, netPaise: null, taxPaise: 0, refundedPaise: 0, periodStartsAt: null, periodEndsAt: null, consumedAt: day(-265) }],
     });
     const q = await service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW });
     expect(q.creditPaise).toBeGreaterThan(100_000);
@@ -122,8 +130,8 @@ describe('BillingQuoteService with the switch on', () => {
     const { service } = setup({
       newRules: true, gst: 0, company: running('PRO', 465),
       payments: [
-        { amountPaise: 3_000_000, netPaise: 3_000_000, taxPaise: 0, periodStartsAt: day(100), periodEndsAt: day(465), consumedAt: day(-5) },
-        { amountPaise: 3_000_000, netPaise: 3_000_000, taxPaise: 0, periodStartsAt: day(-265), periodEndsAt: day(100), consumedAt: day(-265) },
+        { amountPaise: 3_000_000, netPaise: 3_000_000, taxPaise: 0, refundedPaise: 0, periodStartsAt: day(100), periodEndsAt: day(465), consumedAt: day(-5) },
+        { amountPaise: 3_000_000, netPaise: 3_000_000, taxPaise: 0, refundedPaise: 0, periodStartsAt: day(-265), periodEndsAt: day(100), consumedAt: day(-265) },
       ],
     });
     const q = await service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW });
@@ -135,7 +143,7 @@ describe('BillingQuoteService with the switch on', () => {
   it('never takes the net price below ₹1 and says how much credit was really used', async () => {
     const { service } = setup({
       newRules: true, gst: 18, company: running('PRO', 360),
-      payments: [{ amountPaise: 9_000_000, netPaise: 9_000_000, taxPaise: 0, periodStartsAt: day(-5), periodEndsAt: day(360), consumedAt: day(-5) }],
+      payments: [{ amountPaise: 9_000_000, netPaise: 9_000_000, taxPaise: 0, refundedPaise: 0, periodStartsAt: day(-5), periodEndsAt: day(360), consumedAt: day(-5) }],
     });
     const q = await service.quote({ companyId: 'co', plan: 'plus', billing: 'yearly', now: NOW });
     expect(q.netPaise).toBe(100);
@@ -236,7 +244,7 @@ describe('BillingQuoteService 2027 prices and the renewal discount', () => {
     expect((await off.service.quote({ companyId: 'co', plan: 'pro', billing: 'monthly', now: NOW })).totalPaise).toBe(orderAmountPaise('pro', 'monthly'));
   });
 
-  const oldPayer = [{ amountPaise: 39_900, netPaise: null, taxPaise: 0, periodStartsAt: null, periodEndsAt: null, consumedAt: day(-20), pricingVersion: LEGACY_PRICING_VERSION }];
+  const oldPayer = [{ amountPaise: 39_900, netPaise: null, taxPaise: 0, refundedPaise: 0, periodStartsAt: null, periodEndsAt: null, consumedAt: day(-20), pricingVersion: LEGACY_PRICING_VERSION }];
 
   it('takes half off the first yearly payment of a workspace that paid under the old prices', async () => {
     const { service } = setup({ newRules: true, gst: 18, company: running('PRO', 10), payments: oldPayer });
