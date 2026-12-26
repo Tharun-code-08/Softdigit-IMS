@@ -825,7 +825,7 @@ const migration = (name: string) => readFileSync(join(MIGRATIONS, name, 'migrati
       const bala = await hire(of, 'Bala');
       const { id } = await ask(bala);
       expect(await row(id)).toMatchObject({ waitingAs: 'HR', approverId: hema.userId });
-      const other = { user: { ...hema.user, id: await login('Hema at the desk', of.companyId, RoleName.SALES, { isHr: true, ownEmployeeId: hema.id }), ownEmployeeId: hema.id, appDeviceId: 'desk' } as RequestUser, device: 'desk' };
+      const other = { user: { ...hema.user, id: await login('Hema at the desk', of.companyId, RoleName.SALES, { isHr: true, ownEmployeeId: hema.id }), ownEmployeeId: hema.id, appDeviceId: 'rq-desk-hema' } as RequestUser, device: 'rq-desk-hema' };
       await prisma.employee.update({ where: { id: hema.id }, data: { status: 'ON_NOTICE', exitDate: parseDay('2026-12-24') } });
       expect((await inbox(of, hema)).length).toBe(1);
       on('2026-12-25', '00:05');
