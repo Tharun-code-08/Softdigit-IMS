@@ -21,6 +21,8 @@ const ACTIONS: Record<string, string> = {
   LAST_DAY_SET: 'Last day entered',
   LAST_DAY_TAKEN_BACK: 'Last day taken back',
   NUMBER_SHOWN: 'Full number shown',
+  BANK_ACCOUNT_SET: 'Bank account entered',
+  BANK_ACCOUNT_TAKEN_BACK: 'Coming bank account taken back',
   STAFF_EXPORTED: 'Joiners and leavers exported',
   DOCUMENT_ADDED: 'Document added',
   DOCUMENT_OPENED: 'Document opened',

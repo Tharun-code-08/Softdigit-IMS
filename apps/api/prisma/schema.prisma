@@ -647,6 +647,7 @@ model Company {
   salaryStructureLines        EmployeeSalaryStructureLine[]
   payrollRuns                 PayrollRun[]
   employeeSecrets             EmployeeSecret[]
+  hrBankAccounts              HrBankAccount[]
   hrHistory                   HrHistory[]
   hrOwnerAlerts               HrOwnerAlert[]
   hrWaitingMessages           HrWaitingMessage[]
@@ -12126,6 +12127,8 @@ model Employee {
   /// The phones they used the HR app on.
   staffPhones   StaffPhone[]
   secrets       EmployeeSecret[]
+  /// By date; the bank fields above are a copy of what holds today.
+  bankAccounts  HrBankAccount[]
   usualShifts   HrUsualShift[]
   rosterDays    HrRosterDay[]
   /// Where they worked from which day on; shopId is the shop of today.
@@ -12272,6 +12275,46 @@ model EmployeeSecret {
   @@index([companyId])
   @@index([kekId])
   @@map("employee_secrets")
+}
+
+/// HR: BANK: name, IFSC code and account number. UPI: a UPI ID.
+enum HrAccountWay {
+  BANK
+  UPI
+}
+
+/// HR: where the salary of a person can go, from a day on until the next line of the same way. Without anything: none from
+/// that day. What has started never changes, so a line always means the same account; another one from the same day is
+/// another line, and accountOn (modules/employees/bank-accounts.ts) finds the one that counts. The employee's record has a
+/// copy of it for today.
+model HrBankAccount {
+  id          String       @id @default(uuid()) @db.Uuid
+  companyId   String       @map("company_id") @db.Uuid
+  employeeId  String       @map("employee_id") @db.Uuid
+  way         HrAccountWay
+  /// Empty: from any day.
+  validFrom   DateTime?    @map("valid_from") @db.Date
+  holder      String?
+  ifsc        String?
+  /// The account number, sealed as in EmployeeSecret and bound to the same name: these four are copied without opening it.
+  hint        String?      @db.VarChar(4)
+  kekId       String?      @map("kek_id") @db.VarChar(32)
+  wrappedKey  String?      @map("wrapped_key")
+  ciphertext  String?
+  upiId       String?      @map("upi_id")
+  /// It has reached the employee's record.
+  applied     Boolean
+  /// Empty when the server took it over from the record.
+  enteredById String?      @map("entered_by_id") @db.Uuid
+  enteredAt   DateTime     @map("entered_at") @db.Timestamptz(6)
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, way, validFrom])
+  @@index([companyId])
+  @@index([kekId])
+  @@map("hr_bank_accounts")
 }
 
 /// HR and payroll: every change to staff and pay, with old and new value. Append-only by trigger. Holds salary amounts;

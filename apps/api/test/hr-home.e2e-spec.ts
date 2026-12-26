@@ -256,6 +256,8 @@ describe('Home of HR (e2e)', () => {
     const [chitra, deepa, esha, farid] = [await hire('Chitra', { ...ACCOUNT, phone: `+91 ${asha.phone}` }), await known('Deepa'), await known('Esha'), await known('Farid', { status: 'EXITED' })];
     // Somebody who left long ago and is only now entered is new here, and has not left since.
     const gopal = await hire('Gopal', { status: 'EXITED', joiningDate: '2023-06-01', exitDate: '2024-03-31' });
+    // An account from a day on, as the new payroll keeps it.
+    await prisma.hrHistory.create({ data: { companyId: owner.companyId, actorId: hr.id, employeeId: bala.id, action: 'BANK_ACCOUNT_SET', changes: [{ field: 'bankAccountNumber', from: '••••2222', to: '••••4444' }, { field: 'from', from: null, to: day(9) }] } });
     await call('patch', `/employees/${asha.id}`, 200, ACCOUNT, hr.token);
     await call('patch', `/employees/${deepa.id}`, 200, { upiId: 'deepa@upi' });
     await call('patch', `/employees/${asha.id}`, 200, { bankIfsc: 'HDFC0000124' }, hr.token);
@@ -273,7 +275,7 @@ describe('Home of HR (e2e)', () => {
     const seen = (await home()).owner!;
     expect(seen.look).toEqual({
       added: { count: 2, people: [named(gopal), named(chitra)] }, left: { count: 1, people: [named(esha)] },
-      bank: { count: 2, people: [named(asha), named(deepa)] }, pay: { count: 2, people: [named(esha), named(deepa)] },
+      bank: { count: 3, people: [named(asha), named(deepa), named(bala)] }, pay: { count: 2, people: [named(esha), named(deepa)] },
       endedParts: { count: 1, parts: [{ part: 'HRA', lastDay: day() }] }, sameNumber: { count: 1, numbers: [{ count: 2, people: [named(asha), named(chitra)] }] },
     });
     // Neither an account, nor an amount, nor a mobile number, in any form.

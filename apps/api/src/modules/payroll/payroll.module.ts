@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { HrOfficeModule } from '../../common/auth/hr-office.module';
 import { WorkflowEngineModule } from '../../common/workflow-engine/workflow-engine.module';
+import { BankYes } from '../hr-notice/bank-yes.service';
+import { BankAccountsController } from './accounts/bank-accounts.controller';
+import { BankAccountsService } from './accounts/bank-accounts.service';
 import { HiddenPayController } from './hidden-pay.controller';
 import { HiddenPayService } from './hidden-pay.service';
 import { PayrollController } from './payroll.controller';
@@ -14,8 +17,8 @@ import { EmployeePayService } from './statutory/employee-pay.service';
 
 @Module({
   imports: [HrOfficeModule, WorkflowEngineModule],
-  controllers: [PayrollController, HiddenPayController, PaySetupController, EmployeePayController],
-  providers: [PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService],
+  controllers: [PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController],
+  providers: [PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes],
   exports: [PayrollService],
 })
 export class PayrollModule {}
