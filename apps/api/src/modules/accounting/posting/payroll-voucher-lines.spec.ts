@@ -153,10 +153,12 @@ describe('2,000 made-up runs', () => {
       const lines = ofRun(slips, money(200_000), chosen, chart);
       expect(add(lines.map(({ amount }) => amount)).toFixed(2)).toBe('0.00');
       expect(lines.length).not.toBe(1);
+      for (const shop of ['A', 'B', 'C', 'D']) expect(add(lines.filter(({ shopId }) => shopId === shop).map(({ amount }) => amount)).toFixed(2)).toBe('0.00');
       const owed = lines.filter(({ accountId }) => accountId === '2171');
       expect(add(owed.map(({ amount }) => amount)).negated().toFixed(2)).toBe(add(slips.map(({ net }) => net)).toFixed(2));
 
-      const paid = slips.flatMap((slip) => {
+      // Nobody is paid a net of nothing, so what is owed has to be nothing at each shop without it.
+      const paid = slips.filter(({ net }) => !net.isZero()).flatMap((slip) => {
         const { amounts, shopId } = paymentAmounts([slip], slip.net);
         const move = moneyLines({ out: true, accountId: 'bank', shopId, amounts }, resolve);
         expect(add(move.map(({ amount }) => amount)).toFixed(2)).toBe('0.00');

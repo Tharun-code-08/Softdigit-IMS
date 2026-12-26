@@ -1,6 +1,6 @@
 import type { BooksProblem } from '../../../common/ledger-port/payroll-port';
 import { inWords } from '../../hr-setup/refusals';
-import { bookedPeople, type BookedSlip, standsAlone } from './salary-amounts';
+import { bookedPeople, type BookedSlip, salaryAmounts, standsAlone } from './salary-amounts';
 
 /** What people are told about the entry of a run. No database here. */
 
@@ -22,7 +22,7 @@ export function mustKnowText({ ownerOnly }: { ownerOnly: boolean }, slips: reado
   const alone = standsAlone(slips);
   const people = bookedPeople(slips).size;
   if (people === 1) return `This entry is the pay of one person. Everybody who can open the books sees it, ${WITHOUT_NAME}`;
-  const sentences = ownerOnly && people > 0 ? ['Your own run goes into the books too. Everybody who can open the books sees its totals, and later each payment on its own, but no name.'] : [];
+  const sentences = ownerOnly && slips.some((slip) => salaryAmounts(slip).length > 0) ? ['Your own run goes into the books too. Everybody who can open the books sees its totals, and later each payment on its own, but no name.'] : [];
   if (alone.length) sentences.push(`${listed(alone.map(nameOf))} ${alone.length === 1 ? 'is the only one' : 'are each the only one'} of this run in a shop. Everybody who can open the books sees that pay there, ${WITHOUT_NAME}`);
   return sentences.join(' ') || null;
 }

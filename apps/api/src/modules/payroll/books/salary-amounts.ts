@@ -32,10 +32,27 @@ function byPart({ kind, componentId, amount, detail }: BookedLine): { componentI
   return splitByParts(amount, parts.map((part) => ({ componentId: part.componentId, amount: new Prisma.Decimal(part.amount) })));
 }
 
+/**
+ * Each line is cut by itself, so a paisa can be left at one shop and missing at another. A payment clears that, but nobody is paid a net
+ * of nothing. Then the largest line takes it: at each shop so much less or more, and all of it stays the same. `pieces`: of each line one
+ * for every shop.
+ */
+function closeEachShop(pieces: { of: SalaryComponentType; amount: Prisma.Decimal }[][]) {
+  const sizeOf = (line: { amount: Prisma.Decimal }[]) => sum(line.map(({ amount }) => amount)).abs();
+  const [first, ...others] = pieces;
+  if (!first) return;
+  const largest = others.reduce((most, line) => (sizeOf(line).gt(sizeOf(most)) ? line : most), first);
+  const signed = ({ of, amount }: { of: SalaryComponentType; amount: Prisma.Decimal }) => (of === 'EARNING' ? amount : amount.negated());
+  const left = largest.map((_, shop) => sum(pieces.map((line) => signed(line[shop]))));
+  largest.forEach((piece, shop) => { piece.amount = piece.of === 'EARNING' ? piece.amount.minus(left[shop]) : piece.amount.plus(left[shop]); });
+}
+
 /** The amounts of one payslip at each shop. What is paid out at a shop is what is left there, and all of it together is the net of the payslip. */
 export function salaryAmounts({ employeeId, net, lines, company, shopDays }: BookedSlip): SalaryAmount[] {
   const split = <Of extends SalaryAmount['of'], Line extends PayrollLine>(of: Of, line: Line, partId: string | null, amount: Prisma.Decimal) => splitByDays(amount, shopDays).map((piece) => ({ of, line, partId, ...piece }));
-  const ofLines = lines.flatMap((line) => byPart(line).flatMap(({ componentId, amount }) => split(line.type, LINE_OF[line.kind], componentId, amount)));
+  const pieces = lines.flatMap((line) => byPart(line).map(({ componentId, amount }) => split(line.type, LINE_OF[line.kind], componentId, amount)));
+  if (net.isZero()) closeEachShop(pieces);
+  const ofLines = pieces.flat();
   const paidOut = shopDays.map(({ shopId }) => {
     const here = (of: SalaryComponentType) => sum(ofLines.filter((piece) => piece.of === of && piece.shopId === shopId).map(({ amount }) => amount));
     return { of: 'NET' as const, line: 'NET_SALARY' as const, partId: null, shopId, amount: here('EARNING').minus(here('DEDUCTION')) };
@@ -68,13 +85,14 @@ export function entryDay({ type, periodYear, periodMonth, lastDay }: Pick<Payrol
   return lastDay;
 }
 
-const isBooked = (slip: BookedSlip) => salaryAmounts(slip).length > 0;
-/** The people of whom something stands in the entry. */
+/** What the company pays on top says nothing about the pay of somebody. */
+const isBooked = (slip: BookedSlip) => salaryAmounts(slip).some(({ of }) => of === 'EARNING' || of === 'NET');
+/** The people whose pay stands in the entry. */
 export const bookedPeople = (slips: readonly BookedSlip[]): Set<string> => new Set(slips.filter(isBooked).map(({ employeeId }) => employeeId));
 
 /**
  * Whose pay can be read in the books although no name stands there: the only person of the run, else everybody who is the only one in some
- * shop. People, not payslips. Somebody with nothing to enter hides nobody.
+ * shop. People, not payslips. Somebody without pay in the entry hides nobody.
  */
 export function standsAlone(slips: readonly BookedSlip[]): string[] {
   const people = bookedPeople(slips);
