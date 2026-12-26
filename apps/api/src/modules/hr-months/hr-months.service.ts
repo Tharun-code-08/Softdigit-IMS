@@ -22,11 +22,13 @@ import { assertUnchanged } from '../hr-setup/changed-meanwhile';
 import { closeMonths, monthKey, monthStart, nextMonth } from '../hr-setup/month-lock';
 import { workingPeriod } from '../hr-setup/roster-day';
 import { formatDay, parseDay } from '../payroll/pay-lines';
+import { heldMonths } from '../payroll/run/held';
+import { seesOwnersRuns } from '../payroll/run/whose-month';
 import { BLOCKERS, type Blocker } from './blockers';
 import type { ListOpenDto, LockMonthDto, LockPersonDto, MonthDto, OpenLineDto, OpenLinesDto, ReopenMonthDto } from './hr-months.dto';
 import { sumsOf, type LeaveLeft, type MonthSums } from './locked-day';
 import { copyOf, loadKinds, loadLeaveLeft, loadMonth, settledAs, unsettledBefore, type CopiedDay, type SaidOfDays } from './month-data';
-import { cannot, cannotBecause, daysNotSettled, lastDayToCome, noLastDay, noOpenDays, notReady, personHasOpenDays, whyNotText, type WhyNot } from './month-refusals';
+import { cannot, cannotBecause, daysNotSettled, lastDayToCome, noLastDay, noOpenDays, notReady, onlyOwnerOpens, ownRunStands, personHasOpenDays, whyNotText, type WhyNot } from './month-refusals';
 
 type Tx = Prisma.TransactionClient;
 const PAGE = 100;
@@ -36,8 +38,13 @@ const ROWS_AT_ONCE = 500;
 const NAME = { select: { name: true } } as const;
 
 type Standing = Prisma.HrMonthLockGetPayload<{ include: { lockedBy: typeof NAME } }>;
-/** What is known of the months of a company. `runs`: by the month, the pay run that pays it. */
-type Months = { closeFrom: Date | null; locks: Standing[]; runs: Map<string, PayrollRunStatus>; clock: Clock };
+type RunOf = ReadonlyMap<string, PayrollRunStatus>;
+/**
+ * What is known of the months of a company. `runs`: by the month, the pay run of HR that pays it. `ownRuns`: the Owner's own one, of
+ * which nobody else is told. `seesOwn`: whoever asks may know of it.
+ */
+type Months = { closeFrom: Date | null; locks: Standing[]; runs: RunOf; ownRuns: RunOf; seesOwn: boolean; clock: Clock };
+type OpenDays = { name: string; employeeCode: string; month: string };
 
 /** Closes a month: nothing about its days changes any more, and payroll reads the copy. */
 @Injectable()
@@ -51,20 +58,23 @@ export class HrMonthsService {
   /** From the first month that is closed here to this one, the newest first. */
   async list(user: RequestUser): Promise<MonthDto[]> {
     const { companyId } = await this.open(user);
-    const months = await this.monthsOf(this.prisma, companyId);
+    const months = await this.monthsOf(this.prisma, user, companyId);
     if (!months.closeFrom) return [];
     const people = await this.prisma.hrLockedPerson.groupBy({ by: ['lockId'], where: { companyId, lock: { reopenedAt: null } }, _count: { _all: true } });
     const alone = await this.prisma.hrMonthLock.findMany({ where: { companyId, employeeId: { not: null }, reopenedAt: null }, select: { month: true, employeeId: true } });
+    const last = lastLocked(months);
+    const openDays = last && months.closeFrom <= last ? await this.openDaysOf(this.prisma, companyId, months.closeFrom, last) : [];
     const countOf = new Map(people.map(({ lockId, _count }) => [lockId, _count._all]));
     const all: MonthDto[] = [];
     for (let month = months.closeFrom; formatDay(month) <= months.clock.today; month = nextMonth(month)) {
       const lock = lockOf(months, month);
       const [whyNotLock, whyNotReopen] = [await this.whyNotLock(this.prisma, companyId, months, month), whyStaysClosed(months, month)];
-      const key = monthKey(month);
+      const [key, run] = [monthKey(month), shownRun(months, month)];
       all.push({
-        month: key, status: !lock ? 'OPEN' : months.runs.get(key) === 'PAID' ? 'PAID' : 'LOCKED', version: lock?.version ?? null, lockedAt: lock?.lockedAt.toISOString() ?? null, lockedBy: lock?.lockedBy?.name ?? null,
+        month: key, status: !lock ? 'OPEN' : run === 'PAID' ? 'PAID' : 'LOCKED', version: lock?.version ?? null, lockedAt: lock?.lockedAt.toISOString() ?? null, lockedBy: lock?.lockedBy?.name ?? null,
         people: lock ? (countOf.get(lock.id) ?? 0) : null, closedAlone: new Set(alone.filter((one) => one.month.getTime() === month.getTime()).map(({ employeeId }) => employeeId)).size,
-        run: months.runs.get(key) ?? null, whyNotLock, whyNotReopen: told(whyNotReopen, key),
+        run, whyNotLock, whyNotReopen,
+        notClosed: whoHasOpenDays(openDays.filter((one) => one.month === key)),
       });
     }
     return all.reverse();
@@ -74,7 +84,7 @@ export class HrMonthsService {
   async whatIsOpen(user: RequestUser, month: string, { kind, shopId, cursor = 0 }: ListOpenDto): Promise<OpenLinesDto> {
     const { companyId } = await this.open(user);
     const day = parseDay(`${month}-01`);
-    const { clock } = await this.monthsOf(this.prisma, companyId);
+    const { clock } = await this.monthsOf(this.prisma, user, companyId);
     const people = await this.peopleOf(this.prisma, companyId, day, shopId);
     const lines = await this.blocking(this.prisma, companyId, people, day, clock);
     const shown = kind ? lines.filter(({ code }) => code === kind) : lines;
@@ -88,7 +98,7 @@ export class HrMonthsService {
     const done = await this.prisma.$transaction(async (tx) => {
       await closeMonths(tx, companyId);
       if (await tx.hrMonthLock.findFirst({ where: { companyId, key }, select: { id: true } })) return null;
-      const months = await this.monthsOf(tx, companyId);
+      const months = await this.monthsOf(tx, user, companyId);
       const why = await this.whyNotLock(tx, companyId, months, day);
       if (why) throw cannotBecause(why);
       const people = await this.peopleOf(tx, companyId, day);
@@ -105,11 +115,12 @@ export class HrMonthsService {
     const day = parseDay(`${month}-01`);
     await this.prisma.$transaction(async (tx) => {
       await closeMonths(tx, companyId);
-      const months = await this.monthsOf(tx, companyId);
+      const months = await this.monthsOf(tx, user, companyId);
       const lock = lockOf(months, day);
       if (lock) await assertUnchanged(tx, version, { version: lock.version, changedById: lock.lockedById, changedAt: lock.lockedAt });
       const why = whyStaysClosed(months, day);
-      if (why) throw cannot(why, month);
+      if (why) throw cannotBecause(why);
+      if (isFinished(months.ownRuns.get(month))) throw onlyOwnerOpens();
       await this.openAgain(tx, user, [lock!.id], reason);
       await recordHrChange(tx, user, { action: 'MONTH_REOPENED', reason, changes: [{ field: 'month', from: null, to: month }] });
     }, CLOSING);
@@ -128,7 +139,7 @@ export class HrMonthsService {
       await closeMonths(tx, companyId);
       const known = await tx.hrMonthLock.findMany({ where: { companyId, employeeId, key }, select: { month: true } });
       if (known.length) return { months: known.map(({ month }) => monthKey(month)), saved: null };
-      const months = await this.monthsOf(tx, companyId);
+      const months = await this.monthsOf(tx, user, companyId);
       if (!months.closeFrom) throw cannot('NO_FIRST_MONTH', months.clock.today.slice(0, 7));
       const employee = await tx.employee.findFirst({ where: { id: employeeId, companyId }, select: { id: true, name: true, employeeCode: true, designation: true, userId: true, joiningDate: true, exitDate: true, status: true, isActive: true } });
       if (!employee) throw noSuchPerson();
@@ -162,13 +173,15 @@ export class HrMonthsService {
     const { companyId } = await this.open(user);
     const reopened = await this.prisma.$transaction(async (tx) => {
       await closeMonths(tx, companyId);
-      const months = await this.monthsOf(tx, companyId);
-      const { runs } = months;
+      const months = await this.monthsOf(tx, user, companyId);
       const locks = await tx.hrMonthLock.findMany({ where: { companyId, employeeId, reopenedAt: null }, orderBy: { month: 'asc' } });
       // Of a month that is paid the copy stays.
-      const open = locks.filter(({ month }) => runs.get(monthKey(month)) !== 'PAID');
-      const inReview = open.find(({ month }) => ['REVIEW', 'APPROVED'].includes(runs.get(monthKey(month)) ?? ''));
-      if (inReview) throw cannot('RUN_NOT_DRAFT', monthKey(inReview.month));
+      const open = locks.filter(({ month }) => shownRun(months, month) !== 'PAID');
+      // Only a run with a payslip of this person uses these days.
+      const using = ((await heldMonths(tx, companyId, { employeeId })).get(employeeId) ?? []).filter((held) => open.some(({ month }) => month.getTime() === held.month.getTime()));
+      const ofHr = using.find(({ ownerOnly }) => !ownerOnly);
+      if (ofHr) throw cannot('RUN_NOT_DRAFT', monthKey(ofHr.month));
+      if (using.length) throw months.seesOwn ? cannotBecause(ownRunStands(monthKey(using[0].month))) : onlyOwnerOpens();
       // Behind a later month that is closed for everybody nobody could settle these days again.
       const newest = months.locks[months.locks.length - 1];
       if (newest && open.some(({ month }) => month < newest.month)) throw cannot('LATER_MONTH', monthKey(open[0].month));
@@ -226,31 +239,28 @@ export class HrMonthsService {
     await tx.hrLockedDay.updateMany({ where: { lockId: { in: lockIds } }, data: { standing: false } });
   }
 
-  private async monthsOf(db: Tx, companyId: string): Promise<Months> {
+  private async monthsOf(db: Tx, user: RequestUser, companyId: string): Promise<Months> {
     const [timeZone, settings, locks, runs] = await Promise.all([
       companyTimeZone(db, companyId), loadCompanyRules(db, companyId),
       db.hrMonthLock.findMany({ where: { companyId, employeeId: null, reopenedAt: null }, orderBy: { month: 'asc' }, include: { lockedBy: NAME } }),
-      db.payrollRun.findMany({ where: { companyId }, select: { periodYear: true, periodMonth: true, status: true } }),
+      db.payrollRun.findMany({ where: { companyId }, select: { periodYear: true, periodMonth: true, status: true, ownerOnly: true } }),
     ]);
     const clock = await openClock(db, companyId, new Date(), timeZone);
     const from = ruleOn(settings, 'CLOSE_FROM', parseDay(clock.today));
-    // Of several runs for one month the one that is furthest counts.
-    const order: PayrollRunStatus[] = ['DRAFT', 'REVIEW', 'APPROVED', 'PAID'];
-    const runOf = new Map<string, PayrollRunStatus>();
-    for (const { periodYear, periodMonth, status } of runs) {
-      const key = `${periodYear}-${String(periodMonth).padStart(2, '0')}`;
-      const known = runOf.get(key);
-      if (!known || order.indexOf(status) > order.indexOf(known)) runOf.set(key, status);
+    const [ofHr, own] = [new Map<string, PayrollRunStatus>(), new Map<string, PayrollRunStatus>()];
+    for (const { periodYear, periodMonth, status, ownerOnly } of runs) {
+      const [runOf, key] = [ownerOnly ? own : ofHr, `${periodYear}-${String(periodMonth).padStart(2, '0')}`];
+      runOf.set(key, furthest(runOf.get(key), status)!);
     }
-    return { closeFrom: from ? parseDay(from) : null, locks, runs: runOf, clock };
+    return { closeFrom: from ? parseDay(from) : null, locks, runs: ofHr, ownRuns: own, seesOwn: seesOwnersRuns(user), clock };
   }
 
   private async whyNotLock(db: Tx, companyId: string, months: Months, month: Date): Promise<{ code: WhyNot; text: string } | null> {
     const code = this.whyStaysOpen(months, month);
     if (code) return told(code, monthKey(month));
     const last = new Date(month.getTime() - 24 * 3600_000);
-    const [first, ...others] = months.closeFrom! <= last ? await this.openDaysOf(db, companyId, months.closeFrom!, last) : [];
-    return first ? { code: 'EARLIER_MONTH', text: personHasOpenDays(first, new Set(others.map(({ employeeCode }) => employeeCode).filter((code) => code !== first.employeeCode)).size) } : null;
+    const text = whoHasOpenDays(months.closeFrom! <= last ? await this.openDaysOf(db, companyId, months.closeFrom!, last) : []);
+    return text ? { code: 'EARLIER_MONTH', text } : null;
   }
 
   private whyStaysOpen(months: Months, month: Date): WhyNot | null {
@@ -264,8 +274,8 @@ export class HrMonthsService {
   }
 
   /** Who has days in these closed months that are in no copy: HR added them late, or another joining day or last day made more days. */
-  private openDaysOf(db: Pick<Tx, '$queryRaw'>, companyId: string, first: Date, last: Date): Promise<{ name: string; employeeCode: string; month: string }[]> {
-    return db.$queryRaw<{ name: string; employeeCode: string; month: string }[]>`
+  private openDaysOf(db: Pick<Tx, '$queryRaw'>, companyId: string, first: Date, last: Date): Promise<OpenDays[]> {
+    return db.$queryRaw<OpenDays[]>`
       SELECT e.name, e.employee_code AS "employeeCode", to_char(m.month, 'YYYY-MM') AS month
       FROM employees e CROSS JOIN generate_series(${first}::date, ${last}::date, interval '1 month') AS m(month)
       CROSS JOIN LATERAL (SELECT GREATEST(COALESCE(e.joining_date, m.month::date), m.month::date) AS first, LEAST(COALESCE(e.exit_date, 'infinity'::date), (m.month + interval '1 month - 1 day')::date) AS last) AS d
@@ -307,16 +317,29 @@ const lockOf = ({ locks }: Pick<Months, 'locks'>, month: Date) => locks.find((lo
 const lastLocked = ({ locks }: Months): Date | null => (locks.length ? monthOf(locks[locks.length - 1].month)[1] : null);
 const told = (code: WhyNot | null, month: string) => code && { code, text: whyNotText(code, month) };
 
-function whyStaysClosed({ locks, runs }: Months, month: Date): WhyNot | null {
+const ORDER: readonly (PayrollRunStatus | null | undefined)[] = ['DRAFT', 'REVIEW', 'APPROVED', 'PAID'];
+/** Of several runs for one month the one that is furthest counts. */
+const furthest = (one: PayrollRunStatus | null | undefined, other: PayrollRunStatus | null | undefined): PayrollRunStatus | null => (ORDER.indexOf(one) > ORDER.indexOf(other) ? one : other) ?? null;
+/** The run of a month, as far as whoever asks may know of it. */
+const shownRun = ({ runs, ownRuns, seesOwn }: Pick<Months, 'runs' | 'ownRuns' | 'seesOwn'>, month: Date): PayrollRunStatus | null =>
+  furthest(runs.get(monthKey(month)), seesOwn ? ownRuns.get(monthKey(month)) : null);
+/** From review on a run stands on the days as they were closed. */
+const isFinished = (run: PayrollRunStatus | null | undefined): boolean => !!run && run !== 'DRAFT';
+
+/** As far as whoever asks may know. */
+function whyStaysClosed(months: Months, month: Date): { code: WhyNot; text: string } | null {
+  const { locks, runs, ownRuns, seesOwn } = months;
+  const key = monthKey(month);
   const newest = locks[locks.length - 1];
-  if (!lockOf({ locks }, month)) return 'NOT_LOCKED';
-  const run = runs.get(monthKey(month));
-  if (run === 'PAID') return 'MONTH_PAID';
-  if (newest.month.getTime() !== month.getTime()) return 'LATER_MONTH';
-  return run === 'REVIEW' || run === 'APPROVED' ? 'RUN_NOT_DRAFT' : null;
+  if (!lockOf(months, month)) return told('NOT_LOCKED', key);
+  if (shownRun(months, month) === 'PAID') return told('MONTH_PAID', key);
+  if (newest.month.getTime() !== month.getTime()) return told('LATER_MONTH', key);
+  if (isFinished(runs.get(key))) return told('RUN_NOT_DRAFT', key);
+  return seesOwn && isFinished(ownRuns.get(key)) ? ownRunStands(key) : null;
 }
 
 function countsOf(lines: readonly { code: Blocker }[]): Partial<Record<Blocker, number>> {
   return Object.fromEntries(BLOCKERS.flatMap((code) => { const count = lines.filter((line) => line.code === code).length; return count ? [[code, count]] : []; }));
 }
+const whoHasOpenDays = ([first, ...others]: OpenDays[]): string | null => (first ? personHasOpenDays(first, new Set(others.map(({ employeeCode }) => employeeCode).filter((code) => code !== first.employeeCode)).size) : null);
 const countChanges = ({ people, days }: { people: number; days: number }): HrChange[] => [{ field: 'people', from: null, to: String(people) }, { field: 'days', from: null, to: String(days) }];

@@ -71,6 +71,20 @@ describe('permission in the result of a day', () => {
     expect(dayOf(permissions, came, { corrections: given({}) })).toMatchObject({ waitingForHr: true, corrected: { lookAgain: 'DAY_CHANGED' } });
   });
 
+  it('what an older server kept without the permission is no change when the permission was there before it', () => {
+    const permissions = [allowed('10:00', '11:30', 0)];
+    const corrections = [{ ...byHand('ABSENT', 'PRESENT', '26 10:00'), basis: basisOf(workDay('24', TEN)) }] as Correction[];
+    const again = (since: string) => dayOf(permissions, worked(['15:00', '19:00']), { corrections, permissionSince: at(since) });
+    expect(again('26 09:00')).toMatchObject({ waitingForHr: false, corrected: { lookAgain: null } });
+    expect(again('26 11:00')).toMatchObject({ waitingForHr: true, corrected: { lookAgain: 'DAY_CHANGED' } });
+  });
+
+  it('can cover exactly one half also where the shift has an odd number of minutes', () => {
+    const odd = shift('09:30', '18:15');
+    expect(dayOf([allowed('09:30', '13:52', 120)], [], { shift: odd, leave: leave(null, 'PAID') })).toMatchObject({ first: 'PRESENT', second: 'LEAVE', waitingForHr: false, permissionMinutes: 120, unpaidMinutes: 142 });
+    expect(dayOf([allowed('13:00', '14:30', 120)], worked(['14:30', '18:15']), { shift: odd })).toMatchObject({ first: 'ABSENT', second: 'PRESENT', permissionMinutes: 38, unpaidMinutes: 0 });
+  });
+
   it('where nobody checks in all of it counts as away', () => {
     expect(dayOf([allowed('16:00', '18:30', 120)], [], { way: 'NOT_NEEDED' })).toMatchObject({ first: 'PRESENT', permissionMinutes: 120, unpaidMinutes: 30 });
     expect(dayOf([allowed('16:00', '18:30', 120)], [], { way: 'HR_MARKS' })).toMatchObject({ state: 'TO_BE_MARKED', permissionMinutes: 0, unpaidMinutes: 0 });

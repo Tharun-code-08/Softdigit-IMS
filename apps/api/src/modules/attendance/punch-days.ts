@@ -8,7 +8,8 @@ import { neverCut } from './corrections';
 import { counts, type PunchFacts, type ShopName } from './punch';
 
 /** What a person's days are for attendance, and which day each check-in belongs to. No database here. */
-const HOUR = 60 * 60_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 /** Before a shift starts and after it ends. */
 export const WINDOW = 4 * HOUR;
@@ -21,6 +22,8 @@ export type DayLeave = { requestId: string; type: { id: string; name: string; sh
 export type ClockTimes = { from: string; to: string };
 /** Approved permission. `paidMinutes`: how many of its minutes are paid at most. */
 export type DayPermission = ClockTimes & { requestId: string; paidMinutes: number };
+/** `since`: when it was approved, or HR changed it last. */
+export type AgreedPermission = DayPermission & { since: Date };
 export type LeaveHalves = { first: DayLeave | null; second: DayLeave | null };
 export type WorkShift = RosterShift & { restFrom: string | null; restTo: string | null; graceMinutes: number };
 /** A day of the roster with what else decides about its result. */
@@ -37,6 +40,8 @@ export type WorkDay = Pick<RosterDay, 'date' | 'kind' | 'holiday'> & {
   leave: LeaveHalves | null;
   /** Left out without any, and on a day that costs none. */
   permissions?: DayPermission[];
+  /** Only with permission: when the last of it was approved or changed. */
+  permissionSince?: Date;
 };
 
 export type AttendanceShop = ShopName & { attendanceFrom: Date | null };
@@ -54,7 +59,7 @@ export type WorkDayFacts = {
   /** By the day: the halves that count as leave. */
   leave: ReadonlyMap<string, LeaveHalves>;
   /** By the day. */
-  permissions?: ReadonlyMap<string, DayPermission[]>;
+  permissions?: ReadonlyMap<string, AgreedPermission[]>;
 };
 
 export function workDays({ person, holidays, shifts, shops, rules, dateOfBirth, settings, leave, permissions }: WorkDayFacts, from: Date, to: Date): WorkDay[] {
@@ -71,7 +76,7 @@ export function workDays({ person, holidays, shifts, shops, rules, dateOfBirth, 
       way: checkInRuleOn(rules, dateOfBirth, day).way,
       forgotten: ruleOn(settings, 'FORGOTTEN_CHECK_OUT', day),
       leave: kind === 'NOT_WORKING' || neverCut({ kind, holiday }) ? null : (leave.get(date) ?? null),
-      ...(allowed && { permissions: allowed }),
+      ...(allowed && { permissions: allowed.map(({ since: _, ...one }) => one), permissionSince: new Date(Math.max(...allowed.map(({ since }) => since.getTime()))) }),
     };
   });
 }
@@ -135,11 +140,14 @@ export function permissionSpans({ date, shift, permissions = [] }: Pick<WorkDay,
     .sort((a, b) => a.span.from - b.span.from);
 }
 
-/** Where the two halves meet: where the rest ends, or the middle of the working time. After a rest at the start or the end of the shift one half would hold no work. */
+/**
+ * Where the two halves meet: where the rest ends, or the middle of the working time. After a rest at the start or the end of the shift
+ * one half would hold no work. A whole minute, as every time that people type: otherwise no permission could cover exactly one half.
+ */
 export function middleOf({ from, to, rest }: ShiftSpan): number {
   if (rest && rest.from > from && rest.to < to) return rest.to;
   const [starts, ends] = [rest?.from === from ? rest.to : from, rest?.to === to ? rest.from : to];
-  return (starts + ends) / 2;
+  return Math.floor((starts + ends) / 2 / MINUTE) * MINUTE;
 }
 
 export const isLeaveAllDay = (leave: LeaveHalves | null): boolean => !!leave?.first && !!leave.second;

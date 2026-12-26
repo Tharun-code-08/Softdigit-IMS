@@ -12371,6 +12371,8 @@ model HrHistory {
   /// [{ field, from, to }]
   changes    Json
   reason     String?
+  /// Only the Owner ever reads it, also after the pay of the person is shown to others again.
+  ownerOnly  Boolean  @default(false) @map("owner_only")
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   alerts     HrOwnerAlert[]
@@ -14273,6 +14275,8 @@ model HrPtChoice {
   /// A plain id, so the row outlives the login.
   enteredById String    @map("entered_by_id") @db.Uuid
   enteredAt   DateTime  @map("entered_at") @db.Timestamptz(6)
+  /// The Owner made it while the pay was hidden, or about what a run of the Owner's took. Nobody else reads or changes it.
+  byOwner     Boolean   @default(false) @map("by_owner")
 
   company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)

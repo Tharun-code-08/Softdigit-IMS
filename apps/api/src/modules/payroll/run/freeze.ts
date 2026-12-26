@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { type EmployeeSecretKind, Prisma } from '@prisma/client';
+import type { RequestUser } from '../../../common/types/request-user';
 import { companyToday } from '../../../common/utils/tenant-today';
 import { loadLinesOf } from '../../employees/account-store';
 import { leaveStartOf, loadLeavePeople, readTypes } from '../../hr-leave/leave.loader';
@@ -9,6 +10,7 @@ import { monthInWords, monthText } from '../pay-months';
 import { later } from '../statutory/covers';
 import { loadPayDays } from './pay-day.loader';
 import { type PrintedPerson, printedOf } from './printed';
+import { seesOwnersRuns } from './whose-month';
 
 type Tx = Prisma.TransactionClient;
 
@@ -77,10 +79,14 @@ export async function unfreezeRun(tx: Tx, { id: runId, companyId }: RunOf): Prom
   await tx.hrOwed.deleteMany({ where: { companyId, runId } });
 }
 
-/** Refuses to send a run back while a finished one has taken what was left over here, or PF that is missing for this month. */
-export async function assertNothingStandsOnIt(tx: Tx, run: RunOf): Promise<void> {
+/**
+ * Refuses to send a run back while a finished one has taken what was left over here, or PF that is missing for this month. A run of the
+ * Owner's is named to nobody else, who hears of one of HR's as if it were the only one.
+ */
+export async function assertNothingStandsOnIt(tx: Tx, user: RequestUser, run: RunOf): Promise<void> {
   const { start } = monthOfRun(run);
-  const other = await tx.payrollRun.findFirst({
+  const seesAll = seesOwnersRuns(user);
+  const others = await tx.payrollRun.findMany({
     where: {
       companyId: run.companyId, id: { not: run.id }, ...FINISHED,
       payslips: { some: { OR: [
@@ -88,13 +94,16 @@ export async function assertNothingStandsOnIt(tx: Tx, run: RunOf): Promise<void>
         { employee: { payslips: { some: { runId: run.id } } }, lines: { some: { kind: 'PF_MISSED', detail: { path: ['month'], equals: monthText(start) } } } },
       ] } },
     },
-    orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }],
-    select: { id: true, periodYear: true, periodMonth: true },
+    orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }, { ownerOnly: 'asc' }],
+    select: { id: true, periodYear: true, periodMonth: true, ownerOnly: true },
   });
-  if (!other) return;
+  if (!others.length) return;
+  const other = others.find(({ ownerOnly }) => seesAll || !ownerOnly);
+  if (!other) throw new ConflictException({ message: 'Only the Owner can send this run back now.', code: 'OWNER_DECIDES' });
+  const { id, ownerOnly } = other;
   const month = monthOfRun(other).start;
   throw new ConflictException({
-    message: `The run for ${monthInWords(month)} already stands on this one: it takes what was left over here, or PF that was missed. Send that run back first.`,
-    code: 'LATER_RUN_USES_IT', details: { run: { id: other.id, month: monthText(month) } },
+    message: `${ownerOnly ? 'Your own run' : 'The run'} for ${monthInWords(month)} already stands on this one: it takes what was left over here, or PF that was missed. Send that run back first.`,
+    code: 'LATER_RUN_USES_IT', details: { run: { id, month: monthText(month), ownerOnly } },
   });
 }

@@ -34,6 +34,15 @@ describe('what is another one than in the month before', () => {
     expect(inDecember([damage(300)], [damage(200), damage(100), deduction('PF_MISSED', 0)])).toEqual([]);
   });
 
+  it('keeps two half-years of professional tax apart, and knows one of them under each name', () => {
+    const tax = (halfYear: string, amount: number, name: string) =>
+      deduction('PROFESSIONAL_TAX', amount, { name, detail: { of: 'PROFESSIONAL_TAX', halfYear, place: { id: 'p', name: 'Madurai' }, income: null, amount, taken: '0.00', chosen: true, law: {} } });
+    expect(inDecember([], [tax('2026-04-01', 1_250, 'Professional tax for April to September 2026'), tax('2026-10-01', 690, 'Professional tax')])).toEqual([
+      'Professional tax for April to September 2026 ₹1,250, not in December 2026', 'Professional tax ₹690, not in December 2026',
+    ]);
+    expect(inDecember([tax('2026-10-01', 1_250, 'Professional tax')], [tax('2026-10-01', 560, 'Professional tax for October 2026 to March 2027')])).toEqual(['Professional tax for October 2026 to March 2027 ₹690 less']);
+  });
+
   it('two of the same size are in the order of their names', () => {
     const now = [deduction('UNION', 100, { name: 'Union fee' }), deduction('DAMAGE', 100, { name: 'Damage' })];
     expect(inDecember([], now)).toEqual(['Damage ₹100, not in December 2026', 'Union fee ₹100, not in December 2026']);

@@ -43,7 +43,8 @@ export function MonthRun({ run }: { run: FullRun }) {
   const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
   const month = monthOf(run);
   const label = formatMonth(month);
-  const inputs = usePayInputs(month);
+  const title = run.ownerOnly ? `Your own run, ${label}` : label;
+  const inputs = usePayInputs(month, run.ownerOnly);
   const generate = useGeneratePayroll();
   const [params, setParams] = useSearchParams();
   const inAddress = params.get('part');
@@ -95,8 +96,9 @@ export function MonthRun({ run }: { run: FullRun }) {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Payroll', to: '/hr/payroll' }, { label }]}
-        title={label}
+        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Payroll', to: '/hr/payroll' }, { label: title }]}
+        title={title}
+        browserTitle={label}
         badge={<Badge status={RUN_STATUS[run.status]} />}
         subtitle={run.payDue ? `Salaries are due on ${formatLongDay(run.payDue).replace(',', '')}` : undefined}
         actions={(
@@ -107,6 +109,7 @@ export function MonthRun({ run }: { run: FullRun }) {
           </>
         )}
       />
+      {run.ownerOnly && <Banner tone="neutral" icon="lock" title="Only you see this run. For everybody else it does not exist." />}
       {notice && <Banner tone="danger" title={notice} />}
       {isOff && <Banner tone="warning" title="The new payroll is switched off for your company at the moment, so this run waits." />}
       <Banner tone="info" title="Payments are not ready on the website yet. Pay nobody by this run." />
@@ -133,7 +136,7 @@ export function MonthRun({ run }: { run: FullRun }) {
             <Tile title="Deductions" value={rupees(run.deductionsTotal)} caption="taken off" icon="minus" />
             <Tile title="Net" value={rupees(run.netTotal)} caption="after deductions" icon="check-circle" tone="violet" />
           </div>
-          {run.netTotal === null && <Note icon="lock">{noTotalText(run.ownerOnlyCount)}</Note>}
+          {run.netTotal === null && <Note icon="lock">{noTotalText(run.hiddenSinceCount)}</Note>}
         </>
       )}
       {!isOff && <Segmented label="Part of the run" value={part} onChange={setPart} options={parts} />}
@@ -218,7 +221,11 @@ function Inputs({ run, inputs: { month, people }, read }: InputsProps) {
   const inOrder = found.some(({ employee }) => employee.id === openId) ? found : people;
   return (
     <>
-      {people.length === 0 ? <EmptyState icon="people" title={`Nobody works here in ${formatMonth(month)}`} body="Everybody who works here in the month is listed here." /> : (
+      {people.length === 0 ? (
+        run.ownerOnly
+          ? <EmptyState icon="people" title={`Nobody is in your own run of ${formatMonth(month)}`} body="The people whose pay you hid are listed here." />
+          : <EmptyState icon="people" title={`Nobody works here in ${formatMonth(month)}`} body="Everybody who works here in the month is listed here." />
+      ) : (
         <>
           <TextField type="search" label="Search people" hideLabel leading="search" placeholder="Search people" value={typed} onChange={setTyped} className="w-full sm:w-[280px]" />
           {found.length === 0
@@ -284,7 +291,7 @@ function Payslips({ run, label, isOff }: { run: FullRun; label: string; isOff: b
   const canDecideForAll = useIsOwnerOrHr() && notCalculated.filter(({ reason }) => reason === 'NOT_DECIDED' || reason === 'PT_NOT_DECIDED').length > 1;
   return (
     <>
-      <OwnerOnlyNote count={ownerOnlyCount} payslips={payslips} />
+      {!run.ownerOnly && <OwnerOnlyNote count={ownerOnlyCount} payslips={payslips} run={run} />}
       {/* While the new payroll is off the pages behind the names are closed. */}
       {notCalculated.length > 0 && !isOff && (
         <NamedList title={`Not calculated: ${peopleText(notCalculated.length)}`} text="They get no payslip in this run. A name leads to where it is put right." action={canDecideForAll && <ButtonLink look="secondary" size="small" to="/hr/payroll/covers?show=open">Decide for everybody</ButtonLink>}>

@@ -29,9 +29,9 @@ export const monthInWords = (month: Date): string => month.toLocaleDateString('e
 
 /** `open`: the first day that can still change. `payFrom`: the first day on which unpaid leave can still become paid by itself. */
 export type OpenDays = { open: Date; payFrom: Date };
-/** Of the lock `l`: the pay of its month went out. While it has not, a closed month can be opened again. */
+/** Of the lock `l`: the pay of its month went out, by the run that everybody knows of. While it has not, a closed month can be opened again. */
 const IS_PAID = Prisma.sql`EXISTS (
-  SELECT 1 FROM payroll_runs r WHERE r.company_id = l.company_id AND r.period_year = EXTRACT(YEAR FROM l.month) AND r.period_month = EXTRACT(MONTH FROM l.month) AND r.status = 'PAID'
+  SELECT 1 FROM payroll_runs r WHERE r.company_id = l.company_id AND r.period_year = EXTRACT(YEAR FROM l.month) AND r.period_month = EXTRACT(MONTH FROM l.month) AND r.status = 'PAID' AND NOT r.owner_only
 )`;
 type Closing = { closeFrom: string | null; locked: string[] | null };
 
@@ -60,9 +60,9 @@ export function isMonthDone({ closeFrom, locked }: Closing, month: Date, today: 
   return closeFrom ? day < closeFrom || (locked ?? []).includes(day) : nextMonth(month) <= firstOpenDay(today);
 }
 /** For several months at once. */
-export async function monthsDone(db: Raw, companyId: string, today: Date): Promise<(month: Date) => boolean> {
+export async function monthsDone(db: Raw, companyId: string, today: Date): Promise<{ isDone: (month: Date) => boolean; /** Whether the company closes its months. */ closes: boolean }> {
   const closing = await loadClosing(db, companyId);
-  return (month) => isMonthDone(closing, month, today);
+  return { isDone: (month) => isMonthDone(closing, month, today), closes: closing.closeFrom !== null };
 }
 
 /** Without `to` there is no end. */
@@ -96,6 +96,10 @@ export const closedSentence = ({ month, isPaid }: Pick<ClosedMonth, 'month' | 'i
 };
 export const monthIsClosed = (closed: ClosedMonth) =>
   new ConflictException({ code: closed.isPaid ? 'MONTH_PAID' : 'MONTH_LOCKED', message: closedSentence(closed), details: { month: closed.month.slice(0, 7), by: closed.by, at: closed.at.toISOString() } });
+
+/** Whether one of these days, written as 2027-01-15, is closed for the person. */
+export const isClosedFor = async (db: Raw, companyId: string, employeeId: string, dates: readonly string[]): Promise<boolean> =>
+  (await closedMonth(db, companyId, [employeeId], [...new Set(dates)].map((date) => ({ from: parseDay(date), to: parseDay(date) })))) !== null;
 
 /** The days of one person that are closed, each with the sentence that says so. */
 export async function closedDays(db: Raw, companyId: string, employeeId: string, dates: readonly string[]): Promise<ReadonlyMap<string, string>> {

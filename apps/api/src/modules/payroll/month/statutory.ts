@@ -74,7 +74,8 @@ export function taxLines(takes: readonly TaxTake[], fund: FundShares | null, law
     return {
       ...line, kind: 'PROFESSIONAL_TAX', amount: take.amount, name: isOfThisHalf(take, month) ? 'Professional tax' : `Professional tax for ${halfYearInWords(halfYear)}`,
       detail: {
-        of: 'PROFESSIONAL_TAX', halfYear: formatDay(halfYear), place: { id, name }, income, amount: amount!, taken: money(taken ?? ZERO), chosen,
+        of: 'PROFESSIONAL_TAX', halfYear: formatDay(halfYear), place: { id, name },
+        ...(take.untold ? { income: null, amount: null, taken: null, chosen: false } : { income, amount, taken: taken && money(taken), chosen }),
         law: { ...lawSince(law, [`PT_${kind}`], TAMIL_NADU, halfYear), ...lawSince(law, ['PT_LIMIT'], TAMIL_NADU, taxYearStart(halfYear)) },
       },
     };

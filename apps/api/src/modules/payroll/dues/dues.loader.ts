@@ -4,6 +4,7 @@ import type { LineDetail } from '../month/month-lines';
 import { type Employment, payMonth } from '../month-pay';
 import { monthsLater, monthText } from '../pay-months';
 import { type EsiPart, missedPfPart, type PfPart, pfPart } from './due-amounts';
+import { ownersMonths } from './owners-months';
 
 type Tx = Prisma.TransactionClient;
 
@@ -11,7 +12,7 @@ type Tx = Prisma.TransactionClient;
 const MONTHS = 24;
 
 /** What the payslips of approved runs hold for a month. `owners`: people whose pay of it only the Owner sees. */
-export type MonthOfDues = { pf: PfPart[]; esi: EsiPart[]; owners: ReadonlySet<string>; /** A run that others see too pays this month. */ isShown: boolean; /** Its run was sent back: what was paid or filed is still there, and nothing is owed until it is approved again. */ waits: boolean };
+export type MonthOfDues = { pf: PfPart[]; esi: EsiPart[]; owners: ReadonlySet<string>; /** A run of the Owner's pays something of it, whatever became of the run. */ hasOwnersRun: boolean; /** A run that others see too pays this month. */ isShown: boolean; /** Its run was sent back: what was paid or filed is still there, and nothing is owed until it is approved again. */ waits: boolean };
 export type LoadedDues = {
   law: LawRow[]; pfSince: Date | null; esiSince: Date | null;
   /** When the pay of somebody of the company was hidden last, of those who are hidden now. A payment from before can hold it. */
@@ -28,7 +29,7 @@ export const APPROVED = { method: 'FULL', status: { in: ['APPROVED', 'PAID'] } }
 export async function loadDues(db: Tx, companyId: string, today: Date): Promise<LoadedDues> {
   const from = monthsLater(today, -MONTHS);
   const kept = { where: { companyId, period: { gte: from } }, select: { period: true, ownerOnly: true } };
-  const [law, payroll, hidden, runs, payslips, payments, files] = await Promise.all([
+  const [law, payroll, hidden, runs, payslips, payments, files, ofOwner] = await Promise.all([
     loadLawValues(db),
     db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true } }),
     db.employee.findMany({ where: { companyId, payHiddenAt: { not: null } }, orderBy: { payHiddenAt: 'desc' }, select: { payHiddenAt: true, joiningDate: true, exitDate: true } }),
@@ -42,11 +43,12 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     }),
     db.hrDuePayment.findMany(kept),
     db.hrDueFile.findMany(kept),
+    ownersMonths(db, companyId),
   ]);
-  const months = new Map<string, { pf: PfPart[]; esi: EsiPart[]; owners: Set<string>; isShown: boolean; waits: boolean }>();
+  const months = new Map<string, { pf: PfPart[]; esi: EsiPart[]; owners: Set<string>; hasOwnersRun: boolean; isShown: boolean; waits: boolean }>();
   const monthOf = (start: Date) => {
     const key = monthText(start);
-    const month = months.get(key) ?? { pf: [], esi: [], owners: new Set<string>(), isShown: false, waits: false };
+    const month = months.get(key) ?? { pf: [], esi: [], owners: new Set<string>(), hasOwnersRun: ofOwner.has(key), isShown: false, waits: false };
     months.set(key, month);
     return month;
   };

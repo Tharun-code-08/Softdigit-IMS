@@ -11,17 +11,19 @@ import { changedFields } from '../../employees/hr-history';
 import { refused } from '../../hr-setup/refusals';
 import { waitsForOwner } from '../changes/pay-changes';
 import { changesOf } from '../changes/pay-changes.view';
+import { payMonth } from '../month-pay';
 import { amountsOn, pricedLines } from '../pay-amounts';
 import { formatDay, parseDay } from '../pay-lines';
 import { monthsLater, monthStart, monthText } from '../pay-months';
 import { PayrollService } from '../payroll.service';
+import { seesOwnersRuns } from '../run/whose-month';
 import { changePerson, decideEsi, decidePf, decideTax, logDecided, mayDecide, personMonth, type PersonWork } from './change-person';
-import { loadCoverFacts, monthAsked, taxCompanyOf, taxPersonOf } from './cover-facts';
+import { loadCoverFacts, monthAsked, openFor, taxCompanyOf, taxPersonOf } from './cover-facts';
 import { coverSpan, later, openCovers } from './covers';
 import type { EmployeePayDto, EmployeeTaxDto, SetEsiDto, SetFactsDto, SetPfDto, SetTaxDto } from './employee-pay.dto';
 import { decisions, fullMonth, money, shownOpen } from './pay-view';
 import { loadTaxFacts } from './tax-facts';
-import { decidableHalfYears, shownHalfYear } from './tax-view';
+import { decidableHalfYears, type RunOfMonth, shownHalfYear } from './tax-view';
 
 const NO_FACTS = { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, ptFreeReason: null };
 const factsOf = (row: HrPersonStatutory | null) => (row ? {
@@ -45,7 +47,7 @@ export class EmployeePayService {
     const lines = await this.payroll.getEmployeeStructure(user, employeeId);
     const today = await companyToday(this.prisma, companyId);
     const { company, people: [person] } = await loadCoverFacts(this.prisma, companyId, [employeeId]);
-    const span = coverSpan(monthAsked(company, month, today), today);
+    const span = coverSpan(monthAsked(openFor(user, company, person), month, today), today);
     const now = later(span.from, monthsLater(today, 0));
     const seesAll = isOwnerOrHr(user);
     const open = seesAll ? openCovers(person, company, span.from, span.to) : { pf: null, esi: null };
@@ -59,8 +61,12 @@ export class EmployeePayService {
     const entered = ({ reason, enteredById, enteredAt }: { reason: string | null; enteredById: string; enteredAt: Date }) =>
       ({ reason: seesAll ? reason : null, by: nameOf(enteredById), at: enteredAt.toISOString() });
 
+    const isOwner = seesOwnersRuns(user);
+    const ownRuns = taxed && isOwner ? await this.ownRuns(companyId) : null;
+    // That of HR has the month in its address, and one of the Owner's its id.
+    const runOf: RunOfMonth = (one) => (person.isOwnersMonth(one) ? (ownRuns?.get(one.getTime()) ?? null) : monthText(one));
     /** Who is free says a lot about somebody, and so does an amount of 0, so others hear nothing at all. */
-    const tax: EmployeeTaxDto | null = taxed && { free: taxed.person.isFree, halfYears: decidableHalfYears(taxed.person, taxed.company, span, today).map((one) => shownHalfYear(taxed.person, taxed.company, one, today, nameOf)) };
+    const tax: EmployeeTaxDto | null = taxed && { free: taxed.person.isFree, halfYears: decidableHalfYears(taxed.person, taxed.company, span, today, isOwner).map((one) => shownHalfYear(taxed.person, taxed.company, one, today, { isOwner, nameOf, runOf })) };
     const priced = pricedLines(person.entries);
     return {
       version: seesAll ? (person.statutory?.version ?? 0) : 0,
@@ -93,6 +99,12 @@ export class EmployeePayService {
       // Who only reads pay is told what counts, and no amount that was only asked for or refused.
       changes: holdsPermission(user.permissions ?? [], 'payroll:manage') ? await changesOf(this.prisma, companyId, employeeId, ['PAY_SET', 'PAY_END']) : [],
     };
+  }
+
+  /** The Owner's own runs by their month, drafts too. */
+  private async ownRuns(companyId: string): Promise<ReadonlyMap<number, string>> {
+    const runs = await this.prisma.payrollRun.findMany({ where: { companyId, type: 'MONTHLY', ownerOnly: true }, select: { id: true, periodYear: true, periodMonth: true } });
+    return new Map(runs.map(({ id, periodYear, periodMonth }) => [payMonth(periodYear, periodMonth).start.getTime(), id]));
   }
 
   setPf(user: RequestUser, employeeId: string, { version, ...sent }: SetPfDto): Promise<EmployeePayDto> {

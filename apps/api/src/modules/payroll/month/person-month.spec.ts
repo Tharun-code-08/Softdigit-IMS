@@ -10,6 +10,7 @@ import {
   amountOf, CHENNAI, COMPANY, december, esiFrom, IN_BOTH, january, jobFrom, MADURAI, missedOf, november, numberOf, PARTS, personWith, pfFrom, REGISTERED, shopIn, shopsIn,
 } from './month.testing';
 import { type MonthLine, NO_MARKS } from './month-lines';
+import { shownNotes } from './month-notes';
 import { type MonthPerson, missingPf, type PersonMonth, personMonth, periodsWithoutExtras, worksOf } from './person-month';
 import { NO_TAXES } from './statutory';
 import { numbersFor } from './typed-inputs';
@@ -396,6 +397,12 @@ describe('amounts that do not fit into a payslip', () => {
   });
 });
 
+it('the pages of a run of the Owner open by its id, and those of the run of HR by the month', () => {
+  const person = personWith([entry('basic', 100, '2026-01-01', HOURLY)]);
+  expect(personMonth(person, COMPANY, november)).toMatchObject({ problem: { code: 'HOURS_MISSING', link: INPUTS } });
+  expect(personMonth(person, COMPANY, { ...november, ownRunId: 'own-1' })).toMatchObject({ problem: { code: 'HOURS_MISSING', link: '/hr/payroll/runs/own-1?part=Inputs&open=asha' } });
+});
+
 describe('what HR should look at', () => {
   const notesOf = (...of: Parameters<typeof payslip>) => payslip(...of).notes;
   const texts = (...of: Parameters<typeof payslip>) => notesOf(...of).map(({ text }) => text);
@@ -496,6 +503,27 @@ describe('professional tax and the welfare fund', () => {
     expect(august.statutory.taxes).toEqual({ ...NO_TAXES, professionalTax: D(1_250), professionalTaxBefore: D(1_250) });
   });
 
+  it("a rest of what a run of the Owner's took says only its own amount", () => {
+    const owners = { month: monthStart('2027-01'), ptIncome: D(18_000), taxablePay: D(18_000), tax: D(690), taxBefore: D(0), ofOwner: true };
+    const chosen = { halfYear: monthStart('2026-10'), amount: 1_250, proposed: null, notBefore: null, byOwner: true };
+    const february = payMonth(2027, 2);
+    const without = payslip(taxed([basic()], [], { finishedTax: [owners] }), february, JANUARY);
+    expect([deductionsOf(without), without.notes]).toEqual([['PF 2160.00', 'ESI 135.00'], []]);
+    const month = payslip(taxed([basic()], [], { finishedTax: [owners], choices: [chosen] }), february, JANUARY);
+    expect([deductionsOf(month), month.notes]).toEqual([['PF 2160.00', 'ESI 135.00', 'Professional tax 560.00'], []]);
+    expect(month.lines.find(({ kind }) => kind === 'PROFESSIONAL_TAX')!.detail).toEqual({
+      of: 'PROFESSIONAL_TAX', halfYear: '2026-10-01', place: { id: 'Madurai', name: 'Madurai' }, income: null, amount: null, taken: null, chosen: false, law: { PT_TOWN: '2018-04-01', PT_LIMIT: '1900-01-01' },
+    });
+    // While the own run is a draft only the Owner reads of it.
+    const back = payslip(taxed([basic()], [], { finishedTax: [{ ...owners, isDraft: true }] }), february, JANUARY);
+    const text = 'Your own run that takes the professional tax for October 2026 to March 2027 is a draft. This run takes none of it by itself. Finish yours, or calculate it again.';
+    expect(back.notes).toEqual([{ code: 'PT_WITH_OWNER', text, link: SALARY, onlyHr: true, onlyOwner: true }]);
+    expect([shownNotes(back.notes, true, true), shownNotes(back.notes, true, false), shownNotes(back.notes, false, false)]).toEqual([[{ code: 'PT_WITH_OWNER', text, link: SALARY }], [], []]);
+    // Too little pay: HR is not told to move a tax that only the Owner moves.
+    const small = payslip(taxed([entry('basic', 15_500, start)], [numberOf('UNPAID_DAYS', 27)], { finishedTax: [owners], choices: [{ ...chosen, amount: 1_250 }], pfCovers: [pfFrom('2026-10', 'OUT')], esiCovers: [esiFrom('2026-10', 'OUT')] }), february, JANUARY);
+    expect(small.notes.find(({ code }) => code === 'NEGATIVE_NET')).toEqual({ code: 'NEGATIVE_NET', text: '₹6.43 more is taken than there is pay. Change what is typed for this month.', link: '/hr/payroll/runs/2027-02?part=Inputs&open=asha', onlyHr: false });
+  });
+
   it('December pays the welfare fund, with the part of the company', () => {
     const month = payslip(taxed([basic()], [], { totals: totals('2026-12') }), december, from('2026-12', { mostPeople: 5 }));
     expect([deductionsOf(month), netOf(month)]).toEqual([['PF 2160.00', 'ESI 135.00', 'Welfare fund 20.00'], '15685.00']);
@@ -548,11 +576,20 @@ describe('professional tax and the welfare fund', () => {
     it('is professional tax that is not taken', () => {
       const notBefore = monthStart('2027-03');
       expect(notes(taxed([basic()], [], { exitDate: parseDay('2027-01-31'), choices: [{ halfYear: monthStart('2026-10'), amount: null, proposed: null, notBefore }] }))).toEqual([
-        { code: 'PT_MOVED', text: '₹1,250 of professional tax was moved to March 2027, and this is the last pay. Take the choice back to take it now.', link: SALARY, onlyHr: true },
+        { code: 'PT_MOVED', text: '₹1,250 of professional tax for October 2026 to March 2027 was moved to March 2027, and this is the last pay. Take the choice back to take it now.', link: SALARY, onlyHr: true },
       ]);
       expect(notes(taxed([basic()], [], { totals: totals('2027-01', { ptFirstHalf: D(1_310) }) }))).toEqual([
-        { code: 'PT_OVER_LIMIT', text: '₹60 of professional tax is above the most for one tax year (₹2,500) and is not taken.', link: SALARY, onlyHr: false },
+        { code: 'PT_OVER_LIMIT', text: '₹60 of professional tax for October 2026 to March 2027 is above the most for one tax year (₹2,500) and is not taken.', link: SALARY, onlyHr: false },
       ]);
+    });
+
+    it('is a point for each half-year whose tax was moved past the last pay', () => {
+      const notBefore = monthStart('2027-09');
+      const choices = ['2026-10', '2027-04'].map((halfYear) => ({ halfYear: monthStart(halfYear), amount: null, proposed: null, notBefore }));
+      const finishedTax = ['2027-01', '2027-02', '2027-03'].map((month) => ({ month: monthStart(month), ptIncome: D(18_000), taxablePay: D(18_000), tax: D(0), taxBefore: D(0) }));
+      const { notes: found } = payslip(taxed([basic()], [], { exitDate: parseDay('2027-06-30'), choices, finishedTax }), payMonth(2027, 6), JANUARY);
+      expect(found.map(({ code, text }) => [code, text])).toEqual(['October 2026 to March 2027', 'April to September 2027'].map((halfYear) => (
+        ['PT_MOVED', `₹1,250 of professional tax for ${halfYear} was moved to September 2027, and this is the last pay. Take the choice back to take it now.`])));
     });
   });
 });

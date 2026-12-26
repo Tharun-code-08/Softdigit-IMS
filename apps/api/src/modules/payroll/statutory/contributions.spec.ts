@@ -72,6 +72,17 @@ describe('the admin charge of PF', () => {
     expect(chargeOf(87_840, [6_387, 500])).toBe(0);
   });
 
+  it('is the same for the run of HR whatever the Owner pays, and the own run of the Owner carries the rest', () => {
+    // HR first: 0.5% of 119,227 is 596 and of 1,25,000 is 625. The least charge of 500 covers 50,000 together.
+    expect([chargeOf(94_227), chargeOf(25_000, [94_227, 500])]).toEqual([500, 96]);
+    expect([chargeOf(120_000), chargeOf(5_000, [120_000, 600])]).toEqual([600, 25]);
+    expect([chargeOf(40_000), chargeOf(10_000, [40_000, 500])]).toEqual([500, 0]);
+    // Nobody in the run of HR is in PF.
+    expect([chargeOf(0), chargeOf(25_000, [0, 75])]).toEqual([75, 425]);
+    // The Owner first, with 500. The run of HR does not count that, so the two are 404 above 596, less than the least charge.
+    expect([chargeOf(25_000), chargeOf(94_227)]).toEqual([500, 500]);
+  });
+
   it('is what is due without a member in a run without PF, and never below 0', () => {
     expect([chargeOf(0), chargeOf(0, [6_387, 632])]).toEqual([75, 0]);
   });

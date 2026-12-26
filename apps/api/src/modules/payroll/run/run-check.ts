@@ -11,6 +11,7 @@ import type { SlipLine } from './compare';
 import { type Finding, findingsOf, leftAfterReview, notConfirmed, type Reader } from './findings';
 import { SLIP_LINE } from './held';
 import type { RunCheckDto } from './run-check.dto';
+import { seesOwnersRuns } from './whose-month';
 
 type Tx = Prisma.TransactionClient;
 type Checked = RunOf & { reviewedAt: Date | null };
@@ -24,8 +25,9 @@ type Slips = Awaited<ReturnType<typeof loadSlips>>;
 export const checkRun = async (db: Tx, asker: Asker, run: Checked): Promise<RunCheckDto> => checkOf(db, asker, run, await monthNow(db, asker.user, run), await loadSlips(db, run.id));
 
 async function checkOf(db: Tx, { user, rules, hasAttendance }: Asker, run: Checked, now: MonthNow, slips: Slips): Promise<RunCheckDto> {
-  const reader: Reader = { facts: isOwnerOrHr(user), numbers: holdsPermission(user.permissions ?? [], 'employee:private'), attendance: rules.mayChangePeople };
-  const linesOf = new Map(slips.map(({ employeeId, lines }) => [employeeId, lines as SlipLine[]]));
+  const reader: Reader = { owner: seesOwnersRuns(user), facts: isOwnerOrHr(user), numbers: holdsPermission(user.permissions ?? [], 'employee:private'), attendance: rules.mayChangePeople };
+  // One without lines only keeps a place (KEEPS_PLACE).
+  const linesOf = new Map(slips.filter(({ lines }) => lines.length > 0).map(({ employeeId, lines }) => [employeeId, lines as SlipLine[]]));
   const { people, leftLater, since, ...facts } = await loadCheck(db, user, run, now, linesOf, reader, hasAttendance);
   const found: (Named & { mustFix: Finding[]; lookAt: Finding[] })[] = [
     ...people.map((person) => ({ id: person.id, name: person.name, ...findingsOf(person, now.month, reader) })),
@@ -64,5 +66,6 @@ export async function assertReady(tx: Tx, asker: Asker, run: Checked, { calculat
   if (!confirmed || notConfirmed(lookAt, confirmed).length) {
     throw new ConflictException({ message: 'Look at the list under Check on the website, and confirm every point there.', code: 'FINDINGS_CHANGED', details: { check } });
   }
-  return { now, points: lookAt.length };
+  // The number stands in the history, which others read too.
+  return { now, points: lookAt.filter(({ code }) => code !== 'PT_WITH_OWNER').length };
 }
