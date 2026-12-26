@@ -42,7 +42,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
   const service = () => new PayslipsService(prisma, audit as never, files as never, queue as never, mailer as never);
 
   const printedFor = (name: string): Printed => ({
-    company: 'Example Stores', name, employeeCode: 'X', relative: null, designation: null, department: null, shop: null, joined: null, lastDay: null,
+    company: 'Example Stores', name, employeeCode: 'X', fatherOrHusband: null, designation: null, department: null, shop: null, joined: null, lastDay: null,
     days: { month: 31, employed: 31, unpaid: '0', hours: null }, rates: [], account: null, uanEnding: '0001', esiEnding: null, leave: null,
   });
   const userOf = (companyId: string, role: RoleName, isHr = false) =>

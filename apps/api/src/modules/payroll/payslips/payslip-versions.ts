@@ -3,7 +3,9 @@ import { buildCompanyPartyLines } from '../../../common/pdf/builders/shop-compan
 import { BRANDING_IDENTITY_SELECT, resolveBrandingIdentity } from '../../../common/branding/branding-identity';
 import type { RequestUser } from '../../../common/types/request-user';
 import { companyToday } from '../../../common/utils/tenant-today';
+import { lockPeople } from '../../../common/auth/staff-phones';
 import { recordHrChanges } from '../../employees/hr-history';
+import { inOrder } from '../month/line-order';
 import { payMonth } from '../month-pay';
 import { formatDay } from '../pay-lines';
 import { monthText } from '../pay-months';
@@ -24,21 +26,22 @@ async function companyLinesOf(tx: Tx, companyId: string): Promise<string[]> {
 }
 
 /**
- * Gives out the payslips of these people that are not given out yet, and says how many. The caller holds the row of the run,
- * and the run is approved or paid. The PDFs are made after the transaction, by PayslipFilesService.
+ * Gives out the payslips of these people that are not given out yet, and says how many. The run is approved or paid. The locks have
+ * the order of every step of a run: its row, which the caller holds already, and then the people by id. The PDFs are made after the transaction, by PayslipFilesService.
  */
 export async function releasePayslips(tx: Tx, user: RequestUser, run: Run, employeeIds: readonly string[]): Promise<number> {
   const { id: runId, companyId } = run;
   // A real change of the row, not a mere lock: somebody who sends the run back in this moment would go on with an older picture, in
   // which these payslips are not there, and leave them given out.
   await tx.$executeRaw`UPDATE payroll_runs SET updated_at = updated_at WHERE id = ${runId}::uuid AND company_id = ${companyId}::uuid`;
+  await lockPeople(tx, companyId, [...employeeIds]);
   const ofPeople = { companyId, runId, employeeId: { in: [...employeeIds] } };
   const payslips = await tx.payslip.findMany({
     where: { ...ofPeople, lines: { some: {} } },
     orderBy: { id: 'asc' },
     select: {
       id: true, employeeId: true, forYear: true, forMonth: true, gross: true, deductions: true, net: true, printed: true,
-      lines: { select: { name: true, type: true, kind: true, source: true, amount: true, detail: true }, orderBy: [{ type: 'asc' }, { createdAt: 'asc' }, { kind: 'asc' }, { name: 'asc' }, { id: 'asc' }] },
+      lines: { select: { id: true, componentId: true, name: true, type: true, kind: true, source: true, amount: true, detail: true, input: { select: { reason: true, enteredAt: true } } } },
       statutory: { select: { month: true, pfEmployer: true, pension: true, insurance: true, esiEmployer: true }, orderBy: { month: 'desc' } },
     },
   });
@@ -47,7 +50,8 @@ export async function releasePayslips(tx: Tx, user: RequestUser, run: Run, emplo
   const last = new Map<string, number>();
   for (const version of before) last.set(keyOf(version), Math.max(version.version, last.get(keyOf(version)) ?? 0));
 
-  const open = payslips.map(({ forYear, forMonth, ...payslip }) => ({ ...payslip, month: payMonth(forYear, forMonth).start })).filter((payslip) => !isOut.has(keyOf(payslip)));
+  // The lines as the page of the run shows them.
+  const open = payslips.map(({ forYear, forMonth, lines, ...payslip }) => ({ ...payslip, lines: lines.sort(inOrder), month: payMonth(forYear, forMonth).start })).filter((payslip) => !isOut.has(keyOf(payslip)));
   if (!open.length) return 0;
   if (open.some(({ printed }) => !printed)) throw notFrozen();
   const [companyLines, day, now] = [await companyLinesOf(tx, companyId), formatDay(await companyToday(tx, companyId)), new Date()];

@@ -7,12 +7,14 @@ import { payslipHtml } from './payslip-html';
 const decimal = (amount: number | string) => new Prisma.Decimal(amount);
 const JANUARY = parseDay('2027-01-01');
 const printed: Printed = {
-  company: 'Example Stores', name: 'Asha Example', employeeCode: 'EX-1', relative: { who: 'HUSBAND', name: 'Ravi Example' }, designation: 'Cashier', department: 'Billing', shop: 'North Street',
+  company: 'Example Stores', name: 'Asha Example', employeeCode: 'EX-1', fatherOrHusband: { name: 'Ravi Example', is: 'HUSBAND' }, designation: 'Cashier', department: 'Billing', shop: 'North Street',
   joined: '2025-06-02', lastDay: null, days: { month: 31, employed: 31, unpaid: '1.5', hours: null }, rates: [{ name: 'Basic', amount: '18000.00', per: 'MONTH' }],
-  account: { way: 'BANK', ending: '4321' }, uanEnding: '0001', esiEnding: '0009', leave: [{ name: 'Casual', taken: 1, left: 4.5 }],
+  account: { way: 'BANK', ending: '4321' }, uanEnding: '0001', esiEnding: '0009', leave: [{ name: 'Casual', taken: 1, left: 4.5 }, { name: 'Unpaid', taken: 2, left: null }],
 };
 type Line = FrozenPayslip['lines'][number];
-const line = (name: string, type: Line['type'], kind: Line['kind'], amount: number | string, detail: object | null = null): Line => ({ name, type, kind, source: 'RULE', amount: decimal(amount), detail: detail as Line['detail'] });
+const line = (name: string, type: Line['type'], kind: Line['kind'], amount: number | string, detail: object | null = null): Line => ({ name, type, kind, amount: decimal(amount), detail: detail as Line['detail'] });
+/** What a reader sees of the page, on one line. */
+const pageOf = (more: Partial<FrozenPayslip> = {}) => payslipHtml(toPrint(kept(more), { uan: null, esiNumber: null, logo: null }), { signatures: false }).replace(/<style>.*?<\/style>/s, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const frozen = (more: Partial<FrozenPayslip> = {}): FrozenPayslip => ({
   month: JANUARY, printed, gross: decimal(18_000), deductions: decimal(2_160), net: decimal(15_840),
   lines: [line('Basic', 'EARNING', 'BASIC', 18_000, { of: 'MONTH' }), line('PF', 'DEDUCTION', 'PF', 2_160, { of: 'PF' })],
@@ -27,7 +29,7 @@ describe('what is kept of a payslip that is given out', () => {
       company: { name: 'Example Stores', lines: ['1, Sample Street'], logo: null }, month: '2027-01', type: 'MONTHLY', issue: { version: 2, date: '2027-02-05' },
       employee: { name: 'Asha Example', code: 'EX-1', fatherOrHusband: { name: 'Ravi Example', is: 'HUSBAND' }, joinedOn: '2025-06-02', accountLastFour: '4321' },
       days: { worked: null, paid: 29.5, unpaid: 1.5 }, earnings: [{ name: 'Basic', amount: '18000.00' }], deductions: [{ name: 'Provident fund', amount: '2160.00' }],
-      gross: '18000.00', totalDeductions: '2160.00', net: '15840.00', leave: [{ name: 'Casual', taken: 1, left: 4.5 }],
+      gross: '18000.00', totalDeductions: '2160.00', net: '15840.00', leave: [{ name: 'Casual', taken: 1, left: 4.5 }, { name: 'Unpaid', taken: 2, left: null }],
     });
   });
 
@@ -62,6 +64,25 @@ describe('what is kept of a payslip that is given out', () => {
     ]);
     expect(days).toEqual({ worked: null, paid: null, unpaid: null });
   });
+});
+
+describe('the words on paper', () => {
+  const row = (text: string, ...lines: Line[]) => expect(pageOf({ lines: [...frozen().lines.slice(0, 1), ...lines] })).toContain(text);
+
+  it.each<[string, Line]>([
+    ['Provident fund 2,160.00', line('PF', 'DEDUCTION', 'PF', 2_160, { of: 'PF' })],
+    ['ESI 135.00', line('ESI', 'DEDUCTION', 'ESI', 135, { of: 'ESI' })],
+    ['Income tax 500.00', line('Income tax', 'DEDUCTION', 'INCOME_TAX', 500)],
+    ['Court order 1,000.00', line('Court order', 'DEDUCTION', 'COURT_ORDER', 1_000)],
+    ['Damage 750.00', line('Damage', 'DEDUCTION', 'DAMAGE', 750, { of: 'CUT', asked: '1000.00', left: '250.00', percent: 50 })],
+    ['Damage for December 2026 250.00', line('Damage', 'DEDUCTION', 'DAMAGE', 250, { of: 'OWED', month: '2026-12', open: '250.00', left: '0.00' })],
+    ['Provident fund for November 2026 2,160.00', line('PF of November 2026', 'DEDUCTION', 'PF_MISSED', 2_160, { of: 'PF_MISSED', month: '2026-11', employee: '2160.00', employer: '661.00', pension: '1499.00', insurance: '90.00', paidBy: 'EMPLOYEE' })],
+    ['Work on a holiday 2 days at ₹580.65 a day 1,161.30', line('Work on a holiday', 'EARNING', 'HOLIDAY_WORK', '1161.30', { of: 'HOLIDAY', dayPay: '580.65', days: '2' })],
+    ['Extra time 2 hours at twice ₹86.54 an hour 346.15', line('Extra time', 'EARNING', 'EXTRA_TIME', '346.15', { of: 'EXTRA', pay: '18000.00', rate: '0.00', hours: '208', extraHours: '2' })],
+    ['Arrears 400.00', line('Arrears', 'EARNING', 'ARREARS_BY_HAND', 400)],
+  ])('are "%s"', (text, one) => row(text, one));
+
+  it('leave without a balance has a dash and no number', () => expect(pageOf()).toContain('Casual 1 4.5 Unpaid 2 - '));
 });
 
 describe('the numbers on paper', () => {
