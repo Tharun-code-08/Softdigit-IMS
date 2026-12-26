@@ -268,6 +268,8 @@ export function changeText({ field, from, to }: HrHistoryLine['changes'][number]
   }
   // The month that something was typed for. Elsewhere it is the one from which on something holds.
   if (field === 'month' && action?.startsWith('PAY_INPUT_')) return `Month: ${valueText(field, to ?? from)}`;
+  // Of one month. Elsewhere it is what was taken before the first month of the new payroll.
+  if (field === 'incomeTax' && action?.startsWith('PAY_INPUT_')) return `Income tax: ${to ?? from}`;
   if (action === 'PAY_INPUT_TAKEN_OUT') return `${fieldText(field)}: ${valueText(field, from)}`;
   if (from === null && to === null) return fieldText(field);
   if (from === null) return `${fieldText(field)}: ${valueText(field, to)}`;

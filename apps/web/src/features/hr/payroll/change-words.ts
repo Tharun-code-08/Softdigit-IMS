@@ -12,6 +12,8 @@ export const CHANGE_WORDS = {
   takenBack: 'The change that was waiting is taken back.',
   /** Before a part is typed in another way. */
   partEnds: 'Whatever waits for the Owner with this part ends. Ask for it again afterwards.',
+  /** In place of what only the Owner can change for everybody who has a part. */
+  onlyOwnerForAll: 'Every change of pay waits for the Owner here, and people have this part in their pay. So only the Owner can change its kind, how it is typed, whether unpaid days reduce it, and how it counts for PF and ESI.',
   waits: 'Waits for the Owner:',
   refusedOn: (day: string) => `The Owner said no on ${day}.`,
   about: 'It was about:',
@@ -59,7 +61,7 @@ export function yesText(change: PayChange, today: string): string {
   const before = now && !NOTHING.has(now) ? now : null;
   if (isAccount(change)) {
     const from = isLateAccount(change, today) ? 'today' : formatDate(day);
-    return `From ${from} on the ${kind === 'BANK' ? 'bank account' : 'UPI ID'} of ${personOf(change)} is: ${next}.${before ? ` Before: ${before}.` : ''}`;
+    return `From ${from} ${until ? `to ${formatDate(until)}` : 'on'} the ${kind === 'BANK' ? 'bank account' : 'UPI ID'} of ${personOf(change)} is: ${next}.${before ? ` Before: ${before}.` : ''}`;
   }
   const what = titleOf(change);
   if (kind === 'PAY_END') return isMistake(change) ? `${what}, ${now} from ${formatDate(day)}, is taken out as a mistake, and is never paid.` : `${what}, ${now}, ends on ${formatDate(day)}.`;
@@ -72,6 +74,7 @@ export function otherText({ pay, from, until, effect }: OtherPay): string {
   const span = `${what}${until ? ` to ${formatDate(until)}` : ''}`;
   if (effect === 'TAKEN_OUT') return `${span} is taken out and does not count any more.`;
   if (effect === 'STAYS') return `${span} stays as it is.`;
+  if (effect === 'END_LOST') return `${what} was to end on ${formatDate(until!)}. The new pay goes on after that day.`;
   if (effect === 'COMES_BACK') return `${span} counts again.`;
   return until ? `${what} then ends on ${formatDate(until)}.` : `${what} then goes on without a last day.`;
 }

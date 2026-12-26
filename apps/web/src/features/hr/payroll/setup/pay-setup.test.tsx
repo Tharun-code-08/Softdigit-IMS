@@ -279,6 +279,17 @@ describe('pay parts', () => {
     expect((await openMenu('Union fee', 'Change the kind')).queryByLabelText('Typed as')).not.toBeInTheDocument();
   });
 
+  it('that only the Owner can change for everybody say so, and take nothing', async () => {
+    await openParts(part('travel', 'Travel', { kind: 'TRAVEL', wageGroup: 'ALLOWANCE', onlyOwner: true }), part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL', onlyOwner: true }));
+    const travel = await openMenu('Travel', 'Change the kind');
+    expect(travel.getByText(/So only the Owner can change its kind, how it is typed, whether unpaid days reduce it, and how it counts for PF and ESI\./)).toBeInTheDocument();
+    for (const label of ['Kind', 'Typed as', 'Reduced for unpaid days', 'Counts for PF and ESI']) expect(travel.queryByLabelText(label)).not.toBeInTheDocument();
+    expect(travel.getByRole('button', { name: 'Save' })).toBeDisabled();
+    fireEvent.click(travel.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect((await openMenu('Basic pay', 'Change the kind')).getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
   describe('while changes of pay wait for the Owner', () => {
     const NOTE = 'Whatever waits for the Owner with this part ends. Ask for it again afterwards.';
     const approval = (value: string) => ({ ...daysFrom, key: 'PAYROLL_APPROVAL', now: { ...daysFrom.now, value } });
