@@ -15,7 +15,7 @@ import { ChangeList } from '../payroll/waits-note';
 import { Button, Card, CardTitle, DetailRow, LoadProblem, Note, TextLink } from '../ui/basics';
 import { focusCard } from '../ui/dialogs';
 import { AccountDialog, TakeBackAccountDialog } from './AccountDialogs';
-import { accountText, endsLike, enteredText, isInRecord, isNone, isUnlisted, WORDS } from './account-text';
+import { accountText, endsLike, enteredText, isInRecord, isNone, isUnlisted, waitingOf, WORDS } from './account-text';
 
 /** The bank details of one employee: with the new payroll each account from its day on, otherwise what the record has. */
 export function BankCard({ employee }: { employee: Employee }) {
@@ -101,7 +101,7 @@ function WayPart({ way, employee, accounts: { lines, yes, canChange, waits, chan
     <>
       <div className={`flex flex-wrap items-center justify-between gap-4 ${PART}`}>
         <h3 className="hr-sub-strong">{title}</h3>
-        {canChange && (canOnlyEnd ? ofWay.some((line) => !isNone(line)) && change(`${none} from a day`, onEnter) : change(enter, onEnter))}
+        {canChange && (canOnlyEnd ? (ofWay.some((line) => !isNone(line)) || waitingOf(way, changes).length > 0) && change(`${none} from a day`, onEnter) : change(enter, onEnter))}
       </div>
       {current && !isNone(current)
         ? <dl>{way === 'BANK' ? <BankRows line={current} lines={lines} employee={employee} reload={reload} /> : <DetailRow label="UPI ID">{current.upi}</DetailRow>}</dl>

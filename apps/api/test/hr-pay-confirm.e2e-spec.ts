@@ -698,6 +698,38 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       expect(await list()).toEqual([]);
     });
 
+    it('the account that counts already, entered again, takes back what waits in its place, for a bank account and a UPI ID', async () => {
+      const { owner, hr, employeeId, enter, accounts, list, confirm, as } = await waiting();
+      const upi = async (id: string | null, user = hr) => { const { version } = await accounts(user); return as(() => services.accounts.add(user, employeeId, { way: 'UPI', from: '2026-12-26', upi: id, version })); };
+      await enter(NUMBER, '2026-12-26', owner);
+      await upi('asha@bank', owner);
+      await enter(NEXT);
+      await upi('wrong@bank');
+      const [bank] = await list();
+      const { version } = await accounts();
+      expect(await enter(NUMBER)).toMatchObject({ version, changes: [{ kind: 'UPI' }] });
+      expect(await refusal(confirm(owner, bank.id))).toBe('409 CHANGE_DECIDED');
+      expect(await upi('asha@bank')).toMatchObject({ version, changes: [] });
+      expect(await list()).toEqual([]);
+      expect(await prisma.hrPayChange.findMany({ where: { employeeId }, select: { state: true, ciphertext: true, upiId: true } })).toEqual(Array(2).fill({ state: 'REPLACED', ciphertext: null, upiId: null }));
+    });
+
+    it('of somebody without an account "none" takes back what waits', async () => {
+      const { enter, list } = await waiting();
+      await enter(NUMBER);
+      expect(await list()).toHaveLength(1);
+      expect(await enter(null)).toMatchObject({ changes: [] });
+      expect(await list()).toEqual([]);
+    });
+
+    it('the bank details of the form that are as they were take back nothing', async () => {
+      const { owner, enter, edit, list } = await waiting();
+      await enter(NUMBER, '2026-12-26', owner);
+      await enter(NEXT);
+      expect(await edit({ designation: 'Cashier', bankAccountName: 'Asha Rao', bankIfsc: 'HDFC0000123' })).not.toHaveProperty('bankWaits');
+      expect(await list()).toHaveLength(1);
+    });
+
     it('of a hidden person HR sees nothing that waits', async () => {
       const { hr, employeeId, setPay, list, accounts, as } = await waiting();
       await setPay(20_000);

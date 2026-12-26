@@ -79,7 +79,11 @@ export class BankAccountsService {
       const day = parseDay(from);
       const facts = factsOf(who, dto);
       const changes = accountChanges(accountOn(lines, way, day), facts, opener(who));
-      if (!changes.length) return null;
+      if (!changes.length) {
+        // Who enters what counts already does not want what waits in its place.
+        await endWaiting(tx, { employeeId, way }, user);
+        return null;
+      }
       if (needsYes) await this.bankYes.assertGiven(tx, who.companyId, employeeId);
       if (waits === 'OWNER_ONLY') throw onlyOwnerNow();
       const said = [...changes, { field: 'from', from: null, to: from }];

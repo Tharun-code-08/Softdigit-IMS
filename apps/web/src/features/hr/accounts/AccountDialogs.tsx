@@ -7,7 +7,7 @@ import { SetupWindow, useSetupForm } from '../payroll/setup/setup-window';
 import { CHANGE_WORDS } from '../payroll/change-words';
 import { WaitsNote } from '../payroll/waits-note';
 import { Checkbox, TextField } from '../ui/fields';
-import { accountText, isNone, WORDS } from './account-text';
+import { accountText, isNone, waitingOf, WORDS } from './account-text';
 
 type WindowProps = { employeeId: string; name: string; accounts: BankAccounts; onClose: () => void };
 
@@ -24,7 +24,7 @@ const EMPTY = {
 export function AccountDialog({ employeeId, name, accounts: openedWith, way, onClose }: WindowProps & { way: AccountWay }) {
   const form = useSetupForm(useEnterAccount(employeeId), onClose);
   // As it was when the window opened: a refusal loads the accounts again behind it.
-  const [{ version, yes, lines, waits }] = useState(openedWith);
+  const [{ version, yes, lines, waits, changes }] = useState(openedWith);
   const canOnlyEnd = yes === 'MISSING';
   const [from, setFrom] = useState(companyToday);
   const [ends, setEnds] = useState(canOnlyEnd);
@@ -32,10 +32,17 @@ export function AccountDialog({ employeeId, name, accounts: openedWith, way, onC
   const dayBox = useRef<HTMLDivElement>(null);
   const { title, enter, one, none, saved } = WORDS[way];
   const ofWay = lines.filter((line) => line.way === way && line.state !== 'PAST');
-  const hasOne = ofWay.some((line) => !isNone(line));
+  const waiting = waitingOf(way, changes);
+  // "None" also takes back what waits.
+  const hasOne = waiting.length > 0 || ofWay.some((line) => !isNone(line));
 
-  /** The change that waits is in the answer, unless the same counts already. */
-  const isSent = ({ waits: waited, changes = [] }: BankAccounts) => !!waited && changes.some(({ kind, day, refused }) => kind === way && day === from && !refused);
+  function doneText({ version: newVersion, changes: now = [] }: BankAccounts): string {
+    // Saving what counts already ends what waits, so what is there now was sent.
+    if (waitingOf(way, now).length > 0) return CHANGE_WORDS.sent;
+    if (newVersion !== version) return `${ends ? none : saved} from ${formatDate(from)}`;
+    // One that was refused meanwhile is still in the answer.
+    return waiting.some(({ id }) => now.every((change) => change.id !== id)) ? CHANGE_WORDS.takenBack : `Nothing was changed. The same is saved for ${formatDate(from)} already.`;
+  }
 
   function submit() {
     const fields = ends ? [] : FIELDS[way];
@@ -43,7 +50,7 @@ export function AccountDialog({ employeeId, name, accounts: openedWith, way, onC
     return form.submit(
       { way, from, version, ...Object.fromEntries(FIELDS[way].map((field) => [field, ends ? null : typed[field].trim()])) },
       {
-        done: (answer) => (isSent(answer) ? CHANGE_WORDS.sent : answer.version === version ? `Nothing was changed. The same is saved for ${formatDate(from)} already.` : `${ends ? none : saved} from ${formatDate(from)}`),
+        done: doneText,
         fields: ['from', ...fields],
         wrong: { ...(!from && { from: 'Choose a day.' }), ...Object.fromEntries(empty), ...unfinishedInputs(dayBox.current) },
       },

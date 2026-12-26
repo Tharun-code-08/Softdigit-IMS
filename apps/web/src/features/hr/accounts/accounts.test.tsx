@@ -408,6 +408,38 @@ describe('entering an account', () => {
     }
   });
 
+  it.each([['BANK', 'Enter an account'], ['UPI', 'Enter a UPI ID']] as const)('the same as before takes back what waits, and says so: %s', async (kind, button) => {
+    const other = change({ id: 'other', kind: kind === 'BANK' ? 'UPI' : 'BANK' });
+    accounts = { ...accounts, waits: true, changes: [change({ kind, day: '2026-12-25' }), other] };
+    api.post.mockImplementation(async () => { accounts = { ...accounts, changes: [other] }; return ok(accounts); });
+    const dialog = await enter(button);
+    if (kind === 'BANK') fill(dialog);
+    else type(dialog, 'UPI ID', 'asha@bank');
+    press(dialog, 'Save');
+    await isClosed();
+    expect(toast.success).toHaveBeenCalledWith('The change that was waiting is taken back.', expect.anything());
+  });
+
+  it('nothing was taken back when the Owner refused it meanwhile', async () => {
+    accounts = { ...accounts, waits: true, changes: [change()] };
+    api.post.mockImplementation(async () => ok({ ...accounts, changes: [change({ refused: { by: 'Suganya', at: '2026-12-25T06:00:00.000Z', reason: 'No' } })] }));
+    const dialog = await enter();
+    fill(dialog);
+    press(dialog, 'Save');
+    await isClosed();
+    expect(toast.success).toHaveBeenCalledWith('Nothing was changed. The same is saved for 25 Dec 2026 already.', expect.anything());
+  });
+
+  it('somebody without an account can take back the one that waits, also without the yes of the person', async () => {
+    accounts = { ...accounts, waits: true, lines: [], changes: [change()] };
+    const dialog = await enter();
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'No account from this day' }));
+    expect(await sentBy(dialog)).toEqual([['account', 'from', 'holder', 'ifsc', 'version', 'way'], { way: 'BANK', from: '2026-12-25', version: 7, ...none }]);
+    cleanup();
+    accounts = { ...accounts, yes: 'MISSING', lines: [], changes: [change()] };
+    expect(buttons(await openCard())).toEqual(['No account from a day']);
+  });
+
   it('shows a refusal at its field, and keeps what was typed', async () => {
     api.post.mockRejectedValueOnce(refusal(400, 'BAD_REQUEST', 'Choose a day from 25 December 2026 to 25 December 2027.', { field: 'from' }));
     const dialog = await enter();
