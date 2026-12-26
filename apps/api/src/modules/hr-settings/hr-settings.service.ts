@@ -1,5 +1,6 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma, type HrCompanyRule } from '@prisma/client';
+import { assertHrCode } from '../../common/auth/hr-door.service';
 import { HrOffice, hrRefusal } from '../../common/auth/hr-office.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { TenantContext } from '../../common/tenant/tenant-context';
@@ -98,12 +99,13 @@ export class HrSettingsService {
     const key = RULE_KEYS.find((one) => one === sentKey);
     if (!key) throw unknownSetting();
     const companyId = requireCompanyId(user);
-    const { part, whoMayChange } = COMPANY_RULES[key];
+    const { part, whoMayChange, needsCode } = COMPANY_RULES[key];
     const rules = await this.hrOffice.rulesFor(user);
     if (part === 'PEOPLE') rules.assertMayChangePeople();
     if (!(await this.has(companyId, key))) throw unknownSetting();
     if (!holds(user, key, 'change')) throw missingRight();
     if (whoMayChange === 'OWNER' && !rules.isOwner) throw hrRefusal('OWNER_ONLY', 'Only the Owner can change this setting.');
+    if (needsCode) assertHrCode(user);
     return { companyId, key };
   }
 

@@ -17,7 +17,7 @@ import type { PermissionWords } from './permission-refusals';
 type Tx = Prisma.TransactionClient;
 export const OVER_CHOICES = ['UNPAID', 'HALF_DAY_LEAVE'] as const;
 export type OverChoice = (typeof OVER_CHOICES)[number];
-export type HalfDay = { typeId: string; shortName: string; left: number | null; part: 'FIRST' | 'SECOND'; unpaidDays: number };
+export type HalfDay = { typeId: string; shortName: string; left: number | null; part: 'FIRST' | 'SECOND'; unpaidDays: number; /** Who would have it: leave can go another way than permission. Null: nobody has to. */ decides: DeciderView | null };
 /** What a permission takes, as people see it. */
 export type PermissionCount = PermissionLimits & {
   /** Without the rest. */
@@ -38,13 +38,16 @@ export type Planned = PermissionMinutes & {
 };
 type Who = { companyId: string; employeeId: string; timeZone: string };
 /** `requestId`: of one that is there already. `sentBefore`: also counts what waits and came before that moment; null: only what is approved. */
-type Asking = { times: AskedTimes; limits: PermissionLimits; requestId?: string; sentBefore: Date | null };
+type Asking = { times: AskedTimes; limits: PermissionLimits; requestId?: string; sentBefore: Date | null; /** It is one of the month already. */ staysInMonth?: boolean };
 
 export const usedBefore = (ofMonth: readonly OpenPermission[], { requestId, sentBefore }: Pick<Asking, 'requestId' | 'sentBefore'>): number =>
   ofMonth.filter((one) => one.requestId !== requestId && (one.status === 'APPROVED' || (sentBefore !== null && one.receivedAt < sentBefore))).length;
 
+/** Those that hold a place of the month: one that is unpaid because the month was used up holds none. For one that has a place already. */
+const placesTaken = (ofMonth: readonly OpenPermission[], requestId: string | undefined): number => ofMonth.filter((one) => one.requestId !== requestId && one.status === 'APPROVED' && !one.monthUsed).length;
+
 /** What it takes, or a refusal of what cannot be. */
-export async function planPermission(db: Tx, { companyId, employeeId, timeZone }: Who, { times, limits, requestId, sentBefore }: Asking, words: PermissionWords): Promise<Planned> {
+export async function planPermission(db: Tx, { companyId, employeeId, timeZone }: Who, { times, limits, requestId, sentBefore, staysInMonth = false }: Asking, words: PermissionWords): Promise<Planned> {
   const { date } = times;
   const [first, last] = monthAround(date);
   const [dayOf, ofMonth, leaves] = [
@@ -68,7 +71,7 @@ export async function planPermission(db: Tx, { companyId, employeeId, timeZone }
   const onLeave = leaves.find(({ requestId: id, part, takenOut }) => id !== requestId && !takenOut.includes(formatDay(date)) && isShared(part === 'WHOLE' ? shift : spanOfHalf(part, shift), span));
   if (onLeave) throw words.overlaps({ requestId: onLeave.requestId, date: formatDay(date), isLeave: true, isWaiting: onLeave.isWaiting });
 
-  const used = usedBefore(ofMonth, { requestId, sentBefore });
+  const used = staysInMonth ? placesTaken(ofMonth, requestId) : usedBefore(ofMonth, { requestId, sentBefore });
   return { times, limits, minutes, used, half: halfWith(span, shift), ...paidOf(minutes, used, limits) };
 }
 
@@ -94,6 +97,6 @@ export async function planHalfDay(db: Tx, companyId: string, facts: LeaveFacts, 
   const takes = whatItTakes(planning, person, wanted);
   const problem: HttpException | null = whyNotPossible(planning, person, wanted, takes, ABOUT_THEM);
   if (problem || (notEnoughOn(settings, facts.today) === 'REFUSE' && isTooMuch(takes))) return null;
-  return { view: { typeId: type.id, shortName: type.shortName, left: takes.count.balance?.now ?? null, part: half, unpaidDays: takes.count.unpaidDays }, ask, takes, person, typeId: type.id };
+  return { view: { typeId: type.id, shortName: type.shortName, left: takes.count.balance?.now ?? null, part: half, unpaidDays: takes.count.unpaidDays, decides: null }, ask, takes, person, typeId: type.id };
 }
 

@@ -196,6 +196,16 @@ describe('recording leave', () => {
     await waitFor(() => expect(asked('/hr-leave/requests').length).toBeGreaterThan(reads));
   });
 
+  it('typing another first day does not move the last day that was chosen', async () => {
+    const box = await openWindow();
+    type_(box.getByLabelText('First day'), '2027-04-02');
+    expect(box.getByLabelText('Last day')).toHaveValue('2027-04-02');
+    type_(box.getByLabelText('Last day'), '2027-04-05');
+    // 28 March, as the box reports it key by key.
+    for (const day of ['2027-04-28', '2027-03-28']) type_(box.getByLabelText('First day'), day);
+    expect(box.getByLabelText('Last day')).toHaveValue('2027-04-05');
+  });
+
   it('asks for the part only of a single day and of a type that has half days, and asks again after each change', async () => {
     api.post.mockResolvedValue(answer(recorded()));
     const box = await openWindow();

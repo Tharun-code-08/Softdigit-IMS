@@ -79,8 +79,9 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     const userId = await login(name, of.companyId, RoleName.STAFF);
     const { id } = await prisma.employee.create({ data: { companyId: of.companyId, employeeCode: `E-${++seq}`, name, shopId: of.shop, userId, joiningDate: parseDay('2020-01-01'), ...more } });
     if (way !== 'PHONE') await prisma.hrPersonCheckInRule.create({ data: { companyId: of.companyId, employeeId: id, validFrom: parseDay('2026-11-01'), way, outside: false, reason: 'Office' } });
-    await as(of, () => roster.giveUsual(of.owner, { employeeIds: [id], shiftId: of.shift, weeklyOffs: [0], from: '2026-11-01', reason: 'Start' } as never));
-    await as(of, async () => opening.set(of.owner, id, { days: [{ typeId: await casual(of), days: 4.5, was: null }] } as never));
+    await as(of, () => roster.giveUsual(of.owner, { employeeIds: [id], shiftId: of.shift, weeklyOffs: [0], from: '2026-12-01', reason: 'Start' } as never));
+    // Somebody new had no days before.
+    if (!more.joiningDate) await as(of, async () => opening.set(of.owner, id, { days: [{ typeId: await casual(of), days: 4.5, was: null }] } as never));
     return { of, id, name, userId };
   }
   const casual = async (of: Company) => (await as(of, () => types.list(of.owner))).find(({ kind }) => kind === 'CASUAL')!.id;
@@ -167,7 +168,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     const plan = (from: string) => as(of, () => roster.changeDays(of.owner, { employeeIds: [arun.id], from, to: from, change: 'OFF', reason: 'Closed' } as never));
     expect(await refusal(plan('2026-12-16'))).toBe('409 MONTH_LOCKED');
     expect(await refusal(plan('2027-01-06'))).toBe('done');
-    expect(await refusal(as(of, () => holidays.add(of.owner, { date: '2026-12-25', name: 'Christmas', kind: 'FESTIVAL', allShops: true, shopIds: [] } as never)))).toBe('409 MONTH_LOCKED');
+    expect(await refusal(as(of, () => holidays.add(of.owner, { date: '2026-12-25', name: 'Christmas', kind: 'FESTIVAL', allShops: true, shopIds: [], reason: 'Forgotten' } as never)))).toBe('409 MONTH_LOCKED');
     const corrected = await as(of, () => changes.correct(of.owner, { days: [day], change: { kind: 'RESULT', first: 'ABSENT', second: 'ABSENT' }, reason: 'Said so' } as never));
     expect(corrected.results[0]).toMatchObject({ ok: false, problem: 'December 2026 is closed. Open the month again first, under Month close.' });
     expect(await refusal(as(of, async () => leave.record(of.owner, { employeeIds: [arun.id], typeId: await casual(of), from: '2026-12-16', to: '2026-12-16', part: 'WHOLE', key: randomUUID(), reason: 'Home' } as never)))).toBe('409 MONTH_LOCKED');
@@ -217,7 +218,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await close(bala)).toEqual({ months: ['2026-12'] });
     expect(await refusal(close(bala))).toBe('409 NO_OPEN_DAYS');
     // A holiday for everybody is saved all the same: Bala's days stay as they were closed.
-    await as(of, () => holidays.add(of.owner, { date: '2026-12-09', name: 'Feast', kind: 'FESTIVAL', allShops: true, shopIds: [] } as never));
+    await as(of, () => holidays.add(of.owner, { date: '2026-12-09', name: 'Feast', kind: 'FESTIVAL', allShops: true, shopIds: [], reason: 'Forgotten' } as never));
     at('2027-01-05T10:00');
     expect(await lock(of)).toMatchObject({ people: 1, closedAlone: 1 });
     const kindOf9 = async (who: Person) => (await as(of, () => payDays(prisma, of.companyId, who.id, parseDay('2026-12-01'), 'LOCKED'))).find(({ date }) => date === '2026-12-09')!.kind;

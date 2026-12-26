@@ -4,7 +4,7 @@ import { RULE_FORMS } from './rule-values';
 /** A company in India without a time zone of its own. */
 const AT = { prisma: { tenantRegionalSettings: { findUnique: async () => null } } as never, companyId: 'c1' };
 /** The value that is kept, or the status, the field and the sentence of the refusal. */
-const check = async (key: 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'CLOSE_FROM' | 'UNANSWERED' | 'PERMISSION_LIMITS', value: unknown) => {
+const check = async (key: 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'CLOSE_FROM' | 'UNANSWERED' | 'PERMISSION_LIMITS' | 'PAYROLL_APPROVAL', value: unknown) => {
   try {
     return await RULE_FORMS[key].check(value, AT);
   } catch (error) {
@@ -43,6 +43,7 @@ describe('the first day of leave', () => {
   });
 
   it('the first month that is closed is chosen from the same months', async () => {
+    jest.setSystemTime(new Date('2026-12-24T04:30:00Z'));
     expect(await check('CLOSE_FROM', '2026-11-01')).toBe('2026-11-01');
     for (const value of ['2026-10-01', '2026-12-02', null]) expect(await check('CLOSE_FROM', value)).toBe('400 value: Choose the first day of a month, from 1 November 2026 to 1 December 2027.');
   });
@@ -76,5 +77,18 @@ describe('the limits of permission', () => {
   it('read as a sentence, and as two numbers in the history', () => {
     expect(RULE_FORMS.PERMISSION_LIMITS.text({ longestMinutes: 120, perMonth: 2 }, new Map())).toBe('At most 120 minutes each, 2 a month');
     expect(RULE_FORMS.PERMISSION_LIMITS.kept!({ longestMinutes: 120, perMonth: 2 })).toBe('120, 2');
+  });
+});
+
+describe('who confirms changes of pay and accounts', () => {
+  it('is one of two choices', async () => {
+    for (const value of ['OWNER', 'OWNER_ALL']) expect(await check('PAYROLL_APPROVAL', value)).toBe(value);
+    for (const value of ['HR', 'owner', '', null, undefined, true]) expect(await check('PAYROLL_APPROVAL', value)).toBe('400 value: Choose OWNER or OWNER_ALL.');
+  });
+
+  it('reads as what happens with a change', () => {
+    expect((['OWNER', 'OWNER_ALL'] as const).map((value) => RULE_FORMS.PAYROLL_APPROVAL.text(value, new Map()))).toEqual([
+      'Changes of pay and accounts count at once, and the Owner is told', 'Changes of pay and accounts wait until the Owner says yes',
+    ]);
   });
 });

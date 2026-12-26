@@ -68,7 +68,11 @@ export type HiddenNumberField = (typeof HIDDEN_NUMBERS)[number];
 export type EmployeeRef = Pick<Employee, 'id' | 'name' | 'employeeCode'>;
 
 /** A saved employee, with the other people of the same name. Two may share a name; HR is only told. */
-export type SavedEmployee = Employee & { sameNameAs?: (EmployeeRef & { isActive: boolean })[] };
+export type SavedEmployee = Employee & {
+  sameNameAs?: (EmployeeRef & { isActive: boolean })[];
+  /** Everything else is saved, and the bank details wait for the Owner. */
+  bankWaits?: boolean;
+};
 
 /** The last three are missing from an older server. `people` work here today and have it. */
 export type Department = { id: string; name: string; isActive: boolean; code?: string | null; version?: number; people?: number };

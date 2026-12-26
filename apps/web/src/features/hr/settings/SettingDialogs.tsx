@@ -10,7 +10,7 @@ import { Banner, Button } from '../ui/basics';
 import { CancelButton, Confirm, Modal } from '../ui/dialogs';
 import { ChoiceCards, SelectField, TextArea, TextField, type Option } from '../ui/fields';
 import { Loaded } from '../ui/page';
-import { ACCEPT_WARNING, contactOptions, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, closeFirstMonths, leaveFirstDays, MOST_PERMISSION, MOST_UNANSWERED, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS, THE_OWNER, UNANSWERED_FIELDS, type ForgottenCheckOut, type NewPhone, type NotEnoughLeave, type WhoDecides } from './settings-text';
+import { ACCEPT_WARNING, APPROVAL_CHOICES, closeFirstMonths, contactOptions, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, leaveFirstDays, MOST_PERMISSION, MOST_UNANSWERED, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS, THE_OWNER, UNANSWERED_FIELDS, type ForgottenCheckOut, type NewPhone, type NotEnoughLeave, type PayApproval, type WhoDecides } from './settings-text';
 
 export type SettingDialogProps = { setting: HrSetting; onClose: () => void };
 
@@ -224,6 +224,19 @@ function LeaveDialog({ setting, onClose, label, options, valueOf, closes = CLOSE
       {/* A first day from long ago is not in the list. */}
       <SelectField label={label} placeholder="Choose one" value={options.some(({ value }) => value === chosen) ? chosen : ''} onChange={setChosen} options={options} error={form.problem.fields.value} />
       <Banner tone="warning" {...closes} />
+    </SettingWindow>
+  );
+}
+
+/** Counts from today: what was changed before stays as it is. */
+export function ApprovalDialog({ setting, onClose }: SettingDialogProps) {
+  const form = useSettingForm(setting, onClose);
+  const isWaiting = setting.now.value === 'OWNER_ALL';
+  const [value, setValue] = useState<PayApproval>(isWaiting ? 'OWNER' : 'OWNER_ALL');
+  return (
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value, from: companyToday() }, {}, ['value', 'from'])}>
+      <ChoiceCards legend="When HR changes pay or an account" quietLegend value={value} onChange={setValue} choices={APPROVAL_CHOICES} error={form.problem.fields.value} />
+      {isWaiting && value === 'OWNER' && <Banner tone="info" title="What waits already goes on waiting for you." />}
     </SettingWindow>
   );
 }

@@ -19,7 +19,7 @@ const DIALOGS: Record<HrSettingKey, ComponentType<SettingDialogProps> | null> = 
   FORGOTTEN_CHECK_OUT: ForgottenDialog, CORRECTION_DAYS: CorrectionDaysDialog,
   LEAVE_YEAR_START: LeaveYearStartDialog, LEAVE_FROM: LeaveFromDialog, NOT_ENOUGH_LEAVE: NotEnoughLeaveDialog,
   DECIDES_LEAVE: DecidesDialog, DECIDES_CORRECTION: DecidesDialog, DECIDES_PERMISSION: DecidesDialog, PERMISSION_LIMITS: PermissionLimitsDialog, UNANSWERED: UnansweredDialog, CLOSE_FROM: CloseFromDialog,
-  DAYS_FROM: null,
+  DAYS_FROM: null, PAYROLL_APPROVAL: null,
 };
 
 /** The rules of the company for HR. */

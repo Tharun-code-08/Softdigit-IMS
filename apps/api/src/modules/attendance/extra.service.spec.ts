@@ -22,7 +22,7 @@ function prismaOf(people = PEOPLE) {
   return {
     $queryRaw: jest.fn(async () => people.map((id) => ({ id, name: NAMES[PEOPLE.indexOf(id)], employeeCode: 'E1', designation: null, userId: id === PEOPLE[1] ? 'hr' : null }))),
     tenantRegionalSettings: { findUnique: jest.fn(async () => ({ timeZone: 'Asia/Kolkata' })) },
-    hrRequest: { findMany: jest.fn(async () => []) }, hrCorrectionRequest: { findMany: jest.fn(async () => []) }, staffPhone: { findMany: jest.fn(async () => []) }, companyMembership: { findMany: jest.fn(async () => []) },
+    hrCompanyRule: { findMany: jest.fn(async () => []) }, hrRequest: { findMany: jest.fn(async () => []) }, hrCorrectionRequest: { findMany: jest.fn(async () => []) }, staffPhone: { findMany: jest.fn(async () => []) }, companyMembership: { findMany: jest.fn(async () => []) },
   };
 }
 

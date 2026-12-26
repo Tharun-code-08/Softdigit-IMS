@@ -23,8 +23,11 @@ import { OpeningImportPage } from './leave/OpeningImportPage';
 import { RequestsPage } from './leave/RequestsPage';
 import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
 import { MonthClosePage } from './months/MonthClosePage';
+import { PayChangesPage } from './payroll/changes/PayChangesPage';
 import { PermissionPage } from './permission/PermissionPage';
 import { ComponentsPage } from './payroll/ComponentsPage';
+import { OpeningTotalsImportPage } from './payroll/opening/OpeningTotalsImportPage';
+import { OpeningTotalsPage } from './payroll/opening/OpeningTotalsPage';
 import { RunPage } from './payroll/RunPage';
 import { RunsPage } from './payroll/RunsPage';
 import { PaySetupPage } from './payroll/setup/PaySetupPage';
@@ -75,6 +78,9 @@ export function HrApp() {
         <Route path="payroll/components" element={allowed('payroll:read', <ComponentsPage />)} />
         <Route path="payroll/covers" element={allowed('payroll:read', <CoversPage />)} />
         <Route path="payroll/setup" element={allowed('payroll:read', <PaySetupPage />)} />
+        <Route path="payroll/changes" element={allowed('payroll:read', <PayChangesPage />)} />
+        <Route path="payroll/opening" element={allowed('payroll:read', <OpeningTotalsPage />)} />
+        <Route path="payroll/opening/import" element={allowed('payroll:manage', <OpeningTotalsImportPage />)} />
         <Route element={allowed('employee:write', <Attendance />)}>
           <Route path="attendance" element={<AttendancePage />} />
           <Route path="attendance/month" element={<AttendanceMonthPage />} />

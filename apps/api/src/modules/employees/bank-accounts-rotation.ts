@@ -9,3 +9,10 @@ export const rewrapBankAccounts = (db: Pick<PrismaClient, 'hrBankAccount' | 'aud
   find: async (where, take) => (await db.hrBankAccount.findMany({ where, orderBy: { id: 'asc' }, take })).map((line) => ({ ...line, kind: 'BANK_ACCOUNT' }) as SealedNumber),
   update: (where, data) => db.hrBankAccount.updateMany({ where, data }),
 }, keyring, companyId);
+
+/** The same for accounts that wait for the Owner. The query finds only those with a number, as above. */
+export const rewrapPayChanges = (db: Pick<PrismaClient, 'hrPayChange' | 'auditLog'>, keyring: Keyring, companyId?: string) => rewrapNumbers(db, {
+  entityType: 'HrPayChange',
+  find: async (where, take) => (await db.hrPayChange.findMany({ where, orderBy: { id: 'asc' }, take })).map((change) => ({ ...change, kind: 'BANK_ACCOUNT' }) as SealedNumber),
+  update: (where, data) => db.hrPayChange.updateMany({ where, data }),
+}, keyring, companyId);

@@ -1,6 +1,7 @@
 import type { FeatureFlagsService } from '../../src/common/workflow-engine/ops/feature-flags.service';
 import { parseDay } from '../../src/modules/payroll/pay-lines';
 import { monthStart } from '../../src/modules/payroll/pay-months';
+import { loadWithoutTotals } from '../../src/modules/payroll/opening/totals.loader';
 import { loadCoverFacts } from '../../src/modules/payroll/statutory/cover-facts';
 import { openCovers } from '../../src/modules/payroll/statutory/covers';
 import type { PrismaService } from '../../src/prisma/prisma.service';
@@ -35,6 +36,7 @@ export const startedFrom = (prisma: PrismaService, companyId: string, month: str
 /**
  * Decides about PF and ESI of everybody, which a start with a month such as '2027-01' needs once people have pay: as it is
  * proposed, and out where the server can only ask. Straight into the tables, so the history stays that of the test.
+ * With the opening totals that the start asks for as well.
  */
 export async function decideCovers(prisma: PrismaService, { companyId, userId }: { companyId: string; userId: string }, firstMonth: string) {
   const { company, people } = await loadCoverFacts(prisma, companyId);
@@ -45,4 +47,20 @@ export async function decideCovers(prisma: PrismaService, { companyId, userId }:
     if (pf) await prisma.hrPfCover.create({ data: { ...row, cover: pf.cover ?? 'OUT', proposed: pf.cover, employeeOn: 'CEILING', employerOn: 'CEILING' } });
     if (esi) await prisma.hrEsiCover.create({ data: { ...row, cover: esi.cover ?? 'OUT', proposed: esi.cover, until: esi.until } });
   }
+  await enterTotals(prisma, { companyId, userId }, firstMonth);
+}
+
+/** Enters opening totals for everybody who needs them for a start with this month and has none. Straight into the table as well. */
+export async function enterTotals(prisma: PrismaService, { companyId, userId }: { companyId: string; userId: string }, firstMonth: string) {
+  const month = monthStart(firstMonth);
+  for (const { id: employeeId } of await loadWithoutTotals(prisma, companyId, month)) {
+    const row = { firstMonth: month, pay: 0, payWithoutBonus: 0, incomeTax: 0, version: 1, changedById: userId, changedAt: new Date() };
+    await prisma.hrOpeningTotals.upsert({ where: { employeeId }, create: { ...row, companyId, employeeId }, update: row });
+  }
+}
+
+/** The pay line that was stored, where no change waits for the Owner. */
+export function stored<T extends object>(answer: T): Exclude<T, { waits: true }> {
+  if ('waits' in answer) throw new Error('This change waits for the Owner');
+  return answer as Exclude<T, { waits: true }>;
 }

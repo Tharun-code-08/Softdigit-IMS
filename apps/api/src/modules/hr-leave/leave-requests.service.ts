@@ -14,7 +14,7 @@ import { PATIENT } from '../hr-setup/hr-setup-changes';
 import { assertOpenDay, inWords, period, refused } from '../hr-setup/refusals';
 import { rosterDays } from '../hr-setup/roster-day';
 import { loadRoster } from '../hr-setup/roster.loader';
-import { formatDay, parseDay } from '../payroll/pay-lines';
+import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
 import { leaveCount, type LeaveCount } from './leave-count';
 import { addAskedLeave, notEnoughOn, saveRecorded } from './leave-asked';
 import { countHalves, sharedHalf, type LeaveAsk, type NotCounted } from './leave-halves';
@@ -196,8 +196,10 @@ export class LeaveRequestsService {
       const isCancelled = isCancelling(next.step);
       const { halves, notCounted } = await this.recounted(tx, companyId, person, leave, next.ask, id, isCancelled);
       const type = facts.types.find(({ id: typeId }) => typeId === leave.typeId)!;
+      // HR changes nothing about their own days until today, also not what is paid. What somebody cancels in the app pays for it as for everybody.
+      const changesOwn = isOwnRecord(user, person) && next.step !== 'CANCELLED';
       const settled = settle(person, new Map(facts.types.map((one) => [one.id, one])), facts.start, {
-        stored, counted: new Map([[id, { typeId: leave.typeId, halves }]]), payFrom: formatDay(facts.payFrom),
+        stored, counted: new Map([[id, { typeId: leave.typeId, halves }]]), payFrom: formatDay(changesOwn ? dayAfter(facts.today) : facts.payFrom),
       });
       const moved = [...settled.gone, ...settled.added].map(({ date }) => date).sort();
       if (moved[0] < formatDay(facts.open)) throw next.closed(moved[0]);
@@ -244,7 +246,7 @@ export class LeaveRequestsService {
     await tx.hrRequest.update({
       where: { id }, data: { status, version: { increment: 1 }, changedById: user.id, changedAt: now, ...(status === 'CANCELLED' && { decidedAt: now, decidedById: user.id }) },
     });
-    await tx.hrLeaveRequest.update({ where: { requestId: id }, data: { firstDay: ask.from, lastDay: ask.to, part: ask.part, takenOut: ask.takenOut.map(parseDay) } });
+    await tx.hrLeaveRequest.update({ where: { requestId: id }, data: { firstDay: ask.from, lastDay: ask.to, part: ask.part, takenOut: ask.takenOut.map(parseDay), ...(!sameDates(leave, ask) && NOT_ASKED_AS_PERMISSION) } });
     const was: StepBefore = { from: formatDay(leave.from), to: formatDay(leave.to), part: leave.part, ...before };
     await tx.hrRequestStep.create({ data: { companyId, requestId: id, kind: step, at: now, byId: user.id, comment: reason || null, before: was } });
     await saveSettled(tx, { companyId, facts, changed: [{ person, settled }], own: new Set([id]), actorId: user.id, now });
@@ -269,6 +271,8 @@ type Change = {
   companyId: string; facts: LeaveFacts; person: LeaveStaff; id: string; leave: ApprovedLeave; next: Next; reason: string;
   settled: Settled; before: Counted; after: Counted; typeName: string; action: LeaveAction;
 };
+/** The times of half a day that was asked for as permission belong to the dates of then. */
+const NOT_ASKED_AS_PERMISSION = { askedFrom: null, askedTo: null };
 const isCancelling = (step: Next['step']) => step !== 'CHANGED';
 const NOT_APPROVED = { WAITING: stillWaits, REJECTED: wasRejected, CANCELLED: alreadyCancelled } as const;
 const NOTHING: Settled = { gone: [], added: [], nowPaid: [], lines: [] };

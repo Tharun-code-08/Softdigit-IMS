@@ -6,7 +6,9 @@
 -- also one that waits for a manager. Leave that waits stays as it is and nobody sees it there: decide it before, or after coming
 -- back. DROP these only when the newer server does not come back, because who had a request stands nowhere else:
 --   DROP TRIGGER trg_hr_correction_requests_line ON hr_correction_requests; DROP FUNCTION trg_hr_correction_line, hr_correction_turn;
---   ALTER TABLE hr_correction_requests DROP CONSTRAINT hr_correction_requests_id_fkey; DELETE FROM hr_requests WHERE kind = 'CORRECTION';
+--   ALTER TABLE hr_correction_requests DROP CONSTRAINT hr_correction_requests_id_fkey;
+--   SELECT set_config('app.allow_unscoped_access', 'true', false); (or the next statement finds no line, or may not delete the steps)
+--   DELETE FROM hr_requests WHERE kind = 'CORRECTION';
 --   ALTER TABLE hr_requests DROP COLUMN received_at, DROP COLUMN path, DROP COLUMN waiting_as, DROP COLUMN approver_id, DROP COLUMN waiting_since,
 --     DROP COLUMN reminded_at, DROP COLUMN moved_at, DROP COLUMN owner_told_at, DROP COLUMN unanswered;
 --   ALTER TABLE hr_request_steps DROP COLUMN by_as, DROP COLUMN in_place_of_id, DROP COLUMN waits_as, DROP COLUMN waits_for_id;

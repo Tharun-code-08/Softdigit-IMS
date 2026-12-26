@@ -25,7 +25,9 @@ import { BankYes } from '../hr-notice/bank-yes.service';
 import { bankYesMissing } from '../hr-notice/notice-refusals';
 import { workingPeriod } from '../hr-setup/roster-day';
 import { DocumentNumberService } from '../stock/document-number.service';
-import { addFirstAccounts, bringAccountsUpToDate, bringPersonUpToDate } from './account-store';
+import { accountsAfter, addFirstAccounts, bringAccountsUpToDate, bringPersonUpToDate, type SentAccounts } from './account-store';
+import { formatDay } from '../payroll/pay-lines';
+import { askOwner, endWaiting, onlyOwnerNow, waitsForOwner } from '../payroll/changes/pay-changes';
 import { assertDepartmentOpen } from './departments.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import type { EmployeesExportedDto } from './dto/employees-exported.dto';
@@ -128,6 +130,15 @@ function present<T extends StoredEmployee & object>(user: RequestUser, employee:
   for (const field of hidden) delete (shown as Record<string, unknown>)[field];
   // Whether, for people who would otherwise miss the pay; since when is nobody's business.
   return may(user, 'payroll:read') ? { ...shown, payHidden: payHiddenAt !== null } : shown;
+}
+
+/** In place of what was sent while it waits: the record keeps its bank details. */
+const WITHOUT_BANK: SentAccounts = {};
+/** Bank details that wait for the Owner, from today on. */
+async function askForAccounts(tx: Prisma.TransactionClient, user: RequestUser, employeeId: string, accounts: Awaited<ReturnType<typeof accountsAfter>>, today: Date): Promise<void> {
+  for (const { way, facts, changes } of accounts) {
+    await askOwner(tx, user, { kind: way, employeeId, facts, day: today, reason: null, changes: [...changes, { field: 'from', from: null, to: formatDay(today) }] });
+  }
 }
 
 @Injectable()
@@ -297,11 +308,14 @@ export class EmployeesService {
     // The same rule as for an existing record: only the Owner says whose it is.
     rules.assertNotOwn({ id: null, userId: dto.userId ?? null });
     if (rules.isOn) await assertMayTouchLogin(this.prisma, user, dto.userId);
+    const waits = BANK_FIELDS.some((field) => dto[field]) ? await waitsForOwner(this.prisma, this.hrOffice, user) : 'COUNTS';
     if (BANK_FIELDS.some((field) => dto[field])) {
       assertHrCode(user);
       // Nobody can have said yes before they are on file.
       if (await this.bankYes.isNeeded(companyId)) throw bankYesMissing('Save the person without a bank account first. Then record their yes for it, and enter the account after that.');
+      if (waits === 'OWNER_ONLY') throw onlyOwnerNow();
     }
+    const bank = waits === 'COUNTS' ? dto : WITHOUT_BANK;
     const name = dto.name.trim();
     const manualCode = dto.employeeCode?.trim();
     const joiningDate = this.toDate(dto.joiningDate);
@@ -355,9 +369,9 @@ export class EmployeesService {
               dto.basicSalary === undefined || dto.basicSalary === null
                 ? null
                 : new Prisma.Decimal(dto.basicSalary),
-            bankAccountName: dto.bankAccountName ?? null,
-            bankIfsc: dto.bankIfsc?.toUpperCase?.() ?? null,
-            upiId: dto.upiId ?? null,
+            bankAccountName: bank.bankAccountName ?? null,
+            bankIfsc: bank.bankIfsc?.toUpperCase?.() ?? null,
+            upiId: bank.upiId ?? null,
             notes: dto.notes ?? null,
             isActive: dto.isActive ?? true,
             createdById: user.id,
@@ -365,8 +379,9 @@ export class EmployeesService {
           select: PERSON,
         });
         await startJob(tx, added, user);
-        const numbers = await this.saveNumbers(tx, companyId, added.id, dto);
-        if (BANK_FIELDS.some((field) => dto[field])) {
+        const numbers = await this.saveNumbers(tx, companyId, added.id, { ...dto, bankAccountNumber: bank.bankAccountNumber });
+        if (waits === 'WAITS') await askForAccounts(tx, user, added.id, await accountsAfter(tx, { companyId, employeeId: added.id }, dto), await companyToday(tx, companyId));
+        else if (BANK_FIELDS.some((field) => dto[field])) {
           const now = new Date();
           await addFirstAccounts(tx, { companyId, employeeId: added.id }, await companyToday(tx, companyId, now), { id: user.id, now });
         }
@@ -380,7 +395,7 @@ export class EmployeesService {
       }));
       await this.auditEmployee(user, AuditAction.CREATE, created.id, []);
       await giveCreditsSoon(this.prisma, companyId, [created.id]);
-      return { ...present(user, created), sameNameAs: await this.sameNameAs(companyId, created) };
+      return { ...present(user, created), sameNameAs: await this.sameNameAs(companyId, created), ...(waits === 'WAITS' && { bankWaits: true }) };
     } catch (error) {
       await this.explainTakenValue(error, user, companyId, { employeeCode: attemptedCode, userId });
       throw error;
@@ -420,7 +435,9 @@ export class EmployeesService {
     // An account whose day has come goes into the record first, or this edit would change the one before it. In a transaction
     // of its own, so that it stays when the edit is refused: the page that is loaded again has to show the new account.
     if (sendsBank) await bringPersonUpToDate(this.prisma, who);
-    const { employee, changes } = await this.prisma.$transaction(async (tx) => {
+    const waits = sendsBank ? await waitsForOwner(this.prisma, this.hrOffice, user) : 'COUNTS';
+    const bank = waits === 'COUNTS' ? dto : WITHOUT_BANK;
+    const { employee, changes, bankWaits } = await this.prisma.$transaction(async (tx) => {
       // Also without another manager: a last day can take back a coming one.
       if (hasPeopleParts) await lockManagers(tx, companyId);
       // One edit at a time, and none while the start-up job moves this person's numbers. The record is read again under
@@ -440,7 +457,15 @@ export class EmployeesService {
       if (dto.departmentId !== current.departmentId) await assertDepartmentOpen(tx, companyId, dto.departmentId);
       const { status = current.status, isActive = current.isActive } = dto;
       const writeToday = leavesWithoutDay(current, { status, isActive, exitDate: exitDate === undefined ? current.exitDate : exitDate });
-      const numbers = await this.saveNumbers(tx, companyId, id, dto);
+      const accounts = waits === 'COUNTS' ? [] : await accountsAfter(tx, who, dto);
+      if (accounts.length) {
+        assertHrCode(user);
+        rules.assertNotOwn(current, { withJob: hasPeopleParts });
+        if (needsBankYes && accounts.some(({ facts }) => facts.sealed || facts.upiId)) await this.bankYes.assertGiven(tx, companyId, id);
+        if (waits === 'OWNER_ONLY') throw onlyOwnerNow();
+        await askForAccounts(tx, user, id, accounts, today);
+      }
+      const numbers = await this.saveNumbers(tx, companyId, id, { ...dto, bankAccountNumber: bank.bankAccountNumber });
       const employee = await tx.employee.update({
       where: { id },
       data: {
@@ -474,10 +499,10 @@ export class EmployeesService {
             : dto.basicSalary === null
               ? null
               : new Prisma.Decimal(dto.basicSalary),
-        bankAccountName: dto.bankAccountName,
-        bankAccountNumber: dto.bankAccountNumber === undefined ? undefined : null,
-        bankIfsc: dto.bankIfsc === null ? null : dto.bankIfsc?.toUpperCase?.(),
-        upiId: dto.upiId,
+        bankAccountName: bank.bankAccountName,
+        bankAccountNumber: bank.bankAccountNumber === undefined ? undefined : null,
+        bankIfsc: bank.bankIfsc === null ? null : bank.bankIfsc?.toUpperCase?.(),
+        upiId: bank.upiId,
         notes: dto.notes,
         isActive: dto.isActive,
         updatedById: user.id,
@@ -501,6 +526,8 @@ export class EmployeesService {
       if (bankChanges.length) assertHrCode(user);
       if (needsBankYes && bankChanges.some(({ to }) => to)) await this.bankYes.assertGiven(tx, companyId, id);
       if (bankChanges.length) await bringAccountsUpToDate(tx, who, today, { id: user.id, now: clock.now });
+      // A newer account counts now, so an older one must not be confirmed over it.
+      for (const way of new Set(bankChanges.map(({ field }) => (field === 'upiId' ? 'UPI' : 'BANK')))) await endWaiting(tx, { employeeId: id, way }, user);
       // The number and the link decide who gets in with the phone app.
       if (isHidden && changes.some(({ field }) => field === 'phone' || field === 'userId')) throw new PayHidden();
       if (rules.isOn && changes.some(({ field }) => field === 'phone' || field === 'userId')) {
@@ -515,7 +542,7 @@ export class EmployeesService {
       }
       const { recordVersion } = changes.length ? await this.keepChange(tx, user, id, changes) : employee;
       // A change that was entered for today may just have reached the record.
-      return { employee: { ...(wroteAgain ? await tx.employee.findUniqueOrThrow({ where: { id }, include: savedInclude }) : employee), recordVersion }, changes };
+      return { employee: { ...(wroteAgain ? await tx.employee.findUniqueOrThrow({ where: { id }, include: savedInclude }) : employee), recordVersion }, changes, bankWaits: accounts.length > 0 };
     }, BEHIND_AN_IMPORT).catch(async (error: unknown) => {
       await this.explainTakenValue(error, user, companyId, { employeeCode, userId }, id);
       throw error;
@@ -533,7 +560,7 @@ export class EmployeesService {
     }
     if (changes.length) await this.auditEmployee(user, AuditAction.UPDATE, id, changes.map(({ field }) => field));
     if (changes.some(({ field }) => field === 'joiningDate')) await giveCreditsSoon(this.prisma, companyId, [id]);
-    return { ...present(user, employee), sameNameAs: await this.sameNameAs(companyId, employee) };
+    return { ...present(user, employee), sameNameAs: await this.sameNameAs(companyId, employee), ...(bankWaits && { bankWaits }) };
   }
 
   /**

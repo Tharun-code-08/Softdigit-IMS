@@ -19,6 +19,7 @@ import { kindInUse, nameTaken, noSuchRules, noSuchType, onlyRules, rulesHaveStar
 import { isLaterThanLaw, leastOf, wrongRules, wrongSwitch, type LeaveRules } from './leave-rules';
 import type { ChangeLeaveTypeDto, LeaveTypeDto, NewLeaveTypeDto, SetRulesDto } from './leave-types.dto';
 import { leaveYearOf } from './leave-year';
+import { keepWhatLeaveRestsOn, peopleWithLeaveAhead } from './kept-credits';
 import { addStartTypes, leaveHasBegun, leaveStartOf, leaveTypesOf, loadWorkers, readTypes, type StoredType } from './leave.loader';
 import { FIXED_COLUMNS } from './opening-check';
 
@@ -105,6 +106,7 @@ export class LeaveTypesService {
       await this.assertGoodRules(step, { kind: type.kind, versions: [...type.versions.filter((one) => one !== replaced), rules] }, rules);
       if (until && until.credit !== rules.credit) await this.assertNothingGiven(step, id, rules.validFrom);
       const changes = rulesChanged(until ?? null, rules);
+      if (changes.length) await keepWhatLeaveRestsOn(tx, companyId, { people: await peopleWithLeaveAhead(tx, companyId, id), types: [type] }, (person) => [person, { ...type, versions: [...type.versions.filter((one) => one !== replaced), rules] }]);
       // For a later day the same rules are a change: what holds before that day can still become something else.
       if (replaced && !changes.length) return [];
       if (replaced) await tx.hrLeaveTypeVersion.update({ where: { id: replaced.id }, data: rules });
@@ -124,6 +126,7 @@ export class LeaveTypesService {
       if (!versions.length) throw onlyRules();
       const wrong = wrongSwitch({ kind: type.kind, versions }, await leaveStartOf(tx, companyId, today));
       if (wrong) throw rulesRefused(wrong);
+      await keepWhatLeaveRestsOn(tx, companyId, { people: await peopleWithLeaveAhead(tx, companyId, id), types: [type] }, (person) => [person, { ...type, versions }]);
       await tx.hrLeaveTypeVersion.delete({ where: { id: versionId } });
       return [{ action: 'LEAVE_TYPE_CHANGED', changes: [{ field: 'validFrom', from: formatDay(rules.validFrom), to: null }, ...rulesChanged(rules, versionOn(versions, rules.validFrom) ?? null)] }];
     });

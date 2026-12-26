@@ -102,6 +102,8 @@ it('tells a manager of a request that waits, once more when nobody answered, and
   expect(forManager(request, at)).toEqual([waits]);
   const remindedAt = new Date('2026-12-24T10:00:00Z');
   expect(forManager({ ...request, remindedAt }, at)).toEqual([waits, { ...waits, id: 'r1:TEAM_REMINDER', kind: 'TEAM_REMINDER', title: 'A request still waits for you', at: remindedAt }]);
+  // It came from another manager, who had been reminded.
+  expect(forManager({ ...request, remindedAt: new Date('2026-12-22T10:00:00Z') }, at)).toEqual([waits]);
   expect(decidedInPlace({ id: 's1', at }, request)).toEqual({ id: 's1:TEAM_DECIDED', kind: 'TEAM_DECIDED', title: 'A request was decided in your place', about: 'Arun asked for leave', at, target: { place: 'TEAM_REQUEST', id: 'r1' } });
 });
 

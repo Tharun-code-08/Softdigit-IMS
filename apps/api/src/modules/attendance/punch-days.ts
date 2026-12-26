@@ -115,13 +115,24 @@ function instantOn(date: string, { starts }: Pick<RosterShift, 'starts'>, time: 
 export const timesOn = (date: string, shift: Pick<RosterShift, 'starts'>, { from, to }: ClockTimes, timeZone: string): Span =>
   ({ from: instantOn(date, shift, from, timeZone), to: instantOn(date, shift, to, timeZone) });
 
+/**
+ * The same for times that somebody asked for earlier: the shift can have changed since, and can start later than they do now. So
+ * only the end says on which day they are, and the start is the last one before it.
+ */
+export function askedSpan(date: string, shift: Pick<RosterShift, 'starts'>, { from, to }: ClockTimes, timeZone: string): Span {
+  const end = instantOn(date, shift, to, timeZone);
+  const isEndNextDay = toMinutes(to) < toMinutes(shift.starts);
+  const isStartNextDay = isEndNextDay && toMinutes(from) < toMinutes(to);
+  return { from: instantIn(isStartNextDay ? formatDay(dayAfter(parseDay(date))) : date, toMinutes(from), timeZone).getTime(), to: end };
+}
+
 /** The permissions of a day as instants: what lies inside the shift, which can have changed since, by their time. */
 export function permissionSpans({ date, shift, permissions = [] }: Pick<WorkDay, 'date' | 'permissions'> & { shift: Omit<WorkShift, 'graceMinutes'> | null }, timeZone: string): (DayPermission & { span: Span })[] {
   const whole = shiftSpan({ date, shift }, timeZone);
   if (!whole || !permissions.length) return [];
   return permissions
     .map((one) => {
-      const { from, to } = timesOn(date, shift!, one, timeZone);
+      const { from, to } = askedSpan(date, shift!, one, timeZone);
       return { ...one, span: { from: Math.max(from, whole.from), to: Math.min(to, whole.to) } };
     })
     .filter(({ span }) => span.from < span.to)

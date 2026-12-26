@@ -1,9 +1,12 @@
-import type { Prisma } from '@prisma/client';
+import { type Prisma, RoleName } from '@prisma/client';
+import { isOwnerOrHr } from '../../../common/auth/hr-office.service';
+import type { RequestUser } from '../../../common/types/request-user';
 import { loadCompanyRules } from '../../hr-settings/company-rules.loader';
 import { loadLawValues } from '../../hr-settings/law-values';
 import { versionOn } from '../../hr-setup/shift-times';
 import { payMonth } from '../month-pay';
 import { NOT_CORRECTED } from '../pay-lines';
+import { loadWithoutTotals } from '../opening/totals.loader';
 import { loadUndecided } from '../statutory/cover-facts';
 import type { SetupFacts, StartFacts } from './start-check';
 
@@ -43,16 +46,26 @@ export async function loadSetupFacts(db: Tx, companyId: string, today: Date) {
   } satisfies SetupFacts;
 }
 
+/**
+ * Whether this person hears of everybody about whom something is missing: the Owner, and HR while no pay is hidden. By who asks
+ * and whether some pay is hidden, and never by whether something is missing.
+ */
+export async function tellsEverybody(db: Pick<Tx, 'employee'>, user: RequestUser, companyId: string): Promise<boolean> {
+  if (user.role === RoleName.OWNER) return true;
+  return isOwnerOrHr(user) && !(await db.employee.count({ where: { companyId, payHiddenAt: { not: null } } }));
+}
+
 /** The runs of a month and of every later one, for a query. */
 export function runsFrom(month: Date) {
   const [year, first] = [month.getUTCFullYear(), month.getUTCMonth() + 1];
   return { OR: [{ periodYear: { gt: year } }, { periodYear: year, periodMonth: { gte: first } }] } satisfies Prisma.PayrollRunWhereInput;
 }
 
-/** With the runs and the pay lines from the first day on, and everybody whose PF or ESI is open then. */
+/** With the runs and the pay lines from the first day on, and everybody whose PF or ESI is open then or who has no opening totals. */
 export async function loadStartFacts(db: Tx, companyId: string, today: Date, firstDay: Date): Promise<StartFacts> {
   const facts = await loadSetupFacts(db, companyId, today);
   const undecided = await loadUndecided(db, companyId, firstDay);
+  const withoutTotals = await loadWithoutTotals(db, companyId, firstDay);
   const runs = await db.payrollRun.findMany({ where: { companyId, ...runsFrom(firstDay) }, select: { periodYear: true, periodMonth: true, status: true } });
   const lines = await db.employeeSalaryStructureLine.findMany({
     where: { companyId, AND: [NOT_CORRECTED, { OR: [{ effectiveTo: null }, { effectiveTo: { gte: firstDay } }] }] },
@@ -63,7 +76,7 @@ export async function loadStartFacts(db: Tx, companyId: string, today: Date, fir
     },
   });
   return {
-    ...facts, undecided,
+    ...facts, undecided, withoutTotals,
     runs: runs.map(({ periodYear, periodMonth, status }) => ({ month: payMonth(periodYear, periodMonth).start, status })),
     lines: lines.map(({ employee, component, ...line }) => ({ ...line, person: employee, part: component })),
   };

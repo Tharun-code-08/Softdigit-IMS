@@ -37,6 +37,8 @@ export type RuleValues = {
   CLOSE_FROM: string | null;
   /** Where the days of a month come from for the pay. TYPED: HR types them. Null: nobody has chosen yet. */
   DAYS_FROM: 'TYPED' | null;
+  /** What happens with a change of pay or of an account by anybody but the Owner. OWNER: it counts at once, and the Owner is told. OWNER_ALL: it waits until the Owner says yes. Asked for the day of the change. */
+  PAYROLL_APPROVAL: 'OWNER' | 'OWNER_ALL';
 };
 export type RuleKey = keyof RuleValues;
 
@@ -57,6 +59,8 @@ type Rule<V> = {
   starts: 'NOW' | 'DAY' | 'MONTH';
   /** The switch the setting came with. For a company without it there is no such setting. */
   feature?: WorkflowFeature;
+  /** Whether a change of it needs a fresh code. */
+  needsCode?: boolean;
 };
 
 export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
@@ -74,6 +78,7 @@ export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
   UNANSWERED: { start: { remind: 1, toHr: 2, tellOwner: 4 }, part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-leave' },
   CLOSE_FROM: { start: null, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW', feature: 'hr-month-close' },
   DAYS_FROM: { start: null, part: 'PAYROLL', whoMayChange: 'HR', starts: 'MONTH', feature: 'hr-payroll' },
+  PAYROLL_APPROVAL: { start: 'OWNER', part: 'PAYROLL', whoMayChange: 'OWNER', starts: 'NOW', feature: 'hr-payroll', needsCode: true },
 };
 
 export const RULE_KEYS = Object.keys(COMPANY_RULES) as RuleKey[];

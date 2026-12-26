@@ -169,6 +169,9 @@ class HalfDayDto implements HalfDay {
 
   @ApiProperty({ description: '0.5 when the balance does not cover it' })
   unpaidDays!: number;
+
+  @ApiProperty({ type: RequestDeciderDto, nullable: true, description: 'Who would have the leave, which can go another way than permission. Null: nobody has to decide' })
+  decides!: RequestDeciderDto | null;
 }
 
 class OverLimitsDto {

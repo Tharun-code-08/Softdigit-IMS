@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { HrPersonStatutory } from '@prisma/client';
+import { holdsPermission } from '../../../common/auth/permission-catalog';
 import { HrOffice, isOwnerOrHr } from '../../../common/auth/hr-office.service';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
@@ -8,6 +9,8 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { changedFields } from '../../employees/hr-history';
 import { refused } from '../../hr-setup/refusals';
+import { waitsForOwner } from '../changes/pay-changes';
+import { changesOf } from '../changes/pay-changes.view';
 import { amountsOn, pricedLines } from '../pay-amounts';
 import { formatDay, parseDay } from '../pay-lines';
 import { monthsLater, monthStart, monthText } from '../pay-months';
@@ -18,9 +21,9 @@ import { coverSpan, later, openCovers } from './covers';
 import type { EmployeePayDto, SetEsiDto, SetFactsDto, SetPfDto } from './employee-pay.dto';
 import { decisions, fullMonth, money, shownOpen } from './pay-view';
 
-const NO_FACTS = { disabilityFrom: null, notPaidFrom: null, notPaidReason: null };
+const NO_FACTS = { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, ptFreeReason: null };
 const factsOf = (row: HrPersonStatutory | null) => (row ? {
-  disabilityFrom: row.disabilityFrom && formatDay(row.disabilityFrom), notPaidFrom: row.notPaidFrom && monthText(row.notPaidFrom), notPaidReason: row.notPaidReason,
+  disabilityFrom: row.disabilityFrom && formatDay(row.disabilityFrom), notPaidFrom: row.notPaidFrom && monthText(row.notPaidFrom), notPaidReason: row.notPaidReason, ptFreeReason: row.ptFreeReason,
 } : NO_FACTS);
 
 /** What a person is paid, what of it counts for PF and ESI, and whether they are in them. */
@@ -78,6 +81,9 @@ export class EmployeePayService {
         open: shownOpen(open.esi),
       } : null,
       facts: seesAll ? factsOf(person.statutory) : null,
+      waits: (await waitsForOwner(this.prisma, this.hrOffice, user)) === 'WAITS',
+      // Who only reads pay is told what counts, and no amount that was only asked for or refused.
+      changes: holdsPermission(user.permissions ?? [], 'payroll:manage') ? await changesOf(this.prisma, companyId, employeeId, ['PAY_SET', 'PAY_END']) : [],
     };
   }
 
@@ -89,14 +95,14 @@ export class EmployeePayService {
     return this.change(user, employeeId, version, async (tx, now) => ({ lines: [await decideEsi(tx, user, now, sent)] }));
   }
 
-  setFacts(user: RequestUser, employeeId: string, { version, disabilityFrom, notPaidFrom, notPaidReason }: SetFactsDto): Promise<EmployeePayDto> {
+  setFacts(user: RequestUser, employeeId: string, { version, disabilityFrom, notPaidFrom, notPaidReason, ptFreeReason }: SetFactsDto): Promise<EmployeePayDto> {
     return this.change(user, employeeId, version, async (_tx, now) => {
       const before = factsOf(now.person.statutory);
       // The month that is saved already may stay, however long ago it was.
       if (notPaidFrom && notPaidFrom !== before.notPaidFrom) personMonth('notPaidFrom', notPaidFrom, now);
       if (notPaidFrom && !notPaidReason) throw refused('notPaidReason', 'Write why this person is not paid through payroll.');
-      const facts = { disabilityFrom, notPaidFrom, notPaidReason: notPaidFrom && notPaidReason };
-      const changes = changedFields(before, facts, ['disabilityFrom', 'notPaidFrom', 'notPaidReason']);
+      const facts = { disabilityFrom, notPaidFrom, notPaidReason: notPaidFrom && notPaidReason, ptFreeReason: ptFreeReason === undefined ? before.ptFreeReason : ptFreeReason };
+      const changes = changedFields(before, facts, ['disabilityFrom', 'notPaidFrom', 'notPaidReason', 'ptFreeReason']);
       if (!changes.length) return null;
       return {
         lines: [{ action: 'PERSON_FACTS_SET', changes }],
