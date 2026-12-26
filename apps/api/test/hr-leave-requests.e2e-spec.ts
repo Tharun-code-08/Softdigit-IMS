@@ -149,7 +149,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
       const asked = { from: '2026-12-24', to: '2026-12-31' };
       const preview = await record(of, [asha], { ...asked, preview: true });
       const count = { days: 6, unpaidDays: 1.5, balance: { now: 4.5, after: 0 }, nextYear: null, notCounted: [{ date: '2026-12-25', why: 'HOLIDAY', name: 'Festival' }, { date: '2026-12-27', why: 'OFF', name: null }] };
-      expect(preview).toEqual({ done: 1, results: [{ employeeId: asha, name: 'Asha', ok: true, code: null, problem: null, details: null, requestId: null, count }] });
+      expect(preview).toEqual({ done: 1, results: [{ employeeId: asha, name: 'Asha', ok: true, code: null, problem: null, details: null, requestId: null, count, decides: null }] });
       expect(await prisma.hrRequest.count({ where: { employeeId: asha } })).toBe(0);
 
       const { results: [line] } = await record(of, [asha], asked);

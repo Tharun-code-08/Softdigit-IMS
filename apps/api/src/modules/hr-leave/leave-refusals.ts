@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { hrRefusal } from '../../common/auth/hr-office.service';
 import { inWords } from '../hr-setup/refusals';
+import { formatDay } from '../payroll/pay-lines';
 import { inDays, type Wrong } from './leave-rules';
 
 /** Every refusal has a code. One about a field names it as the body does, so the page puts the sentence beside it. */
@@ -9,6 +10,9 @@ const wrong = (code: string, message: string, details: About & { field: string }
 const conflict = (code: string, message: string, details?: About & Record<string, unknown>) => new ConflictException({ code, message, ...(details && { details }) });
 
 export const leaveOff = () => new ForbiddenException({ code: 'LEAVE_OFF', message: 'Leave has no first day yet. Set it in the settings first.' });
+/** In the app, where nobody can set anything. */
+export const leaveNotHere = () => new ForbiddenException({ code: 'LEAVE_OFF', message: 'Leave is not switched on for your company yet.' });
+export const tooFarBack = (firstDay: Date) => conflict('TOO_FAR_BACK', `You can ask for leave from ${inWords(firstDay)} on. Ask HR about an older day.`, { firstDay: formatDay(firstDay) });
 export const ownRecord = () => hrRefusal('OWN_RECORD', 'This is your own record. Only the Owner can change your leave.');
 /** A key that came with something else before. */
 export const sentBefore = () => conflict('KEY_USED', 'This was sent before with other content.');
@@ -19,6 +23,7 @@ export const nameTaken = (field: string, name: string) => conflict('NAME_TAKEN',
 export const kindInUse = (field: string) => conflict('KIND_IN_USE', 'There is already a type of this kind in use.', { field });
 export const typeStays = () => conflict('TYPE_STAYS', 'Earned, sick and casual leave can be changed, not archived.', { field: 'archived' });
 export const typeInUse = (until: Date) => conflict('TYPE_IN_USE', `There is leave of this type until ${inWords(until)}. Cancel it, or archive the type after that day.`, { field: 'archived' });
+export const typeAskedFor = () => conflict('TYPE_IN_USE', 'Somebody has asked for leave of this type. Decide about it first.', { field: 'archived' });
 export const typeArchived = () => conflict('TYPE_ARCHIVED', 'This type is in the archive. Take it out first.');
 export const rulesHaveStarted = () => conflict('RULES_HAVE_STARTED', 'These rules have started. Change them from today or a later day instead.');
 export const onlyRules = () => conflict('ONLY_RULES', 'A leave type needs rules. Archive the type instead.');
@@ -44,10 +49,25 @@ export const noSuchLeave = () => new NotFoundException({ code: 'NOT_FOUND', mess
 export const noSuchPerson = () => new NotFoundException({ code: 'NOT_FOUND', message: 'This person was not found. Load the page again.' });
 export const ownDaysUntilToday = () => hrRefusal('OWN_RECORD', 'You can plan your own leave only from tomorrow on. The days up to today are for the Owner.');
 export const typeNotOffered = () => conflict('TYPE_NOT_OFFERED', 'This leave type is not offered any more. Choose another one.', { field: 'typeId' });
-export const typeNotTheirs = () => conflict('TYPE_NOT_OFFERED', 'This leave type is not for them. Choose another one.');
-export const notWorkingThen = (day: Date) => conflict('NOT_WORKING_THEN', `They do not work here on ${inWords(day)}.`);
-export const overlaps = (day: Date, shared: { requestId: string; date: string }) => conflict('OVERLAPS', `They have leave on ${inWords(day)} already.`, shared);
+
+type Shared = { requestId: string; date: string };
+/** The same refusals, about somebody else and to the person themself. */
+export type Words = { typeNotTheirs: () => ConflictException; notWorkingThen: (day: Date) => ConflictException; overlaps: (day: Date, shared: Shared, isWaiting: boolean) => ConflictException };
+export const ABOUT_THEM: Words = {
+  typeNotTheirs: () => conflict('TYPE_NOT_OFFERED', 'This leave type is not for them. Choose another one.'),
+  notWorkingThen: (day) => conflict('NOT_WORKING_THEN', `They do not work here on ${inWords(day)}.`),
+  overlaps: (day, shared, isWaiting) => conflict('OVERLAPS', isWaiting ? `They have asked for leave on ${inWords(day)} already. Decide that request first.` : `They have leave on ${inWords(day)} already.`, shared),
+};
+export const TO_THEM: Words = {
+  typeNotTheirs: () => conflict('TYPE_NOT_OFFERED', 'This leave type is not offered to you. Choose another one.'),
+  notWorkingThen: (day) => conflict('NOT_WORKING_THEN', `You do not work here on ${inWords(day)}.`),
+  overlaps: (day, shared, isWaiting) => conflict('OVERLAPS', isWaiting ? `You have already asked for leave on ${inWords(day)}.` : `You have leave on ${inWords(day)} already.`, shared),
+};
 export const nothingToCount = () => conflict('NOTHING_TO_COUNT', 'These are all days off or holidays, so no leave is needed.');
 export const notEnoughLeave = (paid: number, all: number) => conflict('NOT_ENOUGH_LEAVE', `Only ${paid} of these ${inDays(all)} can be paid. Choose fewer days, or leave without pay.`);
+export const stillWaits = () => conflict('STILL_WAITS', 'Nobody has decided about this request yet. Approve or reject it first.');
+/** To the person, about leave of theirs that has begun. */
+export const askHr = () => conflict('ASK_HR', 'This leave has started or is over. Ask HR to change it.');
+export const wasRejected = () => conflict('ALREADY_DECIDED', 'This request was rejected. Record new leave instead.');
 export const alreadyCancelled = () => conflict('ALREADY_CANCELLED', 'This leave is cancelled already.');
 export const hasClosedDays = (first: Date) => conflict('HAS_CLOSED_DAYS', `This leave has days before ${inWords(first)}, which can no longer change. Change its last day instead.`);

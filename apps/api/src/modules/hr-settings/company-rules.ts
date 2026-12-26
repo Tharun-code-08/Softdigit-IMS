@@ -1,4 +1,6 @@
 import type { WorkflowFeature } from '../../common/workflow-engine/ops/feature-flags.service';
+import type { UnansweredDays } from '../hr-leave/request-clock';
+import type { RequestPath } from '../hr-leave/request-turn';
 import { versionOn } from '../hr-setup/shift-times';
 
 /**
@@ -21,6 +23,12 @@ export type RuleValues = {
   LEAVE_FROM: string | null;
   /** What happens with leave that the balance does not cover. UNPAID: the days that are missing are unpaid. REFUSE: it is not recorded. Asked for the day on which it is recorded. */
   NOT_ENOUGH_LEAVE: 'UNPAID' | 'REFUSE';
+  /** Who decides about a request for leave. Asked for the day on which the server has the request, like the next two. */
+  DECIDES_LEAVE: RequestPath;
+  /** The same for a correction. Only with the switch hr-leave: without it managers have no inbox, and HR decides. */
+  DECIDES_CORRECTION: RequestPath;
+  /** After how many days without an answer the one who has a request is reminded, HR gets it, and the Owner is told. */
+  UNANSWERED: UnansweredDays;
   /** Where the days of a month come from for the pay. TYPED: HR types them. Null: nobody has chosen yet. */
   DAYS_FROM: 'TYPED' | null;
 };
@@ -53,6 +61,9 @@ export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
   LEAVE_YEAR_START: { start: 1, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW', feature: 'hr-leave' },
   LEAVE_FROM: { start: null, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW', feature: 'hr-leave' },
   NOT_ENOUGH_LEAVE: { start: 'UNPAID', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-leave' },
+  DECIDES_LEAVE: { start: 'MANAGER', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-leave' },
+  DECIDES_CORRECTION: { start: 'MANAGER', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-leave' },
+  UNANSWERED: { start: { remind: 1, toHr: 2, tellOwner: 4 }, part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-leave' },
   DAYS_FROM: { start: null, part: 'PAYROLL', whoMayChange: 'HR', starts: 'MONTH', feature: 'hr-payroll' },
 };
 

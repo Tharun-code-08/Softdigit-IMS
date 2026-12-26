@@ -1,6 +1,6 @@
 import type { Day } from '../attendance/day-result';
 import type { HrAction, HrChange } from '../employees/hr-history';
-import { fromDay, fromHistory, fromRequest } from './my-notices';
+import { decidedInPlace, forManager, fromDay, fromHistory, fromRequest, fromStep } from './my-notices';
 
 const TODAY = '2026-12-24';
 const at = new Date('2026-12-23T10:00:00Z');
@@ -70,6 +70,39 @@ it('tells of an answer to a request, and not of one that was taken back', () => 
   expect(fromRequest({ ...row, status: 'REJECTED' })).toEqual([{ id: 'r1:REJECTED', kind: 'REJECTED', title: 'Your correction was rejected', about: 'Thu 3 Dec', at, target: { place: 'CORRECTION', id: 'r1' } }]);
   expect(fromRequest({ ...row, status: 'APPROVED' })[0].title).toBe('Your correction was approved');
   for (const status of ['WAITING', 'CANCELLED'] as const) expect(fromRequest({ ...row, status })).toEqual([]);
+});
+
+describe('what a person is told of a request', () => {
+  const leave = { firstDay: new Date('2026-12-28'), lastDay: new Date('2026-12-29') };
+  const tell = (kind: Parameters<typeof fromStep>[0]['kind'], more: object = {}, days: typeof leave | null = leave) =>
+    fromStep({ id: 's1', kind, at, byId: 'hema', waitsAs: null, request: { id: 'r1', kind: days ? 'LEAVE' : 'CORRECTION', leave: days }, ...more }, 'arun').map(({ kind: of, title, about, target }) => [of, title, about, target.place, target.id]);
+
+  it('an answer, and what HR did about their leave, with its dates and nothing else', () => {
+    expect(tell('APPROVED')).toEqual([['LEAVE_APPROVED', 'Your leave was approved', 'Mon 28 Dec to Tue 29 Dec', 'LEAVE', 'r1']]);
+    expect(tell('REJECTED')).toEqual([['LEAVE_REJECTED', 'Your leave was rejected', 'Mon 28 Dec to Tue 29 Dec. Open it to see why', 'LEAVE', 'r1']]);
+    expect((['FILED', 'RECORDED', 'CHANGED', 'CANCELLED_BY', 'RECOUNTED'] as const).map((kind) => tell(kind)[0][0])).toEqual(['LEAVE_BY_HR', 'LEAVE_BY_HR', 'LEAVE_BY_HR', 'LEAVE_BY_HR', 'LEAVE_COUNTED_AGAIN']);
+    expect(tell('APPROVED', {}, { firstDay: leave.firstDay, lastDay: leave.firstDay })[0][2]).toBe('Mon 28 Dec');
+  });
+
+  it('that somebody else decides now, also about a correction', () => {
+    expect(tell('MOVED', { byId: null, waitsAs: 'HR' })).toEqual([['REQUEST_MOVED', 'Somebody else decides about your leave now', 'Mon 28 Dec to Tue 29 Dec', 'LEAVE', 'r1']]);
+    expect(tell('APPROVED', { waitsAs: 'HR' })[0][0]).toBe('REQUEST_MOVED');
+    expect(tell('MOVED', { byId: null, waitsAs: 'HR' }, null)).toEqual([['REQUEST_MOVED', 'Somebody else decides about your correction now', null, 'CORRECTION', 'r1']]);
+    expect(tell('APPROVED', {}, null)).toEqual([]);
+  });
+
+  it('nothing of what they did themself', () => {
+    expect([...tell('SENT', { byId: null }), ...tell('COUNTED', { byId: null }), ...tell('CANCELLED', { byId: 'arun' }), ...tell('RECORDED', { byId: 'arun' })]).toEqual([]);
+  });
+});
+
+it('tells a manager of a request that waits, once more when nobody answered, and of a decision in their place', () => {
+  const request = { id: 'r1', kind: 'LEAVE' as const, remindedAt: null, employee: { name: 'Arun' } };
+  const waits = { id: 'r1:TEAM_REQUEST', kind: 'TEAM_REQUEST', title: 'A request waits for you', about: 'Arun asks for leave', at, target: { place: 'TEAM_REQUEST', id: 'r1' } };
+  expect(forManager(request, at)).toEqual([waits]);
+  const remindedAt = new Date('2026-12-24T10:00:00Z');
+  expect(forManager({ ...request, remindedAt }, at)).toEqual([waits, { ...waits, id: 'r1:TEAM_REMINDER', kind: 'TEAM_REMINDER', title: 'A request still waits for you', at: remindedAt }]);
+  expect(decidedInPlace({ id: 's1', at }, request)).toEqual({ id: 's1:TEAM_DECIDED', kind: 'TEAM_DECIDED', title: 'A request was decided in your place', about: 'Arun asked for leave', at, target: { place: 'TEAM_REQUEST', id: 'r1' } });
 });
 
 describe('what a person is told of their days', () => {

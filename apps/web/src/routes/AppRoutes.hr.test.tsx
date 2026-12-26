@@ -206,7 +206,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(menu()).toEqual(['Employees', 'Leave', 'Payroll', 'Change history']);
   });
 
-  it.each([['/hr/leave/requests', 'Leave requests', 'No leave has been recorded yet.'], ['/hr/leave/calendar', 'Leave calendar', 'Nobody works here in this month'], ['/hr/leave/away', 'Who is away', 'Nobody is away on this day.']])('has %s once leave is switched on', async (path, name, text) => {
+  it.each([['/hr/leave/requests', 'Leave requests', 'There is no leave yet.'], ['/hr/leave/calendar', 'Leave calendar', 'Nobody works here in this month'], ['/hr/leave/away', 'Who is away', 'Nobody is away on this day.']])('has %s once leave is switched on', async (path, name, text) => {
     Object.assign(answers, LEAVE);
     await openHr(path, { role: 'OWNER' });
     expect(await heading(name)).toBeInTheDocument();

@@ -3,6 +3,8 @@ import { businessDate } from '../../common/utils/business-date';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { HrChange } from '../employees/hr-history';
 import { formatDay, parseDay } from '../payroll/pay-lines';
+import { daysOfLeave } from '../hr-leave/request-counts';
+import { leaveFactsOf } from '../hr-leave/leave.loader';
 import type { DecidedDto } from './approvals.dto';
 import type { PersonDto } from './attendance.dto';
 import { loadPeople } from './attendance.loader';
@@ -20,18 +22,18 @@ import type { ApprovalKind } from './waiting';
 const SHOWN_DAYS = 30;
 
 type Asked = Clock & { companyId: string; todayDate: Date; /** The company has extra time and work on holidays. */ extra: boolean };
-type Page = { kind?: ApprovalKind; /** Only these people. */ employeeIds?: string[]; cursor?: string; take: number };
+type Page = { kind?: ApprovalKind; /** Only these people. */ employeeIds?: string[]; cursor?: string; take: number; isLeaveOn: boolean };
 type Decided = Omit<DecidedDto, keyof PersonDto> & { employeeId: string; punchId?: string };
 /** Where the last page ended. `day` only where a person and a day together are the id. */
 type After = { at: Date; kind: string; id: string; day?: string };
 
-const NOTHING = { comment: null, request: null, punch: null, times: null, result: null, phoneName: null, extra: null, holidayWork: null };
+const NOTHING = { comment: null, request: null, leave: null, punch: null, times: null, result: null, phoneName: null, extra: null, holidayWork: null };
 
 /** Newest first. Each source gives a full page, so the newest ones of all are among them. */
-export async function loadDecided(prisma: PrismaService, asked: Asked, { kind, employeeIds, cursor, take }: Page): Promise<DecidedDto[]> {
+export async function loadDecided(prisma: PrismaService, asked: Asked, { kind, employeeIds, cursor, take, isLeaveOn }: Page): Promise<DecidedDto[]> {
   const after = cursor === undefined ? null : cursorIn(cursor);
   const sources = asked.extra ? [...SOURCES, ...EXTRA_SOURCES] : SOURCES;
-  const found = await Promise.all(sources.filter((source) => kind === undefined || source.kind === kind).map(async ({ kind: ofSource, load }) => {
+  const found = await Promise.all(sources.filter((source) => (kind === undefined || source.kind === kind) && (isLeaveOn || source.kind !== 'LEAVE')).map(async ({ kind: ofSource, load }) => {
     // Of the same moment, the kinds follow each other by name.
     const at = { gte: addDays(asked.now, -SHOWN_DAYS), ...(!after ? {} : ofSource < after.kind ? { lte: after.at } : { lt: after.at }) };
     const sameMoment = after?.kind === ofSource ? after : null;
@@ -76,6 +78,26 @@ const SOURCES: Source[] = [
         ...NOTHING, id: row.id, employeeId: row.employeeId, kind: 'CORRECTION', date: formatDay(row.date), at: row.decidedAt!.toISOString(), by: row.decidedBy?.name ?? null,
         decision: row.status === 'APPROVED' ? 'APPROVED' : 'REJECTED', comment: row.comment, request: askedOf(row),
       }));
+    },
+  },
+  {
+    // Without leave that HR recorded, which nobody had to decide about, and without what was cancelled since.
+    kind: 'LEAVE',
+    load: async (prisma, { companyId, who, at, sameMoment, take }) => {
+      const rows = await prisma.hrRequest.findMany({
+        where: { companyId, kind: 'LEAVE', path: { not: null }, employeeId: who, status: { in: ['APPROVED', 'REJECTED'] }, OR: [{ decidedAt: at }, ...(sameMoment ? [{ decidedAt: sameMoment.at, id: { lt: sameMoment.id } }] : [])] },
+        orderBy: [{ decidedAt: 'desc' }, { id: 'desc' }], take,
+        include: { decidedBy: { select: { name: true } }, leave: { include: { type: { select: { id: true, name: true, shortName: true } } } }, steps: { where: { kind: { in: ['APPROVED', 'REJECTED'] }, waitsAs: null }, select: { comment: true } } },
+      });
+      if (!rows.length) return [];
+      const { days } = await daysOfLeave(prisma, companyId, () => leaveFactsOf(prisma, companyId), rows);
+      return rows.map(({ id, employeeId, status, decidedAt, decidedBy, leave, reason, steps }) => {
+        const { type, firstDay, lastDay, part } = leave!;
+        return {
+          ...NOTHING, id, employeeId, kind: 'LEAVE', date: formatDay(firstDay), at: decidedAt!.toISOString(), by: decidedBy?.name ?? null, decision: status === 'APPROVED' ? 'APPROVED' : 'REJECTED', comment: steps[0]?.comment ?? null,
+          leave: { type, from: formatDay(firstDay), to: formatDay(lastDay), part, days: days.get(id)!.days, unpaidDays: days.get(id)!.unpaidDays, reason },
+        };
+      });
     },
   },
   {

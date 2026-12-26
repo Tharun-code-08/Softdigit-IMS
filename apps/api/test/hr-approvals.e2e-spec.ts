@@ -384,13 +384,14 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
       expect((await ask(asha, '23')).waitingFor).toEqual({ as: 'HR', name: 'Meena' });
       expect((await ask(meena, '23')).waitingFor).toEqual({ as: 'OWNER', name: 'The Owner' });
 
-      // A colleague in HR decides about the others in HR.
+      // Only the Owner decides about somebody who works for HR, also when there is a colleague in HR.
       const kavya = await worker(of, { name: 'Kavya', membership: { isHr: true } });
       const { id, waitingFor } = await ask(kavya, '23');
-      expect(waitingFor).toEqual({ as: 'HR', name: 'Meena' });
+      expect(waitingFor).toEqual({ as: 'OWNER', name: 'The Owner' });
       const asMeena = { id: meena.userId, role: RoleName.STAFF, isHr: true, permissions: RIGHTS };
-      expect((await waiting(of, { kind: 'CORRECTION' }, asMeena)).data.map(({ name, onlyOwner }) => [name, onlyOwner]).sort()).toEqual([['Asha', false], ['Kavya', false], ['Meena', true]]);
-      expect((await say(of, [id], 'APPROVED', undefined, asMeena)).done).toBe(1);
+      expect((await waiting(of, { kind: 'CORRECTION' }, asMeena)).data.map(({ name, onlyOwner }) => [name, onlyOwner]).sort()).toEqual([['Asha', false], ['Kavya', true], ['Meena', true]]);
+      expect(problems(await say(of, [id], 'APPROVED', undefined, asMeena))).toEqual(['This person works for HR. Only the Owner can decide about it.']);
+      expect((await say(of, [id], 'APPROVED')).done).toBe(1);
     });
 
     it('names the Owner also when the person has one login for the app and another one for HR', async () => {
@@ -659,7 +660,7 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
         request: { id: sent.id, asked: sent.asked, recorded: sent.recorded }, day: { date: '2026-12-21', punches: [{ id: punch.id }] },
       });
       expect(list.data.find(({ kind }) => kind === 'CHECK_OUT')).toMatchObject({ alone: null, forgotten: 1, day: { closedAt: india('19 18:00') } });
-      expect(await counts(of)).toEqual({ total: 4, kinds: { CORRECTION: 1, CHECK_IN: 1, CHECK_OUT: 1, DAY: 1, EXTRA_TIME: 0, HOLIDAY_WORK: 0, NEW_PHONE: 0, NOTICE: 0 }, forOwner: 0, extra: false });
+      expect(await counts(of)).toEqual({ total: 4, kinds: { CORRECTION: 1, CHECK_IN: 1, CHECK_OUT: 1, DAY: 1, EXTRA_TIME: 0, HOLIDAY_WORK: 0, LEAVE: 0, NEW_PHONE: 0, NOTICE: 0 }, forOwner: 0, withManagers: 0, extra: false });
       for (const kind of ['CORRECTION', 'CHECK_IN', 'CHECK_OUT', 'DAY', 'NEW_PHONE'] as const) expect(short(await waiting(of, { kind }))).toEqual(short(list).filter((line) => line.startsWith(kind)));
 
       // The same days as in the month of the attendance page.

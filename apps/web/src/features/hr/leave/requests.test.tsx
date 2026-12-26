@@ -25,16 +25,17 @@ const casual = { id: 'casual', name: 'Casual leave', shortName: 'Casual' };
 
 const leaveRow = (patch: Partial<LeaveRow> = {}): LeaveRow => ({
   employeeId: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', designation: 'Cashier', shop: { id: 's1', name: 'T. Nagar' }, id: 'r1', type: casual, from: '2026-12-24', to: '2026-12-26', part: 'WHOLE',
-  days: 2, unpaidDays: 0.5, status: 'APPROVED', reason: 'Family visit', askedAt: '2026-12-20T05:00:00Z', by: 'Meena', ...patch,
+  days: 2, unpaidDays: 0.5, status: 'APPROVED', reason: 'Family visit', askedAt: '2026-12-20T05:00:00Z', by: 'Meena', waitingFor: null, ...patch,
 });
+const step = { as: null, inPlaceOf: null, days: null };
 const detail = (patch: Partial<LeaveDetail> = {}): LeaveDetail => ({
-  ...leaveRow(), version: 3, canChange: true, firstOpenDay: '2026-11-01',
+  ...leaveRow(), version: 3, canChange: true, count: null, onlyOwner: false, noticeUntil: null, firstOpenDay: '2026-11-01',
   halves: [{ date: '2026-12-24', half: 'FIRST', paid: true }, { date: '2026-12-24', half: 'SECOND', paid: true }, { date: '2026-12-26', half: 'FIRST', paid: true }, { date: '2026-12-26', half: 'SECOND', paid: false }],
   takenOut: [], notCounted: [{ date: '2026-12-25', why: 'HOLIDAY', name: 'Christmas' }], left: 4.5,
-  steps: [{ kind: 'RECORDED', at: '2026-12-20T05:00:00Z', by: 'Meena', comment: 'Family visit', before: null }], away: [], past: [], ...patch,
+  steps: [{ ...step, kind: 'RECORDED', at: '2026-12-20T05:00:00Z', by: 'Meena', comment: 'Family visit', before: null }], away: [], past: [], ...patch,
 });
 const count = (patch: Partial<LeaveCount> = {}): LeaveCount => ({ days: 1, unpaidDays: 0, balance: { now: 5, after: 4 }, nextYear: null, notCounted: [], ...patch });
-const recorded = (patch: Partial<RecordedLine> = {}): RecordedLine => ({ employeeId: 'e1', name: 'Asha Rao', ok: true, code: null, problem: null, details: null, requestId: null, count: count(), ...patch });
+const recorded = (patch: Partial<RecordedLine> = {}): RecordedLine => ({ employeeId: 'e1', name: 'Asha Rao', ok: true, code: null, problem: null, details: null, requestId: null, count: count(), decides: null, ...patch });
 const answer = (...results: RecordedLine[]) => ok({ done: results.filter((line) => line.ok).length, results });
 
 const ok = (data: unknown, meta: object = {}) => ({ data: { success: true, data, meta } });
@@ -111,12 +112,24 @@ describe('the list', () => {
     await waitFor(() => expect(asked('/hr-leave/requests').at(-1)).toMatchObject({ status: 'CANCELLED' }));
   });
 
+  it('says who has a request that waits, and what one that was rejected would have taken', async () => {
+    answers['/hr-leave/requests'] = () => [
+      leaveRow({ status: 'WAITING', by: null, waitingFor: { as: 'MANAGER', name: 'Ravi', designation: 'Shop manager' } }),
+      leaveRow({ id: 'r2', status: 'REJECTED', unpaidDays: 0 }),
+    ];
+    open('/hr/leave/requests?status=WAITING');
+    const table = within(await screen.findByRole('table', { name: 'Leave' }));
+    const texts = table.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell').slice(3).map((cell) => cell.textContent));
+    expect(texts).toEqual([['2 days, 0.5 unpaid', 'Waiting', 'Waits for Ravi, manager'], ['2 days', 'Rejected', 'Meena']]);
+    expect(asked('/hr-leave/requests')).toEqual([expect.objectContaining({ status: 'WAITING' })]);
+  });
+
   it('says whether there is none at all, or none that fits', async () => {
     answers['/hr-leave/requests'] = () => [];
     open('/hr/leave/requests?status=CANCELLED&shop=none');
     expect(await screen.findByText('No leave fits this search.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
-    expect(await screen.findByText('No leave has been recorded yet.')).toBeInTheDocument();
+    expect(await screen.findByText('There is no leave yet.')).toBeInTheDocument();
     expect(address()).toBe('/hr/leave/requests');
   });
 
@@ -164,7 +177,7 @@ describe('recording leave', () => {
     // Below a long form nobody would see it, and the same button saves next.
     await waitFor(() => expect(scrolled).toHaveBeenCalled());
     expect(await box.findByText('6 days, 1.5 of them unpaid. Casual leave: 4.5 now, 0 after.')).toBeInTheDocument();
-    expect(sent()).toEqual([{ employeeIds: ['e1'], typeId: 'casual', from: '2026-12-24', to: '2026-12-31', part: 'WHOLE', preview: true }]);
+    expect(sent()).toEqual([{ employeeIds: ['e1'], typeId: 'casual', from: '2026-12-24', to: '2026-12-31', part: 'WHOLE', as: 'RECORDED', preview: true }]);
     // Nothing changed, so nothing is read again.
     expect(asked('/hr-leave/requests')).toHaveLength(reads);
 
@@ -177,7 +190,7 @@ describe('recording leave', () => {
     save();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const [, first, second] = sent();
-    expect(first).toEqual({ key: expect.stringMatching(/^[0-9a-f-]{36}$/), employeeIds: ['e1'], typeId: 'casual', from: '2026-12-24', to: '2026-12-31', part: 'WHOLE', reason: 'Family visit', preview: false });
+    expect(first).toEqual({ key: expect.stringMatching(/^[0-9a-f-]{36}$/), employeeIds: ['e1'], typeId: 'casual', from: '2026-12-24', to: '2026-12-31', part: 'WHOLE', as: 'RECORDED', reason: 'Family visit', preview: false });
     expect(second).toEqual(first);
     expect(toast.success).toHaveBeenCalledWith('Leave recorded', expect.anything());
     await waitFor(() => expect(asked('/hr-leave/requests').length).toBeGreaterThan(reads));
@@ -259,9 +272,9 @@ describe('one leave', () => {
     const drawer = await openLeave({
       takenOut: ['2026-12-27'], past: [leaveRow({ id: 'r0', from: '2026-10-05', to: '2026-10-06', days: 2 })], away: [{ employeeId: 'e2', name: 'Ravi', dates: ['2026-12-24', '2026-12-25'] }],
       steps: [
-        { kind: 'RECORDED', at: '2026-12-20T05:00:00Z', by: 'Meena', comment: 'Family visit', before: null },
-        { kind: 'RECOUNTED', at: '2026-12-21T05:00:00Z', by: null, comment: null, before: { from: '2026-12-24', to: '2026-12-26', part: 'WHOLE', days: 3, unpaidDays: 0 } },
-        { kind: 'CANCELLED_BY', at: '2026-12-22T05:00:00Z', by: 'Meena', comment: 'Trip is off', before: null },
+        { ...step, kind: 'RECORDED', at: '2026-12-20T05:00:00Z', by: 'Meena', comment: 'Family visit', before: null },
+        { ...step, kind: 'RECOUNTED', at: '2026-12-21T05:00:00Z', by: null, comment: null, before: { from: '2026-12-24', to: '2026-12-26', part: 'WHOLE', days: 3, unpaidDays: 0 } },
+        { ...step, kind: 'CANCELLED_BY', at: '2026-12-22T05:00:00Z', by: 'Meena', comment: 'Trip is off', before: null },
       ],
     });
     expect(drawer.getByText('Casual leave, 24 to 26 Dec 2026')).toBeInTheDocument();
@@ -383,11 +396,110 @@ describe('one leave', () => {
   });
 });
 
+describe('a request that waits', () => {
+  const MANAGER = { as: 'MANAGER', name: 'Ravi', designation: null } as const;
+  const waits = (patch: Partial<LeaveDetail> = {}) => detail({
+    status: 'WAITING', by: null, waitingFor: MANAGER, canChange: false, halves: [], count: count({ days: 2, unpaidDays: 1, balance: { now: 1, after: 0 } }), noticeUntil: '2027-01-31',
+    steps: [{ ...step, kind: 'SENT', at: '2026-12-20T05:00:00Z', by: null, comment: null, before: null }], away: [{ employeeId: 'e2', name: 'Ravi', dates: ['2026-12-24'] }],
+    past: [leaveRow({ id: 'r0', from: '2026-10-05', to: '2026-10-06', days: 2 }), leaveRow({ id: 'r00', from: '2026-09-01', to: '2026-09-01', status: 'REJECTED' })], ...patch,
+  });
+  const openIt = async (patch: Partial<LeaveDetail> = {}) => {
+    answers['/hr-leave/requests/r1'] = () => waits(patch);
+    open('/hr/leave/requests?open=r1');
+    const drawer = await window_('Asha Rao');
+    await drawer.findByText('Casual leave, 24 to 26 Dec 2026');
+    return drawer;
+  };
+  const decided = (patch: object = {}) => ok({ done: 1, results: [{ id: 'r1', name: 'Asha Rao', ok: true, code: null, problem: null, details: null, ...patch }] });
+
+  it('says who has it, what it would take, and when the person leaves', async () => {
+    const drawer = await openIt({
+      steps: [
+        { ...step, kind: 'SENT', at: '2026-12-18T05:00:00Z', by: null, comment: null, before: null },
+        { ...step, kind: 'MOVED', at: '2026-12-20T05:00:00Z', by: null, as: 'HR', days: 2, comment: null, before: null },
+        { ...step, kind: 'APPROVED', at: '2026-12-21T05:00:00Z', by: 'Meena', as: 'HR', inPlaceOf: 'Ravi', comment: null, before: null },
+      ],
+    });
+    for (const text of ['Ravi, manager', '2 days, 1 of them unpaid. Casual leave: 1 now, 0 after.', 'In the notice period. The last working day is 31 Jan 2027.', 'No answer for 2 days: HR has it now', 'Approved in place of Ravi']) expect(drawer.getByText(text)).toBeInTheDocument();
+    expect(drawer.getByText(/^Asha Rao, 18 Dec 2026/)).toBeInTheDocument();
+    expect(drawer.getByText(/^By the system, 20 Dec 2026/)).toBeInTheDocument();
+    expect(drawer.getByText(/^Meena, HR, 21 Dec 2026/)).toBeInTheDocument();
+    expect(drawer.getByText('Casual leave, 1 Sep 2026: rejected')).toBeInTheDocument();
+    expect(drawer.queryByRole('button', { name: 'New dates' })).not.toBeInTheDocument();
+  });
+
+  it('is approved with the days that were on screen, and says that the manager is told', async () => {
+    const drawer = await openIt();
+    api.post.mockResolvedValue(decided());
+    press(drawer, 'Approve');
+    const box = await window_('Approve this leave?');
+    expect(await box.findByText('2 days, 1 of them unpaid. Balance: 1 now, 0 after.')).toBeInTheDocument();
+    expect(box.getByText('Also on leave in this shop: Ravi (24 Dec 2026).')).toBeInTheDocument();
+    expect(box.getByText('Earlier leave: Casual, 5 to 6 Oct 2026 (2 days); Casual, 1 Sep 2026 (rejected).')).toBeInTheDocument();
+    expect(box.getByText(/You decide in place of Ravi, manager, who is told\./)).toBeInTheDocument();
+    press(box, 'Approve');
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-approvals/requests/decide', { requests: [{ id: 'r1', seen: { days: 2, unpaidDays: 1 } }], decision: 'APPROVED', comment: undefined }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Leave approved', expect.anything()));
+  });
+
+  it('shows the new days when they changed meanwhile, and the next yes is about those', async () => {
+    let days = 2;
+    answers['/hr-leave/requests/r1'] = () => waits({ count: count({ days, balance: null }) });
+    open('/hr/leave/requests?open=r1');
+    press(await window_('Asha Rao').then(async (drawer) => { await drawer.findByRole('button', { name: 'Approve' }); return drawer; }), 'Approve');
+    const box = await window_('Approve this leave?');
+    await box.findByText('2 days.');
+    api.post.mockImplementationOnce(async () => { days = 1; return decided({ ok: false, code: 'COUNT_CHANGED', problem: 'What this leave takes has changed.' }); }).mockResolvedValueOnce(decided());
+    press(box, 'Approve');
+    expect(await box.findByText('What this leave takes has changed.')).toBeInTheDocument();
+    await box.findByText('1 day.');
+    press(box, 'Approve');
+    await waitFor(() => expect(sent().at(-1)).toMatchObject({ requests: [{ id: 'r1', seen: { days: 1, unpaidDays: 0 } }] }));
+  });
+
+  it('is rejected only with a reason', async () => {
+    const drawer = await openIt();
+    press(drawer, 'Reject');
+    const box = await window_('Reject this leave?');
+    await box.findByText('“Family visit”');
+    press(box, 'Reject');
+    expect(box.getByLabelText('Reason')).toHaveAccessibleDescription('Write why.');
+    expect(api.post).not.toHaveBeenCalled();
+    type_(box.getByLabelText('Reason'), 'Too many are away');
+    api.post.mockResolvedValue(decided());
+    press(box, 'Reject');
+    await waitFor(() => expect(sent()).toEqual([{ requests: [{ id: 'r1' }], decision: 'REJECTED', comment: 'Too many are away' }]));
+  });
+
+  it('has no buttons for somebody who has to leave it to the Owner, or who only looks', async () => {
+    const drawer = await openIt({ onlyOwner: true });
+    expect(drawer.getByText('Only the Owner can decide about this request.')).toBeInTheDocument();
+    expect(drawer.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+  });
+
+  it('is also made here: the window says to whom it goes', async () => {
+    open('/hr/leave/requests');
+    fireEvent.click(await screen.findByRole('button', { name: 'Record leave' }));
+    const box = await window_('Record leave');
+    fireEvent.change(box.getByRole('combobox', { name: /People|person|employee/i }), { target: { value: 'Asha' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Asha Rao/ }));
+    choose(box.getByRole('combobox', { name: /Leave type/ }), 'Casual leave');
+    choose(box.getByRole('combobox', { name: /What happens with it/ }), 'It goes to whoever decides');
+    api.post.mockResolvedValue(answer(recorded({ decides: MANAGER })));
+    press(box, 'See what it takes');
+    expect(await box.findByText('1 day. Casual leave: 5 now, 4 after. It goes to Ravi, manager.')).toBeInTheDocument();
+    type_(box.getByLabelText('Reason'), 'By phone');
+    press(box, 'Send request');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Request sent', expect.anything()));
+    expect(sent().map(({ as }) => as)).toEqual(['FILED', 'FILED']);
+  });
+});
+
 describe('the calendar', () => {
   const half = (date: string, one: 'FIRST' | 'SECOND', patch: object = {}) => ({ date, half: one, requestId: 'r1', type: casual, paid: true, ...patch });
   const calendarRow = (patch: Partial<CalendarRow> = {}): CalendarRow => ({
     employeeId: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', designation: null, shop: null, off: ['2027-01-03'], holidays: [{ date: '2027-01-01', name: 'New Year' }], notHere: ['2027-01-31'],
-    leave: [half('2027-01-04', 'FIRST'), half('2027-01-04', 'SECOND'), half('2027-01-05', 'FIRST', { paid: false }), half('2027-01-06', 'FIRST'), half('2027-01-06', 'SECOND', { requestId: 'r2' })], ...patch,
+    leave: [half('2027-01-04', 'FIRST'), half('2027-01-04', 'SECOND'), half('2027-01-05', 'FIRST', { paid: false }), half('2027-01-06', 'FIRST'), half('2027-01-06', 'SECOND', { requestId: 'r2' })], waiting: [], ...patch,
   });
 
   it('says each day in words, half a day too, and opens the leave of a day', async () => {
@@ -407,6 +519,15 @@ describe('the calendar', () => {
     fireEvent.click(table.getByRole('button', { name: /4 Jan/ }));
     expect(await window_('Asha Rao')).toBeTruthy();
     expect(address()).toBe('/hr/leave/calendar?month=2027-01&shop=s1&open=r1');
+  });
+
+  it('has a mark of its own for what waits for an answer, and none on days that would take no leave', async () => {
+    answers['/hr-leave/calendar'] = () => ({ people: [calendarRow({ leave: [], waiting: [{ requestId: 'r1', type: casual, from: '2026-12-31', to: '2027-01-04', part: 'WHOLE' }] })] });
+    open('/hr/leave/calendar?month=2027-01');
+    const table = within(await screen.findByRole('table', { name: 'Leave in January 2027' }));
+    expect(table.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Asha Rao, Sat 2 Jan 2027: Casual leave. Waits for an answer', 'Asha Rao, Mon 4 Jan 2027: Casual leave. Waits for an answer']);
+    fireEvent.click(table.getByRole('button', { name: /4 Jan/ }));
+    expect(address()).toContain('open=r1');
   });
 
   it('starts with this month, goes on to months that lie ahead, and loads more people on request', async () => {

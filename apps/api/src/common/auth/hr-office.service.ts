@@ -81,6 +81,11 @@ export class HrRules {
     return isOwnRecord(this.user, employee);
   }
 
+  /** The same whether the company has an HR role or not: nobody decides about what they ask for themself. */
+  owns(employee: OwnedRecord): boolean {
+    return isOwnRecord(this.user, employee);
+  }
+
   /** `withJob` where the job is refused too: a company with hr-people. */
   assertNotOwn(employee: OwnedRecord, { withJob = false } = {}): void {
     if (this.isOwn(employee)) throw hrRefusal('OWN_RECORD', `This is your own record. Only the Owner can change your ${withJob ? 'job, ' : ''}pay, bank details, ID numbers, dates and login.`);
