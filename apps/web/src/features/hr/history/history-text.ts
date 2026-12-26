@@ -148,7 +148,7 @@ const FIELDS: Record<string, string> = {
   month: 'From which month', pfCover: 'PF', esiCover: 'ESI', employeeOn: 'The employee pays on', employerOn: 'The company pays on', until: 'Until',
   disabilityFrom: 'Disability from', notPaidFrom: 'Not paid through payroll from', notPaidReason: 'Why not paid through payroll', ptFreeReason: 'Why free from professional tax',
   confirmedBy: 'The Owner who said yes',
-  pay: 'Salary since April', payWithoutBonus: 'Salary without bonus', incomeTax: 'Income tax taken', lastYearPay: 'Salary of the tax year before',
+  pay: 'Salary from April to the month before', payWithoutBonus: 'Of it without bonus and gratuity', incomeTax: 'Income tax taken from it', lastYearPay: 'Salary of the tax year before',
   ptFirstHalf: 'Professional tax, April to September', ptSecondHalf: 'Professional tax, October to March',
 };
 

@@ -22,7 +22,7 @@ describe('a line of the history in words', () => {
 
   it('names the opening totals, and why somebody is free from professional tax', () => {
     expect(said('PAY_OPENING_SET', ['firstMonth', null, '2027-01'], ['pay', null, '162000.00'], ['payWithoutBonus', null, '150000.00'], ['incomeTax', null, '0.00'], ['ptFirstHalf', '690.00', null], ['ptSecondHalf', null, '0.00'], ['lastYearPay', null, '114000.00'])).toEqual([
-      'Opening totals entered', 'First month: January 2027', 'Salary since April: 162000.00', 'Salary without bonus: 150000.00', 'Income tax taken: 0.00',
+      'Opening totals entered', 'First month: January 2027', 'Salary from April to the month before: 162000.00', 'Of it without bonus and gratuity: 150000.00', 'Income tax taken from it: 0.00',
       'Professional tax, April to September: 690.00 → empty', 'Professional tax, October to March: 0.00', 'Salary of the tax year before: 114000.00',
     ]);
     expect(said('PERSON_FACTS_SET', ['ptFreeReason', null, 'By the rule'])[1]).toBe('Why free from professional tax: By the rule');
