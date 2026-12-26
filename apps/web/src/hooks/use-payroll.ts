@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { addIn, draftRow, useOptimisticMutation } from '@/lib/optimistic';
 import type { Waits } from './use-pay-changes';
+import type { PayslipRelease } from './use-payslips';
 
 /** What a pay part is, for the new payroll. */
 export type SalaryPartKind =
@@ -122,7 +123,7 @@ export type PayrollRun = {
   /** What this person may do with the run now. An older server leaves it out. */
   actions?: RunAction[];
 };
-export type RunAction = 'generate' | 'review' | 'approve' | 'return' | 'pay';
+export type RunAction = 'generate' | 'review' | 'approve' | 'return' | 'pay' | 'release';
 
 type AmountOfDays = { from: string; to: string; amount: string };
 /** The numbers that a line of the new payroll was worked out with, as they were then. Days are included on both sides. */
@@ -172,6 +173,8 @@ export type FullPayslip = Omit<Payslip, 'lines'> & {
   wages?: CountedWages | null;
   /** Of now, and only in a draft. */
   notes?: PayslipNote[];
+  /** How it was given out, once the run is approved. An older server leaves it out. */
+  release?: PayslipRelease;
 };
 /** A run of the new payroll. */
 export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips'> & {

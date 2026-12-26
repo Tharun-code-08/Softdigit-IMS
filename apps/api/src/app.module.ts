@@ -81,6 +81,7 @@ import { HrSetupModule } from './modules/hr-setup/hr-setup.module';
 import { HrSettingsModule } from './modules/hr-settings/hr-settings.module';
 import { SetupListModule } from './modules/hr-setup-list/setup-list.module';
 import { PayrollModule } from './modules/payroll/payroll.module';
+import { PayslipsModule } from './modules/payroll/payslips/payslips.module';
 import { SalesOrdersModule } from './modules/sales-orders/sales-orders.module';
 import { SalesQuotationsModule } from './modules/sales-quotations/sales-quotations.module';
 import { InvoicesModule } from './modules/invoices/invoices.module';
@@ -285,6 +286,7 @@ const envFileCandidates = resolveEnvFilePaths(__dirname);
     HrOwnerAlertsModule,
     HrMessagesModule,
     PayrollModule,
+    PayslipsModule,
     SalesOrdersModule,
     SalesQuotationsModule,
     InvoicesModule,

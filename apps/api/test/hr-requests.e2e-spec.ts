@@ -947,7 +947,7 @@ const migration = (name: string) => readFileSync(join(MIGRATIONS, name, 'migrati
       await ask(arun);
       await ask(hema);
       const lines = await prisma.hrCompanyRule.findMany({ where: { companyId: of.companyId } });
-      const start = (userId: string, leads: number, isOwner = false) => as(of, () => teamApprovals(prisma, { companyId: of.companyId, userId, isOwner, leads }, lines, parseDay('2026-12-24')));
+      const start = (userId: string, leads: number, isOwner = false) => as(of, () => teamApprovals(prisma, { companyId: of.companyId, userId, isOwner, leads, hasPermission: false }, lines, parseDay('2026-12-24')));
       expect([await start(ravi.userId, 1), await start(arun.userId, 0), await start(of.owner.id, 0, true)]).toEqual([{ kinds: ['LEAVE'], waiting: 1 }, null, { kinds: ['LEAVE', 'CORRECTION'], waiting: 1 }]);
     });
   });

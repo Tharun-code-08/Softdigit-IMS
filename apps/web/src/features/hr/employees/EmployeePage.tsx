@@ -28,6 +28,7 @@ import { TakeBackLastDayDialog } from '../job/LastDayDialogs';
 import { CHANGE_WORDS } from '../payroll/change-words';
 import { LeaveTab } from '../leave/LeaveTab';
 import { companyToday, rupees } from '../payroll/payroll-format';
+import { PayslipsTab } from '../payslips/PayslipsTab';
 import { SalaryTab } from '../salary/SalaryTab';
 import { Badge, Button, ButtonLink, Card, CardTitle, LoadProblem, Note, TextLink } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
@@ -96,6 +97,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
     { value: 'job', label: 'Job history', show: canChange && (!!job.data || jobFailed) },
     { value: 'leave', label: 'Leave', show: hasLeave },
     { value: 'salary', label: 'Salary', show: hasSalaryTab },
+    { value: 'payslips', label: 'Payslips', show: hasSalaryTab },
     // With that tab only the bank details and who sees the pay are left here.
     { value: 'bank', label: canSeeBank ? 'Bank and pay' : 'Pay', show: canSeeBank || (hasSalaryTab ? canHidePay : canSeePay) },
     { value: 'documents', label: 'Documents', show: canSeeBank && (!!documents.data || documentsFailed) },
@@ -153,6 +155,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
         <Tabs.Content value="job" className="outline-none"><JobHistoryTab employee={employee} isOwn={isOwn} /></Tabs.Content>
         {hasLeave && <Tabs.Content value="leave" className="flex flex-col gap-5 outline-none"><LeaveTab person={{ id: employee.id, name: employee.name, employeeCode: employee.employeeCode }} /></Tabs.Content>}
         {hasSalaryTab && <Tabs.Content value="salary" className="outline-none"><SalaryTab employee={employee} isOwn={isOwn} /></Tabs.Content>}
+        {hasSalaryTab && <Tabs.Content value="payslips" className="outline-none"><PayslipsTab employee={employee} /></Tabs.Content>}
         <Tabs.Content value="bank" className={panels}>
           {canSeeBank && (
             <BankCard employee={employee} />
