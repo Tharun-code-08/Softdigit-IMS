@@ -41,7 +41,7 @@ type Row = Prisma.HrRequestGetPayload<{ include: typeof WITH_ALL }>;
 type Caller = { companyId: string; userId: string; isOwner: boolean; isHr: boolean };
 
 /** Whoever has this request now. */
-export const waitingFor = ({ userId, isOwner }: Omit<Caller, 'companyId'>): Prisma.HrRequestWhereInput => ({ status: 'WAITING', OR: [{ approverId: userId }, ...(isOwner ? [{ waitingAs: 'OWNER' as const }] : [])] });
+export const waitingFor = ({ userId, isOwner }: Pick<Caller, 'userId' | 'isOwner'>): Prisma.HrRequestWhereInput => ({ status: 'WAITING', OR: [{ approverId: userId }, ...(isOwner ? [{ waitingAs: 'OWNER' as const }] : [])] });
 /** The others: somebody else has it, or it is decided. Not as NOT, which leaves out a request without an approver. */
 const notWaitingFor = ({ userId, isOwner }: Caller): Prisma.HrRequestWhereInput => ({
   OR: [{ status: { not: 'WAITING' } }, { AND: [{ OR: [{ approverId: null }, { approverId: { not: userId } }] }, ...(isOwner ? [{ waitingAs: { not: 'OWNER' as const } }] : [])] }],
