@@ -224,7 +224,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       await as(own, () => inputs.takeOut(own.owner, order));
       await calculate(own, ownRun);
       await finish(own, ownRun);
-      expect(await read(own, ownRun)).toMatchObject({ status: 'APPROVED', actions: ['return'], netTotal: '37000.00' });
+      expect(await read(own, ownRun)).toMatchObject({ status: 'APPROVED', actions: ['return', 'release'], netTotal: '37000.00' });
       expect(await outcome(as(own, () => payroll.pay(own.owner, ownRun, { expectedNetTotal: '37000.00', paymentReference: 'B-1', paymentDate: '2027-02-02' })))).toBe('409 USE_PAYMENTS');
       // Another login with the role sees it as well.
       expect(await read(own, ownRun, await login(own.companyId, 'Raja', RoleName.OWNER))).toMatchObject({ netTotal: '37000.00' });
