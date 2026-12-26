@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { monthOf } from '../month-pay';
-import { type PricedEntry, pricedLines } from '../pay-amounts';
+import type { PricedEntry } from '../pay-amounts';
 import { formatDay, parseDay } from '../pay-lines';
 import { monthStart, monthText } from '../pay-months';
 import { statutoryRow } from './company-part';
