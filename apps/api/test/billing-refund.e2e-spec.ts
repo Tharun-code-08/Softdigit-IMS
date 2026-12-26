@@ -173,13 +173,16 @@ const PAID = 100_000;
     expect(await history(first)).toEqual([['refunded', PAID, 'control-center'], ['partially_refunded', 60_000, 'razorpay-webhook'], ['refunded', 40_000, 'razorpay-webhook']]);
   });
 
-  it.each<[string, number[]]>([['first', [60_000, 40_000]], ['last', [40_000, 60_000]]])('a refund of 60 that was recorded as 100 by hand and one of 40 make the whole amount, with the message about the corrected one %s', async (when, amounts) => {
-    const first = await paid();
-    const refundId = await byHand(first, PAID);
-    for (const amount of amounts) await message(first, amount, amount === 60_000 ? refundId : undefined);
-    expect(await now(first)).toEqual(CLOSED);
-    expect(news(first)).toEqual(when === 'first' ? [[60_000, PAID, false], [40_000, null, true]] : [[40_000, null, true], [60_000, PAID, true]]);
-  });
+  const ORDERS: [when: string, amounts: number[]][] = [['first', [60_000, 40_000]], ['last', [40_000, 60_000]]];
+  for (const [when, amounts] of ORDERS) {
+    it(`a refund of 60 that was recorded as 100 by hand and one of 40 make the whole amount, with the message about the corrected one ${when}`, async () => {
+      const first = await paid();
+      const refundId = await byHand(first, PAID);
+      for (const amount of amounts) await message(first, amount, amount === 60_000 ? refundId : undefined);
+      expect(await now(first)).toEqual(CLOSED);
+      expect(news(first)).toEqual(when === 'first' ? [[60_000, PAID, false], [40_000, null, true]] : [[40_000, null, true], [60_000, PAID, true]]);
+    });
+  }
 
   it('a correction below the whole amount leaves the company closed and says so, and the rest closes it again', async () => {
     const first = await paid();
