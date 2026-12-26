@@ -33,7 +33,7 @@ const OPEN_TO_STAFF = [
   'AuthController.mfaStatus',
   // The HR app's first call: the person's own name, companies, employee record and phone.
   'HrAppController.start',
-  // The HR app: the person's own check-ins and days, what they ask HR to correct, their leave, the privacy notice, and what they are told. Every address under /hr/me: see test/hr-check-in-http.e2e-spec.ts.
+  // The HR app: the person's own check-ins and days, what they ask HR to correct, their leave, their own record, the privacy notice, and what they are told. Every address under /hr/me: see test/hr-check-in-http.e2e-spec.ts.
   'MyAttendanceController.now',
   'MyAttendanceController.ofDays',
   'MyCorrectionsController.ask',
@@ -53,6 +53,7 @@ const OPEN_TO_STAFF = [
   'MyNoticeController.get',
   'MyNoticesController.list',
   'MyNoticesController.opened',
+  'MyProfileController.get',
   'PunchesController.send',
   'PunchesController.sendPhoto',
   // The HR app: a manager and the requests that wait or waited for them, and the days of the people who report to them.

@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EmployeeStatus, MembershipStatus, Prisma, RoleName } from '@prisma/client';
 import { hrAppMinVersion } from '../../common/auth/app-version';
-import { maskPhone } from '../../common/otp/phone';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { businessDate } from '../../common/utils/business-date';
@@ -20,6 +19,7 @@ import { workingPeriod } from '../hr-setup/roster-day';
 import { StaffPhonesService } from '../staff-logins/staff-phones.service';
 import { deviceOf } from './hr-app-device';
 import type { HrAppStartDto } from './hr-app.dto';
+import { shownPhone } from './my-profile';
 
 const EMPLOYEE = {
   id: true, employeeCode: true, name: true, designation: true, joiningDate: true, exitDate: true, status: true, isActive: true,
@@ -62,7 +62,7 @@ export class HrAppService {
     return {
       serverTime: new Date().toISOString(),
       app: { minVersion: hrAppMinVersion(this.config) },
-      person: { id: user.id, name: person.name, phone: person.phoneE164 && shownNumber(person.phoneE164), role: user.role },
+      person: { id: user.id, name: person.name, phone: person.phoneE164 && shownPhone(person.phoneE164), role: user.role },
       company: { id: companyId, name: companies.find((c) => c.active)?.name ?? '', timeZone },
       access: accessOf(user),
       companies,
@@ -125,9 +125,6 @@ export class HrAppService {
 
 const accessOf = ({ workEndedAt, sendsUntil }: RequestUser): HrAppStartDto['access'] =>
   workEndedAt && sendsUntil && workEndedAt <= new Date() ? { state: 'ENDED', sendUntil: sendsUntil.toISOString() } : { state: 'OPEN', sendUntil: null };
-
-/** "+91 ••••• •4321" */
-const shownNumber = (phoneE164: string) => maskPhone(phoneE164).replace(/^(\+91)(.{5})/, '$1 $2 ');
 
 function employeeAnswer(employee: EmployeeRow, leads: number): HrAppStartDto['employee'] {
   return {
