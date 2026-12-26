@@ -267,7 +267,8 @@ export class HrMonthsService {
       const [runOf, key] = [ownerOnly || notThere.has(id) ? own : ofHr, `${periodYear}-${String(periodMonth).padStart(2, '0')}`];
       runOf.set(key, furthest(runOf.get(key), hasPaid.has(id) ? 'PAID' : status)!);
     }
-    return { closeFrom: from ? parseDay(from) : null, locks, runs: ofHr, ownRuns: own, laterRuns: held.filter(({ month, runMonth }) => runMonth > month), asSeen, seesOwn: seesOwnersRuns(user), clock };
+    return { closeFrom: from ? parseDay(from) : null, locks, runs: ofHr, ownRuns: own, // A leaver run pays also a month whose own run is still to come, and only for one person.
+      laterRuns: held.filter(({ type, month, runMonth }) => type !== 'LEAVER' && runMonth > month), asSeen, seesOwn: seesOwnersRuns(user), clock };
   }
 
   private async whyNotLock(db: Tx, companyId: string, months: Months, month: Date): Promise<{ code: WhyNot; text: string } | null> {

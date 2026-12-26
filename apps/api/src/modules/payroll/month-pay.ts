@@ -3,7 +3,7 @@ import { roundMoney } from '../../common/utils/money';
 import { dayAfter, daysInclusive, paidDays, type PayLineSpan } from './pay-lines';
 
 /** `ownRunId`: the month of a run of the Owner's own. Its page opens by this id, because the address with the month is that of HR's. */
-export type PayMonth = { start: Date; end: Date; days: number; ownRunId?: string };
+export type PayMonth = { start: Date; end: Date; days: number; ownRunId?: string; /** An earlier month in that run, whose page then has to be told which one. */ isEarlier?: boolean };
 
 export type Employment = { joiningDate: Date | null; exitDate: Date | null };
 

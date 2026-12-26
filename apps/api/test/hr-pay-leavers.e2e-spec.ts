@@ -281,11 +281,45 @@ const OF_RUN: readonly HrPayInputKind[] = ['LEAVE_DAYS', 'DAYS_WORKED', 'EARLIER
       await typeLeave(own, first, asha);
       await finish(own, first);
       const second = await leaverRun(own, asha);
-      expect(await outcome(type(own, second, asha, 'LEAVE_DAYS', '1'))).toBe('400 kind');
       await type(own, second, asha, 'GRATUITY', '50000');
       await finish(own, second);
       expect([slipsOf(await read(own, second)), await holders(asha, DECEMBER)]).toEqual([['Asha 2026-12 50000.00'], 1]);
-      expect(await outcome(sendBack(own, first))).toBe('409 LATER_RUN_USES_IT');
+      // The second one needs nothing of December.
+      expect(await outcome(sendBack(own, first))).toBe('done');
+    });
+
+    it('takes what the monthly run of the same month has left over, and names what stays', async () => {
+      const own = await payCompany();
+      const asha = await paid(own, 'Asha');
+      await leaves(own, asha, '2026-12-20');
+      const { id: damage } = await prisma.salaryComponent.create({ data: { companyId: own.companyId, code: 'DAMAGE', name: 'Damage', type: 'DEDUCTION', kind: 'DAMAGE' } });
+      await as(own, () => inputs.add(own.hr, { employeeId: asha, month: DECEMBER, kind: 'DEDUCTION', componentId: damage, amount: '5000', key: randomUUID(), reason: 'Broken glass' }));
+      const monthly = await monthlyRun(own, DECEMBER);
+      await finish(own, monthly);
+      // Half of 11,612.90 less PF 1,394 and ESI 88 is 4,324.45.
+      expect(linesOf(await read(own, monthly))).toContain('Damage 4324.45');
+      const last = await leaverRun(own, asha);
+      await type(own, last, asha, 'LEAVE_DAYS', '0');
+      const leftIn = async () => (await as(own, () => payroll.checkRun(own.owner, last))).lookAt.filter(({ code }) => code === 'LEFT_OWED').map(({ text }) => text);
+      await calculate(own, last);
+      expect([slipsOf(await read(own, last)), await leftIn()]).toEqual([[], ['₹675.55 of Damage of December 2026 is left. It is not taken from this pay: collect it, and record it on the page Advances.']]);
+      await type(own, last, asha, 'ARREARS_BY_HAND', '5000');
+      await calculate(own, last);
+      expect(await leftIn()).toEqual([]);
+      await finish(own, last);
+      expect(linesOf(await read(own, last))).toEqual(['Arrears 5000.00', 'PF for December 2026 600.00', 'ESI for December 2026 37.00', 'Damage 675.55']);
+    });
+
+    it('needs nothing of the monthly run when it has a gratuity alone, so that one can still go back', async () => {
+      const own = await payCompany();
+      const asha = await leaver(own);
+      const monthly = await monthlyRun(own, DECEMBER);
+      await finish(own, monthly);
+      const last = await leaverRun(own, asha);
+      await type(own, last, asha, 'LEAVE_DAYS', '0');
+      await type(own, last, asha, 'GRATUITY', '50000');
+      await finish(own, last);
+      expect(await outcome(sendBack(own, monthly))).toBe('done');
     });
   });
 
@@ -407,6 +441,42 @@ const OF_RUN: readonly HrPayInputKind[] = ['LEAVE_DAYS', 'DAYS_WORKED', 'EARLIER
       expect(slipsOf(await read(own, january))).toEqual(['Asha 2027-01 0.00']);
     });
 
+    it('is free also after a bank file was made and the run went back, and the file stays', async () => {
+      const own = await payCompany();
+      const asha = await leaver(own);
+      const old = await leaverRun(own, asha);
+      await typeLeave(own, old, asha);
+      await finish(own, old);
+      const { id: fileId } = await prisma.hrPaymentFile.create({ data: { companyId: own.companyId, runId: old, ownerOnly: false, no: 1, layout: 'GENERAL 1', format: 'xlsx', employeeIds: [asha], total: 9_079.59, sha256: 'a'.repeat(64), madeById: own.hr.id, madeAt: new Date() } });
+      await sendBack(own, old);
+      await leaves(own, asha, '2026-12-10');
+      // Nobody is in it any more, and it is in nobody's list.
+      expect([await prisma.hrPaymentFile.count({ where: { id: fileId } }), await prisma.payrollRun.count({ where: { id: old } }), await prisma.hrRunPerson.count({ where: { runId: old } }), await prisma.hrPayInput.count({ where: { runId: old } })]).toEqual([1, 1, 0, 0]);
+      expect([await listed(own, own.owner), await listed(own, own.hr), await outcome(read(own, old)), await outcome(remove(own, old))]).toEqual([[], [], '404', '404']);
+      const next = await leaverRun(own, asha);
+      expect(await read(own, next)).toMatchObject({ lastDay: '2026-12-10' });
+      // Taken back with a file of its own, and hidden.
+      await prisma.hrPaymentFile.create({ data: { companyId: own.companyId, runId: next, ownerOnly: false, no: 1, layout: 'GENERAL 1', format: 'xlsx', employeeIds: [asha], total: 1, sha256: 'b'.repeat(64), madeById: own.hr.id, madeAt: new Date() } });
+      await as(own, () => hiddenPay.set(own.owner, asha, { hidden: true }));
+      await stays(own, asha);
+      expect(await listed(own, own.owner)).toEqual([]);
+    });
+
+    it('stops the approval of a run that was made for the old one', async () => {
+      const own = await payCompany();
+      const asha = await leaver(own);
+      const runId = await leaverRun(own, asha);
+      await typeLeave(own, runId, asha);
+      await calculate(own, runId);
+      await review(own, runId);
+      // As after a payment that was recorded by mistake, while which the day could change.
+      await prisma.employee.update({ where: { id: asha }, data: { exitDate: parseDay('2026-12-20') } });
+      expect(await outcome(approve(own, runId))).toBe('409 LAST_DAY_CHANGED');
+      await sendBack(own, runId);
+      await calculate(own, runId);
+      expect((await read(own, runId)).notCalculated).toMatchObject([{ reason: 'LAST_DAY_CHANGED' }]);
+    });
+
     for (const time of FIVE_TIMES) {
       it(`and the review of the run at the same moment: one of them (${time})`, async () => {
         const own = await payCompany();
@@ -439,6 +509,24 @@ const OF_RUN: readonly HrPayInputKind[] = ['LEAVE_DAYS', 'DAYS_WORKED', 'EARLIER
       await finish(own, runId);
       const lines = await prisma.hrLeaveLine.findMany({ where: { employeeId: asha, kind: 'PAID_OUT' }, orderBy: { enteredAt: 'asc' } });
       expect([(await leaveLeft(own, asha)).left, lines.map(({ key, days }) => [key, Number(days)])]).toEqual([0, [[`PAID_OUT:${runId}:1`, -5], [`PAID_OUT_BACK:${runId}:1`, 5], [`PAID_OUT:${runId}:2`, -5]]]);
+    });
+
+    it('can be put right by a second run as long as days are left, which goes by what the payslip pays', async () => {
+      const own = await payCompany();
+      const asha = await leaver(own);
+      await withLeave(own, { [asha]: 5 });
+      const first = await leaverRun(own, asha);
+      await typeLeave(own, first, asha, '2');
+      await finish(own, first);
+      const second = await leaverRun(own, asha);
+      const leaveOf = async () => (await as(own, () => inputs.list(own.hr, DECEMBER, false, second))).run!.people[0].leave;
+      expect(await leaveOf()).toMatchObject({ isAsked: false, left: '3' });
+      expect(await outcome(type(own, second, asha, 'LEAVE_DAYS', '4'))).toBe('400 number');
+      await typeLeave(own, second, asha, '3');
+      await finish(own, second);
+      expect((await leaveLeft(own, asha)).left).toBe(0);
+      const third = await leaverRun(own, asha);
+      expect((await as(own, () => inputs.list(own.hr, DECEMBER, false, third))).run!.people[0]).toMatchObject({ leave: null, takes: expect.not.arrayContaining(['LEAVE_DAYS']) });
     });
 
     it('has no line where leave is not in use', async () => {
@@ -512,6 +600,8 @@ const OF_RUN: readonly HrPayInputKind[] = ['LEAVE_DAYS', 'DAYS_WORKED', 'EARLIER
       await sendBack(own, last);
       expect(await outcome(read(own, last, own.hr))).toBe('404');
       await remove(own, last, own.owner);
+      // The total of the run was the pay of one person.
+      for (const user of [own.hr, own.accountant]) expect(JSON.stringify((await as(own, () => history.list(user, { kind: 'run', take: 100 }))).data)).not.toMatch(/5573\.10/);
       expect([await aboutLast(), await prisma.payrollRun.count({ where: { id: last } })]).toEqual([before, 0]);
     });
 
@@ -527,6 +617,21 @@ const OF_RUN: readonly HrPayInputKind[] = ['LEAVE_DAYS', 'DAYS_WORKED', 'EARLIER
       expect(await prisma.hrPayInput.count({ where: { employeeId: asha } })).toBe(0);
       expect(await outcome(extraRun(own, DECEMBER, [bala], true))).toBe('409 MIXED_PAY');
     });
+  });
+
+  it('what the Owner typed for a month of the Owner\'s is in no list of inputs of HR, also not by the run', async () => {
+    const own = await payCompany(NOVEMBER);
+    const asha = await paid(own, 'Asha');
+    await as(own, () => hiddenPay.set(own.owner, asha, { hidden: true }));
+    await as(own, () => inputs.add(own.owner, { employeeId: asha, month: NOVEMBER, kind: 'EARNING', componentId: own.bonus, amount: '20000', key: randomUUID(), reason: 'Between us' }));
+    const { id: november } = await as(own, () => payroll.createRun(own.owner, { periodYear: 2026, periodMonth: 11, ownerOnly: true }));
+    await finish(own, november);
+    await as(own, () => hiddenPay.set(own.owner, asha, { hidden: false }));
+    const extra = await extraRun(own, DECEMBER, [asha]);
+    for (const user of [own.hr, own.accountant]) {
+      expect(await outcome(as(own, () => inputs.list(user, NOVEMBER, false, extra)))).toBe('400 month');
+      expect((await as(own, () => inputs.list(user, DECEMBER, false, extra))).people.map(({ employee }) => employee.name)).toEqual(['Asha']);
+    }
   });
 
   it('the start of the new payroll taken back deletes the drafts of both kinds', async () => {

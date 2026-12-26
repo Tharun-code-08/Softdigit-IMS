@@ -398,6 +398,14 @@ describe('the page of a leaver run', () => {
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/payroll/inputs/h'));
   });
 
+  it('does not wait for leave that an earlier leaver run has asked for, and still takes it', async () => {
+    typed[0].leave = { ...LEAVE!, isAsked: false, left: '3' };
+    open('/hr/payroll/runs/l1');
+    const lastPay = await card('Last pay');
+    expect(lastPay.getByText('Asked in an earlier leaver run')).toBeInTheDocument();
+    expect(lastPay.getByRole('button', { name: 'Type the unused leave' })).toBeInTheDocument();
+  });
+
   it('deletes the draft after asking once', async () => {
     open('/hr/payroll/runs/l1');
     fireEvent.click(await screen.findByRole('button', { name: 'Delete this draft' }));

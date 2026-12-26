@@ -3,7 +3,7 @@ import { lawOn, TAMIL_NADU } from '../../hr-settings/law-values';
 import { monthOf, type PayMonth } from '../month-pay';
 import { monthInWords, monthsLater, monthText } from '../pay-months';
 import { leaveLine, type LeaveMonth, leaveMonths, leavePay, leaveQuestion, type LeaveTyped, leaveWages, type LeaveWorth, runEndOf } from '../run/leaver';
-import { leavePaidBefore, leftOwed, type MonthFacts, monthsOfOther, type OtherPoint, type OtherType, paidElsewhere, planForLastPay } from '../run/other-runs';
+import { lastDayChanged, leavePaidBefore, leftForLeaver, leftOwed, type MonthFacts, monthsOfOther, type OtherPoint, type OtherType, paidElsewhere, planForLastPay } from '../run/other-runs';
 import { later } from '../statutory/covers';
 import { wholeMonth } from '../statutory/wages';
 import { payOf } from './deductions';
@@ -25,9 +25,9 @@ export type OtherOne = Parameters<typeof paidElsewhere>[0];
 export type OtherFacts = {
   /** What is typed for this run alone and was not taken out. */
   typed: readonly RunInput[];
-  /** A finished leaver run for the same last day has asked about the leave already. */
+  /** A finished leaver run for the same last day has asked about the leave already. Then this one does not ask, and still pays what is typed. */
   isLeavePaid: boolean;
-  /** The newest finished leaver run for another last day that has paid some leave. */
+  /** The newest finished leaver run that has paid some leave. One for the same last day only when some is typed here too. */
   leaveBefore: (Parameters<typeof leavePaidBefore>[0] & { ownerOnly: boolean }) | null;
   /** Those of the same month. */
   elsewhere: readonly OtherOne[];
@@ -54,6 +54,9 @@ export function monthsIn(person: RunPerson, company: RunCompany, run: OtherScope
   return { old: old.map((month) => held.get(month.getTime())!), notPaid };
 }
 
+/** Whether a month that no run has paid is for a run of the Owner's. */
+export const isOwnersMonth = (person: RunPerson, company: RunCompany, month: Date): boolean => openMonth(person, company, month).isOwners;
+
 /** The numbers for the unused leave. */
 export function leaveTyped(typed: readonly RunInput[]): LeaveTyped {
   const [number, amount] = [(kind: RunInput['kind']) => typed.find((one) => one.kind === kind)?.number ?? null, (kind: RunInput['kind']) => typed.find((one) => one.kind === kind)?.amount ?? null];
@@ -68,20 +71,22 @@ export function otherRun(person: RunPerson, company: RunCompany, run: OtherScope
   const { start } = run.month;
   const isLeaver = run.type === 'LEAVER';
   if (person.whose.isHidden && !run.ownerOnly) return null;
-  const pageOf = (month: Date): PayMonth => ({ ...monthOf(month), ...(run.id && { ownRunId: run.id }) });
+  const pageOf = (month: Date): PayMonth => ({ ...monthOf(month), ...(run.id && { ownRunId: run.id, ...(!isSame(month, start) && { isEarlier: true }) }) });
   const ofRun = pageOf(start);
   const [typedPage, companyIn] = [runPage(person, ofRun, 'Inputs'), (month: Date): MonthCompany => ({ ...company, mostPeople: company.mostPeople.get(month.getTime()) ?? 0 })];
 
+  const otherDay = isLeaver && lastDayChanged(person, run.lastDay!);
+  if (otherDay) return problem('LAST_DAY_CHANGED', otherDay, `/hr/employees/${person.id}?tab=job`);
   const forLeave = isLeaver ? monthsOfLeave(person, company, run.lastDay!) : [];
   const isWithOwner = (month: Date) => person.held.some((one) => one.ownerOnly && isSame(one.month, month));
-  if (!run.ownerOnly && [start, ...forLeave].some(isWithOwner)) {
+  const { old, notPaid } = monthsIn(person, company, run);
+  if (!run.ownerOnly && ([start, ...forLeave].some(isWithOwner) || notPaid.some((month) => isOwnersMonth(person, company, month)))) {
     const text = isLeaver ? 'The Owner has a month that this last pay needs. Ask the Owner to make the run.' : `The Owner has ${monthInWords(start)} of ${person.name}.`;
     return problem('NOT_IN_RUN', text, typedPage);
   }
   const wrongPart = wrongPartIn(facts.typed, company, typedPage);
   if (wrongPart) return wrongPart;
 
-  const { old, notPaid } = monthsIn(person, company, run);
   const months: { month: Date; earned: Earned }[] = [];
   const inMonth = (month: Date, { code, text, link }: Problem): { problem: Problem } => ({ problem: { code, text: isSame(month, start) ? text : `${monthInWords(month)}: ${text}`, link } });
   for (const month of notPaid) {
@@ -95,12 +100,12 @@ export function otherRun(person: RunPerson, company: RunCompany, run: OtherScope
   const typed = typedLines(facts.typed, company.parts);
   const settled = settleOld(person, company, run, old, typed);
   if ('problem' in settled) return settled;
-  const leave = isLeaver && !facts.isLeavePaid ? leaveOf(person, company, facts.typed, forLeave, months, typedPage) : null;
+  const leave = isLeaver && (!facts.isLeavePaid || facts.typed.some(({ kind }) => kind === 'LEAVE_DAYS')) ? leaveOf(person, company, facts.typed, forLeave, months, typedPage) : null;
   if (leave && 'problem' in leave) return leave;
   const forRun = [...typed, ...(leave ? [leave] : [])];
 
   const own = months.find(({ month }) => isSame(month, start));
-  const last = own ? null : withoutPay(person, companyIn(start), ofRun, old.find(({ month }) => isSame(month, start)), forRun, settled, tellsFacts);
+  const last = own ? null : withoutPay(person, companyIn(start), ofRun, old.find(({ month }) => isSame(month, start)), forRun, isLeaver ? settled : { ...settled, overpaid: [] }, tellsFacts);
   if (last && 'problem' in last) return last;
   type Part = { month: Date; earned: Earned; kind: SlipKind; ownRow: boolean };
   const parts: Part[] = [
@@ -132,9 +137,12 @@ export function otherRun(person: RunPerson, company: RunCompany, run: OtherScope
     now = after(now, month, slip);
   }
 
-  if (!slips.length) return { slips, points: [{ code: 'LEFT_OUT', text: 'Has nothing in this run: nothing is typed for it, and no earlier month brings anything.', link: typedPage, onlyHr: false }] };
+  // Whoever leaves has no later monthly run that takes the rest.
+  const isLeaving = !!person.exitDate && person.exitDate <= ofRun.end;
+  const open = isLeaver ? leftOver(now, slips, company, leftOwed) : isLeaving ? leftOver(person, slips, company, leftForLeaver) : [];
+  if (!slips.length) return { slips, points: [{ code: 'LEFT_OUT', text: 'Has nothing in this run: nothing is typed for it, and no earlier month brings anything.', link: typedPage, onlyHr: false }, ...open] };
   const points = pointsOf(person, company, { ...run, month: ofRun }, old, slips, isLeaver ? [] : months);
-  return { slips, points: [...points, ...(isLeaver ? leftOver(now, slips, company) : []), ...elsewhereOf(facts, isLeaver)] };
+  return { slips, points: [...points, ...open, ...elsewhereOf(facts, isLeaver)] };
 }
 
 const asNote = ({ code, text, link }: OtherPoint, isOwners = false): Note => ({ code, text, link, onlyHr: false, ...(isOwners && { onlyOwner: true as const }) });
@@ -143,14 +151,14 @@ const elsewhereOf = ({ elsewhere, leaveBefore }: OtherFacts, isLeaver: boolean):
   ...elsewhere.map((one) => asNote(paidElsewhere(one), one.ownerOnly)), ...(isLeaver && leaveBefore ? [asNote(leavePaidBefore(leaveBefore), leaveBefore.ownerOnly)] : []),
 ];
 
-/** What the last pay leaves open, because it is too small. */
-function leftOver({ advances, overpaid, owed }: Standing, slips: readonly Slip[], { parts }: RunCompany): Note[] {
+/** What the run leaves open of what somebody owes. */
+function leftOver({ advances, overpaid, owed }: Pick<Standing, 'advances' | 'overpaid' | 'owed'>, slips: readonly Slip[], { parts }: RunCompany, say: typeof leftOwed): Note[] {
   const cut = slips.flatMap(({ lines }) => lines.flatMap(({ name, detail }) => (detail?.of === 'CUT' ? [{ what: name, open: new Prisma.Decimal(detail.left) }] : [])));
   const all = [
     ...advances.map(({ open }) => ({ what: 'the advance', open })), ...overpaid.map(({ month, open }) => ({ what: `what was overpaid in ${monthInWords(month)}`, open })),
     ...owed.map(({ componentId, month, open }) => ({ what: `${parts.get(componentId)!.name} of ${monthInWords(month)}`, open })), ...cut,
   ];
-  return all.map(({ what, open }) => asNote(leftOwed(what, open)));
+  return all.map(({ what, open }) => asNote(say(what, open)));
 }
 
 /** As payIn says it of what is typed for a month. */
@@ -187,7 +195,8 @@ function leaveOf(person: RunPerson, company: RunCompany, typed: readonly RunInpu
   for (const month of months) {
     const here = paidHere.find((one) => isSame(one.month, month));
     if (here) {
-      known.push({ month, pay: leaveWages(here.earned.lines) });
+      // With what an extra run has paid for the month already.
+      known.push({ month, pay: leaveWages([...here.earned.lines, ...(beforeOf(person.slips, month)?.lines ?? []).map((line) => ({ ...line, type: 'EARNING' as const, kind: null }))]) });
       continue;
     }
     if (!person.slips.some((slip) => slip.holdsMonth && isSame(slip.month, month))) {
@@ -208,11 +217,11 @@ function leaveOf(person: RunPerson, company: RunCompany, typed: readonly RunInpu
 
 type WithoutPay = { earned: Earned; kind: SlipKind; /** Whether the payslip has a row for the month itself. */ hasRow: boolean };
 /**
- * For a month of the run that this run does not pay: a payslip with nothing but what is typed for the run and what earlier months bring. Null: there is
- * nothing of either. `held`: the month is paid by another run already.
+ * For a month of the run that this run does not pay: a payslip with nothing but what is typed for the run and what earlier months bring, also when that is
+ * only pay that was too much. Null: there is nothing of either. `held`: the month is paid by another run already.
  */
-function withoutPay(person: RunPerson, company: MonthCompany, month: PayMonth, held: HeldMonth | undefined, lines: MonthLine[], settled: Settled, tellsFacts: boolean): WithoutPay | { problem: Problem } | null {
-  if (!lines.length && !settled.lines.length) return null;
+function withoutPay(person: RunPerson, company: MonthCompany, month: PayMonth, held: HeldMonth | undefined, lines: MonthLine[], settled: Settled & Pick<AllOld, 'overpaid'>, tellsFacts: boolean): WithoutPay | { problem: Problem } | null {
+  if (!lines.length && !settled.lines.length && !settled.overpaid.length) return null;
   const none = (span: Span): Earned => ({ employed: span, works: worksOf(person, company.parts, month, span)!, lines, covers: { pf: { cover: 'OUT', employeeOn: 'CEILING', employerOn: 'CEILING' }, esi: 'OUT' }, lastPaid: span.last, daysWithoutPay: 0 });
   if (held) {
     const row = settled.statutory.find((one) => isSame(one.month, month.start));

@@ -54,12 +54,12 @@ export type PersonMonth = { lines: MonthLine[]; statutory: Statutory; daysWithou
 
 export type ProblemCode =
   | 'LAST_DAY_IN_PAST' | 'LEFT_WITHOUT_LAST_DAY' | 'INPUT_DOES_NOT_FIT' | 'NO_PAY_LINES' | 'OLD_PART' | 'PART_NOT_SET' | 'HOURLY_DEDUCTION' | 'CHANGE_ON_FIRST' | 'HOURS_MISSING'
-  | 'NOT_DECIDED' | 'PLACE_NOT_CONFIRMED' | 'PT_NOT_DECIDED' | 'SAY_DAYS' | 'OLD_MONTH' | 'LEAVE_DAY_UNKNOWN' | 'NOT_IN_RUN';
+  | 'NOT_DECIDED' | 'PLACE_NOT_CONFIRMED' | 'PT_NOT_DECIDED' | 'SAY_DAYS' | 'OLD_MONTH' | 'LEAVE_DAY_UNKNOWN' | 'NOT_IN_RUN' | 'LAST_DAY_CHANGED';
 /** `link`: the page where it is put right. */
 export type Problem = { code: ProblemCode; text: string; link: string };
 
 /** The page of a run with this person open. */
-export const runPage = ({ id }: Pick<Named, 'id'>, month: PayMonth, part: 'Inputs' | 'Payslips') => `/hr/payroll/runs/${month.ownRunId ?? monthText(month.start)}?part=${part}&open=${id}`;
+export const runPage = ({ id }: Pick<Named, 'id'>, month: PayMonth, part: 'Inputs' | 'Payslips') => `/hr/payroll/runs/${month.ownRunId ?? monthText(month.start)}?part=${part}&open=${id}${month.isEarlier ? `&of=${monthText(month.start)}` : ''}`;
 
 const salaryTab = ({ id }: Pick<Named, 'id'>) => `/hr/employees/${id}?tab=salary`;
 

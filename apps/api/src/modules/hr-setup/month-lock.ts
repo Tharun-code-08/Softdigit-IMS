@@ -41,8 +41,8 @@ const isPaidFor = (whose: Prisma.Sql) => Prisma.sql`(
   EXISTS (SELECT 1 FROM payroll_runs r WHERE r.company_id = l.company_id AND r.period_year = EXTRACT(YEAR FROM l.month) AND r.period_month = EXTRACT(MONTH FROM l.month) AND r.type = 'MONTHLY' AND ${HAS_PAID})
   OR EXISTS (SELECT 1 FROM payslips p JOIN payroll_runs r ON r.id = p.run_id WHERE p.company_id = l.company_id AND p.holds_month = l.month AND ${whose} AND ${HAS_PAID})
 )`;
-/** The last pay of one person closes the month in which they leave for nobody else. */
-const OF_THE_MONTH = Prisma.sql`(r.type = 'MONTHLY' OR make_date(r.period_year, r.period_month, 1) > l.month)`;
+/** The last pay of one person closes no month for anybody else, also not an earlier one whose own run is still to come. */
+const OF_THE_MONTH = Prisma.sql`(r.type = 'MONTHLY' OR r.type = 'EXTRA' AND make_date(r.period_year, r.period_month, 1) > l.month)`;
 const PAID_FOR_SOMEBODY = isPaidFor(OF_THE_MONTH);
 /** For the person of the closed day `k`. */
 const PAID_FOR_PERSON = isPaidFor(Prisma.sql`p.employee_id = k.employee_id`);

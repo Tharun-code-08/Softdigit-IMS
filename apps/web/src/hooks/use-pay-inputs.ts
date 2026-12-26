@@ -69,7 +69,7 @@ export type RunTyped = {
    * Null in an extra run. `left`: the days by the leave here; null when it is not in use. `months`: in which the days worked count.
    * `before`: those whose pay has to be typed; null: none.
    */
-  leave: { left: string | null; months: { from: string; to: string }; before: { from: string; to: string } | null } | null;
+  leave: { /** False: an earlier leaver run has asked, and more can still be typed. */ isAsked?: boolean; left: string | null; months: { from: string; to: string }; before: { from: string; to: string } | null } | null;
 };
 /** `run`: only when a leaver or an extra run was asked for. `months`: those that it can pay. */
 export type PayInputs = { month: string; people: InputPerson[]; run?: { months: string[]; people: RunTyped[] } };

@@ -7,7 +7,7 @@ import { ConfigPublishService } from '../src/common/config/config-publish.servic
 import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import { generateApiKey } from '../src/modules/api-access/api-key-format';
 import { AuthService } from '../src/modules/auth/auth.service';
-import { monthStart } from '../src/modules/payroll/pay-months';
+import { monthsLater, monthStart, monthText } from '../src/modules/payroll/pay-months';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { todayDateString, unwrap } from './helpers/e2e-http';
@@ -112,11 +112,12 @@ describe('Leaver and extra runs over HTTP (e2e)', () => {
 
     const { id } = await call(hr, 'post', RUNS, 201, leaver());
     const wrong: [Json, string][] = [
-      [{ kind: 'LEAVE_DAYS', amount: '5', replaces: null }, 'amount'], [{ kind: 'LEAVE_DAYS', number: '5' }, 'replaces'], [{ kind: 'GRATUITY', amount: '0' }, 'amount'], [{ kind: 'EARLIER_PAY', amount: '0', replaces: null }, 'amount'],
-      [{ kind: 'NOTICE_PAY', number: '5' }, 'number'], [{ kind: 'GRATUITY', amount: '100', runId: 'x' }, 'runId'], [{ kind: 'GRATUITY', amount: '100', runId: undefined }, 'kind'],
+      [{ kind: 'LEAVE_DAYS', amount: '5', replaces: null }, 'number'], [{ kind: 'LEAVE_DAYS', number: '5' }, 'replaces'], [{ kind: 'GRATUITY', amount: '0' }, 'amount'], [{ kind: 'EARLIER_PAY', amount: '0', replaces: null }, 'amount'],
+      [{ kind: 'NOTICE_PAY', number: '5' }, 'amount'], [{ kind: 'GRATUITY', amount: '100', runId: 'x' }, 'runId'], [{ kind: 'GRATUITY', amount: '100', runId: undefined }, 'kind'],
     ];
     for (const [more, field] of wrong) expect([more, await call(hr, 'post', '/payroll/inputs', 400, typed(id, more))]).toMatchObject([more, { details: { field } }]);
     expect(await call(hr, 'get', `/payroll/inputs?month=${month}&runId=x`, 400)).toMatchObject({ details: { field: 'runId' } });
+    expect(await call(hr, 'get', `/payroll/inputs?month=${monthText(monthsLater(monthStart(month), 1))}&runId=${id}`, 400)).toMatchObject({ details: { field: 'month' } });
     expect(await prisma.hrPayInput.count({ where: { companyId: owner.companyId } })).toBe(0);
   });
 

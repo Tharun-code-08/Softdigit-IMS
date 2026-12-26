@@ -87,6 +87,8 @@ describe('what somebody has to look at', () => {
     expect(lookAt({ exitDate: parseDay('2026-11-20') })).toEqual(point('Last working day: 20 November 2026.'));
     expect(lookAt({ exitDate: parseDay('2026-11-30') })).toEqual(point('Last working day: 30 November 2026.'));
     expect(lookAt({ exitDate: parseDay('2026-12-01') })).toEqual([]);
+    // A leaver run is finished already.
+    expect(lookAt({ exitDate: parseDay('2026-11-20'), hasLeaverRun: true })).toEqual([{ code: 'LEFT', text: 'Last working day: 20 November 2026.', link: `${RECORD}?tab=job` }]);
     // A leaver run has them, and an extra run is not where they are looked for.
     expect(lookAt({ exitDate: parseDay('2026-11-20'), isOtherRun: true })).toEqual([{ code: 'LEFT', text: 'Last working day: 20 November 2026.', link: `${RECORD}?tab=job` }]);
   });
@@ -184,6 +186,8 @@ describe('what somebody has to look at', () => {
     allDifferent([hashOf(hold('h1')), hashOf(hold('h2'))]);
     // That of a month that this run pays late.
     expect(lookAt(hold('h1', '2026-10'))).toEqual([{ code: 'HELD', text: 'The salary will be held with that of October 2026: nothing of it is paid until somebody releases it.', link: pageOf('2026-10', 'Inputs') }]);
+    // Of a bonus alone, whose payslip has no pay of the month.
+    expect(lookAt({ ...hold('h1'), lines: null, isOtherRun: true })).toEqual(lookAt(hold('h1')));
     // The same words for arrears that go on without the pay of the month.
     expect(shown([heldArrears({ id: 'asha', name: 'Asha Rao' }, hold('h1').hold, november)])).toEqual(lookAt(hold('h1')));
   });

@@ -50,9 +50,9 @@ it('in a last pay an advance waits neither for its first month nor for a skipped
 describe('what can be typed', () => {
   it('for a last pay is the unused leave once, notice pay, gratuity and amounts', () => {
     const amounts = ['EARNING', 'ARREARS_BY_HAND', 'INCOME_TAX', 'COURT_ORDER'];
-    expect(takesOf('EXTRA', { isLeavePaid: false })).toEqual(amounts);
-    expect(takesOf('LEAVER', { isLeavePaid: false })).toEqual(['LEAVE_DAYS', 'DAYS_WORKED', 'PAY_BEFORE', 'EARLIER_DAYS', 'EARLIER_PAY', 'NOTICE_PAY', 'GRATUITY', ...amounts]);
-    expect(takesOf('LEAVER', { isLeavePaid: true })).toEqual(['NOTICE_PAY', 'GRATUITY', ...amounts]);
+    expect(takesOf('EXTRA', { withLeave: true })).toEqual(amounts);
+    expect(takesOf('LEAVER', { withLeave: true })).toEqual(['LEAVE_DAYS', 'DAYS_WORKED', 'PAY_BEFORE', 'EARLIER_DAYS', 'EARLIER_PAY', 'NOTICE_PAY', 'GRATUITY', ...amounts]);
+    expect(takesOf('LEAVER', { withLeave: false })).toEqual(['NOTICE_PAY', 'GRATUITY', ...amounts]);
   });
 
   it('as days has its limits', () => {
