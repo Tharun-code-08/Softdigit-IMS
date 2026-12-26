@@ -1086,7 +1086,8 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
     await crowd(199);
     const many = await all();
     expect(many).toEqual(one);
-    expect(one.list).toBeLessThan(33);
+    // Two of them are for closed months: which ones are closed, and whether the company closes any.
+    expect(one.list).toBeLessThan(35);
     expect((await counts(of)).total).toBeGreaterThan(200);
   });
 });
