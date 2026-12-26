@@ -78,7 +78,7 @@ export const useConfirmExtra = () =>
 export const useSetHolidayWork = () =>
   useExtraMutation(async (items: HolidayWorkItem[]) => apiData(await api.post('/hr-extra/holiday-work', { items })) as ExtraResults);
 
-/** `keepDayOff`: the other day stays a day off in the roster. */
+/** `keepDayOff`: the other day stays as it is in the roster. */
 export const useTakeBackHolidayWork = () =>
   useExtraMutation(async ({ id, keepDayOff }: { id: string; keepDayOff: boolean }) =>
     apiData(await api.delete(`/hr-extra/holiday-work/${id}`, { params: { keepDayOff: keepDayOff || undefined } })) as { ok: true });
