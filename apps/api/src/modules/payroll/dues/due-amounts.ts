@@ -3,7 +3,6 @@ import type { NumberMark } from '../../employees/employee-secrets';
 import { lawOn, type LawRow, TAMIL_NADU } from '../../hr-settings/law-values';
 import type { LineDetail } from '../month/month-lines';
 import { payMonth, type PayMonth } from '../month-pay';
-import { parseDay } from '../pay-lines';
 import { pfAdminCharge } from '../statutory/contributions';
 import { dueNextMonth } from './due-days';
 import { arrearsOf, isSplitAnew, type PfAmounts, wholeRupees } from './pf-fields';
@@ -125,11 +124,4 @@ export function stateOf(amount: Prisma.Decimal, paid: Prisma.Decimal, dueOn: Dat
   if (paid.gte(amount)) return 'PAID';
   if (dueOn && today > dueOn) return 'LATE';
   return paid.isZero() ? 'OPEN' : 'PART';
-}
-
-/** 'PF-2027-01', and back. Null for anything else. */
-export const dueId = (kind: string, month: string) => `${kind}-${month}`;
-export function dueOfId(id: string): { kind: 'PF' | 'ESI'; month: PayMonth; period: Date } | null {
-  const [, kind, month] = /^(PF|ESI)-(\d{4}-(?:0[1-9]|1[0-2]))$/.exec(id) ?? [];
-  return kind ? { kind: kind as 'PF' | 'ESI', month: monthOfText(month), period: parseDay(`${month}-01`) } : null;
 }

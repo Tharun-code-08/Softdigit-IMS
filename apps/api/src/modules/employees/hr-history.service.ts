@@ -10,7 +10,9 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LINE_FIELDS } from '../hr-job/job-lines';
+import { dueInHistory, salaryMonthsOf } from '../payroll/dues/due-kinds';
 import { ownersMonths } from '../payroll/dues/owners-months';
+import { monthText } from '../payroll/pay-months';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
 import { ACCOUNT_ACTIONS, ACCOUNT_REQUESTS, DOCUMENT_ACTIONS, JOB_ACTIONS, PAY_REQUESTS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type MonthAction, type NoticeAction, type PermissionAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
@@ -147,11 +149,12 @@ export class HrHistoryService {
     const ownersOnly = user.role !== RoleName.OWNER && items.some(({ action }) => isDue(action)) ? await ownersMonths(this.prisma, companyId) : new Set<string>();
     const shown = items.map((row) => {
       const changes = (Array.isArray(row.changes) ? row.changes : []) as HrChange[];
+      const due = isDue(row.action) ? dueInHistory(changes) : null;
+      const isOwners = !!due && salaryMonthsOf(due).some((month) => ownersOnly.has(monthText(month)));
       const mayShow = ({ field }: HrChange) => {
         if ((RECORD as string[]).includes(row.action)) return (row.employeeId && hidden.ids.includes(row.employeeId) ? plainFields : fields).has(field as never);
         // The total from before somebody was hidden, less the total after it, is their pay. What is due for PF and ESI gives it away too.
         const isOld = hidden.since && row.createdAt < hidden.since;
-        const isOwners = isDue(row.action) && changes.some((change) => change.field === 'dueMonth' && !!change.to && ownersOnly.has(change.to));
         if ((isOld || isOwners) && DUE_AMOUNTS[row.action as HrAction]?.includes(field)) return false;
         const holdsHidden = isOld || (row.runId && withHidden.has(row.runId));
         return !(field === 'netTotal' && RUN.includes(row.action) && holdsHidden);

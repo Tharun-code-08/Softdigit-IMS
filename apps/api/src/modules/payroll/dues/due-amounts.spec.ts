@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { PAY_LAW } from '../../hr-settings/law-rows.testing';
 import { payMonth } from '../month-pay';
 import { formatDay, parseDay } from '../pay-lines';
-import { dueByLaw, dueOfId, esiDue, missedPfPart, openForFile, pfByPerson, pfDue, pfPart, type PfPart, stateOf, toFiled, totalOf } from './due-amounts';
+import { dueByLaw, esiDue, missedPfPart, openForFile, pfByPerson, pfDue, pfPart, type PfPart, stateOf, toFiled, totalOf } from './due-amounts';
 
 const decimal = (amount: number | string) => new Prisma.Decimal(amount);
 const JANUARY = payMonth(2027, 1);
@@ -94,9 +94,4 @@ describe('how a due stands', () => {
   it('is open, partly paid, paid, or late from the day after', () => {
     expect([state(0, '2027-02-15'), state(40, '2027-02-15'), state(100, '2027-03-01'), state(40, '2027-02-16'), state(0, '2027-05-01', null)]).toEqual(['OPEN', 'PART', 'PAID', 'LATE', 'OPEN']);
   });
-});
-
-it('the id of a due names what it is and the month, and nothing else is one', () => {
-  expect(dueOfId('PF-2027-01')).toMatchObject({ kind: 'PF', period: parseDay('2027-01-01') });
-  for (const id of ['PF-2027-13', 'pf-2027-01', 'INCOME_TAX-2027-01', 'PF-2027-01-01', '']) expect(dueOfId(id)).toBeNull();
 });

@@ -1,9 +1,11 @@
 import type { Prisma } from '@prisma/client';
-import { type LawRow, loadLawValues } from '../../hr-settings/law-values';
+import { loadLawValues } from '../../hr-settings/law-values';
 import type { LineDetail } from '../month/month-lines';
 import { payMonth } from '../month-pay';
 import { monthsLater, monthText } from '../pay-months';
-import { type EsiPart, missedPfPart, type PfPart, pfPart } from './due-amounts';
+import { missedPfPart, pfPart } from './due-amounts';
+import { type Due, dueId, type DueKind, dueOf, dueOfId, salaryMonthsOf } from './due-kinds';
+import { type DueFacts, type LoadedDues, NO_PARTS } from './due-rules';
 import { ownersMonths } from './owners-months';
 
 type Tx = Prisma.TransactionClient;
@@ -11,22 +13,13 @@ type Tx = Prisma.TransactionClient;
 /** So many months are listed. */
 const MONTHS = 24;
 
-/** What the payslips of approved runs hold for a month. `owners`: people whose pay of it only the Owner sees. */
-export type MonthOfDues = { pf: PfPart[]; esi: EsiPart[]; owners: ReadonlySet<string>; /** A run of the Owner's pays something of it, whatever became of the run. */ hasOwnersRun: boolean; /** A run that others see too pays this month. */ isShown: boolean; /** Its run was sent back: what was paid or filed is still there, and nothing is owed until it is approved again. */ waits: boolean };
-export type LoadedDues = {
-  law: LawRow[]; pfSince: Date | null; esiSince: Date | null;
-  /** When the pay of somebody of the company was hidden last, of those who are hidden now. A payment from before can hold it. */
-  hiddenSince: Date | null;
-  months: ReadonlyMap<string, MonthOfDues>;
-};
-
 /** The runs whose amounts are owed. The older payroll keeps none. */
 export const APPROVED = { method: 'FULL', status: { in: ['APPROVED', 'PAID'] } } satisfies Prisma.PayrollRunWhereInput;
 
-/** Every month with an approved run of the new payroll, or with something that was paid or filed for it, in one read. A month counts what every run holds of it, also one of a later month. */
+/** The dues of every month with an approved run of the new payroll, and those for which something was paid or filed, in one read. A month counts what every run holds of it, also one of a later month. */
 export async function loadDues(db: Tx, companyId: string, today: Date): Promise<LoadedDues> {
   const from = monthsLater(today, -MONTHS);
-  const kept = { where: { companyId, period: { gte: from } }, select: { period: true, ownerOnly: true } };
+  const kept = { where: { companyId, period: { gte: from } }, select: { kind: true, period: true, ownerOnly: true } };
   const [law, payroll, hidden, runs, payslips, payments, files, ofOwner] = await Promise.all([
     loadLawValues(db),
     db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true } }),
@@ -43,43 +36,49 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     db.hrDueFile.findMany(kept),
     ownersMonths(db, companyId),
   ]);
-  const months = new Map<string, { pf: PfPart[]; esi: EsiPart[]; owners: Set<string>; hasOwnersRun: boolean; isShown: boolean; waits: boolean }>();
-  const monthOf = (start: Date) => {
-    const key = monthText(start);
-    const month = months.get(key) ?? { pf: [], esi: [], owners: new Set<string>(), hasOwnersRun: ofOwner.has(key), isShown: false, waits: false };
-    months.set(key, month);
-    return month;
+  const dues = new Map<string, DueFacts & { owners: Set<string> }>();
+  const at = (due: Due) => {
+    const key = dueId(due);
+    const facts = dues.get(key) ?? { due, parts: NO_PARTS(), owners: new Set<string>(), hasOwnersRun: salaryMonthsOf(due).some((month) => ofOwner.has(monthText(month))), isShown: false, waits: false };
+    dues.set(key, facts);
+    return facts;
   };
+  /** The dues to which a salary month can bring something. */
+  const duesOf = (month: Date): Due[] => [dueOf('PF', month), dueOf('ESI', month)];
   for (const { periodYear, periodMonth, ownerOnly } of runs) {
     const { start } = payMonth(periodYear, periodMonth);
-    if (start >= from) monthOf(start).isShown ||= !ownerOnly;
+    if (start >= from) for (const due of duesOf(start)) at(due).isShown ||= !ownerOnly;
   }
   for (const { employeeId, forYear, forMonth, run, employee, statutory, lines } of payslips) {
     const whose = { employeeId, isOwners: run.ownerOnly || employee.payHiddenAt !== null };
-    const touched = [payMonth(forYear, forMonth).start];
+    const touched = duesOf(payMonth(forYear, forMonth).start);
     for (const row of statutory) {
-      const month = monthOf(row.month);
-      touched.push(row.month);
+      touched.push(...duesOf(row.month));
       const pf = pfPart(row, whose);
-      if (pf) month.pf.push(pf);
-      if (row.esiEmployee) month.esi.push({ ...whose, employee: row.esiEmployee, employer: row.esiEmployer! });
+      if (pf) at(dueOf('PF', row.month)).parts.pf.push(pf);
+      if (row.esiEmployee) at(dueOf('ESI', row.month)).parts.esi.push({ ...whose, employee: row.esiEmployee, employer: row.esiEmployer! });
     }
     for (const { detail: stored } of lines) {
       const detail = stored as LineDetail | null;
       if (detail?.of !== 'PF_MISSED') continue;
       const start = new Date(`${detail.month}-01`);
-      touched.push(start);
-      monthOf(start).pf.push(missedPfPart(detail, whose, law));
+      touched.push(...duesOf(start));
+      at(dueOf('PF', start)).parts.pf.push(missedPfPart(detail, whose, law));
     }
-    if (whose.isOwners) for (const start of touched) monthOf(start).owners.add(employeeId);
+    for (const due of touched) {
+      const { owners } = at(due);
+      if (whose.isOwners) owners.add(employeeId);
+    }
   }
-  const owed = new Set(months.keys());
-  for (const { period, ownerOnly } of [...payments, ...files]) {
-    const month = monthOf(period);
-    month.waits = !owed.has(monthText(period));
+  const owed = new Set(dues.keys());
+  for (const { kind, period, ownerOnly } of [...payments, ...files]) {
+    const due = dueOfId(dueId({ kind: kind as DueKind, period }));
+    if (!due) continue;
+    const facts = at(due);
+    facts.waits = !owed.has(dueId(due));
     // What everybody was told of before stays with them.
-    month.isShown ||= !ownerOnly;
+    facts.isShown ||= !ownerOnly;
   }
-  for (const key of months.keys()) if (key < monthText(from)) months.delete(key);
-  return { law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null, hiddenSince: hidden._max.payHiddenAt, months };
+  for (const [key, { due }] of dues) if (due.period < from) dues.delete(key);
+  return { law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null, hiddenSince: hidden._max.payHiddenAt, dues };
 }
