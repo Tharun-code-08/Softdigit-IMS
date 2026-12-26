@@ -6,7 +6,7 @@ class NoticeTargetDto {
   @ApiProperty({ enum: NOTICE_PLACES })
   place!: Notice['target']['place'];
 
-  @ApiProperty({ type: String, nullable: true, description: 'Of a CORRECTION the request; of ATTENDANCE_DAY and NEW_CORRECTION the day, like 2026-12-09; else null' })
+  @ApiProperty({ type: String, nullable: true, description: 'Of a CORRECTION, a LEAVE and a TEAM_REQUEST the request; of ATTENDANCE_DAY and NEW_CORRECTION the day, like 2026-12-09; else null' })
   id!: string | null;
 }
 

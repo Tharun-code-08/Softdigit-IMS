@@ -4,7 +4,7 @@ import { RULE_FORMS } from './rule-values';
 /** A company in India without a time zone of its own. */
 const AT = { prisma: { tenantRegionalSettings: { findUnique: async () => null } } as never, companyId: 'c1' };
 /** The value that is kept, or the status, the field and the sentence of the refusal. */
-const check = async (key: 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'PAYROLL_APPROVAL', value: unknown) => {
+const check = async (key: 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'UNANSWERED' | 'PERMISSION_LIMITS' | 'PAYROLL_APPROVAL', value: unknown) => {
   try {
     return await RULE_FORMS[key].check(value, AT);
   } catch (error) {
@@ -44,6 +44,33 @@ describe('the first day of leave', () => {
 
   it('reads as a day, or as not set', () => {
     expect([RULE_FORMS.LEAVE_FROM.text('2027-01-01', new Map()), RULE_FORMS.LEAVE_FROM.text(null, new Map())]).toEqual(['1 January 2027', 'Not set']);
+  });
+});
+
+describe('what happens when nobody answers', () => {
+  it('is three numbers of days, each larger than the one before, up to 30', async () => {
+    for (const days of [{ remind: 1, toHr: 2, tellOwner: 4 }, { remind: 5, toHr: 29, tellOwner: 30 }]) expect(await check('UNANSWERED', days)).toEqual(days);
+    const wrong = [undefined, null, 3, '1, 2, 4', [1, 2, 4], { remind: 1, toHr: 2 }, { remind: 0, toHr: 2, tellOwner: 4 }, { remind: 2, toHr: 2, tellOwner: 4 }, { remind: 1, toHr: 5, tellOwner: 4 }, { remind: 1, toHr: 2, tellOwner: 31 }, { remind: 1.5, toHr: 2, tellOwner: 4 }, { remind: '1', toHr: 2, tellOwner: 4 }, { remind: 1, toHr: 2, tellOwner: 4, more: 5 }];
+    for (const value of wrong) expect(await check('UNANSWERED', value)).toBe('400 value: Enter whole days from 1 to 30, each number larger than the one before.');
+  });
+
+  it('reads as a sentence, and as three numbers in the history', () => {
+    const days = { remind: 1, toHr: 2, tellOwner: 4 };
+    expect(RULE_FORMS.UNANSWERED.text(days, new Map())).toBe('Reminder after 1 day, to HR after 2 days, the Owner is told after 4 days');
+    expect(RULE_FORMS.UNANSWERED.kept!(days)).toBe('1, 2, 4');
+  });
+});
+
+describe('the limits of permission', () => {
+  it('are 15 to 240 minutes and 1 to 31 a month', async () => {
+    for (const limits of [{ longestMinutes: 120, perMonth: 2 }, { longestMinutes: 15, perMonth: 1 }, { longestMinutes: 240, perMonth: 31 }]) expect(await check('PERMISSION_LIMITS', limits)).toEqual(limits);
+    const wrong = [undefined, null, 120, {}, { longestMinutes: 120 }, { longestMinutes: 14, perMonth: 2 }, { longestMinutes: 241, perMonth: 2 }, { longestMinutes: 120, perMonth: 0 }, { longestMinutes: 120, perMonth: 32 }, { longestMinutes: 90.5, perMonth: 2 }, { longestMinutes: 120, perMonth: 2, more: 1 }];
+    for (const value of wrong) expect(await check('PERMISSION_LIMITS', value)).toBe('400 value: Enter 15 to 240 minutes, and 1 to 31 a month.');
+  });
+
+  it('read as a sentence, and as two numbers in the history', () => {
+    expect(RULE_FORMS.PERMISSION_LIMITS.text({ longestMinutes: 120, perMonth: 2 }, new Map())).toBe('At most 120 minutes each, 2 a month');
+    expect(RULE_FORMS.PERMISSION_LIMITS.kept!({ longestMinutes: 120, perMonth: 2 })).toBe('120, 2');
   });
 });
 

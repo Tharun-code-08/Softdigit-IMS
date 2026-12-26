@@ -14,7 +14,12 @@ export type HrSettingLine = {
 };
 export type HrSettingKey =
   | 'NEW_PHONE' | 'HR_CONTACT' | 'FORGOTTEN_CHECK_OUT' | 'CORRECTION_DAYS'
-  | 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'NOT_ENOUGH_LEAVE' | 'DAYS_FROM' | 'PAYROLL_APPROVAL';
+  | 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'NOT_ENOUGH_LEAVE' | 'DECIDES_LEAVE' | 'DECIDES_CORRECTION' | 'DECIDES_PERMISSION' | 'PERMISSION_LIMITS' | 'UNANSWERED' | 'DAYS_FROM' | 'PAYROLL_APPROVAL';
+/** After how many days without an answer: a reminder, HR gets the request, and the Owner is told. */
+export type UnansweredDays = { remind: number; toHr: number; tellOwner: number };
+/** How long one permission can be paid, and how many a month. */
+export type PermissionLimits = { longestMinutes: number; perMonth: number };
+export type HrSettingValue = string | number | UnansweredDays | PermissionLimits | null;
 export type HrSetting = {
   key: HrSettingKey;
   /** Goes up with every change. Sent back, it tells the server which one this page has seen. */
@@ -71,6 +76,7 @@ function useReload() {
     void qc.invalidateQueries({ queryKey: KEY });
     void qc.invalidateQueries({ queryKey: ['hr-history'] });
     void qc.invalidateQueries({ queryKey: ['hr-leave'] });
+    void qc.invalidateQueries({ queryKey: ['hr-permission'] });
     // Pay setup says what is missing, and one of the settings is on that page.
     void qc.invalidateQueries({ queryKey: ['payroll', 'setup'] });
   };
@@ -78,7 +84,7 @@ function useReload() {
 
 export function useSetHrSetting() {
   return useMutation({
-    mutationFn: async ({ key, ...change }: { key: HrSettingKey; value: string | number | null; from: string; reason: string; version: number }) => {
+    mutationFn: async ({ key, ...change }: { key: HrSettingKey; value: HrSettingValue; from: string; reason: string; version: number }) => {
       await api.post(`/hr-settings/${key}`, change);
     },
     onSettled: useReload(),

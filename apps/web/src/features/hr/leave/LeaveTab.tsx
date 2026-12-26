@@ -12,7 +12,7 @@ import { LeaveTable } from './LeaveTable';
 import { BalanceOf } from './PersonLeaveDrawer';
 import { RecordLeaveDialog } from './RecordLeaveDialog';
 
-/** The leave of one person: what is left, and every leave that is recorded. */
+/** The leave of one person: what is left, and every leave that they asked for or HR recorded. */
 export function LeaveTab({ person }: { person: EmployeeRef }) {
   const balances = usePersonLeave(person.id);
   const list = useLeaveRequests({ employeeId: person.id });
@@ -44,7 +44,7 @@ export function LeaveTab({ person }: { person: EmployeeRef }) {
       <Loaded query={list}>
         {(rows) => (rows.length > 0
           ? <LeaveTable ofOnePerson list={list} rows={rows} onOpen={setOpen} />
-          : <p className="hr-sub text-hr-muted">No leave has been recorded yet.</p>)}
+          : <p className="hr-sub text-hr-muted">There is no leave yet.</p>)}
       </Loaded>
       {open && <LeaveDrawer key={open} id={open} onClose={() => setOpen(null)} />}
       {recording && <RecordLeaveDialog people={[person]} onClose={() => setRecording(false)} />}
