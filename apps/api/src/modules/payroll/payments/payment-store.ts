@@ -8,7 +8,7 @@ import { monthOfRun } from '../month/month-now';
 import { monthText } from '../pay-months';
 import { groupBy } from '../run-staff';
 import { money } from '../statutory/pay-view';
-import { areNamed, filesOf, type Hold, holdOf, MOVED, newLines, type PaidSlip, type PaidState, paidState, type RunOfPayments } from './payment-lines';
+import { areNamed, filesOf, type Hold, holdFor, holdOf, MOVED, newLines, type PaidSlip, type PaidState, paidState, type RunOfPayments } from './payment-lines';
 import { inAFile, paymentsChanged, paymentsStarted } from './refusals';
 
 type Tx = Prisma.TransactionClient;
@@ -134,12 +134,9 @@ export async function dropPayments(tx: Tx, user: RequestUser, run: PayrollRun, n
   const changes = (month: Date, side: 'from' | 'to'): HrChange[] => [{ field: 'month', [side]: monthText(month) }, { field: 'hold', [side]: 'yes' }];
   for (const line of toHold) {
     const { employeeId, reason, changedById } = line;
-    const months = monthsOf(employeeId);
-    // One beside the monthly run is held for that run alone: its month can belong to another one.
-    const holdRunId = run.type === 'MONTHLY' ? null : runId;
-    const month = months.length && !holdRunId ? new Date(Math.max(...months.map((day) => day.getTime()))) : paid.month;
-    await tx.hrPayInput.create({ data: { companyId, employeeId, month, runId: holdRunId, kind: 'HOLD', reason: reason!, key: randomUUID(), enteredById: changedById, enteredAt: now } });
-    await recordHrChange(tx, user, { action: 'PAY_INPUT_ADDED', employeeId, reason: reason!, ...about(line, holdRunId), changes: changes(month, 'to') });
+    const { month, runId: onlyRun } = holdFor(paid, monthsOf(employeeId));
+    await tx.hrPayInput.create({ data: { companyId, employeeId, month, runId: onlyRun, kind: 'HOLD', reason: reason!, key: randomUUID(), enteredById: changedById, enteredAt: now } });
+    await recordHrChange(tx, user, { action: 'PAY_INPUT_ADDED', employeeId, reason: reason!, ...about(line, onlyRun), changes: changes(month, 'to') });
   }
   await tx.hrPayInput.updateMany({ where: { id: { in: released.map(({ hold }) => hold.id) } }, data: { takenOutById: user.id, takenOutAt: now } });
   for (const { line, hold } of released) {

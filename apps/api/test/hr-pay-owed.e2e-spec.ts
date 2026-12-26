@@ -645,6 +645,41 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       expect(linesOf(await read(own, await runOf(own, MARCH)), farid)).toEqual(['Basic pay 42000.00', 'PF 3000.00']);
     });
 
+    it('arrears that the Owner holds by hand stay held in the own run alone once it goes back, and never stop the salary in the run of HR', async () => {
+      const { own, farid } = await shownAgain();
+      await raise(own, farid, 42_000, '2027-01-01');
+      const second = await runOf(own, FEBRUARY, true);
+      await finish(own, second);
+      const { id } = await prisma.hrPayment.findFirstOrThrow({ where: { runId: second, employeeId: farid } });
+      await prisma.hrPayment.update({ where: { id }, data: { state: 'HELD', reason: 'Still disputed', changedById: own.owner.id } });
+      await sendBack(own, second);
+      const holds = () => prisma.hrPayInput.findMany({ where: { employeeId: farid, kind: 'HOLD', takenOutAt: null } });
+      expect(await holds()).toMatchObject([{ month: monthStart(FEBRUARY), runId: second, reason: 'Still disputed', enteredById: own.owner.id }]);
+      // The next approval holds them again, and going back once more adds no other hold.
+      await calculate(own, second);
+      await finish(own, second);
+      expect(await paidLines(own, second)).toEqual(['Farid 2000.00 HELD']);
+      await sendBack(own, second);
+      const [hold, ...others] = await holds();
+      expect(others).toEqual([]);
+
+      const ofHr = await runOf(own, FEBRUARY);
+      expect((await personIn(own, farid, FEBRUARY)).inputs).toEqual([]);
+      expect((await check(own, ofHr, own.hr)).lookAt.filter(({ code }) => code === 'HELD')).toEqual([]);
+      expect(await outcome(as(own, () => inputs.takeOut(own.hr, hold.id)))).toBe('404');
+      for (const user of [own.hr, own.accountant, own.admin]) {
+        const told = [await as(own, () => inputs.list(user, FEBRUARY)), await check(own, ofHr, user), await as(own, () => history.list(user, { take: 100 }))];
+        expect(JSON.stringify(told)).not.toMatch(new RegExp(`disputed|${second}|${hold.id}`));
+      }
+      await finish(own, ofHr);
+      expect(await paidLines(own, ofHr)).toContain('Farid 39000.00 OPEN');
+
+      expect(await outcome(as(own, () => inputs.takeOut(own.owner, hold.id)))).toBe('done');
+      await calculate(own, second);
+      await finish(own, second);
+      expect(await paidLines(own, second)).toEqual(['Farid 2000.00 OPEN']);
+    });
+
     it('pay that was too much in a month of the own run is told to the Owner, because no run takes it back', async () => {
       const { own, farid } = await shownAgain();
       expect(await outcome(type(own, farid, 'UNPAID_DAYS', '1', JANUARY))).toBe('409 RUN_NOT_DRAFT');

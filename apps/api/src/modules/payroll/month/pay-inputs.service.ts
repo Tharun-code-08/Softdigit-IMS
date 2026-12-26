@@ -19,6 +19,7 @@ import { formatDay } from '../pay-lines';
 import { kindMissing } from '../pay-line-writes';
 import { monthInWords, monthsLater, monthStart, monthText } from '../pay-months';
 import { heldMonths } from '../run/held';
+import { knownRun } from '../run/known-run';
 import { loadLeavers } from '../run/leavers.loader';
 import { LEAVE_NUMBERS } from '../run/other-runs';
 import { assertDraft, assertForRun, knownOtherRun, openForRun } from '../run/run-inputs';
@@ -192,7 +193,8 @@ export class PayInputsService {
       rules.assertNotOwn(person);
       const row = await tx.hrPayInput.findUniqueOrThrow({ where: { id }, include: WITH_PART });
       const { employeeId, month, kind, runId } = row;
-      const run = runId ? await knownOtherRun(tx, user, runId) : null;
+      // A hold can also belong to a monthly run alone.
+      const run = runId ? await knownRun(tx, user, runId) : null;
       if (row.takenOutAt) {
         // Done, as asked, unless somebody has typed another number in its place.
         const other = (isNumberKind(kind) || isLeaveNumber(kind)) && (await tx.hrPayInput.findFirst({ where: { companyId, employeeId, month, kind, runId, takenOutAt: null } }));
