@@ -144,10 +144,9 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await expect(files.make(hr, PF, { what: 'MONTH', ownerOnly: true })).rejects.toMatchObject({ response: { code: 'OWNER_ONLY' } });
     expect(await pfOf(owner)).toMatchObject({ amount: '9320.00', openFiles: [{ ownerOnly: false, people: 1 }, { ownerOnly: true, people: 1 }] });
     await dues.pay(owner, PF, challan({ amount: '9320' }));
-    // What the Owner did stands at the hidden person and has no amount.
-    const history = await prisma.hrHistory.findMany({ where: { companyId, action: 'PAY_DUE_PAID' } });
-    expect(history.map(({ employeeId }) => employeeId)).toEqual([farid]);
-    expect(JSON.stringify(history)).not.toContain('9320');
+    // What the Owner did is in the history for the Owner alone.
+    expect(await prisma.hrHistory.findMany({ where: { companyId, action: 'PAY_DUE_PAID' } })).toMatchObject([{ ownerOnly: true, employeeId: null }]);
+    expect([await historyOf(hr), (await historyOf(owner)).map(([, { amount }]) => amount)]).toEqual([[], ['9320.00']]);
     expect(linesOf(await files.make(hr, PF, { what: 'MONTH' })).map(([, name]) => name)).toEqual(['ASHA']);
     audit.logRequired.mockClear();
     expect(linesOf(await files.make(owner, PF, { what: 'MONTH', ownerOnly: true })).map(([, name]) => name)).toEqual(['FARID']);
@@ -273,7 +272,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await pfOf(hr)).toMatchObject({ paid: '4910.00', state: 'PAID', payments: [{ amount: '4910.00' }] });
     await dues.pay(owner, PF, challan({ amount: '4410' }));
     expect(await pfOf(hr)).toMatchObject({ paid: null, payments: null });
-    expect((await historyOf(hr)).map(([, { amount }]) => amount)).toEqual(['4910.00', undefined]);
+    expect((await historyOf(hr)).map(([, { amount }]) => amount)).toEqual(['4910.00']);
     expect(await pfOf(owner)).toMatchObject({ paid: '9320.00' });
   });
 
@@ -302,6 +301,35 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await slipIn(run.id, await person('FARID'));
     expect([await dues.list(hr), (await dues.list(owner)).length]).toEqual([[], 2]);
     await expect(dues.move(hr, PF, { dueOn: '2026-12-31', reason: 'x', version: 0 })).rejects.toMatchObject({ status: 404 });
+    await dues.move(owner, PF, { dueOn: '2026-12-31', reason: 'More time', version: 0 });
+    expect([await historyOf(hr, 'PAY_DUE_MOVED'), (await historyOf(owner, 'PAY_DUE_MOVED')).length]).toEqual([[], 1]);
+  });
+
+  it("what was paid for a month that a run of the Owner's pays too stays with the Owner once the person is shown again", async () => {
+    const one = await company();
+    const { companyId, run, runOf, person, slipIn, owner, hr } = one;
+    const [asha, bala] = [await person('ASHA'), await person('BALA')];
+    await slipIn(run.id, asha);
+    const { id: slip } = await slipIn(run.id, bala);
+    await dues.pay(hr, PF, challan({ amount: '9320' }));
+    later();
+    await files.make(hr, PF, { what: 'MONTH' });
+    await hide(one, bala);
+    await prisma.payslip.delete({ where: { id: slip } });
+    const own = await runOf({ ownerOnly: true });
+    await slipIn(own.id, bala);
+    await prisma.employee.update({ where: { id: bala }, data: { payHiddenAt: null } });
+    // Also while that run is a draft again.
+    for (const status of ['APPROVED', 'DRAFT'] as const) {
+      await prisma.payrollRun.update({ where: { id: own.id }, data: { status } });
+      expect(await pfOf(hr)).toMatchObject({ amount: '4910.00', inOwnersRun: status === 'APPROVED' ? 1 : 0, paid: null, payments: null });
+      const told = await historyOf(hr, 'PAY_DUE_');
+      expect(told.map(([action]) => action)).toEqual(['PAY_DUE_PAID', 'PAY_DUE_FILE_MADE']);
+      expect(JSON.stringify(told)).not.toMatch(/9320|employeeCount/);
+      await expect(dues.pay(hr, PF, challan())).rejects.toMatchObject({ response: { code: 'OWNER_ONLY' } });
+    }
+    expect((await historyOf(owner)).map(([, { amount }]) => amount)).toEqual(['9320.00']);
+    expect(await prisma.hrDuePayment.count({ where: { companyId } })).toBe(1);
   });
 
   it('after an approved return later people go into a second file, and what came on top into that of arrears', async () => {
