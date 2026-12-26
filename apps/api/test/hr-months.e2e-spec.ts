@@ -92,10 +92,10 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
   const lock = (of: Company, month = '2026-12', key = randomUUID()) => as(of, () => months.lock(of.owner, month, { key }));
   const list = async (of: Company) => (await as(of, () => months.list(of.owner))).map(({ month, status, whyNotLock, whyNotReopen }) => [month, status, whyNotLock?.code ?? null, whyNotReopen?.code ?? null]);
   /** Check-ins of a day. They reach the server now and without a photo, or at once and with one when they are `prompt`. */
-  async function came({ of, id }: Person, day: string, from: string, to: string, { prompt = false } = {}) {
+  async function came({ of, id }: Person, day: string, from: string, to: string, { prompt = false, refused = false } = {}) {
     for (const [kind, clock] of [['IN', from], ['OUT', to]] as const) {
       const time = `${day}T${clock}:00+05:30`;
-      await prisma.hrPunch.create({ data: { companyId: of.companyId, employeeId: id, key: randomUUID(), kind, time: new Date(time), phoneTime: time, receivedAt: prompt ? new Date(time) : new Date(), secondsAgo: 0, timeSure: true, refused: false, marks: [], place: 'AT_SHOP', shopId: of.shop, photo: prompt ? 'HERE' : 'NONE', deviceId: 'd' } });
+      await prisma.hrPunch.create({ data: { companyId: of.companyId, employeeId: id, key: randomUUID(), kind, time: new Date(time), phoneTime: time, receivedAt: prompt ? new Date(time) : new Date(), secondsAgo: 0, timeSure: true, refused, marks: [], place: 'AT_SHOP', shopId: of.shop, photo: prompt ? 'HERE' : 'NONE', deviceId: 'd' } });
     }
   }
   const at = (instant: string) => jest.setSystemTime(new Date(`${instant}:00+05:30`));
@@ -356,8 +356,8 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
       return foundOn((await loadExtra(prisma, asked)).get(arun.id)!.view, '2027-01-02', 'WEEK');
     });
     expect(await found()).toBe(480);
-    // Without a photo, so it waits for HR.
-    await came(arun, '2026-12-31', '19:30', '19:40');
+    // One that was refused makes a day wait for HR as long as it is open.
+    await came(arun, '2026-12-31', '19:30', '19:40', { refused: true });
     expect(await found()).toBe(480);
     await run(of, 'PAID');
     await as(of, () => days.changePaid(of.owner, { employeeId: arun.id, date: '2026-12-30', first: 'ABSENT', second: 'ABSENT', reason: 'Somebody else checked in' }));

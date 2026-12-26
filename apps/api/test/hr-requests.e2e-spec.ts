@@ -823,6 +823,15 @@ const migration = (name: string) => readFileSync(join(MIGRATIONS, name, 'migrati
       expect((await ask(ravi)).waitingFor).toMatchObject({ as: 'OWNER' });
     });
 
+    it('for a closed day goes past the managers to HR, who can open the month', async () => {
+      const { of, arun, hema } = await office();
+      const { id: lockId } = await prisma.hrMonthLock.create({ data: { companyId: of.companyId, month: parseDay('2026-12-01'), employeeId: arun.id, key: randomUUID(), lockedAt: new Date(), lockedById: of.owner.id } });
+      await prisma.hrLockedDay.create({ data: { lockId, employeeId: arun.id, date: parseDay('2026-12-29'), companyId: of.companyId, day: {}, pay: {} } });
+      const [closed, open] = [await ask(arun, { from: '2026-12-28', to: '2026-12-30' }), await ask(arun, { from: '2027-01-04' })];
+      expect(closed).toMatchObject({ monthClosed: true, waitingFor: { as: 'HR', name: hema.name } });
+      expect(open).toMatchObject({ monthClosed: false, waitingFor: { as: 'MANAGER' } });
+    });
+
     it('leave that begins after a last day is cancelled, and earlier leave waits on', async () => {
       const { of, arun } = await office();
       const [before, later] = [await ask(arun, { from: '2026-12-28' }), await ask(arun, { from: '2027-01-04' })];
