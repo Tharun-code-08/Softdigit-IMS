@@ -1,4 +1,4 @@
-import type { OwnerHome } from '@/hooks/use-hr-home';
+import type { OwnerHome, RunSince } from '@/hooks/use-hr-home';
 import { stampText } from '../attendance/clock';
 import { formatDate, formatMonth } from '../data/dates';
 import { periodOf, runPath } from '../payroll/payroll-format';
@@ -9,6 +9,8 @@ import { Calm, employeePath, LinkRow, NameRow, Names } from './home-parts';
 import { FOR_OWNER } from './ToDo';
 
 const runOf = (month: string) => runPath(periodOf(month));
+/** A month can have the run of HR and the Owner's own. */
+const runRow = ({ month, id, ownerOnly }: RunSince) => ({ to: runPath({ ...periodOf(month), id, ownerOnly }), title: `${ownerOnly ? 'Your own payroll' : 'Payroll'} of ${formatMonth(month)}` });
 
 /** What only the Owner sees. Each is a card in the columns of the page. */
 export function OwnerBlocks({ owner, forOwner }: { owner: OwnerHome; /** How many approvals only the Owner can decide. Undefined until it is known. */ forOwner?: number }) {
@@ -19,8 +21,8 @@ export function OwnerBlocks({ owner, forOwner }: { owner: OwnerHome; /** How man
         <CardTitle>Needs you</CardTitle>
         {needsYou.length === 0 && !leaverLogins && forOwner === 0 && <Calm>Nothing waits for you.</Calm>}
         <ul>
-          {needsYou.map(({ month, since }) => (
-            <LinkRow key={month} to={runOf(month)} title={`Payroll of ${formatMonth(month)}`} text={since ? `Waits for your yes since ${stampText(since)}` : 'Waits for your yes'} status="run-review" />
+          {needsYou.map((waiting) => ({ ...runRow(waiting), since: waiting.since })).map(({ to, title, since }) => (
+            <LinkRow key={to} to={to} title={title} text={since ? `Waits for your yes since ${stampText(since)}` : 'Waits for your yes'} status="run-review" />
           ))}
           {Boolean(forOwner) && <LinkRow to={FOR_OWNER} title={`Approvals for you alone: ${forOwner}`} text="About somebody who works for HR, or a login that only you can approve" />}
           {leaverLogins && <LinkRow to={leaverLogins.to} title="Logins of leavers" text={leaverLogins.text} />}
@@ -36,8 +38,8 @@ export function OwnerBlocks({ owner, forOwner }: { owner: OwnerHome; /** How man
         <Card aria-label="Late">
           <CardTitle>Late</CardTitle>
           <ul>
-            {late.map(({ month, since }) => (
-              <LinkRow key={month} to={runOf(month)} title={`Payroll of ${formatMonth(month)}`} text={since ? `Approved ${stampText(since)}, and not paid yet` : 'Approved, and not paid yet'} status="run-approved" />
+            {late.map((unpaid) => ({ ...runRow(unpaid), since: unpaid.since })).map(({ to, title, since }) => (
+              <LinkRow key={to} to={to} title={title} text={since ? `Approved ${stampText(since)}, and not paid yet` : 'Approved, and not paid yet'} status="run-approved" />
             ))}
           </ul>
         </Card>

@@ -630,7 +630,7 @@ export class PayrollService {
     const period = periodLabel(run);
     const { payslips } = run;
     await this.prisma.$transaction((tx) =>
-      recordHrChange(tx, user, { action: 'RUN_EXPORTED', runId: id, changes: [{ field: 'period', to: period }, { field: 'employeeCount', to: String(payslips.length) }] }),
+      recordHrChange(tx, user, { action: 'RUN_EXPORTED', runId: id, ownerOnly: false, changes: [{ field: 'period', to: period }, { field: 'employeeCount', to: String(payslips.length) }] }),
     );
     await this.auditStrict(user, { action: AuditAction.EXPORT_REPORT, entityType: 'PAYROLL_RUN', entityId: id, newValues: { period, payslips: payslips.length } });
     const amount = (value: Prisma.Decimal | string) => Number(new Prisma.Decimal(value).toFixed(2));
@@ -783,7 +783,7 @@ export class PayrollService {
       });
       await this.recalculateTotals(tx, companyId, payslip.runId);
       await recordHrChange(tx, user, {
-        action: 'PAYSLIP_LINE_ADDED', employeeId: payslip.employeeId, runId: payslip.runId, changes: [{ field: created.name, to: `${created.type} ${created.amount.toFixed(2)}` }],
+        action: 'PAYSLIP_LINE_ADDED', employeeId: payslip.employeeId, runId: payslip.runId, ownerOnly: false, changes: [{ field: created.name, to: `${created.type} ${created.amount.toFixed(2)}` }],
       });
       return created;
     });
@@ -820,7 +820,7 @@ export class PayrollService {
       await this.recalculateTotals(tx, companyId, line.payslip.runId);
       const { runId, employeeId } = line.payslip;
       await recordHrChange(tx, user, {
-        action: 'PAYSLIP_LINE_REMOVED', employeeId, runId, changes: [{ field: line.name, from: `${line.type} ${line.amount.toFixed(2)}` }],
+        action: 'PAYSLIP_LINE_REMOVED', employeeId, runId, ownerOnly: false, changes: [{ field: line.name, from: `${line.type} ${line.amount.toFixed(2)}` }],
       });
       return line;
     });
@@ -868,7 +868,7 @@ export class PayrollService {
         where: { id: runId },
         select: { id: true, status: true, reviewedById: true, netTotal: true, employeeCount: true },
       });
-      await recordHrChange(tx, user, { action: 'RUN_REVIEW', runId, changes: runChanges(run, updated.netTotal) });
+      await recordHrChange(tx, user, { action: 'RUN_REVIEW', runId, ownerOnly: run.ownerOnly, changes: runChanges(run, updated.netTotal) });
       return { run, notCalculated, updated };
     });
     await this.audit.logTenant(user, {
@@ -941,7 +941,7 @@ export class PayrollService {
         where: { id: runId },
         select: { id: true, status: true, approvedById: true, netTotal: true },
       });
-      await recordHrChange(tx, user, { action: 'RUN_APPROVED', runId, changes: runChanges(run, netTotal) });
+      await recordHrChange(tx, user, { action: 'RUN_APPROVED', runId, ownerOnly: run.ownerOnly, changes: runChanges(run, netTotal) });
       return { run, updated };
     });
     await this.auditStrict(user, {
@@ -986,7 +986,7 @@ export class PayrollService {
         returnedAt: new Date(),
         returnReason: dto.reason,
       });
-      await recordHrChange(tx, user, { action: 'RUN_RETURNED', runId, changes: [...runChanges(run, run.netTotal), { field: 'status', from: run.status, to: 'DRAFT' }], reason: dto.reason });
+      await recordHrChange(tx, user, { action: 'RUN_RETURNED', runId, ownerOnly: run.ownerOnly, changes: [...runChanges(run, run.netTotal), { field: 'status', from: run.status, to: 'DRAFT' }], reason: dto.reason });
       const updated = await tx.payrollRun.findUniqueOrThrow({
         where: { id: runId },
         select: { id: true, status: true, returnedById: true, returnedAt: true, returnReason: true },
@@ -1031,6 +1031,7 @@ export class PayrollService {
       await recordHrChange(tx, user, {
         action: 'RUN_PAID',
         runId,
+        ownerOnly: run.ownerOnly,
         changes: [...runChanges(run, netTotal), { field: 'paymentReference', to: paymentReference }, { field: 'paymentDate', to: dto.paymentDate }],
       });
       return tx.payrollRun.findUniqueOrThrow({
@@ -1157,11 +1158,11 @@ export class PayrollService {
     const drafts = await tx.payrollRun.findMany({
       where: { ...which, companyId, status: 'DRAFT' },
       orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }],
-      select: { id: true, periodYear: true, periodMonth: true, payslips: { where: { employee: { payHiddenAt: { not: null } } }, select: { employeeId: true } } },
+      select: { id: true, periodYear: true, periodMonth: true, ownerOnly: true, payslips: { where: { employee: { payHiddenAt: { not: null } } }, select: { employeeId: true } } },
     });
     await this.hideOldTotals(tx, companyId, drafts.flatMap(({ payslips }) => payslips));
     await tx.payrollRun.deleteMany({ where: { id: { in: drafts.map(({ id }) => id) } } });
-    for (const run of drafts) await recordHrChange(tx, user, { action: 'RUN_DELETED', runId: run.id, changes: [{ field: 'period', to: periodLabel(run) }] });
+    for (const run of drafts) await recordHrChange(tx, user, { action: 'RUN_DELETED', runId: run.id, ownerOnly: run.ownerOnly, changes: [{ field: 'period', to: periodLabel(run) }] });
   }
 
   /**

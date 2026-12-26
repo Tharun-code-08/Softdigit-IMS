@@ -153,7 +153,7 @@ describe('the lists of a run', () => {
   it('tell the Owner how many hidden people are not in the run', async () => {
     run = full({ ownerOnlyCount: 1 });
     await open('?part=Payslips');
-    expect(await screen.findByRole('heading', { name: '1 person of this month, whose pay you hid, is not in this run' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '1 person whose pay you hid is not in this run' })).toBeInTheDocument();
   });
 
   it('stay when a refresh of the inputs fails, which is told', async () => {

@@ -100,6 +100,18 @@ describe('recordHrChange', () => {
     expect(await saved({ isHr: true }, 'PAY_HIDDEN')).not.toHaveProperty('alerts');
   });
 
+  it('keeps that only the Owner reads a line, which one about a run always says', async () => {
+    const user = { id: 'u1', companyId: 'c1' };
+    for (const ownerOnly of [true, false]) {
+      await recordHrChange(tx, user, { action: 'RUN_REVIEW', runId: 'r1', ownerOnly, changes: [] });
+      expect(create.mock.lastCall[0].data).toMatchObject({ runId: 'r1', ownerOnly });
+    }
+    // @ts-expect-error A run without a word about whose it is.
+    await recordHrChange(tx, user, { action: 'RUN_REVIEW', runId: 'r1', changes: [] });
+    await recordHrChange(tx, user, { action: 'PAY_INPUT_ADDED', employeeId: 'e1', ownerOnly: true, changes: [] });
+    expect(create.mock.lastCall[0].data).toMatchObject({ employeeId: 'e1', ownerOnly: true });
+  });
+
   it('adds nothing when a day came that was entered before, and does not keep that word', async () => {
     await recordHrChange(tx, { id: 'u1', companyId: 'c1' }, { action: 'EMPLOYEE_CHANGED', employeeId: 'e1', changes: [{ field: 'status', from: 'ON_NOTICE', to: 'EXITED' }], byTime: true });
     expect(create.mock.lastCall[0].data).toEqual({ action: 'EMPLOYEE_CHANGED', employeeId: 'e1', changes: [{ field: 'status', from: 'ON_NOTICE', to: 'EXITED' }], companyId: 'c1', actorId: 'u1' });

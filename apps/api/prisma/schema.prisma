@@ -12348,6 +12348,8 @@ model HrHistory {
   /// [{ field, from, to }]
   changes    Json
   reason     String?
+  /// Only the Owner ever reads it, also after the pay of the person is shown to others again.
+  ownerOnly  Boolean  @default(false) @map("owner_only")
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   alerts     HrOwnerAlert[]

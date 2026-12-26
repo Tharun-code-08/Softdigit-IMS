@@ -31,6 +31,7 @@ import { RunPage } from './payroll/RunPage';
 import { RunsPage } from './payroll/RunsPage';
 import { PaySetupPage } from './payroll/setup/PaySetupPage';
 import { StructuresPage } from './payroll/StructuresPage';
+import { TrialPage } from './payroll/trial/TrialPage';
 import { JoinersLeaversPage, ReportPage } from './reports/ReportPage';
 import { AttendanceSwitch } from './roster/AttendanceSwitch';
 import { HolidaysPage } from './roster/HolidaysPage';
@@ -79,6 +80,7 @@ export function HrApp() {
         <Route path="payroll/structures" element={allowed('payroll:read', <StructuresPage />)} />
         <Route path="payroll/components" element={allowed('payroll:read', <ComponentsPage />)} />
         <Route path="payroll/covers" element={allowed('payroll:read', <CoversPage />)} />
+        <Route path="payroll/trial" element={allowed('payroll:manage', <TrialPage />)} />
         <Route path="payroll/setup" element={allowed('payroll:read', <PaySetupPage />)} />
         <Route path="payroll/changes" element={allowed('payroll:read', <PayChangesPage />)} />
         <Route path="payroll/opening" element={allowed('payroll:read', <OpeningTotalsPage />)} />

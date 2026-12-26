@@ -1,5 +1,5 @@
 import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { usePayrollRuns, useReadAgain, useReviewPayrollRun, useRunCheck, type Finding, type FullRun, type RunCheck } from '@/hooks/use-payroll';
+import { useAllPayrollRuns, usePayrollRuns, useReadAgain, useReviewPayrollRun, useRunCheck, type Finding, type FullRun, type RunCheck } from '@/hooks/use-payroll';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { formatRegionalDate } from '@/lib/format-money';
@@ -153,14 +153,16 @@ function ApprovalSteps({ run, reviewedAt, onApprove, onReturn }: CheckProps & { 
     <div className="flex flex-wrap items-center gap-3">
       <Button disabled={!hasTotal || !reviewedAt} onClick={() => reviewedAt && onApprove(reviewedAt)}>Approve</Button>
       {run.actions?.includes('return') && <Button look="secondary" onClick={onReturn}>Send back to draft</Button>}
-      {!hasTotal && <p className="hr-sub text-hr-muted">{noTotalText(run.ownerOnlyCount)}</p>}
+      {!hasTotal && <p className="hr-sub text-hr-muted">{noTotalText(run.hiddenSinceCount)}</p>}
     </div>
   );
 }
 
 /** What nobody could compare. */
 function Limits({ run, check: { comparedWith, unread } }: { run: FullRun; check: RunCheck }) {
-  const runs = usePayrollRuns().data;
+  // Of the same kind: the Owner's own run is compared with the own one of the month before.
+  const [ofHr, all] = [usePayrollRuns(!run.ownerOnly).data, useAllPayrollRuns(!!run.ownerOnly).data];
+  const runs = run.ownerOnly ? all?.filter(({ ownerOnly }) => ownerOnly) : ofHr;
   const before = addMonths(monthOf(run), -1);
   return (
     <>
