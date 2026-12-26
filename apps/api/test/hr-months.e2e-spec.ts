@@ -500,6 +500,37 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(told).not.toMatch(/own|OWNER/i);
   });
 
+  it('a month stays closed while the run of a later one pays it for somebody, and the refusal names that run', async () => {
+    const of = await company();
+    const [arun, bala] = [await hire(of, 'Arun'), await hire(of, 'Bala')];
+    const hr = await hrOf(of);
+    await prisma.employee.update({ where: { id: bala.id }, data: { exitDate: parseDay('2026-12-10') } });
+    await as(of, () => months.lockPerson(of.owner, bala.id, { key: randomUUID() }));
+    const { version } = await lock(of);
+    const seenBy = async (user: RequestUser) => (await as(of, () => months.list(user))).find(({ month }) => month === '2026-12')!;
+    const reopen = (user: RequestUser) => answerTo(as(of, () => months.reopen(user, '2026-12', { version: version!, reason: 'One day was wrong' })));
+    const reopenBala = (user: RequestUser) => answerTo(as(of, () => months.reopenPerson(user, bala.id, { reason: 'Wrong day' })));
+    // Both were left out of December, whose own run is a draft again.
+    await run(of, 'DRAFT');
+    const { id: january } = await prisma.payrollRun.create({ data: { companyId: of.companyId, periodYear: 2027, periodMonth: 1, method: 'FULL', status: 'REVIEW' } });
+    for (const person of [arun, bala]) await payIn(person, january);
+    const text = 'The payroll of January 2027 pays days of December 2026, and is in review or approved. Send it back first.';
+    for (const user of [hr, of.owner]) {
+      expect(await seenBy(user)).toMatchObject({ run: 'DRAFT', whyNotReopen: { code: 'RUN_NOT_DRAFT', text } });
+      for (const step of [reopen, reopenBala]) expect(await step(user)).toMatchObject({ status: 409, code: 'RUN_NOT_DRAFT', message: text });
+    }
+    // Of one of the Owner's nobody else hears.
+    await prisma.payrollRun.update({ where: { id: january }, data: { ownerOnly: true } });
+    const own = 'Your own run for January 2027 is in review or approved. Send it back first.';
+    expect([(await seenBy(hr)).whyNotReopen, (await seenBy(of.owner)).whyNotReopen]).toEqual([null, { code: 'RUN_NOT_DRAFT', text: own }]);
+    for (const step of [reopen, reopenBala]) {
+      expect(await step(hr)).toEqual(ONLY_THE_OWNER);
+      expect(await step(of.owner)).toMatchObject({ status: 409, message: own });
+    }
+    await prisma.payrollRun.update({ where: { id: january }, data: { status: 'DRAFT' } });
+    expect(await reopen(hr)).toBe('done');
+  });
+
   it('one person stays closed only for a run with a payslip of theirs', async () => {
     const of = await company();
     const [bala, chitra] = [await hire(of, 'Bala'), await hire(of, 'Chitra')];

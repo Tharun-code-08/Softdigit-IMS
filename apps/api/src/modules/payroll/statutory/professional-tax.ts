@@ -30,6 +30,8 @@ export type TaxPerson = Named & Employment & Pick<RosterPerson, 'homeShops'> & {
   isFree: boolean;
   /** The Owner pays the person now, so nothing is settled for anybody. */
   withOwner?: boolean;
+  /** The month that is asked about was not paid in time, and the run of a later one pays it now. */
+  isLate?: boolean;
   /** The first of the month from which on the payroll does not pay this person. */
   notPaidFrom: Date | null;
   choices: TaxChoice[];
@@ -101,10 +103,10 @@ const isTakenByOwner = (person: Pick<TaxPerson, 'finishedTax'>, halfYear: Date) 
  */
 export const isSettled = (person: Pick<TaxPerson, 'finishedTax' | 'choices' | 'withOwner'>, halfYear: Date): boolean =>
   !person.withOwner && (isTakenByOwner(person, halfYear) || person.choices.some((one) => one.byOwner && isSame(one.halfYear, halfYear)));
-/** Whether a month lies before the first one in which a run of the Owner's took something of a half-year. */
+/** Whether a month lies before the first one in which a run of the Owner's took something of a half-year. One that is paid late comes after it all the same: it never took anything itself. */
 const isBeforeOwner = (person: TaxPerson, halfYear: Date, month: Date): boolean => {
   const theirs = ownersFor(person, halfYear);
-  return theirs.length > 0 && theirs.every((one) => month < one.month);
+  return !person.isLate && theirs.length > 0 && theirs.every((one) => month < one.month);
 };
 /** The payslip that says what a month brought: a finished one before a draft. */
 export const payslipOf = ({ finishedTax }: Pick<TaxPerson, 'finishedTax'>, month: Date): FinishedTax | undefined => {

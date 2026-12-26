@@ -204,6 +204,12 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await prisma.employee.update({ where: { id: asha.employeeId }, data: { payHiddenAt: null } });
     expect(await mine.list(owner, {})).toEqual([]);
     await expect(mine.pdf(owner, {}, asha.id)).rejects.toMatchObject({ response: { code: 'PAYSLIP_NOT_FOUND' } });
+    // With nothing but arrears of a month of the Owner's it still comes with that draft.
+    const source = (to: 'ARREARS' | 'PAY') => prisma.payslipLine.updateMany({ where: { payslipId: asha.id }, data: to === 'ARREARS' ? { kind: to, source: to, month: new Date('2026-12-01') } : { kind: 'BASIC', source: to, month: null } });
+    await source('ARREARS');
+    expect(await mine.list(owner, {})).toMatchObject([{ id: asha.id, status: 'BEING_CORRECTED' }]);
+    await expect(mine.pdf(owner, {}, asha.id)).rejects.toMatchObject({ response: { code: 'PAYSLIP_TAKEN_BACK' } });
+    await source('PAY');
     // Finished without her, that run cannot take it any more, so the draft of the Owner still does.
     await prisma.payrollRun.create({ data: { companyId, periodYear: 2027, periodMonth: 1, method: 'FULL', status: 'APPROVED' } });
     expect(await mine.list(owner, {})).toMatchObject([{ status: 'BEING_CORRECTED' }]);

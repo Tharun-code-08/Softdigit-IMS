@@ -79,7 +79,7 @@ export function personRun(person: RunPerson, company: RunCompany, run: RunScope,
     // PF of an earlier month that the payslip before has taken is not missing any more.
     const earned = now.finished === person.finished ? before : earn(month, now.finished)!;
     if ('problem' in earned) return said(month, earned);
-    const slip = slipOf({ ...personIn(month), ...now }, companyIn(month), pageOf(month), earned, isOfRun ? settled.lines : [], tellsFacts);
+    const slip = slipOf({ ...personIn(month), ...now, isLate: !isOfRun }, companyIn(month), pageOf(month), earned, isOfRun ? settled.lines : [], tellsFacts);
     if ('problem' in slip) return said(month, slip);
     slips.push({ ...slip, month, holdsMonth: true, statutory: [{ ...slip.statutory, month }, ...(isOfRun ? settled.statutory : [])] });
     now = after(now, month, slip);
