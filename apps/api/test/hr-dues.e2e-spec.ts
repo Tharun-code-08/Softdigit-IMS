@@ -456,6 +456,78 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(told.map(([action, { employeeCount }]) => [action, employeeCount])).toEqual([['PAY_DUE_FILE_MADE', undefined], ['PAY_DUE_FILE_APPROVED', undefined]]);
   });
 
+  /** A payslip of the run of December for the month given. `lines`: earnings beside the pay, and the rows for PF as they are given. */
+  const inDecember = async ({ companyId, runOf }: Awaited<ReturnType<typeof company>>, employeeId: string, slips: { month: string; pay: number; arrears?: { month: string; amount: number }; rows: { month: string; pf: Partial<Prisma.PayslipStatutoryUncheckedCreateWithoutPayslipInput> }[] }[]) => {
+    const run = await runOf({ periodMonth: 12 });
+    for (const { month, pay, arrears, rows } of slips) {
+      await prisma.payslip.create({
+        data: {
+          runId: run.id, companyId, employeeId, forYear: 2026, forMonth: Number(month.slice(5)), gross: pay + (arrears?.amount ?? 0), net: pay,
+          statutory: { create: rows.map((row) => ({ companyId, month: parseDay(`${row.month}-01`), wages: row.pf.pfWages ?? 0, law: {}, ...row.pf })) },
+          lines: {
+            create: [
+              { name: 'Basic', type: 'EARNING', amount: pay, kind: 'BASIC', source: 'PAY', wageGroup: 'FULL', detail: { of: 'MONTH', unpaidDays: '0' } },
+              ...(arrears ? [{ name: 'Arrears', type: 'EARNING' as const, amount: arrears.amount, kind: 'ARREARS' as const, source: 'ARREARS' as const, wageGroup: 'FULL' as const, month: parseDay(`${arrears.month}-01`), detail: { of: 'ARREARS' } }] : []),
+            ],
+          },
+        },
+      });
+    }
+    return run;
+  };
+  /** 2,000 more for a month of 18,000: PF on 20,000 is 2,400, and 1,666 of it are for the pension. */
+  const more = { ...inPf, pfWages: 2_000, pensionWages: 2_000, insuranceWages: 2_000, pfEmployee: 240, pension: 167, pfEmployer: 73, insurance: 10 };
+
+  it('arrears that a later run pays belong to their own month: to its due, and to the pay of it in the file', async () => {
+    const one = await company();
+    const { run, person, slipIn, hr } = one;
+    const asha = await person('ASHA');
+    await slipIn(run.id, asha);
+    await inDecember(one, asha, [{ month: '2026-12', pay: 18_000, arrears: { month: '2026-11', amount: 2_000 }, rows: [{ month: '2026-12', pf: inPf }, { month: '2026-11', pf: more }] }]);
+    // 2,400 + 734 + 1,666 + 100 and the least charge of 500.
+    expect(await pfOf(hr)).toMatchObject({ amount: '5400.00', openFiles: [{ what: 'MONTH', people: 1 }] });
+    // One line for the person: pay of 20,000, and PF on all of it.
+    expect(linesOf(await files.make(hr, PF, { what: 'MONTH' })).map((fields) => fields.slice(1))).toEqual([['ASHA', '20000', '20000', '20000', '20000', '2400', '1666', '734', '0', '0']]);
+    // The pay of December is without the arrears.
+    expect(linesOf(await files.make(hr, 'PF-2026-12', { what: 'MONTH' })).map((fields) => fields.slice(1, 4))).toEqual([['ASHA', '18000', '18000']]);
+  });
+
+  it('arrears for a month whose return is approved go into the file of arrears', async () => {
+    const one = await company();
+    const { run, person, slipIn, hr } = one;
+    const asha = await person('ASHA');
+    await slipIn(run.id, asha);
+    await files.make(hr, PF, { what: 'MONTH' });
+    await files.approve(hr, PF, (await pfOf(hr)).files[0].id, { approvedOn: '2026-12-12' });
+    await inDecember(one, asha, [{ month: '2026-12', pay: 18_000, arrears: { month: '2026-11', amount: 2_000 }, rows: [{ month: '2026-12', pf: inPf }, { month: '2026-11', pf: more }] }]);
+    expect((await pfOf(hr)).openFiles).toEqual([{ what: 'ARREARS', ownerOnly: false, people: 1 }]);
+    expect(linesOf(await files.make(hr, PF, { what: 'ARREARS' })).map((fields) => fields.slice(1))).toEqual([['ASHA', '2000', '2000', '2000', '240', '73', '167']]);
+  });
+
+  it('a month that only a later run pays is a due of its own, and waits when that run is sent back', async () => {
+    const one = await company();
+    const { run, person, hr } = one;
+    // Nobody was in the run of November.
+    await prisma.payrollRun.delete({ where: { id: run.id } });
+    const december = await inDecember(one, await person('BALA'), [{ month: '2026-11', pay: 18_000, rows: [{ month: '2026-11', pf: inPf }] }, { month: '2026-12', pay: 18_000, rows: [{ month: '2026-12', pf: inPf }] }]);
+    // 4,410 and 500 in each month.
+    expect((await dues.list(hr)).filter(({ kind }) => kind === 'PF').map(({ month, amount }) => [month, amount])).toEqual([['2026-12', '4910.00'], ['2026-11', '4910.00']]);
+    await dues.pay(hr, PF, challan({ amount: '4910' }));
+    await prisma.payrollRun.update({ where: { id: december.id }, data: { status: 'DRAFT' } });
+    expect(await pfOf(hr)).toMatchObject({ waits: true, amount: '0.00', paid: '4910.00', state: null });
+  });
+
+  it('a run in which only somebody hidden is left is not there for others, and neither are its dues', async () => {
+    const one = await company();
+    const { run, person, slipIn, owner, hr } = one;
+    const bala = await person('BALA');
+    await slipIn(run.id, bala);
+    await hide(one, bala);
+    expect(await pfOf(owner)).toMatchObject({ amount: '4910.00', inOwnersRun: 1 });
+    expect(await dues.list(hr)).toEqual([]);
+    await expect(dues.pay(hr, PF, challan())).rejects.toMatchObject({ status: 404 });
+  });
+
   it('two files of the same people cannot both be approved', async () => {
     const { run, person, slipIn, hr } = await company();
     await slipIn(run.id, await person('ASHA'));

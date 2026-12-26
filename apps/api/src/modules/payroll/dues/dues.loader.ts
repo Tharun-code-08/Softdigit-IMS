@@ -3,6 +3,7 @@ import { type LawRow, loadLawValues } from '../../hr-settings/law-values';
 import type { LineDetail } from '../month/month-lines';
 import { type Employment, payMonth } from '../month-pay';
 import { monthsLater, monthText } from '../pay-months';
+import { runsOnlyOwnerSees } from '../seen-pay';
 import { type EsiPart, missedPfPart, type PfPart, pfPart } from './due-amounts';
 import { ownersMonths } from './owners-months';
 
@@ -29,11 +30,11 @@ export const APPROVED = { method: 'FULL', status: { in: ['APPROVED', 'PAID'] } }
 export async function loadDues(db: Tx, companyId: string, today: Date): Promise<LoadedDues> {
   const from = monthsLater(today, -MONTHS);
   const kept = { where: { companyId, period: { gte: from } }, select: { period: true, ownerOnly: true } };
-  const [law, payroll, hidden, runs, payslips, payments, files, ofOwner] = await Promise.all([
+  const [law, payroll, hidden, runs, payslips, payments, files, ofOwner, onlyHidden] = await Promise.all([
     loadLawValues(db),
     db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true } }),
     db.employee.findMany({ where: { companyId, payHiddenAt: { not: null } }, orderBy: { payHiddenAt: 'desc' }, select: { payHiddenAt: true, joiningDate: true, exitDate: true } }),
-    db.payrollRun.findMany({ where: { companyId, ...APPROVED }, select: { periodYear: true, periodMonth: true, ownerOnly: true } }),
+    db.payrollRun.findMany({ where: { companyId, ...APPROVED }, select: { id: true, periodYear: true, periodMonth: true, ownerOnly: true } }),
     db.payslip.findMany({
       where: { companyId, run: APPROVED, OR: [{ forYear: { gt: from.getUTCFullYear() } }, { forYear: from.getUTCFullYear(), forMonth: { gt: from.getUTCMonth() } }] },
       select: {
@@ -44,6 +45,7 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     db.hrDuePayment.findMany(kept),
     db.hrDueFile.findMany(kept),
     ownersMonths(db, companyId),
+    runsOnlyOwnerSees(db, { companyId, ...APPROVED }),
   ]);
   const months = new Map<string, { pf: PfPart[]; esi: EsiPart[]; owners: Set<string>; hasOwnersRun: boolean; isShown: boolean; waits: boolean }>();
   const monthOf = (start: Date) => {
@@ -52,16 +54,19 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     months.set(key, month);
     return month;
   };
-  for (const { periodYear, periodMonth, ownerOnly } of runs) {
+  for (const { id, periodYear, periodMonth, ownerOnly } of runs) {
     const { start } = payMonth(periodYear, periodMonth);
-    if (start >= from) monthOf(start).isShown ||= !ownerOnly;
+    if (start >= from) monthOf(start).isShown ||= !(ownerOnly || onlyHidden.has(id));
   }
   for (const { employeeId, forYear, forMonth, run, employee, statutory, lines } of payslips) {
     const whose = { employeeId, isOwners: run.ownerOnly || employee.payHiddenAt !== null };
     const touched = [payMonth(forYear, forMonth).start];
+    // The run of a later month can pay this one, when it had none or left the person out.
+    if (!whose.isOwners) monthOf(touched[0]).isShown = true;
     for (const row of statutory) {
       const month = monthOf(row.month);
       touched.push(row.month);
+      if (!whose.isOwners) month.isShown = true;
       const pf = pfPart(row, whose);
       if (pf) month.pf.push(pf);
       if (row.esiEmployee) month.esi.push({ ...whose, employee: row.esiEmployee, employer: row.esiEmployer! });
