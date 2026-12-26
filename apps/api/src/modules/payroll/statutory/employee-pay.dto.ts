@@ -424,7 +424,7 @@ class HalfYearTaxDto {
   @ApiProperty({ type: String, nullable: true, description: 'The page where something else than a choice is missing; null: none', example: '/hr/payroll/setup' })
   link!: string | null;
 
-  @ApiProperty({ type: String, nullable: true, description: 'So far; null: nobody has said', example: '0.00' })
+  @ApiProperty({ type: String, nullable: true, description: 'So far; null: nobody has said, or it is not told', example: '0.00' })
   taken!: string | null;
 
   @ApiProperty({ type: [String], description: 'The months to which it can be moved', example: ['2027-02', '2027-03'] })
@@ -450,6 +450,9 @@ class HalfYearTaxDto {
 
   @ApiProperty({ type: [TaxBandDto], description: 'The amounts of the place. Empty while it has none' })
   amounts!: TaxBandDto[];
+
+  @ApiPropertyOptional({ description: 'True only for the Owner, who alone decides about it: a rest is taken only for a choice of the Owner. Otherwise left out' })
+  settled?: boolean;
 }
 
 export class EmployeeTaxDto {

@@ -27,7 +27,7 @@ export function TaxDialog({ employeeId, name, version: openedWith, halfYears, op
   const form = useSetupForm(useSetTax(employeeId), onClose);
   // As it was when the window opened: a refusal loads the page again behind it.
   const [{ version, of }] = useState(() => ({ version: openedWith, of: halfYears.find(({ halfYear }) => halfYear === open.halfYear)! }));
-  const { halfYear, dueWith, laterMonths, amounts, amount: before, proposal, chosen, notBefore, why } = of;
+  const { halfYear, dueWith, laterMonths, amounts, amount: before, proposal, chosen, notBefore, why, settled } = of;
   // One that is over moves nothing any more.
   const movedTo = notBefore !== null && laterMonths.includes(notBefore) ? notBefore : null;
   const choosesAmount = open.for === 'amount';
@@ -55,7 +55,7 @@ export function TaxDialog({ employeeId, name, version: openedWith, halfYears, op
       {choosesAmount && <SelectField label="Amount" placeholder="Choose an amount" value={amount} onChange={setAmount} options={amountOptions(amounts)} error={fields.amount} />}
       <SelectField label="Not before" value={later} onChange={setLater} options={[{ value: WHEN_DUE, label: dueWith ? `When it is due: ${formatMonth(dueWith)}` : 'When it is due' }, ...laterMonths.map((value) => ({ value, label: formatMonth(value) }))]} error={fields.notBefore} />
       {isLater && <Note icon="info">The company has to pay the place on time, also when it has not taken the tax yet.</Note>}
-      <TextArea label="Reason" helper={`${proposal !== null && choosesAmount ? 'Not needed for what is proposed. ' : ''}Only the Owner and HR can read it.`} maxLength={500} value={reason} onChange={setReason} error={fields.reason} />
+      <TextArea label="Reason" helper={`${proposal !== null && choosesAmount ? 'Not needed for what is proposed. ' : ''}${settled ? 'Only the Owner' : 'Only the Owner and HR'} can read it.`} maxLength={500} value={reason} onChange={setReason} error={fields.reason} />
     </SetupWindow>
   );
 }

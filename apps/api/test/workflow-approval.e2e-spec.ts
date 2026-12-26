@@ -116,9 +116,12 @@ describe('Workflow approval step (e2e)', () => {
 
     // The approver is told (through the approval.requested event, once), and sees it in their approvals.
     expect(await asTenant(tenant.companyId, () => prisma.outboxEvent.count({ where: { aggregateId: request.id, eventType: 'approval.requested' } }))).toBe(1);
-    for (let i = 0; i < 6; i += 1) {
+    // Events of other suites can wait before this one, so it takes as many turns as it needs.
+    const isWaiting = async () => (await asTenant(tenant.companyId, () => prisma.outboxEvent.count({ where: { aggregateId: request.id, status: { not: 'ACKNOWLEDGED' } } }))) > 0;
+    const MOST_TURNS = 60;
+    for (let turn = 1; await isWaiting(); turn += 1) {
+      if (turn > MOST_TURNS) throw new Error(`The event of this approval still waits after ${MOST_TURNS} turns of the relay`);
       await TenantContext.runWithSystemAccess(() => app.get(EventRelayService).tick());
-      if (!(await asTenant(tenant.companyId, () => prisma.outboxEvent.count({ where: { aggregateId: request.id, status: { not: 'ACKNOWLEDGED' } } })))) break;
     }
     const inbox = await asTenant(tenant.companyId, () => prisma.notification.count({ where: { userId: tenant.user.id, referenceId: request.id } }));
     expect(inbox).toBe(1);

@@ -4,8 +4,8 @@ import { CHENNAI, MADURAI, shopIn, shopsIn } from '../month/month.testing';
 import { formatDay, parseDay } from '../pay-lines';
 import { monthStart } from '../pay-months';
 import { coverSpan } from './covers';
-import type { TaxCompany, TaxPlace } from './professional-tax';
-import { decidableHalfYears, openTaxIn, type ViewedPerson } from './tax-view';
+import { halfYearTax, type TaxCompany, type TaxPlace } from './professional-tax';
+import { decidableHalfYears, openTaxIn, shownHalfYear, type ViewedPerson } from './tax-view';
 
 const D = (amount: number) => new Prisma.Decimal(amount);
 const person = (more: Partial<ViewedPerson> = {}): ViewedPerson => ({
@@ -20,6 +20,48 @@ function shown(who: ViewedPerson, of: TaxCompany, day: string) {
   const open = openTaxIn(who, of, span, today);
   return { open: open && `${open.open} ${formatDay(open.halfYear)}`, page: decidableHalfYears(who, of, span, today).map(({ halfYear }) => formatDay(halfYear)) };
 }
+
+describe("a half-year of which a run of the Owner's took something", () => {
+  const totals: ViewedPerson['totals'] = { firstMonth: monthStart('2027-01'), pay: D(162_000), payWithoutBonus: D(162_000), lastYearPay: D(216_000), ptFirstHalf: null, ptSecondHalf: null };
+  const month = (name: string, tax = 0, ofOwner = false) => ({ month: monthStart(name), ptIncome: D(18_000), taxablePay: D(18_000), tax: D(tax), taxBefore: D(0), ofOwner });
+  const of = company('2027-01', MADURAI);
+  const listed = (who: ViewedPerson, day: string, isOwner: boolean) => decidableHalfYears(who, of, coverSpan(monthStart(day.slice(0, 7)), parseDay(day)), parseDay(day), isOwner).map(({ halfYear }) => formatDay(halfYear));
+
+  it('is in the list of nobody but the Owner, as long as a rest could be taken', () => {
+    const shownAgain = person({ totals, finishedTax: [month('2027-01', 690, true)] });
+    expect([true, false].map((isOwner) => listed(shownAgain, '2027-02-05', isOwner))).toEqual([['2026-10-01'], []]);
+    const inApril = { ...shownAgain, finishedTax: [...shownAgain.finishedTax, month('2027-02'), month('2027-03')] };
+    expect([true, false].map((isOwner) => listed(inApril, '2027-04-05', isOwner))).toEqual([['2027-04-01', '2026-10-01'], ['2027-04-01']]);
+    // Nothing is left of it.
+    expect(listed({ ...inApril, finishedTax: [month('2027-01', 1_250, true), month('2027-02'), month('2027-03')] }, '2027-04-05', true)).toEqual(['2027-04-01']);
+  });
+
+  const today = parseDay('2027-02-05');
+  const runOf = () => 'own-1';
+  const shownTo = (who: ViewedPerson, halfYear: string, isOwner: boolean) => shownHalfYear(who, of, halfYearTax(who, of, parseDay(halfYear))!, today, { isOwner, nameOf: () => 'Suganya', runOf: isOwner ? runOf : () => null });
+
+  it('says what the rule gives and what was taken, and with which pay a rest comes once the Owner has chosen it', () => {
+    const who = person({ totals, finishedTax: [month('2027-01', 690, true)] });
+    expect(shownTo(who, '2026-10-01', true)).toMatchObject({ settled: true, amount: 1_250, taken: '690.00', chosen: false, open: null, takenWith: null, canTakeBack: false });
+    const choice = { id: 'c', companyId: 'co', employeeId: 'asha', halfYear: parseDay('2026-10-01'), amount: 1_250, proposed: null, notBefore: null, reason: 'As told', enteredById: 'u', enteredAt: today, byOwner: true };
+    expect(shownTo({ ...who, choices: [choice] }, '2026-10-01', true)).toMatchObject({ amount: 1_250, taken: '690.00', chosen: true, takenWith: '2027-02', canTakeBack: true, by: 'Suganya' });
+  });
+
+  it('the month that it holds leads the Owner to the own run, and others nowhere', () => {
+    const since = person({ totals, finishedTax: [month('2027-01', 1_250, true), month('2027-02'), month('2027-03')] });
+    const asked = { open: 'NO_INCOME', why: 'Worked out with months that the Owner has.' };
+    expect([true, false].map((isOwner) => shownTo(since, '2027-04-01', isOwner))).toMatchObject([{ ...asked, link: '/hr/payroll/runs/own-1' }, { ...asked, link: null }]);
+    expect(shownTo(since, '2027-04-01', false)).not.toHaveProperty('settled');
+  });
+
+  it('what is above the most for the year because of it is told to nobody else', () => {
+    // 1,400 for April to September and 1,100 of the 1,250 for October to March.
+    const who = person({ totals: { ...totals, firstMonth: monthStart('2027-04') }, finishedTax: [month('2027-08', 1_400, true), month('2028-01', 1_100)] });
+    const here = company('2027-04', MADURAI);
+    const taken = [true, false].map((isOwner) => shownHalfYear(who, here, halfYearTax(who, here, parseDay('2027-10-01'))!, parseDay('2028-02-05'), { isOwner, nameOf: () => '', runOf }).taken);
+    expect(taken).toEqual(['1100.00', null]);
+  });
+});
 
 describe('whatever is asked for can be decided on the page of the person', () => {
   const totals: ViewedPerson['totals'] = { firstMonth: monthStart('2027-02'), pay: D(85_500), payWithoutBonus: D(85_500), lastYearPay: D(114_000), ptFirstHalf: null, ptSecondHalf: D(0) };

@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, type HrPayInput, type HrPayInputKind, Prisma } from '@prisma/client';
-import { assertPayShown } from '../../../common/auth/hidden-pay';
+import { assertPayShown, isPayHiddenFrom } from '../../../common/auth/hidden-pay';
 import { HrOffice, isOwnerOrHr } from '../../../common/auth/hr-office.service';
 import { holdsPermission } from '../../../common/auth/permission-catalog';
 import { lockEmployee } from '../../../common/auth/staff-phones';
@@ -18,7 +18,7 @@ import { monthOf } from '../month-pay';
 import { formatDay } from '../pay-lines';
 import { kindMissing } from '../pay-line-writes';
 import { monthInWords, monthsLater, monthStart, monthText } from '../pay-months';
-import { RUN_OF_A_MONTH } from '../run-method';
+import { assertOwnersRuns, isOwners, seesOwnersRuns } from '../run/whose-month';
 import { groupBy } from '../run-staff';
 import { lastDayOfOldPart } from '../setup/old-deductions';
 import { firstPayMonth } from '../setup/setup.loader';
@@ -66,8 +66,9 @@ export class PayInputsService {
     private readonly hrOffice: HrOffice,
   ) {}
 
-  /** Nobody whose pay is hidden is here, for the Owner either: they are in no run. */
-  async list(user: RequestUser, asked: string): Promise<PayInputsDto> {
+  /** The people of the run of HR, or with `ownerOnly` those of the Owner's own, whether these runs are made already or not. */
+  async list(user: RequestUser, asked: string, ownerOnly = false): Promise<PayInputsDto> {
+    if (ownerOnly) assertOwnersRuns(user);
     const companyId = requireCompanyId(user);
     const start = inputMonth(asked, await firstPayMonth(this.prisma, companyId), await companyToday(this.prisma, companyId));
     const month = monthOf(start);
@@ -80,10 +81,11 @@ export class PayInputsService {
     const [rowsOf, nameOf] = [groupBy(rows, ({ employeeId }) => employeeId), await this.namesOf(rows)];
     return {
       month: asked,
-      people: loaded.people.filter(({ payHiddenAt }) => !payHiddenAt).sort(byName).flatMap((person) => {
+      people: loaded.people.filter((person) => isOwners(person.whose) === ownerOnly && !isPayHiddenFrom(user, person)).sort(byName).flatMap((person) => {
         const works = worksOf(person, loaded.parts, month);
         const { id, name, employeeCode } = person;
-        const inputs = (rowsOf.get(id) ?? []).map((row) => shown(row, nameOf(row.enteredById)));
+        const counts = new Set(person.inputs.map((input) => input.id));
+        const inputs = (rowsOf.get(id) ?? []).filter((row) => counts.has(row.id)).map((row) => shown(row, nameOf(row.enteredById)));
         if (!works && !inputs.length) return [];
         return [{
           employee: { id, name, employeeCode }, mayType: mayChange && !rules.isOwn(person), employedDays: works?.days ?? 0, takes: works ? numbersFor(works) : [],
@@ -108,32 +110,32 @@ export class PayInputsService {
       const before = await tx.hrPayInput.findUnique({ where: { companyId_key: { companyId, key } }, include: WITH_PART });
       if (before) {
         if (contentOf(before) !== contentOf(sent)) throw new ConflictException({ message: 'This was sent before with other content.', code: 'KEY_USED' });
-        return { row: before, isNew: false };
+        return { row: before, isNew: false, isOwn: false };
       }
       assertPayShown(user, found);
       rules.assertNotOwn(found);
       const firstMonth = await firstPayMonth(tx, companyId);
       const month = inputMonth(dto.month, firstMonth, await companyToday(tx, companyId));
-      assertInRuns(found);
-      await assertDraft(tx, companyId, month);
-      const part = checked(user, sent, await loadMonth(tx, companyId, month, { employeeId }), firstMonth);
+      const loaded = await loadMonth(tx, companyId, month, { employeeId });
+      const isOwn = await assertOpen(tx, user, companyId, month, loaded.people[0]);
+      const part = checked(user, sent, loaded, firstMonth);
       const old = isNumberKind(kind) ? await replacedNumber(tx, companyId, sent, dto.replaces ?? null) : null;
       const now = { enteredById: user.id, enteredAt: new Date() };
       if (old) await tx.hrPayInput.update({ where: { id: old.id }, data: { takenOutById: now.enteredById, takenOutAt: now.enteredAt } });
       const row = await tx.hrPayInput.create({ data: { ...sent, ...now, companyId, key }, include: WITH_PART });
       const added = changesOf({ ...sent, component: part }, 'to');
       await recordHrChange(tx, user, {
-        action: 'PAY_INPUT_ADDED', employeeId, reason,
+        action: 'PAY_INPUT_ADDED', employeeId, reason, ownerOnly: isOwn,
         changes: [{ field: 'month', to: dto.month }, ...(old ? [{ ...added[0], from: old.number!.toString() }] : added)],
       });
-      return { row, isNew: true };
+      return { row, isNew: true, isOwn };
     });
     // Somebody else was first in the same moment. The second time their row is seen, and the answer says so.
-    const { row, isNew } = await write().catch((error: unknown) => {
+    const { row, isNew, isOwn } = await write().catch((error: unknown) => {
       if (isUniqueViolation(error)) return write();
       throw error;
     });
-    if (isNew) await this.log(user, 'PAY_INPUT_ADDED', row);
+    if (isNew) await this.log(user, 'PAY_INPUT_ADDED', row, isOwn);
     return shown(row, (await this.namesOf([row]))(row.enteredById));
   }
 
@@ -154,13 +156,13 @@ export class PayInputsService {
         if (other) throw await changedMeanwhile(tx, { changedById: other.enteredById, changedAt: other.enteredAt });
         return null;
       }
-      assertInRuns(person);
-      await assertDraft(tx, companyId, month);
+      const { people: [loaded] } = await loadMonth(tx, companyId, month, { employeeId });
+      const isOwn = await assertOpen(tx, user, companyId, month, loaded);
       await tx.hrPayInput.update({ where: { id }, data: { takenOutById: user.id, takenOutAt: new Date() } });
-      await recordHrChange(tx, user, { action: 'PAY_INPUT_TAKEN_OUT', employeeId, changes: [{ field: 'month', from: monthText(month) }, ...changesOf(row, 'from')] });
-      return row;
+      await recordHrChange(tx, user, { action: 'PAY_INPUT_TAKEN_OUT', employeeId, ownerOnly: isOwn, changes: [{ field: 'month', from: monthText(month) }, ...changesOf(row, 'from')] });
+      return { row, isOwn };
     });
-    if (gone) await this.log(user, 'PAY_INPUT_TAKEN_OUT', gone);
+    if (gone) await this.log(user, 'PAY_INPUT_TAKEN_OUT', gone.row, gone.isOwn);
     return { ok: true };
   }
 
@@ -170,11 +172,11 @@ export class PayInputsService {
     return (id) => names.get(id) ?? 'A former user';
   }
 
-  /** Never a number or an amount: people without access to pay read this log. */
-  private log(user: RequestUser, event: PayInputAction, { id, kind, month }: HrPayInput) {
-    return this.audit.logTenant(user, {
-      action: event === 'PAY_INPUT_ADDED' ? AuditAction.CREATE : AuditAction.DELETE, entityType: 'PAYROLL_INPUT', entityId: id, newValues: { event, kind, month: monthText(month) },
-    });
+  /** Never a number or an amount: people without access to pay read this log. `isOwn`: it counts in the Owner's own run, so only the person is named. */
+  private log(user: RequestUser, event: PayInputAction, { id, employeeId, kind, month }: HrPayInput, isOwn: boolean) {
+    const action = event === 'PAY_INPUT_ADDED' ? AuditAction.CREATE : AuditAction.DELETE;
+    const about = isOwn ? { entityId: employeeId, newValues: { event } } : { entityId: id, newValues: { event, kind, month: monthText(month) } };
+    return this.audit.logTenant(user, { action, entityType: 'PAYROLL_INPUT', ...about });
   }
 }
 
@@ -212,17 +214,20 @@ function assertPfMissing(person: LoadedPerson, company: MonthCompany, start: Dat
   if (!missingPf(person, company, missedMonth)) throw refused('missedMonth', `Nothing is missing for PF of ${monthInWords(missedMonth)}.`);
 }
 
-/** Everybody but the Owner is refused before this. */
-function assertInRuns({ name, payHiddenAt }: { name: string; payHiddenAt: Date | null }) {
-  if (payHiddenAt) throw notInRun(`The pay of ${name} is hidden, so no run holds it.`);
-}
-
-/** The run of the month counts with what was typed once it is past the draft. */
-async function assertDraft(tx: Tx, companyId: string, month: Date) {
-  const run = await tx.payrollRun.findFirst({ where: { companyId, periodYear: month.getUTCFullYear(), periodMonth: month.getUTCMonth() + 1, ...RUN_OF_A_MONTH }, select: { status: true } });
+/**
+ * The run that the month of the person belongs to counts with what was typed once it is past the draft. Others than the Owner first
+ * hear what the run of HR says, as they would if there was no other. Answers whether it is the Owner's own run.
+ */
+async function assertOpen(tx: Tx, user: RequestUser, companyId: string, month: Date, { name, whose }: LoadedPerson): Promise<boolean> {
+  const [isOwn, seesOwn] = [isOwners(whose), seesOwnersRuns(user)];
+  const run = await tx.payrollRun.findFirst({
+    where: { companyId, periodYear: month.getUTCFullYear(), periodMonth: month.getUTCMonth() + 1, type: 'MONTHLY', ownerOnly: isOwn && seesOwn }, select: { status: true },
+  });
   if (run && run.status !== 'DRAFT') {
     throw new ConflictException({ message: `The run for ${monthInWords(month)} is no longer a draft, so nothing can be typed for it or taken out.`, code: 'RUN_NOT_DRAFT' });
   }
+  if (isOwn && !seesOwn) throw notInRun(`The Owner has ${monthInWords(month)} of ${name}.`);
+  return isOwn;
 }
 
 /** Refuses what does not fit the person, the month or the part. Answers the part. */
@@ -256,16 +261,16 @@ async function replacedNumber(tx: Tx, companyId: string, { employeeId, month, ki
   throw await changedMeanwhile(tx, last);
 }
 
-/** Everything that still counts from a month on, when the start of the new payroll is taken back. */
+/** Everything that still counts from a month on, when the start of the new payroll is taken back. No run is past the draft then, so the pay that is hidden is the Owner's. */
 export async function takeOutInputs(tx: Tx, user: RequestUser, companyId: string, from: Date): Promise<void> {
   const where = { companyId, month: { gte: from }, takenOutAt: null };
-  const rows = await tx.hrPayInput.findMany({ where, include: WITH_PART, orderBy: [{ month: 'asc' }, { enteredAt: 'asc' }, { id: 'asc' }] });
+  const rows = await tx.hrPayInput.findMany({ where, include: { ...WITH_PART, employee: { select: { payHiddenAt: true } } }, orderBy: [{ month: 'asc' }, { enteredAt: 'asc' }, { id: 'asc' }] });
   if (!rows.length) return;
   await tx.hrPayInput.updateMany({ where, data: { takenOutById: user.id, takenOutAt: new Date() } });
   await recordHrChanges(tx, user, {
     action: 'PAY_INPUT_TAKEN_OUT', reason: 'The start of the new payroll was taken back',
     people: [...groupBy(rows, ({ employeeId, month }) => `${employeeId} ${monthText(month)}`).values()].map((typed) => ({
-      employeeId: typed[0].employeeId, changes: [{ field: 'month', from: monthText(typed[0].month) }, ...typed.flatMap((row) => changesOf(row, 'from'))],
+      employeeId: typed[0].employeeId, ownerOnly: typed[0].employee.payHiddenAt !== null, changes: [{ field: 'month', from: monthText(typed[0].month) }, ...typed.flatMap((row) => changesOf(row, 'from'))],
     })),
   });
 }

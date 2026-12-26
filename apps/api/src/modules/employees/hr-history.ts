@@ -168,6 +168,9 @@ export function ownerAlertKinds({ action, changes }: { action: HrAction; changes
 /** Who changed something. */
 export type HrActor = Pick<RequestUser, 'id' | 'companyId' | 'isHr' | 'seesPay'>;
 
+/** `ownerOnly`: nobody but the Owner ever reads the line. One about a run always says it, so that nobody forgets a run of the Owner's. */
+type AboutRun = { runId: string; ownerOnly: boolean } | { runId?: undefined; ownerOnly?: boolean };
+
 const alertsOf = (companyId: string, user: HrActor, entry: { action: HrAction; changes: HrChange[] }, changesPay = false) => {
   const kinds = ownerAlertKinds(entry);
   return (changesPay && !kinds.includes('PAY') ? [...kinds, 'PAY' as const] : kinds).map((kind) => ({ companyId, kind, marked: !!user.isHr || !!user.seesPay }));
@@ -183,19 +186,22 @@ const alertsOf = (companyId: string, user: HrActor, entry: { action: HrAction; c
 export async function recordHrChange(
   tx: Prisma.TransactionClient,
   user: HrActor,
-  { byTime, changesPay, ...entry }: { action: HrAction; employeeId?: string; runId?: string; changes: HrChange[]; reason?: string; byTime?: boolean; changesPay?: boolean },
+  { byTime, changesPay, ...entry }: { action: HrAction; employeeId?: string; changes: HrChange[]; reason?: string; byTime?: boolean; changesPay?: boolean } & AboutRun,
 ) {
   const companyId = requireCompanyId(user as RequestUser);
   const alerts = byTime ? [] : alertsOf(companyId, user, entry, changesPay);
   return tx.hrHistory.create({ data: { ...entry, companyId, actorId: user.id, ...(alerts.length ? { alerts: { create: alerts } } : {}) } });
 }
 
+type OfPerson = { employeeId: string; changes: HrChange[] };
+/** What was typed for a month, and what became of a payslip, says of each person whether nobody but the Owner reads it: one change of inputs can be about people of both kinds. */
+type ManyChanges = { reason?: string } & (
+  | { action: PayInputAction; runId?: undefined; people: (OfPerson & { ownerOnly: boolean })[] }
+  | { action: PayslipAction; runId: string; people: (OfPerson & { ownerOnly: boolean })[] }
+  | { action: Exclude<HrAction, PayInputAction | PayslipAction>; runId?: undefined; people: (OfPerson & { ownerOnly?: undefined })[] });
+
 /** The same for one change to many employees, in few statements: a line for each of them, and what the Owner has to be told of it. */
-export async function recordHrChanges(
-  tx: Prisma.TransactionClient,
-  user: HrActor,
-  { action, reason, runId, people }: { action: HrAction; reason?: string; runId?: string; people: { employeeId: string; changes: HrChange[] }[] },
-) {
+export async function recordHrChanges(tx: Prisma.TransactionClient, user: HrActor, { action, reason, runId, people }: ManyChanges) {
   const companyId = requireCompanyId(user as RequestUser);
   const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, runId, companyId, actorId: user.id }));
   await tx.hrHistory.createMany({ data: lines });

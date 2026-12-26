@@ -6,7 +6,7 @@ import { monthInWords, monthsLater } from '../pay-months';
 import type { PfCover } from '../statutory/contributions';
 import { rupees } from '../statutory/covers';
 import { taxYearStart } from '../statutory/half-years';
-import type { MonthTax } from '../statutory/professional-tax';
+import { halfYearInWords, type MonthTax } from '../statutory/professional-tax';
 import { type MonthLine, sum } from './month-lines';
 
 /** What HR should look at on a payslip that can be calculated. `link`: the page where it is changed. No database here. */
@@ -59,10 +59,10 @@ type TaxLinks = { typed: string; salary: string; form: string };
 /** What to look at about the taxes. `expected`: the taxable pay of the tax year. `hasTyped`: an income tax is typed for the month. */
 export function taxNotes({ notTaken, moved }: MonthTax, { expected, hasTyped, hasPan }: YearPay, law: readonly LawRow[], month: PayMonth, { typed, salary, form }: TaxLinks): Note[] {
   const year = taxYearStart(month.start);
-  const notes: Note[] = moved.map(({ amount, to }) => (
-    { code: 'PT_MOVED', text: `${rupees(amount)} of professional tax was moved to ${monthInWords(to)}, and this is the last pay. Take the choice back to take it now.`, link: salary, onlyHr: true }));
-  for (const { amount, yearly } of notTaken) {
-    notes.push({ code: 'PT_OVER_LIMIT', text: `${rupees(amount)} of professional tax is above the most for one tax year (${rupees(yearly)}) and is not taken.`, link: salary, onlyHr: false });
+  const notes: Note[] = moved.map(({ tax, amount, to }) => (
+    { code: 'PT_MOVED', text: `${rupees(amount)} of professional tax for ${halfYearInWords(tax.halfYear)} was moved to ${monthInWords(to)}, and this is the last pay. Take the choice back to take it now.`, link: salary, onlyHr: true }));
+  for (const { tax, amount, yearly } of notTaken) {
+    notes.push({ code: 'PT_OVER_LIMIT', text: `${rupees(amount)} of professional tax for ${halfYearInWords(tax.halfYear)} is above the most for one tax year (${rupees(yearly)}) and is not taken.`, link: salary, onlyHr: false });
   }
   const free = lawOn(law, 'TAX_FREE_PAY', TAMIL_NADU, month.end)?.yearly;
   const isLikely = free !== undefined && expected.gt(free);

@@ -27,6 +27,11 @@ describe('the expected pay of a tax year', () => {
     expect(expected(110_000, january, { finishedTax })).toBe(1_320_000);
   });
 
+  it('counts a whole month where the pay is not told', () => {
+    const finishedTax = [{ month: monthStart('2027-01'), ptIncome: D(50_000), taxablePay: D(50_000), tax: D(1_250), taxBefore: D(0), ofOwner: true }];
+    expect(expected(110_000, payMonth(2027, 2), { finishedTax })).toBe(1_320_000);
+  });
+
   it('ends with the last month here, and with the last one that is paid here', () => {
     expect(expected(110_000, january, { exitDate: parseDay('2027-01-31') })).toBe(1_100_000);
     expect(expected(110_000, january, { notPaidFrom: monthStart('2027-02') })).toBe(1_100_000);

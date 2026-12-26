@@ -127,6 +127,8 @@ export class HrHistoryService {
     const rows = await this.prisma.hrHistory.findMany({
       where: {
         companyId,
+        // In the query and not afterwards, so that no page has a gap that tells of such a line.
+        ...(user.role === RoleName.OWNER ? {} : { ownerOnly: false }),
         ...(query.employeeId ? { employeeId: query.employeeId } : {}),
         ...(zone ? { createdAt: { ...(query.from ? { gte: startOfDayIn(query.from, zone) } : {}), ...(query.to ? { lt: startOfDayIn(nextDay(query.to), zone) } : {}) } } : {}),
         AND: [{ OR: allowed }],

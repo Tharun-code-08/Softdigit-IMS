@@ -55,7 +55,7 @@ export type HalfYearTax = {
   why: string;
   /** The page where something else than a choice is missing. */
   link: string | null;
-  /** Null: nobody has said. */
+  /** Null: nobody has said, or it is not told. */
   taken: string | null;
   laterMonths: string[];
   notBefore: string | null;
@@ -69,6 +69,8 @@ export type HalfYearTax = {
   at: string | null;
   /** By the income of half a year. `upTo` null: above the last limit. */
   amounts: { upTo: number | null; amount: number }[];
+  /** Only for the Owner: a run of the Owner's took something of it, so a rest is taken only once the Owner chooses the amount. */
+  settled?: boolean;
 };
 export type EmployeeTax = { free: boolean; halfYears: HalfYearTax[] };
 

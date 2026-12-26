@@ -4,7 +4,7 @@ import type Redis from 'ioredis';
 import { REDIS_CLIENT } from '../cache/redis.provider';
 import { ThrottlerRedisStorage } from '../throttler/throttler-redis.storage';
 import { randomUUID } from 'node:crypto';
-import { ONE_NAME_IN_USAGE_KEY } from '../decorators/one-name-in-usage.decorator';
+import { oneNameInUsage } from '../decorators/one-name-in-usage.decorator';
 import type { RequestUser } from '../types/request-user';
 import { TenantContext } from '../tenant/tenant-context';
 import { RequestContextStore } from '../context/request-context';
@@ -26,9 +26,9 @@ export class TenantUsageGuard implements CanActivate {
     return TenantContext.run({ companyId: user.companyId!, inRLSTx: false, systemAccess: false }, async () => {
       const key = randomUUID(); // Never use a client correlation ID as a charging/dedup key.
       req.tenantUsageKey = key;
-      const hasOneName = Reflect.getMetadata(ONE_NAME_IN_USAGE_KEY, context.getClass()) === true;
-      req.tenantUsageEndpoint = hasOneName ? context.getClass().name : `${context.getClass().name}.${context.getHandler().name}`;
-      req.tenantUsageMethod = hasOneName ? undefined : req.method;
+      const oneName = oneNameInUsage(context.getClass());
+      req.tenantUsageEndpoint = oneName ?? `${context.getClass().name}.${context.getHandler().name}`;
+      req.tenantUsageMethod = oneName ? undefined : req.method;
       const { plan } = await this.usage.effectivePolicies(user.companyId!);
       const rate = await this.usage.effectiveRate(user.companyId!, plan);
       if (rate) {

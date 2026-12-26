@@ -26,6 +26,10 @@ export const personHasOpenDays = ({ name, employeeCode, month }: { name: string;
   `${name} (${employeeCode}) has days in ${monthInWords(parseDay(`${month}-01`))} that are not closed${others ? `, and ${others} more ${others === 1 ? 'person has' : 'people have'} such days` : ''}. Close them with "Close one person" first.`;
 export const cannotBecause = ({ code, text }: { code: WhyNot; text: string }) => conflict(code, text);
 export const cannot = (code: WhyNot, month: string) => cannotBecause({ code, text: whyNotText(code, month) });
+/** The Owner's own run uses the days. Only the Owner is told so. */
+export const ownRunStands = (month: string): { code: WhyNot; text: string } => ({ code: 'RUN_NOT_DRAFT', text: `Your own run for ${name(month)} is in review or approved. Send it back first.` });
+/** What everybody else is told then. */
+export const onlyOwnerOpens = () => conflict('OWNER_DECIDES', 'Only the Owner can open this month again now.');
 
 /** `first`: the first day with something open, for one person, whose days nobody else lists. */
 export const notReady = (counts: Partial<Record<Blocker, number>>, first?: string) =>

@@ -8,10 +8,11 @@ import { HrIcon } from './icons';
 
 export type Crumb = { label: string; to?: string };
 
-type PageHeaderProps = { crumbs: Crumb[]; title: string; subtitle?: string; badge?: ReactNode; actions?: ReactNode };
+/** `browserTitle`: for the tab and the history of the browser, when the title is not for everybody who uses it. */
+type PageHeaderProps = { crumbs: Crumb[]; title: string; browserTitle?: string; subtitle?: string; badge?: ReactNode; actions?: ReactNode };
 
-export function PageHeader({ crumbs, title, subtitle, badge, actions }: PageHeaderProps) {
-  useDocumentTitleOverride(title);
+export function PageHeader({ crumbs, title, browserTitle = title, subtitle, badge, actions }: PageHeaderProps) {
+  useDocumentTitleOverride(browserTitle);
   return (
     <header className="flex flex-wrap items-end gap-4">
       <div className="min-w-0 flex-1 basis-[280px]">

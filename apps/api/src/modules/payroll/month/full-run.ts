@@ -14,8 +14,10 @@ import { maySendForReview } from '../run/approval';
 import { whyNotApproveNow } from '../run/approval.loader';
 import { causesOf, netOf, type SlipLine } from '../run/compare';
 import { linesOfMonthBefore, newestHeld } from '../run/held';
+import { warningBeforeStep } from '../run/owners-finished';
 import { loadPayDays } from '../run/pay-day.loader';
 import type { Printed } from '../run/printed';
+import { seesOwnersRuns } from '../run/whose-month';
 import { adminChargeOf } from '../statutory/contributions';
 import { money } from '../statutory/pay-view';
 import { companyPart, countedWages, statutoryRow } from './company-part';
@@ -26,6 +28,12 @@ import { calculationOf, isSameAsNow, monthNow, type MonthNow, monthOfRun, openPe
 import { type ShownNote, shownNotes } from './month-notes';
 
 type Tx = Prisma.TransactionClient;
+
+/**
+ * A payslip without lines keeps the place of somebody in the Owner's own draft, until it is calculated again or while something about
+ * them has to be put right: only the draft that holds them can still take the month. It is no payslip to anybody.
+ */
+export const KEEPS_PLACE = { run: { method: 'FULL' }, lines: { none: {} } } satisfies Prisma.PayslipWhereInput;
 
 /**
  * Builds the payslips of a draft of the new payroll from the pay and from what is typed for its month. Every line is written
@@ -41,12 +49,14 @@ export async function calculateRun(tx: Tx, user: RequestUser, run: RunOf) {
 
   const existing = await tx.payslip.findMany({ where: { runId }, select: { id: true, employeeId: true, employee: { select: { name: true, employeeCode: true, payHiddenAt: true } } } });
   const payslipIds = new Map(existing.map(({ employeeId, id }) => [employeeId, id]));
-  const stays = new Set(included.map(({ person }) => person.id));
+  const placeKept = left.filter(({ person: { id, whose } }) => whose.isLastWay && payslipIds.has(id)).map(({ person }) => person.id);
+  const stays = new Set([...included.map(({ person }) => person.id), ...placeKept]);
   const gone = existing.filter(({ employeeId }) => !stays.has(employeeId));
   // What belongs to a payslip goes with it.
   await tx.payslip.deleteMany({ where: { id: { in: gone.map(({ id }) => id) } } });
   await tx.payslipLine.deleteMany({ where: { payslip: { runId } } });
   await tx.payslipStatutory.deleteMany({ where: { companyId, payslip: { runId } } });
+  await tx.payslip.updateMany({ where: { runId, employeeId: { in: placeKept } }, data: { calcHash: null } });
 
   const added = included.filter(({ person }) => !payslipIds.has(person.id)).map(({ person }) => ({ id: randomUUID(), runId, companyId, employeeId: person.id, forYear, forMonth }));
   for (const { employeeId, id } of added) payslipIds.set(employeeId, id);
@@ -72,21 +82,36 @@ export async function calculateRun(tx: Tx, user: RequestUser, run: RunOf) {
   };
 }
 
-/** The admin charge for PF that a run carries, from its stored payslips and those that are approved for the same month. A company that is not registered in the month pays none. */
-export async function savePfAdmin(tx: Tx, { id, companyId, periodYear, periodMonth }: RunOf): Promise<void> {
+/**
+ * The admin charge for PF that a run carries, from its stored payslips and those that are approved for the same month. A company that is
+ * not registered in the month pays none. The charge of a run of HR's says nothing of one of the Owner's, which carries the rest.
+ */
+export async function savePfAdmin(tx: Tx, run: RunOf): Promise<void> {
+  await tx.payrollRun.update({ where: { id: run.id }, data: { pfAdmin: await pfAdminOf(tx, run) }, select: { id: true } });
+}
+
+const APPROVED = { method: 'FULL', status: { in: ['APPROVED', 'PAID'] } } satisfies Prisma.PayrollRunWhereInput;
+
+async function pfAdminOf(tx: Tx, { id, companyId, periodYear, periodMonth, ownerOnly }: RunOf): Promise<Prisma.Decimal> {
   const { end } = monthOfRun({ periodYear, periodMonth });
   const payroll = await tx.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true } });
-  let pfAdmin = new Prisma.Decimal(0);
-  if (payroll?.pfSince && payroll.pfSince <= end) {
-    const wagesOf = async (runId: string) => addUp([(await tx.payslipStatutory.aggregate({ where: { companyId, payslip: { runId } }, _sum: { pfWages: true } }))._sum.pfWages]);
-    const others = await tx.payrollRun.findMany({
-      where: { companyId, periodYear, periodMonth, id: { not: id }, method: 'FULL', status: { in: ['APPROVED', 'PAID'] }, ownerOnly: false }, select: { id: true, pfAdmin: true },
-    });
-    const carried = [];
-    for (const other of others) carried.push({ pfWages: await wagesOf(other.id), carried: other.pfAdmin });
-    pfAdmin = adminChargeOf(await wagesOf(id), carried, await loadLawValues(tx), end);
-  }
-  await tx.payrollRun.update({ where: { id }, data: { pfAdmin }, select: { id: true } });
+  if (!payroll?.pfSince || payroll.pfSince > end) return new Prisma.Decimal(0);
+  const wagesOf = async (runId: string) => addUp([(await tx.payslipStatutory.aggregate({ where: { companyId, payslip: { runId } }, _sum: { pfWages: true } }))._sum.pfWages]);
+  const others = await tx.payrollRun.findMany({ where: { companyId, periodYear, periodMonth, id: { not: id }, ...APPROVED, ...(ownerOnly ? {} : { ownerOnly }) }, select: { id: true, pfAdmin: true } });
+  const carried = [];
+  for (const other of others) carried.push({ pfWages: await wagesOf(other.id), carried: other.pfAdmin });
+  return adminChargeOf(await wagesOf(id), carried, await loadLawValues(tx), end);
+}
+
+/**
+ * Once a run of HR's is approved: an approved one of the Owner's for the same month carries more of the charge when that of HR has grown
+ * since. It never gets less, because it was approved with what it has.
+ */
+export async function raiseOwnersPfAdmin(tx: Tx, { companyId, periodYear, periodMonth }: RunOf): Promise<void> {
+  const own = await tx.payrollRun.findFirst({ where: { companyId, periodYear, periodMonth, type: 'MONTHLY', ownerOnly: true, ...APPROVED } });
+  if (!own) return;
+  const pfAdmin = await pfAdminOf(tx, own);
+  if (pfAdmin.gt(own.pfAdmin)) await tx.payrollRun.update({ where: { id: own.id }, data: { pfAdmin }, select: { id: true } });
 }
 
 type Step = 'generate' | 'review' | 'approve' | 'return' | 'release';
@@ -111,14 +136,14 @@ function stepsOf(user: RequestUser, rules: HrRules, { status, isWhole, hasRules,
 
 /** An approved run is compared with nothing, and nobody is left out of it. */
 const pointsOf = (now: MonthNow | null, status: PayrollRunStatus) => ({
-  notCalculated: now && status === 'DRAFT' ? now.left.map(openPerson) : [], payGaps: now && status === 'DRAFT' ? now.payGaps : [], ownerOnlyCount: now?.ownerOnlyCount ?? 0,
+  notCalculated: now && status === 'DRAFT' ? now.left.map(openPerson) : [], payGaps: now && status === 'DRAFT' ? now.payGaps : [],
 });
 
 /** A run of the new payroll with its payslips, as this person may see it. `isOn`: the new payroll is switched on. */
 export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, rules }: { isOn: boolean; rules: HrRules }) {
   const { payslips, pfAdmin, ...run } = await db.payrollRun.findUniqueOrThrow({
     where: { id: runId },
-    omit: { type: true, ownerOnly: true, rules: true, wageMethod: true, entryNo: true },
+    omit: { type: true, rules: true, wageMethod: true, entryNo: true },
     include: {
       payslips: {
         orderBy: { id: 'asc' },
@@ -135,7 +160,7 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
   const [law, payDays, held, now, cannotApprove] = await Promise.all([
     loadLawValues(db),
     loadPayDays(db, companyId, start, start),
-    newestHeld(db, companyId, start),
+    newestHeld(db, companyId, start, seesOwnersRuns(user)),
     status === 'DRAFT' || status === 'REVIEW' ? monthNow(db, user, run) : null,
     status === 'REVIEW' ? whyNotApproveNow(db, user, companyId, payslips.map(({ employeeId }) => employeeId)) : null,
   ]);
@@ -146,24 +171,28 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
   const visible = payslips.filter(({ employee }) => !isPayHiddenFrom(user, employee));
   // A total with hidden pay in it, less the payslips, is that pay.
   const isWhole = visible.length === payslips.length;
+  // Without lines it only keeps a place, and the person stands among those who are not calculated.
+  const shown = visible.filter(({ lines }) => lines.length > 0);
   const total = (amount: Prisma.Decimal) => (isWhole ? money(amount) : null);
   const paidOnTop = isWhole ? companyPart(payslips.flatMap(({ statutory }) => statutory), payslips.flatMap(({ lines }) => lines)) : null;
   const isUpToDate = !!now && payslips.length > 0 && isSameAsNow(now, payslips);
+  // Who is the Owner's changes with what is hidden and shown, also after the approval.
+  const { ownerOnlyCount } = now ?? (seesOwnersRuns(user) && !run.ownerOnly ? await monthNow(db, user, run) : { ownerOnlyCount: 0 });
   const isApproved = status === 'APPROVED' || status === 'PAID';
   const releases = releasesOf(isApproved ? await db.payslipVersion.findMany({ where: { companyId, runId }, include: { file: { select: { id: true } } } }) : []);
   const releaseOf = ({ employeeId, forYear, forMonth }: Pick<Payslip, 'employeeId' | 'forYear' | 'forMonth'>) => releases({ employeeId, month: payMonth(forYear, forMonth).start });
   return {
     ...run,
     method: 'FULL' as const,
-    grossTotal: total(run.grossTotal), deductionsTotal: total(run.deductionsTotal), netTotal: total(run.netTotal), employeeCount: visible.length,
+    grossTotal: total(run.grossTotal), deductionsTotal: total(run.deductionsTotal), netTotal: total(run.netTotal), employeeCount: shown.length,
     // Without a choice of where the days come from a calculation is always refused.
-    actions: isOn ? stepsOf(user, rules, { status, isWhole, hasRules: !!now?.rules, isUpToDate, cannotApprove, isReleased: visible.every((payslip) => !!releaseOf(payslip).released) }) : [],
+    actions: isOn ? stepsOf(user, rules, { status, isWhole, hasRules: !!now?.rules, isUpToDate, cannotApprove, isReleased: shown.every((payslip) => !!releaseOf(payslip).released) }) : [],
     cannotApprove,
     payDue: formatDay(payDays.dueOf(start)),
     calculation: calculationOf(payslips),
     /** Null: calculated by an older server, or not at all, or with hidden pay in it. */
     employer: paidOnTop && { ...paidOnTop, pfAdmin: money(pfAdmin), total: money(addUp([paidOnTop.total, pfAdmin])) },
-    payslips: visible.map(({ id, employeeId, employee: { payHiddenAt: _payHiddenAt, ...employee }, gross, deductions, net, lines, statutory, printed, forYear, forMonth }) => {
+    payslips: shown.map(({ id, employeeId, employee: { payHiddenAt: _payHiddenAt, ...employee }, gross, deductions, net, lines, statutory, printed, forYear, forMonth }) => {
       const facts = printed as Printed | null;
       const was = before.get(employeeId);
       return {
@@ -178,6 +207,12 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
       };
     }),
     ...pointsOf(now, status),
+    /** For the Owner alone: people of the month who are the Owner's, and not in this run. */
+    ownerOnlyCount,
+    /** In the Owner's own run, before it is sent for review or back. */
+    ...(run.ownerOnly && { warning: await warningBeforeStep(db, run) }),
+    /** People who have a payslip in this run that this person may not see, because their pay was hidden since. */
+    hiddenSinceCount: payslips.length - visible.length,
     outOfDate: !!now && payslips.length > 0 && !isUpToDate,
   };
 }

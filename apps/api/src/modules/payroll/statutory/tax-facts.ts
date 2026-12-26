@@ -12,7 +12,8 @@ export type PersonTaxFacts = Pick<TaxPerson, 'homeShops' | 'totals' | 'finishedT
   choices: Prisma.HrPtChoiceGetPayload<object>[];
   hasPan: boolean;
 };
-export type TaxFacts = { shops: ReadonlyMap<string, TaxShop>; of: (person: Pick<Employee, 'id' | 'shopId'>) => PersonTaxFacts };
+/** `isOwners`: the pay of the person is in the hands of the Owner. Otherwise the months that a run of the Owner's holds have a mark. */
+export type TaxFacts = { shops: ReadonlyMap<string, TaxShop>; of: (person: Pick<Employee, 'id' | 'shopId'>, isOwners: boolean) => PersonTaxFacts };
 
 /**
  * The finished payslips of each person and month, added up, from the tax year before that of the half-year before a month on. A
@@ -22,7 +23,7 @@ const finishedTaxes = (db: Pick<Tx, '$queryRaw'>, companyId: string, month: Date
   const from = formatDay(monthsLater(taxYearStart(monthsLater(halfYearStart(month), -6)), -12));
   return db.$queryRaw<(FinishedTax & { employeeId: string })[]>`
     SELECT p.employee_id AS "employeeId", make_date(p.for_year, p.for_month, 1) AS month,
-      COALESCE(sum(line.pt_income), 0) AS "ptIncome", COALESCE(sum(line.taxable), 0) AS "taxablePay", sum(own.tax) AS tax, sum(own.tax_before) AS "taxBefore"
+      COALESCE(sum(line.pt_income), 0) AS "ptIncome", COALESCE(sum(line.taxable), 0) AS "taxablePay", sum(own.tax) AS tax, sum(own.tax_before) AS "taxBefore", bool_or(r.owner_only) AS "ofOwner"
     FROM payslips p
     JOIN payroll_runs r ON r.id = p.run_id AND r.method = 'FULL' AND r.status <> 'DRAFT'
     JOIN (
@@ -57,12 +58,13 @@ export async function loadTaxFacts(db: Tx, companyId: string, month: Date, { run
   const [homesOf, totalsOf, choicesOf, finishedOf, pansOf] = [byPerson(homeShops), byPerson(totals), byPerson(choices), byPerson(finished), byPerson(pans)];
   return {
     shops: new Map(shops.map(({ id, shopName, hrRules }) => [id, { id, name: shopName, state: hrRules?.state ?? null, place: placeOf.get(hrRules?.localBodyId ?? '') ?? null }])),
-    of: ({ id, shopId }) => {
+    of: ({ id, shopId }, isOwners) => {
       const homes = homesOf(id);
       return {
         // As loadRoster does it: without lines the shop of the record holds on every day.
         homeShops: homes.length ? homes : [{ validFrom: null, shopId }],
-        totals: totalsOf(id)[0] ?? null, choices: choicesOf(id), finishedTax: finishedOf(id), hasPan: pansOf(id).length > 0,
+        totals: totalsOf(id)[0] ?? null, choices: choicesOf(id),
+        finishedTax: finishedOf(id).map((one) => ({ ...one, ofOwner: one.ofOwner && !isOwners })), hasPan: pansOf(id).length > 0,
       };
     },
   };
