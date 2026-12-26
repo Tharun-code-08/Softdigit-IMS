@@ -73,7 +73,12 @@ export class HrRules {
 
   /** Whether this is the person's own record, which only the Owner may change where it touches pay or the job. */
   isOwn(employee: OwnedRecord): boolean {
-    return this.isOn && isOwnRecord(this.user, employee);
+    return this.isOn && this.isTheirs(employee);
+  }
+
+  /** The same also while the company has no HR role: for what nobody but the Owner decides about themselves. */
+  isTheirs(employee: OwnedRecord): boolean {
+    return isOwnRecord(this.user, employee);
   }
 
   /** `withJob` where the job is refused too: a company with hr-people. */

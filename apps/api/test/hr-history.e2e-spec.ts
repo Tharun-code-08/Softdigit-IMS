@@ -112,14 +112,14 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
 
   it('attendance is there for everybody who may change people, and with an HR role only for the Owner and HR', async () => {
     const { id: employeeId } = await prisma.employee.create({ data: { companyId: other.companyId, employeeCode: 'H-A', name: 'Person A', shopId: other.shopId } });
-    const actions = ['CHECK_INS_ACCEPTED', 'CHECK_INS_REJECTED', 'DAY_ENDS_CONFIRMED', 'DAYS_CORRECTED', 'CORRECTION_UNDONE', 'CORRECTION_KEPT', 'DAY_KEPT'];
+    const actions = ['CHECK_INS_ACCEPTED', 'CHECK_INS_REJECTED', 'DAY_ENDS_CONFIRMED', 'DAYS_CORRECTED', 'CORRECTION_UNDONE', 'CORRECTION_KEPT', 'DAY_KEPT', 'EXTRA_TIME_CONFIRMED', 'HOLIDAY_WORK_SET', 'HOLIDAY_WORK_TAKEN_BACK'];
     for (const action of [...actions, 'CHECK_IN_RULE_SET']) await line(other, action, [], '2026-12-10T05:00:00Z', employeeId);
     const seen = async (more?: Partial<RequestUser>) => (await read(['employee:write'], { kind: 'setup', employeeId }, other, more)).data.map(({ action }) => action).sort();
 
     expect(await seen()).toEqual([...actions, 'CHECK_IN_RULE_SET'].sort());
     withHrRole.add(other.companyId);
     expect(await seen()).toEqual(['CHECK_IN_RULE_SET']);
-    for (const more of [{ role: RoleName.OWNER }, { isHr: true }]) expect(await seen(more)).toHaveLength(8);
+    for (const more of [{ role: RoleName.OWNER }, { isHr: true }]) expect(await seen(more)).toHaveLength(actions.length + 1);
     withHrRole.delete(other.companyId);
     await prisma.hrHistory.deleteMany({ where: { employeeId } });
   });

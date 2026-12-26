@@ -10,6 +10,7 @@ import { NO_SHOP } from '../hr-setup/roster.dto';
 import { HAND_RESULTS, type HandResult } from './corrections';
 import type { MonthDay } from './day-counts';
 import type { DayState, HalfResult } from './day-result';
+import { DayExtraDto } from './extra-view.dto';
 import { AskedCorrectionDto } from './my-corrections.dto';
 import type { Punch } from './punch';
 import { AttendanceDayDto, AttendanceShopDto, DAY_STATES, HALVES, LeaveHalvesDto, PunchDto } from './punches.dto';
@@ -327,6 +328,9 @@ export class PersonDayDto extends DayRowDto {
 
   @ApiProperty({ description: 'What the day is made of now. Sent back with a change, it says what HR saw' })
   seen!: string;
+
+  @ApiProperty({ type: DayExtraDto, nullable: true, description: 'Extra time and work on a holiday; null while they are switched off' })
+  extra!: DayExtraDto | null;
 }
 
 export class MonthDayDto implements MonthDay {
