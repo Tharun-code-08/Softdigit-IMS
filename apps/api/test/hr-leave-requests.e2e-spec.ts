@@ -348,7 +348,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
       const of = await company();
       const meena = await hire(of, 'Meena', 1, { userId: of.hr.id });
       const { id: roleId } = await prisma.role.findFirstOrThrow({ where: { name: RoleName.ADMIN } });
-      await prisma.companyMembership.create({ data: { companyId: of.companyId, userId: of.hr.id, roleId, isHr: true } });
+      await prisma.companyMembership.updateMany({ where: { companyId: of.companyId, userId: of.hr.id }, data: { roleId, isHr: true } });
       const ahead = await recorded(of, meena, { from: '2026-12-30' });
       const past = await recorded(of, meena, { from: '2026-12-10' });
       await as(of, () => requests.cancel(of.hr, ahead, { reason: 'Not needed' } as never));
