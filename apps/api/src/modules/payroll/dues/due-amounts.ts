@@ -12,8 +12,11 @@ import { arrearsOf, isSplitAnew, type PfAmounts, wholeRupees } from './pf-fields
 const ZERO = new Prisma.Decimal(0);
 /** `isOwners`: only the Owner sees it, because of the run or of the person. */
 type Whose = { employeeId: string; isOwners: boolean };
-/** `pf`: as the file has it. `chargedOn`: the wages for the admin charge, which are those that the employee pays on. */
-export type PfPart = Whose & { pf: PfAmounts; insurance: Prisma.Decimal; chargedOn: Prisma.Decimal };
+/**
+ * `pf`: as the file has it. `chargedOn`: the wages for the admin charge, which are those that the employee pays on. `ofWholeMonth`: the
+ * wages are all of the month, though the shares are only what was missing. Otherwise they are what this payslip added.
+ */
+export type PfPart = Whose & { pf: PfAmounts; insurance: Prisma.Decimal; chargedOn: Prisma.Decimal; ofWholeMonth?: true };
 export type EsiPart = Whose & { employee: Prisma.Decimal; employer: Prisma.Decimal };
 
 type PfRow = Pick<PayslipStatutory, 'pfEmployeeOn' | 'pfEmployerOn' | 'pfWages' | 'pensionWages' | 'insuranceWages' | 'pfEmployee' | 'pension' | 'pfEmployer' | 'insurance'>;
@@ -34,17 +37,24 @@ export function missedPfPart(detail: Extract<LineDetail, { of: 'PF_MISSED' }>, w
   const base = Prisma.Decimal.min(wages, lawOn(law, 'PF_CEILING', TAMIL_NADU, end)!.monthly);
   const onBase = wholeRupees(base.times(lawOn(law, 'PF_RATE', TAMIL_NADU, end)!.employer).div(100));
   const pfWages = employer.plus(pension).gt(onBase) ? wages : base;
-  return { ...whose, insurance, chargedOn: wages, pf: { pfWages, pensionWages: pension.isZero() ? ZERO : base, insuranceWages: base, employeeShare: employee, pensionPart: pension, employerShare: employer } };
+  return { ...whose, ofWholeMonth: true, insurance, chargedOn: wages, pf: { pfWages, pensionWages: pension.isZero() ? ZERO : base, insuranceWages: base, employeeShare: employee, pensionPart: pension, employerShare: employer } };
 }
 
 export const monthOfText = (month: string): PayMonth => payMonth(Number(month.slice(0, 4)), Number(month.slice(5, 7)));
 
-/** Several payslips can hold something of one month, each only what it added. */
+/** Several payslips can hold something of one month. The shares add up, and the wages of the month count once, also when PF that was missed was taken in two steps. */
 export function pfByPerson(parts: readonly PfPart[]): Map<string, PfPart> {
   const people = new Map<string, PfPart>();
-  for (const part of parts) {
+  for (const part of [...parts.filter(({ ofWholeMonth }) => !ofWholeMonth), ...parts.filter(({ ofWholeMonth }) => ofWholeMonth)]) {
     const before = people.get(part.employeeId);
-    people.set(part.employeeId, before ? { ...part, isOwners: before.isOwners || part.isOwners, insurance: before.insurance.plus(part.insurance), chargedOn: before.chargedOn.plus(part.chargedOn), pf: plus(before.pf, part.pf) } : part);
+    const wages = (was: Prisma.Decimal, now: Prisma.Decimal) => (part.ofWholeMonth ? Prisma.Decimal.max(was, now) : was.plus(now));
+    people.set(part.employeeId, before ? {
+      ...part, isOwners: before.isOwners || part.isOwners, insurance: before.insurance.plus(part.insurance), chargedOn: wages(before.chargedOn, part.chargedOn),
+      pf: {
+        ...plus(before.pf, part.pf), pfWages: wages(before.pf.pfWages, part.pf.pfWages), pensionWages: wages(before.pf.pensionWages, part.pf.pensionWages),
+        insuranceWages: wages(before.pf.insuranceWages, part.pf.insuranceWages),
+      },
+    } : part);
   }
   return people;
 }
@@ -61,7 +71,7 @@ export function pfDue(parts: readonly PfPart[], law: readonly LawRow[], { end }:
   return [
     { name: "Employees' share", amount: sum(parts.map(({ pf }) => pf.employeeShare)) }, { name: 'Provident fund, paid by the company', amount: sum(parts.map(({ pf }) => pf.employerShare)) },
     { name: 'Pension', amount: sum(parts.map(({ pf }) => pf.pensionPart)) }, { name: 'Insurance', amount: sum(parts.map(({ insurance }) => insurance)) },
-    { name: 'Admin charge', amount: pfAdminCharge(sum(parts.map(({ chargedOn }) => chargedOn)), law, end) },
+    { name: 'Admin charge', amount: pfAdminCharge(sum([...pfByPerson(parts).values()].map(({ chargedOn }) => chargedOn)), law, end) },
   ];
 }
 

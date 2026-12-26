@@ -22,6 +22,7 @@ export const RETRY_POLICY: Readonly<Record<string, RetryPolicy>> = {
   'hr-payslip-files': { retry: false, why: 'Makes the PDFs of payslips that have none yet: the next run, a minute later, goes on.' },
   'hr-request-upkeep': { retry: true, why: 'Notes on requests of staff that nobody has answered them, and gives them to somebody else. It sends nothing, and a second run finds nothing left.' },
   'hr-owner-alerts': { retry: false, why: 'Tells the Owner of changes to staff, pay and bank details every minute: the next run picks up whatever is still open.' },
+  'hr-push': { retry: false, why: 'Tells phones with the HR app of new notices: the next run, a minute later, looks again.' },
   'hr-messages': { retry: false, why: 'Tells HR and the Owner what waits in Approvals: the next run, a minute later, looks again.' },
   notifications: { retry: false, why: 'Sends email or in-app messages: a repeat can reach people twice.' },
   'agent-notifications': { retry: false, why: 'Sends messages: a repeat can reach people twice.' },

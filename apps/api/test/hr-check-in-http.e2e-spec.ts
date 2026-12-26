@@ -253,6 +253,8 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
       'POST hr/me/leave/preview': (by) => call('post', 'hr/me/leave/preview', wanted, by.token).set(by.headers),
       'POST hr/me/notice/answers': (by) => call('post', 'hr/me/notice/answers', { key: randomUUID(), noticeId, language: 'EN', answer: 'READ' }, by.token).set(by.headers),
       'POST hr/me/notices/:id/opened': (by) => call('post', `hr/me/notices/${mine}/opened`, undefined, by.token).set(by.headers),
+      'PUT hr/me/push-token': (by) => call('put', 'hr/me/push-token', { token: `token-of-${by.headers['X-Device-Id']}` }, by.token).set(by.headers),
+      'DELETE hr/me/push-token': (by) => call('delete', 'hr/me/push-token', undefined, by.token).set(by.headers),
       'POST hr/me/punches': (by) => send(punch(), by.token, by.headers),
       'POST hr/me/punches/:id/photo': (by) => sendPhoto(mine, by.token, by.headers),
     };

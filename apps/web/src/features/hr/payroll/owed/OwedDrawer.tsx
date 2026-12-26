@@ -59,8 +59,9 @@ export function OwedDrawer({ owed, isGone, oldBecause, onReload, onClose }: Draw
             </>
           )}
         </DetailList>
-        {isOpen(owed) && !isGone && onlyLeaverRun && <Banner tone="warning" title={`${employee.name} left on ${longDate(lastDay!)}.`} message="The next leaver run takes what fits into the pay. No monthly run does." />}
-        {isOpen(owed) && !isGone && !onlyLeaverRun && <p className="hr-sub text-hr-muted">A run takes only what fits into the pay. The rest is still open, and without another pay it stays open.</p>}
+        {isOpen(owed) && !isGone && owed.noRun && <Banner tone="warning" title="No run takes this any more." message={`${lastDay ? `${employee.name} left on ${longDate(lastDay)}. ` : ''}Collect it outside payroll and record it here, or give up the rest.`} />}
+        {isOpen(owed) && !isGone && !owed.noRun && onlyLeaverRun && <Banner tone="warning" title={`${employee.name} left on ${longDate(lastDay!)}.`} message="The next leaver run takes what fits into the pay. No monthly run does." />}
+        {isOpen(owed) && !isGone && !owed.noRun && !onlyLeaverRun && <p className="hr-sub text-hr-muted">A run takes only what fits into the pay. The rest is still open, and without another pay it stays open.</p>}
         {reason && <p className="hr-sub wrap-anywhere">Reason: {reason}</p>}
         <Moves moves={moves} mayChange={mayChange} onTakeBack={(move) => setAsking({ move })} />
       </Drawer>

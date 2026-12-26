@@ -201,7 +201,7 @@ export const decidedInPlace = ({ id, at }: Pick<HrRequestStep, 'id' | 'at'>, { i
   ({ id: `${id}:TEAM_DECIDED`, kind: 'TEAM_DECIDED', title: 'A request was decided in your place', about: `${name} asked for ${WHAT[kind]}`, at, target: to('TEAM_REQUEST', requestId) });
 
 /** Nobody is told of a day at night. */
-const MORNING = 8 * 60;
+export const MORNING = 8 * 60;
 
 /**
  * `firstToAsk`: the first day the person can still ask about. `waiting`: the requests that wait, by their day. A day that HR

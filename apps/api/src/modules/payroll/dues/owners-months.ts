@@ -3,6 +3,12 @@ import type { LineDetail } from '../month/month-lines';
 import { payMonth } from '../month-pay';
 import { monthText } from '../pay-months';
 
+/** The months in which a run of the Owner's was paid, also when the money came back: income tax goes by them, however late that was. */
+export async function ownersPaidMonths(db: Prisma.TransactionClient, companyId: string): Promise<ReadonlySet<string>> {
+  const days = await db.hrPayment.findMany({ where: { companyId, paidOn: { not: null }, run: { ownerOnly: true } }, distinct: ['paidOn'], select: { paidOn: true } });
+  return new Set(days.map(({ paidOn }) => monthText(paidOn!)));
+}
+
 /**
  * The salary months of which a run of the Owner's pays something, such as 2027-01, whatever became of the run. What is paid in it stays
  * the Owner's, also when the person is shown again: a sum of everybody, less what others see, would tell it.

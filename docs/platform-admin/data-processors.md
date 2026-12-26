@@ -15,6 +15,7 @@ How it was built (2026-12-05): from the environment variables the API reads (`sr
 | Google | Sign in with Google; Google integrations | Email address and profile name from Google | `GOOGLE_*` / `GOOGLE_OAUTH_*` |
 | Meta WhatsApp Cloud API | WhatsApp channel | Phone numbers and message content | `WHATSAPP_*` |
 | Expo push service | Mobile push notifications | Device push tokens and notification text | `EXPO_ACCESS_TOKEN`, `EXPO_PUSH_URL` |
+| Google Firebase Cloud Messaging | Push notifications of the HR app | Device push tokens, a fixed phrase for each kind of notice, and an id the app opens it by | `HR_PUSH_FIREBASE_KEY` |
 | Sentry | Error reports | Request ID, route and user ID tags; stack traces | `SENTRY_DSN` |
 | Hosting, database and Redis provider | Everything | All stored data | deployment, not in code |
 

@@ -47,6 +47,23 @@ describe('what is due for PF', () => {
     const people = pfByPerson([part('asha'), part('bala'), part('asha', { pfWages: decimal(1_000), pfEmployee: decimal(120) })]);
     expect([people.size, people.get('asha')!.pf.pfWages.toNumber(), people.get('asha')!.pf.employeeShare.toNumber()]).toEqual([2, 19_000, 2_280]);
   });
+
+  it('counts the wages of a month once when PF that was missed was taken in two steps', () => {
+    const missed = (wages: number, [employee, pension, employer, insurance]: number[]) =>
+      missedPfPart({ of: 'PF_MISSED', month: '2026-11', wages: `${wages}`, employee: `${employee}`, pension: `${pension}`, employer: `${employer}`, insurance: `${insurance}`, paidBy: 'COMPANY', consent: null }, { employeeId: 'asha', isOwners: false }, PAY_LAW);
+    // PF on 18,000 first. After a raise the month has 20,000, and 240 of 2,400 are missing.
+    const steps = [missed(18_000, [2_160, 1_499, 661, 90]), missed(20_000, [240, 167, 73, 10])];
+    const whole = { pfWages: 20_000, pensionWages: 20_000, insuranceWages: 20_000, employeeShare: 2_400, pensionPart: 1_666, employerShare: 734 };
+    for (const parts of [steps, [...steps].reverse()]) expect(numbers(pfByPerson(parts).get('asha')!.pf)).toEqual(whole);
+    // Once the first step is filed, 2,000 of wages are left for the 240.
+    const { arrears } = openForFile(pfByPerson(steps).values(), [toFiled('asha', steps[0].pf)]);
+    expect(arrears.map(({ pf }) => numbers(pf))).toEqual([{ pfWages: 2_000, pensionWages: 2_000, insuranceWages: 2_000, employeeShare: 240, pensionPart: 167, employerShare: 73 }]);
+    // 0.5% of 20,000 and 120,000 is 700.
+    expect(pfDue([...steps, part('bala', { pfWages: decimal(120_000) })], PAY_LAW, JANUARY).at(-1)!.amount.toNumber()).toBe(700);
+    // A payslip that took PF on 2,000 of the 20,000 itself.
+    const some = part('asha', { pfWages: decimal(2_000), pensionWages: decimal(2_000), insuranceWages: decimal(2_000), pfEmployee: decimal(240), pension: decimal(167), pfEmployer: decimal(73) });
+    expect(numbers(pfByPerson([missed(20_000, [2_160, 1_499, 661, 90]), some]).get('asha')!.pf)).toEqual(whole);
+  });
 });
 
 it('what is due for ESI is both shares', () => {

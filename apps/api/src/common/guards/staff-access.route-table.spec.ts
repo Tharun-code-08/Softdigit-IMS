@@ -60,6 +60,9 @@ const OPEN_TO_STAFF = [
   'NotificationChoicesController.get',
   'PunchesController.send',
   'PunchesController.sendPhoto',
+  // The HR app: where this phone gets its pushes, for the own sign-in alone.
+  'PushTokenController.forget',
+  'PushTokenController.keep',
   // The HR app: a manager and the requests that wait or waited for them, and the days of the people who report to them.
   'TeamController.calendar',
   'TeamController.decide',

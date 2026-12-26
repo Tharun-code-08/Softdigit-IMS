@@ -55,6 +55,8 @@ export type Owed = {
   lastDay?: string | null;
   /** Whether a month of somebody who has left still goes into a monthly run. Only sent with a last day. */
   inMonthlyRun?: boolean;
+  /** Something is left, and no run takes it by itself any more. An older server leaves it out. */
+  noRun?: boolean;
   moves: OwedMove[];
 };
 /** `most`: the highest new advance. `mostCut`: the highest cut in a month. `cuts`: at most so many. `firstCuts`: the months to choose from. */

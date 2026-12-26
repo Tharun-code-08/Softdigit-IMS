@@ -311,7 +311,8 @@ export class RunPaymentsService {
     await lockRun(tx, { id: runId, companyId: requireCompanyId(user) });
     const run = await this.fullRunOf(tx, user, runId);
     if (run.status !== 'APPROVED') throw runMoved();
-    if (run.type === 'LEAVER') await assertSameLastDay(tx, run);
+    // Once a payment came back the run never goes back to draft, and its pay is still owed as it is.
+    if (run.type === 'LEAVER' && !(await tx.hrPayment.findFirst({ where: { runId, state: 'CAME_BACK' }, select: { id: true } }))) await assertSameLastDay(tx, run);
     return run;
   }
 

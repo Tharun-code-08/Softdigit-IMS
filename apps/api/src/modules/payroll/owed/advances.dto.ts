@@ -271,6 +271,9 @@ export class OwedDto {
   @ApiPropertyOptional({ description: 'With a last day: whether a month that is not paid yet still goes into a monthly run' })
   inMonthlyRun?: boolean;
 
+  @ApiProperty({ description: 'Something is left, and no monthly run and no leaver run takes it by itself any more. As GET /hr-home names it' })
+  noRun!: boolean;
+
   @ApiProperty({ type: [OwedMoveDto], description: 'The oldest first' })
   moves!: OwedMoveDto[];
 }

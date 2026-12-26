@@ -257,6 +257,8 @@ describe('starting an extra run', () => {
     await pickFromMenu('Extra run');
     const dialog = await window_('Extra run');
     choose(dialog.getByLabelText('Month'), 'December 2026');
+    // The list of months gives the focus back a moment later, and that would close the list of people.
+    await waitFor(() => expect(dialog.getByLabelText('Month')).toHaveFocus());
     press(dialog, 'Start the run');
     expect(dialog.getByRole('combobox', { name: 'People' })).toHaveAccessibleDescription(/Choose at least one person\./);
     for (const name of [/Asha Rao/, /Bala Kumar/]) {

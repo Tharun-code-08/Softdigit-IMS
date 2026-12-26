@@ -652,6 +652,7 @@ model Company {
   hrOwnerAlerts               HrOwnerAlert[]
   hrWaitingMessages           HrWaitingMessage[]
   hrOpenedNotices             HrOpenedNotice[]
+  hrPushPhones                HrPushPhone[]
   hrSilentTopics              HrSilentTopic[]
   hrShopRules                 HrShopRules[]
   shifts                      Shift[]
@@ -2248,7 +2249,8 @@ model Session {
   /// Opened with a password: when that password was set (User.passwordChangedAt). Empty for Google, a number, HR's code.
   passwordSetAt   DateTime? @map("password_set_at") @db.Timestamptz(6)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pushPhone HrPushPhone?
 
   @@index([userId, revokedAt])
   @@index([userId, deviceId])
@@ -12199,6 +12201,7 @@ model Employee {
   holidayWork   HrHolidayWork[]
   correctionRequests HrCorrectionRequest[]
   openedNotices      HrOpenedNotice[]
+  pushPhones         HrPushPhone[]
   silentTopics       HrSilentTopic[]
   noticeAnswers HrNoticeAnswer[]
   leaveLines    HrLeaveLine[]
@@ -12509,6 +12512,30 @@ model HrOpenedNotice {
   @@index([companyId])
   @@index([openedAt])
   @@map("hr_opened_notices")
+}
+
+/// HR: where the HR app gets its pushes. It hangs on the sign-in of the phone, so it goes with it.
+model HrPushPhone {
+  sessionId    String   @id @map("session_id") @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  employeeId   String   @map("employee_id") @db.Uuid
+  /// The address of the app on this phone at Firebase. It never stays with two sign-ins.
+  token        String   @unique @db.VarChar(1024)
+  /// Only what is newer than this is told.
+  registeredAt DateTime @map("registered_at") @db.Timestamptz(6)
+  /// The last time the notices of the person were worked out for it, and when that is due again if nothing happens before.
+  lookedAt     DateTime @map("looked_at") @db.Timestamptz(6)
+  lookAgainAt  DateTime @map("look_again_at") @db.Timestamptz(6)
+  /// The last notices it was told, by the ids of the list.
+  told         String[] @default([])
+
+  session  Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([employeeId])
+  @@map("hr_push_phones")
 }
 
 /// HR: a kind of notification of the HR app with a switch in its settings.

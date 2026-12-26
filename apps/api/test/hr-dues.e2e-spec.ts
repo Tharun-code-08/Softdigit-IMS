@@ -45,6 +45,8 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await prisma.hrPayroll.create({ data: { companyId, pfRegistered: true, pfCode: 'PF1', pfSince: since, esiRegistered: true, esiCode: 'E1', esiSince: since, version: 1, changedById: randomUUID(), changedAt: new Date() } });
     const runOf = (more: Partial<Prisma.PayrollRunUncheckedCreateInput> = {}) => prisma.payrollRun.create({ data: { companyId, periodYear: 2026, periodMonth: 11, method: 'FULL', status: 'APPROVED', ...more } });
     const run = await runOf();
+    /** An extra run is only there with its people. */
+    const extraOf = (people: string[], more: Partial<Prisma.PayrollRunUncheckedCreateInput> = {}) => runOf({ type: 'EXTRA', people: { create: people.map((employeeId) => ({ companyId, employeeId })) }, ...more });
     const person = async (name: string, uan: string | null = `1${String(++seq).padStart(11, '0')}`) => {
       const { id } = await prisma.employee.create({ data: { companyId, employeeCode: `E-${++seq}`, name, joiningDate: parseDay('2026-01-01') } });
       if (uan) await prisma.$transaction((tx) => saveSecret(tx, { companyId, employeeId: id }, 'UAN', uan));
@@ -56,7 +58,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
         lines: { create: { name: 'Basic', type: 'EARNING', amount: 18_000, kind: 'BASIC', source: 'PAY', wageGroup: 'FULL', detail: { of: 'MONTH', unpaidDays: '0' } } },
       },
     });
-    return { companyId, run, runOf, person, slipIn, owner: userOf(companyId, RoleName.OWNER), hr: userOf(companyId, RoleName.SALES, true) };
+    return { companyId, run, runOf, extraOf, person, slipIn, owner: userOf(companyId, RoleName.OWNER), hr: userOf(companyId, RoleName.SALES, true) };
   }
   const linesOf = ({ content }: { content: Buffer }) => content.toString('utf8').trim().split('\r\n').map((line) => line.split('#~#'));
   /** The clock stands still here, and what is entered later has to be later. */
@@ -102,12 +104,12 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
   });
 
   it('are added up from approved runs alone, and say until when', async () => {
-    const { run, runOf, person, slipIn, hr } = await company();
+    const { run, extraOf, person, slipIn, hr } = await company();
     const [asha, bala] = [await person('ASHA'), await person('BALA')];
     await slipIn(run.id, asha, { ...inPf, esiWages: 18_000, esiEmployee: 135, esiEmployer: 585 });
     await slipIn(run.id, bala);
     // A second run of the month that nobody has approved.
-    const extra = await runOf({ type: 'EXTRA', status: 'REVIEW' });
+    const extra = await extraOf([bala], { status: 'REVIEW' });
     await slipIn(extra.id, bala);
     // Twice 4,410 for PF, and the least admin charge.
     expect(await pfOf(hr)).toMatchObject({ amount: '9320.00', paid: '0.00', dueOn: '2026-12-15', state: 'OPEN', inOwnersRun: 0, openFiles: [{ what: 'MONTH', ownerOnly: false, people: 2 }] });
@@ -248,7 +250,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
 
   it('what the Owner pays for a hidden person who is in no approved run stays with the Owner, on the page and in the history', async () => {
     const one = await company();
-    const { run, runOf, person, slipIn, owner, hr } = one;
+    const { run, extraOf, person, slipIn, owner, hr } = one;
     const [asha, bala] = [await person('ASHA'), await person('BALA')];
     await slipIn(run.id, asha);
     const { id: slip } = await slipIn(run.id, bala);
@@ -262,7 +264,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     // The run of the month was sent back with everybody in it, and only one for extra pay is approved.
     await prisma.payrollRun.update({ where: { id: run.id }, data: { status: 'DRAFT' } });
     await prisma.hrDuePayment.deleteMany({ where: { companyId: one.companyId } });
-    await slipIn((await runOf({ type: 'EXTRA' })).id, asha, { ...inPf, pfWages: 1_000, pensionWages: 1_000, insuranceWages: 1_000, pfEmployee: 120, pension: 83, pfEmployer: 37, insurance: 5 });
+    await slipIn((await extraOf([asha])).id, asha, { ...inPf, pfWages: 1_000, pensionWages: 1_000, insuranceWages: 1_000, pfEmployee: 120, pension: 83, pfEmployer: 37, insurance: 5 });
     // 245 and the charge of 500.
     expect(await pfOf(hr)).toMatchObject({ amount: '745.00', waits: false });
     await dues.pay(owner, PF, challan({ amount: '9320', holdsHidden: true }));
@@ -373,7 +375,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
   });
 
   it('after an approved return later people go into a second file, and what came on top into that of arrears', async () => {
-    const { run, runOf, person, slipIn, hr } = await company();
+    const { run, extraOf, person, slipIn, hr } = await company();
     const [asha, bala, noNumber] = [await person('ASHA'), await person('BALA'), await person('DEVI', null)];
     await slipIn(run.id, asha);
     await slipIn(run.id, noNumber);
@@ -383,7 +385,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     const [file] = (await pfOf(hr)).files;
     await files.approve(hr, PF, file.id, { approvedOn: '2026-12-12' });
 
-    const extra = await runOf({ type: 'EXTRA' });
+    const extra = await extraOf([asha, bala]);
     await slipIn(extra.id, bala);
     await slipIn(extra.id, asha, { ...inPf, pfWages: 1_000, pensionWages: 1_000, insuranceWages: 1_000, pfEmployee: 120, pension: 83, pfEmployer: 37, insurance: 5 });
     // The one without a number is still in no return.
@@ -409,7 +411,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
   });
 
   it('arrears count with the return they were made from, also when that is marked again', async () => {
-    const { run, runOf, person, slipIn, hr } = await company();
+    const { run, extraOf, person, slipIn, hr } = await company();
     const asha = await person('ASHA');
     await slipIn(run.id, asha);
     await files.make(hr, PF, { what: 'MONTH' });
@@ -419,7 +421,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
       return files.approve(hr, PF, fileId, { approvedOn });
     };
     await mark(base, '2026-12-12');
-    await slipIn((await runOf({ type: 'EXTRA' })).id, asha, { ...inPf, pfWages: 1_000, pensionWages: 1_000, insuranceWages: 1_000, pfEmployee: 120, pension: 83, pfEmployer: 37, insurance: 5 });
+    await slipIn((await extraOf([asha])).id, asha, { ...inPf, pfWages: 1_000, pensionWages: 1_000, insuranceWages: 1_000, pfEmployee: 120, pension: 83, pfEmployer: 37, insurance: 5 });
     later();
     await files.make(hr, PF, { what: 'ARREARS' });
     const arrears = (await pfOf(hr)).files.find(({ what }) => what === 'ARREARS')!.id;
@@ -494,6 +496,35 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(linesOf(await files.make(hr, PF, { what: 'MONTH' })).map((fields) => fields.slice(1))).toEqual([['ASHA', '20000', '20000', '20000', '20000', '2400', '1666', '734', '0', '0']]);
     // The pay of December is without the arrears.
     expect(linesOf(await files.make(hr, 'PF-2026-12', { what: 'MONTH' })).map((fields) => fields.slice(1, 4))).toEqual([['ASHA', '18000', '18000']]);
+  });
+
+  it('a day that was put right and is paid before the return is no unpaid day in the file', async () => {
+    const { companyId, run, extraOf, person, slipIn, hr } = await company();
+    const asha = await person('ASHA');
+    // 17,400 for 29 of 30 days.
+    const { id: payslipId } = await slipIn(run.id, asha, { ...inPf, wages: 17_400, pfWages: 17_400, pensionWages: 17_400, insuranceWages: 17_400, pfEmployee: 2_088, pension: 1_449, pfEmployer: 639, insurance: 87 });
+    await prisma.payslipLine.updateMany({ where: { payslipId }, data: { amount: 17_400, detail: { of: 'MONTH', unpaidDays: '1' } } });
+    const typed = (number: number, enteredAt: string, takenOutAt: string | null) => prisma.hrPayInput.create({
+      data: { companyId, employeeId: asha, month: parseDay('2026-11-01'), kind: 'UNPAID_DAYS', number, reason: 'Absent', key: randomUUID(), enteredById: randomUUID(), enteredAt: new Date(enteredAt), ...(takenOutAt && { takenOutById: randomUUID(), takenOutAt: new Date(takenOutAt) }) },
+    });
+    await typed(1, '2026-11-30T06:00:00Z', '2026-12-07T06:00:00Z');
+    const line = async () => linesOf(await files.make(hr, PF, { what: 'MONTH' })).map((fields) => fields.slice(1));
+    // Not paid yet, so the day is still one without pay.
+    expect(await line()).toEqual([['ASHA', '17400', '17400', '17400', '17400', '2088', '1449', '639', '1', '0']]);
+
+    const extra = await extraOf([asha], { periodMonth: 12, reviewedAt: new Date('2026-12-08T06:00:00Z') });
+    await prisma.payslip.create({
+      data: {
+        runId: extra.id, companyId, employeeId: asha, forYear: 2026, forMonth: 12, gross: 600, net: 528,
+        statutory: { create: { ...inPf, companyId, month: parseDay('2026-11-01'), wages: 600, law: {}, pfWages: 600, pensionWages: 600, insuranceWages: 600, pfEmployee: 72, pension: 50, pfEmployer: 22, insurance: 3 } },
+        lines: { create: { name: 'Arrears', type: 'EARNING', amount: 600, kind: 'ARREARS', source: 'ARREARS', wageGroup: 'FULL', month: parseDay('2026-11-01'), detail: { of: 'ARREARS' } } },
+      },
+    });
+    const whole = [['ASHA', '18000', '18000', '18000', '18000', '2160', '1499', '661', '0', '0']];
+    expect(await line()).toEqual(whole);
+    // Typed after that run, so no pay goes by it yet.
+    await typed(2, '2026-12-09T06:00:00Z', null);
+    expect(await line()).toEqual(whole);
   });
 
   it('arrears for a month whose return is approved go into the file of arrears', async () => {
@@ -616,6 +647,51 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
       await prisma.hrPayment.update({ where: { id }, data: { state: 'CAME_BACK', undoneOn: parseDay('2026-12-02'), reason: 'Account closed' } });
       await prisma.hrPayment.create({ data: { ...account, state: 'OPEN' } });
       expect(await incomeTax()).toEqual([['2026-12', '1700.00', '2027-01-07']]);
+    });
+
+    it('until somebody is paid, income tax of a leaver run goes by the due day of that run, and that of an extra run by the pay day of its month', async () => {
+      const one = await company();
+      const { companyId, runOf, extraOf, person, hr } = one;
+      const [asha, bala] = [await person('ASHA'), await person('BALA')];
+      const last = await runOf({ type: 'LEAVER', periodMonth: 12, lastDay: parseDay('2026-12-11'), people: { create: [{ companyId, employeeId: asha }] } });
+      await slip(one, last.id, asha, 12, [takenFrom('INCOME_TAX', 'Income tax', 5_000)]);
+      await slip(one, (await extraOf([bala], { periodMonth: 12 })).id, bala, 12, [takenFrom('INCOME_TAX', 'Income tax', 300)]);
+      // The last pay is due two working days after 11 December, and the pay of December on 5 January.
+      expect((await dues.list(hr)).filter(({ kind }) => kind === 'INCOME_TAX').map(({ month, amount, dueOn }) => [month, amount, dueOn])).toEqual([['2026-12', '5000.00', '2027-01-07'], ['2027-01', '300.00', '2027-02-07']]);
+    });
+
+    it('a draft that was given up, a leaver or an extra run without people, keeps no due waiting', async () => {
+      const one = await company();
+      const { run, runOf, extraOf, person, hr } = one;
+      const asha = await person('ASHA');
+      const { id: payslipId } = await slip(one, run.id, asha, 11, [takenFrom('INCOME_TAX', 'Income tax', 1_000)]);
+      await dues.pay(hr, 'INCOME-2026-12', challan({ amount: '1000' }));
+      await prisma.payslipLine.deleteMany({ where: { payslipId, kind: 'INCOME_TAX' } });
+      await runOf({ type: 'LEAVER', lastDay: parseDay('2026-11-30'), status: 'DRAFT' });
+      await runOf({ type: 'EXTRA', status: 'DRAFT' });
+      expect(await dueOf(hr, 'INCOME-2026-12')).toMatchObject({ waits: false, amount: '0.00', paid: '1000.00', state: 'PAID' });
+      // One with somebody in it can still bring some.
+      await extraOf([asha], { status: 'DRAFT' });
+      expect(await dueOf(hr, 'INCOME-2026-12')).toMatchObject({ waits: true, state: null });
+    });
+
+    it("the history tells others no amount of income tax for a month in which a run of the Owner's was paid, however late", async () => {
+      const one = await company();
+      const { companyId, run, runOf, person, owner, hr } = one;
+      await slip(one, run.id, await person('ASHA'), 11, [takenFrom('INCOME_TAX', 'Income tax', 1_000)]);
+      await dues.pay(hr, 'INCOME-2026-12', challan({ amount: '1000' }));
+      const farid = await person('FARID');
+      const own = await runOf({ periodMonth: 10, ownerOnly: true });
+      await slip(one, own.id, farid, 10, [takenFrom('INCOME_TAX', 'Income tax', 700)]);
+      const amounts = async (user: RequestUser) => (await historyOf(user)).map(([action, { amount }]) => [action, amount]);
+      // The pay of October was due in November.
+      expect(await amounts(hr)).toEqual([['PAY_DUE_PAID', '1000.00']]);
+      const paid = { companyId, runId: own.id, employeeId: farid, amount: 17_300, how: 'CASH', paidOn: parseDay('2026-12-10'), changedById: randomUUID(), changedAt: new Date(), createdAt: new Date() } as const;
+      const { id } = await prisma.hrPayment.create({ data: { ...paid, state: 'PAID' } });
+      expect([await amounts(hr), await amounts(owner)]).toEqual([[['PAY_DUE_PAID', undefined]], [['PAY_DUE_PAID', '1000.00']]]);
+      // Also once the money came back.
+      await prisma.hrPayment.update({ where: { id }, data: { state: 'CAME_BACK', undoneOn: parseDay('2026-12-11'), reason: 'Account closed' } });
+      expect(await amounts(hr)).toEqual([['PAY_DUE_PAID', undefined]]);
     });
 
     it('a month that a later run pays: its income tax goes with that run, and the list has a row for each month', async () => {

@@ -15,7 +15,7 @@ export function greeting(name: string, time: string) {
 
 /** Why nobody takes it by itself, and how much it is. */
 export const debtText = ({ lastDay, left, ...debt }: OpenDebt): string =>
-  `${owedName(debt)}: ${rupees(left)} left. ${lastDay ? `Last working day ${longDate(lastDay)}.` : 'No month that is still to be paid takes a cut of it.'}`;
+  `${owedName(debt)}: ${rupees(left)} left. ${lastDay ? `Last working day ${longDate(lastDay)}.` : `No month that is still to be paid takes ${debt.kind === 'ADVANCE' ? 'a cut of ' : ''}it.`}`;
 /** "Asha Rao, Bala Kumar and 3 more" */
 export const namesText = ({ count, people }: NameList): string => `${people.map(({ name }) => name).join(', ')}${count > people.length ? ` and ${count - people.length} more` : ''}`;
 

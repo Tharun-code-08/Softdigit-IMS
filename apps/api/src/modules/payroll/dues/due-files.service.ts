@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { AuditAction, type HrDueFileKind, Prisma, RoleName } from '@prisma/client';
+import { AuditAction, type HrDueFileKind, type HrPayInput, Prisma, RoleName } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import type { RequestUser } from '../../../common/types/request-user';
 import { runSerializableTxWithRetry } from '../../../common/utils/serializable-tx';
@@ -140,33 +140,41 @@ export class DueFilesService {
 
   /**
    * What the file needs of people beside their PF: the number, the pay of the month and its unpaid days. The pay is everything that was
-   * ever paid for this month: a later run can bring arrears for it, and those are not pay of the month in which they come.
+   * ever paid for this month: a later run can bring arrears for it, and those are not pay of the month in which they come. With them the
+   * unpaid days are those that this run went by, because a day that was put right since is paid by it.
    */
   private async peopleOf(companyId: string, { period }: Due, ids: string[], ownerOnly: boolean): Promise<(employeeId: string) => PfMember & Omit<PfMonthPerson, keyof PfAmounts>> {
     const ofPeople = { companyId, employeeId: { in: ids }, run: { ...APPROVED, ...(ownerOnly ? {} : { ownerOnly: false }) } };
-    const [employees, secrets, payslips, arrears] = await Promise.all([
+    const [employees, secrets, payslips, arrears, typed] = await Promise.all([
       this.prisma.employee.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, name: true, joiningDate: true, exitDate: true } }),
       this.prisma.employeeSecret.findMany({ where: { companyId, employeeId: { in: ids }, kind: 'UAN' } }),
       this.prisma.payslip.findMany({
         where: { ...ofPeople, forYear: period.getUTCFullYear(), forMonth: period.getUTCMonth() + 1 },
         select: { employeeId: true, lines: { where: { type: 'EARNING', source: { not: 'ARREARS' } }, select: { source: true, amount: true, detail: true } } },
       }),
-      this.prisma.payslipLine.findMany({ where: { type: 'EARNING', source: 'ARREARS', month: period, payslip: ofPeople }, select: { amount: true, payslip: { select: { employeeId: true } } } }),
+      this.prisma.payslipLine.findMany({ where: { type: 'EARNING', source: 'ARREARS', month: period, payslip: ofPeople }, select: { amount: true, payslip: { select: { employeeId: true, run: { select: { reviewedAt: true } } } } } }),
+      this.prisma.hrPayInput.findMany({ where: { companyId, employeeId: { in: ids }, kind: 'UNPAID_DAYS', month: period, runId: null }, select: { employeeId: true, number: true, enteredAt: true, takenOutAt: true } }),
     ]);
     const [personOf, uanOf, slipsOf] = [new Map(employees.map((person) => [person.id, person])), new Map(secrets.map((secret) => [secret.employeeId, openEmployeeSecret(secret)])), groupBy(payslips, ({ employeeId }) => employeeId)];
-    const arrearsOf = groupBy(arrears, ({ payslip }) => payslip.employeeId);
+    const [arrearsOf, typedOf] = [groupBy(arrears, ({ payslip }) => payslip.employeeId), groupBy(typed, ({ employeeId }) => employeeId)];
     return (employeeId) => {
       const { name, joiningDate, exitDate } = personOf.get(employeeId)!;
       const pay = (slipsOf.get(employeeId) ?? []).flatMap(({ lines }) => lines);
+      const since = arrearsOf.get(employeeId) ?? [];
+      const settledAt = since.reduce<Date | null>((last, { payslip: { run: { reviewedAt } } }) => (reviewedAt && (!last || reviewedAt > last) ? reviewedAt : last), null);
       // Every line of the pay per month has the same number. Somebody who is paid by the hour has none.
       const month = pay.filter(({ source }) => source === 'PAY').map(({ detail }) => detail as LineDetail | null).find((detail) => detail?.of === 'MONTH');
       return {
         employeeId, name, uan: uanOf.get(employeeId) ?? null, joiningDate, exitDate,
-        gross: [...pay, ...(arrearsOf.get(employeeId) ?? [])].reduce((sum, { amount }) => sum.plus(amount), NOTHING), unpaidDays: month?.of === 'MONTH' ? Number(month.unpaidDays) : 0,
+        gross: [...pay, ...since].reduce((sum, { amount }) => sum.plus(amount), NOTHING), unpaidDays: month?.of === 'MONTH' ? Number(settledAt ? typedThen(typedOf.get(employeeId) ?? [], settledAt) : month.unpaidDays) : 0,
       };
     };
   }
 }
+
+/** The number that counted at a moment. Nothing typed is 0. */
+const typedThen = (typed: readonly Pick<HrPayInput, 'number' | 'enteredAt' | 'takenOutAt'>[], at: Date) =>
+  typed.find(({ enteredAt, takenOutAt }) => enteredAt <= at && (!takenOutAt || takenOutAt > at))?.number ?? 0;
 
 type RecordedFile = { id: string; what: HrDueFileKind; ownerOnly: boolean; people: FiledPerson[] };
 /** A file that only the Owner has is a line about each person in it, which nobody else ever reads. */

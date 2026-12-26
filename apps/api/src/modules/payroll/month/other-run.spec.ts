@@ -205,6 +205,8 @@ describe('an extra run', () => {
     hidden.finish('2027-01', '2027-02-01', { ownerOnly: true });
     hidden.isHidden = false;
     expect(problemOf(extra(hidden, '2027-01', allowance()))).toEqual(['NOT_IN_RUN', 'The Owner has January 2027 of Asha Rao.']);
-    expect(problemOf(hidden.calculateOther('2027-01', { type: 'EXTRA', typed: [allowance()] }, true))).toEqual(['NOT_IN_RUN', 'Your own run has January 2027 of Asha Rao. Delete this run and start it again: then it is one of your own.']);
+    expect(problemOf(hidden.calculateOther('2027-01', { type: 'EXTRA', typed: [allowance()] }, true))).toEqual(['NOT_IN_RUN', 'Your own run has January 2027 of Asha Rao. Asha Rao needs an extra run apart, made for people whose pay is hidden. Start this one again for the others.']);
+    hidden.more = { exitDate: parseDay('2027-01-31'), status: 'EXITED' };
+    expect(problemOf(hidden.calculateOther('2027-01', { type: 'LEAVER', lastDay: '2027-01-31', typed: [numberOf('LEAVE_DAYS', 0)] }, true))).toEqual(['NOT_IN_RUN', 'Your own run has January 2027 of Asha Rao. Delete this run and start it again: then it is one of your own.']);
   });
 });

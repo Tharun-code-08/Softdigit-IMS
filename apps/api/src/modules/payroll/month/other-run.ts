@@ -84,7 +84,9 @@ export function otherRun(person: RunPerson, company: RunCompany, run: OtherScope
   const taken = [start, ...forLeave].find(isWithOwner);
   if (!run.ownerOnly && (taken || kept)) {
     if (isOwner) {
-      const text = taken ? `Your own run has ${monthInWords(taken)} of ${person.name}. Delete this run and start it again: then it is one of your own.`
+      const again = isLeaver ? 'Delete this run and start it again: then it is one of your own.'
+        : `${person.name} needs an extra run apart, made for people whose pay is hidden. Start this one again for the others.`;
+      const text = taken ? `Your own run has ${monthInWords(taken)} of ${person.name}. ${again}`
         : `Your own run for ${monthInWords(kept!)} still has to pay ${person.name}. Finish that one first, and calculate this one again.`;
       return problem('NOT_IN_RUN', text, typedPage);
     }
