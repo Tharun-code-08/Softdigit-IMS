@@ -102,7 +102,7 @@ export type Asked = { from: string; to: string; now: Date; timeZone: string; for
 
 /** The results from `from` to `to`. */
 export function attendanceDays({ days, punches, confirmed, corrections, kept }: AttendanceFacts, { from, to, ...asked }: Asked): Day[] {
-  const placed = punchesByDay(days, punches, asked.timeZone);
+  const placed = punchesByDay(days, { punches, corrections }, asked.timeZone);
   return days
     .filter(({ date }) => date >= from && date <= to)
     .map((day) => dayResult(day, placed.get(day.date) ?? [], confirmed.get(day.date) ?? null, asked, corrections.get(day.date), kept.get(day.date)));
