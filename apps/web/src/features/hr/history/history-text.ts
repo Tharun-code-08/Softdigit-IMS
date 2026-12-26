@@ -75,6 +75,7 @@ const ACTIONS: Record<string, string> = {
   PAY_INPUT_TAKEN_OUT: 'Taken out of a month',
   PAYSLIP_LINE_ADDED: 'Line added to a payslip',
   PAYSLIP_LINE_REMOVED: 'Line removed from a payslip',
+  RUN_MADE: 'Leaver or extra run started',
   RUN_REVIEW: 'Payroll run sent for review',
   RUN_APPROVED: 'Payroll run approved',
   RUN_RETURNED: 'Payroll run sent back',
@@ -132,6 +133,7 @@ const ACTIONS: Record<string, string> = {
   LEAVE_RECORDED: 'Leave recorded',
   LEAVE_CHANGED: 'Leave changed',
   LEAVE_CANCELLED: 'Leave cancelled',
+  LEAVE_PAID_OUT: 'Unused leave paid out',
   LEAVE_COUNTED_AGAIN: 'Leave counted again',
 };
 
@@ -174,6 +176,7 @@ const FIELDS: Record<string, string> = {
   hours: 'Normal hours', freeDays: 'Paid free days', reducedForUnpaid: 'Reduced for unpaid days',
   halfYear: 'Half-year from', professionalTax: 'Professional tax', notBefore: 'Not taken before', countsForPt: 'Counts for professional tax', taxable: 'Counts as taxable pay',
   givenOn: 'Given on', monthlyCut: 'Planned a month', firstCut: 'First cut', skipped: 'Skipped months', what: 'What was owed', how: 'How', leaveOut: 'Left out of the run', afterApproval: 'After the approval',
+  daysWorked: 'Days worked', payBefore: 'Pay before the new payroll', noticePay: 'Notice pay', gratuity: 'Gratuity',
   missedMonth: 'PF of', paidBy: 'Who pays the share of the employee', consent: 'Consent of the inspector',
 };
 
@@ -192,7 +195,8 @@ const VALUES: Record<string, Record<string, string>> = {
   noLocation: { FLAG: 'Allow and flag', REFUSE: 'Refuse' },
   // Of a holiday, a pay part, and a place for professional tax.
   kind: { NATIONAL: 'National', FESTIVAL: 'Festival', ...words(PART_KINDS), ...titles(PLACE_KINDS) },
-  type: { EARNING: 'Earning', DEDUCTION: 'Deduction' },
+  // Of a pay part, and of a payroll run.
+  type: { EARNING: 'Earning', DEDUCTION: 'Deduction', MONTHLY: 'Monthly run', LEAVER: 'Leaver run', EXTRA: 'Extra run' },
   wageGroup: WAGE_GROUPS,
   calc: PART_CALCS,
   pfCover: capitals(PF_WORDS),

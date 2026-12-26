@@ -28,6 +28,8 @@ type DrawerProps = {
   isClosed?: boolean;
   /** The Owner's own run. */
   isOwnRun?: boolean;
+  /** A leaver or an extra run: nobody is left out of one. */
+  isOtherRun?: boolean;
   /** Reads them again from the server. */
   read: () => Promise<{ data?: PayInputs | null; error?: unknown }>;
   onOpen: (employeeId: string) => void;
@@ -56,7 +58,7 @@ const withSaved = (person: InputPerson, saved: NumberSaved[]): InputPerson =>
 /** As the server takes it. */
 const A_NUMBER = /^\d{1,6}(\.\d{1,2})?$/;
 
-function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = false, read, onOpen, onClose }: Omit<DrawerProps, 'people' | 'openId'> & { person: InputPerson; nextId?: string }) {
+function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = false, isOtherRun = false, read, onOpen, onClose }: Omit<DrawerProps, 'people' | 'openId'> & { person: InputPerson; nextId?: string }) {
   const { employee, employedDays, takes, state, lastDay, collectOutside } = person;
   const may = mayTypeNow(person, isClosed);
   const mayType = may !== 'NOTHING';
@@ -64,7 +66,7 @@ function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = fals
   const mayTypeMoney = may === 'ALL';
   const leftOut = person.inputs.find(({ kind }) => kind === 'LEAVE_OUT');
   // Only the monthly run of an open month can leave somebody out.
-  const mayLeaveOut = mayTypeMoney && state === 'OPEN';
+  const mayLeaveOut = mayTypeMoney && state === 'OPEN' && !isOtherRun;
   const save = useSaveNumbers();
   // The numbers are those that the window was opened with, so nobody writes over what somebody else has typed since.
   const readNow = async () => {
@@ -209,8 +211,8 @@ function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = fals
         {leftOut && (
           <Banner
             tone="neutral"
-            title={`Left out of the run of ${formatMonth(month)}`}
-            message={<><span className="block break-words">{leftOut.reason && `Reason: ${leftOut.reason}. `}By {leftOut.by}, {stampText(leftOut.at)}.</span><span className="block">What is typed here counts when the month is paid.</span></>}
+            title={`Left out of the ${isOtherRun ? 'monthly ' : ''}run of ${formatMonth(month)}`}
+            message={<><span className="block break-words">{leftOut.reason && `Reason: ${leftOut.reason}. `}By {leftOut.by}, {stampText(leftOut.at)}.</span><span className="block">{isOtherRun ? 'That does not count for this run.' : 'What is typed here counts when the month is paid.'}</span></>}
             action={mayLeaveOut && <Button look="secondary" size="small" onClick={() => setAsking(leftOut)}>Take back</Button>}
           />
         )}

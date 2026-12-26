@@ -13,7 +13,7 @@ import { Banner, Button, Card, CardTitle, DetailList, DetailRow, LoadProblem, No
 import { Checkbox } from '../../ui/fields';
 import { Loaded } from '../../ui/page';
 import { isUnanswered } from '../month/unanswered';
-import { monthOf, noTotalText, people as peopleText, rupees } from '../payroll-format';
+import { isOtherRun, monthOf, noTotalText, people as peopleText, rupees } from '../payroll-format';
 import { inGroups, NOT_TOLD, whyNotSend } from './check-text';
 import { NO_TICKS, type Ticks } from './use-ticks';
 
@@ -162,12 +162,13 @@ function ApprovalSteps({ run, reviewedAt, onApprove, onReturn }: CheckProps & { 
 function Limits({ run, check: { comparedWith, unread } }: { run: FullRun; check: RunCheck }) {
   // Of the same kind: the Owner's own run is compared with the own one of the month before.
   const [ofHr, all] = [usePayrollRuns(!run.ownerOnly).data, useAllPayrollRuns(!!run.ownerOnly).data];
-  const runs = run.ownerOnly ? all?.filter(({ ownerOnly }) => ownerOnly) : ofHr;
+  const runs = run.ownerOnly ? all?.filter((one) => one.ownerOnly && !isOtherRun(one)) : ofHr;
   const before = addMonths(monthOf(run), -1);
   return (
     <>
       {unread > 0 && <Banner tone="warning" title={`The bank or ID numbers of ${peopleText(unread)} could not be read, so nobody can say whether two people share one.`} />}
-      {comparedWith === null && runs && (
+      {/* Nothing is compared for a leaver or an extra run. */}
+      {comparedWith === null && runs && !isOtherRun(run) && (
         <Banner
           tone="info"
           title={runs.some((one) => monthOf(one) === before) ? `The payroll of ${formatMonth(before)} is not finished, so nothing is compared with it.` : `There is no payroll of ${formatMonth(before)} to compare with.`}

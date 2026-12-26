@@ -8,7 +8,7 @@ import { formatRegionalDate } from '@/lib/format-money';
 import { hasPermission } from '@/lib/permissions';
 import { activeSupportSessionId } from '@/lib/support-session';
 import { useAuthStore } from '@/store/authStore';
-import { addMonths, daysInMonth, formatLongDay, formatMonth } from '../../data/dates';
+import { addMonths, daysInMonth, formatMonth, longDate, longDayText } from '../../data/dates';
 import { useIsOwnerOrHr } from '../../door/use-hr-can';
 import { salaryTabPath } from '../../employees/form-link';
 import { Badge, Banner, Button, ButtonLink, Card, DetailList, DetailRow, EmptyState, LoadProblem, Note, TextLink, Tile } from '../../ui/basics';
@@ -19,10 +19,12 @@ import { DataTable, Pagination, PersonCell, usePages, type Column } from '../../
 import { useParam } from '../../ui/use-param';
 import { useSearchBox } from '../../ui/use-search-box';
 import { OwnerOnlyNote } from '../OwnerOnlyNote';
-import { monthOf, noTotalText, people as peopleText, rupees } from '../payroll-format';
+import { isOtherRun, monthOf, noTotalText, people as peopleText, rupees, titleOfRun } from '../payroll-format';
 import { ReturnRunDialog } from '../ReturnRunDialog';
 import { ApproveDialog } from '../run/ApproveDialog';
 import { CheckPart } from '../run/CheckPart';
+import { DeleteDraftDialog } from '../run/OtherRunDialogs';
+import { RunInputsCard } from '../run/RunInputs';
 import { useTicks } from '../run/use-ticks';
 import { RUN_STATUS } from '../RunsPage';
 import { CompanyCard, CompanySection } from './CompanyPart';
@@ -42,8 +44,10 @@ export function MonthRun({ run }: { run: FullRun }) {
   const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
   const month = monthOf(run);
   const label = formatMonth(month);
-  const title = run.ownerOnly ? `Your own run, ${label}` : label;
-  const inputs = usePayInputs(month, run.ownerOnly);
+  const title = titleOfRun(run);
+  const isOther = isOtherRun(run);
+  // Of a leaver or an extra run: what is typed for the run itself comes with its own month.
+  const inputs = usePayInputs(month, run.ownerOnly, isOther ? run.id : '');
   const generate = useGeneratePayroll();
   const [params, setParams] = useSearchParams();
   const inAddress = params.get('part');
@@ -66,11 +70,11 @@ export function MonthRun({ run }: { run: FullRun }) {
   const hasPayslips = run.payslips.length > 0;
   const openPeople = run.notCalculated ?? [];
   const [ticks, setTicks] = useTicks(run);
-  const [asking, setAsking] = useState<{ step: 'approve'; reviewedAt: string } | { step: 'return' } | null>(null);
+  const [asking, setAsking] = useState<{ step: 'approve'; reviewedAt: string } | { step: 'return' } | { step: 'delete' } | null>(null);
   /** What stopped the last step. */
   const [notice, setNotice] = useState('');
   // A window whose step is over is closed for good, so that it does not open again by itself once the run is back there.
-  if (asking && !may(asking.step)) setAsking(null);
+  if (asking && asking.step !== 'delete' && !may(asking.step)) setAsking(null);
   function ask(step: typeof asking) {
     setNotice('');
     setAsking(step);
@@ -97,12 +101,13 @@ export function MonthRun({ run }: { run: FullRun }) {
       <PageHeader
         crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Payroll', to: '/hr/payroll' }, { label: title }]}
         title={title}
-        browserTitle={label}
+        browserTitle={isOther ? title : label}
         badge={<Badge status={RUN_STATUS[run.status]} />}
-        subtitle={run.payDue ? `Salaries are due on ${formatLongDay(run.payDue).replace(',', '')}` : undefined}
+        subtitle={dueText(run)}
         actions={(
           <>
             {!hasPayslips && button('Calculate')}
+            {isOther && run.status === 'DRAFT' && !isOff && canManage && !activeSupportSessionId() && <Button look="secondary" onClick={() => ask({ step: 'delete' })}>Delete this draft</Button>}
             {/* Whoever may approve has it beside the yes. */}
             {may('return') && !may('approve') && <Button look="secondary" onClick={() => ask({ step: 'return' })}>Send back to draft</Button>}
           </>
@@ -144,11 +149,39 @@ export function MonthRun({ run }: { run: FullRun }) {
       {part === 'Inputs' && (
         <>
           {inputs.isRefetchError && <LoadProblem what="newest version of this list" error={inputs.error} onRetry={() => void inputs.refetch()} />}
-          <Loaded query={inputs}>{(data) => data && <Inputs run={run} inputs={data} read={inputs.refetch} />}</Loaded>
+          <Loaded query={inputs}>{(data) => data && (isOther ? <OtherInputs run={run} inputs={data} read={inputs.refetch} /> : <Inputs run={run} inputs={data} read={inputs.refetch} />)}</Loaded>
         </>
       )}
       {asking?.step === 'approve' && <ApproveDialog run={run} reviewedAt={asking.reviewedAt} onClose={() => setAsking(null)} onRefused={setNotice} />}
+      {asking?.step === 'delete' && <DeleteDraftDialog run={run} onClose={() => setAsking(null)} />}
       {asking?.step === 'return' && <ReturnRunDialog run={run} onClose={() => setAsking(null)} onRunMoved={setNotice} />}
+    </>
+  );
+}
+
+/** Under the title. An extra run is due on no day. */
+function dueText({ type, lastDay, payDue }: FullRun): string | undefined {
+  const due = payDue ? `${type === 'LEAVER' ? 'Due' : 'Salaries are due'} on ${longDayText(payDue)}` : undefined;
+  return type === 'LEAVER' && lastDay ? `Last working day ${longDate(lastDay)}.${due ? ` ${due}.` : ''}` : due;
+}
+
+/** Of a leaver or an extra run: what is typed for the run itself, and for each month that it can pay. */
+function OtherInputs({ run, inputs, read }: InputsProps) {
+  const ofRun = monthOf(run);
+  const months = inputs.run?.months ?? [ofRun];
+  const [inAddress, setMonth] = useParam('of', ofRun);
+  const month = months.includes(inAddress) ? inAddress : (months.includes(ofRun) ? ofRun : (months.at(-1) ?? ofRun));
+  const isOwn = month === inputs.month;
+  const others = usePayInputs(month, run.ownerOnly, run.id);
+  const name = (one: string) => formatMonth(one);
+  return (
+    <>
+      {inputs.run?.people.map((typed) => {
+        const person = inputs.people.find(({ employee }) => employee.id === typed.employeeId);
+        return person && <RunInputsCard key={typed.employeeId} run={run} typed={typed} employee={person.employee} mayType={person.mayType && run.status === 'DRAFT'} />;
+      })}
+      {months.length > 1 && <Segmented label="Month" value={name(month)} onChange={(chosen) => setMonth(months.find((one) => name(one) === chosen) ?? null)} options={months.map(name)} />}
+      {isOwn ? <Inputs run={run} inputs={inputs} read={read} /> : <Loaded query={others}>{(data) => data && <Inputs key={month} run={run} inputs={data} read={others.refetch} />}</Loaded>}
     </>
   );
 }
@@ -251,7 +284,7 @@ function Inputs({ run, inputs: { month, people }, read }: InputsProps) {
         </>
       )}
       {/* Also when nobody is left in the list: the window says what was refused. */}
-      {openId && <InputsDrawer month={month} people={inOrder} openId={openId} isClosed={isClosed} isOwnRun={run.ownerOnly} read={read} onOpen={setOpen} onClose={() => setOpen(null)} />}
+      {openId && <InputsDrawer month={month} people={inOrder} openId={openId} isClosed={isClosed} isOwnRun={run.ownerOnly} isOtherRun={isOtherRun(run)} read={read} onOpen={setOpen} onClose={() => setOpen(null)} />}
     </>
   );
 }
@@ -305,7 +338,7 @@ function Payslips({ run, label, isOff }: { run: FullRun; label: string; isOff: b
   const canDecideForAll = useIsOwnerOrHr() && notCalculated.filter(({ reason }) => reason === 'NOT_DECIDED' || reason === 'PT_NOT_DECIDED').length > 1;
   return (
     <>
-      {!run.ownerOnly && <OwnerOnlyNote count={ownerOnlyCount} payslips={payslips} run={run} />}
+      {!run.ownerOnly && !isOtherRun(run) && <OwnerOnlyNote count={ownerOnlyCount} payslips={payslips} run={run} />}
       {/* While the new payroll is off the pages behind the names are closed. */}
       {notCalculated.length > 0 && !isOff && (
         <NamedList title={`Not calculated: ${peopleText(notCalculated.length)}`} text="They get no payslip in this run. A name leads to where it is put right." action={canDecideForAll && <ButtonLink look="secondary" size="small" to="/hr/payroll/covers?show=open">Decide for everybody</ButtonLink>}>

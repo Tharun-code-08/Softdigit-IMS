@@ -22,13 +22,19 @@ export const WRONG_AMOUNT = 'Type an amount above 0, such as 5000 or 5000.50.';
 export const MONEY_CHOICES: Choice<MoneyKind>[] = [
   { value: 'EARNING', title: 'Earning' }, { value: 'DEDUCTION', title: 'Deduction' }, { value: 'ARREARS_BY_HAND', title: 'Arrears of earlier months' },
   { value: 'INCOME_TAX', title: 'Income tax' }, { value: 'COURT_ORDER', title: 'Court order' }, { value: 'PF_MISSED', title: 'PF of an earlier month' },
+  { value: 'NOTICE_PAY', title: 'Notice pay' }, { value: 'GRATUITY', title: 'Gratuity' },
 ];
+export const isMoneyKind = (kind: PayInput['kind']): kind is MoneyKind => MONEY_CHOICES.some(({ value }) => value === kind);
+/** Only in a leaver or an extra run. */
+export const ONLY_IN_A_RUN: readonly MoneyKind[] = ['NOTICE_PAY', 'GRATUITY'];
 /** What something typed is called: the name of its part, or what it is. */
 export function moneyName({ kind, component, missedMonth }: Pick<PayInput, 'kind' | 'component' | 'missedMonth'>): string {
   if (component) return component.name;
   if (kind === 'LEAVE_OUT') return 'Left out of the run';
   if (kind === 'PF_MISSED') return `PF of ${missedMonth ? formatMonth(missedMonth) : 'an earlier month'}`;
   if (kind === 'INCOME_TAX') return 'Income tax';
+  if (kind === 'NOTICE_PAY') return 'Notice pay';
+  if (kind === 'GRATUITY') return 'Gratuity';
   return kind === 'COURT_ORDER' ? 'Court order' : 'Arrears';
 }
 /** The second line under the name. */

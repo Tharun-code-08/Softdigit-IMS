@@ -1,13 +1,14 @@
 import type { HrHome } from '@/hooks/use-hr-home';
 import { Card, CardTitle, TextLink } from '../ui/basics';
-import { Calm, CountRow, employeePath, NameRow } from './home-parts';
+import { lastPayText, leaverRunPath } from '../payroll/payroll-format';
+import { Calm, CountRow, employeePath, LinkRow, NameRow } from './home-parts';
 import { ToDo, type Counted } from './ToDo';
 
 const answersPath = (show: string) => `/hr/settings/privacy-notice?view=Who+has+read+it&show=${show}`;
 const toBank = (id: string) => employeePath(id, 'bank');
 
 /** What HR and the Owner see. Each is a card in the columns of the page; one that is null is not there. */
-export function HrBlocks({ home: { attendance, owner, people, phoneApp, documents, notice, notReady }, approvals }: { home: HrHome; approvals: Counted }) {
+export function HrBlocks({ home: { attendance, owner, people, phoneApp, documents, notice, notReady, lastPays }, approvals }: { home: HrHome; approvals: Counted }) {
   return (
     <>
       {attendance && <ToDo approvals={approvals} isOwner={owner !== null} />}
@@ -53,6 +54,12 @@ export function HrBlocks({ home: { attendance, owner, people, phoneApp, document
             {notice.notAgreed && <NameRow title="Do not agree" list={notice.notAgreed} to={(id) => employeePath(id, 'login')} all={{ to: answersPath('NOT_AGREED'), label: 'Answers' }} />}
             <NameRow title="Said no to a bank account, and one is still here" list={notice.accountAfterNo} to={(id) => employeePath(id, 'login')} all={{ to: answersPath('BANK_NO'), label: 'Answers' }} />
           </ul>
+        </Card>
+      )}
+      {!!lastPays?.length && (
+        <Card aria-label="Last pay due">
+          <CardTitle>Last pay due</CardTitle>
+          <ul>{lastPays.map((pay) => <LinkRow key={pay.id} to={leaverRunPath(pay.id)} title={pay.name} text={lastPayText(pay)} />)}</ul>
         </Card>
       )}
       {notReady && (

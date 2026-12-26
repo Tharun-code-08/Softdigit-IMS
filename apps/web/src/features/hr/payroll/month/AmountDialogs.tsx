@@ -7,26 +7,32 @@ import { LoadProblem } from '../../ui/basics';
 import { ChoiceCards, SelectField, TextArea, TextField, type Choice } from '../../ui/fields';
 import { rupees } from '../payroll-format';
 import { SetupWindow, useSetupForm } from '../setup/setup-window';
-import { AN_AMOUNT, MONEY_CHOICES, moneyName, WRONG_AMOUNT } from './input-text';
+import { AN_AMOUNT, MONEY_CHOICES, moneyName, ONLY_IN_A_RUN, WRONG_AMOUNT } from './input-text';
 
 type DialogProps = { employee: InputPerson['employee']; month: string; onClose: () => void };
 
 /** What to write into the reason. */
 const REASONS: Partial<Record<MoneyKind, string>> = {
   INCOME_TAX: 'The server does not work it out. Type what your accountant gives you, and write where it comes from.',
+  NOTICE_PAY: 'For a notice that the company did not give. Not for a notice that was not served: that is never taken from pay.',
+  GRATUITY: 'The server does not work it out. Type what your accountant gives you, and write where it comes from.',
   COURT_ORDER: 'It is taken in full, before everything but PF, ESI and tax. Write the court and the number of the order.',
 };
 const PAYERS: Choice<PfMissedPayer>[] = [
   { value: 'COMPANY', title: 'The company pays it' }, { value: 'EMPLOYEE', title: 'The employee pays it, with the consent of the inspector' },
 ];
 
-/** One earning or deduction for one month, or what is still owed from the months before it. `missedPf`: the months whose PF is missing. */
-export function AmountDialog({ employee: { id: employeeId, name }, month, missedPf: missedNow = [], onClose }: DialogProps & { missedPf?: MissedPf[] }) {
+/**
+ * One earning or deduction for one month, or what is still owed from the months before it. `missedPf`: the months whose PF is missing.
+ * `run`: a leaver or an extra run for which it is typed, and in which alone it counts, with the kinds that it takes.
+ */
+export function AmountDialog({ employee: { id: employeeId, name }, month, missedPf: missedNow = [], run, onClose }: DialogProps & { missedPf?: MissedPf[]; run?: { id: string; kinds: MoneyKind[] } }) {
   const form = useSetupForm(useAddPayInput(), onClose);
   const sent = useRef<RequestKey | null>(null);
   /** As the window opened: a month that was saved leaves the list, also when its answer got lost, and then the same is sent again. */
   const [missedPf] = useState(missedNow);
-  const [kind, setKind] = useState<MoneyKind>('EARNING');
+  const [kind, setKind] = useState<MoneyKind>(run?.kinds[0] ?? 'EARNING');
+  const choices = MONEY_CHOICES.filter(({ value }) => (run ? run.kinds.includes(value) : !ONLY_IN_A_RUN.includes(value) && (value !== 'PF_MISSED' || missedPf.length > 0)));
   const [chosen, setChosen] = useState('');
   const [typed, setAmount] = useState('');
   const [missedMonth, setMissedMonth] = useState(missedPf.length === 1 ? missedPf[0].month : '');
@@ -47,7 +53,7 @@ export function AmountDialog({ employee: { id: employeeId, name }, month, missed
     const common = { employeeId, month, reason: reason.trim() };
     const input = kind === 'PF_MISSED'
       ? { ...common, kind, missedMonth, paidBy, consentReference: isWithConsent ? consent.trim() : null }
-      : { ...common, kind, ...(isOfPart && { componentId: part?.id }), amount };
+      : { ...common, kind, ...(isOfPart && { componentId: part?.id }), amount, ...(run && { runId: run.id }) };
     sent.current = requestKeyFor(sent.current, input);
     return form.submit({ ...input, key: sent.current.key }, {
       done: `${part?.name ?? moneyName({ kind, component: null, missedMonth })} added for ${name}`,
@@ -64,7 +70,8 @@ export function AmountDialog({ employee: { id: employeeId, name }, month, missed
   const { fields } = form.problem;
   return (
     <SetupWindow title="Add an earning or a deduction" subtitle={`${name}, ${formatMonth(month)}`} form={form} onClose={onClose} onSubmit={() => void submit()}>
-      <ChoiceCards legend="What it is" hideLegend value={kind} onChange={setKind} choices={MONEY_CHOICES.filter(({ value }) => value !== 'PF_MISSED' || missedPf.length > 0)} />
+      <ChoiceCards legend="What it is" hideLegend value={kind} onChange={setKind} choices={choices} />
+      {run && <p className="hr-sub text-hr-muted">It counts in this run alone.</p>}
       {isOfPart && (
         <SelectField
           label="Part"

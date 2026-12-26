@@ -39,7 +39,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/employees/new`, `/hr/employees/:id/edit` | The employee form | `employee:write` |
 | `/hr/employees/:id` | One employee. `?tab=job`, `leave`, `salary`, `bank`, `documents`, `login` or `history`. The tab `login` also has the card "How this person checks in" | the employees module; each tab its own right. The tab `job`: `employee:write` and its own switch. The tab `leave`: as the pages of leave. The tab `documents`: `employee:private` and the same switch, changes also `employee:write`. The tab `salary`: `payroll:read` and the switch `hr-payroll`; `&month=2027-01` is the month it is about, as on Pay setup, and the one a first amount starts with. The card: `employee:read`, changes `employee:write`, and the switch |
 | `/hr/history` | Every change in HR | `employee:write` |
-| `/hr/payroll` | Runs | `payroll:read` |
+| `/hr/payroll?leaver=` | Runs. `leaver` opens the window "Leaver run", with the id of the person or `choose` | `payroll:read` |
 | `/hr/payroll/runs/2026-12?part=Check&open=` | One run: build, review, approve, send back, pay. `part` and `open` are for a run of the new payroll: `Inputs`, `Check` or `Payslips`, and the employee whose window is open | `payroll:read`, changes `payroll:manage` |
 | `/hr/advances?show=all&open=` | "Advances": advances, pay that was too much, and deductions that did not fit. `show=all` also has the closed ones, `open` is the one whose panel is open | the same, and the switch `hr-payroll`. Somebody whose pay is hidden stands there only for the Owner |
 | `/hr/payroll/structures?employee=` | What one person is paid. With the new payroll it leads to the tab `salary` of the person, with its `month` | the same |
@@ -262,6 +262,9 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   adds nothing up: a total could tell of somebody who is not shown. Giving, paying back and closing go with a key made once.
 - `payroll/month/`: what can be typed for a person depends on how far the month of this person is (`state`), not on the run:
   `mayTypeNow` in `input-text.ts`. A person can have more than one payslip in a run, each with its `month`.
+- Leaver and extra runs (`type`) stand beside the monthly ones: `isOtherRun` in `payroll/payroll-format.ts`. Their address has the id,
+  a month in the address is always the monthly run. `payroll/run/OtherRunDialogs.tsx` starts and deletes them, `RunInputs.tsx` is
+  what is typed for the run itself (`runId`), which counts nowhere else. `/hr/payroll?leaver=<id>` opens the window with the person.
 - `payroll/run/` has the steps of a run of the new payroll. `CheckPart.tsx` shows what must be put right and what to look at. The
   server leaves out what somebody may not know, so the page filters nothing and only says that such points are for the Owner and HR.
   Each point is ticked alone and named by its `hash`, which is another one as soon as anything about the point is. The hashes of the

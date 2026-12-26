@@ -67,6 +67,28 @@ describe('Home', () => {
     expect(asked('/hr-home/today')).toBe(0);
   });
 
+  it('names whose last pay is open, with its day, and leads to the leaver run', async () => {
+    answers['/hr-home'] = () => home({ lastPays: [{ id: 'e1', name: 'Asha Rao', lastDay: '2026-12-11', due: '2026-12-13' }] });
+    const { unmount } = open();
+    const link = (await card('Last pay due')).getByRole('link');
+    expect(link).toHaveTextContent('Asha RaoLast working day 11 December 2026. Due on Sunday 13 December 2026.');
+    expect(link).toHaveAttribute('href', '/hr/payroll?leaver=e1');
+    unmount();
+    answers['/hr-home'] = () => home({ lastPays: [] });
+    open();
+    await card('People');
+    expect(screen.queryByRole('region', { name: 'Last pay due' })).not.toBeInTheDocument();
+  });
+
+  it('names a leaver run that waits for the Owner by its person, and opens it by its id', async () => {
+    const since = '2026-12-20T05:00:00Z';
+    answers['/hr-home'] = () => home({ owner: owner({ needsYou: [{ month: '2026-12', since, id: 'm1', type: 'MONTHLY' }, { month: '2026-12', since, id: 'l1', type: 'LEAVER', people: ['Asha Rao'] }] }) });
+    open();
+    const links = (await card('Needs you')).getAllByRole('link');
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/hr/payroll/runs/2026-12', '/hr/payroll/runs/l1']);
+    expect(links[1]).toHaveTextContent(/^Leaver run: Asha Rao/);
+  });
+
   it('leads from each number and name of HR to where one does something about it', async () => {
     answers['/hr-home'] = () => home({
       setup: { missing: 4 },
