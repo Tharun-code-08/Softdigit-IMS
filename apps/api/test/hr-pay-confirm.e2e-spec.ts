@@ -602,6 +602,77 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       expect([(await list()).length, await lines()]).toEqual([1, ['18000 from 2027-01-01']]);
     });
 
+    it('nobody but the Owner changes their own pay or account, nor the account of a hidden person, not even for later', async () => {
+      const { hr, employeeId, lineId, setPay, endPay, accounts, edit, list, as } = await waiting();
+      const { version } = await accounts();
+      const add = () => as(() => services.accounts.add(hr, employeeId, { way: 'UPI', from: '2027-01-01', upi: 'asha@bank', version }));
+      await prisma.employee.update({ where: { id: employeeId }, data: { payHiddenAt: new Date() } });
+      expect(await refusal(add())).toBe('403 PAY_HIDDEN');
+      await prisma.employee.update({ where: { id: employeeId }, data: { payHiddenAt: null, userId: hr.id } });
+      expect([await refusal(setPay(1)), await refusal(endPay(lineId, '2027-03-31')), await refusal(add()), await refusal(edit({ upiId: 'asha@bank' }))]).toEqual(Array(4).fill('403 OWN_RECORD'));
+      expect(await list()).toEqual([]);
+    });
+
+    it('a part becomes an old deduction only through the Owner, which ends what waits for it', async () => {
+      const { companyId, owner, hr, employeeId, list, as, part, setPay } = await waiting();
+      const fee = await part();
+      await prisma.salaryComponent.update({ where: { id: fee }, data: { type: 'DEDUCTION' } });
+      await setPay(50, { componentId: fee, effectiveFrom: '2026-12-01' });
+      await prisma.hrPayroll.create({ data: { companyId, firstMonth: parseDay('2027-01-01'), version: 1, changedById: owner.id, changedAt: new Date() } });
+      const old = (user: RequestUser) => as(() => services.payroll.updateComponent(user, fee, { kind: 'OLD_STATUTORY' }));
+      expect(await refusal(old(hr))).toBe('403 OWNER_ONLY');
+      expect(await list()).toMatchObject([{ employee: { id: employeeId }, next: '₹50 a month' }]);
+      await old(owner);
+      expect(await list()).toEqual([]);
+    });
+
+    it('a last day and an account of the Owner count at once too, and end what waits for the same', async () => {
+      const { owner, lineId, setPay, endPay, enter, list, lines } = await waiting();
+      await setPay(20_000);
+      await enter(NUMBER);
+      await endPay(lineId, '2027-03-31', owner);
+      expect(await list()).toMatchObject([{ kind: 'BANK' }]);
+      await enter(NEXT, '2027-01-01', owner);
+      expect([await list(), await lines()]).toEqual([[], ['18000 from 2027-01-01 to 2027-03-31']]);
+    });
+
+    it('what an older server changed meanwhile is what the Owner sees, and what the yes is checked against', async () => {
+      const { employeeId, lineId, endPay, list, confirm, lines, story, as, hr, accounts } = await waiting();
+      await endPay(lineId, '2027-03-31');
+      await prisma.employeeSalaryStructureLine.update({ where: { id: lineId }, data: { amount: 18_500, effectiveTo: parseDay('2027-02-28'), endedOn: parseDay('2027-02-28'), endedAt: new Date(), endReason: 'REMOVED', supersededAt: new Date() } });
+      expect(await list()).toMatchObject([{ now: 'None', next: 'Ends' }]);
+      expect(await refusal(confirm())).toBe('400');
+      expect([(await list()).length, await lines()]).toEqual([1, ['18500 from 2027-01-01 to 2027-02-28']]);
+      await prisma.hrPayChange.deleteMany({ where: { employeeId } });
+
+      const { version } = await accounts();
+      await as(() => services.accounts.add(hr, employeeId, { way: 'UPI', from: '2026-12-26', upi: 'asha@bank', version }));
+      await prisma.employee.update({ where: { id: employeeId }, data: { upiId: 'asha@bank' } });
+      expect(await confirm()).toEqual({ waiting: [] });
+      expect((await accounts()).lines).toHaveLength(1);
+      expect((await story('employee')).filter((line) => line.startsWith('BANK_ACCOUNT_SET'))).toEqual([]);
+    });
+
+    it('the history names the account that counts on the first day, also when that is one that comes before it', async () => {
+      const { owner, enter, confirm, story } = await waiting();
+      await enter(NUMBER, '2026-12-26', owner);
+      await enter('700055556666', '2027-01-01', owner);
+      await enter(NEXT, '2027-02-01');
+      await confirm();
+      expect((await story('employee')).at(-1)).toMatch(/^BANK_ACCOUNT_SET by Meena: bankAccountNumber •••• 6666 > •••• 4444, from - > 2027-02-01/);
+    });
+
+    it('while the new payroll is switched off HR enters no account, neither for somebody nor with a new person', async () => {
+      const { companyId, owner, hr, employeeId, accounts, as } = await waiting();
+      const { version } = await accounts();
+      isOn = false;
+      expect(await refusal(as(() => services.accounts.add(hr, employeeId, { way: 'UPI', from: '2027-01-01', upi: 'asha@bank', version })))).toBe('403 OWNER_ONLY');
+      const create = (user: RequestUser) => as<unknown>(() => services.employees.create(user, { name: 'Bala', employeeCode: `N-${++seq}`, upiId: 'bala@bank' } as never));
+      expect(await refusal(create(hr))).toBe('403 OWNER_ONLY');
+      expect(await prisma.employee.count({ where: { companyId } })).toBe(1);
+      expect(await refusal(create(owner))).toBe('done');
+    });
+
     it('of a hidden person HR sees nothing that waits', async () => {
       const { hr, employeeId, setPay, list, accounts, as } = await waiting();
       await setPay(20_000);

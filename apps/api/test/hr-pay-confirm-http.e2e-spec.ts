@@ -93,6 +93,7 @@ describe('Changes that wait and opening totals over HTTP (e2e)', () => {
     await call(hr, 'post', `/payroll/changes/${id}/confirm`, 403);
     await code(null);
     expect(await call(owner.token, 'post', `/payroll/changes/${id}/confirm`, 403)).toMatchObject({ code: 'HR_CODE_REQUIRED' });
+    expect(await call(owner.token, 'post', `/payroll/changes/${id}/refuse`, 403, { reason: 'No' })).toMatchObject({ code: 'HR_CODE_REQUIRED' });
     await code(new Date());
     expect(await call(owner.token, 'post', `/payroll/changes/${id}/refuse`, 400, { reason: ' ' })).toMatchObject({ details: { field: 'reason' } });
     expect(await call(owner.token, 'post', `/payroll/changes/${id}/confirm`, 200)).toEqual({ waiting: [] });
