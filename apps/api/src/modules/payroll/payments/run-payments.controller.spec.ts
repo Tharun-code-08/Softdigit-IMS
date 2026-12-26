@@ -92,7 +92,7 @@ describe('the addresses of the payments of a run over HTTP', () => {
     expect(fields('RunPaymentsDto')).toEqual(['files', 'made', 'mayMakeFile', 'mayRecord', 'paid', 'payDue', 'payments', 'seesAccounts', 'total', 'withOwner']);
     expect(fields('PaymentFileDto')).toEqual(['at', 'by', 'format', 'gone', 'id', 'no', 'own', 'people', 'total']);
     expect(fields('RunPaymentDto')).toEqual([
-      'account', 'accountNow', 'amount', 'employee', 'fileId', 'how', 'id', 'inFiles', 'isHidden', 'isOwn', 'mayChange', 'mayPutInFile', 'other', 'paidOn', 'problem', 'reason', 'reference', 'state', 'undoneOn', 'upi',
+      'account', 'accountNow', 'amount', 'employee', 'fileId', 'how', 'id', 'inBooks', 'inFiles', 'isHidden', 'isOwn', 'mayChange', 'mayPutInFile', 'other', 'paidOn', 'problem', 'reason', 'reference', 'state', 'undoneOn', 'upi',
     ]);
   });
 });

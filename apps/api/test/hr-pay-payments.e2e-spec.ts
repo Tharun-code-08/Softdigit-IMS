@@ -244,7 +244,10 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     expect(await stored()).toMatchObject({ status: 'APPROVED', bookedOn: parseDay('2027-01-31'), entryNo: 0 });
     expect(port.onRunApproved.mock.calls[0][1]).toMatchObject({ runId, entryNo: 0, month: 'January 2027' });
 
+    expect(await as(own, () => hiddenPay.inBooks(owner, asha))).toEqual({ inBooks: true });
     await as(own, () => runs.returnToDraft(owner, runId, { reason: 'Once more', status: 'APPROVED' }));
+    // The entry and the one that turned it round both stay.
+    expect(await as(own, () => hiddenPay.inBooks(owner, asha))).toEqual({ inBooks: true });
     expect(port.onRunSentBack).toHaveBeenCalledTimes(1);
     expect(await stored()).toMatchObject({ status: 'DRAFT', bookedOn: null, bookedPfAdmin: null, entryNo: 1 });
     await as(own, () => sendForReview(runs, owner, runId));
@@ -265,7 +268,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     // Before the pay is hidden the Owner is told that it stands there.
     expect(await as(own, () => hiddenPay.inBooks(owner, asha))).toEqual({ inBooks: true });
     expect(await outcome(as(own, () => hiddenPay.inBooks(hr, asha)))).toBe('403 OWNER_ONLY');
-    expect(await as(own, async () => hiddenPay.inBooks(owner, await paid(own, 'Dinesh', 10_000)))).toEqual({ inBooks: false });
+    expect(await as(own, async () => hiddenPay.inBooks(owner, await paid(own, 'Dinesh', 10_000, { more: { joiningDate: parseDay('2027-02-01') } })))).toEqual({ inBooks: false });
   });
 
   it('makes one payment for each person, and the run is paid once nobody is left', async () => {

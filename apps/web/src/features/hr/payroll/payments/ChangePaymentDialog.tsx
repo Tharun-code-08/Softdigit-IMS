@@ -68,7 +68,7 @@ export function ChangePaymentDialog({ run, payment, step, files, onClose, onOld 
       {step === 'hold' && <NotPaidTicks payments={[payment]} files={files} said={said} onSay={setSaid} />}
       {!hasSaid && <p className="hr-foot text-hr-muted">{SAY_FIRST}</p>}
       {isUndo && <div ref={dayBox}><TextField label={step === 'CAME_BACK' ? 'Day on which it came back' : 'Day on which it was noticed'} name="date" type="date" min={paidOn} max={today} value={date} onChange={setDate} error={problem.fields.date} /></div>}
-      <MoneyAccountField money={money} run={run} label="Came to" error={problem.fields.booksAccountId} />
+      <MoneyAccountField money={money} run={run} label="Came to" isHidden={!!run.ownerOnly || payment.isHidden} error={problem.fields.booksAccountId} />
       <TextArea label="Reason" helper={ONLY_HR_READS} maxLength={500} value={reason} onChange={setReason} error={problem.fields.reason} />
       {problem.window && <Banner tone="danger" title={problem.window} />}
     </Modal>

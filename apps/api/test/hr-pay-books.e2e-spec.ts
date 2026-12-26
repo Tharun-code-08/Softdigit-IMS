@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { HttpException } from '@nestjs/common';
 import { BillingCycle, Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { HrOffice } from '../src/common/auth/hr-office.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
 import { loadChart, makePayrollAccounts } from '../src/modules/accounting/chart/payroll-accounts';
@@ -14,6 +15,7 @@ import { booked, slipOf } from '../src/modules/payroll/books/books.testing';
 import { type BooksRun, PayrollBooks } from '../src/modules/payroll/books/payroll-books.service';
 import type { BookedSlip } from '../src/modules/payroll/books/salary-amounts';
 import { parseDay } from '../src/modules/payroll/pay-lines';
+import { PayrollService } from '../src/modules/payroll/payroll.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 
@@ -38,7 +40,8 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
     companies.push(companyId);
     const shop = async (name: string) => (await prisma.shop.create({ data: { companyId, shopNumber: `PB-${tag}-${n}-${name}`, shopName: name, address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `pb-${tag.toLowerCase()}-${n}-${name}@e2e.local` } })).id;
     const shops = { A: await shop('A'), B: await shop('B') };
-    const userId = randomUUID();
+    const { id: roleId } = await prisma.role.findFirstOrThrow({ where: { name: RoleName.OWNER } });
+    const { id: userId } = await prisma.user.create({ data: { name: 'Suganya', email: `pb-${tag.toLowerCase()}-u${n}@e2e.local`, passwordHash: 'x', roleId } });
     await prisma.accountingSettings.create({ data: { companyId, status: isActive ? 'ACTIVE' : 'SETTING_UP', chartTemplate: 'INDIA_STANDARD', booksStartDate: isActive ? parseDay(startsOn) : null } });
     await prisma.$transaction((tx) => new ChartOfAccountsService(prisma, new AuditService(prisma)).seedFromTemplate(tx, companyId, INDIA_STANDARD_CHART, userId));
     if (withAccounts) await prisma.$transaction((tx) => makePayrollAccounts(tx, companyId, userId));
@@ -329,6 +332,47 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
     await own.pay(runId, await own.paymentsOf(runId));
     expect(JSON.stringify(await own.vouchers())).not.toMatch(/Person|Owner|\bE\d/);
     expect(await prisma.glEntry.count({ where: { companyId: own.companyId, OR: [{ remarks: { not: null } }, { partyId: { not: null } }] } })).toBe(0);
+  });
+
+  it('whoever approves hidden pay in a run without an entry has to know that its payments get one', async () => {
+    const own = await company({ startsOn: '2027-02-04' });
+    const runId = await own.newRun([FIVE[0]], { ownerOnly: true, pfAdmin: 0 });
+    expect(await books.ofRun(prisma, await own.readRun(runId), true)).toMatchObject({ state: 'BEFORE_START', mustKnow: expect.stringMatching(/^This run makes no entry/) });
+    expect(await refusal(own.approve(runId, false))).toBe('BOOKS_SHOW_PAY');
+    await own.approve(runId);
+    expect(await own.vouchers()).toEqual([]);
+    // Nobody's pay is hidden in this one.
+    const other = await own.newRun(FIVE, { periodMonth: 12, periodYear: 2026 });
+    expect(await books.ofRun(prisma, await own.readRun(other), true)).toMatchObject({ state: 'BEFORE_START', mustKnow: null });
+    expect(await refusal(own.approve(other, false))).toBe('done');
+  });
+
+  it('a run that was approved before the books can be approved again only until somebody is paid', async () => {
+    const own = await company();
+    const runId = await own.newRun(FIVE);
+    await prisma.payrollRun.update({ where: { id: runId }, data: { status: 'APPROVED' } });
+    const [first, second] = await own.paymentsOf(runId);
+    const why = () => own.pay(runId, [second]).then(() => 'done', (error: HttpException) => (error.getResponse() as { message: string }).message);
+    expect(await books.ofRun(prisma, await own.readRun(runId), true)).toMatchObject({ state: 'NO_ENTRY', mayApproveAgain: true });
+    expect(await why()).toMatch(/the Owner can send the run back and approve it again\.$/);
+    await prisma.hrPayment.update({ where: { id: first.id }, data: { state: 'PAID', how: 'CASH', paidOn: parseDay('2027-01-09') } });
+    expect(await books.ofRun(prisma, await own.readRun(runId), true)).toMatchObject({ state: 'NO_ENTRY', mayApproveAgain: false });
+    expect(await why()).toMatch(/ask your accountant to enter them first\.$/);
+  });
+
+  it('a run of the payroll of before writes nothing', async () => {
+    const own = await company();
+    const office = new HrOffice({ isEnabled: async () => false } as never);
+    const payroll = new PayrollService(prisma, new AuditService(prisma), office, books);
+    const { id: employeeId } = await prisma.employee.create({ data: { companyId: own.companyId, employeeCode: `E${++seq}`, name: 'Old', shopId: own.shops.A } });
+    const { id: componentId } = await prisma.salaryComponent.create({ data: { companyId: own.companyId, code: 'BASIC', name: 'Basic pay' } });
+    const { id: runId } = await prisma.payrollRun.create({ data: { companyId: own.companyId, periodYear: 2027, periodMonth: 1, method: 'SIMPLE', status: 'REVIEW', grossTotal: 9_000, netTotal: 9_000, reviewedAt: new Date() } });
+    await prisma.payslip.create({ data: { runId, companyId: own.companyId, employeeId, forYear: 2027, forMonth: 1, gross: 9_000, net: 9_000, lines: { create: [{ componentId, name: 'Basic pay', type: 'EARNING', amount: 9_000 }] } } });
+    await own.as(() => payroll.approve(own.owner, runId, { expectedNetTotal: '9000.00' }));
+    expect(await own.readRun(runId)).toMatchObject({ status: 'APPROVED', bookedOn: null, adminShopId: null });
+    await own.as(() => payroll.returnToDraft(own.owner, runId, { reason: 'Once more' }));
+    expect(await own.readRun(runId)).toMatchObject({ status: 'DRAFT', entryNo: 0 });
+    expect(await own.vouchers()).toEqual([]);
   });
 
   it('an advance that was entered by mistake, and then not, stands in the books each time as it is', async () => {

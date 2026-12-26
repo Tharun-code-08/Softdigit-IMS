@@ -15,7 +15,7 @@ vi.mock('@/api/client', () => ({ api }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }, Toaster: () => null }));
 
 const ok = (data: unknown) => ({ data: { success: true, data, meta: {} } });
-const books = (state: RunBooks['state'], more: Partial<RunBooks> = {}): RunBooks => ({ state, day: '2027-01-31', mustKnow: null, ...more });
+const books = (state: RunBooks['state'], more: Partial<RunBooks> = {}): RunBooks => ({ state, day: '2027-01-31', mustKnow: null, mayApproveAgain: false, ...more });
 let run: FullRun;
 let money: MoneyAccounts;
 let payments: RunPayments;
@@ -182,10 +182,11 @@ describe('the account that the money left', () => {
   });
 
   it.each([
-    ['2027-01-10', /the Owner can send the run back and approve it again\.$/], ['2027-02-03', /ask your accountant to enter them first\.$/],
-  ])('of a run without an entry needs a word that the salaries stand there, and says the way out: books from %s', async (startsOn, wayOut) => {
+    ['2027-01-10', true, /the Owner can send the run back and approve it again\.$/], ['2027-01-10', false, /it was approved before .* ask your accountant to enter them first\.$/],
+    ['2027-02-03', false, /its month ended before .* ask your accountant to enter them first\.$/],
+  ])('of a run without an entry needs a word that the salaries stand there, and says the way out: books from %s, approved again %s', async (startsOn, mayApproveAgain, wayOut) => {
     money.startsOn = startsOn;
-    run = runIn('APPROVED', books('NO_ENTRY'));
+    run = runIn('APPROVED', books('NO_ENTRY', { mayApproveAgain }));
     const dialog = await record('Cash');
     const box = await dialog.findByRole('checkbox', { name: 'The unpaid salaries stand in the books already, under Net Salary Payable.' });
     expect(dialog.getByText(wayOut)).toBeInTheDocument();
@@ -193,6 +194,14 @@ describe('the account that the money left', () => {
     fireEvent.click(box);
     save(dialog);
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-1/payments', expect.objectContaining({ booksAccountId: 'cash', unpaidInBooks: true })));
+  });
+
+  it.each([true, false])('says that others see the amount of somebody whose pay is hidden: %s', async (isHidden) => {
+    run = runIn('APPROVED', books('BOOKED'));
+    payments.payments = [{ ...asha, isHidden }];
+    const dialog = await record('Cash');
+    expect(await dialog.findByLabelText('Paid from')).toBeInTheDocument();
+    expect(dialog.queryAllByText('Everybody who can open the books sees this amount, but no name.')).toHaveLength(isHidden ? 1 : 0);
   });
 
   it('is missing when the books have none of its kind', async () => {

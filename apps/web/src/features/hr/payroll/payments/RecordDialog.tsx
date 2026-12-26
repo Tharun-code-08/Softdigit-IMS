@@ -74,7 +74,7 @@ export function RecordDialog({ run, payments, files, onClose, onOld }: RecordPro
       {way === 'CASH' && <Banner tone="info" title="A shop that opens on all 365 days with the state's permission has to pay wages into a bank account." />}
       <div ref={dayBox}><TextField label="Day of the payment" name="date" type="date" max={today} value={date} onChange={setDate} error={problem.fields.date} /></div>
       {way && way !== 'CASH' && <TextField label="Reference" autoComplete="off" maxLength={100} helper={REFERENCES[way]} value={reference} onChange={setReference} error={problem.fields.reference} />}
-      <MoneyAccountField money={money} run={run} label="Paid from" error={problem.fields.booksAccountId} />
+      <MoneyAccountField money={money} run={run} label="Paid from" isHidden={!!run.ownerOnly || payments.some((payment) => payment.isHidden)} error={problem.fields.booksAccountId} />
       {problem.window && <Banner tone="danger" title={problem.window} />}
     </Modal>
   );

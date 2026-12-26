@@ -41,9 +41,9 @@ export function useMoneyAccount({ run, how, date, isNeeded = true }: Asked) {
 
 const kindOf = (how: PaymentHow): MoneyAccounts['accounts'][number]['kind'] => (how === 'CASH' ? 'CASH' : 'BANK');
 
-type FieldProps = { money: ReturnType<typeof useMoneyAccount>; run: FullRun; label: 'Paid from' | 'Came to'; error?: string };
+type FieldProps = { money: ReturnType<typeof useMoneyAccount>; run: FullRun; label: 'Paid from' | 'Came to'; /** Some of the pay is hidden from others. */ isHidden: boolean; error?: string };
 
-export function MoneyAccountField({ money: { query, isAsked, accounts, accountId, pick, how, needsTick, isUnpaidThere, setUnpaidThere, startsOn }, run, label, error }: FieldProps) {
+export function MoneyAccountField({ money: { query, isAsked, accounts, accountId, pick, how, needsTick, isUnpaidThere, setUnpaidThere, startsOn }, run, label, isHidden, error }: FieldProps) {
   if (query.isError) return <LoadProblem what="accounts in the books" error={query.error} onRetry={() => void query.refetch()} />;
   if (!isAsked) return null;
   const kind = how === 'CASH' ? 'cash' : 'bank';
@@ -52,13 +52,12 @@ export function MoneyAccountField({ money: { query, isAsked, accounts, accountId
       {accounts.length === 0
         ? <Banner tone="warning" title={`There is no ${kind} account in the books yet. Ask for one in Accounting.`} />
         : <SelectField label={label} helper={`The ${kind} account in the books.`} placeholder="Choose an account" value={accountId} onChange={pick} options={accounts.map(({ id, name }) => ({ value: id, label: name }))} error={error} />}
+      {isHidden && <Banner tone="warning" title="Everybody who can open the books sees this amount, but no name." />}
       {needsTick && label === 'Paid from' && (
         <>
           <Checkbox showLabel label="The unpaid salaries stand in the books already, under Net Salary Payable." checked={isUnpaidThere} onChange={setUnpaidThere} />
           <p className="hr-foot text-hr-muted">
-            {run.books && startsOn && run.books.day < startsOn
-              ? 'The books do not have this run, because its month ended before they started. If the salaries do not stand there, ask your accountant to enter them first.'
-              : 'The books do not have this run, because it was approved before they were in use. If the salaries do not stand there, the Owner can send the run back and approve it again.'}
+            The books do not have this run, because {run.books && startsOn && run.books.day < startsOn ? 'its month ended before they started' : 'it was approved before they were in use'}. If the salaries do not stand there, {run.books?.mayApproveAgain ? 'the Owner can send the run back and approve it again.' : 'ask your accountant to enter them first.'}
           </p>
         </>
       )}
