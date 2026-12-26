@@ -517,7 +517,7 @@ export class PayrollService {
     const companyId = requireCompanyId(user);
     const found = await this.prisma.payrollRun.findUnique({
       where: { id },
-      omit: { type: true, ownerOnly: true, rules: true, wageMethod: true, pfAdmin: true, entryNo: true, bookedOn: true, adminShopId: true },
+      omit: { type: true, ownerOnly: true, rules: true, wageMethod: true, pfAdmin: true, entryNo: true, bookedOn: true, bookedPfAdmin: true, adminShopId: true },
       include: {
         payslips: {
           orderBy: { id: 'asc' },

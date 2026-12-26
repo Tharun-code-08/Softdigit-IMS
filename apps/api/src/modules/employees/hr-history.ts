@@ -28,7 +28,7 @@ export type HrAction =
 /** What was entered for the new payroll, a pay part that was added there, and the start and its end. Only whoever sees pay reads these. */
 export type PaySetupAction =
   | 'PAY_SETUP_CHANGED' | 'PAY_PLACE_ADDED' | 'PAY_PLACE_REMOVED' | 'PAY_PLACE_CONFIRMED' | 'PAY_SHOP_PLACE_SET' | 'PAY_PART_ADDED'
-  | 'PAYROLL_STARTED' | 'PAYROLL_START_TAKEN_BACK';
+  | 'PAYROLL_STARTED' | 'PAYROLL_START_TAKEN_BACK' | 'PAY_ACCOUNT_SET';
 
 /** What was typed for a person and a month of the new payroll. The changes begin with that month. */
 export type PayInputAction = 'PAY_INPUT_ADDED' | 'PAY_INPUT_TAKEN_OUT';

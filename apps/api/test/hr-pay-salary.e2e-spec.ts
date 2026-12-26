@@ -14,6 +14,8 @@ import type { CreateStructureLineDto } from '../src/modules/payroll/dto/create-s
 import type { UpdateSalaryComponentDto } from '../src/modules/payroll/dto/update-salary-component.dto';
 import { formatDay, NOT_CORRECTED, parseDay } from '../src/modules/payroll/pay-lines';
 import { monthsLater } from '../src/modules/payroll/pay-months';
+import { payrollPortStub } from '../src/common/ledger-port/payroll-port.testing';
+import { PayrollBooks } from '../src/modules/payroll/books/payroll-books.service';
 import { PayrollService } from '../src/modules/payroll/payroll.service';
 import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service';
 import { CoversService } from '../src/modules/payroll/statutory/covers.service';
@@ -94,7 +96,7 @@ import { decideCovers, payReady } from './helpers/pay-ready';
     flags = new FeatureFlagsService({ get: () => undefined } as never, prisma, { get: async () => null, set: async () => 'OK', del: async () => 1 } as never);
     const office = new HrOffice(flags);
     payroll = new PayrollService(prisma, audit, office);
-    setup = new PaySetupService(prisma, audit, payroll);
+    setup = new PaySetupService(prisma, audit, payroll, new PayrollBooks(payrollPortStub()));
     pay = new EmployeePayService(prisma, audit, office, payroll);
     covers = new CoversService(prisma, audit, office);
     history = new HrHistoryService(prisma, office);

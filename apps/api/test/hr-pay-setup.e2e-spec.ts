@@ -16,6 +16,8 @@ import { formatDay, NOT_CORRECTED, parseDay } from '../src/modules/payroll/pay-l
 import type { CreateSalaryComponentDto } from '../src/modules/payroll/dto/create-salary-component.dto';
 import type { UpdateSalaryComponentDto } from '../src/modules/payroll/dto/update-salary-component.dto';
 import { FIRST_PAY_MONTH, monthStart } from '../src/modules/payroll/pay-months';
+import { payrollPortStub } from '../src/common/ledger-port/payroll-port.testing';
+import { PayrollBooks } from '../src/modules/payroll/books/payroll-books.service';
 import { PayrollService } from '../src/modules/payroll/payroll.service';
 import { LocalBodiesService } from '../src/modules/payroll/setup/local-bodies.service';
 import { PART_KINDS } from '../src/modules/payroll/setup/pay-parts';
@@ -150,7 +152,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
     flags = new FeatureFlagsService({ get: () => undefined } as never, prisma, { get: async () => null, set: async () => 'OK', del: async () => 1 } as never);
     const office = new HrOffice(flags);
     payroll = new PayrollService(prisma, audit, office);
-    setup = new PaySetupService(prisma, audit, payroll);
+    setup = new PaySetupService(prisma, audit, payroll, new PayrollBooks(payrollPortStub()));
     places = new LocalBodiesService(prisma, audit);
     settings = new HrSettingsService(prisma, audit, office);
     history = new HrHistoryService(prisma, office);
@@ -357,9 +359,15 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       // Its payslips are not what building them the old way would give.
       expect(full).toMatchObject({ method: 'FULL', status: 'DRAFT', actions: ['generate'], notCalculated: [], payGaps: [], outOfDate: true, payslips: [{ lines: [{ name: 'Bonus' }] }] });
       for (const run of [simple, full]) {
-        for (const column of ['type', 'ownerOnly', 'rules', 'wageMethod', 'pfAdmin', 'entryNo']) expect(run).not.toHaveProperty(column);
-        for (const column of ['forYear', 'forMonth', 'calcHash']) expect(run.payslips[0]).not.toHaveProperty(column);
+        for (const column of ['type', 'ownerOnly', 'rules', 'wageMethod', 'pfAdmin', 'entryNo', 'bookedOn', 'bookedPfAdmin', 'adminShopId']) expect(run).not.toHaveProperty(column);
+        for (const column of ['forYear', 'forMonth', 'calcHash', 'shopDays']) expect(run.payslips[0]).not.toHaveProperty(column);
       }
+      // Every key, so that a column that is added to the tables cannot come along unseen.
+      expect(Object.keys(simple).sort()).toEqual([
+        'actions', 'approvedAt', 'approvedById', 'companyId', 'createdAt', 'createdById', 'deductionsTotal', 'employeeCount', 'grossTotal', 'id', 'netTotal', 'notCalculated', 'notes', 'outOfDate', 'ownerOnlyCount',
+        'paidAt', 'paidById', 'payGaps', 'paymentDate', 'paymentReference', 'payslips', 'periodMonth', 'periodYear', 'returnReason', 'returnedAt', 'returnedById', 'reviewedAt', 'reviewedById', 'status', 'updatedAt',
+      ]);
+      expect(Object.keys(simple.payslips[0]).sort()).toEqual(['companyId', 'deductions', 'employee', 'employeeId', 'gross', 'id', 'lines', 'net', 'runId']);
       for (const column of ['method', 'calcHash']) expect(simple).not.toHaveProperty(column);
       for (const column of ['kind', 'source', 'inputId', 'detail']) expect(simple.payslips[0].lines[0]).not.toHaveProperty(column);
     });

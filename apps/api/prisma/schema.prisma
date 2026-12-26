@@ -13947,6 +13947,9 @@ model PayrollRun {
   entryNo    Int             @default(0) @map("entry_no")
   /// The day of its entry in the books that stands now. Only of a FULL run that is approved or paid, by a check in the migration.
   bookedOn   DateTime?       @map("booked_on") @db.Date
+  /// The admin charge in that entry. pfAdmin can rise later, and the entry does not follow. There exactly with bookedOn, by a check in the
+  /// migration.
+  bookedPfAdmin Decimal?     @map("booked_pf_admin") @db.Decimal(14, 2)
   /// The default shop at the approval, where the admin charge counts.
   adminShopId String?        @map("admin_shop_id") @db.Uuid
   status     PayrollRunStatus @default(DRAFT)

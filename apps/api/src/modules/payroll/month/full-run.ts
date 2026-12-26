@@ -115,7 +115,7 @@ function inOrder(a: StoredLine, b: StoredLine): number {
 export async function fullRun(db: Tx, user: RequestUser, runId: string, isOn: boolean) {
   const { payslips, ...run } = await db.payrollRun.findUniqueOrThrow({
     where: { id: runId },
-    omit: { type: true, ownerOnly: true, rules: true, wageMethod: true, pfAdmin: true, entryNo: true, bookedOn: true, adminShopId: true },
+    omit: { type: true, ownerOnly: true, rules: true, wageMethod: true, pfAdmin: true, entryNo: true, bookedOn: true, bookedPfAdmin: true, adminShopId: true },
     include: {
       payslips: {
         orderBy: { id: 'asc' },

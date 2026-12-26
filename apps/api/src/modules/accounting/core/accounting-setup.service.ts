@@ -14,6 +14,7 @@ import {
 import { AuditService } from '../../audit/audit.service';
 import { CHART_TEMPLATES, ChartOfAccountsService } from '../chart/chart-of-accounts.service';
 import { CostCenterService } from '../chart/cost-center.service';
+import { makePayrollAccounts } from '../chart/payroll-accounts';
 import { FiscalYearService } from '../periods/fiscal-year.service';
 import { TermsService } from '../terms/terms.service';
 import { TaxMastersService } from '../../compliance/gst/tax-masters.service';
@@ -132,6 +133,9 @@ export class AccountingSetupService {
           },
         });
         const accounts = await this.chart.seedFromTemplate(tx, companyId, template, user.id);
+        // Only a company that has started the new payroll gets its accounts.
+        const payroll = await tx.hrPayroll.findUnique({ where: { companyId }, select: { firstMonth: true } });
+        if (payroll?.firstMonth) await makePayrollAccounts(tx, companyId, user.id);
         const current = fiscalYearOf(calendarDateIn(now, timeZone), fiscalYearStartMonth);
         const fiscalYear = await this.fiscalYears.createInTx(tx, companyId, current.startYear, fiscalYearStartMonth, user.id);
         const costCenters = await this.costCenters.seedForShops(tx, companyId, user.id);
