@@ -5,6 +5,7 @@ import { loadExtra } from '../attendance/extra.loader';
 import type { LockedDay } from '../attendance/locked-days';
 import { payDayOf, shiftMinutes, type PayDay } from '../attendance/pay-day';
 import { monthOf, type PersonDays } from '../attendance/person-days';
+import { workDays } from '../attendance/punch-days';
 import { balanceOn, entriesOf } from '../hr-leave/balance';
 import { hasBalance } from '../hr-leave/leave-rules';
 import { leaveStartOf, loadLeavePeople, readTypes } from '../hr-leave/leave.loader';
@@ -21,7 +22,8 @@ const PEOPLE_AT_ONCE = 200;
 export type MonthOfPerson = { view: ExtraView; theirs: PersonDays; closed: ReadonlySet<string>; blocking: BlockingLine[] };
 
 /** What the days of one month say about these people, and what still has to be settled. In a fixed number of queries for each part of them. */
-export async function loadMonth(db: Tx, companyId: string, employeeIds: string[], month: Date, clock: Clock): Promise<Map<string, MonthOfPerson>> {
+/** `hasPermission`: while it is off, nobody can answer a request for it, so none blocks a month. */
+export async function loadMonth(db: Tx, companyId: string, employeeIds: string[], month: Date, clock: Clock, { hasPermission }: { hasPermission: boolean }): Promise<Map<string, MonthOfPerson>> {
   const [first, last] = monthOf(month);
   const period = { from: formatDay(first), to: formatDay(last) };
   // An older month that waits to be closed can still change.
@@ -34,7 +36,7 @@ export async function loadMonth(db: Tx, companyId: string, employeeIds: string[]
       loadExtra(db, { companyId, employeeIds: ids, from: first, to: last, clock: open }),
       db.hrCorrectionRequest.findMany({ where: { ...theirs, status: 'WAITING', date: { gte: first, lte: last } }, select: { id: true, employeeId: true, date: true, askedAt: true } }),
       db.hrRequest.findMany({
-        where: { ...theirs, status: 'WAITING', OR: [{ leave: { firstDay: { lte: last }, lastDay: { gte: first } } }, { permission: { date: { gte: first, lte: last } } }] },
+        where: { ...theirs, status: 'WAITING', OR: [{ leave: { firstDay: { lte: last }, lastDay: { gte: first } } }, ...(hasPermission ? [{ permission: { date: { gte: first, lte: last } } }] : [])] },
         select: { id: true, employeeId: true, leave: { select: { firstDay: true } }, permission: { select: { date: true } } },
       }),
       db.staffPhone.findMany({ where: { ...theirs, state: 'WAITING', forgottenAt: null }, select: { employeeId: true } }),
@@ -72,15 +74,17 @@ export async function loadKinds(db: Pick<Tx, 'hrHoliday' | 'hrLeaveType'>, compa
 export function copyOf({ view, theirs: { person }, closed }: MonthOfPerson, month: Date, timeZone: string, { holidays, leaveKinds }: Kinds): CopiedDay[] {
   const [first, last] = monthOf(month).map(formatDay);
   const days = [...view.days.values()].map(({ day }) => day).filter(({ date }) => date >= first && date <= last);
-  const usual = days.find(({ shift }) => shift)?.shift ?? null;
-  const usualMinutes = usual && shiftMinutes(usual);
+  // Of the usual shift of that day, also on a weekly day off and on a holiday.
+  const { person: roster } = person;
+  const everyDay = workDays({ ...person, person: { ...roster, days: [], usual: roster.usual.map((line) => ({ ...line, weeklyOffs: [] })) }, holidays: [] }, ...monthOf(month));
+  const usualOf = new Map(everyDay.map(({ date, shift }) => [date, shift && shiftMinutes(shift)]));
   return days.filter(({ date, kind }) => kind !== 'NOT_WORKING' && !closed.has(date)).map(({ date }) => {
     const shopId = shopOn(person.person, parseDay(date));
     const holidayKindOf = (day: string) => {
       const ofDay = holidays.filter((one) => formatDay(one.date) === day && (one.allShops || one.shops.some((shop) => shop.shopId === shopId)));
       return ofDay.find(({ kind }) => kind === 'NATIONAL')?.kind ?? ofDay[0]?.kind ?? null;
     };
-    return { date, shopId, day: lockedDayOf(view, date), pay: payDayOf(date, { view, timeZone, shopId, holidayKindOf, leaveKindOf: (id) => leaveKinds.get(id) ?? null, usualMinutes }) };
+    return { date, shopId, day: lockedDayOf(view, date), pay: payDayOf(date, { view, timeZone, shopId, holidayKindOf, leaveKindOf: (id) => leaveKinds.get(id) ?? null, usualMinutes: usualOf.get(date) ?? null }) };
   });
 }
 

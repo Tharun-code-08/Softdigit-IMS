@@ -94,7 +94,7 @@ export function detailsOf(line: Approval): string[] {
       `Asks for: ${askedText(date, request)}`,
       `${now ? 'Recorded when they asked' : 'Recorded'}: ${recordedText(date, request.recorded)}`,
       ...(now ? [now] : []),
-      ...(day ? [`Shift: ${shiftText(day)}`] : ['This day is too old to change, so the request can only be rejected.']),
+      ...(alone === 'MONTH_CLOSED' ? ['The month of this day is closed. Open it again to approve this, or change the paid day where it is paid. Or reject it.'] : day ? [`Shift: ${shiftText(day)}`] : ['This day is too old to change, so the request can only be rejected.']),
       `“${request.reason}”`,
     ];
   }

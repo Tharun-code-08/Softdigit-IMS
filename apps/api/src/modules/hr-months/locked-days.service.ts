@@ -8,8 +8,8 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone, companyToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OWN } from '../attendance/attendance-changes.service';
-import { basisOn, momentAfter, seenOf } from '../attendance/day-changes';
-import { COPY_KEPT, isAnotherDay, loadCopies, type Copy } from '../attendance/locked-days';
+import { basisOn, momentAfter } from '../attendance/day-changes';
+import { COPY_KEPT, isAnotherDay, loadCopies, seenNow, type Copy } from '../attendance/locked-days';
 import { changedPayDay, type PayDay } from '../attendance/pay-day';
 import { listPeople, personOf } from '../attendance/people';
 import { loadPeople } from '../attendance/attendance.loader';
@@ -21,7 +21,7 @@ import { closedMonth, shareMonths } from '../hr-setup/month-lock';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import type { ChangePaidDayDto, ClosedPeopleQueryDto, ClosedPersonDto, KeepLockedDayDto, PaidDayDto, TakeBackPaidDayDto } from './hr-months.dto';
 import type { LeaveLeft, MonthSums } from './locked-day';
-import { noChange, noSuchDay, notPaid, onlyWorkingDays, tooLongAgo } from './month-refusals';
+import { leaveStays, noChange, nothingToKeep, noSuchDay, notPaid, onlyWorkingDays, tooLongAgo } from './month-refusals';
 
 type Tx = Prisma.TransactionClient;
 /** So many months back a paid day can still change. */
@@ -68,16 +68,16 @@ export class LockedDaysService {
     await this.onDay(user, 'LOCKED_DAY_KEPT', { employeeId, date, reason }, async (tx, companyId, copy) => {
       const day = parseDay(date);
       const theirs = (await loadDays(tx, { companyId, employeeIds: [employeeId], from: day, to: day, now: new Date(), timeZone: await companyTimeZone(tx, companyId) })).get(employeeId);
-      if (!theirs || !isAnotherDay(theirs.days[0], copy)) throw noChange();
-      const basis = { ...basisOn(theirs.facts, date), [COPY_KEPT]: seenOf(theirs, theirs.days[0]) } as Prisma.InputJsonObject;
+      if (!theirs || !isAnotherDay(theirs.days[0], copy)) throw nothingToKeep();
+      const basis = { ...basisOn(theirs.facts, date), [COPY_KEPT]: seenNow(theirs, theirs.days[0]) } as Prisma.InputJsonObject;
       await tx.hrDayKept.create({ data: { companyId, employeeId, date: day, reason, basis, keptAt: momentAfter(theirs.facts, new Date()), keptById: user.id } });
       return [];
     });
     return { ok: true };
   }
 
-  /** Other halves for a day of a month that is paid. Nothing is paid by it: the difference comes with a later pay. */
-  async changePaid(user: RequestUser, { employeeId, date, first, second, reason = '', preview = false }: ChangePaidDayDto): Promise<{ before: PayDay; after: PayDay }> {
+  /** Other halves for a day of a month that is paid. Nothing is paid by it: until payroll reads it, HR types the difference on the next payslip. */
+  async changePaid(user: RequestUser, { employeeId, date, reason = '', preview = false, ...asked }: ChangePaidDayDto): Promise<{ before: PayDay; after: PayDay }> {
     let answer: { before: PayDay; after: PayDay } | null = null;
     const work = async (tx: Tx, companyId: string, copy: Copy): Promise<HrChange[]> => {
       const closed = await closedMonth(tx, companyId, [employeeId], [{ from: parseDay(date), to: parseDay(date) }]);
@@ -87,12 +87,15 @@ export class LockedDaysService {
       const before = copy.change?.pay ?? copy.pay;
       if (before.kind !== 'SHIFT') throw onlyWorkingDays();
       const now = { first: copy.change?.first ?? copy.day.first, second: copy.change?.second ?? copy.day.second };
-      if (now.first === first && now.second === second) throw noChange();
-      const after = changedPayDay(copy.pay, [first, second], null);
+      // A half that is left out stays as it is.
+      const next = { first: asked.first ?? now.first, second: asked.second ?? now.second };
+      if (now.first === next.first && now.second === next.second) throw noChange();
+      for (const half of ['first', 'second'] as const) if (next[half] !== now[half] && now[half] === 'LEAVE') throw leaveStays(half);
+      const after = changedPayDay(before, [now.first, now.second], [next.first, next.second]);
       answer = { before, after };
       if (preview) return [];
-      await tx.hrPaidDayChange.create({ data: { id: randomUUID(), companyId, employeeId, date: parseDay(date), first, second, pay: after as unknown as Prisma.InputJsonObject, reason, enteredAt: new Date(), enteredById: user.id } });
-      return [{ field: HALF.first, from: now.first, to: first }, { field: HALF.second, from: now.second, to: second }].filter(({ from, to }) => from !== to);
+      await tx.hrPaidDayChange.create({ data: { id: randomUUID(), companyId, employeeId, date: parseDay(date), first: next.first!, second: next.second!, pay: after as unknown as Prisma.InputJsonObject, reason, enteredAt: new Date(), enteredById: user.id } });
+      return [{ field: HALF.first, from: now.first, to: next.first }, { field: HALF.second, from: now.second, to: next.second }].filter(({ from, to }) => from !== to);
     };
     await this.onDay(user, 'PAID_DAY_CHANGED', { employeeId, date, reason }, work, preview);
     return answer!;

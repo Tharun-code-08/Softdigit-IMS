@@ -1,7 +1,9 @@
 import type { Prisma } from '@prisma/client';
 import { formatDay } from '../payroll/pay-lines';
 import type { Day, HalfResult } from './day-result';
+import { seenOf } from './day-changes';
 import type { PayDay } from './pay-day';
+import type { PersonDays } from './person-days';
 
 /** Days whose month is closed: they show as they were then. */
 type Tx = Prisma.TransactionClient;
@@ -37,10 +39,10 @@ export async function loadCopies(db: Pick<Tx, 'hrLockedDay' | 'hrPaidDayChange'>
 }
 
 const COMPARED = ['first', 'second', 'workedMinutes', 'lateMinutes', 'earlyMinutes', 'extraMinutes', 'permissionMinutes', 'unpaidMinutes'] as const;
-/** Whether the day of now is another one than the copy, with what HR has changed about it since. */
+/** Whether something came or changed since: the day of now is not the copy, nor what HR made of it after the month was paid. */
 export function isAnotherDay(now: Day, { day, change }: Copy): boolean {
-  const then = change ? { ...day, first: change.first, second: change.second } : day;
-  return COMPARED.some((field) => (now[field] ?? 0) !== (then[field] ?? 0));
+  const differs = (then: Pick<Day, (typeof COMPARED)[number]>) => COMPARED.some((field) => (now[field] ?? 0) !== (then[field] ?? 0));
+  return differs(day) && (!change || now.first !== change.first || now.second !== change.second);
 }
 
 /** The copy in place of the day of now. Its check-ins are all that came, also since then. */
@@ -49,6 +51,21 @@ export function asLocked(now: Day, copy: Copy): Day {
   // The two for HR alone stand only where the day of now has them.
   const ofHr = 'endOpen' in now ? { endOpen: false, cameOnLeave: false, kept: copy.day.kept ?? null } : {};
   return { ...then, ...ofHr, ...(copy.change && { first: copy.change.first, second: copy.change.second }), punches: now.punches, waitingForHr: false, locked: { month: copy.month, changed: isAnotherDay(now, copy) } };
+}
+
+/**
+ * Closed days before `before` that can be another one now: something came from a phone since, or the person does not work here on
+ * them any more. Everything else about such a day is refused, so only these are worked out again. Up to a year back.
+ */
+export function olderDaysToLookAt(db: Pick<Tx, '$queryRaw'>, companyId: string, before: Date): Promise<{ employeeId: string; from: Date; to: Date }[]> {
+  return db.$queryRaw`
+    SELECT k.employee_id AS "employeeId", min(k.date) AS "from", max(k.date) AS "to"
+    FROM hr_locked_days k JOIN hr_month_locks l ON l.id = k.lock_id JOIN employees e ON e.id = k.employee_id
+    WHERE k.company_id = ${companyId}::uuid AND k.standing AND k.date < ${before}::date AND k.date >= ${before}::date - interval '12 months'
+      AND (e.joining_date > k.date OR e.exit_date < k.date OR EXISTS (
+        SELECT 1 FROM hr_punches p WHERE p.employee_id = k.employee_id AND p.received_at > l.locked_at AND p.time >= k.date - interval '1 day' AND p.time < k.date + interval '3 days'
+      ))
+    GROUP BY k.employee_id`;
 }
 
 /** Only a company that closes its months has such a setting, so the others cost no query. */
@@ -68,5 +85,7 @@ export async function withCopies<T extends { days: Day[] }>(db: Pick<Tx, 'hrLock
 
 /** Beside what made the day of now, when HR kept its copy: the day looked like this then. */
 export const COPY_KEPT = 'lockedSeen';
-/** Whether HR has kept the copy of a closed day, for the day as it is now. `seen`: of seenOf. */
+/** The day as it is now, without what HR said when they kept it: that must not make it another one. */
+export const seenNow = (theirs: Pick<PersonDays, 'facts'>, day: Day): string => seenOf(theirs, { ...day, kept: null });
+/** Whether HR has kept the copy of a closed day, for the day as it is now. `seen`: of seenNow. */
 export const isCopyKept = (kept: readonly { basis: object }[], seen: string): boolean => kept.some(({ basis }) => (basis as Record<string, unknown>)[COPY_KEPT] === seen);

@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ClosedPerson, ClosingMonth, OpenLine, PayDay } from '@/hooks/use-hr-months';
 import { useAuthStore } from '@/store/authStore';
+import { choose } from '@/test/choose';
 import { HrApp } from '../HrApp';
 import { closedText, daysOfText, openLink, openText, paidChangeText } from './month-text';
 
@@ -64,7 +65,8 @@ describe('a month in words', () => {
   it('says who closed it, and what stands in it', () => {
     expect(closedText(month({ ...CLOSED, closedAlone: 1 }))).toBe('Closed by Meena, 2 Jan 2027, 10:26. 14 people. 1 person closed alone.');
     expect(daysOfText(closed())).toBe('20 present, 4.5 on leave, 1.5 on unpaid leave, 4 off, 1 on holidays');
-    expect(paidChangeText({ before: pay(0), after: pay(1) })).toBe('Until now fully paid, then 0.5 days unpaid. The difference comes with a later pay.');
+    expect(paidChangeText({ before: pay(0), after: pay(1) })).toBe('Until now fully paid, then 0.5 days unpaid. The difference is not paid by itself: type it on the next payslip.');
+    expect(paidChangeText({ before: { ...pay(2), absentHalves: 2 }, after: pay(2) })).toMatch(/^Until now 1 day unpaid, all of it absent, then 1 day unpaid\./);
   });
 
   it('leads to the place where something is settled', () => {
@@ -133,6 +135,23 @@ describe('Month close', () => {
     fill(box.getByLabelText('Reason'), ' One day was wrong ');
     press(box, 'Open again');
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-months/2026-12/reopen', { version: 4, reason: 'One day was wrong' }));
+  });
+
+  it('a paid day changes only in the half that is chosen, after a look at what that changes', async () => {
+    answers['/hr-months'] = () => [JANUARY, month({ ...CLOSED, status: 'PAID', whyNotReopen: { code: 'MONTH_PAID', text: 'December 2026 is paid.' } })];
+    answers['/employees'] = () => [{ id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', isActive: true }];
+    api.post.mockResolvedValue(ok({ before: pay(1), after: pay(0) }));
+    open('/hr/month-close?month=2026-12');
+    fireEvent.click(await screen.findByRole('button', { name: 'Change a paid day' }));
+    const box = await window_('Change a paid day');
+    fireEvent.click(box.getByRole('combobox', { name: 'People' }));
+    fireEvent.click(await screen.findByRole('option', { name: /Asha Rao/ }));
+    press(box, 'See what it changes');
+    expect(await box.findByText('Choose what changes.')).toBeTruthy();
+    choose(box.getByRole('combobox', { name: /Second half/ }), 'Present');
+    press(box, 'See what it changes');
+    expect(await box.findByText(/Until now 0.5 days unpaid, then fully paid/)).toBeTruthy();
+    expect(api.post.mock.calls[0]).toEqual(['/hr-months/paid-days', { employeeId: 'e1', date: '2026-12-01', second: 'PRESENT', preview: true }]);
   });
 
   it('a month that is paid stays closed, and a change of a day in it can be taken back', async () => {

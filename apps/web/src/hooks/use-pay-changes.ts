@@ -4,8 +4,8 @@ import { apiData } from '@/lib/api-data';
 import { getApiErrorCode } from '@/lib/api-error';
 import { isOff } from './use-employee-job';
 
-/** `until`: its last day after the yes, and of pay that is taken out the one before it. Null: none. CHANGES: another last day, or none. */
-export type OtherPay = { pay: string; from: string; until: string | null; effect: 'TAKEN_OUT' | 'STAYS' | 'CHANGES' | 'COMES_BACK' };
+/** `until`: its last day after the yes, and of pay that is taken out or whose end is lost the one before it. Null: none. CHANGES: another last day, or none. An account only stays. */
+export type OtherPay = { pay: string; from: string; until: string | null; effect: 'TAKEN_OUT' | 'STAYS' | 'CHANGES' | 'COMES_BACK' | 'END_LOST' };
 
 /** Changes of pay and of accounts that count only once the Owner has said yes. Days are YYYY-MM-DD, in the company's time zone. */
 export type PayChange = {
@@ -21,7 +21,7 @@ export type PayChange = {
   next: string;
   /** The first day, and for PAY_END the last one. Of a mistake the first day of the pay that is taken out. */
   day: string;
-  /** The last day of new pay, when other pay is planned after it. */
+  /** The last day of new pay or of an account, when another one is planned after it. */
   until: string | null;
   /** Other pay of the same part: what a yes today does to it, and what of it stays after that day. */
   others: OtherPay[];

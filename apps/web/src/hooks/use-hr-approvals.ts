@@ -26,8 +26,8 @@ export type Approval = Person & {
   since: string;
   /** The person signed in cannot decide about it, only the Owner can. */
   onlyOwner: boolean;
-  /** Why it is decided by itself. TOO_OLD: a request that can only be rejected. */
-  alone: 'TWO_TIMES' | 'FORGOTTEN_OFTEN' | 'TOO_OLD' | null;
+  /** Why it is decided by itself. TOO_OLD: a request that can only be rejected. MONTH_CLOSED: the same until the month is open again. */
+  alone: 'TWO_TIMES' | 'FORGOTTEN_OFTEN' | 'TOO_OLD' | 'MONTH_CLOSED' | null;
   /** CHECK_OUT: which forgotten check-out of the month it is. */
   forgotten: number;
   /** Null for LEAVE, for a phone, for NOTICE, and for a day that is too old. */

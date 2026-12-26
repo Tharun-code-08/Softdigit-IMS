@@ -102,13 +102,15 @@ export class ChangePaidDayDto {
   @IsCalendarDay(DAY)
   date!: string;
 
-  @ApiProperty({ enum: HAND_RESULTS })
+  @ApiPropertyOptional({ enum: HAND_RESULTS, description: 'Left out: the half stays as it is, also when it is leave' })
+  @IsOptional()
   @IsIn(HAND_RESULTS, RESULT)
-  first!: HandResult;
+  first?: HandResult;
 
-  @ApiProperty({ enum: HAND_RESULTS })
+  @ApiPropertyOptional({ enum: HAND_RESULTS, description: 'The same' })
+  @IsOptional()
   @IsIn(HAND_RESULTS, RESULT)
-  second!: HandResult;
+  second?: HandResult;
 
   @ApiPropertyOptional({ maxLength: 500, description: 'Needed unless it is only a preview' })
   @TidyText()

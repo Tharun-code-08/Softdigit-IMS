@@ -4,7 +4,7 @@ import type { EmployeeRef } from '@/hooks/use-employees';
 import { useChangePaidDay, useKeepLockedDay, useLockMonth, useLockPerson, useReopenMonth, useReopenPerson, useTakeBackPaidDay, type ClosingMonth, type PaidDay, type PayDay } from '@/hooks/use-hr-months';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { requestKeyFor, type RequestKey } from '@/lib/request-key';
-import { addMonths, daysInMonth, formatDay, formatMonth } from '../data/dates';
+import { daysInMonth, formatDay, formatMonth } from '../data/dates';
 import { PeopleField } from '../employees/PeopleField';
 import { InView } from '../leave/InView';
 import { NO_PROBLEM, saveProblem } from '../roster/save-problem';
@@ -55,7 +55,7 @@ export function LockMonthDialog({ month, onClose }: { month: string; onClose: ()
   const save = () => { sent.current = requestKeyFor(sent.current, { month }); return lock.mutateAsync({ month, key: sent.current.key }); };
   return (
     <ReasonWindow title={`Close ${formatMonth(month)}?`} verb={{ label: 'Close the month', busy: 'Closing' }} hasReason={false} done={`${formatMonth(month)} is closed`} save={save} onClose={onClose}>
-      <p className="hr-body">Then nothing about its days changes any more: no shifts, holidays, corrections, leave or permission. Pay is worked out from the days as they are now.</p>
+      <p className="hr-body">Then nothing about its days changes any more: no shifts, holidays, corrections, leave or permission. Payroll does not read these days by itself yet: type the days for the pay as before.</p>
       <p className="hr-body">Until the month is paid you can open it again, with a reason.</p>
     </ReasonWindow>
   );
@@ -95,7 +95,7 @@ export function PersonDialog({ reopens, onClose }: { reopens: boolean; onClose: 
       onClose={onClose}
     >
       <p className="hr-body">
-        {reopens ? 'Everything that was closed for this person alone, as long as it is not paid. Such as when the last working day was a wrong one.' : 'For somebody who leaves: all open days up to the last working day. Also for somebody who was added late, whose months are closed for everybody else.'}
+        {reopens ? 'Everything that was closed for this person alone, as long as it is not paid. Such as when the last working day was a wrong one.' : 'For somebody who leaves: all open days up to the last working day. Also for somebody who was added late, whose months are closed for everybody else: days that can no longer change are closed as they are.'}
       </p>
       <PeopleField people={people} onChange={setPeople} state="all" error={problem} />
     </ReasonWindow>
@@ -111,24 +111,25 @@ export function KeepLockedDialog({ day, about, onClose }: { day: DayRef; about: 
   );
 }
 
-const RESULTS: { value: HandResult; label: string }[] = [{ value: 'PRESENT', label: 'Present' }, { value: 'ABSENT', label: 'Absent' }, { value: 'UNPAID_LEAVE', label: 'Unpaid leave' }];
+type Half = HandResult | 'SAME';
+const RESULTS: { value: Half; label: string }[] = [{ value: 'SAME', label: 'As it is now' }, { value: 'PRESENT', label: 'Present' }, { value: 'ABSENT', label: 'Absent' }, { value: 'UNPAID_LEAVE', label: 'Unpaid leave' }];
 
 /** Other halves for a day whose month is paid. The server first says what it changes. */
 export function PaidDayDialog({ month, day, onClose }: { month: string; day?: DayRef & { person: EmployeeRef }; onClose: () => void }) {
   const change = useChangePaidDay();
   const [people, setPeople] = useState<EmployeeRef[]>(day ? [day.person] : []);
   const [date, setDate] = useState(day?.date ?? `${month}-01`);
-  const [first, setFirst] = useState<HandResult>('PRESENT');
-  const [second, setSecond] = useState<HandResult>('PRESENT');
+  const [first, setFirst] = useState<Half>('SAME');
+  const [second, setSecond] = useState<Half>('SAME');
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState(NO_PROBLEM);
   const [preview, setPreview] = useState<{ of: string; answer: { before: PayDay; after: PayDay } } | null>(null);
-  const asked = { employeeId: people[0]?.id ?? '', date, first, second };
+  const asked = { employeeId: people[0]?.id ?? '', date, ...(first !== 'SAME' && { first }), ...(second !== 'SAME' && { second }) };
   const shown = preview?.of === JSON.stringify(asked) ? preview.answer : null;
 
   async function submit() {
     const isInMonth = date >= `${month}-01` && date <= `${month}-${daysInMonth(month)}`;
-    const fields: Record<string, string> = { ...(people.length !== 1 && { employeeId: 'Choose one person.' }), ...(!isInMonth && { date: `Choose a day of ${formatMonth(month)}.` }), ...(shown && !reason.trim() && { reason: 'Write why.' }) };
+    const fields: Record<string, string> = { ...(people.length !== 1 && { employeeId: 'Choose one person.' }), ...(!isInMonth && { date: `Choose a day of ${formatMonth(month)}.` }), ...(first === 'SAME' && second === 'SAME' && { first: 'Choose what changes.' }), ...(shown && !reason.trim() && { reason: 'Write why.' }) };
     setProblem({ fields, window: '' });
     if (Object.keys(fields).length > 0) return;
     try {
@@ -144,7 +145,7 @@ export function PaidDayDialog({ month, day, onClose }: { month: string; day?: Da
   return (
     <Modal
       title="Change a paid day"
-      subtitle={`${formatMonth(month)} is paid, so the closed day itself stays. The difference comes with a later pay, from ${formatMonth(addMonths(month, 1))} on.`}
+      subtitle={`${formatMonth(month)} is paid, so the closed day itself stays. The difference is not paid by itself: type it on the next payslip.`}
       busy={busy}
       onClose={onClose}
       onSubmit={() => void submit()}
@@ -153,8 +154,8 @@ export function PaidDayDialog({ month, day, onClose }: { month: string; day?: Da
       <PeopleField people={people} onChange={setPeople} state="all" error={problem.fields.employeeId} />
       <DateField label="Day" value={date} onChange={setDate} error={problem.fields.date} />
       <div className="grid grid-cols-2 gap-4">
-        <SelectField label="First half" value={first} onChange={(next) => setFirst(next as HandResult)} options={RESULTS} error={problem.fields.first} />
-        <SelectField label="Second half" value={second} onChange={(next) => setSecond(next as HandResult)} options={RESULTS} error={problem.fields.second} />
+        <SelectField label="First half" value={first} onChange={(next) => setFirst(next as Half)} options={RESULTS} error={problem.fields.first} />
+        <SelectField label="Second half" value={second} onChange={(next) => setSecond(next as Half)} options={RESULTS} error={problem.fields.second} />
       </div>
       <TextArea label="Reason" helper="Required. It stands in the change history." maxLength={500} value={reason} onChange={setReason} error={problem.fields.reason} />
       {shown && <InView><Banner tone="info" title="What it changes" message={paidChangeText(shown)} /></InView>}

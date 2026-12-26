@@ -42,7 +42,7 @@ const WITH_ALL = {
 } satisfies Prisma.HrRequestInclude;
 type Row = Prisma.HrRequestGetPayload<{ include: typeof WITH_ALL }>;
 /** Whoever asks, as request-turn.ts knows them. */
-type Caller = { companyId: string; userId: string; isOwner: boolean; /** What the company has. */ kinds: HrRequestKind[] };
+type Caller = { companyId: string; userId: string; isOwner: boolean; isHr: boolean; /** What the company has. */ kinds: HrRequestKind[] };
 
 /** Whoever has this request now. */
 export const waitingFor = ({ userId, isOwner }: Pick<Caller, 'userId' | 'isOwner'>): Prisma.HrRequestWhereInput => ({ status: 'WAITING', OR: [{ approverId: userId }, ...(isOwner ? [{ waitingAs: 'OWNER' as const }] : [])] });
@@ -130,7 +130,7 @@ export class TeamService {
     const companyId = requireCompanyId(user);
     if (!(await this.flags.isEnabled(companyId, 'hr-leave'))) throw leaveNotHere();
     const hasPermission = await this.flags.isEnabled(companyId, 'hr-permission');
-    return { companyId, userId: user.id, isOwner: user.role === RoleName.OWNER, kinds: ['LEAVE', 'CORRECTION', ...(hasPermission ? ['PERMISSION' as const] : [])] };
+    return { companyId, userId: user.id, isOwner: user.role === RoleName.OWNER, isHr: !!user.isHr, kinds: ['LEAVE', 'CORRECTION', ...(hasPermission ? ['PERMISSION' as const] : [])] };
   }
 
   private async assertTheirs(caller: Caller, id: string): Promise<Row> {
@@ -231,8 +231,8 @@ export class TeamService {
   }
 }
 
-/** Their manager, the one above, or an Owner. */
-const leads = ({ userId, isOwner }: Caller, { employee: { reportsTo } }: Row): boolean => isOwner || reportsTo?.userId === userId || reportsTo?.reportsTo?.userId === userId;
+/** Their manager, the one above, HR or an Owner. */
+const leads = ({ userId, isOwner, isHr }: Caller, { employee: { reportsTo } }: Row): boolean => isOwner || isHr || reportsTo?.userId === userId || reportsTo?.reportsTo?.userId === userId;
 
 /** What happened as long as somebody had the request, with the step that ended it. */
 function untilItLeft({ userId }: Caller, steps: Row['steps']): Row['steps'] {

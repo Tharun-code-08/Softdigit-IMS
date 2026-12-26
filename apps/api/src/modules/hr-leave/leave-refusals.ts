@@ -31,6 +31,8 @@ export const rulesRefused = ({ code, message, field }: Wrong) => wrong(code, mes
 /** `next`: the first day of the next leave year. */
 export const yearIsGiven = (next: Date) => wrong('CREDIT_WITH_THE_YEAR', `Days of this leave year are given already. How they are given can change on ${inWords(next)}.`, { field: 'validFrom' });
 
+export const leaveRestsOnRules = ([first, ...others]: string[]) =>
+  conflict('LEAVE_RESTS_ON_IT', `These rules would take away days that approved leave of ${first}${others.length ? ` and ${others.length} more` : ''} was paid from. Change that leave first.`);
 export const startIsClosed = () => conflict('LEAVE_HAS_BALANCES', 'There are balances already, so this cannot change any more.');
 export const leaveAskedFor = () => conflict('LEAVE_ASKED_FOR', 'Somebody has asked for leave. Decide about it first.', { field: 'value' });
 /** Of a setting: with this value a type would be given in another way from inside a leave year on. */

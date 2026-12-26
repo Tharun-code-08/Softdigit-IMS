@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { Ending, LeaveYear } from '@/hooks/use-leave-years';
 import { useAuthStore } from '@/store/authStore';
+import { choose } from '@/test/choose';
 import { HrApp } from '../HrApp';
 import { lineText } from './leave-text';
 import { yearName } from './YearEndPage';
@@ -106,7 +107,7 @@ describe('Year end', () => {
     expect(await screen.findByText('December can still change.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Confirm the year' })).not.toBeInTheDocument();
     answers['/hr-leave/years/2025'] = () => ({ ...year({ year: 2025, ...DONE }), checked: CHECKED, types: [], lines: [], nextCursor: null });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Leave year' }), { target: { value: '2025' } });
+    choose(screen.getByRole('combobox', { name: /Leave year/ }), '2025: confirmed');
     expect(await screen.findByText(/Confirmed by Meena/)).toBeInTheDocument();
     expect(await screen.findByText('Nobody had days left')).toBeInTheDocument();
   });

@@ -12,7 +12,7 @@ import { changedFields, JOB_ACTIONS, recordHrChange, type HrChange, type JobActi
 import { giveCreditsSoon } from '../hr-leave/leave-credits';
 import { assertUnchanged } from '../hr-setup/changed-meanwhile';
 import { BEHIND_AN_IMPORT } from '../hr-setup/hr-setup-changes';
-import { firstOpenDay } from '../hr-setup/refusals';
+import { assertOpen as assertMonthsOpen, loadOpenDays } from '../hr-setup/month-lock';
 import { workingPeriod } from '../hr-setup/roster-day';
 import { dayAfter, parseDay } from '../payroll/pay-lines';
 import type { ChangeJobDto, ChangeJoiningDayDto, JobDto, SetLastDayDto, TakeBackJobChangeDto, TakeBackLastDayDto } from './job.dto';
@@ -38,13 +38,15 @@ const ON_THE_FORM = [...RECORD_FIELDS, 'joiningDate', 'exitDate', 'status', 'isA
 
 const lastOpenDay = (today: Date) => new Date(Date.UTC(today.getUTCFullYear() + 1, today.getUTCMonth(), today.getUTCDate()));
 
+const firstDayIn = async (tx: Prisma.TransactionClient, user: RequestUser, today: Date): Promise<Date> => (await loadOpenDays(tx, requireCompanyId(user), today)).open;
+
 function assertNotTooLate(field: string, day: Date, today: Date) {
   const last = lastOpenDay(today);
   if (day > last) throw dayTooLate(field, dayAfter(last));
 }
 
-function assertOpen(field: string, day: Date, today: Date) {
-  const first = firstOpenDay(today);
+/** `first`: the first day that can still change here. */
+function assertOpen(field: string, day: Date, today: Date, first: Date) {
   if (day < first) throw dayTooEarly(field, first);
   assertNotTooLate(field, day, today);
 }
@@ -76,11 +78,13 @@ export class HrJobService {
     return this.write(user, employeeId, version, async (step) => {
       const { state, by, today } = step;
       const { person: { name, joiningDate, exitDate }, lines } = state;
-      assertOpen('from', day, today);
+      assertOpen('from', day, today, await firstDayIn(step.tx, user, today));
       if (joiningDate && day < joiningDate) throw beforeJoining('from', name, joiningDate, today);
       if (exitDate && day > exitDate) throw afterLastDay('from', exitDate);
       const change = newIn(lines, day, sent);
       if (!Object.keys(change).length) return null;
+      // The copies of a closed month say in which shop somebody was.
+      if (change.shopId !== undefined) await assertMonthsOpen(step.tx, requireCompanyId(user), [employeeId], [{ from: day, to: null }]);
       await this.assertGoodChange(step, day, change);
       const next = withChange(lines, day, change, enteredBy(by, reason));
       if (change.reportsToId) await assertNoNewCircle(step.tx, state.person, lines, next, day);
@@ -129,7 +133,7 @@ export class HrJobService {
       const { person, lines, lastDay: old } = state;
       // The one that is saved already may always be confirmed, however old it is.
       if (!isSame(last, old?.day)) {
-        assertOpen('day', last, today);
+        assertOpen('day', last, today, await firstDayIn(tx, user, today));
         if (person.joiningDate && last < person.joiningDate) throw beforeJoining('day', person.name, person.joiningDate, today);
         const worked = await workedLastAfter(tx, who, last, today, timeZone);
         if (worked) throw workedAfter('day', person.name, worked);

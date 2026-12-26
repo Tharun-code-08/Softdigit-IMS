@@ -1,4 +1,4 @@
-import { checkIn, checkOut, INDIA, leave, MAIN, shift } from './attendance.testing';
+import { byHand, checkIn, checkOut, INDIA, leave, MAIN, shift } from './attendance.testing';
 import { choice, confirmation, full, holiday, on, usual, view, worked, type Given } from './extra.testing';
 import { changedPayDay, payDayOf, shiftMinutes, type PayDay } from './pay-day';
 
@@ -7,6 +7,7 @@ const LATE_REST = shift('10:00', '19:00', '16:00', '17:00');
 const payOf = (day: string, given: Given, usualMinutes: number | null = 480): PayDay =>
   payDayOf(full(day), { view: view(given), timeZone: INDIA, shopId: MAIN.id, holidayKindOf: () => 'FESTIVAL', leaveKindOf: () => 'CASUAL', usualMinutes });
 const between = (day: string, from: string, to: string) => [checkIn(on(`${day} ${from}`)), checkOut(on(`${day} ${to}`))];
+const NOTHING = { due: 240, unpaid: 0, overLimit: 0, missed: 0, permission: 0, normal: 0 };
 /** So much of the day is not paid, in minutes. */
 const cut = ({ unpaidHalfMinutes, overLimitMinutes, missedMinutes }: PayDay) => unpaidHalfMinutes + overLimitMinutes + missedMinutes;
 
@@ -14,7 +15,8 @@ describe('a day for the pay', () => {
   it('worked as planned', () => {
     expect(payOf('12', { punches: worked('12', 8) })).toEqual({
       date: '2027-01-12', employed: true, kind: 'SHIFT', holidayKind: null, unpaidHalves: 0, absentHalves: 0, unpaidHalfMinutes: 0, overLimitMinutes: 0, missedMinutes: 0, dueMinutes: 480,
-      leave: false, paidLeaveHalves: 0, leaveKind: null, permissionMinutes: 0, normalMinutes: 480, extraMinutes: 0, holidayHalves: 0, shopId: MAIN.id,
+      leave: false, paidLeaveHalves: 0, leaveKind: null, permissionMinutes: 0, normalMinutes: 480, extraMinutes: 0, weekMinutes: 0, holidayHalves: 0, shopId: MAIN.id,
+      halves: [{ ...NOTHING, normal: 240 }, { ...NOTHING, normal: 240 }],
     });
   });
 
@@ -77,12 +79,61 @@ describe('a day for the pay', () => {
   });
 });
 
+describe('no minute is cut or paid twice', () => {
+  const at15 = between('12', '15:20', '19:00');
+  const of = (more: object, given: Given = {}) => payOf('12', { ...given, days: { 12: usual('12', { shift: TEN, ...more }) } });
+  const byHr = (first: 'PRESENT' | 'ABSENT' | 'UNPAID_LEAVE', second: 'PRESENT' | 'ABSENT' | 'UNPAID_LEAVE') => ({ corrections: { 12: [byHand(first, second, '25 10:00') as never] } });
+
+  it('a half that HR sets to absent or unpaid leave is cut once, and the time before it is not late', () => {
+    for (const result of ['UNPAID_LEAVE', 'ABSENT'] as const) {
+      expect(of({}, { punches: at15, ...byHr(result, 'PRESENT') })).toMatchObject({ unpaidHalfMinutes: 240, missedMinutes: 0, normalMinutes: 220 });
+      expect(of({}, { punches: between('12', '10:00', '14:40'), ...byHr('PRESENT', result) })).toMatchObject({ unpaidHalfMinutes: 240, missedMinutes: 0 });
+    }
+  });
+
+  it('where HR says that nobody worked, the check-ins of a day pay nothing', () => {
+    expect(of({}, { punches: between('12', '10:00', '19:00'), ...byHr('ABSENT', 'ABSENT') })).toMatchObject({ unpaidHalves: 2, unpaidHalfMinutes: 480, normalMinutes: 0 });
+  });
+
+  it('extra time that is not found any more is not confirmed either', () => {
+    expect(payOf('12', { punches: worked('12', 8), facts: { confirmations: [confirmation('12', 'DAY', 120, 120)] } })).toMatchObject({ extraMinutes: 0, normalMinutes: 480 });
+  });
+
+  it('permission that fills a half was not worked, and is taken off a half without check-ins', () => {
+    const allowed = (from: string, to: string, paidMinutes: number) => ({ permissions: [{ requestId: 'p', from, to, paidMinutes }] });
+    const late = { shift: shift('10:00', '19:00', '16:00', '17:00') };
+    const punches = between('12', '10:00', '16:00');
+    expect(of({ ...late, ...allowed('17:00', '19:00', 120) }, { punches })).toMatchObject({ normalMinutes: 360, permissionMinutes: 120, overLimitMinutes: 0, missedMinutes: 0 });
+    expect(of({ ...late, ...allowed('17:00', '19:00', 0) }, { punches })).toMatchObject({ normalMinutes: 360, permissionMinutes: 0, overLimitMinutes: 120 });
+    expect(of({ way: 'NOT_NEEDED', leave: leave(null, 'PAID'), ...allowed('10:00', '11:00', 60) })).toMatchObject({ normalMinutes: 180, permissionMinutes: 60, paidLeaveHalves: 1 });
+  });
+
+  it('leaving early on a holiday that is worked for another day off is no missed time', () => {
+    const given: Given = { days: { 14: usual('14', { shift: TEN, holiday: 'Pongal' }), 15: usual('15', { kind: 'OFF', shift: null }) }, punches: between('14', '10:00', '14:00'), facts: { choices: [choice('14', '15')] } };
+    expect(payOf('14', given)).toMatchObject({ kind: 'SHIFT', unpaidHalves: 0, missedMinutes: 0, normalMinutes: 240 });
+  });
+});
+
 describe('a change after the month was paid', () => {
-  const absent = payOf('12', {});
   it('gives the halves, and what hangs on them', () => {
-    expect(changedPayDay(absent, ['PRESENT', 'PRESENT'], null)).toMatchObject({ unpaidHalves: 0, absentHalves: 0, unpaidHalfMinutes: 0, normalMinutes: 480 });
-    expect(changedPayDay(absent, ['PRESENT', 'UNPAID_LEAVE'], null)).toMatchObject({ unpaidHalves: 1, absentHalves: 0, unpaidHalfMinutes: 240, normalMinutes: 240 });
-    expect(changedPayDay(absent, ['LEAVE', 'LEAVE'], 'SICK')).toMatchObject({ unpaidHalves: 0, leave: true, paidLeaveHalves: 2, leaveKind: 'SICK', normalMinutes: 0 });
+    const absent = payOf('12', {});
+    expect(changedPayDay(absent, ['ABSENT', 'ABSENT'], ['PRESENT', 'PRESENT'])).toMatchObject({ unpaidHalves: 0, absentHalves: 0, unpaidHalfMinutes: 0, normalMinutes: 480 });
+    expect(changedPayDay(absent, ['ABSENT', 'ABSENT'], ['PRESENT', 'UNPAID_LEAVE'])).toMatchObject({ unpaidHalves: 1, absentHalves: 0, unpaidHalfMinutes: 240, normalMinutes: 240 });
+  });
+
+  it('a half counts with its own length, and the other one stays as it was', () => {
+    const lateRest = payOf('12', { days: { 12: usual('12', { shift: LATE_REST }) }, punches: between('12', '10:00', '19:00') });
+    expect(changedPayDay(lateRest, ['PRESENT', 'PRESENT'], ['PRESENT', 'ABSENT'])).toMatchObject({ unpaidHalfMinutes: 120, normalMinutes: 360 });
+    const early = payOf('12', { days: { 12: usual('12', { shift: TEN }) }, punches: between('12', '10:00', '13:00') });
+    expect(early).toMatchObject({ normalMinutes: 180, unpaidHalfMinutes: 240, missedMinutes: 60 });
+    expect(changedPayDay(early, ['PRESENT', 'ABSENT'], ['PRESENT', 'UNPAID_LEAVE'])).toMatchObject({ normalMinutes: 180, unpaidHalfMinutes: 240, missedMinutes: 60, absentHalves: 0 });
+  });
+
+  it('what a week adds stays on its Saturday, and extra time of the day goes with a half', () => {
+    const day = { ...payOf('12', { punches: worked('12', 10), facts: { confirmations: [confirmation('12', 'DAY', 120, 120)] } }) };
+    expect(changedPayDay(day, ['PRESENT', 'PRESENT'], ['PRESENT', 'ABSENT'])).toMatchObject({ extraMinutes: 0, normalMinutes: 240 });
+    const saturday = { ...payOf('16', { punches: worked('16', 8) }), extraMinutes: 240, weekMinutes: 240, normalMinutes: 240 };
+    expect(changedPayDay(saturday, ['PRESENT', 'PRESENT'], ['PRESENT', 'ABSENT'])).toMatchObject({ extraMinutes: 240, normalMinutes: 0, unpaidHalfMinutes: 240 });
   });
 });
 

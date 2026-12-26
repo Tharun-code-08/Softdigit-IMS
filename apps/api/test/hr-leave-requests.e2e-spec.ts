@@ -320,9 +320,11 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
       const of = await company();
       const [asha, bala] = [await hire(of, 'Asha', 0), await hire(of, 'Bala', 0)];
       const typeId = await typeOf(of, 'CASUAL');
-      const ruled = (daysAYear: number) => as(of, () => types.setRules(of.owner, typeId, { credit: 'YEARLY', days: daysAYear, afterMonths: 0, joining: 'ALL', carryOver: 0, halfDays: true, forWhom: [], onlyHr: false, validFrom: '2027-01-01' } as never));
+      const ruled = (daysAYear: number, credit = 'YEARLY') => as(of, () => types.setRules(of.owner, typeId, { credit, days: daysAYear, afterMonths: 0, joining: 'ALL', carryOver: 0, halfDays: true, forWhom: [], onlyHr: false, validFrom: '2027-01-01' } as never));
       await ruled(20);
       const id = await recorded(of, asha, { from: '2027-01-04', to: '2027-01-20' });
+      // By the month January would not have them, and the year must not come twice.
+      expect(await refusal(ruled(20, 'MONTHLY'))).toBe('409 LEAVE_RESTS_ON_IT');
       await ruled(12);
       expect((await days(of, id)).unpaid).toBe('');
       const linesOf = async (employeeId: string) => (await prisma.hrLeaveLine.findMany({ where: { employeeId, typeId, kind: 'CREDIT' } })).map(({ key, days: number }) => [key, Number(number)]);
@@ -332,13 +334,34 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
       expect([await left(of, asha), await left(of, bala)]).toEqual([5, 12]);
     });
 
+    it('keeps them too when another joining day would give them later', async () => {
+      const of = await company();
+      const asha = await hire(of, 'Asha', 0, { joiningDate: parseDay('2026-01-01') });
+      const earned = await typeOf(of, 'EARNED');
+      const id = await recorded(of, asha, { kind: 'EARNED', from: '2027-01-04', to: '2027-01-08' });
+      expect((await days(of, id)).unpaid).toBe('');
+      await as(of, () => jobs.changeJoiningDay(of.owner, asha, { day: '2026-03-01', reason: 'Typed wrong' } as never));
+      expect(await prisma.hrLeaveLine.findMany({ where: { employeeId: asha, typeId: earned, kind: 'CREDIT' }, select: { key: true, days: true } })).toMatchObject([{ key: 'YEAR:2027' }]);
+    });
+
     it('HR pays for nothing in their own past by a change of their own', async () => {
       const of = await company();
       const meena = await hire(of, 'Meena', 1, { userId: of.hr.id });
+      const { id: roleId } = await prisma.role.findFirstOrThrow({ where: { name: RoleName.ADMIN } });
+      await prisma.companyMembership.updateMany({ where: { companyId: of.companyId, userId: of.hr.id }, data: { roleId, isHr: true } });
       const ahead = await recorded(of, meena, { from: '2026-12-30' });
       const past = await recorded(of, meena, { from: '2026-12-10' });
       await as(of, () => requests.cancel(of.hr, ahead, { reason: 'Not needed' } as never));
-      expect(await days(of, past)).toEqual({ paid: '', unpaid: '12-10a 12-10b' });
+      const still = { paid: '', unpaid: '12-10a 12-10b' };
+      expect(await days(of, past)).toEqual(still);
+      // Nor by new leave of their own, and the server does not do it for them later.
+      expect((await record(of, [meena], { from: '2026-12-30', kind: 'UNPAID', user: of.hr })).done).toBe(1);
+      expect(await days(of, past)).toEqual(still);
+      await prisma.$transaction((tx) => recountLeave(tx, { companyId: of.companyId, employeeIds: [meena], days: 'ALL', by: async () => of.owner.id }));
+      expect(await days(of, past)).toEqual(still);
+      // The Owner does, by whatever they change about it.
+      await prisma.$transaction((tx) => recountLeave(tx, { companyId: of.companyId, employeeIds: [meena], days: 'ALL', by: of.owner.id }));
+      expect(await days(of, past)).toEqual({ paid: '12-10a 12-10b', unpaid: '' });
     });
 
     it('a day off in the roster, and another usual shift', async () => {

@@ -15,11 +15,12 @@ import { newestFirst, versionOn } from '../hr-setup/shift-times';
 import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
 import { isFor, type Worker } from './credits';
 import { writeDueCreditsOf } from './leave-credits';
-import { kindInUse, nameTaken, noSuchRules, noSuchType, onlyRules, rulesHaveStarted, rulesRefused, sentBefore, typeArchived, typeAskedFor, typeInUse, typeStays, yearIsGiven } from './leave-refusals';
-import { isLaterThanLaw, leastOf, wrongRules, wrongSwitch, type LeaveRules } from './leave-rules';
+import { kindInUse, leaveRestsOnRules, nameTaken, noSuchRules, noSuchType, onlyRules, rulesHaveStarted, rulesRefused, sentBefore, typeArchived, typeAskedFor, typeInUse, typeStays, yearIsGiven } from './leave-refusals';
+import { isLaterThanLaw, leastOf, wrongRules, wrongSwitch, type LeaveRules, type TypeFacts } from './leave-rules';
 import type { ChangeLeaveTypeDto, LeaveTypeDto, NewLeaveTypeDto, SetRulesDto } from './leave-types.dto';
 import { leaveYearOf } from './leave-year';
 import { keepWhatLeaveRestsOn, peopleWithLeaveAhead } from './kept-credits';
+import { shareMonths } from '../hr-setup/month-lock';
 import { addStartTypes, leaveHasBegun, leaveStartOf, leaveTypesOf, loadWorkers, readTypes, type StoredType } from './leave.loader';
 import { FIXED_COLUMNS } from './opening-check';
 
@@ -106,7 +107,7 @@ export class LeaveTypesService {
       await this.assertGoodRules(step, { kind: type.kind, versions: [...type.versions.filter((one) => one !== replaced), rules] }, rules);
       if (until && until.credit !== rules.credit) await this.assertNothingGiven(step, id, rules.validFrom);
       const changes = rulesChanged(until ?? null, rules);
-      if (changes.length) await keepWhatLeaveRestsOn(tx, companyId, { people: await peopleWithLeaveAhead(tx, companyId, id), types: [type] }, (person) => [person, { ...type, versions: [...type.versions.filter((one) => one !== replaced), rules] }]);
+      if (changes.length) await this.assertLeaveStays(step, type, [...type.versions.filter((one) => one !== replaced), rules], until?.credit === rules.credit);
       // For a later day the same rules are a change: what holds before that day can still become something else.
       if (replaced && !changes.length) return [];
       if (replaced) await tx.hrLeaveTypeVersion.update({ where: { id: replaced.id }, data: rules });
@@ -117,7 +118,8 @@ export class LeaveTypesService {
 
   /** Only rules that have not started: days were given by the others. */
   takeBack(user: RequestUser, id: string, versionId: string, version?: number): Promise<LeaveTypeDto> {
-    return this.changeOne(user, id, version, async (type, { tx, companyId, today }) => {
+    return this.changeOne(user, id, version, async (type, step) => {
+      const { tx, companyId, today } = step;
       if (type.archived) throw typeArchived();
       const rules = type.versions.find((one) => one.id === versionId);
       if (!rules) throw noSuchRules();
@@ -126,10 +128,16 @@ export class LeaveTypesService {
       if (!versions.length) throw onlyRules();
       const wrong = wrongSwitch({ kind: type.kind, versions }, await leaveStartOf(tx, companyId, today));
       if (wrong) throw rulesRefused(wrong);
-      await keepWhatLeaveRestsOn(tx, companyId, { people: await peopleWithLeaveAhead(tx, companyId, id), types: [type] }, (person) => [person, { ...type, versions }]);
+      await this.assertLeaveStays(step, type, versions, versionOn(versions, rules.validFrom)?.credit === rules.credit);
       await tx.hrLeaveTypeVersion.delete({ where: { id: versionId } });
       return [{ action: 'LEAVE_TYPE_CHANGED', changes: [{ field: 'validFrom', from: formatDay(rules.validFrom), to: null }, ...rulesChanged(rules, versionOn(versions, rules.validFrom) ?? null)] }];
     });
+  }
+
+  /** Approved leave that lies ahead keeps the days it was paid from, or the rules cannot change like this. */
+  private async assertLeaveStays({ tx, companyId }: Step, type: StoredType, versions: TypeFacts['versions'], sameWay: boolean) {
+    const without = await keepWhatLeaveRestsOn(tx, companyId, { people: await peopleWithLeaveAhead(tx, companyId, type.id), types: [type] }, (person) => [person, { ...type, versions }], { sameWay });
+    if (without.length) throw leaveRestsOnRules(without);
   }
 
   /** `versions`: all of the type as they would be afterwards. */
@@ -167,6 +175,8 @@ export class LeaveTypesService {
   private async change(user: RequestUser, work: (step: Step) => Promise<Done>): Promise<LeaveTypeDto> {
     const companyId = requireCompanyId(user);
     const { type: { id, name }, lines } = await this.prisma.$transaction(async (tx) => {
+      // Archiving a type writes days for people, and there the lock of the months comes first.
+      await shareMonths(tx, companyId);
       await lockHrSetup(tx, companyId, 'leave');
       await addStartTypes(tx, companyId);
       const done = await work({ tx, companyId, today: await companyToday(tx, companyId), types: await readTypes(tx, companyId) });

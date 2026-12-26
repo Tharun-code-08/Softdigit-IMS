@@ -417,6 +417,13 @@ const migration = (name: string) => readFileSync(join(MIGRATIONS, name, 'migrati
       expect(await decide(of, ravi, id)).toMatchObject({ status: 'APPROVED', leave: { days: 1 } });
     });
 
+    it('HR sees all of a request also after they have decided it in the app', async () => {
+      const { of, hema } = await office();
+      const bala = await hire(of, 'Bala', { status: 'ON_NOTICE', exitDate: parseDay('2027-01-31') });
+      const { id } = await ask(bala);
+      expect(await decide(of, hema, id)).toMatchObject({ status: 'APPROVED', noticeUntil: '2027-01-31', count: { balance: { now: 4.5 } } });
+    });
+
     it('HR in place of the manager: it is final, and the manager can open it and hears who it was', async () => {
       const { of, arun, ravi, hema } = await office({ DECIDES_LEAVE: 'MANAGER_THEN_HR' });
       const { id } = await ask(arun);

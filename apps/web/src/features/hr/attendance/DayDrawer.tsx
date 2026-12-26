@@ -170,7 +170,7 @@ function Panel({ person, onAsk }: { person: PersonDay; onAsk: (asking: Asking) =
           onEnter={() => onAsk({ what: 'TIMES' })}
         />
       )}
-      {person.extra && <ExtraSection person={person} extra={person.extra} onAsk={(ask) => onAsk({ what: 'EXTRA', ask })} />}
+      {person.extra && <ExtraSection person={person} extra={day.locked ? { ...person.extra, canDecide: false } : person.extra} onAsk={(ask) => onAsk({ what: 'EXTRA', ask })} />}
       <div className="grid gap-4 sm:grid-cols-2">
         <Side title="From the phone">
           {day.punches.length === 0 ? <p className="hr-sub text-hr-muted">Nothing came from the phone for this day.</p> : (
@@ -189,7 +189,7 @@ function Panel({ person, onAsk }: { person: PersonDay; onAsk: (asking: Asking) =
         <Banner
           tone="warning"
           title="Something came after this day was closed"
-          message="It changes nothing until you open the month again. Or keep the day as it was closed."
+          message={<>It changes nothing by itself. Under <TextLink to={`/hr/month-close?month=${day.locked.month}`}>Month close</TextLink> you open the month again, or change the paid day where it is paid. Or keep the day as it was closed.</>}
           action={<Button look="secondary" size="small" onClick={() => onAsk({ what: 'KEEP_LOCKED' })}>Keep the day</Button>}
         />
       )}
