@@ -45,7 +45,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await prisma.hrPayroll.create({ data: { companyId, pfRegistered: true, pfCode: 'PF1', pfSince: since, esiRegistered: true, esiCode: 'E1', esiSince: since, version: 1, changedById: randomUUID(), changedAt: new Date() } });
     const runOf = (more: Partial<Prisma.PayrollRunUncheckedCreateInput> = {}) => prisma.payrollRun.create({ data: { companyId, periodYear: 2026, periodMonth: 11, method: 'FULL', status: 'APPROVED', ...more } });
     const run = await runOf();
-    const person = async (name: string, uan: string | null = `1000000000${String(++seq).padStart(2, '0')}`) => {
+    const person = async (name: string, uan: string | null = `1${String(++seq).padStart(11, '0')}`) => {
       const { id } = await prisma.employee.create({ data: { companyId, employeeCode: `E-${++seq}`, name, joiningDate: parseDay('2026-01-01') } });
       if (uan) await prisma.$transaction((tx) => saveSecret(tx, { companyId, employeeId: id }, 'UAN', uan));
       return id;
