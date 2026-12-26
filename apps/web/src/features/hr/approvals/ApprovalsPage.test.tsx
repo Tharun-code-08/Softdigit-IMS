@@ -7,7 +7,7 @@ import type { Approval } from '@/hooks/use-hr-approvals';
 import { useAuthStore } from '@/store/authStore';
 import { choose } from '@/test/choose';
 import { asha, at, closed, day, line, monthDay, personDay, punch, results } from '../attendance/attendance-fixtures';
-import { askedFor, checkIn, checkOut, correction, decided, newPhone, notice, openDay } from './approval-fixtures';
+import { askedFor, askedLeave, checkIn, checkOut, correction, decided, leave, newPhone, notice, openDay } from './approval-fixtures';
 import { ApprovalsPage } from './ApprovalsPage';
 
 // The real hooks run against a fake API, so these tests see exactly what is sent.
@@ -426,7 +426,7 @@ describe('many lines at once', () => {
 
   it('only within one kind', async () => {
     open();
-    expect(await screen.findByText('To decide many at once, choose Corrections, Check-ins or Check-outs.')).toBeInTheDocument();
+    expect(await screen.findByText('To decide many at once, choose one kind, such as Corrections or Check-ins.')).toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 
@@ -580,4 +580,75 @@ it('a day without a request has no such part', async () => {
   const panel = await dialog('Asha Rao');
   await panel.findByRole('region', { name: 'From the phone' });
   expect(panel.queryByRole('region', { name: 'Asked for a correction' })).not.toBeInTheDocument();
+});
+
+describe('leave', () => {
+  const MANAGER = { as: 'MANAGER', name: 'Ravi', designation: 'Shop manager' } as const;
+  const done = (...lines: { id: string; ok?: boolean; problem?: string }[]) => ok({ done: lines.length, results: lines.map(({ id, ok: isOk = true, problem = null }) => ({ id, kind: 'LEAVE', employeeId: 'e1', name: 'Asha Rao', ok: isOk, code: null, problem, details: null })) });
+  beforeEach(() => {
+    answers['/hr-leave/available'] = () => ({ available: true, from: '2026-01-01', yearStart: 1 });
+    answers['/hr-approvals/counts'] = () => ({ total: 6, kinds: { ...KINDS, LEAVE: 1 }, forOwner: 0, withManagers: 2 });
+  });
+
+  it('has a line with the days, what is unpaid, the balance and the reason', async () => {
+    show(leave({ leave: askedLeave({ noticeUntil: '2027-01-31' }) }));
+    open('/hr/approvals?kind=LEAVE');
+    const row = (await screen.findAllByRole('row'))[1];
+    for (const text of ['Leave', '28 Dec', 'Casual leave, 28 to 30 Dec 2026', 'Takes 3 days, 1 unpaid. Balance: 2 now, 0 after', 'In the notice period. The last working day is 31 Jan 2027.', '“Family visit”']) expect(row).toHaveTextContent(text);
+    expect(await button('Leave1')).toBeInTheDocument();
+  });
+
+  it('is decided for many at once with the days of each, and says who was refused', async () => {
+    show(leave(), leave({ id: 'l2', name: 'Ravi', employeeId: 'e2', leave: askedLeave({ days: 1, unpaidDays: 0, to: '2026-12-28' }) }), leave({ id: 'l3', onlyOwner: true }));
+    open('/hr/approvals?kind=LEAVE');
+    expect(await screen.findByText('Waits for the Owner')).toBeInTheDocument();
+    await tick('Select all that can be decided together');
+    await press('Approve selected');
+    api.post.mockResolvedValue(done({ id: 'l1' }, { id: 'l2', ok: false, problem: 'What this leave takes has changed.' }));
+    const box = await dialog('Approve 2 requests?');
+    fireEvent.click(box.getByRole('button', { name: 'Approve 2' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-approvals/requests/decide', { requests: [{ id: 'l1', seen: { days: 3, unpaidDays: 1 } }, { id: 'l2', seen: { days: 1, unpaidDays: 0 } }], decision: 'APPROVED', comment: undefined }));
+    expect(await screen.findByText('Ravi, 28 Dec 2026')).toBeInTheDocument();
+    expect(screen.getByText('What this leave takes has changed.')).toBeInTheDocument();
+  });
+
+  it('that a manager has to answer stands on a page of its own, with who that is', async () => {
+    show(leave({ waitingFor: MANAGER }), correction({ waitingFor: MANAGER }));
+    open();
+    await press('With managers');
+    expect(address()).toBe('/hr/approvals?tab=managers');
+    await waitFor(() => expect(reads(LIST).at(-1)).toMatchObject({ tab: 'MANAGERS' }));
+    const table = within(await screen.findByRole('table', { name: 'What waits for managers' }));
+    expect(table.getAllByText('Shop manager')).toHaveLength(2);
+    const chips = within(screen.getByRole('group', { name: 'Kind' })).getAllByRole('button').map((chip) => chip.textContent);
+    expect(chips).toEqual(['All2', 'Corrections', 'Leave']);
+    expect(screen.getByText('Requests that a manager has to answer. You can decide in their place, and they are told.')).toBeInTheDocument();
+  });
+
+  it('opens with everything about it', async () => {
+    show(leave());
+    answers['/hr-leave/requests/l1'] = () => { throw new Error('not here'); };
+    open();
+    await press('Asha Rao');
+    expect(address()).toBe('/hr/approvals?leave=l1');
+    expect(await screen.findByRole('dialog', { name: 'Leave' })).toBeInTheDocument();
+  });
+
+  it('that was decided has the days, the reason and the answer', async () => {
+    const { balance: _balance, noticeUntil: _until, ...asked } = askedLeave();
+    lists = () => ({ data: [decided({ id: 'l1', kind: 'LEAVE', date: '2026-12-28', decision: 'REJECTED', request: null, leave: asked, comment: 'Too many are away' })] });
+    open('/hr/approvals?tab=decided');
+    const row = (await screen.findAllByRole('row'))[1];
+    for (const text of ['Casual leave, 28 to 30 Dec 2026: 3 days, 1 unpaid', '“Family visit”', 'Answer: “Too many are away”', 'Rejected']) expect(row).toHaveTextContent(text);
+    expect(screen.getByText('What was decided about leave, attendance and phones in the last 30 days, the newest first.')).toBeInTheDocument();
+  });
+
+  it('has neither a kind nor a page while it is switched off', async () => {
+    answers['/hr-leave/available'] = () => ({ available: false, from: null, yearStart: 1 });
+    open('/hr/approvals?tab=managers&kind=LEAVE');
+    await screen.findByText('5 waiting');
+    expect(screen.queryByRole('button', { name: 'With managers' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'Kind' })).queryByRole('button', { name: /^Leave/ })).not.toBeInTheDocument();
+    expect(reads(LIST).at(-1)).toMatchObject({ tab: 'WAITING', kind: undefined });
+  });
 });

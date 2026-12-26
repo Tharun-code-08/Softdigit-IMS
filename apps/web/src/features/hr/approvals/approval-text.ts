@@ -3,15 +3,17 @@ import type { Approval, ApprovalKind, Decided } from '@/hooks/use-hr-approvals';
 import { stampText, timeOn } from '../attendance/clock';
 import { handText, MARK, placeText, punchName, REASON, reasonsOf, resultText, shiftText } from '../attendance/day-text';
 import { formatDay, monthName } from '../data/dates';
+import { noticeText, periodText, takenText } from '../leave/leave-text';
 import { STATUS, type StatusName } from '../ui/status';
 
-/** Every word for what waits for HR and for what HR decided. */
+/** Every word for what waits and for what was decided. */
 
 export const KIND: Record<ApprovalKind, { many: string; one: string }> = {
   CORRECTION: { many: 'Corrections', one: 'Correction' },
   CHECK_IN: { many: 'Check-ins', one: 'Check-in' },
   CHECK_OUT: { many: 'Check-outs', one: 'Check-out' },
   DAY: { many: 'Days', one: 'Day' },
+  LEAVE: { many: 'Leave', one: 'Leave' },
   NEW_PHONE: { many: 'New phones', one: 'New phone' },
   NOTICE: { many: 'Privacy notice', one: 'Privacy notice' },
 };
@@ -58,11 +60,20 @@ const phoneName = (phone: { name: string | null }) => phone.name || 'Phone witho
 
 /** What HR has to know to decide, in up to five short lines. */
 export function detailsOf(line: Approval): string[] {
-  const { kind, date, day, request, phone, alone, forgotten } = line;
+  const { kind, date, day, request, leave, phone, alone, forgotten } = line;
   if (phone) {
     return [`New: ${phoneName(phone)}, first used ${stampText(phone.firstSeenAt)}`, phone.old ? `Old: ${phoneName(phone.old)}` : 'No other phone in use'];
   }
   if (kind === 'NOTICE') return ['Does not agree to the privacy notice', 'Checks in by phone'];
+  if (leave) {
+    const { balance, noticeUntil } = leave;
+    return [
+      `${leave.type.name}, ${periodText(leave)}`,
+      `Takes ${takenText(leave)}${balance ? `. Balance: ${balance.now} now, ${balance.after} after` : ''}`,
+      ...(noticeUntil ? [noticeText(noticeUntil)] : []),
+      `“${leave.reason}”`,
+    ];
+  }
   if (!date) return [];
   if (request) {
     const now = day && nowText(date, request.recorded, day);
@@ -97,9 +108,10 @@ export function detailsOf(line: Approval): string[] {
 }
 
 /** What was decided, in up to three short lines. */
-export function decidedDetails({ kind, date, request, punch, times, result, phoneName: name, comment }: Decided): string[] {
-  const said = comment ? [kind === 'CORRECTION' ? `Answer: “${comment}”` : `“${comment}”`] : [];
+export function decidedDetails({ kind, date, request, leave, punch, times, result, phoneName: name, comment }: Decided): string[] {
+  const said = comment ? [kind === 'CORRECTION' || kind === 'LEAVE' ? `Answer: “${comment}”` : `“${comment}”`] : [];
   if (kind === 'NEW_PHONE') return [name ?? 'The name of the phone is not known', ...said];
+  if (leave) return [`${leave.type.name}, ${periodText(leave)}: ${takenText(leave)}`, `“${leave.reason}”`, ...said];
   if (!date) return said;
   if (request) return [...(times ? [`Times kept: ${timesText(date, times)}`] : []), `Asked for: ${askedText(date, request)}`, `“${request.reason}”`, ...said];
   if (punch) return [`${first(punchName(punch))} ${timeOn(date, punch.time)}`, ...said];
@@ -109,9 +121,10 @@ export function decidedDetails({ kind, date, request, punch, times, result, phon
   return said;
 }
 
-/** For labels: "Asha Rao, Tue 22 Dec 2026", and only the name for a phone or the privacy notice. A day can have many check-ins, so one has its time: "…, check-in at 08:55". */
+/** For labels: "Asha Rao, Tue 22 Dec 2026", of leave the whole period, and only the name for a phone or the privacy notice. A day can have many check-ins, so one has its time: "…, check-in at 08:55". */
 export function lineName(line: Approval): string {
-  const { name, date, kind } = line;
+  const { name, date, kind, leave } = line;
+  if (leave) return `${name}, ${periodText(leave)}`;
   const punch = kind === 'CHECK_IN' && punchOf(line);
   return [name, date && formatDay(date), date && punch && `${punchName(punch)} at ${timeOn(date, punch.time)}`].filter(Boolean).join(', ');
 }

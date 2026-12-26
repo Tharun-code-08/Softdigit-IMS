@@ -14,7 +14,10 @@ export type HrSettingLine = {
 };
 export type HrSettingKey =
   | 'NEW_PHONE' | 'HR_CONTACT' | 'FORGOTTEN_CHECK_OUT' | 'CORRECTION_DAYS'
-  | 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'NOT_ENOUGH_LEAVE' | 'DAYS_FROM';
+  | 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'NOT_ENOUGH_LEAVE' | 'DECIDES_LEAVE' | 'DECIDES_CORRECTION' | 'UNANSWERED' | 'DAYS_FROM';
+/** After how many days without an answer: a reminder, HR gets the request, and the Owner is told. */
+export type UnansweredDays = { remind: number; toHr: number; tellOwner: number };
+export type HrSettingValue = string | number | UnansweredDays | null;
 export type HrSetting = {
   key: HrSettingKey;
   /** Goes up with every change. Sent back, it tells the server which one this page has seen. */
@@ -73,7 +76,7 @@ function useReload() {
 
 export function useSetHrSetting() {
   return useMutation({
-    mutationFn: async ({ key, ...change }: { key: HrSettingKey; value: string | number | null; from: string; reason: string; version: number }) => {
+    mutationFn: async ({ key, ...change }: { key: HrSettingKey; value: HrSettingValue; from: string; reason: string; version: number }) => {
       await api.post(`/hr-settings/${key}`, change);
     },
     onSettled: useReload(),

@@ -4,6 +4,7 @@ import { recordHrChanges, type HrChange } from '../employees/hr-history';
 import { about } from '../hr-setup/hr-setup-changes';
 import { formatDay } from '../payroll/pay-lines';
 import { writeDueCredits } from './due-credits';
+import type { LeaveAsk } from './leave-halves';
 import type { NewLine, Settled, StoredHalf } from './leave-settle';
 import type { LeaveFacts, LeaveStaff } from './leave.loader';
 

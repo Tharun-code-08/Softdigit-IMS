@@ -32,7 +32,7 @@ export function LeaveCalendarPage() {
       <PageHeader
         crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Leave', to: '/hr/leave/requests' }, { label: 'Calendar' }]}
         title="Leave calendar"
-        subtitle={`${formatMonth(month)}. Press a day of leave to open it.`}
+        subtitle={`${formatMonth(month)}. Press a day of leave, or one that waits for an answer, to open it.`}
         actions={<ButtonLink look="secondary" icon="people" to={`/hr/leave/away${shop === ALL_SHOPS ? '' : `?shop=${shop}`}`}>Who is away</ButtonLink>}
       />
       <LeaveTabs />

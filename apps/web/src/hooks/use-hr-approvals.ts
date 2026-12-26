@@ -2,18 +2,22 @@ import { useEffect, useRef } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
-import type { AskedCorrection, Day, HandHalves, Person, Results } from './use-attendance';
+import type { AskedCorrection, Day, DayLeave, HandHalves, Person, Results } from './use-attendance';
+import type { Decider, LeaveCount, LeavePart } from './use-leave-requests';
 
-/** What waits for HR about attendance, and what HR decided. The other approvals of the site are in use-approvals. */
+/** What waits for HR about attendance and leave, and what was decided. The other approvals of the site are in use-approvals. */
 
 /** In the order of the page. The lines of a day are all of one kind. NOTICE: does not agree to the privacy notice, and checks in by phone. */
-export const APPROVAL_KINDS = ['CORRECTION', 'CHECK_IN', 'CHECK_OUT', 'DAY', 'NEW_PHONE', 'NOTICE'] as const;
+export const APPROVAL_KINDS = ['CORRECTION', 'CHECK_IN', 'CHECK_OUT', 'DAY', 'LEAVE', 'NEW_PHONE', 'NOTICE'] as const;
 export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
+
+/** `days`: what it takes now. Of one that is rejected: what it would have taken. */
+export type AskedLeave = Pick<LeaveCount, 'days' | 'unpaidDays'> & { type: DayLeave['type']; from: string; to: string; part: LeavePart; reason: string };
 
 export type Approval = Person & {
   id: string;
   kind: ApprovalKind;
-  /** Null for a phone and for NOTICE. */
+  /** Null for a phone and for NOTICE. Of LEAVE the first day. */
   date: string | null;
   since: string;
   /** The person signed in cannot decide about it, only the Owner can. */
@@ -22,11 +26,15 @@ export type Approval = Person & {
   alone: 'TWO_TIMES' | 'FORGOTTEN_OFTEN' | 'TOO_OLD' | null;
   /** CHECK_OUT: which forgotten check-out of the month it is. */
   forgotten: number;
-  /** Null for a phone, for NOTICE, and for a day that is too old. */
+  /** Null for LEAVE, for a phone, for NOTICE, and for a day that is too old. */
   day: Day | null;
   /** CHECK_IN: which one of the day. */
   punchId: string | null;
   request: AskedCorrection | null;
+  /** LEAVE. `noticeUntil`: the last working day, while the person is in their notice period. */
+  leave: (AskedLeave & Pick<LeaveCount, 'balance'> & { noticeUntil: string | null }) | null;
+  /** CORRECTION and LEAVE: who has it. */
+  waitingFor: Decider | null;
   /** `old`: the phone in use until now, which a yes signs out. A name is null when the app did not tell it. */
   phone: { id: string; name: string | null; firstSeenAt: string; old: { name: string | null } | null } | null;
 };
@@ -40,6 +48,7 @@ export type Decided = Person & {
   by: string | null;
   comment: string | null;
   request: AskedCorrection | null;
+  leave: AskedLeave | null;
   punch: { kind: 'IN' | 'OUT'; time: string } | null;
   /** CHECK_OUT: the confirmed time. DAY: the times HR typed. */
   times: { checkIn: string | null; checkOut: string | null } | null;
@@ -49,8 +58,11 @@ export type Decided = Person & {
 
 /** `forOwner`: only what nobody but the Owner can decide. */
 export type ApprovalsAsked = { kind?: ApprovalKind; shopId?: string; forOwner?: boolean };
-/** `forOwner`: how many of the total only the Owner can decide. For the Owner it is 0 while nobody works for HR. */
-export type ApprovalCounts = { total: number; kinds: Record<ApprovalKind, number>; forOwner: number };
+/**
+ * `forOwner`: how many of the total only the Owner can decide. For the Owner it is 0 while nobody works for HR. `withManagers`:
+ * how many requests a manager has to answer; they are not in the total.
+ */
+export type ApprovalCounts = { total: number; kinds: Record<ApprovalKind, number>; forOwner: number; withManagers: number };
 
 /** Below `attendance`: whatever changes a day, a phone or the roster reads these again with it. */
 const ALL = ['attendance', 'approvals'] as const;
@@ -75,10 +87,13 @@ const OLDER_BY = 5_000;
 type Listed = InfiniteData<{ data: unknown[]; nextCursor?: string | null }>;
 
 /** Read at nearly the same time, and still something was decided or sent in between. Only a list that is loaded to its end can tell. */
-function isOtherNumber(kind: ApprovalKind | '', list: Listed | undefined, { kinds, total }: ApprovalCounts): boolean {
-  if (!list || list.pages.at(-1)?.nextCursor) return false;
-  return list.pages.reduce((sum, { data }) => sum + data.length, 0) !== (kind ? kinds[kind] : total);
+function isOtherNumber(tab: unknown, kind: ApprovalKind | '', list: Listed | undefined, { kinds, total, withManagers }: ApprovalCounts): boolean {
+  // Nobody counts what managers have by its kind.
+  if (!list || list.pages.at(-1)?.nextCursor || (tab === 'MANAGERS' && kind)) return false;
+  return list.pages.reduce((sum, { data }) => sum + data.length, 0) !== (tab === 'MANAGERS' ? withManagers : kind ? kinds[kind] : total);
 }
+/** The lists of what is not decided yet. */
+const isOpenList = ([, , tab]: readonly unknown[]) => tab === 'WAITING' || tab === 'MANAGERS';
 
 /** The numbers are read by the clock and the list is not. So a list from before a new number is read again, and the two agree. "Load more" makes a list look new, and its first lines are as old as before. */
 export function useListAsCounted({ data, dataUpdatedAt }: Pick<ReturnType<typeof useApprovalCounts>, 'data' | 'dataUpdatedAt'>) {
@@ -87,10 +102,11 @@ export function useListAsCounted({ data, dataUpdatedAt }: Pick<ReturnType<typeof
   const before = useRef(data);
   useEffect(() => {
     if (data && before.current && data !== before.current) {
-      void qc.invalidateQueries({ queryKey: [...ALL, 'WAITING'], predicate: ({ state }) => Boolean(state.fetchMeta?.fetchMore) });
+      void qc.invalidateQueries({ queryKey: ALL, predicate: ({ state, queryKey }) => isOpenList(queryKey) && Boolean(state.fetchMeta?.fetchMore) });
       void qc.invalidateQueries({
-        queryKey: [...ALL, 'WAITING'],
-        predicate: ({ state, queryKey }) => state.dataUpdatedAt < dataUpdatedAt - OLDER_BY || isOtherNumber(queryKey[3] as ApprovalKind | '', state.data as Listed | undefined, data),
+        queryKey: ALL,
+        predicate: ({ state, queryKey }) => isOpenList(queryKey)
+          && (state.dataUpdatedAt < dataUpdatedAt - OLDER_BY || isOtherNumber(queryKey[2], queryKey[3] as ApprovalKind | '', state.data as Listed | undefined, data)),
       }, { cancelRefetch: false });
     }
     before.current = data;
@@ -105,15 +121,16 @@ export function useCountsAsListed({ dataUpdatedAt }: { dataUpdatedAt: number }) 
   }, [qc, dataUpdatedAt]);
 }
 
-type Tab = 'WAITING' | 'DECIDED';
-type LineOf<T extends Tab> = T extends 'WAITING' ? Approval : Decided;
+/** MANAGERS: what a manager has to answer. HR can decide it in their place. */
+type Tab = 'WAITING' | 'MANAGERS' | 'DECIDED';
+type LineOf<T extends Tab> = T extends 'DECIDED' ? Decided : Approval;
 
 async function readPage<T extends Tab>(tab: T, { kind, shopId, forOwner }: ApprovalsAsked, take: number, cursor?: string) {
   const res = await api.get('/hr-approvals', { params: { tab, kind, shopId, ...onlyOwners(forOwner), take, cursor } });
   return { data: (res.data.data ?? []) as LineOf<T>[], nextCursor: (res.data.meta as { nextCursor?: string | null } | undefined)?.nextCursor };
 }
 
-/** WAITING: who waits longest first. DECIDED: the last 30 days, newest first. */
+/** WAITING and MANAGERS: who waits longest first. DECIDED: the last 30 days, newest first. */
 export function useApprovals<T extends Tab>(tab: T, asked: ApprovalsAsked) {
   const query = useInfiniteQuery({
     queryKey: [...ALL, tab, asked.kind ?? '', asked.shopId ?? '', Boolean(asked.forOwner)],

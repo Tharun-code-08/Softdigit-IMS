@@ -1,22 +1,25 @@
 import { useState, type ReactNode } from 'react';
-import { useLeaveRequest, type LeaveDetail, type LeaveStep } from '@/hooks/use-leave-requests';
+import { useLeaveAvailable } from '@/hooks/use-leave';
+import { useLeaveRequest, type LeaveDetail } from '@/hooks/use-leave-requests';
 import { activeSupportSessionId } from '@/lib/support-session';
+import { LeaveAnswerDialog } from '../approvals/LeaveAnswerDialog';
 import { NotUpToDate } from '../attendance/NotUpToDate';
 import { stampText } from '../attendance/clock';
 import { formatDate, formatDay } from '../data/dates';
-import { useIsOwnRecord } from '../door/use-hr-can';
+import { useHrCan, useIsOwnRecord } from '../door/use-hr-can';
 import { Badge, Button, DetailList, DetailRow, Note } from '../ui/basics';
 import { companyToday } from '../payroll/payroll-format';
 import { Drawer } from '../ui/dialogs';
 import { Loaded } from '../ui/page';
 import { CancelLeaveDialog, NewDatesDialog, TakeOutDialog } from './ChangeLeaveDialogs';
-import { datesText, daysText, notCountedText, openDays, OWN_LEAVE, periodText, stepText, takenText } from './leave-text';
+import { countText, datesText, daysText, deciderText, notCountedText, noticeText, openDays, OWN_LEAVE, periodText, STATUS_WORD, stepBy, stepText, takenText } from './leave-text';
 import { LEAVE_STATUS } from './LeaveTable';
 
 /** One leave: its days, what happened to it, and who else is away. */
 export function LeaveDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const query = useLeaveRequest(id);
-  const [asking, setAsking] = useState<'DATES' | 'TAKE_OUT' | 'CANCEL' | null>(null);
+  const [asking, setAsking] = useState<'DATES' | 'TAKE_OUT' | 'CANCEL' | 'YES' | 'NO' | null>(null);
+  const { changePeople } = useHrCan();
   const leave = query.data;
   const isOwn = useIsOwnRecord(leave && { id: leave.employeeId });
   const close = () => setAsking(null);
@@ -32,6 +35,7 @@ export function LeaveDrawer({ id, onClose }: { id: string; onClose: () => void }
         {(data) => {
           const window_ = { leave: data, read: query.refetch, onClose: close };
           const isOpen = data.canChange && data.status === 'APPROVED';
+          const mayAnswer = data.status === 'WAITING' && !data.onlyOwner && changePeople && !activeSupportSessionId();
           // The only day of a leave goes with the leave.
           const hasSingleDays = new Set(data.halves.map(({ date }) => date)).size > 1 && openDays(data, isOwn ? companyToday() : null).length > 0;
           return (
@@ -45,14 +49,21 @@ export function LeaveDrawer({ id, onClose }: { id: string; onClose: () => void }
                   <Button look="danger" size="small" onClick={() => setAsking('CANCEL')}>Cancel leave</Button>
                 </div>
               )}
+              {mayAnswer && (
+                <div className="flex flex-wrap gap-2">
+                  <Button size="small" onClick={() => setAsking('YES')}>Approve</Button>
+                  <Button look="danger" size="small" onClick={() => setAsking('NO')}>Reject</Button>
+                </div>
+              )}
               <WhyFixed leave={data} isOwn={isOwn} />
               <Facts leave={data} />
               <Days leave={data} />
-              <Steps steps={data.steps} />
+              <Steps leave={data} />
               <Others leave={data} />
               {asking === 'DATES' && <NewDatesDialog {...window_} />}
               {asking === 'TAKE_OUT' && <TakeOutDialog {...window_} isOwn={isOwn} />}
               {asking === 'CANCEL' && <CancelLeaveDialog {...window_} />}
+              {(asking === 'YES' || asking === 'NO') && <LeaveAnswerDialog id={id} name={data.name} yes={asking === 'YES'} onClose={close} />}
             </>
           );
         }}
@@ -62,20 +73,25 @@ export function LeaveDrawer({ id, onClose }: { id: string; onClose: () => void }
 }
 
 /** What cannot change here, and why. The rest can, so it also stands beside the buttons. */
-function WhyFixed({ leave: { status, canChange, from, firstOpenDay }, isOwn }: { leave: LeaveDetail; isOwn: boolean }) {
-  if (status === 'CANCELLED') return null;
+function WhyFixed({ leave: { status, canChange, from, firstOpenDay, onlyOwner }, isOwn }: { leave: LeaveDetail; isOwn: boolean }) {
+  if (status === 'WAITING') return onlyOwner && <Note icon="lock">Only the Owner can decide about this request.</Note>;
+  if (status !== 'APPROVED') return null;
   if (!canChange && activeSupportSessionId()) return <Note icon="lock">You can look at this leave, but not change it.</Note>;
   if (!canChange || isOwn) return <Note icon="lock">{OWN_LEAVE}</Note>;
   return from < firstOpenDay && <Note icon="lock">Days before {formatDate(firstOpenDay)} can no longer change.</Note>;
 }
 
 function Facts({ leave }: { leave: LeaveDetail }) {
-  const { reason, status, left, notCounted, takenOut } = leave;
+  const { yearStart = 1 } = useLeaveAvailable(true).data ?? {};
+  const { type, from, reason, status, left, count, waitingFor, noticeUntil, notCounted, takenOut } = leave;
   return (
     <DetailList>
       {status === 'APPROVED' && <DetailRow label="Takes">{takenText(leave)}</DetailRow>}
-      {left !== null && <DetailRow label="Left now">{daysText(left)}</DetailRow>}
+      {waitingFor && <DetailRow label="Waits for">{deciderText(waitingFor)}</DetailRow>}
+      {count && <DetailRow label="Would take">{countText({ ...count, notCounted: [] }, { type: type.name, from, yearStart })}</DetailRow>}
+      {left !== null && !count && <DetailRow label="Left now">{daysText(left)}</DetailRow>}
       <DetailRow label="Reason"><span className="wrap-anywhere">{reason}</span></DetailRow>
+      {noticeUntil && <DetailRow label="Leaves">{noticeText(noticeUntil)}</DetailRow>}
       {notCounted.length > 0 && <DetailRow label="Not counted">{notCountedText(notCounted)}</DetailRow>}
       {takenOut.length > 0 && <DetailRow label="Taken out">{datesText(takenOut)}</DetailRow>}
     </DetailList>
@@ -105,16 +121,14 @@ function Days({ leave: { halves } }: { leave: LeaveDetail }) {
   );
 }
 
-const whoText = ({ kind, by }: LeaveStep) => by ?? (kind === 'RECOUNTED' ? 'By the system' : 'A former user');
-
-function Steps({ steps }: { steps: LeaveStep[] }) {
+function Steps({ leave: { steps, name } }: { leave: LeaveDetail }) {
   return (
     <Part title="What happened">
       <ol className="hr-sub">
         {steps.map((step, index) => (
           <li key={index} className={LINE}>
             <p className="font-semibold">{stepText(step)}</p>
-            <p className="hr-foot text-hr-muted">{whoText(step)}, {stampText(step.at)}</p>
+            <p className="hr-foot text-hr-muted">{stepBy(step, name)}, {stampText(step.at)}</p>
             {step.comment && <p className="hr-foot wrap-anywhere">“{step.comment}”</p>}
             {step.before && <p className="hr-foot">Before: {periodText(step.before)}, {takenText(step.before)}</p>}
           </li>
@@ -135,7 +149,7 @@ function Others({ leave: { away, past } }: { leave: LeaveDetail }) {
       {past.length > 0 && (
         <Part title="Earlier leave">
           <ul className="hr-sub">
-            {past.map((one) => <li key={one.id} className={LINE}>{one.type.name}, {periodText(one)}: {one.status === 'CANCELLED' ? 'cancelled' : daysText(one.days)}</li>)}
+            {past.map((one) => <li key={one.id} className={LINE}>{one.type.name}, {periodText(one)}: {one.status === 'APPROVED' ? daysText(one.days) : STATUS_WORD[one.status]}</li>)}
           </ul>
         </Part>
       )}

@@ -203,7 +203,7 @@ function Side({ title, children }: { title: string; children: ReactNode }) {
 
 /** The request of this day as a line of the page "Approvals". */
 const asLine = ({ day, waiting: _waiting, forgottenThisMonth: _forgotten, canChange: _canChange, mayOpenPhotos: _photos, seen: _seen, ...person }: PersonDay, request: AskedCorrection): Approval => ({
-  ...person, id: request.id, kind: 'CORRECTION', date: day.date, since: request.askedAt, onlyOwner: false, alone: null, forgotten: 0, day, punchId: null, request, phone: null,
+  ...person, id: request.id, kind: 'CORRECTION', date: day.date, since: request.askedAt, onlyOwner: false, alone: null, forgotten: 0, day, punchId: null, request, leave: null, waitingFor: null, phone: null,
 });
 
 /** Each leave of the day once. The two halves can belong to different ones, and only then the part matters. */

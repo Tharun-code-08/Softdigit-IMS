@@ -13,6 +13,7 @@ const MARKS = {
   unpaid: { label: 'Unpaid leave', icon: 'sun', ink: 'text-hr-danger' },
   holiday: { label: 'Holiday', icon: 'star', ink: 'text-hr-accent' },
   off: { label: 'Day off', icon: 'minus', ink: 'text-hr-muted' },
+  waiting: { label: 'Waits for an answer', icon: 'clock', ink: 'text-hr-warning' },
 } satisfies Record<string, { label: string; icon: HrIconName; ink: string }>;
 
 const NAME_WIDTH = 208;
@@ -67,7 +68,15 @@ function Cell({ row, day, onOpen }: { row: CalendarRow; day: string; onOpen: (re
   if (row.notHere.includes(day)) return <Sign text={`${formatDay(day)}: Does not work here`}><span aria-hidden="true">–</span></Sign>;
   const holiday = row.holidays.find(({ date }) => date === day);
   if (holiday) return <Sign text={`${formatDay(day)}: ${holiday.name}`}><HrIcon name={MARKS.holiday.icon} size={14} className={MARKS.holiday.ink} /></Sign>;
-  return row.off.includes(day) && <Sign text={`${formatDay(day)}: ${MARKS.off.label}`}><HrIcon name={MARKS.off.icon} size={14} /></Sign>;
+  if (row.off.includes(day)) return <Sign text={`${formatDay(day)}: ${MARKS.off.label}`}><HrIcon name={MARKS.off.icon} size={14} /></Sign>;
+  return row.waiting.filter(({ from, to }) => from <= day && day <= to).map(({ requestId, type, part }) => {
+    const text = `${formatDay(day)}: ${withPart(type.name, part)}. ${MARKS.waiting.label}`;
+    return (
+      <button key={requestId} type="button" title={text} aria-label={`${row.name}, ${text}`} onClick={() => onOpen(requestId)} className={cn('inline-flex size-6 items-center justify-center rounded-md hover:bg-hr-subtle', MARKS.waiting.ink)}>
+        <HrIcon name={MARKS.waiting.icon} size={14} />
+      </button>
+    );
+  });
 }
 
 /** A day that nobody can open. */
