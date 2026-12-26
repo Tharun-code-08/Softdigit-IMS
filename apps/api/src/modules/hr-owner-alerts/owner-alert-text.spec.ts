@@ -132,6 +132,23 @@ describe('a change that waits for the yes of the Owner', () => {
   });
 });
 
+describe('what somebody did about the payment of a salary', () => {
+  const place = { companyName: 'Example Traders', timeZone: ZONE, origin: 'https://app.example.com' };
+
+  it('has a title and a sentence of its own in the app, because the pay is as before', () => {
+    expect(describeInApp([pay({ payment: 'PAYMENT_HELD' }), pay({ payment: 'PAYMENT_HELD', employee: person(2) })], ZONE)).toEqual({
+      title: 'Payment of a salary changed', message: `${MEENA} held the salary of "Person 1, EMP-1" and "Person 2, EMP-2".`, link: '/hr/history?from=2026-12-24&to=2026-12-24',
+    });
+    expect(messageOf(pay({ payment: 'PAYMENT_CAME_BACK' }))).toBe(`${MEENA} said that the salary of "Person 1, EMP-1" came back.`);
+  });
+
+  it('stands in the email in a row of its own beside a change of the pay', () => {
+    const { subject, list } = describeInMail([pay(), pay({ payment: 'PAYMENT_HELD' }), pay({ payment: 'PAYMENT_MISTAKE' })], place);
+    expect(subject).toBe('Pay of staff was changed – "Example Traders"');
+    expect(list).toEqual(['changed', 'salary held', 'payment taken back as a mistake'].map((what) => `"Person 1, EMP-1": ${what} by ${MEENA}, 24 Dec 2026, 5:14 pm IST`));
+  });
+});
+
 describe('the email to the Owner', () => {
   const place = { companyName: 'Example Traders', timeZone: ZONE, origin: 'https://app.example.com' };
 

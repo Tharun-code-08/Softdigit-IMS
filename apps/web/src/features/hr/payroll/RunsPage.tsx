@@ -29,7 +29,7 @@ const COLUMNS: Column<ListedRun>[] = [
       </>
     ),
   },
-  { key: 'status', header: 'Status', width: 140, cell: (run) => <Badge status={RUN_STATUS[run.status]} /> },
+  { key: 'status', header: 'Status', width: 140, cell: (run) => <Badge status={run.status === 'APPROVED' && run.paid === 'PART' ? 'run-part' : RUN_STATUS[run.status]} /> },
   { key: 'staff', header: 'Staff', width: 80, right: true, cell: (run) => run.employeeCount ?? '—' },
   { key: 'gross', header: 'Gross', width: 140, right: true, cell: (run) => rupees(run.grossTotal) },
   { key: 'net', header: 'Net', width: 140, right: true, cell: (run) => rupees(run.netTotal) },
@@ -38,7 +38,12 @@ const COLUMNS: Column<ListedRun>[] = [
     cell: (run) => <ButtonLink look="secondary" size="small" to={runPath(run)} aria-label={`Open ${run.ownerOnly ? 'your own run of ' : ''}${periodLabel(run)}`}>Open</ButtonLink>,
   },
 ];
-const DUE: Column<ListedRun> = { key: 'due', header: 'Salaries due', width: 140, cell: ({ payDue }) => payDue && formatDay(payDue) };
+const isLate = ({ payDue, status, paid }: ListedRun) => !!payDue && status === 'APPROVED' && paid !== undefined && paid !== 'ALL' && payDue < companyToday();
+/** Before there are payments nobody is told to pay by a run. */
+const dueColumn = (hasPayments: boolean): Column<ListedRun> => ({
+  key: 'due', header: hasPayments ? 'Pay by' : 'Salaries due', width: 140,
+  cell: (run) => run.payDue && <span className={isLate(run) ? 'text-hr-danger' : undefined}>{formatDay(run.payDue)}</span>,
+});
 
 export function RunsPage() {
   const navigate = useNavigate();
@@ -54,7 +59,7 @@ export function RunsPage() {
       {canManage && <StartRun runs={runs.data ?? []} own={all.data?.filter(({ ownerOnly }) => ownerOnly)} />}
       <Loaded query={isOwner ? all : runs}>
         {(listed) => (listed.length
-          ? <DataTable caption="Payroll runs" columns={listed.some(({ payDue }) => payDue) ? [...COLUMNS.slice(0, 2), DUE, ...COLUMNS.slice(2)] : COLUMNS} rows={listed} rowKey={(run) => run.id} onOpen={(run) => navigate(runPath(run))} />
+          ? <DataTable caption="Payroll runs" columns={listed.some(({ payDue }) => payDue) ? [...COLUMNS.slice(0, 2), dueColumn(listed.some(({ paid }) => paid !== undefined)), ...COLUMNS.slice(2)] : COLUMNS} rows={listed} rowKey={(run) => run.id} onOpen={(run) => navigate(runPath(run))} />
           : <EmptyState icon="file" title="No runs yet" body={canManage ? 'Start your first run for a month.' : 'They are listed here once somebody starts one.'} />)}
       </Loaded>
     </>

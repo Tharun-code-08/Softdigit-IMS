@@ -14,6 +14,7 @@ export type HrAction =
   | PayRequestAction
   | 'PAY_OPENING_SET'
   | PayInputAction
+  | PaymentAction
   | CoverAction
   | FactsAction
   | JobAction
@@ -40,6 +41,12 @@ export type PaySetupAction =
 
 /** What was typed for a person and a month of the new payroll. The changes begin with that month. */
 export type PayInputAction = 'PAY_INPUT_ADDED' | 'PAY_INPUT_TAKEN_OUT';
+
+/** What was done about the payment of a person from a run, and a bank file of the run. Never the account, and of a file no total. */
+export const PAYMENT_STEPS = ['PAYMENT_HELD', 'PAYMENT_RELEASED', 'PAYMENT_CAME_BACK', 'PAYMENT_MISTAKE'] as const;
+export type PaymentAction = (typeof PAYMENT_STEPS)[number] | 'PAYMENT_PAID' | 'PAYMENT_FILE_MADE';
+/** The number of a bank file that only the Owner knows of, also in a line that others read. */
+export const OWNERS_FILES: readonly string[] = ['fileOwn', 'notPaidByOwn'];
 
 /** Whether somebody is in PF or in ESI from a month on. The changes begin with that month. */
 export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET' | 'PAY_TAX_SET';
@@ -148,6 +155,7 @@ export function ownerAlertKinds({ action, changes }: { action: HrAction; changes
   const has = (...fields: string[]) => changes.some(({ field, from, to }) => fields.includes(field) && (from || to));
   const isBank = (['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED', ...ACCOUNT_ACTIONS, 'BANK_CHANGE_ASKED'] as HrAction[]).includes(action) && has(...BANK_FIELDS);
   const isPay =
+    (PAYMENT_STEPS as readonly HrAction[]).includes(action) ||
     action === 'PAY_SET' || action === 'PAY_ENDED' || action === 'PAY_TAKEN_OUT' || action === 'PAY_CHANGE_ASKED' ||
     // Everybody new has a pay type, also without pay.
     (action === 'EMPLOYEE_ADDED' && has('basicSalary')) ||
@@ -188,14 +196,14 @@ export async function recordHrChange(
 type OfPerson = { employeeId: string; changes: HrChange[] };
 /** What was typed for a month, and what became of a payslip, says of each person whether nobody but the Owner reads it: one change of inputs can be about people of both kinds. */
 type ManyChanges = { reason?: string } & (
-  | { action: PayInputAction; runId?: undefined; people: (OfPerson & { ownerOnly: boolean })[] }
-  | { action: PayslipAction; runId: string; people: (OfPerson & { ownerOnly: boolean })[] }
-  | { action: Exclude<HrAction, PayInputAction | PayslipAction>; runId?: undefined; people: (OfPerson & { ownerOnly?: undefined })[] });
+  | { action: PayInputAction; runId?: undefined; ownerOnly?: undefined; people: (OfPerson & { ownerOnly: boolean })[] }
+  | { action: PayslipAction; runId: string; ownerOnly?: undefined; people: (OfPerson & { ownerOnly: boolean })[] }
+  | ({ action: Exclude<HrAction, PayInputAction | PayslipAction>; people: (OfPerson & { ownerOnly?: undefined })[] } & AboutRun));
 
 /** The same for one change to many employees, in few statements: a line for each of them, and what the Owner has to be told of it. */
-export async function recordHrChanges(tx: Prisma.TransactionClient, user: HrActor, { action, reason, runId, people }: ManyChanges) {
+export async function recordHrChanges(tx: Prisma.TransactionClient, user: HrActor, { action, reason, runId, ownerOnly, people }: ManyChanges) {
   const companyId = requireCompanyId(user as RequestUser);
-  const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, runId, companyId, actorId: user.id }));
+  const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, runId, ownerOnly: person.ownerOnly ?? ownerOnly, companyId, actorId: user.id }));
   await tx.hrHistory.createMany({ data: lines });
   const alerts = lines.flatMap((line) => alertsOf(companyId, user, line).map((alert) => ({ ...alert, historyId: line.id })));
   if (alerts.length) await tx.hrOwnerAlert.createMany({ data: alerts });

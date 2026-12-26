@@ -9,6 +9,7 @@ import { loadLawValues } from '../../hr-settings/law-values';
 import { dayBefore, formatDay } from '../pay-lines';
 import { payMonth } from '../month-pay';
 import { monthInWords } from '../pay-months';
+import { hasMoneyMoved, paidOfRuns } from '../payments/payment-store';
 import { releasesOf } from '../payslips/release-state';
 import { maySendForReview } from '../run/approval';
 import { whyNotApproveNow } from '../run/approval.loader';
@@ -115,11 +116,11 @@ export async function raiseOwnersPfAdmin(tx: Tx, { companyId, periodYear, period
 }
 
 type Step = 'generate' | 'review' | 'approve' | 'return' | 'release';
-/** `isWhole`: the run holds no pay that is hidden from the person. `cannotApprove`: as in whyNotApprove. `isReleased`: every payslip that the person sees was given out. */
-type Standing = { status: PayrollRunStatus; isWhole: boolean; hasRules: boolean; isUpToDate: boolean; cannotApprove: string | null; isReleased: boolean };
+/** `isWhole`: the run holds no pay that is hidden from the person. `cannotApprove`: as in whyNotApprove. `isReleased`: every payslip that the person sees was given out. `hasMoved`: somebody was paid from it. */
+type Standing = { status: PayrollRunStatus; isWhole: boolean; hasRules: boolean; isUpToDate: boolean; cannotApprove: string | null; isReleased: boolean; hasMoved: boolean };
 
 /** What this person may do with a run now, so that the website offers nothing that would be refused. A run with hidden pay goes on only with the Owner; calculating a draft takes that pay out. */
-function stepsOf(user: RequestUser, rules: HrRules, { status, isWhole, hasRules, isUpToDate, cannotApprove, isReleased }: Standing): Step[] {
+function stepsOf(user: RequestUser, rules: HrRules, { status, isWhole, hasRules, isUpToDate, cannotApprove, isReleased, hasMoved }: Standing): Step[] {
   if (!holdsPermission(user.permissions ?? [], 'payroll:manage') || user.apiKeyId || user.supportSessionId) return [];
   const release = isReleased ? [] : (['release'] as const);
   switch (status) {
@@ -128,7 +129,7 @@ function stepsOf(user: RequestUser, rules: HrRules, { status, isWhole, hasRules,
     case 'REVIEW':
       return isWhole ? [...(cannotApprove === null ? (['approve'] as const) : []), 'return'] : [];
     case 'APPROVED':
-      return [...(user.role === RoleName.OWNER ? (['return'] as const) : []), ...release];
+      return [...(user.role === RoleName.OWNER && !hasMoved ? (['return'] as const) : []), ...release];
     case 'PAID':
       return [...release];
   }
@@ -157,12 +158,14 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
   });
   const { status, companyId } = run;
   const { start } = monthOfRun(run);
-  const [law, payDays, held, now, cannotApprove] = await Promise.all([
+  const [law, payDays, held, now, cannotApprove, paidOf, hasMoved] = await Promise.all([
     loadLawValues(db),
     loadPayDays(db, companyId, start, start),
     newestHeld(db, companyId, start, seesOwnersRuns(user)),
     status === 'DRAFT' || status === 'REVIEW' ? monthNow(db, user, run) : null,
     status === 'REVIEW' ? whyNotApproveNow(db, user, companyId, payslips.map(({ employeeId }) => employeeId)) : null,
+    paidOfRuns(db, user, [run]),
+    status === 'APPROVED' && hasMoneyMoved(db, runId),
   ]);
   const before = await linesOfMonthBefore(db, held, start);
   const then = `in ${monthInWords(dayBefore(start))}`;
@@ -186,8 +189,12 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
     method: 'FULL' as const,
     grossTotal: total(run.grossTotal), deductionsTotal: total(run.deductionsTotal), netTotal: total(run.netTotal), employeeCount: shown.length,
     // Without a choice of where the days come from a calculation is always refused.
-    actions: isOn ? stepsOf(user, rules, { status, isWhole, hasRules: !!now?.rules, isUpToDate, cannotApprove, isReleased: shown.every((payslip) => !!releaseOf(payslip).released) }) : [],
+    actions: isOn ? stepsOf(user, rules, { status, isWhole, hasRules: !!now?.rules, isUpToDate, cannotApprove, hasMoved, isReleased: shown.every((payslip) => !!releaseOf(payslip).released) }) : [],
     cannotApprove,
+    /** Of the people that this person sees. */
+    paid: paidOf(run.id),
+    // Both can be those of somebody whose pay is hidden.
+    ...(isWhole ? {} : { paymentDate: null, paymentReference: null }),
     payDue: formatDay(payDays.dueOf(start)),
     calculation: calculationOf(payslips),
     /** Null: calculated by an older server, or not at all, or with hidden pay in it. */
