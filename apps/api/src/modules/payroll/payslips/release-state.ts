@@ -4,13 +4,20 @@ import type { KeptPayslip } from './kept-payslip';
 
 /** What the pages and the HR app say about payslips that were given out. No database here. */
 
-type Row = Pick<PayslipVersion, 'employeeId' | 'runId' | 'month' | 'version' | 'releasedAt' | 'takenBackAt' | 'openedAt' | 'fileTries'> & { file: unknown };
+type Row = Pick<PayslipVersion, 'employeeId' | 'runId' | 'month' | 'version' | 'releasedAt' | 'takenBackAt' | 'openedAt' | 'fileTries' | 'fileProblem'> & { file: unknown };
 
 /** After so many tries the page says that there is a problem with the PDF. It is tried again all the same. */
 const TRIES_BEFORE_WORRY = 3;
 
-export type FileState = 'READY' | 'MAKING' | 'LATE';
-export const fileStateOf = ({ file, fileTries }: Pick<Row, 'file' | 'fileTries'>): FileState => (file ? 'READY' : fileTries >= TRIES_BEFORE_WORRY ? 'LATE' : 'MAKING');
+/** What keeps a file out of the store of the company. The file is made as soon as it is put right. */
+export type FileProblem = 'STORAGE_FULL' | 'NO_SUBSCRIPTION';
+export type FileState = 'READY' | 'MAKING' | 'LATE' | FileProblem;
+export function fileStateOf({ file, fileTries, fileProblem }: Pick<Row, 'file' | 'fileTries' | 'fileProblem'>): FileState {
+  if (file) return 'READY';
+  return (fileProblem as FileProblem | null) ?? (fileTries >= TRIES_BEFORE_WORRY ? 'LATE' : 'MAKING');
+}
+/** By the status with which the store refuses a file. */
+export const fileProblemOf = (status: number | undefined): FileProblem | null => (status === 429 ? 'STORAGE_FULL' : status === 403 ? 'NO_SUBSCRIPTION' : null);
 
 /** `version`: 0 when it was never given out. `released`: null when it is not given out, or was taken back. */
 export type Release = { released: string | null; version: number; file: FileState | null; opened: string | null };

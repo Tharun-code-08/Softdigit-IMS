@@ -102,17 +102,18 @@ export class PayslipsService {
     return { name: `${nameOf(found)}${forPaper ? '-to-sign' : ''}.pdf`, content };
   }
 
-  /** The payslips of a run that count now, as one file. */
+  /** The payslips of a run that count now, as one file. One whose PDF does not come is left out: the page says which, and the others do not wait for it. */
   async all(user: RequestUser, runId: string): Promise<PayslipDownload> {
     assertSignedIn(user);
     const companyId = requireCompanyId(user);
     const versions = await this.prisma.payslipVersion.findMany({ where: { AND: [{ companyId, runId, takenBackAt: null }, seenVersions(user)] }, include: WITH_PERSON, orderBy: [{ month: 'asc' }, { id: 'asc' }] });
     if (!versions.length) throw notReleased();
-    if (versions.some(({ file }) => !file)) throw pdfNotReady();
+    const ready = versions.filter(({ file }) => file);
+    if (!ready.length || versions.some((version) => fileStateOf(version) === 'MAKING')) throw pdfNotReady();
     const entries: ZipEntry[] = [];
     // One after the other: a file is a call to the store.
-    for (const version of versions) entries.push({ name: nameOf(version), content: await this.files.read(version) });
-    await this.record(user, 'PAYSLIP_DOWNLOADED', versions);
+    for (const version of ready) entries.push({ name: nameOf(version), content: await this.files.read(version) });
+    await this.record(user, 'PAYSLIP_DOWNLOADED', ready);
     const run = await this.prisma.payrollRun.findUnique({ where: { id: runId }, select: { periodYear: true, periodMonth: true } });
     const month = run ? `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}` : monthText(versions[0].month);
     return { name: `payslips-${month}.zip`, content: zipOf(withOtherNames(entries)) };

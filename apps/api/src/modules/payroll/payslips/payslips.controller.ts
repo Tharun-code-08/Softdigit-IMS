@@ -43,10 +43,10 @@ export class PayslipsController {
 
   @RequirePermission('payroll:read', 'employee:private')
   @Get('runs/:id/payslips/zip')
-  @ApiOperation({ summary: 'All released payslips of a run as one ZIP file. Each one is written down' })
+  @ApiOperation({ summary: 'All released payslips of a run as one ZIP file, without those whose PDF does not come. Each one is written down' })
   @ApiProduces('application/zip')
   @ApiResponse({ status: 200, description: 'The file' })
-  @ApiResponse({ status: 409, description: 'NOT_RELEASED. PDF_NOT_READY: at least one is still being made.' })
+  @ApiResponse({ status: 409, description: 'NOT_RELEASED. PDF_NOT_READY: at least one is still being made, or there is none.' })
   async all(@CurrentUser() user: RequestUser, @Id() id: string, @Res() res: Response): Promise<void> {
     send(res, 'application/zip', await this.payslips.all(user, id));
   }

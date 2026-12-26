@@ -67,7 +67,7 @@ export class PayslipVersionDto {
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   takenBackAt!: string | null;
 
-  @ApiProperty({ enum: ['READY', 'MAKING', 'LATE'], description: 'The PDF. LATE: it was tried several times, and is tried again' })
+  @ApiProperty({ enum: ['READY', 'MAKING', 'LATE', 'STORAGE_FULL', 'NO_SUBSCRIPTION'], description: 'The PDF. LATE: it was tried several times, and is tried again. The last two say what the company has to put right first' })
   file!: FileState;
 }
 

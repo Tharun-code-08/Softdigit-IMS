@@ -1,9 +1,9 @@
 import { parseDay } from '../pay-lines';
-import { fileStateOf, myPayslips, releasesOf } from './release-state';
+import { fileProblemOf, fileStateOf, myPayslips, releasesOf } from './release-state';
 
 type Row = Parameters<typeof myPayslips>[0][number];
 const row = (more: Partial<Row> = {}): Row => ({
-  employeeId: 'asha', runId: 'run-1', payslipId: 'slip-1', month: parseDay('2027-01-01'), version: 1, releasedAt: new Date('2027-02-04T10:00:00Z'), takenBackAt: null, openedAt: null, fileTries: 1,
+  employeeId: 'asha', runId: 'run-1', payslipId: 'slip-1', month: parseDay('2027-01-01'), version: 1, releasedAt: new Date('2027-02-04T10:00:00Z'), takenBackAt: null, openedAt: null, fileTries: 1, fileProblem: null,
   file: { id: 'file' }, printed: { type: 'MONTHLY' }, ...more,
 });
 const AT = new Date('2027-02-05T10:00:00Z');
@@ -27,7 +27,12 @@ describe('how the payslips of a run stand', () => {
     expect([of({ ...january, employeeId: 'bala' }).version, of({ ...january, month: parseDay('2026-12-01') }).version]).toEqual([0, 0]);
   });
 
-  it('names a PDF that does not come', () => expect([1, 2, 3].map((fileTries) => fileStateOf({ file: null, fileTries }))).toEqual(['MAKING', 'MAKING', 'LATE']));
+  it('names a PDF that does not come', () => expect([1, 2, 3].map((fileTries) => fileStateOf({ file: null, fileTries, fileProblem: null }))).toEqual(['MAKING', 'MAKING', 'LATE']));
+
+  it('says at once what the company has to put right, and nothing more once the PDF is there', () => {
+    expect([429, 403, 409, undefined].map(fileProblemOf)).toEqual(['STORAGE_FULL', 'NO_SUBSCRIPTION', null, null]);
+    expect([null, { id: 'file' }].map((file) => fileStateOf({ file, fileTries: 1, fileProblem: 'STORAGE_FULL' }))).toEqual(['STORAGE_FULL', 'READY']);
+  });
 });
 
 describe('the payslips in the HR app', () => {
