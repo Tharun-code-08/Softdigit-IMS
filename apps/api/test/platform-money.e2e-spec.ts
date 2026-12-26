@@ -218,6 +218,31 @@ describe('Platform money fixes (e2e)', () => {
     }
   });
 
+  it('credits a payment that is refunded in full, and refuses one that was never paid', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { ctx, payment, invoice } = await paidTenant();
+    const api = authedWithStepUp(app, await adminToken());
+    const base = `/api/v1/platform/tenants/${ctx.companyId}/billing/payments/${payment.id}`;
+    const setStatus = (status: string) => sys(() => prisma.subscriptionPayment.update({ where: { id: payment.id }, data: { status, refundedPaise: 354_000, refundedAt: new Date() } }));
+    await setStatus('refunded');
+    expect((await api.post(`${base}/credit-notes`).send({ amountPaise: 354_000, reason, requestId: randomUUID() })).body.error.code).toBe('CREDIT_NOTES_OFF');
+
+    creditNotesOn = true;
+    try {
+      const preview = (await api.post(`${base}/refund-preview`).send({ amountPaise: 354_000 }).expect(200)).body.data;
+      expect(preview).toMatchObject({ refundablePaise: 0, creditablePaise: 354_000, creditNote: { possible: true, why: null } });
+      await setStatus('failed');
+      expect((await api.post(`${base}/credit-notes`).send({ amountPaise: 354_000, reason, requestId: randomUUID() })).body.error.code).toBe('PAYMENT_NOT_PAID');
+      await setStatus('refunded');
+      const note = await api.post(`${base}/credit-notes`).send({ amountPaise: 354_000, reason, requestId: randomUUID() });
+      expect(note.status).toBe(200);
+      expect(note.body.data).toMatchObject({ totalPaise: 354_000, taxPaise: 54_000, creditedPaise: 354_000 });
+      expect(await sys(() => prisma.subscriptionInvoice.findUniqueOrThrow({ where: { id: note.body.data.creditNoteId } }))).toMatchObject({ documentType: 'CREDIT_NOTE', relatedInvoiceId: invoice.id });
+    } finally {
+      creditNotesOn = false;
+    }
+  });
+
   it('ends or shortens a paid period through a preview, and tells the workspace', async () => {
     if (!E2E_DB_ENABLED) return;
     const { ctx, payment, periodEndsAt } = await paidTenant();

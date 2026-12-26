@@ -104,26 +104,28 @@ export class OnboardingBillingService {
     return true;
   }
 
-  /** `isWhole`: everything of the payment is refunded now. Then the paid time ends too. */
-  async refund(paymentId: string, { isWhole }: { isWhole: boolean }) {
-    // Signed refund events suspend only the most recent entitlement purchase, with the first refund of it.
-    const payment = await this.prisma.subscriptionPayment.findFirst({ where: { razorpayPaymentId: paymentId } });
-    if (!payment) return;
-    const intent = await this.prisma.signupIntent.findUnique({ where: { orderId: payment.razorpayOrderId } });
-    if (!intent?.companyId) return;
-    await this.prisma.$transaction(async tx => {
-      const claimed = await tx.subscriptionPayment.updateMany({ where: { id: payment.id, status: { not: 'refunded' } }, data: { status: 'refunded' } });
-      const isFirst = claimed.count > 0;
-      if (!isFirst && !isWhole) return;
-      if (isFirst) await tx.signupIntent.update({ where: { id: intent.id }, data: { status: 'CANCELLED' } });
-      const latest = await tx.subscriptionPayment.findFirst({ where: { companyId: intent.companyId, consumedAt: { not: null } }, orderBy: { consumedAt: 'desc' } });
-      if (latest?.id !== payment.id) return;
-      const { subscriptionEndsAt } = await tx.company.findUniqueOrThrow({ where: { id: intent.companyId! }, select: { subscriptionEndsAt: true } });
-      const now = new Date();
-      // Paid time that was over before stays as it was.
-      const endsNow = isWhole && !(subscriptionEndsAt && subscriptionEndsAt < now);
-      if (isFirst || endsNow) await tx.company.update({ where: { id: intent.companyId! }, data: { ...(isFirst && { subscriptionStatus: 'SUSPENDED' as const }), ...(endsNow && { subscriptionEndsAt: now }) } });
-    });
-    this.subscriptions.clearWriteBlockCache(intent.companyId);
+  /**
+   * Everything of the payment is refunded, in the caller's transaction: the workspace it opened is suspended, and its paid
+   * time ends, once. `isWholeSinceNow`: the refund at hand made it whole. A payment refunded in part can carry the status
+   * "refunded" from before, and is closed by its rest. The answer: whether the workspace was closed now.
+   */
+  async refund(tx: Prisma.TransactionClient, paymentId: string, { isWholeSinceNow }: { isWholeSinceNow: boolean }): Promise<boolean> {
+    const payment = await tx.subscriptionPayment.findUniqueOrThrow({ where: { id: paymentId }, select: { razorpayOrderId: true } });
+    const intent = await tx.signupIntent.findUnique({ where: { orderId: payment.razorpayOrderId } });
+    if (!intent?.companyId) return false;
+    const claimed = await tx.subscriptionPayment.updateMany({ where: { id: paymentId, status: { not: 'refunded' } }, data: { status: 'refunded' } });
+    if (!claimed.count && !isWholeSinceNow) return false;
+    await tx.signupIntent.update({ where: { id: intent.id }, data: { status: 'CANCELLED' } });
+    // Only the most recent entitlement purchase ends the plan. A purchase that is being applied holds the company's row.
+    // Whoever only names the company, as a new invoice does, does not wait: with FOR UPDATE each could wait for the other.
+    await tx.$queryRaw`SELECT id FROM companies WHERE id = ${intent.companyId}::uuid FOR NO KEY UPDATE`;
+    const latest = await tx.subscriptionPayment.findFirst({ where: { companyId: intent.companyId, consumedAt: { not: null } }, orderBy: { consumedAt: 'desc' } });
+    if (latest?.id !== paymentId) return false;
+    const { subscriptionEndsAt } = await tx.company.findUniqueOrThrow({ where: { id: intent.companyId }, select: { subscriptionEndsAt: true } });
+    const now = new Date();
+    // Paid time that was over before stays as it was.
+    const endsNow = !(subscriptionEndsAt && subscriptionEndsAt < now);
+    await tx.company.update({ where: { id: intent.companyId }, data: { subscriptionStatus: 'SUSPENDED', ...(endsNow && { subscriptionEndsAt: now }) } });
+    return true;
   }
 }
