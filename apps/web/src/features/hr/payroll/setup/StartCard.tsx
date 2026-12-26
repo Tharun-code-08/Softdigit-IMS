@@ -27,7 +27,7 @@ export function StartCard({ firstMonth, month, asked, months, onMonth }: StartCa
   const [takingBack, setTakingBack] = useState<PaySetup | null>(null);
   return (
     <Card>
-      <CardTitle action={query.data && <Badge status={query.data.missing.length ? 'setup-missing' : 'setup-done'} />}>New payroll</CardTitle>
+      <CardTitle action={query.data && (query.data.missing.length > 0 || query.data.tellsCovers !== false) && <Badge status={query.data.missing.length ? 'setup-missing' : 'setup-done'} />}>New payroll</CardTitle>
       <div className="hr-sub flex flex-col gap-3 border-t border-hr-pressed px-4 py-3">
         {firstMonth ? (
           <>
@@ -40,10 +40,14 @@ export function StartCard({ firstMonth, month, asked, months, onMonth }: StartCa
         <Loaded query={query}>
           {(setup) => {
             if (!setup) return null;
-            const canStart = !firstMonth && setup.missing.length === 0;
+            const nothingMissing = setup.missing.length === 0;
+            // The same whether somebody is undecided or not.
+            const isUntold = nothingMissing && setup.tellsCovers === false;
+            const canStart = !firstMonth && nothingMissing && !isUntold;
             return (
               <>
                 {setup.missing.length > 0 && <div><p>Still missing for {formatMonth(setup.month)}:</p><OpenPoints points={setup.missing} /></div>}
+                {isUntold && <p>Nothing else is missing here. The Owner sees whether PF and ESI are decided for everybody.</p>}
                 {canStart && <p>The days, PF, ESI and professional tax are ready for {formatMonth(setup.month)}. The start also looks at the pay parts, the pay of each person and the runs.</p>}
                 {isOwner && canStart && <div><Button onClick={() => setStarting(setup)}>Start the new payroll</Button></div>}
                 {isOwner && firstMonth && <div><Button look="secondary" size="small" onClick={() => setTakingBack(setup)}>Take the start back</Button></div>}

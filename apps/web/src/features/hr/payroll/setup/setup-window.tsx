@@ -6,9 +6,9 @@ import { NO_PROBLEM, saveProblem } from '../../roster/save-problem';
 import { Banner, Button } from '../../ui/basics';
 import { CancelButton, Modal } from '../../ui/dialogs';
 
-type Sending = {
+type Sending<Answer> = {
   /** What is said once it is saved. */
-  done: string;
+  done: string | ((answer: Answer) => string);
   /** The fields on the screen, for a refusal that names one of them. */
   fields?: readonly string[];
   /** What is wrong already, by field: then nothing is sent. */
@@ -16,17 +16,17 @@ type Sending = {
 };
 
 /** Sends one change and shows what stopped it. */
-export function useSetupForm<Input>({ mutateAsync, isPending }: Pick<UseMutationResult<unknown, Error, Input>, 'mutateAsync' | 'isPending'>, onClose: () => void) {
+export function useSetupForm<Input, Answer>({ mutateAsync, isPending }: Pick<UseMutationResult<Answer, Error, Input>, 'mutateAsync' | 'isPending'>, onClose: () => void) {
   const [problem, setProblem] = useState(NO_PROBLEM);
   const [isOld, setIsOld] = useState(false);
 
   /** Answers the refusal, when there was one. */
-  async function submit(input: Input, { done, fields = [], wrong = {} }: Sending): Promise<unknown> {
+  async function submit(input: Input, { done, fields = [], wrong = {} }: Sending<Answer>): Promise<unknown> {
     setProblem({ fields: wrong, window: '' });
     if (Object.keys(wrong).length > 0) return undefined;
     try {
-      await mutateAsync(input);
-      showActionSuccess({ message: done });
+      const answer = await mutateAsync(input);
+      showActionSuccess({ message: typeof done === 'string' ? done : done(answer) });
       onClose();
       return undefined;
     } catch (err: unknown) {

@@ -1,5 +1,5 @@
 import { parseDay } from './pay-lines';
-import { checkedPayMonth, halfYearStart, methodOf, monthInWords, monthsLater, monthStart, monthText, setupMonth } from './pay-months';
+import { checkedPayMonth, halfYearEnd, halfYearStart, methodOf, monthInWords, monthsLater, monthStart, monthText, setupMonth } from './pay-months';
 
 describe('a month of pay', () => {
   it('is its first day, and is shown like this', () => {
@@ -19,9 +19,23 @@ describe('a month of pay', () => {
     for (const month of ['2026-09', '2028-01', '2027-13', '2027', 'January']) expect(() => checkedPayMonth('firstMonth', month, today)).toThrow(expect.objectContaining(refusal));
   });
 
+  it('is not before the first month, or the one in which somebody joins', () => {
+    const [today, joins] = [parseDay('2026-12-24'), parseDay('2027-02-15')];
+    const check = (month: string, ...notBefore: (Date | null)[]) => () => checkedPayMonth('month', month, today, ...notBefore);
+    const from = (month: string) => expect.objectContaining({ status: 400, response: { message: `Choose a month from ${month} to December 2027.`, details: { field: 'month' } } });
+    expect(check('2027-02', monthStart('2027-01'), joins)()).toEqual(monthStart('2027-02'));
+    expect(check('2027-01', monthStart('2027-01'), joins)).toThrow(from('February 2027'));
+    expect(check('2026-12', monthStart('2027-01'), null)).toThrow(from('January 2027'));
+    expect(check('2026-09', null, parseDay('2020-01-15'))).toThrow(from('October 2026'));
+  });
+
   it.each([
     ['2026-09-30', '2026-04-01'], ['2026-10-01', '2026-10-01'], ['2026-12-31', '2026-10-01'], ['2027-01-31', '2026-10-01'], ['2027-03-31', '2026-10-01'], ['2027-04-01', '2027-04-01'],
   ])('%s is in the half-year from %s on', (day, start) => expect(halfYearStart(parseDay(day))).toEqual(parseDay(start)));
+
+  it.each([
+    ['2026-09-30', '2026-09-30'], ['2026-10-01', '2027-03-31'], ['2027-01-31', '2027-03-31'], ['2027-03-31', '2027-03-31'], ['2027-04-01', '2027-09-30'],
+  ])('the half-year of %s ends on %s', (day, end) => expect(halfYearEnd(parseDay(day))).toEqual(parseDay(end)));
 
   it.each([
     ['2027-01-01', '2027-01'], ['2027-01-10', '2027-01'], ['2027-01-11', '2027-02'], ['2026-12-28', '2027-01'],
