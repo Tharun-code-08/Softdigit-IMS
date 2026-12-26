@@ -62,6 +62,16 @@ export async function saveSettled(tx: Tx, { companyId, facts, changed, own, acto
   await recordHrChanges(tx, { id: actorId, companyId } as RequestUser, { action: 'LEAVE_COUNTED_AGAIN', reason: 'Counted again by the system', people });
 }
 
+const datesOf = ({ from, to, part, takenOut }: LeaveAsk) => ({ firstDay: formatDay(from), lastDay: formatDay(to), leavePart: part, takenOut: takenOut.join(', ') || null });
+export const sameDates = (a: LeaveAsk, b: LeaveAsk): boolean => JSON.stringify(datesOf(a)) === JSON.stringify(datesOf(b));
+
+/** What the history says about the dates: all of them when it is new, and later only what differs. */
+export function datesChanged(typeName: string, before: LeaveAsk | null, after: LeaveAsk): HrChange[] {
+  const [was, is] = [before && datesOf(before), datesOf(after)];
+  const fields = (['firstDay', 'lastDay', 'leavePart', 'takenOut'] as const).filter((field) => (was ? was[field] !== is[field] : is[field] !== null && is[field] !== 'WHOLE'));
+  return [about('leaveType', typeName), ...fields.map((field) => ({ field, from: was?.[field] ?? null, to: is[field] }))];
+}
+
 export function countChanges(was: Counted | null, is: Counted): HrChange[] {
   const changes = [{ field: 'leaveDays', from: was?.days, to: is.days }, { field: 'unpaidDays', from: was ? was.unpaidDays : 0, to: is.unpaidDays }];
   return changes.filter(({ from, to }) => from !== to).map(({ field, from, to }) => ({ field, from: from === undefined || (!was && from === 0) ? null : String(from), to: String(to) }));

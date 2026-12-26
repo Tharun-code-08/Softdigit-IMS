@@ -1,10 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { HrLeavePart } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { HrSetupAnswer, TidyText } from '../hr-setup/hr-setup.dto';
 import { NO_SHOP } from '../hr-setup/roster.dto';
 import { HrDayDto, PersonDto } from './attendance.dto';
 import { HAND_RESULTS, type HandResult } from './corrections';
+import { RequestDeciderDto } from '../hr-leave/request.dto';
 import { AskedCorrectionDto } from './my-corrections.dto';
 import { ALONE, APPROVAL_KINDS, type Alone, type ApprovalKind } from './waiting';
 
@@ -15,7 +17,7 @@ const REQUESTS = { message: 'Choose 1 to 200 requests, each one once.' };
 const COMMENT = { message: 'The comment can have at most 500 letters.' };
 /** When, kind and id of the last line; the id can be a person with a day. */
 const CURSOR = /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{3}Z\|[A-Z_]{3,10}\|[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}(:20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))?$/;
-export const TABS = ['WAITING', 'DECIDED'] as const;
+export const TABS = ['WAITING', 'MANAGERS', 'DECIDED'] as const;
 type Tab = (typeof TABS)[number];
 export const DECISIONS = ['APPROVED', 'REJECTED', 'ACCEPTED', 'CONFIRMED', 'CORRECTED', 'KEPT', 'SIGNED_OUT'] as const;
 export type Decision = (typeof DECISIONS)[number];
@@ -33,9 +35,9 @@ export class CountApprovalsDto {
 }
 
 export class ListApprovalsDto extends CountApprovalsDto {
-  @ApiPropertyOptional({ enum: TABS, default: 'WAITING', description: 'DECIDED: what HR decided in the last 30 days' })
+  @ApiPropertyOptional({ enum: TABS, default: 'WAITING', description: 'MANAGERS: what waits for a manager, and HR can decide too. DECIDED: what HR decided in the last 30 days' })
   @IsOptional()
-  @IsIn(TABS, { message: 'Choose WAITING or DECIDED.' })
+  @IsIn(TABS, { message: 'Choose WAITING, MANAGERS or DECIDED.' })
   tab?: Tab;
 
   @ApiPropertyOptional({ enum: APPROVAL_KINDS })
@@ -97,6 +99,56 @@ class WaitingPhoneDto {
   old!: OldPhoneDto | null;
 }
 
+class ApprovalLeaveTypeDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'Casual leave' })
+  name!: string;
+
+  @ApiProperty({ example: 'Casual' })
+  shortName!: string;
+}
+
+class AskedLeaveDto {
+  @ApiProperty({ type: ApprovalLeaveTypeDto })
+  type!: ApprovalLeaveTypeDto;
+
+  @ApiProperty({ format: 'date' })
+  from!: string;
+
+  @ApiProperty({ format: 'date' })
+  to!: string;
+
+  @ApiProperty({ enum: HrLeavePart })
+  part!: HrLeavePart;
+
+  @ApiProperty({ description: 'What it takes now. Of one that is rejected: what it would have taken', example: 2 })
+  days!: number;
+
+  @ApiProperty({ example: 0 })
+  unpaidDays!: number;
+
+  @ApiProperty({ description: 'What the person wrote, or whoever sent it for them' })
+  reason!: string;
+}
+
+class LeftWithLeaveDto {
+  @ApiProperty({ example: 4.5 })
+  now!: number;
+
+  @ApiProperty({ example: 2.5 })
+  after!: number;
+}
+
+export class ApprovalLeaveDto extends AskedLeaveDto {
+  @ApiProperty({ type: LeftWithLeaveDto, nullable: true, description: 'The balance without and with it. Null for a type whose days are not counted' })
+  balance!: LeftWithLeaveDto | null;
+
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The last working day, while the person is in their notice period' })
+  noticeUntil!: string | null;
+}
+
 export class ApprovalDto extends PersonDto {
   @ApiProperty({ description: 'Stays the same while the line waits' })
   id!: string;
@@ -104,7 +156,7 @@ export class ApprovalDto extends PersonDto {
   @ApiProperty({ enum: APPROVAL_KINDS, description: 'The lines of a day are all of one kind. What else waits on it stands in its panel. NOTICE: the person does not agree to the privacy notice and needs another way of checking in' })
   kind!: ApprovalKind;
 
-  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Null for a phone and for NOTICE', example: '2026-12-24' })
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Null for a phone and for NOTICE. LEAVE: the first day', example: '2026-12-24' })
   date!: string | null;
 
   @ApiProperty({ format: 'date-time', description: 'Since when it waits' })
@@ -119,7 +171,7 @@ export class ApprovalDto extends PersonDto {
   @ApiProperty({ type: 'integer', description: 'CHECK_OUT: which forgotten check-out of the month it is. Otherwise 0' })
   forgotten!: number;
 
-  @ApiProperty({ type: HrDayDto, nullable: true, description: 'The day as it is now; null for a phone, for NOTICE and for a day that is too old' })
+  @ApiProperty({ type: HrDayDto, nullable: true, description: 'The day as it is now; null for LEAVE, for a phone, for NOTICE and for a day that is too old' })
   day!: HrDayDto | null;
 
   @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'CHECK_IN: which check-in of the day' })
@@ -127,6 +179,12 @@ export class ApprovalDto extends PersonDto {
 
   @ApiProperty({ type: AskedCorrectionDto, nullable: true })
   request!: AskedCorrectionDto | null;
+
+  @ApiProperty({ type: ApprovalLeaveDto, nullable: true, description: 'LEAVE: the page of one leave has who else is away and what was asked for before. Its days are what `seen` needs' })
+  leave!: ApprovalLeaveDto | null;
+
+  @ApiProperty({ type: RequestDeciderDto, nullable: true, description: 'CORRECTION and LEAVE: who has it' })
+  waitingFor!: RequestDeciderDto | null;
 
   @ApiProperty({ type: WaitingPhoneDto, nullable: true })
   phone!: WaitingPhoneDto | null;
@@ -163,10 +221,10 @@ export class DecidedDto extends PersonDto {
   @ApiProperty({ enum: APPROVAL_KINDS, description: 'Never NOTICE' })
   kind!: ApprovalKind;
 
-  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Null for a phone', example: '2026-12-24' })
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Null for a phone. LEAVE: the first day', example: '2026-12-24' })
   date!: string | null;
 
-  @ApiProperty({ enum: DECISIONS, description: 'CORRECTION: APPROVED, REJECTED. CHECK_IN: ACCEPTED, REJECTED. CHECK_OUT: CONFIRMED. DAY: CORRECTED, KEPT. NEW_PHONE: APPROVED, SIGNED_OUT' })
+  @ApiProperty({ enum: DECISIONS, description: 'CORRECTION and LEAVE: APPROVED, REJECTED. CHECK_IN: ACCEPTED, REJECTED. CHECK_OUT: CONFIRMED. DAY: CORRECTED, KEPT. NEW_PHONE: APPROVED, SIGNED_OUT' })
   decision!: Decision;
 
   @ApiProperty({ format: 'date-time' })
@@ -180,6 +238,9 @@ export class DecidedDto extends PersonDto {
 
   @ApiProperty({ type: AskedCorrectionDto, nullable: true, description: 'CORRECTION: what was asked for. DAY: the same, when HR kept the times that a request had led to' })
   request!: AskedCorrectionDto | null;
+
+  @ApiProperty({ type: AskedLeaveDto, nullable: true, description: 'LEAVE' })
+  leave!: AskedLeaveDto | null;
 
   @ApiProperty({ type: DecidedPunchDto, nullable: true })
   punch!: DecidedPunchDto | null;
@@ -209,11 +270,14 @@ export class ApprovalCountsDto {
   @ApiProperty({ type: 'integer', description: 'The number at "Approvals" in the menu' })
   total!: number;
 
-  @ApiProperty({ type: 'object', additionalProperties: { type: 'integer' }, description: 'How many of each kind', example: { CORRECTION: 2, CHECK_IN: 1, CHECK_OUT: 4, DAY: 3, NEW_PHONE: 1, NOTICE: 0 } })
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'integer' }, description: 'How many of each kind', example: { CORRECTION: 2, CHECK_IN: 1, CHECK_OUT: 4, DAY: 3, LEAVE: 1, NEW_PHONE: 1, NOTICE: 0 } })
   kinds!: Record<ApprovalKind, number>;
 
   @ApiProperty({ type: 'integer', description: 'How many of the total only the Owner can decide. For the Owner: what nobody who works for HR can, and 0 while nobody does' })
   forOwner!: number;
+
+  @ApiProperty({ type: 'integer', description: 'How many requests wait for a manager. They are not in the total' })
+  withManagers!: number;
 }
 
 /** The answers as they are sent, inside the usual envelope. */

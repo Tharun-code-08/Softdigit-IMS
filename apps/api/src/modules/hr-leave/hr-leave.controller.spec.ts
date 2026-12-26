@@ -140,7 +140,7 @@ describe('the addresses of leave over HTTP', () => {
     });
 
     it('the lists take their filters, and who is away is not kept by a browser', async () => {
-      for (const [path, name] of [['/requests?status=WAITING', 'status'], ['/requests?take=0', 'take'], ['/calendar?month=2027-13', 'month'], ['/away?date=x', 'date'], ['/away?date=2027-01-04&shopId=x', 'shopId']]) expect(await field(call('get', path))).toBe(name);
+      for (const [path, name] of [['/requests?status=OPEN', 'status'], ['/requests?take=0', 'take'], ['/calendar?month=2027-13', 'month'], ['/away?date=x', 'date'], ['/away?date=2027-01-04&shopId=x', 'shopId']]) expect(await field(call('get', path))).toBe(name);
       expect((await call('get', '/away?date=2027-01-04&shopId=none').expect(200)).headers['cache-control']).toBe('no-store');
     });
   });

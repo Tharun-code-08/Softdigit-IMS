@@ -14,6 +14,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { recordHrChange, type RightsAction } from '../employees/hr-history';
+import { pickAgain } from '../hr-leave/request-moves';
 
 /** To whom the Owner can give the sight of salaries beside the role. A role of the company that has it needs no yes. */
 const MAY_SEE_SALARIES: ReadonlySet<RoleName> = new Set([RoleName.ADMIN, RoleName.ACCOUNTANT]);
@@ -151,7 +152,10 @@ export class HrRolesService {
         if (!marks) return;
         const leaves = marks === LEAVES;
         await tx.companyMembership.update({ where: { userId_companyId: { userId, companyId } }, data: leaves ? { status: MembershipStatus.REMOVED, removedAt: new Date(), ...NO_HR_MARKS } : marks });
-        if (leaves) await endSessionsIn(tx, userId, companyId, lastUsedHere);
+        if (leaves) {
+          await endSessionsIn(tx, userId, companyId, lastUsedHere);
+          await pickAgain(tx, companyId, { approverId: userId });
+        }
         await recordHrChange(tx, actor, { action, changes: [{ field: 'userId', to: userId }] });
         await this.audit.logRequired({ companyId, userId: actor.id, action: AuditAction.UPDATE, entityType: 'HR_ROLE', entityId: userId, newValues: { event: action } });
       });

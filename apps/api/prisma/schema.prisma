@@ -13125,6 +13125,8 @@ model HrCorrectionRequest {
   comment          String?         @db.VarChar(500)
   correctionId     String?         @unique @map("correction_id") @db.Uuid
 
+  /// Who has it and what happened to it. The status counts there; here it is kept the same, for an older server.
+  line       HrRequest        @relation(fields: [id], references: [id], onDelete: Cascade)
   company    Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee   Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   decidedBy  User?            @relation(fields: [decidedById], references: [id], onDelete: SetNull)
@@ -13379,26 +13381,57 @@ model HrRequest {
   key         String          @db.Uuid
   reason      String          @db.VarChar(500)
   askedAt     DateTime        @map("asked_at") @db.Timestamptz(6)
-  /// Empty while it waits. Who recorded it, or cancelled it.
+  /// When the server had it. askedAt can be earlier: the phone sends later what was asked without internet.
+  receivedAt  DateTime        @default(now()) @map("received_at") @db.Timestamptz(6)
+  /// Empty while it waits. Who decided or recorded it, or cancelled it.
   decidedAt   DateTime?       @map("decided_at") @db.Timestamptz(6)
   decidedById String?         @map("decided_by_id") @db.Uuid
   /// Goes up with every change, also when its days are counted again.
   version     Int             @default(1)
   changedById String?         @map("changed_by_id") @db.Uuid
   changedAt   DateTime?       @map("changed_at") @db.Timestamptz(6)
+  /// As the company had chosen when it came. Empty for what was recorded at once.
+  path         HrRequestPath?
+  /// Who has it, only while it waits: see hr-leave/request-turn.ts. approverId is a plain id, and empty for the Owner.
+  waitingAs    HrRequestTurn? @map("waiting_as")
+  approverId   String?        @map("approver_id") @db.Uuid
+  waitingSince DateTime?      @map("waiting_since") @db.Timestamptz(6)
+  /// What happened because nobody answered: see hr-leave/request-clock.ts.
+  remindedAt   DateTime?      @map("reminded_at") @db.Timestamptz(6)
+  movedAt      DateTime?      @map("moved_at") @db.Timestamptz(6)
+  ownerToldAt  DateTime?      @map("owner_told_at") @db.Timestamptz(6)
+  /// UnansweredDays, as the company had chosen when it came. Empty: nobody is reminded.
+  unanswered   Json?
 
-  company   Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  employee  Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  decidedBy User?           @relation(fields: [decidedById], references: [id], onDelete: SetNull)
-  steps     HrRequestStep[]
-  leave     HrLeaveRequest?
+  company    Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee   Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  decidedBy  User?                @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+  steps      HrRequestStep[]
+  leave      HrLeaveRequest?
+  correction HrCorrectionRequest?
   leaveDays HrLeaveDay[]
   lines     HrLeaveLine[]
 
   @@unique([employeeId, key])
   @@index([companyId, askedAt, id])
+  @@index([companyId, status, decidedAt])
+  @@index([approverId])
   @@index([decidedById])
   @@map("hr_requests")
+}
+
+/// HR: who decides about a request, as the company has chosen.
+enum HrRequestPath {
+  MANAGER
+  HR_ONLY
+  MANAGER_THEN_HR
+}
+
+/// HR: as what somebody has a request, or did something with it.
+enum HrRequestTurn {
+  MANAGER
+  HR
+  OWNER
 }
 
 enum HrRequestStepKind {
@@ -13424,14 +13457,22 @@ model HrRequestStep {
   at        DateTime          @db.Timestamptz(6)
   /// A plain id: a line cannot change when a login goes. Empty for the server.
   byId      String?           @map("by_id") @db.Uuid
+  /// As what they did it.
+  byAs      HrRequestTurn?    @map("by_as")
+  /// The manager whose turn it was, when somebody else decided.
+  inPlaceOfId String?         @map("in_place_of_id") @db.Uuid
+  /// Who has it after the step, while it waits.
+  waitsAs   HrRequestTurn?    @map("waits_as")
+  waitsForId String?          @map("waits_for_id") @db.Uuid
   comment   String?           @db.VarChar(500)
-  /// The dates, days and unpaid days until then: StepBefore in hr-leave/leave-writes.ts.
+  /// StepBefore in hr-leave/leave-writes.ts: the dates, days and unpaid days until then, or of a request what it asked for.
   before    Json?
 
   company Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   request HrRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
 
   @@index([requestId])
+  @@index([waitsForId])
   @@index([companyId])
   @@map("hr_request_steps")
 }
@@ -13441,6 +13482,12 @@ enum HrLeavePart {
   WHOLE
   FIRST
   SECOND
+}
+
+/// HR: what happens with days of leave that the balance does not cover.
+enum HrLeaveNotEnough {
+  UNPAID
+  REFUSE
 }
 
 /// HR: the leave that a request asks for. What of it counts stands in hr_leave_days.
@@ -13453,6 +13500,8 @@ model HrLeaveRequest {
   part      HrLeavePart
   /// Single days that HR took out again.
   takenOut  DateTime[]  @default([]) @map("taken_out") @db.Date
+  /// Of the day the request came. Empty for leave that HR recorded.
+  notEnough HrLeaveNotEnough? @map("not_enough")
 
   company Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
   request HrRequest   @relation(fields: [requestId], references: [id], onDelete: Cascade)

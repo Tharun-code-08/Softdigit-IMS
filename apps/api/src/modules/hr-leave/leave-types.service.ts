@@ -15,7 +15,7 @@ import { newestFirst, versionOn } from '../hr-setup/shift-times';
 import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
 import { isFor, type Worker } from './credits';
 import { writeDueCreditsOf } from './leave-credits';
-import { kindInUse, nameTaken, noSuchRules, noSuchType, onlyRules, rulesHaveStarted, rulesRefused, sentBefore, typeArchived, typeInUse, typeStays, yearIsGiven } from './leave-refusals';
+import { kindInUse, nameTaken, noSuchRules, noSuchType, onlyRules, rulesHaveStarted, rulesRefused, sentBefore, typeArchived, typeAskedFor, typeInUse, typeStays, yearIsGiven } from './leave-refusals';
 import { isLaterThanLaw, leastOf, wrongRules, wrongSwitch, type LeaveRules } from './leave-rules';
 import type { ChangeLeaveTypeDto, LeaveTypeDto, NewLeaveTypeDto, SetRulesDto } from './leave-types.dto';
 import { leaveYearOf } from './leave-year';
@@ -82,6 +82,7 @@ export class LeaveTypesService {
       if (isArchived) {
         const until = await lastDayOfLeave(tx, companyId, id, today);
         if (until) throw typeInUse(until);
+        if (await tx.hrLeaveRequest.findFirst({ where: { companyId, typeId: id, request: { status: 'WAITING' } }, select: { requestId: true } })) throw typeAskedFor();
         await writeDueCreditsOf(tx, companyId, type, today);
       }
       await tx.hrLeaveType.update({ where: { id }, data: { name, shortName, archived, ...(isRestored && { restoredOn: today }) } });

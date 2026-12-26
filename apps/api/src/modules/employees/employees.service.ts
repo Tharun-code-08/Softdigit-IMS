@@ -38,6 +38,7 @@ import { noEmployee, under14 } from '../hr-job/job-refusals';
 import { lockManagers, PERSON } from '../hr-job/job-store';
 import { isUnder14 } from '../hr-job/under-14';
 import { giveCreditsSoon } from '../hr-leave/leave-credits';
+import { pickAgain } from '../hr-leave/request-moves';
 import { assertUnchanged } from '../hr-setup/changed-meanwhile';
 import { BEHIND_AN_IMPORT } from '../hr-setup/hr-setup-changes';
 import { BANK_FIELDS, changedFields, recordHrChange, type HrChange } from './hr-history';
@@ -494,7 +495,10 @@ export class EmployeesService {
       // A code of HR, or a sign-in that began with one, must not come back with the login.
       if (current.payHiddenAt && employee.userId && employee.userId !== current.userId) await endCodeSignIns(tx, companyId, id, employee.userId);
       const wroteAgain = await followForm(tx, this.prisma, { before: current, after: employee, clock, user, isStrict: hasPeopleParts });
-      if (current.userId && current.userId !== employee.userId) await forgetPhones(tx, { companyId, employeeId: id, userId: current.userId });
+      if (current.userId && current.userId !== employee.userId) {
+        await forgetPhones(tx, { companyId, employeeId: id, userId: current.userId });
+        await pickAgain(tx, companyId, { approverId: current.userId });
+      }
       const { recordVersion } = changes.length ? await this.keepChange(tx, user, id, changes) : employee;
       // A change that was entered for today may just have reached the record.
       return { employee: { ...(wroteAgain ? await tx.employee.findUniqueOrThrow({ where: { id }, include: savedInclude }) : employee), recordVersion }, changes };

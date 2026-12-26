@@ -1,4 +1,4 @@
-import { inPlaceOf, isFinal, whoHasIt, whyNotTheirs, type Asked, type Manager, type People } from './request-turn';
+import { inPlaceOf, isFinal, staysWith, whoHasIt, whyNotTheirs, type Asked, type Manager, type People } from './request-turn';
 
 const manager = (name: string, facts: Partial<Manager> = {}): Manager => ({ userId: name, hasLeft: false, isBlocked: false, isAway: false, ...facts });
 const ravi = manager('ravi');
@@ -63,6 +63,32 @@ describe('who has a request', () => {
 
   it('a manager for somebody without a login', () => {
     expect(whoHasIt(asked({ person: { userId: null, isOwner: false, worksForHr: false } }), people({ managers: [manager('x', { userId: null }), meena] }))).toEqual(isWith('meena'));
+  });
+});
+
+describe('whether it stays with the one who has it', () => {
+  const withMeena = { as: 'MANAGER', userId: 'meena' } as const;
+
+  it('also when they are on leave now, and when the nearer manager is back', () => {
+    expect(staysWith(withMeena, asked(), people({ managers: [ravi, manager('meena', { isAway: true })] }))).toBe(true);
+    expect(staysWith({ as: 'HR', userId: 'hema' }, asked(), people({ hr: { userId: 'hema', isOwner: false, isAway: true } }))).toBe(true);
+  });
+
+  it.each<[string, People]>([
+    ['has left', people({ managers: [ravi, manager('meena', { hasLeft: true })] })],
+    ['is blocked', people({ managers: [ravi, manager('meena', { isBlocked: true })] })],
+    ['is no manager of the person any more', people({ managers: [ravi] })],
+  ])('not when the one who has it %s', (_, now) => {
+    expect(staysWith(withMeena, asked(), now)).toBe(false);
+  });
+
+  it('not with HR when somebody else stands for HR now, and not with a manager once the person works for HR', () => {
+    expect(staysWith({ as: 'HR', userId: 'hari' }, asked(), people())).toBe(false);
+    expect(staysWith(withMeena, asked({ person: { userId: 'arun', isOwner: false, worksForHr: true } }), people())).toBe(false);
+  });
+
+  it('always with the Owner', () => {
+    expect(staysWith({ as: 'OWNER', userId: null }, asked(), people())).toBe(true);
   });
 });
 

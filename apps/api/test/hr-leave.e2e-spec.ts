@@ -146,7 +146,8 @@ const YEARLY = { credit: 'YEARLY', days: 12, afterMonths: 0, joining: 'ALL', car
   describe('the settings that leave hangs on', () => {
     const set = (of: Company, key: 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'NEW_PHONE', value: unknown, from = TODAY) =>
       as(of, () => settings.set(of.hr, key, { value, from, reason: 'Leave starts here' }));
-    const list = (of: Company) => as(of, () => settings.list(of.hr));
+    /** Without those that only say how leave is recorded and decided: they can change at any time. */
+    const list = async (of: Company) => (await as(of, () => settings.list(of.hr))).filter(({ key }) => !/^(NOT_ENOUGH_LEAVE|DECIDES_|UNANSWERED)/.test(key));
     const valuesOf = async (of: Company) => (await list(of)).slice(2).map(({ now, version, whoMayChange }) => [now.value, version, whoMayChange]);
 
     it('are there for a company with leave: the year starts in January, and leave has no first day yet', async () => {

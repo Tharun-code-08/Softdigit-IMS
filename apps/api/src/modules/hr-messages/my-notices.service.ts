@@ -10,7 +10,7 @@ import { MyAttendanceService } from '../attendance/my-attendance.service';
 import { addDays } from '../attendance/person-days';
 import type { HrChange } from '../employees/hr-history';
 import { formatDay } from '../payroll/pay-lines';
-import { fromDay, fromHistory, fromRequest, SHIFT_ACTIONS, TOLD_ACTIONS, type Notice } from './my-notices';
+import { decidedInPlace, forManager, fromDay, fromHistory, fromRequest, fromStep, SHIFT_ACTIONS, TOLD_ACTIONS, type Notice } from './my-notices';
 import type { MyNoticeDto } from './my-notices.dto';
 
 const SHOWN_DAYS = 30;
@@ -55,8 +55,9 @@ export class MyNoticesService {
     const today = businessDate(now, me.timeZone);
     const since = addDays(now, -SHOWN_DAYS);
     const hasAttendance = await this.flags.isEnabled(me.companyId, 'hr-attendance');
-    const [lines, ofDays] = await Promise.all([this.lines(me, today, since), hasAttendance ? this.ofDays(me, today, since, now) : []]);
-    return [...lines.flatMap((line) => fromHistory(line, formatDay(today))), ...ofDays]
+    const hasLeave = await this.flags.isEnabled(me.companyId, 'hr-leave');
+    const [lines, ofDays, ofRequests] = await Promise.all([this.lines(me, today, since), hasAttendance ? this.ofDays(me, today, since, now) : [], hasLeave ? this.ofRequests(me, since) : []]);
+    return [...lines.flatMap((line) => fromHistory(line, formatDay(today))), ...ofDays, ...ofRequests]
       .filter(({ at }) => at >= since)
       .sort((a, b) => b.at.getTime() - a.at.getTime() || (a.id < b.id ? -1 : 1))
       .slice(0, SHOWN_AT_MOST);
@@ -90,6 +91,22 @@ export class MyNoticesService {
     const begun = usual.findIndex(({ validFrom }) => validFrom <= today);
     const holds = begun < 0 ? usual : usual.slice(0, begun + 1);
     return new Set([...holds, ...days].flatMap((one) => (one.shift ? [one.shift.name] : [])));
+  }
+
+  /** What others did with their requests, and as a manager what waits for them. */
+  private async ofRequests({ companyId, employeeId, userId }: Me, since: Date): Promise<Notice[]> {
+    const about = { select: { id: true, kind: true, employee: { select: { name: true } } } } as const;
+    const [steps, waiting, inPlace] = await Promise.all([
+      this.prisma.hrRequestStep.findMany({ where: { companyId, at: { gte: since }, request: { employeeId } }, orderBy: { at: 'desc' }, take: LINES_AT_MOST, include: { request: { select: { id: true, kind: true, leave: { select: { firstDay: true, lastDay: true } } } } } }),
+      this.prisma.hrRequest.findMany({
+        where: { companyId, status: 'WAITING', waitingAs: 'MANAGER', approverId: userId },
+        select: { id: true, kind: true, waitingSince: true, remindedAt: true, employee: { select: { name: true } }, steps: { where: { waitsForId: userId }, orderBy: { at: 'desc' }, take: 1, select: { at: true } } },
+      }),
+      this.prisma.hrRequestStep.findMany({ where: { companyId, at: { gte: since }, inPlaceOfId: userId }, orderBy: { at: 'desc' }, take: LINES_AT_MOST, select: { id: true, at: true, request: about } }),
+    ]);
+    return [
+      ...steps.flatMap((step) => fromStep(step, userId)), ...waiting.flatMap((request) => forManager(request, request.steps[0]?.at ?? request.waitingSince!)), ...inPlace.map(({ request, ...step }) => decidedInPlace(step, request)),
+    ];
   }
 
   private async ofDays(me: Me, today: Date, since: Date, now: Date): Promise<Notice[]> {

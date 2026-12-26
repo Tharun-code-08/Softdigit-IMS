@@ -44,6 +44,19 @@ export function whoHasIt({ path, person, filedBy, isPastManagers }: Asked, { man
   return hr && !hr.isOwner && !hr.isAway && isOutside(hr.userId) ? { as: 'HR', userId: hr.userId } : OWNER;
 }
 
+/**
+ * Whether the one who has it can go on having it. Leave of theirs that begins later changes nothing, and somebody nearer who is
+ * back again does not get it from them.
+ */
+export function staysWith(now: WaitsFor, asked: Asked, { managers, hr }: People): boolean {
+  const only: People = {
+    managers: managers.slice(0, STEPS_UP).filter(({ userId }) => userId === now.userId).map((manager) => ({ ...manager, isAway: false })),
+    hr: hr && hr.userId === now.userId ? { ...hr, isAway: false } : null,
+  };
+  const next = whoHasIt({ ...asked, isPastManagers: now.as !== 'MANAGER' }, only);
+  return next?.as === now.as && next.userId === now.userId;
+}
+
 export type Waiting = { waitsFor: WaitsFor; path: RequestPath; person: AskingPerson };
 export type Decider = {
   userId: string;
