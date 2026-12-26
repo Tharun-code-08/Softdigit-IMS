@@ -4,6 +4,8 @@ import { WorkflowEngineModule } from '../../common/workflow-engine/workflow-engi
 import { BankYes } from '../hr-notice/bank-yes.service';
 import { BankAccountsController } from './accounts/bank-accounts.controller';
 import { BankAccountsService } from './accounts/bank-accounts.service';
+import { PayChangesController } from './changes/pay-changes.controller';
+import { PayChangesService } from './changes/pay-changes.service';
 import { DueFilesService } from './dues/due-files.service';
 import { DuesController } from './dues/dues.controller';
 import { DuesService } from './dues/dues.service';
@@ -13,6 +15,8 @@ import { PayInputsController } from './month/pay-inputs.controller';
 import { PayInputsService } from './month/pay-inputs.service';
 import { PayrollController } from './payroll.controller';
 import { PayrollService } from './payroll.service';
+import { OpeningTotalsController } from './opening/opening-totals.controller';
+import { OpeningTotalsService } from './opening/opening-totals.service';
 import { PayReportsController } from './reports/pay-reports.controller';
 import { PayReportsService } from './reports/pay-reports.service';
 import { LocalBodiesService } from './setup/local-bodies.service';
@@ -24,8 +28,14 @@ import { EmployeePayService } from './statutory/employee-pay.service';
 
 @Module({
   imports: [HrOfficeModule, WorkflowEngineModule],
-  controllers: [PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController, PayInputsController, DuesController, PayReportsController],
-  providers: [PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes, PayInputsService, DuesService, DueFilesService, PayReportsService],
+  controllers: [
+    PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController, OpeningTotalsController, PayChangesController, PayInputsController, DuesController,
+    PayReportsController,
+  ],
+  providers: [
+    PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes, OpeningTotalsService, PayChangesService, PayInputsService,
+    DuesService, DueFilesService, PayReportsService,
+  ],
   exports: [PayrollService],
 })
 export class PayrollModule {}

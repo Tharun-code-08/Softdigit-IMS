@@ -1,8 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { PayslipVersion, Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { BrandingResolverService } from '../../../common/branding/branding-resolver.service';
 import { inlineUploadAsset } from '../../../common/pdf/inline-upload-asset';
-import { onStoreOf, readStored } from '../../../common/private-files/file-turns';
+import { onStoreOf, readStored, removeFile } from '../../../common/private-files/file-turns';
 import { openFile, sealFile } from '../../../common/private-files/private-file';
 import { Turns } from '../../../common/private-files/turns';
 import { StorageService } from '../../../common/storage/storage.service';
@@ -74,14 +75,33 @@ export class PayslipFilesService {
     return taken > 0;
   }
 
-  /** The file before its row: with the row the payslip shows in the app. Its place follows from the version, so a file without a row is written over. */
+  /**
+   * The file before its row: with the row the payslip shows in the app. Each try has a place of its own, because the store never
+   * writes over a file. The version names the place of the last try, and only that one can end with a row.
+   */
   private async make(version: Version): Promise<void> {
     const { id, companyId } = version;
     const { file, key } = sealFile({ companyId, name: payslipKeyName(id) }, await this.print(version, false));
-    const storageKey = `tenant-${companyId}/payslips/${id}`;
+    const storageKey = `tenant-${companyId}/payslips/${randomUUID()}`;
+    const { isMade, left } = await this.takePlace(id, storageKey);
+    if (isMade) return;
+    if (left) await removeFile(this.storage, companyId, left).catch((error: unknown) => this.logger.warn(`A file that belongs to no payslip was not removed: ${left}: ${reasonOf(error)}`));
     await onStoreOf(companyId, () => this.storage.writeBuffer(storageKey, file, { companyId, contentType: 'application/octet-stream' }));
-    const row = { companyId, createdAt: new Date(), storageKey, ...key };
-    await this.prisma.payslipFile.upsert({ where: { id }, create: { id, ...row }, update: row });
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.payslipVersion.updateMany({ where: { id, fileKey: storageKey }, data: { fileKey: storageKey } });
+      if (!count) throw new Error('A later try has taken over');
+      await tx.payslipFile.create({ data: { id, companyId, createdAt: new Date(), storageKey, ...key } });
+    });
+  }
+
+  /** From now on this try counts. `left`: where an earlier one, which ended without a row, can have left a file. */
+  private takePlace(id: string, storageKey: string): Promise<{ isMade: boolean; left: string | null }> {
+    return this.prisma.$transaction(async (tx) => {
+      const [{ left }] = await tx.$queryRaw<{ left: string | null }[]>`SELECT file_key AS left FROM payslip_versions WHERE id = ${id}::uuid FOR UPDATE`;
+      if (await tx.payslipFile.findUnique({ where: { id }, select: { id: true } })) return { isMade: true, left: null };
+      await tx.payslipVersion.update({ where: { id }, data: { fileKey: storageKey }, select: { id: true } });
+      return { isMade: false, left };
+    });
   }
 
   private async print({ companyId, employeeId, printed }: Version, signatures: boolean): Promise<Buffer> {

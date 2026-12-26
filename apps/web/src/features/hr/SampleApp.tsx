@@ -4,9 +4,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useHr } from './api/hooks';
 import { resetSample, SAMPLES, type SampleName } from './api/sample-server';
 import { HrLayout } from './HrLayout';
-import { MeContext } from './me';
-import { LeaveCalendarPage } from './pages/LeaveCalendarPage';
-import { LeaveRequestsPage } from './pages/LeaveRequestsPage';
 import { PermissionPage } from './pages/PermissionPage';
 import { ButtonLink, EmptyState } from './ui/basics';
 import { Loaded } from './ui/page';
@@ -20,12 +17,10 @@ export function SampleApp() {
   return (
     <Routes>
       <Route element={<SampleFrame />}>
-        <Route path="leave/requests" element={<LeaveRequestsPage />} />
-        <Route path="leave/calendar" element={<LeaveCalendarPage />} />
         <Route path="leave/permission" element={<PermissionPage />} />
         <Route
           path="*"
-          element={<EmptyState icon="search" title="This page does not exist" body="The link may be old or mistyped." action={<ButtonLink to="/hr/leave/requests">Open the leave requests</ButtonLink>} />}
+          element={<EmptyState icon="search" title="This page does not exist" body="The link may be old or mistyped." action={<ButtonLink to="/hr/leave/permission">Open the permission page</ButtonLink>} />}
         />
       </Route>
     </Routes>
@@ -49,7 +44,7 @@ function SampleFrame() {
   const me = useHr('me');
   return (
     <HrLayout sample={{ company: me.data?.company ?? '', name: me.data?.name ?? '' }}>
-      <Loaded query={me}>{(user) => <MeContext.Provider value={user}><Outlet /></MeContext.Provider>}</Loaded>
+      <Loaded query={me}>{() => <Outlet />}</Loaded>
     </HrLayout>
   );
 }

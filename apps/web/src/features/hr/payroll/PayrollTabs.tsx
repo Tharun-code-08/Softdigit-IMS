@@ -1,5 +1,9 @@
 import { useCovers } from '@/hooks/use-employee-pay';
+import { useChangesWait } from '@/hooks/use-hr-settings';
+import { usePayChanges } from '@/hooks/use-pay-changes';
 import { usePaySetup } from '@/hooks/use-pay-setup';
+import { isOwnerUser } from '@/lib/roles';
+import { useAuthStore } from '@/store/authStore';
 import { useIsOwnerOrHr } from '../door/use-hr-can';
 import { TabLinks } from '../ui/page';
 import { useAskedMonth } from './use-asked-month';
@@ -13,15 +17,19 @@ export function PayrollTabs() {
   return setup ? <NewTabs firstMonth={setup.firstMonth} /> : <TabLinks label="Payroll" tabs={TABS} />;
 }
 
-/** For a company with the new payroll. The Owner and HR see how many people wait for a decision about PF or ESI. */
+/** For a company with the new payroll. The Owner and HR see how many people wait for a decision about PF or ESI, and the Owner alone what waits for a yes. */
 function NewTabs({ firstMonth }: { firstMonth: string | null }) {
   const { asked: month } = useAskedMonth(firstMonth);
   const open = useCovers({ month, onlyOpen: true }, useIsOwnerOrHr()).data?.open;
+  const isOwner = useAuthStore((s) => isOwnerUser(s.user));
+  const waiting = usePayChanges(isOwner).data?.length ?? 0;
+  const changesWait = useChangesWait(isOwner);
   return (
     <TabLinks
       label="Payroll"
       tabs={[
         RUNS,
+        ...(isOwner && (changesWait || waiting > 0) ? [{ label: waiting ? `Waiting for you (${waiting})` : 'Waiting for you', to: '/hr/payroll/changes' }] : []),
         { label: open ? `PF and ESI (${open})` : 'PF and ESI', to: coversPath(month, !!open) },
         { label: 'Registers and dues', to: '/hr/statutory' },
         { label: 'Reports', to: '/hr/reports/salary-register' },

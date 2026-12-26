@@ -1,8 +1,8 @@
-import { addDays, addMonths, eachDay, formatLength, formatMonth, formatRange, minutesOf, weekdayOf } from '../data/dates';
+import { addMonths, formatMonth } from '../data/dates';
 import * as sample from '../data/sample';
 import type {
-  AttendanceMonth, Employee, EmployeeForm, Fact, Holiday, HrPart, HrRequest, LineKind, Me, MonthLock,
-  PartId, PayComponent, PayLine, Payslip, PayslipLine, PayrollRun, PermissionPolicy, RequestFacts, RequestStatus,
+  Employee, EmployeeForm, HrPart, HrRequest, LineKind, Me, MonthLock,
+  PartId, PayComponent, PayLine, Payslip, PayslipLine, PayrollRun, PermissionPolicy, RequestStatus,
 } from '../data/types';
 
 /*
@@ -35,8 +35,6 @@ function createStore(name: SampleName) {
     employees: name === 'no-employees' ? [] : sample.employees(),
     shifts: sample.shifts(),
     shops: sample.shops(),
-    holidays: sample.holidays(),
-    punches: sample.todayPunches(),
     locks: new Map<string, MonthLock>(name === 'month-locked' ? [[LAST_MONTH, { by: ME, at: '2026-12-02T11:20' }]] : []),
     requests: sample.requests().filter((request) => name !== 'no-requests' || request.status !== 'waiting'),
     permission: sample.permissionPolicy(),
@@ -109,29 +107,9 @@ export function inviteToApp({ employeeId, phone }: { employeeId: string; phone: 
   return employee;
 }
 
-/* ---------- attendance ---------- */
+/* ---------- months ---------- */
 
 const shiftById = (id: string) => db.shifts.find((shift) => shift.id === id);
-const approvedLeaveOn = (employeeId: string, date: string) =>
-  db.requests.some((request) => request.kind === 'leave' && request.status === 'approved' && request.employeeId === employeeId && request.from <= date && date <= request.to);
-const holidayDates = () => new Set(db.holidays.map((holiday) => holiday.date));
-
-export function attendanceMonth(month: string): AttendanceMonth {
-  const holidays = holidayDates();
-  const rows = onRoster()
-    .sort((a, b) => order(a.id) - order(b.id))
-    .map((employee) => {
-      const today = db.punches.find((punch) => punch.employeeId === employee.id)?.status;
-      const days = sample.monthCodes(month, employee.id, holidays, today).map((code, index) => {
-        const date = addDays(`${month}-01`, index);
-        return code === 'P' && approvedLeaveOn(employee.id, date) ? 'V' as const : code;
-      });
-      return { employeeId: employee.id, shopId: employee.shopId, name: employee.name, days };
-    });
-  const review = rows.flatMap((row) => row.days.flatMap((code, index) => (code === 'R' ? [{ employeeId: row.employeeId, name: row.name, date: addDays(`${month}-01`, index) }] : [])));
-  return { month, rows, review, lock: lockOf(month) };
-}
-const order = (id: string) => { const at = sample.MONTH_ORDER.indexOf(id); return at < 0 ? sample.MONTH_ORDER.length : at; };
 const lockOf = (month: string): MonthLock | null =>
   db.locks.get(month) ?? (month < LAST_MONTH ? { by: ME, at: `${addMonths(month, 1)}-02T11:20` } : null);
 
@@ -139,10 +117,6 @@ export function lockMonth(month: string) {
   if (lockOf(month)) throw new HrError(`${formatMonth(month)} is already locked.`);
   db.locks.set(month, { by: ME, at: sample.NOW });
 }
-
-/* ---------- holidays ---------- */
-
-export const listHolidays = (): Holiday[] => [...db.holidays].sort((a, b) => a.date.localeCompare(b.date));
 
 /* ---------- leave, permission, approvals ---------- */
 
@@ -156,36 +130,6 @@ const requestById = (id: string) => {
   if (!request) throw new HrError('This request no longer exists.');
   return request;
 };
-const permissionMinutes = (employeeId: string, month: string) =>
-  db.requests.reduce((sum, item) => (item.kind === 'permission' && item.status === 'approved' && item.employeeId === employeeId && item.date.startsWith(month) ? sum + minutesOf(item.to) - minutesOf(item.from) : sum), 0);
-const daysText = (days: number) => (days === 1 ? '1 day' : `${days} days`);
-
-export function requestFacts(id: string): RequestFacts {
-  const request = requestById(id);
-  if (request.kind === 'leave') {
-    const now = sample.BALANCES[request.employeeId]?.[request.type] ?? sample.DEFAULT_BALANCE;
-    const context = eachDay(request.from, request.to).filter((day) => weekdayOf(day) !== 0 && !holidayDates().has(day)).map((day): Fact => ({
-      label: `Also away, ${formatRange(day, day)}`,
-      value: onRoster().filter((employee) => employee.id !== request.employeeId && approvedLeaveOn(employee.id, day)).map((employee) => employee.name.split(' ')[0]).join(', ') || 'Nobody',
-    }));
-    return { request, effect: [{ label: `${request.type} now`, value: daysText(now) }, { label: 'After this', value: daysText(now - request.days) }], context };
-  }
-  if (request.kind === 'permission') {
-    const used = permissionMinutes(request.employeeId, request.date.slice(0, 7));
-    const length = minutesOf(request.to) - minutesOf(request.from);
-    return {
-      request,
-      effect: [{ label: 'Used this month', value: formatLength(used) }, { label: 'After this', value: formatLength(used + length) }],
-      context: [{ label: 'Length', value: formatLength(length) }, { label: 'Monthly limit', value: `${db.permission.hoursPerMonth} h` }],
-    };
-  }
-  return {
-    request,
-    effect: [{ label: `Recorded ${request.what}`, value: 'None' }, { label: 'Asked for', value: request.time }],
-    context: [{ label: 'Month', value: lockOf(request.date.slice(0, 7)) ? 'Locked' : 'Open' }],
-  };
-}
-
 export function decideRequest({ id, decision, comment }: { id: string; decision: Extract<RequestStatus, 'approved' | 'rejected'>; comment: string }): HrRequest {
   const request = requestById(id);
   if (request.status !== 'waiting') throw new HrError('Someone has already decided this request.');

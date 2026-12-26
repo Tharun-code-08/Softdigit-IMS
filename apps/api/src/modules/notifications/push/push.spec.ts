@@ -20,6 +20,9 @@ describe('push text (mobile A12)', () => {
     expect(pushTextFor({ module: NotificationModule.APPROVAL, type: AlertType.PURCHASE_ORDER_CREATED }).title).toBe('An approval is waiting for you');
     expect(pushTextFor({ module: NotificationModule.APPROVAL, type: AlertType.PURCHASE_ORDER_APPROVED }).title).toBe('Your request was approved');
     expect(pushTextFor({ module: NotificationModule.APPROVAL, type: AlertType.PURCHASE_ORDER_REJECTED }).title).toBe('Your request was rejected');
+    expect(pushTextFor({ module: NotificationModule.APPROVAL, type: AlertType.HR_PAY_CHANGED }).title).toBe('A change of pay waits for your yes');
+    expect(pushTextFor({ module: NotificationModule.APPROVAL, type: AlertType.HR_BANK_CHANGED }).title).toBe('A bank account waits for your yes');
+    expect(pushTextFor({ module: NotificationModule.SYSTEM, type: AlertType.HR_PAY_CHANGED }).title).toBe('Pay of staff was changed');
   });
 
   it('every alert type has its own phrase', () => {

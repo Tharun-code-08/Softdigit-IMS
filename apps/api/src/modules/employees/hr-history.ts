@@ -13,11 +13,14 @@ export type HrAction =
   | PayReportAction
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED' | 'RUN_DELETED'
   | PaySetupAction
+  | PayRequestAction
+  | 'PAY_OPENING_SET'
   | PayInputAction
   | CoverAction
   | FactsAction
   | JobAction
   | AccountAction
+  | AccountRequestAction
   | DocumentAction
   | StaffAction
   | LoginAction
@@ -50,6 +53,10 @@ export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET';
 /** What PF, ESI and the runs ask about a person. One of the facts is a disability, so only the Owner and HR read these. */
 export type FactsAction = 'PERSON_FACTS_SET';
 
+/** A change of pay that waits for the Owner, and the no of the Owner. The pay is as before; after a yes the change has a line of its own. */
+export const PAY_REQUESTS = ['PAY_CHANGE_ASKED', 'PAY_CHANGE_REFUSED'] as const;
+export type PayRequestAction = (typeof PAY_REQUESTS)[number];
+
 /** Somebody's job from a day on, their joining day and their last day. */
 export const JOB_ACTIONS = ['JOB_CHANGED', 'JOB_CHANGE_TAKEN_BACK', 'LAST_DAY_SET', 'LAST_DAY_TAKEN_BACK'] as const;
 export type JobAction = (typeof JOB_ACTIONS)[number];
@@ -57,6 +64,13 @@ export type JobAction = (typeof JOB_ACTIONS)[number];
 /** Another bank account or UPI ID from a day on. One that is typed into the record itself is EMPLOYEE_CHANGED. */
 export const ACCOUNT_ACTIONS = ['BANK_ACCOUNT_SET', 'BANK_ACCOUNT_TAKEN_BACK'] as const;
 export type AccountAction = (typeof ACCOUNT_ACTIONS)[number];
+
+/** The same about an account as PayRequestAction. Apart from ACCOUNT_ACTIONS, because nothing about the person has changed. */
+export const ACCOUNT_REQUESTS = ['BANK_CHANGE_ASKED', 'BANK_CHANGE_REFUSED', 'BANK_CHANGE_TAKEN_BACK'] as const;
+export type AccountRequestAction = (typeof ACCOUNT_REQUESTS)[number];
+
+/** The lines that ask the Owner for a yes, and change nothing. */
+export const ASKS_OWNER = ['PAY_CHANGE_ASKED', 'BANK_CHANGE_ASKED'] as const satisfies readonly HrAction[];
 
 export const DOCUMENT_ACTIONS = ['DOCUMENT_ADDED', 'DOCUMENT_OPENED', 'DOCUMENT_DELETED'] as const;
 export type DocumentAction = (typeof DOCUMENT_ACTIONS)[number];
@@ -98,7 +112,8 @@ export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DA
   | 'DAY_KEPT' | 'REQUEST_APPROVED' | 'REQUEST_REJECTED' | 'EXTRA_TIME_CONFIRMED' | 'HOLIDAY_WORK_SET' | 'HOLIDAY_WORK_TAKEN_BACK';
 
 /** What HR changed about leave. In a line about a leave type the first change names it; the others are about the days of an employee. */
-export type LeaveAction = 'LEAVE_TYPE_ADDED' | 'LEAVE_TYPE_CHANGED' | 'LEAVE_TYPE_ARCHIVED' | 'LEAVE_OPENING_SET' | 'LEAVE_DAYS_ADJUSTED';
+export type LeaveAction = 'LEAVE_TYPE_ADDED' | 'LEAVE_TYPE_CHANGED' | 'LEAVE_TYPE_ARCHIVED' | 'LEAVE_OPENING_SET' | 'LEAVE_DAYS_ADJUSTED'
+  | 'LEAVE_RECORDED' | 'LEAVE_CHANGED' | 'LEAVE_CANCELLED' | 'LEAVE_COUNTED_AGAIN';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 
@@ -123,15 +138,15 @@ export function staffSteps({ action, changes }: { action: string; changes: HrCha
 }
 
 /**
- * What the Owner is told of a line: other bank details, other pay, or who works here and from when to when. What is typed
+ * What the Owner is told of a line: other bank details, other pay, one of them that waits for a yes, or who works here and from when to when. What is typed
  * into the payslips of one month is not here, because the Owner sees it before approving the run.
  */
 export function ownerAlertKinds({ action, changes }: { action: HrAction; changes: HrChange[] }): HrOwnerAlertKind[] {
   // Numbers are masked here, so another account can look like the one before: only "nothing, and still nothing" is no change.
   const has = (...fields: string[]) => changes.some(({ field, from, to }) => fields.includes(field) && (from || to));
-  const isBank = (['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED', ...ACCOUNT_ACTIONS] as HrAction[]).includes(action) && has(...BANK_FIELDS);
+  const isBank = (['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED', ...ACCOUNT_ACTIONS, 'BANK_CHANGE_ASKED'] as HrAction[]).includes(action) && has(...BANK_FIELDS);
   const isPay =
-    action === 'PAY_SET' || action === 'PAY_ENDED' || action === 'PAY_TAKEN_OUT' ||
+    action === 'PAY_SET' || action === 'PAY_ENDED' || action === 'PAY_TAKEN_OUT' || action === 'PAY_CHANGE_ASKED' ||
     // Everybody new has a pay type, also without pay.
     (action === 'EMPLOYEE_ADDED' && has('basicSalary')) ||
     (action === 'EMPLOYEE_CHANGED' && has('basicSalary', 'payType')) ||
@@ -140,34 +155,38 @@ export function ownerAlertKinds({ action, changes }: { action: HrAction; changes
   return [...(isBank ? (['BANK'] as const) : []), ...(isPay ? (['PAY'] as const) : []), ...(staffSteps({ action, changes }).length ? (['STAFF'] as const) : [])];
 }
 
-type Actor = Pick<RequestUser, 'id' | 'companyId' | 'isHr' | 'seesPay'>;
+/** Who changed something. */
+export type HrActor = Pick<RequestUser, 'id' | 'companyId' | 'isHr' | 'seesPay'>;
 
-const alertsOf = (companyId: string, user: Actor, entry: { action: HrAction; changes: HrChange[] }) =>
-  ownerAlertKinds(entry).map((kind) => ({ companyId, kind, marked: !!user.isHr || !!user.seesPay }));
+const alertsOf = (companyId: string, user: HrActor, entry: { action: HrAction; changes: HrChange[] }, changesPay = false) => {
+  const kinds = ownerAlertKinds(entry);
+  return (changesPay && !kinds.includes('PAY') ? [...kinds, 'PAY' as const] : kinds).map((kind) => ({ companyId, kind, marked: !!user.isHr || !!user.seesPay }));
+};
 
 /**
  * Keeps a change to staff, pay or the HR setup. In the same transaction as the change, so neither exists without the other. Salary
  * amounts belong here and not in the audit log: this table is read only by HR code, which checks payroll:read. Bank and
  * ID numbers must be masked by the caller. What the Owner has to be told is kept with it, for the job in hr-owner-alerts.
- * `byTime`: nobody did it now. A day came that was entered before, and the Owner was told of it then.
+ * `byTime`: nobody did it now. A day came that was entered before, and the Owner was told of it then. `changesPay`: a pay part
+ * counts in another way for people who have it, which its fields do not say. Answers the line.
  */
 export async function recordHrChange(
   tx: Prisma.TransactionClient,
-  user: Actor,
-  { byTime, ...entry }: { action: HrAction; employeeId?: string; runId?: string; changes: HrChange[]; reason?: string; byTime?: boolean },
+  user: HrActor,
+  { byTime, changesPay, ...entry }: { action: HrAction; employeeId?: string; runId?: string; changes: HrChange[]; reason?: string; byTime?: boolean; changesPay?: boolean },
 ) {
   const companyId = requireCompanyId(user as RequestUser);
-  const alerts = byTime ? [] : alertsOf(companyId, user, entry);
-  await tx.hrHistory.create({ data: { ...entry, companyId, actorId: user.id, ...(alerts.length ? { alerts: { create: alerts } } : {}) } });
+  const alerts = byTime ? [] : alertsOf(companyId, user, entry, changesPay);
+  return tx.hrHistory.create({ data: { ...entry, companyId, actorId: user.id, ...(alerts.length ? { alerts: { create: alerts } } : {}) } });
 }
 
 /** The same for one change to many employees, in few statements: a line for each of them, and what the Owner has to be told of it. */
 export async function recordHrChanges(
   tx: Prisma.TransactionClient,
-  user: RequestUser,
+  user: HrActor,
   { action, reason, runId, people }: { action: HrAction; reason?: string; runId?: string; people: { employeeId: string; changes: HrChange[] }[] },
 ) {
-  const companyId = requireCompanyId(user);
+  const companyId = requireCompanyId(user as RequestUser);
   const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, runId, companyId, actorId: user.id }));
   await tx.hrHistory.createMany({ data: lines });
   const alerts = lines.flatMap((line) => alertsOf(companyId, user, line).map((alert) => ({ ...alert, historyId: line.id })));

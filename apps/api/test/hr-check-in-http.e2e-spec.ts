@@ -19,7 +19,6 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { unwrap } from './helpers/e2e-http';
-import { openHr } from './helpers/open-hr';
 import { PAY_SWITCHES } from './helpers/pay-ready';
 
 const PASSWORD = 'Hr-Check-In-Pass-2026!';
@@ -199,10 +198,9 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     const asked = { key: randomUUID(), date: day(-1), checkIn: '09:00', checkOut: '18:00', reason: 'The phone was empty' };
     const { id: request0 } = data<{ id: string }>(await call('post', 'hr/me/corrections', asked, staff).set(HR_APP).expect(201));
     expect(await refusal(call('get', 'hr/me/payslips', undefined, staff).set(HR_APP))).toBe('403 PAYROLL_OFF');
-    // The new payroll needs an HR role, and with that the Owner opens the HR pages with a code.
+    // The new payroll needs an HR role, and with that nobody changes staff from a phone, as the Owner here does.
     const switchPayroll = async (isOn: boolean) => { for (const feature of PAY_SWITCHES) await app.get(FeatureFlagsService).setEnabled(companyId, feature, isOn); };
     await switchPayroll(true);
-    await openHr(prisma, (await prisma.user.findFirstOrThrow({ where: { email: `hci-owner-${tag}@e2e.local` } })).id);
     const payslip = await payslipOf();
     type By = { token: string; headers: Record<string, string> };
     const calls: Record<string, (by: By) => request.Test> = {
@@ -254,7 +252,9 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     // A login of the company that is not linked to an employee.
     expect(await ask(colleague)).toEqual(all('403 NOT_AN_EMPLOYEE'));
     // Now a colleague in the same shop: their own answer, with nothing of the first person.
+    await switchPayroll(false);
     const { id: theirEmployee } = data<{ id: string }>(await call('post', 'employees', { name: 'Bala', employeeCode: 'E-2', shopId, userId: colleagueId, joiningDate: day(-3) }).expect(201));
+    await switchPayroll(true);
     const known = (await prisma.hrPunch.findMany({ where: { employeeId } })).map(({ id }) => id);
     for (const [route, sent] of Object.entries(calls)) {
       const res = await sent(colleague);

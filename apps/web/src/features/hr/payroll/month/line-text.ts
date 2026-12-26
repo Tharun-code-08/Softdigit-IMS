@@ -1,5 +1,5 @@
-import type { FullPayslipLine, LineDetail } from '@/hooks/use-payroll';
-import { eachDay } from '../../data/dates';
+import type { CountedWages, FullPayslipLine, LineDetail, SalaryWageGroup } from '@/hooks/use-payroll';
+import { eachDay, formatMonth } from '../../data/dates';
 import { rupees } from '../payroll-format';
 import { numberText } from './input-text';
 
@@ -31,13 +31,41 @@ function extraText({ pay, rate, hours, extraHours }: Extract<LineDetail, { of: '
   return `${anHour.length > 1 ? `(${anHour.join(' + ')})` : anHour[0]} × 2 × ${numberText('EXTRA_HOURS', extraHours)}`;
 }
 
+const PF_ON = { WAGES: '', CEILING: ', the most that counts', FULL_PAY: ', on full pay' };
+
+function missedText({ month, employee, paidBy, consent }: Extract<LineDetail, { of: 'PF_MISSED' }>): string {
+  return `${rupees(employee)} for ${formatMonth(month)}, paid by the ${paidBy === 'COMPANY' ? 'company' : `employee with the consent ${consent}`}`;
+}
+function owedText({ month, open, left }: Extract<LineDetail, { of: 'OWED' }>): string {
+  return `${rupees(open)} left from ${formatMonth(month)}${isNone(left) ? '' : `. ${rupees(left)} did not fit and is still open.`}`;
+}
+
 export function lineText({ source, reason, detail }: Pick<FullPayslipLine, 'source' | 'reason' | 'detail'>): string {
-  if (source === 'INPUT') return `Typed: ${reason ?? ''}`;
+  const typed = source === 'INPUT' ? `Typed: ${reason ?? ''}` : '';
+  switch (detail?.of) {
+    case 'CUT': return [`${rupees(detail.asked)} is due. ${rupees(detail.left)} did not fit into ${detail.percent}% of the pay and is still open.`, typed].filter(Boolean).join(' ');
+    case 'PF_MISSED': return [missedText(detail), typed].filter(Boolean).join('. ');
+  }
+  if (typed) return typed;
   switch (detail?.of) {
     case 'MONTH': return monthText(detail);
     case 'HOURS': return hoursText(detail);
     case 'EXTRA': return extraText(detail);
+    case 'PF': return `${detail.percent}% of ${rupees(detail.wages)}${PF_ON[detail.on]}`;
+    case 'ESI': return `${detail.percent}% of ${rupees(detail.wages)}, rounded up to the next rupee`;
+    case 'OWED': return owedText(detail);
     case 'HOLIDAY': return `${detail.days} ${detail.days === '1' ? 'day' : 'days'} at ${rupees(detail.dayPay)}`;
     default: return 'In full, as set in the pay';
   }
+}
+
+/** How an earning counted for PF and ESI. */
+export const GROUP_TEXT: Record<SalaryWageGroup, string> = { FULL: 'counts in full', ALLOWANCE: 'counts as an allowance', NEVER: 'does not count' };
+
+export function countedText({ full, allowance, percent, above, counted }: CountedWages): string {
+  if (isNone(allowance)) return `${rupees(counted)} count.`;
+  const both = `${rupees(full)} in full, and ${rupees(allowance)} in allowances.`;
+  return isNone(above)
+    ? `${both} That is not more than ${percent}% of both, so ${rupees(counted)} count.`
+    : `${both} ${rupees(above)} of these are above ${percent}% of both, so ${rupees(counted)} count.`;
 }

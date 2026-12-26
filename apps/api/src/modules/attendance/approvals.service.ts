@@ -123,16 +123,16 @@ export class ApprovalsService {
         // Deleted since the people were read.
         if (!theirs) continue;
         const person = personOf(listed, theirs.person, shopDay);
-        const add = (line: Phone['line'], leftToOwner: LeftToOwner) =>
-          lines.push({ line: { ...person, ...line, onlyOwner: leftToOwner(office) }, forOwner: deciders.length > 0 && deciders.every(leftToOwner), leftToOwner });
+        const add = (line: Phone['line'], leftToOwner: LeftToOwner, inHr = deciders) =>
+          lines.push({ line: { ...person, ...line, onlyOwner: leftToOwner(office) }, forOwner: inHr.length > 0 && inHr.every(leftToOwner), leftToOwner });
         const isOwn: LeftToOwner = (rules) => rules.isOwn(listed);
         const theirRequests = requestsOf.get(listed.id) ?? [];
         const days = theirs.days.filter(({ date }) => date >= asked.firstDay && date <= asked.today);
         for (const day of waitingDays(days, theirRequests, asked)) add(lineOf(listed.id, day), isOwn);
         const facts = factsOf?.get(listed.id);
         if (facts) {
-          // Nobody decides about their own here, also in a company without an HR role.
-          for (const line of extraLines(listed.id, extraViewOf(theirs, facts, asked))) add(line, (rules) => rules.isTheirs(listed));
+          // Nobody decides about their own here, also in a company without an HR role. The person is told that somebody else does, who need not be the Owner.
+          for (const line of extraLines(listed.id, extraViewOf(theirs, facts, asked))) add(line, (rules) => rules.isTheirs(listed), office.isOwner ? deciders : []);
         }
         for (const { line, leftToOwner } of phonesOf.get(listed.id) ?? []) add(line, leftToOwner);
         const since = sinceOf.get(listed.id);

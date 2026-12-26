@@ -73,6 +73,7 @@ export function PfDialog({ employeeId, name, pay: openedWith, months, asked, onC
           error={fields.employeeOn ?? fields.employerOn}
         />
       )}
+      <Note icon="info">Another PF rate, pension on higher wages or an extra voluntary amount cannot be worked out here. Mark this person as not paid through payroll, and work the pay out by hand.</Note>
       <ReasonField needed="Needed for new full pay, and when you decide something else than what is proposed." value={reason} onChange={setReason} error={fields.reason} />
     </SetupWindow>
   );

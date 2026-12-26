@@ -10,6 +10,15 @@ export async function lockEmployee(tx: Pick<Prisma.TransactionClient, '$queryRaw
 }
 
 /**
+ * The same for these people, or for everybody in the company, always in the same order. Whoever only names one of them, as a
+ * manager or in a roster, does not wait: with FOR UPDATE each could wait for the other.
+ */
+export async function lockPeople(tx: Pick<Prisma.TransactionClient, '$queryRaw'>, companyId: string, employeeIds?: string[]): Promise<void> {
+  if (employeeIds) await tx.$queryRaw`SELECT id FROM employees WHERE company_id = ${companyId}::uuid AND id = ANY(${employeeIds}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
+  else await tx.$queryRaw`SELECT id FROM employees WHERE company_id = ${companyId}::uuid ORDER BY id FOR NO KEY UPDATE`;
+}
+
+/**
  * For a login that is no longer this employee's: the next one starts with a first phone. A phone that was signed out, or
  * that nobody has approved yet, stays known without being listed, so that it is never taken for one nobody has seen.
  */

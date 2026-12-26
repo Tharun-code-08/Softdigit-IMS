@@ -1,35 +1,20 @@
 import { Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { companyToday } from '../../common/utils/tenant-today';
+import { firstOwnerId } from '../../common/auth/leaver-logins';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { PATIENT } from '../hr-setup/hr-setup-changes';
-import { entriesOf } from './balance';
-import { leaveStartOf, leaveTypesOf, loadLeavePeople, lockLeave, readLeaveFacts, type LeaveFacts, type LeaveStaff, type StoredType } from './leave.loader';
+import { dueCredits, writeDueCredits } from './due-credits';
+import { payWhatFits } from './leave-recount';
+import { leaveStartOf, leaveTypesOf, loadLeavePeople, lockLeave, readLeaveFacts, type LeaveStaff, type StoredType } from './leave.loader';
 
-/**
- * Writes down the days that are due by the rules. Every balance counts them already, so this changes no number: it settles
- * what somebody was given, whatever changes later.
- */
-type Facts = LeaveFacts & { people: readonly LeaveStaff[] };
-
-const dueCredits = ({ people, types, start, today }: Facts) =>
-  people.flatMap((person) => types.flatMap((type) => entriesOf(person, type, start, today))
-    .flatMap(({ id, typeId, kind, key, day, days }) => (id ? [] : [{ employeeId: person.id, typeId, kind, key, day, days }])));
-const whoGetsSomething = (facts: Facts) => [...new Set(dueCredits(facts).map(({ employeeId }) => employeeId))];
+const whoGetsSomething = (facts: Parameters<typeof dueCredits>[0]) => [...new Set(dueCredits(facts).map(({ employeeId }) => employeeId))];
 
 /**
  * Without a joining day nobody knows which days are theirs, and a line stays forever. Their balance counts what they would get
  * without waiting, and once the day is typed they get the right days. Only what a change rests on is written before that.
  */
 const withJoiningDay = (people: LeaveStaff[]) => people.filter(({ joiningDate }) => joiningDate);
-
-/** In a transaction that has locked these people with lockLeave, and read the facts after that. */
-export async function writeDueCredits(tx: Pick<Prisma.TransactionClient, 'hrLeaveLine'>, companyId: string, facts: Facts, now: Date): Promise<number> {
-  const due = dueCredits(facts);
-  if (!due.length) return 0;
-  const { count } = await tx.hrLeaveLine.createMany({ data: due.map((credit) => ({ ...credit, companyId, enteredAt: now })), skipDuplicates: true });
-  return count;
-}
 
 /** For everybody, before a type goes into the archive, where nothing is due any more. In a transaction with the lock "leave". */
 export async function writeDueCreditsOf(tx: Prisma.TransactionClient, companyId: string, type: StoredType, today: Date): Promise<void> {
@@ -53,7 +38,9 @@ export async function giveDueCredits(prisma: PrismaService, companyId: string, e
   if (!ids.length) return 0;
   return prisma.$transaction(async (tx) => {
     await lockLeave(tx, companyId, ids);
-    return writeDueCredits(tx, companyId, { ...(await readLeaveFacts(tx, companyId)), people: withJoiningDay(await loadLeavePeople(tx, companyId, ids)) }, new Date());
+    const written = await writeDueCredits(tx, companyId, { ...(await readLeaveFacts(tx, companyId)), people: withJoiningDay(await loadLeavePeople(tx, companyId, ids)) }, new Date());
+    await payWhatFits(tx, { companyId, employeeIds: ids, by: () => firstOwnerId(tx, companyId) });
+    return written;
   }, PATIENT);
 }
 
