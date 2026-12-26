@@ -63,6 +63,21 @@ export class PayDueDto {
   @IsBoolean({ message: 'Say yes or no.' })
   holdsHidden?: boolean;
 
+  @ApiPropertyOptional({ format: 'uuid', description: 'The bank or cash account of the books that the money left. Asked for a day on which the books are in use' })
+  @IsOptional()
+  @IsUUID(undefined, { message: 'Choose an account from the list.' })
+  booksAccountId?: string;
+
+  @ApiPropertyOptional({ description: 'Somebody has made sure that the unpaid amount stands in the books already. Asked where books.notThere is true' })
+  @IsOptional()
+  @IsBoolean({ message: 'Say yes or no.' })
+  unpaidInBooks?: boolean;
+
+  @ApiPropertyOptional({ description: 'The Owner knows that the books show this payment. Asked where books.mustKnow says so, and with holdsHidden' })
+  @IsOptional()
+  @IsBoolean({ message: 'Say yes or no.' })
+  knowsBooks?: boolean;
+
   @ApiProperty({ format: 'uuid', description: 'Made once by the page. The same request again adds nothing' })
   @IsUUID(undefined, AGAIN)
   key!: string;
@@ -166,6 +181,9 @@ export class DuePaymentDto {
 
   @ApiProperty({ nullable: true, type: Object, description: '{ by, at, reason }' })
   takenBack!: { by: string; at: string; reason: string } | null;
+
+  @ApiProperty({ type: String, nullable: true, example: '1121 Bank', description: 'The account in the books that the money left. Null: the payment made no entry' })
+  account!: string | null;
 }
 
 export class DueFileDto {
@@ -247,6 +265,9 @@ export class DueDto {
 
   @ApiProperty({ description: 'Only for the Owner: somebody whose pay is hidden worked here in the month and is in no approved run of it, so a payment has to say with holdsHidden whether it is also for them' })
   asksWhose!: boolean;
+
+  @ApiProperty({ type: Object, nullable: true, description: '{ notThere, mustKnow }. notThere: a run behind it made no entry in the books. mustKnow: what the Owner has to confirm before a payment goes into the books. Null while the books are not in use, and where `paid` is' })
+  books!: { notThere: boolean; mustKnow: string | null } | null;
 
   @ApiProperty({ type: String, nullable: true, example: '2027-01', description: 'Only for the half-year in which the new payroll began: professional tax that was taken before this month is not in the amount' })
   takenBefore!: string | null;

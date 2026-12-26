@@ -311,7 +311,7 @@ describe('a person', () => {
     });
 
     it('takes no more than these days, and no other number', () => {
-      expect(problemOf(hourly(numberOf('HOURS', 64), numberOf('UNPAID_DAYS', 8.5)))).toMatchObject({ code: 'INPUT_DOES_NOT_FIT', text: expect.stringContaining('0.5 to 8 days') });
+      expect(problemOf(hourly(numberOf('HOURS', 64), numberOf('UNPAID_DAYS', 8.5)))).toMatchObject({ code: 'INPUT_DOES_NOT_FIT', text: expect.stringContaining('0 to 8 days') });
       expect(problemOf(hourly(numberOf('HOURS', 64), numberOf('FREE_DAYS', 1)))?.code).toBe('INPUT_DOES_NOT_FIT');
     });
 

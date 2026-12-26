@@ -12,6 +12,7 @@ import { PayChangesService } from './changes/pay-changes.service';
 import { DueFilesService } from './dues/due-files.service';
 import { DueListsService } from './dues/due-lists.service';
 import { DuesController } from './dues/dues.controller';
+import { DueBooks } from './dues/due-books';
 import { DuesService } from './dues/dues.service';
 import { HiddenPayController } from './hidden-pay.controller';
 import { HiddenPayService } from './hidden-pay.service';
@@ -46,7 +47,7 @@ import { TrialService } from './trial/trial.service';
   ],
   providers: [
     PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes, OpeningTotalsService, PayChangesService, PayInputsService,
-    RunPaymentsService, TrialService, AdvancesService, DuesService, DueFilesService, DueListsService, PayReportsService, PayrollBooks, BookAccountsService,
+    RunPaymentsService, TrialService, AdvancesService, DuesService, DueFilesService, DueListsService, PayReportsService, PayrollBooks, BookAccountsService, DueBooks,
   ],
   exports: [PayrollService],
 })

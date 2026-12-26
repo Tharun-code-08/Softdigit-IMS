@@ -16,13 +16,13 @@ type Db = Prisma.TransactionClient;
 
 /** The kinds of lines that have an account, in the order in which people read them. */
 export const PAYROLL_LINES = [
-  'SALARIES', 'EXTRA_TIME', 'HOLIDAY_WORK', 'ARREARS_BY_HAND', 'LEAVE_PAID_OUT', 'NOTICE_PAY', 'GRATUITY', 'EMPLOYER_PF', 'EMPLOYER_ESI', 'EMPLOYER_WELFARE_FUND',
+  'SALARIES', 'EXTRA_TIME', 'HOLIDAY_WORK', 'ARREARS_BY_HAND', 'LEAVE_PAID_OUT', 'NOTICE_PAY', 'GRATUITY', 'EMPLOYER_PF', 'EMPLOYER_ESI', 'EMPLOYER_WELFARE_FUND', 'DUES_CHARGES',
   'NET_SALARY', 'PF', 'ESI', 'PROFESSIONAL_TAX', 'WELFARE_FUND', 'INCOME_TAX', 'OTHER_DEDUCTIONS', 'ADVANCES',
 ] as const;
 export type PayrollLine = (typeof PAYROLL_LINES)[number];
 export const LINE_NAMES: Record<PayrollLine, string> = {
   SALARIES: 'Salaries and wages', EXTRA_TIME: 'Extra time', HOLIDAY_WORK: 'Work on a holiday', ARREARS_BY_HAND: 'Arrears typed by hand', LEAVE_PAID_OUT: 'Leave paid out',
-  NOTICE_PAY: 'Notice pay', GRATUITY: 'Gratuity', EMPLOYER_PF: 'Employer PF and charges', EMPLOYER_ESI: 'Employer ESI', EMPLOYER_WELFARE_FUND: 'Employer welfare fund',
+  NOTICE_PAY: 'Notice pay', GRATUITY: 'Gratuity', EMPLOYER_PF: 'Employer PF and charges', EMPLOYER_ESI: 'Employer ESI', EMPLOYER_WELFARE_FUND: 'Employer welfare fund', DUES_CHARGES: 'Interest and fees on dues',
   NET_SALARY: 'Net Salary Payable', PF: 'PF Payable', ESI: 'ESI Payable', PROFESSIONAL_TAX: 'Professional Tax Payable', WELFARE_FUND: 'Welfare Fund Payable',
   INCOME_TAX: 'Income Tax on Salary Payable', OTHER_DEDUCTIONS: 'Other Salary Deductions Payable', ADVANCES: 'Employee Advances',
 };
@@ -42,7 +42,7 @@ export const rowOf = ({ line, partId }: Pick<Amount, 'line' | 'partId'>, parts: 
 
 /** An approved run. `month`: 'January 2027'. `entryNo`: how often its entry was turned round before. */
 export type RunApprovedFact = { companyId: string; userId: string; runId: string; entryNo: number; day: Date; month: string; amounts: SalaryAmount[]; chosen: Chosen };
-export type MoneySource = 'PAYROLL_PAYMENT' | 'PAYROLL_ADVANCE';
+export type MoneySource = 'PAYROLL_PAYMENT' | 'PAYROLL_ADVANCE' | 'PAYROLL_DUES';
 /** Money that left (`out`) or came back. `accountId`, `shopId`: the bank or cash account, and the shop where its one line stands. */
 export type MoneyMove = {
   companyId: string; userId: string; source: MoneySource; id: string; out: boolean; day: Date; accountId: string; shopId: string; reference: string; text: string; amounts: Amount[];

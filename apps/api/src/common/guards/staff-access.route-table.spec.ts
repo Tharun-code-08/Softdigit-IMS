@@ -68,6 +68,7 @@ const OPEN_TO_STAFF = [
   'TeamController.decide',
   'TeamController.list',
   'TeamController.one',
+  'TeamTodayController.member',
   'TeamTodayController.onTime',
   'TeamTodayController.today',
 ].sort();

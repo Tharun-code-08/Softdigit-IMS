@@ -10,8 +10,8 @@ import { arrearsOf, isSplitAnew, type PfAmounts, wholeRupees } from './pf-fields
 /** What a company owes for PF and ESI of a salary month, added up from its payslips. No database here. */
 
 const ZERO = new Prisma.Decimal(0);
-/** `isOwners`: only the Owner sees it, because of the run or of the person. */
-type Whose = { employeeId: string; isOwners: boolean };
+/** `isOwners`: only the Owner sees it, because of the run or of the person. `payslipId`: which one brings it. `isBooked`: the run of that has an entry in the books. */
+type Whose = { employeeId: string; isOwners: boolean; payslipId?: string; isBooked?: boolean };
 /**
  * `pf`: as the file has it. `chargedOn`: the wages for the admin charge, which are those that the employee pays on. `ofWholeMonth`: the
  * wages are all of the month, though the shares are only what was missing. Otherwise they are what this payslip added.

@@ -11,8 +11,8 @@ import { incomeTaxDue, professionalTaxDue, welfareFundDue } from './due-days';
 
 const ZERO = new Prisma.Decimal(0);
 const sum = (amounts: Prisma.Decimal[]) => amounts.reduce((all, amount) => all.plus(amount), ZERO);
-/** `isOwners`: only the Owner sees it, because of the run or of the person. */
-type Whose = { employeeId: string; isOwners: boolean };
+/** `isOwners`: only the Owner sees it, because of the run or of the person. `payslipId`: which one brings it. `isBooked`: the run of that has an entry in the books. */
+type Whose = { employeeId: string; isOwners: boolean; payslipId?: string; isBooked?: boolean };
 /** `place`: only of professional tax, where each line is paid to its own office and has its own last day. */
 export type TaxLine = { name: string; amount: Prisma.Decimal; place?: Named; dueOn?: Date | null };
 

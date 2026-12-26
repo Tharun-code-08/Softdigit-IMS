@@ -63,6 +63,7 @@ const SOURCE_LABEL: Record<string, string> = {
   PAYMENT_ENTRY: 'Payment entry',
   PAYROLL_PAYMENT: 'Salary',
   PAYROLL_ADVANCE: 'Advance to staff',
+  PAYROLL_DUES: 'PF, ESI or tax',
 };
 const sourceLabel = (type: string) => labelFor(SOURCE_LABEL, type);
 const documentLink = (p: ReconPosting) =>

@@ -39,11 +39,11 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     loadLawValues(db),
     db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true, firstMonth: true } }),
     db.employee.findMany({ where: { companyId, payHiddenAt: { not: null } }, orderBy: { payHiddenAt: 'desc' }, select: { payHiddenAt: true, joiningDate: true, exitDate: true } }),
-    db.payrollRun.findMany({ where: { companyId, method: 'FULL', ...HAS_PEOPLE }, select: { ...OF_RUN, ownerOnly: true, status: true } }),
+    db.payrollRun.findMany({ where: { companyId, method: 'FULL', ...HAS_PEOPLE }, select: { ...OF_RUN, ownerOnly: true, status: true, bookedOn: true, pfAdmin: true } }),
     db.payslip.findMany({
       where: { companyId, run: APPROVED, OR: [{ forYear: { gt: from.getUTCFullYear() } }, { forYear: from.getUTCFullYear(), forMonth: { gt: from.getUTCMonth() } }] },
       select: {
-        id: true, employeeId: true, forYear: true, forMonth: true, holdsMonth: true, run: { select: { ...OF_RUN, ownerOnly: true } }, employee: { select: { payHiddenAt: true } }, statutory: true,
+        id: true, employeeId: true, forYear: true, forMonth: true, holdsMonth: true, run: { select: { ...OF_RUN, ownerOnly: true, bookedOn: true } }, employee: { select: { payHiddenAt: true } }, statutory: true,
         _count: { select: { lines: { where: HAS_PAY } } },
         lines: { where: { kind: { in: ['PF_MISSED', 'PROFESSIONAL_TAX', 'INCOME_TAX', 'ARREARS'] } }, select: { kind: true, amount: true, detail: true } },
       },
@@ -118,6 +118,10 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
       facts.isShown ||= !isOwners;
       facts.approved = knownWith(facts.approved, isOwners);
     }
+    if (!isOpen && !run.bookedOn && run.pfAdmin.gt(0)) {
+      const facts = at(dueOf('PF', start));
+      facts.adminNotBooked = knownWith(facts.adminNotBooked ?? null, isOwners);
+    }
   }
   // A run can also hold the pay of earlier months, and arrears for them.
   for (const { employeeId, forYear, forMonth, run, employee, statutory } of openSlips) {
@@ -128,7 +132,7 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
   }
   const takenTax: PtPart[] = [];
   for (const { id: payslipId, employeeId, forYear, forMonth, run, holdsMonth, employee, statutory, lines, _count } of payslips) {
-    const whose = { employeeId, isOwners: run.ownerOnly || employee.payHiddenAt !== null };
+    const whose = { employeeId, isOwners: run.ownerOnly || employee.payHiddenAt !== null, payslipId, isBooked: run.bookedOn !== null };
     const month = payMonth(forYear, forMonth).start;
     const ofRun = payMonth(run.periodYear, run.periodMonth).start;
     const incomeTax = dueOf('INCOME_TAX', incomeMonth(run, employeeId));

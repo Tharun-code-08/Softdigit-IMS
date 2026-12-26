@@ -67,6 +67,7 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
     },
     payrollRun: {
       findFirst: jest.fn(),
+      create: jest.fn(),
       findUnique: jest.fn(async () => ({ ...run })),
       findUniqueOrThrow: jest.fn(async () => ({ ...run })),
       updateMany: jest.fn(async ({ where, data }) => {
@@ -115,6 +116,14 @@ describe('payroll runs', () => {
     const { svc, tx, user } = setup();
     tx.payrollRun.findFirst.mockResolvedValueOnce({ id: 'run-9' });
     await expect(svc.createRun(user, { periodYear: 2027, periodMonth: 5 })).rejects.toThrow(/already has a payroll run/);
+  });
+
+  it('names the run that somebody else made at the same moment', async () => {
+    const { svc, tx, user } = setup();
+    tx.payrollRun.create.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('taken', { code: 'P2002', clientVersion: 'x' }));
+    tx.payrollRun.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'run-9' });
+    await expect(svc.createRun(user, { periodYear: 2027, periodMonth: 5 })).rejects.toThrow(/already has a payroll run/);
+    expect(tx.payrollRun.create).toHaveBeenCalledTimes(1);
   });
 
   it('builds payslips in the transaction and says who is left out', async () => {

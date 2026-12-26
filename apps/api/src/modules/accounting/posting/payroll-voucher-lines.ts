@@ -11,12 +11,12 @@ import { netLines, type VoucherLine } from './document-voucher.service';
 
 /** By template key. A line without one takes the account of SALARIES. */
 export const START_KEY: Partial<Record<PayrollLine, string>> = {
-  SALARIES: 'salaries', EMPLOYER_PF: 'employer_pf', EMPLOYER_ESI: 'employer_esi', EMPLOYER_WELFARE_FUND: 'employer_lwf', NET_SALARY: 'salary_payable', PF: 'pf_payable', ESI: 'esi_payable',
+  SALARIES: 'salaries', EMPLOYER_PF: 'employer_pf', EMPLOYER_ESI: 'employer_esi', EMPLOYER_WELFARE_FUND: 'employer_lwf', DUES_CHARGES: 'tax_interest_fees', NET_SALARY: 'salary_payable', PF: 'pf_payable', ESI: 'esi_payable',
   PROFESSIONAL_TAX: 'pt_payable', WELFARE_FUND: 'lwf_payable', INCOME_TAX: 'salary_tds_payable', OTHER_DEDUCTIONS: 'salary_other_payable', ADVANCES: 'employee_advances',
 };
 const GROUP_OF: Record<PayrollLine, Exclude<RowGroup, 'DEDUCTION'>> = {
   SALARIES: 'COST', EXTRA_TIME: 'COST', HOLIDAY_WORK: 'COST', ARREARS_BY_HAND: 'COST', LEAVE_PAID_OUT: 'COST', NOTICE_PAY: 'COST', GRATUITY: 'COST',
-  EMPLOYER_PF: 'COST', EMPLOYER_ESI: 'COST', EMPLOYER_WELFARE_FUND: 'COST',
+  EMPLOYER_PF: 'COST', EMPLOYER_ESI: 'COST', EMPLOYER_WELFARE_FUND: 'COST', DUES_CHARGES: 'COST',
   NET_SALARY: 'OWED', PF: 'OWED', ESI: 'OWED', PROFESSIONAL_TAX: 'OWED', WELFARE_FUND: 'OWED', INCOME_TAX: 'OWED', OTHER_DEDUCTIONS: 'OWED', ADVANCES: 'ADVANCE',
 };
 const isLine = (row: string): row is PayrollLine => (PAYROLL_LINES as readonly string[]).includes(row);
