@@ -16,4 +16,15 @@ describe('requestKeyFor', () => {
     expect(edited.key).not.toBe(first.key);
     expect(edited.key.length).toBeGreaterThan(8);
   });
+
+  it('gives a payload that comes back its old key, also after two others', () => {
+    const first = requestKeyFor(null, { amount: '1000' });
+    const second = requestKeyFor(first, { amount: '10000' });
+    const third = requestKeyFor(second, { amount: '500' });
+    const again = requestKeyFor(third, { amount: '1000' });
+
+    expect(again.key).toBe(first.key);
+    expect(new Set([first, second, third].map(({ key }) => key)).size).toBe(3);
+    expect(requestKeyFor(again, { amount: '500' }).key).toBe(third.key);
+  });
 });
