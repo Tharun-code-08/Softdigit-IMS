@@ -299,7 +299,7 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
       expect(data(await ofTeam['GET hr/team/today'](by))).toMatchObject({ size: 0, people: [] });
       // Somebody who exists and somebody who does not are the same answer.
       const [theirs, nobody] = await Promise.all([employeeId, randomUUID()].map((id) => call('get', `hr/team/people/${id}`, undefined, by.token).set(by.headers)));
-      expect(theirs.body.error).toEqual(nobody.body.error);
+      expect({ ...theirs.body.error, requestId: null }).toEqual({ ...nobody.body.error, requestId: null });
     }
     // Once the first person reports to the colleague, who sees nothing of the type or the reason.
     await prisma.employee.update({ where: { id: employeeId }, data: { reportsToId: theirEmployee } });

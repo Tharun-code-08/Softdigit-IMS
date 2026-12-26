@@ -317,15 +317,15 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
       const { of, ravi, arun } = await office();
       const waiting = await askLeave(arun, '2026-12-28', '2026-12-29');
       // More days than there are, so a part of it is unpaid.
-      await as(of, async () => leave.record(of.owner, { employeeIds: [arun.id], typeId: await casual(of), from: '2027-01-04', to: '2027-01-09', part: 'WHOLE', reason: 'Fever since Monday', key: randomUUID() } as never));
+      await as(of, async () => leave.record(of.owner, { employeeIds: [arun.id], typeId: await casual(of), from: '2026-12-17', to: '2026-12-24', part: 'WHOLE', reason: 'Fever since Monday', key: randomUUID() } as never));
       const first = await ask(arun, { date: '2026-12-15', from: '16:00', to: '18:30' });
       await decide(ravi, first.id);
       const second = await ask(arun, { date: '2026-12-16', from: '16:00', to: '17:00' });
       const answer = await member(ravi, arun);
       expect(await prisma.hrLeaveDay.count({ where: { employeeId: arun.id, paid: false } })).toBeGreaterThan(0);
       expect(answer.leave!.requests).toEqual([
-        { id: expect.any(String), from: '2027-01-04', to: '2027-01-09', part: 'WHOLE', days: 6, status: 'APPROVED', approvalId: null },
         { id: waiting.id, from: '2026-12-28', to: '2026-12-29', part: 'WHOLE', days: 2, status: 'WAITING', approvalId: waiting.id },
+        { id: expect.any(String), from: '2026-12-17', to: '2026-12-24', part: 'WHOLE', days: 7, status: 'APPROVED', approvalId: null },
       ]);
       expect(answer.permission).toEqual({
         month: '2026-12', used: 1, limit: 2,
@@ -338,7 +338,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
       expect(text).not.toMatch(/casual|sister|fever|bank|paid|balance|reason|type/i);
       expect(text).not.toContain(await casual(of));
       // What it opens is there for them.
-      expect((await as(of, () => team.one(ravi.user, headers(ravi), answer.leave!.requests[1].approvalId!))).id).toBe(waiting.id);
+      expect((await as(of, () => team.one(ravi.user, headers(ravi), answer.leave!.requests[0].approvalId!))).id).toBe(waiting.id);
     });
 
     it('only the one who has a request now can open it', async () => {
