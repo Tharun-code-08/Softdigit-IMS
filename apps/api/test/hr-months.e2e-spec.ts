@@ -203,7 +203,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     // That there is nothing to enter changes no balance.
     expect(await typed(earned, 0, null)).toBe('done');
     const { id } = await run(of, 'PAID');
-    await expect(as(of, async () => opening.set(of.owner, arun.id, { days: [{ typeId: await casual(of), days: 3, was: 4.5 }] } as never))).rejects.toMatchObject({ response: { code: 'MONTH_PAID', message: 'December 2026 is closed and keeps what people had left then. Use "Add or take days" instead.' } });
+    await expect(as(of, async () => opening.set(of.owner, arun.id, { days: [{ typeId: await casual(of), days: 3, was: 4.5 }] } as never))).rejects.toMatchObject({ response: { code: 'MONTH_PAID', message: 'December 2026 is closed and keeps what Arun had left then. Use "Add or take days" instead.' } });
     await prisma.payrollRun.update({ where: { id }, data: { status: 'DRAFT' } });
     await as(of, () => months.reopen(of.owner, '2026-12', { version: version!, reason: 'Counted wrong' }));
     expect(await typed(await casual(of), 3, 4.5)).toBe('done');

@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto';
 import type { Employee } from '@prisma/client';
 import { CellProblem, checkedList, filledRows, NAME_COLUMN, NUMBER_COLUMN, peopleIn, readHeader, Row, type CellReader, type CheckedRow, type Sheet } from '../../common/spreadsheets/list-file';
 import type { LawRow } from '../hr-settings/law-values';
+import type { ClosedMonth } from '../hr-setup/month-lock';
 import { inWords } from '../hr-setup/refusals';
 import { workingPeriod } from '../hr-setup/roster-day';
 import { versionOn } from '../hr-setup/shift-times';
 import { formatDay } from '../payroll/pay-lines';
 import { isInHundredths, openingFits, openingOf, smallestOpening } from './balance';
 import { isFor, type LeavePerson } from './credits';
+import { whyOpeningIsKept } from './leave-refusals';
 import { hasBalance, inDays, leastOf, type LeaveStart, type TypeFacts } from './leave-rules';
 
 /**
@@ -24,6 +26,8 @@ export type OpeningCompany = {
   people: OpeningPerson[];
   /** The records of the person who sends the file. None for the Owner, who may enter their own. */
   own: readonly string[];
+  /** By the person: the first month since the first day of leave that is closed for them. */
+  closed: ReadonlyMap<string, Pick<ClosedMonth, 'month' | 'isPaid'>>;
 };
 
 /** The columns beside those of the leave types, so no type can be called like one of them. */
@@ -52,6 +56,9 @@ export function wrongOpening(person: LeavePerson, type: TypeFacts, start: LeaveS
   return days >= saved || openingFits(person, type, start)(days) ? null : { code: 'TOO_LOW', least: smallestOpening(person, type, start) };
 }
 
+/** Whether a number changes the balance. `saved`: null before the first one, which changes nothing when it is 0. */
+export const isMoved = (saved: number | null, days: number): boolean => days !== (saved ?? 0);
+
 export const WRONG_DAYS = 'Type a number from 0 to 365 with at most two decimals.';
 export const isDaysOfOpening = (days: unknown): days is number => typeof days === 'number' && days >= 0 && days <= 365 && isInHundredths(days);
 
@@ -76,7 +83,13 @@ export function checkOpening(sheet: Sheet, checksum: string, company: OpeningCom
     return own.includes(person.id) ? { code: 'OWN_RECORD', text: 'This is your own record. The Owner enters it. Delete the row.' } : null;
   });
   const columns = types.filter(({ name }) => header.columnOf.has(name));
-  const people = found.map(({ row, person }) => ({ person, days: daysOf(row, person, columns, company) }));
+  const people = found.map(({ row, person }) => ({ row, person, days: daysOf(row, person, columns, company) }));
+  for (const { row, person, days } of people) {
+    const closed = company.closed.get(person.id);
+    if (!closed || ![...days].some(([typeId, number]) => isMoved(openingOf(person.lines, typeId), number))) continue;
+    const { code, text } = whyOpeningIsKept(closed, person.name, { inFile: true });
+    row.error(NUMBER_COLUMN, code, text);
+  }
 
   const result = checkedList(header, rows);
   // Also names what the numbers of the file stand for here, and what is here now: both can be something else at the save.
