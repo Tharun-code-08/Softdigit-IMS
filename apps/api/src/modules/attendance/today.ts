@@ -1,5 +1,6 @@
 import type { DayRow } from './attendance.service';
 import type { Day } from './day-result';
+import { isLeaveAllDay } from './punch-days';
 
 /** Where each person stands on a day, and how many stand where. No database here: the attendance page and Home count with it. */
 
@@ -8,10 +9,12 @@ export type DayPlace = (typeof DAY_PLACES)[number];
 export type PlacedRow = DayRow & { place: DayPlace | null };
 
 /** Every day stands in one place. Null while there is no attendance yet: those people are counted on their own. */
-export function placeOf({ state, first, second, checkIn, checkOut, corrected }: Pick<Day, 'state' | 'first' | 'second' | 'checkIn' | 'checkOut' | 'corrected'>): DayPlace | null {
+export function placeOf({ state, first, second, leave, checkIn, checkOut, corrected }: Pick<Day, 'state' | 'first' | 'second' | 'leave' | 'checkIn' | 'checkOut' | 'corrected'>): DayPlace | null {
   const halves = [first, second];
   const both = (...wanted: typeof halves) => halves.every((half) => wanted.includes(half));
   const came = checkIn !== null || checkOut !== null;
+  // Paid or not, today and on a day still to come. A result by hand stands above leave that came later.
+  if (isLeaveAllDay(leave) && !came && state !== 'NO_ATTENDANCE' && !corrected?.result) return 'ON_LEAVE';
   switch (state) {
     case 'NO_ATTENDANCE':
       return null;
@@ -36,7 +39,6 @@ export function placeOf({ state, first, second, checkIn, checkOut, corrected }: 
       // Work on a day off or outside the shift, unless HR has said that the day is absent.
       const isCutByHand = corrected?.result && halves.some((half) => half === 'ABSENT' || half === 'UNPAID_LEAVE');
       if (came && !isCutByHand) return 'IN';
-      if (both('LEAVE')) return 'ON_LEAVE';
       return both('OFF', 'HOLIDAY') ? 'OFF' : 'NOT_IN';
     }
   }

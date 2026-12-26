@@ -8,6 +8,7 @@ import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { recordHrChange, type AttendanceAction, type HrChange } from '../employees/hr-history';
+import { recountLeave } from '../hr-leave/leave-recount';
 import { lockHrSetup } from '../hr-setup/hr-setup-changes';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
@@ -104,7 +105,7 @@ export class ExtraChangesService {
       if (day < clock.firstDay) throw new ConflictException(TOO_OLD);
       if (otherDay && !keepsDayOff && otherDay < clock.firstDay) throw new ConflictException(OTHER_DAY_TOO_OLD);
       await tx.hrHolidayWork.update({ where: { id }, data: { takenBackAt: clock.now, takenBackById: user.id, dayOffKept: keepsDayOff } });
-      if (line.otherDay && !keepsDayOff) await giveBack(tx, { companyId, employeeId, date: line.otherDay, shiftId: line.shiftBeforeId, since: line.enteredAt });
+      if (line.otherDay && !keepsDayOff) await giveBack(tx, { companyId, employeeId, date: line.otherDay, shiftId: line.shiftBeforeId, since: line.enteredAt, by: user.id });
       await recordHrChange(tx, user, { action: 'HOLIDAY_WORK_TAKEN_BACK', employeeId, changes: takenBackChanges({ date: day, choice: line.choice, otherDay, keepsDayOff }) });
       return day;
     }, WAITS);
@@ -202,12 +203,16 @@ async function enter(user: RequestUser, { tx, companyId, employeeId, clock }: Lo
   if (free) await tx.hrRosterDay.upsert({ where: { employeeId_date: free }, create: { ...free, companyId, shiftId: null }, update: { shiftId: null } });
 }
 
-/** Only while the day is off because of the choice: what somebody planned for it since stays, also a day off. A shift that is in the archive by now is not given again: then the usual one counts. */
-async function giveBack(tx: Tx, { companyId, employeeId, date, shiftId, since }: Who & { date: Date; shiftId: string | null; since: Date }): Promise<void> {
+/**
+ * Only while the day is off because of the choice: what somebody planned for it since stays, also a day off. A shift that is in
+ * the archive by now is not given again: then the usual one counts. Leave over the day took nothing for it until now.
+ */
+async function giveBack(tx: Tx, { companyId, employeeId, date, shiftId, since, by }: Who & { date: Date; shiftId: string | null; since: Date; by: string }): Promise<void> {
   const planned = await tx.hrHistory.findMany({ where: { companyId, employeeId, action: 'ROSTER_DAYS_CHANGED', createdAt: { gt: since } }, select: { changes: true } });
   if (planned.some(({ changes }) => changedDay(changes as HrChange[], formatDay(date)))) return;
   const free = { companyId, employeeId, date, shiftId: null };
   const shift = shiftId && (await tx.shift.findFirst({ where: { id: shiftId, companyId, archived: false }, select: { id: true } }));
   if (shift) await tx.hrRosterDay.updateMany({ where: free, data: { shiftId: shift.id } });
   else await tx.hrRosterDay.deleteMany({ where: free });
+  await recountLeave(tx, { companyId, employeeIds: [employeeId], days: [{ from: date, to: date }], by });
 }

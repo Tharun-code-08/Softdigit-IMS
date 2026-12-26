@@ -5,6 +5,7 @@ import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { IsCalendarDay } from '../../../common/dto/is-calendar-day.decorator';
 import { HrSetupAnswer, TidyText } from '../../hr-setup/hr-setup.dto';
+import { PayChangeDto } from '../changes/pay-changes.dto';
 import type { DecisionState } from './pay-view';
 
 const VERSION = { message: 'Reload the page and try again.' };
@@ -100,6 +101,11 @@ export class SetFactsDto extends WithVersion {
   @ApiProperty({ type: String, nullable: true, maxLength: 500, description: 'Needed with notPaidFrom, and kept only with it' })
   @ReasonOrNull()
   notPaidReason!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 500, description: 'Why the person is free from professional tax; null: they are not. Left out, it stays as it is' })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @ReasonOrNull()
+  ptFreeReason?: string | null;
 }
 
 class ShownPfDto {
@@ -319,6 +325,9 @@ class PersonFactsDto {
 
   @ApiProperty({ type: String, nullable: true })
   notPaidReason!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: 'Why the person is free from professional tax; null: they are not' })
+  ptFreeReason!: string | null;
 }
 
 const NOT_REGISTERED = 'Null: the company is not registered for it';
@@ -358,6 +367,12 @@ export class EmployeePayDto {
 
   @ApiProperty({ type: PersonFactsDto, nullable: true, description: 'Only for the Owner and HR' })
   facts!: PersonFactsDto | null;
+
+  @ApiProperty({ description: 'Whether a change of pay by this person would wait for the Owner' })
+  waits!: boolean;
+
+  @ApiProperty({ type: [PayChangeDto], description: 'What waits for the Owner, and what the Owner refused in the last 30 days, newest first. Empty for somebody who only reads pay' })
+  changes!: PayChangeDto[];
 }
 
 export class EmployeePayAnswerDto extends HrSetupAnswer {
@@ -405,6 +420,9 @@ class CoverPersonDto {
   @ApiProperty({ description: 'False for the own record: only the Owner decides about that one' })
   mayDecide!: boolean;
 
+  @ApiPropertyOptional({ description: 'True when only the Owner sees the pay of this person, who is in no run then. Otherwise left out: others do not get such a person at all' })
+  isPayHidden?: boolean;
+
   @ApiProperty({ type: String, nullable: true, description: 'The pay of a whole month; null without pay, and while a part has no kind', example: '40000.00' })
   pay!: string | null;
 
@@ -425,7 +443,7 @@ export class CoversDto {
   @ApiProperty({ description: 'The month from which on HR is asked', example: '2027-01' })
   month!: string;
 
-  @ApiProperty({ type: [CoverPersonDto], description: 'By name: everybody who works here from that month on, without people whose pay only the Owner sees' })
+  @ApiProperty({ type: [CoverPersonDto], description: 'By name: everybody who works here from that month on. People whose pay only the Owner sees are there only for the Owner' })
   people!: CoverPersonDto[];
 
   @ApiProperty({ type: 'integer', description: 'About how many people HR has to decide; 0 for everybody but the Owner and HR' })

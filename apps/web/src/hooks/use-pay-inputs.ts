@@ -3,20 +3,27 @@ import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { getApiErrorCode } from '@/lib/api-error';
 import { isOff } from './use-employee-job';
+import type { PfMissedPayer } from './use-payroll';
 
 /** What HR types for each person and a month of the new payroll. Months are YYYY-MM. Numbers and amounts travel as texts, so none is rounded. */
 
 export const NUMBER_KINDS = ['UNPAID_DAYS', 'HOURS', 'EXTRA_HOURS', 'HOLIDAYS_WORKED', 'FREE_DAYS'] as const;
 export type NumberKind = (typeof NUMBER_KINDS)[number];
-export type AmountKind = 'EARNING' | 'DEDUCTION' | 'ARREARS_BY_HAND';
+export type AmountKind = 'EARNING' | 'DEDUCTION' | 'ARREARS_BY_HAND' | 'INCOME_TAX' | 'COURT_ORDER';
+/** With an amount, or PF of an earlier month, whose amounts the server knows. */
+export type MoneyKind = AmountKind | 'PF_MISSED';
 
 export type PayInput = {
   id: string;
-  kind: NumberKind | AmountKind;
+  kind: NumberKind | MoneyKind;
   component: { id: string; name: string } | null;
-  /** One of the two, by the kind. */
+  /** One of the two, by the kind; with PF of an earlier month none. */
   amount: string | null;
   number: string | null;
+  /** Only with PF of an earlier month. The reference: only when the employee pays. */
+  missedMonth?: string | null;
+  paidBy?: PfMissedPayer | null;
+  consentReference?: string | null;
   reason: string;
   by: string;
   at: string;
@@ -33,12 +40,16 @@ export type InputPerson = {
   withoutExtras: { from: string; to: string }[];
   /** In the order in which they were typed. */
   inputs: PayInput[];
+  /** Finished months for which PF is missing, with the share of each side. */
+  missedPf?: MissedPf[];
 };
+export type MissedPf = { month: string; employee: string; company: string };
 export type PayInputs = { month: string; people: InputPerson[] };
 
 type NewInput = { employeeId: string; month: string; reason: string; /** Made once, so that sending it twice adds it once. */ key: string };
 export type NewNumber = NewInput & { kind: NumberKind; number: string; /** The id of the number that the window showed; null: it showed none. */ replaces: string | null };
 export type NewAmount = NewInput & { kind: AmountKind; componentId?: string; amount: string };
+export type NewMissedPf = NewInput & { kind: 'PF_MISSED'; missedMonth: string; paidBy: PfMissedPayer; consentReference: string | null };
 
 const PATH = '/payroll/inputs';
 
@@ -60,7 +71,7 @@ export function usePayInputs(month: string) {
   return { ...query, isError: query.isLoadingError };
 }
 
-const send = async (input: NewNumber | NewAmount) => apiData(await api.post(PATH, input)) as PayInput;
+const send = async (input: NewNumber | NewAmount | NewMissedPf) => apiData(await api.post(PATH, input)) as PayInput;
 const takeOut = (id: string) => api.delete(`${PATH}/${id}`);
 
 /** Loads everything again, also after a refusal, which often means that somebody else was faster. The window waits for it. */
@@ -69,7 +80,7 @@ function usePayInputMutation<Input, Answer>(mutationFn: (input: Input) => Promis
   return useMutation({ mutationFn, onSettled: () => Promise.all([['payroll'], ['hr-history']].map((queryKey) => qc.invalidateQueries({ queryKey }))) });
 }
 
-export const useAddPayInput = () => usePayInputMutation((input: NewAmount) => send(input));
+export const useAddPayInput = () => usePayInputMutation((input: NewAmount | NewMissedPf) => send(input));
 export const useTakeOutPayInput = () => usePayInputMutation((id: string) => takeOut(id));
 
 /** A number to save, or the id of the one to take out. */

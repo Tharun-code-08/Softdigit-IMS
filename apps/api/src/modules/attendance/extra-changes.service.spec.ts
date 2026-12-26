@@ -26,6 +26,7 @@ function setup(given: Record<string, Given>, { userOf = {}, rosterShift, line, a
     hrExtraTime: { createMany: write('confirmed') },
     hrHolidayWork: { create: write('chosen'), update: write('taken back'), findFirst: jest.fn(async () => line ?? null) },
     hrRosterDay: { findUnique: jest.fn(async () => (rosterShift === undefined ? null : { shiftId: rosterShift })), upsert: write('free day'), updateMany: write('shift again'), deleteMany: write('usual shift') },
+    hrLeaveRequest: { findMany: jest.fn(async () => []) },
     shift: { findFirst: jest.fn(async () => (archived ? null : { id: 's1' })) },
     hrHistory: { create: write('history'), findMany: jest.fn(async (_: unknown) => plannedSince.map((days) => ({ changes: [{ field: 'days', from: null, to: days }, { field: 'to', from: null, to: 'Day off' }] }))) },
     tenantRegionalSettings: { findUnique: jest.fn(async () => ({ timeZone: 'Asia/Kolkata' })) },

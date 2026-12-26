@@ -394,7 +394,7 @@ function rejected({ date, checkIn, checkOut }: HrCorrectionRequest, comment: str
 function changeOf({ kind, checkIn, checkOut, first, second }: ChangeDto): Change {
   if (kind === 'RESULT') {
     if (checkIn !== undefined || checkOut !== undefined) throw refused(checkIn === undefined ? 'checkOut' : 'checkIn', 'Leave the times out when you set the result.');
-    if (!first || !second) throw refused(first ? 'second' : 'first', 'Choose a result for both halves of the day.');
+    if (!first && !second) throw refused('first', 'Choose a result for the day.');
     return { kind, first, second };
   }
   if (first || second) throw refused(first ? 'first' : 'second', 'Leave the result out when you type a time.');

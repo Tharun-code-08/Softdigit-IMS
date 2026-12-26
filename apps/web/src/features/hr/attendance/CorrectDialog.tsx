@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from 'react';
-import { useCorrectDays, type Change, type DayRef, type ResultLine, type Results } from '@/hooks/use-attendance';
+import { useCorrectDays, type Change, type DayLeave, type DayRef, type LeaveHalves, type ResultLine, type Results } from '@/hooks/use-attendance';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { NO_PROBLEM, saveProblem } from '../roster/save-problem';
 import { Banner, Button, Note } from '../ui/basics';
 import { CancelButton, Modal } from '../ui/dialogs';
 import { ChoiceCards, SelectField, TextArea, TextField } from '../ui/fields';
 import { changeOf, correctProblems, fieldsOf, MOST_DAYS, RESULTS, startForm, type CorrectForm } from './correct-form';
-import { monthDayText } from './day-text';
+import { leaveName, monthDayText } from './day-text';
 import { NOT_DONE, ResultLines } from './ResultLines';
 
 const KINDS = [
@@ -22,6 +22,8 @@ type CorrectDialogProps = {
   days: DayRef[];
   /** Left out: chosen in the window. */
   kind?: Change['kind'];
+  /** Of the one day, when it is known. A half on leave has no result to choose. */
+  leave?: LeaveHalves | null;
   /** The fields for the person and the day, when they are not known yet. */
   who?: (error: string | undefined) => ReactNode;
   onClose: () => void;
@@ -33,7 +35,7 @@ type CorrectDialogProps = {
  * Times or a result by hand, for one day or many. The server first says what each day would be, and nothing is saved before
  * that was on screen. After a change of the form it is asked again.
  */
-export function CorrectDialog({ title, about, days, kind, who, onClose, onSaved }: CorrectDialogProps) {
+export function CorrectDialog({ title, about, days, kind, leave, who, onClose, onSaved }: CorrectDialogProps) {
   const correct = useCorrectDays();
   const [form, setForm] = useState(() => startForm(kind ?? 'RESULT'));
   const [problem, setProblem] = useState(NO_PROBLEM);
@@ -42,17 +44,17 @@ export function CorrectDialog({ title, about, days, kind, who, onClose, onSaved 
   const set = (patch: Partial<CorrectForm>) => setForm((now) => ({ ...now, ...patch }));
 
   // A day is what it is with the times or the result, not with the reason.
-  const asked = JSON.stringify([days, changeOf(form)]);
+  const asked = JSON.stringify([days, changeOf(form, leave)]);
   const shown = preview?.of === asked ? preview.answer.results : null;
   const possible = shown?.filter((line) => line.ok).length ?? 0;
   const one = days.length <= 1;
 
   async function submit() {
     const saving = possible > 0;
-    const fields: Record<string, string> = { ...correctProblems(form, { saving }), ...(days.length === 0 && { days: 'Choose a person.' }) };
+    const fields: Record<string, string> = { ...correctProblems(form, { saving, leave }), ...(days.length === 0 && { days: 'Choose a person.' }) };
     setProblem({ fields, window: '' });
     if (Object.keys(fields).length > 0) return;
-    const input = { days, change: changeOf(form) };
+    const input = { days, change: changeOf(form, leave) };
     try {
       if (!saving) return setPreview({ of: asked, answer: await correct.mutateAsync({ ...input, preview: true }) });
       const seen = days.map((day, index) => ({ ...day, seen: shown?.[index]?.seen }));
@@ -102,7 +104,7 @@ export function CorrectDialog({ title, about, days, kind, who, onClose, onSaved 
       {tooMany && <Banner tone="danger" title={`Choose at most ${MOST_DAYS} days at a time.`} />}
       {who?.(errors.days)}
       {!kind && <ChoiceCards legend="What to change" hideLegend value={form.kind} onChange={(next) => { set({ kind: next }); setProblem(NO_PROBLEM); }} choices={KINDS} />}
-      {form.kind === 'TIMES' ? <TimesFields form={form} errors={errors} onChange={set} /> : <ResultFields form={form} errors={errors} onChange={set} />}
+      {form.kind === 'TIMES' ? <TimesFields form={form} errors={errors} onChange={set} /> : <ResultFields form={form} leave={leave} errors={errors} onChange={set} />}
       <TextArea label="Reason" placeholder="Write a reason" helper="Required. The person can read it, and it stands in the change history." value={form.reason} onChange={(reason) => set({ reason })} error={errors.reason} />
       {shown && (one ? <OneDay line={shown[0]} /> : (
         <>
@@ -130,17 +132,30 @@ function TimesFields({ form, errors, onChange }: FieldsProps) {
   );
 }
 
-function ResultFields({ form, errors, onChange }: FieldsProps) {
+function ResultFields({ form, leave, errors, onChange }: FieldsProps & Pick<CorrectDialogProps, 'leave'>) {
   const half = (key: 'first' | 'second') => ({ value: form[key], options: RESULTS, placeholder: 'Choose', error: errors[key] });
   return (
     <>
       <Note icon="info">The times stay as they are. The result does not settle a check-out time that is still open.</Note>
       <div className="grid grid-cols-2 gap-4">
         {/* Most days are the same all day, so the first choice fills in both. */}
-        <SelectField label="First half" {...half('first')} onChange={(value) => onChange({ first: value as CorrectForm['first'], ...(!form.second && { second: value as CorrectForm['second'] }) })} />
-        <SelectField label="Second half" {...half('second')} onChange={(value) => onChange({ second: value as CorrectForm['second'] })} />
+        {leave?.first
+          ? <OnLeave half="First half" leave={leave.first} />
+          : <SelectField label="First half" {...half('first')} onChange={(value) => onChange({ first: value as CorrectForm['first'], ...(!form.second && { second: value as CorrectForm['second'] }) })} />}
+        {leave?.second
+          ? <OnLeave half="Second half" leave={leave.second} />
+          : <SelectField label="Second half" {...half('second')} onChange={(value) => onChange({ second: value as CorrectForm['second'] })} />}
       </div>
     </>
+  );
+}
+
+function OnLeave({ half, leave }: { half: string; leave: DayLeave }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <p className="hr-foot-strong">{half}</p>
+      <p className="hr-body break-words">{leaveName(leave)}</p>
+    </div>
   );
 }
 

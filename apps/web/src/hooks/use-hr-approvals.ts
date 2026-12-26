@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
-import type { AskedCorrection, Day, HandResult, Person, Results } from './use-attendance';
+import type { AskedCorrection, Day, HandHalves, Person, Results } from './use-attendance';
 import type { ExtraPart, ExtraTime, HolidayWork, MadeBy } from './use-hr-extra';
 
 /** What waits for HR about attendance, and what HR decided. The other approvals of the site are in use-approvals. */
@@ -47,7 +47,7 @@ export type Decided = Person & {
   punch: { kind: 'IN' | 'OUT'; time: string } | null;
   /** CHECK_OUT: the confirmed time. DAY: the times HR typed. */
   times: { checkIn: string | null; checkOut: string | null } | null;
-  result: { first: HandResult; second: HandResult } | null;
+  result: HandHalves | null;
   phoneName: string | null;
   extra?: { part: ExtraPart; found: number; minutes: number } | null;
   holidayWork?: { otherDay: string | null; madeBy: MadeBy } | null;

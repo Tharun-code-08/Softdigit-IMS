@@ -268,7 +268,7 @@ describe('work on a holiday', () => {
     click(window, 'Give the day off');
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Day off entered: Fri 15 Jan 2027', expect.anything()));
     expect(api.post).toHaveBeenLastCalledWith(HOLIDAY, { items: [{ ...item, choice: 'OTHER_DAY', otherDay: '2027-01-15', madeBy: 'PERSON' }] });
-    for (const key of ['attendance', 'roster', 'hr-history']) expect(invalidate).toHaveBeenCalledWith({ queryKey: [key] });
+    for (const key of ['attendance', 'roster', 'hr-leave', 'hr-history']) expect(invalidate).toHaveBeenCalledWith({ queryKey: [key] });
   });
 
   it('has only double pay when no day can be given off', async () => {
@@ -284,7 +284,9 @@ describe('work on a holiday', () => {
     open();
     await press(`Take back: ${ABOUT}`);
     const window = await dialog('Take this choice back?');
-    expect(window.getByText(/^Fri 15 Jan 2027 gets its shift back in the roster\./)).toBeInTheDocument();
+    // Work that no longer counts says nothing about the other day, which can be a holiday or without any shift by now.
+    expect(window.getByText('Fri 15 Jan 2027 becomes what the roster has without this choice. If somebody has changed that day since, it stays as it is.')).toBeInTheDocument();
+    expect(window.queryByText(/gets its shift back/)).not.toBeInTheDocument();
     api.delete.mockRejectedValueOnce(refuse(409, 'This day is too old to change.'));
     click(window, 'Take back');
     expect(await window.findByText('This day is too old to change.')).toBeInTheDocument();
@@ -293,8 +295,10 @@ describe('work on a holiday', () => {
     expect(api.delete).toHaveBeenLastCalledWith(`${HOLIDAY}/h1`, { params: { keepDayOff: undefined } });
     await press(`Keep the free day: ${ABOUT}`);
     const keep = await dialog('Keep the free day?');
-    expect(keep.getByText('Fri 15 Jan 2027 stays a day off in the roster.')).toBeInTheDocument();
+    // Nobody is promised a free day either: somebody can have planned a shift since.
+    expect(keep.getByText('Fri 15 Jan 2027 stays as it is in the roster.')).toBeInTheDocument();
     click(keep, 'Keep the free day');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Choice taken back. The roster stays as it is', expect.anything()));
     await waitFor(() => expect(api.delete).toHaveBeenLastCalledWith(`${HOLIDAY}/h1`, { params: { keepDayOff: true } }));
   });
 
@@ -304,6 +308,11 @@ describe('work on a holiday', () => {
     expect(await screen.findByRole('button', { name: /^Take back/ })).toBeInTheDocument();
     expect(screen.getByText('The other day was worked, or is no day off for this holiday any more. Take the choice back, then choose again.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^(Keep the free day|Double pay|Other day off)/ })).not.toBeInTheDocument();
+    // The day can be a holiday or a weekly day off by now, so nobody is promised a shift.
+    await press(`Take back: ${ABOUT}`);
+    const window = await dialog('Take this choice back?');
+    expect(window.getByText('Fri 15 Jan 2027 becomes what the roster has without this choice. If somebody has changed that day since, it stays as it is.')).toBeInTheDocument();
+    expect(window.queryByText(/gets its shift back/)).not.toBeInTheDocument();
   });
 });
 

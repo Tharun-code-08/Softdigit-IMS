@@ -1,4 +1,4 @@
-import type { AmountKind, InputPerson, NumberKind, PayInput } from '@/hooks/use-pay-inputs';
+import type { InputPerson, MoneyKind, NumberKind, PayInput } from '@/hooks/use-pay-inputs';
 import { addDays, addMonths, formatMonth, formatRange } from '../../data/dates';
 import type { Choice } from '../../ui/fields';
 import { rupees } from '../payroll-format';
@@ -15,16 +15,29 @@ const NUMBERS: Record<NumberKind, [one: string, many: string]> = {
 /** "2 unpaid days" */
 export const numberText = (kind: NumberKind, number: string) => `${number} ${NUMBERS[kind][Number(number) === 1 ? 0 : 1]}`;
 
-export const AMOUNT_CHOICES: Choice<AmountKind>[] = [
+export const MONEY_CHOICES: Choice<MoneyKind>[] = [
   { value: 'EARNING', title: 'Earning' }, { value: 'DEDUCTION', title: 'Deduction' }, { value: 'ARREARS_BY_HAND', title: 'Arrears of earlier months' },
+  { value: 'INCOME_TAX', title: 'Income tax' }, { value: 'COURT_ORDER', title: 'Court order' }, { value: 'PF_MISSED', title: 'PF of an earlier month' },
 ];
-/** What an amount is called: the name of its part, except for arrears. */
-export const amountName = ({ component }: Pick<PayInput, 'component'>) => component?.name ?? 'Arrears';
-export const kindText = (kind: PayInput['kind']) => AMOUNT_CHOICES.find(({ value }) => value === kind)?.title;
+/** What something typed is called: the name of its part, or what it is. */
+export function moneyName({ kind, component, missedMonth }: Pick<PayInput, 'kind' | 'component' | 'missedMonth'>): string {
+  if (component) return component.name;
+  if (kind === 'PF_MISSED') return `PF of ${missedMonth ? formatMonth(missedMonth) : 'an earlier month'}`;
+  if (kind === 'INCOME_TAX') return 'Income tax';
+  return kind === 'COURT_ORDER' ? 'Court order' : 'Arrears';
+}
+/** The second line under the name. */
+export function moneyText({ kind, paidBy, consentReference }: Pick<PayInput, 'kind' | 'paidBy' | 'consentReference'>): string | undefined {
+  if (kind === 'PF_MISSED') return paidBy === 'EMPLOYEE' ? `Paid by the employee, with the consent ${consentReference}` : 'Paid by the company';
+  return MONEY_CHOICES.find(({ value }) => value === kind)?.title;
+}
 
 /** "2 unpaid days · Festival bonus ₹5,000" */
 export const typedText = (inputs: readonly PayInput[]) =>
-  inputs.map((input) => (input.number === null ? `${amountName(input)} ${rupees(input.amount)}` : numberText(input.kind as NumberKind, input.number))).join(' · ');
+  inputs.map((input) => {
+    if (input.number !== null) return numberText(input.kind as NumberKind, input.number);
+    return input.amount === null ? moneyName(input) : `${moneyName(input)} ${rupees(input.amount)}`;
+  }).join(' · ');
 
 /** 28 January 2027 */
 const longDate = (day: string) => `${Number(day.slice(8))} ${formatMonth(day)}`;

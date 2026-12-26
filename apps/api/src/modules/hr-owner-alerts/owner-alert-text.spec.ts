@@ -89,6 +89,49 @@ describe('what the Owner reads in the app', () => {
   });
 });
 
+describe('a change that waits for the yes of the Owner', () => {
+  const asks = { asks: true } as const;
+  const place = { companyName: 'Example Traders', timeZone: ZONE, origin: 'https://app.example.com' };
+
+  it('says in the app that nothing has changed yet, and leads to the page that decides', () => {
+    expect(describeInApp([pay(asks), pay({ ...asks, employee: person(2) })], ZONE)).toEqual({
+      title: 'A change of pay waits for your yes',
+      message: `${MEENA} wants to change the pay of "Person 1, EMP-1" and "Person 2, EMP-2". The old pay counts until you say yes.`,
+      link: '/hr/payroll/changes',
+    });
+    expect(describeInApp([bank(asks)], ZONE)).toEqual({
+      title: 'A bank account waits for your yes',
+      message: `${MEENA} wants to change the bank details of "Person 1, EMP-1". The old ones count until you say yes.`,
+      link: '/hr/payroll/changes',
+    });
+  });
+
+  it.each([
+    ['PAY', 'Changes of pay wait for your yes'], ['BANK', 'Bank details wait for your yes'],
+  ] as const)('an email with nothing else says so too: %s', (kind, title) => {
+    const mail = describeInMail([bank({ kind, ...asks }), bank({ kind, ...asks, at: at('12:00') })], place);
+    expect(mail).toMatchObject({
+      subject: `${title} – "Example Traders"`, title,
+      list: [`"Person 1, EMP-1": waits for your yes, asked 2 times by ${MEENA}, last on 24 Dec 2026, 5:30 pm IST`],
+      button: { label: 'Open what waits', url: 'https://app.example.com/hr/payroll/changes' },
+      callout: { text: 'If you did not expect this, ask before you say yes.' },
+    });
+    expect(mail.paragraphs?.[0]).toMatch(/^Somebody wants to change .* Nothing has changed yet\.$/);
+    expect(JSON.stringify(mail)).not.toContain('changed by');
+  });
+
+  it('stands in a row of its own beside what has changed', () => {
+    const { subject, paragraphs, list, button } = describeInMail([bank(), bank(asks)], place);
+    expect(subject).toBe('Bank details of staff were changed – "Example Traders"');
+    expect(paragraphs?.at(-1)).toBe('What waits for your yes has changed nothing yet.');
+    expect(list).toEqual([
+      `"Person 1, EMP-1": changed by ${MEENA}, 24 Dec 2026, 5:14 pm IST`,
+      `"Person 1, EMP-1": waits for your yes, asked by ${MEENA}, 24 Dec 2026, 5:14 pm IST`,
+    ]);
+    expect(button?.url).toBe('https://app.example.com/hr/employees/e1?tab=history');
+  });
+});
+
 describe('the email to the Owner', () => {
   const place = { companyName: 'Example Traders', timeZone: ZONE, origin: 'https://app.example.com' };
 
