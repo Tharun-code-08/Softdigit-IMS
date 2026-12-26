@@ -33,7 +33,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 
 | Address | Page | Needs |
 |---|---|---|
-| `/hr` | Home: what is to do, how many people there are, and who is in today. Loads again every minute. Without `employee:write` or the switch it leads to the first page somebody may open | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR. The cards on top: the Owner |
+| `/hr` | Home: what is to do, how many people there are, who is in today, what somebody owes that no run takes any more, and paid runs of which somebody still waits for a payslip. Loads again every minute. Without `employee:write` or the switch it leads to the first page somebody may open | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR. The cards on top: the Owner |
 | `/hr/employees` | List, search, export, inviting to the phone app | the employees module |
 | `/hr/employees/new`, `/hr/employees/:id/edit` | The employee form | `employee:write` |
 | `/hr/employees/:id` | One employee. `?tab=job`, `leave`, `salary`, `payslips`, `bank`, `documents`, `login` or `history`. The tab `login` also has the card "How this person checks in" | the employees module; each tab its own right. The tab `job`: `employee:write` and its own switch. The tab `leave`: as the pages of leave. The tab `documents`: `employee:private` and the same switch, changes also `employee:write`. The tab `salary`: `payroll:read` and the switch `hr-payroll`; `&month=2027-01` is the month it is about, as on Pay setup, and the one a first amount starts with. The card: `employee:read`, changes `employee:write`, and the switch |
