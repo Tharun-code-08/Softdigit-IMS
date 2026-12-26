@@ -1,4 +1,5 @@
 import type { OwnerHome } from '@/hooks/use-hr-home';
+import { usePayChanges } from '@/hooks/use-pay-changes';
 import { stampText } from '../attendance/clock';
 import { formatDate, formatMonth } from '../data/dates';
 import { periodOf, runPath } from '../payroll/payroll-format';
@@ -6,23 +7,28 @@ import { RUN_STATUS } from '../payroll/RunsPage';
 import { Card, CardTitle, TextLink } from '../ui/basics';
 import { hrChangedText, runText, sinceText } from './home-text';
 import { Calm, employeePath, LinkRow, NameRow, Names } from './home-parts';
-import { FOR_OWNER } from './ToDo';
+import { APPROVALS, FOR_OWNER } from './ToDo';
 
 const runOf = (month: string) => runPath(periodOf(month));
 
 /** What only the Owner sees. Each is a card in the columns of the page. */
-export function OwnerBlocks({ owner, forOwner }: { owner: OwnerHome; /** How many approvals only the Owner can decide. Undefined until it is known. */ forOwner?: number }) {
+export function OwnerBlocks({ owner, approvals }: { owner: OwnerHome; /** How many wait, and how many of them only the Owner can decide. Undefined until it is known. */ approvals?: { total: number; forOwner: number } }) {
   const { needsYou, late, leaverLogins, run } = owner;
+  // Null without the new payroll, undefined until it is known.
+  const { data: changes } = usePayChanges();
+  const isNothing = needsYou.length === 0 && !leaverLogins && approvals?.total === 0 && changes !== undefined && !changes?.length;
   return (
     <>
       <Card aria-label="Needs you">
         <CardTitle>Needs you</CardTitle>
-        {needsYou.length === 0 && !leaverLogins && forOwner === 0 && <Calm>Nothing waits for you.</Calm>}
+        {isNothing && <Calm>Nothing waits for you.</Calm>}
         <ul>
           {needsYou.map(({ month, since }) => (
             <LinkRow key={month} to={runOf(month)} title={`Payroll of ${formatMonth(month)}`} text={since ? `Waits for your yes since ${stampText(since)}` : 'Waits for your yes'} status="run-review" />
           ))}
-          {Boolean(forOwner) && <LinkRow to={FOR_OWNER} title={`Approvals for you alone: ${forOwner}`} text="About somebody who works for HR, or a login that only you can approve" />}
+          {changes && changes.length > 0 && <LinkRow to="/hr/payroll/changes" title={`Changes of pay and accounts: ${changes.length}`} text="They count only once you say yes" />}
+          {approvals && approvals.forOwner > 0 && <LinkRow to={FOR_OWNER} title={`Approvals for you alone: ${approvals.forOwner}`} text="About somebody who works for HR, or a login that only you can approve" />}
+          {approvals && approvals.forOwner === 0 && approvals.total > 0 && <LinkRow to={APPROVALS} title={`Approvals: ${approvals.total}`} text="You can decide them, and so can whoever works for HR" />}
           {leaverLogins && <LinkRow to={leaverLogins.to} title="Logins of leavers" text={leaverLogins.text} />}
         </ul>
       </Card>

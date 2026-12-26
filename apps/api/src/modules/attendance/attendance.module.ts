@@ -28,12 +28,14 @@ import { PunchesController } from './punches.controller';
 import { PunchesService } from './punches.service';
 import { AttendanceReportsController } from './reports.controller';
 import { AttendanceReportsService } from './reports.service';
+import { TeamTodayController } from './team-today.controller';
+import { TeamTodayService } from './team-today.service';
 
 /** How each person checks in, their check-ins from the HR app with photos, what the app shows about their days, the corrections they ask for, and what HR sees, decides and changes, also of extra time and work on holidays. */
 @Module({
   imports: [WorkflowEngineModule, HrOfficeModule, HrNoticeModule, StaffLoginsModule, StorageModule, BullModule.registerQueue({ name: PUNCH_CLEANUP_QUEUE })],
-  controllers: [AttendanceController, AttendanceReportsController, ApprovalsController, ExtraController, CheckInRulesController, PunchesController, MyAttendanceController, MyCorrectionsController],
-  providers: [AttendanceService, AttendanceReportsService, AttendanceChangesService, OpenPunchService, CheckInRulesService, MeService, PunchesService, PunchPhotosService, MyAttendanceService, MyCorrectionsService, ApprovalsService, ExtraService, ExtraChangesService, PunchCleanupService, PunchCleanupScheduler, PunchCleanupProcessor],
+  controllers: [AttendanceController, AttendanceReportsController, ApprovalsController, ExtraController, CheckInRulesController, PunchesController, MyAttendanceController, MyCorrectionsController, TeamTodayController],
+  providers: [AttendanceService, AttendanceReportsService, AttendanceChangesService, OpenPunchService, CheckInRulesService, MeService, PunchesService, PunchPhotosService, MyAttendanceService, MyCorrectionsService, TeamTodayService, ApprovalsService, ExtraService, ExtraChangesService, PunchCleanupService, PunchCleanupScheduler, PunchCleanupProcessor],
   exports: [ApprovalsService, AttendanceChangesService, MeService, MyAttendanceService],
 })
 export class AttendanceModule {}
