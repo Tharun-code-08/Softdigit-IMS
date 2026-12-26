@@ -40,7 +40,7 @@ export async function monthNow(db: Prisma.TransactionClient, user: RequestUser, 
   // The address with a month is the monthly run of HR's.
   const month: PayMonth = { ...monthOfRun(run), ...((ownerOnly || isOtherType(type)) && { ownRunId: run.id }) };
   const other = isOtherType(type) ? { type, ...(await loadOther(db, run)) } : null;
-  const { rules, people, ...company } = await loadRun(db, run.companyId, { id: run.id, month: month.start, reviewedAt: run.reviewedAt, ...(other && { other: { people: other.people, ownerOnly } }) });
+  const { rules, people, ...company } = await loadRun(db, run.companyId, { id: run.id, month: month.start, reviewedAt: run.reviewedAt, ...(other && { other: { people: other.people, ownerOnly, type: other.type } }) });
   const included: Included[] = [];
   const left: { person: LoadedPerson; problem: Problem }[] = [];
   const points: { person: LoadedPerson; isLeftOut: boolean; notes: Note[] }[] = [];

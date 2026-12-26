@@ -13807,7 +13807,7 @@ model HrMonthLock {
   @@map("hr_month_locks")
 }
 
-/// HR: a day of a person as it was when its month was closed. Never changed but for `standing`, and never deleted.
+/// HR: a day of a person as it was when its month was closed. Never changed but for `standing` and the lock, and never deleted.
 model HrLockedDay {
   lockId     String   @map("lock_id") @db.Uuid
   employeeId String   @map("employee_id") @db.Uuid

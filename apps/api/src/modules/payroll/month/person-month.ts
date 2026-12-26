@@ -47,6 +47,8 @@ export type MonthPerson = TaxPerson & Pick<Employee, 'employeeCode' | 'payType'>
   hasPan: boolean;
   /** What was kept of the month and of the week before it, with what HR changed after the month was paid. In a run also of the earlier months that it looks at. Only asked for when the days come from attendance. */
   closedDays?: readonly ClosedDay[];
+  /** The paid months, by the time of their first day, that are still as they were paid. Their days are not in `closedDays`. */
+  asPaid?: ReadonlySet<number>;
   /** Days off that a finished payslip of their month paid before their week ended. */
   paidAhead?: readonly string[];
   /** Days off that the payslip of a later month has paid, because their week ended in it. */
@@ -104,6 +106,8 @@ export function periodsWithoutExtras(person: MonthPerson, month: PayMonth): Span
 }
 
 function withoutExtras(person: Pick<MonthPerson, 'jobLines'>, employed: Span): Span[] {
+  // Most people never are, and a run asks it for each of their months.
+  if (!person.jobLines.some(({ legalGroup }) => EXTRAS_FOR_NOBODY.includes(legalGroup))) return [];
   const periods: Span[] = [];
   for (let day = employed.first; day <= employed.last; day = dayAfter(day)) {
     if (!EXTRAS_FOR_NOBODY.includes(versionOn(person.jobLines, day)?.legalGroup)) continue;
@@ -118,8 +122,11 @@ function withoutExtras(person: Pick<MonthPerson, 'jobLines'>, employed: Span): S
 function earningDays(pays: readonly PartPay[], { first, last }: Span): { day: Date; perHour: boolean }[] {
   const earnings = pays.filter(({ part }) => part.type === 'EARNING');
   const days: { day: Date; perHour: boolean }[] = [];
+  // Nothing changes between two days on which an amount begins or ends.
+  const changes = new Set(earnings.flatMap(({ amounts }) => amounts.flatMap(({ from, to }) => [from.getTime(), dayAfter(to).getTime()])));
+  let paid: PartPay[] = [];
   for (let day = first; day <= last; day = dayAfter(day)) {
-    const paid = earnings.filter(({ amounts }) => amounts.some(({ from, to }) => from <= day && day <= to));
+    if (day === first || changes.has(day.getTime())) paid = earnings.filter(({ amounts }) => amounts.some(({ from, to }) => from <= day && day <= to));
     if (paid.length) days.push({ day, perHour: paid.some(({ payType }) => payType === 'HOURLY') });
   }
   return days;
@@ -357,7 +364,7 @@ export const problem = (code: ProblemCode, text: string, link: string): { proble
 export const undecided = (person: Named) => problem('NOT_DECIDED', `Something about ${person.name} is not decided yet. The Owner and HR see what it is.`, salaryTab(person));
 
 /** What decides the pay of some days: how it was agreed, what is typed, and what was kept of them. */
-export type PayPerson = Employment & Pick<MonthPerson, 'id' | 'name' | 'payType' | 'jobLines' | 'lines' | 'inputs' | 'closedDays' | 'paidAhead' | 'paidLater' | 'maternity' | 'usual' | 'typedBefore' | 'notPaidFrom'> & {
+export type PayPerson = Employment & Pick<MonthPerson, 'id' | 'name' | 'payType' | 'jobLines' | 'lines' | 'inputs' | 'closedDays' | 'asPaid' | 'paidAhead' | 'paidLater' | 'maternity' | 'usual' | 'typedBefore' | 'notPaidFrom'> & {
   /** Of a month that is paid: a last day before the one that its payslip knew. */
   goneAfter?: Date | null;
 };

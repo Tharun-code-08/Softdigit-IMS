@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { AuditAction, type PayrollRunStatus, Prisma, RoleName } from '@prisma/client';
 import { HrOffice, hrRefusal, type HrRules } from '../../common/auth/hr-office.service';
@@ -23,7 +24,7 @@ import { closeMonths, monthKey, monthStart, nextMonth } from '../hr-setup/month-
 import { workingPeriod } from '../hr-setup/roster-day';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { MOVED } from '../payroll/payments/payment-lines';
-import { type HeldBy, heldMonths } from '../payroll/run/held';
+import { forMonthOf, type HeldBy, heldMonths } from '../payroll/run/held';
 import { seesOwnersRuns } from '../payroll/run/whose-month';
 import { runsNotThere } from '../payroll/seen-pay';
 import { BLOCKERS, type Blocker } from './blockers';
@@ -127,6 +128,7 @@ export class HrMonthsService {
       const why = whyStaysClosed(months, day);
       if (why) throw cannotBecause(why);
       if (isFinished(months.ownRuns.get(month)) || laterRunsOf(months, day).length) throw onlyOwnerOpens();
+      await this.keepPaid(tx, lock!);
       await this.openAgain(tx, user, [lock!.id], reason);
       await recordHrChange(tx, user, { action: 'MONTH_REOPENED', reason, changes: [{ field: 'month', from: null, to: month }] });
     }, CLOSING);
@@ -238,6 +240,22 @@ export class HrMonthsService {
 
   private async kindsOf(companyId: string): Promise<{ hasPermission: boolean }> {
     return { hasPermission: await this.hrOffice.has(companyId, 'hr-permission') };
+  }
+
+  /**
+   * Before a month is opened for everybody: the pay of these people was made from the copies, such as the last pay of somebody who left, by a run
+   * that is in review or further. Their copies stay as if they had been closed alone, at the same moment, so what HR changed of a paid day
+   * still counts, and closing the month again leaves them. Nobody is told of it here: it can be a run that only the Owner knows of.
+   */
+  private async keepPaid(tx: Tx, { id: lockId, companyId, month, lockedAt, lockedById }: Standing): Promise<void> {
+    const held = await heldMonths(tx, companyId, forMonthOf(month));
+    if (!held.size) return;
+    const people = await tx.hrLockedPerson.findMany({ where: { lockId, employeeId: { in: [...held.keys()] } }, select: { employeeId: true }, orderBy: { employeeId: 'asc' } });
+    for (const { employeeId } of people) {
+      const alone = await tx.hrMonthLock.create({ data: { companyId, month, employeeId, key: randomUUID(), lockedAt, lockedById } });
+      await tx.hrLockedDay.updateMany({ where: { lockId, employeeId }, data: { lockId: alone.id } });
+      await tx.hrLockedPerson.updateMany({ where: { lockId, employeeId }, data: { lockId: alone.id } });
+    }
   }
 
   private async openAgain(tx: Tx, user: RequestUser, lockIds: string[], reason: string): Promise<void> {

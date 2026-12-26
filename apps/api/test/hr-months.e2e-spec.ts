@@ -750,6 +750,39 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await answerTo(as(of, () => months.reopen(hr, '2026-12', { version: version!, reason: 'One day of Bala was wrong' })))).toBe('done');
   });
 
+  // Not it.each, as above.
+  for (const [ownerOnly, status] of [[false, 'REVIEW'], [false, 'PAID'], [true, 'APPROVED']] as const) {
+    it(`a month that is opened again stays closed for whoever has a last pay in it (${ownerOnly ? 'of the Owner, ' : ''}${status})`, async () => {
+      const of = await company();
+      const [arun, bala] = [await hire(of, 'Arun'), await hire(of, 'Bala')];
+      const hr = await hrOf(of);
+      const { version } = await lock(of);
+      const { id: last } = await prisma.payrollRun.create({ data: { companyId: of.companyId, periodYear: 2026, periodMonth: 12, method: 'FULL', type: 'LEAVER', lastDay: parseDay('2026-12-31'), status, ownerOnly } });
+      await payIn(arun, last);
+      const copiesOf = ({ id }: Person) => prisma.hrLockedDay.groupBy({ by: ['standing'], where: { employeeId: id }, _count: { _all: true }, orderBy: { standing: 'asc' } }).then((rows) => rows.map(({ standing, _count }) => [standing, _count._all]));
+      const absent = async ({ id: employeeId }: Person) =>
+        (await as(of, () => changes.correct(hr, { days: [{ employeeId, date: '2026-12-10' }], change: { kind: 'RESULT', first: 'ABSENT', second: 'ABSENT' }, reason: 'Was not here' } as never))).results[0];
+
+      // Nothing in the answer says that a run stands behind it.
+      const { status: now, whyNotLock, run: shown, closedAlone } = await as(of, () => months.reopen(hr, '2026-12', { version: version!, reason: 'One day of Bala was wrong' }));
+      expect({ now, whyNotLock, shown, closedAlone }).toEqual({ now: 'OPEN', whyNotLock: null, shown: null, closedAlone: 1 });
+      expect([await copiesOf(arun), await copiesOf(bala)]).toEqual([[[true, 31]], [[false, 31]]]);
+      expect(await absent(bala)).toMatchObject({ ok: true });
+      const refused = await absent(arun);
+      expect(refused).toMatchObject({ ok: false, problem: expect.stringMatching(/^December 2026 is closed/) });
+      if (ownerOnly) expect(refused).toMatchObject({ problem: 'December 2026 is closed. Open the month again first, under Month close.' });
+      const reopenArun = (user: RequestUser) => answerTo(as(of, () => months.reopenPerson(user, arun.id, { reason: 'Wrong day' })));
+      if (ownerOnly) expect(await reopenArun(hr)).toEqual(ONLY_THE_OWNER);
+      else expect(await reopenArun(hr)).toMatchObject({ status: 409 });
+      expect(await reopenArun(of.owner)).toMatchObject({ status: 409 });
+
+      expect((await lock(of)).status).toBe('LOCKED');
+      expect([await copiesOf(arun), await copiesOf(bala)]).toEqual([[[true, 31]], [[false, 31], [true, 31]]]);
+      const halves = async ({ id }: Person) => (await as(of, () => payDays(prisma, of.companyId, id, parseDay('2026-12-01'), 'NOW')))[9].absentHalves;
+      expect([await halves(arun), await halves(bala)]).toEqual([0, 2]);
+    });
+  }
+
   it('one person stays closed only for a run with a payslip of theirs', async () => {
     const of = await company();
     const [bala, chitra] = [await hire(of, 'Bala'), await hire(of, 'Chitra')];
