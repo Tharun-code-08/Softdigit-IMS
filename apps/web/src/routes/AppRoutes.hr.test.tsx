@@ -215,7 +215,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
   });
 
   it('has permission among the pages of leave, which says that it is not switched on', async () => {
-    answers['/hr-leave/available'] = { available: true, from: '2026-01-01', yearStart: 1 };
+    Object.assign(answers, { '/hr-leave/available': { available: true, from: '2026-01-01', yearStart: 1 }, '/hr-settings': [] });
     await openHr('/hr/leave/permission', { role: 'OWNER' });
     expect(await screen.findByText('Permission is not switched on', undefined, { timeout: 30_000 })).toBeInTheDocument();
     expect(menu()).not.toContain('Permission');
