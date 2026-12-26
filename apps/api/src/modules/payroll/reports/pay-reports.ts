@@ -1,5 +1,5 @@
 import { type PayrollRunType, Prisma, type SalaryComponentType } from '@prisma/client';
-import type { Table } from '../../../common/spreadsheets/table-file';
+import { type Table, withNotes } from '../../../common/spreadsheets/table-file';
 import { money } from '../statutory/pay-view';
 
 /** The salary register and the cost of each shop, from the payslips of approved runs. No database here. */
@@ -90,8 +90,6 @@ export function costsOf(slips: readonly ReportSlip[], adminCharge: Prisma.Decima
 type About = { inOwnersRun: number };
 const leftOutNote = ({ inOwnersRun: count }: About) => (count ? [`${count} ${count === 1 ? 'person is' : 'people are'} in the Owner's run and not in this report. Only the Owner sees this pay.`] : []);
 const olderNote = (count: number) => (count ? [`${count} ${count === 1 ? 'payslip is' : 'payslips are'} of the payroll of before, which does not know what the company paid on top. So that is not in here.`] : []);
-/** Below the table, in its first column. */
-const withNotes = ({ columns, rows }: Table, notes: string[]): Table => ({ columns, rows: [...rows, ...notes.map((note) => [note, ...columns.slice(1).map(() => '')])] });
 
 const TYPES: Record<PayrollRunType, string> = { MONTHLY: 'Monthly', LEAVER: 'Final pay', EXTRA: 'Extra pay' };
 /** Numbers, so that Excel can add them up. */

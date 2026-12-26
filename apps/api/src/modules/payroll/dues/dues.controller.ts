@@ -9,7 +9,8 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { NamedFields, type Checked } from '../../hr-setup/refusals';
 import { PayrollSwitchGuard } from '../setup/payroll-switch.guard';
 import { DueFilesService } from './due-files.service';
-import { ApproveDueFileDto, DueAnswerDto, DueCorrectionsAnswerDto, DueFileCheckAnswerDto, DueFileQuery, DuesAnswerDto, MakeDueFileDto, MoveDueDto, PayDueDto, TakeBackPaymentDto, type DueDto, type DueFileCheckDto, type PfFindingDto } from './dues.dto';
+import { DueListsService } from './due-lists.service';
+import { ApproveDueFileDto, DueAnswerDto, DueCorrectionsAnswerDto, DueFileCheckAnswerDto, DueFileQuery, DuesAnswerDto, MakeDueFileDto, MakeDueListDto, MoveDueDto, PayDueDto, TakeBackPaymentDto, type DueDto, type DueFileCheckDto, type PfFindingDto } from './dues.dto';
 import { DuesService } from './dues.service';
 
 const FIELD = { status: 400, description: 'details.field names the field that is wrong. Nothing was saved.' };
@@ -27,11 +28,12 @@ export class DuesController {
   constructor(
     private readonly dues: DuesService,
     private readonly files: DueFilesService,
+    private readonly lists: DueListsService,
   ) {}
 
   @RequirePermission('payroll:read')
   @Get()
-  @ApiOperation({ summary: 'What is owed for PF and ESI of each month with an approved run, until when, and what was paid' })
+  @ApiOperation({ summary: 'What is owed for PF, ESI, professional tax, the welfare fund and income tax by the approved runs, until when, and what was paid' })
   @ApiResponse({ status: 200, type: DuesAnswerDto })
   list(@CurrentUser() user: RequestUser): Promise<DueDto[]> {
     return this.dues.list(user);
@@ -103,6 +105,21 @@ export class DuesController {
   async file(@CurrentUser() user: RequestUser, @Due() id: string, @Body(new NamedFields(MakeDueFileDto)) dto: Checked<MakeDueFileDto>, @Res() res: Response): Promise<void> {
     const { name, content } = await this.files.make(user, id, dto);
     res.set({ 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store' });
+    res.send(content);
+  }
+
+  @RequirePermission('payroll:manage', 'employee:private')
+  @RequireHrCode()
+  @Post(':id/list')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'The people behind professional tax of a place, the welfare fund or income tax, to type from. No official form. Each time is written down' })
+  @ApiBody({ type: MakeDueListDto })
+  @ApiProduces('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/csv')
+  @ApiResponse({ status: 200, description: 'The file' })
+  @ApiResponse(FIELD)
+  async listFile(@CurrentUser() user: RequestUser, @Due() id: string, @Body(new NamedFields(MakeDueListDto)) dto: Checked<MakeDueListDto>, @Res() res: Response): Promise<void> {
+    const { name, type, content } = await this.lists.make(user, id, dto);
+    res.set({ 'Content-Type': type, 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store' });
     res.send(content);
   }
 

@@ -54,7 +54,7 @@ export const plus = (a: PfAmounts, b: PfAmounts) => Object.fromEntries(KEYS.map(
 
 export type DueLine = { name: string; amount: Prisma.Decimal };
 const sum = (amounts: Prisma.Decimal[]) => amounts.reduce((all, amount) => all.plus(amount), ZERO);
-export const totalOf = (lines: readonly DueLine[]) => sum(lines.map(({ amount }) => amount));
+export const totalOf = (lines: readonly Pick<DueLine, 'amount'>[]) => sum(lines.map(({ amount }) => amount));
 
 /** What is due for PF of a month, for the people given. The admin charge is on all of them together. */
 export function pfDue(parts: readonly PfPart[], law: readonly LawRow[], { end }: PayMonth): DueLine[] {

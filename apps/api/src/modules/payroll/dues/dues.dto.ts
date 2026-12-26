@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { HrDueFileKind } from '@prisma/client';
+import { HrDueFileKind, HrDueKind } from '@prisma/client';
 import { IsBoolean, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf } from 'class-validator';
 import { IsCalendarDay } from '../../../common/dto/is-calendar-day.decorator';
 import { HrSetupAnswer, TidyText } from '../../hr-setup/hr-setup.dto';
@@ -10,6 +10,7 @@ const WHY = { message: 'Write why.' };
 const REASON_LENGTH = { message: 'The reason can have at most 500 letters.' };
 const AGAIN = { message: 'Load the page again.' };
 const AMOUNT = /^\d{1,10}(\.\d{1,2})?$/;
+const LIST_FORMATS = ['xlsx', 'csv'] as const;
 const RUPEES = { message: 'Type an amount such as 5000 or 5000.50.' };
 
 export class MoveDueDto {
@@ -98,6 +99,17 @@ export class MakeDueFileDto {
   signAtEnd?: boolean;
 }
 
+export class MakeDueListDto {
+  @ApiProperty({ enum: LIST_FORMATS })
+  @IsIn(LIST_FORMATS, { message: 'Choose xlsx or csv.' })
+  format!: (typeof LIST_FORMATS)[number];
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'For professional tax: the place of a line' })
+  @IsOptional()
+  @IsUUID(undefined, { message: 'Choose a place from the list.' })
+  placeId?: string;
+}
+
 export class ApproveDueFileDto {
   @ApiProperty({ type: String, format: 'date', nullable: true, description: 'When the portal approved the return. Null: it did not, and it was entered by mistake' })
   @ValidateIf(({ approvedOn }: ApproveDueFileDto) => approvedOn !== null)
@@ -111,6 +123,12 @@ export class DueLineDto {
 
   @ApiProperty({ example: '1499.00' })
   amount!: string;
+
+  @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'Of professional tax: each place is paid to its own office. Names it for the list' })
+  placeId!: string | null;
+
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The last day of this place, by the law' })
+  dueOn!: string | null;
 }
 
 export class DuePaymentDto {
@@ -180,10 +198,10 @@ export class DueDto {
   @ApiProperty({ example: 'PF-2027-01' })
   id!: string;
 
-  @ApiProperty({ enum: ['PF', 'ESI'] })
-  kind!: 'PF' | 'ESI';
+  @ApiProperty({ enum: HrDueKind })
+  kind!: HrDueKind;
 
-  @ApiProperty({ example: '2027-01', description: 'The salary month' })
+  @ApiProperty({ example: '2027-01', description: 'The salary month. Of professional tax the first month of the half-year, of the welfare fund the month whose pay it is taken from, of income tax the month in which the pay was paid' })
   month!: string;
 
   @ApiProperty({ type: String, format: 'date', nullable: true })

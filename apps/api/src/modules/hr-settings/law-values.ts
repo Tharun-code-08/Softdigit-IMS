@@ -39,6 +39,8 @@ export type LawValues = {
   /** The day of the month after the salary month until which it is paid and filed. */
   PF_DUE: { day: number };
   ESI_DUE: { day: number };
+  /** Of the month after the payment; what is paid in March has a last day of its own, such as 04-30. */
+  INCOME_TAX_DUE: { day: number; march: string };
   /** From so many people on a company has to register. Apprentices do not count for PF. */
   PF_PEOPLE: { people: number };
   /** Wages of a month up to which somebody is in ESI. */

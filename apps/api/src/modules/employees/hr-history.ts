@@ -36,7 +36,7 @@ export type HrAction =
 export type PayslipAction = 'PAYSLIP_RELEASED' | 'PAYSLIP_TAKEN_BACK' | 'PAYSLIP_DOWNLOADED' | 'PAYSLIP_EMAILED';
 
 /** What was entered about a due for PF or ESI, and the files for it. The changes name the due and its month. */
-export type PayDueAction = 'PAY_DUE_MOVED' | 'PAY_DUE_PAID' | 'PAY_DUE_PAYMENT_TAKEN_BACK' | 'PAY_DUE_FILE_MADE' | 'PAY_DUE_FILE_APPROVED';
+export type PayDueAction = 'PAY_DUE_MOVED' | 'PAY_DUE_PAID' | 'PAY_DUE_PAYMENT_TAKEN_BACK' | 'PAY_DUE_FILE_MADE' | 'PAY_DUE_FILE_APPROVED' | 'PAY_DUE_LIST_MADE';
 
 /** A report about pay that was taken out as a file. A line is about no one employee. */
 export type PayReportAction = 'PAY_REPORT_EXPORTED';

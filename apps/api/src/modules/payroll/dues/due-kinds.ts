@@ -4,21 +4,26 @@ import { payMonth, type PayMonth } from '../month-pay';
 import { monthsLater, monthStart, monthText } from '../pay-months';
 
 /** What a due is and what it is for. No database here. `period`: the first day of what it is for, which `month` begins with. */
-export type Due = { kind: DueKind; month: PayMonth; period: Date };
-export type DueKind = keyof typeof KINDS;
+export type Due = { kind: HrDueKind; month: PayMonth; period: Date };
 
 /**
  * `id`: how its address begins. `field`: what the change history calls the period. `months`: the salary months that can hold something
- * of it, counted from the period.
+ * of it, counted from the period. `begins`: with which months of a year a period begins, when not with every one.
  */
-const KINDS = {
+const KINDS: Record<HrDueKind, { id: string; field: string; months: readonly number[]; begins?: readonly number[] }> = {
   PF: { id: 'PF', field: 'dueMonth', months: [0] },
   ESI: { id: 'ESI', field: 'dueMonth', months: [0] },
-} as const satisfies Partial<Record<HrDueKind, { id: string; field: string; months: readonly number[] }>>;
-export const DUE_KINDS = Object.keys(KINDS) as DueKind[];
+  // For a half-year.
+  PROFESSIONAL_TAX: { id: 'PROFESSIONAL', field: 'dueHalfYear', months: [0, 1, 2, 3, 4, 5], begins: [4, 10] },
+  // For a calendar year. The month is the one whose pay it is taken from.
+  WELFARE_FUND: { id: 'WELFARE', field: 'dueYear', months: [0] },
+  // For what was paid in a month, which can be the pay of that month or of the one before.
+  INCOME_TAX: { id: 'INCOME', field: 'duePaidIn', months: [-1, 0] },
+};
+export const DUE_KINDS = Object.keys(KINDS) as HrDueKind[];
 
 /** `day`: any day of the month that the period begins with. */
-export function dueOf(kind: DueKind, day: Date): Due {
+export function dueOf(kind: HrDueKind, day: Date): Due {
   const month = payMonth(day.getUTCFullYear(), day.getUTCMonth() + 1);
   return { kind, month, period: month.start };
 }
@@ -28,7 +33,8 @@ export const dueId = ({ kind, period }: Pick<Due, 'kind' | 'period'>): string =>
 export function dueOfId(id: string): Due | null {
   const [, name, month] = /^([A-Z]+)-(\d{4}-(?:0[1-9]|1[0-2]))$/.exec(id) ?? [];
   const kind = DUE_KINDS.find((one) => KINDS[one].id === name);
-  return kind ? dueOf(kind, monthStart(month)) : null;
+  const { begins } = kind ? KINDS[kind] : {};
+  return kind && (!begins || begins.includes(Number(month.slice(5)))) ? dueOf(kind, monthStart(month)) : null;
 }
 
 /** The salary months that can hold something of a due. */

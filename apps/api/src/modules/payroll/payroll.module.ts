@@ -7,6 +7,7 @@ import { BankAccountsService } from './accounts/bank-accounts.service';
 import { PayChangesController } from './changes/pay-changes.controller';
 import { PayChangesService } from './changes/pay-changes.service';
 import { DueFilesService } from './dues/due-files.service';
+import { DueListsService } from './dues/due-lists.service';
 import { DuesController } from './dues/dues.controller';
 import { DuesService } from './dues/dues.service';
 import { HiddenPayController } from './hidden-pay.controller';
@@ -37,7 +38,7 @@ import { TrialService } from './trial/trial.service';
   ],
   providers: [
     PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes, OpeningTotalsService, PayChangesService, PayInputsService,
-    DuesService, DueFilesService, PayReportsService, TrialService,
+    DuesService, DueFilesService, DueListsService, PayReportsService, TrialService,
   ],
   exports: [PayrollService],
 })

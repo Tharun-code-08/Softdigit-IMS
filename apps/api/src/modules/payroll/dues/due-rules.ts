@@ -1,12 +1,14 @@
+import type { HrDueKind } from '@prisma/client';
 import type { LawRow } from '../../hr-settings/law-values';
-import { dueByLaw, type DueLine, esiDue, type EsiPart, pfDue, type PfPart, totalOf } from './due-amounts';
-import type { Due, DueKind } from './due-kinds';
+import { dueByLaw, esiDue, type EsiPart, pfDue, type PfPart, totalOf } from './due-amounts';
+import type { Due } from './due-kinds';
+import { firstDay, fundDueOn, fundLines, type FundPart, incomeTaxDueOn, incomeTaxLines, type IncomeTaxPart, type KindOfPlace, ptLines, type PtPart, type TaxLine } from './tax-dues';
 
 /** What each kind of due is made of, and who may hear of it. One rule about hidden pay for all of them. No database here. */
 
 /** Of the payslips of approved runs. A due has only parts of its own kind. */
-export type DueParts = { pf: PfPart[]; esi: EsiPart[] };
-export const NO_PARTS = (): DueParts => ({ pf: [], esi: [] });
+export type DueParts = { pf: PfPart[]; esi: EsiPart[]; pt: PtPart[]; fund: FundPart[]; income: IncomeTaxPart[] };
+export const NO_PARTS = (): DueParts => ({ pf: [], esi: [], pt: [], fund: [], income: [] });
 
 export type DueFacts = {
   due: Due;
@@ -19,40 +21,53 @@ export type DueFacts = {
   isShown: boolean;
   /** Its run was sent back: what was paid or filed is still there, and nothing is owed until it is approved again. */
   waits: boolean;
+  /** Something was paid or filed for it: OWNER when only the Owner knows of that. */
+  kept: 'ALL' | 'OWNER' | null;
 };
 export type LoadedDues = {
   law: LawRow[]; pfSince: Date | null; esiSince: Date | null;
   /** When the pay of somebody of the company was hidden last, of those who are hidden now. A payment from before can hold it. */
   hiddenSince: Date | null;
+  kindOfPlace: KindOfPlace;
   /** By their id. */
   dues: ReadonlyMap<string, DueFacts>;
 };
 
 type Rule = {
-  /** Since when the company is registered. Null: it owes none. */
-  since: (loaded: LoadedDues) => Date | null;
-  lines: (parts: DueParts, due: Due, loaded: LoadedDues) => DueLine[];
-  lastDay: (due: Due, loaded: LoadedDues) => Date | null;
+  /** Since when the company is registered for it, null while it is not. Without this it is owed as soon as there is an amount. */
+  since?: (loaded: LoadedDues) => Date | null;
+  lines: (parts: DueParts, due: Due, loaded: LoadedDues) => TaxLine[];
+  lastDay: (facts: DueFacts, loaded: LoadedDues) => Date | null;
 };
-const RULES: Record<DueKind, Rule> = {
-  PF: { since: ({ pfSince }) => pfSince, lines: ({ pf }, { month }, { law }) => pfDue(pf, law, month), lastDay: ({ month }, { law }) => dueByLaw('PF', month, law) },
-  ESI: { since: ({ esiSince }) => esiSince, lines: ({ esi }) => esiDue(esi), lastDay: ({ month }, { law }) => dueByLaw('ESI', month, law) },
+const RULES: Record<HrDueKind, Rule> = {
+  PF: { since: ({ pfSince }) => pfSince, lines: ({ pf }, { month }, { law }) => pfDue(pf, law, month), lastDay: ({ due }, { law }) => dueByLaw('PF', due.month, law) },
+  ESI: { since: ({ esiSince }) => esiSince, lines: ({ esi }) => esiDue(esi), lastDay: ({ due }, { law }) => dueByLaw('ESI', due.month, law) },
+  PROFESSIONAL_TAX: { lines: ({ pt }, { period }, { law, kindOfPlace }) => ptLines(pt, period, law, kindOfPlace), lastDay: (facts, loaded) => firstDay(linesOf(facts, loaded)) },
+  WELFARE_FUND: { lines: ({ fund }) => fundLines(fund), lastDay: ({ due }, { law }) => fundDueOn(due.month, law) },
+  INCOME_TAX: { lines: ({ income }) => incomeTaxLines(income), lastDay: ({ due }, { law }) => incomeTaxDueOn(due.month, law) },
 };
 
-export const linesOf = ({ due, parts, waits }: DueFacts, loaded: LoadedDues): DueLine[] => (waits ? [] : RULES[due.kind].lines(parts, due, loaded));
-export const lastDayOf = ({ due }: DueFacts, loaded: LoadedDues): Date | null => RULES[due.kind].lastDay(due, loaded);
+export const linesOf = ({ due, parts, waits }: DueFacts, loaded: LoadedDues): TaxLine[] => (waits ? [] : RULES[due.kind].lines(parts, due, loaded));
+export const lastDayOf = (facts: DueFacts, loaded: LoadedDues): Date | null => RULES[facts.due.kind].lastDay(facts, loaded);
 
 const ofOthers = <T extends { isOwners: boolean }>(parts: readonly T[]): T[] => parts.filter(({ isOwners }) => !isOwners);
 /** Without the people whom only the Owner sees. */
-export const forOthers = (facts: DueFacts): DueFacts => ({ ...facts, parts: { pf: ofOthers(facts.parts.pf), esi: ofOthers(facts.parts.esi) } });
+export const forOthers = ({ parts: { pf, esi, pt, fund, income }, ...facts }: DueFacts): DueFacts =>
+  ({ ...facts, parts: { pf: ofOthers(pf), esi: ofOthers(esi), pt: ofOthers(pt), fund: ofOthers(fund), income: ofOthers(income) } });
 
 /** What a person may hear of a due: nothing while only the Owner has it. */
 export function factsFor(isOwner: boolean, loaded: LoadedDues, id: string): DueFacts | null {
   const facts = loaded.dues.get(id);
   if (!facts || !(facts.isShown || isOwner)) return null;
-  const since = RULES[facts.due.kind].since(loaded);
-  if (!since || since > facts.due.month.end) return null;
-  return isOwner ? facts : forOthers(facts);
+  const seen = isOwner ? facts : forOthers(facts);
+  const { since } = RULES[facts.due.kind];
+  if (since) {
+    const registered = since(loaded);
+    return registered && registered <= facts.due.month.end ? seen : null;
+  }
+  // That others owe nothing of it here says nothing to them about the people of the Owner.
+  const isKept = facts.kept === 'ALL' || (isOwner && facts.kept !== null);
+  return isKept || !totalOf(linesOf(seen, loaded)).isZero() ? seen : null;
 }
 
 /** What is paid for this due can hold pay that only the Owner knows. */

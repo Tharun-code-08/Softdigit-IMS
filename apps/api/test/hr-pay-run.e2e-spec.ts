@@ -10,6 +10,7 @@ import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-f
 import { AuditService } from '../src/modules/audit/audit.service';
 import { HrHistoryService } from '../src/modules/employees/hr-history.service';
 import { HrSettingsService } from '../src/modules/hr-settings/hr-settings.service';
+import { DuesService } from '../src/modules/payroll/dues/dues.service';
 import { HiddenPayService } from '../src/modules/payroll/hidden-pay.service';
 import type { fullRun } from '../src/modules/payroll/month/full-run';
 import type { NewPayInputDto } from '../src/modules/payroll/month/pay-inputs.dto';
@@ -633,6 +634,23 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
         status: 409, code: 'USE_PAYMENTS', message: 'Payments of this run are not ready on the website yet, so pay nobody by it.',
       });
       expect(await outcome(as(own, () => payroll.exportRun(own.owner, runId)))).toBe('409 RUN_STATUS_CHANGED');
+    });
+  });
+
+  it('professional tax that HR has moved past the half-year is owed all the same, beside what the pay took', async () => {
+    const own = await payCompany();
+    const more = { shopId: await townShop(own) };
+    const [asha] = [await taxed(own, 'Asha', 18_000, { more }), await taxed(own, 'Bala', 9_500, { more })];
+    await decideTax(own, asha, { notBefore: monthStart('2027-04'), reason: 'Asked for it' });
+    const dues = new DuesService(prisma);
+    const half = async () => (await as(own, () => dues.list(own.hr))).find(({ kind }) => kind === 'PROFESSIONAL_TAX');
+    const runId = await runOf(own);
+    await review(own, runId);
+    expect(await half()).toBeUndefined();
+    await approve(own, runId);
+    // 1,08,000 in half of the year before is 1,250, and 57,000 is 690.
+    expect(await half()).toMatchObject({
+      id: 'PROFESSIONAL-2026-10', amount: '1940.00', dueOn: '2027-03-31', state: 'OPEN', lines: [{ name: 'Madurai', amount: '690.00' }, { name: 'Madurai, not taken from the pay', amount: '1250.00' }],
     });
   });
 
