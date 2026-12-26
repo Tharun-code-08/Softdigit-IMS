@@ -6,13 +6,12 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
-import { workingPeriod } from '../hr-setup/roster-day';
 import { formatDay } from '../payroll/pay-lines';
 import { withCopies } from './locked-days';
-import { MeService, type Headers, type Me } from './me.service';
+import { MeService, type Headers } from './me.service';
 import { listPeople, personOf, type Listed } from './people';
 import { loadDays, type PersonDays } from './person-days';
-import { attendanceOff, noTeam } from './punch-refusals';
+import { attendanceOff } from './punch-refusals';
 import { countToday, placeOf } from './today';
 import { barStarts, countOnTime, leavePart, onTimeBars, teamMarks, type TeamRange } from './team-today';
 import type { TeamOnTimeDto, TeamTodayDto } from './team-today.dto';
@@ -68,19 +67,11 @@ export class TeamTodayService {
 
   /** Whoever leads nobody gets empty lists. Without an employee record, as an Owner can be, there is no phone to look at. */
   private async open(user: RequestUser, headers: Headers): Promise<Caller> {
-    const me = await this.me.find(user, headers);
+    await this.me.forTeam(user, headers);
     const companyId = requireCompanyId(user);
     if (!(await this.flags.isEnabled(companyId, 'hr-attendance'))) throw attendanceOff();
     const [now, timeZone] = [new Date(), await companyTimeZone(this.prisma, companyId)];
-    const today = businessDate(now, timeZone);
-    if (me && !(await this.isStillHere(me, today))) throw noTeam();
-    return { companyId, userId: user.id, isOwner: user.role === RoleName.OWNER, now, timeZone, today };
-  }
-
-  /** As the start call says it. A login with other rights goes on after the last working day, but not with the team. */
-  private async isStillHere({ companyId, employeeId }: Me, today: Date): Promise<boolean> {
-    const employee = await this.prisma.employee.findFirst({ where: { id: employeeId, companyId }, select: { joiningDate: true, exitDate: true, status: true, isActive: true } });
-    return employee !== null && workingPeriod(employee, today, null) !== null;
+    return { companyId, userId: user.id, isOwner: user.role === RoleName.OWNER, now, timeZone, today: businessDate(now, timeZone) };
   }
 
   /** Who works here today, by name. */
