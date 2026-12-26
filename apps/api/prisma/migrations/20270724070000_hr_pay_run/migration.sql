@@ -3,8 +3,8 @@
 --
 -- Rollback: the server before this one runs on this schema, but it can neither approve a run of the new payroll nor send it back.
 -- Before going back, send every such run back to draft, the newest first, and give the setting PAYROLL_APPROVAL another value than
--- HR. Lines of the setting PAY_DAY can stay. To undo the schema, only while no such run is past the draft; the row of the law stays:
---   ALTER TABLE payslips DROP COLUMN printed;
+-- HR. Lines of the setting PAY_DAY can stay, and so can the row of the law. The column printed stays too: 20270728300000_hr_payslip_versions
+-- needs it as well, and its note says when it can go.
 
 SELECT set_config('app.hr_law_migration', 'true', false);
 -- Its first day is not known. 1900-01-01: for every day that can come up here.
