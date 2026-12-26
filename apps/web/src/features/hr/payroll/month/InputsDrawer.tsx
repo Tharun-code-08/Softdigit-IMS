@@ -14,7 +14,7 @@ import { Banner, Button, Note } from '../../ui/basics';
 import { CancelButton, Drawer } from '../../ui/dialogs';
 import { TextArea, TextField } from '../../ui/fields';
 import { rupees } from '../payroll-format';
-import { AmountDialog, TakeOutDialog } from './AmountDialogs';
+import { AmountDialog, HoldDialog, TakeOutDialog } from './AmountDialogs';
 import { helpText, mayTypeNow, moneyName, moneyText, needsLeaverRun, NUMBER_LABELS, numberText } from './input-text';
 import { LeaveOutDialog, TakeInDialog } from './LeaveOutDialogs';
 import { isUnanswered } from './unanswered';
@@ -80,7 +80,7 @@ function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = fals
   /** The numbers of the last save that were saved before it was refused. */
   const [savedBefore, setSavedBefore] = useState<NumberKind[]>([]);
   const [isReading, setReading] = useState(false);
-  const [asking, setAsking] = useState<PayInput | 'ADD' | 'LEAVE_OUT' | null>(null);
+  const [asking, setAsking] = useState<PayInput | 'ADD' | 'LEAVE_OUT' | 'HOLD' | null>(null);
   const keys = useRef(new Map<NumberKind, RequestKey>());
   const goesOn = useRef(false);
   /** An answer was lost, and what is stored could not be read since. */
@@ -237,9 +237,11 @@ function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = fals
         <TypedList inputs={listed} mayType={mayType} mayTakeOut={mayTypeMoney} onTakeOut={setAsking} />
         {mayTypeMoney && isHere && <Button look="secondary" icon="plus" className="self-start" onClick={() => setAsking('ADD')}>Add an earning or a deduction</Button>}
         {mayLeaveOut && isHere && !leftOut && <Button look="secondary" className="self-start" onClick={() => setAsking('LEAVE_OUT')}>Leave out of this run</Button>}
+        {mayTypeMoney && isHere && !leftOut && !person.inputs.some(({ kind }) => kind === 'HOLD') && <Button look="secondary" className="self-start" onClick={() => setAsking('HOLD')}>Hold the salary</Button>}
       </Drawer>
       {/* Beside the drawer and not in it: a form inside another one would send both. */}
       {asking === 'ADD' && <AmountDialog employee={employee} month={month} missedPf={person.missedPf} onClose={() => setAsking(null)} />}
+      {asking === 'HOLD' && <HoldDialog employee={employee} month={month} onClose={() => setAsking(null)} />}
       {asking === 'LEAVE_OUT' && <LeaveOutDialog employee={employee} month={month} onClose={() => setAsking(null)} />}
       {typeof asking === 'object' && asking?.kind === 'LEAVE_OUT' && <TakeInDialog input={asking} employee={employee} month={month} onClose={() => setAsking(null)} />}
       {typeof asking === 'object' && asking && asking.kind !== 'LEAVE_OUT' && <TakeOutDialog input={asking} employee={employee} month={month} onClose={() => setAsking(null)} />}
@@ -288,7 +290,7 @@ function TypedList({ inputs, mayType, mayTakeOut, onTakeOut }: { inputs: PayInpu
               <div className="min-w-0 flex-1">
                 <p className="hr-body-medium break-words">{number === null ? moneyName(input) : numberText(kind as NumberKind, number)}</p>
                 {number === null && <p className="hr-foot text-hr-muted">{moneyText(input)}</p>}
-                <p className="hr-foot wrap-anywhere">{reason}</p>
+                {reason && <p className="hr-foot wrap-anywhere">{reason}</p>}
                 <p className="hr-foot text-hr-muted">{by}, {stampText(at)}</p>
               </div>
               {amount !== null && <span className="hr-body-medium shrink-0">{rupees(amount)}</span>}

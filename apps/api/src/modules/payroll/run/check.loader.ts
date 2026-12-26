@@ -15,6 +15,7 @@ import type { LoadedPerson } from '../month/month.loader';
 import { employedIn } from '../month/person-month';
 import { monthOf, payMonth } from '../month-pay';
 import { dayAfter, dayBefore, formatDay } from '../pay-lines';
+import { holdOf } from '../payments/payment-lines';
 import { monthText } from '../pay-months';
 import { RUN_OF_A_MONTH } from '../run-method';
 import { groupBy } from '../run-staff';
@@ -128,6 +129,8 @@ export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyI
     return {
       id, name, joiningDate, exitDate, problem, notes, holidays, lines: slips.get(id) ?? null, openCovers: openCoversOf(id), before: beforeOf(person),
       hasAccount: !reader.numbers || accountsOn(accountsOf(id), accountDay).length > 0, newAccounts: newAccountsOf(id), shared: sharedBy.get(id) ?? [],
+      // What is typed for the month of a monthly run.
+      holdId: holdOf(person.inputs.filter(({ kind }) => kind === 'HOLD').map((input) => ({ id: input.id, month: month.start, runId: null })), { id: runId, type: 'MONTHLY', month: month.start }, [month.start])?.id ?? null,
       neverCheckedIn: !!employed && isNeverIn({ id, dateOfBirth, shop: shopOn(home, employed.last) }, employed.last, month.start),
     };
   });

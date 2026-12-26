@@ -23,7 +23,7 @@ const LOOK_AT = [
   'LEFT_OUT', 'MISSED_MONTH', 'EMPLOYED_CHANGED', 'ARREARS_TWICE', 'TOO_FAR_BACK',
   'NET_CHANGED', 'JOINED', 'LEFT', 'PAY_GAP', 'NO_BANK', 'NEW_BANK', 'SAME_ACCOUNT', 'SAME_PHONE', 'SAME_ID', 'FEW_HOURS', 'ONLY_FREE_DAYS', 'NEVER_CHECKED_IN',
   'LEFT_OWED', 'PAID_ELSEWHERE', 'LEAVE_PAID_BEFORE',
-  'COVER_CHANGED', 'OVER_HALF', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT', 'PT_WITH_OWNER',
+  'COVER_CHANGED', 'OVER_HALF', 'HELD', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT', 'PT_WITH_OWNER',
 ] as const;
 type LookAt = (typeof LOOK_AT)[number];
 export type FindingCode = ProblemCode | 'NEGATIVE_NET' | 'LEAVE_DAY_UNKNOWN' | LookAt;
@@ -52,6 +52,8 @@ export type CheckedPerson = Named & Employment & {
   shared: Shared[];
   /** Has to check in by phone, in a shop that had attendance before this month, and has never done it. */
   neverCheckedIn: boolean;
+  /** The input that holds the salary. Null: nobody has held it. */
+  holdId: string | null;
 };
 
 /** `values`: what the text leaves out of what the point is about. `ids`: whom or what it names. Never a bank, ID or phone number: it could be worked out from the hash. */
@@ -154,6 +156,8 @@ function onPayslip(person: CheckedPerson, lines: readonly SlipLine[], month: Pay
     points.push({ code: 'PAY_GAP', text: `No pay is set for ${without} of ${counted(days, 'day', 'days')}.`, link: tabOf(person, 'salary'), values });
   }
   points.push(...fewHours(lines, days, month, inputs), ...onlyFreeDays(lines, days, person.holidays, inputs));
+  // The reason is not for everybody who reads this. Another hold needs another yes.
+  if (person.holdId) points.push({ code: 'HELD', text: 'The salary will be held: it is not paid until somebody releases it.', link: inputs, ids: [person.holdId] });
   if (person.neverCheckedIn && days >= FEW_DAYS) points.push({ code: 'NEVER_CHECKED_IN', text: 'Has never checked in by phone.', link: tabOf(person, 'login') });
   return points;
 }

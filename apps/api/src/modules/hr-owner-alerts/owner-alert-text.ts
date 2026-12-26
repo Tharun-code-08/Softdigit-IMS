@@ -3,6 +3,7 @@ import { hasRealEmail } from '../../common/auth/no-email';
 import type { NoticeEmail } from '../../common/mail/design/notice';
 import { businessDate } from '../../common/utils/business-date';
 import type { StaffStep } from '../employees/hr-history';
+import { PAYMENT_ALERT_TITLE, PAYMENT_ROW, paymentSentence, type PaymentStep } from '../payroll/payments/payment-alert-text';
 
 /** One change as the Owner is told of it: who made it, for whom, and when. What was changed stays in the history. */
 export type OwnerAlert = {
@@ -18,6 +19,8 @@ export type OwnerAlert = {
   asks?: boolean;
   /** Money that the person was given and has not earned yet. The pay is as before. */
   isAdvance?: boolean;
+  /** Only of the kind PAY: the pay is as before, and this was done about the payment of a salary. */
+  payment?: PaymentStep;
 };
 
 const NAMES_IN_APP = 3;
@@ -87,10 +90,11 @@ const stepsOf = (alerts: OwnerAlert[]) => STAFF_STEPS.filter((step) => alerts.so
 
 /** What the Owner reads in the app about changes of one kind that one person made, or asks for. */
 export function describeInApp(alerts: OwnerAlert[], timeZone: string): { title: string; message: string; link: string } {
-  const [{ kind, actor, asks }] = alerts;
+  const [{ kind, actor, asks, payment }] = alerts;
   if (asks && kind === 'BANK') return { title: 'A bank account waits for your yes', message: `${who(actor)} wants to change the bank details of ${namesOf(alerts)}. The old ones count until you say yes.`, link: DECIDE };
   if (asks) return { title: 'A change of pay waits for your yes', message: `${who(actor)} wants to change the pay of ${namesOf(alerts)}. The old pay counts until you say yes.`, link: DECIDE };
   const link = linkTo(alerts, timeZone);
+  if (payment) return { title: PAYMENT_ALERT_TITLE, message: paymentSentence(payment, who(actor), namesOf(alerts)), link };
   if (kind === 'BANK') return { title: 'Bank details changed', message: `${who(actor)} changed the bank details of ${namesOf(alerts)}.`, link };
   if (kind === 'STAFF') {
     const done = stepsOf(alerts).map((step) => `${STAFF_SENTENCE[step]} ${namesOf(alerts.filter(({ steps }) => steps?.includes(step)))}`);
@@ -114,7 +118,7 @@ const when = (at: Date, timeZone: string) =>
 function mailRows(alerts: OwnerAlert[], timeZone: string): string[] {
   const groups = new Map<string, OwnerAlert[]>();
   for (const alert of [...alerts.filter(({ employee }) => employee), ...alerts.filter(({ employee }) => !employee)]) {
-    const key = JSON.stringify([alert.actor.id, alert.employee?.id ?? null, alert.employee ? null : alert.component, !!alert.asks, !!alert.isAdvance]);
+    const key = JSON.stringify([alert.actor.id, alert.employee?.id ?? null, alert.employee ? null : alert.component, !!alert.asks, !!alert.isAdvance, alert.payment ?? null]);
     groups.set(key, [...(groups.get(key) ?? []), alert]);
   }
   return [...groups.values()].map((group) => {
@@ -124,7 +128,7 @@ function mailRows(alerts: OwnerAlert[], timeZone: string): string[] {
     const last = `${group.length > 1 ? 'last on ' : ''}${when(at, timeZone)}`;
     if (group[0].asks) return `${whose(person)}: waits for your yes, asked ${group.length > 1 ? `${group.length} times ` : ''}by ${who(actor)}, ${last}`;
     if (group[0].isAdvance) return `${whose(person)}: ${group.length > 1 ? `${group.length} advances` : 'an advance'} entered by ${who(actor)}, ${last}`;
-    const about = person ? `${whose(person)}: changed` : `Salary component ${quoted(component ?? '')}, for everybody: ended`;
+    const about = person ? `${whose(person)}: ${group[0].payment ? PAYMENT_ROW[group[0].payment] : 'changed'}` : `Salary component ${quoted(component ?? '')}, for everybody: ended`;
     return group.length === 1
       ? `${about} by ${who(actor)}, ${when(at, timeZone)}`
       : `${about} ${group.length} times by ${who(actor)}, last on ${when(at, timeZone)}`;

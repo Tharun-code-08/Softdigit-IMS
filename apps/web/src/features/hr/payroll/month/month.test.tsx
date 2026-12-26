@@ -429,6 +429,7 @@ describe('income tax, court orders and missed PF', () => {
   const fill = (dialog: ReturnType<typeof within>, label: string, value: string) => fireEvent.change(dialog.getByLabelText(label), { target: { value } });
   const choices = (dialog: ReturnType<typeof within>) => dialog.getAllByRole('radio').map((radio: HTMLElement) => (radio as HTMLInputElement).labels![0].textContent);
   const save = (dialog: ReturnType<typeof within>) => fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+  const save_ = (dialog: ReturnType<typeof within>) => fireEvent.click(dialog.getByRole('button', { name: 'Hold the salary' }));
   const same = { employeeId: '1', month: '2027-01', key: expect.any(String) };
 
   it.each([
@@ -491,6 +492,20 @@ describe('income tax, court orders and missed PF', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
     expect(sent(1)).toEqual(sent(0));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add an earning or a deduction' })).not.toBeInTheDocument());
+  });
+
+  it('a salary is held with a reason, once', async () => {
+    await open();
+    press('Hold the salary');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Hold the salary' }));
+    save_(dialog);
+    expect(await dialog.findByText('Write why.')).toBeInTheDocument();
+    fill(dialog, 'Reason', 'Keys not returned');
+    save_(dialog);
+    expect(await screen.findByRole('button', { name: 'Take out Salary held' })).toBeInTheDocument();
+    expect(sent(0)).toEqual({ ...same, kind: 'HOLD', reason: 'Keys not returned' });
+    expect(screen.getByText('The payslip is made as usual. The money waits until somebody releases it.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hold the salary' })).not.toBeInTheDocument();
   });
 
   it('missed PF stands in the list with who pays it, and can be taken out', async () => {

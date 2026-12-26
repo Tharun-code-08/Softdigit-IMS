@@ -117,6 +117,26 @@ export function AmountDialog({ employee: { id: employeeId, name }, month, missed
   );
 }
 
+/** The payslip is made as usual, and the money waits. */
+export function HoldDialog({ employee: { id: employeeId, name }, month, onClose }: DialogProps) {
+  const form = useSetupForm(useAddPayInput(), onClose);
+  const sent = useRef<RequestKey | null>(null);
+  const [typed, setReason] = useState('');
+  const reason = typed.trim();
+
+  function submit() {
+    const input = { employeeId, month, kind: 'HOLD' as const, reason };
+    sent.current = requestKeyFor(sent.current, input);
+    return form.submit({ ...input, key: sent.current.key }, { done: `The salary of ${name} is held`, fields: ['reason'], wrong: reason ? {} : { reason: 'Write why.' } });
+  }
+  return (
+    <SetupWindow title="Hold the salary" subtitle={`${name}, ${formatMonth(month)}`} form={form} save="Hold the salary" onClose={onClose} onSubmit={() => void submit()}>
+      <p className="hr-body">The payslip is made as usual. The money waits until somebody releases it.</p>
+      <TextArea label="Reason" helper="Only the Owner and HR can read this." maxLength={500} value={typed} onChange={setReason} error={form.problem.fields.reason} />
+    </SetupWindow>
+  );
+}
+
 /** Asks once. What was taken out stays in the change history. */
 export function TakeOutDialog({ input, employee: { name }, month, onClose }: DialogProps & { input: PayInput }) {
   const form = useSetupForm(useTakeOutPayInput(), onClose);

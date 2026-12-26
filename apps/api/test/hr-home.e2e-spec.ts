@@ -201,7 +201,7 @@ describe('Home of HR (e2e)', () => {
     expect(names((await home()).notReady!.withoutPay)).toEqual(['Bala', 'Chitra', 'Deepa', 'Esha']);
   });
 
-  it('with the new payroll it names who has no pay by the rules of that one, a hidden person only to the Owner, and no run of it as late', async () => {
+  it('with the new payroll it names who has no pay by the rules of that one, a hidden person only to the Owner, and no run of it as late before its pay is due', async () => {
     if (!E2E_DB_ENABLED) return;
     const hr = await hrLogin();
     const { companyId } = owner;
