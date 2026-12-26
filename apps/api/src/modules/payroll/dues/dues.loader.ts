@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { type LawRow, loadLawValues } from '../../hr-settings/law-values';
 import type { LineDetail } from '../month/month-lines';
-import { payMonth } from '../month-pay';
+import { type Employment, payMonth } from '../month-pay';
 import { monthsLater, monthText } from '../pay-months';
 import { type EsiPart, missedPfPart, type PfPart, pfPart } from './due-amounts';
 
@@ -16,6 +16,8 @@ export type LoadedDues = {
   law: LawRow[]; pfSince: Date | null; esiSince: Date | null;
   /** When the pay of somebody of the company was hidden last, of those who are hidden now. A payment from before can hold it. */
   hiddenSince: Date | null;
+  /** When those work here whose pay is hidden now. */
+  hidden: Employment[];
   months: ReadonlyMap<string, MonthOfDues>;
 };
 
@@ -29,7 +31,7 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
   const [law, payroll, hidden, runs, payslips, payments, files] = await Promise.all([
     loadLawValues(db),
     db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true } }),
-    db.employee.aggregate({ where: { companyId }, _max: { payHiddenAt: true } }),
+    db.employee.findMany({ where: { companyId, payHiddenAt: { not: null } }, orderBy: { payHiddenAt: 'desc' }, select: { payHiddenAt: true, joiningDate: true, exitDate: true } }),
     db.payrollRun.findMany({ where: { companyId, ...APPROVED }, select: { periodYear: true, periodMonth: true, ownerOnly: true } }),
     db.payslip.findMany({
       where: { companyId, run: APPROVED, OR: [{ forYear: { gt: from.getUTCFullYear() } }, { forYear: from.getUTCFullYear(), forMonth: { gt: from.getUTCMonth() } }] },
@@ -79,5 +81,5 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     month.isShown ||= !ownerOnly;
   }
   for (const key of months.keys()) if (key < monthText(from)) months.delete(key);
-  return { law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null, hiddenSince: hidden._max.payHiddenAt, months };
+  return { law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null, hiddenSince: hidden[0]?.payHiddenAt ?? null, hidden, months };
 }

@@ -67,6 +67,33 @@ describe('what is due', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/dues/PF-2027-01/paid', expect.objectContaining({ amount: '5320.00', challan: 'CH-2', key: expect.any(String) })));
   });
 
+  it('asks the Owner whether a payment holds hidden pay, where somebody can be paid for whom others do not see', async () => {
+    dues = [pf({ asksWhose: true })];
+    await open();
+    press('Enter a payment');
+    fireEvent.change(screen.getByLabelText('Challan number'), { target: { value: 'CH-2' } });
+    press('Enter');
+    expect(await screen.findByText('Choose one of the two.')).toBeTruthy();
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('radio', { name: /^Yes/ }));
+    press('Enter');
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/dues/PF-2027-01/paid', expect.objectContaining({ challan: 'CH-2', holdsHidden: true })));
+  });
+
+  it('asks nobody else, and asks when the server wants to know it', async () => {
+    api.post.mockRejectedValueOnce({ response: { status: 400, data: { success: false, error: { code: 'BAD_REQUEST', message: 'Say whether this payment holds pay that only you see.', details: { field: 'holdsHidden' } } } } });
+    await open();
+    press('Enter a payment');
+    expect(screen.queryByRole('radio')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Challan number'), { target: { value: 'CH-2' } });
+    press('Enter');
+    expect(await screen.findByText('Say whether this payment holds pay that only you see.')).toBeTruthy();
+    expect(api.post.mock.calls[0][1]).not.toHaveProperty('holdsHidden');
+    fireEvent.click(screen.getByRole('radio', { name: /^No/ }));
+    press('Enter');
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/payroll/dues/PF-2027-01/paid', expect.objectContaining({ holdsHidden: false })));
+  });
+
   it('moves the last day only with a reason', async () => {
     await open();
     press('Change the last day');
