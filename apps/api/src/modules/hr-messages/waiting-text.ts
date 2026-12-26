@@ -13,6 +13,8 @@ const WORDS: Record<ApprovalKind, [one: string, many: string]> = {
   DAY: ['day that is not complete', 'days that are not complete'],
   EXTRA_TIME: ['entry of extra time to confirm', 'entries of extra time to confirm'],
   HOLIDAY_WORK: ['choice for work on a holiday', 'choices for work on a holiday'],
+  LEAVE: ['request for leave', 'requests for leave'],
+  PERMISSION: ['request for permission', 'requests for permission'],
   NEW_PHONE: ['new phone to approve', 'new phones to approve'],
   NOTICE: ['person who needs another way to check in', 'people who need another way to check in'],
 };

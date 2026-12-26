@@ -1,5 +1,5 @@
 import type { LeaveCredit, LeaveKind, LeaveLine, LeaveRules, LeaveType, LeaveVersion } from '@/hooks/use-leave';
-import type { LeaveCount, LeaveDetail, LeavePart, LeaveStep, NotCounted } from '@/hooks/use-leave-requests';
+import type { Decider, LeaveCount, LeaveDetail, LeavePart, LeaveStatus, LeaveStep, NotCounted, RecordAs } from '@/hooks/use-leave-requests';
 import { addDays, formatDate, formatRange, monthName } from '../data/dates';
 import { EMPLOYMENT_TYPES } from '../employees/employee-status';
 import { labelOf } from '../job/job-text';
@@ -120,8 +120,33 @@ export function countText({ days, unpaidDays, balance, nextYear, notCounted }: L
   ].filter(Boolean).join(' ');
 }
 
-const STEP: Record<string, string> = { RECORDED: 'Recorded', CHANGED: 'Changed', RECOUNTED: 'Counted again', CANCELLED_BY: 'Cancelled' };
-export const stepText = ({ kind }: LeaveStep) => STEP[kind] ?? 'Changed';
+const AS: Record<Decider['as'], string> = { MANAGER: 'manager', HR: 'HR', OWNER: 'Owner' };
+/** "Meena Iyer, manager" */
+export const deciderText = ({ as, name }: Decider) => `${name ?? 'A former user'}, ${AS[as]}`;
+/** "The last working day is 31 Dec 2026" */
+export const noticeText = (until: string) => `In the notice period. The last working day is ${formatDate(until)}.`;
+
+const STEP: Record<string, string> = {
+  SENT: 'Asked for', COUNTED: 'Reached the server', FILED: 'Sent for the person', APPROVED: 'Approved', REJECTED: 'Rejected', CANCELLED: 'Cancelled by the person',
+  RECORDED: 'Recorded', CHANGED: 'Changed', RECOUNTED: 'Counted again', CANCELLED_BY: 'Cancelled',
+};
+const HAS_IT: Record<Decider['as'], string> = { MANAGER: 'Another manager has it', HR: 'HR has it', OWNER: 'The Owner has it' };
+/** "Approved in place of Ravi", "No answer for 2 days: HR has it now" */
+export function stepText({ kind, as, days, inPlaceOf }: LeaveStep) {
+  if (kind === 'MOVED') return `${days === null ? '' : `No answer for ${daysText(days)}: `}${as ? HAS_IT[as] : 'Somebody else has it'} now`;
+  return `${STEP[kind] ?? 'Changed'}${inPlaceOf ? ` in place of ${inPlaceOf}` : ''}`;
+}
+const BY_THE_PERSON = new Set(['SENT', 'CANCELLED']);
+const BY_ITSELF = new Set(['COUNTED', 'MOVED', 'RECOUNTED']);
+/** Who did it. `person`: the name of whoever the leave is for. */
+export function stepBy({ kind, by, as }: LeaveStep, person: string) {
+  if (by) return as ? deciderText({ as, name: by, designation: null }) : by;
+  return BY_THE_PERSON.has(kind) ? person : BY_ITSELF.has(kind) ? 'By the system' : 'A former user';
+}
+
+/** For the middle of a sentence. */
+export const STATUS_WORD: Record<LeaveStatus, string> = { WAITING: 'waiting', APPROVED: 'approved', REJECTED: 'rejected', CANCELLED: 'cancelled' };
+export const RECORD_AS: { value: RecordAs; label: string }[] = [{ value: 'RECORDED', label: 'It counts at once' }, { value: 'FILED', label: 'It goes to whoever decides' }];
 
 /** A number as people type it; null when it is none. */
 export const numberOf = (typed: string) => (/^\d*\.?\d+$/.test(typed.trim()) ? Number(typed) : null);

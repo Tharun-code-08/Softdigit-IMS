@@ -286,6 +286,7 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
       companyMembership: { update: jest.fn(), findUnique: jest.fn().mockResolvedValue({ ...row.memberships[0], isHr: false, seesPay: null }), findUniqueOrThrow: jest.fn().mockResolvedValue({ status: membershipStatus, role: { name: RoleName.SALES } }) },
       session: { updateMany: jest.fn() },
       trustedMfaDevice: { updateMany: jest.fn() },
+      hrRequest: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const prisma = {
       trustedAppDevice: { updateMany: jest.fn() },
@@ -371,6 +372,7 @@ describe('UsersService email and password of a shared account (multi-workspace)'
       companyMembership: { update: jest.fn(), findUnique: jest.fn().mockResolvedValue({ ...row.memberships[0], isHr: false, seesPay: null }), findUniqueOrThrow: jest.fn().mockResolvedValue({ status: 'ACTIVE', role: { name: RoleName.SALES } }) },
       session: { updateMany: jest.fn() },
       trustedMfaDevice: { updateMany: jest.fn() },
+      hrRequest: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const prisma = {
       trustedAppDevice: { updateMany: jest.fn() },

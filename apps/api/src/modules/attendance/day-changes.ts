@@ -36,9 +36,9 @@ export function momentAfter({ punches, confirmed, corrections, kept }: Omit<Atte
  * What a day is made of when HR looks at it, as a short text: another one once something came in, HR decided or corrected
  * something, or the day in the roster changed. Not when only time has passed.
  */
-export function seenOf({ facts }: Pick<PersonDays, 'facts'>, { date, way, punches, kept }: Day): string {
+export function seenOf({ facts }: Pick<PersonDays, 'facts'>, { date, way, punches, kept, permissions }: Day): string {
   const { times, result } = standing(facts.corrections.get(date) ?? []);
-  const made = [basisOn(facts, date), way, punches.map((punch) => [punch.id, isCounted(punch), punch.decision?.at]), facts.confirmed.get(date), times?.id, result?.id, ...(kept ? [kept.at] : [])];
+  const made = [basisOn(facts, date), way, punches.map((punch) => [punch.id, isCounted(punch), punch.decision?.at]), facts.confirmed.get(date), times?.id, result?.id, ...(kept ? [kept.at] : []), ...(permissions ?? []).map(({ requestId, from, to }) => [requestId, from, to])];
   return createHash('sha256').update(JSON.stringify(made)).digest('base64url').slice(0, 22);
 }
 

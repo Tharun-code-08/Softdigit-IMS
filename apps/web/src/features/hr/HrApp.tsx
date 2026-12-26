@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useHrSettings } from '@/hooks/use-hr-settings';
-import { lazyPage } from '@/lib/lazy-page';
 import { PermissionOnly, Protected } from '@/routes/guards';
 import { ApprovalsPage } from './approvals/ApprovalsPage';
 import { AttendanceMonthPage } from './attendance/AttendanceMonthPage';
@@ -25,6 +24,7 @@ import { RequestsPage } from './leave/RequestsPage';
 import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
 import { DuesPage } from './dues/DuesPage';
 import { PayChangesPage } from './payroll/changes/PayChangesPage';
+import { PermissionPage } from './permission/PermissionPage';
 import { ComponentsPage } from './payroll/ComponentsPage';
 import { OpeningTotalsImportPage } from './payroll/opening/OpeningTotalsImportPage';
 import { OpeningTotalsPage } from './payroll/opening/OpeningTotalsPage';
@@ -48,9 +48,6 @@ import { SetupListPage } from './setup/SetupListPage';
 import { ButtonLink, EmptyState } from './ui/basics';
 import { Loaded } from './ui/page';
 import './hr.css';
-
-/** The designed pages that have no server yet. They run on made-up people, so a production build leaves them out. */
-const SampleApp = import.meta.env.DEV ? lazyPage(() => import('./SampleApp'), 'SampleApp') : null;
 
 const allowed = (permission: string, page: ReactNode) => <PermissionOnly permission={permission}>{page}</PermissionOnly>;
 
@@ -108,6 +105,7 @@ export function HrApp() {
         <Route element={allowed('employee:write', <Leave />)}>
           <Route path="leave" element={<Navigate to="/hr/leave/requests" replace />} />
           <Route path="leave/types" element={<LeaveTypesPage />} />
+          <Route path="leave/permission" element={<PermissionPage />} />
           <Route element={<LeaveStarted />}>
             <Route path="leave/requests" element={<RequestsPage />} />
             <Route path="leave/calendar" element={<LeaveCalendarPage />} />
@@ -116,9 +114,8 @@ export function HrApp() {
             <Route path="leave/balances/import" element={<OpeningImportPage />} />
           </Route>
         </Route>
-        {!SampleApp && <Route path="*" element={<PageNotFound to="/hr/employees" label="Open employees" />} />}
+        <Route path="*" element={<PageNotFound to="/hr/employees" label="Open employees" />} />
       </Route>
-      {SampleApp && <Route path="*" element={<SampleApp />} />}
     </Routes>
   );
 }

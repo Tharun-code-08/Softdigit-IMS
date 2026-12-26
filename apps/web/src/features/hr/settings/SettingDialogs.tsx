@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { refusalCode, useHrContacts, useSetHrSetting, useTakeBackHrSetting, type HrSetting, type HrSettingLine } from '@/hooks/use-hr-settings';
+import { refusalCode, useHrContacts, useSetHrSetting, useTakeBackHrSetting, type HrSetting, type HrSettingLine, type HrSettingValue, type PermissionLimits, type UnansweredDays } from '@/hooks/use-hr-settings';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { formatDate } from '../data/dates';
 import { unfinishedInputs } from '../employees/typed-inputs';
@@ -10,7 +10,7 @@ import { Banner, Button } from '../ui/basics';
 import { CancelButton, Confirm, Modal } from '../ui/dialogs';
 import { ChoiceCards, SelectField, TextArea, TextField, type Option } from '../ui/fields';
 import { Loaded } from '../ui/page';
-import { ACCEPT_WARNING, APPROVAL_CHOICES, contactOptions, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, leaveFirstDays, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS, THE_OWNER, type ForgottenCheckOut, type NewPhone, type NotEnoughLeave, type PayApproval } from './settings-text';
+import { ACCEPT_WARNING, APPROVAL_CHOICES, contactOptions, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, leaveFirstDays, MOST_PERMISSION, MOST_UNANSWERED, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS, THE_OWNER, UNANSWERED_FIELDS, type ForgottenCheckOut, type NewPhone, type NotEnoughLeave, type PayApproval, type WhoDecides } from './settings-text';
 
 export type SettingDialogProps = { setting: HrSetting; onClose: () => void };
 
@@ -22,7 +22,7 @@ function useSettingForm({ key, version }: HrSetting, onClose: () => void) {
   const [opened] = useState(version);
   const [isOld, setIsOld] = useState(false);
 
-  async function submit(change: { value: string | number | null; from: string }, found: Record<string, string>, fields: string[]) {
+  async function submit(change: { value: HrSettingValue; from: string }, found: Record<string, string>, fields: string[]) {
     const wrong = { ...found, ...(!reason.trim() && { reason: 'Write why.' }) };
     setProblem({ fields: wrong, window: '' });
     if (Object.keys(wrong).length > 0) return;
@@ -101,6 +101,59 @@ export function NotEnoughLeaveDialog({ setting, onClose }: SettingDialogProps) {
     <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value, from: day.from }, day.wrong(), ['from'])}>
       <ChoiceCards legend="When somebody takes more days than they have left" quietLegend value={value} onChange={setValue} choices={NOT_ENOUGH_CHOICES} />
       <FromField day={day} helper="Today, or a later day. It counts for leave that is recorded from this day on." error={form.problem.fields.from} />
+    </SettingWindow>
+  );
+}
+
+const COUNTS_FOR_NEW = 'Today, or a later day. Requests that wait by then keep the rule of the day they came.';
+
+/** Who decides, about leave or about corrections. */
+export function DecidesDialog({ setting, onClose }: SettingDialogProps) {
+  const form = useSettingForm(setting, onClose);
+  const now = setting.now.value as WhoDecides;
+  const [value, setValue] = useState(now);
+  const day = useFrom();
+  return (
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value, from: day.from }, day.wrong(), ['from'])}>
+      <ChoiceCards legend={SETTINGS[setting.key].title} quietLegend value={value} onChange={setValue} choices={DECIDES_CHOICES} />
+      <FromField day={day} helper={COUNTS_FOR_NEW} error={form.problem.fields.from} />
+    </SettingWindow>
+  );
+}
+
+export function PermissionLimitsDialog({ setting, onClose }: SettingDialogProps) {
+  const form = useSettingForm(setting, onClose);
+  const now = setting.now.value as PermissionLimits;
+  const [typed, setTyped] = useState({ longest: String(now.longestMinutes), perMonth: String(now.perMonth) });
+  const day = useFrom();
+  const [longestMinutes, perMonth] = [typed.longest, typed.perMonth].map((text) => (/^\d{1,3}$/.test(text.trim()) ? Number(text) : 0));
+  const { longest, perMonth: number } = MOST_PERMISSION;
+  const isGood = longestMinutes >= longest[0] && longestMinutes <= longest[1] && perMonth >= number[0] && perMonth <= number[1];
+  const wrong: Record<string, string> = isGood ? {} : { value: `Enter ${longest.join(' to ')} minutes, and ${number.join(' to ')} a month.` };
+  return (
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value: { longestMinutes, perMonth }, from: day.from }, { ...wrong, ...day.wrong() }, ['value', 'from'])}>
+      <TextField label="Longest time that is paid, in minutes" inputMode="numeric" autoComplete="off" value={typed.longest} onChange={(next) => setTyped((all) => ({ ...all, longest: next }))} />
+      <TextField label="How many a month" inputMode="numeric" autoComplete="off" value={typed.perMonth} onChange={(next) => setTyped((all) => ({ ...all, perMonth: next }))} error={form.problem.fields.value} />
+      <FromField day={day} helper={COUNTS_FOR_NEW} error={form.problem.fields.from} />
+    </SettingWindow>
+  );
+}
+
+export function UnansweredDialog({ setting, onClose }: SettingDialogProps) {
+  const form = useSettingForm(setting, onClose);
+  const now = setting.now.value as UnansweredDays;
+  const [typed, setTyped] = useState({ remind: String(now.remind), toHr: String(now.toHr), tellOwner: String(now.tellOwner) });
+  const day = useFrom();
+  const numbers = UNANSWERED_FIELDS.map(({ key }) => (/^\d{1,2}$/.test(typed[key].trim()) ? Number(typed[key]) : 0));
+  const [remind, toHr, tellOwner] = numbers;
+  const isGood = numbers.every((one, index) => one > (numbers[index - 1] ?? 0) && one <= MOST_UNANSWERED);
+  const wrong: Record<string, string> = isGood ? {} : { value: `Enter whole days from 1 to ${MOST_UNANSWERED}, each number larger than the one before.` };
+  return (
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value: { remind, toHr, tellOwner }, from: day.from }, { ...wrong, ...day.wrong() }, ['value', 'from'])}>
+      {UNANSWERED_FIELDS.map(({ key, label }, index) => (
+        <TextField key={key} label={label} inputMode="numeric" autoComplete="off" value={typed[key]} onChange={(next) => setTyped((all) => ({ ...all, [key]: next }))} error={index === UNANSWERED_FIELDS.length - 1 ? form.problem.fields.value : undefined} />
+      ))}
+      <FromField day={day} helper={COUNTS_FOR_NEW} error={form.problem.fields.from} />
     </SettingWindow>
   );
 }

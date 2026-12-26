@@ -23,7 +23,9 @@ export type LeaveCount = {
 };
 type Period = { from: string; to: string; part: LeavePart };
 type Taken = Pick<LeaveCount, 'days' | 'unpaidDays'>;
-export type LeaveStatus = 'APPROVED' | 'CANCELLED';
+export type LeaveStatus = 'WAITING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+/** As what somebody decides, and who it is. `name`: null when their login is gone. */
+export type Decider = { as: 'MANAGER' | 'HR' | 'OWNER'; name: string | null; designation: string | null };
 
 export type LeaveRow = Person & Period & Taken & {
   id: string;
@@ -31,15 +33,23 @@ export type LeaveRow = Person & Period & Taken & {
   status: LeaveStatus;
   reason: string;
   askedAt: string;
-  /** Who recorded it, or cancelled it. */
+  /** Who decided or recorded it, or cancelled it. Null while it waits. */
   by: string | null;
+  /** Who has it while it waits. */
+  waitingFor: Decider | null;
 };
 export type LeaveStep = {
   kind: string;
   at: string;
-  /** Null: the server, or somebody who is gone. */
+  /** Null: the server, or the person themself. */
   by: string | null;
+  /** As what they did it. Of MOVED: who has it now. */
+  as: Decider['as'] | null;
+  /** The manager whose turn it was, when somebody else decided. */
+  inPlaceOf: string | null;
   comment: string | null;
+  /** MOVED: after so many days without an answer. Null when the one who had it could not decide any more. */
+  days: number | null;
   /** What it was until then. */
   before: (Period & Taken) | null;
 };
@@ -47,6 +57,12 @@ export type LeaveDetail = LeaveRow & {
   /** Goes up with every change. Sent back, it tells the server which one this page has seen. */
   version: number;
   canChange: boolean;
+  /** Of a request that waits: what it would take now. */
+  count: LeaveCount | null;
+  /** It waits, and whoever is signed in cannot decide about it: only the Owner can. */
+  onlyOwner: boolean;
+  /** The last working day, while the person is in their notice period. */
+  noticeUntil: string | null;
   /** Days before it stay as they are. */
   firstOpenDay: string;
   halves: (LeaveHalf & { paid: boolean })[];
@@ -90,8 +106,10 @@ export function useLeaveRequest(id: string) {
   return { ...query, isError: query.isLoadingError };
 }
 
+/** RECORDED: it counts at once. FILED: it goes to whoever decides about each person, as if they had asked. */
+export type RecordAs = 'RECORDED' | 'FILED';
 /** With `preview` nothing is saved, and `key` and `reason` are not needed. `key`: made once for each entry, so sending it twice records it once. */
-export type RecordInput = Period & { employeeIds: string[]; typeId: string; preview: boolean; key?: string; reason?: string };
+export type RecordInput = Period & { employeeIds: string[]; typeId: string; as: RecordAs; preview: boolean; key?: string; reason?: string };
 /** One line for each person: done, or why not. */
 export type RecordedLine = {
   employeeId: string;
@@ -103,6 +121,8 @@ export type RecordedLine = {
   details: { requestId: string; date: string } | null;
   requestId: string | null;
   count: LeaveCount | null;
+  /** With FILED: who gets it. Null when it counts at once. */
+  decides: Decider | null;
 };
 export type Recorded = { done: number; results: RecordedLine[] };
 
@@ -123,6 +143,13 @@ export const useTakeDayBack = () =>
 export const useCancelLeave = () =>
   useLeaveMutation(async ({ id, ...rest }: Opened & { reason: string }) => apiData(await api.post(`${PATH}/${id}/cancel`, rest)) as { ok: true });
 
+/** Leave and permission. `seen`: what the page showed that it takes, days or minutes. A yes needs it: when it is another number by now, nothing is decided. */
+export type DecideLeaveInput = { requests: { id: string; seen?: Taken | { minutes: number; unpaidMinutes: number } }[]; decision: 'APPROVED' | 'REJECTED'; comment?: string };
+/** One line for each request, in the order they were sent: done, or why not. */
+export type DecidedLeave = { done: number; results: { id: string; name: string; ok: boolean; code: string | null; problem: string | null }[] };
+export const useDecideLeave = () =>
+  useLeaveMutation(async (input: DecideLeaveInput) => apiData(await api.post('/hr-approvals/requests/decide', input)) as DecidedLeave);
+
 export type CalendarRow = Person & {
   /** Days off. */
   off: string[];
@@ -130,6 +157,8 @@ export type CalendarRow = Person & {
   /** Days on which they do not work here. */
   notHere: string[];
   leave: (LeaveHalf & { requestId: string; type: DayLeave['type']; paid: boolean })[];
+  /** Asked for, and nobody has decided yet. */
+  waiting: (Period & { requestId: string; type: DayLeave['type'] })[];
 };
 
 /** One row a person, page by page. Without a shop: of all shops. */

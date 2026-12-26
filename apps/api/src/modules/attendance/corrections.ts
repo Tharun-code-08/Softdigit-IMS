@@ -14,6 +14,8 @@ export type Basis = Pick<WorkDay, 'kind' | 'holiday'> & {
   shift: Pick<WorkShift, (typeof SHIFT_BASIS)[number]> | null;
   /** Left out without leave. Whether it is paid is not in it: that can change without HR. */
   leave?: HrLeavePart;
+  /** The times of approved permission. Left out without any. */
+  permission?: string;
 };
 const SHIFT_BASIS = ['id', 'starts', 'ends', 'restFrom', 'restTo'] as const;
 
@@ -49,9 +51,10 @@ export type LookAgain = 'NEW_CHECK_IN' | 'DAY_CHANGED' | 'TIMES_AFTER_RESULT';
 /** Which part of the day is leave; undefined when none is. */
 const leavePart = (leave: LeaveHalves | null): HrLeavePart | undefined => (leave?.first && leave.second ? 'WHOLE' : leave?.first ? 'FIRST' : leave?.second ? 'SECOND' : undefined);
 
-export function basisOf({ kind, holiday, shift, leave }: Pick<WorkDay, 'kind' | 'holiday' | 'shift' | 'leave'>): Basis {
+export function basisOf({ kind, holiday, shift, leave, permissions = [] }: Pick<WorkDay, 'kind' | 'holiday' | 'shift' | 'leave' | 'permissions'>): Basis {
   const part = leavePart(leave);
-  const about = { kind, holiday, ...(part && { leave: part }) };
+  const permission = permissions.map(({ from, to }) => `${from}-${to}`).sort().join(', ');
+  const about = { kind, holiday, ...(part && { leave: part }), ...(permission && { permission }) };
   if (!shift) return { ...about, shift: null };
   const { id, starts, ends, restFrom, restTo } = shift;
   return { ...about, shift: { id, starts, ends, restFrom, restTo } };
@@ -128,4 +131,4 @@ export function keptOf(lines: readonly Kept[], day: WorkDay, punches: PlacedPunc
   return isOver || lookAgainAt(newest, day, punches) ? null : newest;
 }
 
-const isSame = (a: Basis, b: Basis): boolean => a.kind === b.kind && a.holiday === b.holiday && a.leave === b.leave && SHIFT_BASIS.every((field) => a.shift?.[field] === b.shift?.[field]);
+const isSame = (a: Basis, b: Basis): boolean => a.kind === b.kind && a.holiday === b.holiday && a.leave === b.leave && a.permission === b.permission && SHIFT_BASIS.every((field) => a.shift?.[field] === b.shift?.[field]);

@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { HrHalf, HrLeavePart, HrRequestStepKind } from '@prisma/client';
+import { HrHalf, HrLeavePart, HrRequestStatus, HrRequestStepKind, HrRequestTurn } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import { IsCalendarDay } from '../../common/dto/is-calendar-day.decorator';
@@ -11,6 +11,7 @@ import type { LeaveCount } from './leave-count';
 import { DAY, IsId, LOAD_AGAIN, sent } from './leave-fields';
 import type { LeaveHalf, NotCounted } from './leave-halves';
 import type { StepBefore } from './leave-writes';
+import { RequestDeciderDto } from './request.dto';
 
 /** A year far away would be a date that no column holds. */
 const THIS_AGE = /^2\d{3}-/;
@@ -20,7 +21,7 @@ const SHOP = { message: 'Choose a shop from the list, or "none".' };
 const TAKE = { message: 'Ask for 1 to 100 of them.' };
 const WHY = { message: 'Write why.' };
 const LONG = { message: 'The reason can have at most 500 letters.' };
-export const SHOWN_STATUS = ['APPROVED', 'CANCELLED'] as const;
+const HOW = ['RECORDED', 'FILED'] as const;
 const aShop = (_: unknown, value: unknown) => value !== undefined && value !== NO_SHOP;
 const isSaved = ({ preview }: { preview?: unknown }, value: unknown) => preview !== true || value !== undefined;
 
@@ -72,6 +73,11 @@ export class RecordLeaveDto extends DatesDto {
   @ApiProperty({ format: 'uuid' })
   @IsId({ message: 'Choose a leave type from the list.' })
   typeId!: string;
+
+  @ApiPropertyOptional({ enum: HOW, default: 'RECORDED', description: 'RECORDED: it counts at once. FILED: it goes to whoever decides about each person, as if they had asked. For an Owner it counts at once' })
+  @IsOptional()
+  @IsIn(HOW, { message: 'Choose RECORDED or FILED.' })
+  as?: (typeof HOW)[number];
 }
 
 class OpenedDto {
@@ -108,10 +114,10 @@ export class TakeOutDaysDto extends CancelLeaveDto {
 }
 
 export class ListLeaveDto {
-  @ApiPropertyOptional({ enum: SHOWN_STATUS, description: 'Without it both' })
+  @ApiPropertyOptional({ enum: HrRequestStatus, description: 'Without it all' })
   @IsOptional()
-  @IsIn(SHOWN_STATUS, { message: 'Choose APPROVED or CANCELLED.' })
-  status?: (typeof SHOWN_STATUS)[number];
+  @IsIn(Object.values(HrRequestStatus), { message: 'Choose WAITING, APPROVED, REJECTED or CANCELLED.' })
+  status?: HrRequestStatus;
 
   @ApiPropertyOptional({ format: 'uuid' })
   @ValidateIf(sent)
@@ -189,7 +195,7 @@ export class AwayQueryDto {
   shopId?: string;
 }
 
-class LeaveTypeNameDto {
+export class LeaveTypeNameDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
@@ -268,6 +274,9 @@ export class LeaveLineDto {
 
   @ApiProperty({ type: LeaveCountDto, nullable: true })
   count!: LeaveCountDto | null;
+
+  @ApiProperty({ type: RequestDeciderDto, nullable: true, description: 'With FILED: who gets it. Null when it counts at once' })
+  decides!: RequestDeciderDto | null;
 }
 
 export class LeaveRecordedDto {
@@ -294,14 +303,14 @@ export class LeaveRowDto extends PersonDto {
   @ApiProperty({ enum: HrLeavePart })
   part!: HrLeavePart;
 
-  @ApiProperty({ description: 'What counts now, 0 when it is cancelled' })
+  @ApiProperty({ description: 'What counts now, 0 when it is cancelled. WAITING: what it would take now. REJECTED: what it would have taken' })
   days!: number;
 
   @ApiProperty()
   unpaidDays!: number;
 
-  @ApiProperty({ enum: SHOWN_STATUS })
-  status!: (typeof SHOWN_STATUS)[number];
+  @ApiProperty({ enum: HrRequestStatus })
+  status!: HrRequestStatus;
 
   @ApiProperty()
   reason!: string;
@@ -309,8 +318,11 @@ export class LeaveRowDto extends PersonDto {
   @ApiProperty({ format: 'date-time' })
   askedAt!: string;
 
-  @ApiProperty({ type: String, nullable: true, description: 'The name of the person who recorded it, or cancelled it' })
+  @ApiProperty({ type: String, nullable: true, description: 'The name of the person who decided or recorded it, or cancelled it; null while it waits' })
   by!: string | null;
+
+  @ApiProperty({ type: RequestDeciderDto, nullable: true, description: 'Who has it while it waits' })
+  waitingFor!: RequestDeciderDto | null;
 }
 
 class PaidHalfDto implements LeaveHalf {
@@ -348,8 +360,17 @@ class LeaveStepDto {
   @ApiProperty({ format: 'date-time' })
   at!: string;
 
-  @ApiProperty({ type: String, nullable: true, description: 'Null: the server' })
+  @ApiProperty({ type: String, nullable: true, description: 'Null: the server, or the person themself (SENT, COUNTED, CANCELLED)' })
   by!: string | null;
+
+  @ApiProperty({ type: String, enum: HrRequestTurn, nullable: true, description: 'As what they did it; of MOVED: who has it now. Null where nobody decided' })
+  as!: HrRequestTurn | null;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The name of the manager whose turn it was, when somebody else decided' })
+  inPlaceOf!: string | null;
+
+  @ApiProperty({ type: 'integer', nullable: true, description: 'MOVED: after how many days without an answer. Null when the one who had it could not decide any more' })
+  days!: number | null;
 
   @ApiProperty({ type: String, nullable: true })
   comment!: string | null;
@@ -385,15 +406,15 @@ class PastLeaveDto {
   @ApiProperty()
   days!: number;
 
-  @ApiProperty({ enum: SHOWN_STATUS })
-  status!: (typeof SHOWN_STATUS)[number];
+  @ApiProperty({ enum: HrRequestStatus })
+  status!: HrRequestStatus;
 }
 
 export class LeaveDetailDto extends LeaveRowDto {
   @ApiProperty({ type: 'integer', description: 'Goes up with every change, also when its days are counted again' })
   version!: number;
 
-  @ApiProperty({ description: 'False for one that is cancelled, and for the own record of somebody who is not the Owner once no day of it lies after today' })
+  @ApiProperty({ description: 'False for one that is not approved, and for the own record of somebody who is not the Owner once no day of it lies after today' })
   canChange!: boolean;
 
   @ApiProperty({ format: 'date', description: 'Days before it can no longer change' })
@@ -410,6 +431,15 @@ export class LeaveDetailDto extends LeaveRowDto {
 
   @ApiProperty({ type: Number, nullable: true, description: 'What the person has left of the type; null for one whose days are not counted' })
   left!: number | null;
+
+  @ApiProperty({ type: LeaveCountDto, nullable: true, description: 'Of a request that waits: what it would take now' })
+  count!: LeaveCountDto | null;
+
+  @ApiProperty({ description: 'It waits, and only the Owner can decide: it is about the caller or about somebody who works for HR' })
+  onlyOwner!: boolean;
+
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The last working day, while the person is in their notice period' })
+  noticeUntil!: string | null;
 
   @ApiProperty({ type: [LeaveStepDto], description: 'What happened to it, oldest first' })
   steps!: LeaveStepDto[];
@@ -437,6 +467,23 @@ class CalendarHalfDto extends PaidHalfDto {
   type!: LeaveTypeNameDto;
 }
 
+class WaitingLeaveDto {
+  @ApiProperty({ format: 'uuid' })
+  requestId!: string;
+
+  @ApiProperty({ type: LeaveTypeNameDto })
+  type!: LeaveTypeNameDto;
+
+  @ApiProperty({ format: 'date' })
+  from!: string;
+
+  @ApiProperty({ format: 'date' })
+  to!: string;
+
+  @ApiProperty({ enum: HrLeavePart })
+  part!: HrLeavePart;
+}
+
 export class LeaveCalendarRowDto extends PersonDto {
   @ApiProperty({ type: [String], format: 'date', description: 'Days off' })
   off!: string[];
@@ -449,6 +496,9 @@ export class LeaveCalendarRowDto extends PersonDto {
 
   @ApiProperty({ type: [CalendarHalfDto] })
   leave!: CalendarHalfDto[];
+
+  @ApiProperty({ type: [WaitingLeaveDto], description: 'What was asked for and waits. It counts nowhere yet' })
+  waiting!: WaitingLeaveDto[];
 }
 
 export class LeaveMonthDto {

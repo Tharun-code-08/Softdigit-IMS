@@ -11,7 +11,7 @@ import { CREDITS, forWhomText, JOINING, LEAVE_KINDS, PARTS } from '../leave/leav
 import { PART_CALCS, PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
 import { capital, ESI_WORDS, PF_BASES, PF_WORDS } from '../salary/salary-text';
-import { DAYS_FROM_TYPED, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS } from '../settings/settings-text';
+import { DAYS_FROM_TYPED, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
   EMPLOYEE_ADDED: 'Employee added',
@@ -131,10 +131,20 @@ const ACTIONS: Record<string, string> = {
   LEAVE_TYPE_ARCHIVED: 'Leave type archived',
   LEAVE_OPENING_SET: 'Opening balance of leave entered',
   LEAVE_DAYS_ADJUSTED: 'Days of leave added or taken by hand',
+  LEAVE_FILED: 'Request for leave sent for the person',
+  LEAVE_APPROVED: 'Leave approved',
+  LEAVE_REJECTED: 'Leave rejected',
   LEAVE_RECORDED: 'Leave recorded',
   LEAVE_CHANGED: 'Leave changed',
   LEAVE_CANCELLED: 'Leave cancelled',
   LEAVE_COUNTED_AGAIN: 'Leave counted again',
+  PERMISSION_FILED: 'Request for permission sent for the person',
+  PERMISSION_APPROVED: 'Permission approved',
+  PERMISSION_REJECTED: 'Permission rejected',
+  PERMISSION_RECORDED: 'Permission recorded',
+  PERMISSION_CHANGED: 'Permission changed',
+  PERMISSION_CANCELLED: 'Permission cancelled',
+  PERMISSION_COUNTED_AGAIN: 'Permission counted again',
 };
 
 /** Who works for HR and sees salaries. Their one change names the person; the two about an invitation name its email. */
@@ -162,6 +172,8 @@ const FIELDS: Record<string, string> = {
   leaveType: 'Leave type', leaveKind: 'Kind', shortName: 'Short name', credit: 'How the days are given', daysAYear: 'Days a year', afterMonths: 'Waiting time in months', joining: 'Who joins during the year gets',
   carryOver: 'Carried over, at most', halfDays: 'Half days', forWhom: 'For whom', onlyHr: 'Only HR records it', leaveDays: 'Days of leave', day: 'Day', giveBy: 'To be given by',
   leaveYearStart: 'The leave year starts on', leaveFrom: 'First day of leave', notEnoughLeave: 'When leave is not enough',
+  decidesLeave: 'Who decides about leave', decidesCorrection: 'Who decides about corrections', decidesPermission: 'Who decides about permission', permissionLimits: 'Longest time in minutes, and how many a month',
+  permissionFrom: 'From', permissionTo: 'To', unpaidMinutes: 'Unpaid', unanswered: 'Days until a reminder, until HR gets it, until the Owner is told',
   firstDay: 'First day', lastDay: 'Last day', leavePart: 'Part of the day', unpaidDays: 'Unpaid days', takenOut: 'Days taken out',
   pfRegistered: 'Registered for PF', pfCode: 'PF code', pfSince: 'Registered for PF since', defaultShop: 'Default shop',
   esiRegistered: 'Registered for ESI', esiCode: 'ESI code', esiSince: 'Registered for ESI since',
@@ -233,12 +245,15 @@ const VALUES: Record<string, Record<string, string>> = {
   onlyHr: { true: 'Yes', false: 'No' },
   leaveYearStart: words(LEAVE_YEAR_STARTS),
   notEnoughLeave: titles(NOT_ENOUGH_CHOICES),
+  decidesLeave: titles(DECIDES_CHOICES),
+  decidesCorrection: titles(DECIDES_CHOICES),
+  decidesPermission: titles(DECIDES_CHOICES),
   leavePart: words(PARTS),
 };
 const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
 /** As in 2027-01. */
 const MONTHS = new Set(['dueMonth', 'payslipMonth', 'firstMonth', 'month', 'missedMonth', 'notPaidFrom']);
-const LENGTHS = new Set(['found', 'minutes']);
+const LENGTHS = new Set(['found', 'minutes', 'unpaidMinutes']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);
 

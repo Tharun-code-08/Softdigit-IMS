@@ -65,7 +65,7 @@ export class HrSettingsService {
       const before = ruleOn(lines, key, ahead?.validFrom ?? from);
       const same = lines.find(({ validFrom }) => validFrom.getTime() === from.getTime());
       // For a later day the same value is a change: what holds before that day can still become another one.
-      if (!ahead && value === before && (same ? same.reason === dto.reason : from.getTime() === today.getTime())) return [];
+      if (!ahead && kept(key, value) === kept(key, before) && (same ? same.reason === dto.reason : from.getTime() === today.getTime())) return [];
       if (ahead) await tx.hrCompanyRule.deleteMany({ where: { companyId, key, validFrom: { gt: today } } });
       const line = { value: value ?? Prisma.JsonNull, reason: dto.reason, setById: user.id, setAt: new Date() };
       // A second line for the same day replaces the first one.
@@ -177,8 +177,8 @@ function assertFirstOfMonth(from: string, today: Date) {
 }
 
 /** Also when both are the same: a line that is replaced or taken back stands only in the history. */
-const valueChange = (key: RuleKey, from: Value, to: Value): HrChange => ({ field: RULE_FORMS[key].field, from: written(from), to: written(to) });
-const written = (value: Value) => (value === null ? null : String(value));
+const valueChange = (key: RuleKey, from: Value, to: Value): HrChange => ({ field: RULE_FORMS[key].field, from: kept(key, from), to: kept(key, to) });
+const kept = <K extends RuleKey>(key: K, value: RuleValues[K]): string | null => (value === null ? null : (RULE_FORMS[key].kept?.(value) ?? String(value)));
 
 const inWords = <K extends RuleKey>(key: K, value: RuleValues[K], names: Names): string => RULE_FORMS[key].text(value, names);
 

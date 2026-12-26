@@ -4,6 +4,7 @@ import { recordHrChanges, type HrChange } from '../employees/hr-history';
 import { about } from '../hr-setup/hr-setup-changes';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { writeDueCredits } from './due-credits';
+import type { LeaveAsk } from './leave-halves';
 import type { NewLine, Settled, StoredHalf } from './leave-settle';
 import type { LeaveFacts, LeaveStaff } from './leave.loader';
 
@@ -58,6 +59,17 @@ export async function saveSettled(tx: Tx, { companyId, facts, changed, own, acto
     return { employeeId: personOf.get(requestId)!, changes };
   });
   await recordHrChanges(tx, { id: actorId, companyId } as RequestUser, { action: 'LEAVE_COUNTED_AGAIN', reason: 'Counted again by the system', people });
+}
+
+const datesOf = ({ from, to, part, takenOut }: LeaveAsk) => ({ firstDay: formatDay(from), lastDay: formatDay(to), leavePart: part, takenOut: takenOut.join(', ') || null });
+export const sameDates = (a: LeaveAsk, b: LeaveAsk): boolean => JSON.stringify(datesOf(a)) === JSON.stringify(datesOf(b));
+
+/** What the history says about the dates: always the first and the last day, which say which leave it is, and what else is new. */
+export function datesChanged(typeName: string, before: LeaveAsk | null, after: LeaveAsk): HrChange[] {
+  const [was, is] = [before && datesOf(before), datesOf(after)];
+  const days = (['firstDay', 'lastDay'] as const).map((field): HrChange => ({ field, from: was && was[field] !== is[field] ? was[field] : null, to: is[field] }));
+  const others = (['leavePart', 'takenOut'] as const).filter((field) => (was ? was[field] !== is[field] : is[field] !== null && is[field] !== 'WHOLE'));
+  return [about('leaveType', typeName), ...days, ...others.map((field) => ({ field, from: was?.[field] ?? null, to: is[field] }))];
 }
 
 export function countChanges(was: Counted | null, is: Counted): HrChange[] {
