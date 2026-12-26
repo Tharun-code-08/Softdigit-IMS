@@ -1,4 +1,5 @@
-import type { CountedWages, FullPayslipLine, LineDetail, LinePart, PayslipFacts, SalaryWageGroup } from '@/hooks/use-payroll';
+import type { ClosedMonth, CountedWages, FullPayslipLine, LineDetail, LinePart, PayslipFacts, SalaryWageGroup } from '@/hooks/use-payroll';
+import { lengthText } from '../../attendance/day-text';
 import { eachDay, formatDate, formatMonth, monthsText } from '../../data/dates';
 import { halfYearText } from '../../salary/salary-text';
 import { rupees } from '../payroll-format';
@@ -9,8 +10,19 @@ import { numberText } from './input-text';
 const daysOf = ({ from, to }: { from: string; to: string }) => eachDay(from, to).length;
 const isNone = (number: string) => Number(number) === 0;
 
-function monthText({ amounts, monthDays, employed, unpaidDays, reduced }: Extract<LineDetail, { of: 'MONTH' }>): string {
+/** The days come from the closed month, so the pay is cut by the minutes that were not worked. */
+function closedMonthText(paid: string, { divisor, cutMinutes, isCapped, isAbsent }: ClosedMonth, { monthDays, reduced }: Extract<LineDetail, { of: 'MONTH' }>): string {
+  const counted = divisor === monthDays ? paid : `${paid}, divided by ${divisor} days without the weekly days off`;
+  if (isAbsent) return `${counted}. Absent on every working day, so only the time that was worked is paid`;
+  if (!cutMinutes) return counted;
+  if (!reduced) return `${counted}, not reduced for ${lengthText(cutMinutes)} that are not paid`;
+  return `${counted}, less ${lengthText(cutMinutes)} that are not paid${isCapped ? '. Not more was cut than the share of these in the working time' : ''}`;
+}
+
+function monthText(detail: Extract<LineDetail, { of: 'MONTH' }>): string {
+  const { amounts, monthDays, employed, unpaidDays, reduced, closed } = detail;
   const paid = `${amounts.map((piece) => `${rupees(piece.amount)} for ${daysOf(piece)}`).join(' and ')} of ${monthDays} days`;
+  if (closed) return closedMonthText(paid, closed, detail);
   if (isNone(unpaidDays)) return paid;
   // Without a single paid day nothing is paid, so then a part that is otherwise paid in full is reduced too.
   const isReduced = reduced || Number(unpaidDays) >= daysOf(employed);
@@ -90,6 +102,7 @@ export function lineText({ kind, source, reason, detail, month, amount }: Line):
     case 'ARREARS': return arrearsText(detail, month);
     case 'ADVANCE': return advanceText(detail, amount);
     case 'OVERPAID': return overpaidText(detail);
+    case 'DAY_OFF': return `Weekly day off on ${formatDate(detail.date)}, whose week ended in this month: ${numberText('HOURS', detail.hours)} at ${rupees(detail.rate)}`;
     case 'HOLIDAY': return `${detail.days} ${detail.days === '1' ? 'day' : 'days'} at ${rupees(detail.dayPay)}`;
     default: return 'In full, as set in the pay';
   }

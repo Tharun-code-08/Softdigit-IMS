@@ -28,12 +28,14 @@ import { PaymentsPart } from '../payments/PaymentsPart';
 import { ReturnRunDialog } from '../ReturnRunDialog';
 import { ApproveDialog } from '../run/ApproveDialog';
 import { CheckPart } from '../run/CheckPart';
+import { longDay, NOT_BOOKED as NOT_BOOKED_TEXT, NOTHING_IN_BOOKS } from '../run/check-text';
 import { DeleteDraftDialog } from '../run/OtherRunDialogs';
 import { RunInputsCard } from '../run/RunInputs';
 import { useTicks } from '../run/use-ticks';
 import { RUN_STATUS } from '../RunsPage';
 import { CompanyCard, CompanySection } from './CompanyPart';
-import { mayTypeNow, typedText } from './input-text';
+import { MonthCloseLink } from './ClosedDaysPart';
+import { closedText, mayTypeNow, typedText } from './input-text';
 import { InputsDrawer } from './InputsDrawer';
 import { countedText, daysText, GROUP_TEXT, lineText, netChangeText } from './line-text';
 import { isUnanswered } from './unanswered';
@@ -82,7 +84,7 @@ export function MonthRun({ run }: { run: FullRun }) {
   const hasPayslips = run.payslips.length > 0;
   const openPeople = run.notCalculated ?? [];
   const [ticks, setTicks] = useTicks(run);
-  const [asking, setAsking] = useState<{ step: 'approve'; reviewedAt: string } | { step: 'return' } | { step: 'delete' } | null>(null);
+  const [asking, setAsking] = useState<{ step: 'approve'; reviewedAt: string; knowsBooks: boolean } | { step: 'return' } | { step: 'delete' } | null>(null);
   /** What stopped the last step. */
   const [notice, setNotice] = useState('');
   // A window whose step is over is closed for good, so that it does not open again by itself once the run is back there.
@@ -133,6 +135,7 @@ export function MonthRun({ run }: { run: FullRun }) {
       {run.paid === undefined && <Banner tone="info" title="Payments are not ready on the website yet. Pay nobody by this run." />}
       {!hasSteps(run) && <Banner tone="info" title="This run cannot be sent for review yet." />}
       {(!isOff || isDone(run)) && <RunState run={run} mayApprove={may('approve')} />}
+      {isDone(run) && <BooksState run={run} />}
       {isWithoutDays && <Banner tone="warning" title="Nobody has chosen yet where the days of a month come from." message="Choose it on Pay setup first." action={<ButtonLink look="secondary" size="small" to="/hr/payroll/setup">Open Pay setup</ButtonLink>} />}
       {/* Payslips that are up to date say it themselves. */}
       {isLost && !(hasPayslips && !run.outOfDate) && <Banner tone="warning" title="No answer came. Look below whether it was calculated." />}
@@ -158,7 +161,7 @@ export function MonthRun({ run }: { run: FullRun }) {
         </>
       )}
       {parts.length > 1 && <Segmented label="Part of the run" value={part} onChange={setPart} options={parts} />}
-      {part === 'Check' && <CheckPart run={run} ticks={ticks} onTicks={setTicks} onApprove={(reviewedAt) => ask({ step: 'approve', reviewedAt })} onReturn={() => ask({ step: 'return' })} />}
+      {part === 'Check' && <CheckPart run={run} ticks={ticks} onTicks={setTicks} onApprove={(reviewedAt, knowsBooks) => ask({ step: 'approve', reviewedAt, knowsBooks })} onReturn={() => ask({ step: 'return' })} />}
       {part === 'Payments' && <PaymentsPart run={run} onNotice={setNotice} onPayslips={() => setPart('Payslips')} />}
       {part === 'Payslips' && <Payslips run={run} label={label} isOff={isOff} />}
       {part === 'Inputs' && (
@@ -167,7 +170,7 @@ export function MonthRun({ run }: { run: FullRun }) {
           <Loaded query={inputs}>{(data) => data && (isOther ? <OtherInputs run={run} inputs={data} read={inputs.refetch} /> : <Inputs run={run} inputs={data} read={inputs.refetch} />)}</Loaded>
         </>
       )}
-      {asking?.step === 'approve' && <ApproveDialog run={run} reviewedAt={asking.reviewedAt} onClose={() => setAsking(null)} onRefused={setNotice} />}
+      {asking?.step === 'approve' && <ApproveDialog run={run} reviewedAt={asking.reviewedAt} knowsBooks={asking.knowsBooks} onClose={() => setAsking(null)} onRefused={setNotice} />}
       {asking?.step === 'delete' && <DeleteDraftDialog run={run} onClose={() => setAsking(null)} />}
       {asking?.step === 'return' && <ReturnRunDialog run={run} onClose={() => setAsking(null)} onRunMoved={setNotice} />}
     </>
@@ -182,6 +185,12 @@ function DueText({ run: { type, status, paid, lastDay, payDue } }: { run: FullRu
   const due = day && (paid === undefined ? `${isLeaver ? 'Due' : 'Salaries are due'} on ${day}` : `Pay by ${day}`);
   const text = isLeaver && lastDay ? [`Last working day ${longDate(lastDay)}.`, ...(due ? [`${due}.`] : [])].join(' ') : due;
   return <span className={isLate ? 'text-hr-danger' : undefined}>{text}</span>;
+}
+
+/** Whether the entry of an approved run stands in the books. */
+function BooksState({ run: { books } }: { run: FullRun }) {
+  const text = books && { NOT_IN_USE: '', NOT_BOOKED: NOT_BOOKED_TEXT, WILL_BOOK: '', BEFORE_START: '', BOOKED: `In the books on ${longDay(books.day)}.`, NO_ENTRY: 'The books do not have this run.', NOTHING: NOTHING_IN_BOOKS }[books.state];
+  return text ? <p className="hr-sub text-hr-muted">{text}</p> : null;
 }
 
 /** The people and totals that this person sees, once the run is paid. */
@@ -261,7 +270,7 @@ function Report({ result: { created, removed }, openCount }: { result: GenerateR
 
 type InputsProps = { run: FullRun; inputs: PayInputs; read: () => Promise<{ data?: PayInputs | null; error?: unknown }> };
 
-function Inputs({ run, inputs: { month, people }, read }: InputsProps) {
+function Inputs({ run, inputs: { month, daysFrom, people }, read }: InputsProps) {
   const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
   const [typed, setTyped, search] = useSearchBox();
   const [openId, setOpen] = useParam('open');
@@ -279,6 +288,7 @@ function Inputs({ run, inputs: { month, people }, read }: InputsProps) {
         {state === 'NOT_PAID' && employedDays > 0 && <span className="hr-foot block text-hr-warning">Not paid yet</span>}
       </>
     ) },
+    ...(daysFrom === 'ATTENDANCE' ? [{ key: 'closed', header: 'From attendance', cell: ({ closed }: InputPerson) => closed && closedText(closed) }] : []),
     {
       key: 'typed', header: 'Typed',
       cell: ({ employee, inputs, changedAfter, collectOutside }) => (
@@ -308,6 +318,7 @@ function Inputs({ run, inputs: { month, people }, read }: InputsProps) {
   return (
     <>
       {canManage && wasApproved && <Banner tone="info" title={`The payroll of ${formatMonth(month)} is approved.`} message="A number that you put right here does not change it. Which run settles the difference stands in the window of each person." />}
+      {daysFrom === 'ATTENDANCE' && <Note icon="calendar">The days and hours come from the closed month. Only earnings and deductions are typed here, and the hours of days before attendance began. <MonthCloseLink month={month} /></Note>}
       {people.length === 0 ? (
         run.ownerOnly
           ? <EmptyState icon="people" title={`Nobody is in your own run of ${formatMonth(month)}`} body="The people whose pay you hid are listed here." />

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { HttpException } from '@nestjs/common';
 import { BillingCycle, type HrPayInputKind, Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { payrollPortStub } from '../src/common/ledger-port/payroll-port.testing';
+import { PayrollBooks } from '../src/modules/payroll/books/payroll-books.service';
 import { HrOffice } from '../src/common/auth/hr-office.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
@@ -59,13 +61,13 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     const audit = new AuditService(prisma);
     flags = new FeatureFlagsService({ get: () => undefined } as never, prisma, { get: async () => null, set: async () => 'OK', del: async () => 1 } as never);
     const office = new HrOffice(flags);
-    payroll = new PayrollService(prisma, audit, office);
+    payroll = new PayrollService(prisma, audit, office, new PayrollBooks(payrollPortStub()));
     inputs = new PayInputsService(prisma, audit, office);
     hiddenPay = new HiddenPayService(prisma, payroll, office, audit);
     history = new HrHistoryService(prisma, office);
     covers = new CoversService(prisma, audit, office);
     pay = new EmployeePayService(prisma, audit, office, payroll);
-    setup = new PaySetupService(prisma, audit, payroll);
+    setup = new PaySetupService(prisma, audit, payroll, new PayrollBooks(payrollPortStub()));
   });
   beforeEach(() => { at('2027-02-02'); });
   afterEach(() => { jest.useRealTimers(); });

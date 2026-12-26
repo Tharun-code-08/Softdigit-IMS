@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import type { BooksPoint } from '../books/payroll-books.service';
 import { idempotencyFingerprint } from '../../../common/utils/idempotency';
 import type { AccountLine } from '../../employees/bank-accounts';
 import type { Named } from '../../hr-setup-list/setup-facts';
@@ -22,15 +23,15 @@ import type { Shared } from './shared-numbers';
 /** In the order in which the page shows them. */
 const LOOK_AT = [
   'LEFT_OUT', 'MISSED_MONTH', 'EMPLOYED_CHANGED', 'ARREARS_TWICE', 'TOO_FAR_BACK',
-  'NET_CHANGED', 'JOINED', 'LEFT', 'PAY_GAP', 'NO_BANK', 'NEW_BANK', 'SAME_ACCOUNT', 'SAME_PHONE', 'SAME_ID', 'FEW_HOURS', 'ONLY_FREE_DAYS', 'NEVER_CHECKED_IN',
+  'NET_CHANGED', 'JOINED', 'LEFT', 'PAY_GAP', 'NO_BANK', 'NEW_BANK', 'SAME_ACCOUNT', 'SAME_PHONE', 'SAME_ID', 'FEW_HOURS', 'ONLY_FREE_DAYS', 'DAY_OFF_BEFORE', 'NO_SHIFT_DAYS', 'NEVER_CHECKED_IN',
   'LEFT_OWED', 'PAID_ELSEWHERE', 'LEAVE_PAID_BEFORE',
   'COVER_CHANGED', 'OVER_HALF', 'HELD', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT', 'PT_WITH_OWNER',
 ] as const;
 type LookAt = (typeof LOOK_AT)[number];
-export type FindingCode = ProblemCode | 'NEGATIVE_NET' | LookAt;
+export type FindingCode = ProblemCode | 'NEGATIVE_NET' | 'MONTH_CLOSE_OFF' | LookAt | BooksPoint['code'];
 
-/** `hash`: a yes counts only for the point with the same one, so for what was shown. */
-export type Finding = { code: FindingCode; employeeId: string; name: string; text: string; link: string; hash: string };
+/** `hash`: a yes counts only for the point with the same one, so for what was shown. Without a person: about the company or its books. `link` null: no page of HR puts it right. */
+export type Finding = { code: FindingCode; employeeId: string | null; name: string | null; text: string; link: string | null; hash: string };
 
 /** What the reader may know. `facts`: who is in ESI, as the Owner and HR do. `numbers`: bank and ID numbers. `attendance`: who checks in, as whoever may change staff records does. `owner`: the runs of the Owner's. */
 export type Reader = { owner: boolean; facts: boolean; numbers: boolean; attendance: boolean };
@@ -66,6 +67,15 @@ type Point<C extends FindingCode> = Pick<Finding, 'text' | 'link'> & { code: C; 
 
 const findingOf = ({ id: employeeId, name }: Named, { code, text, link, values = [], ids = [] }: Point<FindingCode>): Finding =>
   ({ code, employeeId, name, text, link, hash: idempotencyFingerprint({ code, employeeId, text, values, ids: [...ids].sort() }) });
+
+/** What stops the entry of the run in the books. It is about nobody. */
+export const aboutBooks = ({ code, text, link }: BooksPoint): Finding => ({ code, employeeId: null, name: null, text, link, hash: idempotencyFingerprint({ code, text }) });
+
+/** Days of the month are not closed, and nobody can close them. */
+export const monthCloseOff = (): Finding => {
+  const [code, text] = ['MONTH_CLOSE_OFF' as const, 'The days of this month come from attendance, and some are not closed yet, but month close is switched off. Ask SoftDigit to switch it on.'];
+  return { code, employeeId: null, name: 'Your company', text, link: null, hash: idempotencyFingerprint({ code, text }) };
+};
 
 export function findingsOf(person: CheckedPerson, month: PayMonth, reader: Reader): { mustFix: Finding[]; lookAt: Finding[] } {
   const notes = shownNotes(person.notes, reader.facts, reader.owner);
@@ -201,7 +211,7 @@ function fewHours(lines: readonly SlipLine[], days: number, month: PayMonth, lin
   const half = new Prisma.Decimal(days).minus(perMonth.unpaidDays).times(HOURS_OF_A_MONTH).div(2 * month.days);
   if (half.lte(hours)) return [];
   const [normal, more] = [counted(Number(hours), 'normal hour is', 'normal hours are'), counted(Number(extraHours), 'extra hour costs', 'extra hours cost')];
-  const text = `Only ${normal} typed, less than half of a full month, so the ${more} ${rupees(extra.amount)}.`;
+  const text = `Only ${normal} ${extra.detail.closed ? 'in the closed month' : 'typed'}, less than half of a full month, so the ${more} ${rupees(extra.amount)}.`;
   return [{ code: 'FEW_HOURS', text, link, values: [hours, extraHours, money(extra.amount)] }];
 }
 
@@ -213,8 +223,8 @@ function onlyFreeDays(lines: readonly SlipLine[], days: number, holidays: number
     const unpaid = Number(perMonth.unpaidDays);
     const paid = days - unpaid;
     if (!unpaid || days < FEW_DAYS || paid <= 0 || paid > Math.ceil(days / 7) + holidays) return [];
-    return point(`${unpaid} of ${days} days are unpaid, so only days off and holidays are paid. Was this leave agreed? Absent without leave: type all ${days} days.`);
+    return point(`${unpaid} of ${days} days are unpaid, so only days off and holidays are paid. Was this leave agreed? ${perMonth.closed ? 'Absent without leave: the days have to be closed as absent.' : `Absent without leave: type all ${days} days.`}`);
   }
   const [hours, freeDays] = [Number(perHour!.hours), Number(perHour!.freeDays)];
-  return hours || !freeDays ? [] : point(`No hours are typed, so only ${counted(freeDays, 'free day is', 'free days are')} paid.`);
+  return hours || !freeDays ? [] : point(`${perHour!.closed ? 'There are no hours in the closed month' : 'No hours are typed'}, so only ${counted(freeDays, 'free day is', 'free days are')} paid.`);
 }

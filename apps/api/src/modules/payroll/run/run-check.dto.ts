@@ -8,14 +8,14 @@ class FindingDto {
   @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'Null for a point about the company' })
   employeeId!: string | null;
 
-  @ApiProperty({ example: 'Asha Rao' })
-  name!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'Null for a point about the books', example: 'Asha Rao' })
+  name!: string | null;
 
   @ApiProperty({ example: 'Joined on 18 January 2027.' })
   text!: string;
 
-  @ApiProperty({ description: 'The page where it is put right or looked at', example: '/hr/payroll/runs/2027-01?part=Payslips&open=…' })
-  link!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'The page where it is put right or looked at. Null: there is none in HR', example: '/hr/payroll/runs/2027-01?part=Payslips&open=…' })
+  link!: string | null;
 
   @ApiProperty({ description: 'Another one as soon as anything about the point is. A yes counts for the point with the same one' })
   hash!: string;

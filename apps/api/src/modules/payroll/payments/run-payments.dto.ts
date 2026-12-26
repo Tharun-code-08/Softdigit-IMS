@@ -1,7 +1,7 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { HrPaymentHow, HrPaymentState } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsEnum, IsIn, IsInt, IsNotEmpty, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { IsCalendarDay } from '../../../common/dto/is-calendar-day.decorator';
 import { HrSetupAnswer, TidyText } from '../../hr-setup/hr-setup.dto';
 
@@ -60,6 +60,16 @@ export class RecordPaymentsDto extends ShownPaymentsDto {
   @OrNull()
   @IsUUID(undefined, AGAIN)
   fileId!: string | null;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'The bank or cash account of the books that the money left. Needed for a day on which the books are in use' })
+  @IsOptional()
+  @IsUUID(undefined, AGAIN)
+  booksAccountId?: string;
+
+  @ApiPropertyOptional({ description: 'Somebody has said that what is owed stands in the books already. Needed when the run has no entry of its own' })
+  @IsOptional()
+  @IsBoolean(AGAIN)
+  unpaidInBooks?: boolean;
 }
 
 class PaymentInFileDto {
@@ -115,6 +125,11 @@ export class UndoPaymentDto extends WhyDto {
   @ApiProperty({ format: 'date', description: 'The day on which it came back or was noticed, from the day of the payment to today', example: '2027-02-05' })
   @IsCalendarDay(DAY)
   date!: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'With CAME_BACK, for a payment without an entry in the books while they are in use: the account that the money came to' })
+  @IsOptional()
+  @IsUUID(undefined, AGAIN)
+  booksAccountId?: string;
 }
 
 class PaidEmployeeDto {
@@ -162,6 +177,8 @@ export class RunPaymentDto {
   undoneOn!: string | null;
   @ApiProperty({ type: String, nullable: true, description: 'Only for the Owner and HR' })
   reason!: string | null;
+  @ApiProperty({ description: 'It has an entry in the books' })
+  inBooks!: boolean;
   @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'The file that it stands in, or was paid by' })
   fileId!: string | null;
   @ApiProperty({ type: [String], format: 'uuid', description: 'Every file that holds the person, also one that does not pay them any more' })

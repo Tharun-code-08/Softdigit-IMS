@@ -36,7 +36,7 @@ export function clearanceTotals(rows: ClearanceRow[]) {
   };
 }
 
-const SOURCE: Record<string, string> = { PAYMENT_RECEIPT: 'Customer receipt', SUPPLIER_PAYMENT: 'Supplier payment', JOURNAL_ENTRY: 'Journal', PAYMENT_ENTRY: 'Payment entry' };
+const SOURCE: Record<string, string> = { PAYMENT_RECEIPT: 'Customer receipt', SUPPLIER_PAYMENT: 'Supplier payment', JOURNAL_ENTRY: 'Journal', PAYMENT_ENTRY: 'Payment entry', PAYROLL_PAYMENT: 'Salary', PAYROLL_ADVANCE: 'Advance to staff' };
 const METHOD: Record<string, string> = { AUTO: 'Matched automatically', MANUAL: 'Matched by hand', RULE: 'Matched by a rule', CLEARED: 'Cleared by hand' };
 
 /** The clearance summary as CSV (one row per posting; text cells guarded against spreadsheet formulas). */

@@ -13,7 +13,8 @@ import { who } from '../../hr-setup-list/setup-lines';
 import { refused } from '../../hr-setup/refusals';
 import { finishedMonths } from '../finished-months';
 import { takeOutInputs } from '../month/pay-inputs.service';
-import { payMonth } from '../month-pay';
+import { PayrollBooks } from '../books/payroll-books.service';
+import { monthOf, payMonth } from '../month-pay';
 import { formatDay, parseDay } from '../pay-lines';
 import { checkedPayMonth, firstOpenMonth, monthInWords, monthText, setupMonth } from '../pay-months';
 import { leftOf, OWED_ROW } from '../owed/advances.view';
@@ -41,6 +42,7 @@ export class PaySetupService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly payroll: PayrollService,
+    private readonly books: PayrollBooks,
   ) {}
 
   /** `month`: what is missing for that one. After the start it is always about the months that the new payroll makes. */
@@ -70,7 +72,7 @@ export class PaySetupService {
       esiCode: payroll?.esiCode ?? null,
       esiSince: payroll?.esiSince ? formatDay(payroll.esiSince) : null,
       endedPeople: await this.endedPeople(user, payroll),
-      missing: missingFor({ ...facts, undecided, withoutTotals }, about),
+      missing: missingFor({ ...facts, undecided, withoutTotals, withoutAccount: await this.withoutAccount(this.prisma, companyId, payroll, about) }, about),
       tellsCovers: await tellsEverybody(this.prisma, user, companyId),
       warnings: registrationWarnings(facts, today),
     };
@@ -111,9 +113,11 @@ export class PaySetupService {
       }
       const firstMonth = checkedPayMonth('firstMonth', dto.firstMonth, today);
       const agreed = (code: StartCode) => (code === 'OLD_DEDUCTIONS' && dto.endOldDeductions) || (code === 'DRAFT_EXISTS' && dto.deleteDrafts);
-      const open = startProblems(await loadStartFacts(tx, companyId, today, firstMonth), firstMonth).filter(({ code }) => !agreed(code));
+      const open = startProblems({ ...(await loadStartFacts(tx, companyId, today, firstMonth)), withoutAccount: await this.withoutAccount(tx, companyId, payroll, firstMonth) }, firstMonth).filter(({ code }) => !agreed(code));
       if (open.length) throw new ConflictException({ message: `The new payroll cannot start in ${monthInWords(firstMonth)} yet.`, code: 'NOT_READY', details: { open } });
 
+      // The accountant needs them for the opening balance, before the first entry.
+      await this.books.makeAccounts(tx, companyId, user.id);
       await this.payroll.deleteDrafts(tx, user, runsFrom(firstMonth));
       const endedLines = await endOldDeductions(tx, user, firstMonth);
       return { action: 'PAYROLL_STARTED', changes: [{ field: 'firstMonth', to: monthText(firstMonth) }], row: { firstMonth, endedLines } };
@@ -144,6 +148,12 @@ export class PaySetupService {
       if (withDeductions) await bringBack(tx, user, payroll, firstMonth);
       return { action: 'PAYROLL_START_TAKEN_BACK', changes: [{ field: 'firstMonth', from: monthText(firstMonth) }], row: { firstMonth: null, endedLines: [] } };
     });
+  }
+
+  /** Without the rows of PF or ESI for a company that is not registered. */
+  private withoutAccount(db: Prisma.TransactionClient, companyId: string, payroll: HrPayroll | null, month: Date): Promise<string[]> {
+    const lastDay = monthOf(month).end;
+    return this.books.withoutAccount(db, companyId, lastDay, [...(payroll?.pfRegistered ? [] : ['EMPLOYER_PF', 'PF'] as const), ...(payroll?.esiRegistered ? [] : ['EMPLOYER_ESI', 'ESI'] as const)]);
   }
 
   /** For the Owner alone. Whoever has left by the first month is not counted, because nothing is taken from them. */

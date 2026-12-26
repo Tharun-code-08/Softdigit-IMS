@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { HttpException } from '@nestjs/common';
 import { BillingCycle, type HrPayInputKind, Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import { HrOffice } from '../src/common/auth/hr-office.service';
+import { payrollPortStub } from '../src/common/ledger-port/payroll-port.testing';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
 import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
@@ -19,6 +20,7 @@ import { AdvancesService } from '../src/modules/payroll/owed/advances.service';
 import { parseDay } from '../src/modules/payroll/pay-lines';
 import { monthsLater, monthStart } from '../src/modules/payroll/pay-months';
 import { RunPaymentsService } from '../src/modules/payroll/payments/run-payments.service';
+import { PayrollBooks } from '../src/modules/payroll/books/payroll-books.service';
 import { PayrollService } from '../src/modules/payroll/payroll.service';
 import { PayslipsService } from '../src/modules/payroll/payslips/payslips.service';
 import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service';
@@ -72,16 +74,16 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
     // The switches are those of the database.
     flags = new FeatureFlagsService({ get: () => undefined } as never, prisma, { get: async () => null, set: async () => 'OK', del: async () => 1 } as never);
     const office = new HrOffice(flags);
-    payroll = new PayrollService(prisma, audit, office);
+    payroll = new PayrollService(prisma, audit, office, new PayrollBooks(payrollPortStub()));
     inputs = new PayInputsService(prisma, audit, office);
     hiddenPay = new HiddenPayService(prisma, payroll, office, audit);
     history = new HrHistoryService(prisma, office);
     advances = new AdvancesService(prisma, audit, office);
     // The PDFs are not made here.
     const queue = { begin: async () => undefined } as never;
-    payments = new RunPaymentsService(prisma, audit, payroll, queue);
+    payments = new RunPaymentsService(prisma, audit, payroll, queue, new PayrollBooks(payrollPortStub()));
     payslips = new PayslipsService(prisma, audit, {} as never, queue, {} as never);
-    setup = new PaySetupService(prisma, audit, payroll);
+    setup = new PaySetupService(prisma, audit, payroll, new PayrollBooks(payrollPortStub()));
     pay = new EmployeePayService(prisma, audit, office, payroll);
     covers = new CoversService(prisma, audit, office);
   });

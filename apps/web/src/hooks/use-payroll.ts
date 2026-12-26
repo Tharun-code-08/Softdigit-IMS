@@ -137,12 +137,16 @@ export type RunAction = 'generate' | 'review' | 'approve' | 'return' | 'pay' | '
 
 type AmountOfDays = { from: string; to: string; amount: string };
 /** The numbers that a line of the new payroll was worked out with, as they were then. Days are included on both sides. */
+/** Behind the pay of a month whose days come from attendance. `divisor`: so many days divide the pay. `isCapped`: less was cut than day by day. `isAbsent`: absent on every working day. */
+export type ClosedMonth = { divisor: number; cutMinutes: number; isCapped: boolean; isAbsent: boolean };
 export type LineDetail =
-  | { of: 'MONTH'; amounts: AmountOfDays[]; monthDays: number; employed: { from: string; to: string }; unpaidDays: string; reduced: boolean }
+  | { of: 'MONTH'; amounts: AmountOfDays[]; monthDays: number; employed: { from: string; to: string }; unpaidDays: string; reduced: boolean; closed?: ClosedMonth }
   /** `rate`: the average an hour, for the hours and for the free days. `freeDayHours`: so many hours a free day counts. */
-  | { of: 'HOURS'; amounts: AmountOfDays[]; employed: { from: string; to: string }; hours: string; freeDays: string; freeDayHours: number; rate: string }
+  | { of: 'HOURS'; amounts: AmountOfDays[]; employed: { from: string; to: string }; hours: string; freeDays: string; freeDayHours: number; rate: string; closed?: true }
+  /** A weekly day off of the month before, whose week ended in this one. */
+  | { of: 'DAY_OFF'; date: string; hours: string; rate: string }
   /** `pay`: the earnings per month. `rate`: those per hour. Extra time is paid at twice the two together. */
-  | { of: 'EXTRA'; pay: string; rate: string; hours: string; extraHours: string }
+  | { of: 'EXTRA'; pay: string; rate: string; hours: string; extraHours: string; closed?: true }
   | { of: 'HOLIDAY'; dayPay: string; days: string }
   /** CEILING: only so much of the wages counts. FULL_PAY: the employee pays on more than that. */
   | { of: 'PF'; percent: number; /** Null when this person may not know them. */ wages: string | null; on: 'WAGES' | 'CEILING' | 'FULL_PAY'; /** What other runs took for the same month. */ before?: string | null }
@@ -188,7 +192,7 @@ export type CompanyPart = { pf: string; pension: string; insurance: string; esi:
 /** What counts for PF and ESI: `above` is the part of the allowances above `percent` of both. */
 export type CountedWages = { full: string; allowance: string; percent: number; above: string; counted: string };
 /** Something to look at on a payslip that can be calculated. */
-export type PayslipNote = { code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED' | 'INCOME_TAX_LIKELY' | 'NO_PAN' | 'PT_MOVED' | 'PT_OVER_LIMIT' | 'PT_WITH_OWNER'; text: string; link: string };
+export type PayslipNote = { code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED' | 'INCOME_TAX_LIKELY' | 'NO_PAN' | 'PT_MOVED' | 'PT_OVER_LIMIT' | 'DAY_OFF_BEFORE' | 'NO_SHIFT_DAYS' | 'PT_WITH_OWNER'; text: string; link: string };
 /** What stands on a payslip about the person and the month, as it was when the run was sent for review. */
 export type PayslipFacts = {
   designation: string | null;
@@ -218,6 +222,11 @@ export type FullPayslip = Omit<Payslip, 'lines'> & {
 };
 /** Of a run that is approved: nobody, some or everybody. */
 export type PaidState = 'NONE' | 'PART' | 'ALL';
+/**
+ * Where a run stands in the books. NO_ENTRY: approved without one, and the books are in use now. NOTHING: every amount is 0. NOT_BOOKED: this kind of run makes no entry, and neither do its payments. `mustKnow`:
+ * whose pay can be read there. Only whoever may approve the run is told, and says that they know it.
+ */
+export type RunBooks = { state: 'NOT_IN_USE' | 'NOT_BOOKED' | 'BEFORE_START' | 'WILL_BOOK' | 'BOOKED' | 'NO_ENTRY' | 'NOTHING'; day: string; mustKnow: string | null; /** Without an entry: nobody was paid yet, so approving it again makes one. */ mayApproveAgain: boolean };
 /** A sum of a run of the new payroll. Null: the run holds pay that is hidden from this person. */
 type RunSum = string | null;
 type RunSums = { grossTotal?: RunSum; deductionsTotal?: RunSum; netTotal?: RunSum };
@@ -239,6 +248,8 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   paid?: PaidState;
   /** For the people whose pay is hidden. Nobody but the Owner is ever told that it exists. */
   ownerOnly?: boolean;
+  /** An older server, which writes nothing into the books, leaves it out. */
+  books?: RunBooks;
   /** Only in the Owner's own run: what to know before it is sent for review or back. Null: nothing. */
   warning?: string | null;
   /** In review: why this person may not approve it. Null: they may. */
@@ -253,7 +264,7 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
 export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null; ownerOnly?: boolean; type?: RunType; lastDay?: string | null; people?: Named[]; paid?: PaidState };
 
 /** One point of the check of a run. The hash is another one as soon as anything about the point is. */
-export type Finding = { code: string; /** Null for a point about the company. */ employeeId: string | null; name: string; text: string; link: string; hash: string };
+export type Finding = { code: string; /** Null for a point about the company. */ employeeId: string | null; name: string | null; text: string; /** Null: there is no page of HR for it. */ link: string | null; hash: string };
 /** What has to be put right before a run is sent for review, and what somebody has to look at. Only what this person may know. */
 export type RunCheck = {
   /** Of the run that this check is about, as in FullRun. */
@@ -521,7 +532,7 @@ export function useReviewPayrollRun() {
 export function useApprovePayrollRun() {
   const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async ({ runId, ...shown }: { runId: string; expectedNetTotal: string; reviewedAt?: string }) => {
+    mutationFn: async ({ runId, ...shown }: { runId: string; expectedNetTotal: string; reviewedAt?: string; knowsBooks?: true }) => {
       const res = await api.post(`/payroll/runs/${runId}/approve`, shown);
       return apiData(res) as PayrollRun;
     },

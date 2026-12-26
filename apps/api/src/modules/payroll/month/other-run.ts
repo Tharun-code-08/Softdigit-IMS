@@ -12,7 +12,7 @@ import { type MonthLine, type Span, typedLines } from './month-lines';
 import type { Note } from './month-notes';
 import { employedThen, oldMonthProblem, partsThen, type Settled, settleWith, shouldBe } from './old-month';
 import { coversIn, type Earned, employedIn, type MonthCompany, type MonthPerson, problem, type Problem, runPage, type SlipKind, slipOf, undecided, whyNotIn, worksOf } from './person-month';
-import { after, beforeOf, earnedIn, oldOf, personRun, pointsOf, type RunCompany, type RunInput, type RunPerson, type Slip, type Standing, typedFor } from './person-run';
+import { after, beforeOf, companyIn, earnedIn, oldOf, personRun, pointsOf, type RunCompany, type RunInput, type RunPerson, type Slip, type Standing, typedFor } from './person-run';
 import { NO_TAXES, type Statutory } from './statutory';
 import { goesWith, type HeldMonth, isOwedIn, openMonth, type RunScope } from './whose-months';
 
@@ -73,7 +73,7 @@ export function otherRun(person: RunPerson, company: RunCompany, run: OtherScope
   if (person.whose.isHidden && !run.ownerOnly) return null;
   const pageOf = (month: Date): PayMonth => ({ ...monthOf(month), ...(run.id && { ownRunId: run.id, ...(!isSame(month, start) && { isEarlier: true }) }) });
   const ofRun = pageOf(start);
-  const [typedPage, companyIn] = [runPage(person, ofRun, 'Inputs'), (month: Date): MonthCompany => ({ ...company, mostPeople: company.mostPeople.get(month.getTime()) ?? 0 })];
+  const typedPage = runPage(person, ofRun, 'Inputs');
 
   const otherDay = isLeaver && lastDayChanged(person, run.lastDay!);
   if (otherDay) return problem('LAST_DAY_CHANGED', otherDay, `/hr/employees/${person.id}?tab=job`);
@@ -99,7 +99,7 @@ export function otherRun(person: RunPerson, company: RunCompany, run: OtherScope
   const months: { month: Date; earned: Earned }[] = [];
   const inMonth = (month: Date, { code, text, link }: Problem): { problem: Problem } => ({ problem: { code, text: isSame(month, start) ? text : `${monthInWords(month)}: ${text}`, link } });
   for (const month of notPaid) {
-    const earned = earnedIn(person, companyIn(month), pageOf(month), tellsFacts);
+    const earned = earnedIn(person, companyIn(company, month), pageOf(month), tellsFacts);
     // Whoever is owed a month works here in it.
     if (!earned) continue;
     if ('problem' in earned) return inMonth(month, earned.problem);
@@ -114,7 +114,7 @@ export function otherRun(person: RunPerson, company: RunCompany, run: OtherScope
   const forRun = [...typed, ...(leave ? [leave] : [])];
 
   const own = months.find(({ month }) => isSame(month, start));
-  const last = own ? null : withoutPay(person, companyIn(start), ofRun, old.find(({ month }) => isSame(month, start)), forRun, isLeaver ? settled : { ...settled, overpaid: [] }, tellsFacts);
+  const last = own ? null : withoutPay(person, companyIn(company, start), ofRun, old.find(({ month }) => isSame(month, start)), forRun, isLeaver ? settled : { ...settled, overpaid: [] }, tellsFacts);
   if (last && 'problem' in last) return last;
   type Part = { month: Date; earned: Earned; kind: SlipKind; ownRow: boolean };
   const parts: Part[] = [
@@ -132,12 +132,12 @@ export function otherRun(person: RunPerson, company: RunCompany, run: OtherScope
   for (const part of parts) {
     const { month, kind, ownRow } = part;
     // PF of an earlier month that the payslip before has taken is not missing any more.
-    const again = kind.withoutPay || now.finished === person.finished ? null : earnedIn({ ...person, finished: now.finished }, companyIn(month), pageOf(month), tellsFacts);
+    const again = kind.withoutPay || now.finished === person.finished ? null : earnedIn({ ...person, finished: now.finished }, companyIn(company, month), pageOf(month), tellsFacts);
     if (again && 'problem' in again) return inMonth(month, again.problem);
     const earned = again ? { ...again, lines: [...again.lines, ...(isLast(part) ? forRun : [])] } : part.earned;
     const inputs = [...typedFor(person, month), ...(isLast(part) ? facts.typed : [])];
     const standing: MonthPerson = { ...person, ...now, isLate: !isLast(part), advances: now.advances.map((advance) => planForLastPay(advance, month)), inputs };
-    const slip = slipOf(standing, companyIn(month), pageOf(month), earned, isLast(part) ? settled.lines : [], tellsFacts, { ...kind, isExtra: !isLeaver, runEnd });
+    const slip = slipOf(standing, companyIn(company, month), pageOf(month), earned, isLast(part) ? settled.lines : [], tellsFacts, { ...kind, isExtra: !isLeaver, runEnd });
     if ('problem' in slip) return inMonth(month, slip.problem);
     const holdsMonth = !kind.withoutPay;
     // Of a month that is held its row has the PF and ESI that these earnings add.
@@ -186,7 +186,7 @@ function settleOld(person: RunPerson, company: RunCompany, run: OtherScope, old:
   const all: AllOld = { lines: [], statutory: [], overpaid: [] };
   const counting = typed.filter(({ type, wageGroup }) => type === 'EARNING' && wageGroup !== 'NEVER');
   for (const { month, ownerOnly, runId } of old) {
-    const { settled, added } = settleWith(person, company, oldOf(person, month), person.slips, isSame(month, run.month.start) ? counting : [], ownerOnly ? runId : undefined);
+    const { settled, added } = settleWith(person, company, oldOf(person, company, month), person.slips, isSame(month, run.month.start) ? counting : [], ownerOnly ? runId : undefined);
     if (settled && 'problem' in settled) return { problem: oldMonthProblem(settled.problem, month) };
     if (settled && 'overpaid' in settled) all.overpaid.push(settled.overpaid);
     for (const one of [settled && 'arrears' in settled ? settled.arrears : null, added]) {
@@ -213,7 +213,7 @@ function leaveOf(person: RunPerson, company: RunCompany, typed: readonly RunInpu
       continue;
     }
     // As it should be by what is known now, and not only what was paid.
-    const old = oldOf(person, month);
+    const old = oldOf(person, company, month);
     const should = shouldBe(person, partsThen(company.parts, old.slip.lines), old);
     if ('problem' in should) return { problem: oldMonthProblem(should.problem, month) };
     known.push({ month, pay: leaveWages([...should.lines, ...old.typed]) });

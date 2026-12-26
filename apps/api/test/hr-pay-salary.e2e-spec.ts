@@ -14,6 +14,8 @@ import type { CreateStructureLineDto } from '../src/modules/payroll/dto/create-s
 import type { UpdateSalaryComponentDto } from '../src/modules/payroll/dto/update-salary-component.dto';
 import { formatDay, NOT_CORRECTED, parseDay } from '../src/modules/payroll/pay-lines';
 import { monthsLater } from '../src/modules/payroll/pay-months';
+import { payrollPortStub } from '../src/common/ledger-port/payroll-port.testing';
+import { PayrollBooks } from '../src/modules/payroll/books/payroll-books.service';
 import { PayrollService } from '../src/modules/payroll/payroll.service';
 import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service';
 import { CoversService } from '../src/modules/payroll/statutory/covers.service';
@@ -93,8 +95,8 @@ import { decideCovers, enterTotals, freeFromTax, stored, payReady } from './help
     // The switches are those of the database.
     flags = new FeatureFlagsService({ get: () => undefined } as never, prisma, { get: async () => null, set: async () => 'OK', del: async () => 1 } as never);
     const office = new HrOffice(flags);
-    payroll = new PayrollService(prisma, audit, office);
-    setup = new PaySetupService(prisma, audit, payroll);
+    payroll = new PayrollService(prisma, audit, office, new PayrollBooks(payrollPortStub()));
+    setup = new PaySetupService(prisma, audit, payroll, new PayrollBooks(payrollPortStub()));
     pay = new EmployeePayService(prisma, audit, office, payroll);
     covers = new CoversService(prisma, audit, office);
     history = new HrHistoryService(prisma, office);
@@ -185,7 +187,7 @@ import { decideCovers, enterTotals, freeFromTax, stored, payReady } from './help
     expect(await prisma.salaryComponent.findUniqueOrThrow({ where: { id: basicId } })).toMatchObject({ calc: 'FIXED', percentOfId: null });
     expect(await prisma.employeeSalaryStructureLine.findFirstOrThrow({ where: { componentId: basicId } })).toMatchObject({ unit: 'AMOUNT', reason: null });
 
-    const payroll = new PayrollService(prisma, { logTenant: async () => undefined } as never, new HrOffice({ isEnabled: async () => false } as never));
+    const payroll = new PayrollService(prisma, { logTenant: async () => undefined } as never, new HrOffice({ isEnabled: async () => false } as never), new PayrollBooks(payrollPortStub()));
     const owner: RequestUser = { id: randomUUID(), email: 'owner@e2e.local', role: RoleName.OWNER, shopId: null, companyId, tenantShopIds: [], permissions: ['payroll:read', 'payroll:manage'] };
     /** As over HTTP: inside the company, never above it. */
     const as = <T>(call: () => Promise<T>) => TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await call());
@@ -567,6 +569,26 @@ import { decideCovers, enterTotals, freeFromTax, stored, payReady } from './help
           'PERSON_FACTS_SET: disabilityFrom - > 2026-12-01', 'PERSON_FACTS_SET: notPaidFrom - > 2026-11, notPaidReason - > Partner', 'PERSON_FACTS_SET: disabilityFrom 2026-12-01 > -',
           'PERSON_FACTS_SET: notPaidFrom 2026-11 > -, notPaidReason Partner > -',
         ]);
+      });
+
+      it('who pays maternity leave is kept with its day, and stays when another fact changes', async () => {
+        const own = await payCompany();
+        const mine = await hire(own, 'Meena', { userId: own.hr.id });
+        const boss = await hire(own, 'Director', { payHiddenAt: new Date() });
+        const granted = await login(own.companyId, 'Ravi', RoleName.ACCOUNTANT);
+        const say = (paidBy: 'COMPANY' | 'ESI', version: number, user = own.hr, employeeId = own.employeeId) => refusal(as(own, () => pay.setMaternity(user, employeeId, { paidBy, version })));
+        const stored = () => prisma.hrPersonStatutory.findUnique({ where: { employeeId: own.employeeId }, select: { version: true, maternityPaidBy: true, maternitySaidOn: true } });
+        expect([await say('ESI', 0, own.hr, mine), await say('ESI', 0, own.hr, boss), await say('ESI', 0, granted)]).toEqual(['403 OWN_RECORD', '403 PAY_HIDDEN', '403 PEOPLE_READ_ONLY']);
+        expect(await stored()).toBeNull();
+        expect(await say('ESI', 0)).toBe('done');
+        expect(await stored()).toEqual({ version: 1, maternityPaidBy: 'ESI', maternitySaidOn: expect.any(Date) });
+        expect(await say('COMPANY', 0)).toBe('409 CHANGED_MEANWHILE');
+        expect(await say('COMPANY', 1)).toBe('done');
+        await setFacts(own, { disabilityFrom: '2026-12-01', version: 2 });
+        expect(await stored()).toEqual({ version: 3, maternityPaidBy: 'COMPANY', maternitySaidOn: expect.any(Date) });
+        expect((await story(own, own.owner, /FACTS/)).slice(0, 2)).toEqual(['PERSON_FACTS_SET: maternityPaidBy - > ESI', 'PERSON_FACTS_SET: maternityPaidBy ESI > COMPANY']);
+        // Whoever only has the right to pay reads nothing of it.
+        expect(await story(own, granted, /FACTS/)).toEqual([]);
       });
 
       it('nobody but the Owner changes their own record, nobody but the Owner a hidden one, and nobody else decides at all', async () => {

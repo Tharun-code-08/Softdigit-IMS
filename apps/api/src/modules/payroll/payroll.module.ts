@@ -4,6 +4,9 @@ import { WorkflowEngineModule } from '../../common/workflow-engine/workflow-engi
 import { BankYes } from '../hr-notice/bank-yes.service';
 import { BankAccountsController } from './accounts/bank-accounts.controller';
 import { BankAccountsService } from './accounts/bank-accounts.service';
+import { BookAccountsService } from './books/book-accounts.service';
+import { PayrollBooksController } from './books/books.controller';
+import { PayrollBooks } from './books/payroll-books.service';
 import { PayChangesController } from './changes/pay-changes.controller';
 import { PayChangesService } from './changes/pay-changes.service';
 import { DueFilesService } from './dues/due-files.service';
@@ -39,11 +42,11 @@ import { TrialService } from './trial/trial.service';
   imports: [HrOfficeModule, WorkflowEngineModule, PayslipsModule],
   controllers: [
     PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController, OpeningTotalsController, PayChangesController, PayInputsController,
-    RunCheckController, RunPaymentsController, TrialController, AdvancesController, DuesController, PayReportsController,
+    RunCheckController, RunPaymentsController, TrialController, AdvancesController, DuesController, PayReportsController, PayrollBooksController,
   ],
   providers: [
     PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes, OpeningTotalsService, PayChangesService, PayInputsService,
-    RunPaymentsService, TrialService, AdvancesService, DuesService, DueFilesService, DueListsService, PayReportsService,
+    RunPaymentsService, TrialService, AdvancesService, DuesService, DueFilesService, DueListsService, PayReportsService, PayrollBooks, BookAccountsService,
   ],
   exports: [PayrollService],
 })

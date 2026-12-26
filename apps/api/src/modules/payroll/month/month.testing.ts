@@ -40,7 +40,7 @@ export const shopIn = (place: TaxPlace | null, more: Partial<TaxShop> = {}): Tax
 export const shopsIn = (...shops: TaxShop[]): ReadonlyMap<string, TaxShop> => new Map(shops.map((shop) => [shop.id, shop]));
 
 /** Not registered for PF or ESI. Its one shop is in a town. */
-export const COMPANY: MonthCompany = { parts: PARTS, law: PAY_LAW, pfSince: null, esiSince: null, firstMonth: monthStart('2026-10'), defaultShopId: 'Madurai', shops: shopsIn(shopIn(MADURAI)), mostPeople: 0 };
+export const COMPANY: MonthCompany = { parts: PARTS, law: PAY_LAW, pfSince: null, esiSince: null, firstMonth: monthStart('2026-10'), defaultShopId: 'Madurai', shops: shopsIn(shopIn(MADURAI)), mostPeople: 0, attendance: null, daysBefore: null };
 export const REGISTERED: MonthCompany = { ...COMPANY, pfSince: parseDay('2020-04-01'), esiSince: parseDay('2020-04-01') };
 /** Decisions from a month such as '2026-11' on. */
 export const pfFrom = (month: string, cover: PfLine['cover']): PfLine => ({ month: monthStart(month), cover, employeeOn: 'CEILING', employerOn: 'CEILING', proposed: null });

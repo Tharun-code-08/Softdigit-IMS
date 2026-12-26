@@ -25,6 +25,8 @@ export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE' | 'PAYR
   PAY_DAY: { group: 'PAYROLL', title: 'Pay day', about: 'The day of the month after on which salaries are due. A Sunday or a holiday of the default shop: the working day before.', button: 'Change the day' },
   CLOSE_FROM: { group: 'COMPANY', title: 'First month that is closed', about: 'From this month on HR closes each month before pay. The days before it stay as they are.', button: 'Choose the month' },
   DAYS_FROM: { group: 'PAYROLL', title: 'Days of the month', about: 'Where the new payroll gets the unpaid days and hours of each person from.', button: 'Choose where they come from' },
+  ONE_DAY_PAY: { group: 'PAYROLL', title: 'Pay of one day', about: 'What an unpaid day costs somebody who is paid per month. Used only when the days come from attendance.', button: 'Change how it is worked out' },
+  CUT_LATE: { group: 'PAYROLL', title: 'Late and early minutes', about: 'Whether somebody is paid for minutes in which they came late or left early. Used only when the days come from attendance.', button: 'Change whether they are paid' },
   PAYROLL_APPROVAL: { group: 'PAYROLL', title: 'Who approves payroll', about: 'Who says yes to a payroll run, and what happens when somebody other than the Owner changes the pay, the bank account or the UPI ID of a person.', button: 'Choose who approves' },
 };
 
@@ -59,6 +61,22 @@ export const UNANSWERED_FIELDS: { key: keyof UnansweredDays; label: string }[] =
 ];
 /** Where the days come from, in the change history. */
 export const DAYS_FROM_TYPED = 'HR types them';
+export type DaysFrom = 'TYPED' | 'ATTENDANCE';
+export const DAYS_CHOICES: Choice<DaysFrom>[] = [
+  { value: 'TYPED', title: DAYS_FROM_TYPED, body: 'What stands in Attendance changes no pay by itself.' },
+  { value: 'ATTENDANCE', title: 'From attendance', body: 'Each month has to be closed under Month close first. Nobody types days or hours any more.' },
+];
+export type OneDayPay = 'MONTH_DAYS' | 'WORKING_DAYS';
+export const ONE_DAY_CHOICES: Choice<OneDayPay>[] = [
+  { value: 'MONTH_DAYS', title: 'Divide by all days of the month', body: '₹18,000 in a month of 30 days: a day is ₹600.' },
+  { value: 'WORKING_DAYS', title: 'Divide by the days without weekly days off', body: '₹18,000 in a month with 25 such days: a day is ₹720.' },
+];
+/** A yes or no, as the choices have it. */
+export type YesNo = 'true' | 'false';
+export const LATE_CHOICES: Choice<YesNo>[] = [
+  { value: 'false', title: 'They are paid', body: 'Late and early minutes are only shown in Attendance.' },
+  { value: 'true', title: 'They are not paid', body: 'The minutes are taken off the pay of the day.' },
+];
 /** What accepting means, before somebody chooses it. */
 export const ACCEPT_WARNING = 'Whoever gets into the login on another phone signs the old phone out, and nobody checks it.';
 

@@ -16,7 +16,7 @@ const FILE = { id: 'f1', no: 1, ownerOnly: false };
 const OWN_FILE = { id: 'o1', no: 1, ownerOnly: true };
 const person = (more: Partial<NamedLine['employee']> = {}): NamedLine['employee'] => ({ id: 'asha', name: 'Asha Rao', employeeCode: 'E-1', userId: null, payHiddenAt: null, staffLogin: null, ...more });
 const line = (more: Partial<NamedLine> = {}): NamedLine => ({
-  id: 'p1', companyId: 'c1', runId: 'r1', employeeId: 'asha', amount: D('9000'), state: 'OPEN', how: null, paidOn: null, reference: null, bankAccountId: null, fileId: null, undoneOn: null, reason: null,
+  id: 'p1', companyId: 'c1', runId: 'r1', employeeId: 'asha', amount: D('9000'), state: 'OPEN', how: null, paidOn: null, reference: null, bankAccountId: null, booksAccountId: null, fileId: null, undoneOn: null, reason: null,
   changedById: 'x', changedAt: today, createdAt: today, employee: person(), file: null, ...more,
 });
 const inFile = (file: NamedLine['file'], more: Partial<NamedLine> = {}) => line({ fileId: file!.id, file, bankAccountId: 'a', ...more });

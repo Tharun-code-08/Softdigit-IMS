@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, RoleName } from '@prisma/client';
+import { payrollPortStub } from '../../common/ledger-port/payroll-port.testing';
+import { PayrollBooks } from './books/payroll-books.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { parseDay } from './pay-lines';
@@ -101,7 +103,7 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
     hrCompanyRule: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const audit = { logTenant: jest.fn(), logRequired: jest.fn() };
-  const svc = new PayrollService(prisma as never, audit as never, new HrOffice({ isEnabled: async () => hrIsOn } as never));
+  const svc = new PayrollService(prisma as never, audit as never, new HrOffice({ isEnabled: async () => hrIsOn } as never), new PayrollBooks(payrollPortStub()));
   const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: RoleName.OWNER, permissions } as RequestUser;
   return { svc, prisma, tx, audit, user, run };
 }

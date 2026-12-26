@@ -15,7 +15,7 @@ import { PART_CALCS, PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
 import { capital, ESI_WORDS, PF_BASES, PF_WORDS } from '../salary/salary-text';
 import { HOW as HOW_PAID } from '../payroll/payments/payment-text';
-import { DAYS_FROM_TYPED, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS } from '../settings/settings-text';
+import { DAYS_CHOICES, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, ONE_DAY_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
   EMPLOYEE_ADDED: 'Employee added',
@@ -59,6 +59,7 @@ const ACTIONS: Record<string, string> = {
   COMPONENT_CHANGED: 'Salary component changed',
   PAY_PART_ADDED: 'Pay part added',
   PAY_SETUP_CHANGED: 'Pay setup changed',
+  PAY_ACCOUNT_SET: 'Account in the books chosen',
   PAY_PLACE_ADDED: 'Place for professional tax added',
   PAY_PLACE_REMOVED: 'Place for professional tax removed',
   PAY_PLACE_CONFIRMED: 'Professional tax of a place confirmed',
@@ -195,6 +196,7 @@ const FIELDS: Record<string, string> = {
   newPhone: 'New phone',
   pointsConfirmed: 'Points confirmed',
   paidOn: 'Paid on', undoneOn: 'Came back, or noticed, on', file: 'Bank file', format: 'Format', notPaidBy: 'Not paid by the bank from file', fileOwn: 'Your own bank file', notPaidByOwn: 'Not paid by the bank from your own file', hold: 'Salary held',
+  line: 'Goes for', account: 'Account in the books', bookedOn: 'In the books on',
   setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
   version: 'Version', signedOn: 'Signed on',
   legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends', document: 'Kind',
@@ -210,7 +212,7 @@ const FIELDS: Record<string, string> = {
   firstMonth: 'First month', type: 'Type', wageGroup: 'Counts for PF and ESI', calc: 'Typed as', percent: 'Percentage', percentOf: 'Percentage of',
   report: 'Report', due: 'Due', dueMonth: 'Salary month', dueHalfYear: 'Half-year', dueYear: 'Year', duePaidIn: 'Paid in', dueOn: 'Last day', dueFile: 'File', approvedOn: 'Approved on', interest: 'Interest', fee: 'Fee', challan: 'Challan number',
   payslipMonth: 'Month', month: 'From which month', pfCover: 'PF', esiCover: 'ESI', employeeOn: 'The employee pays on', employerOn: 'The company pays on', until: 'Until',
-  disabilityFrom: 'Disability from', notPaidFrom: 'Not paid through payroll from', notPaidReason: 'Why not paid through payroll', ptFreeReason: 'Why free from professional tax',
+  disabilityFrom: 'Disability from', notPaidFrom: 'Not paid through payroll from', notPaidReason: 'Why not paid through payroll', ptFreeReason: 'Why free from professional tax', maternityPaidBy: 'Who pays maternity leave', cutLate: 'Late and early minutes are not paid',
   confirmedBy: 'The Owner who said yes',
   pay: 'Salary from April to the month before', payWithoutBonus: 'Of it without bonus and gratuity', incomeTax: 'Income tax taken from it', lastYearPay: 'Salary of the tax year before',
   ptFirstHalf: 'Professional tax, April to September', ptSecondHalf: 'Professional tax, October to March',
@@ -259,11 +261,13 @@ const VALUES: Record<string, Record<string, string>> = {
   due: DUE_KINDS,
   dueFile: { MONTH: 'Of the month', ARREARS: 'Of arrears' },
   paidBy: { COMPANY: 'The company', EMPLOYEE: 'The employee' },
+  maternityPaidBy: { COMPANY: 'The company', ESI: 'ESI' },
+  cutLate: YES_OR_NO,
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
   setting: Object.fromEntries(Object.entries(SETTINGS).map(([key, { title }]) => [key, title])),
-  value: { ...titles([...NEW_PHONE_CHOICES, ...FORGOTTEN_CHOICES]), TYPED: DAYS_FROM_TYPED, OWNER: 'The Owner', HR: 'The Owner or HR', OWNER_ALL: 'The Owner, and changes wait for the Owner' },
+  value: { ...titles([...NEW_PHONE_CHOICES, ...FORGOTTEN_CHOICES]), ...titles([...DAYS_CHOICES, ...ONE_DAY_CHOICES]), OWNER: 'The Owner', HR: 'The Owner or HR', OWNER_ALL: 'The Owner, and changes wait for the Owner' },
   way: { PHONE: WAYS.PHONE.title, HR_MARKS: WAYS.HR_MARKS.title, NOT_NEEDED: WAYS.NOT_NEEDED.title },
   // The home shop is always allowed and never named.
   shops: { none: 'No other shop' },
@@ -293,7 +297,7 @@ const VALUES: Record<string, Record<string, string>> = {
   decidesPermission: titles(DECIDES_CHOICES),
   leavePart: words(PARTS),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'halfYear', 'givenOn', 'paidOn', 'undoneOn', 'dueOn', 'paymentDate', 'approvedOn']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'halfYear', 'givenOn', 'paidOn', 'undoneOn', 'dueOn', 'paymentDate', 'approvedOn', 'bookedOn']);
 /** As in 2027-01. */
 const MONTHS = new Set(['dueMonth', 'duePaidIn', 'payslipMonth', 'firstMonth', 'month', 'missedMonth', 'notPaidFrom', 'notBefore', 'firstCut']);
 const LENGTHS = new Set(['found', 'minutes', 'unpaidMinutes']);

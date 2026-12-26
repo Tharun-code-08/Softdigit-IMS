@@ -65,7 +65,7 @@ describe('a month in words', () => {
   it('says who closed it, and what stands in it', () => {
     expect(closedText(month({ ...CLOSED, closedAlone: 1 }))).toBe('Closed by Meena, 2 Jan 2027, 10:26. 14 people. 1 person closed alone.');
     expect(daysOfText(closed())).toBe('20 present, 4.5 on leave, 1.5 on unpaid leave, 4 off, 1 on holidays');
-    expect(paidChangeText({ before: pay(0), after: pay(1) })).toBe('Until now fully paid, then 0.5 days unpaid. The difference is not paid by itself: type it on the next payslip.');
+    expect(paidChangeText({ before: pay(0), after: pay(1) })).toBe('Until now fully paid, then 0.5 days unpaid. A later payroll run pays or takes the difference where the days for the pay come from attendance. Where they are typed, put it right in the payroll.');
     expect(paidChangeText({ before: { ...pay(2), absentHalves: 2 }, after: pay(2) })).toMatch(/^Until now 1 day unpaid, all of it absent, then 1 day unpaid\./);
   });
 

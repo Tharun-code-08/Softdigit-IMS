@@ -11,7 +11,7 @@ import { PayrollService } from '../payroll.service';
 import { PayrollSwitchGuard } from '../setup/payroll-switch.guard';
 import { CoversService } from './covers.service';
 import {
-  AcceptCoversDto, CoversAcceptedAnswerDto, CoversAnswerDto, CoversQuery, EmployeePayAnswerDto, EmployeePayQuery, EndPayLineDto, SetEsiDto, SetFactsDto, SetPfDto, SetTaxDto,
+  AcceptCoversDto, CoversAcceptedAnswerDto, CoversAnswerDto, CoversQuery, EmployeePayAnswerDto, EmployeePayQuery, EndPayLineDto, SetEsiDto, SetFactsDto, SetMaternityDto, SetPfDto, SetTaxDto,
   type CoversAcceptedDto, type CoversDto, type EmployeePayDto,
 } from './employee-pay.dto';
 import { EmployeePayService } from './employee-pay.service';
@@ -95,6 +95,19 @@ export class EmployeePayController {
   @ApiResponse({ status: 409, description: MEANWHILE })
   setFacts(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body(new NamedFields(SetFactsDto)) dto: Checked<SetFactsDto>): Promise<EmployeePayDto> {
     return this.pay.setFacts(user, id, dto);
+  }
+
+  @RequirePermission('payroll:manage')
+  @Post('employees/:id/maternity')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Say who pays during maternity leave. It counts for 12 months. Only the Owner and HR see it' })
+  @ApiBody({ type: SetMaternityDto })
+  @ApiResponse({ status: 200, type: EmployeePayAnswerDto })
+  @ApiResponse({ status: 400, description: FIELD })
+  @ApiResponse({ status: 404, description: NO_PERSON })
+  @ApiResponse({ status: 409, description: MEANWHILE })
+  setMaternity(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body(new NamedFields(SetMaternityDto)) dto: Checked<SetMaternityDto>): Promise<EmployeePayDto> {
+    return this.pay.setMaternity(user, id, dto);
   }
 
   @RequirePermission('payroll:manage')

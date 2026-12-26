@@ -33,6 +33,7 @@ function extraRate({ pay, rate, hours }: Extract<LineDetail, { of: 'EXTRA' }>): 
 
 function hoursOf(detail: LineDetail | null): PaidHours[] {
   if (detail?.of === 'EXTRA') return [{ hours: detail.extraHours, rate: extraRate(detail), double: true }];
+  if (detail?.of === 'DAY_OFF') return [{ hours: detail.hours, rate: detail.rate, double: false }];
   if (detail?.of !== 'HOURS') return [];
   const free = new Prisma.Decimal(detail.freeDays).times(detail.freeDayHours).toString();
   return [detail.hours, free].filter((hours) => Number(hours)).map((hours) => ({ hours, rate: detail.rate, double: false }));
@@ -45,7 +46,7 @@ function printedLine({ name, kind, amount, month: settles, detail: stored }: Lin
   const month = settles ? monthText(settles) : detail?.of === 'PF_MISSED' || detail?.of === 'OWED' || detail?.of === 'OVERPAID' ? detail.month : undefined;
   // Those of pay that was too much add up to all of it, also when this month takes only a part.
   const parts = detail?.of === 'ARREARS' || detail?.of === 'OVERPAID' ? detail.parts.map((part) => ({ name: part.name, amount: part.amount })) : undefined;
-  return { name: (kind && NAMES[kind]) ?? name, amount: money(amount), ...(month && { month }), ...(parts && { parts }), ...(hours.length && { hours }), ...(days && { days }) };
+  return { name: (kind && NAMES[kind]) ?? name, amount: money(amount), ...(month && { month }), ...(parts && { parts }), ...(hours.length && { hours }), ...(days && { days }), ...(detail?.of === 'DAY_OFF' && { dayOff: detail.date }) };
 }
 
 /** What the company pays on top. The part for another month names it. */

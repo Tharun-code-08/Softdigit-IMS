@@ -79,7 +79,7 @@ export class LockedDaysService {
     return { ok: true };
   }
 
-  /** Other halves for a day of a month that is paid. Nothing is paid by it: until payroll reads it, HR types the difference on the next payslip. */
+  /** Other halves for a day of a month that is paid. Where the days for the pay come from attendance a later run pays or takes the difference; where they are typed HR puts them right there. */
   async changePaid(user: RequestUser, { employeeId, date, reason = '', preview = false, ...asked }: ChangePaidDayDto): Promise<{ before: PayDay; after: PayDay }> {
     let answer: { before: PayDay; after: PayDay } | null = null;
     const work = async (tx: Tx, companyId: string, copy: Copy): Promise<HrChange[]> => {

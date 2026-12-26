@@ -16,6 +16,8 @@ import { formatDay, NOT_CORRECTED, parseDay } from '../src/modules/payroll/pay-l
 import type { CreateSalaryComponentDto } from '../src/modules/payroll/dto/create-salary-component.dto';
 import type { UpdateSalaryComponentDto } from '../src/modules/payroll/dto/update-salary-component.dto';
 import { FIRST_PAY_MONTH, monthStart } from '../src/modules/payroll/pay-months';
+import { payrollPortStub } from '../src/common/ledger-port/payroll-port.testing';
+import { PayrollBooks } from '../src/modules/payroll/books/payroll-books.service';
 import { PayrollService } from '../src/modules/payroll/payroll.service';
 import { LocalBodiesService } from '../src/modules/payroll/setup/local-bodies.service';
 import { PART_KINDS } from '../src/modules/payroll/setup/pay-parts';
@@ -149,8 +151,8 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
     // The switches are those of the database.
     flags = new FeatureFlagsService({ get: () => undefined } as never, prisma, { get: async () => null, set: async () => 'OK', del: async () => 1 } as never);
     const office = new HrOffice(flags);
-    payroll = new PayrollService(prisma, audit, office);
-    setup = new PaySetupService(prisma, audit, payroll);
+    payroll = new PayrollService(prisma, audit, office, new PayrollBooks(payrollPortStub()));
+    setup = new PaySetupService(prisma, audit, payroll, new PayrollBooks(payrollPortStub()));
     places = new LocalBodiesService(prisma, audit);
     settings = new HrSettingsService(prisma, audit, office);
     history = new HrHistoryService(prisma, office);
@@ -359,9 +361,15 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       // Its payslips are not what building them the old way would give.
       expect(full).toMatchObject({ method: 'FULL', status: 'DRAFT', actions: ['generate'], notCalculated: [], payGaps: [], outOfDate: true, payslips: [{ lines: [{ name: 'Bonus' }] }] });
       for (const run of [simple, full]) {
-        for (const column of ['type', 'rules', 'wageMethod', 'pfAdmin', 'entryNo']) expect(run).not.toHaveProperty(column);
-        for (const column of ['forYear', 'forMonth', 'calcHash', 'printed']) expect(run.payslips[0]).not.toHaveProperty(column);
+        for (const column of ['type', 'rules', 'wageMethod', 'pfAdmin', 'entryNo', 'bookedOn', 'bookedPfAdmin', 'adminShopId']) expect(run).not.toHaveProperty(column);
+        for (const column of ['forYear', 'forMonth', 'calcHash', 'printed', 'shopDays']) expect(run.payslips[0]).not.toHaveProperty(column);
       }
+      // Every key, so that a column that is added to the tables cannot come along unseen.
+      expect(Object.keys(simple).sort()).toEqual([
+        'actions', 'approvedAt', 'approvedById', 'companyId', 'createdAt', 'createdById', 'deductionsTotal', 'employeeCount', 'grossTotal', 'id', 'netTotal', 'notCalculated', 'notes', 'outOfDate', 'ownerOnlyCount',
+        'paidAt', 'paidById', 'payGaps', 'paymentDate', 'paymentReference', 'payslips', 'periodMonth', 'periodYear', 'returnReason', 'returnedAt', 'returnedById', 'reviewedAt', 'reviewedById', 'status', 'updatedAt',
+      ]);
+      expect(Object.keys(simple.payslips[0]).sort()).toEqual(['companyId', 'deductions', 'employee', 'employeeId', 'gross', 'id', 'lines', 'net', 'runId']);
       for (const column of ['method', 'calcHash', 'ownerOnly']) expect(simple).not.toHaveProperty(column);
       expect(full).toHaveProperty('ownerOnly', false);
       for (const column of ['kind', 'source', 'inputId', 'detail']) expect(simple.payslips[0].lines[0]).not.toHaveProperty(column);
@@ -773,6 +781,25 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       await start(own, '2027-01', { deleteDrafts: true });
       expect((await story(own, 'run')).sort()).toEqual(['RUN_DELETED: period - > 2027-01', 'RUN_RETURNED: netTotal - > 99000.00']);
       expect((await story(own, 'run', own.hr)).sort()).toEqual(['RUN_DELETED: period - > 2027-01', 'RUN_RETURNED: ']);
+    });
+
+    it('needs an account for every row while the books are in use, and makes those of payroll', async () => {
+      const own = await company();
+      await ready(own);
+      await decideCovers(prisma, { companyId: own.companyId, userId: own.owner.id }, '2027-01');
+      const port = payrollPortStub();
+      port.books.mockResolvedValue({ startsOn: parseDay('2026-10-01') });
+      const rowsWith = (canPost: boolean) => ({ rows: [{ row: 'NET_SALARY', name: 'Net salary', group: 'OWED' as const, account: null, isStart: true, canPost }], choices: { COST: [], OWED: [], DEDUCTION: [], ADVANCE: [] } });
+      port.accountRows.mockResolvedValue(rowsWith(false));
+      const withBooks = new PaySetupService(prisma, new AuditService(prisma), payroll, new PayrollBooks(port));
+      const { version, missing } = await as(own, (owner) => withBooks.get(owner, '2027-01'));
+      expect(missing).toEqual([{ code: 'BOOK_ACCOUNTS', text: 'Net salary has no account in the books yet.', link: null }]);
+      const begin = () => as(own, (owner) => withBooks.start(owner, { firstMonth: '2027-01', endOldDeductions: false, deleteDrafts: false, version }));
+      expect(await openPoints(begin())).toEqual(['SETUP_OPEN']);
+      expect(port.makeAccounts).not.toHaveBeenCalled();
+      port.accountRows.mockResolvedValue(rowsWith(true));
+      await begin();
+      expect(port.makeAccounts).toHaveBeenCalledWith(expect.anything(), own.companyId, own.owner.id);
     });
 
     it('is done once when it is asked for twice in the same moment', async () => {

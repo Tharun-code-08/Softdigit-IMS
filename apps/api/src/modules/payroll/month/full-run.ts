@@ -22,6 +22,7 @@ import type { Printed } from '../run/printed';
 import { seesOwnersRuns } from '../run/whose-month';
 import { adminChargeOf } from '../statutory/contributions';
 import { money } from '../statutory/pay-view';
+import type { PayrollBooks } from '../books/payroll-books.service';
 import { companyPart, countedWages, statutoryRow } from './company-part';
 import { addUp } from './finished';
 import { inOrder } from './line-order';
@@ -172,10 +173,10 @@ const pointsOf = (now: MonthNow | null, status: PayrollRunStatus) => ({
 });
 
 /** A run of the new payroll with its payslips, as this person may see it. `isOn`: the new payroll is switched on. */
-export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, rules }: { isOn: boolean; rules: HrRules }) {
-  const { payslips, pfAdmin, ...run } = await db.payrollRun.findUniqueOrThrow({
+export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, rules, books }: { isOn: boolean; rules: HrRules; books: PayrollBooks }) {
+  const { payslips, pfAdmin, entryNo, bookedOn, bookedPfAdmin, adminShopId, ...run } = await db.payrollRun.findUniqueOrThrow({
     where: { id: runId },
-    omit: { rules: true, wageMethod: true, entryNo: true, key: true },
+    omit: { rules: true, wageMethod: true, key: true },
     include: {
       payslips: {
         orderBy: { id: 'asc' },
@@ -216,12 +217,15 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
   const isApproved = status === 'APPROVED' || status === 'PAID';
   const releases = releasesOf(isApproved ? await db.payslipVersion.findMany({ where: { companyId, runId }, include: { file: { select: { id: true } } } }) : []);
   const releaseOf = ({ employeeId, forYear, forMonth }: Pick<Payslip, 'employeeId' | 'forYear' | 'forMonth'>) => releases({ employeeId, month: payMonth(forYear, forMonth).start });
+  // Without a choice of where the days come from a calculation is always refused.
+  const actions = isOn ? stepsOf(user, rules, { status, isWhole, hasRules: !!now?.rules, isUpToDate, cannotApprove, hasMoved, isReleased: shown.every((payslip) => !!releaseOf(payslip).released) }) : [];
   return {
     ...run,
     method: 'FULL' as const,
+    /** Whom the entry would show is said only to whoever can approve now, and they see everybody in the run. */
+    books: await books.ofRun(db, { ...run, pfAdmin, entryNo, bookedOn, bookedPfAdmin, adminShopId }, actions.includes('approve')),
     grossTotal: total(run.grossTotal), deductionsTotal: total(run.deductionsTotal), netTotal: total(run.netTotal), employeeCount: countPeople(shown),
-    // Without a choice of where the days come from a calculation is always refused.
-    actions: isOn ? stepsOf(user, rules, { status, isWhole, hasRules: !!now?.rules, isUpToDate, cannotApprove, hasMoved, isReleased: shown.every((payslip) => !!releaseOf(payslip).released) }) : [],
+    actions,
     cannotApprove,
     /** Of the people that this person sees. */
     paid: paidOf(run.id),

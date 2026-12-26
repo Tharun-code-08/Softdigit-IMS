@@ -13,7 +13,7 @@ import { Checkbox } from '../../ui/fields';
 import { Loaded } from '../../ui/page';
 import { isUnanswered } from '../month/unanswered';
 import { isOtherRun, monthOf, noTotalText, people as peopleText, rupees } from '../payroll-format';
-import { inGroups, NOT_TOLD, whyNotSend } from './check-text';
+import { inGroups, longDay, NOT_BOOKED, NOT_TOLD, NOTHING_IN_BOOKS, whyNotSend } from './check-text';
 import { NO_TICKS, type Ticks } from './use-ticks';
 
 type CheckProps = {
@@ -21,8 +21,8 @@ type CheckProps = {
   /** Kept by the page, so that they are still there after a look at another part of the run or another page. */
   ticks: Ticks;
   onTicks: Dispatch<SetStateAction<Ticks>>;
-  /** With the review that the points on the page belong to. */
-  onApprove: (reviewedAt: string) => void;
+  /** With the review that the points on the page belong to. `knowsBooks`: somebody has said that they know whose pay the books show. */
+  onApprove: (reviewedAt: string, knowsBooks: boolean) => void;
   onReturn: () => void;
 };
 
@@ -152,13 +152,38 @@ function ReviewCheck({ run, check }: { run: FullRun; check: RunCheck }) {
 /** `reviewedAt`: the review that the points on the page belong to. Null: there are none for this run yet, so nobody can say yes. */
 function ApprovalSteps({ run, reviewedAt, onApprove, onReturn }: CheckProps & { reviewedAt: string | null }) {
   const hasTotal = run.netTotal !== null && run.netTotal !== undefined;
+  const mustKnow = run.books?.mustKnow ?? null;
+  /** The sentence that was ticked. Another one has to be read first. */
+  const [known, setKnown] = useState<string | null>(null);
+  const knows = mustKnow !== null && known === mustKnow;
   return (
+    <>
+      <BooksBefore run={run} />
+      {mustKnow && (
+        <>
+          <Banner tone="warning" title={mustKnow} />
+          <Checkbox showLabel label="I know that" checked={knows} onChange={(on) => setKnown(on ? mustKnow : null)} />
+    
+    </>
+    )}
     <div className="flex flex-wrap items-center gap-3">
-      <Button disabled={!hasTotal || !reviewedAt} onClick={() => reviewedAt && onApprove(reviewedAt)}>Approve</Button>
+      <Button disabled={!hasTotal || !reviewedAt || (mustKnow !== null && !knows)} onClick={() => reviewedAt && onApprove(reviewedAt, knows)}>Approve</Button>
       {run.actions?.includes('return') && <Button look="secondary" onClick={onReturn}>Send back to draft</Button>}
       {!hasTotal && <p className="hr-sub text-hr-muted">{noTotalText(run.hiddenSinceCount)}</p>}
     </div>
+    </>
   );
+}
+
+/** What the yes does in the books. */
+function BooksBefore({ run: { books } }: { run: FullRun }) {
+  const text = books && {
+    NOT_IN_USE: '', NOT_BOOKED, BOOKED: '', NO_ENTRY: '',
+    BEFORE_START: 'Your books start later, so this run makes no entry.',
+    NOTHING: NOTHING_IN_BOOKS,
+    WILL_BOOK: `With your yes the run goes into the books on ${longDay(books.day)}. Later each payment is an entry of its own: whoever can open the books sees its amount, but no name.`,
+  }[books.state];
+  return text ? <p className="hr-sub text-hr-muted">{text}</p> : null;
 }
 
 /** What nobody could compare. */
@@ -193,7 +218,7 @@ function MustFix({ points }: { points: Finding[] }) {
         <ul>
           {points.map((point) => {
             // A part without a kind or a shop without a place can be put right by HR, whoever has the point.
-            const isMine = isOwn({ id: point.employeeId ?? undefined }) && ['/hr/employees/', '/hr/payroll/opening', 'part=Inputs'].some((page) => point.link.includes(page));
+            const isMine = isOwn({ id: point.employeeId ?? undefined }) && ['/hr/employees/', '/hr/payroll/opening', 'part=Inputs'].some((page) => point.link?.includes(page));
             return <Point key={point.hash} point={point} isLinked={!isMine}>{isMine && <p className="hr-foot mt-1 text-hr-muted">Only the Owner can put this right.</p>}</Point>;
           })}
         </ul>
@@ -222,14 +247,16 @@ function LookAt({ check: { lookAt, comparedWith }, known, tickOf }: { check: Run
 
 type PointProps = { point: Finding; isLinked: boolean; isNew?: boolean; action?: ReactNode; children?: ReactNode };
 
-function Point({ point: { name, text, link }, isLinked, isNew, action, children }: PointProps) {
+function Point({ point: { name: person, text, link }, isLinked, isNew, action, children }: PointProps) {
+  // Without a person it is about the books.
+  const name = person ?? 'Books';
   return (
     <li className="border-t border-hr-pressed px-4 py-3 first:border-t-0">
       {/* Names the check box, which says the same for every point. */}
       <div role="group" aria-label={`${name}: ${text}`} className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1 basis-[280px]">
           <p className="break-words">
-            {isLinked ? <TextLink to={link}>{name}</TextLink> : <span className="hr-sub-strong">{name}</span>}
+            {isLinked && link ? <TextLink to={link}>{name}</TextLink> : <span className="hr-sub-strong">{name}</span>}
             {isNew && <span className="hr-caption ml-2 rounded-full bg-hr-subtle px-2 py-0.5 text-hr-muted">New</span>}
           </p>
           <p className="hr-sub mt-1 break-words">{text}</p>

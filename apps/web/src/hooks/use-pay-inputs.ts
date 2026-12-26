@@ -58,7 +58,13 @@ export type InputPerson = {
   inMonthlyRun?: boolean;
   /** Too much was paid, and no run takes it back. Only the Owner is told, and only for a month of their own run. */
   collectOutside?: string | null;
+  /** The days as they were closed, in place of the numbers above. Null, or left out by an older server: HR types them. */
+  closed?: ClosedDays | null;
+  /** Only with maternity leave in a month whose days come from attendance, and for whoever decides. `paidBy` null: nobody has said it. */
+  maternity?: { paidBy: 'COMPANY' | 'ESI' | null; version: number } | null;
 };
+/** `untimedDays`: working days before attendance began, of which HR types the hours and the unpaid days. */
+export type ClosedDays = { openDays: number; untimedDays: number; unpaidDays: number; missedMinutes: number; normalMinutes: number; permissionMinutes: number; extraMinutes: number; holidaysWorked: number; isAbsent: boolean };
 export type MissedPf = { month: string; employee: string; company: string };
 /** What is typed for one person of a leaver or an extra run, and counts in this run alone. */
 export type RunTyped = {
@@ -72,7 +78,7 @@ export type RunTyped = {
   leave: { /** False: an earlier leaver run has asked, and more can still be typed. */ isAsked?: boolean; left: string | null; months: { from: string; to: string }; before: { from: string; to: string } | null } | null;
 };
 /** `run`: only when a leaver or an extra run was asked for. `months`: those that it can pay. */
-export type PayInputs = { month: string; people: InputPerson[]; run?: { months: string[]; people: RunTyped[] } };
+export type PayInputs = { month: string; daysFrom?: 'TYPED' | 'ATTENDANCE' | null; people: InputPerson[]; run?: { months: string[]; people: RunTyped[] } };
 
 type NewInput = { employeeId: string; month: string; reason: string; /** Made once, so that sending it twice adds it once. */ key: string };
 export type NewNumber = NewInput & { kind: NumberKind; number: string; /** The id of the number that the window showed; null: it showed none. */ replaces: string | null };
@@ -154,3 +160,7 @@ export const useSaveRunNumbers = () =>
     }
     return { saved, refused: null };
   });
+
+/** Who pays while somebody is on maternity leave. */
+export const useSetMaternity = (employeeId: string) =>
+  usePayInputMutation((answer: { version: number; paidBy: 'COMPANY' | 'ESI' }) => api.post(`/payroll/employees/${employeeId}/maternity`, answer));

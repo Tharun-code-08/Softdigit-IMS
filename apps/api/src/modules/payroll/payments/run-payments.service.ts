@@ -18,6 +18,7 @@ import { type PaymentAction, recordHrChange } from '../../employees/hr-history';
 import { assertSignedIn } from '../../hr-setup/hr-attendance.guard';
 import { inWords, refused } from '../../hr-setup/refusals';
 import { byName, type Named } from '../../hr-setup-list/setup-facts';
+import { PayrollBooks } from '../books/payroll-books.service';
 import { formatDay, parseDay } from '../pay-lines';
 import { PayrollService, runChanges } from '../payroll.service';
 import { PayslipFilesQueue } from '../payslips/payslip-files.jobs';
@@ -63,6 +64,7 @@ export class RunPaymentsService {
     private readonly audit: AuditService,
     private readonly payroll: PayrollService,
     private readonly payslipFiles: PayslipFilesQueue,
+    private readonly books: PayrollBooks,
   ) {}
 
   /** Everything in the answer is of one moment, or a payment could seem to stand in no file. */
@@ -118,7 +120,7 @@ export class RunPaymentsService {
   }
 
   /** Says how these people were paid, and gives out their payslips that are not given out yet: `released` says how many. The run is paid once nobody is left. */
-  async record(user: RequestUser, runId: string, { ids, how, date, reference: typed, fileId: sentFile, notPaidBy, expectedTotal }: RecordPaymentsDto): Promise<Done & { released: number }> {
+  async record(user: RequestUser, runId: string, { ids, how, date, reference: typed, fileId: sentFile, notPaidBy, expectedTotal, booksAccountId, unpaidInBooks = false }: RecordPaymentsDto): Promise<Done & { released: number }> {
     assertSignedIn(user);
     const companyId = requireCompanyId(user);
     const [reference, fileId, paidOn] = [typed || null, sentFile?.toLowerCase() ?? null, parseDay(date)];
@@ -150,10 +152,11 @@ export class RunPaymentsService {
       // Whatever else follows from the payment of these people belongs here: in the same transaction, before the run is closed.
       // A payslip is due with the payment at the latest. One that cannot be given out does not keep anybody from being paid.
       const released = await releasePayslips(tx, user, run, await withPrinted(tx, run, lines.map(({ employeeId }) => employeeId)));
+      const account = await this.books.paid(tx, user, run, lines, { how, paidOn, reference, booksAccountId: booksAccountId ?? null, unpaidInBooks });
       await tellOfPayments(tx, user, run, 'PAYMENT_PAID', lines.map((line) => ({
         employeeId: line.employeeId, isHidden: isHidden(line),
         changes: [
-          { field: 'amount', to: money(line.amount) }, { field: 'how', to: how }, { field: 'paidOn', to: date }, ...(reference ? [{ field: 'reference', to: reference }] : []),
+          { field: 'amount', to: money(line.amount) }, { field: 'how', to: how }, { field: 'paidOn', to: date }, ...(reference ? [{ field: 'reference', to: reference }] : []), ...(account ? [{ field: 'account', to: account }] : []),
           ...fileChanges(fileId ? 'file' : 'notPaidBy', line.file ? [line.file] : []),
         ],
       })));
@@ -207,7 +210,7 @@ export class RunPaymentsService {
   }
 
   /** The bank gave the money back, or it was never sent. The person is then to be paid again, by a new payment with a reference of its own. */
-  undo(user: RequestUser, id: string, { as, date, reason }: UndoPaymentDto): Promise<Done> {
+  undo(user: RequestUser, id: string, { as, date, reason, booksAccountId }: UndoPaymentDto): Promise<Done> {
     return this.change(user, id, {
       event: as === 'CAME_BACK' ? 'PAYMENT_CAME_BACK' : 'PAYMENT_MISTAKE', from: 'PAID', in: ['APPROVED', 'PAID'],
       work: async (tx, line, run) => {
@@ -220,6 +223,7 @@ export class RunPaymentsService {
         // The bank has finished with a payment that came back. After a mistake the file can still be uploaded, so the person still stands in it.
         const stays = as === 'MISTAKE' && fileId ? { fileId, bankAccountId } : {};
         await tx.hrPayment.create({ data: { companyId, runId: run.id, employeeId, amount, ...stays, ...by, createdAt: now } });
+        await this.books.paymentUndone(tx, user, run, line, { as, undoneOn, booksAccountId: booksAccountId ?? null });
         if (run.status === 'PAID') {
           await this.payroll.moveRun(tx, companyId, run.id, 'PAID', { status: 'APPROVED', paidById: null, paidAt: null, paymentReference: null, paymentDate: null });
         }

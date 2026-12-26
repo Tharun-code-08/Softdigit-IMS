@@ -74,6 +74,8 @@ export type PrintedLine = {
   hours?: PaidHours[];
   /** For work on a holiday: how many, and what one is paid. */
   days?: { count: string; rate: Money };
+  /** The weekly day off that it pays, when that lies in the month before. */
+  dayOff?: string;
 };
 
 /**

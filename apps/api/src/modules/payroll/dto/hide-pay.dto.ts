@@ -37,3 +37,8 @@ export class HidePayResult {
   @ApiProperty({ description: 'An open invitation to the HR app was cancelled. The Owner can invite the person again' })
   invitationCancelled!: boolean;
 }
+
+export class PayInBooksDto {
+  @ApiProperty({ description: 'An entry in the books holds the pay of this person, or can hold it' })
+  inBooks!: boolean;
+}

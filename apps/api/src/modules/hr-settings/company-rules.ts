@@ -35,8 +35,12 @@ export type RuleValues = {
   UNANSWERED: UnansweredDays;
   /** The first month that is closed here, by its first day such as 2027-01-01; null: none yet. Days before it are in no copy. */
   CLOSE_FROM: string | null;
-  /** Where the days of a month come from for the pay. TYPED: HR types them. Null: nobody has chosen yet. */
-  DAYS_FROM: 'TYPED' | null;
+  /** Where the days of a month come from for the pay. TYPED: HR types them. ATTENDANCE: from the month as it was closed. Null: nobody has chosen yet. */
+  DAYS_FROM: 'TYPED' | 'ATTENDANCE' | null;
+  /** What one day of a month is worth, for days from attendance. MONTH_DAYS: the pay divided by all days of the month. WORKING_DAYS: by those that are no weekly day off. */
+  ONE_DAY_PAY: 'MONTH_DAYS' | 'WORKING_DAYS';
+  /** Whether late and early minutes are not paid, for days from attendance. */
+  CUT_LATE: boolean;
   /** The day of the next month on which the pay of a month is due, before Sundays and holidays move it. Asked for the first day of the month that is paid. */
   PAY_DAY: number;
   /**
@@ -84,6 +88,8 @@ export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
   UNANSWERED: { start: { remind: 1, toHr: 2, tellOwner: 4 }, part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-leave' },
   CLOSE_FROM: { start: null, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW', feature: 'hr-month-close' },
   DAYS_FROM: { start: null, part: 'PAYROLL', whoMayChange: 'HR', starts: 'MONTH', feature: 'hr-payroll' },
+  ONE_DAY_PAY: { start: 'MONTH_DAYS', part: 'PAYROLL', whoMayChange: 'HR', starts: 'MONTH', feature: 'hr-payroll' },
+  CUT_LATE: { start: false, part: 'PAYROLL', whoMayChange: 'HR', starts: 'MONTH', feature: 'hr-payroll' },
   PAY_DAY: { start: 5, part: 'PAYROLL', whoMayChange: 'HR', starts: 'MONTH', feature: 'hr-payroll' },
   PAYROLL_APPROVAL: { start: 'OWNER', part: 'PAYROLL', whoMayChange: 'OWNER', starts: 'NOW', feature: 'hr-payroll', needsCode: true },
 };

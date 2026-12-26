@@ -84,7 +84,8 @@ folder. There is no allowed list any more: it was emptied when the counter sale 
 billing port (below). `data-import` and `integrations/razorpay` also import accounting code today; the rule does not
 look at them.
 
-Inventory reaches the books through two ports in `common/ledger-port`, never through an import.
+Inventory reaches the books through two ports in `common/ledger-port`, never through an import. Payroll has a third one
+(below).
 
 **Stock documents** use `LEDGER_PORT`. `common/ledger-port` holds the token and the `LedgerPort` interface: one method per thing that happened to stock (`onStockReceived`,
 `onStockIssued`, `onStockTransferred`, `onStockCounted`, `onStockWrittenOff`, `onStockAdjusted`, `onCostOfSale`,
@@ -123,6 +124,11 @@ the port in `modules/accounting/posting/billing.adapter.ts`, and `billing.adapte
 identities and the order of the writes against what the till and the returns used to do inline. The same three
 properties hold: in the caller's transaction, thrown and never caught, a global provider that fails start-up when
 missing.
+
+**The new payroll** uses `PAYROLL_PORT`. Payroll says what an amount is (the pay of a part, PF that is owed, a payment) and at which shop,
+and never which account is debited; Accounting maps it in `payroll-voucher-lines.ts` and implements the port in
+`payroll-ledger.adapter.ts`. The accounts that payroll needs are in no chart template: they are made when a company starts the new
+payroll, when it sets up its books after that, and before a first entry. No text of an entry holds a name or says whose run it is.
 
 ## The exceptions that exist today
 

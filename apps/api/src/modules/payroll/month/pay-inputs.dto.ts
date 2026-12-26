@@ -201,6 +201,43 @@ export class MissedPfDto {
   company!: string;
 }
 
+export class ClosedDaysDto {
+  @ApiProperty({ description: 'Days on which the person works here and that are not closed yet' })
+  openDays!: number;
+
+  @ApiProperty({ description: 'Working days before attendance began in the shop. HR types the hours and the unpaid days of them' })
+  untimedDays!: number;
+
+  @ApiProperty({ description: 'Absent, or on unpaid leave. Half days count 0.5' })
+  unpaidDays!: number;
+
+  @ApiProperty({ description: 'All time that is not paid, with permission above the limits, and late and early minutes where the company cuts them' })
+  missedMinutes!: number;
+
+  @ApiProperty({ description: 'Worked, without confirmed extra time' })
+  normalMinutes!: number;
+
+  @ApiProperty()
+  permissionMinutes!: number;
+
+  @ApiProperty()
+  extraMinutes!: number;
+
+  @ApiProperty({ description: 'Paid holidays worked for double pay' })
+  holidaysWorked!: number;
+
+  @ApiProperty({ description: 'Absent on every working day, so nothing is paid' })
+  isAbsent!: boolean;
+}
+
+export class MaternityDto {
+  @ApiProperty({ enum: ['COMPANY', 'ESI'], nullable: true, description: 'Null: nobody has said it, or more than 12 months ago' })
+  paidBy!: 'COMPANY' | 'ESI' | null;
+
+  @ApiProperty({ description: 'Of the person, for POST /payroll/employees/:id/maternity' })
+  version!: number;
+}
+
 export class InputPersonDto {
   @ApiProperty({ type: InputEmployeeDto })
   employee!: InputEmployeeDto;
@@ -237,6 +274,12 @@ export class InputPersonDto {
 
   @ApiPropertyOptional({ type: String, nullable: true, description: "Only for the Owner, in a month of an own run: pay that was too much and that no run takes back, because the person is not the Owner's any more", example: '600.00' })
   collectOutside?: string | null;
+
+  @ApiProperty({ type: ClosedDaysDto, nullable: true, description: 'The days as they were closed. Null while HR types them' })
+  closed!: ClosedDaysDto | null;
+
+  @ApiProperty({ type: MaternityDto, nullable: true, description: 'Only for the Owner and HR, and only with maternity leave in a month whose days come from attendance' })
+  maternity!: MaternityDto | null;
 }
 
 class MonthSpanDto {
@@ -286,6 +329,9 @@ export class RunInputsDto {
 export class PayInputsDto {
   @ApiProperty({ example: '2027-01' })
   month!: string;
+
+  @ApiProperty({ enum: ['TYPED', 'ATTENDANCE'], nullable: true, description: 'Where the days of the month come from. Null: nobody has chosen yet' })
+  daysFrom!: 'TYPED' | 'ATTENDANCE' | null;
 
   @ApiProperty({ type: [InputPersonDto], description: 'By name: who belongs to the month, and whoever has something typed for it. With runId everybody in that run' })
   people!: InputPersonDto[];

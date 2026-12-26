@@ -51,7 +51,7 @@ function otherText({ file, bankAccountId }: NamedLine, { accounts, today, review
 
 /** `files`: those of which the reader is told. */
 export function shownPayment(line: NamedLine, { user, seesAccounts, mayRecord, mayMakeFile }: Reader, files: readonly Pick<HrPaymentFile, 'id' | 'employeeIds'>[], about: AboutAccounts): Omit<RunPaymentDto, 'givesPayslip'> {
-  const { id, employee, amount, state, how, paidOn, reference, undoneOn, reason, fileId, bankAccountId } = line;
+  const { id, employee, amount, state, how, paidOn, reference, undoneOn, reason, fileId, bankAccountId, booksAccountId } = line;
   const { accounts, today } = about;
   const [isOpen, isOwn, withOwner] = [state === 'OPEN', isTheirs(user, employee), isWithOwner(user, line)];
   const now = isOpen && seesAccounts ? accountOn(accounts, 'BANK', today) : null;
@@ -63,7 +63,7 @@ export function shownPayment(line: NamedLine, { user, seesAccounts, mayRecord, m
     mayPutInFile: mayMakeFile && isOpen && !withOwner && !(isOwn && fileId),
     isOwn, isHidden: employee.payHiddenAt !== null && !isPayHiddenFrom(user, employee),
     how, paidOn: paidOn && formatDay(paidOn), reference, undoneOn: undoneOn && formatDay(undoneOn), reason: isOwnerOrHr(user) ? reason : null,
-    fileId: withOwner ? null : fileId, inFiles: files.filter(({ employeeIds }) => employeeIds.includes(employee.id)).map((file) => file.id),
+    inBooks: booksAccountId !== null, fileId: withOwner ? null : fileId, inFiles: files.filter(({ employeeIds }) => employeeIds.includes(employee.id)).map((file) => file.id),
     account: accountDto(used), accountNow: accountDto(now), upi: (isOpen && seesAccounts ? accountOn(accounts, 'UPI', today) : used)?.upiId ?? null,
     problem: isOpen && seesAccounts ? whyNotInFile(employee.name, now) : null,
     other: withOwner ? WITH_THE_OWNER : isOpen && seesAccounts ? otherText(line, about) : null,

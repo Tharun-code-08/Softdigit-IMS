@@ -14,7 +14,7 @@ import { type HrChange, type PayInputAction, recordHrChange, recordHrChanges } f
 import { changedMeanwhile } from '../../hr-setup/changed-meanwhile';
 import { refused } from '../../hr-setup/refusals';
 import { byName } from '../../hr-setup-list/setup-facts';
-import { monthOf } from '../month-pay';
+import { monthOf, type PayMonth } from '../month-pay';
 import { formatDay } from '../pay-lines';
 import { kindMissing } from '../pay-line-writes';
 import { monthInWords, monthsLater, monthStart, monthText } from '../pay-months';
@@ -30,11 +30,13 @@ import { firstPayMonth } from '../setup/setup.loader';
 import { money } from '../statutory/pay-view';
 import { addUp, MONTHS_BACK } from './finished';
 import { type LoadedMonth, type LoadedPart, type LoadedPerson, loadMonth } from './month.loader';
-import { employedThen, oldMonthOf, settle, type StoredSlip } from './old-month';
+import { type AttendanceRules, closedSums, hasMaternity } from './closed-month';
+import { attendanceThen, employedThen, oldMonthOf, settle, type StoredSlip } from './old-month';
 import { nextRunAfter, openMonth } from './whose-months';
-import type { MissedPfDto, NewPayInputDto, PayInputDto, PayInputsDto, RunInputsDto } from './pay-inputs.dto';
-import { missingPf, periodsWithoutExtras, whyNotIn, worksOf } from './person-month';
+import type { ClosedDaysDto, MaternityDto, MissedPfDto, NewPayInputDto, PayInputDto, PayInputsDto, RunInputsDto } from './pay-inputs.dto';
+import { closedOf, employedIn, maternityPaidBy, missingPf, ofMonth, openDaysIn, periodsWithoutExtras, untimedOf, whyNotIn, worksOf } from './person-month';
 import { monthOfRun } from './month-now';
+import type { Span } from './month-lines';
 import { inputMonth, isNumberKind, NUMBER_KINDS, numbersFor, type NumberKind, wrongNumber } from './typed-inputs';
 
 type Tx = Prisma.TransactionClient;
@@ -97,16 +99,19 @@ export class PayInputsService {
       this.prisma.hrPayInput.findMany({ where: { companyId, month: start, runId: null, takenOutAt: { not: null }, kind: { in: [...NUMBER_KINDS] } }, select: { employeeId: true, kind: true, takenOutAt: true } }),
     ]);
     const [rowsOf, nameOf] = [groupBy(rows, ({ employeeId }) => employeeId), await this.namesOf(rows)];
+    const versions = new Map((loaded.attendance ? await this.prisma.hrPersonStatutory.findMany({ where: { companyId }, select: { employeeId: true, version: true } }) : []).map(({ employeeId, version }) => [employeeId, version]));
     const people = loaded.people.filter((person) => (run ? run.ownerOnly || !isOwners(person.whose) : isOwners(person.whose) === ownerOnly) && !isPayHiddenFrom(user, person)).sort(byName);
     const forRun = run && (await this.forRun(user, run, new Set(people.map(({ id }) => id))));
     if (run && asked !== monthText(monthOfRun(run).start) && !forRun!.months.includes(asked)) throw refused('month', 'This run does not pay this month.');
     const leaverOf = await loadLeavers(this.prisma, companyId, people, await companyToday(this.prisma, companyId));
     return {
-      month: asked, ...(forRun && { run: forRun }),
+      month: asked, daysFrom: loaded.rules?.DAYS_FROM ?? null, ...(forRun && { run: forRun }),
       people: people.flatMap((person) => {
         const { id, name, employeeCode, state } = person;
         const slip = heldSlip(person, start);
-        const works = worksOf(person, loaded.parts, month, slip && employedThen(slip));
+        const employed = slip ? employedThen(slip) : employedIn(person, month);
+        const attendance = attendanceFor(slip, loaded);
+        const works = worksOf(person, loaded.parts, month, employed, attendance ? untimedOf(person, month) : undefined);
         const counts = new Set(person.inputs.map((input) => input.id));
         const counting = (rowsOf.get(id) ?? []).filter((row) => counts.has(row.id));
         const inputs = counting.map((row) => shown(row, nameOf(row.enteredById), user));
@@ -118,6 +123,8 @@ export class PayInputsService {
           withoutExtras: works && !works.noExtras ? periodsWithoutExtras(person, month).map(({ first, last }) => ({ from: formatDay(first), to: formatDay(last) })) : [],
           inputs,
           missedPf: works ? missedPfOf(person, loaded) : [],
+          closed: attendance && employed ? closedDaysOf(person, loaded, month, employed, attendance) : null,
+          maternity: loaded.attendance && !slip && isOwnerOrHr(user) ? maternityOf(person, month, versions.get(id) ?? 0) : null,
           state, changedAfter: !!approvedAt && numbersAt.some((at) => at > approvedAt), ...leaverOf(id),
           ...((run ? run.ownerOnly : ownerOnly) && { collectOutside: slip ? tooMuchFor(person, loaded, slip, start) : null }),
         }];
@@ -285,9 +292,21 @@ const heldSlip = ({ slips }: LoadedPerson, month: Date): StoredSlip | undefined 
 /** What an own run of the Owner's paid too much to somebody who is not the Owner's any more: that run is over, and HR's may not touch the month. */
 function tooMuchFor(person: LoadedPerson, company: LoadedMonth, slip: StoredSlip, month: Date): string | null {
   if (person.whose.isHidden) return null;
-  const settled = settle(person, company, oldMonthOf(month, person.slips, person.booked, person.inputs), person.slips, slip.run.id);
+  const settled = settle(person, company, oldMonthOf(month, person.slips, person.booked, { inputs: person.inputs, typedBefore: person.typedBefore ?? [] }, company), person.slips, slip.run.id);
   return settled && 'overpaid' in settled ? money(settled.overpaid.open) : null;
 }
+
+/** Null: the days of the month are typed for this person. A month that is paid stays as its payslip was made. */
+const attendanceFor = (slip: StoredSlip | undefined, { attendance }: LoadedMonth): AttendanceRules | null => (slip ? attendanceThen(slip, attendance) : attendance);
+
+/** In place of what is typed: the days of somebody as they were closed. */
+function closedDaysOf(person: LoadedPerson, company: LoadedMonth, month: PayMonth, employed: Span, rules: AttendanceRules): ClosedDaysDto {
+  return { ...closedSums(closedOf(person, company, month), employed, rules), openDays: openDaysIn(person, employed), untimedDays: untimedOf(person, month) };
+}
+
+/** Null: there is no maternity leave in the month. */
+const maternityOf = (person: LoadedPerson, month: PayMonth, version: number): MaternityDto | null =>
+  (hasMaternity(ofMonth(person, month)) ? { paidBy: maternityPaidBy(person, month), version } : null);
 
 /**
  * Whether something can be typed for the month of a person or taken out, by how far it is for them. While it is not paid everything can;
@@ -315,7 +334,7 @@ function checked(user: RequestUser, { month: start, kind, componentId, number, m
   const { parts, people: [person] } = loaded;
   const month = monthOf(start);
   const slip = heldSlip(person, start);
-  const works = worksOf(person, parts, month, slip && employedThen(slip));
+  const works = worksOf(person, parts, month, slip ? employedThen(slip) : undefined, attendanceFor(slip, loaded) ? untimedOf(person, month) : undefined);
   if (!works) throw notInRun(`${person.name} ${whyNotIn(person, month, isOwnerOrHr(user))} in ${monthInWords(start)}.`);
   if (isNumberKind(kind)) {
     const wrong = wrongNumber(kind, number!, works);

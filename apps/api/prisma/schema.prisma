@@ -1219,6 +1219,8 @@ model Shop {
   hrPunches  HrPunch[]
   /// Where it is the default shop.
   hrPayrolls HrPayroll[]
+  /// Where the admin charge of a run counts.
+  adminOfRuns PayrollRun[]
 
   @@index([gstRegistrationId])
   @@index([companyId, shopName])
@@ -8622,6 +8624,9 @@ model GlAccount {
   discountingSettlement       InvoiceDiscounting[]   @relation("DiscountingSettlementAccount")
   discountingInterest         InvoiceDiscounting[]   @relation("DiscountingInterestAccount")
   bankAccount                 CompanyBankAccount?
+  salaryComponents            SalaryComponent[]
+  hrPayments                  HrPayment[]
+  hrOwed                      HrOwed[]
 
   landedCostCharges LandedCostCharge[]
   stockCategories   ProductCategory[]
@@ -14002,6 +14007,9 @@ model HrPayroll {
   esiRegistered Boolean?  @map("esi_registered")
   esiCode       String?   @map("esi_code") @db.VarChar(30)
   esiSince      DateTime? @map("esi_since") @db.Date
+  /// The accounts in the books that HR has chosen, by PayrollLine (common/ledger-port/payroll-port.ts). An object, by a check in the
+  /// migration.
+  lineAccounts  Json      @default("{}") @map("line_accounts")
   /// Goes up with every change of the setup, its places and shops included; a page that was opened with an older one is refused.
   version       Int
   /// A plain id, so the row outlives the login.
@@ -14040,6 +14048,8 @@ model SalaryComponent {
   percentOfId String?          @map("percent_of_id") @db.Uuid
   /// Whether unpaid days make it less. False only for an earning with a kind, by a check in the migration.
   reducedForUnpaid Boolean     @default(true) @map("reduced_for_unpaid")
+  /// Where it goes in the books. Empty: where all salaries go, or all other deductions.
+  accountId String?            @map("account_id") @db.Uuid
   /// Whether it counts for professional tax, and whether it is taxable pay. Empty: as its kind says. Only for an earning with a
   /// kind, by a check in the migration.
   countsForPt Boolean?         @map("counts_for_pt")
@@ -14051,6 +14061,7 @@ model SalaryComponent {
   company   Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
   percentOf SalaryComponent?   @relation("PercentOfPart", fields: [percentOfId], references: [id], onDelete: NoAction)
   percentages SalaryComponent[] @relation("PercentOfPart")
+  account   GlAccount?         @relation(fields: [accountId], references: [id], onDelete: SetNull)
   structureLines EmployeeSalaryStructureLine[]
   payslipLines PayslipLine[]
   payChanges HrPayChange[]
@@ -14062,6 +14073,7 @@ model SalaryComponent {
   @@index([companyId, type])
   @@index([companyId, name])
   @@index([percentOfId])
+  @@index([accountId])
 
   @@map("salary_components")
 }
@@ -14139,6 +14151,9 @@ model HrPersonStatutory {
   notPaidReason  String?   @map("not_paid_reason") @db.VarChar(500)
   /// Why the person is free from professional tax. Empty: they are not.
   ptFreeReason   String?   @map("pt_free_reason") @db.VarChar(500)
+  /// COMPANY or ESI: who pays during maternity leave, and the day on which that was said. Both or neither, by a check in the migration.
+  maternityPaidBy String?  @map("maternity_paid_by") @db.VarChar(10)
+  maternitySaidOn DateTime? @map("maternity_said_on") @db.Date
   /// Goes up with every fact and every cover of the person; a page that was opened with an older one is refused.
   version        Int
   /// A plain id, so the row outlives the login.
@@ -14520,11 +14535,14 @@ model HrOwed {
   version     Int        @default(1)
   changedById String?    @map("changed_by_id") @db.Uuid
   changedAt   DateTime?  @map("changed_at") @db.Timestamptz(6)
+  /// The bank or cash account in the books. There exactly when it made an entry.
+  booksAccountId String? @map("books_account_id") @db.Uuid
 
   company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee     Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   component    SalaryComponent? @relation(fields: [componentId], references: [id], onDelete: NoAction)
   run          PayrollRun?      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  booksAccount GlAccount?       @relation(fields: [booksAccountId], references: [id], onDelete: NoAction)
   payslipLines PayslipLine[]
   payments     HrOwedPayment[]
 
@@ -14532,6 +14550,7 @@ model HrOwed {
   @@index([companyId, employeeId])
   @@index([componentId])
   @@index([runId])
+  @@index([booksAccountId])
   @@map("hr_owed")
 }
 
@@ -14599,6 +14618,13 @@ model PayrollRun {
   lastDay    DateTime?       @map("last_day") @db.Date
   /// Made once by the page that started a leaver or an extra run: the same request starts it once.
   key        String?         @db.Uuid
+  /// The day of its entry in the books that stands now. Only of a FULL run that is approved or paid, by a check in the migration.
+  bookedOn   DateTime?       @map("booked_on") @db.Date
+  /// The admin charge in that entry. pfAdmin can rise later, and the entry does not follow. There exactly with bookedOn, by a check in the
+  /// migration.
+  bookedPfAdmin Decimal?     @map("booked_pf_admin") @db.Decimal(14, 2)
+  /// The default shop at the approval, where the admin charge counts.
+  adminShopId String?        @map("admin_shop_id") @db.Uuid
   status     PayrollRunStatus @default(DRAFT)
   /// Totals over the payslips; recomputed whenever the run's payslips change.
   grossTotal  Decimal        @default(0) @map("gross_total") @db.Decimal(14, 2)
@@ -14626,6 +14652,7 @@ model PayrollRun {
   updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById String?       @map("created_by_id") @db.Uuid
   company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  adminShop   Shop?         @relation(fields: [adminShopId], references: [id], onDelete: NoAction)
   payslips    Payslip[]
   owed        HrOwed[]
   people      HrRunPerson[]
@@ -14635,6 +14662,7 @@ model PayrollRun {
 
   @@unique([companyId, key])
   @@index([companyId, status])
+  @@index([adminShopId])
   @@map("payroll_runs")
 }
 
@@ -14656,6 +14684,8 @@ model Payslip {
   /// The first of its month, from review on, when it has the pay of that month and not only what settles earlier ones. One for each
   /// person and month, by an index in the migration. Empty in a SIMPLE run, whose payslips always have it.
   holdsMonth   DateTime?    @map("holds_month") @db.Date
+  /// The days in each shop (ShopDays in modules/payroll/books/shop-days.ts), from the review on. Empty in a SIMPLE run.
+  shopDays     Json?        @map("shop_days")
   /// What is printed on it, as it was when the run was sent for review (Printed in modules/payroll/run/printed.ts). Empty in a
   /// draft and in a SIMPLE run.
   printed      Json?
@@ -14730,6 +14760,8 @@ model HrPayment {
   bankAccountId String?        @map("bank_account_id") @db.Uuid
   /// The file that it stands in, or was paid by.
   fileId        String?        @map("file_id") @db.Uuid
+  /// The bank or cash account in the books. There exactly when it made an entry.
+  booksAccountId String?       @map("books_account_id") @db.Uuid
   undoneOn      DateTime?      @map("undone_on") @db.Date
   /// Why it is held, came back or was a mistake.
   reason        String?        @db.VarChar(500)
@@ -14743,12 +14775,14 @@ model HrPayment {
   employee    Employee       @relation(fields: [employeeId], references: [id], onDelete: NoAction)
   bankAccount HrBankAccount? @relation(fields: [bankAccountId], references: [id], onDelete: NoAction)
   file        HrPaymentFile? @relation(fields: [fileId], references: [id], onDelete: NoAction)
+  booksAccount GlAccount?    @relation(fields: [booksAccountId], references: [id], onDelete: NoAction)
 
   @@index([runId])
   @@index([companyId])
   @@index([employeeId])
   @@index([bankAccountId])
   @@index([fileId])
+  @@index([booksAccountId])
   @@map("hr_payments")
 }
 

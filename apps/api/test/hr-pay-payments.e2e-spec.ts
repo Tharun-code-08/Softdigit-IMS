@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { HttpException } from '@nestjs/common';
 import { BillingCycle, type Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import * as XLSX from 'xlsx';
+import { payrollPortStub } from '../src/common/ledger-port/payroll-port.testing';
+import { PayrollBooks } from '../src/modules/payroll/books/payroll-books.service';
 import { HrOffice } from '../src/common/auth/hr-office.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
@@ -67,14 +69,14 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     const audit = new AuditService(prisma);
     flags = new FeatureFlagsService({ get: () => undefined } as never, prisma, { get: async () => null, set: async () => 'OK', del: async () => 1 } as never);
     const office = new HrOffice(flags);
-    payroll = new PayrollService(prisma, audit, office);
-    payments = new RunPaymentsService(prisma, audit, payroll, payslipFiles as never);
+    payroll = new PayrollService(prisma, audit, office, new PayrollBooks(payrollPortStub()));
+    payments = new RunPaymentsService(prisma, audit, payroll, payslipFiles as never, new PayrollBooks(payrollPortStub()));
     payslips = new PayslipsService(prisma, audit, {} as never, payslipFiles as never, {} as never);
     inputs = new PayInputsService(prisma, audit, office);
     hiddenPay = new HiddenPayService(prisma, payroll, office, audit);
     history = new HrHistoryService(prisma, office);
     home = new OwnerHomeService(prisma, payroll);
-    setup = new PaySetupService(prisma, audit, payroll);
+    setup = new PaySetupService(prisma, audit, payroll, new PayrollBooks(payrollPortStub()));
   });
   beforeEach(() => {
     payslipFiles.begin.mockClear();
@@ -223,6 +225,67 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     if (!error.getStatus) throw error;
     const { code, details } = error.getResponse() as { code?: string; details?: { field?: string } };
     return [error.getStatus(), code ?? details?.field].filter(Boolean).join(' ');
+  });
+
+  it('tells the books of each step in the same transaction', async () => {
+    const own = await payCompany();
+    const { companyId, owner, hr } = own;
+    const asha = await paid(own, 'Asha', 18_000);
+    const account = async (code: string, name: string, accountType: 'BANK' | 'CASH') => ({ id: (await prisma.glAccount.create({ data: { companyId, code, name, rootType: 'ASSET', accountType } })).id, name: `${code} ${name}`, kind: accountType });
+    const [bank, cash] = [await account('1121', 'Bank', 'BANK'), await account('1131', 'Cash', 'CASH')];
+    const port = payrollPortStub();
+    port.books.mockResolvedValue({ startsOn: parseDay('2027-01-10') });
+    port.moneyAccounts.mockResolvedValue({ accounts: [bank, cash], suggested: {} });
+    port.onRunApproved.mockResolvedValue(true);
+    const [books, audit, office] = [new PayrollBooks(port), new AuditService(prisma), new HrOffice(flags)];
+    const runs = new PayrollService(prisma, audit, office, books);
+    const pays = new RunPaymentsService(prisma, audit, runs, payslipFiles as never, books);
+    const stored = () => prisma.payrollRun.findUniqueOrThrow({ where: { id: runId } });
+    const runId = await draft(own);
+
+    port.problems.mockResolvedValue([{ code: 'PERIOD_CLOSED', day: parseDay('2027-01-31'), period: 'January 2027', state: 'LOCKED' }]);
+    expect((await as(own, () => runs.checkRun(owner, runId))).mustFix).toMatchObject([{ code: 'PERIOD_CLOSED', employeeId: null, name: null, link: null }]);
+    port.problems.mockResolvedValue([]);
+    const yes = async (knowsBooks?: boolean) => {
+      const { netTotal, reviewedAt } = await stored();
+      return as(own, () => runs.approve(owner, runId, { expectedNetTotal: netTotal.toFixed(2), reviewedAt: reviewedAt!.toISOString(), knowsBooks }));
+    };
+    await as(own, () => sendForReview(runs, owner, runId));
+    expect((await prisma.payslip.findFirstOrThrow({ where: { runId } })).shopDays).toEqual([{ shopId: own.shopId, days: 31 }]);
+    // The entry would be the pay of one person.
+    expect((await as(own, () => runs.getRun(owner, runId)) as FullRun).books).toMatchObject({ state: 'WILL_BOOK', mustKnow: expect.any(String) });
+    expect(await outcome(yes())).toBe('409 BOOKS_SHOW_PAY');
+    expect(await stored()).toMatchObject({ status: 'REVIEW', bookedOn: null });
+    expect(await prisma.hrPayment.count({ where: { runId } })).toBe(0);
+    await yes(true);
+    expect(await stored()).toMatchObject({ status: 'APPROVED', bookedOn: parseDay('2027-01-31'), entryNo: 0 });
+    expect(port.onRunApproved.mock.calls[0][1]).toMatchObject({ runId, entryNo: 0, month: 'January 2027' });
+
+    expect(await as(own, () => hiddenPay.inBooks(owner, asha))).toEqual({ inBooks: true });
+    await as(own, () => runs.returnToDraft(owner, runId, { reason: 'Once more', status: 'APPROVED' }));
+    // The entry and the one that turned it round both stay.
+    expect(await as(own, () => hiddenPay.inBooks(owner, asha))).toEqual({ inBooks: true });
+    expect(port.onRunSentBack).toHaveBeenCalledTimes(1);
+    expect(await stored()).toMatchObject({ status: 'DRAFT', bookedOn: null, bookedPfAdmin: null, entryNo: 1 });
+    await as(own, () => sendForReview(runs, owner, runId));
+    await yes(true);
+
+    at('2027-02-04');
+    const lines = await open(own, runId, 'Asha');
+    const pay = (booksAccountId?: string) => as(own, () => pays.record(hr, runId, { ...recordOf(lines), booksAccountId }));
+    expect([await outcome(pay()), await outcome(pay(bank.id))]).toEqual(['400 booksAccountId', '400 booksAccountId']);
+    expect(await stored()).toMatchObject({ status: 'APPROVED' });
+    await pay(cash.id);
+    expect(port.onMoneyMoved.mock.calls[0][1]).toMatchObject([{ id: lines[0].id, out: true, accountId: cash.id, day: parseDay('2027-02-04') }]);
+    expect(await one(own, runId, 'Asha', 'PAID')).toMatchObject({ inBooks: true });
+    expect((await story(own, owner)).find(({ action }) => action === 'PAYMENT_PAID')!.changes).toContainEqual({ field: 'account', to: '1131 Cash' });
+    await as(own, () => pays.undo(hr, lines[0].id, { as: 'CAME_BACK', date: '2027-02-04', reason: 'The bank said so' }));
+    expect(port.onMoneyUndone.mock.calls[0][1]).toMatchObject({ id: lines[0].id, day: parseDay('2027-02-04') });
+
+    // Before the pay is hidden the Owner is told that it stands there.
+    expect(await as(own, () => hiddenPay.inBooks(owner, asha))).toEqual({ inBooks: true });
+    expect(await outcome(as(own, () => hiddenPay.inBooks(hr, asha)))).toBe('403 OWNER_ONLY');
+    expect(await as(own, async () => hiddenPay.inBooks(owner, await paid(own, 'Dinesh', 10_000, { more: { joiningDate: parseDay('2027-02-01') } })))).toEqual({ inBooks: false });
   });
 
   it('makes one payment for each person, and the run is paid once nobody is left', async () => {

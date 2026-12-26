@@ -257,6 +257,7 @@ export class ShopsService {
         personRulesCount,
         checkInCount,
         payrollCount,
+        payslipCount,
       ] = await Promise.all([
         this.prisma.productPlant.count({ where: { shopId: id } }),
         this.prisma.storageLocation.count({ where: { shopId: id } }),
@@ -275,6 +276,8 @@ export class ShopsService {
         this.prisma.hrPersonCheckInShop.count({ where: { shopId: id } }),
         this.prisma.hrPunch.count({ where: { shopId: id } }),
         this.prisma.hrPayroll.count({ where: { defaultShopId: id } }),
+        // The entries of a run name the shops in which its people were.
+        this.prisma.payslip.count({ where: { OR: [{ shopDays: { array_contains: [{ shopId: id }] } }, { run: { adminShopId: id } }] } }),
       ]);
 
       const blockers: string[] = [];
@@ -287,6 +290,7 @@ export class ShopsService {
       if (checkInRulesCount + personRulesCount > 0) blockers.push('check-in rules');
       if (checkInCount > 0) blockers.push('check-ins');
       if (payrollCount > 0) blockers.push('payroll settings');
+      if (payslipCount > 0) blockers.push('payroll runs');
       return blockers;
     };
 
