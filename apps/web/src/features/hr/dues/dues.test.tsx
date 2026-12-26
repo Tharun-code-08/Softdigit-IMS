@@ -125,6 +125,8 @@ describe('the file for PF', () => {
     const window = await open();
     expect(window.getByText('File of the month')).toBeTruthy();
     expect(api.get.mock.calls.some(([url]) => String(url).endsWith('/corrections'))).toBe(false);
+    fireEvent.click(window.getByRole('button', { name: 'Approved' }));
+    expect(await screen.findByText(/^From then on everybody in this file counts as filed\./)).toBeTruthy();
   });
 
   it('is not made while something is wrong', async () => {
