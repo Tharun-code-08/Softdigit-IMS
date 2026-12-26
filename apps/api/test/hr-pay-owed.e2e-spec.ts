@@ -1049,7 +1049,7 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       const asha = await paid(own, 'Asha');
       await finished(own, NOVEMBER);
       const limits = (givenOn: string) => as(own, () => advances.limits(own.hr, asha, givenOn));
-      expect(await limits('2026-11-20')).toEqual({ fullMonth: '18000.00', open: '0.00', most: '36000.00', mostCut: '6000.00', cuts: 12, firstCuts: [DECEMBER, JANUARY] });
+      expect(await limits('2026-11-20')).toEqual({ fullMonth: '18000.00', open: '0.00', most: '36000.00', mostCut: '6000.00', cuts: 12, firstCuts: [DECEMBER, JANUARY], inBooks: false });
       // The month in which it is given is the first that can take it.
       expect((await limits('2027-01-20')).firstCuts).toEqual([JANUARY, FEBRUARY]);
       const wrong = async (more: Given) => { const { details, message } = await refusedWith(give(own, asha, more)); return [details?.field, message]; };
