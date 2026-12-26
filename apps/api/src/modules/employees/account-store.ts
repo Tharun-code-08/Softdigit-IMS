@@ -31,6 +31,12 @@ const lineOf = ({ hint, kekId, wrappedKey, ciphertext, ...line }: HrBankAccount)
 
 export const loadLines = async (db: Pick<Db, 'hrBankAccount'>, { companyId, employeeId }: Who) => (await db.hrBankAccount.findMany({ where: { companyId, employeeId } })).map(lineOf);
 
+/** The lines of many people at once. Somebody without any is not in it. */
+export async function loadLinesOf(db: Pick<Db, 'hrBankAccount'>, companyId: string, employeeIds: string[]): Promise<Map<string, AccountLine[]>> {
+  const lines = byEmployee(await db.hrBankAccount.findMany({ where: { companyId, employeeId: { in: employeeIds } } }));
+  return new Map([...lines].map(([employeeId, theirs]) => [employeeId, theirs.map(lineOf)]));
+}
+
 /**
  * Makes the lines of one person and their record say the same today, with the person locked: what has started goes into the
  * record, and what somebody wrote only into the record becomes a line from today. `by` is who wrote it. Answers how many

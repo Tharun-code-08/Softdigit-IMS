@@ -19,6 +19,7 @@ import { EmployeePayService } from '../src/modules/payroll/statutory/employee-pa
 import { keyringFromEnv } from '../src/modules/secret-vault/vault-crypto';
 import { rewrapStaleSecrets, secretsByKey } from '../src/modules/secret-vault/vault-rotation';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { countQueries } from './helpers/count-queries';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 
 const MIGRATIONS = ['20270724030000_hr_pay_confirm', '20270724031000_hr_pay_line_confirmed', '20270724032000_hr_bank_account_confirmed', '20270724033000_hr_tax_free'];
@@ -28,6 +29,7 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
 (process.env.DATABASE_URL ? describe : describe.skip)('Changes that wait for the Owner (e2e)', () => {
   const tag = randomUUID().slice(0, 6).toUpperCase();
   let prisma: PrismaService;
+  let queries: ReturnType<typeof countQueries>;
   const companies: string[] = [];
   let seq = 0;
   jest.setTimeout(120_000);
@@ -60,6 +62,7 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
   const decided = (state: 'CONFIRMED' | 'REFUSED' | 'REPLACED') => ({ state, decidedById: randomUUID(), decidedAt: new Date(), ...(state === 'REFUSED' && { decisionReason: 'Too early' }) });
 
   beforeAll(async () => {
+    queries = countQueries();
     prisma = new PrismaService();
     await prisma.$connect();
   });
@@ -606,6 +609,32 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       expect([await refusal(as(() => services.pay.of(hr, employeeId))), await refusal(accounts())]).toEqual(['403 PAY_HIDDEN', '403 PAY_HIDDEN']);
       expect(await list()).toHaveLength(1);
     });
+  });
+
+  it('the list of the Owner is read with as many queries for 200 changes as for 4, and in under 2 seconds', async () => {
+    const { companyId, employeeId, componentId, set, hire, change } = await company();
+    const owner = { id: randomUUID(), companyId, role: RoleName.OWNER, permissions: ['payroll:read'] } as unknown as RequestUser;
+    const office = new HrOffice({ isEnabled: async () => true } as never);
+    const changes = new PayChangesService(prisma, new AuditService(prisma), office, { isNeeded: async () => false } as never);
+    const list = () => TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await changes.list(owner));
+    const day = parseDay('2027-01-01');
+    /** Everybody has pay and an account, and both wait for others. */
+    const ask = async (id: string) => {
+      if (id !== employeeId) await prisma.employeeSalaryStructureLine.create({ data: { companyId, employeeId: id, componentId, amount: 18_000, payType: 'MONTHLY', effectiveFrom: day, typedOn: day } });
+      await prisma.hrBankAccount.create({ data: { companyId, employeeId: id, way: 'BANK', holder: 'Before', ifsc: 'HDFC0000123', applied: true, enteredAt: new Date() } });
+      await change({ ...set, employeeId: id });
+      await change({ kind: 'BANK', holder: 'After', ifsc: 'HDFC0000123', employeeId: id });
+    };
+    for (const id of [employeeId, await hire()]) await ask(id);
+    const few = await queries.of(list);
+    for (let more = 0; more < 98; more++) await ask(await hire());
+    const start = performance.now();
+    const many = await queries.of(list);
+    const took = Math.round(performance.now() - start);
+    expect({ many, isFast: took < 2_000 }).toEqual({ many: few, isFast: true });
+    const { waiting } = await list();
+    expect(waiting).toHaveLength(200);
+    expect(new Set(waiting.map(({ kind, now, next }) => `${kind}: ${now} > ${next}`))).toEqual(new Set(['PAY_SET: ₹18,000 a month > ₹20,000 a month', 'BANK: Before, HDFC0000123 > After, HDFC0000123']));
   });
 
   it('a new vault key also seals the number of an account that waits', async () => {

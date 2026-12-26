@@ -1,6 +1,6 @@
-import type { HrPayChange, PayLineUnit, PayType, Prisma } from '@prisma/client';
-import { loadLines } from '../../employees/account-store';
-import { type AccountFacts, accountOn } from '../../employees/bank-accounts';
+import type { EmployeeSalaryStructureLine, HrPayChange, PayLineUnit, PayType, Prisma } from '@prisma/client';
+import { loadLinesOf } from '../../employees/account-store';
+import { type AccountFacts, type AccountLine, accountOn } from '../../employees/bank-accounts';
 import { maskNumber } from '../../employees/employee-secrets';
 import { formatDay, NOT_CORRECTED, paidDays } from '../pay-lines';
 import { rupees } from '../statutory/covers';
@@ -36,38 +36,48 @@ function nextInWords({ kind, unit, amount, payType, component, line, day, isNone
   return [holder, hint && maskNumber(hint), ifsc, upiId].filter(Boolean).join(', ') || 'Another account';
 }
 
+/** What people have, for all changes that are shown at once. */
+type Held = { accounts: Map<string, AccountLine[]>; pay: EmployeeSalaryStructureLine[] };
+async function loadHeld(db: Db, companyId: string, rows: Row[]): Promise<Held> {
+  const accountsOf = rows.filter(({ componentId }) => !componentId).map(({ employeeId }) => employeeId);
+  const parts = rows.flatMap(({ employeeId, componentId }) => (componentId ? { employeeId, componentId } : []));
+  const among = { employeeId: { in: parts.map(({ employeeId }) => employeeId) }, componentId: { in: [...new Set(parts.map(({ componentId }) => componentId))] } };
+  return {
+    accounts: accountsOf.length ? await loadLinesOf(db, companyId, accountsOf) : new Map(),
+    pay: parts.length ? await db.employeeSalaryStructureLine.findMany({ where: { companyId, ...among, ...NOT_CORRECTED } }) : [],
+  };
+}
+
 /** What holds on the day without the change. */
-async function nowInWords(db: Db, { kind, companyId, employeeId, componentId, day, component }: Row): Promise<string> {
-  if (kind === 'BANK' || kind === 'UPI') return accountInWords(kind, accountOn(await loadLines(db, { companyId, employeeId }), kind, day));
-  const lines = await db.employeeSalaryStructureLine.findMany({ where: { companyId, employeeId, componentId: componentId!, ...NOT_CORRECTED } });
-  const line = lines.find((one) => paidDays(one, { from: day, to: day }));
+function nowInWords({ accounts, pay }: Held, { kind, employeeId, componentId, day, component }: Row): string {
+  if (kind === 'BANK' || kind === 'UPI') return accountInWords(kind, accountOn(accounts.get(employeeId) ?? [], kind, day));
+  const line = pay.find((one) => one.employeeId === employeeId && one.componentId === componentId && paidDays(one, { from: day, to: day }));
   return line ? payInWords(line, component!.percentOf) : 'None';
 }
 
-async function shown(db: Db, rows: Row[]): Promise<PayChangeDto[]> {
+async function shown(db: Db, companyId: string, rows: Row[]): Promise<PayChangeDto[]> {
   const ids = [...new Set(rows.flatMap(({ askedById, decidedById }) => [askedById, ...(decidedById ? [decidedById] : [])]))];
   const users = new Map((await db.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map(({ id, name }) => [id, name]));
   const nameOf = (id: string) => users.get(id) ?? 'A former user';
-  const all: PayChangeDto[] = [];
-  for (const row of rows) {
+  const held = await loadHeld(db, companyId, rows.filter(({ state }) => state === 'WAITING'));
+  return rows.map((row) => {
     const { id, kind, employee, component, day, reason, state, askedById, askedAt, decidedById, decidedAt, decisionReason } = row;
     const isRefused = state === 'REFUSED';
-    all.push({
-      id, kind, employee, part: component?.name ?? null, now: isRefused ? null : await nowInWords(db, row), next: nextInWords(row), day: formatDay(day), reason, by: nameOf(askedById), at: askedAt.toISOString(),
+    return {
+      id, kind, employee, part: component?.name ?? null, now: isRefused ? null : nowInWords(held, row), next: nextInWords(row), day: formatDay(day), reason, by: nameOf(askedById), at: askedAt.toISOString(),
       refused: isRefused ? { by: nameOf(decidedById!), at: decidedAt!.toISOString(), reason: decisionReason! } : null,
-    });
-  }
-  return all;
+    };
+  });
 }
 
 /** Everything that waits in the company, oldest first. */
 export const waitingChanges = async (db: Db, companyId: string): Promise<PayChangeDto[]> =>
-  shown(db, await db.hrPayChange.findMany({ where: { companyId, state: 'WAITING' }, include: SHOWN, orderBy: [{ askedAt: 'asc' }, { id: 'asc' }] }));
+  shown(db, companyId, await db.hrPayChange.findMany({ where: { companyId, state: 'WAITING' }, include: SHOWN, orderBy: [{ askedAt: 'asc' }, { id: 'asc' }] }));
 
 /** What waits for one person, and what was refused lately, newest first. */
 export async function changesOf(db: Db, companyId: string, employeeId: string, kinds: HrPayChange['kind'][]): Promise<PayChangeDto[]> {
   const since = new Date(Date.now() - SHOWN_DAYS * 24 * 60 * 60 * 1000);
-  return shown(db, await db.hrPayChange.findMany({
+  return shown(db, companyId, await db.hrPayChange.findMany({
     where: { companyId, employeeId, kind: { in: kinds }, OR: [{ state: 'WAITING' }, { state: 'REFUSED', decidedAt: { gte: since } }] }, include: SHOWN, orderBy: [{ askedAt: 'desc' }, { id: 'desc' }],
   }));
 }
