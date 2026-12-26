@@ -7,16 +7,16 @@ import { companyTimeZone } from '../../common/utils/tenant-today';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { formatDay } from '../payroll/pay-lines';
-import { withCopies } from './locked-days';
+import { asLockedForExtra, withCopies } from './locked-days';
 import { MeService, type Headers } from './me.service';
 import { listPeople, personOf, type Listed } from './people';
 import { loadDays, type PersonDays } from './person-days';
 import { attendanceOff, notInTeam } from './punch-refusals';
 import { memberDays, monthAsked } from './team-member';
 import type { TeamMemberDto } from './team-member.dto';
-import { memberLeave, memberPermission } from './team-member.loader';
+import { loadMember, memberLeave, memberPermission } from './team-member.loader';
 import { countToday, placeOf } from './today';
-import { barStarts, countOnTime, onTimeBars, teamLine, type TeamRange } from './team-today';
+import { asManagerSees, barStarts, countOnTime, onTimeBars, teamLine, type TeamRange } from './team-today';
 import type { TeamOnTimeDto, TeamTodayDto } from './team-today.dto';
 
 /** People whose days are in memory at the same time, as in the reports. */
@@ -66,7 +66,7 @@ export class TeamTodayService {
     // Deleted since.
     if (!day) throw notInTeam();
     const who = personOf(people[0], theirs.person, today);
-    const [leave, permission] = await this.requestsOf(caller, id);
+    const [leave, permission] = await this.requestsOf(caller, people[0]);
     return {
       date: formatDay(today), serverTime: now.toISOString(),
       person: { employeeId: who.employeeId, name: who.name, designation: who.designation, shop: who.shop?.name ?? null },
@@ -102,14 +102,16 @@ export class TeamTodayService {
   }
 
   /** Leave and permission, each null while it is switched off. Permission needs leave, as on the first page of the app. */
-  private async requestsOf(caller: Caller, id: string): Promise<[TeamMemberDto['leave'], TeamMemberDto['permission']]> {
+  private async requestsOf(caller: Caller, listed: Listed): Promise<[TeamMemberDto['leave'], TeamMemberDto['permission']]> {
     if (!(await this.flags.isEnabled(caller.companyId, 'hr-leave'))) return [null, null];
-    const hasPermission = await this.flags.isEnabled(caller.companyId, 'hr-permission');
-    return Promise.all([memberLeave(this.prisma, caller, id), hasPermission ? memberPermission(this.prisma, caller, id) : null]);
+    const [hasPermission, member] = await Promise.all([this.flags.isEnabled(caller.companyId, 'hr-permission'), loadMember(this.prisma, caller.companyId, listed)]);
+    return Promise.all([memberLeave(this.prisma, caller, member), hasPermission ? memberPermission(this.prisma, caller, member) : null]);
   }
 
-  /** Closed days as they were closed, as on every other page. */
+  /** Closed days as they were closed, as on every other page. What HR changed after that stands there as set by hand, which it is. */
   private async load({ companyId, now, timeZone, today }: Caller, people: Listed[], from: Date, to = today): Promise<Map<string, PersonDays>> {
-    return withCopies(this.prisma, companyId, await loadDays(this.prisma, { companyId, employeeIds: people.map(({ id }) => id), from, to, now, timeZone }), from, to);
+    const found = await loadDays(this.prisma, { companyId, employeeIds: people.map(({ id }) => id), from, to, now, timeZone });
+    const shown = await withCopies(this.prisma, companyId, found, from, to, asLockedForExtra);
+    return new Map([...shown].map(([id, theirs]) => [id, { ...theirs, days: theirs.days.map(asManagerSees) }]));
   }
 }

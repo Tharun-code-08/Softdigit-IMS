@@ -390,6 +390,24 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
       expect(await refusal(member(upper, arun))).toBe('404 PERSON_NOT_FOUND');
     });
 
+    it('a request of somebody who got the HR role since is only for the Owner', async () => {
+      const { of, ravi, arun } = await office();
+      await askLeave(arun, '2026-12-28');
+      await ask(arun, { date: '2026-12-16', from: '16:00', to: '17:00' });
+      const idsOf = async () => { const { leave: ofLeave, permission } = await member(ravi, arun); return [ofLeave!.requests[0].approvalId, permission!.requests[0].approvalId]; };
+      expect((await idsOf()).every(Boolean)).toBe(true);
+      await prisma.companyMembership.updateMany({ where: { companyId: of.companyId, userId: arun.user.id }, data: { isHr: true } });
+      expect(await idsOf()).toEqual([null, null]);
+    });
+
+    it('more permission than the company allows is not told', async () => {
+      const { ravi, arun } = await office();
+      for (const day of ['14', '15', '16']) await decide(ravi, (await ask(arun, { date: `2026-12-${day}`, from: '16:00', to: '17:00' })).id);
+      const { permission } = await member(ravi, arun);
+      expect(permission).toMatchObject({ used: 2, limit: 2 });
+      expect(permission!.requests).toHaveLength(3);
+    });
+
     it('half a day of leave that stands for a permission is only with the leave', async () => {
       const { ravi, arun } = await office();
       const { id } = await ask(arun, { date: '2026-12-16', from: '15:30', to: '18:30', over: 'HALF_DAY_LEAVE' });
