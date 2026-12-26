@@ -50,7 +50,8 @@ async function open(search = '') {
       <MemoryRouter initialEntries={[`/hr/payroll/runs/2027-01${search}`]}><Routes><Route path="/hr/payroll/runs/:month" element={<RunPage />} /><Route path="*" element={null} /></Routes><Address /></MemoryRouter>
     </QueryClientProvider>,
   );
-  await screen.findByRole('heading', { level: 1, name: 'January 2027' });
+  // Hidden: a payslip that is open from the start covers the page, and its heading with it.
+  await screen.findByRole('heading', { level: 1, name: 'January 2027', hidden: true });
 }
 const table = async (name: string) => within(await screen.findByRole('table', { name }));
 const row = (inside: ReturnType<typeof within>, name: RegExp) => within(inside.getByRole('row', { name }));

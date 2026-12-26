@@ -80,7 +80,7 @@ describe('the payslips of an approved run', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Bala, 2026-11' }));
     expect((screen.getByRole('checkbox', { name: 'Select Bala, 2027-01' }) as HTMLInputElement).checked).toBe(true);
     press('Release 2');
-    expect(screen.getByText('Release the payslips of 1 person?')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Release the payslips of 1 person?' })).toBeTruthy();
     expect(screen.getByText(/also those for an earlier month/)).toBeTruthy();
     press('Release');
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-1/release', { employeeIds: ['2'] }));
