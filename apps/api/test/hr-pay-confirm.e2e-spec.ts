@@ -740,6 +740,66 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       expect(await list()).toMatchObject([{ now: 'Asha Rao, •••• 6666, HDFC0000123', day: '2027-01-01' }]);
     });
 
+    it('each change is shown beside the pay of its own person and part, per hour or per month', async () => {
+      const { companyId, employeeId, componentId, hr, hire, part, setPay, list, as } = await waiting();
+      const [other, somebody, day] = [await part(), await hire(), parseDay('2027-01-01')];
+      await prisma.salaryComponent.update({ where: { id: other }, data: { kind: 'OTHER', wageGroup: 'FULL' } });
+      await prisma.employee.update({ where: { id: somebody }, data: { payType: 'HOURLY' } });
+      await prisma.employeeSalaryStructureLine.createMany({ data: [
+        { companyId, employeeId, componentId: other, amount: 5_000, payType: 'MONTHLY', effectiveFrom: day, typedOn: day }, { companyId, employeeId: somebody, componentId, amount: 90, payType: 'HOURLY', effectiveFrom: day, typedOn: day },
+      ] });
+      await setPay(20_000);
+      await setPay(6_000, { componentId: other });
+      await as(() => services.payroll.addStructureLine(hr, somebody, { componentId, amount: 100, effectiveFrom: '2027-01-01', reason: 'Raise' }));
+      expect((await list()).map(({ now, next }) => `${now} > ${next}`)).toEqual(['₹18,000 a month > ₹20,000 a month', '₹5,000 a month > ₹6,000 a month', '₹90 an hour > ₹100 an hour']);
+    });
+
+    it('the form asks for an account only with a fresh code and with the yes of the person', async () => {
+      const { hr, edit, list } = await waiting();
+      expect(await refusal(edit({ upiId: 'asha@bank' }, { ...hr, hrCodeNeeded: true } as RequestUser))).toBe('403 HR_CODE_REQUIRED');
+      needsYes = true;
+      expect(await refusal(edit({ upiId: 'asha@bank' }))).toBe('409 BANK_YES_MISSING');
+      expect(await list()).toEqual([]);
+    });
+
+    it('the history shows a request for an account only with the right to bank details', async () => {
+      const { hr, enter, as } = await waiting();
+      await enter(NUMBER);
+      const seen = async (permissions: string[]) => (await as(() => services.history.list({ ...hr, permissions }, { kind: 'employee', take: 100 }))).data.map(({ action }) => action);
+      expect(await seen(RIGHTS)).toEqual(['BANK_CHANGE_ASKED']);
+      expect(await seen(RIGHTS.filter((right) => right !== 'employee:private'))).toEqual([]);
+    });
+
+    it('pay of a part without a kind does not wait once the first month is known', async () => {
+      const { companyId, owner, part, setPay, list } = await waiting();
+      const unknown = await part();
+      await prisma.hrPayroll.create({ data: { companyId, firstMonth: parseDay('2027-01-01'), version: 1, changedById: owner.id, changedAt: new Date() } });
+      expect(await refusal(setPay(500, { componentId: unknown }))).toBe('409 PART_NOT_SET');
+      expect(await list()).toEqual([]);
+    });
+
+    it('the pay of a person says nothing of an account that waits', async () => {
+      const { hr, employeeId, enter, as } = await waiting();
+      await enter(NUMBER);
+      expect(await as(() => services.pay.of(hr, employeeId))).toMatchObject({ changes: [] });
+    });
+
+    it('a yes stands in the audit log', async () => {
+      const { companyId, owner, setPay, confirm } = await waiting();
+      await setPay(20_000);
+      await confirm();
+      expect(await prisma.auditLog.findMany({ where: { companyId, entityType: 'HR_PAY_CHANGE' }, select: { userId: true, newValues: true } })).toEqual([{ userId: owner.id, newValues: { event: 'CONFIRMED', kind: 'PAY_SET' } }]);
+    });
+
+    it('what an older server wrote into the record gets its line also when the yes is refused', async () => {
+      const { employeeId, enter, confirm } = await waiting();
+      await enter(NUMBER);
+      await prisma.employee.update({ where: { id: employeeId }, data: { upiId: 'old@bank' } });
+      needsYes = true;
+      expect(await refusal(confirm())).toBe('409 BANK_YES_MISSING');
+      expect(await prisma.hrBankAccount.findMany({ where: { employeeId }, select: { upiId: true } })).toEqual([{ upiId: 'old@bank' }]);
+    });
+
     it('of a hidden person HR sees nothing that waits', async () => {
       const { hr, employeeId, setPay, list, accounts, as } = await waiting();
       await setPay(20_000);
