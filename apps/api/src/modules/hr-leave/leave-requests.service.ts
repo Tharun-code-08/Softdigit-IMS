@@ -246,7 +246,7 @@ export class LeaveRequestsService {
     await tx.hrRequest.update({
       where: { id }, data: { status, version: { increment: 1 }, changedById: user.id, changedAt: now, ...(status === 'CANCELLED' && { decidedAt: now, decidedById: user.id }) },
     });
-    await tx.hrLeaveRequest.update({ where: { requestId: id }, data: { firstDay: ask.from, lastDay: ask.to, part: ask.part, takenOut: ask.takenOut.map(parseDay), ...(!sameDates(leave, ask) && NOT_ASKED_AS_PERMISSION) } });
+    await tx.hrLeaveRequest.update({ where: { requestId: id }, data: { firstDay: ask.from, lastDay: ask.to, part: ask.part, takenOut: ask.takenOut.map(parseDay), ...(!sameDates({ ...leave, takenOut: ask.takenOut }, ask) && NOT_ASKED_AS_PERMISSION) } });
     const was: StepBefore = { from: formatDay(leave.from), to: formatDay(leave.to), part: leave.part, ...before };
     await tx.hrRequestStep.create({ data: { companyId, requestId: id, kind: step, at: now, byId: user.id, comment: reason || null, before: was } });
     await saveSettled(tx, { companyId, facts, changed: [{ person, settled }], own: new Set([id]), actorId: user.id, now });

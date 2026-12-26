@@ -158,7 +158,9 @@ export class TeamService {
     const asked = sentWith as StepBefore | null | undefined;
     const base = {
       ...shown, reason: row.reason, noticeUntil: isTheirs && employee.status === 'ON_NOTICE' && employee.exitDate ? formatDay(employee.exitDate) : null,
-      count: null, permissionCount: null, changedSinceSent: false, away: [], past: [], day: null, steps: stepViews(row, steps, nameOf),
+      count: null, permissionCount: null, changedSinceSent: false, away: [], past: [], day: null,
+      // What a permission was before a change is in other fields than the dates of leave.
+      steps: stepViews(row, steps, nameOf).map((step) => (permission ? { ...step, before: null } : step)),
     };
     // Whoever leads them no more sees what was asked and answered, and nothing of today.
     if (!isTheirs) return { ...base, count: shown.leave && { days: shown.leave.days, unpaidDays: shown.leave.unpaidDays, balance: null, nextYear: null, notCounted: [], work: null, enough: true, decides: null } };
@@ -173,8 +175,7 @@ export class TeamService {
       const permissionCount = (await permissionCounts(this.prisma, companyId, [row], { decidesOf: () => shown.waitingFor })).get(id)!;
       const was = sentWith as PermissionBefore | null | undefined;
       const isAnother = !!was && (was.minutes !== permissionCount.minutes || was.unpaidMinutes !== (permissionCount.over?.minutes ?? 0));
-      // What a permission was before a change is in other fields than the dates of leave.
-      return { ...base, permissionCount, changedSinceSent: row.status === 'WAITING' && isAnother, steps: base.steps.map((step) => ({ ...step, before: null })) };
+      return { ...base, permissionCount, changedSinceSent: row.status === 'WAITING' && isAnother };
     }
     const facts = await leaveFactsOf(this.prisma, companyId, leaveNotHere);
     const [counts, away, past] = await Promise.all([
