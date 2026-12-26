@@ -531,6 +531,14 @@ import { payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-r
       expect(await why()).toBe(ofMeena);
       await prisma.hrHistory.create({ data: { companyId, actorId: own.hr.id, action: 'HR_JOINED', changes: [{ field: 'userId', to: own.hr.id }] } });
       expect(await why()).toBeNull();
+      // HR that was taken and given again without an invitation says nothing about a staff record, and one with the same email speaks against it.
+      const given = await prisma.hrHistory.create({ data: { companyId, actorId: own.owner.id, action: 'HR_GIVEN', changes: [{ field: 'userId', to: own.hr.id }], createdAt: new Date('2100-01-01') } });
+      expect(await why()).toBe(ofMeena);
+      await prisma.hrHistory.delete({ where: { id: given.id } });
+      await prisma.employee.update({ where: { id: asha }, data: { email: own.hr.email.toUpperCase() } });
+      expect(await why()).toBe(ofMeena);
+      await prisma.employee.update({ where: { id: asha }, data: { email: null } });
+      expect(await why()).toBeNull();
       const ravi = await login(companyId, 'Ravi', RoleName.SALES, { isHr: true });
       expect(await why()).toContain('belongs to Ravi');
       await prisma.companyMembership.update({ where: { userId_companyId: { userId: ravi.id, companyId } }, data: { status: 'SUSPENDED' } });

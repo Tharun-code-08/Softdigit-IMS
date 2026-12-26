@@ -31,7 +31,7 @@ export class SetHrSettingDto {
     format: 'date', example: '2027-01-15',
     description: 'The first day: today or up to one year ahead. HR_CONTACT, LEAVE_YEAR_START, LEAVE_FROM and PAYROLL_APPROVAL: always today. DAYS_FROM and PAY_DAY: the first of a month, from 2026-10-01 to 12 months ahead; once a run of the new payroll is finished, not in the past and after its month',
   })
-  @IsCalendarDay({ message: 'Use a day like 2027-01-15.' })
+  @IsCalendarDay({ minYear: 2000, message: 'Use a day like 2027-01-15.' })
   from!: string;
 
   @ApiProperty({ maxLength: 500, example: 'Everybody gets a new phone' })
