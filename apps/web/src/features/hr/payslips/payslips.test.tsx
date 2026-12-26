@@ -24,7 +24,7 @@ const run = (more: Partial<FullRun> = {}): FullRun => ({ id: 'run-1', method: 'F
 const signIn = (permissions: string[]) => useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role: 'SALES', permissions } } as never);
 
 const show = (page: React.ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter>{page}</MemoryRouter></QueryClientProvider>);
-const showRun = (payslips: FullRun['payslips'], more: Partial<FullRun> = {}) => show(<ReleasePayslips run={run({ payslips, ...more })} payslips={payslips} onOpen={() => undefined} />);
+const showRun = (payslips: FullRun['payslips'], more: Partial<FullRun> = {}) => show(<ReleasePayslips run={run({ payslips, ...more })} payslips={payslips} amounts={[]} onOpen={() => undefined} />);
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 async function choose(menu: string | RegExp, item: string) {
   fireEvent.keyDown(screen.getByRole('button', { name: menu }), { key: 'Enter' });
@@ -60,7 +60,7 @@ describe('the payslips of an approved run', () => {
 
   it('opens the payslip of a person by the employee', () => {
     const onOpen = vi.fn();
-    show(<ReleasePayslips run={run()} payslips={[slip('1', 'Asha', NOT)]} onOpen={onOpen} />);
+    show(<ReleasePayslips run={run()} payslips={[slip('1', 'Asha', NOT)]} amounts={[]} onOpen={onOpen} />);
     press('Asha');
     expect(onOpen).toHaveBeenCalledWith('1');
   });
