@@ -261,7 +261,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
         company: expect.stringContaining('Run'), name: 'Asha', shop: 'Town', joined: '2024-03-04', lastDay: null, days: { month: 31, employed: 31, unpaid: '0', hours: null },
         rates: [{ name: 'Basic pay', amount: '18000.00', per: 'MONTH' }], account: { way: 'UPI', ending: null }, leave: null,
       });
-      expect([printed.Devi.account, printed.Esha.days.unpaid]).toEqual([null, '31']);
+      expect([printed.Devi.account, printed.Esha.days!.unpaid]).toEqual([null, '31']);
       expect(await prisma.hrOwed.findMany({ where: { companyId: own.companyId } })).toMatchObject([
         { employeeId: asha, kind: 'OTHER', month: monthStart(JANUARY), componentId: own.damage, amount: new Prisma.Decimal(545), runId: january },
       ]);

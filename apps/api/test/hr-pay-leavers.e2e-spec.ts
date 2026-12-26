@@ -176,7 +176,7 @@ const OF_RUN: readonly HrPayInputKind[] = ['LEAVE_DAYS', 'DAYS_WORKED', 'EARLIER
     const { companyId, owner } = of;
     await flags.setEnabled(companyId, 'hr-leave', true);
     await prisma.hrCompanyRule.create({ data: { companyId, key: 'LEAVE_FROM', value: '2026-12-01', validFrom: parseDay('2026-01-01'), reason: 'Leave starts here', setById: owner.id } });
-    const rules = { credit: 'NONE', days: 0, afterMonths: 0, joining: 'ALL', carryOver: null, halfDays: true, forWhom: [], onlyHr: false } as const;
+    const rules = { credit: 'NONE' as const, days: 0, afterMonths: 0, joining: 'ALL' as const, carryOver: null, halfDays: true, forWhom: [], onlyHr: false };
     const { id: typeId } = await prisma.hrLeaveType.create({ data: { companyId, kind: 'EARNED', name: 'Earned leave', shortName: 'Earned', versions: { create: { ...rules, companyId } } } });
     for (const [employeeId, number] of Object.entries(days)) {
       await prisma.hrLeaveLine.create({ data: { companyId, employeeId, typeId, kind: 'ADJUSTED', day: parseDay('2026-12-01'), days: number, reason: 'From the old book', enteredById: owner.id, enteredAt: new Date() } });

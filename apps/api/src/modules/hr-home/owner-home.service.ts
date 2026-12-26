@@ -82,7 +82,7 @@ export class OwnerHomeService {
   /** These rows with the kind of their run, and with whoever is in a leaver or an extra one. */
   private named<Row extends { id: string }>(all: readonly OwnersRun[], rows: Row[]) {
     const byId = new Map(all.map((run) => [run.id, run]));
-    return rows.map((row) => { const { type, people } = byId.get(row.id)!; return { ...row, type, ...(people && { people }) }; });
+    return rows.map((row) => { const { type, people } = byId.get(row.id)!; return { ...row, type: type!, ...(people && { people }) }; });
   }
 
   /** The people of these lines, each once, the newest change first. */

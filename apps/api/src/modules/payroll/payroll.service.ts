@@ -768,12 +768,12 @@ export class PayrollService {
   }
 
   /** A leaver run for the last pay of one person, or an extra run for some people beside the monthly one. Nobody is added to it later. */
-  private async createOtherRun(user: RequestUser, companyId: string, { type, periodYear, periodMonth, employeeIds = [], ownerOnly = false, key, notes = null }: CreatePayrollRunDto & { type: OtherType }) {
+  private async createOtherRun(user: RequestUser, companyId: string, { type, periodYear, periodMonth, employeeIds = [], ownerOnly, key, notes }: CreatePayrollRunDto & { type: OtherType }) {
     assertSignedIn(user);
     if (!key) throw refused('key', 'Load the page again.');
     const month = type === 'EXTRA' ? this.monthAsked(periodYear, periodMonth) : null;
     const [rules, isOn] = [await this.hrOffice.rulesFor(user), await this.hrOffice.has(companyId, 'hr-payroll')];
-    const make = () => runSerializableTxWithRetry(this.prisma, (tx) => makeOtherRun(tx, user, rules, companyId, { type, month, employeeIds, ownerOnly, key, notes }, isOn));
+    const make = () => runSerializableTxWithRetry(this.prisma, (tx) => makeOtherRun(tx, user, rules, companyId, { type, month, employeeIds, ownerOnly: ownerOnly === true, key, notes: notes ?? null }, isOn));
     // The same request twice at once: the second time the run of the first one is there.
     const { run, isNew } = await make().catch((error: unknown) => {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return make();
