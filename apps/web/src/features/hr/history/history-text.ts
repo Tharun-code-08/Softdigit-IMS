@@ -69,6 +69,10 @@ const ACTIONS: Record<string, string> = {
   PAY_INPUT_TAKEN_OUT: 'Taken out of a month',
   PAYSLIP_LINE_ADDED: 'Line added to a payslip',
   PAYSLIP_LINE_REMOVED: 'Line removed from a payslip',
+  PAYSLIP_RELEASED: 'Payslip released',
+  PAYSLIP_TAKEN_BACK: 'Payslip taken back',
+  PAYSLIP_DOWNLOADED: 'Payslip downloaded',
+  PAYSLIP_EMAILED: 'Payslip sent by email',
   RUN_REVIEW: 'Payroll run sent for review',
   RUN_APPROVED: 'Payroll run approved',
   RUN_RETURNED: 'Payroll run sent back',
@@ -178,7 +182,7 @@ const FIELDS: Record<string, string> = {
   esiRegistered: 'Registered for ESI', esiCode: 'ESI code', esiSince: 'Registered for ESI since',
   place: 'Place', state: 'State', amounts: 'Amounts', checkedAgainst: 'Checked against', documentDate: 'Date of that document',
   firstMonth: 'First month', type: 'Type', wageGroup: 'Counts for PF and ESI', calc: 'Typed as', percent: 'Percentage', percentOf: 'Percentage of',
-  month: 'From which month', pfCover: 'PF', esiCover: 'ESI', employeeOn: 'The employee pays on', employerOn: 'The company pays on', until: 'Until',
+  payslipMonth: 'Month', month: 'From which month', pfCover: 'PF', esiCover: 'ESI', employeeOn: 'The employee pays on', employerOn: 'The company pays on', until: 'Until',
   disabilityFrom: 'Disability from', notPaidFrom: 'Not paid through payroll from', notPaidReason: 'Why not paid through payroll', ptFreeReason: 'Why free from professional tax',
   confirmedBy: 'The Owner who said yes',
   pay: 'Salary from April to the month before', payWithoutBonus: 'Of it without bonus and gratuity', incomeTax: 'Income tax taken from it', lastYearPay: 'Salary of the tax year before',
@@ -253,7 +257,7 @@ const VALUES: Record<string, Record<string, string>> = {
 };
 const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'halfYear']);
 /** As in 2027-01. */
-const MONTHS = new Set(['firstMonth', 'month', 'missedMonth', 'notPaidFrom', 'notBefore']);
+const MONTHS = new Set(['payslipMonth', 'firstMonth', 'month', 'missedMonth', 'notPaidFrom', 'notBefore']);
 const LENGTHS = new Set(['found', 'minutes', 'unpaidMinutes']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);

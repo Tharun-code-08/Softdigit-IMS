@@ -33,6 +33,7 @@ export const MAIL_BODY_POLICY = {
   whatsapp_link_notice: 'never',
   hr_owner_alert: 'never', // who changed the pay or bank details of whom
   hr_waiting: 'never', // what waits for HR and the Owner
+  payslip: 'never', // the payslip of a person, as a file
   backup_delivery: 'never',
   email_preview: 'never',
   // Platform mail: notices, receipts, lifecycle and alerts.
