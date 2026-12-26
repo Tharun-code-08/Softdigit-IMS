@@ -5,6 +5,7 @@ import { assertPayShown } from '../../../common/auth/hidden-pay';
 import { renderNoticeEmail } from '../../../common/mail/design/notice';
 import { MailService } from '../../../common/mail/mail.service';
 import type { RequestUser } from '../../../common/types/request-user';
+import { runSerializableTxWithRetry } from '../../../common/utils/serializable-tx';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { type ZipEntry, zipOf } from '../../../common/utils/zip';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -58,7 +59,7 @@ export class PayslipsService {
   /** For all people of the run whom this person sees, or for some. Those that are given out already stay as they are. */
   async release(user: RequestUser, runId: string, employeeIds?: string[]): Promise<{ released: number }> {
     const companyId = requireCompanyId(user);
-    const released = await this.prisma.$transaction(async (tx) => {
+    const released = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const run = await lockRun(tx, user, companyId, runId);
       if (run.method !== 'FULL') throw simpleRun();
       if (run.status !== 'APPROVED' && run.status !== 'PAID') throw notApproved();
@@ -66,7 +67,7 @@ export class PayslipsService {
       const ids = [...new Set(people.map(({ employeeId }) => employeeId))];
       if (employeeIds?.some((id) => !ids.includes(id))) throw payslipNotFound();
       return releasePayslips(tx, user, run, ids);
-    }, { timeout: 30_000 });
+    });
     if (released) await this.queue.begin();
     return { released };
   }
