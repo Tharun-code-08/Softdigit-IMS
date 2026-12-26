@@ -132,7 +132,7 @@ export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyI
     let holidays = 0;
     if (employed) for (let day = employed.first; day <= employed.last; day = dayAfter(day)) if (holidayOn(payDays.holidays, shopOn(home, day), day)) holidays += 1;
     return {
-      id, name, joiningDate, exitDate, problem, notes, holidays, lines: slips.get(id) ?? null, openCovers: openCoversOf(id), before: beforeOf(person),
+      id, name, joiningDate, exitDate, problem, notes, holidays, lines: slips.get(id) ?? null, isOtherRun: !isMonthly, openCovers: openCoversOf(id), before: beforeOf(person),
       hasAccount: !reader.numbers || accountsOn(accountsOf(id), accountDay).length > 0, newAccounts: newAccountsOf(id), shared: sharedBy.get(id) ?? [],
       holdId: holdOf(holdsOf(person), { id: runId, type, month: month.start }, monthsOf.get(id) ?? [])?.id ?? null,
       neverCheckedIn: !!employed && isNeverIn({ id, dateOfBirth, shop: shopOn(home, employed.last) }, employed.last, month.start),

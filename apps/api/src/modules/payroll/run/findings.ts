@@ -14,6 +14,7 @@ import { rupees } from '../statutory/covers';
 import { money } from '../statutory/pay-view';
 import { HOURS_OF_A_MONTH } from '../statutory/wages';
 import { causesOf, detailOf, firstCauses, isBigChange, netOf, type SlipLine } from './compare';
+import { leaverRunLink, NOT_IN_MONTHLY_RUN } from './other-runs';
 import type { Shared } from './shared-numbers';
 
 /** What has to be put right before a run is sent for review, and what somebody has to look at. No database here. */
@@ -54,6 +55,8 @@ export type CheckedPerson = Named & Employment & {
   neverCheckedIn: boolean;
   /** The input that holds the salary. Null: nobody has held it. */
   holdId: string | null;
+  /** In a leaver or an extra run. */
+  isOtherRun?: boolean;
 };
 
 /** `values`: what the text leaves out of what the point is about. `ids`: whom or what it names. Never a bank, ID or phone number: it could be worked out from the hash. */
@@ -82,7 +85,7 @@ export function notConfirmed<P extends Pick<Finding, 'hash'>>(lookAt: readonly P
 export function leftAfterReview(person: Named, lastDay: Date, paid: { month: Date; days: number | null }): Finding {
   const counts = paid.days === null ? '' : ` That payslip counts ${counted(paid.days, 'day', 'days')}.`;
   const text = `${lastDayIs(lastDay)}, entered after the payroll of ${monthInWords(paid.month)} was sent for review.${counts}`;
-  return findingOf(person, { code: 'LEFT', text, link: tabOf(person, 'job') });
+  return findingOf(person, { code: 'LEFT', text: `${text} ${NOT_IN_MONTHLY_RUN}`, link: leaverRunLink(person.id) });
 }
 
 const OF_NUMBERS: readonly LookAt[] = ['NO_BANK', 'NEW_BANK', 'SAME_ACCOUNT', 'SAME_ID', 'NO_PAN'];
@@ -108,7 +111,7 @@ function lookAtOf(person: CheckedPerson, month: PayMonth): Point<LookAt>[] {
   const { exitDate, hasAccount, newAccounts, shared, lines } = person;
   const [bank, monthBefore] = [tabOf(person, 'bank'), monthInWords(dayBefore(month.start))];
   const points: Point<LookAt>[] = [...joined(person, month, monthBefore)];
-  if (exitDate && isIn(month, exitDate)) points.push({ code: 'LEFT', text: `${lastDayIs(exitDate)}.`, link: tabOf(person, 'job') });
+  if (exitDate && isIn(month, exitDate)) points.push(person.isOtherRun ? { code: 'LEFT', text: `${lastDayIs(exitDate)}.`, link: tabOf(person, 'job') } : { code: 'LEFT', text: `${lastDayIs(exitDate)}. ${NOT_IN_MONTHLY_RUN}`, link: leaverRunLink(person.id) });
   if (!hasAccount) points.push({ code: 'NO_BANK', text: 'No bank account and no UPI ID.', link: bank });
   for (const { id, way, validFrom } of newAccounts) {
     points.push({ code: 'NEW_BANK', text: `A new ${way === 'BANK' ? 'bank account' : 'UPI ID'} counts since ${inWords(validFrom!)}.`, link: bank, ids: [id] });
