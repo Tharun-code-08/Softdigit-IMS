@@ -359,6 +359,23 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270727000000_hr_extra_
       expect(await problemOf(bala)).toMatchObject({ problem: 'OTHER_DAY', waits: true });
     });
 
+    it('waits again when HR took the shift away that the roster had on a weekly day off', async () => {
+      const who = await onHoliday();
+      const { of } = who;
+      const change = (to: { change: 'SHIFT'; shiftId: string } | { change: 'USUAL' }) => as(of, (hr) => roster.changeDays(hr, { employeeIds: [who.id], from: full('13'), to: full('13'), reason: 'Planned', ...to }));
+      // The 13th is a Wednesday.
+      await as(of, (hr) => roster.giveUsual(hr, { employeeIds: [who.id], shiftId: of.day, weeklyOffs: [0, 3], from: full('10'), reason: 'New week' }));
+      await change({ change: 'SHIFT', shiftId: of.day });
+      expect(problems(await choose(who, '13'))).toEqual([null]);
+      const workOf = async () => (await lineOf(who, 'HOLIDAY_WORK'))[0].holidayWork;
+      expect(await workOf()).toMatchObject({ problem: null, waits: false });
+      await change({ change: 'USUAL' });
+      expect(await workOf()).toMatchObject({ problem: 'OTHER_DAY', waits: true });
+      // Taking back leaves the weekly day off alone.
+      expect(await takeBack(of, await choiceId(who))).toEqual({ ok: true });
+      expect(await prisma.hrRosterDay.count({ where: { employeeId: who.id, date: date('13') } })).toBe(0);
+    });
+
     it('a day off that somebody planned for the other day since is not taken away', async () => {
       const who = await onHoliday();
       const { of } = who;
