@@ -253,6 +253,11 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   back: without it the file can still be uploaded, and the person is paid twice. The windows keep the list with which they were
   opened, and close when the server says that it is another one now. While the new payroll is switched off this part goes on working.
   What stopped a step is said above the parts of the run (`onNotice`), because this part goes away when the run went back to draft.
+- **The books** are the general ledger of Accounting (`@/hooks/use-pay-books`). `payroll/setup/AccountsCard.tsx` chooses the account of each
+  kind of line, and is not there while the company has no books in use. `books` of a run says where it stands; whoever approves ticks
+  `mustKnow`, because the books show pay to everybody who can open them. `payroll/payments/MoneyAccount.tsx` asks which bank or cash
+  account the money left, only for a day on which the books are in use. No page of Accounting links to a run: the Owner's own does not
+  exist for others.
 - `payroll/setup/PayDayCard.tsx` is the setting "Pay day", which counts for the salary of whole months.
 - `approvals/` is one list of what waits for HR. The server puts it together from the days, the requests and the phones each
   time, so nothing has to be ticked off: what is decided is gone from it. Many lines go together only within one kind, and

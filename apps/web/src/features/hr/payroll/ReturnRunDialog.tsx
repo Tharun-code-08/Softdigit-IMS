@@ -76,6 +76,7 @@ export function ReturnRunDialog({ run, onClose, onRunMoved }: { run: PayrollRun 
       {hasPayments && paid.isError && <LoadProblem what="list of payments" error={paid.error} onRetry={() => void paid.refetch()} />}
       {hasPayments && <NotPaidTicks payments={payments} files={files} said={said} onSay={setSaid} />}
       {hasPayments && paid.isSuccess && !isReady && <p className="hr-foot text-hr-muted">{SAY_FIRST}</p>}
+      {run.method === 'FULL' && run.books?.state === 'BOOKED' && <p className="hr-sub text-hr-muted">Its entry in the books is turned round on the same day.</p>}
       {failure && <Banner tone="danger" title={failure} message={laterRun && <TextLink to={runPath(laterRun)}>Open {laterRun.ownerOnly ? 'your own run of ' : ''}{periodLabel(laterRun)}</TextLink>} />}
     </Modal>
   );

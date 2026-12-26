@@ -61,6 +61,8 @@ const SOURCE_LABEL: Record<string, string> = {
   SUPPLIER_PAYMENT: 'Supplier payment',
   JOURNAL_ENTRY: 'Journal',
   PAYMENT_ENTRY: 'Payment entry',
+  PAYROLL_PAYMENT: 'Salary',
+  PAYROLL_ADVANCE: 'Advance to staff',
 };
 const sourceLabel = (type: string) => labelFor(SOURCE_LABEL, type);
 const documentLink = (p: ReconPosting) =>

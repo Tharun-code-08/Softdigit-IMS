@@ -12,6 +12,7 @@ import { Loaded, PageHeader } from '../../ui/page';
 import { useParam } from '../../ui/use-param';
 import { companyToday } from '../payroll-format';
 import { PayrollTabs } from '../PayrollTabs';
+import { AccountsCard } from './AccountsCard';
 import { NumbersCard } from './NumbersCard';
 import { PayDayCard } from './PayDayCard';
 import { PlacesCard } from './PlacesCard';
@@ -51,6 +52,7 @@ function Cards({ setup }: { setup: PaySetup }) {
         {(data) => (
           <>
             <NumbersCard setup={setup} shops={data.shops} mayChange={mayChange} />
+            <AccountsCard mayChange={mayChange} />
             <PlacesCard bodies={data} month={chosen || setup.month} mayChange={mayChange} />
           </>
         )}

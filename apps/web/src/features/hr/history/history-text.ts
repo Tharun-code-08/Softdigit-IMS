@@ -50,6 +50,7 @@ const ACTIONS: Record<string, string> = {
   COMPONENT_CHANGED: 'Salary component changed',
   PAY_PART_ADDED: 'Pay part added',
   PAY_SETUP_CHANGED: 'Pay setup changed',
+  PAY_ACCOUNT_SET: 'Account in the books chosen',
   PAY_PLACE_ADDED: 'Place for professional tax added',
   PAY_PLACE_REMOVED: 'Place for professional tax removed',
   PAY_PLACE_CONFIRMED: 'Professional tax of a place confirmed',
@@ -146,6 +147,7 @@ const FIELDS: Record<string, string> = {
   newPhone: 'New phone',
   pointsConfirmed: 'Points confirmed',
   how: 'How it was paid', paidOn: 'Paid on', undoneOn: 'Came back, or noticed, on', file: 'Bank file', format: 'Format', notPaidBy: 'Not paid by the bank from file', hold: 'Salary held',
+  line: 'Goes for', account: 'Account in the books', bookedOn: 'In the books on',
   setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
   version: 'Version', signedOn: 'Signed on',
   legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends', document: 'Kind',
@@ -221,7 +223,7 @@ const VALUES: Record<string, Record<string, string>> = {
   onlyHr: { true: 'Yes', false: 'No' },
   leaveYearStart: words(LEAVE_YEAR_STARTS),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'paidOn', 'undoneOn']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'paidOn', 'undoneOn', 'bookedOn']);
 /** As in 2027-01. */
 const MONTHS = new Set(['firstMonth', 'month', 'missedMonth', 'notPaidFrom']);
 const LENGTHS = new Set(['found', 'minutes']);

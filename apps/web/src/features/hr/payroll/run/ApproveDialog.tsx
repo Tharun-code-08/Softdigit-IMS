@@ -8,13 +8,13 @@ import { isUnanswered } from '../month/unanswered';
 import { periodLabel, rupees } from '../payroll-format';
 
 /** The yes to a run in review. It names the total as it was when the window opened, and the review whose points were on the page. A refusal goes to the page, because the run is read again and the window with it. */
-export function ApproveDialog({ run, reviewedAt, onClose, onRefused }: { run: FullRun; reviewedAt: string; onClose: () => void; onRefused: (message: string) => void }) {
+export function ApproveDialog({ run, reviewedAt, knowsBooks, onClose, onRefused }: { run: FullRun; reviewedAt: string; knowsBooks: boolean; onClose: () => void; onRefused: (message: string) => void }) {
   const approve = useApprovePayrollRun();
   const [shown] = useState(run);
 
   async function submit() {
     try {
-      await approve.mutateAsync({ runId: shown.id, expectedNetTotal: String(shown.netTotal), reviewedAt });
+      await approve.mutateAsync({ runId: shown.id, expectedNetTotal: String(shown.netTotal), reviewedAt, ...(knowsBooks && { knowsBooks }) });
       showActionSuccess({ message: 'Run approved' });
     } catch (error: unknown) {
       onRefused(isUnanswered(error) ? 'No answer came. Look above whether the run is approved now.' : `The run was not approved. ${getApiErrorMessage(error, 'Try again.')}`);

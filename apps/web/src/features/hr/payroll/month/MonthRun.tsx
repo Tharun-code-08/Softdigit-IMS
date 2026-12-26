@@ -11,7 +11,7 @@ import { formatRegionalDate } from '@/lib/format-money';
 import { hasPermission } from '@/lib/permissions';
 import { activeSupportSessionId } from '@/lib/support-session';
 import { useAuthStore } from '@/store/authStore';
-import { addMonths, daysInMonth, formatDate, formatLongDay, formatMonth } from '../../data/dates';
+import { addMonths, daysInMonth, formatDate, formatMonth } from '../../data/dates';
 import { salaryTabPath } from '../../employees/form-link';
 import { Badge, Banner, Button, ButtonLink, Card, DetailList, DetailRow, EmptyState, LoadProblem, Note, TextLink, Tile } from '../../ui/basics';
 import { Modal } from '../../ui/dialogs';
@@ -26,6 +26,7 @@ import { PaymentsPart } from '../payments/PaymentsPart';
 import { ReturnRunDialog } from '../ReturnRunDialog';
 import { ApproveDialog } from '../run/ApproveDialog';
 import { CheckPart } from '../run/CheckPart';
+import { longDay, NOTHING_IN_BOOKS } from '../run/check-text';
 import { useTicks } from '../run/use-ticks';
 import { RUN_STATUS } from '../RunsPage';
 import { CompanyCard, CompanySection } from './CompanyPart';
@@ -75,7 +76,7 @@ export function MonthRun({ run }: { run: FullRun }) {
   const hasPayslips = run.payslips.length > 0;
   const openPeople = run.notCalculated ?? [];
   const [ticks, setTicks] = useTicks(run);
-  const [asking, setAsking] = useState<{ step: 'approve'; reviewedAt: string } | { step: 'return' } | null>(null);
+  const [asking, setAsking] = useState<{ step: 'approve'; reviewedAt: string; knowsBooks: boolean } | { step: 'return' } | null>(null);
   /** What stopped the last step. */
   const [notice, setNotice] = useState('');
   // A window whose step is over is closed for good, so that it does not open again by itself once the run is back there.
@@ -124,6 +125,7 @@ export function MonthRun({ run }: { run: FullRun }) {
       {run.paid === undefined && <Banner tone="info" title="Payments are not ready on the website yet. Pay nobody by this run." />}
       {!hasSteps(run) && <Banner tone="info" title="This run cannot be sent for review yet." />}
       {(!isOff || isDone(run)) && <RunState run={run} mayApprove={may('approve')} />}
+      {isDone(run) && <BooksState run={run} />}
       {isWithoutDays && <Banner tone="warning" title="Nobody has chosen yet where the days of a month come from." message="Choose it on Pay setup first." action={<ButtonLink look="secondary" size="small" to="/hr/payroll/setup">Open Pay setup</ButtonLink>} />}
       {/* Payslips that are up to date say it themselves. */}
       {isLost && !(hasPayslips && !run.outOfDate) && <Banner tone="warning" title="No answer came. Look below whether it was calculated." />}
@@ -149,7 +151,7 @@ export function MonthRun({ run }: { run: FullRun }) {
         </>
       )}
       {parts.length > 1 && <Segmented label="Part of the run" value={part} onChange={setPart} options={parts} />}
-      {part === 'Check' && <CheckPart run={run} ticks={ticks} onTicks={setTicks} onApprove={(reviewedAt) => ask({ step: 'approve', reviewedAt })} onReturn={() => ask({ step: 'return' })} />}
+      {part === 'Check' && <CheckPart run={run} ticks={ticks} onTicks={setTicks} onApprove={(reviewedAt, knowsBooks) => ask({ step: 'approve', reviewedAt, knowsBooks })} onReturn={() => ask({ step: 'return' })} />}
       {part === 'Payments' && <PaymentsPart run={run} onNotice={setNotice} />}
       {part === 'Payslips' && <Payslips run={run} label={label} isOff={isOff} />}
       {part === 'Inputs' && (
@@ -158,7 +160,7 @@ export function MonthRun({ run }: { run: FullRun }) {
           <Loaded query={inputs}>{(data) => data && <Inputs run={run} inputs={data} read={inputs.refetch} />}</Loaded>
         </>
       )}
-      {asking?.step === 'approve' && <ApproveDialog run={run} reviewedAt={asking.reviewedAt} onClose={() => setAsking(null)} onRefused={setNotice} />}
+      {asking?.step === 'approve' && <ApproveDialog run={run} reviewedAt={asking.reviewedAt} knowsBooks={asking.knowsBooks} onClose={() => setAsking(null)} onRefused={setNotice} />}
       {asking?.step === 'return' && <ReturnRunDialog run={run} onClose={() => setAsking(null)} onRunMoved={setNotice} />}
     </>
   );
@@ -166,10 +168,16 @@ export function MonthRun({ run }: { run: FullRun }) {
 
 /** When the salaries are due. Before there are payments nobody is told to pay by it. */
 function DueText({ run, payDue }: { run: FullRun; payDue: string }) {
-  const day = formatLongDay(payDue).replace(',', '');
+  const day = longDay(payDue);
   if (run.paid === undefined) return `Salaries are due on ${day}`;
   const isLate = run.status === 'APPROVED' && run.paid !== 'ALL' && payDue < companyToday();
   return <span className={isLate ? 'text-hr-danger' : undefined}>Pay by {day}</span>;
+}
+
+/** Whether the entry of an approved run stands in the books. */
+function BooksState({ run: { books } }: { run: FullRun }) {
+  const text = books && { NOT_IN_USE: '', WILL_BOOK: '', BEFORE_START: '', BOOKED: `In the books on ${longDay(books.day)}.`, NO_ENTRY: 'The books do not have this run.', NOTHING: NOTHING_IN_BOOKS }[books.state];
+  return text ? <p className="hr-sub text-hr-muted">{text}</p> : null;
 }
 
 /** The people and totals that this person sees, once the run is paid. */

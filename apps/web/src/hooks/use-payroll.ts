@@ -189,6 +189,11 @@ export type FullPayslip = Omit<Payslip, 'lines'> & {
 };
 /** Of a run that is approved: nobody, some or everybody. */
 export type PaidState = 'NONE' | 'PART' | 'ALL';
+/**
+ * Where a run stands in the books. NO_ENTRY: approved without one, and the books are in use now. NOTHING: every amount is 0. `mustKnow`:
+ * whose pay can be read there. Only whoever may approve the run is told, and says that they know it.
+ */
+export type RunBooks = { state: 'NOT_IN_USE' | 'BEFORE_START' | 'WILL_BOOK' | 'BOOKED' | 'NO_ENTRY' | 'NOTHING'; day: string; mustKnow: string | null };
 /** A sum of a run of the new payroll. Null: the run holds pay that is hidden from this person. */
 type RunSum = string | null;
 type RunSums = { grossTotal?: RunSum; deductionsTotal?: RunSum; netTotal?: RunSum };
@@ -206,6 +211,8 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   ownerOnly?: boolean;
   /** LEAVER: the last pay of somebody. EXTRA: beside the monthly run. Left out, it is the monthly one. */
   type?: 'MONTHLY' | 'LEAVER' | 'EXTRA';
+  /** An older server, which writes nothing into the books, leaves it out. */
+  books?: RunBooks;
   /** In review: why this person may not approve it. Null: they may. */
   cannotApprove?: string | null;
   payslips: FullPayslip[];
@@ -213,10 +220,10 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   employer?: (CompanyPart & { pfAdmin: string }) | null;
 };
 /** A run in the list of runs, which has both payrolls. The new one also says when the salaries are due. */
-export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null; ownerOnly?: boolean; paid?: PaidState };
+export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null; ownerOnly?: boolean; paid?: PaidState; /** It has an entry in the books. */ inBooks?: boolean };
 
 /** One point of the check of a run. The hash is another one as soon as anything about the point is. */
-export type Finding = { code: string; /** Null for a point about the company. */ employeeId: string | null; name: string; text: string; link: string; hash: string };
+export type Finding = { code: string; /** Null for a point about the company. */ employeeId: string | null; name: string | null; text: string; /** Null: there is no page of HR for it. */ link: string | null; hash: string };
 /** What has to be put right before a run is sent for review, and what somebody has to look at. Only what this person may know. */
 export type RunCheck = {
   /** Of the run that this check is about, as in FullRun. */
@@ -469,7 +476,7 @@ export function useReviewPayrollRun() {
 export function useApprovePayrollRun() {
   const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async ({ runId, ...shown }: { runId: string; expectedNetTotal: string; reviewedAt?: string }) => {
+    mutationFn: async ({ runId, ...shown }: { runId: string; expectedNetTotal: string; reviewedAt?: string; knowsBooks?: true }) => {
       const res = await api.post(`/payroll/runs/${runId}/approve`, shown);
       return apiData(res) as PayrollRun;
     },
