@@ -619,7 +619,7 @@ describe('leave', () => {
     expect(address()).toBe('/hr/approvals?tab=managers');
     await waitFor(() => expect(reads(LIST).at(-1)).toMatchObject({ tab: 'MANAGERS' }));
     const table = within(await screen.findByRole('table', { name: 'What waits for managers' }));
-    expect(table.getAllByText('Shop manager')).toHaveLength(2);
+    expect(table.getAllByRole('row').slice(1).map((row) => row.textContent)).toEqual([expect.stringContaining('Ravisince 10:00, 22 Dec'), expect.stringContaining('Ravisince 09:10, 22 Dec')]);
     const chips = within(screen.getByRole('group', { name: 'Kind' })).getAllByRole('button').map((chip) => chip.textContent);
     expect(chips).toEqual(['All2', 'Corrections', 'Leave']);
     expect(screen.getByText('Requests that a manager has to answer. You can decide in their place, and they are told.')).toBeInTheDocument();

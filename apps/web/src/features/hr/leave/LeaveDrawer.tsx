@@ -89,7 +89,7 @@ function Facts({ leave }: { leave: LeaveDetail }) {
       {status === 'APPROVED' && <DetailRow label="Takes">{takenText(leave)}</DetailRow>}
       {waitingFor && <DetailRow label="Waits for">{deciderText(waitingFor)}</DetailRow>}
       {count && <DetailRow label="Would take">{countText({ ...count, notCounted: [] }, { type: type.name, from, yearStart })}</DetailRow>}
-      {left !== null && !count && <DetailRow label="Left now">{daysText(left)}</DetailRow>}
+      {left !== null && !count && <DetailRow label="Left today">{daysText(left)}</DetailRow>}
       <DetailRow label="Reason"><span className="wrap-anywhere">{reason}</span></DetailRow>
       {noticeUntil && <DetailRow label="Leaves">{noticeText(noticeUntil)}</DetailRow>}
       {notCounted.length > 0 && <DetailRow label="Not counted">{notCountedText(notCounted)}</DetailRow>}

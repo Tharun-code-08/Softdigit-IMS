@@ -117,8 +117,10 @@ export function WaitingList({ tab, asked, onOpen, onShowAll }: WaitingListProps)
     { key: 'name', header: 'Name', width: 190, cell: (line) => <PersonCell name={line.name} sub={line.shop?.name ?? 'No shop'} onOpen={() => onOpen(line)} /> },
     { key: 'what', header: 'What', width: 110, cell: ({ kind, date }) => <TextLines strong lines={[KIND[kind].one, date ? formatDayShort(date) : '']} /> },
     { key: 'details', header: 'Details', cell: (line) => <TextLines lines={detailsOf(line)} /> },
-    ...(isOfManagers ? [{ key: 'for', header: 'Waits for', width: 160, cell: ({ waitingFor }: Approval) => <TextLines strong lines={[waitingFor?.name ?? '', waitingFor?.designation ?? '']} /> }] : []),
-    { key: 'since', header: 'Waiting since', width: 100, cell: ({ since }) => <span className="text-hr-muted">{timeOn(today, since)}</span> },
+    // In one column, or the buttons go out of sight on a laptop.
+    isOfManagers
+      ? { key: 'since', header: 'Waits for', width: 130, cell: ({ waitingFor, since }) => <TextLines strong lines={[waitingFor?.name ?? 'A former user', `since ${timeOn(today, since)}`]} /> }
+      : { key: 'since', header: 'Waiting since', width: 100, cell: ({ since }) => <span className="text-hr-muted">{timeOn(today, since)}</span> },
     { key: 'actions', header: 'Decide', width: 264, cell: (line) => <span className="flex flex-wrap gap-2">{actionsOf(line)}</span> },
   ];
 
