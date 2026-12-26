@@ -21,6 +21,7 @@ import { LeaveStarted, LeaveSwitch } from './leave/LeaveSwitch';
 import { LeaveTypesPage } from './leave/LeaveTypesPage';
 import { OpeningImportPage } from './leave/OpeningImportPage';
 import { RequestsPage } from './leave/RequestsPage';
+import { YearEndPage } from './leave/YearEndPage';
 import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
 import { MonthClosePage } from './months/MonthClosePage';
 import { PayChangesPage } from './payroll/changes/PayChangesPage';
@@ -111,6 +112,7 @@ export function HrApp() {
             <Route path="leave/calendar" element={<LeaveCalendarPage />} />
             <Route path="leave/away" element={<AwayPage />} />
             <Route path="leave/balances" element={<BalancesPage />} />
+            <Route path="leave/year-end" element={<YearEndPage />} />
             <Route path="leave/balances/import" element={<OpeningImportPage />} />
           </Route>
         </Route>

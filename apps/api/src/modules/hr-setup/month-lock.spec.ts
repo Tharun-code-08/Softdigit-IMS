@@ -1,5 +1,5 @@
 import { formatDay, parseDay } from '../payroll/pay-lines';
-import { closedSentence, openDaysOf } from './month-lock';
+import { closedSentence, isMonthDone, openDaysOf } from './month-lock';
 
 const TODAY = parseDay('2027-03-10');
 const open = (closeFrom: string | null, locked: string[] | null = null) => {
@@ -20,6 +20,16 @@ describe('the first day that can still change', () => {
   it('is never later than the first of last month, but unpaid leave is paid only after the closed months', () => {
     expect(open('2026-12-01', ['2027-01-01', '2026-12-01', '2027-02-01'])).toEqual(['2027-02-01', '2027-03-01']);
     expect(open('2027-04-01')).toEqual(['2027-02-01', '2027-02-01']);
+  });
+});
+
+describe('a month whose days are done with', () => {
+  const done = (closeFrom: string | null, locked: string[] | null, month: string) => isMonthDone({ closeFrom, locked }, parseDay(month), TODAY);
+  it('is closed, or lies before the first one that is closed', () => {
+    expect([done('2026-12-01', ['2026-12-01'], '2026-12-01'), done('2026-12-01', null, '2026-12-01'), done('2027-01-01', null, '2026-12-01')]).toEqual([true, false, true]);
+  });
+  it('can no longer change, where nobody closes months', () => {
+    expect([done(null, null, '2027-01-01'), done(null, null, '2027-02-01')]).toEqual([true, false]);
   });
 });
 

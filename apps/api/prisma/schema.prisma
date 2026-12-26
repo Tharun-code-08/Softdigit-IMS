@@ -701,6 +701,7 @@ model Company {
   hrLeaveRequests             HrLeaveRequest[]
   hrPermissionRequests        HrPermissionRequest[]
   hrMonthLocks                HrMonthLock[]
+  hrLeaveYears                HrLeaveYear[]
   hrLockedDays                HrLockedDay[]
   hrLockedPeople              HrLockedPerson[]
   hrPaidDayChanges            HrPaidDayChange[]
@@ -1849,6 +1850,7 @@ model User {
   hrDaysKept               HrDayKept[]
   hrExtraTimesConfirmed    HrExtraTime[]
   hrMonthsLocked           HrMonthLock[]               @relation("HrMonthLocker")
+  hrLeaveYearsConfirmed    HrLeaveYear[]
   hrMonthsReopened         HrMonthLock[]               @relation("HrMonthReopener")
   hrPaidDaysChanged        HrPaidDayChange[]           @relation("HrPaidDayChanger")
   hrPaidDaysTakenBack      HrPaidDayChange[]           @relation("HrPaidDayUndoer")
@@ -13521,6 +13523,29 @@ model HrLeaveImport {
 
   @@unique([companyId, key])
   @@map("hr_leave_imports")
+}
+
+/// HR: a yes to the end of a leave year. What came over and what lapsed are lines of the ledger.
+model HrLeaveYear {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyId     String   @map("company_id") @db.Uuid
+  /// The one in which the leave year begins.
+  year          Int      @db.SmallInt
+  /// 1 for the first yes, and one more each time that something had changed since.
+  nr            Int      @db.SmallInt
+  /// Made once by the page, so one that is sent twice is written once.
+  key           String   @db.Uuid
+  people        Int
+  confirmedAt   DateTime @map("confirmed_at") @db.Timestamptz(6)
+  confirmedById String?  @map("confirmed_by_id") @db.Uuid
+
+  company     Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  confirmedBy User?   @relation(fields: [confirmedById], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, year, nr])
+  @@unique([companyId, key])
+  @@index([confirmedById])
+  @@map("hr_leave_years")
 }
 
 enum HrRequestKind {
