@@ -40,6 +40,8 @@ export type PayInputAction = 'PAY_INPUT_ADDED' | 'PAY_INPUT_TAKEN_OUT';
 /** What was done about the payment of a person from a run, and a bank file of the run. Never the account, and of a file no total. */
 export const PAYMENT_STEPS = ['PAYMENT_HELD', 'PAYMENT_RELEASED', 'PAYMENT_CAME_BACK', 'PAYMENT_MISTAKE'] as const;
 export type PaymentAction = (typeof PAYMENT_STEPS)[number] | 'PAYMENT_PAID' | 'PAYMENT_FILE_MADE';
+/** The number of a bank file that only the Owner knows of, also in a line that others read. */
+export const OWNERS_FILES: readonly string[] = ['fileOwn', 'notPaidByOwn'];
 
 /** Whether somebody is in PF or in ESI from a month on. The changes begin with that month. */
 export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET' | 'PAY_TAX_SET';

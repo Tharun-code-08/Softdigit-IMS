@@ -54,11 +54,12 @@ export function lastPayment(paid: readonly Pick<HrPayment, 'paidOn' | 'reference
 export type RunOfPayments = { id: string; type: PayrollRunType; month: Date };
 /** An input of the kind HOLD that was not taken out. `runId`: null for one that holds a month. */
 export type Hold = Pick<HrPayInput, 'id' | 'month' | 'reason'> & { runId: string | null };
+type HeldBy = Pick<Hold, 'id' | 'month' | 'runId'>;
 /**
  * What holds the salary of a person in a run: a hold of this very run, or one of a month whose normal pay is in it. In a monthly run also
  * one of its own month. `heldMonths`: the months that payslips of the person in this run hold.
  */
-export function holdOf(holds: readonly Hold[], run: RunOfPayments, heldMonths: readonly Date[]): Hold | null {
+export function holdOf<H extends HeldBy>(holds: readonly H[], run: RunOfPayments, heldMonths: readonly Date[]): H | null {
   const months = new Set([...heldMonths, ...(run.type === 'MONTHLY' ? [run.month] : [])].map((month) => month.getTime()));
   return holds.find(({ runId }) => runId === run.id) ?? holds.find(({ runId, month }) => runId === null && months.has(month.getTime())) ?? null;
 }

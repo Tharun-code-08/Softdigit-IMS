@@ -14,6 +14,7 @@ import type { LoadedPerson } from '../month/month.loader';
 import { employedIn } from '../month/person-month';
 import { monthOf, payMonth } from '../month-pay';
 import { dayAfter, dayBefore, formatDay } from '../pay-lines';
+import { holdOf } from '../payments/payment-lines';
 import { monthText } from '../pay-months';
 import { RUN_OF_A_MONTH } from '../run-method';
 import { groupBy } from '../run-staff';
@@ -48,7 +49,7 @@ const ID_NUMBERS = { pan: 'PAN', idNumber: 'ID_PROOF', uan: 'UAN', esiNumber: 'E
  * lines of the stored payslips. People whose pay is hidden from the reader are taken out first, so that nothing here is about them,
  * and what the reader may not know is not even read.
  */
-export async function loadCheck(db: Tx, user: RequestUser, { companyId, ownerOnly }: RunOf, now: MonthNow, slips: ReadonlyMap<string, SlipLine[]>, reader: Reader, hasAttendance: boolean): Promise<CheckFacts> {
+export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyId, ownerOnly }: RunOf, now: MonthNow, slips: ReadonlyMap<string, SlipLine[]>, reader: Reader, hasAttendance: boolean): Promise<CheckFacts> {
   const { month } = now;
   const monthBefore = monthOf(dayBefore(month.start));
   const inMonth = [...now.included.map(({ person, notes }) => ({ person, notes, problem: null })), ...now.left.map(({ person, problem }) => ({ person, notes: [], problem }))]
@@ -118,6 +119,8 @@ export async function loadCheck(db: Tx, user: RequestUser, { companyId, ownerOnl
     return {
       id, name, joiningDate, exitDate, problem, notes, holidays, lines: slips.get(id) ?? null, openCovers: openCoversOf(id), before: beforeOf(person),
       hasAccount: !reader.numbers || accountsOn(accountsOf(id), accountDay).length > 0, newAccounts: newAccountsOf(id), shared: sharedBy.get(id) ?? [],
+      // What is typed for the month of a monthly run.
+      holdId: holdOf(person.inputs.filter(({ kind }) => kind === 'HOLD').map((input) => ({ id: input.id, month: month.start, runId: null })), { id: runId, type: 'MONTHLY', month: month.start }, [month.start])?.id ?? null,
       neverCheckedIn: !!employed && isNeverIn({ id, dateOfBirth, shop: shopOn(home, employed.last) }, employed.last, month.start),
     };
   });

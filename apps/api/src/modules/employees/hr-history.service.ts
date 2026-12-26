@@ -11,7 +11,7 @@ import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LINE_FIELDS } from '../hr-job/job-lines';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
-import { ACCOUNT_ACTIONS, ACCOUNT_REQUESTS, DOCUMENT_ACTIONS, JOB_ACTIONS, PAY_REQUESTS, PAYMENT_STEPS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type NoticeAction, type PermissionAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
+import { ACCOUNT_ACTIONS, ACCOUNT_REQUESTS, DOCUMENT_ACTIONS, JOB_ACTIONS, OWNERS_FILES, PAY_REQUESTS, PAYMENT_STEPS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type NoticeAction, type PermissionAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
@@ -144,6 +144,7 @@ export class HrHistoryService {
     const shown = items.map((row) => {
       const changes = (Array.isArray(row.changes) ? row.changes : []) as HrChange[];
       const mayShow = ({ field }: HrChange) => {
+        if (OWNERS_FILES.includes(field)) return user.role === RoleName.OWNER;
         if ((RECORD as string[]).includes(row.action)) return (row.employeeId && hidden.ids.includes(row.employeeId) ? plainFields : fields).has(field as never);
         // The total from before somebody was hidden, less the total after it, is their pay. The last day and its reference can be theirs too.
         const holdsHidden = (hidden.since && row.createdAt < hidden.since) || (row.runId && withHidden.has(row.runId));

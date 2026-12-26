@@ -27,7 +27,7 @@ describe('payroll as it was, beside the new one', () => {
 
   it.each([
     ['LINES', 'USE_INPUTS', 'Bonuses and deductions of this run are typed under Inputs on the website.'],
-    ['PAY', 'USE_PAYMENTS', 'Payments of this run are not ready on the website yet, so pay nobody by it.'],
+    ['PAY', 'USE_PAYMENTS', 'Who was paid is recorded in the list of payments of this run on the website.'],
   ] as const)('changes no run of the new one: %s', (change, code, message) => {
     expect(() => assertSimpleRun({ method: 'FULL' }, change)).toThrow(refusal(code, message));
     expect(() => assertSimpleRun({ method: 'SIMPLE' }, change)).not.toThrow();

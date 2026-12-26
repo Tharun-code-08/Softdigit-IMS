@@ -59,6 +59,9 @@ describe('the door of the HR pages', () => {
       'PayrollController.approve',
       'PayrollController.exportRun',
       'PayrollController.pay',
+      'RunPaymentsController.file',
+      'RunPaymentsController.record',
+      'RunPaymentsController.undo',
     ]);
   });
 

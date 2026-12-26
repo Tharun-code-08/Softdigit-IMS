@@ -46,6 +46,7 @@ const FIELDS: Record<NumberKind, string> = { UNPAID_DAYS: 'unpaidDays', HOURS: '
 const AMOUNTS: Partial<Record<HrPayInputKind, string>> = { INCOME_TAX: 'incomeTax', COURT_ORDER: 'courtOrder' };
 /** What the history says of something typed, on the side `from` or `to`. */
 function changesOf({ kind, amount, number, component, missedMonth, paidBy, consent }: Typed & { component: { code: string } | null }, side: 'from' | 'to'): HrChange[] {
+  if (kind === 'HOLD') return [{ field: 'hold', [side]: 'yes' }];
   const values: [field: string, value: string | null | undefined][] = [
     ['component', component?.code],
     isNumberKind(kind) ? [FIELDS[kind], number!.toString()] : [AMOUNTS[kind] ?? 'amount', amount && money(amount)],
@@ -78,14 +79,14 @@ export class PayInputsService {
       loadMonth(this.prisma, companyId, start),
       this.prisma.hrPayInput.findMany({ where: { companyId, month: start, takenOutAt: null }, include: WITH_PART, orderBy: [{ enteredAt: 'asc' }, { id: 'asc' }] }),
     ]);
-    const [rowsOf, nameOf] = [groupBy(rows, ({ employeeId }) => employeeId), await this.namesOf(rows)];
+    const [rowsOf, nameOf, seesHolds] = [groupBy(rows, ({ employeeId }) => employeeId), await this.namesOf(rows), isOwnerOrHr(user)];
     return {
       month: asked,
       people: loaded.people.filter((person) => isOwners(person.whose) === ownerOnly && !isPayHiddenFrom(user, person)).sort(byName).flatMap((person) => {
         const works = worksOf(person, loaded.parts, month);
         const { id, name, employeeCode } = person;
         const counts = new Set(person.inputs.map((input) => input.id));
-        const inputs = (rowsOf.get(id) ?? []).filter((row) => counts.has(row.id)).map((row) => shown(row, nameOf(row.enteredById)));
+        const inputs = (rowsOf.get(id) ?? []).filter((row) => counts.has(row.id)).map((row) => shown(row, nameOf(row.enteredById), seesHolds));
         if (!works && !inputs.length) return [];
         return [{
           employee: { id, name, employeeCode }, mayType: mayChange && !rules.isOwn(person), employedDays: works?.days ?? 0, takes: works ? numbersFor(works) : [],
@@ -119,6 +120,7 @@ export class PayInputsService {
       const loaded = await loadMonth(tx, companyId, month, { employeeId });
       const isOwn = await assertOpen(tx, user, companyId, month, loaded.people[0]);
       const part = checked(user, sent, loaded, firstMonth);
+      if (kind === 'HOLD') await assertNotHeld(tx, companyId, sent, found.name);
       const old = isNumberKind(kind) ? await replacedNumber(tx, companyId, sent, dto.replaces ?? null) : null;
       const now = { enteredById: user.id, enteredAt: new Date() };
       if (old) await tx.hrPayInput.update({ where: { id: old.id }, data: { takenOutById: now.enteredById, takenOutAt: now.enteredAt } });
@@ -136,7 +138,7 @@ export class PayInputsService {
       throw error;
     });
     if (isNew) await this.log(user, 'PAY_INPUT_ADDED', row, isOwn);
-    return shown(row, (await this.namesOf([row]))(row.enteredById));
+    return shown(row, (await this.namesOf([row]))(row.enteredById), isOwnerOrHr(user));
   }
 
   async takeOut(user: RequestUser, id: string): Promise<{ ok: true }> {
@@ -180,15 +182,17 @@ export class PayInputsService {
   }
 }
 
-const shown = ({ id, kind, component, amount, number, missedMonth, paidBy, consent, reason, enteredAt }: WithPart, by: string): PayInputDto => ({
+/** `seesHolds`: whether the reader may know why a salary is held. */
+const shown = ({ id, kind, component, amount, number, missedMonth, paidBy, consent, reason, enteredAt }: WithPart, by: string, seesHolds: boolean): PayInputDto => ({
   id, kind, component: component && { id: component.id, name: component.name }, amount: amount && money(amount), number: number?.toString() ?? null,
-  missedMonth: missedMonth && monthText(missedMonth), paidBy, consentReference: consent, reason, by, at: enteredAt.toISOString(),
+  missedMonth: missedMonth && monthText(missedMonth), paidBy, consentReference: consent, reason: kind === 'HOLD' && !seesHolds ? null : reason, by, at: enteredAt.toISOString(),
 });
 
 function sentOf({ employeeId, month, kind, componentId, amount, number, missedMonth, paidBy, consentReference, reason }: NewPayInputDto): Sent {
   const none = { componentId: null, amount: null, number: null, missedMonth: null, paidBy: null, consent: null };
   const sent = { ...none, employeeId, month: monthStart(month), kind, reason };
   if (isNumberKind(kind)) return { ...sent, number: new Prisma.Decimal(number!) };
+  if (kind === 'HOLD') return sent;
   if (kind === 'PF_MISSED') {
     if (paidBy === 'COMPANY' && consentReference) throw refused('consentReference', 'Leave this empty when the company pays.');
     return { ...sent, missedMonth: monthStart(missedMonth!), paidBy: paidBy!, consent: paidBy === 'EMPLOYEE' ? consentReference! : null };
@@ -249,6 +253,12 @@ function checked(user: RequestUser, { month: start, kind, componentId, number, m
   lastDayOfOldPart(part, start, firstMonth);
   if (!part.kind) throw kindMissing(part);
   return part;
+}
+
+/** The index hr_pay_inputs_one_hold_key says the same. */
+async function assertNotHeld(tx: Tx, companyId: string, { employeeId, month }: Sent, name: string) {
+  if (!(await tx.hrPayInput.findFirst({ where: { companyId, employeeId, month, kind: 'HOLD', takenOutAt: null }, select: { id: true } }))) return;
+  throw new ConflictException({ message: `The salary of ${name} for ${monthInWords(month)} is held already.`, code: 'ALREADY_HELD' });
 }
 
 /** The number whose place the new one takes: the one that counts, which has to be the one that the page showed. */

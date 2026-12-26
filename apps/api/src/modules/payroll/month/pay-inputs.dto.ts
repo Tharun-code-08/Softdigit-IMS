@@ -11,6 +11,7 @@ const REASON = { message: 'Write why.' };
 const AGAIN = { message: 'Load the page again.' };
 const CONSENT = { message: "Type the reference of the inspector's written consent. Without it the company pays this share." };
 const isMissedPf = ({ kind }: NewPayInputDto) => kind === 'PF_MISSED';
+const hasAmount = ({ kind }: NewPayInputDto) => !isNumberKind(kind) && kind !== 'PF_MISSED' && kind !== 'HOLD';
 const isPart = ({ kind }: NewPayInputDto) => kind === 'EARNING' || kind === 'DEDUCTION';
 /** What another kind has is not looked at. */
 const OnlyWith = (belongs: (body: NewPayInputDto) => boolean) => ValidateIf((body: NewPayInputDto) => belongs(body));
@@ -35,7 +36,7 @@ export class NewPayInputDto {
   @Matches(A_MONTH, MONTH)
   month!: string;
 
-  @ApiProperty({ enum: HrPayInputKind })
+  @ApiProperty({ enum: HrPayInputKind, description: 'HOLD: the salary of the month is worked out as usual, and waits until somebody releases it. It has neither an amount nor a number' })
   @IsEnum(HrPayInputKind, { message: 'Choose from the list.' })
   kind!: HrPayInputKind;
 
@@ -45,7 +46,7 @@ export class NewPayInputDto {
   componentId?: string;
 
   @ApiPropertyOptional({ description: 'Rupees above 0, with at most 9 digits before the point, as a text. With EARNING, DEDUCTION, ARREARS_BY_HAND, INCOME_TAX and COURT_ORDER', example: '5000.50' })
-  @OnlyWith((body) => !isNumberKind(body.kind) && !isMissedPf(body))
+  @OnlyWith(hasAmount)
   @Matches(/^(?=.*[1-9])\d{1,9}(\.\d{1,2})?$/, { message: 'Type an amount above 0, such as 5000 or 5000.50.' })
   amount?: string;
 
@@ -130,8 +131,8 @@ export class PayInputDto {
   @ApiProperty({ type: String, nullable: true })
   consentReference!: string | null;
 
-  @ApiProperty()
-  reason!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'Null: why a salary is held is only for the Owner and HR' })
+  reason!: string | null;
 
   @ApiProperty({ description: 'Who typed it', example: 'Meena Iyer' })
   by!: string;

@@ -16,7 +16,7 @@ const FULL_MONTH = slipOf(personWith([basic()]));
 /** Asha with a payslip about which there is nothing to say, but for what is given. */
 const checked = (more: Partial<CheckedPerson> = {}): CheckedPerson => ({
   id: 'asha', name: 'Asha Rao', joiningDate: parseDay('2024-03-04'), exitDate: null, problem: null, lines: FULL_MONTH, notes: [], openCovers: [], before: FULL_MONTH,
-  holidays: 0, hasAccount: true, newAccounts: [], shared: [], neverCheckedIn: false, ...more,
+  holidays: 0, hasAccount: true, newAccounts: [], shared: [], neverCheckedIn: false, holdId: null, ...more,
 });
 const shown = (findings: Finding[]) => findings.map(({ code, text, link }) => ({ code, text, link }));
 const lookAt = (more: Partial<CheckedPerson>, month: PayMonth = november, reader = ALL) => shown(findingsOf(checked(more), month, reader).lookAt);
@@ -173,6 +173,11 @@ describe('what somebody has to look at', () => {
     expect(lookAt({ neverCheckedIn: true })).toEqual([{ code: 'NEVER_CHECKED_IN', text: 'Has never checked in by phone.', link: `${RECORD}?tab=login` }]);
     const here = (from: string) => lookAt({ ...slip(november, [basic()], [], { joiningDate: parseDay(from) }), neverCheckedIn: true }).length;
     expect([here('2026-11-24'), here('2026-11-25')]).toEqual([1, 0]);
+  });
+
+  it('is a salary that will be held, and another hold needs another yes', () => {
+    expect(lookAt({ holdId: 'h1' })).toEqual([{ code: 'HELD', text: 'The salary will be held: it is not paid until somebody releases it.', link: pageOf('2026-11', 'Inputs') }]);
+    allDifferent([hashOf({ holdId: 'h1' }), hashOf({ holdId: 'h2' })]);
   });
 
   it('is what the calculation found, in the order of the page', () => {

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BillingCycle, type Prisma, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { TenantContext } from '../src/common/tenant/tenant-context';
 import { parseDay } from '../src/modules/payroll/pay-lines';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
@@ -124,6 +125,30 @@ const MIGRATIONS = ['20270724120000_hr_hold_kind', '20270724121000_hr_payments',
     await prisma.hrPayInput.update({ where: { id }, data: { takenOutAt: new Date(), takenOutById: randomUUID() } });
     await input();
     for (const more of [{ amount: 1 }, { number: 1 }]) expect(await refusedBy(input({ month: parseDay('2027-03-01'), ...more }))).toBe('hr_pay_inputs_value_check');
+  });
+
+  it('another company neither reads nor writes a payment or a bank file', async () => {
+    const [a, b] = [await company(), await company()];
+    const [{ id }, { id: fileId }] = [await b.payment(), await b.file()];
+    const as = <T>(companyId: string, work: () => Promise<T>) => TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await work());
+    const seen = async () => [await prisma.hrPayment.count({ where: { id } }), await prisma.hrPaymentFile.count({ where: { id: fileId } })];
+    expect([await as(a.companyId, seen), await as(b.companyId, seen)]).toEqual([[0, 0], [1, 1]]);
+    expect(await as(a.companyId, () => prisma.hrPayment.updateMany({ where: { id }, data: { amount: 1 } }))).toEqual({ count: 0 });
+    expect(await as(a.companyId, () => prisma.hrPaymentFile.updateMany({ where: { id: fileId }, data: { total: 1 } }))).toEqual({ count: 0 });
+    await expect(as(a.companyId, () => b.payment({ state: 'MISTAKE', how: 'CASH', paidOn: parseDay('2027-02-04'), undoneOn: parseDay('2027-02-04'), reason: 'x' }))).rejects.toThrow(/row-level security/);
+    await expect(as(a.companyId, () => b.file({ no: 2 }))).rejects.toThrow(/row-level security/);
+  });
+
+  it('each kind of what is typed has an amount, a number or neither, and a kind that nobody named is refused', async () => {
+    const { input } = await company();
+    const now = { month: parseDay('2027-04-01') };
+    for (const [more, answer] of [
+      [{ kind: 'INCOME_TAX', amount: 1 }, 'written'], [{ kind: 'INCOME_TAX', amount: 0 }, 'refused'], [{ kind: 'INCOME_TAX' }, 'refused'], [{ kind: 'INCOME_TAX', amount: 1, number: 1 }, 'refused'],
+      [{ kind: 'UNPAID_DAYS', number: 1 }, 'written'], [{ kind: 'UNPAID_DAYS' }, 'refused'], [{ kind: 'UNPAID_DAYS', number: 1, amount: 1 }, 'refused'],
+    ] as [Input, string][]) expect([more, await refusedBy(input({ ...now, ...more }))]).toEqual([more, answer === 'written' ? answer : 'hr_pay_inputs_value_check']);
+    const [{ definition }] = await prisma.$queryRaw<{ definition: string }[]>`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conname = 'hr_pay_inputs_value_check'`;
+    for (const kind of await prisma.$queryRaw<{ kind: string }[]>`SELECT unnest(enum_range(NULL::"HrPayInputKind"))::text AS kind`) expect(definition).toContain(`'${kind.kind}'`);
+    expect(definition).toMatch(/ELSE false/i);
   });
 
   it('the migrations can run again', async () => {
