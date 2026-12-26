@@ -57,9 +57,11 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270727000000_hr_extra_
 
   const at = (instant: Date) => jest.useFakeTimers({ now: instant, doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
   const clock = (text: string) => at(india(text));
-  /** Runs a call as over HTTP: inside the company, never above it. */
-  const as = <T>(of: Company, fn: (hr: RequestUser) => Promise<T>, more: Partial<RequestUser> = {}) =>
-    TenantContext.run({ companyId: of.companyId, inRLSTx: false, systemAccess: false }, async () => await fn({ ...of.hr, ...more }));
+  /** Runs a call as over HTTP: inside the company, never above it. The clock goes on a little, for the order of the history. */
+  const as = <T>(of: Company, fn: (hr: RequestUser) => Promise<T>, more: Partial<RequestUser> = {}) => {
+    jest.setSystemTime(Date.now() + 1);
+    return TenantContext.run({ companyId: of.companyId, inRLSTx: false, systemAccess: false }, async () => await fn({ ...of.hr, ...more }));
+  };
 
   /** One shop with attendance from Sunday the 10th, a paid holiday on Thursday the 14th, and two shifts of 8 hours. */
   async function company(): Promise<Company> {
