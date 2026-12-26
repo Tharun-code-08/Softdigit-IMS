@@ -125,7 +125,9 @@ describe('the last pay of somebody who leaves on 11 December', () => {
     // The run of HR is finished without her, and a draft of the Owner's has her place.
     kept.ownersDrafts = ['2026-11'];
     kept.finished.push({ id: 'november', month: monthStart('2026-11'), ownerOnly: false });
-    expect(problemOf(run(kept, leave(36_000)))).toEqual(['NOT_IN_RUN', 'The Owner has a month that this last pay needs. Ask the Owner to make the run.']);
+    const told = (isOwner: boolean) => problemOf(kept.calculateOther('2026-12', { type: 'LEAVER', lastDay: LAST, typed: leave(36_000) }, isOwner));
+    expect(told(false)).toEqual(['NOT_IN_RUN', 'The Owner has a month that this last pay needs. Ask the Owner.']);
+    expect(told(true)).toEqual(['NOT_IN_RUN', 'Your own run for November 2026 still has to pay Asha Rao. Finish that one first, and calculate this one again.']);
   });
 
   it('says that leave was paid before, and tells of a run of the Owner nobody else', () => {
@@ -203,5 +205,6 @@ describe('an extra run', () => {
     hidden.finish('2027-01', '2027-02-01', { ownerOnly: true });
     hidden.isHidden = false;
     expect(problemOf(extra(hidden, '2027-01', allowance()))).toEqual(['NOT_IN_RUN', 'The Owner has January 2027 of Asha Rao.']);
+    expect(problemOf(hidden.calculateOther('2027-01', { type: 'EXTRA', typed: [allowance()] }, true))).toEqual(['NOT_IN_RUN', 'Your own run has January 2027 of Asha Rao. Delete this run and start it again: then it is one of your own.']);
   });
 });

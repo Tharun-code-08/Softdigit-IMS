@@ -66,8 +66,8 @@ export function leaveTyped(typed: readonly RunInput[]): LeaveTyped {
 /** The months whose pay a day of leave goes by, for the last working day of the run. */
 export const monthsOfLeave = (person: RunPerson, { law }: Pick<RunCompany, 'law'>, lastDay: Date): Date[] => leaveMonths(lastDay, person, lawOn(law, 'LEAVE_DAY_PAY', TAMIL_NADU, lastDay)!.months);
 
-/** Null: the run has nothing to do with the person. Otherwise as personRun. */
-export function otherRun(person: RunPerson, company: RunCompany, run: OtherScope, facts: OtherFacts, tellsFacts = true): Result {
+/** Null: the run has nothing to do with the person. Otherwise as personRun. `isOwner`: the Owner reads it, who may know of the own runs. */
+export function otherRun(person: RunPerson, company: RunCompany, run: OtherScope, facts: OtherFacts, tellsFacts = true, isOwner = false): Result {
   const { start } = run.month;
   const isLeaver = run.type === 'LEAVER';
   if (person.whose.isHidden && !run.ownerOnly) return null;
@@ -80,8 +80,15 @@ export function otherRun(person: RunPerson, company: RunCompany, run: OtherScope
   const forLeave = isLeaver ? monthsOfLeave(person, company, run.lastDay!) : [];
   const isWithOwner = (month: Date) => person.held.some((one) => one.ownerOnly && isSame(one.month, month));
   const { old, notPaid } = monthsIn(person, company, run);
-  if (!run.ownerOnly && ([start, ...forLeave].some(isWithOwner) || notPaid.some((month) => isOwnersMonth(person, company, month)))) {
-    const text = isLeaver ? 'The Owner has a month that this last pay needs. Ask the Owner to make the run.' : `The Owner has ${monthInWords(start)} of ${person.name}.`;
+  const kept = notPaid.find((month) => isOwnersMonth(person, company, month));
+  const taken = [start, ...forLeave].find(isWithOwner);
+  if (!run.ownerOnly && (taken || kept)) {
+    if (isOwner) {
+      const text = taken ? `Your own run has ${monthInWords(taken)} of ${person.name}. Delete this run and start it again: then it is one of your own.`
+        : `Your own run for ${monthInWords(kept!)} still has to pay ${person.name}. Finish that one first, and calculate this one again.`;
+      return problem('NOT_IN_RUN', text, typedPage);
+    }
+    const text = isLeaver ? 'The Owner has a month that this last pay needs. Ask the Owner.' : `The Owner has ${monthInWords(start)} of ${person.name}.`;
     return problem('NOT_IN_RUN', text, typedPage);
   }
   const wrongPart = wrongPartIn(facts.typed, company, typedPage);

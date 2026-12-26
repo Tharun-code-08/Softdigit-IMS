@@ -53,7 +53,7 @@ export async function monthNow(db: Prisma.TransactionClient, user: RequestUser, 
     if (!other && taken && taken.runId !== run.id) elsewhere.push({ person, runId: taken.runId, ownerOnly: taken.ownerOnly });
     if (!other && !belongs(person.whose, run) && isOwners(person.whose) && comesUpIn(person, month)) owners += 1;
     const scope = { id: run.id, month, ownerOnly };
-    const result = other ? otherRun(person, company, { ...scope, type: other.type, lastDay }, other.factsOf(person.id), isOwnerOrHr(user)) : personRun(person, company, scope, isOwnerOrHr(user));
+    const result = other ? otherRun(person, company, { ...scope, type: other.type, lastDay }, other.factsOf(person.id), isOwnerOrHr(user), seesOwnersRuns(user)) : personRun(person, company, scope, isOwnerOrHr(user));
     if (!result) continue;
     if ('problem' in result) {
       left.push({ person, problem: result.problem });

@@ -24,6 +24,7 @@ import { PayrollService, runChanges } from '../payroll.service';
 import { PayslipFilesQueue } from '../payslips/payslip-files.jobs';
 import { releasePayslips, withoutPayslip, withPrinted } from '../payslips/payslip-versions';
 import { accountsOn } from '../run/accounts';
+import { assertSameLastDay } from '../run/leaver-day';
 import { lockRun } from '../run/locks';
 import { loadDues } from '../run/pay-day.loader';
 import { seesOwnersRuns } from '../run/whose-month';
@@ -310,6 +311,7 @@ export class RunPaymentsService {
     await lockRun(tx, { id: runId, companyId: requireCompanyId(user) });
     const run = await this.fullRunOf(tx, user, runId);
     if (run.status !== 'APPROVED') throw runMoved();
+    if (run.type === 'LEAVER') await assertSameLastDay(tx, run);
     return run;
   }
 

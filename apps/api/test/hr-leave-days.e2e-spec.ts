@@ -847,6 +847,43 @@ const OWED = { ...BY_HAND, kind: 'DAY_OFF_OWED', name: 'Day off owed', shortName
       expect(await ledger(asha)).toEqual(['OPENING 2027-03-01 9']);
     });
 
+    it('names everybody whose month is closed when it is checked, and once more when one is closed before it is saved', async () => {
+      const of = await company();
+      const ids: string[] = [];
+      for (const [i, name] of ['Asha', 'Bala', 'Devi', 'Ravi', 'Kavitha'].entries()) ids.push(await hire(of, name, { employeeCode: `K-${i + 1}` }));
+      const close = async (people: string[]) => {
+        for (const employeeId of people) {
+          const { id: lockId } = await prisma.hrMonthLock.create({ data: { companyId: of.companyId, month: parseDay('2027-01-01'), employeeId, key: randomUUID(), lockedAt: new Date(), lockedById: of.owner.id } });
+          await prisma.hrLockedDay.create({ data: { lockId, employeeId, date: parseDay('2027-01-15'), companyId: of.companyId, shopId: of.shop, day: {}, pay: {} } });
+        }
+      };
+      const cost = async (sent: ReturnType<typeof file>) => { queries = 0; await check(of, sent); return queries; };
+      const header = ['Employee number', 'Name', 'Earned leave', 'Casual leave', 'Sick leave'];
+      await load(of, [header, ['K-2', 'Bala', 5, 5, 5], ['K-3', 'Devi', 3, 3, 3]]);
+      // A first number, another one, the same ones, a first 0, and somebody without a closed month.
+      const [asha, bala, ...others] = [['K-1', 'Asha', 1, '', ''], ['K-2', 'Bala', 5, 6, 5], ['K-3', 'Devi', 3, 3, 3], ['K-4', 'Ravi', '', 0, ''], ['K-5', 'Kavitha', 7, 7, 7]];
+      const [all, rest] = [file([header, asha, bala, ...others]), file([header, ...others])];
+      await check(of, all);
+      const before = await cost(all);
+      await close(ids.slice(0, 4));
+      expect(await cost(all)).toBe(before);
+
+      const checked = await check(of, all);
+      expect([checked.errors, codesOf(checked)]).toEqual([2, ['2 Employee number MONTH_LOCKED', '3 Employee number MONTH_LOCKED']]);
+      expect(checked.rows[0].problems[0].text).toBe('January 2027 is closed and keeps what Asha had left then. Open the month again first, or delete the row and use "Add or take days" instead.');
+      expect(await refusal(save(of, all, checked.checked))).toBe('409 HAS_ERRORS');
+
+      const fine = await check(of, rest);
+      expect(fine.errors).toBe(0);
+      await close([ids[4]]);
+      const again = await refusedWith(save(of, rest, fine.checked));
+      expect([again.code, codesOf(again.details!.checked as typeof checked)]).toEqual(['CHECK_AGAIN', ['4 Employee number MONTH_LOCKED']]);
+      expect(await ledger(ids[4])).toEqual([]);
+      expect(await load(of, [header, ...others.slice(0, 2)])).toEqual({ people: 2, changed: 1 });
+      const { id: casual } = await typeOf(of, 'CASUAL');
+      expect(await refusedWith(setOpening(of, ids[0], [[casual, 2]]))).toMatchObject({ code: 'MONTH_LOCKED', message: 'January 2027 is closed and keeps what Asha had left then. Open the month again first, or use "Add or take days" instead.' });
+    });
+
     it('is saved once when it is sent twice at the same moment, and one of two different files is checked again', async () => {
       const of = await company();
       const asha = await hire(of, 'Asha', { employeeCode: 'A-1' });

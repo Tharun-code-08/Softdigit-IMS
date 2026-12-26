@@ -99,9 +99,11 @@ export class PayReportsService {
       this.prisma.shop.findMany({ where: { companyId }, select: { id: true, shopName: true } }),
     ]);
     const shopOf = new Map(shops.map(({ id, shopName: name }) => [id, { id, name }]));
-    /** A payslip of the new payroll keeps the name of its shop: a move that is entered later does not change a month that was approved. */
+    /** A payslip of the new payroll keeps its shop: a move that is entered later does not change a month that was approved. */
     const shopOfSlip = (kept: Printed | null, now: string | null) => {
       const home = (now && shopOf.get(now)) || null;
+      if (kept?.shopId) return shopOf.get(kept.shopId) ?? home;
+      // Payslips from before have only the name.
       if (!kept || kept.shop === (home?.name ?? null)) return home;
       if (kept.shop === null) return null;
       const [named, ...others] = [...shopOf.values()].filter(({ name }) => name === kept.shop);

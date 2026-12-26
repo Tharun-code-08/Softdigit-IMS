@@ -13,7 +13,7 @@ import { noEmployee } from '../hr-job/job-refusals';
 import { loadLawValues } from '../hr-settings/law-values';
 import { changedMeanwhile } from '../hr-setup/changed-meanwhile';
 import { about, BEHIND_AN_IMPORT, PATIENT } from '../hr-setup/hr-setup-changes';
-import { closedMonth } from '../hr-setup/month-lock';
+import { closedSince } from '../hr-setup/month-lock';
 import { refused } from '../hr-setup/refusals';
 import { formatDay } from '../payroll/pay-lines';
 import { isOpening, openingOf, sumOf } from './balance';
@@ -24,7 +24,7 @@ import { payWhatFits } from './leave-recount';
 import type { CheckedOpeningDto, SavedOpeningDto, SetOpeningDto } from './leave-opening.dto';
 import { notHereThen, openingIsKept, openingTooLow, ownRecord, typeNotForThem } from './leave-refusals';
 import { leaveFactsOf, loadLeavePeople, lockLeave, readLeaveFacts, type LeaveFacts, type LeaveStaff } from './leave.loader';
-import { checkOpening, hasAnyOpening, hasOpening, isDaysOfOpening, isHereAtStart, openingTypes, WRONG_DAYS, wrongOpening } from './opening-check';
+import { checkOpening, hasAnyOpening, hasOpening, isDaysOfOpening, isHereAtStart, isMoved, openingTypes, WRONG_DAYS, wrongOpening } from './opening-check';
 import { openingTemplate } from './opening-template';
 
 type Tx = Prisma.TransactionClient;
@@ -113,9 +113,11 @@ export class LeaveOpeningService {
 
   /** Every problem of every row, the numbers as they would be saved, and everybody in the company. */
   private async checked(db: Tx | PrismaService, user: RequestUser, { sheet, checksum }: { sheet: Sheet; checksum: string }, { start, types }: LeaveFacts) {
-    const [law, staff] = await Promise.all([loadLawValues(db), loadLeavePeople(db, requireCompanyId(user))]);
+    const companyId = requireCompanyId(user);
+    const [law, staff] = await Promise.all([loadLawValues(db), loadLeavePeople(db, companyId)]);
+    const closed = await closedSince(db, companyId, staff.map(({ id }) => id), start.from);
     const own = staff.filter((person) => isOwnRecord(user, person)).map(({ id }) => id);
-    return { ...checkOpening(sheet, checksum, { start, law, types, people: staff, own }), staff };
+    return { ...checkOpening(sheet, checksum, { start, law, types, people: staff, own, closed }), staff };
   }
 
   /** Counts, never days: those are in the HR history only. */
@@ -156,9 +158,10 @@ async function writeOpening(tx: Tx, user: RequestUser, facts: LeaveFacts, rows: 
     return numbers.length ? [{ person, numbers }] : [];
   });
   // Every closed month from the first day of leave on keeps what people had left then. A first number of 0 changes no balance.
-  const moved = changed.filter(({ numbers }) => numbers.some(({ from, to }) => to !== (from ?? 0))).map(({ person }) => person.id);
-  const closed = await closedMonth(tx, companyId, moved, [{ from: facts.start.from, to: null }]);
-  if (closed) throw openingIsKept(closed);
+  // The rows of a file were asked about this already.
+  const moved = changed.filter(({ numbers }) => numbers.some(({ from, to }) => isMoved(from, to))).map(({ person }) => person);
+  const closed = await closedSince(tx, companyId, moved.map(({ id }) => id), facts.start.from);
+  for (const { id, name } of moved) if (closed.has(id)) throw openingIsKept(closed.get(id)!, name);
   // A lower number can rest on days that are due and not written yet. From now on nothing takes them back.
   for (const type of facts.types) {
     const lowered = changed.filter(({ numbers }) => numbers.some(({ typeId, from, to }) => typeId === type.id && from !== null && to < from));

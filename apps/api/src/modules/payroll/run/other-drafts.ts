@@ -24,7 +24,7 @@ export async function deleteOtherDrafts(tx: Tx, user: RequestUser, companyId: st
   const which = { id: { in: [...ids] }, companyId, status: 'DRAFT', type: { not: 'MONTHLY' } } satisfies Prisma.PayrollRunWhereInput;
   const drafts = await tx.payrollRun.findMany({
     where: which, orderBy: { id: 'asc' },
-    select: { id: true, type: true, periodYear: true, periodMonth: true, lastDay: true, ownerOnly: true, people: { take: 1, select: { employeeId: true } }, paymentFiles: { take: 1, select: { id: true } },
+    select: { id: true, type: true, periodYear: true, periodMonth: true, lastDay: true, ownerOnly: true, people: { select: { employeeId: true, employee: { select: { payHiddenAt: true } } } }, paymentFiles: { take: 1, select: { id: true } },
       payslips: { where: { employee: { payHiddenAt: { not: null } } }, select: { employeeId: true } },
     },
   });
@@ -37,6 +37,8 @@ export async function deleteOtherDrafts(tx: Tx, user: RequestUser, companyId: st
   await tx.payrollRun.updateMany({ where: { id: { in: kept } }, data: { grossTotal: 0, deductionsTotal: 0, netTotal: 0, employeeCount: 0 } });
   await tx.payrollRun.deleteMany({ where: { id: { in: drafts.map(({ id }) => id).filter((id) => !kept.includes(id)) } } });
   for (const run of drafts) {
-    await recordHrChange(tx, user, { action: 'RUN_DELETED', runId: run.id, ownerOnly: run.ownerOnly, ...(run.type === 'LEAVER' && { employeeId: run.people[0]?.employeeId }), changes: aboutOther(run) });
+    // One in which everybody is hidden was not there for others, and its lines are kept from them by this one (hr-history.service.ts).
+    const ownerOnly = run.ownerOnly || (run.people.length > 0 && run.people.every(({ employee }) => employee.payHiddenAt !== null));
+    await recordHrChange(tx, user, { action: 'RUN_DELETED', runId: run.id, ownerOnly, ...(run.type === 'LEAVER' && { employeeId: run.people[0]?.employeeId }), changes: aboutOther(run) });
   }
 }
