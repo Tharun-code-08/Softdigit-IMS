@@ -21,7 +21,7 @@ import { DataTable, Pagination, PersonCell, usePages, type Column } from '../../
 import { useParam } from '../../ui/use-param';
 import { useSearchBox } from '../../ui/use-search-box';
 import { OwnerOnlyNote } from '../OwnerOnlyNote';
-import { companyToday, monthOf, noTotalText, people as peopleText, rupees } from '../payroll-format';
+import { companyToday, kindInName, monthOf, noTotalText, people as peopleText, rupees } from '../payroll-format';
 import { PaymentsPart } from '../payments/PaymentsPart';
 import { ReturnRunDialog } from '../ReturnRunDialog';
 import { ApproveDialog } from '../run/ApproveDialog';
@@ -175,11 +175,14 @@ function DueText({ run, payDue }: { run: FullRun; payDue: string }) {
 /** The people and totals that this person sees, once the run is paid. */
 function ExportButton({ run }: { run: FullRun }) {
   const exporting = useExportRun();
+  const isOwner = useAuthStore((s) => s.user?.role === 'OWNER');
+  // Not each export of a month is for others. That of HR's run has whoever was hidden since only for the Owner.
+  const mark = run.ownerOnly ? '-own' : isOwner && run.hiddenSinceCount ? '-with-hidden-pay' : '';
   async function save() {
     if (!checkExportAllowed()) return;
     try {
-      // Both exports of a month lie in one folder, and only one of them is for others.
-      downloadCsv(`payroll-${monthOf(run)}${run.ownerOnly ? '-own' : ''}.csv`, await exporting.mutateAsync(run.id));
+      const { content, name } = await exporting.mutateAsync(run.id);
+      downloadCsv(name ?? `payroll-${monthOf(run)}${kindInName(run)}${mark}.csv`, content);
     } catch (error: unknown) {
       showActionError({ message: getApiErrorMessage(error, 'Could not export the salaries') });
     }

@@ -405,3 +405,40 @@ describe('payroll with an HR role in the company', () => {
     expect((await svc.getRun({ ...hr, permissions: ['payroll:read'] }, 'run-9')).actions).toEqual([]);
   });
 });
+
+it('a draft stays when a bank file was made for it, and nothing of it is deleted', async () => {
+  const { svc, tx, user } = setup();
+  const deleteMany = jest.fn();
+  Object.assign(tx.payrollRun, { findMany: jest.fn().mockResolvedValue([{ id: 'run-9', periodYear: 2027, periodMonth: 5, ownerOnly: false, payslips: [] }]), deleteMany });
+  const findFirst = jest.fn().mockResolvedValue({ id: 'file-1' });
+  Object.assign(tx, { hrPaymentFile: { findFirst } });
+  await expect(svc.deleteDrafts(tx as never, user, { method: 'FULL' })).rejects.toEqual(code('RUN_HAS_FILES'));
+  expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { runId: { in: ['run-9'] } } }));
+  expect(deleteMany).not.toHaveBeenCalled();
+  expect(tx.hrHistory.create).not.toHaveBeenCalled();
+  findFirst.mockResolvedValue(null);
+  await svc.deleteDrafts(tx as never, user, { method: 'FULL' });
+  expect(deleteMany).toHaveBeenCalledTimes(1);
+});
+
+describe('the export of a paid run', () => {
+  const HEAD = 'Employee number,Name,Gross,Deductions,Net';
+  const MARK = 'This file holds pay that only the Owner sees. Do not pass it on.';
+
+  it.each([
+    ['of HR', { ownerOnly: false, type: 'MONTHLY' }, false, RoleName.OWNER, 'payroll-2027-05.csv', [HEAD]],
+    ['of HR with somebody hidden since, for the Owner', { ownerOnly: false, type: 'MONTHLY' }, true, RoleName.OWNER, 'payroll-2027-05-with-hidden-pay.csv', [MARK, HEAD]],
+    ['of HR with somebody hidden since, for others', { ownerOnly: false, type: 'MONTHLY' }, true, RoleName.ACCOUNTANT, 'payroll-2027-05.csv', [HEAD]],
+    ['of the Owner alone', { ownerOnly: true, type: 'MONTHLY' }, true, RoleName.OWNER, 'payroll-2027-05-own.csv', [MARK, HEAD]],
+    ['of somebody who leaves', { ownerOnly: false, type: 'LEAVER' }, false, RoleName.OWNER, 'payroll-2027-05-leaver-run-.csv', [HEAD]],
+  ])('says in its name and its first line what is in it: %s', async (_, facts, isHidden, role, filename, top) => {
+    const { svc, prisma, tx, user } = setup();
+    jest.spyOn(svc, 'getRun').mockResolvedValue({ periodYear: 2027, periodMonth: 5, status: 'PAID', payslips: [{ employee: { employeeCode: 'E1', name: 'Asha' }, gross: '1.00', deductions: '0.00', net: '1.00' }] } as never);
+    Object.assign(prisma.payrollRun, { findUniqueOrThrow: jest.fn().mockResolvedValue(facts) });
+    Object.assign(prisma, { payslip: { findFirst: jest.fn().mockResolvedValue(isHidden ? { id: 'p1' } : null) } });
+    const file = await svc.exportRun({ ...user, role }, 'run-9');
+    expect(file.filename).toBe(filename);
+    expect(file.content.toString('utf8').replace(/^\uFEFF/, '').trim().split('\r\n')).toEqual([...top, 'E1,Asha,1,0,1']);
+    expect(tx.hrHistory.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'RUN_EXPORTED', ownerOnly: facts.ownerOnly }) });
+  });
+});

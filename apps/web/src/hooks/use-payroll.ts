@@ -511,12 +511,18 @@ export function useAddPayslipLine() {
   });
 }
 
+/** The name that the server gave a file. Null when it cannot be read. */
+export const fileNameIn = (headers: unknown): string | null => /filename="?([^";]+)"?/.exec(String((headers as Record<string, unknown> | undefined)?.['content-disposition'] ?? ''))?.[1] ?? null;
+
 /** The salaries of a paid run, made by the server, which keeps in the history who exported them. */
 export function useExportRun() {
   const queryClient = useQueryClient();
   return useMutation({
     // Read as text and not as a file, so a refusal comes with its code and message like any other.
-    mutationFn: async (runId: string) => String((await api.get<unknown>(`/payroll/runs/${runId}/export`)).data).replace(/^\uFEFF/, ''),
+    mutationFn: async (runId: string) => {
+      const { data, headers } = await api.get<unknown>(`/payroll/runs/${runId}/export`);
+      return { content: String(data).replace(/^\uFEFF/, ''), name: fileNameIn(headers) };
+    },
     // The line is written before the file is sent, so it can be there even when the answer got lost.
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['hr-history'] }),
   });

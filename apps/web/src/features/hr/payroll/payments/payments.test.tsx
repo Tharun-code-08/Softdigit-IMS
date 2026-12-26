@@ -285,6 +285,32 @@ describe('making a bank file', () => {
     expect(screen.queryByText(/Do not upload/)).not.toBeInTheDocument();
   });
 
+  it('names a file that must not be uploaded any more, and never says that each has to be', async () => {
+    // File 2 took the place of file 1, and this one is for Bala alone.
+    payments.payments = [bala];
+    payments.files = [file(2), file(1, { gone: 1 })];
+    await open();
+    await tick('Bala Kumar');
+    press('Make a bank file (1)');
+    api.post.mockResolvedValueOnce(made);
+    click(await window_(), 'Make the file');
+    expect(await screen.findByText('Do not upload file 1 any more.')).toBeInTheDocument();
+    expect(screen.queryByText('Do not upload file 2 any more.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/has to be uploaded once/)).not.toBeInTheDocument();
+  });
+
+  it('says nothing about a file of which nobody says how many it pays', async () => {
+    payments.payments = [bala];
+    payments.files = [file(1, { people: null, total: null, gone: null })];
+    await open();
+    await tick('Bala Kumar');
+    press('Make a bank file (1)');
+    api.post.mockResolvedValueOnce(made);
+    click(await window_(), 'Make the file');
+    expect(await screen.findByText('File 2 is made')).toBeInTheDocument();
+    expect(screen.queryByText(/any more\.$|has to be uploaded once/)).not.toBeInTheDocument();
+  });
+
   it('pays to the account of today, and shows it beside the one of the file before', async () => {
     payments.payments = [{ ...inFile(asha), accountNow: { ...accountOf('new', 'Asha Rao'), ending: '4321' } }];
     payments.files = [file(1)];
@@ -458,6 +484,21 @@ describe('sending the run back', () => {
   });
 });
 
+it('sending back says on the page that somebody was paid meanwhile, because its window goes away', async () => {
+  await open();
+  await toPay();
+  press('Send back to draft');
+  const dialog = await window_();
+  fill(dialog, 'Reason', 'Wrong month');
+  await waitFor(() => expect(dialog.getByRole('button', { name: 'Send back to draft' })).toBeEnabled());
+  const message = 'Somebody in this run was paid, so it can no longer go back to draft.';
+  api.post.mockImplementationOnce(async () => { run = approved({ paid: 'PART', actions: [] }); throw refusal(409, 'PAYMENTS_STARTED', message); });
+  click(dialog, 'Send back to draft');
+  expect(await screen.findByText(message)).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Send back to draft' })).not.toBeInTheDocument());
+  expect(screen.getByText(message)).toBeInTheDocument();
+});
+
 describe('who does what', () => {
   it('somebody who only reads has the lists without ticks and menus, and without accounts', async () => {
     signIn('ACCOUNTANT', ['payroll:read']);
@@ -496,11 +537,17 @@ describe('who does what', () => {
     expect(await screen.findByText('The payslips are fixed. Only the Owner can send the run back to draft, and only until somebody is paid.')).toBeInTheDocument();
   });
 
-  it('the export of the own run of the Owner has another name', async () => {
-    run = approved({ status: 'PAID', paid: 'ALL', ownerOnly: true, actions: [], payslips: [{ id: 'p1', employeeId: 'e-1', employee: asha.employee, gross: '1.00', deductions: '0.00', net: '1.00', lines: [] }] as unknown as FullRun['payslips'] });
-    await open('/hr/payroll/runs/run-1');
+  it.each([
+    ['of the Owner alone', 'OWNER', { ownerOnly: true }, 'payroll-2027-01-own.csv'],
+    ['of HR with somebody hidden since, for the Owner', 'OWNER', { hiddenSinceCount: 1 }, 'payroll-2027-01-with-hidden-pay.csv'],
+    ['of HR with somebody hidden since, for others', 'ACCOUNTANT', { hiddenSinceCount: 1 }, 'payroll-2027-01.csv'],
+    ['of somebody who leaves', 'OWNER', { type: 'LEAVER' as const }, 'payroll-2027-01-leaver-run-.csv'],
+  ])('the export has a name that says what is in it: %s', async (_, role, more, name) => {
+    signIn(role, ['payroll:read']);
+    run = approved({ ...more, status: 'PAID', paid: 'ALL', actions: [], payslips: [{ id: 'p1', employeeId: 'e-1', employee: asha.employee, gross: '1.00', deductions: '0.00', net: '1.00', lines: [] }] as unknown as FullRun['payslips'] });
+    await open(run.ownerOnly ? '/hr/payroll/runs/run-1' : undefined);
     press('Export');
-    await waitFor(() => expect(saved()).toEqual(['payroll-2027-01-own.csv']));
+    await waitFor(() => expect(saved()).toEqual([name]));
   });
 
   it('people are paid also while the new payroll is switched off', async () => {

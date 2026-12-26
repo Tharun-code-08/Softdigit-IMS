@@ -114,14 +114,17 @@ export function FileDialog({ run, payments, files, onMade, onClose, onOld }: Fil
 
 /** What stands in the file, to be compared with what the bank shows before somebody says yes there. */
 function Compare({ no, name, lines, own, files, onClose }: { no: number; name: string; lines: RunPayment[]; own: boolean; files: PaymentFile[]; onClose: () => void }) {
-  /** Of the files before it those that hold somebody of this one. */
+  /** Of the files before it those that hold somebody of this one, and those that somebody else is not paid by any more. */
   const same = [...new Set(lines.flatMap(({ inFiles }) => inFiles))];
+  const old = files.filter(({ id, gone }) => !!gone && !same.includes(id));
   return (
     <Modal title={`${own ? 'Your own file' : 'File'} ${no} is made`} subtitle="Nobody is marked as paid by it." onClose={onClose} footer={<Button onClick={onClose}>Done</Button>}>
       {same.map((id) => (
         <Banner key={id} tone="warning" title={`Do not upload ${fileText(files, id)} any more.`} message={`${named(lines.filter(({ inFiles }) => inFiles.includes(id)).map(({ employee }) => employee.name))}: in that file too, and paid twice by both.`} />
       ))}
-      {no > 1 && same.length === 0 && <Banner tone="info" title="Nobody of this file stands in another one." message="Each file pays other people, so each has to be uploaded once." />}
+      {old.map(({ id }) => <Banner key={id} tone="warning" title={`Do not upload ${fileText(files, id)} any more.`} message="Somebody in it is not paid by it any more." />)}
+      {/* Only when it is sure of each of them. Of a file with somebody hidden in it nobody says how many it does not pay. */}
+      {files.length > 0 && same.length === 0 && files.every(({ gone }) => gone === 0) && <Banner tone="info" title="Nobody of this file stands in another one." message="Each file pays other people, so each has to be uploaded once." />}
       <p className="hr-foot wrap-anywhere text-hr-muted">Saved as {name}</p>
       <p className="hr-body">Compare at the bank: {people(lines.length)}, {rupees(sumOf(lines))}</p>
       <DetailList className="max-h-60 overflow-y-auto">

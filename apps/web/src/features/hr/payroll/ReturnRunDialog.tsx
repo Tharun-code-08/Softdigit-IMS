@@ -52,8 +52,8 @@ export function ReturnRunDialog({ run, onClose, onRunMoved }: { run: PayrollRun 
       const message = getApiErrorMessage(err, 'Could not send the run back');
       const status = (err as { response?: { status?: number } }).response?.status;
       // 403: the run was approved meanwhile, and only an approver may send an approved run back.
-      if (getApiErrorCode(err) === 'RUN_STATUS_CHANGED' || status === 403) {
-        // Someone else moved the run, so this window is about to go away: the message must not go with it.
+      if (['RUN_STATUS_CHANGED', 'PAYMENTS_STARTED'].includes(getApiErrorCode(err) ?? '') || status === 403) {
+        // Someone else moved the run or paid somebody, so this window is about to go away: the message must not go with it.
         onRunMoved(message);
         onClose();
         return;

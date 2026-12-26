@@ -571,16 +571,19 @@ export class PayrollService {
     assertRunIs(run, 'PAID', 'Salaries can be exported');
     const period = periodLabel(run);
     const { payslips } = run;
-    const ownerOnly = 'method' in run && (await this.prisma.payrollRun.findUniqueOrThrow({ where: { id }, select: { ownerOnly: true } })).ownerOnly;
+    const { ownerOnly, type } = await this.prisma.payrollRun.findUniqueOrThrow({ where: { id }, select: { ownerOnly: true, type: true } });
+    // The Owner's file of a run of HR also has whoever was hidden since. Everybody else's leaves them out.
+    const hasHidden = user.role === RoleName.OWNER && !ownerOnly && !!(await this.prisma.payslip.findFirst({ where: { runId: id, employee: { payHiddenAt: { not: null } } }, select: { id: true } }));
     await this.prisma.$transaction((tx) =>
       recordHrChange(tx, user, { action: 'RUN_EXPORTED', runId: id, ownerOnly, changes: [{ field: 'period', to: period }, { field: 'employeeCount', to: String(payslips.length) }] }),
     );
     await this.auditStrict(user, { action: AuditAction.EXPORT_REPORT, entityType: 'PAYROLL_RUN', entityId: id, newValues: { period, payslips: payslips.length } });
     const amount = (value: Prisma.Decimal | string) => Number(new Prisma.Decimal(value).toFixed(2));
     const rows = payslips.map(({ employee, gross, deductions, net }) => [employee.employeeCode, employee.name, amount(gross), amount(deductions), amount(net)]);
-    // Both exports of a month lie in one folder, and only one of them is for others.
-    const mark = ownerOnly ? [['The Owner\'s own run. Only the Owner may see this pay.']] : [];
-    return { filename: `payroll-${period}${ownerOnly ? '-own' : ''}.csv`, content: toCsv([...mark, ['Employee number', 'Name', 'Gross', 'Deductions', 'Net'], ...rows]) };
+    // The exports of a month lie in one folder, and not each of them is for others.
+    const mark = ownerOnly || hasHidden ? [['This file holds pay that only the Owner sees. Do not pass it on.']] : [];
+    const kind = type === 'MONTHLY' ? '' : `-${type.toLowerCase()}-${id.slice(0, 4)}`;
+    return { filename: `payroll-${period}${kind}${ownerOnly ? '-own' : hasHidden ? '-with-hidden-pay' : ''}.csv`, content: toCsv([...mark, ['Employee number', 'Name', 'Gross', 'Deductions', 'Net'], ...rows]) };
   }
 
   /** Opens a run for a month. One run per month per company. */

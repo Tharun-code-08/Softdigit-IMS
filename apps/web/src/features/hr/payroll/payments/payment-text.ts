@@ -3,7 +3,7 @@ import type { PaymentFile, PaymentAccount, PaymentHow, PaymentState, RunPayment 
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import type { StatusName } from '../../ui/status';
 import { inOneLine } from '../../job/job-text';
-import { monthOf } from '../payroll-format';
+import { kindInName, monthOf } from '../payroll-format';
 import { isUnanswered } from '../month/unanswered';
 
 export const HOW: Record<PaymentHow, string> = { BANK: 'Bank transfer', UPI: 'UPI', CHEQUE: 'Cheque', CASH: 'Cash' };
@@ -16,8 +16,7 @@ export const isOtherAccount = ({ fileId, account, accountNow }: Pick<RunPayment,
 
 /** The name of a file when the server's cannot be read. Many of them lie in one folder, and the wrong one pays somebody twice. */
 export function savedNameOf(run: Pick<FullRun, 'id' | 'type' | 'periodYear' | 'periodMonth'>, { no, own, format }: { no: number; own: boolean; format: string }): string {
-  const kind = !run.type || run.type === 'MONTHLY' ? '' : `-${run.type.toLowerCase()}-${run.id.slice(0, 4)}`;
-  return `salaries-${monthOf(run)}${kind}${own ? '-own' : ''}-file-${no}.${format}`;
+  return `salaries-${monthOf(run)}${kindInName(run)}${own ? '-own' : ''}-file-${no}.${format}`;
 }
 
 /** Added up in paise, because rupees with decimals do not add up exactly. */

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
-import type { PaidState } from './use-payroll';
+import { fileNameIn, type PaidState } from './use-payroll';
 
 /** Who was paid from a run of the new payroll, and who is still to be paid. Nothing here moves money. Amounts travel as texts. */
 
@@ -100,8 +100,7 @@ export const useMakePaymentFile = (runId: string) =>
   usePaymentMutation(async (sent: NewPaymentFile): Promise<{ file: Blob; name: string | null }> => {
     try {
       const { data, headers } = await api.post(`/payroll/runs/${runId}/payment-file`, sent, { responseType: 'blob' });
-      const name = /filename="?([^";]+)"?/.exec(String((headers as Record<string, unknown> | undefined)?.['content-disposition'] ?? ''))?.[1];
-      return { file: data as Blob, name: name ?? null };
+      return { file: data as Blob, name: fileNameIn(headers) };
     } catch (error: unknown) {
       throw await withWords(error);
     }
