@@ -1,16 +1,21 @@
 import { MembershipStatus, type Prisma, RoleName } from '@prisma/client';
 import type { RequestUser } from '../../../common/types/request-user';
 import { companyToday } from '../../../common/utils/tenant-today';
-import type { HrAction } from '../../employees/hr-history';
+import type { HrAction, HrChange } from '../../employees/hr-history';
 import { ruleOn } from '../../hr-settings/company-rules';
 import { loadCompanyRules } from '../../hr-settings/company-rules.loader';
 import { type HrLogin, whyNotApprove } from './approval';
 
 type Tx = Prisma.TransactionClient;
 
+/** The two ways to become somebody who works for HR: by an invitation, and beside a role that the person has. */
+const JOINED = 'HR_JOINED' satisfies HrAction;
+const BECAME_HR = [JOINED, 'HR_GIVEN'] satisfies HrAction[];
+
 /**
  * Everybody who works for HR beside the Owner, with every staff record that is theirs: the one that the login is linked to, the one
- * with which it joined the HR app, and the one that the Owner named. A paused login counts only with its records, because nobody can
+ * with which it joined the HR app, the one that the Owner named, and each with the email of the login, because whoever left and came
+ * back has two. A paused login counts only with its records, because nobody can
  * use it.
  */
 export async function loadHrLogins(db: Tx, companyId: string): Promise<HrLogin[]> {
@@ -20,22 +25,27 @@ export async function loadHrLogins(db: Tx, companyId: string): Promise<HrLogin[]
     select: { userId: true, status: true, ownEmployeeId: true, user: { select: { name: true, email: true, isActive: true } } },
   });
   const userId = { in: logins.map((login) => login.userId) };
-  const [linked, joined, invited, invitations] = await Promise.all([
+  const [linked, joined, sameEmail, rights, invitations] = await Promise.all([
     db.employee.findMany({ where: { companyId, userId }, select: { id: true, userId: true } }),
     db.staffLogin.findMany({ where: { companyId, userId }, select: { employeeId: true, userId: true } }),
-    db.hrHistory.findMany({ where: { companyId, action: 'HR_JOINED' satisfies HrAction, actorId: userId }, select: { actorId: true } }),
+    db.employee.findMany({ where: { companyId, email: { in: logins.map(({ user }) => user.email), mode: 'insensitive' } }, select: { id: true, email: true } }),
+    db.hrHistory.findMany({ where: { companyId, action: { in: BECAME_HR } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { action: true, changes: true } }),
     db.userInvitation.findMany({ where: { isHr: true, consumedAt: { not: null }, shop: { companyId } }, orderBy: { consumedAt: 'desc' }, select: { email: true, employeeId: true } }),
   ]);
   return logins.map(({ userId: id, status, ownEmployeeId, user }) => {
-    const employeeIds = [
+    const hasEmail = ({ email }: { email: string | null }) => email?.toLowerCase() === user.email.toLowerCase();
+    const named = [
       ...(ownEmployeeId ? [ownEmployeeId] : []), ...linked.filter((record) => record.userId === id).map((record) => record.id),
       ...joined.filter((login) => login.userId === id).map((login) => login.employeeId),
     ];
+    const byEmail = sameEmail.filter(hasEmail).map((record) => record.id);
     // Who invites to HR names the record, or says that the person is not in the staff list. That counts for whoever has joined by the
-    // invitation: one that was cancelled is marked as used too.
-    const invitation = invited.some(({ actorId }) => actorId === id) && invitations.find(({ email }) => email.toLowerCase() === user.email.toLowerCase());
-    const isKnown = employeeIds.length > 0 || (invitation && !invitation.employeeId) || status !== MembershipStatus.ACTIVE || !user.isActive;
-    return { name: user.name, employeeIds: isKnown ? employeeIds : null };
+    // invitation, because one that was cancelled is marked as used too, and only until HR is given again without one. A record with
+    // the email of the login adds to what is known and never answers whose the login is: it can be an old one.
+    const hasJoined = rights.find(({ changes }) => (changes as HrChange[]).some(({ field, to }) => field === 'userId' && to === id))?.action === JOINED;
+    const invitation = hasJoined && !byEmail.length && invitations.find(hasEmail);
+    const isKnown = named.length > 0 || (invitation && !invitation.employeeId) || status !== MembershipStatus.ACTIVE || !user.isActive;
+    return { name: user.name, employeeIds: isKnown ? [...named, ...byEmail] : null };
   });
 }
 

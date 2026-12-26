@@ -531,6 +531,22 @@ import { payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-r
       expect(await why()).toBe(ofMeena);
       await prisma.hrHistory.create({ data: { companyId, actorId: own.hr.id, action: 'HR_JOINED', changes: [{ field: 'userId', to: own.hr.id }] } });
       expect(await why()).toBeNull();
+      // HR that was taken and given again without an invitation says nothing about a staff record.
+      const given = await prisma.hrHistory.create({ data: { companyId, actorId: own.owner.id, action: 'HR_GIVEN', changes: [{ field: 'userId', to: own.hr.id }], createdAt: new Date('2100-01-01') } });
+      expect(await why()).toBe(ofMeena);
+      await prisma.hrHistory.delete({ where: { id: given.id } });
+      // A record with the email of the login never says by itself whose the login is, in the run or not: it can be an old one.
+      const former = await prisma.employee.create({ data: { companyId, employeeCode: `E-${randomUUID().slice(0, 8)}`, name: 'Meena', email: own.hr.email } });
+      expect(await why()).toBe(ofMeena);
+      await prisma.employee.update({ where: { id: asha }, data: { email: own.hr.email.toUpperCase() } });
+      expect(await why()).toBe(ofMeena);
+      // Beside the one that the login is linked to it counts: somebody left and came back.
+      await prisma.employee.update({ where: { id: former.id }, data: { userId: own.hr.id, email: null } });
+      expect(await why()).toBe(inRun);
+      await prisma.employee.update({ where: { id: asha }, data: { email: null } });
+      expect(await why()).toBeNull();
+      await prisma.employee.delete({ where: { id: former.id } });
+      expect(await why()).toBeNull();
       const ravi = await login(companyId, 'Ravi', RoleName.SALES, { isHr: true });
       expect(await why()).toContain('belongs to Ravi');
       await prisma.companyMembership.update({ where: { userId_companyId: { userId: ravi.id, companyId } }, data: { status: 'SUSPENDED' } });

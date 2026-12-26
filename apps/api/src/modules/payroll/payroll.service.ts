@@ -929,6 +929,8 @@ export class PayrollService {
     await lockForReview(tx, run, payslips.map(({ employeeId }) => employeeId));
     const { now, points } = await assertReady(tx, asker, run, dto);
     await freezeRun(tx, run, now, hasLeave);
+    // As the approval does, so that nothing else is approved than what the review shows.
+    await savePfAdmin(tx, run);
     await this.moveRun(tx, companyId, runId, 'DRAFT', { status: 'REVIEW', reviewedById: user.id, reviewedAt: new Date(), notCalculated: Prisma.DbNull });
     await recordHrChange(tx, user, { action: 'RUN_REVIEW', runId, ownerOnly: run.ownerOnly, changes: [...runChanges(run, run.netTotal), { field: 'pointsConfirmed', to: String(points) }] });
     return tx.payrollRun.findUniqueOrThrow({ where: { id: runId }, select: { id: true, status: true, reviewedById: true, netTotal: true, employeeCount: true } });

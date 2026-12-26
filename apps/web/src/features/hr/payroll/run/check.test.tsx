@@ -395,6 +395,21 @@ describe('who sees what of the check', () => {
     expect(askedCheck()).toBe(0);
   });
 
+  it('the run is read again when somebody has approved it meanwhile, because it has no check any more', async () => {
+    run = inReview();
+    let isApproved = false;
+    const answer = api.get.getMockImplementation()!;
+    api.get.mockImplementation(async (url: string) => {
+      if (url !== '/payroll/runs/run-1/check') return answer(url);
+      isApproved = true;
+      run = full({ status: 'APPROVED', actions: [], reviewedAt: '2027-02-01T05:00:00.000Z' });
+      throw refusal(409, 'RUN_STATUS_CHANGED', 'This run is approved.');
+    });
+    await open();
+    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Part of the run' })).getAllByRole('button').map((button: HTMLElement) => button.textContent)).toEqual(['Inputs', 'Payslips']));
+    expect(isApproved).toBe(true);
+  });
+
   it('there is no check once the run is approved', async () => {
     run = full({ status: 'APPROVED', actions: ['return'], notCalculated: null });
     await open();
@@ -414,7 +429,7 @@ describe('a run in review', () => {
     await open('/hr/payroll/runs/2027-01');
     expect(await screen.findByRole('heading', { name: 'Before you say yes' })).toBeInTheDocument();
     expect((await region('Look at (2)')).queryByRole('checkbox')).not.toBeInTheDocument();
-    expect((await screen.findByRole('region', { name: 'Pay changed' })).textContent).toMatch(/^Pay changed since .*2027.*: Asha Rao, Bala Kumar$/);
+    expect((await screen.findByRole('region', { name: 'Pay changed' })).textContent).toBe('Pay changed since the last payroll: Asha Rao, Bala Kumar');
     const row = (label: string) => screen.getAllByText(label, { selector: 'dt' })[0].nextElementSibling?.textContent;
     expect([row('People'), row('Net pay'), row('Paid by the company on top')]).toEqual(['5', '₹39,661', '₹9,000']);
     press('Approve');
