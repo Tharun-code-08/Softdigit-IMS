@@ -19,9 +19,9 @@ const BOX = 'rounded-hr-control border border-hr-line';
 const ROW = 'flex items-start gap-3 border-t border-hr-pressed px-4 py-3 first:border-t-0';
 
 /** `hasBooks`: the books are in use, so a payment without an entry has to say so. */
-function paymentText({ paidOn, interest, fee, by, account }: DuePayment, hasBooks: boolean): string {
+function paymentText({ paidOn, interest, fee, by, account, staysOpen }: DuePayment, hasBooks: boolean): string {
   const more = [Number(interest) > 0 && `${rupees(interest)} interest`, Number(fee) > 0 && `${rupees(fee)} fee`].filter(Boolean).join(' and ');
-  return `Paid on ${formatDate(paidOn)}${more && `, and ${more}`}. Entered by ${by}${account ? `. In the books, paid from ${account}` : hasBooks ? '. Not in the books' : ''}`;
+  return `Paid on ${formatDate(paidOn)}${more && `, and ${more}`}. Entered by ${by}${account ? `. In the books, paid from ${account}${staysOpen ? `. ${rupees(staysOpen)} of it is professional tax that no salary took, and stays open there on the account for professional tax` : ''}` : hasBooks ? '. Not in the books' : ''}`;
 }
 
 /** One due: what it is made of, the challans, for PF the files for the portal, and for the taxes the lists. */
@@ -76,9 +76,10 @@ export function DueDrawer({ due, onClose }: { due: Due; onClose: () => void }) {
                 <div className="min-w-0 flex-1">
                   <p className="hr-body-medium break-words">Challan {payment.challan}</p>
                   <p className="hr-foot text-hr-muted">{payment.takenBack ? `Taken back by ${payment.takenBack.by} on ${formatRegionalDate(payment.takenBack.at)}: ${payment.takenBack.reason}` : paymentText(payment, !!due.books)}</p>
+                  {canManage && payment.newerFirst && <p className="hr-foot text-hr-muted">Take back the newer payment first.</p>}
                 </div>
                 <span className="hr-body-medium shrink-0">{rupees(payment.amount)}</span>
-                {canManage && !payment.takenBack && <Button look="tertiary" size="small" aria-label={`Take back challan ${payment.challan}`} onClick={() => setOpen({ window: 'back', payment })}>Take back</Button>}
+                {canManage && !payment.takenBack && <Button look="tertiary" size="small" disabled={payment.newerFirst} aria-label={`Take back challan ${payment.challan}`} onClick={() => setOpen({ window: 'back', payment })}>Take back</Button>}
               </li>
             ))}
           </ul>

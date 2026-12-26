@@ -4,7 +4,7 @@ import { bookedPeople, type BookedSlip, salaryAmounts, standsAlone } from './sal
 
 /** What people are told about the entry of a run. No database here. */
 
-const listed = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+export const listed = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 
 export function problemText(problem: BooksProblem): string {
   if (problem.code === 'NO_ACCOUNT') return `No account in the books for ${listed(problem.names)}, or one that takes no entries. Choose it on Pay setup.`;

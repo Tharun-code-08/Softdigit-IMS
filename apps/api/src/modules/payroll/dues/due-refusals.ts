@@ -18,6 +18,8 @@ export const keyUsed = () => conflict('KEY_USED', 'This was sent before with oth
 /** The offices of two places can give the same number. */
 export const challanTwice = (kind: HrDueKind) =>
   conflict('CHALLAN_TWICE', kind === 'PROFESSIONAL_TAX' ? 'This number is entered for this half-year already. If it is of another office, add the place to the number.' : 'This challan number is entered for this due already.');
+/** Its entry in the books was worked out with the older one. */
+export const newerFirst = () => conflict('NEWER_FIRST', 'Take back the newer payment first.');
 export const runSentBack = () => conflict('RUN_NOT_APPROVED', 'The run of this month was sent back, so nobody knows what is due. Enter the payment once the run is approved again.');
 export const nothingOpen = () => conflict('NOTHING_OPEN', 'Nobody has to go into this file any more.');
 export const fileStopped = ({ stops, warnings }: PfFindings) => conflict('FILE_STOPPED', 'The file cannot be made yet. Look at what has to be put right.', { stops, warnings });

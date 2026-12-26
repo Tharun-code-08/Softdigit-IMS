@@ -22,6 +22,7 @@ const pf = (more: Partial<Due> = {}): Due => ({
   payments: [{ id: 'pay-1', paidOn: '2027-02-10', amount: '4000.00', interest: '12.00', fee: '0.00', challan: 'CH-1', by: 'Meena Iyer', at: '2027-02-10T06:00:00.000Z', takenBack: null }],
   openFiles: [{ what: 'MONTH', ownerOnly: false, people: 2 }], files: [], ...more,
 });
+const books = (more: Partial<NonNullable<Due['books']>> = {}) => ({ notThere: false, notBooked: '0.00', noPay: '0.00', mustKnow: null, ...more });
 let dues: Due[];
 let check: FileCheck;
 let corrections: PfFinding[];
@@ -103,7 +104,7 @@ describe('what is due', () => {
   const sent = () => api.post.mock.calls[0]?.[1];
 
   it('asks which account the money left while the books are in use, and proposes the bank', async () => {
-    dues = [pf({ books: { notThere: false, mustKnow: null } })];
+    dues = [pf({ books: books() })];
     await open();
     press('Enter a payment');
     expect(await paid()).toHaveTextContent('1121 Bank');
@@ -116,7 +117,7 @@ describe('what is due', () => {
 
   it('asks for no account on a day before the books start', async () => {
     accounts = { ...accounts, startsOn: '2999-01-01' };
-    dues = [pf({ books: { notThere: true, mustKnow: null } })];
+    dues = [pf({ books: books({ notThere: true, notBooked: '9320.00' }) })];
     await open();
     press('Enter a payment');
     fireEvent.change(screen.getByLabelText('Challan number'), { target: { value: 'CH-2' } });
@@ -127,19 +128,19 @@ describe('what is due', () => {
   });
 
   it('waits for the word that the amount stands in the books when a run made no entry', async () => {
-    dues = [pf({ books: { notThere: true, mustKnow: null } })];
+    dues = [pf({ books: books({ notThere: true, notBooked: '9320.00' }) })];
     await open();
     press('Enter a payment');
     await paid();
     fireEvent.change(screen.getByLabelText('Challan number'), { target: { value: 'CH-2' } });
     expect((screen.getByRole('button', { name: 'Enter' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'The unpaid PF stands in the books already.' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '₹9,320 of unpaid PF stand in the books already.' }));
     press('Enter');
     await waitFor(() => expect(sent()).toMatchObject({ booksAccountId: 'bank', unpaidInBooks: true }));
   });
 
   it('lets the Owner confirm that the books show a payment that others do not see here', async () => {
-    dues = [pf({ asksWhose: true, books: { notThere: false, mustKnow: null } })];
+    dues = [pf({ asksWhose: true, books: books() })];
     await open();
     press('Enter a payment');
     await paid();
@@ -155,10 +156,29 @@ describe('what is due', () => {
 
   it('says of each payment whether it stands in the books, and nothing while there are none', async () => {
     const [first] = pf().payments!;
-    dues = [pf({ books: { notThere: false, mustKnow: null }, payments: [{ ...first, account: null }, { ...first, id: 'pay-2', challan: 'CH-2', account: '1121 Bank' }] })];
+    dues = [pf({ books: books(), payments: [{ ...first, account: null }, { ...first, id: 'pay-2', challan: 'CH-2', account: '1121 Bank' }] })];
     const window = await open();
     expect(window.getByText(/Not in the books$/)).toBeTruthy();
     expect(window.getByText(/In the books, paid from 1121 Bank$/)).toBeTruthy();
+  });
+
+  it('says before the payment and at the payment how much is tax that no salary took', async () => {
+    const [first] = pf().payments!;
+    dues = [pf({ books: books({ noPay: '690.00' }), payments: [{ ...first, account: '1121 Bank', staysOpen: '300.00' }] })];
+    const window = await open();
+    expect(window.getByText(/₹300 of it is professional tax that no salary took, and stays open there/)).toBeTruthy();
+    press('Enter a payment');
+    await paid();
+    expect(screen.getByText('₹690 of this is professional tax that no salary took.')).toBeTruthy();
+  });
+
+  it('lets only the newest payment in the books be taken back', async () => {
+    const [first] = pf().payments!;
+    dues = [pf({ books: books(), payments: [{ ...first, account: '1121 Bank', newerFirst: true }, { ...first, id: 'pay-2', challan: 'CH-2', account: '1121 Bank', newerFirst: false }] })];
+    const window = await open();
+    const isOff = (challan: string) => (window.getByRole('button', { name: `Take back challan ${challan}` }) as HTMLButtonElement).disabled;
+    expect([isOff('CH-1'), isOff('CH-2')]).toEqual([true, false]);
+    expect(window.getAllByText('Take back the newer payment first.')).toHaveLength(1);
   });
 
   it('moves the last day only with a reason', async () => {

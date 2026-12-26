@@ -9,8 +9,10 @@ import { INDIA_STANDARD_CHART } from '../src/modules/accounting/chart/templates/
 import { LedgerPostingService } from '../src/modules/accounting/ledger/ledger-posting.service';
 import { PayrollLedgerAdapter } from '../src/modules/accounting/posting/payroll-ledger.adapter';
 import { AuditService } from '../src/modules/audit/audit.service';
+import { BookAccountsService } from '../src/modules/payroll/books/book-accounts.service';
 import { PayrollBooks } from '../src/modules/payroll/books/payroll-books.service';
 import { DueBooks } from '../src/modules/payroll/dues/due-books';
+import { isInPaidDue } from '../src/modules/payroll/dues/due-stands';
 import { DuesService } from '../src/modules/payroll/dues/dues.service';
 import { parseDay } from '../src/modules/payroll/pay-lines';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -24,13 +26,14 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
   const PF = 'PF-2027-01';
   let prisma: PrismaService;
   let books: PayrollBooks;
+  let accounts: BookAccountsService;
   let dues: DuesService;
   const companies: string[] = [];
   let seq = 0;
   jest.setTimeout(120_000);
 
   /** A company whose books start on this day, with an approved run of January: two people of 18,000 in PF and ESI, one in each shop. */
-  async function company({ startsOn = '2026-10-01', isOwners = false } = {}) {
+  async function company({ startsOn = '2026-10-01', isOwners = false, admin = 500 } = {}) {
     const n = ++seq;
     const plan = { subscriptionPlan: SubscriptionPlan.PLUS, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: BillingCycle.YEARLY };
     const { id: companyId } = await prisma.company.create({ data: { ...plan, companyCode: `DB${tag}${n}`, companyName: `Dues in books ${tag} ${n}` } });
@@ -44,6 +47,7 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
     await prisma.$transaction((tx) => makePayrollAccounts(tx, companyId, userId));
     const chart = await loadChart(prisma, companyId);
     const bankId = (await prisma.glAccount.create({ data: { companyId, code: '1121', name: 'Bank', parentId: chart.find(({ code }) => code === '1120')!.id, rootType: 'ASSET', accountType: 'BANK' } })).id;
+    const otherId = (await prisma.glAccount.create({ data: { companyId, code: '2199', name: 'Own PF', parentId: chart.find(({ code }) => code === '2100')!.id, rootType: 'LIABILITY' } })).id;
     const { id: fiscalYearId } = await prisma.fiscalYear.create({ data: { companyId, label: '2026-27', startDate: parseDay('2026-04-01'), endDate: parseDay('2027-03-31') } });
     await prisma.accountingPeriod.createMany({
       data: Array.from({ length: 12 }, (_, i) => ({ companyId, fiscalYearId, periodNumber: i + 1, name: `P${i + 1}`, startDate: new Date(Date.UTC(2026, 3 + i, 1)), endDate: new Date(Date.UTC(2026, 4 + i, 0)) })),
@@ -56,7 +60,7 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
     const userOf = (role: RoleName) => ({ id: userId, companyId, role, isHr: role !== RoleName.OWNER, permissions: ['payroll:read', 'payroll:manage'] }) as unknown as RequestUser;
     const [owner, hr] = [userOf(RoleName.OWNER), userOf(RoleName.SALES)];
 
-    const { id: runId } = await prisma.payrollRun.create({ data: { companyId, periodYear: 2027, periodMonth: 1, method: 'FULL', status: 'REVIEW', netTotal: 31_410, pfAdmin: 500, ownerOnly: isOwners } });
+    const { id: runId } = await prisma.payrollRun.create({ data: { companyId, periodYear: 2027, periodMonth: 1, method: 'FULL', status: 'REVIEW', netTotal: 31_410, pfAdmin: admin, ownerOnly: isOwners } });
     for (const shopId of [shops.A, shops.B]) {
       const { id: employeeId } = await prisma.employee.create({ data: { companyId, employeeCode: `E${++seq}`, name: `Person ${seq}`, shopId, joiningDate: parseDay('2026-01-01') } });
       await prisma.payslip.create({
@@ -72,10 +76,39 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
         },
       });
     }
-    await as(() => prisma.$transaction(async (tx) => {
-      await tx.payrollRun.update({ where: { id: runId }, data: { status: 'APPROVED' } });
-      await books.book(tx, owner, await tx.payrollRun.findUniqueOrThrow({ where: { id: runId } }), true);
-    }, { isolationLevel: 'Serializable', timeout: 30_000 }));
+    const step = (work: (tx: Prisma.TransactionClient) => Promise<unknown>) => as(() => prisma.$transaction(work, { isolationLevel: 'Serializable', timeout: 30_000 }));
+    const approve = (id: string) => step(async (tx) => {
+      await tx.payrollRun.update({ where: { id }, data: { status: 'APPROVED' } });
+      await books.book(tx, owner, await tx.payrollRun.findUniqueOrThrow({ where: { id } }), true);
+    });
+    await approve(runId);
+    /** Sent back, and approved with the same pay and this admin charge. */
+    const approveAgain = async (pfAdmin: number) => {
+      await step(async (tx) => {
+        const run = await tx.payrollRun.findUniqueOrThrow({ where: { id: runId } });
+        const kept = await tx.payslip.findMany({ where: { runId }, select: { id: true, shopDays: true } });
+        await tx.payrollRun.update({ where: { id: runId }, data: { status: 'DRAFT', ...books.sentBack(run), pfAdmin } });
+        await books.unbook(tx, owner, run);
+        for (const { id, shopDays } of kept) await tx.payslip.update({ where: { id }, data: { shopDays: shopDays! } });
+      });
+      await approve(runId);
+    };
+    /** The run of February takes 1,000 of PF that was missed in January, all of it at shop B. */
+    const missedInFebruary = async () => {
+      const { id } = await prisma.payrollRun.create({ data: { companyId, periodYear: 2027, periodMonth: 2, method: 'FULL', status: 'REVIEW', netTotal: 17_500, pfAdmin: 0 } });
+      const { id: employeeId } = await prisma.employee.create({ data: { companyId, employeeCode: `E${++seq}`, name: `Person ${seq}`, shopId: shops.B, joiningDate: parseDay('2026-01-01') } });
+      await prisma.payslip.create({
+        data: {
+          runId: id, companyId, employeeId, forYear: 2027, forMonth: 2, gross: 18_000, net: 17_500, shopDays: [{ shopId: shops.B, days: 28 }],
+          lines: { create: [
+            { name: 'Basic', type: 'EARNING', kind: 'BASIC', source: 'PAY', amount: 18_000, wageGroup: 'FULL' },
+            { name: 'PF of January 2027', type: 'DEDUCTION', kind: 'PF_MISSED', source: 'RULE', amount: 500, detail: { of: 'PF_MISSED', month: '2027-01', wages: '4166.00', employee: '500.00', pension: '347.00', employer: '132.00', insurance: '21.00', paidBy: 'EMPLOYEE', consent: 'N1' } },
+          ] },
+          statutory: { create: { companyId, month: parseDay('2027-02-01'), wages: 0, law: {} } },
+        },
+      });
+      await approve(id);
+    };
 
     /** What stands on the accounts with these codes, a debit above zero. */
     async function balances(codes: string[], shop?: 'A' | 'B') {
@@ -99,7 +132,7 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
       });
       return found.map(({ entries: lines, ...entry }) => ({ ...entry, totalDebit: Prisma.Decimal.sum(...lines.map(({ debit }) => debit)), totalCredit: Prisma.Decimal.sum(...lines.map(({ credit }) => credit)) }));
     };
-    return { companyId, shops, runId, bankId, owner, hr, as, balances, pay, dueOf, takeBack, entries };
+    return { companyId, shops, runId, bankId, otherId, owner, hr, as, approveAgain, missedInFebruary, balances, pay, dueOf, takeBack, entries };
   }
   const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: HttpException) => { const answer = error.getResponse?.() as { code?: string; details?: { field?: string } } | undefined; return answer?.details?.field ?? answer?.code ?? error; });
 
@@ -109,6 +142,7 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
     await prisma.$connect();
     const port = new PayrollLedgerAdapter(new LedgerPostingService());
     books = new PayrollBooks(port);
+    accounts = new BookAccountsService(prisma, new AuditService(prisma), port);
     dues = new DuesService(prisma, new DueBooks(books, port));
   });
   afterAll(async () => {
@@ -124,7 +158,7 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
     // Twice 4,410, and 500 for the admin charge.
     expect(await own.balances(['2172', '2173'])).toEqual(['-9320.00', '-1440.00']);
     const due = await own.pay({ interest: '12', fee: '30', challan: 'CH-A' });
-    expect(due).toMatchObject({ state: 'PAID', books: { notThere: false, mustKnow: null }, payments: [{ amount: '9320.00', account: '1121 Bank' }] });
+    expect(due).toMatchObject({ state: 'PAID', books: { notThere: false, notBooked: '0.00', noPay: '0.00', mustKnow: null }, payments: [{ amount: '9320.00', account: '1121 Bank', newerFirst: false, staysOpen: null }] });
     expect(await own.balances(['2172', '2173', '5224', '1121'])).toEqual(['0.00', '-1440.00', '42.00', '-9362.00']);
     expect([await own.balances(['2172'], 'A'), await own.balances(['2172'], 'B')]).toEqual([['0.00'], ['0.00']]);
     expect(await own.entries()).toEqual([{ sourceEvent: 'POST', postingDate: parseDay('2027-02-10'), reference: 'CH-A', description: 'PF for January 2027', totalDebit: D(9_362), totalCredit: D(9_362) }]);
@@ -171,12 +205,68 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
 
   it('for a run from before the books somebody has to say that the amount stands there, and a payment from before makes no entry', async () => {
     const own = await company({ startsOn: '2027-02-05' });
-    expect((await own.dueOf(own.hr)).books).toEqual({ notThere: true, mustKnow: null });
+    expect((await own.dueOf(own.hr)).books).toEqual({ notThere: true, notBooked: '9320.00', noPay: '0.00', mustKnow: null });
     expect(await own.pay({ paidOn: '2027-02-03', amount: '4000', booksAccountId: undefined })).toMatchObject({ payments: [{ account: null }] });
+    expect((await own.dueOf(own.hr)).books).toMatchObject({ notThere: true, notBooked: '5320.00' });
     expect(await refusal(own.pay({ amount: '5320' }))).toBe('NO_APPROVAL_ENTRY');
+    const [{ employeeId }] = await prisma.payslip.findMany({ where: { runId: own.runId }, take: 1, select: { employeeId: true } });
+    expect(await isInPaidDue(prisma, own.companyId, employeeId)).toBe(false);
     await own.pay({ amount: '5320', unpaidInBooks: true });
+    // Whoever hides this pay now hears that the books have it.
+    expect([await isInPaidDue(prisma, own.companyId, employeeId), await isInPaidDue(prisma, own.companyId, randomUUID())]).toEqual([true, false]);
     // What was entered by hand is not in this test, so the payment stands alone.
     expect(await own.balances(['2172', '5225', '1121'])).toEqual(['5320.00', '0.00', '-5320.00']);
+  });
+
+  it('a payment from before the books is kept without an entry when it fits into what is not there, also after a later run was booked', async () => {
+    const own = await company({ startsOn: '2027-02-05' });
+    await own.missedInFebruary();
+    expect((await own.dueOf(own.hr)).books).toMatchObject({ notBooked: '9320.00' });
+    // 1,000 more than what was owed before the start.
+    expect(await refusal(own.pay({ paidOn: '2027-02-03', amount: '10320', booksAccountId: undefined }))).toBe('amount');
+    expect(await own.pay({ paidOn: '2027-02-03', booksAccountId: undefined })).toMatchObject({ payments: [{ account: null }], books: { notThere: false } });
+    // The 1,000 stand at B alone, and nobody has to say anything.
+    await own.pay({ amount: '1000' });
+    expect([await own.balances(['2172'], 'A'), await own.balances(['2172'], 'B')]).toEqual([['0.00'], ['0.00']]);
+  });
+
+  it('an account is free again once the only payment on it was taken back', async () => {
+    const own = await company({ startsOn: '2027-02-05' });
+    const { version } = await own.as(() => accounts.get(own.owner));
+    const choose = () => own.as(() => accounts.set(own.owner, 'PF', { accountId: own.otherId, version }));
+    const { payments } = await own.pay({ unpaidInBooks: true });
+    expect(await refusal(choose())).toBe('ACCOUNT_IN_USE');
+    await own.takeBack(payments![0].id);
+    expect((await choose()).rows.find(({ row }) => row === 'PF')).toMatchObject({ account: { id: own.otherId }, isStart: false });
+  });
+
+  it('of two payments in the books the newer one is taken back first', async () => {
+    const own = await company();
+    await own.pay({ challan: 'CH-X' });
+    const { payments } = await own.pay({ challan: 'CH-Y' });
+    const idOf = (challan: string) => payments!.find((one) => one.challan === challan)!.id;
+    expect(payments!.map(({ challan, newerFirst }) => [challan, newerFirst])).toEqual([['CH-X', true], ['CH-Y', false]]);
+    expect(await refusal(own.takeBack(idOf('CH-X')))).toBe('NEWER_FIRST');
+    for (const challan of ['CH-Y', 'CH-X']) await own.takeBack(idOf(challan));
+    await own.pay();
+    expect([await own.balances(['2172'], 'A'), await own.balances(['2172'], 'B')]).toEqual([['0.00'], ['0.00']]);
+  });
+
+  it('a run that is approved again after its PF was paid puts the admin charge right, once', async () => {
+    const own = await company({ admin: 800 });
+    const costs = async () => own.balances(['5225', '2172', '1121']);
+    // Twice 2,250 and 800, where 500 is due.
+    expect(await costs()).toEqual(['5300.00', '-9620.00', '0.00']);
+    const { payments } = await own.pay();
+    expect(await costs()).toEqual(['5000.00', '0.00', '-9320.00']);
+    await own.approveAgain(500);
+    expect(await costs()).toEqual(['5000.00', '0.00', '-9320.00']);
+    expect((await own.dueOf(own.hr)).state).toBe('PAID');
+    await own.approveAgain(800);
+    expect(await costs()).toEqual(['5000.00', '0.00', '-9320.00']);
+    await own.approveAgain(500);
+    await own.takeBack(payments![0].id);
+    expect(await costs()).toEqual(['5000.00', '-9320.00', '0.00']);
   });
 
   it('a run that stands in the books is not paid before they start', async () => {
@@ -186,7 +276,7 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
 
   it('a payment that others do not see goes into the books only once the Owner knows that they show it', async () => {
     const own = await company({ isOwners: true });
-    expect((await own.dueOf(own.owner)).books).toMatchObject({ mustKnow: expect.stringMatching(/^Everybody who can open the books sees this payment/) });
+    expect((await own.dueOf(own.owner)).books).toMatchObject({ mustKnow: expect.stringMatching(/^Everybody who can open the books sees this payment.* Person \d+ and Person \d+ are each the only one of it in a shop/) });
     expect(await own.dueOf(own.hr)).toBeUndefined();
     expect(await refusal(own.pay({}, { user: own.owner }))).toBe('BOOKS_SHOW_PAY');
     expect(await own.entries()).toEqual([]);

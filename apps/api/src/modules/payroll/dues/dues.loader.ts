@@ -39,7 +39,7 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     loadLawValues(db),
     db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true, firstMonth: true } }),
     db.employee.findMany({ where: { companyId, payHiddenAt: { not: null } }, orderBy: { payHiddenAt: 'desc' }, select: { payHiddenAt: true, joiningDate: true, exitDate: true } }),
-    db.payrollRun.findMany({ where: { companyId, method: 'FULL', ...HAS_PEOPLE }, select: { ...OF_RUN, ownerOnly: true, status: true, bookedOn: true, pfAdmin: true } }),
+    db.payrollRun.findMany({ where: { companyId, method: 'FULL', ...HAS_PEOPLE }, select: { ...OF_RUN, ownerOnly: true, status: true, bookedOn: true, pfAdmin: true, bookedPfAdmin: true, adminShopId: true } }),
     db.payslip.findMany({
       where: { companyId, run: APPROVED, OR: [{ forYear: { gt: from.getUTCFullYear() } }, { forYear: from.getUTCFullYear(), forMonth: { gt: from.getUTCMonth() } }] },
       select: {
@@ -118,10 +118,7 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
       facts.isShown ||= !isOwners;
       facts.approved = knownWith(facts.approved, isOwners);
     }
-    if (!isOpen && !run.bookedOn && run.pfAdmin.gt(0)) {
-      const facts = at(dueOf('PF', start));
-      facts.adminNotBooked = knownWith(facts.adminNotBooked ?? null, isOwners);
-    }
+    if (!isOpen) (at(dueOf('PF', start)).charges ??= []).push({ isOwners, isBooked: run.bookedOn !== null, amount: run.bookedPfAdmin ?? run.pfAdmin, shopId: run.adminShopId });
   }
   // A run can also hold the pay of earlier months, and arrears for them.
   for (const { employeeId, forYear, forMonth, run, employee, statutory } of openSlips) {

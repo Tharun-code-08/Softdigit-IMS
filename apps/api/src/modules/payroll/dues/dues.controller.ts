@@ -70,7 +70,7 @@ export class DuesController {
   @ApiOperation({ summary: 'Take a payment back that was entered by mistake. It stays in the list with the reason' })
   @ApiBody({ type: TakeBackPaymentDto })
   @ApiResponse({ status: 200, type: DueAnswerDto })
-  @ApiResponse({ status: 409, description: 'PERIOD_CLOSED: the month of its entry is closed in the books.' })
+  @ApiResponse({ status: 409, description: 'PERIOD_CLOSED: the month of its entry is closed in the books. NEWER_FIRST: a newer payment stands in the books.' })
   @ApiResponse(FIELD)
   takeBack(@CurrentUser() user: RequestUser, @Due() id: string, @Param('paymentId', new ParseUUIDPipe()) paymentId: string, @Body(new NamedFields(TakeBackPaymentDto)) { reason }: Checked<TakeBackPaymentDto>): Promise<DueDto> {
     return this.dues.takeBack(user, id, paymentId, reason);

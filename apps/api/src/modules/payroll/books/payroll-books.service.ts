@@ -8,6 +8,7 @@ import { formatDay } from '../pay-lines';
 import { monthInWords } from '../pay-months';
 import { payMonth } from '../month-pay';
 import { MOVED, referenceOf } from '../payments/payment-lines';
+import { correctCharge } from '../dues/due-charge';
 import { mustKnowText, PAYMENTS_SHOW, problemText } from './books-text';
 import { adminAmount, entryDay, paymentAmounts, rowsOf, salaryAmounts } from './salary-amounts';
 import { loadChosen, loadSlips } from './slips.loader';
@@ -90,6 +91,7 @@ export class PayrollBooks {
     const booked = { ...run, adminShopId: defaultShopId };
     const isIn = await this.enter(tx, user, booked, knowsBooks);
     await tx.payrollRun.update({ where: { id: runId }, data: { adminShopId: defaultShopId, ...(isIn && { bookedOn: entryDay(run), bookedPfAdmin: run.pfAdmin }) }, select: { id: true } });
+    if (isIn) await correctCharge(tx, this.port, user.id, booked, entryDay(run));
     return isIn ? entryDay(run) : null;
   }
 
