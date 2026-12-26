@@ -34,15 +34,16 @@ export class HiddenPayService {
   async inBooks(user: RequestUser, employeeId: string): Promise<PayInBooksDto> {
     if (user.role !== RoleName.OWNER) throw hrRefusal('OWNER_ONLY', "Only the Owner hides somebody's pay or shows it again.");
     const companyId = requireCompanyId(user);
-    const [payslip, payment, person, sentBack] = await Promise.all([
+    const [payslip, payment, owed, person, sentBack] = await Promise.all([
       this.prisma.payslip.findFirst({ where: { companyId, employeeId, lines: { some: {} }, run: { bookedOn: { not: null } } }, select: { id: true } }),
       this.prisma.hrPayment.findFirst({ where: { companyId, employeeId, booksAccountId: { not: null } }, select: { id: true } }),
+      this.prisma.hrOwed.findFirst({ where: { companyId, employeeId, OR: [{ booksAccountId: { not: null } }, { payments: { some: { booksAccountId: { not: null } } } }] }, select: { id: true } }),
       this.prisma.employee.findFirst({ where: { companyId, id: employeeId }, select: { joiningDate: true } }),
       this.prisma.payrollRun.findMany({ where: { companyId, entryNo: { gt: 0 } }, select: { periodYear: true, periodMonth: true } }),
     ]);
     // The entry of a run that was sent back stays there, and nobody knows any more who was in it: rather said once too often than never.
     const mayHaveBeenIn = sentBack.some(({ periodYear, periodMonth }) => !person?.joiningDate || payMonth(periodYear, periodMonth).end >= person.joiningDate);
-    return { inBooks: payslip !== null || payment !== null || mayHaveBeenIn || (await isInPaidDue(this.prisma, companyId, employeeId)) };
+    return { inBooks: payslip !== null || payment !== null || owed !== null || mayHaveBeenIn || (await isInPaidDue(this.prisma, companyId, employeeId)) };
   }
 
   async set(user: RequestUser, employeeId: string, { hidden, reason }: HidePayDto): Promise<HidePayResult> {

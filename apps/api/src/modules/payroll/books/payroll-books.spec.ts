@@ -3,21 +3,26 @@ import { payrollPortStub } from '../../../common/ledger-port/payroll-port.testin
 import { parseDay } from '../pay-lines';
 import { type BooksRun, PayrollBooks } from './payroll-books.service';
 
-/** A company with books in use, and a run beside the monthly ones. Nothing may read the database or write into the books. */
-const runOf = (type: 'LEAVER' | 'EXTRA'): BooksRun => ({
-  id: 'run', companyId: 'co', type, status: 'APPROVED', ownerOnly: false, periodYear: 2027, periodMonth: 1, lastDay: type === 'LEAVER' ? parseDay('2027-01-15') : null,
-  entryNo: 0, pfAdmin: new Prisma.Decimal(0), bookedOn: null, bookedPfAdmin: null, adminShopId: 'shop',
+/** A run beside the monthly ones, in books that start on 16 January 2027. Nothing here may read the database. */
+const runOf = (type: 'LEAVER' | 'EXTRA', more: Partial<BooksRun> = {}): BooksRun => ({
+  id: 'run', companyId: 'co', type, status: 'REVIEW', ownerOnly: false, periodYear: 2027, periodMonth: 1, lastDay: type === 'LEAVER' ? parseDay('2027-01-15') : null,
+  entryNo: 0, pfAdmin: new Prisma.Decimal(0), bookedOn: null, bookedPfAdmin: null, adminShopId: 'shop', ...more,
 });
-const [db, user] = [{} as never, { id: 'user' } as never];
-
-it.each(['LEAVER', 'EXTRA'] as const)('a %s run and its payments go on as if there were no books, and the page says so', async (type) => {
+const booksFrom = (startsOn: string) => {
   const port = payrollPortStub();
-  port.books.mockResolvedValue({ startsOn: parseDay('2026-04-01') });
-  const [books, run] = [new PayrollBooks(port), runOf(type)];
-  expect(await books.points(db, run)).toEqual([]);
-  expect(await books.ofRun(db, run, true)).toMatchObject({ state: 'NOT_BOOKED', mustKnow: null, mayApproveAgain: false });
-  const payment = { id: 'payment', employeeId: 'asha', amount: new Prisma.Decimal(100) };
-  expect(await books.paid(db, user, run, [payment], { how: 'BANK', paidOn: parseDay('2027-01-20'), reference: 'N1', booksAccountId: null, unpaidInBooks: false })).toBeNull();
-  await books.paymentUndone(db, user, run, { ...payment, how: 'BANK', paidOn: parseDay('2027-01-20'), booksAccountId: null }, { as: 'CAME_BACK', undoneOn: parseDay('2027-01-22'), booksAccountId: null });
-  for (const write of [port.onRunApproved, port.onMoneyMoved, port.onMoneyUndone]) expect(write).not.toHaveBeenCalled();
+  port.books.mockResolvedValue({ startsOn: parseDay(startsOn) });
+  return new PayrollBooks(port);
+};
+const db = {} as never;
+
+it('the entry of a last pay is for the last working day', async () => {
+  const books = booksFrom('2027-01-16');
+  expect(await books.ofRun(db, runOf('LEAVER'), false)).toMatchObject({ state: 'BEFORE_START', day: '2027-01-15' });
+  expect(await books.points(db, runOf('LEAVER'))).toEqual([]);
+  await expect(books.ofRun(db, runOf('LEAVER', { lastDay: null }), false)).rejects.toThrow('no last day');
+});
+
+it('and that of an extra run for the last day of its month', async () => {
+  expect(await booksFrom('2027-02-01').ofRun(db, runOf('EXTRA'), false)).toMatchObject({ state: 'BEFORE_START', day: '2027-01-31' });
+  expect(await booksFrom('2027-01-16').ofRun(db, runOf('EXTRA', { status: 'APPROVED', bookedOn: parseDay('2027-01-31') }), false)).toMatchObject({ state: 'BOOKED', day: '2027-01-31' });
 });

@@ -49,6 +49,8 @@ export type MonthPerson = TaxPerson & Pick<Employee, 'employeeCode' | 'payType'>
   closedDays?: readonly ClosedDay[];
   /** Days off that a finished payslip of their month paid before their week ended. */
   paidAhead?: readonly string[];
+  /** Days off that the payslip of a later month has paid, because their week ended in it. */
+  paidLater?: readonly string[];
   /** The weekly days off of each usual shift. */
   usual?: readonly { validFrom: Date; weeklyOffs: readonly number[] }[];
   /** What was typed for the month before, for days before attendance began. */
@@ -214,10 +216,11 @@ export function closedOf(person: PayPerson, { parts, daysBefore }: Pick<MonthCom
   const isLast = !!person.notPaidFrom && person.notPaidFrom <= dayAfter(month.end);
   const withoutExtras = (date: string) => EXTRAS_FOR_NOBODY.includes(versionOn(person.jobLines, parseDay(date))?.legalGroup);
   // Those of the month itself stand on the payslip that holds it: what it has paid ahead stays paid by it.
-  const [paidAhead, keptAhead] = [(person.paidAhead ?? []).filter((date) => date < start), (person.paidAhead ?? []).filter((date) => date >= start)];
+  const paidLater = (person.paidLater ?? []).filter((date) => date >= start);
+  const [paidAhead, keptAhead] = [[...(person.paidAhead ?? []).filter((date) => date < start), ...paidLater], (person.paidAhead ?? []).filter((date) => date >= start)];
   return {
     days: [...before, ...withTyped(ofMonth(person, month), typedDays(person.inputs))], paysBefore, paidAhead, keptAhead, joined: person.joiningDate,
-    left: isLast && !(person.exitDate && person.exitDate <= month.end) ? month.end : person.exitDate, isWeeklyOff: (date) => isWeeklyOff(person, date), esiPays: maternityPaidBy(person, month) === 'ESI', withoutExtras,
+    goneAfter: person.goneAfter ?? null, left: person.goneAfter ?? (isLast && !(person.exitDate && person.exitDate <= month.end) ? month.end : person.exitDate), isWeeklyOff: (date) => isWeeklyOff(person, date), esiPays: maternityPaidBy(person, month) === 'ESI', withoutExtras,
   };
 }
 
@@ -354,7 +357,10 @@ export const problem = (code: ProblemCode, text: string, link: string): { proble
 export const undecided = (person: Named) => problem('NOT_DECIDED', `Something about ${person.name} is not decided yet. The Owner and HR see what it is.`, salaryTab(person));
 
 /** What decides the pay of some days: how it was agreed, what is typed, and what was kept of them. */
-export type PayPerson = Employment & Pick<MonthPerson, 'id' | 'name' | 'payType' | 'jobLines' | 'lines' | 'inputs' | 'closedDays' | 'paidAhead' | 'maternity' | 'usual' | 'typedBefore' | 'notPaidFrom'>;
+export type PayPerson = Employment & Pick<MonthPerson, 'id' | 'name' | 'payType' | 'jobLines' | 'lines' | 'inputs' | 'closedDays' | 'paidAhead' | 'paidLater' | 'maternity' | 'usual' | 'typedBefore' | 'notPaidFrom'> & {
+  /** Of a month that is paid: a last day before the one that its payslip knew. */
+  goneAfter?: Date | null;
+};
 /** `days`: those with an earning. `closed`: null where HR types the days. */
 export type Pay = { pays: PartPay[]; works: Works; numbers: TypedDays; days: { day: Date; perHour: boolean }[]; closed: { days: ClosedDays; rules: AttendanceRules } | null };
 

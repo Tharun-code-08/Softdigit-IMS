@@ -559,7 +559,7 @@ const OF_RUN: readonly HrPayInputKind[] = ['LEAVE_DAYS', 'DAYS_WORKED', 'EARLIER
       const asha = await leaver(own);
       await withLeave(own, { [asha]: 5 });
       const runId = await leaverRun(own, asha);
-      expect((await as(own, () => inputs.list(own.hr, DECEMBER, false, runId))).run!.people[0].leave).toEqual({ left: '5', months: { from: '2026-09', to: '2026-11' }, before: { from: '2026-09', to: '2026-11' } });
+      expect((await as(own, () => inputs.list(own.hr, DECEMBER, false, runId))).run!.people[0].leave).toEqual({ isAsked: true, left: '5', months: { from: '2026-09', to: '2026-11' }, before: { from: '2026-09', to: '2026-11' } });
       expect(await outcome(type(own, runId, asha, 'LEAVE_DAYS', '5.5'))).toBe('400 number');
       await typeLeave(own, runId, asha);
       await finish(own, runId);

@@ -46,7 +46,14 @@ class WithKey {
   key!: string;
 }
 
-export class GiveAdvanceDto extends WithKey {
+class WithAccount extends WithKey {
+  @ApiPropertyOptional({ format: 'uuid', description: 'The bank or cash account of the books that the money left or came to. Needed for a day on which the books are in use' })
+  @IsOptional()
+  @IsUUID(undefined, { message: 'Choose an account from the list.' })
+  booksAccountId?: string;
+}
+
+export class GiveAdvanceDto extends WithAccount {
   @ApiProperty({ format: 'uuid' })
   @IsUUID(undefined, PERSON)
   employeeId!: string;
@@ -94,7 +101,7 @@ export class ChangeAdvanceDto {
   version!: number;
 }
 
-export class PayBackDto extends WithKey {
+export class PayBackDto extends WithAccount {
   @ApiProperty({ example: '1500.00' })
   @AnAmount()
   amount!: string;
@@ -296,6 +303,9 @@ export class AdvanceLimitsDto {
 
   @ApiProperty({ type: [String], description: 'The months from which on something can be taken', example: ['2027-01', '2027-02'] })
   firstCuts!: string[];
+
+  @ApiProperty({ description: 'An advance of this day makes an entry in the books, so the account that the money left is needed' })
+  inBooks!: boolean;
 }
 
 export class OwedListAnswerDto extends HrSetupAnswer {

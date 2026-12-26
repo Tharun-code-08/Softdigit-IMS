@@ -87,10 +87,10 @@ export class DueBooks {
     const amounts = entryOf({
       kind: due.kind, stands: await loadStands(tx, companyId, loaded, facts), noPay: totals.noPay, charges: facts.charges ?? [], admin: adminDue(facts, loaded), earlier, amount, interest: payment.interest.plus(payment.fee), mainShop,
     });
-    const accountId = await this.books.owedMoved(tx, user, companyId, { source: 'PAYROLL_DUES', id, out: true, day: paidOn, shopId: mainShop, amounts, reference: payment.challan, text: entryText(due), how: null, booksAccountId });
-    if (!accountId) return null;
+    const account = await this.books.owedMoved(tx, user, companyId, { source: 'PAYROLL_DUES', id, out: true, day: paidOn, shopId: mainShop, amounts, reference: payment.challan, text: entryText(due), how: null, booksAccountId });
+    if (!account) return null;
     const kept: Kept = amounts.map((one) => ({ line: one.line, shopId: one.shopId, amount: one.amount.toFixed(2) }));
-    const { booksAccount } = await tx.hrDuePayment.update({ where: { id }, data: { booksAccountId: accountId, booksAmounts: kept }, select: { booksAccount: { select: { code: true, name: true } } } });
+    const { booksAccount } = await tx.hrDuePayment.update({ where: { id }, data: { booksAccountId: account.id, booksAmounts: kept }, select: { booksAccount: { select: { code: true, name: true } } } });
     return accountName(booksAccount);
   }
 

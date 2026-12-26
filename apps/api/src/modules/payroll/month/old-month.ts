@@ -2,7 +2,7 @@ import { type HrPfBase, type PayslipLine, type PayslipLineKind, type PayslipStat
 import type { LawRow } from '../../hr-settings/law-values';
 import { monthOf } from '../month-pay';
 import { knownAt, type PricedEntry } from '../pay-amounts';
-import { formatDay, parseDay } from '../pay-lines';
+import { dayAfter, formatDay, parseDay } from '../pay-lines';
 import { monthInWords } from '../pay-months';
 import { taxMarks } from '../setup/pay-parts';
 import type { PfCover } from '../statutory/contributions';
@@ -103,14 +103,20 @@ export function partsThen(parts: Parts, lines: readonly SlipLine[]): Parts {
 
 type OldPay = { pay: Pay; lines: MonthLine[] };
 /**
- * Somebody as the payslip of a month knew them. By the closed days a last day that was entered or taken back since would change the pay of
- * the month, and the days off in its last week would be paid twice or never.
+ * Somebody as the payslip of a month knew them. A last day that is still the one it knew ends the last week of the month, also when it was
+ * entered since, because no later payslip pays a day off in it; and so does the end of the pay with the month. An earlier last day takes
+ * the days off and holidays behind it. What was worked behind it stays until HR changes it under Month close. A last day that was taken
+ * back changes nothing: what the month has paid ahead is not paid by the next one.
  */
 function asThen<P extends PayPerson>(person: P, { month, employed: { first, last }, esiPays }: OldMonth): P {
   const { start, end } = monthOf(month);
-  const { joiningDate, paidAhead = [] } = person;
-  const hadLeft = last < end || paidAhead.some((date) => date >= formatDay(start) && date <= formatDay(end));
-  return { ...person, status: 'ACTIVE', isActive: true, notPaidFrom: null, joiningDate: joiningDate && joiningDate > first ? first : joiningDate, exitDate: hadLeft ? last : null, maternity: esiPays ? { paidBy: 'ESI', saidOn: start } : null };
+  const { joiningDate, exitDate, notPaidFrom, paidAhead = [] } = person;
+  const hadLeft = last < end || exitDate?.getTime() === last.getTime() || paidAhead.some((date) => date >= formatDay(start) && date <= formatDay(end));
+  const isPaidUntilEnd = notPaidFrom?.getTime() === dayAfter(end).getTime();
+  return {
+    ...person, status: 'ACTIVE', isActive: true, notPaidFrom: isPaidUntilEnd ? notPaidFrom : null, joiningDate: joiningDate && joiningDate > first ? first : joiningDate,
+    exitDate: hadLeft ? last : null, goneAfter: exitDate && exitDate < last ? exitDate : null, maternity: esiPays ? { paidBy: 'ESI', saidOn: start } : null,
+  };
 }
 
 /** What the month pays by the pay of `lines` and the numbers and closed days of now, or what has to be put right before anybody can say it. */
