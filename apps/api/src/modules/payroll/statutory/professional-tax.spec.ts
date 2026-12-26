@@ -194,12 +194,30 @@ describe("a half-year of which a run of the Owner's took something", () => {
     expect(moveThatStays(moved, company(), OCTOBER, parseDay('2027-05-05'))).toBeNull();
   });
 
+  it('in Chennai the Owner is told of the rest by what is proposed now', () => {
+    const chennai = company('2027-01', CHENNAI);
+    const low = (took: number, ...choices: TaxChoice[]) => person({ totals: totals('2027-01', { last: 114_000 }), finishedTax: owners(took), choices });
+    // 930 are proposed. A yes to 690 was for another proposal, whoever gave it.
+    for (const byOwner of [true, false]) {
+      const before = low(690, choice(690, { proposed: 690, byOwner }));
+      expect([taken(before, chennai, '2027-02'), told(before, chennai, '2027-02'), told(before, chennai, '2027-04')]).toEqual([[], ['REST 240'], ['REST 240']]);
+    }
+    expect(told(low(690), chennai, '2027-02')).toEqual(['REST 240']);
+    // Another amount than this very proposal, and what the Owner has chosen since.
+    expect(told(low(425, choice(425, { proposed: 930 })), chennai, '2027-02')).toEqual([]);
+    expect(told(low(690, ofOwner(690)), chennai, '2027-02')).toEqual([]);
+  });
+
   it('is chosen among the amounts of the place, also in a town, with a reason', () => {
     const shown = person({ finishedTax: owners(690) });
     const check = (more: Partial<SentTax>, who = shown, place: TaxPlace | null = MADURAI) => checkedTaxChoice(who, company('2027-01', place), OCTOBER, { amount: null, notBefore: null, reason: 'As told', ...more }, FEBRUARY);
     expect(check({ amount: 1_250 })).toEqual({ amount: 1_250, proposed: null, notBefore: null });
     expect(() => check({ amount: 1_250, reason: null })).toThrow('Write why.');
     expect(() => check({ amount: 900 })).toThrow('Choose one of the amounts of Madurai.');
+    // What was taken, when the place has other amounts since.
+    const other = taxPlace('Madurai', 'TOWN', [0, 135, 315, 700, 1025, 1400]);
+    expect(check({ amount: 690 }, shown, other)).toEqual({ amount: 690, proposed: null, notBefore: null });
+    expect(() => check({ amount: 1_250 }, shown, other)).toThrow('Choose one of the amounts of Madurai.');
     expect(() => check({ notBefore: monthStart('2027-03') })).toThrow('Choose an amount.');
     expect(() => check({ amount: 0 }, shown, null)).toThrow('T. Nagar has no town or village yet.');
     expect(check({}, { ...shown, choices: [ofOwner(1_250)] })).toBeNull();
@@ -290,6 +308,14 @@ describe("a half-year of which a run of the Owner's took something", () => {
   it('is a point for the Owner alone when it was moved past the last pay', () => {
     const leaves = person({ exitDate: parseDay('2027-02-20'), finishedTax: owners(690), choices: [ofOwner(1_250, { notBefore: monthStart('2027-03') })] });
     expect([taken(leaves, company(), '2027-02'), told(leaves, company(), '2027-02')]).toEqual([[], ['MOVED 560']]);
+    // Moved without an amount: by the rule, or left to the Owner where the rule needs the pay of a month that the Owner has.
+    const moved = person({ exitDate: parseDay('2027-02-20'), choices: [choice(null, { byOwner: true, notBefore: monthStart('2027-03') })] });
+    expect([taken(moved, company(), '2027-02'), told(moved, company(), '2027-02')]).toEqual([[], ['MOVED 1250']]);
+    const inAugust = person({
+      exitDate: parseDay('2027-08-20'), choices: [choice(null, { halfYear: APRIL, byOwner: true, notBefore: monthStart('2027-09') })],
+      finishedTax: [...owners(1_250, '2027-01', 90_000), ...finished(['2027-02', '2027-03', '2027-04', '2027-05', '2027-06', '2027-07'], 18_000)],
+    });
+    expect([taken(inAugust, company(), '2027-08'), told(inAugust, company(), '2027-08')]).toEqual([[], ['CHOICE']]);
   });
 });
 

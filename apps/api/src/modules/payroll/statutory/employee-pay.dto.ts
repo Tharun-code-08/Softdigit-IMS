@@ -489,6 +489,9 @@ class CoverTaxDto {
 
   @ApiProperty({ type: String, nullable: true, description: 'The page where it is put right; null: the page of the person', example: '/hr/payroll/setup' })
   link!: string | null;
+
+  @ApiPropertyOptional({ description: 'True when only the Owner can choose the amount, and somebody else reads this. Otherwise left out' })
+  asksOwner?: boolean;
 }
 
 const NOT_REGISTERED = 'Null: the company is not registered for it';

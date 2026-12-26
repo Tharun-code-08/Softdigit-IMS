@@ -256,6 +256,13 @@ describe('professional tax', () => {
     expect((await cells('Esha Nair')).at(-1)).toBe('Nothing to decide');
   });
 
+  it('sends whoever cannot choose to the Owner, without a link to a place that shows nothing', async () => {
+    people = [{ ...joined, tax: { ...joined.tax!, open: 'NO_INCOME' as const, why: 'Ask the Owner.', asksOwner: true } }];
+    open('/hr/payroll/covers');
+    expect((await cells('Devi Nair')).at(-1)).toBe('October 2026 to March 2027Ask the Owner.');
+    expect(screen.queryByRole('link', { name: /^Decide/ })).not.toBeInTheDocument();
+  });
+
   it('offers nothing to accept while something is missing elsewhere, and leads there; a later month that stays is named', async () => {
     const unsaid = { ...joined, tax: { ...joined.tax!, open: 'NOT_SAID' as const, why: 'Nobody has said what was taken.', link: '/hr/payroll/opening?month=2027-02' } };
     people = [unsaid, { ...low, tax: { ...low.tax!, notBefore: '2027-03' } }];

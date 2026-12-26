@@ -50,6 +50,8 @@ export type HalfYearTax = {
   amount: number | null;
   /** What the server proposes, and HR has to confirm. */
   proposal: number | null;
+  /** The amount, or what is proposed now when nobody has picked one, or for another proposal. Of a settled half-year nobody is asked again, so this tells the Owner. */
+  asOfNow: number | null;
   /** Whether somebody has picked the amount. Of a settled half-year only what the Owner picked. */
   chosen: boolean;
   taken: Prisma.Decimal | null;
@@ -195,7 +197,7 @@ export function halfYearTax(person: TaxPerson, company: TaxCompany, halfYear: Da
   const said = takenFor(person, company, halfYear);
   const taken = said ?? (settled ? takenOnPayslips(person, halfYear) : null);
   const wrong = wrongPlace(shop, halfYear);
-  if (wrong !== null || !place) return { halfYear, place: settled ? null : place, income: null, amount: null, proposal: null, chosen: false, taken, settled, isDue: false, open: settled ? null : 'PLACE', missing: null, why: wrong ?? '' };
+  if (wrong !== null || !place) return { halfYear, place: settled ? null : place, income: null, amount: null, proposal: null, asOfNow: null, chosen: false, taken, settled, isDue: false, open: settled ? null : 'PLACE', missing: null, why: wrong ?? '' };
 
   const known = lastYearPay(person, company, halfYear, settled);
   const income = halfOf(known);
@@ -206,6 +208,8 @@ export function halfYearTax(person: TaxPerson, company: TaxCompany, halfYear: Da
   const choice = person.choices.find((one) => isSame(one.halfYear, halfYear) && (settled || one.proposed === null || one.proposed === proposal));
   const picked = choice?.amount ?? null;
   const amount = picked ?? (isOnlyProposed(place) ? null : byRule);
+  const isOutdated = !!choice && choice.proposed !== null && byRule !== null && choice.proposed !== byRule;
+  const asOfNow = isOutdated ? byRule : (picked ?? byRule);
   const isUnsaid = !!amount && said === null;
   const chosen = picked !== null && (!settled || !!choice?.byOwner);
   // The Owner can have moved the tax without an amount. Then the rule gives it, as long as no run of the Owner's took anything and the
@@ -230,7 +234,7 @@ export function halfYearTax(person: TaxPerson, company: TaxCompany, halfYear: Da
     if (picked === null) return `${rule} by the rule of the towns. ${place.name} describes the income in another way, so somebody has to look at it.`;
     return `${rule} by the rule of the towns.${picked === byRule ? '' : ` HR chose ${rupees(picked)}.`}`;
   };
-  return { halfYear, place, income, amount, proposal, chosen, taken, settled, isDue, open: settled ? null : amount === null ? undecided : isUnsaid ? 'NOT_SAID' : null, missing, why: why() };
+  return { halfYear, place, income, amount, proposal, asOfNow, chosen, taken, settled, isDue, open: settled ? null : amount === null ? undecided : isUnsaid ? 'NOT_SAID' : null, missing, why: why() };
 }
 
 /** `untold`: others would learn from the numbers behind the amount what a run of the Owner's took. */
@@ -240,7 +244,7 @@ export type MonthTax = { takes: TaxTake[]; notTaken: (Omit<TaxTake, 'untold'> & 
 /**
  * What only the Owner is told about a settled half-year. DRAFT: the own run that took something is one again. CHOICE: no own run took
  * anything, and only the choice is left. EARLIER: this month takes `amount`, and an own run of a later month took a part. MOVED: this is
- * the last pay, and the Owner has moved `amount` past it. REST: the amount is `amount` higher than what was taken, and nobody has decided.
+ * the last pay, and the Owner has moved `amount` past it. REST: what is proposed now is `amount` higher than what was taken, and the Owner has not decided about it.
  */
 export type ForOwner = { tax: HalfYearTax } & ({ about: 'DRAFT' | 'CHOICE' } | { about: 'REST'; amount: Prisma.Decimal } | { about: 'EARLIER'; amount: Prisma.Decimal; byOwner: Prisma.Decimal } | { about: 'MOVED'; amount: Prisma.Decimal; to: Date });
 
@@ -252,7 +256,7 @@ function staysWithOwner(person: TaxPerson, company: TaxCompany, halfYear: Date):
   if (!isSettled(person, halfYear)) return false;
   if (!isTakenByOwner(person, halfYear) || hasDraft(person, halfYear)) return true;
   const tax = halfYearTax(person, company, halfYear);
-  return !!tax && restOf(tax).gt(0);
+  return !!tax && openRest(tax).gt(0);
 }
 
 /** The half-years that a month looks at, the oldest first: its own from the month of the cut on or with the last pay, and the one before while something of it can be open. */
@@ -284,8 +288,9 @@ export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMo
     const isEarlier = tax.settled && isBeforeOwner(person, halfYear, month.start);
     const isTaken = tax.settled && !isEarlier && isTakenByOwner(person, halfYear);
     if (isTaken && hasDraft(person, halfYear)) result.forOwner.push({ tax, about: 'DRAFT' });
-    else if (isTaken && !tax.chosen) {
-      const rest = Prisma.Decimal.min(restOf(tax), roomOf(person, company, halfYear, result.takes).room);
+    else if (isTaken) {
+      // Without what is taken by the choice of the Owner anyway.
+      const rest = Prisma.Decimal.min(openRest(tax), roomOf(person, company, halfYear, result.takes).room).minus(amountDue(tax));
       if (rest.gt(0)) result.forOwner.push({ tax, about: 'REST', amount: rest });
     }
     const to = isEarlier ? null : choiceFor(person, halfYear)?.notBefore;
@@ -294,6 +299,8 @@ export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMo
       const [amount, isLost] = [amountDue(tax), isLast && amountDue(tax).gt(0)];
       if (isLost && tax.settled) result.forOwner.push({ tax, about: 'MOVED', amount, to });
       else if (isLost) result.moved.push({ tax, amount, to });
+      // Nothing is due by the move alone, and no later pay asks.
+      else if (isLast && tax.settled && !isTaken && (!tax.isDue || tax.amount === null)) result.forOwner.push({ tax, about: 'CHOICE' });
       continue;
     }
     if (tax.open) return { open: tax };
@@ -315,6 +322,8 @@ export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMo
 
 /** What the amount is above what was taken. */
 export const restOf = ({ amount, taken }: HalfYearTax): Prisma.Decimal => Prisma.Decimal.max(0, new Prisma.Decimal(amount ?? 0).minus(taken ?? 0));
+/** The same by what is proposed now. */
+export const openRest = ({ asOfNow, taken }: HalfYearTax): Prisma.Decimal => Prisma.Decimal.max(0, new Prisma.Decimal(asOfNow ?? 0).minus(taken ?? 0));
 /** What is still to be taken. */
 export const amountDue = (tax: HalfYearTax): Prisma.Decimal => (tax.isDue ? restOf(tax) : ZERO);
 
@@ -424,7 +433,9 @@ export function checkedTaxChoice(person: TaxPerson, company: TaxCompany, halfYea
   if (amount === null && notBefore === null) return null;
   if (amount !== null) {
     if (tax.amount !== null && !settled && (before?.amount ?? null) === null) throw refused('amount', `Last year's pay gives the amount: ${rupees(tax.amount)}. It can only be taken later.`);
-    if (amount !== 0 && !versionOn(place.rates, halfYear)!.amounts.includes(amount)) throw refused('amount', `Choose one of the amounts of ${place.name}.`);
+    // What was taken can be the end of it, also when the place has other amounts since.
+    const isAsTaken = settled && !!tax.taken?.eq(amount);
+    if (amount !== 0 && !isAsTaken && !versionOn(place.rates, halfYear)!.amounts.includes(amount)) throw refused('amount', `Choose one of the amounts of ${place.name}.`);
   }
   const stays = moveThatStays(person, company, halfYear, today);
   if (notBefore && !(stays && isSame(stays, notBefore))) {

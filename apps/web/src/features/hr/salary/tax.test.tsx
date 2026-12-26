@@ -183,6 +183,19 @@ describe('the card of professional tax', () => {
     expect(buttons(unknown)).toEqual(['Choose the amount']);
   });
 
+  it('what was taken can be chosen as the end of it, also when the place has other amounts since', async () => {
+    signIn('OWNER', HR);
+    const amounts = [...BANDS.slice(0, 4), { upTo: null, amount: 1_400 }];
+    press(await show(half({ settled: true, ownTook: '1250.00', amount: 1_400, taken: '1250.00', takenWith: null, laterMonths: [], amounts })), 'Choose another amount');
+    const dialog = await window_();
+    choose(dialog.getByLabelText('Amount'), 'What was taken: ₹1,250');
+    expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'No more' } });
+    press(dialog, 'Save');
+    await isClosed();
+    expect(sent()?.[1]).toEqual({ halfYear: '2026-10-01', amount: 1_250, notBefore: null, reason: 'No more', version: 3 });
+  });
+
   it('a proposal above what an own run took goes through the window, which has something to read first', async () => {
     signIn('OWNER', HR);
     expect(buttons(await show({ ...proposed, taken: '690.00', ownTook: '690.00' }))).toEqual(['Choose the amount']);

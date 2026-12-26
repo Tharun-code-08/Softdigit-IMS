@@ -6,7 +6,7 @@ import { halfYearStart, monthsLater, monthText } from '../pay-months';
 import { later } from './covers';
 import { money } from './pay-view';
 import {
-  aheadFor, amountDue, dueWith, type HalfYearTax, halfYearTax, isCutByOwner, isEverLookedAt, isSettled, isStillLookedAt, laterMonths, moveThatStays, openTax, type OpenTax, restOf, takenNext, type TaxCompany, type TaxPerson,
+  aheadFor, amountDue, dueWith, type HalfYearTax, halfYearTax, isCutByOwner, isEverLookedAt, isSettled, isStillLookedAt, laterMonths, moveThatStays, openRest, openTax, type OpenTax, takenNext, type TaxCompany, type TaxPerson,
 } from './professional-tax';
 import type { PersonTaxFacts } from './tax-facts';
 
@@ -26,7 +26,7 @@ export const openTaxIn = (person: ViewedPerson, company: TaxCompany, { from, to 
  */
 export function decidableHalfYears(person: ViewedPerson, company: TaxCompany, { from, to }: { from: Date; to: Date }, today: Date, isOwner = false): HalfYearTax[] {
   const now = halfYearStart(later(from, today));
-  const isOver = (tax: HalfYearTax) => !tax.open && !tax.chosen && (tax.settled ? tax.amount !== null && restOf(tax).isZero() : amountDue(tax).isZero());
+  const isOver = (tax: HalfYearTax) => !tax.open && !tax.chosen && (tax.settled ? tax.asOfNow !== null && openRest(tax).isZero() : amountDue(tax).isZero());
   const canTakeRest = (day: Date) => isOwner && isSettled(person, day) && aheadFor(person, company, day, today).length > 0;
   const days = [...new Set([halfYearStart(to), now, halfYearStart(openFrom(from, today))].map((day) => day.getTime()))].map((time) => new Date(time));
   const before = [-6, -12].map((months) => monthsLater(now, months)).filter((day) => days.every((one) => day < one) && (canTakeRest(day) || isStillLookedAt(person, company, day, to)));

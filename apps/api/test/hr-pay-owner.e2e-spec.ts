@@ -620,6 +620,30 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       expect((await read(own, february, own.hr)).notCalculated).toMatchObject([{ employeeId: farid, reason: 'PT_NOT_DECIDED' }]);
     });
 
+    it('where only the Owner can choose the amount, others are sent to the Owner', async () => {
+      const { own, farid } = await two();
+      // Joined in the half-year, so somebody has to choose.
+      await prisma.hrPersonStatutory.deleteMany({ where: { employeeId: farid } });
+      await prisma.employee.update({ where: { id: farid }, data: { joiningDate: parseDay('2026-11-18') } });
+      await choose(own, farid, 690, own.hr);
+      const january = await runOf(own);
+      await finish(own, january);
+      await hide(own, farid);
+      await choose(own, farid, 1_250);
+      await finish(own, await runOf(own, FEBRUARY, true));
+      await hide(own, farid, false);
+      await choose(own, farid, null);
+      await sendBack(own, january);
+      await calculate(own, january);
+      expect((await read(own, january, own.hr)).notCalculated).toMatchObject([{ employeeId: farid, reason: 'PT_NOT_DECIDED', text: 'Ask the Owner. Only the Owner chooses the professional tax for October 2026 to March 2027.', link: `/hr/employees/${farid}` }]);
+      const taxFor = async (user: RequestUser) => (await as(own, () => covers.list(user, {}))).people.find(({ employee }) => employee.id === farid)!.tax;
+      const waits = { halfYear: HALF_YEAR, open: 'NO_INCOME', amount: null, notBefore: null, link: null };
+      expect(await taxFor(own.hr)).toEqual({ ...waits, why: 'Ask the Owner.', asksOwner: true });
+      expect(await taxFor(own.owner)).toEqual({ ...waits, why: 'Your own run of a later month took a part of it.' });
+      await choose(own, farid, 1_250, own.owner, true);
+      expect(await taxFor(own.hr)).toBeNull();
+    });
+
     it('an amount that is raised while the pay is hidden is confirmed as well, once an own run took a part', async () => {
       const { own, farid } = await two();
       // Joined in the half-year, so somebody has to choose.
