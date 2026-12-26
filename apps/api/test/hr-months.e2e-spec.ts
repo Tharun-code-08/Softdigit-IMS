@@ -191,23 +191,26 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await as(of, () => attendance.ofPerson(of.owner, arun.id, '2026-12-16'))).toMatchObject({ canChange: false, day: { first: 'PRESENT', locked: { month: '2026-12', changed: false } } });
   });
 
-  it.each(['2026-12-01', '2026-11-01'])('nor the opening balance, also where leave began before the closed month: it kept what everybody had left (%s)', async (from) => {
-    const of = await company();
-    await prisma.hrCompanyRule.updateMany({ where: { companyId: of.companyId, key: 'LEAVE_FROM' }, data: { value: from } });
-    const arun = await hire(of, 'Arun');
-    const { version } = await lock(of);
-    const earned = (await as(of, () => types.list(of.owner))).find(({ kind }) => kind === 'EARNED')!.id;
-    const typed = (typeId: string, number: number, was: number | null) => refusal(as(of, () => opening.set(of.owner, arun.id, { days: [{ typeId, days: number, was }] } as never)));
-    expect(await typed(await casual(of), 3, 4.5)).toBe('409 MONTH_LOCKED');
-    expect(await typed(earned, 5, null)).toBe('409 MONTH_LOCKED');
-    // That there is nothing to enter changes no balance.
-    expect(await typed(earned, 0, null)).toBe('done');
-    const { id } = await run(of, 'PAID');
-    await expect(as(of, async () => opening.set(of.owner, arun.id, { days: [{ typeId: await casual(of), days: 3, was: 4.5 }] } as never))).rejects.toMatchObject({ response: { code: 'MONTH_PAID', message: 'December 2026 is closed and keeps what people had left then. Use "Add or take days" instead.' } });
-    await prisma.payrollRun.update({ where: { id }, data: { status: 'DRAFT' } });
-    await as(of, () => months.reopen(of.owner, '2026-12', { version: version!, reason: 'Counted wrong' }));
-    expect(await typed(await casual(of), 3, 4.5)).toBe('done');
-  });
+  // Not it.each: the rights to create a company reach only plain tests.
+  for (const from of ['2026-12-01', '2026-11-01']) {
+    it(`nor the opening balance, also where leave began before the closed month: it kept what everybody had left (${from})`, async () => {
+      const of = await company();
+      await prisma.hrCompanyRule.updateMany({ where: { companyId: of.companyId, key: 'LEAVE_FROM' }, data: { value: from } });
+      const arun = await hire(of, 'Arun');
+      const { version } = await lock(of);
+      const earned = (await as(of, () => types.list(of.owner))).find(({ kind }) => kind === 'EARNED')!.id;
+      const typed = (typeId: string, number: number, was: number | null) => refusal(as(of, () => opening.set(of.owner, arun.id, { days: [{ typeId, days: number, was }] } as never)));
+      expect(await typed(await casual(of), 3, 4.5)).toBe('409 MONTH_LOCKED');
+      expect(await typed(earned, 5, null)).toBe('409 MONTH_LOCKED');
+      // That there is nothing to enter changes no balance.
+      expect(await typed(earned, 0, null)).toBe('done');
+      const { id } = await run(of, 'PAID');
+      await expect(as(of, async () => opening.set(of.owner, arun.id, { days: [{ typeId: await casual(of), days: 3, was: 4.5 }] } as never))).rejects.toMatchObject({ response: { code: 'MONTH_PAID', message: 'December 2026 is closed and keeps what people had left then. Use "Add or take days" instead.' } });
+      await prisma.payrollRun.update({ where: { id }, data: { status: 'DRAFT' } });
+      await as(of, () => months.reopen(of.owner, '2026-12', { version: version!, reason: 'Counted wrong' }));
+      expect(await typed(await casual(of), 3, 4.5)).toBe('done');
+    });
+  }
 
   it('opens the newest closed month again, with a reason, until it is paid', async () => {
     const of = await company();
