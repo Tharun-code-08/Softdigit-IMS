@@ -28,7 +28,8 @@ export type HrAction =
   | SetupAction
   | AttendanceAction
   | LeaveAction
-  | PermissionAction;
+  | PermissionAction
+  | MonthAction;
 
 /** What became of somebody's payslip of the new payroll. The changes name its month and its version. */
 export type PayslipAction = 'PAYSLIP_RELEASED' | 'PAYSLIP_TAKEN_BACK' | 'PAYSLIP_DOWNLOADED' | 'PAYSLIP_EMAILED';
@@ -45,7 +46,7 @@ export type PaySetupAction =
 export type PayInputAction = 'PAY_INPUT_ADDED' | 'PAY_INPUT_TAKEN_OUT';
 
 /** Whether somebody is in PF or in ESI from a month on. The changes begin with that month. */
-export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET';
+export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET' | 'PAY_TAX_SET';
 
 /** What PF, ESI and the runs ask about a person. One of the facts is a disability, so only the Owner and HR read these. */
 export type FactsAction = 'PERSON_FACTS_SET';
@@ -110,7 +111,12 @@ export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DA
 
 /** What HR changed about leave. In a line about a leave type the first change names it; the others are about the days of an employee. */
 export type LeaveAction = 'LEAVE_TYPE_ADDED' | 'LEAVE_TYPE_CHANGED' | 'LEAVE_TYPE_ARCHIVED' | 'LEAVE_OPENING_SET' | 'LEAVE_DAYS_ADJUSTED'
-  | 'LEAVE_FILED' | 'LEAVE_APPROVED' | 'LEAVE_REJECTED' | 'LEAVE_RECORDED' | 'LEAVE_CHANGED' | 'LEAVE_CANCELLED' | 'LEAVE_COUNTED_AGAIN';
+  | 'LEAVE_FILED' | 'LEAVE_APPROVED' | 'LEAVE_REJECTED' | 'LEAVE_RECORDED' | 'LEAVE_CHANGED' | 'LEAVE_CANCELLED' | 'LEAVE_COUNTED_AGAIN'
+  // For everybody, and with the employee where HR chose another number than the rules give.
+  | 'LEAVE_YEAR_CONFIRMED';
+
+/** A month that was closed or opened again, for everybody or with the employee, and a day of a month that is paid. */
+export type MonthAction = 'MONTH_LOCKED' | 'MONTH_REOPENED' | 'PAID_DAY_CHANGED' | 'PAID_DAY_TAKEN_BACK' | 'LOCKED_DAY_KEPT';
 
 /** What became of a permission of an employee. */
 export type PermissionAction = 'PERMISSION_FILED' | 'PERMISSION_APPROVED' | 'PERMISSION_REJECTED' | 'PERMISSION_RECORDED' | 'PERMISSION_CHANGED' | 'PERMISSION_CANCELLED' | 'PERMISSION_COUNTED_AGAIN';

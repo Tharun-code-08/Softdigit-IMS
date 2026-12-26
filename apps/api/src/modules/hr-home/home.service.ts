@@ -133,7 +133,11 @@ export class HomeService {
       this.prisma.employee.findMany({
         where: {
           companyId, id: { in: ids }, secrets: { none: { kind: EmployeeSecretKind.BANK_ACCOUNT } },
-          AND: [{ OR: [{ bankAccountNumber: null }, { bankAccountNumber: '' }] }, { OR: [{ upiId: null }, { upiId: '' }] }],
+          AND: [
+            { OR: [{ bankAccountNumber: null }, { bankAccountNumber: '' }] }, { OR: [{ upiId: null }, { upiId: '' }] },
+            // Whoever is not paid through payroll needs no account.
+            { OR: [{ statutory: { is: null } }, { statutory: { notPaidFrom: null } }, { statutory: { notPaidFrom: { gt: today } } }] },
+          ],
         },
         select: { id: true, name: true },
       }),

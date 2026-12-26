@@ -3,14 +3,17 @@ import { businessDate } from '../../../common/utils/business-date';
 import { companyTimeZone } from '../../../common/utils/tenant-today';
 import { loadLawValues } from '../../hr-settings/law-values';
 import { byName } from '../../hr-setup-list/setup-facts';
-import { checkedPayMonth, setupMonth } from '../pay-months';
+import { finishedMonths } from '../finished-months';
+import { checkedPayMonth, firstOpenMonth, setupMonth } from '../pay-months';
 import { openCovers, type CoverCompany } from './covers';
+import type { TaxCompany } from './professional-tax';
+import type { TaxFacts } from './tax-facts';
 
 type Tx = Prisma.TransactionClient;
 
 const PERSON = {
   id: true, name: true, employeeCode: true, userId: true, payHiddenAt: true, payType: true,
-  status: true, isActive: true, joiningDate: true, exitDate: true, dateOfBirth: true,
+  status: true, isActive: true, joiningDate: true, exitDate: true, dateOfBirth: true, shopId: true,
   statutory: true, pfCovers: true, esiCovers: true,
   // All of them: a line that was taken out or replaced says what was known on an earlier day.
   salaryStructure: {
@@ -23,8 +26,9 @@ const PERSON = {
 
 /** What decides who is in PF and in ESI: of the company, and of everybody or only of these people. */
 export async function loadCoverFacts(db: Tx, companyId: string, employeeIds?: string[]) {
-  const [payroll, law, parts, timeZone, employees] = await Promise.all([
+  const [payroll, finished, law, parts, timeZone, employees] = await Promise.all([
     db.hrPayroll.findUnique({ where: { companyId } }),
+    finishedMonths(db, companyId),
     loadLawValues(db),
     db.salaryComponent.findMany({ where: { companyId }, select: { id: true, name: true, type: true, wageGroup: true, percentOfId: true } }),
     companyTimeZone(db, companyId),
@@ -32,9 +36,10 @@ export async function loadCoverFacts(db: Tx, companyId: string, employeeIds?: st
   ]);
   const dayOf = (at: Date | null) => at && businessDate(at, timeZone);
   const company = {
-    parts: new Map(parts.map((part) => [part.id, part])), law, firstMonth: payroll?.firstMonth ?? null,
+    parts: new Map(parts.map((part) => [part.id, part])), law, firstMonth: payroll?.firstMonth ?? null, defaultShopId: payroll?.defaultShopId ?? null,
+    firstOpen: payroll?.firstMonth ? firstOpenMonth(payroll.firstMonth, finished) : null,
     pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null,
-  } satisfies CoverCompany & { firstMonth: Date | null };
+  } satisfies CoverCompany & { firstMonth: Date | null; firstOpen: Date | null; defaultShopId: string | null };
   const people = employees.map(({ salaryStructure, statutory, pfCovers, esiCovers, ...person }) => ({
     ...person, statutory, disabilityFrom: statutory?.disabilityFrom ?? null, notPaidFrom: statutory?.notPaidFrom ?? null, pf: pfCovers, esi: esiCovers,
     entries: salaryStructure.map((line) => ({ ...line, endTypedOn: dayOf(line.endedAt), voidedOn: dayOf(line.voidedAt) })),
@@ -54,8 +59,12 @@ export async function loadUndecided(db: Tx, companyId: string, month: Date): Pro
   });
 }
 
-/** The month from which on HR is asked: the first one of the new payroll, and while there is no start the one that a page asks for. */
-export function monthAsked({ firstMonth }: PayCompany, asked: string | undefined, today: Date): Date {
+/** The month from which on HR is asked: the first one of the new payroll without a finished run, and while there is no start the one that a page asks for. */
+export function monthAsked({ firstOpen }: PayCompany, asked: string | undefined, today: Date): Date {
   const month = asked === undefined ? null : checkedPayMonth('month', asked, today);
-  return firstMonth ?? month ?? setupMonth(null, today);
+  return firstOpen ?? month ?? setupMonth(null, today);
 }
+
+/** The same person and company with what professional tax needs beside it. `month`: the one that a page is about, which is the first month while there is no start. */
+export const taxPersonOf = (person: PayPerson, taxes: TaxFacts) => ({ ...person, ...taxes.of(person), isFree: !!person.statutory?.ptFreeReason });
+export const taxCompanyOf = ({ law, defaultShopId, firstMonth }: PayCompany, { shops }: TaxFacts, month: Date): TaxCompany => ({ law, defaultShopId, shops, firstMonth: firstMonth ?? month });

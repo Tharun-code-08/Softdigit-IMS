@@ -58,6 +58,13 @@ describe('the payslips of an approved run', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-1/release', {}));
   });
 
+  it('opens the payslip of a person by the employee', () => {
+    const onOpen = vi.fn();
+    show(<ReleasePayslips run={run()} payslips={[slip('1', 'Asha', NOT)]} onOpen={onOpen} />);
+    press('Asha');
+    expect(onOpen).toHaveBeenCalledWith('1');
+  });
+
   it('releases only the chosen people', async () => {
     showRun([slip('1', 'Asha', NOT), slip('2', 'Bala', NOT)]);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Bala' }));

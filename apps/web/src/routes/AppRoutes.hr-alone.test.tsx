@@ -52,7 +52,7 @@ beforeEach(() => {
     '/employees/summary': { working: 1, onNotice: 0 },
     '/employees/departments': [], '/employees/shops': [{ id: 's1', shopNumber: 'S1', shopName: 'Main shop' }],
     '/attendance': [], '/attendance/month': [], '/hr-shops': [],
-    '/hr-approvals': [], '/hr-approvals/counts': { total: 0, kinds: { CORRECTION: 0, CHECK_IN: 0, CHECK_OUT: 0, DAY: 0, EXTRA_TIME: 0, HOLIDAY_WORK: 0, LEAVE: 0, PERMISSION: 0, NEW_PHONE: 0, NOTICE: 0 }, forOwner: 0 },
+    '/hr-approvals': [], '/hr-approvals/counts': { total: 0, kinds: { CORRECTION: 0, CHECK_IN: 0, CHECK_OUT: 0, DAY: 0, EXTRA_TIME: 0, HOLIDAY_WORK: 0, LEAVE: 0, PERMISSION: 0, AFTER_LOCK: 0, NEW_PHONE: 0, NOTICE: 0 }, forOwner: 0 },
     '/notifications/unread/count': { count: 0 },
   };
   api.get.mockImplementation(async (url: string) => {

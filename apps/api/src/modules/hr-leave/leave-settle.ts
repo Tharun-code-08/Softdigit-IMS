@@ -8,7 +8,8 @@ import { hasBalance, type LeaveStart, type TypeFacts } from './leave-rules';
 import { leaveYearOf } from './leave-year';
 
 /** What becomes of the days of leave of one person when some of it changes. No database here: this alone decides what is written. */
-export type StoredHalf = LeaveHalf & { requestId: string; typeId: string; paid: boolean };
+/** `isClosed`: its day stands in the copy of a closed month, also of this person alone, so what is unpaid stays unpaid. */
+export type StoredHalf = LeaveHalf & { requestId: string; typeId: string; paid: boolean; isClosed?: boolean };
 export type NewLine = { requestId: string; typeId: string; date: string; kind: Extract<HrLeaveLineKind, 'TAKEN' | 'RETURNED'>; days: number };
 
 export type Changing = {
@@ -30,7 +31,7 @@ export function settle(person: LeavePerson, types: ReadonlyMap<string, TypeFacts
   const gone = stored.filter((half) => counted.has(half.requestId) && !isOf(half.requestId, half));
   const known = new Set(stored.map((half) => `${half.requestId} ${halfKey(half)}`));
   const fresh = [...counted].flatMap(([requestId, { typeId, halves }]) => halves.filter((half) => !known.has(`${requestId} ${halfKey(half)}`)).map((half) => ({ ...half, requestId, typeId })));
-  const unpaid = stored.filter((half) => !half.paid && !gone.includes(half) && half.date >= payFrom);
+  const unpaid = stored.filter((half) => !half.paid && !half.isClosed && !gone.includes(half) && half.date >= payFrom);
 
   const [added, nowPaid]: StoredHalf[][] = [[], []];
   for (const typeId of new Set([...fresh, ...unpaid].map((half) => half.typeId))) {

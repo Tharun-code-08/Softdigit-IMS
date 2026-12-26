@@ -33,10 +33,18 @@ export type RuleValues = {
   PERMISSION_LIMITS: PermissionLimits;
   /** After how many days without an answer the one who has a request is reminded, HR gets it, and the Owner is told. */
   UNANSWERED: UnansweredDays;
+  /** The first month that is closed here, by its first day such as 2027-01-01; null: none yet. Days before it are in no copy. */
+  CLOSE_FROM: string | null;
   /** Where the days of a month come from for the pay. TYPED: HR types them. Null: nobody has chosen yet. */
   DAYS_FROM: 'TYPED' | null;
-  /** What happens with a change of pay or of an account by anybody but the Owner. OWNER: it counts at once, and the Owner is told. OWNER_ALL: it waits until the Owner says yes. Asked for the day of the change. */
-  PAYROLL_APPROVAL: 'OWNER' | 'OWNER_ALL';
+  /** The day of the next month on which the pay of a month is due, before Sundays and holidays move it. Asked for the first day of the month that is paid. */
+  PAY_DAY: number;
+  /**
+   * Who approves a payroll run. OWNER, OWNER_ALL: nobody but the Owner. HR: also somebody who works for HR, when it holds the pay of nobody in HR.
+   * And what happens with a change of pay or of an account by anybody but the Owner. OWNER, HR: it counts at once, and the Owner is told. OWNER_ALL: it waits
+   * until the Owner says yes. Asked for the day of the approval or the change.
+   */
+  PAYROLL_APPROVAL: 'OWNER' | 'HR' | 'OWNER_ALL';
 };
 export type RuleKey = keyof RuleValues;
 
@@ -53,7 +61,7 @@ type Rule<V> = {
   part: keyof typeof RULE_RIGHTS;
   /** HR: with the right of its part; one about people only by the Owner and HR in a company with an HR role. OWNER: nobody but the Owner. */
   whoMayChange: 'HR' | 'OWNER';
-  /** NOW: a change always holds from today. DAY: from today or a later day. MONTH: from a month on that the new payroll can start with. */
+  /** NOW: a change always holds from today. DAY: from today or a later day. MONTH: from a month on that the new payroll can start with, and once it has a finished run, only from a later month on. */
   starts: 'NOW' | 'DAY' | 'MONTH';
   /** The switch the setting came with. For a company without it there is no such setting. */
   feature?: WorkflowFeature;
@@ -74,7 +82,9 @@ export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
   DECIDES_PERMISSION: { start: 'MANAGER', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-permission' },
   PERMISSION_LIMITS: { start: { longestMinutes: 120, perMonth: 2 }, part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-permission' },
   UNANSWERED: { start: { remind: 1, toHr: 2, tellOwner: 4 }, part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-leave' },
+  CLOSE_FROM: { start: null, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW', feature: 'hr-month-close' },
   DAYS_FROM: { start: null, part: 'PAYROLL', whoMayChange: 'HR', starts: 'MONTH', feature: 'hr-payroll' },
+  PAY_DAY: { start: 5, part: 'PAYROLL', whoMayChange: 'HR', starts: 'MONTH', feature: 'hr-payroll' },
   PAYROLL_APPROVAL: { start: 'OWNER', part: 'PAYROLL', whoMayChange: 'OWNER', starts: 'NOW', feature: 'hr-payroll', needsCode: true },
 };
 

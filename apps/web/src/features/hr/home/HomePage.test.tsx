@@ -26,7 +26,7 @@ const counts = (patch: Partial<TodayCounts> = {}): TodayCounts => ({ in: 27, lat
 const today = (patch: Partial<HrToday> = {}): HrToday => ({ date: '2026-12-24', at: '2026-12-24T05:12:00Z', counts: counts(), notStarted: 7, shops: [], ...patch });
 
 const waiting = (kinds: Partial<ApprovalCounts['kinds']> = {}, forOwner = 0): ApprovalCounts => {
-  const all = { CORRECTION: 0, CHECK_IN: 0, CHECK_OUT: 0, DAY: 0, EXTRA_TIME: 0, HOLIDAY_WORK: 0, LEAVE: 0, PERMISSION: 0, NEW_PHONE: 0, NOTICE: 0, ...kinds };
+  const all = { CORRECTION: 0, CHECK_IN: 0, CHECK_OUT: 0, DAY: 0, EXTRA_TIME: 0, HOLIDAY_WORK: 0, LEAVE: 0, PERMISSION: 0, AFTER_LOCK: 0, NEW_PHONE: 0, NOTICE: 0, ...kinds };
   return { total: Object.values(all).reduce((sum, one) => sum + one, 0), kinds: all, forOwner, withManagers: 0 };
 };
 
