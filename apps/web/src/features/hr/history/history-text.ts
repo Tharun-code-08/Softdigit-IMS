@@ -8,6 +8,7 @@ import { WAYS } from '../employees/check-in-text';
 import { RELATIVES } from '../employees/employee-status';
 import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
 import { CREDITS, forWhomText, JOINING, LEAVE_KINDS, PARTS } from '../leave/leave-text';
+import { rupees } from '../payroll/payroll-format';
 import { PART_CALCS, PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
 import { capital, ESI_WORDS, PF_BASES, PF_WORDS } from '../salary/salary-text';
@@ -77,7 +78,7 @@ const ACTIONS: Record<string, string> = {
   PAY_DUE_PAID: 'Payment of a due entered',
   PAY_DUE_PAYMENT_TAKEN_BACK: 'Payment of a due taken back',
   PAY_DUE_FILE_MADE: 'File for PF made',
-  PAY_DUE_FILE_APPROVED: 'Return for PF marked as approved',
+  PAY_DUE_FILE_APPROVED: 'Approval of a return for PF',
   RUN_REVIEW: 'Payroll run sent for review',
   RUN_APPROVED: 'Payroll run approved',
   RUN_RETURNED: 'Payroll run sent back',
@@ -226,6 +227,7 @@ const VALUES: Record<string, Record<string, string>> = {
   reducedForUnpaid: YES_OR_NO,
   countsForPt: YES_OR_NO,
   taxable: YES_OR_NO,
+  dueFile: { MONTH: 'Of the month', ARREARS: 'Of arrears' },
   paidBy: { COMPANY: 'The company', EMPLOYEE: 'The employee' },
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
@@ -261,12 +263,15 @@ const VALUES: Record<string, Record<string, string>> = {
   decidesPermission: titles(DECIDES_CHOICES),
   leavePart: words(PARTS),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'halfYear']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'halfYear', 'dueOn', 'paymentDate', 'approvedOn']);
 /** As in 2027-01. */
 const MONTHS = new Set(['dueMonth', 'payslipMonth', 'firstMonth', 'month', 'missedMonth', 'notPaidFrom', 'notBefore']);
 const LENGTHS = new Set(['found', 'minutes', 'unpaidMinutes']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);
+
+/** Of a payment to an authority. */
+const DUE_AMOUNTS = new Set(['amount', 'interest', 'fee']);
 
 /** "netTotal" to "Net total": a field of payroll that has no name of its own above. */
 const spelledOut = (key: string) => {
@@ -306,6 +311,9 @@ export function changeText({ field, from, to }: HrHistoryLine['changes'][number]
   if (field === 'month' && (action?.startsWith('PAY_INPUT_') || action?.startsWith('MONTH_'))) return `Month: ${valueText(field, to ?? from)}`;
   // Of one month. Elsewhere it is what was taken before the first month of the new payroll.
   if (field === 'incomeTax' && action?.startsWith('PAY_INPUT_')) return `Income tax: ${to ?? from}`;
+  if (action?.startsWith('PAY_DUE_') && DUE_AMOUNTS.has(field)) return `${fieldText(field)}: ${rupees(to)}`;
+  // The approval was entered by mistake.
+  if (action === 'PAY_DUE_FILE_APPROVED' && field === 'approvedOn' && to === null) return `Not approved any more. It was approved on ${valueText(field, from)}`;
   if (action === 'PAY_INPUT_TAKEN_OUT') return `${fieldText(field)}: ${valueText(field, from)}`;
   // How many days nobody had settled, and what HR said of them.
   if (field === 'countedAs') return `${from} ${from === '1' ? 'day' : 'days'} that nobody settled: ${to && HALVES[to as keyof typeof HALVES]}`;

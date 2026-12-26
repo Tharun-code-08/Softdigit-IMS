@@ -29,6 +29,15 @@ describe('a line of the history in words', () => {
     expect(said('PERSON_FACTS_SET', ['ptFreeReason', null, 'By the rule'])[1]).toBe('Why free from professional tax: By the rule');
   });
 
+  it('writes the days and amounts of what is paid to an authority as the pages do', () => {
+    expect(said('PAY_DUE_MOVED', ['due', null, 'PF'], ['dueMonth', null, '2026-12'], ['dueOn', '2027-01-15', '2027-01-25'])).toEqual(['Last day of a due changed', 'Due: PF', 'Salary month: December 2026', 'Last day: 15 Jan 2027 → 25 Jan 2027']);
+    expect(said('PAY_DUE_PAID', ['amount', null, '5000.00'], ['interest', null, '12.50'], ['paymentDate', null, '2027-01-05'])).toEqual(['Payment of a due entered', 'Amount: ₹5,000', 'Interest: ₹12.50', 'Payment date: 5 Jan 2027']);
+    expect(said('PAY_DUE_PAYMENT_TAKEN_BACK', ['amount', null, '5000.00'], ['challan', null, 'CH-1'])).toEqual(['Payment of a due taken back', 'Amount: ₹5,000', 'Challan number: CH-1']);
+    expect(said('PAY_DUE_FILE_MADE', ['dueFile', null, 'ARREARS'])).toEqual(['File for PF made', 'File: Of arrears']);
+    expect(said('PAY_DUE_FILE_APPROVED', ['approvedOn', null, '2027-01-12'])).toEqual(['Approval of a return for PF', 'Approved on: 12 Jan 2027']);
+    expect(said('PAY_DUE_FILE_APPROVED', ['approvedOn', '2027-01-12', null])[1]).toBe('Not approved any more. It was approved on 12 Jan 2027');
+  });
+
   it('says in words whether changes of pay wait', () => {
     expect(said('SETTING_SET', ['setting', null, 'PAYROLL_APPROVAL'], ['value', 'OWNER', 'OWNER_ALL'])).toEqual([
       'Setting changed', 'Setting: Who approves payroll', 'Value: The Owner → The Owner, and changes wait for the Owner',
