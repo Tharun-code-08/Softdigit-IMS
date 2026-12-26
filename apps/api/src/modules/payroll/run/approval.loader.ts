@@ -34,16 +34,18 @@ export async function loadHrLogins(db: Tx, companyId: string): Promise<HrLogin[]
   ]);
   return logins.map(({ userId: id, status, ownEmployeeId, user }) => {
     const hasEmail = ({ email }: { email: string | null }) => email?.toLowerCase() === user.email.toLowerCase();
-    const employeeIds = [
+    const named = [
       ...(ownEmployeeId ? [ownEmployeeId] : []), ...linked.filter((record) => record.userId === id).map((record) => record.id),
-      ...joined.filter((login) => login.userId === id).map((login) => login.employeeId), ...sameEmail.filter(hasEmail).map((record) => record.id),
+      ...joined.filter((login) => login.userId === id).map((login) => login.employeeId),
     ];
+    const byEmail = sameEmail.filter(hasEmail).map((record) => record.id);
     // Who invites to HR names the record, or says that the person is not in the staff list. That counts for whoever has joined by the
-    // invitation, because one that was cancelled is marked as used too, and only until HR is given again without one.
+    // invitation, because one that was cancelled is marked as used too, and only until HR is given again without one. A record with
+    // the email of the login adds to what is known and never answers whose the login is: it can be an old one.
     const hasJoined = rights.find(({ changes }) => (changes as HrChange[]).some(({ field, to }) => field === 'userId' && to === id))?.action === JOINED;
-    const invitation = hasJoined && invitations.find(hasEmail);
-    const isKnown = employeeIds.length > 0 || (invitation && !invitation.employeeId) || status !== MembershipStatus.ACTIVE || !user.isActive;
-    return { name: user.name, employeeIds: isKnown ? employeeIds : null };
+    const invitation = hasJoined && !byEmail.length && invitations.find(hasEmail);
+    const isKnown = named.length > 0 || (invitation && !invitation.employeeId) || status !== MembershipStatus.ACTIVE || !user.isActive;
+    return { name: user.name, employeeIds: isKnown ? [...named, ...byEmail] : null };
   });
 }
 
