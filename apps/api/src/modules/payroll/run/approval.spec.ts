@@ -1,12 +1,28 @@
 import { RoleName } from '@prisma/client';
-import { type Approvers, type HrLogin, whyNotApprove } from './approval';
+import { HrRules } from '../../../common/auth/hr-office.service';
+import type { RequestUser } from '../../../common/types/request-user';
+import { type HrLogin, maySendForReview, whyNotApprove } from './approval';
 
 const OWNER = { role: RoleName.OWNER, isHr: false };
 const HR = { role: RoleName.VIEWER, isHr: true };
 const ACCOUNTANT = { role: RoleName.ACCOUNTANT, isHr: false };
 const run = new Set(['asha', 'bala']);
 const outside: HrLogin = { name: 'Meena Raj', employeeIds: ['meena'] };
-const why = (user: Parameters<typeof whyNotApprove>[0], approvers: Approvers, logins: HrLogin[] = [outside]) => whyNotApprove(user, approvers, logins, run);
+const why = (user: Parameters<typeof whyNotApprove>[0], approvers: Parameters<typeof whyNotApprove>[1], logins: HrLogin[] = [outside]) => whyNotApprove(user, approvers, logins, run);
+
+describe('who may send a run for review', () => {
+  const may = (more: Partial<RequestUser>, isOn = true) => {
+    const user = { id: 'u1', companyId: 'c1', permissions: ['payroll:manage', 'employee:private'], ...more } as RequestUser;
+    return maySendForReview(user, new HrRules(user, isOn));
+  };
+
+  it('the Owner and HR, and nobody who is not told of a bank or ID number', () => {
+    expect([may(OWNER), may(HR), may(ACCOUNTANT), may({ role: RoleName.ADMIN })]).toEqual([true, true, false, false]);
+    for (const who of [OWNER, HR]) expect(may({ ...who, permissions: ['payroll:manage'] })).toBe(false);
+  });
+
+  it('whoever has the rights in a company without an HR role', () => expect(may(ACCOUNTANT, false)).toBe(true));
+});
 
 describe('who may approve a run', () => {
   it('the Owner always, also with the own pay in it', () => {

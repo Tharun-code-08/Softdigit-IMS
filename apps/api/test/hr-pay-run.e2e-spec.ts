@@ -1,0 +1,791 @@
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { HttpException } from '@nestjs/common';
+import { BillingCycle, type HrPayInputKind, Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { HrOffice } from '../src/common/auth/hr-office.service';
+import { TenantContext } from '../src/common/tenant/tenant-context';
+import type { RequestUser } from '../src/common/types/request-user';
+import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
+import { AuditService } from '../src/modules/audit/audit.service';
+import { HrHistoryService } from '../src/modules/employees/hr-history.service';
+import { HrSettingsService } from '../src/modules/hr-settings/hr-settings.service';
+import { HiddenPayService } from '../src/modules/payroll/hidden-pay.service';
+import type { fullRun } from '../src/modules/payroll/month/full-run';
+import type { NewPayInputDto } from '../src/modules/payroll/month/pay-inputs.dto';
+import { PayInputsService } from '../src/modules/payroll/month/pay-inputs.service';
+import { isNumberKind } from '../src/modules/payroll/month/typed-inputs';
+import { parseDay } from '../src/modules/payroll/pay-lines';
+import { monthStart } from '../src/modules/payroll/pay-months';
+import { PayrollService } from '../src/modules/payroll/payroll.service';
+import type { Printed } from '../src/modules/payroll/run/printed';
+import type { RunCheckDto } from '../src/modules/payroll/run/run-check.dto';
+import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service';
+import { CoversService } from '../src/modules/payroll/statutory/covers.service';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { countQueries } from './helpers/count-queries';
+import { deleteTestCompanies } from './helpers/delete-test-companies';
+import { payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-ready';
+
+/** The check, the review and the approval of a run of the new payroll on a real database (no Redis, no HTTP). */
+(process.env.DATABASE_URL ? describe : describe.skip)('A run of the new payroll from the draft to the yes (e2e)', () => {
+  const tag = randomUUID().slice(0, 6).toUpperCase();
+  let prisma: PrismaService;
+  let flags: FeatureFlagsService;
+  let payroll: PayrollService;
+  let inputs: PayInputsService;
+  let hiddenPay: HiddenPayService;
+  let history: HrHistoryService;
+  let settings: HrSettingsService;
+  let covers: CoversService;
+  let setup: PaySetupService;
+  let queries: ReturnType<typeof countQueries>;
+  const companies: string[] = [];
+  let seq = 0;
+  jest.setTimeout(180_000);
+
+  const [DECEMBER, JANUARY, FEBRUARY] = ['2026-12', '2027-01', '2027-02'];
+  type FullRun = Awaited<ReturnType<typeof fullRun>>;
+  type Own = { companyId: string; shopId: string; owner: RequestUser; hr: RequestUser; accountant: RequestUser; basic: string; pf: string; damage: string };
+
+  /** Noon in India on a day. Only the clock: the database driver needs its timers. */
+  const at = (day: string) => jest.useFakeTimers({ now: new Date(`${day}T06:30:00.000Z`), doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+  /** Runs a call as over HTTP: inside the company, never above it. The clock goes on a little, for the order of what is stored. */
+  const as = <T>({ companyId }: Pick<Own, 'companyId'>, call: () => Promise<T>) => {
+    jest.setSystemTime(Date.now() + 1);
+    return TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await call());
+  };
+
+  beforeAll(async () => {
+    queries = countQueries();
+    prisma = new PrismaService();
+    await prisma.$connect();
+    const audit = new AuditService(prisma);
+    // The switches are those of the database.
+    flags = new FeatureFlagsService({ get: () => undefined } as never, prisma, { get: async () => null, set: async () => 'OK', del: async () => 1 } as never);
+    const office = new HrOffice(flags);
+    payroll = new PayrollService(prisma, audit, office);
+    inputs = new PayInputsService(prisma, audit, office);
+    hiddenPay = new HiddenPayService(prisma, payroll, office, audit);
+    history = new HrHistoryService(prisma, office);
+    settings = new HrSettingsService(prisma, audit, office);
+    covers = new CoversService(prisma, audit, office);
+    setup = new PaySetupService(prisma, audit, payroll);
+  });
+  beforeEach(() => { at('2027-02-02'); });
+  afterEach(() => { jest.useRealTimers(); });
+  afterAll(async () => {
+    if (!prisma) return;
+    // Their payslips hold the employees.
+    await prisma.payrollRun.deleteMany({ where: { companyId: { in: companies } } });
+    await prisma.companyMembership.deleteMany({ where: { companyId: { in: companies } } });
+    for (let i = 0; i < companies.length; i += 4) await deleteTestCompanies(prisma, companies.slice(i, i + 4));
+    await prisma.$disconnect();
+  });
+
+  const RIGHTS = ['employee:read', 'employee:write', 'employee:private', 'payroll:read', 'payroll:manage'];
+  async function login(companyId: string, name: string, role: RoleName, marks: Partial<RequestUser> = {}): Promise<RequestUser> {
+    const { id: roleId } = await prisma.role.findFirstOrThrow({ where: { name: role } });
+    const { id, email } = await prisma.user.create({ data: { name, email: `pr-${tag.toLowerCase()}-u${++seq}@e2e.local`, passwordHash: 'x', roleId } });
+    await prisma.companyMembership.create({ data: { userId: id, companyId, roleId, isHr: marks.isHr } });
+    return { id, email, role, shopId: null, companyId, tenantShopIds: [], permissions: RIGHTS, ...marks };
+  }
+  /** Registered for PF and ESI since October 2026. The new payroll makes the runs from January 2027 on. */
+  async function payCompany(): Promise<Own> {
+    const plan = { subscriptionPlan: SubscriptionPlan.PLUS, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: BillingCycle.YEARLY };
+    const { id: companyId } = await prisma.company.create({ data: { ...plan, companyCode: `PR${tag}${++seq}`, companyName: `Run ${tag} ${seq}` } });
+    companies.push(companyId);
+    const [owner, hr] = [await login(companyId, 'Suganya', RoleName.OWNER), await login(companyId, 'Meena', RoleName.SALES, { isHr: true })];
+    const accountant = await login(companyId, 'Kavin', RoleName.ACCOUNTANT, { permissions: ['employee:read', 'payroll:read'] });
+    const { id: shopId } = await prisma.shop.create({ data: { companyId, shopNumber: `PR-${tag}-${++seq}`, shopName: 'Main', address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `pr-${tag.toLowerCase()}-${seq}@e2e.local` } });
+    const { basic, pf } = await payReady(prisma, flags, { companyId, shopId, userId: owner.id });
+    await startedFrom(prisma, companyId, JANUARY);
+    const { id: damage } = await prisma.salaryComponent.create({ data: { companyId, code: 'DAMAGE', name: 'Damage', type: 'DEDUCTION', kind: 'DAMAGE' } });
+    return { companyId, shopId, owner, hr, accountant, basic: basic.id, pf: pf.id, damage };
+  }
+
+  /** Pay as somebody typed it on the first of 2026, straight into the table. */
+  const payLine = ({ companyId }: Own, employeeId: string, componentId: string, amount: number, more: Partial<Prisma.EmployeeSalaryStructureLineUncheckedCreateInput> = {}) =>
+    prisma.employeeSalaryStructureLine.create({
+      data: { companyId, employeeId, componentId, amount, payType: 'MONTHLY', typedOn: parseDay('2026-01-01'), createdAt: parseDay('2026-01-01'), effectiveFrom: parseDay('2026-01-01'), ...more },
+    });
+  type Person = { more?: Partial<Prisma.EmployeeUncheckedCreateInput>; upiId?: string | null };
+  /** Somebody who has worked here for years, is in PF and ESI, and is paid to a UPI ID. */
+  async function paid(of: Own, name: string, amount: number, { more, upiId = `${name.toLowerCase()}@bank` }: Person = {}): Promise<string> {
+    const { companyId, shopId, owner, basic } = of;
+    const { id: employeeId } = await prisma.employee.create({ data: { companyId, shopId, employeeCode: `E-${String(++seq).padStart(5, '0')}`, name, joiningDate: parseDay('2024-03-04'), ...more } });
+    await payLine(of, employeeId, basic, amount);
+    await setCovers(prisma, { companyId, userId: owner.id, employeeId }, JANUARY, { pf: 'PF_AND_PENSION', esi: 'IN' });
+    if (upiId) await prisma.hrBankAccount.create({ data: { companyId, employeeId, way: 'UPI', upiId, applied: true, enteredAt: parseDay('2026-01-01') } });
+    return employeeId;
+  }
+
+  type More = Partial<NewPayInputDto> & { user?: RequestUser };
+  const type = (of: Own, employeeId: string, kind: HrPayInputKind, value: string, { user = of.hr, ...more }: More = {}) =>
+    as(of, () => inputs.add(user, { employeeId, month: JANUARY, kind, key: randomUUID(), reason: 'As told', ...(isNumberKind(kind) ? { number: value, replaces: null } : { amount: value }), ...more }));
+  const takeOut = (of: Own, id: string) => as(of, () => inputs.takeOut(of.hr, id));
+  const calculate = (of: Own, runId: string, user = of.hr) => as(of, () => payroll.generate(user, runId));
+  /** A new run of a month, calculated. */
+  const runOf = async (of: Own, month = JANUARY) => {
+    const { id } = await as(of, () => payroll.createRun(of.hr, { periodYear: Number(month.slice(0, 4)), periodMonth: Number(month.slice(5)) }));
+    await calculate(of, id);
+    return id;
+  };
+  const read = async (of: Own, runId: string, user = of.owner) => (await as(of, () => payroll.getRun(user, runId))) as FullRun;
+  const check = (of: Own, runId: string, user = of.hr) => as(of, () => payroll.checkRun(user, runId));
+  const pointsOf = ({ lookAt }: Pick<RunCheckDto, 'lookAt'>) => lookAt.map(({ code, employeeId, hash }) => ({ code, employeeId, hash }));
+  const review = (of: Own, runId: string, user = of.hr) => as(of, () => sendForReview(payroll, user, runId));
+  const approve = async (of: Own, runId: string, user = of.owner) => {
+    const { netTotal, reviewedAt } = await read(of, runId);
+    return as(of, () => payroll.approve(user, runId, { expectedNetTotal: netTotal!, reviewedAt: reviewedAt!.toISOString() }));
+  };
+  const sendBack = (of: Own, runId: string, status?: 'REVIEW' | 'APPROVED', user = of.owner) => as(of, () => payroll.returnToDraft(user, runId, { reason: 'Once more', status }));
+  const hide = (of: Own, employeeId: string) => as(of, () => hiddenPay.set(of.owner, employeeId, { hidden: true }));
+  const netOf = ({ payslips }: FullRun) => Object.fromEntries(payslips.map(({ employee, net }) => [employee.name, net]));
+  /** "NET_CHANGED Asha" for each point. */
+  const named = (points: RunCheckDto['lookAt']) => points.map(({ code, name }) => `${code} ${name}`);
+  const refusedWith = (work: Promise<unknown>) => work.then(() => { throw new Error('This was not refused'); }, (error: HttpException) => {
+    if (!error.getStatus) throw error;
+    return { status: error.getStatus(), ...(error.getResponse() as { code?: string; message: string; details?: Record<string, unknown> }) };
+  });
+  /** Status with the code or the named field of a refusal, or 'done'. */
+  const outcome = (work: Promise<unknown>) => work.then(() => 'done', (error: HttpException) => {
+    if (!error.getStatus) throw error;
+    const { code, details } = error.getResponse() as { code?: string; details?: { field?: string } };
+    return [error.getStatus(), code ?? details?.field].filter(Boolean).join(' ');
+  });
+  const approvers = ({ companyId, owner }: Own, value: 'OWNER' | 'HR' | 'OWNER_ALL') => {
+    const key = { companyId, key: 'PAYROLL_APPROVAL', validFrom: parseDay('2026-12-01') };
+    return prisma.hrCompanyRule.upsert({ where: { companyId_key_validFrom: key }, create: { ...key, value, reason: 'x', setById: owner.id }, update: { value } });
+  };
+
+  /** Five people, with a December by the payroll of before that is paid out, and what January brought. */
+  async function five() {
+    const own = await payCompany();
+    const [asha, bala, chitra] = [await paid(own, 'Asha', 18_000), await paid(own, 'Bala', 9_500), await paid(own, 'Chitra', 9_500)];
+    const [devi, esha] = [await paid(own, 'Devi', 18_000, { upiId: null }), await paid(own, 'Esha', 18_000)];
+    await payLine(own, asha, own.pf, 1_800, { endedOn: parseDay('2026-12-31'), endedAt: parseDay('2026-12-20'), effectiveTo: parseDay('2026-12-31'), endReason: 'REMOVED' });
+    at('2027-01-03');
+    const { id: december } = await as(own, () => payroll.createRun(own.hr, { periodYear: 2026, periodMonth: 12 }));
+    await calculate(own, december);
+    await as(own, () => payroll.review(own.hr, december, { confirmedEmployeeIds: [] }));
+    at('2027-02-02');
+    await type(own, asha, 'DEDUCTION', '8000', { componentId: own.damage });
+    await type(own, esha, 'UNPAID_DAYS', '31');
+    return { own, asha, bala, chitra, devi, esha, december };
+  }
+
+  it('running the migration again changes nothing', async () => {
+    const own = await payCompany();
+    await paid(own, 'Asha', 18_000);
+    await review(own, await runOf(own));
+    const rows = async () => ({
+      payslips: await prisma.payslip.findMany({ where: { companyId: own.companyId } }), law: await prisma.hrLawValue.findMany({ where: { key: 'PAY_DAY' } }),
+    });
+    const before = await rows();
+    const sql = readFileSync(join(__dirname, '../prisma/migrations/20270724070000_hr_pay_run/migration.sql'), 'utf8');
+    await prisma.$executeRawUnsafe(`DO $run$ BEGIN EXECUTE $script$${sql}$script$; END $run$`);
+    expect(await rows()).toEqual(before);
+    expect(before.law).toMatchObject([{ state: 'TN', value: { latest: 5 } }]);
+    expect(before.payslips[0].printed).not.toBeNull();
+  });
+
+  describe('two months of five people', () => {
+    it('January goes to review with every point confirmed as it is now, and is frozen there', async () => {
+      const { own, asha, bala, devi } = await five();
+      const january = await runOf(own);
+      const draft = await read(own, january, own.hr);
+      expect(netOf(draft)).toEqual({ Asha: '9000.00', Bala: '8288.00', Chitra: '8288.00', Devi: '15705.00', Esha: '0.00' });
+      expect(draft).toMatchObject({ grossTotal: '55000.00', deductionsTotal: '13719.00', netTotal: '41281.00', actions: ['generate', 'review'], payDue: '2027-02-05', cannotApprove: null, reviewedAt: null });
+      expect(draft.payslips.find(({ employeeId }) => employeeId === asha)).toMatchObject({
+        lastMonthNet: '16200.00', facts: null, causes: ['Damage ₹6,705, not in December 2026', 'PF ₹2,160, not in December 2026', 'PF ₹1,800, only in December 2026', 'ESI ₹135, not in December 2026'],
+      });
+
+      const first = await check(own, january);
+      expect(named(first.lookAt)).toEqual(['NET_CHANGED Asha', 'NET_CHANGED Bala', 'NET_CHANGED Chitra', 'NET_CHANGED Devi', 'NO_BANK Devi', 'NET_CHANGED Esha']);
+      expect(first).toMatchObject({ mustFix: [], upToDate: true, comparedWith: DECEMBER, unread: 0, salaryChanged: [], since: expect.stringMatching(/^2027-01-03/), reviewedAt: null, calculation: draft.calculation });
+      const [calculation, confirmed] = [first.calculation, pointsOf(first)];
+      const send = (more: object) => as(own, () => payroll.review(own.hr, january, { calculation, confirmed, ...more }));
+      const missing = await refusedWith(send({ confirmed: confirmed.slice(1) }));
+      expect(missing).toMatchObject({ status: 409, code: 'FINDINGS_CHANGED', details: { check: first } });
+      // An older page.
+      expect(await refusedWith(as(own, () => payroll.review(own.hr, january)))).toMatchObject({ code: 'FINDINGS_CHANGED', details: { check: first } });
+
+      const { id: bonus } = await prisma.salaryComponent.create({ data: { companyId: own.companyId, code: 'BONUS', name: 'Bonus', kind: 'BONUS', wageGroup: 'ALLOWANCE' } });
+      const { id: small } = await type(own, bala, 'EARNING', '200', { componentId: bonus });
+      expect(await outcome(send({}))).toBe('409 RUN_OUT_OF_DATE');
+      await calculate(own, january);
+      expect(await outcome(send({}))).toBe('409 RUN_CHANGED');
+      const second = await check(own, january);
+      // 8,488 is still more than a tenth less than 9,500, so the yes was about another amount.
+      expect(named(second.lookAt)).toEqual(named(first.lookAt));
+      expect(await outcome(send({ calculation: second.calculation }))).toBe('409 FINDINGS_CHANGED');
+      await takeOut(own, small);
+      const { id: big } = await type(own, bala, 'EARNING', '500', { componentId: bonus });
+      await calculate(own, january);
+      expect(named((await check(own, january)).lookAt)).not.toContain('NET_CHANGED Bala');
+      await takeOut(own, big);
+      await calculate(own, january);
+
+      // The same payslips again need no other yes.
+      expect(await send({})).toMatchObject({ status: 'REVIEW', reviewedById: own.hr.id, employeeCount: 5 });
+      const stored = await prisma.payslip.findMany({ where: { runId: january }, include: { employee: { select: { name: true } } } });
+      const printed = Object.fromEntries(stored.map(({ employee, printed: facts }) => [employee.name, facts as Printed]));
+      expect(printed.Asha).toMatchObject({
+        company: expect.stringContaining('Run'), name: 'Asha', shop: 'Main', joined: '2024-03-04', lastDay: null, days: { month: 31, employed: 31, unpaid: '0', hours: null },
+        rates: [{ name: 'Basic pay', amount: '18000.00', per: 'MONTH' }], account: { way: 'UPI', ending: null }, leave: null,
+      });
+      expect([printed.Devi.account, printed.Esha.days.unpaid]).toEqual([null, '31']);
+      expect(await prisma.hrOwed.findMany({ where: { companyId: own.companyId } })).toMatchObject([
+        { employeeId: asha, kind: 'OTHER', month: monthStart(JANUARY), componentId: own.damage, amount: new Prisma.Decimal(1_295), runId: january },
+      ]);
+
+      const inReview = await read(own, january, own.hr);
+      expect(inReview).toMatchObject({ status: 'REVIEW', outOfDate: false, calculation, netTotal: '41281.00', actions: ['return'], cannotApprove: 'Only the Owner approves payroll here.' });
+      expect(await check(own, january)).toEqual({ ...first, reviewedAt: inReview.reviewedAt!.toISOString() });
+      const byOwner = await read(own, january);
+      expect(byOwner).toMatchObject({ actions: ['approve', 'return'], cannotApprove: null });
+      expect(byOwner.employer!.pfAdmin).toBe('500.00');
+      await approve(own, january);
+      expect(await read(own, january)).toMatchObject({ status: 'APPROVED', outOfDate: false, actions: ['return'], employer: byOwner.employer, notCalculated: [], payGaps: [] });
+      expect(await refusedWith(check(own, january))).toMatchObject({ status: 409, code: 'RUN_STATUS_CHANGED', message: 'This run is approved, so there is nothing to check any more.' });
+
+      const story = (await as(own, () => history.list(own.hr, { kind: 'run', take: 100 }))).data.filter(({ runId }) => runId === january).reverse();
+      expect(story.map(({ action, changes }) => [action, ...changes.map(({ field, to }) => `${field} ${to}`)])).toEqual([
+        ['RUN_REVIEW', `period ${JANUARY}`, 'netTotal 41281.00', 'pointsConfirmed 6'], ['RUN_APPROVED', `period ${JANUARY}`, 'netTotal 41281.00'],
+      ]);
+      // A later change of the record does not change what was sent.
+      const other = await prisma.shop.create({ data: { companyId: own.companyId, shopNumber: `PR-${tag}-${++seq}`, shopName: 'Second', address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `pr-${tag.toLowerCase()}-${seq}@e2e.local` } });
+      await prisma.employee.update({ where: { id: devi }, data: { name: 'Devi Rao', shopId: other.id } });
+      expect((await read(own, january)).payslips.find(({ employeeId }) => employeeId === devi)).toMatchObject({ employee: { name: 'Devi' }, facts: { shop: 'Main', days: { employed: 31 } } });
+    });
+
+    it('February takes what January left over, and January goes back only after February', async () => {
+      const { own, asha } = await five();
+      const january = await runOf(own);
+      const before = await read(own, january);
+      await review(own, january);
+      await approve(own, january);
+      at('2027-03-02');
+      const february = await runOf(own, FEBRUARY);
+      const run = await read(own, february);
+      expect(netOf(run)).toEqual({ Asha: '14410.00', Bala: '8288.00', Chitra: '8288.00', Devi: '15705.00', Esha: '15705.00' });
+      expect(run.netTotal).toBe('62396.00');
+      expect(run.payslips.find(({ employeeId }) => employeeId === asha)).toMatchObject({ lastMonthNet: '9000.00', causes: ['Damage ₹5,410 less'] });
+      expect(named((await check(own, february)).lookAt)).toEqual(['NET_CHANGED Asha', 'NO_BANK Devi', 'NET_CHANGED Esha']);
+      await review(own, february);
+      expect(await read(own, january)).toMatchObject({ status: 'APPROVED', netTotal: '41281.00' });
+
+      expect(await outcome(sendBack(own, january, 'APPROVED', own.hr))).toBe('403 OWNER_ONLY');
+      expect(await outcome(sendBack(own, january, 'REVIEW', own.hr))).toBe('409 RUN_STATUS_CHANGED');
+      expect(await refusedWith(sendBack(own, january, 'APPROVED'))).toMatchObject({
+        status: 409, code: 'LATER_RUN_USES_IT', details: { run: { id: february, month: FEBRUARY } },
+        message: 'The run for February 2027 already stands on this one: it takes what was left over here, or PF that was missed. Send that run back first.',
+      });
+      await sendBack(own, february, 'REVIEW', own.hr);
+      expect(await read(own, february)).toMatchObject({ status: 'DRAFT', outOfDate: false, returnReason: 'Once more' });
+      await sendBack(own, january, 'APPROVED');
+      expect(await prisma.hrOwed.count({ where: { companyId: own.companyId } })).toBe(0);
+      expect(await prisma.payslip.count({ where: { companyId: own.companyId, NOT: { printed: { equals: Prisma.DbNull } } } })).toBe(0);
+      expect(await read(own, february)).toMatchObject({ outOfDate: true });
+      expect(await read(own, january)).toMatchObject({ status: 'DRAFT', outOfDate: false, calculation: before.calculation });
+      await calculate(own, january);
+      expect((await read(own, january)).calculation).toBe(before.calculation);
+    });
+
+    it('a month also stands on an earlier one when it makes up for its PF', async () => {
+      const own = await payCompany();
+      const kiran = await paid(own, 'Kiran', 18_000);
+      // HR has said no to what was proposed, so nobody is asked again.
+      await prisma.hrPfCover.updateMany({ where: { employeeId: kiran }, data: { cover: 'OUT', proposed: 'PF_AND_PENSION' } });
+      await prisma.hrEsiCover.updateMany({ where: { employeeId: kiran }, data: { cover: 'OUT', proposed: 'IN' } });
+      const january = await runOf(own);
+      await review(own, january);
+      await prisma.hrPfCover.updateMany({ where: { employeeId: kiran }, data: { cover: 'PF_AND_PENSION' } });
+      at('2027-03-02');
+      await as(own, () => inputs.add(own.hr, { employeeId: kiran, month: FEBRUARY, kind: 'PF_MISSED', missedMonth: JANUARY, paidBy: 'COMPANY', consentReference: null, reason: 'Was missed', key: randomUUID() }));
+      const february = await runOf(own, FEBRUARY);
+      await review(own, february);
+      expect(await refusedWith(sendBack(own, january))).toMatchObject({ code: 'LATER_RUN_USES_IT', details: { run: { id: february } } });
+      await sendBack(own, february);
+      expect(await outcome(sendBack(own, january))).toBe('done');
+    });
+  });
+
+  describe('what stops a review', () => {
+    it('is anybody without a payslip and pay below zero, and each has a place where it is put right', async () => {
+      const own = await payCompany();
+      const [asha, bala, chitra] = [await paid(own, 'Asha', 18_000), await paid(own, 'Bala', 18_000), await paid(own, 'Chitra', 18_000)];
+      await type(own, asha, 'COURT_ORDER', '20000');
+      await prisma.employeeSalaryStructureLine.deleteMany({ where: { employeeId: bala } });
+      await prisma.hrEsiCover.deleteMany({ where: { employeeId: chitra } });
+      const runId = await runOf(own);
+      const { mustFix } = await check(own, runId);
+      const inputsOf = `/hr/payroll/runs/${JANUARY}?part=Inputs&open=${asha}`;
+      expect(mustFix.map(({ code, text, link }) => [code, text, link])).toEqual([
+        ['NEGATIVE_NET', '₹4,295 more is taken than there is pay. Change what is typed for this month.', inputsOf],
+        ['NO_PAY_LINES', 'No pay is set for January 2027.', `/hr/employees/${bala}?tab=salary`],
+        ['NOT_DECIDED', 'Nobody has decided yet whether Chitra is in ESI.', `/hr/employees/${chitra}?tab=salary`],
+      ]);
+      expect(await refusedWith(review(own, runId))).toMatchObject({ code: 'RUN_NOT_READY', message: 'This run cannot be sent for review yet. 3 points must be put right first.', details: { mustFix } });
+      expect((await check(own, runId, own.accountant)).mustFix.map(({ text }) => text)).toContain('Something about Chitra is not decided yet. The Owner and HR see what it is.');
+      expect(await prisma.payrollRun.findUniqueOrThrow({ where: { id: runId } })).toMatchObject({ status: 'DRAFT', reviewedAt: null });
+    });
+
+    it('is PF or ESI that can change in the month, until somebody has decided, and never of a month that is finished', async () => {
+      const own = await payCompany();
+      const asha = await paid(own, 'Asha', 18_000, { more: { dateOfBirth: parseDay('1969-02-10') } });
+      const bala = await paid(own, 'Bala', 18_000);
+      at('2027-01-28');
+      const asked = async () => [(await as(own, () => covers.list(own.hr, {}))).month, (await as(own, () => setup.get(own.hr))).month];
+      expect(await asked()).toEqual([JANUARY, JANUARY]);
+      await review(own, await runOf(own));
+      expect(await asked()).toEqual([FEBRUARY, FEBRUARY]);
+
+      await prisma.employeeSalaryStructureLine.updateMany({ where: { employeeId: bala }, data: { effectiveTo: parseDay('2027-01-31'), endReason: 'REPLACED' } });
+      await payLine(own, bala, own.basic, 22_000, { effectiveFrom: parseDay('2027-02-01'), typedOn: parseDay('2027-01-28'), createdAt: new Date() });
+      const february = await runOf(own, FEBRUARY);
+      const points = async (user = own.hr) => (await check(own, february, user)).mustFix.map(({ code, name, text }) => [code, name, text]);
+      const can = (what: string) => `${what} can change in February 2027. Say on the tab Salary what holds.`;
+      expect(await points()).toEqual([['NOT_DECIDED', 'Asha', can('PF')], ['NOT_DECIDED', 'Bala', can('ESI')]]);
+      const told = (name: string) => ['NOT_DECIDED', name, `Something about ${name} is not decided yet. The Owner and HR see what it is.`];
+      expect(await points(own.accountant)).toEqual([told('Asha'), told('Bala')]);
+      expect(await outcome(review(own, february))).toBe('409 RUN_NOT_READY');
+      const row = { companyId: own.companyId, month: monthStart(FEBRUARY), enteredById: own.owner.id, enteredAt: new Date() };
+      await prisma.hrPfCover.create({ data: { ...row, employeeId: asha, cover: 'PF_ONLY', employeeOn: 'CEILING', employerOn: 'CEILING' } });
+      await prisma.hrEsiCover.create({ data: { ...row, employeeId: bala, cover: 'UNTIL_PERIOD_END', until: parseDay('2027-03-31'), proposed: 'UNTIL_PERIOD_END' } });
+      await calculate(own, february);
+      expect(await points()).toEqual([]);
+      expect((await check(own, february)).salaryChanged).toEqual([{ id: bala, name: 'Bala' }]);
+      expect(await outcome(review(own, february))).toBe('done');
+    });
+
+    it('a draft without payslips has a check, and is not sent', async () => {
+      const own = await payCompany();
+      await paid(own, 'Asha', 18_000, { upiId: null });
+      const { id } = await as(own, () => payroll.createRun(own.hr, { periodYear: 2027, periodMonth: 1 }));
+      expect(await check(own, id)).toMatchObject({ calculation: null, upToDate: false, mustFix: [], lookAt: [{ code: 'NO_BANK' }] });
+      expect(await read(own, id, own.hr)).toMatchObject({ calculation: null, actions: ['generate'] });
+      expect(await refusedWith(review(own, id))).toMatchObject({ status: 400, message: 'There are no payslips yet. Calculate first.' });
+    });
+  });
+
+  describe('what there is to look at', () => {
+    it('is an account that the last review did not pay to, two people with one account, and pay that was changed', async () => {
+      const { own, asha, bala, chitra } = await five();
+      const upi = (employeeId: string, upiId: string) => prisma.hrBankAccount.create({ data: { companyId: own.companyId, employeeId, way: 'UPI', validFrom: parseDay('2027-01-10'), upiId, applied: true, enteredAt: new Date('2027-01-10T06:30:00Z') } });
+      await upi(bala, 'Chitra@Bank');
+      await prisma.employeeSalaryStructureLine.create({ data: { companyId: own.companyId, employeeId: asha, componentId: own.damage, amount: 1, payType: 'MONTHLY', typedOn: parseDay('2027-01-12'), createdAt: new Date('2027-01-12T06:30:00Z'), effectiveFrom: parseDay('2027-04-01') } });
+      const january = await runOf(own);
+      const { lookAt, salaryChanged } = await check(own, january);
+      const about = (id: string) => lookAt.filter(({ employeeId, code }) => employeeId === id && code !== 'NET_CHANGED').map(({ code, text }) => [code, text]);
+      expect(about(bala)).toEqual([['NEW_BANK', 'A new UPI ID counts since 10 January 2027.'], ['SAME_ACCOUNT', 'Has the same UPI ID as Chitra.']]);
+      expect(about(chitra)).toEqual([['SAME_ACCOUNT', 'Has the same UPI ID as Bala.']]);
+      expect(salaryChanged).toEqual([{ id: asha, name: 'Asha' }]);
+
+      // Whoever does not see bank numbers hears nothing of them, whether they change pay or not.
+      const without = { ...own.hr, permissions: RIGHTS.filter((right) => right !== 'employee:private') };
+      for (const user of [own.accountant, without]) {
+        const codes = (await check(own, january, user)).lookAt.map(({ code }) => code);
+        expect(new Set(codes)).toEqual(new Set(['NET_CHANGED']));
+      }
+      await review(own, january);
+      at('2027-03-02');
+      expect((await check(own, await runOf(own, FEBRUARY))).lookAt.map(({ code }) => code)).not.toContain('NEW_BANK');
+    });
+
+    it('says how many numbers do not open, and goes on', async () => {
+      const own = await payCompany();
+      const [asha] = [await paid(own, 'Asha', 18_000), await paid(own, 'Bala', 18_000)];
+      const broken = { companyId: own.companyId, employeeId: asha, hint: '1111', kekId: 'gone', wrappedKey: 'x', ciphertext: 'x' };
+      await prisma.hrBankAccount.create({ data: { ...broken, way: 'BANK', holder: 'Asha', ifsc: 'HDFC0000123', applied: true, enteredAt: new Date() } });
+      await prisma.employeeSecret.create({ data: { ...broken, kind: 'PAN' } });
+      const runId = await runOf(own);
+      expect(await check(own, runId)).toMatchObject({ unread: 1, mustFix: [] });
+      expect(await check(own, runId, own.accountant)).toMatchObject({ unread: 0 });
+      expect(await outcome(review(own, runId))).toBe('done');
+    });
+
+    it('compares with nothing while the month before is a draft', async () => {
+      const { own } = await five();
+      const january = await runOf(own);
+      at('2027-03-02');
+      const february = await runOf(own, FEBRUARY);
+      const seen = await check(own, february);
+      expect(seen).toMatchObject({ comparedWith: null, since: expect.stringMatching(/^2027-01-03/) });
+      expect(seen.lookAt.map(({ code }) => code)).toEqual(['NO_BANK']);
+      expect((await read(own, february)).payslips.map(({ lastMonthNet, causes }) => [lastMonthNet, causes])).toEqual(Array(5).fill([null, []]));
+      await review(own, january);
+      expect(await check(own, february)).toMatchObject({ comparedWith: JANUARY });
+    });
+
+    it('names whoever left before the month when that was entered after the review, and who was not paid in the month before', async () => {
+      const { own, asha, bala, devi } = await five();
+      const leave = async (id: string, day: string, enteredAt: string) => {
+        await prisma.employee.update({ where: { id }, data: { exitDate: parseDay(day), status: 'EXITED' } });
+        await prisma.hrLastDay.create({ data: { companyId: own.companyId, employeeId: id, day: parseDay(day), kind: 'RESIGNED', enteredAt: new Date(`${enteredAt}T06:30:00Z`) } });
+      };
+      await leave(devi, '2026-12-20', '2027-01-10');
+      await leave(bala, '2026-12-28', '2026-12-15');
+      await paid(own, 'Farid', 18_000);
+      const january = await runOf(own);
+      const points = async (runId: string) => (await check(own, runId)).lookAt.filter(({ code }) => code === 'LEFT' || code === 'JOINED').map(({ code, name, text }) => [code, name, text]);
+      expect(await points(january)).toEqual([
+        ['LEFT', 'Devi', 'Last working day: 20 December 2026, entered after the payroll of December 2026 was sent for review.'],
+        ['JOINED', 'Farid', 'Works here since 4 March 2024, and was not in the payroll of December 2026.'],
+      ]);
+      await review(own, january);
+      at('2027-02-05');
+      await leave(asha, '2027-01-28', '2027-02-05');
+      at('2027-03-02');
+      expect(await points(await runOf(own, FEBRUARY))).toEqual([
+        ['LEFT', 'Asha', 'Last working day: 28 January 2027, entered after the payroll of January 2027 was sent for review. That payslip counts 31 days.'],
+      ]);
+    });
+
+    it('is somebody who has never checked in by phone, for whoever changes staff', async () => {
+      const own = await payCompany();
+      const [asha, bala] = [await paid(own, 'Asha', 18_000), await paid(own, 'Bala', 18_000)];
+      await prisma.hrShopRules.update({ where: { shopId: own.shopId }, data: { attendanceFrom: parseDay('2026-12-01') } });
+      await prisma.hrPersonCheckInRule.create({ data: { companyId: own.companyId, employeeId: bala, validFrom: parseDay('2026-12-01'), way: 'HR_MARKS', outside: false, reason: 'No phone' } });
+      const runId = await runOf(own);
+      const codes = async (user = own.hr) => named((await check(own, runId, user)).lookAt);
+      expect(await codes()).toEqual([]);
+      await flags.setEnabled(own.companyId, 'hr-attendance', true);
+      expect(await codes()).toEqual(['NEVER_CHECKED_IN Asha']);
+      expect(await codes(own.accountant)).toEqual([]);
+      const now = new Date();
+      await prisma.hrPunch.create({ data: { companyId: own.companyId, employeeId: asha, key: randomUUID(), kind: 'IN', secondsAgo: 0, timeSure: true, phoneTime: now.toISOString(), deviceId: 'one', time: now, receivedAt: now, refused: true, marks: [], place: 'AT_SHOP', shopId: own.shopId, distance: 0, photo: 'NONE' } });
+      expect(await codes()).toEqual([]);
+    });
+  });
+
+  describe('who does what', () => {
+    it('only the Owner and HR send a run, and only a signed-in person of the company while the new payroll is on', async () => {
+      const [own, other] = [await payCompany(), await payCompany()];
+      await paid(own, 'Asha', 18_000);
+      const runId = await runOf(own);
+      const { calculation, lookAt } = await check(own, runId);
+      const send = (user: RequestUser) => as(own, () => payroll.review(user, runId, { calculation, confirmed: pointsOf({ lookAt }) }));
+      const manager = { ...own.accountant, permissions: RIGHTS };
+      const without = { ...own.hr, permissions: RIGHTS.filter((right) => right !== 'employee:private') };
+      for (const user of [manager, without, { ...manager, role: RoleName.ADMIN }]) {
+        expect(await refusedWith(send(user))).toMatchObject({ status: 403, message: 'Only the Owner or HR can send this run for review.' });
+        expect((await read(own, runId, user)).actions).toEqual(['generate']);
+      }
+      for (const mark of [{ apiKeyId: 'k' }, { supportSessionId: 's' }]) {
+        const user = { ...own.owner, ...mark };
+        expect((await read(own, runId, user)).actions).toEqual([]);
+        for (const step of [() => send(user), () => as(own, () => payroll.approve(user, runId, { expectedNetTotal: '0' })), () => sendBack(own, runId, undefined, user)]) expect(await outcome(step())).toBe('403');
+      }
+      for (const step of [() => check(other, runId), () => review(other, runId), () => sendBack(other, runId), () => as(other, () => payroll.approve(other.owner, runId, { expectedNetTotal: '0' }))]) expect(await outcome(step())).toBe('404');
+
+      await flags.setEnabled(own.companyId, 'hr-payroll', false);
+      expect(await outcome(send(own.hr))).toBe('409 PAYROLL_PAUSED');
+      await flags.setEnabled(own.companyId, 'hr-payroll', true);
+      await send(own.hr);
+      await flags.setEnabled(own.companyId, 'hr-payroll', false);
+      expect(await read(own, runId)).toMatchObject({ status: 'REVIEW', actions: [], outOfDate: false });
+      const steps = async () => [await outcome(sendBack(own, runId)), await outcome(as(own, () => payroll.approve(own.owner, runId, { expectedNetTotal: '0' })))];
+      expect(await steps()).toEqual(['409 PAYROLL_PAUSED', '409 PAYROLL_PAUSED']);
+      // Without the HR role in the company the new payroll is off as well, so nobody approves.
+      await flags.setEnabled(own.companyId, 'hr-payroll', true);
+      await flags.setEnabled(own.companyId, 'hr-office', false);
+      expect(await steps()).toEqual(['409 PAYROLL_PAUSED', '409 PAYROLL_PAUSED']);
+    });
+
+    it('HR approves where the Owner allows it, and never a run with the pay of anybody in HR', async () => {
+      const own = await payCompany();
+      const { companyId } = own;
+      const asha = await paid(own, 'Asha', 18_000);
+      const runId = await runOf(own);
+      await review(own, runId);
+      const why = async (user = own.hr) => (await read(own, runId, user)).cannotApprove;
+      const ofMeena = 'Nobody has said which staff record belongs to Meena, so only the Owner can approve this run.';
+      const inRun = 'The pay of somebody in HR is in this run, so only the Owner can approve it.';
+      for (const value of ['OWNER', 'OWNER_ALL'] as const) {
+        await approvers(own, value);
+        expect(await why()).toBe('Only the Owner approves payroll here.');
+      }
+      await approvers(own, 'HR');
+      expect(await why()).toBe(ofMeena);
+      expect(await refusedWith(approve(own, runId, own.hr))).toMatchObject({ status: 403, code: 'OWNER_ONLY', message: ofMeena });
+      const manager = { ...own.accountant, permissions: RIGHTS };
+      expect([await why(manager), await why(own.owner)]).toEqual(['Only the Owner and HR approve payroll.', null]);
+      expect(await outcome(approve(own, runId, manager))).toBe('403 OWNER_ONLY');
+
+      const place = { userId_companyId: { userId: own.hr.id, companyId } };
+      await prisma.companyMembership.update({ where: place, data: { ownEmployeeId: asha } });
+      expect(await why()).toBe(inRun);
+      await prisma.companyMembership.update({ where: place, data: { ownEmployeeId: null } });
+      await prisma.employee.update({ where: { id: asha }, data: { userId: own.hr.id } });
+      expect(await why()).toBe(inRun);
+      await prisma.employee.update({ where: { id: asha }, data: { userId: null } });
+      const app = await prisma.staffLogin.create({ data: { companyId, employeeId: asha, phoneE164: `+9198${String(Date.now()).slice(-8)}`, userId: own.hr.id, expiresAt: new Date(), joinedAt: new Date() } });
+      expect(await why()).toBe(inRun);
+      await prisma.staffLogin.delete({ where: { id: app.id } });
+
+      // The Owner has said that this person is not in the staff list. That counts once they have joined by the invitation, and not when it was cancelled.
+      const { id: roleId } = await prisma.role.findFirstOrThrow({ where: { name: RoleName.STAFF } });
+      await prisma.userInvitation.create({ data: { email: own.hr.email, roleId, shopId: own.shopId, isHr: true, tokenHash: randomUUID(), invitedById: own.owner.id, expiresAt: new Date(), consumedAt: new Date() } });
+      expect(await why()).toBe(ofMeena);
+      await prisma.hrHistory.create({ data: { companyId, actorId: own.hr.id, action: 'HR_JOINED', changes: [{ field: 'userId', to: own.hr.id }] } });
+      expect(await why()).toBeNull();
+      const ravi = await login(companyId, 'Ravi', RoleName.SALES, { isHr: true });
+      expect(await why()).toContain('belongs to Ravi');
+      await prisma.companyMembership.update({ where: { userId_companyId: { userId: ravi.id, companyId } }, data: { status: 'SUSPENDED' } });
+      expect(await read(own, runId, own.hr)).toMatchObject({ cannotApprove: null, actions: ['approve', 'return'] });
+      await approve(own, runId, own.hr);
+      expect(await read(own, runId, own.hr)).toMatchObject({ status: 'APPROVED', actions: [], cannotApprove: null });
+      expect(await outcome(sendBack(own, runId, 'APPROVED', own.hr))).toBe('403 OWNER_ONLY');
+    });
+
+    it('a yes names the total and the review that were shown', async () => {
+      const own = await payCompany();
+      await paid(own, 'Asha', 18_000);
+      const runId = await runOf(own);
+      await review(own, runId);
+      const { netTotal, reviewedAt } = await read(own, runId);
+      const yes = (expectedNetTotal: string, shownAt?: string) => outcome(as(own, () => payroll.approve(own.owner, runId, { expectedNetTotal, reviewedAt: shownAt })));
+      expect(await yes(netTotal!)).toBe('409 RUN_TOTAL_CHANGED');
+      expect(await yes('1.00', reviewedAt!.toISOString())).toBe('409 RUN_TOTAL_CHANGED');
+      await sendBack(own, runId, 'REVIEW');
+      await review(own, runId);
+      expect(await yes(netTotal!, reviewedAt!.toISOString())).toBe('409 RUN_TOTAL_CHANGED');
+      expect(await outcome(approve(own, runId))).toBe('done');
+    });
+
+    it('nobody is paid by it: an approved run takes no payment and is not exported', async () => {
+      const own = await payCompany();
+      await paid(own, 'Asha', 18_000);
+      const runId = await runOf(own);
+      await review(own, runId);
+      await approve(own, runId);
+      expect(await refusedWith(as(own, () => payroll.pay(own.owner, runId, { expectedNetTotal: '15705.00', paymentReference: 'B-1', paymentDate: '2027-02-02' })))).toMatchObject({
+        status: 409, code: 'USE_PAYMENTS', message: 'Payments of this run are not ready on the website yet, so pay nobody by it.',
+      });
+      expect(await outcome(as(own, () => payroll.exportRun(own.owner, runId)))).toBe('409 RUN_STATUS_CHANGED');
+    });
+  });
+
+  describe('hidden pay', () => {
+    it('is not hidden while the run is in review; after the yes others see no total of it, also once the run was sent back and calculated again', async () => {
+      const own = await payCompany();
+      await paid(own, 'Asha', 18_000);
+      const boss = await paid(own, 'Boss', 20_000);
+      const runId = await runOf(own);
+      await review(own, runId);
+      expect(await refusedWith(hide(own, boss))).toMatchObject({
+        status: 409, code: 'RUN_NOT_FINISHED', details: { periods: [JANUARY] }, message: `This person is in a run that is in review: ${JANUARY}. Send it back to draft or approve it first.`,
+      });
+      await approve(own, runId);
+      const whole = await read(own, runId);
+      // 15,705 and 20,000 less 2,400 and 150.
+      expect(whole.netTotal).toBe('33155.00');
+      await hide(own, boss);
+      expect(await read(own, runId)).toMatchObject({ netTotal: '33155.00', employeeCount: 2, employer: whole.employer });
+
+      const told = async () => {
+        const answers: string[] = [];
+        for (const user of [own.hr, own.accountant]) {
+          const [run, list] = [await read(own, runId, user), await as(own, () => payroll.listRuns(user))];
+          answers.push(JSON.stringify([run, list, await as(own, () => history.list(user, { kind: 'run', take: 100 }))]));
+          if (run.status === 'APPROVED') {
+            const none = { grossTotal: null, deductionsTotal: null, netTotal: null, employeeCount: 1 };
+            expect(run).toMatchObject({ ...none, employer: null, ownerOnlyCount: 0, actions: [], payslips: [{ employee: { name: 'Asha' }, net: '15705.00' }] });
+            expect(list).toMatchObject([{ ...none, method: 'FULL', payDue: '2027-02-05' }]);
+          }
+        }
+        return answers.join();
+      };
+      const pay = /Boss|33155\.00|17450\.00|20000\.00|38000\.00/;
+      expect(await told()).not.toMatch(pay);
+      expect(await outcome(sendBack(own, runId, undefined, own.hr))).toBe('403 PAY_HIDDEN');
+      await sendBack(own, runId);
+      expect(await told()).not.toMatch(pay);
+      expect(await calculate(own, runId)).toMatchObject({ created: 1, removed: [], ownerOnlyCount: 0, netTotal: '15705.00' });
+      expect(await told()).not.toMatch(pay);
+      expect(await read(own, runId, own.hr)).toMatchObject({ netTotal: '15705.00', ownerOnlyCount: 0, outOfDate: false });
+      expect((await read(own, runId)).ownerOnlyCount).toBe(1);
+    });
+
+    it('a number that somebody shares with a hidden person is named to the Owner alone', async () => {
+      const own = await payCompany();
+      await paid(own, 'Asha', 18_000, { upiId: 'one@bank' });
+      await hide(own, await paid(own, 'Boss', 20_000, { upiId: 'one@bank' }));
+      const runId = await runOf(own);
+      expect((await check(own, runId, own.owner)).lookAt.map(({ name, text }) => [name, text])).toEqual([['Asha', 'Has the same UPI ID as Boss.']]);
+      for (const user of [own.hr, own.accountant]) expect(await check(own, runId, user)).toMatchObject({ mustFix: [], lookAt: [], salaryChanged: [] });
+    });
+  });
+
+  describe('the settings of the pay', () => {
+    it('start in a month that is over until the first run is finished, and then only after today and after that run', async () => {
+      const own = await payCompany();
+      await paid(own, 'Asha', 18_000);
+      const runId = await runOf(own);
+      const set = (key: string, value: unknown, from: string) => as(own, () => settings.set(own.hr, key, { value, from, reason: 'As agreed' }));
+      expect((await read(own, runId)).payDue).toBe('2027-02-05');
+      expect(await set('PAY_DAY', 3, '2027-01-01')).toMatchObject({ now: { value: 3, text: 'The 3rd of the month after' } });
+      expect(await read(own, runId)).toMatchObject({ payDue: '2027-02-03', outOfDate: false });
+      expect(await refusedWith(set('PAY_DAY', 6, '2027-01-01'))).toMatchObject({ status: 400, message: 'Choose a day from 1 to 5. In Tamil Nadu the salary is due on the 5th at the latest.', details: { field: 'value' } });
+      expect(await outcome(set('DAYS_FROM', 'TYPED', '2027-01-01'))).toBe('done');
+      await review(own, runId);
+      for (const [key, value] of [['PAY_DAY', 4], ['DAYS_FROM', 'TYPED']] as const) {
+        for (const from of ['2027-01-01', '2027-02-01']) expect(await refusedWith(set(key, value, from))).toMatchObject({ status: 400, message: 'Choose a month from March 2027 to February 2028.', details: { field: 'from' } });
+        expect(await outcome(set(key, value, '2027-03-01'))).toBe('done');
+      }
+      expect(await read(own, runId)).toMatchObject({ payDue: '2027-02-03', outOfDate: false });
+      // March can be paid already, and then its pay day stays.
+      await review(own, await runOf(own, '2027-03'));
+      const { coming: [{ id }] } = (await as(own, () => settings.list(own.hr))).find(({ key }) => key === 'PAY_DAY')!;
+      expect(await outcome(as(own, () => settings.takeBack(own.hr, 'PAY_DAY', id!)))).toBe('409 SETTING_HAS_STARTED');
+    });
+
+    it('the pay is due before a Sunday and before a holiday of the default shop', async () => {
+      const own = await payCompany();
+      await paid(own, 'Asha', 18_000);
+      const runId = await runOf(own);
+      const holiday = (date: string, shopIds: string[] | null) =>
+        prisma.hrHoliday.create({ data: { companyId: own.companyId, date: parseDay(date), name: 'Festival', kind: 'FESTIVAL', allShops: !shopIds, shops: shopIds ? { create: shopIds.map((shopId) => ({ shopId, companyId: own.companyId })) } : undefined } });
+      await holiday('2027-02-05', [own.shopId]);
+      expect((await read(own, runId)).payDue).toBe('2027-02-04');
+      await holiday('2027-02-04', null);
+      expect(await as(own, () => payroll.listRuns(own.hr))).toMatchObject([{ id: runId, method: 'FULL', payDue: '2027-02-03' }]);
+    });
+  });
+
+  describe('at the same moment', () => {
+    const FIVE_TIMES = [1, 2, 3, 4, 5];
+    const both = (...works: (() => Promise<unknown>)[]) => Promise.all(works.map((work) => outcome(work())));
+
+    it('two people send a run, or one says yes and the other sends it back: one of them is done', async () => {
+      const own = await payCompany();
+      await paid(own, 'Asha', 18_000);
+      const runId = await runOf(own);
+      for (const round of FIVE_TIMES) {
+        const { calculation, lookAt } = await check(own, runId);
+        const send = (user: RequestUser) => () => as(own, () => payroll.review(user, runId, { calculation, confirmed: pointsOf({ lookAt }) }));
+        expect([round, (await both(send(own.hr), send(own.owner))).sort()]).toEqual([round, ['409 RUN_STATUS_CHANGED', 'done']]);
+        const { netTotal, reviewedAt } = await read(own, runId);
+        const yes = () => as(own, () => payroll.approve(own.owner, runId, { expectedNetTotal: netTotal!, reviewedAt: reviewedAt!.toISOString() }));
+        expect([round, (await both(yes, () => sendBack(own, runId, 'REVIEW', own.hr))).sort()]).toEqual([round, ['409 RUN_STATUS_CHANGED', 'done']]);
+        const { status } = await read(own, runId);
+        if (status === 'APPROVED') await sendBack(own, runId);
+      }
+    });
+
+    it('a run is sent while something is typed for its month: the review does not have it, or nothing is typed', async () => {
+      const own = await payCompany();
+      const asha = await paid(own, 'Asha', 18_000);
+      const runId = await runOf(own);
+      for (const round of FIVE_TIMES) {
+        const { calculation, lookAt } = await check(own, runId);
+        const answers = await both(() => as(own, () => payroll.review(own.hr, runId, { calculation, confirmed: pointsOf({ lookAt }) })), () => type(own, asha, 'INCOME_TAX', '10'));
+        expect([round, [['done', '409 RUN_NOT_DRAFT'], ['409 RUN_OUT_OF_DATE', 'done']]]).toEqual([round, expect.arrayContaining([answers])]);
+        if (answers[0] === 'done') await sendBack(own, runId);
+        await calculate(own, runId);
+      }
+    });
+
+    it('a run is sent while it is calculated, or while the pay of somebody in it is changed: it has the newest pay, or says that it is out of date', async () => {
+      const own = await payCompany();
+      const asha = await paid(own, 'Asha', 18_000);
+      const runId = await runOf(own);
+      for (const round of FIVE_TIMES) {
+        const { calculation, lookAt } = await check(own, runId);
+        const send = () => as(own, () => payroll.review(own.hr, runId, { calculation, confirmed: pointsOf({ lookAt }) }));
+        const calculated = await both(send, () => calculate(own, runId, own.owner));
+        expect([round, [['done', 'done'], ['done', '409 RUN_STATUS_CHANGED']]]).toEqual([round, expect.arrayContaining([calculated])]);
+        await sendBack(own, runId);
+        const raised = await both(send, () => as(own, () => payroll.addStructureLine(own.hr, asha, { componentId: own.basic, amount: 18_000 + round * 100, effectiveFrom: '2027-01-01', reason: 'Raise' })));
+        expect([round, [['done', 'done'], ['409 RUN_OUT_OF_DATE', 'done']]]).toEqual([round, expect.arrayContaining([raised])]);
+        expect((await read(own, runId)).outOfDate).toBe(true);
+        if (raised[0] === 'done') await sendBack(own, runId);
+        await calculate(own, runId);
+      }
+    });
+
+    it('a run is sent while the start is taken back: the run is gone, or the start stays', async () => {
+      const own = await payCompany();
+      await paid(own, 'Asha', 18_000);
+      let runId = await runOf(own);
+      for (const round of FIVE_TIMES) {
+        const { calculation, lookAt } = await check(own, runId);
+        const { version } = await prisma.hrPayroll.findUniqueOrThrow({ where: { companyId: own.companyId } });
+        const answers = await both(() => as(own, () => payroll.review(own.hr, runId, { calculation, confirmed: pointsOf({ lookAt }) })), () => as(own, () => setup.takeBackStart(own.owner, false, version)));
+        expect([round, [['404', 'done'], ['done', '409 RUN_NOT_DRAFT']]]).toEqual([round, expect.arrayContaining([answers])]);
+        if (answers[0] === 'done') await sendBack(own, runId);
+        else {
+          await startedFrom(prisma, own.companyId, JANUARY);
+          runId = await runOf(own);
+        }
+      }
+    });
+
+    it('a run is sent while the pay of somebody in it is hidden: it goes without them, or the pay is not hidden yet', async () => {
+      const own = await payCompany();
+      await paid(own, 'Asha', 18_000);
+      const boss = await paid(own, 'Boss', 20_000);
+      const runId = await runOf(own);
+      for (const round of FIVE_TIMES) {
+        const { calculation, lookAt } = await check(own, runId);
+        const answers = await both(() => as(own, () => payroll.review(own.hr, runId, { calculation, confirmed: pointsOf({ lookAt }) })), () => hide(own, boss));
+        expect([round, [['done', '409 RUN_NOT_FINISHED'], ['409 RUN_CHANGED', 'done']]]).toEqual([round, expect.arrayContaining([answers])]);
+        if (answers[0] === 'done') await sendBack(own, runId);
+        else await as(own, () => hiddenPay.set(own.owner, boss, { hidden: false }));
+        await calculate(own, runId);
+      }
+    });
+
+    it('a month goes back while the next one that takes its rest is sent: one of them is refused', async () => {
+      const { own } = await five();
+      const january = await runOf(own);
+      await review(own, january);
+      at('2027-03-02');
+      const february = await runOf(own, FEBRUARY);
+      for (const round of FIVE_TIMES) {
+        const { calculation, lookAt } = await check(own, february);
+        const answers = await both(() => as(own, () => payroll.review(own.hr, february, { calculation, confirmed: pointsOf({ lookAt }) })), () => sendBack(own, january));
+        expect([round, [['done', '409 LATER_RUN_USES_IT'], ['409 RUN_OUT_OF_DATE', 'done']]]).toEqual([round, expect.arrayContaining([answers])]);
+        if (answers[0] === 'done') await sendBack(own, february);
+        else await review(own, january);
+        await calculate(own, february);
+      }
+    });
+  });
+
+  it('200 people take as many queries as 3, and a few seconds', async () => {
+    const own = await payCompany();
+    const { companyId } = own;
+    const crowd = async (count: number) => {
+      const staff = Array.from({ length: count }, () => ({ id: randomUUID(), companyId, shopId: own.shopId, employeeCode: `C-${++seq}`, name: `Worker ${seq}`, joiningDate: parseDay('2024-03-04') }));
+      await prisma.employee.createMany({ data: staff });
+      const day = parseDay('2026-01-01');
+      await prisma.employeeSalaryStructureLine.createMany({ data: staff.map(({ id }) => ({ companyId, employeeId: id, componentId: own.basic, amount: 18_000, payType: 'MONTHLY' as const, typedOn: day, createdAt: day, effectiveFrom: day })) });
+      const decided = staff.map(({ id }) => ({ companyId, employeeId: id, month: monthStart(JANUARY), enteredById: own.owner.id, enteredAt: new Date() }));
+      await prisma.hrPfCover.createMany({ data: decided.map((row) => ({ ...row, cover: 'PF_AND_PENSION' as const, employeeOn: 'CEILING' as const, employerOn: 'CEILING' as const })) });
+      await prisma.hrEsiCover.createMany({ data: decided.map((row) => ({ ...row, cover: 'IN' as const })) });
+    };
+    await crowd(3);
+    const runId = await runOf(own);
+    const measure = async () => {
+      const [counts, seconds]: number[][] = [[], []];
+      for (const work of [() => check(own, runId), () => review(own, runId), () => read(own, runId), () => sendBack(own, runId)]) {
+        const start = performance.now();
+        counts.push(await queries.of(work));
+        seconds.push((performance.now() - start) / 1000);
+      }
+      return { counts, seconds };
+    };
+    const few = await measure();
+    await crowd(197);
+    await calculate(own, runId);
+    const many = await measure();
+    expect((await read(own, runId)).netTotal).toBe('3141000.00');
+    expect(many.counts).toEqual(few.counts);
+    expect(many.seconds[0]).toBeLessThan(5);
+    expect(many.seconds[1]).toBeLessThan(10);
+    expect(many.seconds[2]).toBeLessThan(2);
+  });
+});

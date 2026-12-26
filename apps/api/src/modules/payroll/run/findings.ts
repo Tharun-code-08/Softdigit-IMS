@@ -65,7 +65,7 @@ export function findingsOf(person: CheckedPerson, month: PayMonth, reader: Reade
 }
 
 /** Those that nobody has said yes to as they are now. */
-export function notConfirmed(lookAt: readonly Finding[], confirmed: readonly Pick<Finding, 'hash'>[]): Finding[] {
+export function notConfirmed<P extends Pick<Finding, 'hash'>>(lookAt: readonly P[], confirmed: readonly Pick<Finding, 'hash'>[]): P[] {
   const hashes = new Set(confirmed.map(({ hash }) => hash));
   return lookAt.filter(({ hash }) => !hashes.has(hash));
 }

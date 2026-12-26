@@ -480,7 +480,7 @@ const MIGRATIONS = ['20270724050000_hr_statutory_kinds', '20270724051000_hr_stat
       expect(await read(own, runId)).toMatchObject({ outOfDate: false, employer: { pf: none, esi: none, pfAdmin: '75.00', total: '75.00' }, payslips: [{ net: '18000.00', wages: { counted: '18000.00' }, lines: [{ wageGroup: 'FULL' }] }] });
     });
 
-    it('nobody is paid by such a run: every step after the draft is refused', async () => {
+    it('nobody is paid by such a run, and a draft is sent for review by nobody who does not see bank and ID numbers', async () => {
       const own = await payCompany(NOVEMBER);
       const asha = await paid(own, 'Asha', 18_000);
       const runId = await runOf(own);
@@ -493,7 +493,7 @@ const MIGRATIONS = ['20270724050000_hr_statutory_kinds', '20270724051000_hr_stat
       ];
       const answers: string[] = [];
       for (const step of steps) answers.push(await refusal(as(own, step)));
-      expect(answers).toEqual(['409 RUN_NOT_READY', '409 RUN_NOT_READY', '409 RUN_NOT_READY', '409 USE_PAYMENTS', '409 RUN_STATUS_CHANGED', '409 USE_INPUTS']);
+      expect(answers).toEqual(['403 PEOPLE_READ_ONLY', '409 RUN_STATUS_CHANGED', '409 RUN_STATUS_CHANGED', '409 USE_PAYMENTS', '409 RUN_STATUS_CHANGED', '409 USE_INPUTS']);
       expect(await read(own, runId)).toMatchObject({ status: 'DRAFT', netTotal: net });
     });
 
@@ -510,7 +510,10 @@ const MIGRATIONS = ['20270724050000_hr_statutory_kinds', '20270724051000_hr_stat
         const notesFor = async (user: RequestUser) => (await payslipOf(own, runId, asha, user)).notes;
         for (const user of [own.owner, own.hr]) expect(await notesFor(user)).toEqual([half, pf, esi]);
         for (const user of [own.accountant, own.admin]) expect(await notesFor(user)).toEqual([half, pf]);
+        // Whoever says yes to the run reads them too. Once it is approved they are over.
         await setStatus(runId, 'REVIEW');
+        expect(await notesFor(own.owner)).toEqual([half, pf, esi]);
+        await setStatus(runId, 'PAID');
         expect(await notesFor(own.owner)).toEqual([]);
       });
 
@@ -540,7 +543,7 @@ const MIGRATIONS = ['20270724050000_hr_statutory_kinds', '20270724051000_hr_stat
         for (const user of [own.accountant, own.admin]) expect(await textsFor(user)).toEqual([told('Asha'), told('Bala')]);
       });
 
-      it('hidden pay is in no sum and in no admin charge of others, and nothing says that there is some', async () => {
+      it('a run with hidden pay in it has no sum and no admin charge for others, and nobody is told how many people it is about', async () => {
         const own = await payCompany(NOVEMBER);
         const boss = await paid(own, 'Boss', 150_000, { esi: 'OUT' });
         await prisma.hrPfCover.updateMany({ where: { employeeId: boss }, data: { employeeOn: 'FULL_PAY', employerOn: 'FULL_PAY' } });
@@ -551,10 +554,9 @@ const MIGRATIONS = ['20270724050000_hr_statutory_kinds', '20270724051000_hr_stat
         expect((await read(own, runId, own.hr)).employer).toEqual(all);
         await setStatus(runId, 'PAID');
         await hide(own, boss);
-        const visible = { pf: '661.00', pension: '1499.00', insurance: '90.00', esi: '585.00', missedPf: '0.00', pfAdmin: '500.00', total: '3335.00' };
         for (const user of [own.hr, own.accountant, own.admin]) {
           const run = await read(own, runId, user);
-          expect(run.employer).toEqual(visible);
+          expect(run).toMatchObject({ grossTotal: null, deductionsTotal: null, netTotal: null, employer: null, employeeCount: 1, ownerOnlyCount: 0, payslips: [{ employer: { total: '2835.00' } }] });
           expect(JSON.stringify(run)).not.toMatch(/Boss|15917\.00|16578\.00|21800\.00|840\.00|150000\.00/);
         }
         expect((await read(own, runId)).employer).toEqual(all);

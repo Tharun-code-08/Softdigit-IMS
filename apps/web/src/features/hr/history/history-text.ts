@@ -199,7 +199,7 @@ const VALUES: Record<string, Record<string, string>> = {
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
   setting: Object.fromEntries(Object.entries(SETTINGS).map(([key, { title }]) => [key, title])),
-  value: { ...titles([...NEW_PHONE_CHOICES, ...FORGOTTEN_CHOICES]), TYPED: DAYS_FROM_TYPED, OWNER: 'They count at once, and the Owner is told', OWNER_ALL: 'They wait until the Owner says yes' },
+  value: { ...titles([...NEW_PHONE_CHOICES, ...FORGOTTEN_CHOICES]), TYPED: DAYS_FROM_TYPED, OWNER: 'The Owner', HR: 'The Owner or HR', OWNER_ALL: 'The Owner, and changes wait for the Owner' },
   way: { PHONE: WAYS.PHONE.title, HR_MARKS: WAYS.HR_MARKS.title, NOT_NEEDED: WAYS.NOT_NEEDED.title },
   // The home shop is always allowed and never named.
   shops: { none: 'No other shop' },

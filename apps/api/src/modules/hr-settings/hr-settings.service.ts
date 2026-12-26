@@ -14,8 +14,9 @@ import { assertUnchanged } from '../hr-setup/changed-meanwhile';
 import { about, BEHIND_AN_IMPORT, lockHrSetup } from '../hr-setup/hr-setup-changes';
 import { assertOpenDay, refused } from '../hr-setup/refusals';
 import { newestFirst, versionOn } from '../hr-setup/shift-times';
-import { formatDay, parseDay } from '../payroll/pay-lines';
-import { checkedPayMonth } from '../payroll/pay-months';
+import { finishedMonths } from '../payroll/finished-months';
+import { dayBefore, formatDay, parseDay } from '../payroll/pay-lines';
+import { checkedPayMonth, monthsLater } from '../payroll/pay-months';
 import { COMPANY_RULES, RULE_KEYS, RULE_RIGHTS, ruleOn, type RuleKey, type RuleValues } from './company-rules';
 import { possibleContacts, type HrContact } from './hr-contact';
 import type { HrSettingDto, HrSettingLineDto, SetHrSettingDto } from './hr-settings.dto';
@@ -51,12 +52,12 @@ export class HrSettingsService {
   async set(user: RequestUser, sentKey: string, dto: SetHrSettingDto): Promise<HrSettingDto> {
     const { companyId, key } = await this.settingToChange(user, sentKey);
     const from = parseDay(dto.from);
-    const value: Value = await RULE_FORMS[key].check(dto.value, { prisma: this.prisma, companyId });
+    const value: Value = await RULE_FORMS[key].check(dto.value, { prisma: this.prisma, companyId, from });
     const { starts } = COMPANY_RULES[key];
     const startsNow = starts === 'NOW';
     return this.change(user, companyId, key, 'SETTING_SET', dto, async (tx, today) => {
       if (startsNow && from.getTime() !== today.getTime()) throw refused('from', 'This setting always starts today. Choose today.');
-      if (starts === 'MONTH') assertFirstOfMonth(dto.from, today);
+      if (starts === 'MONTH') assertFirstOfMonth(dto.from, today, (await finishedMonths(tx, companyId)).at(-1));
       else assertOpenDay('from', dto.from, today, today);
 
       const lines = await tx.hrCompanyRule.findMany({ where: { companyId, key } });
@@ -81,7 +82,9 @@ export class HrSettingsService {
       const lines = await tx.hrCompanyRule.findMany({ where: { companyId, key } });
       const line = lines.find((one) => one.id === id);
       if (!line) throw new NotFoundException('This change was not found. It may have been taken back already.');
-      if (line.validFrom <= today) throw new ConflictException({ message: 'This setting has started. Set another one from today or a later day instead.', code: 'SETTING_HAS_STARTED' });
+      // A finished run of a month that lies ahead was made with it.
+      const lastFinished = COMPANY_RULES[key].starts === 'MONTH' ? (await finishedMonths(tx, companyId)).at(-1) : undefined;
+      if (line.validFrom <= today || (lastFinished && line.validFrom <= lastFinished)) throw new ConflictException({ message: 'This setting has started. Set another one from today or a later day instead.', code: 'SETTING_HAS_STARTED' });
       await tx.hrCompanyRule.delete({ where: { id } });
       const instead = ruleOn(lines.filter((one) => one !== line), key, line.validFrom);
       return [valueChange(key, line.value as Value, instead), { field: 'from', from: formatDay(line.validFrom), to: null }];
@@ -171,8 +174,10 @@ const unknownSetting = () => new NotFoundException({ message: 'There is no such 
 const missingRight = () => new ForbiddenException('Missing permission');
 const holds = (user: RequestUser, key: RuleKey, to: 'see' | 'change') => holdsPermission(user.permissions ?? [], RULE_RIGHTS[COMPANY_RULES[key].part][to]);
 
-function assertFirstOfMonth(from: string, today: Date) {
-  checkedPayMonth('from', from.slice(0, 7), today);
+/** `lastFinished`: the last month with a finished run of the new payroll. Until there is one, a month that is over can still get another value. */
+function assertFirstOfMonth(from: string, today: Date, lastFinished: Date | undefined) {
+  const notBefore = lastFinished ? [monthsLater(dayBefore(today), 1), monthsLater(lastFinished, 1)] : [];
+  checkedPayMonth('from', from.slice(0, 7), today, ...notBefore);
   if (!from.endsWith('-01')) throw refused('from', 'Choose the first day of a month.');
 }
 

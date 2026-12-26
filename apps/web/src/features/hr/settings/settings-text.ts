@@ -4,7 +4,7 @@ import { addMonths, formatDate, monthName } from '../data/dates';
 
 export type NewPhone = 'FLAG' | 'ACCEPT';
 export type ForgottenCheckOut = 'CLOSE' | 'LEAVE_OPEN';
-export type PayApproval = 'OWNER' | 'OWNER_ALL';
+export type PayApproval = 'OWNER' | 'HR' | 'OWNER_ALL';
 export type NotEnoughLeave = 'UNPAID' | 'REFUSE';
 
 /** `group`: the page of the settings on which it stands. */
@@ -18,7 +18,7 @@ export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE' | 'PAYR
   NOT_ENOUGH_LEAVE: { group: 'LEAVE', title: 'When leave is not enough', about: 'What happens when somebody takes more days than they have left.', button: 'Change what happens' },
   PAY_DAY: { group: 'PAYROLL', title: 'Pay day', about: 'The day of the month after on which salaries are due. A Sunday or a holiday of the default shop: the working day before.', button: 'Change the day' },
   DAYS_FROM: { group: 'PAYROLL', title: 'Days of the month', about: 'Where the new payroll gets the unpaid days and hours of each person from.', button: 'Choose where they come from' },
-  PAYROLL_APPROVAL: { group: 'PAYROLL', title: 'Changes of pay and accounts', about: 'What happens when somebody other than the Owner changes the pay, the bank account or the UPI ID of a person.', button: 'Choose what happens' },
+  PAYROLL_APPROVAL: { group: 'PAYROLL', title: 'Who approves payroll', about: 'Who says yes to a payroll run, and what happens when somebody other than the Owner changes the pay, the bank account or the UPI ID of a person.', button: 'Choose who approves' },
 };
 
 export const NEW_PHONE_CHOICES: Choice<NewPhone>[] = [
@@ -31,8 +31,9 @@ export const FORGOTTEN_CHOICES: Choice<ForgottenCheckOut>[] = [
 ];
 /** Only the Owner chooses. */
 export const APPROVAL_CHOICES: Choice<PayApproval>[] = [
-  { value: 'OWNER', title: 'They count at once, and I am told', body: 'You get a notice of each change.' },
-  { value: 'OWNER_ALL', title: 'They wait until I say yes', body: 'Until then the old amount or account counts. What you change yourself counts at once.' },
+  { value: 'OWNER', title: 'The Owner', body: 'Changes of pay and accounts count at once, and I am told.' },
+  { value: 'HR', title: 'The Owner or HR', body: 'Changes count at once, and I am told. A run with the pay of somebody in HR is always yours.' },
+  { value: 'OWNER_ALL', title: 'The Owner, and changes wait until I say yes', body: 'Until then the old amount or account counts. What you change yourself counts at once.' },
 ];
 
 export const NOT_ENOUGH_CHOICES: Choice<NotEnoughLeave>[] = [

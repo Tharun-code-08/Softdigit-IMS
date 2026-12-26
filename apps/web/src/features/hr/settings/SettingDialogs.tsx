@@ -173,12 +173,14 @@ function LeaveDialog({ setting, onClose, label, options, valueOf }: SettingDialo
 /** Counts from today: what was changed before stays as it is. */
 export function ApprovalDialog({ setting, onClose }: SettingDialogProps) {
   const form = useSettingForm(setting, onClose);
-  const isWaiting = setting.now.value === 'OWNER_ALL';
-  const [value, setValue] = useState<PayApproval>(isWaiting ? 'OWNER' : 'OWNER_ALL');
+  // As it was when the window opened.
+  const [now] = useState(() => (setting.now.value ?? 'OWNER') as PayApproval);
+  const [value, setValue] = useState(now);
+  const wrong: Record<string, string> = value === now ? { value: 'Choose another one.' } : {};
   return (
-    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value, from: companyToday() }, {}, ['value', 'from'])}>
-      <ChoiceCards legend="When HR changes pay or an account" quietLegend value={value} onChange={setValue} choices={APPROVAL_CHOICES} error={form.problem.fields.value} />
-      {isWaiting && value === 'OWNER' && <Banner tone="info" title="What waits already goes on waiting for you." />}
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value, from: companyToday() }, wrong, ['value', 'from'])}>
+      <ChoiceCards legend="Who approves payroll" quietLegend value={value} onChange={setValue} choices={APPROVAL_CHOICES} error={form.problem.fields.value} />
+      {now === 'OWNER_ALL' && value !== now && <Banner tone="info" title="What waits already goes on waiting for you." />}
     </SettingWindow>
   );
 }

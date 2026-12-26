@@ -22,14 +22,14 @@ export class TakeBackHrSettingDto {
 export class SetHrSettingDto {
   @ApiProperty({
     ...VALUE, example: 'ACCEPT',
-    description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner. FORGOTTEN_CHECK_OUT: CLOSE or LEAVE_OPEN. CORRECTION_DAYS: a whole number from 1 to 31. LEAVE_YEAR_START: a month, 1 to 12. LEAVE_FROM: the first of a month, such as 2027-01-01, from last month to one year ahead. NOT_ENOUGH_LEAVE: UNPAID or REFUSE. DAYS_FROM: TYPED. PAYROLL_APPROVAL: OWNER or OWNER_ALL',
+    description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner. FORGOTTEN_CHECK_OUT: CLOSE or LEAVE_OPEN. CORRECTION_DAYS: a whole number from 1 to 31. LEAVE_YEAR_START: a month, 1 to 12. LEAVE_FROM: the first of a month, such as 2027-01-01, from last month to one year ahead. NOT_ENOUGH_LEAVE: UNPAID or REFUSE. DAYS_FROM: TYPED. PAY_DAY: a whole number from 1 to 5. PAYROLL_APPROVAL: OWNER, HR or OWNER_ALL',
   })
   @Allow()
   value!: unknown;
 
   @ApiProperty({
     format: 'date', example: '2027-01-15',
-    description: 'The first day: today or up to one year ahead. HR_CONTACT, LEAVE_YEAR_START, LEAVE_FROM and PAYROLL_APPROVAL: always today. DAYS_FROM: the first of a month, from 2026-10-01 to 12 months ahead',
+    description: 'The first day: today or up to one year ahead. HR_CONTACT, LEAVE_YEAR_START, LEAVE_FROM and PAYROLL_APPROVAL: always today. DAYS_FROM and PAY_DAY: the first of a month, from 2026-10-01 to 12 months ahead; once a run of the new payroll is finished, not in the past and after its month',
   })
   @IsCalendarDay({ message: 'Use a day like 2027-01-15.' })
   from!: string;

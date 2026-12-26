@@ -31,7 +31,7 @@ describe('a line of the history in words', () => {
 
   it('says in words whether changes of pay wait', () => {
     expect(said('SETTING_SET', ['setting', null, 'PAYROLL_APPROVAL'], ['value', 'OWNER', 'OWNER_ALL'])).toEqual([
-      'Setting changed', 'Setting: Changes of pay and accounts', 'Value: They count at once, and the Owner is told → They wait until the Owner says yes',
+      'Setting changed', 'Setting: Who approves payroll', 'Value: The Owner → The Owner, and changes wait for the Owner',
     ]);
   });
 });
