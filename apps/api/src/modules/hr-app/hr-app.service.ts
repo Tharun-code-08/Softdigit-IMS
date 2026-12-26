@@ -78,6 +78,7 @@ export class HrAppService {
         attendance: employee !== null && (await this.hasAttendance(companyId, employee, timeZone)),
         leave: leave.isOn,
         permission: leave.hasPermission,
+        team: await this.hasTeam(user, companyId, employee, leads, timeZone),
         messages: employee !== null && (await this.flags.isEnabled(companyId, 'hr-messages')),
         // They close with the last working day, and their addresses answer nothing then.
         payslips: employee !== null && access.state === 'OPEN' && (await this.hasPayslips(companyId, timeZone)),
@@ -117,6 +118,17 @@ export class HrAppService {
       return until ? now <= new Date(until) : false;
     }
     if (employee.shop) return Boolean(employee.shop.hrRules?.attendanceFrom);
+    return this.someShopHasAttendance(companyId);
+  }
+
+  /** Where their people are today, GET /hr/team/today: for whoever leads somebody, and for an Owner. Not after the last day. */
+  private async hasTeam(user: RequestUser, companyId: string, employee: EmployeeRow | null, leads: number, timeZone: string): Promise<boolean> {
+    if (!leads && user.role !== RoleName.OWNER) return false;
+    if (employee && !workingPeriod(employee, businessDate(new Date(), timeZone), null)) return false;
+    return (await this.flags.isEnabled(companyId, 'hr-attendance')) && this.someShopHasAttendance(companyId);
+  }
+
+  private async someShopHasAttendance(companyId: string): Promise<boolean> {
     return (await this.prisma.hrShopRules.count({ where: { companyId, attendanceFrom: { not: null } } })) > 0;
   }
 
