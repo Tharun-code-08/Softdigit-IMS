@@ -11,7 +11,7 @@ import { ruleOn } from '../hr-settings/company-rules';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { assertUnchanged } from '../hr-setup/changed-meanwhile';
 import { PATIENT } from '../hr-setup/hr-setup-changes';
-import { assertOpenDay, firstOpenDay, inWords, period, refused } from '../hr-setup/refusals';
+import { assertOpenDay, inWords, period, refused } from '../hr-setup/refusals';
 import { rosterDays } from '../hr-setup/roster-day';
 import { loadRoster } from '../hr-setup/roster.loader';
 import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
@@ -92,27 +92,27 @@ export class LeaveRequestsService {
       if (to > leave.to) assertOpenDay('to', last, facts.today, facts.start.from);
       if (from < facts.start.from && from < leave.from) assertOpenDay('from', first, facts.today, facts.start.from);
       assertPart(ask, facts.types.find(({ id: typeId }) => typeId === leave.typeId)!);
-      return { ask, step: 'CHANGED', closed: (date) => closedDay(date < formatDay(leave.from) || first > formatDay(leave.from) ? 'from' : 'to', facts.today) };
+      return { ask, step: 'CHANGED', closed: (date) => closedDay(date < formatDay(leave.from) || first > formatDay(leave.from) ? 'from' : 'to', facts.open) };
     });
     return count;
   }
 
   /** Single days, such as one on which the person came. Without any day left the leave is cancelled. */
   async takeOut(user: RequestUser, id: string, { version, dates, reason }: TakeOutDaysDto): Promise<{ ok: true }> {
-    await this.alter(user, id, { version, reason }, (leave, { today }, halves) => {
+    await this.alter(user, id, { version, reason }, (leave, { open }, halves) => {
       const counted = new Set(halves.map(({ date }) => date));
       if (!dates.every((date) => counted.has(date))) throw refused('dates', 'Choose days that count as leave here.');
       const isAll = [...counted].every((date) => dates.includes(date));
       const ask = { from: leave.from, to: leave.to, part: leave.part, takenOut: [...leave.takenOut, ...dates].sort() };
-      return { ask, step: isAll ? 'CANCELLED_BY' : 'CHANGED', closed: () => closedDay('dates', today) };
+      return { ask, step: isAll ? 'CANCELLED_BY' : 'CHANGED', closed: () => closedDay('dates', open) };
     });
     return { ok: true };
   }
 
   /** Also after it has started. What was paid comes back on its own days. */
   async cancel(user: RequestUser, id: string, { version, reason }: CancelLeaveDto): Promise<{ ok: true }> {
-    await this.alter(user, id, { version, reason }, ({ from, to, part, takenOut }, { today }) => ({
-      ask: { from, to, part, takenOut }, step: 'CANCELLED_BY', closed: () => hasClosedDays(firstOpenDay(today)),
+    await this.alter(user, id, { version, reason }, ({ from, to, part, takenOut }, { open }) => ({
+      ask: { from, to, part, takenOut }, step: 'CANCELLED_BY', closed: () => hasClosedDays(open),
     }));
     return { ok: true };
   }
@@ -199,10 +199,10 @@ export class LeaveRequestsService {
       // HR changes nothing about their own days until today, also not what is paid, on the website and in the app. For everybody else what they cancel pays for it.
       const changesOwn = isOwnRecord(user, person) && (next.step !== 'CANCELLED' || (await loadHrMarks(tx, companyId))(person));
       const settled = settle(person, new Map(facts.types.map((one) => [one.id, one])), facts.start, {
-        stored, counted: new Map([[id, { typeId: leave.typeId, halves }]]), payFrom: formatDay(changesOwn ? dayAfter(facts.today) : firstOpenDay(facts.today)),
+        stored, counted: new Map([[id, { typeId: leave.typeId, halves }]]), payFrom: formatDay(changesOwn ? dayAfter(facts.today) : facts.payFrom),
       });
       const moved = [...settled.gone, ...settled.added].map(({ date }) => date).sort();
-      if (moved[0] < formatDay(firstOpenDay(facts.today))) throw next.closed(moved[0]);
+      if (moved[0] < formatDay(facts.open)) throw next.closed(moved[0]);
       if (isOwnRecord(user, person) && touchesPast(settled, facts.today)) throw ownDaysUntilToday();
       if (type.archived && settled.added.length) throw typeNotOffered();
       if (settled.added.some(({ paid }) => !paid) && hasBalance(type.kind) && ruleOn(await loadCompanyRules(tx, companyId), 'NOT_ENOUGH_LEAVE', facts.today) === 'REFUSE') {
@@ -277,7 +277,7 @@ const isCancelling = (step: Next['step']) => step !== 'CHANGED';
 const NOT_APPROVED = { WAITING: stillWaits, REJECTED: wasRejected, CANCELLED: alreadyCancelled } as const;
 const NOTHING: Settled = { gone: [], added: [], nowPaid: [], lines: [] };
 
-const closedDay = (field: string, today: Date) => refused(field, `Days before ${inWords(firstOpenDay(today))} can no longer change.`);
+const closedDay = (field: string, open: Date) => refused(field, `Days before ${inWords(open)} can no longer change.`);
 /** A half of today or before comes or goes. */
 const touchesPast = ({ gone, added }: Settled, today: Date) => [...gone, ...added].some(({ date }) => date <= formatDay(today));
 const countOfHalves = (halves: readonly StoredHalf[]): Counted => ({ days: halves.length / 2, unpaidDays: halves.filter(({ paid }) => !paid).length / 2 });
@@ -288,10 +288,9 @@ function isSame({ leave, reason, employeeId, status }: Sent, entry: Pick<Entry, 
 }
 
 /** What is the same for everybody. */
-function assertAsk({ typeId, ask }: Entry, { types, start, today }: LeaveFacts): void {
+function assertAsk({ typeId, ask }: Entry, { types, start, today, open }: LeaveFacts): void {
   const type = types.find(({ id }) => id === typeId);
   if (!type || type.archived) throw typeNotOffered();
-  const open = firstOpenDay(today);
   const first = open < start.from ? start.from : open;
   assertOpenDay('from', formatDay(ask.from), today, first);
   assertOpenDay('to', formatDay(ask.to), today, first);

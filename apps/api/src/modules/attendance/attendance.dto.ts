@@ -323,6 +323,9 @@ export class PersonDayDto extends DayRowDto {
   @ApiProperty({ description: 'False for the own record of somebody who is not the Owner, and for a day before the first day of last month' })
   canChange!: boolean;
 
+  @ApiProperty({ description: 'The own record of whoever asks, also of an Owner' })
+  isOwn!: boolean;
+
   @ApiProperty({ description: 'Whether the caller may open photos and map points' })
   mayOpenPhotos!: boolean;
 

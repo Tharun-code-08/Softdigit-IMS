@@ -5,7 +5,7 @@ import { clampTake } from '../../common/utils/pagination';
 import { PrismaService } from '../../prisma/prisma.service';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import type { PersonDto } from './attendance.dto';
-import { clockFor } from './extra-days';
+import { openClock } from './extra-days';
 import { timesOf, type ExtraTime } from './extra-time';
 import type { ExtraKind, ListExtraDto } from './extra.dto';
 import { loadExtra } from './extra.loader';
@@ -35,7 +35,7 @@ export class ExtraService {
   async list(user: RequestUser, { month, shopId, kind, cursor, take: asked }: ListExtraDto): Promise<ExtraPage> {
     const { companyId, office, now, timeZone } = await openForHr(this.prisma, this.hrOffice, user);
     const take = clampTake(asked ?? PAGE);
-    const clock = clockFor(now, timeZone);
+    const clock = await openClock(this.prisma, companyId, now, timeZone);
     const [from, to] = monthOf(parseDay(`${month}-01`));
     const today = parseDay(clock.today);
     const shopDay = to < today ? to : today;

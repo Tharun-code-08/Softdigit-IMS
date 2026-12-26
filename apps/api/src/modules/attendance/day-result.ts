@@ -3,7 +3,7 @@ import type { RosterDayKind } from '../hr-setup/roster-day';
 import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
 import type { CheckInWay } from './check-in-rule';
 import { handedHalf, keptOf, lookAgainAt, neverCut, standing, withTyped, type Correction, type Kept, type LookAgain, type ResultCorrection, type TimesCorrection } from './corrections';
-import { counts, showPunch, wholeMinute, type Punch, type PunchFacts, type ShopName } from './punch';
+import { counts, isCounted, showPunch, wholeMinute, type Punch, type PunchFacts, type ShopName } from './punch';
 import { askedSpan, isLeaveAllDay, lastCheckOut, middleOf, permissionSpans, punchesByDay, shiftSpan, workSpan, type DayLeave, type DayPermission, type LeaveHalves, type PlacedPunch, type ShiftSpan, type Span, type WorkDay, type WorkShift } from './punch-days';
 
 /** The result of a day. Worked out when somebody asks and never stored. No database here, and `now` always comes from outside. */
@@ -66,6 +66,8 @@ export type Day = {
   punches: Punch[];
   /** The corrections of HR that count. */
   corrected: Corrected | null;
+  /** Its month is closed, and this is the day as it was then. `changed`: by what came or changed since it would be another one now. */
+  locked?: { month: string; changed: boolean };
   /** Only for HR: they looked at the day and left it as it is. Null when nobody did, or once something about the day has changed. */
   kept?: { reason: string; by: string | null; at: string } | null;
 };
@@ -365,6 +367,16 @@ function spansOf({ pairs, open }: Work, closedAt: number | null): Span[] {
   if (closedAt === null) return spans;
   const last = open ? { from: wholeMinute(open.time) } : spans.pop()!;
   return [...spans, { from: last.from, to: closedAt }];
+}
+
+/** The time worked on a day as it is shown: from its check-ins, the times HR typed, and the automatic end. */
+export function spansIn({ punches, corrected, closedAt }: Pick<Day, 'punches' | 'corrected' | 'closedAt'>): Span[] {
+  const typed = (kind: Tap['kind'], time: string | null | undefined): Tap | null => (time ? { kind, time: new Date(time), receivedAt: new Date(corrected!.times!.at), decision: null } : null);
+  const counted: Tap[] = punches.filter(isCounted).map(({ kind, time, receivedAt }) => ({ kind, time: new Date(time), receivedAt: new Date(receivedAt), decision: null }));
+  const work = pairUp(withTyped(counted, typed('IN', corrected?.times?.checkIn), typed('OUT', corrected?.times?.checkOut)));
+  // A closed end beside a check-out counts only while HR has not chosen: then the check-out does.
+  const isClosed = closedAt !== null && !corrected?.times?.checkOut && (work.open !== null || work.pairs.length > 0);
+  return spansOf(work, isClosed ? Date.parse(closedAt) : null);
 }
 
 const overlap = (a: Span, b: Span) => Math.max(0, Math.min(a.to, b.to) - Math.max(a.from, b.from));
