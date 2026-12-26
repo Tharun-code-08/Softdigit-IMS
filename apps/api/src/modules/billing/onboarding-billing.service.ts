@@ -115,7 +115,12 @@ export class OnboardingBillingService {
       if (!claimed.count) return;
       await tx.signupIntent.update({ where: { id: intent.id }, data: { status: 'CANCELLED' } });
       const latest = await tx.subscriptionPayment.findFirst({ where: { companyId: intent.companyId, consumedAt: { not: null } }, orderBy: { consumedAt: 'desc' } });
-      if (latest?.id === payment.id) await tx.company.update({ where: { id: intent.companyId! }, data: { subscriptionStatus: 'SUSPENDED' } });
+      if (latest?.id !== payment.id) return;
+      const { subscriptionEndsAt } = await tx.company.findUniqueOrThrow({ where: { id: intent.companyId! }, select: { subscriptionEndsAt: true } });
+      const now = new Date();
+      // The paid time ends with the refund, unless it was over before.
+      const endsAt = subscriptionEndsAt && subscriptionEndsAt < now ? subscriptionEndsAt : now;
+      await tx.company.update({ where: { id: intent.companyId! }, data: { subscriptionStatus: 'SUSPENDED', subscriptionEndsAt: endsAt } });
     });
     this.subscriptions.clearWriteBlockCache(intent.companyId);
   }
