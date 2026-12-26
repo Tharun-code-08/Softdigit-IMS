@@ -60,7 +60,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'HrUsualShift', 'HrRosterDay', 'HrHomeShop', 'HrJobLine', 'HrLastDay', 'HrDocument', 'HrDocumentFile', 'HrEmployeeImport',
     'HrPersonCheckInRule', 'HrPersonCheckInShop', 'HrPunch', 'HrPunchPoint', 'HrPunchPhoto', 'HrPunchDecision', 'HrConfirmedEnd', 'HrDayCorrection', 'HrDayKept', 'HrCorrectionRequest', 'HrExtraTime', 'HrHolidayWork',
     'HrCompanyRule', 'HrSettingVersion', 'HrLawValue',
-    'HrPayroll', 'HrLocalBody', 'HrLocalBodyRate', 'HrPersonStatutory', 'HrPfCover', 'HrEsiCover',
+    'HrPayroll', 'HrLocalBody', 'HrLocalBodyRate', 'HrPersonStatutory', 'HrPfCover', 'HrEsiCover', 'HrPayInput',
     'HrNotice', 'HrNoticeAnswer',
     'HrLeaveType', 'HrLeaveTypeVersion', 'HrLeaveLine', 'HrLeaveImport', 'HrRequest', 'HrRequestStep', 'HrLeaveRequest', 'HrPermissionRequest', 'HrLeaveDay',
   ],
