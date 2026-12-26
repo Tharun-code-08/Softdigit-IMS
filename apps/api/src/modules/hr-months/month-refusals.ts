@@ -23,7 +23,7 @@ const SENTENCE: Record<WhyNot, (month: string) => string> = {
 };
 export const whyNotText = (code: WhyNot, month: string): string => SENTENCE[code](month);
 export const personHasOpenDays = ({ name, employeeCode, month }: { name: string; employeeCode: string; month: string }, others: number) =>
-  `${name} (${employeeCode}) has days in ${monthInWords(parseDay(`${month}-01`))} that are not closed${others ? `, and ${others} more ${others === 1 ? 'person has' : 'people have'} such days` : ''}. Close them with "Close one person" first.`;
+  `${name} (${employeeCode}) has days in ${monthInWords(parseDay(`${month}-01`))} that are not closed${others ? `, and ${others} more ${others === 1 ? 'person has' : 'people have'} such days` : ''}. Close them with "Close one person".`;
 export const cannotBecause = ({ code, text }: { code: WhyNot; text: string }) => conflict(code, text);
 export const cannot = (code: WhyNot, month: string) => cannotBecause({ code, text: whyNotText(code, month) });
 /** The Owner's own run uses the days. Only the Owner is told so. */

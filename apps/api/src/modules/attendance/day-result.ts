@@ -66,8 +66,8 @@ export type Day = {
   punches: Punch[];
   /** The corrections of HR that count. */
   corrected: Corrected | null;
-  /** Its month is closed, and this is the day as it was then. `changed`: by what came or changed since it would be another one now. */
-  locked?: { month: string; changed: boolean };
+  /** Its month is closed, and this is the day as it was then. `changed`: by what came or changed since it would be another one now. `at`: when it was closed, only where extra time is worked out. */
+  locked?: { month: string; changed: boolean; at?: Date };
   /** Only for HR: they looked at the day and left it as it is. Null when nobody did, or once something about the day has changed. */
   kept?: { reason: string; by: string | null; at: string } | null;
 };
@@ -382,7 +382,7 @@ export function spansIn({ punches, corrected, closedAt }: Pick<Day, 'punches' | 
 const overlap = (a: Span, b: Span) => Math.max(0, Math.min(a.to, b.to) - Math.max(a.from, b.from));
 
 /** The minutes of the spans that lie inside `within`, without the rest. */
-function minutesOf(spans: Span[], rest: Span | null = null, within: Span = { from: -Infinity, to: Infinity }): number {
+export function minutesOf(spans: Span[], rest: Span | null = null, within: Span = { from: -Infinity, to: Infinity }): number {
   const inside = (span: Span): Span => ({ from: Math.max(span.from, within.from), to: Math.min(span.to, within.to) });
   return spans.map(inside).reduce((sum, span) => sum + (Math.max(0, span.to - span.from) - (rest ? overlap(span, rest) : 0)) / MINUTE, 0);
 }

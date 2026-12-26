@@ -68,7 +68,7 @@ function Year({ year }: { year: LeaveYear }) {
         <div className="hr-sub flex flex-col gap-3 border-t border-hr-pressed px-4 py-3">
           <p>{year.confirmedAt ? `Confirmed by ${year.confirmedBy ?? 'a former user'}, ${stampText(year.confirmedAt)}.` : 'Not confirmed yet.'}{year.confirmedAt && year.open > 0 ? ` ${year.open === 1 ? '1 number has' : `${year.open} numbers have`} changed since.` : ''}</p>
           {year.whyNot && year.whyNot.code !== 'ALREADY_CONFIRMED' && <Note icon="lock">{year.whyNot.text}</Note>}
-          {chosen.length > 0 && <p>You have changed {chosen.length === 1 ? '1 number' : `${chosen.length} numbers`}. They count once you confirm the year.</p>}
+          {chosen.length > 0 && <p>You have changed {chosen.length === 1 ? '1 number. It counts' : `${chosen.length} numbers. They count`} once you confirm the year.</p>}
         </div>
       </Card>
       <NotUpToDate query={list} />
@@ -101,14 +101,16 @@ function Year({ year }: { year: LeaveYear }) {
 
 function columnsOf(changes: Changes, onChange: (line: Ending) => void): Column<Ending>[] {
   const overOf = (line: Ending) => changes[keyOf(line)]?.carriedOver ?? line.carriedOver;
+  // The days of the person can have changed since HR typed the number.
+  const isPossible = (line: Ending) => overOf(line) >= line.least && overOf(line) <= line.left;
   // Hundredths, as the server counts them.
   const lapsesOf = (line: Ending) => Math.round((line.left - overOf(line)) * 100) / 100;
   return [
     { key: 'name', header: 'Name', width: 220, cell: ({ person }) => <PersonCell name={person.name} sub={person.employeeCode} /> },
     { key: 'type', header: 'Leave type', cell: ({ type, rejectedDays }) => <>{type.name}{rejectedDays > 0 && <span className="hr-foot block text-hr-muted">{daysText(rejectedDays)} asked for in this year and rejected</span>}</> },
     { key: 'left', header: 'Left', width: 90, cell: ({ left }) => left },
-    { key: 'over', header: 'Comes over', width: 130, cell: (line) => <>{overOf(line)}{changes[keyOf(line)] && <span className="hr-foot block text-hr-muted">Changed from {line.carriedOver}</span>}</> },
-    { key: 'lapses', header: 'Lapses', width: 90, cell: (line) => lapsesOf(line) || '—' },
+    { key: 'over', header: 'Comes over', width: 130, cell: (line) => <>{overOf(line)}{changes[keyOf(line)] && (isPossible(line) ? <span className="hr-foot block text-hr-muted">Changed from {line.carriedOver}</span> : <span className="hr-foot block text-hr-danger">Change it again: {line.least} to {line.left}</span>)}</> },
+    { key: 'lapses', header: 'Lapses', width: 90, cell: (line) => (changes[keyOf(line)] && !isPossible(line) ? '—' : lapsesOf(line) || '—') },
     { key: 'change', header: 'Change', width: 110, cell: (line) => (line.canChange ? <Button look="tertiary" size="small" aria-label={`Change: ${line.person.name}, ${line.type.name}`} onClick={() => onChange(line)}>Change</Button> : '') },
   ];
 }
