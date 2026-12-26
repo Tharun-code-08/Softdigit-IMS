@@ -35,11 +35,11 @@ function monthsOf({ from, to }: Pick<PayReportDto, 'from' | 'to'>): PayMonth[] {
 }
 
 /** What the company paid on top, by a payslip of the new payroll. */
-function companyPart(statutory: Pick<PayslipStatutory, 'pfEmployer' | 'pension' | 'insurance' | 'esiEmployer'>[], details: (LineDetail | null)[]): CompanyPart {
+function companyPart(statutory: Pick<PayslipStatutory, 'pfEmployer' | 'pension' | 'insurance' | 'esiEmployer' | 'welfareEmployer'>[], details: (LineDetail | null)[]): CompanyPart {
   const missed = details.flatMap((detail): CompanyPart[] => (detail?.of === 'PF_MISSED'
     ? [{ ...NO_COMPANY_PART, pf: new Prisma.Decimal(detail.employer).plus(detail.paidBy === 'COMPANY' ? detail.employee : 0), pension: new Prisma.Decimal(detail.pension), insurance: new Prisma.Decimal(detail.insurance) }]
     : []));
-  return addParts([...statutory.map(({ pfEmployer, pension, insurance, esiEmployer }) => ({ pf: pfEmployer ?? ZERO, pension: pension ?? ZERO, insurance: insurance ?? ZERO, esi: esiEmployer ?? ZERO })), ...missed]);
+  return addParts([...statutory.map(({ pfEmployer, pension, insurance, esiEmployer, welfareEmployer }) => ({ pf: pfEmployer ?? ZERO, pension: pension ?? ZERO, insurance: insurance ?? ZERO, esi: esiEmployer ?? ZERO, welfareFund: welfareEmployer })), ...missed]);
 }
 
 /** The reports about pay, from the approved runs of both payrolls. Whoever only the Owner sees is left out for others, and how many are is said. */
@@ -90,7 +90,7 @@ export class PayReportsService {
         select: {
           id: true, employeeId: true, forYear: true, forMonth: true, gross: true, deductions: true, net: true, printed: true, run: { select: { type: true, method: true } },
           lines: { select: { name: true, type: true, amount: true, detail: true }, orderBy: [{ kind: 'asc' }, { createdAt: 'asc' }, { name: 'asc' }] },
-          statutory: { select: { pfEmployer: true, pension: true, insurance: true, esiEmployer: true } },
+          statutory: { select: { pfEmployer: true, pension: true, insurance: true, esiEmployer: true, welfareEmployer: true } },
           employee: { select: { name: true, employeeCode: true, joiningDate: true, exitDate: true, shopId: true, homeShops: { select: { validFrom: true, shopId: true } } } },
         },
       }),

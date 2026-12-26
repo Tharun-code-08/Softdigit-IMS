@@ -10,7 +10,8 @@ export const PAY_TITLES: Record<PayReport, string> = { 'salary-register': 'Salar
 
 type Named = { id: string; name: string };
 /** What the company pays on top. */
-export type CompanyPart = { pf: Prisma.Decimal; pension: Prisma.Decimal; insurance: Prisma.Decimal; esi: Prisma.Decimal };
+const PARTS = ['pf', 'pension', 'insurance', 'esi', 'welfareFund'] as const;
+export type CompanyPart = Record<(typeof PARTS)[number], Prisma.Decimal>;
 export type ReportSlip = {
   id: string; employeeId: string; name: string; employeeCode: string; month: string; type: PayrollRunType;
   /** The home shop on the last day of the month on which the person worked. */
@@ -23,15 +24,14 @@ export type ReportSlip = {
 
 const ZERO = new Prisma.Decimal(0);
 const sum = (amounts: Prisma.Decimal[]) => amounts.reduce((all, amount) => all.plus(amount), ZERO);
-export const NO_COMPANY_PART: CompanyPart = { pf: ZERO, pension: ZERO, insurance: ZERO, esi: ZERO };
-export const addParts = (parts: CompanyPart[]): CompanyPart =>
-  ({ pf: sum(parts.map(({ pf }) => pf)), pension: sum(parts.map(({ pension }) => pension)), insurance: sum(parts.map(({ insurance }) => insurance)), esi: sum(parts.map(({ esi }) => esi)) });
+export const NO_COMPANY_PART: CompanyPart = { pf: ZERO, pension: ZERO, insurance: ZERO, esi: ZERO, welfareFund: ZERO };
+export const addParts = (parts: CompanyPart[]) => Object.fromEntries(PARTS.map((key) => [key, sum(parts.map((part) => part[key]))])) as CompanyPart;
 /** Of those that are known; null when none is. */
 const knownParts = (slips: readonly Pick<ReportSlip, 'company'>[]) => {
   const known = slips.flatMap(({ company }) => company ?? []);
   return known.length ? addParts(known) : null;
 };
-const allOf = ({ pf, pension, insurance, esi }: CompanyPart) => sum([pf, pension, insurance, esi]);
+const allOf = (company: CompanyPart) => sum(PARTS.map((key) => company[key]));
 
 /** Two lines with one name on a payslip are one amount in the register. */
 type Column = { type: SalaryComponentType; name: string };
@@ -63,7 +63,7 @@ export function registerOf(slips: readonly ReportSlip[]): Register {
   };
 }
 
-export type ShopCost = { shop: Named | null; people: number; gross: string; pf: string | null; pension: string | null; insurance: string | null; esi: string | null; total: string };
+export type ShopCost = { shop: Named | null; people: number; gross: string; pf: string | null; pension: string | null; insurance: string | null; esi: string | null; welfareFund: string | null; total: string };
 /** `adminCharge`: that for PF, which is worked out for the whole company. Null when it would tell what somebody hidden earns. */
 export type Costs = { rows: ShopCost[]; withoutCompanyPart: number; adminCharge: string | null; total: string };
 
@@ -79,7 +79,7 @@ export function costsOf(slips: readonly ReportSlip[], adminCharge: Prisma.Decima
     totals.push(total);
     return {
       shop: ofShop[0].shop, people: new Set(ofShop.map(({ employeeId }) => employeeId)).size, gross: money(gross),
-      pf: shown(company?.pf), pension: shown(company?.pension), insurance: shown(company?.insurance), esi: shown(company?.esi), total: money(total),
+      pf: shown(company?.pf), pension: shown(company?.pension), insurance: shown(company?.insurance), esi: shown(company?.esi), welfareFund: shown(company?.welfareFund), total: money(total),
     };
   });
   rows.sort((a, b) => Number(!a.shop) - Number(!b.shop) || (a.shop?.name ?? '').localeCompare(b.shop?.name ?? ''));
@@ -103,11 +103,11 @@ export function registerTable({ columns, rows, totals }: Register): Table {
 
 export function costsTable({ rows, adminCharge, total }: Costs): Table {
   return {
-    columns: ['Shop', 'People', 'Gross pay', 'Provident fund', 'Pension', 'Insurance', 'ESI', 'Cost'],
+    columns: ['Shop', 'People', 'Gross pay', 'Provident fund', 'Pension', 'Insurance', 'ESI', 'Welfare fund', 'Cost'],
     rows: [
-      ...rows.map(({ shop, people, gross, pf, pension, insurance, esi, total }) => [shop?.name ?? 'No shop', people, ...[gross, pf, pension, insurance, esi, total].map(cell)]),
-      ...(adminCharge === null ? [] : [['PF admin charge, whole company', '', '', '', '', '', '', cell(adminCharge)]]),
-      ['Total', '', '', '', '', '', '', cell(total)],
+      ...rows.map(({ shop, people, gross, pf, pension, insurance, esi, welfareFund, total }) => [shop?.name ?? 'No shop', people, ...[gross, pf, pension, insurance, esi, welfareFund, total].map(cell)]),
+      ...(adminCharge === null ? [] : [['PF admin charge, whole company', '', '', '', '', '', '', '', cell(adminCharge)]]),
+      ['Total', '', '', '', '', '', '', '', cell(total)],
     ],
   };
 }

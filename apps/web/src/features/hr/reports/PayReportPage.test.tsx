@@ -21,7 +21,7 @@ const register: Register = {
   columns: [{ type: 'EARNING', name: 'Basic pay' }, { type: 'EARNING', name: 'Bonus' }], rows: [row('1', 'Asha', ['18000.00', null]), row('2', 'Bala', ['17500.00', '500.00'])],
   totals: { amounts: ['35500.00', '500.00'], gross: '36000.00', deductions: '4320.00', net: '31680.00', company: '4500.00' }, withoutCompanyPart: 0,
 };
-const costs: Costs = { rows: [{ shop: { id: 's1', name: 'North Street' }, people: 2, gross: '36000.00', pf: '1322.00', pension: '2998.00', insurance: '180.00', esi: '0.00', total: '40500.00' }], withoutCompanyPart: 0, adminCharge: null, total: '40500.00' };
+const costs: Costs = { rows: [{ shop: { id: 's1', name: 'North Street' }, people: 2, gross: '36000.00', pf: '1322.00', pension: '2998.00', insurance: '180.00', esi: '0.00', welfareFund: '80.00', total: '40580.00' }], withoutCompanyPart: 0, adminCharge: null, total: '40580.00' };
 let hasPayroll: boolean;
 let inOwnersRun: number;
 let shownCosts: Costs;
@@ -51,6 +51,8 @@ describe('the salary register', () => {
     const table = within(await screen.findByRole('table', { name: 'Salary register' }));
     expect(table.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Employee', 'Basic pay', 'Bonus', 'Gross', 'Deductions', 'Net']);
     expect(within(table.getByRole('row', { name: /Asha/ })).getAllByRole('cell').map((cell) => cell.textContent).slice(1, 3)).toEqual(['₹18,000', '—']);
+    // The run can be approved and not paid yet.
+    expect(screen.getByText('after deductions')).toBeTruthy();
     expect(api.get).toHaveBeenCalledWith('/payroll/reports/salary-register', { params: { from: '2027-01', to: '2027-01' } });
   });
 
@@ -80,16 +82,16 @@ describe('the cost by shop', () => {
   it('shows each shop, and no admin charge where the server tells none', async () => {
     show('cost-by-shop');
     const table = within(await screen.findByRole('table', { name: 'Cost by shop' }));
-    expect(within(table.getByRole('row', { name: /North Street/ })).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['North Street', '2', '₹36,000', '₹4,500', '₹0', '₹40,500']);
+    expect(within(table.getByRole('row', { name: /North Street/ })).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['North Street', '2', '₹36,000', '₹4,500', '₹0', '₹80', '₹40,580']);
     expect(screen.queryByText('PF admin charge')).toBeNull();
     expect(screen.queryByText(/payroll of before/)).toBeNull();
   });
 
   it('has a dash and says why where the payroll of before does not know what the company paid', async () => {
-    shownCosts = { rows: [{ shop: null, people: 1, gross: '18000.00', pf: null, pension: null, insurance: null, esi: null, total: '18000.00' }], withoutCompanyPart: 1, adminCharge: null, total: '18000.00' };
+    shownCosts = { rows: [{ shop: null, people: 1, gross: '18000.00', pf: null, pension: null, insurance: null, esi: null, welfareFund: null, total: '18000.00' }], withoutCompanyPart: 1, adminCharge: null, total: '18000.00' };
     show('cost-by-shop');
     const table = within(await screen.findByRole('table', { name: 'Cost by shop' }));
-    expect(within(table.getByRole('row', { name: /No shop/ })).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['No shop', '1', '₹18,000', '—', '—', '₹18,000']);
+    expect(within(table.getByRole('row', { name: /No shop/ })).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['No shop', '1', '₹18,000', '—', '—', '—', '₹18,000']);
     expect(screen.getByText(/^1 payslip is of the payroll of before/)).toBeTruthy();
   });
 });

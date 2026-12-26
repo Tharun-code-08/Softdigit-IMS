@@ -6,7 +6,7 @@ const line = (name: string, type: 'EARNING' | 'DEDUCTION', amount: number) => ({
 const NORTH = { id: 'north', name: 'North Street' };
 const slip = (name: string, more: Partial<ReportSlip> = {}): ReportSlip => ({
   id: `${name}-1`, employeeId: name, name, employeeCode: `EX-${name}`, month: '2027-01', type: 'MONTHLY', shop: NORTH, lines: [line('Basic', 'EARNING', 18_000), line('PF', 'DEDUCTION', 2_160)],
-  gross: decimal(18_000), deductions: decimal(2_160), net: decimal(15_840), company: { pf: decimal(661), pension: decimal(1_499), insurance: decimal(90), esi: decimal(0) }, ...more,
+  gross: decimal(18_000), deductions: decimal(2_160), net: decimal(15_840), company: { pf: decimal(661), pension: decimal(1_499), insurance: decimal(90), esi: decimal(0), welfareFund: decimal(0) }, ...more,
 });
 
 describe('the salary register', () => {
@@ -44,10 +44,20 @@ describe('the cost by shop', () => {
     const { rows, total, withoutCompanyPart } = costsOf([slip('Asha'), older], null);
     expect(rows.map(({ pf, esi, total }) => [pf, esi, total])).toEqual([['661.00', '0.00', '20250.00'], [null, null, '18000.00']]);
     expect([total, withoutCompanyPart]).toEqual(['38250.00', 1]);
-    expect(costsTable(costsOf([older], null)).rows[0]).toEqual(['No shop', 1, 18_000, '', '', '', '', 18_000]);
+    expect(costsTable(costsOf([older], null)).rows[0]).toEqual(['No shop', 1, 18_000, '', '', '', '', '', 18_000]);
     const register = registerOf([slip('Asha'), older]);
     expect([register.rows.map(({ company }) => company), register.totals.company, register.withoutCompanyPart]).toEqual([['2250.00', null], '2250.00', 1]);
     expect(registerOf([older]).totals.company).toBeNull();
+  });
+
+  it('has the share of the company for the welfare fund, which the register counts too', () => {
+    const december = slip('Asha', { month: '2026-12', company: { ...slip('Asha').company!, welfareFund: decimal(40) } });
+    const costs = costsOf([december, slip('Bala')], null);
+    // Twice 18,000 and 2,250, and the 40.
+    expect(costs).toMatchObject({ rows: [{ welfareFund: '40.00', total: '40540.00' }], total: '40540.00' });
+    const { columns, rows } = costsTable(costs);
+    expect([columns.slice(-2), rows[0].slice(-2), rows.map((row) => row.length)]).toEqual([['Welfare fund', 'Cost'], [40, 40_540], [columns.length, columns.length]]);
+    expect(registerOf([december, slip('Bala')])).toMatchObject({ rows: [{ company: '2290.00' }, { company: '2250.00' }], totals: { company: '4540.00' } });
   });
 
   it('leaves the admin charge out where nobody may know it', () => {

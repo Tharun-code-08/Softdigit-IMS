@@ -93,6 +93,18 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(audit.logRequired).toHaveBeenCalledTimes(1);
   });
 
+  it('have the share of the company for the welfare fund in the month in which it is due', async () => {
+    const { companyId, runOf, slipOf, accountant } = await company();
+    const run = await runOf({ periodYear: 2026, periodMonth: 12 });
+    await slipOf(run, 'Asha', null);
+    const [{ id: payslipId }] = await prisma.payslip.updateManyAndReturn({ where: { runId: run.id }, data: { forYear: 2026 }, select: { id: true } });
+    await prisma.payslipStatutory.create({ data: { payslipId, companyId, month: new Date('2026-12-01'), wages: 1_000, welfareEmployee: 20, welfareEmployer: 40, law: {} } });
+    const december = { from: '2026-12', to: '2026-12' };
+    expect(await reports.register(accountant, december)).toMatchObject({ data: { rows: [{ name: 'Asha', company: '40.00' }], totals: { company: '40.00' } } });
+    // The pay of 1,000, the 40, and the admin charge of 500.
+    expect(await reports.costs(accountant, december)).toMatchObject({ data: { rows: [{ esi: '0.00', welfareFund: '40.00', total: '1040.00' }], total: '1540.00' } });
+  });
+
   it('know nothing of what the company paid on top in a month of the older payroll', async () => {
     const { runOf, slipOf, accountant } = await company();
     await slipOf(await runOf({ method: 'SIMPLE', pfAdmin: 0 }), 'Asha', null);

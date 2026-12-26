@@ -125,7 +125,7 @@ function SalaryRegister({ asked, search, onClearSearch }: { asked: PayReportAske
               <div className="flex flex-wrap gap-4">
                 <Tile title="Gross" value={rupees(totals.gross)} caption="earnings" icon="plus" />
                 <Tile title="Deductions" value={rupees(totals.deductions)} caption="taken off" icon="minus" />
-                <Tile title="Net" value={rupees(totals.net)} caption="paid out" icon="check-circle" tone="violet" />
+                <Tile title="Net" value={rupees(totals.net)} caption="after deductions" icon="check-circle" tone="violet" />
               </div>
               {shown.length === 0 ? <NobodyFound search={search} onClear={onClearSearch} /> : <DataTable caption="Salary register" columns={columns} rows={rows} rowKey={({ id }) => id} sorting={sorting}><Pagination pager={pager} /></DataTable>}
             </>
@@ -142,6 +142,7 @@ const COST_COLUMNS: Column<ShopCost>[] = [
   { key: 'gross', header: 'Gross pay', width: 130, right: true, cell: ({ gross }) => rupees(gross) },
   { key: 'pf', header: 'PF, pension and insurance', width: 160, right: true, cell: ({ pf, pension, insurance }) => rupees(pf === null ? null : Number(pf) + Number(pension) + Number(insurance)) },
   { key: 'esi', header: 'ESI', width: 110, right: true, cell: ({ esi }) => rupees(esi) },
+  { key: 'welfare', header: 'Welfare fund', width: 120, right: true, cell: ({ welfareFund }) => rupees(welfareFund) },
   { key: 'total', header: 'Cost', width: 130, right: true, cell: ({ total }) => <span className="font-semibold">{rupees(total)}</span>, sortBy: ({ total }) => Number(total) },
 ];
 
