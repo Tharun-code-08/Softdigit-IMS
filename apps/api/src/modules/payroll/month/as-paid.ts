@@ -46,6 +46,8 @@ export type SincePaid = {
   locks: readonly { month: Date; lockedAt: Date; reopenedAt: Date | null }[];
   /** The days off that a payslip has paid before their week ended. */
   ahead: readonly { days: readonly string[]; runId: string; reviewedAt: Date | null }[];
+  /** The days off that a payslip of the month after has paid. */
+  paidLater: readonly string[];
   history: readonly { action: string; changes: unknown; createdAt: Date }[];
   usual: readonly { validFrom: Date }[];
 };
@@ -54,7 +56,7 @@ const isSame = (a: Date | null, b: Date) => a?.getTime() === b.getTime();
 export const slipOfMonth = <T extends Pick<StoredSlip, 'holdsMonth' | 'month'>>(slips: readonly T[], month: Date): T | undefined => slips.find((slip) => slip.holdsMonth && isSame(slip.month, month));
 
 /** `oldest`: the first month of which the payslips are known. */
-export function isAsPaid(person: Employment, facts: SincePaid, start: Date, oldest: Date): boolean {
+export function isAsPaid(person: Employment & { notPaidFrom: Date | null }, facts: SincePaid, start: Date, oldest: Date): boolean {
   const slip = slipOfMonth(facts.slips, start);
   if (!slip?.run.reviewedAt || !isFromClosed(slip)) return false;
   const month = monthOf(start);
@@ -63,6 +65,8 @@ export function isAsPaid(person: Employment, facts: SincePaid, start: Date, olde
   /** The month itself, and the one before it: its last week can end in this one. */
   const isNear = (day: Date) => day >= before && day <= month.end;
 
+  // The last month of somebody: whoever leaves, or is not paid any more, gets the days off of its last week with it, also when that was entered later.
+  if ((person.exitDate && person.exitDate <= month.end) || isSame(person.notPaidFrom, monthsLater(start, 1))) return false;
   // What a run has paid or claimed for it since says by itself that the month was another one then.
   if (facts.booked.some((one) => isSame(one, start)) || facts.slips.some(({ lines }) => lines.some((line) => line.kind === 'ARREARS' && isSame(line.month, start)))) return false;
   if (facts.dayChanges.some(({ date, enteredAt, takenBackAt }) => isNear(date) && (isSince(enteredAt) || isSince(takenBackAt)))) return false;
@@ -77,6 +81,8 @@ export function isAsPaid(person: Employment, facts: SincePaid, start: Date, olde
   if (slipBefore && slipBefore.run.id !== slip.run.id && isSince(slipBefore.run.reviewedAt)) return false;
   const isPaidAheadSince = ({ days, runId, reviewedAt }: SincePaid['ahead'][number]) => runId !== slip.run.id && isSince(reviewedAt) && days.some((day) => isNear(parseDay(day)));
   if (facts.ahead.some(isPaidAheadSince)) return false;
+  // Paid by the month itself and by the next one.
+  if (facts.ahead.some(({ days, runId }) => runId === slip.run.id && days.some((day) => facts.paidLater.includes(day)))) return false;
 
   return !worksOtherDays(person, slip, month) && !facts.history.some((line) => isSince(line.createdAt) && saysOtherDays(line, facts.usual, before, month));
 }

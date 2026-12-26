@@ -36,6 +36,8 @@ let closed: Owed[];
 let setup: object | null;
 let limits: () => AdvanceLimits;
 let access: object;
+let money: object | null;
+const MONEY = { inUse: true, startsOn: '2027-01-01', accounts: [{ id: 'bank', name: '1121 Bank', kind: 'BANK' }, { id: 'cash', name: '1131 Cash', kind: 'CASH' }], suggested: { CASH: 'cash' } };
 
 const signIn = (role: string, permissions: string[] = [], more: object = {}) =>
   useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role, permissions, ...more } } as never);
@@ -69,6 +71,7 @@ beforeEach(() => {
   signIn('OWNER');
   owed = [advance(), overpaid];
   closed = [];
+  money = null;
   setup = { version: 4, firstMonth: '2026-11', month: '2027-01', missing: [], warnings: [], pfRegistered: true, esiRegistered: true };
   limits = () => ({ fullMonth: '18000.00', open: '0.00', most: '36000.00', mostCut: '6000.00', cuts: 12, firstCuts: ['2027-01', '2027-02'] });
   access = { applies: false, can: { changePeople: true } };
@@ -77,6 +80,7 @@ beforeEach(() => {
     if (url === '/payroll/setup' && setup) return ok(setup);
     if (url === '/payroll/advances') return ok(config?.params?.show === 'all' ? [...owed, ...closed] : owed);
     if (url === '/payroll/advances/limits') return ok(limits());
+    if (url === '/payroll/money-accounts' && money) return ok(money);
     if (url === '/employees') return { data: { success: true, data: [{ id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', status: 'ACTIVE', isActive: true }], meta: { hasMore: false } } };
     throw refusal(404, 'NOT_FOUND', 'Cannot GET');
   });
@@ -181,6 +185,19 @@ describe('giving an advance', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Advance written down for Asha Rao', expect.anything()));
     const [url, body] = api.post.mock.lastCall!;
     expect([url, withoutKey(body)]).toEqual(['/payroll/advances', { employeeId: 'e1', amount: '30000', givenOn: '2027-01-25', monthlyCut: '5000', firstCut: '2027-02', reason: 'Wedding' }]);
+  });
+
+  it('asks for the account that the money left, only for a day that is in the books', async () => {
+    money = MONEY;
+    limits = () => ({ fullMonth: '18000.00', open: '0.00', most: '36000.00', mostCut: '6000.00', cuts: 12, firstCuts: ['2027-01'], inBooks: true });
+    const dialog = await start();
+    choose(await dialog.findByLabelText('Paid from'), '1121 Bank');
+    type(dialog, 'Amount', '6000');
+    type(dialog, 'A month', '2000');
+    type(dialog, 'Reason', 'Wedding');
+    press(dialog, 'Save');
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.lastCall![1]).toMatchObject({ booksAccountId: 'bank' });
   });
 
   it('shows a refusal at its field, and after a lost answer sends the same again with the same key', async () => {
@@ -525,6 +542,30 @@ describe('one debt', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalled());
     const [url, body] = api.post.mock.lastCall!;
     expect([url, withoutKey(body)]).toEqual(['/payroll/advances/a1/paid-back', { amount: '3500', paidOn: '2027-01-25', how: 'BANK', reference: 'UTR 1' }]);
+  });
+
+  it('asks for the account in the books that the money came to, by the way it was paid', async () => {
+    money = MONEY;
+    await pick('Paid back outside payroll');
+    const dialog = await window_('Paid back outside payroll');
+    expect(await dialog.findByLabelText('Came to')).toHaveTextContent('1131 Cash');
+    fireEvent.click(dialog.getByRole('radio', { name: 'By bank transfer' }));
+    expect(dialog.getByLabelText('Came to')).toHaveTextContent('Choose an account');
+    type(dialog, 'Amount', '500');
+    type(dialog, 'Number of the transfer or cheque', 'UTR 1');
+    press(dialog, 'Save');
+    expect(dialog.getByLabelText('Came to')).toHaveAccessibleDescription(/Choose an account from the list/);
+    expect(api.post).not.toHaveBeenCalled();
+    choose(dialog.getByLabelText('Came to'), '1121 Bank');
+    press(dialog, 'Save');
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(withoutKey(api.post.mock.lastCall![1])).toEqual({ amount: '500', paidOn: '2027-01-25', how: 'BANK', reference: 'UTR 1', booksAccountId: 'bank' });
+  });
+
+  it('giving up an advance says that it stays in the books', async () => {
+    money = MONEY;
+    await pick('Give up the rest');
+    expect(await (await window_('Give up the rest?')).findByText('In the books it stays under Employee Advances. Ask your accountant to close it there.')).toBeInTheDocument();
   });
 
   it('giving up says how much is not asked for any more, and needs a reason', async () => {

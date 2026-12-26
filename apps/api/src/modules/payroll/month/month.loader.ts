@@ -62,7 +62,7 @@ function rowsBy<T extends { employeeId: string | null }>(rows: T[]): (id: string
 }
 
 /** Of somebody whose days come from attendance. `typed`: of the months that are read, and of the one before them. */
-type OfClosed = Pick<LoadedPerson, 'id' | 'joiningDate' | 'exitDate' | 'status' | 'isActive'> & Pick<SincePaid, 'slips' | 'booked' | 'entries' | 'typed'>;
+type OfClosed = Pick<LoadedPerson, 'id' | 'joiningDate' | 'exitDate' | 'status' | 'isActive' | 'notPaidFrom'> & Pick<SincePaid, 'slips' | 'booked' | 'entries' | 'typed' | 'paidLater'>;
 /** `months`: from the first one with closed days to the one that is worked out. `isAll`: also the days of months that are still as they were paid. */
 type ClosedMonths = { months: { month: Date; attendance: boolean }[]; oldest: Date; isAll: boolean };
 /**
@@ -133,6 +133,15 @@ async function loadClosed(db: Tx, companyId: string, people: readonly OfClosed[]
     // Every line per hour says it.
     paidAheadOf: (id: string) => [...new Set(aheadOf(id).flatMap((line) => line.days))],
   };
+}
+
+/** The weekly days off of a month before that a finished payslip has paid, also one of a month after the run: the month that they lie in does not pay them again. */
+async function loadPaidLater(db: Tx, companyId: string, employeeIds: string[], from: Date, run: Prisma.PayrollRunWhereInput): Promise<(id: string) => string[]> {
+  const lines = await db.payslipLine.findMany({
+    where: { detail: { path: ['of'], equals: 'DAY_OFF' }, payslip: { companyId, employeeId: { in: employeeIds }, holdsMonth: { gt: from }, run } }, select: { detail: true, payslip: { select: { employeeId: true } } },
+  });
+  const linesOf = groupBy(lines, ({ payslip }) => payslip.employeeId);
+  return (id) => [...new Set((linesOf.get(id) ?? []).map(({ detail }) => (detail as { date: string }).date))];
 }
 
 /**
@@ -248,9 +257,10 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
   // A payslip that was made from closed days needs them again, whatever the settings are now.
   const madeFromClosed = new Set(payslips.filter((slip) => slip.holdsMonth && isFromClosed(slip)).map(({ holdsMonth }) => holdsMonth!.getTime()));
   const firstClosed = [...days].find(([time, { attendance }]) => attendance || madeFromClosed.has(time))?.[0];
+  const paidLaterOf = firstClosed === undefined ? null : await loadPaidLater(db, companyId, employees.map(({ id }) => id), new Date(firstClosed), otherRun);
   const slipsOf = new Map(employees.map(({ id }) => [id, payslipsOf(id).map(({ forYear, forMonth, holdsMonth, employeeId: _employeeId, ...slip }): StoredSlip => ({ ...slip, month: payMonth(forYear, forMonth).start, holdsMonth: holdsMonth !== null }))]));
   const ofClosed = ({ id, joiningDate, exitDate, status, isActive }: (typeof employees)[number]): OfClosed =>
-    ({ id, joiningDate, exitDate, status, isActive, slips: slipsOf.get(id)!, booked: owedOf(id).flatMap(({ kind, month: of }) => (kind === 'OVERPAID' && of ? [of] : [])), entries: entriesOf(id), typed: inputsOf(id) });
+    ({ id, joiningDate, exitDate, status, isActive, notPaidFrom: factsOf(id)[0]?.notPaidFrom ?? null, paidLater: paidLaterOf?.(id) ?? [], slips: slipsOf.get(id)!, booked: owedOf(id).flatMap(({ kind, month: of }) => (kind === 'OVERPAID' && of ? [of] : [])), entries: entriesOf(id), typed: inputsOf(id) });
   // The unused leave of a leaver goes by the pay of months that are paid, as it is by what is known now: for that their days are needed.
   const closed = firstClosed === undefined ? null : await loadClosed(db, companyId, employees.map(ofClosed), parts, {
     months: [...days].filter(([time]) => time >= firstClosed).map(([time, one]) => ({ month: new Date(time), attendance: !!one.attendance })), oldest, isAll: run?.other?.type === 'LEAVER',
@@ -296,7 +306,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
         addedIn: person.joiningDate ? null : monthsLater(dayOf(createdAt), 0),
         away: awayDays(lastDaysOf(id).map(({ day, takenBackAt }) => ({ day, backOn: dayOf(takenBackAt!) })), marksOf(id).flatMap(({ changes, createdAt: at }) => markBack(changes as HrChange[], dayOf(at)))),
         ...taxes.of({ id, shopId }, isTheirs), isFree: !!factsOf(id)[0]?.ptFreeReason,
-        ...(closed && { closedDays: closed.daysOf(id), asPaid: closed.asPaidOf(id), paidAhead: closed.paidAheadOf(id), usual: closed.usualOf(id), typedBefore: typed.filter((input) => input.month.getTime() === monthsLater(start, -1).getTime()), maternity: maternityOf(factsOf(id)[0]) }),
+        ...(closed && { closedDays: closed.daysOf(id), asPaid: closed.asPaidOf(id), paidAhead: closed.paidAheadOf(id), paidLater: paidLaterOf?.(id), usual: closed.usualOf(id), typedBefore: typed.filter((input) => input.month.getTime() === monthsLater(start, -1).getTime()), maternity: maternityOf(factsOf(id)[0]) }),
       };
     }),
   };

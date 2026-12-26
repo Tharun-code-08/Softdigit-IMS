@@ -72,8 +72,9 @@ export class Runs {
     const taken = held.find((one) => monthText(one.month) === month);
     const finishedRuns = this.finished.filter(({ id }) => isOther(id));
     const base = personWith(this.entries, this.typed.filter((one) => monthText(one.month) === month), { ...IN_BOTH, esiCovers: [esiFrom('2026-10', 'IN')], ...this.more });
+    const paidLater = slips.flatMap(({ lines }) => lines.flatMap(({ detail }) => { const one = detail as { of: string; date: string } | null; return one?.of === 'DAY_OFF' ? [one.date] : []; }));
     return {
-      ...base, ...debtsOf(rows.filter(({ ownerOnly }) => !ownerOnly || this.isHidden), slips), finished: finishedPay(slips),
+      ...base, paidLater, ...debtsOf(rows.filter(({ ownerOnly }) => !ownerOnly || this.isHidden), slips), finished: finishedPay(slips),
       finishedTax: slips.filter(({ holdsMonth }) => holdsMonth).map((slip) => ({ month: slip.month, ptIncome: ptIncomeOf(slip.earnings), taxablePay: taxableOf(slip.earnings), tax: slip.taxes.professionalTax, taxBefore: slip.taxes.professionalTaxBefore })),
       typed: this.typed, entries: this.entries, slips, booked: bookedOf(rows), away: this.away, addedIn: this.told.addedIn ? monthStart(this.told.addedIn) : null,
       held: held.filter((one) => one.runId !== runId).map((one) => ({ ...one, isLater: !isOther(one.runId) })), ownersDrafts: this.ownersDrafts.map(monthStart),

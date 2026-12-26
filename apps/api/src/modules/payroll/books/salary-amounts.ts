@@ -1,4 +1,4 @@
-import { type PayrollRun, type PayslipLineKind, Prisma, type SalaryComponentType } from '@prisma/client';
+import { type HrOwedKind, type PayrollRun, type PayslipLineKind, Prisma, type SalaryComponentType } from '@prisma/client';
 import { type Amount, type Chosen, COMPANY_COST, type PayrollLine, rowOf, type SalaryAmount } from '../../../common/ledger-port/payroll-port';
 import { sum } from '../month/month-lines';
 import { payMonth } from '../month-pay';
@@ -25,11 +25,26 @@ export type BookedSlip = { employeeId: string; net: Prisma.Decimal; lines: Booke
 
 const isThere = ({ amount }: Pick<Amount, 'amount'>) => !amount.isZero();
 
+type Piece = { line: PayrollLine; componentId: string | null; amount: Prisma.Decimal };
+/** `kind`: of a pay part, or of what a rule adds. */
+export type StoredPart = { componentId: string | null; kind: BookedKind; amount: string };
+const placeOf = (kind: BookedKind, componentId: string | null) => ({ line: LINE_OF[kind], componentId: WITH_PARTS.includes(LINE_OF[kind]) ? componentId : null });
+
+/** An amount that is made up of parts goes to the row of each of them. Without parts it goes to the salaries. */
+function ofParts(amount: Prisma.Decimal, stored: readonly StoredPart[]): Piece[] {
+  const parts = stored.map((part) => ({ ...part, amount: new Prisma.Decimal(part.amount) }));
+  if (sum(parts.map((part) => part.amount)).isZero()) return [{ line: 'SALARIES', componentId: null, amount }];
+  return splitByParts(amount, parts).map((piece, at) => ({ ...placeOf(parts[at].kind, parts[at].componentId), amount: piece.amount }));
+}
+
 /** Arrears and pay that was too high say of which parts they are. */
-function byPart({ kind, componentId, amount, detail }: BookedLine): { componentId: string | null; amount: Prisma.Decimal }[] {
-  if (kind !== 'ARREARS' && kind !== 'OVERPAID') return [{ componentId: WITH_PARTS.includes(LINE_OF[kind]) ? componentId : null, amount }];
-  const parts = (detail as { parts?: { componentId: string | null; amount: string }[] } | null)?.parts ?? [];
-  return splitByParts(amount, parts.map((part) => ({ componentId: part.componentId, amount: new Prisma.Decimal(part.amount) })));
+const byPart = ({ kind, componentId, amount, detail }: BookedLine): Piece[] =>
+  (kind === 'ARREARS' || kind === 'OVERPAID' ? ofParts(amount, (detail as { parts?: StoredPart[] } | null)?.parts ?? []) : [{ ...placeOf(kind, componentId), amount }]);
+
+/** What money that comes back outside a run clears: the advance, the pay that was too high by its parts, or the account of the deduction. */
+export function owedAmounts({ kind, componentId, parts }: { kind: HrOwedKind; componentId: string | null; parts: unknown }, amount: Prisma.Decimal, shopId: string): Amount[] {
+  if (kind === 'OVERPAID') return ofParts(amount, (parts ?? []) as StoredPart[]).map((piece) => ({ line: piece.line, partId: piece.componentId, shopId, amount: piece.amount })).filter(isThere);
+  return [{ line: kind === 'ADVANCE' ? 'ADVANCES' : 'OTHER_DEDUCTIONS', partId: componentId, shopId, amount }];
 }
 
 /**
@@ -50,7 +65,7 @@ function closeEachShop(pieces: { of: SalaryComponentType; amount: Prisma.Decimal
 /** The amounts of one payslip at each shop. What is paid out at a shop is what is left there, and all of it together is the net of the payslip. */
 export function salaryAmounts({ employeeId, net, lines, company, shopDays }: BookedSlip): SalaryAmount[] {
   const split = <Of extends SalaryAmount['of'], Line extends PayrollLine>(of: Of, line: Line, partId: string | null, amount: Prisma.Decimal) => splitByDays(amount, shopDays).map((piece) => ({ of, line, partId, ...piece }));
-  const pieces = lines.flatMap((line) => byPart(line).map(({ componentId, amount }) => split(line.type, LINE_OF[line.kind], componentId, amount)));
+  const pieces = lines.flatMap((line) => byPart(line).map(({ line: row, componentId, amount }) => split(line.type, row, componentId, amount)));
   if (net.isZero()) closeEachShop(pieces);
   const ofLines = pieces.flat();
   const paidOut = shopDays.map(({ shopId }) => {
@@ -79,7 +94,7 @@ export function paymentAmounts(slips: readonly BookedSlip[], paid: Prisma.Decima
 }
 
 /** The day of the entry: the last of the salary month, or for somebody who leaves the last working day. It can lie after today. */
-export function entryDay({ type, periodYear, periodMonth, lastDay }: Pick<PayrollRun, 'type' | 'periodYear' | 'periodMonth'> & { lastDay?: Date | null }): Date {
+export function entryDay({ type, periodYear, periodMonth, lastDay }: Pick<PayrollRun, 'type' | 'periodYear' | 'periodMonth' | 'lastDay'>): Date {
   if (type !== 'LEAVER') return payMonth(periodYear, periodMonth).end;
   if (!lastDay) throw new Error('A leaver run has no last day');
   return lastDay;

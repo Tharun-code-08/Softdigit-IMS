@@ -736,7 +736,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
       const own = await company();
       const [night, daytime] = [await worker(own, { exitDate: '2026-12-24' }, own.night), await worker(own, { exitDate: '2026-12-24' })];
       const onlyAttendance = { isEnabled: async (_: string, feature: string) => feature === 'hr-attendance' };
-      const start = new HrAppService(prisma, { get: () => undefined } as never, { invitationsFor: async () => [] } as never, phones, onlyAttendance as never, { onStart: async () => null } as never);
+      const start = new HrAppService(prisma, { get: () => undefined } as never, { invitationsFor: async () => [] } as never, phones, onlyAttendance as never, { onStart: async () => null } as never, { isOnIn: async () => false } as never);
       const shown = () => Promise.all([night, daytime].map(async (who) => (await as(own, () => start.start(...caller(who)))).parts.attendance));
       clock('24 21:55');
       await send(night);

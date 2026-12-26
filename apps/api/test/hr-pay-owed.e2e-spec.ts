@@ -78,7 +78,7 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
     inputs = new PayInputsService(prisma, audit, office);
     hiddenPay = new HiddenPayService(prisma, payroll, office, audit);
     history = new HrHistoryService(prisma, office);
-    advances = new AdvancesService(prisma, audit, office);
+    advances = new AdvancesService(prisma, audit, office, new PayrollBooks(payrollPortStub()));
     // The PDFs are not made here.
     const queue = { begin: async () => undefined } as never;
     payments = new RunPaymentsService(prisma, audit, payroll, queue, new PayrollBooks(payrollPortStub()));
@@ -209,6 +209,51 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
     return [error.getStatus(), code ?? details?.field].filter(Boolean).join(' ');
   });
   const both = (...works: (() => Promise<unknown>)[]) => Promise.all(works.map((work) => outcome(work())));
+
+  it('tells the books of an advance and of what comes back, each once, with the account in the history', async () => {
+    const own = await payCompany();
+    const { companyId, shopId } = own;
+    const accountOf = async (code: string, accountType: 'BANK' | 'CASH') => (await prisma.glAccount.create({ data: { companyId, code, name: `Own ${accountType}`, rootType: 'ASSET', accountType } })).id;
+    const [bank, cash] = [await accountOf('1121', 'BANK'), await accountOf('1131', 'CASH')];
+    const port = payrollPortStub();
+    port.books.mockResolvedValue({ startsOn: parseDay('2026-12-01') });
+    port.moneyAccounts.mockResolvedValue({ accounts: [{ id: bank, name: 'Own BANK', kind: 'BANK' }, { id: cash, name: 'Own CASH', kind: 'CASH' }], suggested: {} });
+    port.hasMoneyEntry.mockResolvedValue(true);
+    const told = new AdvancesService(prisma, new AuditService(prisma), new HrOffice(flags), new PayrollBooks(port));
+    const asha = await paid(own, 'Asha');
+    const advance = { employeeId: asha, amount: '6000', givenOn: '2026-12-02', monthlyCut: '2000', firstCut: DECEMBER, reason: 'School fees', key: randomUUID() };
+    const answerOf = (work: Promise<unknown>) => work.then(() => 'done', (error: HttpException) => (error.getResponse() as { details?: { field?: string } }).details?.field);
+    expect(await answerOf(as(own, () => told.give(own.hr, advance)))).toBe('booksAccountId');
+    expect(await prisma.hrOwed.count({ where: { companyId } })).toBe(0);
+    const { id } = await as(own, () => told.give(own.hr, { ...advance, booksAccountId: bank }));
+    // The same request again.
+    await as(own, () => told.give(own.hr, { ...advance, booksAccountId: bank }));
+    expect(port.onMoneyMoved.mock.calls.map(([, moves]) => moves)).toMatchObject([[{ id, out: true, accountId: bank, shopId, reference: 'Advance', text: 'Advance to staff', amounts: [{ line: 'ADVANCES' }] }]]);
+    expect(await prisma.hrOwed.findUniqueOrThrow({ where: { id } })).toMatchObject({ booksAccountId: bank });
+
+    const back = { amount: '500', paidOn: '2026-12-02', how: 'CASH' as const, reference: null, key: randomUUID() };
+    expect(await answerOf(as(own, () => told.payBack(own.hr, id, { ...back, booksAccountId: bank })))).toBe('booksAccountId');
+    await as(own, () => told.payBack(own.hr, id, { ...back, booksAccountId: cash }));
+    const payment = await prisma.hrOwedPayment.findFirstOrThrow({ where: { owedId: id } });
+    expect(payment.booksAccountId).toBe(cash);
+    expect(port.onMoneyMoved.mock.lastCall![1]).toMatchObject([{ id: payment.id, out: false, accountId: cash, reference: 'Advance', text: 'Advance paid back' }]);
+    await as(own, () => told.takeBack(own.hr, id, payment.id, 'Typed twice'));
+    expect(port.onMoneyUndone.mock.lastCall![1]).toMatchObject({ id: payment.id, day: parseDay('2026-12-02') });
+
+    await as(own, () => told.close(own.hr, id, { as: 'MISTAKE', reason: 'Never given', key: randomUUID() }));
+    expect(port.onMoneyUndone.mock.lastCall![1]).toMatchObject({ id, day: parseDay('2026-12-02') });
+    const closing = await prisma.hrOwedPayment.findFirstOrThrow({ where: { owedId: id, how: 'MISTAKE' } });
+    await as(own, () => told.takeBack(own.hr, id, closing.id, 'It was given'));
+    expect(port.onMoneyMoved.mock.lastCall![1]).toMatchObject([{ id, out: true, accountId: bank }]);
+
+    // What is given up stays in the books.
+    const calls = () => [port.onMoneyMoved.mock.calls.length, port.onMoneyUndone.mock.calls.length];
+    const before = calls();
+    await as(own, () => told.close(own.hr, id, { as: 'GIVEN_UP', left: '6000', reason: 'As agreed', key: randomUUID() }));
+    expect(calls()).toEqual(before);
+    const lines = await prisma.hrHistory.findMany({ where: { companyId, action: { in: ['PAY_ADVANCE_GIVEN', 'PAY_OWED_PAID_BACK'] } }, orderBy: { createdAt: 'asc' } });
+    expect(lines.map(({ changes }) => (changes as { field: string; to?: string }[]).find(({ field }) => field === 'account')?.to)).toEqual(['Own BANK', 'Own CASH']);
+  });
 
   describe('what the database keeps', () => {
     const refusedBy = (write: Promise<unknown>) => write.then(() => 'written', (error: Error) => /constraint \\?"(\w+)/.exec(`${error.message} ${JSON.stringify(error)}`)?.[1] ?? error);
