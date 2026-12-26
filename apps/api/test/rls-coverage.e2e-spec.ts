@@ -180,6 +180,8 @@ describe('Row-level security coverage (e2e)', () => {
     const before = { firstMonth: new Date('2027-01-01'), pay: 1, payWithoutBonus: 1, incomeTax: 0, version: 1, changedById: b.user.id, changedAt: new Date() };
     const typed = { month: new Date('2027-01-01'), kind: 'UNPAID_DAYS', number: 1, reason: 'Unpaid leave', enteredById: b.user.id, enteredAt: new Date() } as const;
     const choice = { amount: 930, enteredById: b.user.id, enteredAt: new Date() };
+    const advance = () => ({ kind: 'ADVANCE', amount: 100, givenOn: new Date('2027-01-05'), monthlyCut: 50, firstCut: new Date('2027-02-01'), reason: 'Rent', key: randomUUID(), madeById: b.user.id, madeAt: new Date() }) as const;
+    const inCash = () => ({ how: 'CASH', amount: 10, paidOn: new Date('2027-01-06'), key: randomUUID(), enteredById: b.user.id, enteredAt: new Date() }) as const;
     // One row in each of the HR tables of B.
     const hr = await asTenant(b.companyId, async () => {
       const department = await prisma.department.create({ data: { companyId: b.companyId, name: 'Stores' } });
@@ -204,13 +206,14 @@ describe('Row-level security coverage (e2e)', () => {
       const payChange = await prisma.hrPayChange.create({ data: { ...asked, companyId: b.companyId, employeeId: employee.id } });
       const totals = await prisma.hrOpeningTotals.create({ data: { ...before, companyId: b.companyId, employeeId: employee.id } });
       const payInput = await prisma.hrPayInput.create({ data: { ...typed, companyId: b.companyId, employeeId: employee.id, key: randomUUID() } });
-      const owed = await prisma.hrOwed.create({ data: { companyId: b.companyId, employeeId: employee.id, kind: 'ADVANCE', amount: 100, madeAt: new Date() } });
+      const owed = await prisma.hrOwed.create({ data: { ...advance(), companyId: b.companyId, employeeId: employee.id } });
+      const paidBack = await prisma.hrOwedPayment.create({ data: { ...inCash(), companyId: b.companyId, owedId: owed.id } });
       const statutory = await prisma.payslipStatutory.create({ data: { payslipId: payslip.id, month: new Date('2026-01-01'), companyId: b.companyId, wages: 100, law: {} } });
       const taxChoice = await prisma.hrPtChoice.create({ data: { ...choice, companyId: b.companyId, employeeId: employee.id, halfYear: new Date('2026-10-01') } });
       const runPerson = await prisma.hrRunPerson.create({ data: { companyId: b.companyId, runId: run.id, employeeId: employee.id } });
       return {
         department, employee, component, payLine, run, payslip, payslipLine, secret, entry, alert, account, payroll, place, rate, facts, pfCover, esiCover,
-        payChange, totals, payInput, owed, statutory, taxChoice, runPerson,
+        payChange, totals, payInput, owed, paidBack, statutory, taxChoice, runPerson,
       };
     });
     const visible = (companyId: string) =>
@@ -237,13 +240,14 @@ describe('Row-level security coverage (e2e)', () => {
           prisma.hrOpeningTotals.count({ where: { employeeId: hr.totals.employeeId } }),
           prisma.hrPayInput.count({ where: { id: hr.payInput.id } }),
           prisma.hrOwed.count({ where: { id: hr.owed.id } }),
+          prisma.hrOwedPayment.count({ where: { id: hr.paidBack.id } }),
           prisma.payslipStatutory.count({ where: { payslipId: hr.payslip.id } }),
           prisma.hrPtChoice.count({ where: { id: hr.taxChoice.id } }),
           prisma.hrRunPerson.count({ where: { runId: hr.runPerson.runId } }),
         ]),
       );
-    expect(await visible(b.companyId)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
-    expect(await visible(a.companyId)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(await visible(b.companyId)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+    expect(await visible(a.companyId)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
     // A cannot change B's rows, by B's ids...
     const changed = await asTenant(a.companyId, () =>
@@ -268,13 +272,14 @@ describe('Row-level security coverage (e2e)', () => {
         prisma.hrPayChange.updateMany({ where: { id: hr.payChange.id }, data: { upiId: 'from-a@bank' } }),
         prisma.hrOpeningTotals.updateMany({ where: { employeeId: hr.totals.employeeId }, data: { pay: 2 } }),
         prisma.hrPayInput.deleteMany({ where: { id: hr.payInput.id } }),
-        prisma.hrOwed.updateMany({ where: { id: hr.owed.id }, data: { amount: 1 } }),
+        prisma.hrOwed.updateMany({ where: { id: hr.owed.id }, data: { reason: 'from A' } }),
+        prisma.hrOwedPayment.updateMany({ where: { id: hr.paidBack.id }, data: { amount: 1 } }),
         prisma.payslipStatutory.updateMany({ where: { payslipId: hr.payslip.id }, data: { wages: 1 } }),
         prisma.hrPtChoice.updateMany({ where: { id: hr.taxChoice.id }, data: { amount: 0 } }),
         prisma.hrRunPerson.deleteMany({ where: { runId: hr.runPerson.runId } }),
       ]),
     );
-    expect(changed.map((result) => result.count)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(changed.map((result) => result.count)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
     // ...nor add rows to B. A payslip line has no company of its own: it follows its payslip.
     const companyId = b.companyId;
@@ -299,7 +304,8 @@ describe('Row-level security coverage (e2e)', () => {
       () => prisma.hrPayChange.create({ data: { ...asked, companyId, employeeId: hr.employee.id } }),
       () => prisma.hrOpeningTotals.create({ data: { ...before, companyId, employeeId: hr.employee.id } }),
       () => prisma.hrPayInput.create({ data: { ...typed, companyId, employeeId: hr.employee.id, month: new Date('2027-02-01'), key: randomUUID() } }),
-      () => prisma.hrOwed.create({ data: { companyId, employeeId: hr.employee.id, kind: 'ADVANCE', amount: 1, madeAt: new Date() } }),
+      () => prisma.hrOwed.create({ data: { ...advance(), companyId, employeeId: hr.employee.id } }),
+      () => prisma.hrOwedPayment.create({ data: { ...inCash(), companyId, owedId: hr.owed.id } }),
       () => prisma.payslipStatutory.create({ data: { payslipId: hr.payslip.id, month: new Date('2026-02-01'), companyId, wages: 1, law: {} } }),
       () => prisma.hrPtChoice.create({ data: { ...choice, companyId, employeeId: hr.employee.id, halfYear: new Date('2027-04-01') } }),
       () => prisma.hrRunPerson.create({ data: { companyId, runId: hr.run.id, employeeId: randomUUID() } }),

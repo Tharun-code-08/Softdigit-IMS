@@ -8,7 +8,7 @@ import { AuditService } from '../audit/audit.service';
 import { recordHrChange } from '../employees/hr-history';
 import { PATIENT } from '../hr-setup/hr-setup-changes';
 import { NO_LONGER_HERE } from '../hr-settings/rule-values';
-import { firstOpenDay, refused } from '../hr-setup/refusals';
+import { refused } from '../hr-setup/refusals';
 import { formatDay } from '../payroll/pay-lines';
 import { asStep } from './leave-asked';
 import type { LeaveCount } from './leave-count';
@@ -69,7 +69,7 @@ export class LeaveDecisionsService {
       if (decision === 'APPROVED') {
         const problem = whyNotPossible(planning, staff, wanted, takes, ABOUT_THEM);
         if (problem) throw problem;
-        const open = firstOpenDay(facts.today);
+        const { open } = facts;
         if (takes.settled.added.some(({ date }) => date < formatDay(open))) throw onlyReject(open);
         if (takes.count.days !== seen!.days || takes.count.unpaidDays !== seen!.unpaidDays) throw countChanged(takes.count);
         if (request.leave!.notEnough === 'REFUSE' && isTooMuch(takes)) throw tooMuch(takes);

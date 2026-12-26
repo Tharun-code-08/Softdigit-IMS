@@ -5,12 +5,12 @@ import { payMonth, type PayMonth } from '../month-pay';
 import { entry } from '../pay-entries.testing';
 import { parseDay } from '../pay-lines';
 import { monthStart } from '../pay-months';
-import { type CheckedPerson, type Finding, findingsOf, leftAfterReview, notConfirmed, type Reader } from './findings';
+import { type CheckedPerson, type Finding, findingsOf, leftAfterReview, notConfirmed, notesFor, type Reader } from './findings';
 import { basic, HOURLY, JANUARY, januaryWith, OLD_DECEMBER, slipOf } from './slips.testing';
 
 const RECORD = '/hr/employees/asha';
 const pageOf = (month: string, part: string) => `/hr/payroll/runs/${month}?part=${part}&open=asha`;
-const ALL: Reader = { facts: true, numbers: true, attendance: true };
+const ALL: Reader = { owner: true, facts: true, numbers: true, attendance: true };
 const FULL_MONTH = slipOf(personWith([basic()]));
 
 /** Asha with a payslip about which there is nothing to say, but for what is given. */
@@ -228,4 +228,12 @@ describe('a yes to a point', () => {
     expect(same('one', 'two')).toBe(same('two', 'one'));
     allDifferent([hashOf({ hasAccount: false }), hashOf({ id: 'another', hasAccount: false })]);
   });
+});
+
+it('somebody without a payslip is named because the run leaves them out, and why is told to the Owner and HR alone', () => {
+  const link = pageOf('2026-11', 'Inputs');
+  const [why, others] = ['Left out of this run: Under inquiry. November 2026 comes with the next run.', 'Left out of this run. November 2026 comes with the next run.'];
+  const notes: Note[] = [{ code: 'LEFT_OUT', text: why, link, onlyHr: false, others: { text: others, link } }];
+  const told = (facts: boolean) => shown(notesFor({ id: 'asha', name: 'Asha Rao' }, notes, { ...ALL, facts }));
+  expect([told(true), told(false)]).toEqual([[{ code: 'LEFT_OUT', text: why, link }], [{ code: 'LEFT_OUT', text: others, link }]]);
 });

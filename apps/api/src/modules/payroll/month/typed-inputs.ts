@@ -36,12 +36,12 @@ export function numbersFor({ perMonth, perHour, noExtras }: Works): NumberKind[]
 }
 
 const inDays = (days: number) => `${days} ${days === 1 ? 'day' : 'days'}`;
-const HALVES = { least: 0.5, step: 0.5, limits: (most: number) => `0.5 to ${inDays(most)}, whole or half` };
 const HOURS_A_DATE = 24;
 /** The smallest number, the step from one to the next, and how the page says it. `most` is the number of days, or of the hours in them. */
 const LIMITS: Record<NumberKind, { least: number; step: number; inHours?: true; limits: (most: number) => string }> = {
-  UNPAID_DAYS: HALVES,
-  FREE_DAYS: HALVES,
+  // 0 says that every day was worked, which is asked about somebody who had left and came back.
+  UNPAID_DAYS: { least: 0, step: 0.5, limits: (most) => `0 to ${inDays(most)}, whole or half` },
+  FREE_DAYS: { least: 0.5, step: 0.5, limits: (most) => `0.5 to ${inDays(most)}, whole or half` },
   HOLIDAYS_WORKED: { least: 1, step: 1, limits: (most) => `1 to ${most} whole ${most === 1 ? 'day' : 'days'}` },
   HOURS: { least: 0, step: 0.01, inHours: true, limits: (most) => `0 to ${most} hours` },
   EXTRA_HOURS: { least: 0.01, step: 0.01, inHours: true, limits: (most) => `0.01 to ${most} hours` },

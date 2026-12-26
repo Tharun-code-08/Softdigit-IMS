@@ -16,6 +16,8 @@ export type OwnerAlert = {
   steps?: StaffStep[];
   /** Nothing has changed yet: it waits for the yes of the Owner. */
   asks?: boolean;
+  /** Money that the person was given and has not earned yet. The pay is as before. */
+  isAdvance?: boolean;
 };
 
 const NAMES_IN_APP = 3;
@@ -95,6 +97,7 @@ export function describeInApp(alerts: OwnerAlert[], timeZone: string): { title: 
     // Names have commas and "and" of their own, so each step is a sentence.
     return { title: 'Staff changed', message: done.map((what) => `${who(actor)} ${what}.`).join(' '), link };
   }
+  if (alerts.every(({ isAdvance }) => isAdvance)) return { title: 'An advance was given', message: `${who(actor)} entered an advance for ${namesOf(alerts)}.`, link };
   const ended = [...new Set(alerts.flatMap(({ employee, component }) => (employee ? [] : quoted(component ?? ''))))];
   const steps = [
     ...(alerts.some(({ employee }) => employee) ? [`changed the pay of ${namesOf(alerts)}`] : []),
@@ -111,7 +114,7 @@ const when = (at: Date, timeZone: string) =>
 function mailRows(alerts: OwnerAlert[], timeZone: string): string[] {
   const groups = new Map<string, OwnerAlert[]>();
   for (const alert of [...alerts.filter(({ employee }) => employee), ...alerts.filter(({ employee }) => !employee)]) {
-    const key = JSON.stringify([alert.actor.id, alert.employee?.id ?? null, alert.employee ? null : alert.component, !!alert.asks]);
+    const key = JSON.stringify([alert.actor.id, alert.employee?.id ?? null, alert.employee ? null : alert.component, !!alert.asks, !!alert.isAdvance]);
     groups.set(key, [...(groups.get(key) ?? []), alert]);
   }
   return [...groups.values()].map((group) => {
@@ -120,6 +123,7 @@ function mailRows(alerts: OwnerAlert[], timeZone: string): string[] {
     if (group[0].kind === 'STAFF') return `${whose({ ...person, isNew: false })}: ${listed(stepsOf(group).map((step) => STAFF_ROW[step]))} by ${who(actor)}, ${group.length > 1 ? 'last on ' : ''}${when(at, timeZone)}`;
     const last = `${group.length > 1 ? 'last on ' : ''}${when(at, timeZone)}`;
     if (group[0].asks) return `${whose(person)}: waits for your yes, asked ${group.length > 1 ? `${group.length} times ` : ''}by ${who(actor)}, ${last}`;
+    if (group[0].isAdvance) return `${whose(person)}: ${group.length > 1 ? `${group.length} advances` : 'an advance'} entered by ${who(actor)}, ${last}`;
     const about = person ? `${whose(person)}: changed` : `Salary component ${quoted(component ?? '')}, for everybody: ended`;
     return group.length === 1
       ? `${about} by ${who(actor)}, ${when(at, timeZone)}`
@@ -161,7 +165,8 @@ export function describeInMail(alerts: OwnerAlert[], { companyName, timeZone, or
   const [{ kind }] = alerts;
   // Staff never waits for a yes.
   const onlyAsks = kind !== 'STAFF' && alerts.every(({ asks }) => asks);
-  const { title, paragraphs } = onlyAsks ? ASKS[kind] : MAIL[kind];
+  const { title, paragraphs: [what, ...rest] } = onlyAsks ? ASKS[kind] : MAIL[kind];
+  const paragraphs = [alerts.some(({ isAdvance }) => isAdvance) ? 'Somebody else changed what staff are paid, or gave an advance.' : what, ...rest];
   const company = quoted(companyName);
   const rows = mailRows(alerts, timeZone);
   const more = rows.length - ROWS_IN_MAIL;

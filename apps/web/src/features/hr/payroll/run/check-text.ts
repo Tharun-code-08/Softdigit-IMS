@@ -2,10 +2,10 @@ import type { Finding } from '@/hooks/use-payroll';
 
 /** In the order of the page. A code that this page does not know stands under the last one, so no point is ever left out. */
 const GROUPS: [title: string, codes: string[]][] = [
-  ['People', ['JOINED', 'LEFT', 'NEVER_CHECKED_IN', 'SAME_PHONE', 'SAME_ID']],
+  ['People', ['JOINED', 'LEFT', 'LEFT_OUT', 'NEVER_CHECKED_IN', 'SAME_PHONE', 'SAME_ID']],
   ['Bank accounts', ['NO_BANK', 'NEW_BANK', 'SAME_ACCOUNT']],
-  ['Pay', ['NET_CHANGED', 'PAY_GAP', 'FEW_HOURS', 'ONLY_FREE_DAYS', 'OVER_HALF']],
-  ['PF, ESI and taxes', ['COVER_CHANGED', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT']],
+  ['Pay', ['NET_CHANGED', 'MISSED_MONTH', 'EMPLOYED_CHANGED', 'ARREARS_TWICE', 'TOO_FAR_BACK', 'PAY_GAP', 'FEW_HOURS', 'ONLY_FREE_DAYS', 'OVER_HALF']],
+  ['PF, ESI and taxes', ['COVER_CHANGED', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT', 'PT_WITH_OWNER']],
 ];
 const OTHER = 'Other points';
 

@@ -107,7 +107,7 @@ function hoursNote(entry: PaidHours): string {
 }
 
 function printedLine(line: PrintedLine) {
-  const notes = [line.hours?.map(hoursNote).join(', '), line.parts?.map((part) => `${part.name} ${money(part.amount)}`).join(', ')];
+  const notes = [line.hours?.map(hoursNote).join(', '), line.days && `${counted(line.days.count, 'day')} at ₹${money(line.days.rate)} a day`, line.parts?.map((part) => `${part.name} ${money(part.amount)}`).join(', ')];
   return { name: line.month ? `${line.name} for ${month(line.month)}` : line.name, amount: money(line.amount), note: notes.filter(Boolean).join('. ') };
 }
 
@@ -122,7 +122,7 @@ function facts({ employee, month: salaryMonth, issue, days }: PrintedPayslip) {
     [
       ['Name', employee.name],
       ['Employee number', employee.code],
-      [fatherOrHusband ? FATHER_OR_HUSBAND[fatherOrHusband.is] : "Father's or husband's name", fatherOrHusband && fatherOrHusband.name],
+      [fatherOrHusband?.is ? FATHER_OR_HUSBAND[fatherOrHusband.is] : "Father's or husband's name", fatherOrHusband && fatherOrHusband.name],
       ['Designation', employee.designation],
       ['Department', employee.department],
       ['Shop', employee.shop],

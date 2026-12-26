@@ -840,7 +840,7 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     id: 'hr-waiting',
     label: 'What waits in HR (once a day, to HR and the owner)',
     kind: 'account',
-    render: () => renderNoticeEmail(waitingMail({ CORRECTION: 2, CHECK_IN: 1, CHECK_OUT: 0, DAY: 4, EXTRA_TIME: 3, HOLIDAY_WORK: 0, LEAVE: 0, PERMISSION: 0, NEW_PHONE: 1, NOTICE: 0 }, { companyName: company, origin: app, forOwner: false, asksNow: false })),
+    render: () => renderNoticeEmail(waitingMail({ CORRECTION: 2, CHECK_IN: 1, CHECK_OUT: 0, DAY: 4, EXTRA_TIME: 3, HOLIDAY_WORK: 0, LEAVE: 0, PERMISSION: 0, AFTER_LOCK: 0, NEW_PHONE: 1, NOTICE: 0 }, { companyName: company, origin: app, forOwner: false, asksNow: false })),
   },
   {
     id: 'internal-platform-alert',

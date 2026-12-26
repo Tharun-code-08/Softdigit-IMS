@@ -8,11 +8,13 @@ export type HrAction =
   | 'PAY_SET' | 'PAY_ENDED' | 'PAY_TAKEN_OUT' | 'COMPONENT_CHANGED'
   | 'PAY_HIDDEN' | 'PAY_SHOWN'
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
+  | PayslipAction
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED' | 'RUN_DELETED'
   | PaySetupAction
   | PayRequestAction
   | 'PAY_OPENING_SET'
   | PayInputAction
+  | OwedAction
   | CoverAction
   | FactsAction
   | JobAction
@@ -26,7 +28,11 @@ export type HrAction =
   | SetupAction
   | AttendanceAction
   | LeaveAction
-  | PermissionAction;
+  | PermissionAction
+  | MonthAction;
+
+/** What became of somebody's payslip of the new payroll. The changes name its month and its version. */
+export type PayslipAction = 'PAYSLIP_RELEASED' | 'PAYSLIP_TAKEN_BACK' | 'PAYSLIP_DOWNLOADED' | 'PAYSLIP_EMAILED';
 
 /** What was entered for the new payroll, a pay part that was added there, and the start and its end. Only whoever sees pay reads these. */
 export type PaySetupAction =
@@ -35,6 +41,9 @@ export type PaySetupAction =
 
 /** What was typed for a person and a month of the new payroll. The changes begin with that month. */
 export type PayInputAction = 'PAY_INPUT_ADDED' | 'PAY_INPUT_TAKEN_OUT';
+
+/** What somebody owes: an advance with its plan, and what came back of a debt outside payroll or was given up. */
+export type OwedAction = 'PAY_ADVANCE_GIVEN' | 'PAY_ADVANCE_CHANGED' | 'PAY_OWED_PAID_BACK' | 'PAY_OWED_CLOSED' | 'PAY_OWED_TAKEN_BACK';
 
 /** Whether somebody is in PF or in ESI from a month on. The changes begin with that month. */
 export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET' | 'PAY_TAX_SET';
@@ -60,6 +69,9 @@ export type AccountRequestAction = (typeof ACCOUNT_REQUESTS)[number];
 
 /** The lines that ask the Owner for a yes, and change nothing. */
 export const ASKS_OWNER = ['PAY_CHANGE_ASKED', 'BANK_CHANGE_ASKED'] as const satisfies readonly HrAction[];
+
+/** The line of money that somebody was given and has not earned yet. */
+export const GIVES_ADVANCE = 'PAY_ADVANCE_GIVEN' satisfies HrAction;
 
 export const DOCUMENT_ACTIONS = ['DOCUMENT_ADDED', 'DOCUMENT_OPENED', 'DOCUMENT_DELETED'] as const;
 export type DocumentAction = (typeof DOCUMENT_ACTIONS)[number];
@@ -102,7 +114,12 @@ export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DA
 
 /** What HR changed about leave. In a line about a leave type the first change names it; the others are about the days of an employee. */
 export type LeaveAction = 'LEAVE_TYPE_ADDED' | 'LEAVE_TYPE_CHANGED' | 'LEAVE_TYPE_ARCHIVED' | 'LEAVE_OPENING_SET' | 'LEAVE_DAYS_ADJUSTED'
-  | 'LEAVE_FILED' | 'LEAVE_APPROVED' | 'LEAVE_REJECTED' | 'LEAVE_RECORDED' | 'LEAVE_CHANGED' | 'LEAVE_CANCELLED' | 'LEAVE_COUNTED_AGAIN';
+  | 'LEAVE_FILED' | 'LEAVE_APPROVED' | 'LEAVE_REJECTED' | 'LEAVE_RECORDED' | 'LEAVE_CHANGED' | 'LEAVE_CANCELLED' | 'LEAVE_COUNTED_AGAIN'
+  // For everybody, and with the employee where HR chose another number than the rules give.
+  | 'LEAVE_YEAR_CONFIRMED';
+
+/** A month that was closed or opened again, for everybody or with the employee, and a day of a month that is paid. */
+export type MonthAction = 'MONTH_LOCKED' | 'MONTH_REOPENED' | 'PAID_DAY_CHANGED' | 'PAID_DAY_TAKEN_BACK' | 'LOCKED_DAY_KEPT';
 
 /** What became of a permission of an employee. */
 export type PermissionAction = 'PERMISSION_FILED' | 'PERMISSION_APPROVED' | 'PERMISSION_REJECTED' | 'PERMISSION_RECORDED' | 'PERMISSION_CHANGED' | 'PERMISSION_CANCELLED' | 'PERMISSION_COUNTED_AGAIN';
@@ -130,7 +147,7 @@ export function staffSteps({ action, changes }: { action: string; changes: HrCha
 }
 
 /**
- * What the Owner is told of a line: other bank details, other pay, one of them that waits for a yes, or who works here and from when to when. What is typed
+ * What the Owner is told of a line: other bank details, other pay, an advance, one of the first two that waits for a yes, or who works here and from when to when. What is typed
  * into the payslips of one month is not here, because the Owner sees it before approving the run.
  */
 export function ownerAlertKinds({ action, changes }: { action: HrAction; changes: HrChange[] }): HrOwnerAlertKind[] {
@@ -138,7 +155,7 @@ export function ownerAlertKinds({ action, changes }: { action: HrAction; changes
   const has = (...fields: string[]) => changes.some(({ field, from, to }) => fields.includes(field) && (from || to));
   const isBank = (['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED', ...ACCOUNT_ACTIONS, 'BANK_CHANGE_ASKED'] as HrAction[]).includes(action) && has(...BANK_FIELDS);
   const isPay =
-    action === 'PAY_SET' || action === 'PAY_ENDED' || action === 'PAY_TAKEN_OUT' || action === 'PAY_CHANGE_ASKED' ||
+    action === 'PAY_SET' || action === 'PAY_ENDED' || action === 'PAY_TAKEN_OUT' || action === 'PAY_CHANGE_ASKED' || action === GIVES_ADVANCE ||
     // Everybody new has a pay type, also without pay.
     (action === 'EMPLOYEE_ADDED' && has('basicSalary')) ||
     (action === 'EMPLOYEE_CHANGED' && has('basicSalary', 'payType')) ||
@@ -176,15 +193,16 @@ export async function recordHrChange(
 }
 
 type OfPerson = { employeeId: string; changes: HrChange[] };
-/** What was typed for a month says of each person whether nobody but the Owner reads it: one change can be about people of both kinds. */
+/** What was typed for a month, and what became of a payslip, says of each person whether nobody but the Owner reads it: one change of inputs can be about people of both kinds. */
 type ManyChanges = { reason?: string } & (
-  | { action: PayInputAction; people: (OfPerson & { ownerOnly: boolean })[] }
-  | { action: Exclude<HrAction, PayInputAction>; people: (OfPerson & { ownerOnly?: undefined })[] });
+  | { action: PayInputAction; runId?: undefined; people: (OfPerson & { ownerOnly: boolean })[] }
+  | { action: PayslipAction; runId: string; people: (OfPerson & { ownerOnly: boolean })[] }
+  | { action: Exclude<HrAction, PayInputAction | PayslipAction>; runId?: undefined; people: (OfPerson & { ownerOnly?: undefined })[] });
 
 /** The same for one change to many employees, in few statements: a line for each of them, and what the Owner has to be told of it. */
-export async function recordHrChanges(tx: Prisma.TransactionClient, user: HrActor, { action, reason, people }: ManyChanges) {
+export async function recordHrChanges(tx: Prisma.TransactionClient, user: HrActor, { action, reason, runId, people }: ManyChanges) {
   const companyId = requireCompanyId(user as RequestUser);
-  const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, companyId, actorId: user.id }));
+  const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, runId, companyId, actorId: user.id }));
   await tx.hrHistory.createMany({ data: lines });
   const alerts = lines.flatMap((line) => alertsOf(companyId, user, line).map((alert) => ({ ...alert, historyId: line.id })));
   if (alerts.length) await tx.hrOwnerAlert.createMany({ data: alerts });

@@ -10,7 +10,7 @@ import { Banner, Button } from '../ui/basics';
 import { CancelButton, Confirm, Modal } from '../ui/dialogs';
 import { ChoiceCards, SelectField, TextArea, TextField, type Option } from '../ui/fields';
 import { Loaded } from '../ui/page';
-import { ACCEPT_WARNING, APPROVAL_CHOICES, contactOptions, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, leaveFirstDays, MOST_PERMISSION, MOST_UNANSWERED, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS, THE_OWNER, UNANSWERED_FIELDS, type ForgottenCheckOut, type NewPhone, type NotEnoughLeave, type PayApproval, type WhoDecides } from './settings-text';
+import { ACCEPT_WARNING, APPROVAL_CHOICES, closeFirstMonths, contactOptions, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, leaveFirstDays, MOST_PERMISSION, MOST_UNANSWERED, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS, THE_OWNER, UNANSWERED_FIELDS, type ForgottenCheckOut, type NewPhone, type NotEnoughLeave, type PayApproval, type WhoDecides } from './settings-text';
 
 export type SettingDialogProps = { setting: HrSetting; onClose: () => void };
 
@@ -207,8 +207,13 @@ export function LeaveFromDialog(props: SettingDialogProps) {
   return <LeaveDialog {...props} label="First day of leave" options={leaveFirstDays(companyToday())} valueOf={String} />;
 }
 
-/** The two settings that every balance hangs on. A change counts at once. */
-function LeaveDialog({ setting, onClose, label, options, valueOf }: SettingDialogProps & { label: string; options: Option[]; valueOf: (chosen: string) => string | number }) {
+export function CloseFromDialog(props: SettingDialogProps) {
+  return <LeaveDialog {...props} label="First month" options={closeFirstMonths(companyToday())} valueOf={String} closes={{ title: 'This can no longer change once a month is closed', message: 'Choose the month from which attendance is complete here.' }} />;
+}
+
+const CLOSES = { title: 'This can no longer change once there is a balance or leave', message: 'That is with the first opening balance or the first leave, or within an hour after leave has started.' };
+/** Settings that much hangs on, so they close. A change counts at once. */
+function LeaveDialog({ setting, onClose, label, options, valueOf, closes = CLOSES }: SettingDialogProps & { label: string; options: Option[]; valueOf: (chosen: string) => string | number; closes?: typeof CLOSES }) {
   const form = useSettingForm(setting, onClose);
   const now = String(setting.now.value ?? '');
   const [chosen, setChosen] = useState(now);
@@ -218,7 +223,7 @@ function LeaveDialog({ setting, onClose, label, options, valueOf }: SettingDialo
     <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void submit()}>
       {/* A first day from long ago is not in the list. */}
       <SelectField label={label} placeholder="Choose one" value={options.some(({ value }) => value === chosen) ? chosen : ''} onChange={setChosen} options={options} error={form.problem.fields.value} />
-      <Banner tone="warning" title="This can no longer change once there is a balance or leave" message="That is with the first opening balance or the first leave, or within an hour after leave has started." />
+      <Banner tone="warning" {...closes} />
     </SettingWindow>
   );
 }

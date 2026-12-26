@@ -20,6 +20,7 @@ export const PAY_LAW = [
   row('', 'ESI_PEOPLE', '2025-11-21', { people: 10 }, 'Code on Social Security 2020'),
   row('', 'WAGES_ALLOWANCES', '2025-11-21', { percent: 50 }, 'Code on Social Security 2020, s. 2(88)'),
   row('', 'DEDUCTIONS_LIMIT', '2025-11-21', { percent: 50 }, 'Code on Wages 2019, s. 18(3)'),
+  row('TN', 'ADVANCE_LIMITS', '1900-01-01', { months: 2, cuts: 12, part: 3 }, 'Tamil Nadu Shops and Establishments Rules 1948, r. 13'),
   row('TN', 'PAY_DAY', '1900-01-01', { latest: 5 }, 'Tamil Nadu Shops and Establishments Act 1947, s. 32(1)'),
   row('TN', 'PT_TOWN', '2018-04-01', { ...bands, amounts: [0, 135, 315, 690, 1025, 1250], payBy: ['09-30', '03-31'], notFor: ['Coimbatore', 'Salem'] }, 'Tamil Nadu Urban Local Bodies Rules 2023'),
   row('TN', 'PT_CHENNAI', '2024-10-01', { ...bands, amounts: [0, 180, 425, 930, 1025, 1250], payBy: ['09-30', '03-31'] }, 'Greater Chennai Corporation, notice of 30 December 2024'),

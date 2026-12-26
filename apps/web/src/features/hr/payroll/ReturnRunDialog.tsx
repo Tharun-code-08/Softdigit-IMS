@@ -63,6 +63,7 @@ export function ReturnRunDialog({ run, onClose, onRunMoved }: { run: PayrollRun 
       onSubmit={() => void submit()}
       footer={<><CancelButton busy={sendBack.isPending} onClick={onClose} /><Button type="submit" busy={sendBack.isPending && 'Sending'}>Send back to draft</Button></>}
     >
+      {'warning' in run && run.warning && <Banner tone="warning" title={run.warning} />}
       <TextArea label="Reason" helper="It is shown on the run." required maxLength={MAX_REASON} placeholder="What needs to be corrected" value={reason} onChange={setReason} error={error} />
       {failure && <Banner tone="danger" title={failure} message={laterRun && <TextLink to={runPath(laterRun)}>Open {laterRun.ownerOnly ? 'your own run of ' : ''}{periodLabel(laterRun)}</TextLink>} />}
     </Modal>

@@ -5,31 +5,36 @@ import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
 import { byName, type Named } from '../../hr-setup-list/setup-facts';
 import { counted } from '../../hr-setup-list/setup-lines';
-import { calculationOf, isSameAsNow, type MonthNow, monthNow, type RunOf } from '../month/month-now';
+import { hasPayOfMonth } from '../month/full-run';
+import { calculationOf, isSameAsNow, type MonthNow, monthNow, type RunNow } from '../month/month-now';
 import { loadCheck } from './check.loader';
+import { payMonth } from '../month-pay';
 import type { SlipLine } from './compare';
-import { type Finding, findingsOf, leftAfterReview, notConfirmed, type Reader } from './findings';
+import { type Finding, findingsOf, leftAfterReview, notConfirmed, notesFor, type Reader } from './findings';
 import { SLIP_LINE } from './held';
 import type { RunCheckDto } from './run-check.dto';
+import { seesOwnersRuns } from './whose-month';
 
 type Tx = Prisma.TransactionClient;
-type Checked = RunOf & { reviewedAt: Date | null };
+type Checked = RunNow;
 /** Who asks, and whether attendance is switched on. Both are read before a transaction starts. */
 export type Asker = { user: RequestUser; rules: HrRules; hasAttendance: boolean };
 
-const loadSlips = (db: Tx, runId: string) => db.payslip.findMany({ where: { runId }, select: { employeeId: true, calcHash: true, lines: { select: SLIP_LINE } } });
+const loadSlips = (db: Tx, runId: string) => db.payslip.findMany({ where: { runId }, select: { employeeId: true, forYear: true, forMonth: true, calcHash: true, lines: { select: SLIP_LINE } } });
 type Slips = Awaited<ReturnType<typeof loadSlips>>;
 
 /** What has to be put right before a run is sent for review and what somebody has to look at, as this person may know it. */
 export const checkRun = async (db: Tx, asker: Asker, run: Checked): Promise<RunCheckDto> => checkOf(db, asker, run, await monthNow(db, asker.user, run), await loadSlips(db, run.id));
 
 async function checkOf(db: Tx, { user, rules, hasAttendance }: Asker, run: Checked, now: MonthNow, slips: Slips): Promise<RunCheckDto> {
-  const reader: Reader = { facts: isOwnerOrHr(user), numbers: holdsPermission(user.permissions ?? [], 'employee:private'), attendance: rules.mayChangePeople };
-  // One without lines only keeps a place (KEEPS_PLACE).
-  const linesOf = new Map(slips.filter(({ lines }) => lines.length > 0).map(({ employeeId, lines }) => [employeeId, lines as SlipLine[]]));
-  const { people, leftLater, since, ...facts } = await loadCheck(db, user, run, now, linesOf, reader, hasAttendance);
+  const reader: Reader = { owner: seesOwnersRuns(user), facts: isOwnerOrHr(user), numbers: holdsPermission(user.permissions ?? [], 'employee:private'), attendance: rules.mayChangePeople };
+  // Those with the pay of the month of the run: one without lines only keeps a place (KEEPS_PLACE), and others are for earlier months.
+  const isOfRun = ({ forYear, forMonth, lines }: Slips[number]) => payMonth(forYear, forMonth).start.getTime() === now.month.start.getTime() && hasPayOfMonth(lines);
+  const linesOf = new Map(slips.filter(isOfRun).map(({ employeeId, lines }) => [employeeId, lines as SlipLine[]]));
+  const { people, leftLater, leftOut, since, ...facts } = await loadCheck(db, user, run, now, linesOf, reader, hasAttendance);
   const found: (Named & { mustFix: Finding[]; lookAt: Finding[] })[] = [
     ...people.map((person) => ({ id: person.id, name: person.name, ...findingsOf(person, now.month, reader) })),
+    ...leftOut.map(({ person, notes }) => ({ ...person, mustFix: [], lookAt: notesFor(person, notes, reader) })),
     ...leftLater.map(({ person, lastDay, paid }) => ({ ...person, mustFix: [], lookAt: [leftAfterReview(person, lastDay, paid)] })),
   ].sort(byName);
   return {
@@ -37,6 +42,8 @@ async function checkOf(db: Tx, { user, rules, hasAttendance }: Asker, run: Check
     mustFix: found.flatMap(({ mustFix }) => mustFix), lookAt: found.flatMap(({ lookAt }) => lookAt), since: since?.toISOString() ?? null, ...facts,
   };
 }
+
+export const outOfDate = () => new ConflictException({ message: 'Something changed since this was calculated. Calculate again, then send the run for review.', code: 'RUN_OUT_OF_DATE' });
 
 /** `calculation`: the payslips that the page showed. `confirmed`: the points of their check that somebody has looked at. */
 type Sent = { calculation?: string | null; confirmed?: Pick<Finding, 'hash'>[] };
@@ -54,9 +61,7 @@ export async function assertReady(tx: Tx, asker: Asker, run: Checked, { calculat
   }
   const now = await monthNow(tx, asker.user, run);
   const check = await checkOf(tx, asker, run, now, slips);
-  if (!check.upToDate) {
-    throw new ConflictException({ message: 'Something changed since this was calculated. Calculate again, then send the run for review.', code: 'RUN_OUT_OF_DATE' });
-  }
+  if (!check.upToDate) throw outOfDate();
   const { mustFix, lookAt } = check;
   if (mustFix.length) {
     throw new ConflictException({ message: `This run cannot be sent for review yet. ${counted(mustFix.length, 'point', 'points')} must be put right first.`, code: 'RUN_NOT_READY', details: { mustFix } });
@@ -65,5 +70,6 @@ export async function assertReady(tx: Tx, asker: Asker, run: Checked, { calculat
   if (!confirmed || notConfirmed(lookAt, confirmed).length) {
     throw new ConflictException({ message: 'Look at the list under Check on the website, and confirm every point there.', code: 'FINDINGS_CHANGED', details: { check } });
   }
-  return { now, points: lookAt.length };
+  // The number stands in the history, which others read too.
+  return { now, points: lookAt.filter(({ code }) => code !== 'PT_WITH_OWNER').length };
 }

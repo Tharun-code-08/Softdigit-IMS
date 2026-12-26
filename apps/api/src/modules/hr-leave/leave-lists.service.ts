@@ -8,7 +8,7 @@ import { companyToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { loadPeople } from '../attendance/attendance.loader';
 import { listPeople, personOf } from '../attendance/people';
-import { firstOpenDay, refused } from '../hr-setup/refusals';
+import { refused } from '../hr-setup/refusals';
 import { rosterDays } from '../hr-setup/roster-day';
 import { NO_SHOP } from '../hr-setup/roster.dto';
 import { loadRoster } from '../hr-setup/roster.loader';
@@ -68,7 +68,7 @@ export class LeaveListsService {
     if (!request?.leave) throw noSuchLeave();
     const { employeeId, employee, leave, steps } = request;
     const facts = await leaveFactsOf(this.prisma, companyId);
-    const { types, start, today } = facts;
+    const { types, start, today, open } = facts;
     const isWaiting = request.status === 'WAITING';
     const ask = { from: leave.firstDay, to: leave.lastDay, part: leave.part, takenOut: leave.takenOut.map(formatDay) };
     const [[person], stored, roster, away, past, nameOf, { days, takes }, people] = await Promise.all([
@@ -82,7 +82,6 @@ export class LeaveListsService {
     const count = takes.get(id)?.count ?? null;
     const halves = stored.map(({ date, ...half }) => ({ ...half, date: formatDay(date) })).sort(byHalf);
     const { notCounted } = countHalves(ask, rosterDays(roster.people.get(employeeId)!, roster.holidays, ask.from, ask.to));
-    const open = firstOpenDay(today);
     const mayChange = !user.apiKeyId && !user.supportSessionId && (!isOwnRecord(user, employee) || halves.some(({ date }) => date > formatDay(today)));
     return {
       ...rowOf(request, days.get(id)!, request.waitingAs && people.viewOf(waitsFor(request))),

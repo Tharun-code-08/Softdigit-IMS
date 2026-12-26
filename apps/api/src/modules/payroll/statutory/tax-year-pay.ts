@@ -4,7 +4,7 @@ import { amountsOn, type PricedLine, type PricedPart } from '../pay-amounts';
 import { monthsLater } from '../pay-months';
 import { type MarkedPart, taxMarks } from '../setup/pay-parts';
 import { taxYearStart } from './half-years';
-import { isPaidIn, type TaxPerson, totalsOf } from './professional-tax';
+import { isPaidIn, payslipOf, type TaxPerson, totalsOf } from './professional-tax';
 import { HOURS_OF_A_MONTH } from './wages';
 
 /** What somebody is expected to be paid in a tax year. No database here. */
@@ -26,8 +26,8 @@ export function expectedYearPay(person: TaxPerson, firstMonth: Date, month: PayM
   if (firstMonth > start && firstMonth < next) pay = pay.plus(totalsOf(person, firstMonth)?.pay ?? 0);
   for (let day = firstMonth > start ? firstMonth : start; day < next; day = monthsLater(day, 1)) {
     if (day.getTime() === month.start.getTime()) continue;
-    const finished = person.finishedTax.find((one) => one.month.getTime() === day.getTime());
-    if (finished?.taxablePay) pay = pay.plus(finished.taxablePay);
+    const finished = payslipOf(person, day);
+    if (finished && !finished.ofOwner) pay = pay.plus(finished.taxablePay);
     else if (isPaidIn(person, monthOf(day))) pay = pay.plus(fullMonth);
   }
   return pay;

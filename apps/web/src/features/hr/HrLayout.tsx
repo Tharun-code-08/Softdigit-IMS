@@ -52,6 +52,8 @@ type NavItem = {
   owner?: true;
   /** Needs what the settings need: the switch `hr-people`. */
   settings?: true;
+  /** Needs a company that closes its months. */
+  months?: true;
   /** Pages below this one that have entries of their own. */
   except?: string[];
 };
@@ -64,6 +66,7 @@ const NAV: NavItem[] = [
   { label: 'Shifts and roster', to: '/hr/roster', icon: 'calendar', needs: 'employee:read', attendance: true },
   { label: 'Leave', to: '/hr/leave', icon: 'sun', needs: 'employee:write', leave: true, hr: true },
   { label: 'Approvals', to: APPROVALS, icon: 'check-circle', needs: 'employee:write', attendance: true, hr: true },
+  { label: 'Month close', to: '/hr/month-close', icon: 'lock', needs: 'employee:write', months: true, hr: true },
   { label: 'Payroll', to: '/hr/payroll', icon: 'file', needs: 'payroll:read' },
   { label: 'Reports', to: '/hr/reports', icon: 'chart', needs: 'employee:write', attendance: true, hr: true },
   { label: 'Reports', to: '/hr/reports/joiners-and-leavers', icon: 'chart', needs: 'employee:write', withoutAttendance: true, settings: true, hr: true },
@@ -87,6 +90,7 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const needsRolesPage = useNeedsRolesPage();
   const settings = useHrSettings(hasPermission(user, 'employee:write'));
   const settingsOn = !!settings.data || doorCodeOf(settings.error) !== null;
+  const closesMonths = settings.data?.some(({ key }) => key === 'CLOSE_FROM') ?? false;
   const { changePeople } = useHrCan();
   // How much waits is about people, so behind the lock nothing asks for it or shows it.
   const isClosed = useHrClosed() !== null;
@@ -95,7 +99,7 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const { pathname } = useLocation();
   const items = NAV.filter((item) => {
     if (item.owner) return needsRolesPage;
-    return (!item.hr || changePeople) && (!item.attendance || attendanceOn) && (!item.withoutAttendance || (attendance.data === false && !attendanceOn)) && (!item.leave || leaveOn) && (!item.notice || noticeOn) && (!item.settings || settingsOn) && (!item.needs || hasPermission(user, item.needs));
+    return (!item.hr || changePeople) && (!item.attendance || attendanceOn) && (!item.withoutAttendance || (attendance.data === false && !attendanceOn)) && (!item.leave || leaveOn) && (!item.notice || noticeOn) && (!item.settings || settingsOn) && (!item.months || closesMonths) && (!item.needs || hasPermission(user, item.needs));
   });
   return (
     <>

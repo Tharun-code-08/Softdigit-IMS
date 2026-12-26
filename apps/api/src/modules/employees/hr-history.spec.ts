@@ -23,6 +23,12 @@ describe('what the Owner is told of a line in the HR history', () => {
     expect(kinds(action, { field: 'bankAccountNumber', from: null, to: null }, from)).toEqual([]);
   });
 
+  it('tells of an advance, and not of what comes back of it', () => {
+    const amount = { field: 'amount', to: '4000.00' };
+    expect(kinds('PAY_ADVANCE_GIVEN', amount)).toEqual(['PAY']);
+    for (const action of ['PAY_ADVANCE_CHANGED', 'PAY_OWED_PAID_BACK', 'PAY_OWED_CLOSED', 'PAY_OWED_TAKEN_BACK'] as const) expect(kinds(action, amount)).toEqual([]);
+  });
+
   it.each(['PAY_SET', 'PAY_ENDED', 'PAY_TAKEN_OUT'] as const)('tells of pay: %s', (action) => {
     expect(kinds(action, { field: 'component', to: 'BASIC' })).toEqual(['PAY']);
   });

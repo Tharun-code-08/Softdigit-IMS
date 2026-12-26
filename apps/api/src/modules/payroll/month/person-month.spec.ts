@@ -12,6 +12,7 @@ import {
   amountOf, CHENNAI, COMPANY, december, esiFrom, IN_BOTH, january, jobFrom, MADURAI, missedOf, november, numberOf, PARTS, personWith, pfFrom, REGISTERED, shopIn, shopsIn,
 } from './month.testing';
 import { type MonthLine, NO_MARKS } from './month-lines';
+import { shownNotes } from './month-notes';
 import { type MonthPerson, missingPf, type PersonMonth, personMonth, periodsWithoutExtras, worksOf } from './person-month';
 import { NO_TAXES } from './statutory';
 import { numbersFor } from './typed-inputs';
@@ -104,7 +105,7 @@ describe('what has to be put right first', () => {
   it('a number that no longer fits', () => {
     const leaves = { exitDate: parseDay('2026-11-10') };
     expect(outcome(personWith([basic()], [numberOf('UNPAID_DAYS', 20)], leaves))).toEqual({
-      code: 'INPUT_DOES_NOT_FIT', text: '20 unpaid days are typed. Type 0.5 to 10 days, whole or half. Asha Rao works here on 10 days of November 2026.', link: INPUTS,
+      code: 'INPUT_DOES_NOT_FIT', text: '20 unpaid days are typed. Type 0 to 10 days, whole or half. Asha Rao works here on 10 days of November 2026.', link: INPUTS,
     });
     expect(outcome(personWith([basic()], [numberOf('HOLIDAYS_WORKED', 1)], { jobLines: [jobFrom(null, 'MANAGER')] }))).toMatchObject({
       code: 'INPUT_DOES_NOT_FIT', text: expect.stringMatching(/^1 holiday worked is typed\. This does not count for Asha Rao: managers/),
@@ -518,6 +519,27 @@ describe('professional tax and the welfare fund', () => {
     expect(lines.map(({ name, amount }) => `${name} ${amount}`)).toEqual(['Professional tax for October 2026 to March 2027 1250', 'Professional tax 1250']);
     expect(lines.map(({ detail }) => detail?.of === 'PROFESSIONAL_TAX' && detail.law.PT_TOWN)).toEqual(['2018-04-01', '2027-04-01']);
     expect(august.statutory.taxes).toEqual({ ...NO_TAXES, professionalTax: D(1_250), professionalTaxBefore: D(1_250) });
+  });
+
+  it("a rest of what a run of the Owner's took says only its own amount", () => {
+    const owners = { month: monthStart('2027-01'), ptIncome: D(18_000), taxablePay: D(18_000), tax: D(690), taxBefore: D(0), ofOwner: true };
+    const chosen = { halfYear: monthStart('2026-10'), amount: 1_250, proposed: null, notBefore: null, byOwner: true };
+    const february = payMonth(2027, 2);
+    const without = payslip(taxed([basic()], [], { finishedTax: [owners] }), february, JANUARY);
+    expect([deductionsOf(without), without.notes]).toEqual([['PF 2160.00', 'ESI 135.00'], []]);
+    const month = payslip(taxed([basic()], [], { finishedTax: [owners], choices: [chosen] }), february, JANUARY);
+    expect([deductionsOf(month), month.notes]).toEqual([['PF 2160.00', 'ESI 135.00', 'Professional tax 560.00'], []]);
+    expect(month.lines.find(({ kind }) => kind === 'PROFESSIONAL_TAX')!.detail).toEqual({
+      of: 'PROFESSIONAL_TAX', halfYear: '2026-10-01', place: { id: 'Madurai', name: 'Madurai' }, income: null, amount: null, taken: null, chosen: false, law: { PT_TOWN: '2018-04-01', PT_LIMIT: '1900-01-01' },
+    });
+    // While the own run is a draft only the Owner reads of it.
+    const back = payslip(taxed([basic()], [], { finishedTax: [{ ...owners, isDraft: true }] }), february, JANUARY);
+    const text = 'Your own run that takes the professional tax for October 2026 to March 2027 is a draft. This run takes none of it by itself. Finish yours, or calculate it again.';
+    expect(back.notes).toEqual([{ code: 'PT_WITH_OWNER', text, link: SALARY, onlyHr: true, onlyOwner: true }]);
+    expect([shownNotes(back.notes, true, true), shownNotes(back.notes, true, false), shownNotes(back.notes, false, false)]).toEqual([[{ code: 'PT_WITH_OWNER', text, link: SALARY }], [], []]);
+    // Too little pay: HR is not told to move a tax that only the Owner moves.
+    const small = payslip(taxed([entry('basic', 15_500, start)], [numberOf('UNPAID_DAYS', 27)], { finishedTax: [owners], choices: [{ ...chosen, amount: 1_250 }], pfCovers: [pfFrom('2026-10', 'OUT')], esiCovers: [esiFrom('2026-10', 'OUT')] }), february, JANUARY);
+    expect(small.notes.find(({ code }) => code === 'NEGATIVE_NET')).toEqual({ code: 'NEGATIVE_NET', text: '₹6.43 more is taken than there is pay. Change what is typed for this month.', link: '/hr/payroll/runs/2027-02?part=Inputs&open=asha', onlyHr: false });
   });
 
   it('December pays the welfare fund, with the part of the company', () => {

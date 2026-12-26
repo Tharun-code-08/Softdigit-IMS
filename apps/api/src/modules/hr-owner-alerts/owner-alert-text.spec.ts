@@ -177,3 +177,18 @@ describe('the email to the Owner', () => {
     expect(list?.[300]).toBe('And 3 more in the change history');
   });
 });
+
+describe('an advance', () => {
+  const advance = (more: Partial<OwnerAlert> = {}) => pay({ isAdvance: true, ...more });
+
+  it('is said as one, because the pay is as before', () => {
+    expect(describeInApp([advance()], ZONE)).toEqual({ title: 'An advance was given', message: `${MEENA} entered an advance for "Person 1, EMP-1".`, link: '/hr/employees/e1?tab=history' });
+  });
+
+  it('has a row of its own in the email, beside a change of pay', () => {
+    const told = (...alerts: OwnerAlert[]) => describeInMail(alerts, { companyName: 'Example Traders', timeZone: ZONE, origin: 'https://app.example.com' });
+    const { list, paragraphs } = told(pay(), advance(), advance());
+    expect(list).toEqual([`"Person 1, EMP-1": changed by ${MEENA}, 24 Dec 2026, 5:14 pm IST`, `"Person 1, EMP-1": 2 advances entered by ${MEENA}, last on 24 Dec 2026, 5:14 pm IST`]);
+    expect([paragraphs?.[0], told(pay()).paragraphs?.[0]]).toEqual(['Somebody else changed what staff are paid, or gave an advance.', 'Somebody else changed what staff are paid.']);
+  });
+});
