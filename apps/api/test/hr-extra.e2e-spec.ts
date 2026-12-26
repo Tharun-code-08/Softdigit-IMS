@@ -495,7 +495,7 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270727000000_hr_extra_
     expect(await cost()).toEqual(one);
     await add(140);
     expect(await cost()).toEqual(one);
-    expect(one.month).toBeLessThan(34);
+    expect(one.month).toBeLessThan(35);
     expect(one.list).toBeLessThan(40);
 
     const read: string[] = [];

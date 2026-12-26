@@ -13,6 +13,8 @@ const COUNT_AGAIN = 'recountLeave(';
 const WRITERS: Record<string, string[]> = {
   'modules/hr-setup/roster.service.ts': [COUNT_AGAIN],
   'modules/hr-setup/hr-holidays.service.ts': [COUNT_AGAIN],
+  // The other day off for work on a holiday, and that day back again.
+  'modules/attendance/extra-changes.service.ts': [COUNT_AGAIN],
   // Every change of a job, a joining day or a last day is written here.
   'modules/hr-job/job-store.ts': [COUNT_AGAIN],
   'modules/employees/employees.service.ts': ['startJob(', 'followForm('],
