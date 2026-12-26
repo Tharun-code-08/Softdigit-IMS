@@ -14,6 +14,7 @@ import { sealFile } from '../src/common/private-files/private-file';
 import { StorageService } from '../src/common/storage/storage.service';
 import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import { AuthService } from '../src/modules/auth/auth.service';
+import { SubscriptionService } from '../src/modules/billing/subscription.service';
 import { payslipKeyName } from '../src/modules/payroll/payslips/payslip-file-rotation';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
@@ -223,6 +224,8 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
       'GET hr/team/calendar': (by) => call('get', `hr/team/calendar?from=${day(0)}&to=${day(9)}`, undefined, by.token).set(by.headers),
       'GET hr/team/requests': (by) => call('get', 'hr/team/requests', undefined, by.token).set(by.headers),
       'GET hr/team/requests/:id': (by) => call('get', `hr/team/requests/${leaveId}`, undefined, by.token).set(by.headers),
+      'GET hr/team/today': (by) => call('get', 'hr/team/today', undefined, by.token).set(by.headers),
+      'GET hr/team/on-time': (by) => call('get', 'hr/team/on-time?range=WEEK', undefined, by.token).set(by.headers),
       'POST hr/team/requests/:id/decide': (by) => call('post', `hr/team/requests/${leaveId}/decide`, { decision: 'REJECTED', comment: 'x' }, by.token).set(by.headers),
     };
     const calls: Record<string, (by: By) => request.Test> = {
@@ -291,8 +294,9 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     const { id: theirEmployee } = data<{ id: string }>(await call('post', 'employees', { name: 'Bala', employeeCode: 'E-2', shopId, userId: colleagueId, joiningDate: day(-3) }).expect(201));
     await withShift(theirEmployee);
     for (const by of [colleague, { token: staff, headers: HR_APP }]) {
-      expect(await askThese(ofTeam, by)).toEqual({ 'GET hr/team/calendar': '200 undefined', 'GET hr/team/requests': '200 undefined', 'GET hr/team/requests/:id': '404 REQUEST_NOT_FOUND', 'POST hr/team/requests/:id/decide': '404 REQUEST_NOT_FOUND' });
+      expect(await askThese(ofTeam, by)).toEqual({ 'GET hr/team/calendar': '200 undefined', 'GET hr/team/requests': '200 undefined', 'GET hr/team/requests/:id': '404 REQUEST_NOT_FOUND', 'GET hr/team/today': '200 undefined', 'GET hr/team/on-time': '200 undefined', 'POST hr/team/requests/:id/decide': '404 REQUEST_NOT_FOUND' });
       expect(data<object[]>(await ofTeam['GET hr/team/calendar'](by))).toEqual([]);
+      expect(data(await ofTeam['GET hr/team/today'](by))).toMatchObject({ size: 0, people: [] });
     }
     await switchPayroll(true);
     const known = (await prisma.hrPunch.findMany({ where: { employeeId } })).map(({ id }) => id);
@@ -405,5 +409,31 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     for (const path of ['hr-approvals', 'hr-approvals/counts']) await call('get', path).expect(403);
     await call('post', 'hr-approvals/corrections/decide', { ids: [requestId], decision: 'APPROVED' }).expect(403);
     await app.get(FeatureFlagsService).setEnabled(companyId, 'hr-attendance', true);
+  });
+
+  it('for 30 days after the end of the plan check-ins and their photos are taken, and nothing else is saved', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { subscriptionEndsAt } = await prisma.company.findUniqueOrThrow({ where: { id: companyId } });
+    const endsAt = async (time: Date | null, subscriptionStatus: SubscriptionStatus = SubscriptionStatus.EXPIRED) => {
+      await prisma.company.update({ where: { id: companyId }, data: { subscriptionEndsAt: time, subscriptionStatus } });
+      app.get(SubscriptionService).clearWriteBlockCache(companyId);
+    };
+    const correction = () => call('post', 'hr/me/corrections', { key: randomUUID(), date: day(-2), checkIn: '09:00', checkOut: '18:00', reason: 'x' }, staff).set(HR_APP);
+    // Its files have a limit of space.
+    const space = await prisma.companySetting.create({ data: { companyId, key: 'tenant-quota-overrides-v1', value: JSON.stringify({ storage_bytes: { limit: 100_000_000, period: 'lifetime', mode: 'soft' } }) } });
+    try {
+      await endsAt(new Date(Date.now() - 29 * DAY_MS));
+      const { punch: { id } } = data<{ punch: { id: string } }>(await send(punch()).expect(201));
+      expect(data(await sendPhoto(id).expect(200))).toEqual({ photo: 'HERE' });
+      await call('get', 'hr/me/attendance', undefined, staff).set(HR_APP).expect(200);
+      expect(await refusal(correction())).toBe('403 SUBSCRIPTION_READ_ONLY');
+      expect(await refusal(call('patch', `employees/${employeeId}`, { designation: 'x' }))).toBe('403 SUBSCRIPTION_READ_ONLY');
+      await endsAt(new Date(Date.now() - 30 * DAY_MS));
+      expect(await refusal(send(punch()))).toBe('403 SUBSCRIPTION_READ_ONLY');
+      expect(await refusal(sendPhoto(id))).toBe('403 SUBSCRIPTION_READ_ONLY');
+    } finally {
+      await prisma.companySetting.delete({ where: { id: space.id } });
+      await endsAt(subscriptionEndsAt, SubscriptionStatus.ACTIVE);
+    }
   });
 });

@@ -40,6 +40,9 @@ const ALWAYS_WRITABLE_PATTERNS = [
   /^\/api\/v1\/employees\/([^/]+\/documents\/[^/]+\/open|exported)$/,
 ];
 
+/** Check-ins of staff and their photos: taken for 30 days after the plan or trial has ended, so that nobody loses pay over a bill. */
+const CHECK_IN = /^\/api\/v1\/hr\/me\/punches(\/[^/]+\/photo)?$/;
+
 /**
  * An expired subscription (after the grace period) makes the organisation
  * read-only: users can sign in and view everything, but creating or changing
@@ -63,6 +66,7 @@ export class SubscriptionWriteGuard implements CanActivate {
 
     const reason = await this.subscriptions.writeBlockReason(companyId);
     if (reason) {
+      if (req.method === 'POST' && CHECK_IN.test(path) && (await this.subscriptions.endedLately(companyId))) return true;
       throw new ForbiddenException({ code: 'SUBSCRIPTION_READ_ONLY', message: reason });
     }
     return true;

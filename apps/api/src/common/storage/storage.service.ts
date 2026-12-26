@@ -19,7 +19,7 @@ export class StorageService {
     const companyId = options?.companyId ?? TenantContext.get()?.companyId;
     if (!companyId) throw new ForbiddenException('Tenant scope is required for asset storage');
     let result: StorageWriteResult | undefined;
-    await this.accounting.store(companyId, this.factory.accountingKind(), assetKey, buffer, async () => { result = await provider.writeBuffer(assetKey, buffer, options); }, provider instanceof LocalStorageProvider ? () => provider.deleteObject(assetKey) : undefined);
+    await this.accounting.store(companyId, this.factory.accountingKind(), assetKey, buffer, async () => { result = await provider.writeBuffer(assetKey, buffer, options); }, provider instanceof LocalStorageProvider ? () => provider.deleteObject(assetKey) : undefined, options?.afterPlanEnded);
     return result ?? { assetKey, bytes: buffer.length, url: provider.getPublicUrl(assetKey) };
   }
 

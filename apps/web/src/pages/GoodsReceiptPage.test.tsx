@@ -279,6 +279,45 @@ describe('Receive stock: validation and saving', () => {
     expect(mocks.update).toHaveBeenCalledTimes(1);
   });
 
+  it('an equal receipt entered after a cancelled one is a new receipt, also when the first answer got lost', async () => {
+    const stored = 'softdigit:draft::u1:goods-receipt';
+    const typed = JSON.stringify({
+      savedAt: '2026-11-20T05:00:00.000Z',
+      value: {
+        receivingPlantId: 's1',
+        form: {
+          supplierName: 'Acme Foods', grDate: '2026-11-20', purchaseOrderId: '', receiptType: 'FULL', receiptSource: 'OUTSIDE', inwardShift: '', supplierRef: 'INV-9', remarks: '',
+          items: [{ productId: 'p1', quantity: 2, uom: 'unit', purchaseRate: 520, batchNumber: 'B1', serialNumber: '', expiryDate: '2027-01-01', storageLocationId: 'loc1' }],
+        },
+      },
+    });
+    const save = async (count: number) => {
+      await waitFor(() => expect(screen.getByLabelText('Supplier Name *')).toHaveValue('Acme Foods'));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save as Draft' })); });
+      await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(count));
+    };
+    try {
+      localStorage.setItem(stored, typed);
+      mocks.create.mockRejectedValueOnce(new Error('Network Error')).mockRejectedValueOnce(new Error('Network Error')).mockResolvedValueOnce(draft);
+      renderAt('/goods-receipts/new');
+      await save(1);
+      await save(2);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Yes, discard' }));
+      await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/goods-receipts$/));
+
+      localStorage.setItem(stored, typed);
+      fireEvent.click(screen.getByTestId('gr-top-new-receipt'));
+      await save(3);
+      const [first, retried, second] = mocks.create.mock.calls.map(([body]) => body);
+      expect(retried).toEqual(first);
+      expect({ ...second, idempotencyKey: first.idempotencyKey }).toEqual(first);
+      expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+    } finally {
+      localStorage.removeItem(stored);
+    }
+  });
+
   it('keeps the same post key when a failed post is retried', async () => {
     setReceipts([draft]);
     mocks.update.mockResolvedValue(draft);

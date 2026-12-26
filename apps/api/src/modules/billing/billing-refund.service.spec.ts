@@ -1,21 +1,24 @@
 import { Prisma } from '@prisma/client';
 import { BillingRefundService } from './billing-refund.service';
 
-function setup(opts: { payment?: Record<string, unknown> | null; onboarding?: boolean; duplicate?: boolean } = {}) {
+function setup(opts: { payment?: Record<string, unknown> | null; onboarding?: boolean; duplicate?: boolean; byHand?: boolean } = {}) {
   const payment = opts.payment === undefined
     ? { id: 'p1', companyId: 'c1', razorpayOrderId: 'order1', amountPaise: 3_540_000, taxPaise: 540_000, refundedPaise: 0, invoiceId: 'i1', company: { companyName: 'Acme' } }
     : opts.payment;
   const prisma = {
-    subscriptionPayment: { findFirst: jest.fn().mockResolvedValue(payment), findUnique: jest.fn().mockResolvedValue(payment), update: jest.fn() },
+    subscriptionPayment: { findFirst: jest.fn().mockResolvedValue(payment), findUnique: jest.fn().mockResolvedValue(payment), findUniqueOrThrow: jest.fn().mockResolvedValue(payment), update: jest.fn() },
     subscriptionInvoice: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'i1', totalPaise: 3_540_000 }) },
     signupIntent: { findUnique: jest.fn().mockResolvedValue(opts.onboarding ? { id: 'int1' } : null) },
     idempotencyKey: {
       create: jest.fn(async () => {
-        if (opts.duplicate) throw new Prisma.PrismaClientKnownRequestError('dup', { code: 'P2002', clientVersion: 'x' });
+        if (opts.duplicate || opts.byHand) throw new Prisma.PrismaClientKnownRequestError('dup', { code: 'P2002', clientVersion: 'x' });
         return {};
       }),
+      updateMany: jest.fn().mockResolvedValue({ count: opts.byHand ? 1 : 0 }),
     },
+    $queryRaw: jest.fn(),
     $executeRaw: jest.fn().mockResolvedValue(1),
+    $transaction: jest.fn((work: (tx: unknown) => Promise<unknown>): Promise<unknown> => work(prisma)),
   };
   const onboarding = { refund: jest.fn() };
   const invoices = { createCreditNote: jest.fn().mockResolvedValue({ id: 'cn1' }) };
@@ -58,7 +61,23 @@ describe('BillingRefundService.recordRefund', () => {
   it('still suspends a workspace whose only purchase was the onboarding payment', async () => {
     const { service, onboarding } = setup({ onboarding: true });
     await service.recordRefund({ razorpayPaymentId: 'pay_1', refundId: 'r', amountPaise: 3_540_000 });
-    expect(onboarding.refund).toHaveBeenCalledWith('pay_1');
+    expect(onboarding.refund).toHaveBeenCalledWith('pay_1', { isWhole: true });
+  });
+
+  it.each<[string, number, number | null, boolean]>([
+    ['a part', 0, 1_000, false], ['the rest', 3_539_000, 1_000, true], ['another part', 1_000, 1_000, false], ['more than the rest', 3_539_000, 9_000, true], ['everything, without an amount', 1_000, null, true], ['one after everything was refunded', 3_540_000, 1_000, true],
+  ])('of an onboarding payment, says whether everything is refunded now: %s', async (_, refundedPaise, amountPaise, isWhole) => {
+    const { service, onboarding } = setup({ onboarding: true, payment: { id: 'p1', companyId: 'c1', razorpayOrderId: 'order1', amountPaise: 3_540_000, taxPaise: 540_000, refundedPaise, company: { companyName: 'Acme' } } });
+    await service.recordRefund({ razorpayPaymentId: 'pay_1', refundId: 'r', amountPaise });
+    expect(onboarding.refund).toHaveBeenCalledWith('pay_1', { isWhole });
+  });
+
+  it.each<[string, number, boolean]>([['everything', 3_540_000, true], ['a part', 1_000, false]])('one that was recorded by hand before is not counted again: %s', async (_, refundedPaise, isWhole) => {
+    const { service, prisma, onboarding, revenue } = setup({ onboarding: true, byHand: true, payment: { id: 'p1', companyId: 'c1', razorpayOrderId: 'order1', amountPaise: 3_540_000, taxPaise: 540_000, refundedPaise, company: { companyName: 'Acme' } } });
+    await expect(service.recordRefund({ razorpayPaymentId: 'pay_1', refundId: 'r', amountPaise: refundedPaise })).resolves.toBe('duplicate');
+    expect(prisma.subscriptionPayment.update).not.toHaveBeenCalled();
+    expect(revenue.onPaymentRefunded).not.toHaveBeenCalled();
+    expect(onboarding.refund.mock.calls).toEqual(isWhole ? [['pay_1', { isWhole: true }]] : []);
   });
 });
 
