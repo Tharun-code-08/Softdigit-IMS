@@ -559,7 +559,7 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       await undo(own, november, 'Asha');
       expect(await refusedWith(sendBack(own, november))).toMatchObject({ code: 'LATER_RUN_USES_IT', message: expect.stringMatching(/Send that run back first\.$/) });
       await payOut(own, december, 'Asha');
-      expect(await refusedWith(sendBack(own, november))).toMatchObject({ code: 'LATER_RUN_USES_IT', message: expect.stringMatching(/Somebody was paid from that run, so neither of the two can go back\.$/) });
+      expect(await refusedWith(sendBack(own, november))).toMatchObject({ code: 'LATER_RUN_USES_IT', message: expect.stringMatching(/Somebody was paid from that run, so it has to stay, and this one too\. If that was recorded by mistake, say so at the payment there first\.$/) });
       // Also before what was paid back outside payroll.
       const [{ id }] = await owedBy(own);
       await inCash(own, id, '200');
@@ -941,6 +941,12 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       expect(await takeBack(own, first.id, closing!)).toMatchObject({ left: '36000.00' });
       // The first one was made before the second was closed, and is open again only since.
       expect(await refusedWith(takeBack(own, second.id, later!))).toMatchObject(tooMuch);
+      // The same when the first one is open again because money did not come back after all.
+      const { moves } = await inCash(own, first.id, '36000');
+      expect(await takeBack(own, second.id, later!)).toMatchObject({ left: '36000.00' });
+      const [{ id: last }] = (await close(own, second.id, 'MISTAKE')).moves.filter(({ takenBack }) => !takenBack);
+      expect(await takeBack(own, first.id, moves.find(({ what, takenBack }) => what === 'PAID_BACK' && !takenBack)!.id!)).toMatchObject({ left: '36000.00' });
+      expect(await refusedWith(takeBack(own, second.id, last!))).toMatchObject(tooMuch);
     });
 
     it('the rest is given up as it was shown, a mistake is one only while nothing was taken, and both come back', async () => {
