@@ -258,19 +258,42 @@ describe('Home of HR (e2e)', () => {
       if (!E2E_DB_ENABLED) return;
       const [hr, accountant] = [await hrLogin(), await login(RoleName.ACCOUNTANT)];
       await newPayroll();
-      const gone = { exitDate: new Date(day(-1)), status: 'EXITED' as const };
+      // The month of the last day, which is the one before on the first of a month.
+      const [lastDay, ofLast] = [new Date(day(-1)), day(-1).slice(0, 7)];
+      await startedFrom(prisma, owner.companyId, ofLast);
+      const gone = { exitDate: lastDay, status: 'EXITED' as const };
       const [asha, bala, chitra, devi, boss] = [await known('Asha', gone), await known('Bala'), await known('Chitra'), await known('Devi', gone), await known('Boss', { ...gone, payHiddenAt: new Date() })];
-      // The next run takes a cut from Bala. Chitra is not paid through payroll, so none takes one from her.
-      await prisma.hrPersonStatutory.create({ data: { companyId: owner.companyId, employeeId: chitra.id, notPaidFrom: firstOf(month), notPaidReason: 'Partner', version: 1, changedById: owner.user.id, changedAt: new Date() } });
-      await prisma.hrOwed.createMany({ data: [asha, bala, chitra, boss].map(({ id }) => advanceOf(id)) });
+      const [elan, farah] = [await known('Elan', gone), await known('Farah')];
+      const period = { periodYear: Number(ofLast.slice(0, 4)), periodMonth: Number(ofLast.slice(5)) };
+      /** A last pay that is over, with the pay of the month. */
+      const lastPaid = async (employeeId: string, ownerOnly = false) => {
+        const { id: runId } = await paidRun({ ...period, type: 'LEAVER', lastDay, ownerOnly });
+        await prisma.hrRunPerson.create({ data: { companyId: owner.companyId, runId, employeeId } });
+        await prisma.payslip.create({ data: { runId, companyId: owner.companyId, employeeId, forYear: period.periodYear, forMonth: period.periodMonth, holdsMonth: firstOf(ofLast) } });
+        return runId;
+      };
+      // The last pay of Asha is still to come, and the next run takes a cut from Bala. Chitra and Farah are not paid through payroll any more.
+      for (const { id: employeeId } of [chitra, farah]) await prisma.hrPersonStatutory.create({ data: { companyId: owner.companyId, employeeId, notPaidFrom: firstOf(ofLast), notPaidReason: 'Partner', version: 1, changedById: owner.user.id, changedAt: new Date() } });
+      await prisma.hrOwed.createMany({ data: [asha, bala, chitra, boss, elan].map(({ id }) => advanceOf(id)) });
+      const ofHr = await lastPaid(elan.id);
+      await lastPaid(boss.id, true);
+      await lastPaid(devi.id);
       const { id: own } = await paidRun({ ownerOnly: true });
-      await prisma.hrOwed.create({ data: { companyId: owner.companyId, employeeId: devi.id, kind: 'OVERPAID', month: firstOf(month), runId: own, amount: 600, parts: [], madeAt: new Date() } });
-      const seen = async (token?: string) => { const { count, debts } = (await home(token)).openDebts!; return [count, debts.map(({ employee, kind, left, lastDay }) => [employee.name, kind, left, lastDay])]; };
-      const forOthers = [2, [['Asha', 'ADVANCE', '4000.00', day(-1)], ['Chitra', 'ADVANCE', '4000.00', null]]];
+      const overpaid = (employeeId: string, runId: string) => prisma.hrOwed.create({ data: { companyId: owner.companyId, employeeId, kind: 'OVERPAID', month: firstOf(ofLast), runId, amount: 600, parts: [], madeAt: new Date() } });
+      await overpaid(devi.id, own);
+      await overpaid(farah.id, ofHr);
+      await overpaid(bala.id, ofHr);
+      const seen = async (token?: string) => { const { count, debts } = (await home(token)).openDebts!; return [count, debts.map(({ employee, kind, left, lastDay: last }) => [employee.name, kind, left, last])]; };
+      const [ofBoss, ofChitra, ofDevi, ofElan, ofFarah] = [['Boss', 'ADVANCE', '4000.00', day(-1)], ['Chitra', 'ADVANCE', '4000.00', null], ['Devi', 'OVERPAID', '600.00', day(-1)], ['Elan', 'ADVANCE', '4000.00', day(-1)], ['Farah', 'OVERPAID', '600.00', null]];
+      const forOthers = [3, [ofChitra, ofElan, ofFarah]];
       expect([await seen(hr.token), await seen(accountant.token)]).toEqual([forOthers, forOthers]);
-      expect(await seen()).toEqual([4, [['Asha', 'ADVANCE', '4000.00', day(-1)], ['Boss', 'ADVANCE', '4000.00', day(-1)], ['Chitra', 'ADVANCE', '4000.00', null], ['Devi', 'OVERPAID', '600.00', day(-1)]]]);
-      await prisma.hrOwedPayment.create({ data: { companyId: owner.companyId, owedId: (await prisma.hrOwed.findFirstOrThrow({ where: { employeeId: asha.id } })).id, how: 'CASH', amount: 4_000, paidOn: new Date(day()), key: randomUUID(), enteredById: owner.user.id, enteredAt: new Date() } });
-      expect((await home(hr.token)).openDebts).toMatchObject({ count: 1, debts: [{ employee: { name: 'Chitra' } }] });
+      expect(await seen()).toEqual([5, [ofBoss, ofChitra, ofDevi, ofElan, ofFarah]]);
+      expect((await home(hr.token)).lastPays).toMatchObject([{ name: 'Asha', payOpen: true }]);
+      // The page Advances says the same of each of them.
+      const onPage = await call<{ employee: { name: string }; noRun: boolean }[]>('get', '/payroll/advances', 200, undefined, hr.token);
+      expect(onPage.map(({ employee, noRun }) => [employee.name, noRun])).toEqual([['Asha', false], ['Bala', false], ['Bala', false], ['Chitra', true], ['Elan', true], ['Farah', true]]);
+      await prisma.hrOwedPayment.create({ data: { companyId: owner.companyId, owedId: (await prisma.hrOwed.findFirstOrThrow({ where: { employeeId: elan.id } })).id, how: 'CASH', amount: 4_000, paidOn: new Date(day()), key: randomUUID(), enteredById: owner.user.id, enteredAt: new Date() } });
+      expect(await seen(hr.token)).toEqual([2, [ofChitra, ofFarah]]);
     });
 
     it('is who waits for a payslip of a paid run, and nothing of an own run or of hidden pay for others', async () => {
@@ -311,6 +334,8 @@ describe('Home of HR (e2e)', () => {
       const crowd = async (count: number) => {
         const people = Array.from({ length: count }, (_, n) => ({ id: randomUUID(), companyId: owner.companyId, employeeCode: `D-${randomUUID().slice(0, 8)}`, name: `Crowd ${n}`, exitDate: new Date(day(-1)), status: 'EXITED' as const }));
         await prisma.employee.createMany({ data: people });
+        // No run has any pay of theirs.
+        await prisma.hrPersonStatutory.createMany({ data: people.map(({ id: employeeId }) => ({ companyId: owner.companyId, employeeId, notPaidFrom: new Date('2025-01-01'), notPaidReason: 'Partner', version: 1, changedById: owner.user.id, changedAt: new Date() })) });
         await prisma.hrOwed.createMany({ data: people.map(({ id }) => advanceOf(id)) });
         await payslips(runId, people.map(({ id }) => id));
       };

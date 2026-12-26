@@ -223,7 +223,7 @@ export class HomeDebtDto {
   givenOn!: string | null;
   @ApiProperty({ example: '2870.45' })
   left!: string;
-  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The last working day of somebody who has left. Null: they work here, and no month that is still to be paid takes a cut of the advance' })
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The last working day of somebody who has left. Null: they work here, and no month that is still to be paid takes it' })
   lastDay!: string | null;
 }
 export class HomeDebtsDto {
@@ -268,7 +268,7 @@ export class HomeDto {
   notReady!: HomeNotReadyDto | null;
   @ApiProperty({ type: [HomeLastPayDto], nullable: true, description: 'Whose last pay still needs somebody, the one that is due first at the top. Null without the right to see pay, or before the new payroll' })
   lastPays!: HomeLastPayDto[] | null;
-  @ApiProperty({ type: HomeDebtsDto, nullable: true, description: 'What no monthly run takes by itself any more: what people owe who have left, and advances without a next cut. Null as with lastPays' })
+  @ApiProperty({ type: HomeDebtsDto, nullable: true, description: 'What people owe and no monthly run and no leaver run takes by itself any more. Null as with lastPays' })
   openDebts!: HomeDebtsDto | null;
   @ApiProperty({ type: [HomePayslipsLeftDto], nullable: true, description: 'Runs that are paid, and in which somebody has no payslip yet. Null as with lastPays' })
   payslipsLeft!: HomePayslipsLeftDto[] | null;

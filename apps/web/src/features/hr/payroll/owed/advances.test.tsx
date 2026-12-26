@@ -279,6 +279,15 @@ describe('one debt', () => {
     expect(drawer.queryByText(/leaver run/)).not.toBeInTheDocument();
   });
 
+  it.each([['2027-01-15', 'Asha Rao left on 15 January 2027. '], [null, '']])('says when no run takes it any more, as Home does: %s', async (lastDay, about) => {
+    owed = [advance({ lastDay, noRun: true, ...(lastDay && { inMonthlyRun: false }) })];
+    open('/hr/advances?open=a1');
+    const drawer = await window_('Asha Rao');
+    expect(drawer.getByText('No run takes this any more.')).toBeInTheDocument();
+    expect(drawer.getByText(`${about}Collect it outside payroll and record it here, or give up the rest.`)).toBeInTheDocument();
+    expect(drawer.queryByText(/leaver run|^A run takes only/)).not.toBeInTheDocument();
+  });
+
   it('of somebody who has left names the run that can still take it', async () => {
     owed = [advance({ lastDay: '2027-01-15', inMonthlyRun: false })];
     open('/hr/advances?open=a1');

@@ -502,6 +502,23 @@ const OF_RUN: readonly HrPayInputKind[] = ['LEAVE_DAYS', 'DAYS_WORKED', 'EARLIER
       expect(await outcome(sendBack(own, runId))).toBe('done');
     });
 
+    it('does not stop a payment that came back, because that run stays and its pay is still owed', async () => {
+      const own = await payCompany();
+      const asha = await leaver(own);
+      const runId = await leaverRun(own, asha);
+      await typeLeave(own, runId, asha);
+      await finish(own, runId);
+      const pay = async () => {
+        const { id, amount } = await prisma.hrPayment.findFirstOrThrow({ where: { runId, state: 'OPEN' } });
+        return as(own, () => payments.record(own.hr, runId, { ids: [id], expectedTotal: amount.toFixed(2), notPaidBy: [], how: 'CASH', date: '2026-12-14', reference: null, fileId: null }));
+      };
+      await pay();
+      await leaves(own, asha, '2026-12-12');
+      const { id: paidOne } = await prisma.hrPayment.findFirstOrThrow({ where: { runId, state: 'PAID' } });
+      await as(own, () => payments.undo(own.hr, paidOne, { as: 'CAME_BACK', date: '2026-12-14', reason: 'The account is closed' }));
+      expect(await outcome(pay())).toBe('done');
+    });
+
     it('stops the approval of a run that was made for the old one', async () => {
       const own = await payCompany();
       const asha = await leaver(own);
