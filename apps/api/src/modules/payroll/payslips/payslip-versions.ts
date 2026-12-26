@@ -10,6 +10,7 @@ import { payMonth } from '../month-pay';
 import { formatDay } from '../pay-lines';
 import { monthText } from '../pay-months';
 import type { Printed } from '../run/printed';
+import { seenPayslips } from '../seen-pay';
 import { keptPayslip } from './kept-payslip';
 import { notFrozen } from './payslip-refusals';
 
@@ -63,6 +64,23 @@ export async function releasePayslips(tx: Tx, user: RequestUser, run: Run, emplo
   await tx.payslipVersion.createMany({ data: versions });
   await recordHrChanges(tx, user, { action: 'PAYSLIP_RELEASED', runId, people: versions.map(({ employeeId, month, version, ownerOnly }) => ({ employeeId, ownerOnly, changes: changesOf(month, version) })) });
   return versions.length;
+}
+
+/** The people whom this person sees in an approved run and who still wait for a payslip of it, each once. */
+export async function withoutPayslip(tx: Tx, user: RequestUser, { id: runId, companyId }: Pick<Run, 'id' | 'companyId'>) {
+  const payslips = await tx.payslip.findMany({
+    where: { AND: [{ companyId, runId, lines: { some: {} } }, seenPayslips(user)] }, select: { forYear: true, forMonth: true, employee: { select: { id: true, name: true, employeeCode: true } } },
+  });
+  const isOut = new Set((await tx.payslipVersion.findMany({ where: { companyId, runId, takenBackAt: null }, select: { employeeId: true, month: true } })).map(keyOf));
+  const waiting = payslips.filter(({ employee, forYear, forMonth }) => !isOut.has(keyOf({ employeeId: employee.id, month: payMonth(forYear, forMonth).start })));
+  return [...new Map(waiting.map(({ employee }) => [employee.id, employee])).values()];
+}
+
+/** Those of these people whose payslips can be given out. An older server did not keep at the review what is printed on them. */
+export async function withPrinted(tx: Tx, { id: runId, companyId }: Pick<Run, 'id' | 'companyId'>, employeeIds: readonly string[]): Promise<string[]> {
+  const without = await tx.payslip.findMany({ where: { companyId, runId, employeeId: { in: [...employeeIds] }, lines: { some: {} }, printed: { equals: Prisma.DbNull } }, select: { employeeId: true } });
+  const left = new Set(without.map(({ employeeId }) => employeeId));
+  return employeeIds.filter((id) => !left.has(id));
 }
 
 /** All payslips of a run that goes back to draft: they do not count any more, and the next ones have a higher number. In its transaction. */

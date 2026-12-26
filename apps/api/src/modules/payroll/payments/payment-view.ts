@@ -50,7 +50,7 @@ function otherText({ file, bankAccountId }: NamedLine, { accounts, today, review
 }
 
 /** `files`: those of which the reader is told. */
-export function shownPayment(line: NamedLine, { user, seesAccounts, mayRecord, mayMakeFile }: Reader, files: readonly Pick<HrPaymentFile, 'id' | 'employeeIds'>[], about: AboutAccounts): RunPaymentDto {
+export function shownPayment(line: NamedLine, { user, seesAccounts, mayRecord, mayMakeFile }: Reader, files: readonly Pick<HrPaymentFile, 'id' | 'employeeIds'>[], about: AboutAccounts): Omit<RunPaymentDto, 'givesPayslip'> {
   const { id, employee, amount, state, how, paidOn, reference, undoneOn, reason, fileId, bankAccountId } = line;
   const { accounts, today } = about;
   const [isOpen, isOwn, withOwner] = [state === 'OPEN', isTheirs(user, employee), isWithOwner(user, line)];

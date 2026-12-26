@@ -9,9 +9,10 @@ export type PaymentState = 'OPEN' | 'HELD' | 'PAID' | 'CAME_BACK' | 'MISTAKE';
 export type PaymentHow = 'BANK' | 'UPI' | 'CHEQUE' | 'CASH';
 /** `ending`: the last digits. Null without the right to see them. */
 export type PaymentAccount = { id: string; holder: string | null; ending: string | null; ifsc: string | null };
+export type PaidEmployee = { id: string; name: string; employeeCode: string };
 export type RunPayment = {
   id: string;
-  employee: { id: string; name: string; employeeCode: string };
+  employee: PaidEmployee;
   amount: string;
   state: PaymentState;
   /** Whether whoever is signed in may record, hold or undo it. */
@@ -20,6 +21,8 @@ export type RunPayment = {
   mayPutInFile: boolean;
   /** The payment of whoever is signed in. */
   isOwn: boolean;
+  /** Recording it gives out a payslip of the person. An older server leaves it out. */
+  givesPayslip?: boolean;
   /** The pay of the person is hidden. Only the Owner is told. */
   isHidden: boolean;
   how: PaymentHow | null;
@@ -68,6 +71,8 @@ export type RunPayments = {
   mayMakeFile: boolean;
   seesAccounts: boolean;
   payments: RunPayment[];
+  /** Whose payslips have still to be given out although no payment does it any more. An older server leaves it out. */
+  payslipsLeft?: PaidEmployee[];
   /** Newest first. */
   files: PaymentFile[];
 };
@@ -92,7 +97,9 @@ function usePaymentMutation<Input, Answer>(mutationFn: (input: Input) => Promise
 
 /** `fileId`: the file that paid them, else null. `notPaidBy`: the files of which somebody has just said that the bank did not pay these people from them. */
 export type RecordedPayment = { ids: string[]; how: PaymentHow; date: string; reference: string | null; fileId: string | null; notPaidBy: string[]; expectedTotal: string };
-export const useRecordPayments = (runId: string) => usePaymentMutation((sent: RecordedPayment) => api.post(`/payroll/runs/${runId}/payments`, sent));
+/** `released`: how many payslips were given out with it. An older server gives none out, and leaves it out. */
+export const useRecordPayments = (runId: string) =>
+  usePaymentMutation(async (sent: RecordedPayment) => apiData(await api.post(`/payroll/runs/${runId}/payments`, sent)) as { released?: number });
 
 /** `no`: the number that the file will have, so that a second press makes no second file. `bankAccountId`: that of `accountNow`. */
 export type NewPaymentFile = { format: 'xlsx' | 'csv'; no: number; payments: { id: string; bankAccountId: string }[]; notPaidBy: string[]; expectedTotal: string };
