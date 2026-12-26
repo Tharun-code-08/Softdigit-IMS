@@ -486,7 +486,7 @@ const MIGRATIONS = ['20270724050000_hr_statutory_kinds', '20270724051000_hr_stat
       const runId = await runOf(own);
       const { id: payslipId, net } = await payslipOf(own, runId, asha);
       expect(net).toBe('15705.00');
-      const steps = [
+      const steps: (() => Promise<unknown>)[] = [
         () => payroll.review(own.owner, runId), () => payroll.approve(own.owner, runId, { expectedNetTotal: net }), () => payroll.returnToDraft(own.owner, runId, { reason: 'Once more' }),
         () => payroll.pay(own.owner, runId, { expectedNetTotal: net, paymentReference: 'B-1', paymentDate: '2026-12-28' }), () => payroll.exportRun(own.owner, runId),
         () => payroll.addPayslipLine(own.owner, payslipId, { name: 'Gift', amount: 5 }),
