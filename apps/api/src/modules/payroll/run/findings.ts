@@ -5,7 +5,7 @@ import type { Named } from '../../hr-setup-list/setup-facts';
 import { counted, names } from '../../hr-setup-list/setup-lines';
 import { inWords } from '../../hr-setup/refusals';
 import type { Span } from '../month/month-lines';
-import type { Note } from '../month/month-notes';
+import { type Note, type ShownNote, shownNotes } from '../month/month-notes';
 import { type Problem, type ProblemCode, runPage } from '../month/person-month';
 import type { Employment, PayMonth } from '../month-pay';
 import { dayAfter, dayBefore, daysInclusive, formatDay, parseDay } from '../pay-lines';
@@ -37,7 +37,7 @@ export type CheckedPerson = Named & Employment & {
   problem: Problem | null;
   /** Of the payslip; null without one. */
   lines: SlipLine[] | null;
-  notes: (Omit<Note, 'code'> & { code: Note['code'] | LookAt })[];
+  notes: Note[];
   /** Where a decision is there and the server proposes another one for this month. */
   openCovers: ('PF' | 'ESI')[];
   /** All payslips of the month before together. MISSING: a finished run of that month has none, although the person was to be paid. Null: nothing to compare with. */
@@ -59,9 +59,10 @@ const findingOf = ({ id: employeeId, name }: Named, { code, text, link, values =
   ({ code, employeeId, name, text, link, hash: idempotencyFingerprint({ code, employeeId, text, values, ids: [...ids].sort() }) });
 
 export function findingsOf(person: CheckedPerson, month: PayMonth, reader: Reader): { mustFix: Finding[]; lookAt: Finding[] } {
-  const lookAt = [...lookAtOf(person, month), ...notesFor(person, reader)].filter(({ code }) => isFor(reader, code)).sort((a, b) => LOOK_AT.indexOf(a.code) - LOOK_AT.indexOf(b.code));
+  const notes = shownNotes(person.notes, reader.facts);
+  const lookAt = [...lookAtOf(person, month), ...notes.flatMap(pointOf)].filter(({ code }) => isFor(reader, code)).sort((a, b) => LOOK_AT.indexOf(a.code) - LOOK_AT.indexOf(b.code));
   const findings = (points: readonly Point<FindingCode>[]) => points.map((point) => findingOf(person, point));
-  return { mustFix: findings(mustFixOf(person, month, reader)), lookAt: findings(lookAt) };
+  return { mustFix: findings(mustFixOf(person, notes, month, reader)), lookAt: findings(lookAt) };
 }
 
 /** Those that nobody has said yes to as they are now. */
@@ -84,8 +85,8 @@ const recordOf = ({ id }: Named) => `/hr/employees/${id}`;
 const tabOf = (person: Named, tab: 'job' | 'salary' | 'bank' | 'login') => `${recordOf(person)}?tab=${tab}`;
 const lastDayIs = (day: Date) => `Last working day: ${inWords(day)}`;
 
-function mustFixOf(person: CheckedPerson, month: PayMonth, reader: Reader): Point<FindingCode>[] {
-  const { problem, notes, openCovers, name } = person;
+function mustFixOf(person: CheckedPerson, notes: readonly ShownNote[], month: PayMonth, reader: Reader): Point<FindingCode>[] {
+  const { problem, openCovers, name } = person;
   const points: Point<FindingCode>[] = [...(problem ? [problem] : []), ...notes.filter(({ code }) => code === 'NEGATIVE_NET')];
   const ask = (text: string) => points.push({ code: 'NOT_DECIDED', text, link: tabOf(person, 'salary') });
   if (openCovers.length && reader.facts) ask(`${openCovers.join(' and ')} can change in ${monthInWords(month.start)}. Say on the tab Salary what holds.`);
@@ -94,9 +95,7 @@ function mustFixOf(person: CheckedPerson, month: PayMonth, reader: Reader): Poin
   return points;
 }
 
-function notesFor({ notes }: CheckedPerson, reader: Reader): Point<LookAt>[] {
-  return notes.flatMap(({ code, text, link, onlyHr }) => (code === 'NEGATIVE_NET' || (onlyHr && !reader.facts) ? [] : [{ code, text, link }]));
-}
+const pointOf = ({ code, text, link }: ShownNote): Point<LookAt>[] => (code === 'NEGATIVE_NET' ? [] : [{ code, text, link }]);
 
 function lookAtOf(person: CheckedPerson, month: PayMonth): Point<LookAt>[] {
   const { exitDate, hasAccount, newAccounts, shared, lines } = person;

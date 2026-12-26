@@ -10,6 +10,8 @@ import type { RosterDay } from './use-roster';
 export type HalfResult = 'PRESENT' | 'ABSENT' | 'LEAVE' | 'UNPAID_LEAVE' | 'OFF' | 'HOLIDAY';
 /** Approved leave in one half of a day. `paid`: from the balance. */
 export type DayLeave = { requestId: string; type: { id: string; name: string; shortName: string }; paid: boolean };
+/** Approved permission. `paidMinutes`: how many of its minutes are paid at most. */
+export type DayPermission = { requestId: string; from: string; to: string; paidMinutes: number };
 export type LeaveHalves = { first: DayLeave | null; second: DayLeave | null };
 /** What HR can set by hand. */
 export type HandResult = Extract<HalfResult, 'PRESENT' | 'ABSENT' | 'UNPAID_LEAVE'>;
@@ -81,7 +83,11 @@ export type Day = {
   extraMinutes: number;
   /** Also of a day still to come. Null without leave, on a day off and on a holiday. A server without days of leave sends nothing here and in the three below. */
   leave?: LeaveHalves | null;
-  /** What is worked of the shift, without the half on leave. */
+  /** Only on a day with permission. The minutes are those that the person was really away: paid ones, and the others. */
+  permissions?: DayPermission[];
+  permissionMinutes?: number;
+  unpaidMinutes?: number;
+  /** What is worked of the shift, without the half on leave and without permission at its start or its end. */
   workFrom?: string | null;
   workTo?: string | null;
   /** They worked on leave: HR takes the leave back, or keeps the day. */

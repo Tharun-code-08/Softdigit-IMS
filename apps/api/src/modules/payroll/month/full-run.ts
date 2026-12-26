@@ -22,7 +22,7 @@ import { addUp } from './finished';
 import { inOrder } from './line-order';
 import { type LineDetail, WAGE_METHOD } from './month-lines';
 import { calculationOf, isSameAsNow, monthNow, type MonthNow, monthOfRun, openPerson, type RunOf } from './month-now';
-import type { Note } from './month-notes';
+import { type ShownNote, shownNotes } from './month-notes';
 
 type Tx = Prisma.TransactionClient;
 
@@ -111,10 +111,6 @@ export async function raiseOwnersPfAdmin(tx: Tx, { companyId, periodYear, period
   if (pfAdmin.gt(own.pfAdmin)) await tx.payrollRun.update({ where: { id: own.id }, data: { pfAdmin }, select: { id: true } });
 }
 
-/** What this person may read of a note. */
-type ShownNote = Omit<Note, 'onlyHr'>;
-const shownNotes = (user: RequestUser, notes: readonly Note[]): ShownNote[] => notes.filter(({ onlyHr }) => !onlyHr || isOwnerOrHr(user)).map(({ onlyHr: _onlyHr, ...note }) => note);
-
 type Step = 'generate' | 'review' | 'approve' | 'return';
 /** `isWhole`: the run holds no pay that is hidden from the person. `cannotApprove`: as in whyNotApprove. */
 type Standing = { status: PayrollRunStatus; isWhole: boolean; hasRules: boolean; isUpToDate: boolean; cannotApprove: string | null };
@@ -149,7 +145,7 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
         orderBy: { id: 'asc' },
         include: {
           employee: { select: { id: true, name: true, employeeCode: true, payHiddenAt: true } },
-          lines: { omit: { payslipId: true, createdAt: true, isManual: true }, include: { input: { select: { reason: true, enteredAt: true } } } },
+          lines: { omit: { payslipId: true, createdAt: true, isManual: true, countsForPt: true, taxable: true }, include: { input: { select: { reason: true, enteredAt: true } } } },
           statutory: { omit: { payslipId: true, companyId: true, month: true }, orderBy: { month: 'asc' } },
         },
       },
@@ -166,7 +162,7 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
   ]);
   const before = await linesOfMonthBefore(db, held, start);
   const then = `in ${monthInWords(dayBefore(start))}`;
-  const notesOf = new Map<string, ShownNote[]>(now?.included.map(({ person, notes }) => [person.id, shownNotes(user, notes)]));
+  const notesOf = new Map<string, ShownNote[]>(now?.included.map(({ person, notes }) => [person.id, shownNotes(notes, isOwnerOrHr(user))]));
 
   const visible = payslips.filter(({ employee }) => !isPayHiddenFrom(user, employee));
   // A total with hidden pay in it, less the payslips, is that pay.

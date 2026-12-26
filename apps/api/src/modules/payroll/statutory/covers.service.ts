@@ -11,12 +11,14 @@ import { workingPeriod } from '../../hr-setup/roster-day';
 import { formatDay } from '../pay-lines';
 import { monthsLater, monthText } from '../pay-months';
 import { acceptProposals, assertMayDecide, changePerson, logDecided, mayDecide } from './change-person';
-import { loadCoverFacts, monthAsked, openFor } from './cover-facts';
+import { loadCoverFacts, monthAsked, openFor, taxCompanyOf, taxPersonOf } from './cover-facts';
 import { coverSpan, esiIn, later, openCovers, pfIn } from './covers';
 import type { AcceptCoversDto, CoversAcceptedDto, CoversDto, CoversQuery } from './employee-pay.dto';
 import { fullMonth, shownOpen } from './pay-view';
+import { loadTaxFacts } from './tax-facts';
+import { keptMove, openTaxIn, taxLink } from './tax-view';
 
-/** Who is in PF and in ESI, for the whole company. */
+/** Who is in PF and in ESI, and whose professional tax waits for a decision, for the whole company. */
 @Injectable()
 export class CoversService {
   private readonly logger = new Logger(CoversService.name);
@@ -34,6 +36,8 @@ export class CoversService {
     const today = await companyToday(this.prisma, companyId);
     const { company, people } = await loadCoverFacts(this.prisma, companyId);
     const seesAll = isOwnerOrHr(user);
+    // Who is free from it or pays nothing is told to nobody else, not even by an empty answer.
+    const taxes = seesAll ? await loadTaxFacts(this.prisma, companyId, monthsLater(today, -1)) : null;
 
     const all = people.filter((person) => !isPayHiddenFrom(user, person)).flatMap((person) => {
       const { from, to } = coverSpan(monthAsked(openFor(user, company, person), month, today), today);
@@ -42,6 +46,9 @@ export class CoversService {
       const { wholeMonth } = fullMonth(person, company, later(from, today));
       const open = seesAll ? openCovers(person, company, from, to) : { pf: null, esi: null };
       const esi = esiIn(person.esi, now);
+      const taxed = taxes && { person: taxPersonOf(person, taxes), company: taxCompanyOf(company, taxes, from) };
+      const tax = taxed && openTaxIn(taxed.person, taxed.company, { from, to }, today);
+      const move = tax && keptMove(taxed.person, taxed.company, tax.halfYear, today);
       return [{
         employee: { id: person.id, name: person.name, employeeCode: person.employeeCode },
         version: seesAll ? (person.statutory?.version ?? 0) : 0,
@@ -52,9 +59,14 @@ export class CoversService {
         pf: company.pfSince && { now: pfIn(person.pf, now)?.cover ?? null, open: shownOpen(open.pf) },
         // Only the Owner and HR are told about ESI, as on the page of the person.
         esi: seesAll && company.esiSince ? { now: esi?.cover ?? null, until: esi?.until ? formatDay(esi.until) : null, open: shownOpen(open.esi) } : null,
+        tax: tax && {
+          halfYear: formatDay(tax.halfYear), open: tax.open!, amount: tax.open === 'CONFIRM' ? tax.proposal : null, notBefore: move && monthText(move.notBefore), why: tax.why,
+          // The pay of the year before is entered or replaced by a choice on the tab of the person.
+          link: tax.open === 'NO_INCOME' ? null : taxLink(tax, taxed.company),
+        },
       }];
     });
-    const undecided = all.filter(({ pf, esi }) => pf?.open || esi?.open);
+    const undecided = all.filter(({ pf, esi, tax }) => pf?.open || esi?.open || tax);
     return { month: monthText(monthAsked(company, month, today)), people: show === 'open' ? undecided : all, open: undecided.length, tellsEsi: seesAll };
   }
 
@@ -86,6 +98,6 @@ export class CoversService {
   /** Without the message of the error: that of the database can hold the values of a row. */
   private logFailure(what: string, employeeId: string, error: unknown) {
     const { name, code } = error as { name?: string; code?: string };
-    this.logger.error(`${what} about PF and ESI of employee ${employeeId}: ${[name, code].filter(Boolean).join(' ')}`);
+    this.logger.error(`${what} about PF, ESI or professional tax of employee ${employeeId}: ${[name, code].filter(Boolean).join(' ')}`);
   }
 }

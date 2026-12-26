@@ -8,7 +8,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { todayDateString, unwrap } from './helpers/e2e-http';
 import { openHr } from './helpers/open-hr';
-import { payReady, startedFrom } from './helpers/pay-ready';
+import { freeFromTax, payReady, startedFrom } from './helpers/pay-ready';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 type Json = Record<string, any>;
@@ -44,6 +44,7 @@ describe('A run of the new payroll over HTTP, from the draft to the yes (e2e)', 
     const { basic } = await payReady(prisma, flags, { ...owner, userId: owner.user.id }, { registered: false });
     await startedFrom(prisma, owner.companyId, month);
     const asha = await prisma.employee.create({ data: { companyId: owner.companyId, employeeCode: 'R-1', name: 'Asha', shopId: owner.shopId, joiningDate: new Date('2025-01-01') } });
+    await freeFromTax(prisma, owner.companyId, asha.id);
     await call(owner.token, 'post', `/payroll/employees/${asha.id}/structure`, 201, { componentId: basic.id, amount: 18_000, effectiveFrom: '2026-01-01', reason: 'New contract' });
     const { id } = await call(hr, 'post', '/payroll/runs', 201, { periodYear: Number(month.slice(0, 4)), periodMonth: Number(month.slice(5)) });
     run = `/payroll/runs/${id}`;

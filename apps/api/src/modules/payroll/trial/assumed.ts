@@ -1,15 +1,16 @@
 import type { HrEsiCoverKind, HrPfCoverKind } from '@prisma/client';
 import type { PayMonth } from '../month-pay';
 import { partPays, type MonthPart } from '../month/month-lines';
-import { coversIn, employedIn, type MonthCompany, type MonthPerson, type Problem } from '../month/person-month';
-import type { Proposal } from '../statutory/covers';
+import { coversIn, employedIn, type MonthCompany, type MonthPerson, openTaxProblem, type Problem } from '../month/person-month';
+import { type Proposal, rupees } from '../statutory/covers';
+import { taxOfMonth } from '../statutory/professional-tax';
 
 /**
  * A month on trial, before the new payroll starts. What would stop a run stops nothing here: it is worked out in the most careful
  * way, and a sentence beside the person says how. No database here, and nothing of it is kept.
  */
 
-/** What the server proposes for the month, as on the page "PF and ESI". Null: there is nothing to decide. */
+/** What the server proposes for the month, as on the page "PF, ESI and tax". Null: there is nothing to decide. */
 type Proposed = { pf: Proposal<HrPfCoverKind> | null; esi: Proposal<HrEsiCoverKind> | null };
 /** Works it out from these parts of the pay. A part without a kind has one here, or nobody could say which wages count. */
 export type Propose = (parts: MonthCompany['parts']) => Proposed;
@@ -63,11 +64,26 @@ export function assumed(person: MonthPerson, company: MonthCompany, month: PayMo
     covers.esiCovers = [{ month: month.start, cover, until: proposed.esi?.until ?? null, proposed: null }];
     notDecided.push(undecided(ESI_WAYS[cover], !!proposed.esi?.cover));
   }
+  const taxes: Partial<Pick<MonthPerson, 'choices' | 'isFree'>> = {};
+  const tax = taxOfMonth(person, company, month);
+  if ('open' in tax) {
+    const { halfYear, proposal, open } = tax.open;
+    const { code, text, link } = openTaxProblem(tax.open, salary, company.firstMonth);
+    if (open === 'CONFIRM' && proposal !== null) {
+      taxes.choices = [...person.choices.filter((one) => one.halfYear.getTime() !== halfYear.getTime()), { halfYear, amount: proposal, proposed: proposal, notBefore: null }];
+      notDecided.push(undecided(`with ${rupees(proposal)} of professional tax`, true));
+    } else {
+      taxes.isFree = true;
+      // Where the amounts of a place are missing is no fact about the person.
+      if (tellsFacts || open === 'PLACE') say(code, `${text} Worked out without professional tax.`, link);
+      else notDecided.push(text);
+    }
+  }
   if (tellsFacts) for (const text of notDecided) say('NOT_DECIDED', text, salary);
   else if (notDecided.length) say('NOT_DECIDED', `Something about ${person.name} is not decided yet. The Owner and HR see what it is.`, salary);
 
   const stays = ({ componentId }: { componentId: string | null }) => !componentId || !leftOut.has(componentId);
-  return { person: { ...person, ...covers, lines: person.lines.filter(stays), inputs: person.inputs.filter(stays) }, company: { ...company, parts }, said };
+  return { person: { ...person, ...covers, ...taxes, lines: person.lines.filter(stays), inputs: person.inputs.filter(stays) }, company: { ...company, parts }, said };
 }
 
 /** What stands above the people. Null: nobody has said yet whether the company is registered. */

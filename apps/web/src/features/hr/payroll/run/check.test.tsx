@@ -370,10 +370,10 @@ describe('who sees what of the check', () => {
   it('nobody puts their own record right', async () => {
     signIn('STAFF', EVERYTHING);
     useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true, showCode: true, approvePhone: true, giveHr: false }, twoStep: null, ownEmployeeId: '2' } } as never);
-    check = { ...NOTHING, mustFix: [undecided] };
+    check = { ...NOTHING, mustFix: [undecided, point('PT_NOT_DECIDED', '2', 'Bala Kumar', 'Nobody has said what was taken for October 2026 to March 2027 before January 2027.', '/hr/payroll/opening?month=2027-01')] };
     await open();
-    const mustFix = await region('Must be put right (1)');
-    expect(mustFix.getByText('Only the Owner can put this right.')).toBeInTheDocument();
+    const mustFix = await region('Must be put right (2)');
+    expect(mustFix.getAllByText('Only the Owner can put this right.')).toHaveLength(2);
     expect(mustFix.queryByRole('link')).not.toBeInTheDocument();
   });
 

@@ -61,13 +61,13 @@ import { payReady, startedFrom } from './helpers/pay-ready';
     return { id, email, role, shopId: null, companyId, tenantShopIds: [], permissions: ['employee:read', 'employee:private', 'payroll:read', 'payroll:manage'], ...marks };
   }
   /** Registered for PF and ESI since October 2026, and not started. */
-  async function payCompany(): Promise<Own> {
+  async function payCompany(place?: 'TOWN'): Promise<Own> {
     const plan = { subscriptionPlan: SubscriptionPlan.PLUS, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: BillingCycle.YEARLY };
     const { id: companyId } = await prisma.company.create({ data: { ...plan, companyCode: `PT${tag}${++seq}`, companyName: `Trial ${tag} ${seq}` } });
     companies.push(companyId);
     const [owner, hr, manager] = [await login(companyId, 'Suganya', RoleName.OWNER), await login(companyId, 'Meena', RoleName.SALES, { isHr: true }), await login(companyId, 'Mani', RoleName.SALES)];
     const { id: shopId } = await prisma.shop.create({ data: { companyId, shopNumber: `PT-${tag}-${++seq}`, shopName: 'Main', address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `pt-${tag.toLowerCase()}-${seq}@e2e.local` } });
-    const { basic, pf } = await payReady(prisma, flags, { companyId, shopId, userId: owner.id });
+    const { basic, pf } = await payReady(prisma, flags, { companyId, shopId, userId: owner.id }, { place });
     return { companyId, shopId, owner, hr, manager, basic: basic.id, pf: pf.id };
   }
   const payLine = ({ companyId }: Own, employeeId: string, componentId: string, amount: number, payType: 'MONTHLY' | 'HOURLY' = 'MONTHLY') =>
@@ -111,7 +111,7 @@ import { payReady, startedFrom } from './helpers/pay-ready';
     expect(november).toMatchObject({
       month: NOVEMBER, notes: [], hasRun: true, totals: { now, before },
       // 12% of 18,000 is 2,160, of which 1,499 go to the pension, and 3.25% are 585. The admin charge is the least one.
-      employer: { pf: '661.00', pension: '1499.00', insurance: '90.00', esi: '585.00', missedPf: '0.00', pfAdmin: '500.00', total: '3335.00' },
+      employer: { pf: '661.00', pension: '1499.00', insurance: '90.00', esi: '585.00', welfareFund: '0.00', missedPf: '0.00', pfAdmin: '500.00', total: '3335.00' },
     });
     const person = only(november);
     expect(person).toMatchObject({
@@ -126,6 +126,37 @@ import { payReady, startedFrom } from './helpers/pay-ready';
     // Without a run nothing stands beside.
     const december = await workOut(own, DECEMBER);
     expect(december).toMatchObject({ hasRun: false, totals: { now, before: null }, people: [{ before: null, difference: null, causes: [], now }] });
+  });
+
+  it('in December takes the welfare fund, once five people work here', async () => {
+    const own = await payCompany();
+    await asha(own);
+    for (const name of ['Bala', 'Chitra', 'Devi', 'Esha']) await hire(own, name);
+    await runOf(own, DECEMBER);
+    const { employer, people: [first] } = await workOut(own, DECEMBER);
+    // 18,000 less 2,160, 135 and 20.
+    expect(first).toMatchObject({
+      employee: { name: 'Asha' }, now: { net: '15685.00' }, before: { net: '16200.00' }, difference: '-515.00',
+      causes: ['PF ₹2,160, not in the run of before', 'PF ₹1,800, only in the run of before', 'ESI ₹135, not in the run of before', 'Welfare fund ₹20, not in the run of before'],
+    });
+    // For Asha alone: the others have no pay yet, and so no result.
+    expect(employer).toMatchObject({ welfareFund: '40.00', total: '3375.00' });
+  });
+
+  it('in January takes professional tax with the opening totals for that month, and says when nobody can know it', async () => {
+    const JANUARY = '2027-01';
+    const NOT_KNOWN = 'Nobody has chosen the professional tax for October 2026 to March 2027 yet. Worked out without professional tax.';
+    for (const [place, said] of [['TOWN', []], [undefined, ['Not decided yet. Worked out with ₹1,250 of professional tax, as proposed.']]] as const) {
+      const own = await payCompany(place);
+      const employeeId = await asha(own);
+      const without = only(await workOut(own, JANUARY));
+      expect([without.now?.net, textsOf(without)]).toEqual(['15705.00', expect.arrayContaining([NOT_KNOWN])]);
+      const totals = { firstMonth: parseDay('2027-01-01'), pay: 162_000, payWithoutBonus: 162_000, incomeTax: 0, lastYearPay: 216_000, version: 1, changedById: own.owner.id, changedAt: new Date() };
+      await prisma.hrOpeningTotals.create({ data: { ...totals, companyId: own.companyId, employeeId } });
+      const known = only(await workOut(own, JANUARY));
+      expect([known.now?.net, textsOf(known)]).toEqual(['14455.00', [IN_PF, IN_ESI, ...said]]);
+      expect(textsOf(only(await workOut(own, JANUARY, [], own.manager)))).toEqual(['Something about Asha is not decided yet. The Owner and HR see what it is.']);
+    }
   });
 
   it('goes on where a run would stop, and says how', async () => {

@@ -59,7 +59,7 @@ const CLOSED_BY: Record<string, HrClosedState> = {
 const CODE_REQUIRED = 'HR_CODE_REQUIRED';
 
 /** The addresses behind the server's `@HrPages()`, by their first part: `/pos/shifts` is not one of them. */
-const HR_ADDRESS = /^\/?(attendance|check-in-rules|employee-import|employees|hr-approvals|hr-extra|hr-history|hr-holidays|hr-home|hr-leave|hr-notice|hr-roles|hr-settings|hr-setup|hr-setup-list|hr-shops|payroll|roster|shifts|staff-logins)(?=[/?]|$)/;
+const HR_ADDRESS = /^\/?(attendance|check-in-rules|employee-import|employees|hr-approvals|hr-extra|hr-history|hr-holidays|hr-home|hr-leave|hr-notice|hr-permission|hr-roles|hr-settings|hr-setup|hr-setup-list|hr-shops|payroll|roster|shifts|staff-logins)(?=[/?]|$)/;
 const DOOR_ADDRESS = /^\/?auth\/hr-access(?=[/?]|$)/;
 
 /** Requests that say how long nobody has touched the page, so that loading in the background keeps nothing open. */

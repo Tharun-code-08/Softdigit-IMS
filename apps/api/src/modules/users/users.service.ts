@@ -47,6 +47,7 @@ import { hasRealEmail } from '../../common/auth/no-email';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { SecurityAlertsService } from '../auth/security-alerts.service';
 import { AccountEmailsService } from '../auth/account-emails.service';
+import { pickAgain } from '../hr-leave/request-moves';
 
 const NO_COMPANY = '00000000-0000-0000-0000-000000000000';
 
@@ -720,6 +721,7 @@ export class UsersService {
           // Paused by somebody and not by a last day, so taking that day back does not open it.
           await tx.companyMembership.update({ where: membershipKey, data: { status: MembershipStatus.SUSPENDED, workEndedAt: null, sendsUntil: null } });
           await endSessionsIn(tx, id, actor.companyId, lastUsedHere);
+          await pickAgain(tx, actor.companyId, { approverId: id });
         } else if (dto.isActive === true) {
           const current = await tx.companyMembership.findUniqueOrThrow({ where: membershipKey, select: { status: true, role: { select: { name: true } } } });
           if (current.status !== MembershipStatus.ACTIVE) {
@@ -825,6 +827,7 @@ export class UsersService {
         data: { status: MembershipStatus.REMOVED, removedAt: new Date(), ...NO_HR_MARKS },
       });
       await endSessionsIn(tx, id, companyId, lastUsedHere);
+      await pickAgain(tx, companyId, { approverId: id });
     });
 
     await this.invalidateWhatsAppAuthCache(id);

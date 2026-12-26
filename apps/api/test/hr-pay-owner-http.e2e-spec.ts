@@ -8,7 +8,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { todayDateString, unwrap } from './helpers/e2e-http';
 import { openHr } from './helpers/open-hr';
-import { payReady, startedFrom } from './helpers/pay-ready';
+import { freeFromTax, payReady, startedFrom } from './helpers/pay-ready';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 type Json = Record<string, any>;
@@ -45,6 +45,7 @@ describe("The Owner's own run and a month on trial over HTTP (e2e)", () => {
     await startedFrom(prisma, owner.companyId, month);
     const hire = async (name: string, amount: number) => {
       const { id } = await prisma.employee.create({ data: { companyId: owner.companyId, employeeCode: `O-${name}`, name, shopId: owner.shopId, joiningDate: new Date('2025-01-01') } });
+      await freeFromTax(prisma, owner.companyId, id);
       await call(owner.token, 'post', `/payroll/employees/${id}/structure`, 201, { componentId: basic.id, amount, effectiveFrom: '2026-01-01', reason: 'New contract' });
       return id;
     };

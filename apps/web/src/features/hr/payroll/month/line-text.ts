@@ -1,5 +1,6 @@
 import type { CountedWages, FullPayslipLine, LineDetail, PayslipFacts, SalaryWageGroup } from '@/hooks/use-payroll';
 import { eachDay, formatMonth } from '../../data/dates';
+import { halfYearText } from '../../salary/salary-text';
 import { rupees } from '../payroll-format';
 import { numberText } from './input-text';
 
@@ -40,19 +41,28 @@ function owedText({ month, open, left }: Extract<LineDetail, { of: 'OWED' }>): s
   return `${rupees(open)} left from ${formatMonth(month)}${isNone(left) ? '' : `. ${rupees(left)} did not fit and is still open.`}`;
 }
 
-export function lineText({ source, reason, detail }: Pick<FullPayslipLine, 'source' | 'reason' | 'detail'>): string {
+function taxText({ halfYear, place, income, amount, taken, chosen }: Extract<LineDetail, { of: 'PROFESSIONAL_TAX' }>): string {
+  const year = Number(halfYear.slice(0, 4));
+  const from = income === null ? place.name : `${rupees(income)} in half of April ${year - 1} to March ${year}, ${place.name}`;
+  const before = taken === null ? '. Part of it was taken before' : isNone(taken) ? '' : `. ${rupees(taken)} was taken before`;
+  return `${from}: ${rupees(amount)} for ${halfYearText(halfYear)}${chosen ? ', chosen by HR' : ''}${before}`;
+}
+
+export function lineText({ kind, source, reason, detail }: Pick<FullPayslipLine, 'source' | 'reason' | 'detail'> & Partial<Pick<FullPayslipLine, 'kind'>>): string {
   const typed = source === 'INPUT' ? `Typed: ${reason ?? ''}` : '';
   switch (detail?.of) {
     case 'CUT': return [`${rupees(detail.asked)} is due. ${rupees(detail.left)} did not fit into ${detail.percent}% of the pay and is still open.`, typed].filter(Boolean).join(' ');
     case 'PF_MISSED': return [missedText(detail), typed].filter(Boolean).join('. ');
   }
   if (typed) return typed;
+  if (kind === 'WELFARE_FUND') return 'Once a year, with the pay of this month';
   switch (detail?.of) {
     case 'MONTH': return monthText(detail);
     case 'HOURS': return hoursText(detail);
     case 'EXTRA': return extraText(detail);
     case 'PF': return `${detail.percent}% of ${rupees(detail.wages)}${PF_ON[detail.on]}`;
     case 'ESI': return `${detail.percent}% of ${rupees(detail.wages)}, rounded up to the next rupee`;
+    case 'PROFESSIONAL_TAX': return taxText(detail);
     case 'OWED': return owedText(detail);
     case 'HOLIDAY': return `${detail.days} ${detail.days === '1' ? 'day' : 'days'} at ${rupees(detail.dayPay)}`;
     default: return 'In full, as set in the pay';

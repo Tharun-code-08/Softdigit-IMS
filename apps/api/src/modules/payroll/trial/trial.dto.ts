@@ -130,6 +130,9 @@ class TrialEmployerDto implements CompanyPart {
   esi!: string;
 
   @ApiProperty()
+  welfareFund!: string;
+
+  @ApiProperty()
   missedPf!: string;
 
   @ApiProperty({ description: 'The admin charge for PF' })

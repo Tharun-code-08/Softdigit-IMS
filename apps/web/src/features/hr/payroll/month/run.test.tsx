@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -303,6 +303,41 @@ describe('PF and ESI', () => {
     expect(dialog.getByText('What counts for PF and ESI: ₹18,000 count.')).toBeInTheDocument();
     expect(dialog.getByRole('heading', { name: 'Paid by the company' })).toBeInTheDocument();
     expect(rowsOf(screen.getByRole('dialog', { name: 'Devi Nair' }))).toEqual(['Net pay: ₹9,000', 'PF: ₹661', 'Pension: ₹1,499', 'Insurance: ₹90', 'ESI: ₹585', 'Together: ₹2,835']);
+  });
+
+  it('professional tax and the welfare fund say where they come from, and the company pays its share', async () => {
+    const tax = { of: 'PROFESSIONAL_TAX', halfYear: '2026-10-01', place: { id: 'p', name: 'Madurai' }, income: 108_000, amount: 1_250, taken: '0.00', chosen: false } as const;
+    run = full({ payslips: [{
+      ...devi, employer: { ...devi.employer!, welfareFund: '40.00', total: '2875.00' },
+      lines: [
+        line('t1', 'Professional tax for April to September 2026', { amount: '690.00', type: 'DEDUCTION', kind: 'PROFESSIONAL_TAX', source: 'RULE', detail: { ...tax, halfYear: '2026-04-01', income: null, amount: 690, chosen: true } }),
+        line('t2', 'Professional tax', { amount: '320.00', type: 'DEDUCTION', kind: 'PROFESSIONAL_TAX', source: 'RULE', detail: { ...tax, taken: '930.00' } }),
+        line('t4', 'Professional tax', { amount: '150.00', type: 'DEDUCTION', kind: 'PROFESSIONAL_TAX', source: 'RULE', detail: { ...tax, taken: null } }),
+        line('t3', 'Welfare fund', { amount: '20.00', type: 'DEDUCTION', kind: 'WELFARE_FUND', source: 'RULE' }),
+      ],
+    }] });
+    await open('?part=Payslips');
+    fireEvent.click((await table('Payslips for January 2027')).getByRole('button', { name: 'Devi Nair' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Devi Nair' }));
+    expect(dialog.getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual([
+      'Professional tax for April to September 2026Madurai: ₹690 for April to September 2026, chosen by HR₹690',
+      'Professional tax₹1,08,000 in half of April 2025 to March 2026, Madurai: ₹1,250 for October 2026 to March 2027. ₹930 was taken before₹320',
+      'Professional tax₹1,08,000 in half of April 2025 to March 2026, Madurai: ₹1,250 for October 2026 to March 2027. Part of it was taken before₹150',
+      'Welfare fundOnce a year, with the pay of this month₹20',
+    ]);
+    expect(rowsOf(screen.getByRole('dialog', { name: 'Devi Nair' }))).toContain('Welfare fund: ₹40');
+  });
+
+  it('lead to one page when several people wait for a decision', async () => {
+    const waits = (employeeId: string, reason: string) => ({ employeeId, name: `Person ${employeeId}`, employeeCode: `EMP-${employeeId}`, reason, text: 'Nobody has confirmed it.', link: '/hr' });
+    run = full({ notCalculated: [waits('8', 'PT_NOT_DECIDED'), waits('9', 'NOT_DECIDED')] });
+    await open('?part=Payslips');
+    expect(await screen.findByRole('link', { name: 'Decide for everybody' })).toHaveAttribute('href', '/hr/payroll/covers?show=open');
+    cleanup();
+    run = full({ notCalculated: [waits('8', 'PT_NOT_DECIDED'), waits('9', 'HOURS_MISSING')] });
+    await open('?part=Payslips');
+    await screen.findByText(/^Not calculated/);
+    expect(screen.queryByRole('link', { name: 'Decide for everybody' })).not.toBeInTheDocument();
   });
 
   it('are not in a payslip that was calculated before they were taken', async () => {

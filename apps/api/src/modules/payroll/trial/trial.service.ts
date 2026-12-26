@@ -40,7 +40,7 @@ const sumsOf = (lines: readonly MonthLine[]): Sums => {
 };
 const together = (all: readonly Sums[]): Sums => ({ gross: addUp(all.map(({ gross }) => gross)), deductions: addUp(all.map(({ deductions }) => deductions)), net: addUp(all.map(({ net }) => net)) });
 
-const NO_PART = { pf: '0.00', pension: '0.00', insurance: '0.00', esi: '0.00', missedPf: '0.00', total: '0.00' };
+const NO_PART = { pf: '0.00', pension: '0.00', insurance: '0.00', esi: '0.00', welfareFund: '0.00', missedPf: '0.00', total: '0.00' };
 
 /** A month before the start in the way of the new payroll, beside the run of before. It reads one moment and writes nothing. */
 @Injectable()
@@ -60,7 +60,9 @@ async function workOut(tx: Tx, user: RequestUser, { month: asked, numbers }: Wor
     throw new ConflictException({ message: `From ${monthInWords(setup.firstMonth)} on the run itself is a draft to look at.`, code: 'NOT_A_TRIAL' });
   }
   const month = monthOf(start);
-  const { people: loaded, ...company } = await loadMonth(tx, companyId, start);
+  const { people: loaded, ...facts } = await loadMonth(tx, companyId, start);
+  // As if the new payroll began with it: the opening totals for this month count.
+  const company = { ...facts, firstMonth: start };
   const covers = await loadCoverFacts(tx, companyId);
   const memberOf = new Map(covers.people.map((person) => [person.id, person]));
   const before = await loadBefore(tx, companyId, month);

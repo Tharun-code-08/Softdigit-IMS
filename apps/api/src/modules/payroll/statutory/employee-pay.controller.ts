@@ -11,7 +11,7 @@ import { PayrollService } from '../payroll.service';
 import { PayrollSwitchGuard } from '../setup/payroll-switch.guard';
 import { CoversService } from './covers.service';
 import {
-  AcceptCoversDto, CoversAcceptedAnswerDto, CoversAnswerDto, CoversQuery, EmployeePayAnswerDto, EmployeePayQuery, EndPayLineDto, SetEsiDto, SetFactsDto, SetPfDto,
+  AcceptCoversDto, CoversAcceptedAnswerDto, CoversAnswerDto, CoversQuery, EmployeePayAnswerDto, EmployeePayQuery, EndPayLineDto, SetEsiDto, SetFactsDto, SetPfDto, SetTaxDto,
   type CoversAcceptedDto, type CoversDto, type EmployeePayDto,
 } from './employee-pay.dto';
 import { EmployeePayService } from './employee-pay.service';
@@ -69,6 +69,19 @@ export class EmployeePayController {
   @ApiResponse({ status: 409, description: `NOT_REGISTERED. ${MEANWHILE}` })
   setEsi(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body(new NamedFields(SetEsiDto)) dto: Checked<SetEsiDto>): Promise<EmployeePayDto> {
     return this.pay.setEsi(user, id, dto);
+  }
+
+  @RequirePermission('payroll:manage')
+  @Post('employees/:id/pt')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Decide about professional tax for a half-year: the amount, a later month, or both. With neither the choice goes' })
+  @ApiBody({ type: SetTaxDto })
+  @ApiResponse({ status: 200, type: EmployeePayAnswerDto })
+  @ApiResponse({ status: 400, description: FIELD })
+  @ApiResponse({ status: 404, description: NO_PERSON })
+  @ApiResponse({ status: 409, description: `TAX_FREE. PLACE_NOT_CONFIRMED: the place has no amounts for the half-year. ${MEANWHILE}` })
+  setTax(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body(new NamedFields(SetTaxDto)) dto: Checked<SetTaxDto>): Promise<EmployeePayDto> {
+    return this.pay.setTax(user, id, dto);
   }
 
   @RequirePermission('payroll:manage')

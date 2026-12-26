@@ -1,4 +1,4 @@
-import type { HrContact, HrSettingKey, HrSettingLine } from '@/hooks/use-hr-settings';
+import type { HrContact, HrSettingKey, HrSettingLine, UnansweredDays } from '@/hooks/use-hr-settings';
 import type { Choice } from '../ui/fields';
 import { addMonths, formatDate, monthName } from '../data/dates';
 
@@ -6,6 +6,7 @@ export type NewPhone = 'FLAG' | 'ACCEPT';
 export type ForgottenCheckOut = 'CLOSE' | 'LEAVE_OPEN';
 export type PayApproval = 'OWNER' | 'HR' | 'OWNER_ALL';
 export type NotEnoughLeave = 'UNPAID' | 'REFUSE';
+export type WhoDecides = 'MANAGER' | 'HR_ONLY' | 'MANAGER_THEN_HR';
 
 /** `group`: the page of the settings on which it stands. */
 export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE' | 'PAYROLL'; title: string; about: string; button: string }> = {
@@ -16,6 +17,11 @@ export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE' | 'PAYR
   LEAVE_YEAR_START: { group: 'LEAVE', title: 'Start of the leave year', about: 'The days of a year are given for twelve months from this day on.', button: 'Choose the month' },
   LEAVE_FROM: { group: 'LEAVE', title: 'First day of leave', about: 'From this day on leave is kept here. What people have left from before goes into the opening balance.', button: 'Choose the first day' },
   NOT_ENOUGH_LEAVE: { group: 'LEAVE', title: 'When leave is not enough', about: 'What happens when somebody takes more days than they have left.', button: 'Change what happens' },
+  DECIDES_LEAVE: { group: 'LEAVE', title: 'Who decides about leave', about: 'Who gets a request for leave. HR and the Owner can decide every request at any time.', button: 'Change who decides' },
+  DECIDES_CORRECTION: { group: 'LEAVE', title: 'Who decides about corrections', about: 'Who gets it when somebody asks for a correction of their check-in or check-out in the phone app.', button: 'Change who decides' },
+  DECIDES_PERMISSION: { group: 'LEAVE', title: 'Who decides about permission', about: 'Who gets it when somebody asks for time off inside a shift. HR and the Owner can decide every request at any time.', button: 'Change who decides' },
+  PERMISSION_LIMITS: { group: 'LEAVE', title: 'Limits of permission', about: 'How long one permission can be paid, and how many a month. Time above that is unpaid, or half a day of leave.', button: 'Change the limits' },
+  UNANSWERED: { group: 'LEAVE', title: 'When nobody answers', about: 'What happens to a request that waits. Nothing is approved or rejected by itself.', button: 'Change the days' },
   PAY_DAY: { group: 'PAYROLL', title: 'Pay day', about: 'The day of the month after on which salaries are due. A Sunday or a holiday of the default shop: the working day before.', button: 'Change the day' },
   DAYS_FROM: { group: 'PAYROLL', title: 'Days of the month', about: 'Where the new payroll gets the unpaid days and hours of each person from.', button: 'Choose where they come from' },
   PAYROLL_APPROVAL: { group: 'PAYROLL', title: 'Who approves payroll', about: 'Who says yes to a payroll run, and what happens when somebody other than the Owner changes the pay, the bank account or the UPI ID of a person.', button: 'Choose who approves' },
@@ -39,6 +45,16 @@ export const APPROVAL_CHOICES: Choice<PayApproval>[] = [
 export const NOT_ENOUGH_CHOICES: Choice<NotEnoughLeave>[] = [
   { value: 'UNPAID', title: 'The missing days are unpaid', body: 'The leave is recorded. What the balance does not cover is not paid.' },
   { value: 'REFUSE', title: 'The leave is refused', body: 'HR chooses fewer days, or leave without pay.' },
+];
+export const DECIDES_CHOICES: Choice<WhoDecides>[] = [
+  { value: 'MANAGER', title: 'The manager', body: 'The person they report to. If that person cannot, the manager above gets it, and then HR.' },
+  { value: 'HR_ONLY', title: 'Only HR', body: 'Managers are not asked.' },
+  { value: 'MANAGER_THEN_HR', title: 'The manager, and then HR', body: 'Both have to say yes. A no of the manager is enough.' },
+];
+export const MOST_PERMISSION = { longest: [15, 240], perMonth: [1, 31] } as const;
+export const MOST_UNANSWERED = 30;
+export const UNANSWERED_FIELDS: { key: keyof UnansweredDays; label: string }[] = [
+  { key: 'remind', label: 'Reminder after so many days' }, { key: 'toHr', label: 'HR gets it from the manager after so many days' }, { key: 'tellOwner', label: 'The Owner is told after so many days' },
 ];
 /** Where the days come from, in the change history. */
 export const DAYS_FROM_TYPED = 'HR types them';

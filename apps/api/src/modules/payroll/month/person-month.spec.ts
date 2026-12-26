@@ -6,9 +6,12 @@ import { payMonth } from '../month-pay';
 import { formatDay, parseDay } from '../pay-lines';
 import { monthStart } from '../pay-months';
 import { pfAdminCharge } from '../statutory/contributions';
-import { amountOf, COMPANY, december, esiFrom, IN_BOTH, january, missedOf, november, numberOf, PARTS, personWith, pfFrom, REGISTERED } from './month.testing';
-import type { MonthLine } from './month-lines';
+import {
+  amountOf, CHENNAI, COMPANY, december, esiFrom, IN_BOTH, january, jobFrom, MADURAI, missedOf, november, numberOf, PARTS, personWith, pfFrom, REGISTERED, shopIn, shopsIn,
+} from './month.testing';
+import { type MonthLine, NO_MARKS } from './month-lines';
 import { type MonthPerson, missingPf, type PersonMonth, personMonth, periodsWithoutExtras, worksOf } from './person-month';
+import { NO_TAXES } from './statutory';
 import { numbersFor } from './typed-inputs';
 
 const HOURLY = { payType: 'HOURLY' } as const;
@@ -101,7 +104,7 @@ describe('what has to be put right first', () => {
     expect(outcome(personWith([basic()], [numberOf('UNPAID_DAYS', 20)], leaves))).toEqual({
       code: 'INPUT_DOES_NOT_FIT', text: '20 unpaid days are typed. Type 0.5 to 10 days, whole or half. Asha Rao works here on 10 days of November 2026.', link: INPUTS,
     });
-    expect(outcome(personWith([basic()], [numberOf('HOLIDAYS_WORKED', 1)], { jobLines: [{ validFrom: null, legalGroup: 'MANAGER' }] }))).toMatchObject({
+    expect(outcome(personWith([basic()], [numberOf('HOLIDAYS_WORKED', 1)], { jobLines: [jobFrom(null, 'MANAGER')] }))).toMatchObject({
       code: 'INPUT_DOES_NOT_FIT', text: expect.stringMatching(/^1 holiday worked is typed\. This does not count for Asha Rao: managers/),
     });
     const toHourly = [basic(), entry('basic', 90, '2026-11-01', HOURLY)];
@@ -204,7 +207,7 @@ describe('what can be typed for a person', () => {
   });
 
   it('has no extras only for a manager or traveller of the whole month', () => {
-    const group = (validFrom: string | null, legalGroup: 'WORKER' | 'MANAGER' | 'TRAVELLING') => ({ validFrom: validFrom ? parseDay(validFrom) : null, legalGroup });
+    const group = jobFrom;
     expect(takes([basic()], [], { jobLines: [group(null, 'WORKER'), group('2027-01-28', 'MANAGER')] })).toContain('EXTRA_HOURS');
     expect(takes([basic()], [], { jobLines: [group(null, 'MANAGER')] })).toEqual(['UNPAID_DAYS']);
     expect(takes([basic()], [], { jobLines: [group(null, 'MANAGER'), group('2027-01-10', 'TRAVELLING')] })).toEqual(['UNPAID_DAYS']);
@@ -214,7 +217,7 @@ describe('what can be typed for a person', () => {
   });
 
   it('says on which days the extras do not count, when the group changes inside the month', () => {
-    const group = (validFrom: string | null, legalGroup: 'WORKER' | 'MANAGER' | 'TRAVELLING') => ({ validFrom: validFrom ? parseDay(validFrom) : null, legalGroup });
+    const group = jobFrom;
     const periods = (jobLines: MonthPerson['jobLines'], more: Partial<MonthPerson> = {}) =>
       periodsWithoutExtras(personWith([basic()], [], { jobLines, ...more }), january).map(({ first, last }) => `${formatDay(first)} to ${formatDay(last)}`);
     expect(periods([group(null, 'WORKER'), group('2027-01-28', 'MANAGER')])).toEqual(['2027-01-28 to 2027-01-31']);
@@ -361,7 +364,7 @@ describe('PF of an earlier month', () => {
   it('is a line of 0 when the company pays it, and the share of the employee with the consent', () => {
     const detail = { of: 'PF_MISSED', month: '2027-01', wages: '18000.00', employee: '2160.00', pension: '1499.00', employer: '661.00', insurance: '90.00' };
     const lineWith = (consent: string | null) => payslip(inBoth([basic()], [missedOf('2027-01', consent)], { finished }), february).lines.filter(({ kind }) => kind === 'PF_MISSED');
-    const line = { source: 'INPUT', componentId: null, inputId: expect.any(String), owedId: null, name: 'PF of January 2027', type: 'DEDUCTION', wageGroup: null };
+    const line = { source: 'INPUT', componentId: null, inputId: expect.any(String), owedId: null, name: 'PF of January 2027', type: 'DEDUCTION', wageGroup: null, ...NO_MARKS };
     expect(lineWith(null)).toEqual([{ ...line, kind: 'PF_MISSED', amount: none, detail: { ...detail, paidBy: 'COMPANY', consent: null } }]);
     expect(lineWith('PF/12')).toEqual([{ ...line, kind: 'PF_MISSED', amount: new Prisma.Decimal(2_160), detail: { ...detail, paidBy: 'EMPLOYEE', consent: 'PF/12' } }]);
   });
@@ -438,5 +441,124 @@ describe('what HR should look at', () => {
     const pfCovers = [pfFrom('2026-10', 'OUT'), pfFrom('2026-11', 'PF_AND_PENSION')];
     expect(texts(inBoth([basic()], [], { pfCovers, joiningDate: parseDay('2026-11-02') }))).toEqual([]);
     expect(texts(inBoth([basic()], [], { pfCovers, joiningDate: parseDay('2026-10-31') }))).toEqual(['In PF from this month on.']);
+  });
+});
+
+describe('professional tax and the welfare fund', () => {
+  const start = '2026-01-01';
+  const D = (amount: number) => new Prisma.Decimal(amount);
+  const totals = (firstMonth: string, more: Partial<NonNullable<MonthPerson['totals']>> = {}): MonthPerson['totals'] =>
+    ({ firstMonth: monthStart(firstMonth), pay: D(162_000), payWithoutBonus: D(162_000), lastYearPay: D(216_000), ptFirstHalf: null, ptSecondHalf: null, ...more });
+  const taxed = (entries: PricedEntry[], inputs: MonthPerson['inputs'] = [], more: Partial<MonthPerson> = {}) => inBoth(entries, inputs, { isFree: false, totals: totals('2027-01'), ...more });
+  const from = (firstMonth: string, more: Partial<typeof REGISTERED> = {}) => ({ ...REGISTERED, firstMonth: monthStart(firstMonth), ...more });
+  const JANUARY = from('2027-01');
+  const INPUTS_OF_JANUARY = '/hr/payroll/runs/2027-01?part=Inputs&open=asha';
+  const problemOf = (person: MonthPerson, company: typeof REGISTERED, month = january, tellsFacts = true) => { const result = personMonth(person, company, month, tellsFacts); return result && 'problem' in result ? result.problem : null; };
+
+  it('are taken in full before the others share what is left of half the pay', () => {
+    const month = payslip(taxed([basic()], [amountOf('DEDUCTION', 6_000, 'damage')]), january, JANUARY);
+    expect(deductionsOf(month)).toEqual(['PF 2160.00', 'ESI 135.00', 'Professional tax 1250.00', 'Damage 5455.00']);
+    expect([netOf(month), month.lines.at(-1)!.detail]).toEqual(['9000.00', { of: 'CUT', asked: '6000.00', left: '545.00', percent: 50 }]);
+    expect(month.lines.find(({ kind }) => kind === 'PROFESSIONAL_TAX')!.detail).toEqual({
+      of: 'PROFESSIONAL_TAX', halfYear: '2026-10-01', place: { id: 'Madurai', name: 'Madurai' }, income: 108_000, amount: 1_250, taken: '0.00', chosen: false, law: { PT_TOWN: '2018-04-01', PT_LIMIT: '1900-01-01' },
+    });
+    expect(month.statutory.taxes).toEqual({ ...NO_TAXES, professionalTax: D(1_250) });
+    // Those of professional tax stand in its line.
+    expect(Object.keys(month.statutory.law).filter((key) => /^(PT|LWF)_/.test(key))).toEqual([]);
+  });
+
+  it('the last pay takes the tax', () => {
+    const leaves = payslip(taxed([basic()], [], { exitDate: parseDay('2026-12-11'), totals: totals('2026-12') }), december, from('2026-12'));
+    expect([deductionsOf(leaves), netOf(leaves)]).toEqual([['PF 766.00', 'ESI 48.00', 'Professional tax 1250.00'], '4323.10']);
+  });
+
+  it('a pay that is too small says that the tax can be taken later, and then it is', () => {
+    const small = (choices: MonthPerson['choices'] = []) => payslip(taxed([entry('basic', 15_500, start)], [numberOf('UNPAID_DAYS', 29)], { choices }), january, JANUARY);
+    expect([deductionsOf(small()), netOf(small())]).toEqual([['PF 120.00', 'ESI 8.00', 'Professional tax 1250.00'], '-378.00']);
+    expect(small().notes.map(({ code, link }) => `${code} ${link}`)).toEqual([`NEGATIVE_NET ${SALARY}`, `OVER_HALF ${INPUTS_OF_JANUARY}`]);
+    expect(small().notes[0].text).toBe('₹378 more is taken than there is pay. Change what is typed for this month. Or take the professional tax in a later month.');
+    expect(small().notes[0].others).toEqual({ text: '₹378 more is taken than there is pay. Change what is typed for this month.', link: INPUTS_OF_JANUARY });
+    // With the last pay there is no later month.
+    const last = payslip(taxed([entry('basic', 15_500, start)], [numberOf('UNPAID_DAYS', 29)], { exitDate: parseDay('2027-01-31') }), january, JANUARY);
+    expect(last.notes[0]).toEqual({ code: 'NEGATIVE_NET', text: '₹378 more is taken than there is pay. Change what is typed for this month.', link: INPUTS_OF_JANUARY, onlyHr: false });
+    const moved = small([{ halfYear: monthStart('2026-10'), amount: null, proposed: null, notBefore: monthStart('2027-02') }]);
+    expect([netOf(moved), moved.notes]).toEqual(['872.00', []]);
+  });
+
+  it('without pay nothing is taken and nobody is asked, also where somebody has to decide', () => {
+    const nothing = taxed([basic()], [numberOf('UNPAID_DAYS', 31)]);
+    for (const company of [JANUARY, { ...JANUARY, defaultShopId: 'Chennai', shops: shopsIn(shopIn(CHENNAI)) }]) expect(deductionsOf(payslip(nothing, january, company))).toEqual([]);
+    // A refunded bill is no pay.
+    expect(deductionsOf(payslip(taxed([basic(), entry('bills', 500, start, {})], [numberOf('UNPAID_DAYS', 31)]), january, JANUARY))).toEqual([]);
+  });
+
+  it('two half-years are two lines, each with the values of its own time', () => {
+    const law = [...PAY_LAW, { ...PAY_LAW.find(({ key }) => key === 'PT_TOWN')!, validFrom: monthStart('2027-04') }];
+    const finishedTax = ['01', '02', '03', '04', '05', '06', '07'].map((month) => ({ month: monthStart(`2027-${month}`), ptIncome: D(0), taxablePay: D(0), tax: D(0), taxBefore: D(0) }));
+    const august = payslip(taxed([basic()], [], { finishedTax }), payMonth(2027, 8), from('2027-01', { law }));
+    const lines = august.lines.filter(({ kind }) => kind === 'PROFESSIONAL_TAX');
+    expect(lines.map(({ name, amount }) => `${name} ${amount}`)).toEqual(['Professional tax for October 2026 to March 2027 1250', 'Professional tax 1250']);
+    expect(lines.map(({ detail }) => detail?.of === 'PROFESSIONAL_TAX' && detail.law.PT_TOWN)).toEqual(['2018-04-01', '2027-04-01']);
+    expect(august.statutory.taxes).toEqual({ ...NO_TAXES, professionalTax: D(1_250), professionalTaxBefore: D(1_250) });
+  });
+
+  it('December pays the welfare fund, with the part of the company', () => {
+    const month = payslip(taxed([basic()], [], { totals: totals('2026-12') }), december, from('2026-12', { mostPeople: 5 }));
+    expect([deductionsOf(month), netOf(month)]).toEqual([['PF 2160.00', 'ESI 135.00', 'Welfare fund 20.00'], '15685.00']);
+    expect(month.statutory.taxes).toEqual({ ...NO_TAXES, welfareEmployee: D(20), welfareEmployer: D(40) });
+    expect(month.statutory.law).toMatchObject({ LWF_AMOUNT: '2022-12-02', LWF_WHO: '2018-03-14', LWF_DATES: '2021-01-01' });
+    // The wages of a full month and the group on the last day decide.
+    const supervisor = payslip(taxed([basic()], [], { totals: totals('2026-12'), jobLines: [jobFrom(null, 'WORKER'), jobFrom('2026-12-31', 'SUPERVISOR')] }), december, from('2026-12', { mostPeople: 5 }));
+    expect(supervisor.statutory.taxes).toEqual(NO_TAXES);
+    const half = payslip(taxed([basic()], [numberOf('UNPAID_DAYS', 15)], { totals: totals('2026-12'), jobLines: [jobFrom(null, 'SUPERVISOR')] }), december, from('2026-12', { mostPeople: 5 }));
+    expect(half.statutory.taxes).toEqual(NO_TAXES);
+    const unpaid = payslip(taxed([basic()], [numberOf('UNPAID_DAYS', 31)], { totals: totals('2026-12') }), december, from('2026-12', { mostPeople: 5 }));
+    expect([deductionsOf(unpaid), unpaid.statutory.taxes]).toEqual([[], { ...NO_TAXES, welfareEmployer: D(40) }]);
+    const hosur = shopIn(MADURAI, { state: 'KA' });
+    expect(payslip(inBoth([basic()]), december, from('2026-12', { mostPeople: 5, shops: shopsIn(hosur) })).statutory.taxes).toEqual(NO_TAXES);
+  });
+
+  it('what has to be decided first', () => {
+    const inChennai = (firstMonth: string) => from(firstMonth, { defaultShopId: 'Chennai', shops: shopsIn(shopIn(CHENNAI)) });
+    expect(problemOf(taxed([basic()]), inChennai('2027-01'))).toEqual({ code: 'PT_NOT_DECIDED', text: 'Nobody has confirmed the professional tax for October 2026 to March 2027 yet.', link: SALARY });
+    expect(problemOf(taxed([basic()], [], { totals: null }), JANUARY)).toEqual({ code: 'PT_NOT_DECIDED', text: 'Nobody has chosen the professional tax for October 2026 to March 2027 yet.', link: SALARY });
+    expect(problemOf(taxed([basic()], [], { totals: totals('2027-02') }), from('2027-02'), payMonth(2027, 2))).toEqual({
+      code: 'PT_NOT_DECIDED', text: 'Nobody has said what was taken for October 2026 to March 2027 before February 2027.', link: '/hr/payroll/opening?month=2027-02',
+    });
+    const nowhere = from('2027-01', { defaultShopId: 'T. Nagar', shops: shopsIn(shopIn(null)) });
+    for (const tells of [true, false]) expect(problemOf(taxed([basic()]), nowhere, january, tells)).toEqual({ code: 'PLACE_NOT_CONFIRMED', text: 'T. Nagar has no town or village yet.', link: '/hr/payroll/setup' });
+    // Others are told the same as when PF or ESI is not decided.
+    expect(problemOf(taxed([basic()]), inChennai('2027-01'), january, false)).toEqual({ code: 'NOT_DECIDED', text: 'Something about Asha Rao is not decided yet. The Owner and HR see what it is.', link: SALARY });
+  });
+
+  describe('what HR should look at', () => {
+    const notes = (person: MonthPerson) => payslip(person, january, JANUARY).notes;
+    const FORM = '/hr/employees/asha/edit';
+    const noPan = { code: 'NO_PAN', text: 'No PAN is saved. Without it more income tax has to be taken.', link: FORM, onlyHr: true };
+
+    it('is an income tax that is likely, and a PAN that is missing then', () => {
+      const paid = (amount: number | string, more: Partial<MonthPerson> = {}) =>
+        notes(personWith([entry('basic', amount, start)], [], { pfCovers: [pfFrom('2026-10', 'OUT')], esiCovers: [esiFrom('2026-10', 'OUT')], totals: totals('2027-01', { pay: new Prisma.Decimal(amount).times(9) }), ...more }));
+      const likely = {
+        code: 'INCOME_TAX_LIKELY', text: '₹13,20,000 are expected for April 2026 to March 2027, more than ₹12,75,000. Income tax is likely: ask your accountant, and type it for the month.', link: INPUTS_OF_JANUARY, onlyHr: false,
+      };
+      expect(paid(110_000)).toEqual([likely]);
+      expect(paid(110_000, { hasPan: false })).toEqual([likely, noPan]);
+      expect(paid(110_000, { exitDate: parseDay('2027-01-31') })).toEqual([]);
+      expect([paid(106_250, { hasPan: false }), paid('106250.01').map(({ code }) => code)]).toEqual([[], ['INCOME_TAX_LIKELY']]);
+      // A refunded bill is no taxable pay.
+      expect(paid(106_250, { inputs: [amountOf('EARNING', 500, 'bills')] })).toEqual([]);
+      expect(notes(inBoth([basic()], [amountOf('INCOME_TAX', 500)], { hasPan: false }))).toEqual([noPan]);
+    });
+
+    it('is professional tax that is not taken', () => {
+      const notBefore = monthStart('2027-03');
+      expect(notes(taxed([basic()], [], { exitDate: parseDay('2027-01-31'), choices: [{ halfYear: monthStart('2026-10'), amount: null, proposed: null, notBefore }] }))).toEqual([
+        { code: 'PT_MOVED', text: '₹1,250 of professional tax was moved to March 2027, and this is the last pay. Take the choice back to take it now.', link: SALARY, onlyHr: true },
+      ]);
+      expect(notes(taxed([basic()], [], { totals: totals('2027-01', { ptFirstHalf: D(1_310) }) }))).toEqual([
+        { code: 'PT_OVER_LIMIT', text: '₹60 of professional tax is above the most for one tax year (₹2,500) and is not taken.', link: SALARY, onlyHr: false },
+      ]);
+    });
   });
 });

@@ -4,6 +4,7 @@ import { roundMoney } from '../../../common/utils/money';
 import type { PayMonth } from '../month-pay';
 import { amountsOn, type PricedLine, type PricedPart } from '../pay-amounts';
 import { dayAfter, dayBefore, daysInclusive, formatDay } from '../pay-lines';
+import { type MarkedPart, taxMarks } from '../setup/pay-parts';
 import { money } from '../statutory/pay-view';
 import type { Statutory } from './statutory';
 import type { MonthInput, TypedDays } from './typed-inputs';
@@ -16,7 +17,7 @@ import type { MonthInput, TypedDays } from './typed-inputs';
 /** A free day, or one day's pay, of somebody paid by the hour. */
 const HOURS_A_DAY = 8;
 
-export type MonthPart = PricedPart & Pick<SalaryComponent, 'kind' | 'reducedForUnpaid'>;
+export type MonthPart = PricedPart & MarkedPart & Pick<SalaryComponent, 'reducedForUnpaid'>;
 /** The days of the month on which somebody works here, both included. */
 export type Span = { first: Date; last: Date };
 /** Days in a row with the same amount. */
@@ -37,6 +38,8 @@ export type LineDetail =
   /** CEILING: only so much of the wages counts. FULL_PAY: the employee pays on more than that. */
   | { of: 'PF'; percent: number; wages: string; on: 'WAGES' | 'CEILING' | 'FULL_PAY' }
   | { of: 'ESI'; percent: number; wages: string }
+  /** `income`: of half of the tax year before, in whole rupees. `taken`: before this month, null when that is not told. `law`: the first day of each value that was used. */
+  | { of: 'PROFESSIONAL_TAX'; halfYear: string; place: { id: string; name: string }; income: number | null; amount: number; taken: string | null; chosen: boolean; law: { [key: string]: string } }
   /** What is missing of PF of an earlier month: the share of the employee, and what the company pays in each case. */
   | { of: 'PF_MISSED'; month: string; wages: string; employee: string; pension: string; employer: string; insurance: string; paidBy: HrPfMissedPayer; consent: string | null }
   /** A deduction that did not fit whole into so many percent of the pay. */
@@ -48,7 +51,13 @@ export type MonthLine = {
   name: string; type: SalaryComponentType; amount: Prisma.Decimal; detail: LineDetail | null;
   /** How an earning counts for PF and ESI; null for a deduction. */
   wageGroup: SalaryWageGroup | null;
+  /** Whether an earning counts for professional tax, and whether it is taxable pay; null for a deduction. */
+  countsForPt: boolean | null;
+  taxable: boolean | null;
 };
+const FOR_BOTH = { countsForPt: true, taxable: true } as const;
+/** The marks of a deduction. */
+export const NO_MARKS = { countsForPt: null, taxable: null } as const;
 
 /** Every part that is paid on one of the days, in the order in which it is first paid. */
 export function partPays(lines: readonly PricedLine[], parts: ReadonlyMap<string, MonthPart>, { first, last }: Span): PartPay[] {
@@ -95,7 +104,7 @@ export function monthPay(pays: readonly PartPay[], days: TypedDays, employed: Sp
 
   const ofPart = (pay: PartPay, amount: Prisma.Decimal, detail: LineDetail | null): MonthLine => {
     const { id, name, type, kind, wageGroup } = pay.part;
-    return { kind: kind as PayslipLineKind, source: 'PAY', componentId: id, inputId: null, owedId: null, name, type, wageGroup, amount, detail };
+    return { kind: kind as PayslipLineKind, source: 'PAY', componentId: id, inputId: null, owedId: null, name, type, wageGroup, ...taxMarks(pay.part), amount, detail };
   };
   const monthly = (pay: PartPay) => {
     const { reducedForUnpaid: reduced } = pay.part;
@@ -117,7 +126,7 @@ export function monthPay(pays: readonly PartPay[], days: TypedDays, employed: Sp
 
   const none: Fraction = { top: new Prisma.Decimal(0), bottom: 1 };
   const byRule = (kind: 'EXTRA_TIME' | 'HOLIDAY_WORK', wageGroup: SalaryWageGroup, name: string, amount: Prisma.Decimal, detail: LineDetail): MonthLine =>
-    ({ kind, source: 'RULE', componentId: null, inputId: null, owedId: null, name, type: 'EARNING', wageGroup, amount, detail });
+    ({ kind, source: 'RULE', componentId: null, inputId: null, owedId: null, name, type: 'EARNING', wageGroup, ...FOR_BOTH, amount, detail });
   /** The average of the days on which it is paid. */
   const rate = hourlyDays ? { top: allDays(perHour), bottom: hourlyDays } : none;
   if (extraHours.gt(0)) {
@@ -133,10 +142,10 @@ export function monthPay(pays: readonly PartPay[], days: TypedDays, employed: Sp
 }
 
 /** Amounts that are no part of the pay. */
-const WITHOUT_PART: Partial<Record<HrPayInputKind, Pick<MonthLine, 'name' | 'type' | 'wageGroup'>>> = {
-  ARREARS_BY_HAND: { name: 'Arrears', type: 'EARNING', wageGroup: 'FULL' },
-  INCOME_TAX: { name: 'Income tax', type: 'DEDUCTION', wageGroup: null },
-  COURT_ORDER: { name: 'Court order', type: 'DEDUCTION', wageGroup: null },
+const WITHOUT_PART: Partial<Record<HrPayInputKind, Pick<MonthLine, 'name' | 'type' | 'wageGroup' | 'countsForPt' | 'taxable'>>> = {
+  ARREARS_BY_HAND: { name: 'Arrears', type: 'EARNING', wageGroup: 'FULL', ...FOR_BOTH },
+  INCOME_TAX: { name: 'Income tax', type: 'DEDUCTION', wageGroup: null, ...NO_MARKS },
+  COURT_ORDER: { name: 'Court order', type: 'DEDUCTION', wageGroup: null, ...NO_MARKS },
 };
 
 /** The amounts that were typed for the month, in the order in which they were typed. */
@@ -147,8 +156,9 @@ export function typedLines(inputs: readonly MonthInput[], parts: ReadonlyMap<str
     const typed = { source: 'INPUT', inputId, componentId, owedId: null, amount, detail: null } as const;
     const withoutPart = WITHOUT_PART[kind];
     if (withoutPart) return [{ ...typed, ...withoutPart, kind: kind as PayslipLineKind }];
-    const { name, type, wageGroup, kind: partKind } = parts.get(componentId!)!;
-    return [{ ...typed, kind: partKind as PayslipLineKind, name, type, wageGroup }];
+    const part = parts.get(componentId!)!;
+    const { name, type, wageGroup, kind: partKind } = part;
+    return [{ ...typed, kind: partKind as PayslipLineKind, name, type, wageGroup, ...taxMarks(part) }];
   });
 }
 

@@ -17,10 +17,11 @@ import { monthStart } from '../src/modules/payroll/pay-months';
 import { PayrollService } from '../src/modules/payroll/payroll.service';
 import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service';
 import { CoversService } from '../src/modules/payroll/statutory/covers.service';
+import { EmployeePayService } from '../src/modules/payroll/statutory/employee-pay.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { countQueries } from './helpers/count-queries';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
-import { payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-ready';
+import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-ready';
 
 /** The Owner's own run for the people whose pay is hidden, on a real database (no Redis, no HTTP): who is in which run, and that nobody else is told of it. */
 (process.env.DATABASE_URL ? describe : describe.skip)("The Owner's own run (e2e)", () => {
@@ -32,6 +33,7 @@ import { payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-r
   let hiddenPay: HiddenPayService;
   let history: HrHistoryService;
   let covers: CoversService;
+  let pay: EmployeePayService;
   let setup: PaySetupService;
   let queries: ReturnType<typeof countQueries>;
   const companies: string[] = [];
@@ -62,6 +64,7 @@ import { payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-r
     hiddenPay = new HiddenPayService(prisma, payroll, office, audit);
     history = new HrHistoryService(prisma, office);
     covers = new CoversService(prisma, audit, office);
+    pay = new EmployeePayService(prisma, audit, office, payroll);
     setup = new PaySetupService(prisma, audit, payroll);
   });
   beforeEach(() => { at('2027-02-02'); });
@@ -91,26 +94,30 @@ import { payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-r
     const accountant = await login(companyId, 'Kavin', RoleName.ACCOUNTANT, { permissions: ['employee:read', 'employee:write', 'payroll:read'] });
     const [admin, manager] = [await login(companyId, 'Arun', RoleName.ADMIN, { seesPay: true, permissions: ['employee:read', 'employee:write', 'payroll:read'] }), await login(companyId, 'Mani', RoleName.SALES)];
     const { id: shopId } = await prisma.shop.create({ data: { companyId, shopNumber: `PO-${tag}-${++seq}`, shopName: 'Main', address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `po-${tag.toLowerCase()}-${seq}@e2e.local` } });
-    const { basic } = await payReady(prisma, flags, { companyId, shopId, userId: owner.id });
+    const { basic } = await payReady(prisma, flags, { companyId, shopId, userId: owner.id }, { place: 'TOWN' });
     await startedFrom(prisma, companyId, JANUARY);
     const { id: damage } = await prisma.salaryComponent.create({ data: { companyId, code: 'DAMAGE', name: 'Damage', type: 'DEDUCTION', kind: 'DAMAGE' } });
     const { id: bonus } = await prisma.salaryComponent.create({ data: { companyId, code: 'BONUS', name: 'Bonus', kind: 'BONUS', wageGroup: 'ALLOWANCE' } });
     return { companyId, shopId, owner, hr, accountant, admin, manager, basic: basic.id, bonus, damage };
   }
-  /** Somebody who has worked here for years, is in PF with pension, and is paid to a UPI ID. */
-  async function paid(of: Own, name: string, amount: number, { esi = 'IN', payType = 'MONTHLY', ...more }: Partial<Prisma.EmployeeUncheckedCreateInput> & { esi?: 'IN' | 'OUT'; payType?: 'MONTHLY' | 'HOURLY' } = {}): Promise<string> {
+  type Hired = Partial<Prisma.EmployeeUncheckedCreateInput> & { esi?: 'IN' | 'OUT'; payType?: 'MONTHLY' | 'HOURLY'; isTaxed?: boolean };
+  /** Somebody who has worked here for years, is in PF with pension, and is paid to a UPI ID. Free from professional tax, or with the pay of the year before in the opening totals. */
+  async function paid(of: Own, name: string, amount: number, { esi = 'IN', payType = 'MONTHLY', isTaxed = false, ...more }: Hired = {}): Promise<string> {
     const { companyId, shopId, owner, basic } = of;
     const { id: employeeId } = await prisma.employee.create({ data: { companyId, shopId, employeeCode: `E-${String(++seq).padStart(5, '0')}`, name, payType, joiningDate: parseDay('2024-03-04'), ...more } });
     const day = parseDay('2026-01-01');
     await prisma.employeeSalaryStructureLine.create({ data: { companyId, employeeId, componentId: basic, amount, payType, typedOn: day, createdAt: day, effectiveFrom: day } });
     await setCovers(prisma, { companyId, userId: owner.id, employeeId }, JANUARY, { pf: 'PF_AND_PENSION', esi });
+    const totals = { firstMonth: monthStart(JANUARY), pay: amount * 9, payWithoutBonus: amount * 9, incomeTax: 0, lastYearPay: amount * 12, version: 1, changedById: owner.id, changedAt: new Date() };
+    if (isTaxed) await prisma.hrOpeningTotals.create({ data: { ...totals, companyId, employeeId } });
+    else await freeFromTax(prisma, companyId, employeeId);
     await prisma.hrBankAccount.create({ data: { companyId, employeeId, way: 'UPI', upiId: `${name.toLowerCase()}@bank`, applied: true, enteredAt: day } });
     return employeeId;
   }
-  /** Asha, whose 18,000 are 15,705.00 without PF 2,160 and ESI 135, and Farid, whose 40,000 are 37,000.00 without PF on 25,000. */
-  async function two() {
+  /** Asha, whose 18,000 are 15,705.00 without PF 2,160 and ESI 135, and Farid, whose 40,000 are 37,000.00 without PF on 25,000. `isTaxed`: Farid owes 1,250 of professional tax as well. */
+  async function two(isTaxed = false) {
     const own = await payCompany();
-    return { own, asha: await paid(own, 'Asha', 18_000), farid: await paid(own, 'Farid', 40_000, { esi: 'OUT' }) };
+    return { own, asha: await paid(own, 'Asha', 18_000), farid: await paid(own, 'Farid', 40_000, { esi: 'OUT', isTaxed }) };
   }
 
   type More = Partial<NewPayInputDto> & { user?: RequestUser };
@@ -417,14 +424,15 @@ import { payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-r
     });
 
     it('shown after the own run was finished: that month stays the Owner\'s for good, and the next one is with HR, who hears nothing of it', async () => {
-      const { own, farid } = await two();
+      const { own, farid } = await two(true);
       await hide(own, farid);
       const ownRun = await runOf(own, JANUARY, true);
       await finish(own, ownRun);
       await hide(own, farid, false);
       const january = await runOf(own);
       expect(await read(own, january)).toMatchObject({ netTotal: '15705.00', ownerOnlyCount: 1 });
-      expect(await read(own, ownRun)).toMatchObject({ netTotal: '37000.00', status: 'APPROVED' });
+      // 40,000 less PF 3,000 and professional tax 1,250.
+      expect(await read(own, ownRun)).toMatchObject({ netTotal: '35750.00', status: 'APPROVED' });
       expect([await namesIn(own, own.hr), await namesIn(own, own.owner, JANUARY, true)]).toEqual([['Asha'], ['Farid']]);
       expect(await refusedWith(type(own, farid, 'INCOME_TAX', '5'))).toEqual({ status: 409, code: 'NOT_IN_RUN', message: 'The Owner has January 2027 of Farid.', details: undefined });
       await finish(own, january);
@@ -434,13 +442,35 @@ import { payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-r
       at('2027-03-02');
       const february = await runOf(own, FEBRUARY);
       const ofFarid = async (user: RequestUser) => (await read(own, february, user)).payslips.find(({ employeeId }) => employeeId === farid);
+      // The tax was taken in January, so nothing is left of it.
       expect((await read(own, february, own.hr)).netTotal).toBe('52705.00');
       for (const user of [own.hr, own.accountant]) {
         expect(await ofFarid(user)).toMatchObject({ net: '37000.00', lastMonthNet: null, causes: [] });
         const seen = await check(own, february, user);
         expect([seen.lookAt, seen.salaryChanged, seen.comparedWith]).toEqual([[], [], JANUARY]);
       }
-      expect(await ofFarid(own.owner)).toMatchObject({ lastMonthNet: '37000.00', causes: [] });
+      expect(await ofFarid(own.owner)).toMatchObject({ lastMonthNet: '35750.00', causes: ['Professional tax ₹1,250, only in January 2027'] });
+      const { tax } = await as(own, () => pay.of(own.hr, farid));
+      expect(tax?.halfYears.find(({ halfYear }) => halfYear === '2026-10-01')).toMatchObject({ amount: 1_250, open: null, taken: null, takenWith: null });
+      expect((await as(own, () => covers.list(own.hr, {}))).people.find(({ employee }) => employee.id === farid)).toMatchObject({ tax: null });
+    });
+
+    it('of professional tax the payroll takes what the own run has not taken, and nobody reads how much that was', async () => {
+      const { own, farid } = await two(true);
+      await hide(own, farid);
+      await finish(own, await runOf(own, JANUARY, true));
+      await hide(own, farid, false);
+      await finish(own, await runOf(own));
+      await prisma.hrLocalBodyRate.updateMany({ where: { companyId: own.companyId }, data: { amounts: [0, 135, 315, 690, 1025, 1400] } });
+      at('2027-03-02');
+      const february = await runOf(own, FEBRUARY);
+      for (const user of [own.owner, own.hr, own.accountant]) {
+        const slip = (await read(own, february, user)).payslips.find(({ employeeId }) => employeeId === farid)!;
+        // 1,400 less 1,250.
+        expect(slip).toMatchObject({ net: '36850.00', lines: expect.arrayContaining([expect.objectContaining({ kind: 'PROFESSIONAL_TAX', amount: '150.00', detail: expect.objectContaining({ amount: 1_400, taken: null }) })]) });
+        // Without the ids, which can hold such digits by chance.
+        expect(JSON.stringify(slip.lines).replace(/[0-9a-f-]{36}/g, 'id')).not.toMatch(/1250/);
+      }
     });
 
     it('shown while the own run is a draft: into the payroll, or he stays when that one is finished, until it goes back', async () => {
@@ -895,6 +925,7 @@ import { payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-r
       const decided = staff.map(({ id }) => ({ companyId, employeeId: id, month: monthStart(JANUARY), enteredById: own.owner.id, enteredAt: new Date() }));
       await prisma.hrPfCover.createMany({ data: decided.map((row) => ({ ...row, cover: 'PF_AND_PENSION' as const, employeeOn: 'CEILING' as const, employerOn: 'CEILING' as const })) });
       await prisma.hrEsiCover.createMany({ data: decided.map((row) => ({ ...row, cover: 'IN' as const })) });
+      await freeFromTax(prisma, companyId, ...staff.map(({ id }) => id));
     };
     await crowd(3);
     const runId = await runOf(own, JANUARY, true);
@@ -907,9 +938,12 @@ import { payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-r
       }
       return { counts, seconds };
     };
+    // The time zone of the company is kept for a while, so whoever reads first asks once more.
+    await measure();
     const few = await measure();
     await crowd(197);
     await calculate(own, runId);
+    await measure();
     const many = await measure();
     expect((await read(own, runId)).netTotal).toBe('3141000.00');
     expect(many.counts).toEqual(few.counts);

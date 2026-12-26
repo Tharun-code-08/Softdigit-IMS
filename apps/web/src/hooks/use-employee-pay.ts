@@ -34,6 +34,44 @@ export type PayLine = StructureLine & {
   by: string | null;
 };
 
+/** What somebody has to do about professional tax first. PLACE: on Pay setup. NOT_SAID: say on the page of the opening totals what was taken. */
+export type OpenTax = 'PLACE' | 'JOINED_LATER' | 'NO_INCOME' | 'CONFIRM' | 'NOT_SAID';
+/** `halfYear`: its first day, 1 April or 1 October. Amounts are whole rupees, `taken` is text. */
+export type HalfYearTax = {
+  halfYear: string;
+  /** The month whose pay it is taken from, unless it was moved to `notBefore`. Null: none any more. */
+  dueWith: string | null;
+  /** The month whose pay takes the next of it, or would once it is decided. Null: nothing more is taken. */
+  takenWith: string | null;
+  place: string | null;
+  income: number | null;
+  /** Null: somebody has to say it. */
+  amount: number | null;
+  /** Where HR has to confirm it. */
+  proposal: number | null;
+  /** Whether somebody picked the amount. */
+  chosen: boolean;
+  open: OpenTax | null;
+  why: string;
+  /** The page where something else than a choice is missing. */
+  link: string | null;
+  /** Null: nobody has said, or it is not told. */
+  taken: string | null;
+  laterMonths: string[];
+  notBefore: string | null;
+  /** Whether taking the choice back changes something. */
+  canTakeBack: boolean;
+  /** An amount that somebody chose and that does not count any more. */
+  outdated: number | null;
+  reason: string | null;
+  /** Null: nobody has decided. */
+  by: string | null;
+  at: string | null;
+  /** By the income of half a year. `upTo` null: above the last limit. */
+  amounts: { upTo: number | null; amount: number }[];
+};
+export type EmployeeTax = { free: boolean; halfYears: HalfYearTax[] };
+
 /** For everybody but the Owner and HR `version` is 0, and `facts`, `esi`, each `open` and each reason of a decision are null. */
 export type EmployeePay = {
   /** One for every decision and fact of the person. */
@@ -53,6 +91,8 @@ export type EmployeePay = {
   /** False for everybody but the Owner and HR: nobody else is told anything about ESI of a person. */
   tellsEsi: boolean;
   facts: { disabilityFrom: string | null; notPaidFrom: string | null; notPaidReason: string | null; /** An older server leaves it out. */ ptFreeReason?: string | null } | null;
+  /** Professional tax, newest half-year first. Null for everybody but the Owner and HR; an older server leaves it out. */
+  tax?: EmployeeTax | null;
   /** Whether a change of pay by this person waits for the Owner. An older server leaves out both. */
   waits?: boolean;
   /** What waits, and what the Owner refused in the last 30 days, newest first. */
@@ -70,6 +110,11 @@ export type CoverPerson = {
   hours: number | null;
   pf: { now: PfKind | null; open: OpenCover<PfKind> | null } | null;
   esi: { now: EsiKind | null; until: string | null; open: OpenCover<EsiKind> | null } | null;
+  /**
+   * The half-year whose professional tax somebody has to decide about. `amount`: what can be accepted; null: nothing. `notBefore`: a
+   * later month that stays then. `link`: where it is put right; null: on the tab Salary. An older server leaves it out.
+   */
+  tax?: { halfYear: string; open: OpenTax; amount: number | null; notBefore: string | null; why: string; link: string | null } | null;
 };
 /** `open`: how many people wait for a decision; 0 also for whoever is not told about them. `tellsEsi`: as on the page of a person. */
 export type Covers = { month: string; people: CoverPerson[]; open: number; tellsEsi: boolean };
@@ -120,11 +165,15 @@ export const useSetPf = (employeeId: string) =>
 export const useSetEsi = (employeeId: string) =>
   usePayMutation((decision: WithVersion<{ month: string; cover: EsiKind; reason: string | null }>) => api.post(`/payroll/employees/${employeeId}/esi`, decision));
 
+/** `month`: the one that the page is about, only before the start. With neither an amount nor a month the choice goes. */
+export const useSetTax = (employeeId: string) =>
+  usePayMutation((choice: WithVersion<{ halfYear: string; amount: number | null; notBefore: string | null; reason: string | null; month?: string }>) => api.post(`/payroll/employees/${employeeId}/pt`, choice));
+
 export const useSetPayFacts = (employeeId: string) =>
   usePayMutation((facts: WithVersion<NonNullable<EmployeePay['facts']>>) => api.post(`/payroll/employees/${employeeId}/statutory`, facts));
 
 /** The proposals of one person as they were shown. Null: nothing to accept. */
-export type AcceptedPerson = WithVersion<{ employeeId: string; pf: { month: string; cover: PfKind } | null; esi: { month: string; cover: EsiKind; until: string | null } | null }>;
+export type AcceptedPerson = WithVersion<{ employeeId: string; pf: { month: string; cover: PfKind } | null; esi: { month: string; cover: EsiKind; until: string | null } | null; tax?: { halfYear: string; amount: number; month?: string } }>;
 /** 200 does not mean that it was done: `left` has everybody who was not saved, with the reason. */
 export type CoversAccepted = { saved: number; left: { employeeId: string; text: string }[] };
 /** The server takes so many people at once. */
