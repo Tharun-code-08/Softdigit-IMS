@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useChangeJoiningDay, useSetLastDay, useTakeBackLastDay, type EmployeeJob, type LeavingKind } from '@/hooks/use-employee-job';
 import type { Employee } from '@/hooks/use-employees';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
-import { usePayrollRuns } from '@/hooks/use-payroll';
+import { usePaySetup } from '@/hooks/use-pay-setup';
+import { useAllPayrollRuns, usePayrollRuns } from '@/hooks/use-payroll';
 import { useStaffLogin } from '@/hooks/use-staff-logins';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { hasPermission } from '@/lib/permissions';
@@ -12,6 +13,7 @@ import { FIRST_EMPLOYEE_YEAR, yearProblem } from '../employees/typed-inputs';
 import { Button } from '../ui/basics';
 import { CancelButton, Modal } from '../ui/dialogs';
 import { DateField, SelectField, TextArea } from '../ui/fields';
+import { leaverDraftText } from './leaver-draft';
 import { firstOpenDay, isOpenDay, joiningDayEffects, lastDayEffects, lastDayTakenBackEffects, LEAVING_KINDS } from './job-text';
 import { useJobWindow, WhatHappens } from './job-window';
 
@@ -22,9 +24,11 @@ type DialogProps = { person: Person; today: string; job: EmployeeJob; onClose: (
 function useWhatIsKnown({ id, name, isActive }: Person, today: string) {
   const maySeeRuns = hasPermission(useAuthStore((s) => s.user), 'payroll:read');
   const runs = usePayrollRuns(maySeeRuns);
+  const hasNewPayroll = !!usePaySetup('', maySeeRuns).data?.firstMonth;
+  const all = useAllPayrollRuns(hasNewPayroll);
   const login = useStaffLogin(id);
   const attendance = useHrSetupAvailable(true);
-  return { name, today, isArchived: !isActive, runs: runs.data, login: login.data?.state, hasAttendance: attendance.data === true };
+  return { name, today, isArchived: !isActive, runs: runs.data, login: login.data?.state, hasAttendance: attendance.data === true, allRuns: all.data };
 }
 
 export function LastDayDialog({ person, today, job: openedWith, onClose }: DialogProps) {
@@ -71,7 +75,7 @@ export function LastDayDialog({ person, today, job: openedWith, onClose }: Dialo
       <DateField label="Last working day" value={day} onChange={(value) => { setDay(value); clear(); }} error={errors.day} />
       <SelectField label="How the job ends" placeholder="Choose one" value={kind} onChange={(value) => { setKind(value as LeavingKind); clear(); }} options={LEAVING_KINDS} error={errors.kind} />
       <TextArea label={needsReason ? 'Reason' : 'Reason, if you want to add one'} maxLength={500} value={reason} onChange={(value) => { setReason(value); clear(); }} error={errors.reason} />
-      <WhatHappens effects={day && isPossible ? lastDayEffects(day, { ...known, job }) : []} />
+      <WhatHappens effects={day && isPossible ? [...lastDayEffects(day, { ...known, job }), ...(day === old?.day ? [] : leaverDraftText(known.allRuns, person.id, old?.day))] : []} />
       {banner}
     </Modal>
   );
@@ -107,7 +111,7 @@ export function TakeBackLastDayDialog({ person, today, job: openedWith, onClose 
       onSubmit={() => void submit()}
       footer={<><CancelButton busy={save.isPending} onClick={onClose}>{words.cancel}</CancelButton><Button type="submit" busy={save.isPending && words.busy}>{words.confirm}</Button></>}
     >
-      <WhatHappens effects={lastDayTakenBackEffects({ ...known, job })} />
+      <WhatHappens effects={[...lastDayTakenBackEffects({ ...known, job }), ...leaverDraftText(known.allRuns, person.id, job.lastDay?.day)]} />
       <TextArea label="Reason" maxLength={500} value={reason} onChange={(value) => { setReason(value); clear(); }} error={errors.reason} />
       {banner}
     </Modal>

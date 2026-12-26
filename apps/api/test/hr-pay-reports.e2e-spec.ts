@@ -141,6 +141,29 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await reports.costs(accountant, december)).toMatchObject({ data: { rows: [{ esi: '0.00', welfareFund: '40.00', total: '1040.00' }], total: '1540.00' } });
   });
 
+  it('go by the month that a payslip is for: one that a later run pays is there once, beside that of the same person in the month of the run', async () => {
+    const { companyId, runOf, slipOf, accountant } = await company();
+    await slipOf(await runOf(), 'Asha', null);
+    const february = await runOf({ periodMonth: 2 });
+    const bala = await slipOf(february, 'Bala', null);
+    // January of Bala comes with the run of February, which also brings 200 of arrears and takes 300 of an advance and 50 that were too much.
+    await prisma.payslip.create({
+      data: { runId: february.id, companyId, employeeId: bala, forYear: 2027, forMonth: 1, gross: 800, net: 800, lines: { create: { name: 'Basic', type: 'EARNING', amount: 800, kind: 'BASIC', source: 'PAY', wageGroup: 'FULL' } } },
+    });
+    const { id: payslipId } = await prisma.payslip.update({ where: { runId_employeeId_forYear_forMonth: { runId: february.id, employeeId: bala, forYear: 2027, forMonth: 2 } }, data: { gross: 1_200, deductions: 450, net: 750 } });
+    await prisma.payslipLine.create({ data: { payslipId, name: 'Arrears for December 2026', type: 'EARNING', amount: 200, kind: 'ARREARS', source: 'ARREARS', wageGroup: 'FULL', month: new Date('2026-12-01') } });
+    const owed = await prisma.hrOwed.create({ data: { companyId, employeeId: bala, kind: 'OVERPAID', month: new Date('2026-12-01'), amount: 50, runId: february.id, madeAt: new Date(), parts: [] } });
+    const advance = await prisma.hrOwed.create({ data: { companyId, employeeId: bala, kind: 'ADVANCE', amount: 300, madeAt: new Date(), givenOn: new Date('2027-01-05'), monthlyCut: 300, firstCut: new Date('2027-02-01'), reason: 'x', key: randomUUID(), madeById: accountant.id } });
+    await prisma.payslipLine.createMany({
+      data: [{ payslipId, name: 'Overpaid in December 2026', type: 'DEDUCTION', amount: 50, kind: 'OVERPAID', source: 'OWED', owedId: owed.id }, { payslipId, name: 'Advance', type: 'DEDUCTION', amount: 300, kind: 'ADVANCE', source: 'OWED', owedId: advance.id }],
+    });
+    const both = await reports.register(accountant, { from: '2027-01', to: '2027-02' });
+    expect(both.data.rows.map(({ name, month, gross, net }) => [name, month, gross, net])).toEqual([['Asha', '2027-01', '1000.00', '900.00'], ['Bala', '2027-01', '800.00', '800.00'], ['Bala', '2027-02', '1200.00', '750.00']]);
+    expect(both.data.totals).toMatchObject({ gross: '3000.00', deductions: '550.00', net: '2450.00' });
+    // Two people, and 3,000 less the 50. The advance is no cost. Each run carries 500 of the charge.
+    expect((await reports.costs(accountant, { from: '2027-01', to: '2027-02' })).data).toMatchObject({ rows: [{ people: 2, gross: '3000.00', takenBack: '50.00', total: '2950.00' }], total: '3950.00' });
+  });
+
   it('know nothing of what the company paid on top in a month of the older payroll', async () => {
     const { runOf, slipOf, accountant } = await company();
     await slipOf(await runOf({ method: 'SIMPLE', pfAdmin: 0 }), 'Asha', null);

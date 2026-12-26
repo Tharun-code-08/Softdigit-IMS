@@ -24,16 +24,16 @@ describe('a number that cannot be', () => {
 
   it('is more or less than the days or hours somebody works here', () => {
     const halves = { field: 'number', text: `Type 0.5 to 13 days, whole or half. ${HERE}` };
-    for (const days of [0, 0.25, 13.5, 14]) expect(wrong('UNPAID_DAYS', days)).toEqual(halves);
-    for (const days of [0.25, 14]) expect(wrong('FREE_DAYS', days, HOURLY)).toEqual(halves);
+    for (const days of [-0.5, 0.25, 13.5, 14]) expect(wrong('UNPAID_DAYS', days)).toEqual({ field: 'number', text: `Type 0 to 13 days, whole or half. ${HERE}` });
+    for (const days of [0, 0.25, 14]) expect(wrong('FREE_DAYS', days, HOURLY)).toEqual(halves);
     for (const days of [0, 1.5, 14]) expect(wrong('HOLIDAYS_WORKED', days)).toEqual({ field: 'number', text: `Type 1 to 13 whole days. ${HERE}` });
     for (const hours of [-1, 312.01]) expect(wrong('HOURS', hours)).toEqual({ field: 'number', text: `Type 0 to 312 hours. ${HERE}` });
     for (const hours of [0, 312.01]) expect(wrong('EXTRA_HOURS', hours)).toEqual({ field: 'number', text: `Type 0.01 to 312 hours. ${HERE}` });
-    expect(wrong('UNPAID_DAYS', 2, { days: 1 })?.text).toBe('Type 0.5 to 1 day, whole or half. Asha Rao works here on 1 day of November 2026.');
+    expect(wrong('UNPAID_DAYS', 2, { days: 1 })?.text).toBe('Type 0 to 1 day, whole or half. Asha Rao works here on 1 day of November 2026.');
   });
 
   it('is not one at the limits', () => {
-    const fine: [NumberKind, number][] = [['UNPAID_DAYS', 0.5], ['UNPAID_DAYS', 13], ['HOURS', 0], ['HOURS', 312], ['EXTRA_HOURS', 0.01], ['EXTRA_HOURS', 312], ['HOLIDAYS_WORKED', 1], ['HOLIDAYS_WORKED', 13]];
+    const fine: [NumberKind, number][] = [['UNPAID_DAYS', 0], ['UNPAID_DAYS', 0.5], ['UNPAID_DAYS', 13], ['HOURS', 0], ['HOURS', 312], ['EXTRA_HOURS', 0.01], ['EXTRA_HOURS', 312], ['HOLIDAYS_WORKED', 1], ['HOLIDAYS_WORKED', 13]];
     for (const [kind, number] of fine) expect([kind, number, wrong(kind, number)]).toEqual([kind, number, null]);
     expect(wrong('FREE_DAYS', 0.5, HOURLY)).toBeNull();
   });

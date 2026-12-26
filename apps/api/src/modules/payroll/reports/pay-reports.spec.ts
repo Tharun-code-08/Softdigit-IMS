@@ -6,7 +6,7 @@ const line = (name: string, type: 'EARNING' | 'DEDUCTION', amount: number) => ({
 const NORTH = { id: 'north', name: 'North Street' };
 const slip = (name: string, more: Partial<ReportSlip> = {}): ReportSlip => ({
   id: `${name}-1`, employeeId: name, name, employeeCode: `EX-${name}`, month: '2027-01', type: 'MONTHLY', shop: NORTH, lines: [line('Basic', 'EARNING', 18_000), line('PF', 'DEDUCTION', 2_160)],
-  gross: decimal(18_000), deductions: decimal(2_160), net: decimal(15_840), company: { pf: decimal(661), pension: decimal(1_499), insurance: decimal(90), esi: decimal(0), welfareFund: decimal(0) }, ...more,
+  gross: decimal(18_000), deductions: decimal(2_160), net: decimal(15_840), takenBack: decimal(0), company: { pf: decimal(661), pension: decimal(1_499), insurance: decimal(90), esi: decimal(0), welfareFund: decimal(0) }, ...more,
 });
 
 const NOBODY = { inOwnersRun: 0 };
@@ -58,7 +58,7 @@ describe('the cost by shop', () => {
     const { rows, total, withoutCompanyPart } = costsOf([slip('Asha'), older], null);
     expect(rows.map(({ pf, esi, total }) => [pf, esi, total])).toEqual([['661.00', '0.00', '20250.00'], [null, null, '18000.00']]);
     expect([total, withoutCompanyPart]).toEqual(['38250.00', 1]);
-    expect(costsTable(costsOf([older], null), NOBODY).rows[0]).toEqual(['No shop', 1, 18_000, '', '', '', '', '', 18_000]);
+    expect(costsTable(costsOf([older], null), NOBODY).rows[0]).toEqual(['No shop', 1, 18_000, 0, '', '', '', '', '', 18_000]);
     const register = registerOf([slip('Asha'), older]);
     expect([register.rows.map(({ company }) => company), register.totals.company, register.withoutCompanyPart]).toEqual([['2250.00', null], '2250.00', 1]);
     expect(registerOf([older]).totals.company).toBeNull();
@@ -72,6 +72,19 @@ describe('the cost by shop', () => {
     const { columns, rows } = costsTable(costs, NOBODY);
     expect([columns.slice(-2), rows[0].slice(-2), rows.every((row) => row.length === columns.length)]).toEqual([['Welfare fund', 'Cost'], [40, 40_540], true]);
     expect(registerOf([december, slip('Bala')])).toMatchObject({ rows: [{ company: '2290.00' }, { company: '2250.00' }], totals: { company: '4540.00' } });
+  });
+
+  it('counts arrears, and not an advance that is taken off; pay that was too much comes back', () => {
+    // January pays 18,000 and 2,000 for November, and takes 4,000 of an advance and 600 that were too much in December. On top are 2,250, and 250 for November.
+    const january = slip('Asha', {
+      lines: [line('Basic', 'EARNING', 18_000), line('Arrears for November 2026', 'EARNING', 2_000), line('Advance', 'DEDUCTION', 4_000), line('Overpaid in December 2026', 'DEDUCTION', 600)],
+      gross: decimal(20_000), deductions: decimal(4_600), net: decimal(15_400), takenBack: decimal(600), company: { pf: decimal(734), pension: decimal(1_666), insurance: decimal(100), esi: decimal(0), welfareFund: decimal(0) },
+    });
+    const costs = costsOf([january], null);
+    expect(costs).toMatchObject({ rows: [{ people: 1, gross: '20000.00', takenBack: '600.00', total: '21900.00' }], total: '21900.00' });
+    const { columns, rows } = costsTable(costs, NOBODY);
+    expect([columns.slice(2, 4), rows[0].slice(2, 4), rows[0].length]).toEqual([['Gross pay', 'Overpaid pay taken back'], [20_000, 600], columns.length]);
+    expect(registerOf([january]).totals).toMatchObject({ gross: '20000.00', deductions: '4600.00', net: '15400.00', company: '2500.00' });
   });
 
   it('leaves the admin charge out where nobody may know it', () => {

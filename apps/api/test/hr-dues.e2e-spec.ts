@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { BillingCycle, type Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import * as XLSX from 'xlsx';
 import { lockEmployee } from '../src/common/auth/staff-phones';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
@@ -7,18 +8,20 @@ import { runSerializableTxWithRetry } from '../src/common/utils/serializable-tx'
 import { saveSecret } from '../src/modules/employees/employee-secrets';
 import { HrHistoryService } from '../src/modules/employees/hr-history.service';
 import { DueFilesService } from '../src/modules/payroll/dues/due-files.service';
+import { DueListsService } from '../src/modules/payroll/dues/due-lists.service';
 import { DuesService } from '../src/modules/payroll/dues/dues.service';
 import { parseDay } from '../src/modules/payroll/pay-lines';
 import { PayrollService } from '../src/modules/payroll/payroll.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 
-/** What is due for PF and ESI, the challans and the files for PF, against the database (no Redis, no HTTP). */
+/** What is due to the state for the pay, the challans, the files for PF and the lists, against the database (no Redis, no HTTP). */
 (process.env.DATABASE_URL ? describe : describe.skip)('Dues of the new payroll (e2e)', () => {
   const tag = randomUUID().slice(0, 6).toUpperCase();
   let prisma: PrismaService;
   let dues: DuesService;
   let files: DueFilesService;
+  let lists: DueListsService;
   const audit = { logRequired: jest.fn(async () => undefined) };
   const companies: string[] = [];
   let seq = 0;
@@ -42,7 +45,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await prisma.hrPayroll.create({ data: { companyId, pfRegistered: true, pfCode: 'PF1', pfSince: since, esiRegistered: true, esiCode: 'E1', esiSince: since, version: 1, changedById: randomUUID(), changedAt: new Date() } });
     const runOf = (more: Partial<Prisma.PayrollRunUncheckedCreateInput> = {}) => prisma.payrollRun.create({ data: { companyId, periodYear: 2026, periodMonth: 11, method: 'FULL', status: 'APPROVED', ...more } });
     const run = await runOf();
-    const person = async (name: string, uan: string | null = `1000000000${String(++seq).padStart(2, '0')}`) => {
+    const person = async (name: string, uan: string | null = `1${String(++seq).padStart(11, '0')}`) => {
       const { id } = await prisma.employee.create({ data: { companyId, employeeCode: `E-${++seq}`, name, joiningDate: parseDay('2026-01-01') } });
       if (uan) await prisma.$transaction((tx) => saveSecret(tx, { companyId, employeeId: id }, 'UAN', uan));
       return id;
@@ -83,6 +86,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await prisma.$connect();
     dues = new DuesService(prisma);
     files = new DueFilesService(prisma, audit as never, dues);
+    lists = new DueListsService(prisma, audit as never, dues);
   });
   beforeEach(() => jest.clearAllMocks());
   afterAll(async () => {
@@ -456,6 +460,78 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(told.map(([action, { employeeCount }]) => [action, employeeCount])).toEqual([['PAY_DUE_FILE_MADE', undefined], ['PAY_DUE_FILE_APPROVED', undefined]]);
   });
 
+  /** A payslip of the run of December for the month given. `lines`: earnings beside the pay, and the rows for PF as they are given. */
+  const inDecember = async ({ companyId, runOf }: Awaited<ReturnType<typeof company>>, employeeId: string, slips: { month: string; pay: number; arrears?: { month: string; amount: number }; rows: { month: string; pf: Partial<Prisma.PayslipStatutoryUncheckedCreateWithoutPayslipInput> }[] }[]) => {
+    const run = await runOf({ periodMonth: 12 });
+    for (const { month, pay, arrears, rows } of slips) {
+      await prisma.payslip.create({
+        data: {
+          runId: run.id, companyId, employeeId, forYear: 2026, forMonth: Number(month.slice(5)), gross: pay + (arrears?.amount ?? 0), net: pay,
+          statutory: { create: rows.map((row) => ({ companyId, month: parseDay(`${row.month}-01`), wages: row.pf.pfWages ?? 0, law: {}, ...row.pf })) },
+          lines: {
+            create: [
+              { name: 'Basic', type: 'EARNING', amount: pay, kind: 'BASIC', source: 'PAY', wageGroup: 'FULL', detail: { of: 'MONTH', unpaidDays: '0' } },
+              ...(arrears ? [{ name: 'Arrears', type: 'EARNING' as const, amount: arrears.amount, kind: 'ARREARS' as const, source: 'ARREARS' as const, wageGroup: 'FULL' as const, month: parseDay(`${arrears.month}-01`), detail: { of: 'ARREARS' } }] : []),
+            ],
+          },
+        },
+      });
+    }
+    return run;
+  };
+  /** 2,000 more for a month of 18,000: PF on 20,000 is 2,400, and 1,666 of it are for the pension. */
+  const more = { ...inPf, pfWages: 2_000, pensionWages: 2_000, insuranceWages: 2_000, pfEmployee: 240, pension: 167, pfEmployer: 73, insurance: 10 };
+
+  it('arrears that a later run pays belong to their own month: to its due, and to the pay of it in the file', async () => {
+    const one = await company();
+    const { run, person, slipIn, hr } = one;
+    const asha = await person('ASHA');
+    await slipIn(run.id, asha);
+    await inDecember(one, asha, [{ month: '2026-12', pay: 18_000, arrears: { month: '2026-11', amount: 2_000 }, rows: [{ month: '2026-12', pf: inPf }, { month: '2026-11', pf: more }] }]);
+    // 2,400 + 734 + 1,666 + 100 and the least charge of 500.
+    expect(await pfOf(hr)).toMatchObject({ amount: '5400.00', openFiles: [{ what: 'MONTH', people: 1 }] });
+    // One line for the person: pay of 20,000, and PF on all of it.
+    expect(linesOf(await files.make(hr, PF, { what: 'MONTH' })).map((fields) => fields.slice(1))).toEqual([['ASHA', '20000', '20000', '20000', '20000', '2400', '1666', '734', '0', '0']]);
+    // The pay of December is without the arrears.
+    expect(linesOf(await files.make(hr, 'PF-2026-12', { what: 'MONTH' })).map((fields) => fields.slice(1, 4))).toEqual([['ASHA', '18000', '18000']]);
+  });
+
+  it('arrears for a month whose return is approved go into the file of arrears', async () => {
+    const one = await company();
+    const { run, person, slipIn, hr } = one;
+    const asha = await person('ASHA');
+    await slipIn(run.id, asha);
+    await files.make(hr, PF, { what: 'MONTH' });
+    await files.approve(hr, PF, (await pfOf(hr)).files[0].id, { approvedOn: '2026-12-12' });
+    await inDecember(one, asha, [{ month: '2026-12', pay: 18_000, arrears: { month: '2026-11', amount: 2_000 }, rows: [{ month: '2026-12', pf: inPf }, { month: '2026-11', pf: more }] }]);
+    expect((await pfOf(hr)).openFiles).toEqual([{ what: 'ARREARS', ownerOnly: false, people: 1 }]);
+    expect(linesOf(await files.make(hr, PF, { what: 'ARREARS' })).map((fields) => fields.slice(1))).toEqual([['ASHA', '2000', '2000', '2000', '240', '73', '167']]);
+  });
+
+  it('a month that only a later run pays is a due of its own, and waits when that run is sent back', async () => {
+    const one = await company();
+    const { run, person, hr } = one;
+    // Nobody was in the run of November.
+    await prisma.payrollRun.delete({ where: { id: run.id } });
+    const december = await inDecember(one, await person('BALA'), [{ month: '2026-11', pay: 18_000, rows: [{ month: '2026-11', pf: inPf }] }, { month: '2026-12', pay: 18_000, rows: [{ month: '2026-12', pf: inPf }] }]);
+    // 4,410 and 500 in each month.
+    expect((await dues.list(hr)).filter(({ kind }) => kind === 'PF').map(({ month, amount }) => [month, amount])).toEqual([['2026-11', '4910.00'], ['2026-12', '4910.00']]);
+    await dues.pay(hr, PF, challan({ amount: '4910' }));
+    await prisma.payrollRun.update({ where: { id: december.id }, data: { status: 'DRAFT' } });
+    expect(await pfOf(hr)).toMatchObject({ waits: true, amount: '0.00', paid: '4910.00', state: null });
+  });
+
+  it('a run in which only somebody hidden is left is not there for others, and neither are its dues', async () => {
+    const one = await company();
+    const { run, person, slipIn, owner, hr } = one;
+    const bala = await person('BALA');
+    await slipIn(run.id, bala);
+    await hide(one, bala);
+    expect(await pfOf(owner)).toMatchObject({ amount: '4910.00', inOwnersRun: 1 });
+    expect(await dues.list(hr)).toEqual([]);
+    await expect(dues.pay(hr, PF, challan())).rejects.toMatchObject({ status: 404 });
+  });
+
   it('two files of the same people cannot both be approved', async () => {
     const { run, person, slipIn, hr } = await company();
     await slipIn(run.id, await person('ASHA'));
@@ -466,6 +542,337 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await expect(files.make(hr, PF, { what: 'MONTH' })).rejects.toMatchObject({ response: { code: 'NOTHING_OPEN' } });
     await files.approve(hr, PF, first.id, { approvedOn: null });
     expect(await files.approve(hr, PF, second.id, { approvedOn: '2026-12-12' })).toMatchObject({ openFiles: [] });
+  });
+
+  describe('professional tax, the welfare fund and income tax', () => {
+    type Of = Awaited<ReturnType<typeof company>>;
+    type Line = Prisma.PayslipLineCreateWithoutPayslipInput;
+    const HALF = 'PROFESSIONAL-2026-10';
+    const takenFrom = (kind: 'PROFESSIONAL_TAX' | 'INCOME_TAX' | 'WELFARE_FUND', name: string, amount: number, detail?: object): Line => ({ name, type: 'DEDUCTION', kind, source: 'RULE', amount, detail: detail as Prisma.InputJsonObject | undefined });
+    const placeOf = ({ companyId }: Of, name: string, kind: 'TOWN' | 'CHENNAI' | 'VILLAGE') => prisma.hrLocalBody.create({ data: { companyId, name, kind }, select: { id: true, name: true } });
+    const ptLine = (place: { id: string; name: string }, amount: number, income: number) =>
+      takenFrom('PROFESSIONAL_TAX', 'Professional tax', amount, { of: 'PROFESSIONAL_TAX', halfYear: '2026-10-01', place, income, amount, taken: '0.00', chosen: false, law: {} });
+    /** 18,000 of taxable pay in a month. */
+    const slip = ({ companyId }: Of, runId: string, employeeId: string, forMonth: number, lines: Line[], statutory: Partial<Prisma.PayslipStatutoryUncheckedCreateWithoutPayslipInput> = {}, forYear = 2026) => prisma.payslip.create({
+      data: {
+        runId, companyId, employeeId, forYear, forMonth, gross: 18_000, net: 18_000, statutory: { create: { companyId, month: parseDay(`${forYear}-${String(forMonth).padStart(2, '0')}-01`), wages: 18_000, law: {}, ...statutory } },
+        lines: { create: [{ name: 'Basic', type: 'EARNING', amount: 18_000, kind: 'BASIC', source: 'PAY', wageGroup: 'FULL', taxable: true }, ...lines] },
+      },
+    });
+    const dueOf = async (user: RequestUser, id: string) => (await dues.list(user)).find((due) => due.id === id);
+    const rowsOf = ({ content }: { content: Buffer }) => XLSX.utils.sheet_to_json<(string | number)[]>(Object.values(XLSX.read(content).Sheets)[0], { header: 1, defval: '' });
+
+    it('are added up by their half-year, their year and the month of the payment, and are not there without an amount', async () => {
+      const one = await company();
+      const { run, runOf, person, hr } = one;
+      const [madurai, melur] = [await placeOf(one, 'Madurai', 'TOWN'), await placeOf(one, 'Melur', 'VILLAGE')];
+      const [asha, bala] = [await person('ASHA'), await person('BALA')];
+      await slip(one, run.id, asha, 11, [ptLine(madurai, 1_250, 108_000), takenFrom('INCOME_TAX', 'Income tax', 1_000)]);
+      await slip(one, run.id, bala, 11, []);
+      expect((await dues.list(hr)).map(({ id }) => id)).toEqual([PF, 'INCOME-2026-12', HALF, 'ESI-2026-11']);
+      const december = await runOf({ periodMonth: 12 });
+      await slip(one, december.id, asha, 12, [takenFrom('WELFARE_FUND', 'Welfare fund', 20)], { welfareEmployee: 20, welfareEmployer: 40 });
+      await slip(one, december.id, bala, 12, [ptLine(melur, 300, 57_000)], { welfareEmployer: 40 });
+      expect(await dueOf(hr, HALF)).toMatchObject({
+        kind: 'PROFESSIONAL_TAX', month: '2026-10', amount: '1550.00', dueOn: '2027-02-15', paid: '0.00', state: 'OPEN', openFiles: [],
+        lines: [{ name: 'Madurai', amount: '1250.00', placeId: madurai.id, dueOn: '2027-03-31' }, { name: 'Melur', amount: '300.00', placeId: melur.id, dueOn: '2027-02-15' }],
+      });
+      expect(await dueOf(hr, 'WELFARE-2026-12')).toMatchObject({ amount: '100.00', dueOn: '2027-01-31', lines: [{ amount: '20.00' }, { amount: '80.00' }] });
+      // The pay of November is due on 5 December.
+      expect(await dueOf(hr, 'INCOME-2026-12')).toMatchObject({ amount: '1000.00', dueOn: '2027-01-07' });
+    });
+
+    it('take a challan and another last day as PF does', async () => {
+      const one = await company();
+      const { run, person, hr } = one;
+      await slip(one, run.id, await person('ASHA'), 11, [ptLine(await placeOf(one, 'Madurai', 'TOWN'), 1_250, 108_000)]);
+      const { payments } = await dues.pay(hr, HALF, challan({ amount: '1250' }));
+      expect(await dueOf(hr, HALF)).toMatchObject({ paid: '1250.00', state: 'PAID' });
+      later();
+      expect(await dues.takeBack(hr, HALF, payments![0].id, 'Wrong office')).toMatchObject({ paid: '0.00', state: 'OPEN' });
+      expect(await dues.move(hr, HALF, { dueOn: '2027-04-15', reason: 'More time', version: 0 })).toMatchObject({ dueOn: '2027-04-15', dueByLaw: '2027-03-31' });
+      expect((await historyOf(hr)).map(([action, { due, dueHalfYear, amount }]) => [action, due, dueHalfYear, amount])).toEqual([
+        ['PAY_DUE_PAID', 'PROFESSIONAL_TAX', '2026-10', '1250.00'], ['PAY_DUE_PAYMENT_TAKEN_BACK', 'PROFESSIONAL_TAX', '2026-10', '1250.00'],
+      ]);
+      // Sent back: the challan stays, and nothing new is entered.
+      await prisma.payrollRun.update({ where: { id: run.id }, data: { status: 'DRAFT' } });
+      expect(await dueOf(hr, HALF)).toMatchObject({ waits: true, amount: '0.00', state: null, payments: [{ takenBack: { reason: 'Wrong office' } }] });
+      await expect(dues.pay(hr, HALF, challan())).rejects.toMatchObject({ response: { code: 'RUN_NOT_APPROVED' } });
+    });
+
+    it('income tax goes by the month in which somebody was paid, and by the day on which the pay is due until then', async () => {
+      const one = await company();
+      const { companyId, run, person, hr } = one;
+      const [asha, bala] = [await person('ASHA'), await person('BALA')];
+      await slip(one, run.id, asha, 11, [takenFrom('INCOME_TAX', 'Income tax', 1_000)]);
+      await slip(one, run.id, bala, 11, [takenFrom('INCOME_TAX', 'Income tax', 700)]);
+      const incomeTax = async () => (await dues.list(hr)).filter(({ kind }) => kind === 'INCOME_TAX').map(({ month, amount, dueOn }) => [month, amount, dueOn]);
+      // The pay of November is due on 5 December.
+      expect(await incomeTax()).toEqual([['2026-12', '1700.00', '2027-01-07']]);
+      const account = { companyId, runId: run.id, employeeId: asha, amount: 17_000, changedById: randomUUID(), changedAt: new Date(), createdAt: new Date() };
+      const { id } = await prisma.hrPayment.create({ data: { ...account, state: 'PAID', how: 'CASH', paidOn: parseDay('2026-11-30') } });
+      expect(await incomeTax()).toEqual([['2026-11', '1000.00', '2026-12-07'], ['2026-12', '700.00', '2027-01-07']]);
+      // The money came back, so she is not paid yet.
+      await prisma.hrPayment.update({ where: { id }, data: { state: 'CAME_BACK', undoneOn: parseDay('2026-12-02'), reason: 'Account closed' } });
+      await prisma.hrPayment.create({ data: { ...account, state: 'OPEN' } });
+      expect(await incomeTax()).toEqual([['2026-12', '1700.00', '2027-01-07']]);
+    });
+
+    it('a month that a later run pays: its income tax goes with that run, and the list has a row for each month', async () => {
+      const one = await company();
+      const { runOf, person, hr } = one;
+      const asha = await person('ASHA');
+      const december = await runOf({ periodMonth: 12 });
+      const arrears = (month: string): Line => ({
+        name: 'Arrears', type: 'EARNING', kind: 'ARREARS', source: 'ARREARS', amount: 2_000, wageGroup: 'FULL', taxable: true, month: parseDay(month),
+        detail: { of: 'ARREARS', should: '20000.00', paid: '18000.00', givenUp: '0.00', counts: '2000.00', forPt: '2000.00', taxable: '1500.00', parts: [], withOwners: false },
+      });
+      await slip(one, december.id, asha, 11, [takenFrom('INCOME_TAX', 'Income tax', 400)]);
+      await slip(one, december.id, asha, 12, [arrears('2026-10-01'), takenFrom('INCOME_TAX', 'Income tax', 600)]);
+      // The pay of December is due on 5 January.
+      expect((await dues.list(hr)).filter(({ kind }) => kind === 'INCOME_TAX')).toMatchObject([{ month: '2027-01', amount: '1000.00', dueOn: '2027-02-07' }]);
+      const rows = rowsOf(await lists.make(hr, 'INCOME-2027-01', { format: 'xlsx' })).slice(1).map((row) => row.slice(3));
+      // Of the arrears 1,500 are taxable.
+      expect(rows).toEqual([['November 2026', 18_000, 400], ['December 2026', 19_500, 600]]);
+    });
+
+    it('a due waits when the run that is sent back paid its month late, though the run of that month is approved', async () => {
+      const one = await company();
+      const { run, runOf, person, slipIn, hr } = one;
+      const [asha, bala] = [await person('ASHA'), await person('BALA')];
+      // Asha is not in ESI. Bala was left out of November, and comes with December.
+      await slipIn(run.id, asha);
+      const december = await runOf({ periodMonth: 12 });
+      await slip(one, december.id, bala, 11, [], { esiWages: 18_000, esiEmployee: 135, esiEmployer: 585 });
+      expect(await dueOf(hr, 'ESI-2026-11')).toMatchObject({ amount: '720.00', state: 'OPEN' });
+      await dues.pay(hr, 'ESI-2026-11', challan({ amount: '720' }));
+      await prisma.payrollRun.update({ where: { id: december.id }, data: { status: 'DRAFT' } });
+      expect(await dueOf(hr, 'ESI-2026-11')).toMatchObject({ waits: true, amount: '0.00', paid: '720.00', state: null });
+    });
+
+    it('that fall to 0 by a correction after they were paid are paid, and do not wait for a run', async () => {
+      const one = await company();
+      const { companyId, run, person, slipIn, hr } = one;
+      const { id: payslipId } = await slip(one, run.id, await person('ASHA'), 11, [takenFrom('INCOME_TAX', 'Income tax', 1_000), ptLine(await placeOf(one, 'Madurai', 'TOWN'), 1_250, 108_000)]);
+      await slipIn(run.id, await person('BALA'), { ...inPf, esiWages: 18_000, esiEmployee: 135, esiEmployer: 585 });
+      const paid = [['INCOME-2026-12', '1000'], [HALF, '1250'], ['ESI-2026-11', '720']] as const;
+      for (const [id, amount] of paid) await dues.pay(hr, id, challan({ amount }));
+      const status = (to: 'DRAFT' | 'APPROVED') => prisma.payrollRun.update({ where: { id: run.id }, data: { status: to } });
+      await status('DRAFT');
+      for (const [id, amount] of paid) expect(await dueOf(hr, id)).toMatchObject({ waits: true, paid: `${amount}.00`, state: null });
+      // Approved again without them.
+      await prisma.payslipLine.deleteMany({ where: { payslipId, type: 'DEDUCTION' } });
+      await prisma.payslipStatutory.updateMany({ where: { companyId }, data: { esiWages: null, esiEmployee: null, esiEmployer: null } });
+      await status('APPROVED');
+      for (const [id, amount] of paid) expect(await dueOf(hr, id)).toMatchObject({ waits: false, amount: '0.00', paid: `${amount}.00`, state: 'PAID', payments: [{ amount: `${amount}.00` }] });
+    });
+
+    it('professional tax waits when the run that took it is sent back, though those of the other months are approved', async () => {
+      const one = await company();
+      const { run, runOf, person, owner, hr } = one;
+      const asha = await person('ASHA');
+      await slip(one, (await runOf({ periodMonth: 10 })).id, asha, 10, []);
+      await slip(one, run.id, asha, 11, []);
+      await slip(one, (await runOf({ periodMonth: 12 })).id, asha, 12, []);
+      const january = await runOf({ periodYear: 2027, periodMonth: 1 });
+      const { id: payslipId } = await slip(one, january.id, asha, 1, [ptLine(await placeOf(one, 'Madurai', 'TOWN'), 1_250, 108_000)], {}, 2027);
+      await dues.pay(hr, HALF, challan({ amount: '1250' }));
+      const status = (id: string, to: 'DRAFT' | 'REVIEW' | 'APPROVED') => prisma.payrollRun.update({ where: { id }, data: { status: to } });
+      for (const to of ['DRAFT', 'REVIEW'] as const) {
+        await status(january.id, to);
+        expect(await dueOf(hr, HALF)).toMatchObject({ waits: true, amount: '0.00', paid: '1250.00', state: null });
+        await expect(dues.pay(hr, HALF, challan())).rejects.toMatchObject({ response: { code: 'RUN_NOT_APPROVED' } });
+      }
+      // Approved again without the tax: then nothing is owed.
+      await prisma.payslipLine.deleteMany({ where: { payslipId, kind: 'PROFESSIONAL_TAX' } });
+      await status(january.id, 'APPROVED');
+      expect(await dueOf(hr, HALF)).toMatchObject({ waits: false, amount: '0.00', paid: '1250.00', state: 'PAID' });
+      // A draft of the Owner's own run says nothing to others.
+      await runOf({ periodYear: 2027, periodMonth: 2, ownerOnly: true, status: 'DRAFT' });
+      expect([(await dueOf(owner, HALF))?.waits, (await dueOf(hr, HALF))?.waits]).toEqual([true, false]);
+    });
+
+    it('a village and a town in one due: late only by what had to be paid until then, unless somebody moved the day of all', async () => {
+      const one = await company();
+      const { run, person, hr } = one;
+      const [madurai, melur] = [await placeOf(one, 'Madurai', 'TOWN'), await placeOf(one, 'Melur', 'VILLAGE')];
+      await slip(one, run.id, await person('ASHA'), 11, [ptLine(madurai, 1_250, 108_000)]);
+      await slip(one, run.id, await person('BALA'), 11, [ptLine(melur, 300, 57_000)]);
+      const now = Date.now();
+      const on = async (day: string) => {
+        jest.setSystemTime(new Date(`${day}T06:00:00Z`));
+        const { state, dueOn } = (await dueOf(hr, HALF))!;
+        return [state, dueOn];
+      };
+      try {
+        expect([await on('2027-02-15'), await on('2027-02-16')]).toEqual([['OPEN', '2027-02-15'], ['LATE', '2027-02-15']]);
+        await dues.pay(hr, HALF, challan({ amount: '300', challan: '112' }));
+        // Of 1,550, the 1,250 of the town are open until the end of March.
+        expect([await on('2027-02-16'), await on('2027-04-01')]).toEqual([['PART', '2027-03-31'], ['LATE', '2027-03-31']]);
+        // The other office can give the same number.
+        await expect(dues.pay(hr, HALF, challan({ amount: '1250', challan: '112' }))).rejects.toMatchObject({ response: { code: 'CHALLAN_TWICE', message: expect.stringMatching(/add the place to the number/) } });
+        await dues.move(hr, HALF, { dueOn: '2027-04-20', reason: 'More time', version: 0 });
+        // The day that the page showed before, with the 300 paid.
+        const [line] = await prisma.hrHistory.findMany({ where: { companyId: one.companyId, action: 'PAY_DUE_MOVED' } });
+        expect(line.changes).toContainEqual({ field: 'dueOn', from: '2027-03-31', to: '2027-04-20' });
+        expect([await on('2027-04-20'), await on('2027-04-21')]).toEqual([['PART', '2027-04-20'], ['LATE', '2027-04-20']]);
+      } finally {
+        jest.setSystemTime(now);
+      }
+    });
+
+    it('a day that the Owner moves tells others neither of a due nor of a place that only somebody hidden has', async () => {
+      const one = await company();
+      const { companyId, run, person, owner, hr } = one;
+      const bala = await person('BALA');
+      await slip(one, run.id, await person('ASHA'), 11, [ptLine(await placeOf(one, 'Madurai', 'TOWN'), 1_250, 108_000)]);
+      await slip(one, run.id, bala, 11, [ptLine(await placeOf(one, 'Melur', 'VILLAGE'), 300, 57_000), takenFrom('INCOME_TAX', 'Income tax', 700)]);
+      await hide(one, bala);
+      later();
+      await dues.move(owner, 'INCOME-2026-12', { dueOn: '2027-01-15', reason: 'More time', version: 0 });
+      expect(await historyOf(hr, 'PAY_DUE_MOVED')).toEqual([]);
+      expect([(await dueOf(owner, HALF))?.dueOn, (await dueOf(hr, HALF))?.dueOn]).toEqual(['2027-02-15', '2027-03-31']);
+      later();
+      await dues.move(owner, HALF, { dueOn: '2027-04-20', reason: 'More time', version: 0 });
+      const [line] = await prisma.hrHistory.findMany({ where: { companyId, action: 'PAY_DUE_MOVED', ownerOnly: false } });
+      expect(line.changes).toContainEqual({ field: 'dueOn', from: '2027-03-31', to: '2027-04-20' });
+    });
+
+    it('the list for the welfare fund names who counts and has no share in the amount', async () => {
+      const one = await company();
+      const { companyId, runOf, person, hr } = one;
+      const [asha, bala, chitra, farid, geeta] = [await person('ASHA'), await person('BALA'), await person('CHITRA'), await person('FARID'), await person('GEETA')];
+      const december = await runOf({ periodMonth: 12 });
+      for (const id of [asha, bala, chitra]) await slip(one, december.id, id, 12, [], { welfareEmployee: 20, welfareEmployer: 40 });
+      // A supervisor whose run is not approved yet, and somebody who is paid elsewhere.
+      await prisma.hrJobLine.create({ data: { companyId, employeeId: farid, employmentType: 'FULL_TIME', legalGroup: 'SUPERVISOR', applied: true } });
+      await prisma.hrPersonStatutory.create({ data: { companyId, employeeId: geeta, notPaidFrom: parseDay('2026-10-01'), notPaidReason: 'Paid by the family', version: 1, changedById: randomUUID(), changedAt: new Date() } });
+      const rows = async () => rowsOf(await lists.make(hr, 'WELFARE-2026-12', { format: 'xlsx' })).slice(1).map(([what, people, , why]) => [what, people, why]);
+      expect(await dueOf(hr, 'WELFARE-2026-12')).toMatchObject({ amount: '180.00' });
+      expect(await rows()).toEqual([
+        ['Employees on the last day', 5, ''], ['Left out of the fund', 0, ''], ['Share not taken from the pay', 2, ''], ['Share taken from the pay', 3, ''],
+        ['Not in the amount: FARID', '', 'No approved payslip for December 2026'], ['Not in the amount: GEETA', '', 'Not paid through payroll'],
+      ]);
+      // The approved run has paid nothing for the supervisor, so the wages are higher.
+      await slip(one, december.id, farid, 12, []);
+      expect((await rows()).slice(1, 6)).toEqual([
+        ['Left out of the fund', 1, ''], ['Share not taken from the pay', 1, ''], ['Share taken from the pay', 3, ''],
+        ['Left out: FARID', '', 'Supervisor with higher wages'], ['Not in the amount: GEETA', '', 'Not paid through payroll'],
+      ]);
+    });
+
+    it('the list for the welfare fund is made when a run took it, though the records of now have too few people', async () => {
+      const one = await company();
+      const { runOf, person, hr } = one;
+      const december = await runOf({ periodMonth: 12 });
+      for (const name of ['ASHA', 'BALA', 'CHITRA']) await slip(one, december.id, await person(name), 12, [], { welfareEmployee: 20, welfareEmployer: 40 });
+      // Four, and the fund is for five and more. A fifth one had been there when the run was made.
+      await person('DEVI');
+      const rows = rowsOf(await lists.make(hr, 'WELFARE-2026-12', { format: 'xlsx' }));
+      expect(rows.slice(1, 5).map(([, count]) => count)).toEqual([4, 0, 1, 3]);
+      expect(rows[5][0]).toBe('Not in the amount: DEVI');
+    });
+
+    it('professional tax of the half-year in which the new payroll began says what is not in it, on the page and in the list', async () => {
+      const one = await company();
+      const { companyId, run, person, hr } = one;
+      const place = await placeOf(one, 'Madurai', 'TOWN');
+      await slip(one, run.id, await person('ASHA'), 11, [ptLine(place, 1_250, 108_000)]);
+      const beginsWith = (day: string) => prisma.hrPayroll.update({ where: { companyId }, data: { firstMonth: parseDay(day) } });
+      const list = async () => rowsOf(await lists.make(hr, HALF, { format: 'xlsx', placeId: place.id })).slice(2).map(([first]) => first);
+      await beginsWith('2026-11-01');
+      expect([(await dueOf(hr, HALF))?.takenBefore, (await pfOf(hr)).takenBefore]).toEqual(['2026-11', null]);
+      expect(await list()).toEqual(['Tax that was taken before November 2026 is not in this amount.']);
+      await beginsWith('2026-10-01');
+      expect([(await dueOf(hr, HALF))?.takenBefore, await list()]).toEqual([null, []]);
+    });
+
+    // Of ASHA, whom HR sees, and of BALA, who is hidden later. The third is what both are.
+    const HIDDEN = [
+      ['professional tax', HALF, 11, 1_250, 690, 1_940], ['the welfare fund', 'WELFARE-2026-12', 12, 60, 60, 120], ['income tax', 'INCOME-2026-12', 11, 1_000, 700, 1_700],
+    ] as const;
+    for (const [name, id, forMonth, seen, hiddenPart, whole] of HIDDEN) it(`${name} of somebody hidden is told to nobody but the Owner, also from a payment of before and after the run was sent back`, async () => {
+      const one = await company();
+      const { companyId, runOf, person, owner, hr } = one;
+      const run = forMonth === 11 ? one.run : await runOf({ periodMonth: 12 });
+      const place = await placeOf(one, 'Madurai', 'TOWN');
+      const [asha, bala] = [await person('ASHA'), await person('BALA')];
+      const add = (employeeId: string, amount: number) => slip(one, run.id, employeeId, forMonth,
+        id === HALF ? [ptLine(place, amount, 108_000)] : forMonth === 11 ? [takenFrom('INCOME_TAX', 'Income tax', amount)] : [], forMonth === 12 ? { welfareEmployee: 20, welfareEmployer: 40 } : {});
+      await add(asha, seen);
+      const { id: hiddenSlip } = await add(bala, hiddenPart);
+      await dues.pay(hr, id, challan({ amount: String(whole) }));
+      expect(await dueOf(hr, id)).toMatchObject({ amount: `${whole}.00`, paid: `${whole}.00` });
+
+      await hide(one, bala);
+      const told = async () => JSON.stringify([await dues.list(hr), await historyOf(hr, 'PAY_DUE_')]);
+      const numbers = new RegExp(`"(${whole}|${hiddenPart === seen ? whole : hiddenPart})\\.00"`);
+      expect(await dueOf(hr, id)).toMatchObject({ amount: `${seen}.00`, inOwnersRun: 1, paid: null, state: null, payments: null });
+      expect(await told()).not.toMatch(numbers);
+      expect(await dueOf(owner, id)).toMatchObject({ amount: `${whole}.00`, paid: `${whole}.00`, state: 'PAID' });
+      await expect(dues.pay(hr, id, challan({ amount: '1' }))).rejects.toMatchObject({ response: { code: 'OWNER_ONLY' } });
+
+      // Sent back, and approved again without the hidden person.
+      await prisma.payslip.delete({ where: { id: hiddenSlip } });
+      expect(await dueOf(hr, id)).toMatchObject({ amount: `${seen}.00`, inOwnersRun: 0, paid: null, payments: null });
+      expect(await told()).not.toMatch(numbers);
+      // One challan of the Owner's for everybody, in place of the first one.
+      await prisma.hrDuePayment.deleteMany({ where: { companyId } });
+      expect((await dueOf(owner, id))?.asksWhose).toBe(true);
+      await dues.pay(owner, id, challan({ amount: String(whole), holdsHidden: true }));
+      expect(await dueOf(hr, id)).toMatchObject({ amount: `${seen}.00`, paid: null, payments: null });
+      expect(await told()).not.toMatch(numbers);
+    });
+
+    it('that only somebody hidden has are not there for others', async () => {
+      const one = await company();
+      const { run, person, owner, hr } = one;
+      const bala = await person('BALA');
+      await slip(one, run.id, await person('ASHA'), 11, []);
+      await slip(one, run.id, bala, 11, [ptLine(await placeOf(one, 'Madurai', 'TOWN'), 690, 57_000), takenFrom('INCOME_TAX', 'Income tax', 700)]);
+      await hide(one, bala);
+      expect([(await dueOf(owner, HALF))?.amount, (await dueOf(owner, 'INCOME-2026-12'))?.amount]).toEqual(['690.00', '700.00']);
+      expect((await dues.list(hr)).map(({ id }) => id)).toEqual([PF, 'ESI-2026-11']);
+      await expect(dues.pay(hr, HALF, challan())).rejects.toMatchObject({ status: 404 });
+      await expect(lists.make(hr, HALF, { format: 'csv' })).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('go out as a list of each, without whoever is hidden, and each time is written down', async () => {
+      const one = await company();
+      const { companyId, run, runOf, person, owner, hr } = one;
+      const place = await placeOf(one, 'Madurai', 'TOWN');
+      const people = [await person('ASHA'), await person('BALA'), await person('CHITRA'), await person('DEVI'), await person('ESHA')];
+      const [asha, bala, chitra, devi, esha] = people;
+      await prisma.$transaction((tx) => saveSecret(tx, { companyId, employeeId: asha }, 'PAN', 'ABCDE1234F'));
+      await prisma.employee.update({ where: { id: esha }, data: { employmentType: 'PART_TIME' } });
+      await slip(one, run.id, asha, 11, [ptLine(place, 1_250, 108_000), takenFrom('INCOME_TAX', 'Income tax', 1_000)]);
+      await slip(one, run.id, bala, 11, [ptLine(place, 690, 57_000)]);
+      const december = await runOf({ periodMonth: 12 });
+      for (const id of [asha, bala, chitra]) await slip(one, december.id, id, 12, [], { welfareEmployee: 20, welfareEmployer: 40 });
+      await slip(one, december.id, devi, 12, [], { welfareEmployer: 40 });
+      await hide(one, bala);
+      audit.logRequired.mockClear();
+
+      const make = (...asked: Parameters<typeof lists.make>) => {
+        later();
+        return lists.make(...asked);
+      };
+      await expect(make(hr, HALF, { format: 'xlsx' })).rejects.toMatchObject({ response: { details: { field: 'placeId' } } });
+      const ofPlace = await make(hr, HALF, { format: 'xlsx', placeId: place.id });
+      expect(ofPlace.name).toBe('professional-tax-madurai-2026-10.xlsx');
+      const note = expect.stringMatching(/^1 person is in the Owner's run and not in this list/);
+      expect(rowsOf(ofPlace).slice(1).map((row) => [row[0], row.at(-1)])).toEqual([['ASHA', 1_250], [note, '']]);
+      expect(rowsOf(await make(hr, 'INCOME-2026-12', { format: 'xlsx' }))[1]).toEqual(['ASHA', expect.any(String), 'ABCDE1234F', 'November 2026', 18_000, 1_000]);
+      const counts = (rows: (string | number)[][]) => rows.slice(1, 5).map(([, count]) => count);
+      // Five on 31 December: ESHA works part-time, and DEVI got no pay to take it from. HR's list is without BALA.
+      const ofHr = rowsOf(await make(hr, 'WELFARE-2026-12', { format: 'xlsx' }));
+      expect([counts(ofHr), ofHr[5].slice(0, 1), ofHr[5][3]]).toEqual([[4, 1, 1, 2], ['Left out: ESHA'], 'Part-time']);
+      expect(counts(rowsOf(await make(owner, 'WELFARE-2026-12', { format: 'xlsx' })))).toEqual([5, 1, 1, 3]);
+      await expect(make(hr, PF, { format: 'csv' })).rejects.toMatchObject({ status: 404 });
+
+      expect((await historyOf(hr, 'PAY_DUE_LIST')).map(([, { due, place: office }]) => [due, office])).toEqual([['PROFESSIONAL_TAX', 'Madurai'], ['INCOME_TAX', undefined], ['WELFARE_FUND', undefined]]);
+      expect([(await historyOf(owner, 'PAY_DUE_LIST')).length, audit.logRequired.mock.calls.length]).toEqual([4, 3]);
+    });
   });
 
   it('another company reads and writes nothing of them', async () => {

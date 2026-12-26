@@ -247,19 +247,22 @@ export class BillingQuoteService {
   }
 
   /**
-   * What is left of every paid period still running, before GST. A payment made under the new rules carries its own
-   * period; an older one has none, so the latest of those is spread over the time up to the company's end date.
+   * What is left of every paid period still running, before GST and less what was refunded. A payment made under the
+   * new rules carries its own period; an older one has none, so the latest of those is spread over the time up to the
+   * company's end date.
    */
   private async unusedCreditPaise(companyId: string, companyEndsAt: Date | null, now: Date): Promise<number> {
     const payments = await this.prisma.subscriptionPayment.findMany({
       where: { companyId, status: 'paid', consumedAt: { not: null } },
       orderBy: { consumedAt: 'desc' },
-      select: { amountPaise: true, netPaise: true, taxPaise: true, periodStartsAt: true, periodEndsAt: true, consumedAt: true },
+      select: { amountPaise: true, netPaise: true, taxPaise: true, refundedPaise: true, periodStartsAt: true, periodEndsAt: true, consumedAt: true },
     });
     let credit = 0;
     let legacyCounted = false;
     for (const payment of payments) {
-      const paidNetPaise = payment.netPaise ?? payment.amountPaise - payment.taxPaise;
+      if (payment.refundedPaise >= payment.amountPaise) continue;
+      const netPaise = payment.netPaise ?? payment.amountPaise - payment.taxPaise;
+      const paidNetPaise = netPaise - Math.round((netPaise * payment.refundedPaise) / payment.amountPaise);
       if (payment.periodStartsAt && payment.periodEndsAt) {
         credit += upgradeCreditPaise({ paidNetPaise, periodStartsAt: payment.periodStartsAt, periodEndsAt: payment.periodEndsAt, now });
       } else if (!legacyCounted && payment.consumedAt && companyEndsAt) {

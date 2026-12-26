@@ -5,7 +5,9 @@ import { entry } from '../pay-entries.testing';
 import { payMonth } from '../month-pay';
 import { formatDay, parseDay } from '../pay-lines';
 import { monthStart } from '../pay-months';
+import { runEndOf } from '../run/leaver';
 import { pfAdminCharge } from '../statutory/contributions';
+import { payOf } from './deductions';
 import {
   amountOf, CHENNAI, COMPANY, december, esiFrom, IN_BOTH, january, jobFrom, MADURAI, missedOf, november, numberOf, PARTS, personWith, pfFrom, REGISTERED, shopIn, shopsIn,
 } from './month.testing';
@@ -103,7 +105,7 @@ describe('what has to be put right first', () => {
   it('a number that no longer fits', () => {
     const leaves = { exitDate: parseDay('2026-11-10') };
     expect(outcome(personWith([basic()], [numberOf('UNPAID_DAYS', 20)], leaves))).toEqual({
-      code: 'INPUT_DOES_NOT_FIT', text: '20 unpaid days are typed. Type 0.5 to 10 days, whole or half. Asha Rao works here on 10 days of November 2026.', link: INPUTS,
+      code: 'INPUT_DOES_NOT_FIT', text: '20 unpaid days are typed. Type 0 to 10 days, whole or half. Asha Rao works here on 10 days of November 2026.', link: INPUTS,
     });
     expect(outcome(personWith([basic()], [numberOf('HOLIDAYS_WORKED', 1)], { jobLines: [jobFrom(null, 'MANAGER')] }))).toMatchObject({
       code: 'INPUT_DOES_NOT_FIT', text: expect.stringMatching(/^1 holiday worked is typed\. This does not count for Asha Rao: managers/),
@@ -473,6 +475,22 @@ describe('professional tax and the welfare fund', () => {
     expect([deductionsOf(leaves), netOf(leaves)]).toEqual([['PF 766.00', 'ESI 48.00', 'Professional tax 1250.00'], '4323.10']);
   });
 
+  it('a moved tax is told by the last month of a leaver run with pay, when the month after it has only a pay-out', () => {
+    const none = { month: monthStart('2027-01'), ptIncome: D(0), taxablePay: D(0), tax: D(0), taxBefore: D(0) };
+    const leaves = (inputs: MonthPerson['inputs'] = []) => taxed([basic()], inputs, { exitDate: parseDay('2027-03-11'), finishedTax: [none], choices: [{ halfYear: monthStart('2026-10'), amount: null, proposed: null, notBefore: monthStart('2027-03') }] });
+    const run = (end: Date | undefined) => {
+      const of = (person: MonthPerson, month: number) => personMonth(person, JANUARY, payMonth(2027, month), true, end) as PersonMonth;
+      return [of(leaves(), 2), of(leaves([numberOf('UNPAID_DAYS', 11), amountOf('NOTICE_PAY', 18_000)]), 3)];
+    };
+    const pays = run(undefined).map(({ lines }, at) => ({ month: monthStart(`2027-0${at + 2}`), pay: payOf(lines.filter(({ type }) => type === 'EARNING')) }));
+    expect(pays.map(({ pay }) => pay.toNumber())).toEqual([18_000, 0]);
+    const months = run(runEndOf(pays));
+    expect(months.flatMap((month) => deductionsOf(month).filter((line) => line.startsWith('Professional tax')))).toEqual([]);
+    expect(months.map(({ notes }) => notes.filter(({ code }) => code === 'PT_MOVED').map(({ text }) => text))).toEqual([
+      ['₹1,250 of professional tax for October 2026 to March 2027 was moved to March 2027, and this is the last pay. Take the choice back to take it now.'], [],
+    ]);
+  });
+
   it('a pay that is too small says that the tax can be taken later, and then it is', () => {
     const small = (choices: MonthPerson['choices'] = []) => payslip(taxed([entry('basic', 15_500, start)], [numberOf('UNPAID_DAYS', 29)], { choices }), january, JANUARY);
     expect([deductionsOf(small()), netOf(small())]).toEqual([['PF 120.00', 'ESI 8.00', 'Professional tax 1250.00'], '-378.00']);
@@ -508,7 +526,8 @@ describe('professional tax and the welfare fund', () => {
     const chosen = { halfYear: monthStart('2026-10'), amount: 1_250, proposed: null, notBefore: null, byOwner: true };
     const february = payMonth(2027, 2);
     const without = payslip(taxed([basic()], [], { finishedTax: [owners] }), february, JANUARY);
-    expect([deductionsOf(without), without.notes]).toEqual([['PF 2160.00', 'ESI 135.00'], []]);
+    const rest = 'Your own run took less professional tax for October 2026 to March 2027 than it is now, and ₹560 are left. This run takes them only when you choose the amount. Choose what was taken when nothing more is to be taken.';
+    expect([deductionsOf(without), without.notes]).toEqual([['PF 2160.00', 'ESI 135.00'], [{ code: 'PT_WITH_OWNER', text: rest, link: SALARY, onlyHr: true, onlyOwner: true }]]);
     const month = payslip(taxed([basic()], [], { finishedTax: [owners], choices: [chosen] }), february, JANUARY);
     expect([deductionsOf(month), month.notes]).toEqual([['PF 2160.00', 'ESI 135.00', 'Professional tax 560.00'], []]);
     expect(month.lines.find(({ kind }) => kind === 'PROFESSIONAL_TAX')!.detail).toEqual({
@@ -516,7 +535,7 @@ describe('professional tax and the welfare fund', () => {
     });
     // While the own run is a draft only the Owner reads of it.
     const back = payslip(taxed([basic()], [], { finishedTax: [{ ...owners, isDraft: true }] }), february, JANUARY);
-    const text = 'Your own run that takes the professional tax for October 2026 to March 2027 is a draft. This run takes none of it by itself. Finish yours, or calculate it again.';
+    const text = 'Your own run that takes the professional tax for October 2026 to March 2027 is a draft, so this run takes none of it. Finish yours, or calculate it again.';
     expect(back.notes).toEqual([{ code: 'PT_WITH_OWNER', text, link: SALARY, onlyHr: true, onlyOwner: true }]);
     expect([shownNotes(back.notes, true, true), shownNotes(back.notes, true, false), shownNotes(back.notes, false, false)]).toEqual([[{ code: 'PT_WITH_OWNER', text, link: SALARY }], [], []]);
     // Too little pay: HR is not told to move a tax that only the Owner moves.
@@ -546,6 +565,11 @@ describe('professional tax and the welfare fund', () => {
     expect(problemOf(taxed([basic()], [], { totals: null }), JANUARY)).toEqual({ code: 'PT_NOT_DECIDED', text: 'Nobody has chosen the professional tax for October 2026 to March 2027 yet.', link: SALARY });
     expect(problemOf(taxed([basic()], [], { totals: totals('2027-02') }), from('2027-02'), payMonth(2027, 2))).toEqual({
       code: 'PT_NOT_DECIDED', text: 'Nobody has said what was taken for October 2026 to March 2027 before February 2027.', link: '/hr/payroll/opening?month=2027-02',
+    });
+    // A run of the Owner's of a later month took something, so nobody else is asked, and the tab shows nothing to HR.
+    const later = { month: monthStart('2027-02'), ptIncome: D(18_000), taxablePay: D(18_000), tax: D(240), taxBefore: D(0), ofOwner: true };
+    expect(problemOf(taxed([basic()], [], { totals: null, joiningDate: parseDay('2026-11-18'), finishedTax: [later] }), JANUARY)).toEqual({
+      code: 'PT_NOT_DECIDED', text: 'Ask the Owner. Only the Owner chooses the professional tax for October 2026 to March 2027.', link: '/hr/employees/asha',
     });
     const nowhere = from('2027-01', { defaultShopId: 'T. Nagar', shops: shopsIn(shopIn(null)) });
     for (const tells of [true, false]) expect(problemOf(taxed([basic()]), nowhere, january, tells)).toEqual({ code: 'PLACE_NOT_CONFIRMED', text: 'T. Nagar has no town or village yet.', link: '/hr/payroll/setup' });

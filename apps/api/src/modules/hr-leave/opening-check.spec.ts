@@ -129,7 +129,7 @@ describe('a second file', () => {
 describe('people with a closed month', () => {
   const saved = (days: number) => ['earned', 'casual'].map((typeId) => line('2027-01-01', 'OPENING', days, { typeId, key: 'OPENING' }));
   const people = [asha, { ...works('bala', 'EMP-2', 'Bala Kumar'), lines: saved(5) }, { ...works('devi', 'EMP-3', 'Devi'), lines: saved(5) }, works('ravi', 'EMP-4', 'Ravi'), works('open', 'EMP-5', 'Kavitha')];
-  const closed = new Map([['asha', { month: '2027-01-01', isPaid: false }], ['bala', { month: '2027-01-01', isPaid: true }], ['devi', { month: '2027-01-01', isPaid: false }], ['ravi', { month: '2027-01-01', isPaid: false }]]);
+  const closed = new Map([['asha', { month: '2027-01-01', isPaid: false, onlyOwnerKnows: false }], ['bala', { month: '2027-01-01', isPaid: true, onlyOwnerKnows: false }], ['devi', { month: '2027-01-01', isPaid: false, onlyOwnerKnows: false }], ['ravi', { month: '2027-01-01', isPaid: false, onlyOwnerKnows: false }]]);
 
   it('are all named at once, each in one row, but not where the number stays or the first one is 0', () => {
     const checked = check([['EMP-00012', '', 7, 3, ''], ['EMP-2', '', 5, 6, ''], ['EMP-3', '', 5, 5, ''], ['EMP-4', '', 0, '', ''], ['EMP-5', '', 7, 3, '']], { people, closed });
@@ -138,6 +138,11 @@ describe('people with a closed month', () => {
       'January 2027 is closed and keeps what Asha Rao had left then. Open the month again first, or delete the row and use "Add or take days" instead.',
       'January 2027 is closed and keeps what Bala Kumar had left then. Delete the row and use "Add or take days" instead.',
     ]);
+  });
+
+  it('say nothing of pay that only the Owner knows of', () => {
+    const checked = check([['EMP-2', '', 5, 6, '']], { people, closed: new Map([['bala', { month: '2027-01-01', isPaid: true, onlyOwnerKnows: true }]]) });
+    expect(codesOf(checked)).toEqual(['2 Employee number: MONTH_LOCKED']);
   });
 });
 
@@ -155,7 +160,7 @@ describe('what the check stands for', () => {
     ['another name of a type', () => check([row], { types: COMPANY.types.map((type) => (type.id === 'casual' ? { ...type, name: 'Casual days' } : type)) })],
     ['two types that have changed their names', () => check([row], { types: [leaveType({ name: 'Earned leave' }), { ...earned(), name: 'Casual leave' }, COMPANY.types[2]] })],
     ['a number that was typed in since', () => check([row], { people: [{ ...asha, lines: [line('2027-01-01', 'OPENING', 3, { key: 'OPENING' })] }] })],
-    ['a month that was closed since', () => check([row], { closed: new Map([['asha', { month: '2027-01-01', isPaid: false }]]) })],
+    ['a month that was closed since', () => check([row], { closed: new Map([['asha', { month: '2027-01-01', isPaid: false, onlyOwnerKnows: false }]]) })],
     ['somebody else with the same number and name', () => check([row], { people: [{ ...asha, id: 'another' }] })],
   ])('is something else with %s', (_what, other) => {
     expect(other().result.checked).not.toBe(checked);

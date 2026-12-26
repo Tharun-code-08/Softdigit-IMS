@@ -45,6 +45,9 @@ export async function loadRequestPeople(db: Tx, companyId: string, employeeIds: 
   const ownId = contact && loginOf.get(contact.userId)?.ownEmployeeId;
   const ofContact = contact ? await db.employee.findMany({ where: { companyId, OR: [{ userId: contact.userId }, ...(ownId ? [{ id: ownId }] : [])] }, select: EMPLOYMENT }) : [];
 
+  // Whoever stands for HR and has left has no requests any more, as a manager who has left. The Owner gets them.
+  const isContactHere = !ofContact.length || ofContact.some((person) => workingPeriod(person, today, null));
+
   const managersOf = new Map(asking.map(({ id, reportsTo }) => [id, reportsTo ? [reportsTo, ...(reportsTo.reportsTo ? [reportsTo.reportsTo] : [])] : []]));
   const everybody: Staff[] = [...[...managersOf.values()].flat(), ...ofContact];
   const isAway = await onLeaveAllDay(db, companyId, everybody.map(({ id }) => id), today);
@@ -62,7 +65,7 @@ export async function loadRequestPeople(db: Tx, companyId: string, employeeIds: 
     },
     peopleOf: (employeeId, filedBy) => ({
       managers: (managersOf.get(employeeId) ?? []).map((manager) => managerOf(manager, filedBy ? loginOf.get(filedBy) : undefined)),
-      hr: contact && { userId: contact.userId, isOwner: contact.role === 'OWNER', isAway: ofContact.some(({ id }) => isAway.has(id)) },
+      hr: contact && isContactHere ? { userId: contact.userId, isOwner: contact.role === 'OWNER', isAway: ofContact.some(({ id }) => isAway.has(id)) } : null,
     }),
     viewOf: ({ as, userId }) => {
       if (as === 'MANAGER') {

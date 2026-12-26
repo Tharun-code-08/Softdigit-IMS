@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { lastApproval, leftBy, listOf, newestRun, peopleCounts, runsIn, sameNumbers, worksOn } from './home-facts';
+import { lastApproval, lateRun, leftBy, listOf, newestRun, peopleCounts, runsIn, sameNumbers, worksOn } from './home-facts';
 
 const day = (text: string) => new Date(text);
 const TODAY = day('2026-12-24');
@@ -57,6 +57,24 @@ describe('the payroll runs', () => {
     expect(runsIn([december, november, late], 'REVIEW')).toEqual([{ id: 'run 12', ownerOnly: false, month: '2026-12', since: sent.toISOString() }]);
     expect(runsIn([december, november, late], 'APPROVED')).toEqual([{ id: 'run 9', ownerOnly: false, month: '2026-09', since: approved.toISOString() }]);
     expect(runsIn([{ ...december, id: 'own', ownerOnly: true }, december], 'REVIEW').map(({ id, ownerOnly }) => [id, ownerOnly])).toEqual([['own', true], ['run 12', false]]);
+  });
+  it('one of the new payroll is late from the day after its pay was due, and on every day while a salary is held', () => {
+    const january = { ...run(1, 'APPROVED', 3, '41880', { approvedAt: day('2027-02-02T06:30:00Z') }), periodYear: 2027, type: 'MONTHLY' as const };
+    const [due, approvedOn] = [day('2027-02-05'), day('2027-02-02')];
+    const open = [{ state: 'OPEN' as const, count: 2 }, { state: 'PAID' as const, count: 1 }];
+    expect(lateRun(january, { states: open, due, approvedOn }, day('2027-02-05'))).toBeNull();
+    const row = { id: 'run 1', ownerOnly: false, month: '2027-01', since: '2027-02-02T06:30:00.000Z', due: '2027-02-05' };
+    expect(lateRun(january, { states: open, due, approvedOn }, day('2027-02-06'))).toEqual({ ...row, open: 2, held: 0 });
+    expect(lateRun(january, { states: [...open, { state: 'HELD', count: 1 }], due, approvedOn }, day('2027-02-03'))).toEqual({ ...row, open: 2, held: 1 });
+    expect(lateRun(january, { states: [{ state: 'PAID', count: 3 }], due, approvedOn }, day('2027-03-06'))).toBeNull();
+    // Without a day of its own the approval counts.
+    expect(lateRun(january, { states: open, due: null, approvedOn }, day('2027-02-02'))).toBeNull();
+    expect(lateRun(january, { states: open, due: null, approvedOn }, day('2027-02-03'))).toMatchObject({ due: null, open: 2 });
+    // Approved before there were payments: nobody can be paid by it.
+    expect(lateRun(january, { states: [], due, approvedOn }, day('2027-02-05'))).toBeNull();
+    expect(lateRun(january, { states: [], due, approvedOn }, day('2027-02-06'))).toEqual({ ...row, open: 0, held: 0 });
+    // Nobody gets anything from it.
+    expect(lateRun({ ...january, netTotal: new Prisma.Decimal(0) }, { states: [], due, approvedOn }, day('2027-03-06'))).toBeNull();
   });
   it('the last approval is that of the newest run that has one, or 30 days ago', () => {
     expect(lastApproval([december, november, run(10, 'PAID', 1, '1', { approvedAt: sent })], TODAY)).toEqual({ at: approved, month: '2026-11' });

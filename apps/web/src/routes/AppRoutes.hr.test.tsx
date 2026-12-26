@@ -86,6 +86,14 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(menu()).not.toContain('Home');
   });
 
+  it('leads somebody whose Home has only the last pays to payroll', async () => {
+    refusals = {};
+    Object.assign(answers, { '/hr-home': { ...HOME, people: null, lastPays: [] }, '/hr-settings': [], '/payroll/runs': [] });
+    await openHr('/hr', { role: 'INVENTORY_MANAGER', permissions: ['employee:read', 'payroll:read'] });
+    await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent('/hr/payroll'), { timeout: 30_000 });
+    expect(menu()).not.toContain('Home');
+  });
+
   it('does not ask for Home when somebody may not see staff', async () => {
     answers['/payroll/runs'] = [];
     await openHr('/hr', { role: 'INVENTORY_MANAGER', permissions: ['payroll:read'] });
@@ -233,7 +241,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(api.get.mock.calls.some(([url]) => String(url).startsWith('/payroll'))).toBe(false);
   });
 
-  it.each(['/hr/payroll', '/hr/payroll/structures', '/hr/payroll/components', '/hr/payroll/covers', '/hr/payroll/setup', '/hr/payroll/trial', '/hr/payroll/changes', '/hr/payroll/opening', '/hr/payroll/opening/import', '/hr/payroll/runs/2026-12'])('keeps an Admin, who may not see pay, out of %s', async (path) => {
+  it.each(['/hr/payroll', '/hr/advances', '/hr/payroll/structures', '/hr/payroll/components', '/hr/payroll/covers', '/hr/payroll/setup', '/hr/payroll/trial', '/hr/payroll/changes', '/hr/payroll/opening', '/hr/payroll/opening/import', '/hr/payroll/runs/2026-12'])('keeps an Admin, who may not see pay, out of %s', async (path) => {
     await openHr(path, { role: 'ADMIN' });
     expect(await screen.findByText(/access|permission/i, { selector: 'h1' }, { timeout: 30_000 })).toBeInTheDocument();
     expect(api.get.mock.calls.some(([url]) => String(url).startsWith('/payroll'))).toBe(false);

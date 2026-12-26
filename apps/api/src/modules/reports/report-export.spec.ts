@@ -43,6 +43,18 @@ describe('report export', () => {
     expect(hostile).toContain('&lt;script&gt; &amp; &quot;x&quot;');
     expect(toExcel({ rows: [] }, 'type')).toContain('No data');
   });
+
+  it('writes all headings of an Excel sheet in one row, above their values', () => {
+    const cells = (excel: string) =>
+      [...excel.matchAll(/<Row>(.*?)<\/Row>/g)].map(([, row]) => [...row.matchAll(/<Data ss:Type="String">(.*?)<\/Data>/g)].map(([, text]) => text));
+    expect(cells(toExcel({ rows: [{ name: 'Tea', stock: 4 }, { name: 'Rice', price: 60 }] }, 'stock'))).toEqual([
+      ['name', 'stock', 'price'],
+      ['Tea', '4', ''],
+      ['Rice', '', '60'],
+    ]);
+    // With more than one section the name of each stands in a row above its headings.
+    expect(cells(toExcel(comparison, 'store-comparison')).slice(0, 2)).toEqual([['rows'], ['shop_id', 'shop_name', 'currency', 'net_sales', 'returns']]);
+  });
 });
 
 describe('report export payload shapes', () => {

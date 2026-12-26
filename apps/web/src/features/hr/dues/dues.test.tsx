@@ -12,6 +12,7 @@ vi.mock('@/api/client', () => ({ api }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }, Toaster: () => null }));
 const saved = vi.hoisted(() => vi.fn());
 vi.mock('../ui/save-file', () => ({ saveFile: saved }));
+vi.mock('@/lib/export-gate', () => ({ checkExportAllowed: () => true }));
 
 const ok = (data: unknown) => ({ data: { success: true, data, meta: {} } });
 const pf = (more: Partial<Due> = {}): Due => ({
@@ -133,6 +134,55 @@ describe('what is due', () => {
     const window = await open();
     expect(window.queryAllByRole('button').map((button) => button.textContent)).not.toEqual(expect.arrayContaining(['Make']));
     for (const name of ['Enter a payment', 'Change the last day']) expect(window.queryByRole('button', { name })).toBeNull();
+  });
+});
+
+describe('the taxes', () => {
+  const tax = (more: Partial<Due> = {}) => pf({
+    id: 'PROFESSIONAL-2026-10', kind: 'PROFESSIONAL_TAX', month: '2026-10', dueOn: '2027-02-15', amount: '2240.00', paid: '0.00', state: 'OPEN', payments: [], openFiles: [],
+    lines: [
+      { name: 'Madurai', amount: '690.00', placeId: 'm', place: 'Madurai', dueOn: '2027-03-31' }, { name: 'Madurai, not taken from the pay', amount: '1250.00', placeId: 'm', place: 'Madurai', dueOn: '2027-03-31' },
+      { name: 'Melur', amount: '300.00', placeId: 'v', place: 'Melur', dueOn: '2027-02-15' },
+    ], ...more,
+  });
+  const show = (search = '') => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={[`/hr/statutory${search}`]}><DuesPage /></MemoryRouter></QueryClientProvider>);
+
+  it('can be looked at one kind at a time, each with the time that it is for', async () => {
+    dues = [pf(), tax(), tax({ id: 'WELFARE-2026-12', kind: 'WELFARE_FUND', month: '2026-12', lines: [] }), tax({ id: 'INCOME-2027-01', kind: 'INCOME_TAX', month: '2027-01', lines: [] })];
+    show();
+    for (const name of ['PF for January 2027', 'Professional tax for October 2026 to March 2027', 'Welfare fund for 2026', 'Income tax on pay paid in January 2027']) expect(await screen.findByRole('button', { name })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('group', { name: 'Which dues' })).getByRole('button', { name: 'Welfare fund' }));
+    expect(screen.queryByRole('button', { name: 'PF for January 2027' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Welfare fund for 2026' })).toBeTruthy();
+    // ESI is not among them, because nothing is due for it.
+    expect(within(screen.getByRole('group', { name: 'Which dues' })).queryByRole('button', { name: 'ESI' })).toBeNull();
+  });
+
+  it('professional tax has a line and one list for each place, and reminds of that of the company itself', async () => {
+    dues = [tax()];
+    api.post.mockResolvedValue({ data: new Blob(['x']) });
+    show('?open=PROFESSIONAL-2026-10');
+    const window = within(await screen.findByRole('dialog', { name: /Professional tax/ }));
+    for (const text of ['Madurai, by 31 Mar 2027', 'Madurai, not taken from the pay, by 31 Mar 2027', 'Melur, by 15 Feb 2027']) expect(window.getByText(text)).toBeTruthy();
+    expect(window.getByText(/^The company pays its own professional tax for each shop as well\./)).toBeTruthy();
+    expect(window.getAllByRole('button', { name: /: Excel$/ }).map((button) => button.getAttribute('aria-label'))).toEqual(['Madurai: Excel', 'Melur: Excel']);
+    fireEvent.click(window.getByRole('button', { name: 'Madurai: Excel' }));
+    await waitFor(() => expect(saved).toHaveBeenCalledWith(expect.any(Blob), 'professional-tax-madurai-2026-10.xlsx'));
+    expect(api.post).toHaveBeenCalledWith('/payroll/dues/PROFESSIONAL-2026-10/list', { format: 'xlsx', placeId: 'm' }, { responseType: 'blob' });
+  });
+
+  it('says what is not in the half-year in which the new payroll began', async () => {
+    dues = [tax({ takenBefore: '2027-01' })];
+    show('?open=PROFESSIONAL-2026-10');
+    expect(await screen.findByText('Tax that was taken before January 2027 is not in this amount.')).toBeTruthy();
+  });
+
+  it('has no list for somebody without the right to private numbers', async () => {
+    signIn('ACCOUNTANT', ['payroll:read', 'payroll:manage']);
+    dues = [tax()];
+    show('?open=PROFESSIONAL-2026-10');
+    await screen.findByRole('dialog', { name: /Professional tax/ });
+    expect(screen.queryByText('Lists to type from')).toBeNull();
   });
 });
 

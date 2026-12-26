@@ -29,8 +29,8 @@ const choice = (amount: number | null, more: Partial<TaxChoice> = {}): TaxChoice
 const finished = (months: string[], income = 0, more: Partial<FinishedTax> = {}): FinishedTax[] => months.map((month) => ({ month: monthStart(month), ptIncome: D(income), taxablePay: D(income), tax: D(0), taxBefore: D(0), ...more }));
 
 /** What is taken for each half-year, or what has to be decided first. */
-function taken(who: TaxPerson, of: TaxCompany, month: string): string[] {
-  const tax = taxOfMonth(who, of, monthOf(monthStart(month)));
+function taken(who: TaxPerson, of: TaxCompany, month: string, runEnd?: string): string[] {
+  const tax = taxOfMonth(who, of, monthOf(monthStart(month)), runEnd ? monthStart(runEnd) : undefined);
   if ('open' in tax) return [`${tax.open.open} ${monthText(tax.open.halfYear)}`];
   return [
     ...tax.takes.map((take) => `${take.amount} for ${monthText(take.tax.halfYear)}`), ...tax.notTaken.map(({ amount, yearly }) => `${amount} above ${yearly}`), ...tax.moved.map(({ amount, to }) => `${amount} moved to ${monthText(to)}`),
@@ -151,7 +151,9 @@ describe("a half-year of which a run of the Owner's took something", () => {
     expect(takenNext(shown, company(), OCTOBER, FEBRUARY)).toBeNull();
     // For the Owner: what the rule gives and what was taken.
     expect(halfYearTax(shown, company(), OCTOBER)).toMatchObject({ amount: 1_250, chosen: false, isDue: false, open: null, taken: D(690), settled: true });
-    expect(told(shown, company(), '2027-02')).toEqual([]);
+    // The Owner is told of the rest until they decide, also in the next half-year.
+    expect(['2027-02', '2027-04'].map((month) => told(shown, company(), month))).toEqual([['REST 560'], ['REST 560']]);
+    expect(told({ ...shown, choices: [ofOwner(690)] }, company(), '2027-02')).toEqual([]);
     // One of which it took nothing goes on as every other.
     const untouched = person({ finishedTax: owners(0) });
     expect([isSettled(untouched, OCTOBER), taken(untouched, company(), '2027-02')]).toEqual([false, ['1250 for 2026-10']]);
@@ -192,12 +194,30 @@ describe("a half-year of which a run of the Owner's took something", () => {
     expect(moveThatStays(moved, company(), OCTOBER, parseDay('2027-05-05'))).toBeNull();
   });
 
+  it('in Chennai the Owner is told of the rest by what is proposed now', () => {
+    const chennai = company('2027-01', CHENNAI);
+    const low = (took: number, ...choices: TaxChoice[]) => person({ totals: totals('2027-01', { last: 114_000 }), finishedTax: owners(took), choices });
+    // 930 are proposed. A yes to 690 was for another proposal, whoever gave it.
+    for (const byOwner of [true, false]) {
+      const before = low(690, choice(690, { proposed: 690, byOwner }));
+      expect([taken(before, chennai, '2027-02'), told(before, chennai, '2027-02'), told(before, chennai, '2027-04')]).toEqual([[], ['REST 240'], ['REST 240']]);
+    }
+    expect(told(low(690), chennai, '2027-02')).toEqual(['REST 240']);
+    // Another amount than this very proposal, and what the Owner has chosen since.
+    expect(told(low(425, choice(425, { proposed: 930 })), chennai, '2027-02')).toEqual([]);
+    expect(told(low(690, ofOwner(690)), chennai, '2027-02')).toEqual([]);
+  });
+
   it('is chosen among the amounts of the place, also in a town, with a reason', () => {
     const shown = person({ finishedTax: owners(690) });
     const check = (more: Partial<SentTax>, who = shown, place: TaxPlace | null = MADURAI) => checkedTaxChoice(who, company('2027-01', place), OCTOBER, { amount: null, notBefore: null, reason: 'As told', ...more }, FEBRUARY);
     expect(check({ amount: 1_250 })).toEqual({ amount: 1_250, proposed: null, notBefore: null });
     expect(() => check({ amount: 1_250, reason: null })).toThrow('Write why.');
     expect(() => check({ amount: 900 })).toThrow('Choose one of the amounts of Madurai.');
+    // What was taken, when the place has other amounts since.
+    const other = taxPlace('Madurai', 'TOWN', [0, 135, 315, 700, 1025, 1400]);
+    expect(check({ amount: 690 }, shown, other)).toEqual({ amount: 690, proposed: null, notBefore: null });
+    expect(() => check({ amount: 1_250 }, shown, other)).toThrow('Choose one of the amounts of Madurai.');
     expect(() => check({ notBefore: monthStart('2027-03') })).toThrow('Choose an amount.');
     expect(() => check({ amount: 0 }, shown, null)).toThrow('T. Nagar has no town or village yet.');
     expect(check({}, { ...shown, choices: [ofOwner(1_250)] })).toBeNull();
@@ -220,17 +240,24 @@ describe("a half-year of which a run of the Owner's took something", () => {
   });
 
   it('stays so while the own run is a draft, and what that takes still counts as taken', () => {
-    const draft = (month = '2027-01') => owners(690, month).map((one) => ({ ...one, isDraft: true }));
+    const draft = (month = '2027-01') => owners(690, month).map((one) => ({ ...one, isDraft: true, isLastWay: true }));
     const back = person({ finishedTax: draft() });
     // Also for HR's run of the same month, which has him now.
     for (const month of ['2027-01', '2027-02']) expect([taken(back, company(), month), told(back, company(), month)]).toEqual([[], ['DRAFT']]);
     // 690 and 560 are 1,250.
     const chosen = person({ finishedTax: [...finished(['2027-02'], 18_000, { tax: D(560) }), ...draft()], choices: [ofOwner(1_250)] });
     expect([taken(chosen, company(), '2027-03'), told(chosen, company(), '2027-03')]).toEqual([[], ['DRAFT']]);
+    // A rest that is chosen waits too, because what the draft takes is not final.
+    const early = person({ finishedTax: draft(), choices: [ofOwner(1_250)] });
+    expect([taken(early, company(), '2027-02'), told(early, company(), '2027-02')]).toEqual([[], ['DRAFT']]);
+    expect(taken({ ...early, finishedTax: owners(690) }, company(), '2027-02')).toEqual(['560 for 2026-10']);
     // It is not forgotten in the next half-year.
     const inApril = { ...back, finishedTax: [...finished(['2027-02', '2027-03'], 18_000), ...draft()] };
     expect([taken(inApril, company(), '2027-04'), told(inApril, company(), '2027-04')]).toEqual([[], ['DRAFT']]);
     expect(halfYearTax(inApril, company(), APRIL)).toMatchObject({ open: 'NO_INCOME', why: 'Worked out with months that the Owner has.' });
+    // A month that the run of HR can still take is that of HR, whatever the draft holds.
+    const ofHr = { ...inApril, finishedTax: inApril.finishedTax.map((one) => ({ ...one, isLastWay: false })) };
+    expect(halfYearTax(ofHr, company(), APRIL)).toMatchObject({ open: 'NO_INCOME', missing: monthStart('2027-01'), why: 'The pay of January 2027 is not finished yet.' });
     // A finished payslip of the month says what it brought, and not the draft beside it.
     const both = person({ finishedTax: [...finished(['2027-01', '2027-02', '2027-03'], 18_000, {}), ...draft().map((one) => ({ ...one, tax: D(0) }))] });
     expect(halfYearTax(both, company(), APRIL)).toMatchObject({ income: 108_000, open: null });
@@ -249,6 +276,10 @@ describe("a half-year of which a run of the Owner's took something", () => {
     const moved = by([choice(null, { byOwner: true, notBefore: monthStart('2027-02') })]);
     expect(['2027-01', '2027-02'].map((month) => taken(moved, company(), month))).toEqual([[], ['1250 for 2026-10']]);
     expect([taken(moved, company('2027-01', CHENNAI), '2027-02'), told(moved, company('2027-01', CHENNAI), '2027-02')]).toEqual([[], ['CHOICE']]);
+    // Nor does it where the rule needs the pay of a month that the Owner has.
+    const months = ['2027-02', '2027-03', '2027-04', '2027-05', '2027-06', '2027-07', '2027-08'];
+    const ownPay = by([choice(null, { halfYear: APRIL, byOwner: true, notBefore: monthStart('2027-09') })], { finishedTax: [...owners(1_250, '2027-01', 90_000), ...finished(months, 18_000)] });
+    expect([taken(ownPay, company(), '2027-09'), told(ownPay, company(), '2027-09')]).toEqual([[], ['CHOICE']]);
     // Nobody has said what was taken before the first month.
     const unsaid = by([ofOwner(930)], { totals: totals('2027-02', { last: 114_000 }) });
     expect([taken(unsaid, company('2027-02', CHENNAI), '2027-02'), told(unsaid, company('2027-02', CHENNAI), '2027-02')]).toEqual([[], ['CHOICE']]);
@@ -274,9 +305,29 @@ describe("a half-year of which a run of the Owner's took something", () => {
     expect([taken(unknown, company(), '2027-01'), told(unknown, company(), '2027-01')]).toEqual([['NO_INCOME 2026-10'], ['Ask the Owner.']]);
   });
 
+  it('a month before it that a later run of HR pays goes by the choice of the Owner, as every month after it', () => {
+    const late = (more: Partial<TaxPerson> = {}) => person({ finishedTax: owners(690, '2027-02'), isLate: true, ...more });
+    const january = (who: TaxPerson) => [taken(who, company(), '2027-01'), told(who, company(), '2027-01')];
+    expect(january(late())).toEqual([[], []]);
+    const chosen = ofOwner(1_250, { notBefore: monthStart('2027-04') });
+    expect(january(late({ choices: [chosen] }))).toEqual([[], []]);
+    expect(taken(late({ choices: [chosen], isLate: false }), company(), '2027-04')).toEqual(['560 for 2026-10']);
+    expect(taken(late({ choices: [ofOwner(1_250)] }), company(), '2027-01')).toEqual(['560 for 2026-10']);
+    // Without an amount nobody is asked, and the person is paid.
+    expect(january(late({ joiningDate: parseDay('2026-11-18'), totals: null }))).toEqual([[], []]);
+  });
+
   it('is a point for the Owner alone when it was moved past the last pay', () => {
     const leaves = person({ exitDate: parseDay('2027-02-20'), finishedTax: owners(690), choices: [ofOwner(1_250, { notBefore: monthStart('2027-03') })] });
     expect([taken(leaves, company(), '2027-02'), told(leaves, company(), '2027-02')]).toEqual([[], ['MOVED 560']]);
+    // Moved without an amount: by the rule, or left to the Owner where the rule needs the pay of a month that the Owner has.
+    const moved = person({ exitDate: parseDay('2027-02-20'), choices: [choice(null, { byOwner: true, notBefore: monthStart('2027-03') })] });
+    expect([taken(moved, company(), '2027-02'), told(moved, company(), '2027-02')]).toEqual([[], ['MOVED 1250']]);
+    const inAugust = person({
+      exitDate: parseDay('2027-08-20'), choices: [choice(null, { halfYear: APRIL, byOwner: true, notBefore: monthStart('2027-09') })],
+      finishedTax: [...owners(1_250, '2027-01', 90_000), ...finished(['2027-02', '2027-03', '2027-04', '2027-05', '2027-06', '2027-07'], 18_000)],
+    });
+    expect([taken(inAugust, company(), '2027-08'), told(inAugust, company(), '2027-08')]).toEqual([[], ['CHOICE']]);
   });
 });
 
@@ -312,6 +363,20 @@ describe('what a month takes', () => {
   it('is taken with the last pay, also before the month of the cut', () => {
     const leaves = person({ exitDate: parseDay('2026-12-11'), totals: totals('2026-12') });
     expect(taken(leaves, company('2026-12'), '2026-12')).toEqual(['1250 for 2026-10']);
+  });
+
+  it('each month of a leaver run is a last pay, and the oldest one takes the tax', () => {
+    const leaves = person({ exitDate: parseDay('2026-12-11'), totals: totals('2026-11') });
+    expect(taken(leaves, company('2026-11'), '2026-11', '2026-12')).toEqual(['1250 for 2026-10']);
+    expect(taken(leaves, company('2026-11'), '2026-11')).toEqual([]);
+    expect(taken({ ...leaves, finishedTax: finished(['2026-11'], 18_000, { tax: D(1_250) }) }, company('2026-11'), '2026-12')).toEqual([]);
+  });
+
+  it('a tax that was moved to a later month of the leaver run is taken there, and one past the run is told once', () => {
+    const movedTo = (month: string) => person({ exitDate: parseDay('2027-03-11'), finishedTax: finished(['2027-01']), choices: [choice(null, { notBefore: monthStart(month) })] });
+    const inRun = (month: string) => ['2027-02', '2027-03'].map((one) => taken(movedTo(month), company(), one, '2027-03'));
+    expect(inRun('2027-03')).toEqual([[], ['1250 for 2026-10']]);
+    expect(inRun('2027-04')).toEqual([[], ['1250 moved to 2027-04']]);
   });
 
   it('waits for the next pay, also into the next half-year, and no further back than one', () => {

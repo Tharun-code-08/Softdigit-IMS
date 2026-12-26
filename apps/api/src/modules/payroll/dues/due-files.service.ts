@@ -14,10 +14,12 @@ import { formatDay, parseDay } from '../pay-lines';
 import { monthText } from '../pay-months';
 import { groupBy } from '../run-staff';
 import { type FiledPerson, openForFile, pfByPerson, type PfPart, splitAnew, toFiled } from './due-amounts';
+import { type Due, named } from './due-kinds';
 import { alreadyFiled, baseNotApproved, fileStopped, laterReturn, noDue, noFile, nothingOpen, ownersFile } from './due-refusals';
+import { isFromBefore } from './due-rules';
 import { APPROVED } from './dues.loader';
 import type { ApproveDueFileDto, DueDto, DueFileCheckDto, MakeDueFileDto, PfFindingDto } from './dues.dto';
-import { type Due, DuesService, filedIn, isOlder } from './dues.service';
+import { DuesService, filedIn } from './dues.service';
 import { type PfFinding, portalFindings } from './pf-checks';
 import type { PfAmounts, PfMember, PfMonthPerson } from './pf-fields';
 import { PF_LAYOUT, pfArrearsFile, type PfFile, pfMonthFile } from './pf-file';
@@ -49,9 +51,9 @@ export class DueFilesService {
 
   /** What has changed since the approved returns and goes into no file. */
   async corrections(user: RequestUser, id: string): Promise<PfFindingDto[]> {
-    const { companyId, due, month } = await this.dues.open(user, id);
+    const { companyId, due, facts } = await this.dues.open(user, id);
     if (due.kind !== 'PF') throw noDue();
-    return this.toCorrect(companyId, [...pfByPerson(month.pf).values()], (await this.approvedOf(companyId, due)).flatMap(filedIn));
+    return this.toCorrect(companyId, [...pfByPerson(facts.parts.pf).values()], (await this.approvedOf(companyId, due)).flatMap(filedIn));
   }
 
   async make(user: RequestUser, id: string, dto: MakeDueFileDto): Promise<DueDownload> {
@@ -75,7 +77,7 @@ export class DueFilesService {
 
   /** The portal has approved the return with this file, or that was entered by mistake. */
   async approve(user: RequestUser, id: string, fileId: string, { approvedOn }: ApproveDueFileDto): Promise<DueDto> {
-    const { companyId, due, loaded, month, today } = await this.dues.open(user, id);
+    const { companyId, due, loaded, facts, today } = await this.dues.open(user, id);
     const day = approvedOn ? parseDay(approvedOn) : null;
     if (day && day > today) throw refused('approvedOn', 'The day cannot be after today.');
     await runSerializableTxWithRetry(this.prisma, async (tx) => {
@@ -93,24 +95,24 @@ export class DueFilesService {
       if (!day && sharing.some((one) => one.standsOn.includes(fileId))) throw laterReturn();
       if (!day && !file.approvedOn) return;
       await tx.hrDueFile.update({ where: { id: fileId }, data: day ? { approvedOn: day, approvedById: user.id, approvedAt: new Date() } : { approvedOn: null, approvedById: null, approvedAt: null } });
-      await recordFile(tx, user, 'PAY_DUE_FILE_APPROVED', due, { ...file, people: filedIn(file) }, { approved: { from: file.approvedOn && formatDay(file.approvedOn), to: approvedOn }, withCount: !month.hasOwnersRun && !isOlder(file, loaded.hiddenSince) });
+      await recordFile(tx, user, 'PAY_DUE_FILE_APPROVED', due, { ...file, people: filedIn(file) }, { approved: { from: file.approvedOn && formatDay(file.approvedOn), to: approvedOn }, withCount: !facts.hasOwnersRun && !isFromBefore(file.madeAt, loaded.hiddenSince) });
     });
     return this.dues.one(user, companyId, due, today);
   }
 
   private async build(user: RequestUser, id: string, { what, ownerOnly = false, signAtEnd = false }: Asked): Promise<Made & { companyId: string; due: Due }> {
     if (ownerOnly && user.role !== RoleName.OWNER) throw ownersFile();
-    const { companyId, due, loaded, month } = await this.dues.open(user, id);
+    const { companyId, due, loaded, facts } = await this.dues.open(user, id);
     if (due.kind !== 'PF') throw noDue();
     const approved = await this.approvedOf(companyId, due);
-    const [members, filed] = [[...pfByPerson(month.pf).values()].filter(({ isOwners }) => isOwners === ownerOnly), approved.flatMap(filedIn)];
+    const [members, filed] = [[...pfByPerson(facts.parts.pf).values()].filter(({ isOwners }) => isOwners === ownerOnly), approved.flatMap(filedIn)];
     const open = openForFile(members, filed);
     const wanted: { employeeId: string; pf: PfAmounts }[] = what === 'MONTH' ? open.month : open.arrears;
     if (!wanted.length) throw nothingOpen();
     const { percent } = lawOn(loaded.law, 'PF_PENSION', TAMIL_NADU, due.month.end)!;
     const layout = signAtEnd ? { ...PF_LAYOUT, lineEnd: `${PF_LAYOUT.separator}${PF_LAYOUT.lineEnd}` } : PF_LAYOUT;
-    const facts = await this.peopleOf(companyId, due, wanted.map(({ employeeId }) => employeeId), ownerOnly);
-    const lines = wanted.map(({ employeeId, pf }) => ({ ...facts(employeeId), ...pf })).sort((a, b) => a.name.localeCompare(b.name) || (a.employeeId < b.employeeId ? -1 : 1));
+    const about = await this.peopleOf(companyId, due, wanted.map(({ employeeId }) => employeeId), ownerOnly);
+    const lines = wanted.map(({ employeeId, pf }) => ({ ...about(employeeId), ...pf })).sort((a, b) => a.name.localeCompare(b.name) || (a.employeeId < b.employeeId ? -1 : 1));
     const file = what === 'MONTH' ? pfMonthFile(lines, due.month, percent, layout) : pfArrearsFile(lines, percent, layout);
     // Whoever has no UAN is not in the text, and so is not filed.
     const people = lines.flatMap((person) => (person.uan ? [toFiled(person.employeeId, person, markNumber({ companyId, employeeId: person.employeeId, kind: 'UAN' }, person.uan))] : []));
@@ -136,24 +138,31 @@ export class DueFilesService {
     });
   }
 
-  /** What the file needs of people beside their PF: the number, the pay of the month and its unpaid days. */
+  /**
+   * What the file needs of people beside their PF: the number, the pay of the month and its unpaid days. The pay is everything that was
+   * ever paid for this month: a later run can bring arrears for it, and those are not pay of the month in which they come.
+   */
   private async peopleOf(companyId: string, { period }: Due, ids: string[], ownerOnly: boolean): Promise<(employeeId: string) => PfMember & Omit<PfMonthPerson, keyof PfAmounts>> {
-    const [employees, secrets, payslips] = await Promise.all([
+    const ofPeople = { companyId, employeeId: { in: ids }, run: { ...APPROVED, ...(ownerOnly ? {} : { ownerOnly: false }) } };
+    const [employees, secrets, payslips, arrears] = await Promise.all([
       this.prisma.employee.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, name: true, joiningDate: true, exitDate: true } }),
       this.prisma.employeeSecret.findMany({ where: { companyId, employeeId: { in: ids }, kind: 'UAN' } }),
       this.prisma.payslip.findMany({
-        where: { companyId, employeeId: { in: ids }, forYear: period.getUTCFullYear(), forMonth: period.getUTCMonth() + 1, run: { ...APPROVED, ...(ownerOnly ? {} : { ownerOnly: false }) } },
-        select: { employeeId: true, gross: true, lines: { where: { source: 'PAY' }, select: { detail: true } } },
+        where: { ...ofPeople, forYear: period.getUTCFullYear(), forMonth: period.getUTCMonth() + 1 },
+        select: { employeeId: true, lines: { where: { type: 'EARNING', source: { not: 'ARREARS' } }, select: { source: true, amount: true, detail: true } } },
       }),
+      this.prisma.payslipLine.findMany({ where: { type: 'EARNING', source: 'ARREARS', month: period, payslip: ofPeople }, select: { amount: true, payslip: { select: { employeeId: true } } } }),
     ]);
     const [personOf, uanOf, slipsOf] = [new Map(employees.map((person) => [person.id, person])), new Map(secrets.map((secret) => [secret.employeeId, openEmployeeSecret(secret)])), groupBy(payslips, ({ employeeId }) => employeeId)];
+    const arrearsOf = groupBy(arrears, ({ payslip }) => payslip.employeeId);
     return (employeeId) => {
-      const [{ name, joiningDate, exitDate }, slips] = [personOf.get(employeeId)!, slipsOf.get(employeeId) ?? []];
+      const { name, joiningDate, exitDate } = personOf.get(employeeId)!;
+      const pay = (slipsOf.get(employeeId) ?? []).flatMap(({ lines }) => lines);
       // Every line of the pay per month has the same number. Somebody who is paid by the hour has none.
-      const month = slips.flatMap(({ lines }) => lines.map(({ detail }) => detail as LineDetail | null)).find((detail) => detail?.of === 'MONTH');
+      const month = pay.filter(({ source }) => source === 'PAY').map(({ detail }) => detail as LineDetail | null).find((detail) => detail?.of === 'MONTH');
       return {
         employeeId, name, uan: uanOf.get(employeeId) ?? null, joiningDate, exitDate,
-        gross: slips.reduce((sum, { gross }) => sum.plus(gross), NOTHING), unpaidDays: month?.of === 'MONTH' ? Number(month.unpaidDays) : 0,
+        gross: [...pay, ...(arrearsOf.get(employeeId) ?? [])].reduce((sum, { amount }) => sum.plus(amount), NOTHING), unpaidDays: month?.of === 'MONTH' ? Number(month.unpaidDays) : 0,
       };
     };
   }
@@ -162,7 +171,7 @@ export class DueFilesService {
 type RecordedFile = { id: string; what: HrDueFileKind; ownerOnly: boolean; people: FiledPerson[] };
 /** A file that only the Owner has is a line about each person in it, which nobody else ever reads. */
 async function recordFile(tx: Prisma.TransactionClient, user: RequestUser, action: 'PAY_DUE_FILE_MADE' | 'PAY_DUE_FILE_APPROVED', due: Due, { what, ownerOnly, people }: RecordedFile, { approved, withCount }: { approved?: { from: string | null; to: string | null }; withCount: boolean }): Promise<void> {
-  const changes = [{ field: 'due', to: due.kind }, { field: 'dueMonth', to: monthText(due.period) }, { field: 'dueFile', to: what }, ...(approved ? [{ field: 'approvedOn', ...approved }] : [])];
+  const changes = [...named(due), { field: 'dueFile', to: what }, ...(approved ? [{ field: 'approvedOn', ...approved }] : [])];
   if (ownerOnly) await recordHrChanges(tx, user, { action, people: people.map(({ employeeId }) => ({ employeeId, ownerOnly, changes })) });
   else await recordHrChange(tx, user, { action, changes: [...changes, ...(withCount ? [{ field: 'employeeCount', to: String(people.length) }] : [])] });
 }

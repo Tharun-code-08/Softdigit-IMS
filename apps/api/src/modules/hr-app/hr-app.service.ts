@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EmployeeStatus, MembershipStatus, Prisma, RoleName } from '@prisma/client';
 import { hrAppMinVersion } from '../../common/auth/app-version';
-import { maskPhone } from '../../common/otp/phone';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { businessDate } from '../../common/utils/business-date';
@@ -10,6 +9,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { addDays, loadDays } from '../attendance/person-days';
 import { StaffJoinService } from '../auth/staff-join.service';
 import { MyNoticeService } from '../hr-notice/my-notice.service';
 import { teamApprovals } from '../hr-leave/team-approvals';
@@ -21,6 +21,7 @@ import { firstPayMonth } from '../payroll/setup/setup.loader';
 import { StaffPhonesService } from '../staff-logins/staff-phones.service';
 import { deviceOf } from './hr-app-device';
 import type { HrAppStartDto } from './hr-app.dto';
+import { shownPhone } from './my-profile';
 
 const EMPLOYEE = {
   id: true, employeeCode: true, name: true, designation: true, joiningDate: true, exitDate: true, status: true, isActive: true,
@@ -64,7 +65,7 @@ export class HrAppService {
     return {
       serverTime: new Date().toISOString(),
       app: { minVersion: hrAppMinVersion(this.config) },
-      person: { id: user.id, name: person.name, phone: person.phoneE164 && shownNumber(person.phoneE164), role: user.role },
+      person: { id: user.id, name: person.name, phone: person.phoneE164 && shownPhone(person.phoneE164), role: user.role },
       company: { id: companyId, name: companies.find((c) => c.active)?.name ?? '', timeZone },
       access,
       companies,
@@ -77,6 +78,7 @@ export class HrAppService {
         attendance: employee !== null && (await this.hasAttendance(companyId, employee, timeZone)),
         leave: leave.isOn,
         permission: leave.hasPermission,
+        team: await this.hasTeam(user, companyId, employee, leads, timeZone),
         messages: employee !== null && (await this.flags.isEnabled(companyId, 'hr-messages')),
         // They close with the last working day, and their addresses answer nothing then.
         payslips: employee !== null && access.state === 'OPEN' && (await this.hasPayslips(companyId, timeZone)),
@@ -99,11 +101,34 @@ export class HrAppService {
     );
   }
 
-  /** Works here today or later, in a shop whose first day of attendance is set. Without a shop any shop of the company counts, as for a check-in. */
+  /**
+   * Works here today or later, in a shop whose first day of attendance is set. Without a shop any shop of the company counts, as for a check-in.
+   * The day after the last working day: for as long as its check-out is still taken, as after a night shift.
+   */
   private async hasAttendance(companyId: string, employee: EmployeeRow, timeZone: string): Promise<boolean> {
-    if (!workingPeriod(employee, businessDate(new Date(), timeZone), null)) return false;
+    const now = new Date();
+    const today = businessDate(now, timeZone);
+    const yesterday = addDays(today, -1);
+    const worksHere = workingPeriod(employee, today, null) !== null;
+    if (!worksHere && !workingPeriod(employee, yesterday, null)) return false;
     if (!(await this.flags.isEnabled(companyId, 'hr-attendance'))) return false;
+    if (!worksHere) {
+      const people = await loadDays(this.prisma, { companyId, employeeIds: [employee.id], from: yesterday, to: yesterday, now, timeZone });
+      const until = people.get(employee.id)?.days[0]?.checkOutUntil;
+      return until ? now <= new Date(until) : false;
+    }
     if (employee.shop) return Boolean(employee.shop.hrRules?.attendanceFrom);
+    return this.someShopHasAttendance(companyId);
+  }
+
+  /** Where their people are today, GET /hr/team/today: for whoever leads somebody, and for an Owner. Not after the last day. */
+  private async hasTeam(user: RequestUser, companyId: string, employee: EmployeeRow | null, leads: number, timeZone: string): Promise<boolean> {
+    if (!leads && user.role !== RoleName.OWNER) return false;
+    if (employee && !workingPeriod(employee, businessDate(new Date(), timeZone), null)) return false;
+    return (await this.flags.isEnabled(companyId, 'hr-attendance')) && this.someShopHasAttendance(companyId);
+  }
+
+  private async someShopHasAttendance(companyId: string): Promise<boolean> {
     return (await this.prisma.hrShopRules.count({ where: { companyId, attendanceFrom: { not: null } } })) > 0;
   }
 
@@ -136,9 +161,6 @@ export class HrAppService {
 
 const accessOf = ({ workEndedAt, sendsUntil }: RequestUser): HrAppStartDto['access'] =>
   workEndedAt && sendsUntil && workEndedAt <= new Date() ? { state: 'ENDED', sendUntil: sendsUntil.toISOString() } : { state: 'OPEN', sendUntil: null };
-
-/** "+91 ••••• •4321" */
-const shownNumber = (phoneE164: string) => maskPhone(phoneE164).replace(/^(\+91)(.{5})/, '$1 $2 ');
 
 function employeeAnswer(employee: EmployeeRow, leads: number): HrAppStartDto['employee'] {
   return {

@@ -10,7 +10,19 @@ export type Named = { id: string; name: string };
 /** `people` are at most 20 of the `count`. */
 export type NameList = { count: number; people: Named[] };
 /** `ownerOnly`: the Owner's own run, which opens by its id. An older server leaves out both. */
-export type RunSince = { month: string; since: string | null; id?: string; ownerOnly?: boolean };
+export type RunSince = {
+  month: string;
+  since: string | null;
+  id?: string;
+  ownerOnly?: boolean;
+  /** LEAVER: the last pay of `people`. EXTRA: a run beside the monthly one, for `people`. */
+  type?: 'MONTHLY' | 'LEAVER' | 'EXTRA';
+  people?: Named[];
+  /** Of an approved run with payments: when they were due, null for a run without such a day, how many are still to be paid, and how many are held. */
+  due?: string | null;
+  open?: number;
+  held?: number;
+};
 export type HomeRun = {
   month: string;
   status: 'DRAFT' | 'REVIEW' | 'APPROVED' | 'PAID';
@@ -49,13 +61,18 @@ export type HrHome = {
   attendance: boolean;
   /** Null when nothing is missing. */
   setup: { missing: number } | null;
-  people: { working: number; onNotice: number; joined: number; leaving: number };
+  /** Null for somebody who may not change staff records. What such a person sees is on the pages of payroll. */
+  people: { working: number; onNotice: number; joined: number; leaving: number } | null;
   /** With attendance, the phones that wait and those who do not agree are null: they stand in Approvals, and nothing is counted twice. */
   phoneApp: { joined: number; invited: number; expired: number; notInvited: number; blocked: number; phonesWaiting: number | null } | null;
   documents: { over: number; soon: number; people: NameList } | null;
   notice: { unread: number; notAgreed: NameList | null; accountAfterNo: NameList } | null;
   notReady: { withoutAccount: NameList; withoutPay: NameList } | null;
+  /** People who have left and have no finished leaver run for their last day. For whoever sees salaries; an older server leaves it out. */
+  lastPays?: LastPay[] | null;
 };
+/** `payOpen`: no run has paid a month of them yet. False: the pay is done, and unused leave, notice pay or gratuity can still be open. */
+export type LastPay = { id: string; name: string; lastDay: string; due: string; payOpen: boolean };
 /** Why somebody has no Home: the company does not have it, or it is not for them. */
 export type NoHome = 'OFF' | 'READ_ONLY';
 

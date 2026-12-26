@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@ne
 import { HrPages } from '../../common/auth/hr-door.guard';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { HrAttendanceGuard } from '../hr-setup/hr-attendance.guard';
@@ -20,13 +21,13 @@ import { HomeService } from './home.service';
 export class HomeController {
   constructor(private readonly homeService: HomeService) {}
 
-  // Reading staff is enough to ask, so that everybody who opens the HR pages learns whether Home is there for them.
-  @RequirePermission('employee:read')
+  // Reading staff is enough to ask, so that everybody who opens the HR pages learns whether Home is there for them. Reading pay is too, for who still has to be paid.
+  @RequireAnyPermission('employee:read', 'payroll:read')
   @Get()
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'What HR and the Owner see first, worked out at this moment' })
   @ApiResponse({ status: 200, type: HomeAnswerDto })
-  @ApiResponse({ status: 403, description: 'NOT_SWITCHED_ON, or PEOPLE_READ_ONLY for somebody who may not change staff records' })
+  @ApiResponse({ status: 403, description: 'NOT_SWITCHED_ON, or PEOPLE_READ_ONLY for somebody who may not change staff records, unless they see pay and the new payroll has started: then lastPays alone' })
   home(@CurrentUser() user: RequestUser): Promise<HomeDto> {
     return this.homeService.home(user);
   }

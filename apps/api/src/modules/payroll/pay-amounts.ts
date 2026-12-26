@@ -32,6 +32,12 @@ export function pricedLines(entries: readonly PricedEntry[], typedBefore?: Date)
   });
 }
 
+/** The lines that count by what was typed up to a moment. */
+export function knownAt(entries: readonly PricedEntry[], at: Date): PricedLine[] {
+  const isLater = (typed: Date | null) => !!typed && typed > at;
+  return pricedLines(entries.filter(({ createdAt }) => !isLater(createdAt)).map((entry) => ({ ...entry, ...(isLater(entry.endedAt) && { endedOn: null, endedAt: null }), ...(isLater(entry.voidedAt) && { voidedAt: null }) })));
+}
+
 /** An entry without what was typed on that day or later: its last day, its taking out, or all of it. */
 function knownBefore(entry: PricedEntry, day: Date): PricedEntry[] {
   const isLater = (typed: Date | null) => !!typed && typed >= day;

@@ -2,9 +2,9 @@ import { Prisma } from '@prisma/client';
 import { roundMoney } from '../../../common/utils/money';
 import { type LawKey, lawOn, type LawRow, lawSince, TAMIL_NADU } from '../../hr-settings/law-values';
 import { wholeRupees } from '../dues/pf-fields';
-import type { PayMonth } from '../month-pay';
+import { monthOf, type PayMonth } from '../month-pay';
 import { formatDay } from '../pay-lines';
-import { halfYearStart } from '../pay-months';
+import { halfYearStart, monthInWords } from '../pay-months';
 import { type Esi, esiOf, type Pf, type PfCover, pfOf } from '../statutory/contributions';
 import { taxYearStart } from '../statutory/half-years';
 import { money } from '../statutory/pay-view';
@@ -30,8 +30,8 @@ const FOR_FUND: LawKey[] = ['LWF_AMOUNT', 'LWF_WHO', 'LWF_DATES'];
 const ZERO = new Prisma.Decimal(0);
 export const NO_TAXES: Taxes = { professionalTax: ZERO, professionalTaxBefore: ZERO, welfareEmployee: ZERO, welfareEmployer: ZERO };
 
-/** `fullMonth`: the wages of a whole month. The wages are rounded once, and PF and ESI both start from them. */
-export function statutoryOf(lines: readonly MonthLine[], fullMonth: Prisma.Decimal, covers: { pf: PfCover; esi: boolean }, law: readonly LawRow[], lastDay: Date): Statutory {
+/** `lines`: the pay of the month itself, without arrears of others. `fullMonth`: the wages of a whole month. The wages are rounded once, and PF and ESI both start from them. */
+export function statutoryOf(lines: readonly Pick<MonthLine, 'wageGroup' | 'amount'>[], fullMonth: Prisma.Decimal, covers: { pf: PfCover; esi: boolean }, law: readonly LawRow[], lastDay: Date): Statutory {
   const [full, allowance] = (['FULL', 'ALLOWANCE'] as const).map((group) => sum(lines.filter(({ wageGroup }) => wageGroup === group).map(({ amount }) => amount)));
   const wages = roundMoney(statutoryWages(full, allowance, lawOn(law, 'WAGES_ALLOWANCES', TAMIL_NADU, lastDay)!.percent));
   const pf = pfOf(wages, covers.pf, law, lastDay);
@@ -39,18 +39,51 @@ export function statutoryOf(lines: readonly MonthLine[], fullMonth: Prisma.Decim
   return { wages, pf, esi, taxes: NO_TAXES, law: lawSince(law, [...ALWAYS, ...(pf ? FOR_PF : []), ...(esi ? FOR_ESI : [])], TAMIL_NADU, lastDay) };
 }
 
-/** What the employee pays. Without an amount there is no line. */
-export function statutoryLines({ wages, pf, esi }: Statutory, law: readonly LawRow[], lastDay: Date): MonthLine[] {
-  const line = (kind: 'PF' | 'ESI', amount: Prisma.Decimal, detail: MonthLine['detail']): MonthLine[] =>
-    (amount.isZero() ? [] : [{ kind, source: 'RULE', componentId: null, inputId: null, owedId: null, name: kind, type: 'DEDUCTION', wageGroup: null, ...NO_MARKS, amount, detail }]);
-  const lines: MonthLine[] = [];
-  if (pf) {
-    // The insurance is always on the ceiling.
-    const on = pf.wages.gt(pf.insuranceWages) ? 'FULL_PAY' : wholeRupees(wages).gt(pf.wages) ? 'CEILING' : 'WAGES';
-    lines.push(...line('PF', pf.employee, { of: 'PF', percent: lawOn(law, 'PF_RATE', TAMIL_NADU, lastDay)!.employee, wages: money(pf.wages), on }));
-  }
-  if (esi) lines.push(...line('ESI', esi.employee, { of: 'ESI', percent: lawOn(law, 'ESI_RATE', TAMIL_NADU, lastDay)!.employee, wages: money(esi.wages) }));
-  return lines;
+type OfLine = Extract<MonthLine['detail'], { of: 'PF' | 'ESI' }>;
+/** From which wages and rates the share of the employee comes. Null for somebody who is not in it. */
+function sharesOf({ wages, pf, esi }: Statutory, law: readonly LawRow[], lastDay: Date): { PF: OfLine | null; ESI: OfLine | null } {
+  // The insurance is always on the ceiling.
+  const on = pf && (pf.wages.gt(pf.insuranceWages) ? 'FULL_PAY' : wholeRupees(wages).gt(pf.wages) ? 'CEILING' : 'WAGES');
+  return {
+    PF: pf && { of: 'PF', percent: lawOn(law, 'PF_RATE', TAMIL_NADU, lastDay)!.employee, wages: money(pf.wages), on: on! },
+    ESI: esi && { of: 'ESI', percent: lawOn(law, 'ESI_RATE', TAMIL_NADU, lastDay)!.employee, wages: money(esi.wages) },
+  };
+}
+
+/** What the employee pays. Without an amount there is no line. `taken`: what other runs took for the month already. */
+export function statutoryLines(statutory: Statutory, law: readonly LawRow[], lastDay: Date, taken?: TakenFor): MonthLine[] {
+  const shares = sharesOf(statutory, law, lastDay);
+  return ([['PF', statutory.pf, taken?.pf], ['ESI', statutory.esi, taken?.esi]] as const).flatMap(([kind, of, before]): MonthLine[] => {
+    const amount = of && (before ? of.employee.minus(before.employee) : of.employee);
+    const detail = before?.employee.gt(0) ? { ...shares[kind]!, before: money(before.employee) } : shares[kind];
+    return amount?.gt(0) ? [{ kind, source: 'RULE', componentId: null, inputId: null, owedId: null, name: kind, type: 'DEDUCTION', wageGroup: null, ...NO_MARKS, amount, detail }] : [];
+  });
+}
+
+/** What finished payslips took for a month already. */
+export type TakenFor = { wages: Prisma.Decimal; pf: Omit<Pf, 'cover'>; esi: Esi };
+
+/** What a month still lacks: all that is due for it, less what was taken. No amount is ever given back. */
+export function addedFor(all: Statutory, taken: TakenFor): Statutory {
+  const less = <K extends string>(due: Record<K, Prisma.Decimal>, before: Record<K, Prisma.Decimal>, keys: readonly K[]) =>
+    Object.fromEntries(keys.map((key) => [key, Prisma.Decimal.max(0, due[key].minus(before[key]))])) as Record<K, Prisma.Decimal>;
+  return {
+    wages: Prisma.Decimal.max(0, all.wages.minus(taken.wages)),
+    pf: all.pf && { cover: all.pf.cover, ...less(all.pf, taken.pf, ['wages', 'pensionWages', 'insuranceWages', 'employee', 'pension', 'employer', 'insurance']) },
+    esi: all.esi && less(all.esi, taken.esi, ['wages', 'employee', 'employer']),
+    // The taxes belong to the month in which the pay is paid.
+    taxes: NO_TAXES, law: all.law,
+  };
+}
+
+/** The lines for what an earlier month still lacks. `all`: what is due for it, from which each line says how it comes about. */
+export function addedLines(month: Date, all: Statutory, taken: TakenFor, added: Statutory, law: readonly LawRow[]): MonthLine[] {
+  const shares = sharesOf(all, law, monthOf(month).end);
+  const line = (kind: 'PF' | 'ESI', amount: Prisma.Decimal | undefined, before: Prisma.Decimal): MonthLine[] => (amount?.gt(0) ? [{
+    kind, source: 'ARREARS', month, componentId: null, inputId: null, owedId: null, name: `${kind} for ${monthInWords(month)}`, type: 'DEDUCTION', wageGroup: null, ...NO_MARKS, amount,
+    detail: { ...shares[kind]!, before: money(before) },
+  }] : []);
+  return [...line('PF', added.pf?.employee, taken.pf.employee), ...line('ESI', added.esi?.employee, taken.esi.employee)];
 }
 
 const isOfThisHalf = ({ tax }: TaxTake, month: PayMonth) => tax.halfYear.getTime() === halfYearStart(month.start).getTime();

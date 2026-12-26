@@ -117,7 +117,7 @@ export function balanceOf(person: LeavePerson, type: TypeFacts, start: LeaveStar
   const entries = entriesOf(person, type, start, year.to);
   const untilNow = entries.filter((entry) => isIn(entry, year.from, asOf));
   const given = (some: Entry[]) => sumOf(some.filter((entry) => ['OPENING', 'CREDIT', 'ADJUSTED'].includes(entry.kind)).map(({ days }) => days));
-  const taken = (some: Entry[]) => sumOf(some.filter((entry) => ['TAKEN', 'RETURNED'].includes(entry.kind)).map(({ days }) => -days));
+  const taken = (some: Entry[]) => sumOf(some.filter((entry) => ['TAKEN', 'RETURNED', 'PAID_OUT'].includes(entry.kind)).map(({ days }) => -days));
   return {
     ...about,
     left: lowestFrom(entries, type, start, asOf, year.to),

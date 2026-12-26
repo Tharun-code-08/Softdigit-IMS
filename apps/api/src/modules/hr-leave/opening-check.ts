@@ -27,7 +27,7 @@ export type OpeningCompany = {
   /** The records of the person who sends the file. None for the Owner, who may enter their own. */
   own: readonly string[];
   /** By the person: the first month since the first day of leave that is closed for them. */
-  closed: ReadonlyMap<string, Pick<ClosedMonth, 'month' | 'isPaid'>>;
+  closed: ReadonlyMap<string, Pick<ClosedMonth, 'month' | 'isPaid' | 'onlyOwnerKnows'>>;
 };
 
 /** The columns beside those of the leave types, so no type can be called like one of them. */

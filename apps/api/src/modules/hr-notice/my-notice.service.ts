@@ -12,6 +12,7 @@ import { notAnEmployee } from '../attendance/punch-refusals';
 import { recordHrChange } from '../employees/hr-history';
 import type { StartNoticeDto } from '../hr-app/hr-app.dto';
 import { formatDay } from '../payroll/pay-lines';
+import { BankYes } from './bank-yes.service';
 import type { BankAnswer, NoticeAnswer } from './hr-notice.dto';
 import type { AnswerNoticeDto, MyNoticeDto } from './my-notice.dto';
 import { answerKeyUsed, bankOnPaper, noAnswer, noticeChanged, noticeOff, tooManyAnswers } from './notice-refusals';
@@ -28,6 +29,7 @@ export class MyNoticeService {
     private readonly prisma: PrismaService,
     private readonly flags: FeatureFlagsService,
     private readonly me: MeService,
+    private readonly bankYes: BankYes,
   ) {}
 
   /** For the start of the app, without the text. The person must answer only when they check in with the phone. */
@@ -47,18 +49,19 @@ export class MyNoticeService {
   async get(user: RequestUser, headers: Headers): Promise<MyNoticeDto | null> {
     const me = await this.me.get(user, headers);
     await this.assertOn(me);
-    return this.show(this.prisma, me);
+    return this.show(this.prisma, me, await this.bankYes.isNeeded(me.companyId));
   }
 
   async answer(user: RequestUser, headers: Headers, body: AnswerNoticeDto): Promise<MyNoticeDto | null> {
     if (!body.answer && !body.bank) throw noAnswer();
     const me = await this.me.get(user, headers);
     await this.assertOn(me);
+    const asksBank = await this.bankYes.isNeeded(me.companyId);
     return this.prisma.$transaction(async (tx) => {
       // One answer of a person at a time, so that one key is kept once.
       if ((await lockEmployee(tx, me.companyId, me.employeeId))?.userId !== me.userId) throw notAnEmployee();
       if (!(await this.isKnown(tx, me, body))) await this.keep(tx, user, me, body);
-      return this.show(tx, me);
+      return this.show(tx, me, asksBank);
     });
   }
 
@@ -92,7 +95,8 @@ export class MyNoticeService {
     }
   }
 
-  private async show(db: Db, me: Me): Promise<MyNoticeDto | null> {
+  /** `asksBank`: a bank account still needs the yes of the person. */
+  private async show(db: Db, me: Me, asksBank: boolean): Promise<MyNoticeDto | null> {
     const { companyId, employeeId, timeZone } = me;
     const today = businessDate(new Date(), timeZone);
     const notice = await noticeInForce(db, companyId, today);
@@ -104,7 +108,7 @@ export class MyNoticeService {
       await this.isMinor(db, me, today),
       await db.company.findUniqueOrThrow({ where: { id: companyId }, select: { companyName: true } }),
     ];
-    const inLanguage = (language: 'EN' | 'TA', text: string, bankText: string | null) => ({ language, text, bankText: isMinor ? null : bankText });
+    const inLanguage = (language: 'EN' | 'TA', text: string, bankText: string | null) => ({ language, text, bankText: asksBank && !isMinor ? bankText : null });
     return {
       id: notice.id, version: notice.version, from: formatDay(notice.validFrom), changed: older > 0, company: companyName,
       contact: { name: notice.contactName, reach: notice.contactReach },

@@ -48,10 +48,10 @@ export const notHereThen = (name: string, day: Date) => conflict('NOT_HERE_THEN'
 export const typeNotForThem = (typeId: string) => wrong('TYPE_NOT_POSSIBLE', 'This type is not for this person.', { field: 'typeId', typeId });
 export const openingTooLow = (typeId: string, least: number) => conflict('BELOW_ZERO', `At least ${inDays(least)}. Otherwise a balance falls below zero.`, { field: 'days', typeId, least });
 /** A paid month is never opened again, so then only a line on an open day is left. `inFile`: in a row of a file, which cannot be saved with it. */
-export function whyOpeningIsKept({ month, isPaid }: Pick<ClosedMonth, 'month' | 'isPaid'>, name: string, { inFile = false } = {}): { code: 'MONTH_PAID' | 'MONTH_LOCKED'; text: string } {
+export function whyOpeningIsKept({ month, isPaid, onlyOwnerKnows }: Pick<ClosedMonth, 'month' | 'isPaid' | 'onlyOwnerKnows'>, name: string, { inFile = false } = {}): { code: 'MONTH_PAID' | 'MONTH_LOCKED'; text: string } {
   const instead = `${inFile ? 'delete the row and ' : ''}use "Add or take days" instead.`;
   return {
-    code: isPaid ? 'MONTH_PAID' : 'MONTH_LOCKED',
+    code: isPaid && !onlyOwnerKnows ? 'MONTH_PAID' : 'MONTH_LOCKED',
     text: `${monthInWords(parseDay(month))} is closed and keeps what ${name} had left then. ${isPaid ? `${instead[0].toUpperCase()}${instead.slice(1)}` : `Open the month again first, or ${instead}`}`,
   };
 }

@@ -25,6 +25,17 @@ export function formatLongDay(iso: string) {
 /** December 2026 */
 export const formatMonth = (month: string) => `${monthName(Number(month.slice(5, 7)))} ${month.slice(0, 4)}`;
 
+/** 28 January 2027 */
+export const longDate = (iso: string) => `${Number(iso.slice(8, 10))} ${formatMonth(iso)}`;
+
+/** Sunday 13 December 2026, inside a sentence. */
+export const longDayText = (iso: string) => formatLongDay(iso).replace(',', '');
+/** "September to November 2026", from the first and the last month. */
+export function monthsText(from: string, to: string): string {
+  if (from.slice(0, 7) === to.slice(0, 7)) return formatMonth(from);
+  return `${from.slice(0, 4) === to.slice(0, 4) ? monthName(Number(from.slice(5, 7))) : formatMonth(from)} to ${formatMonth(to)}`;
+}
+
 export function addDays(iso: string, days: number) {
   const date = parse(iso);
   date.setUTCDate(date.getUTCDate() + days);

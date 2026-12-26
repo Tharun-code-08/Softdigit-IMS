@@ -29,7 +29,10 @@ export type LockedDay = Omit<Day, 'punches' | 'locked'> & {
 export type Locked = { month: string; changed: boolean };
 export type Copy = { lockId: string; month: string; lockedAt: Date; day: LockedDay; pay: PayDay; /** What HR changed after the month was paid, and when. */ change: { first: HalfResult; second: HalfResult; pay: PayDay; at: Date } | null };
 
-/** The copies that stand, by the person and the day, in two queries. */
+/**
+ * The copies that stand, by the person and the day, in two queries. A change belongs to the copy that stood when it was entered: once the
+ * month was opened and closed again it does not count any more.
+ */
 export async function loadCopies(db: Pick<Tx, 'hrLockedDay' | 'hrPaidDayChange'>, companyId: string, employeeIds: string[], from: Date, to: Date): Promise<Map<string, Map<string, Copy>>> {
   const theirs = { companyId, employeeId: { in: employeeIds }, date: { gte: from, lte: to } };
   const rows = await db.hrLockedDay.findMany({ where: { ...theirs, standing: true }, select: { lockId: true, employeeId: true, date: true, day: true, pay: true, lock: { select: { month: true, lockedAt: true } } } });
@@ -41,7 +44,8 @@ export async function loadCopies(db: Pick<Tx, 'hrLockedDay' | 'hrPaidDayChange'>
   for (const { lockId, employeeId, date: day_, day, pay, lock } of rows) {
     const date = formatDay(day_);
     const ofPerson = copies.get(employeeId) ?? new Map<string, Copy>();
-    ofPerson.set(date, { lockId, month: formatDay(lock.month).slice(0, 7), lockedAt: lock.lockedAt, day: day as unknown as LockedDay, pay: pay as unknown as PayDay, change: changeOf.get(`${employeeId} ${date}`) ?? null });
+    const change = changeOf.get(`${employeeId} ${date}`);
+    ofPerson.set(date, { lockId, month: formatDay(lock.month).slice(0, 7), lockedAt: lock.lockedAt, day: day as unknown as LockedDay, pay: pay as unknown as PayDay, change: change && change.at >= lock.lockedAt ? change : null });
     copies.set(employeeId, ofPerson);
   }
   return copies;

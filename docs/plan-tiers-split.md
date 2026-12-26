@@ -193,7 +193,7 @@ Buyers outside India are not sold through checkout: rupee-only, domestic GST. [C
 - **Paid plan**: `isSubscriptionEntitled` and `SubscriptionService.writeBlockReason` allow 3 grace days after `subscriptionEndsAt` (`SUBSCRIPTION_GRACE_DAYS`, default 3, read from the environment at each check). After that, or when the status is EXPIRED or SUSPENDED, every write is refused with `SUBSCRIPTION_READ_ONLY` ("Your subscription has expired. Your data is read-only until you renew."). A company with no end date recorded is never blocked.
 - **Trial**: there is **no grace**. A trial whose end date has passed (or status EXPIRED) is read-only straight away ("Your N-day trial has ended. Your data is read-only until you upgrade.").
 - The switch-over service has its own constant `GRACE_DAYS = 3` for "a period that ended no more than 3 days ago still counts as running"; it does not read the environment variable.
-- Always writable while read-only (`SubscriptionWriteGuard`, `ALWAYS_WRITABLE`): auth (sign-in/out), billing (paying), platform, notifications, devices, `users/me`, email preferences, `backups`, `export`, `pdf`; API-key revocation. Reads (GET/HEAD/OPTIONS) always pass. So sign-in, viewing and **data export keep working**.
+- Always writable while read-only (`SubscriptionWriteGuard`, `ALWAYS_WRITABLE`): auth (sign-in/out), billing (paying), platform, notifications, devices, `users/me`, email preferences, `backups`, `export`, `pdf`; API-key revocation. For 30 days after the end of the plan or trial, check-ins of staff in the HR app and their photos are taken too. Reads (GET/HEAD/OPTIONS) always pass. So sign-in, viewing and **data export keep working**.
 - `SUBSCRIPTION_READ_ONLY_ENFORCED=false` turns the guard off; it must not be set in production.
 - Plans do not renew by themselves: payments are one-off. The renewal emails say so.
 
@@ -281,10 +281,10 @@ Existing paying customers keep their paid period, get at least 30 days' notice a
 
 The existing rule is in `CancellationPolicyPage.tsx` (a yearly payment cancelled within 7 days, with minimal use, may be refunded pro rata for the unused months at our discretion). In code:
 
-1. The refund is made in the Razorpay dashboard by hand. The `refund.processed` webhook calls `BillingRefundService.recordRefund` (idempotent per refund id): it sets `refundedPaise` on the payment, appends a payment status and tells the platform admins. It never ends a plan.
+1. The refund is made in the Razorpay dashboard by hand. The `refund.processed` webhook calls `BillingRefundService.recordRefund` (idempotent per refund id): it adds to `refundedPaise` on the payment, writes a line with the amount and the refund id into its status history and tells the platform admins. It never ends a plan, except as in item 4.
 2. `issueCreditNote({ paymentId, refundedPaise })` creates a credit note (series `SCN`, GST split in the proportion of the payment, never more than the invoice in total). **No controller, script or screen calls it** [CHECK on `deploy`]. Until one does, a credit note is a manual developer action.
-3. Ending the paid period after a refund is a separate admin decision (`POST /platform/tenants/:companyId/plan`); nothing does it automatically.
-4. Google-onboarding payments are the one exception: their refund suspends the workspace.
+3. Ending the paid period after a refund is a separate admin decision (`POST /platform/tenants/:companyId/plan`); nothing does it automatically, except as in item 4.
+4. Google-onboarding payments are the one exception: once the whole amount is refunded, in one or several parts, the workspace is suspended and its paid time ends. A refund of a part changes nothing about the workspace; the payment stays `paid` with its refunded amount.
 
 ## 16. How to change a price or a limit safely
 

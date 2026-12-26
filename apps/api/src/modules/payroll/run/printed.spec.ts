@@ -1,6 +1,6 @@
 import type { AccountLine } from '../../employees/bank-accounts';
 import { by, leaveFrom, leaveType, line as leaveLine, opening, person as leavePerson, rules } from '../../hr-leave/leave.testing';
-import { january, numberOf, PARTS, personWith } from '../month/month.testing';
+import { earning, january, numberOf, PARTS, personWith } from '../month/month.testing';
 import { payMonth } from '../month-pay';
 import { pricedLines } from '../pay-amounts';
 import { entry } from '../pay-entries.testing';
@@ -93,7 +93,20 @@ describe('the leave on a payslip', () => {
     expect(now).toEqual([{ name: 'Casual leave', taken: 0, left: 7.5 }, { name: 'Maternity leave', taken: 0, left: null }]);
   });
 
+  it('has no earned leave left that the same payslip pays', () => {
+    const earned = leaveType({ id: 'earned', kind: 'EARNED', name: 'Earned leave' }, byHand);
+    const theirs = { ...leave, person: leavePerson({ lines: [{ ...opening('2027-01-01', 5), typeId: 'earned' }] }), types: [earned] };
+    const paidOut = { ...earning(3_506.49), kind: 'LEAVE_PAID_OUT' as const, name: 'Unused leave', detail: { of: 'LEAVE' as const, days: '5', pay: '54000.00', worked: '77', from: '2026-10', to: '2026-12' } };
+    expect(printed({ leave: theirs }).leave).toEqual([{ name: 'Earned leave', taken: 0, left: 5 }]);
+    expect(printed({ leave: theirs }, [...UNTIL_20, paidOut]).leave).toEqual([{ name: 'Earned leave', taken: 0, left: 0 }]);
+  });
+
   it('is not there while leave has not begun', () => {
     expect(printed({ leave: { ...leave, start: leaveFrom('2027-02-01') } }).leave).toBeNull();
   });
+});
+
+it('a payslip with nothing but arrears counts no days and names no agreed pay', () => {
+  const arrears = { ...earning(2_000), kind: 'ARREARS' as const, name: 'Arrears for December 2026' };
+  expect(printedOf(asha({}), COMPANY, [arrears], january, PAY_DAY)).toMatchObject({ name: 'Asha Rao', days: null, rates: [] });
 });

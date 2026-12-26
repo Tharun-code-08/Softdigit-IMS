@@ -162,7 +162,7 @@ export type TenantOverview = {
     total: number;
     recent: { id: string; subject: string | null; status: string; priority: string; lastMessageAt: string; createdAt: string }[];
   };
-  payments: { failed30d: number; recent: { id: string; plan: string; amountPaise: number; status: string; createdAt: string }[] };
+  payments: { failed30d: number; recent: { id: string; plan: string; amountPaise: number; refundedPaise?: number; status: string; createdAt: string }[] };
   platformActions: { id: string; platformAction: string; adminEmail: string; reason: string | null; outcome: string; createdAt: string }[];
   signals: Signal[];
   timeline: TimelineItem[];

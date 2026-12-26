@@ -6,12 +6,14 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StepUpHost } from '@/components/StepUpDialog';
 import { api, errorMessage } from '@/lib/api';
+import { lifecycleApi } from '@/lib/lifecycle-api';
 import { moneyApi, rupeesToPaiseStrict, type BillingPayment, type RefundPreview, type PeriodPreview, type InvoiceRegister } from '@/lib/money-api';
 import { useSession } from '@/lib/session';
 import { STEP_UP_HEADER, StepUpCancelled, useStepUp } from '@/lib/step-up';
 import { InvoiceRegisterPage } from './InvoiceRegisterPage';
 import { PeriodDialog } from './PeriodDialog';
 import { RefundDialog } from './RefundDialog';
+import { TenantBillingPage } from './TenantBillingPage';
 
 const CO = '5d1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
 
@@ -202,6 +204,30 @@ describe('Refund dialog', () => {
     await user.click(screen.getByRole('button', { name: 'Issue credit note' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(issue).toHaveBeenCalledWith(CO, 'pay_1', expect.objectContaining({ amountPaise: 1180000, reason: 'Plan downgraded by agreement' }));
+  });
+
+  it('opens at the credit note for a payment that is refunded in full', async () => {
+    vi.spyOn(moneyApi, 'refundPreview').mockResolvedValue(refundPreview({ refundablePaise: 0, creditablePaise: 1000000, problems: ['Only a paid payment can be refunded.'] }));
+    wrap(<RefundDialog companyId={CO} payment={payment({ status: 'refunded', refundedPaise: 1180000, creditedPaise: 180000 })} creditNotesEnabled onClose={() => {}} />);
+    expect(screen.getByRole('radio', { name: 'Issue a credit note' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Record a refund' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Amount, GST included (₹)' })).toHaveValue('10000');
+    expect(await screen.findByRole('table', { name: 'GST split of this amount' })).toBeInTheDocument();
+    expect(screen.queryByText('Only a paid payment can be refunded.')).toBeNull();
+  });
+});
+
+describe('The payments of a tenant', () => {
+  it('can be refunded when paid, credited when refunded in full, and neither when failed', async () => {
+    const [paid, refunded, failed] = [payment(), payment({ id: 'pay_2', status: 'refunded', refundedPaise: 1180000 }), payment({ id: 'pay_3', status: 'failed' })];
+    vi.spyOn(lifecycleApi, 'billing').mockResolvedValue({
+      subscription: { id: CO, subscriptionPlan: 'PRO', subscriptionStatus: 'ACTIVE', billingCycle: 'YEARLY', subscriptionEndsAt: null, complimentary: false, pendingPlan: null },
+      creditNotesEnabled: false, invoices: [], payments: [paid, refunded, failed],
+    } as Awaited<ReturnType<typeof lifecycleApi.billing>>);
+    wrap(<TenantBillingPage />);
+    expect(await screen.findByRole('button', { name: /^Refund or credit the payment of/ })).toHaveTextContent('Refund…');
+    expect(screen.getByRole('button', { name: /^Credit the payment of/ })).toHaveTextContent('Credit note…');
+    expect(screen.getAllByRole('button', { name: /the payment of/ })).toHaveLength(2);
   });
 });
 

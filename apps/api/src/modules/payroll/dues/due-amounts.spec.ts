@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { PAY_LAW } from '../../hr-settings/law-rows.testing';
 import { payMonth } from '../month-pay';
 import { formatDay, parseDay } from '../pay-lines';
-import { dueByLaw, dueOfId, esiDue, missedPfPart, openForFile, pfByPerson, pfDue, pfPart, type PfPart, stateOf, toFiled, totalOf } from './due-amounts';
+import { dueByLaw, esiDue, missedPfPart, openDay, openForFile, pfByPerson, pfDue, pfPart, type PfPart, stateOf, toFiled, totalOf } from './due-amounts';
 
 const decimal = (amount: number | string) => new Prisma.Decimal(amount);
 const JANUARY = payMonth(2027, 1);
@@ -90,13 +90,22 @@ describe('who goes into which file', () => {
 });
 
 describe('how a due stands', () => {
-  const state = (paid: number, today: string, dueOn: string | null = '2027-02-15') => stateOf(decimal(100), decimal(paid), dueOn && parseDay(dueOn) ? parseDay(dueOn) : null, parseDay(today));
+  const state = (paid: number, today: string, dueOn: string | null = '2027-02-15') => stateOf([{ amount: decimal(100), day: dueOn ? parseDay(dueOn) : null }], decimal(paid), parseDay(today));
   it('is open, partly paid, paid, or late from the day after', () => {
     expect([state(0, '2027-02-15'), state(40, '2027-02-15'), state(100, '2027-03-01'), state(40, '2027-02-16'), state(0, '2027-05-01', null)]).toEqual(['OPEN', 'PART', 'PAID', 'LATE', 'OPEN']);
   });
-});
 
-it('the id of a due names what it is and the month, and nothing else is one', () => {
-  expect(dueOfId('PF-2027-01')).toMatchObject({ kind: 'PF', period: parseDay('2027-01-01') });
-  for (const id of ['PF-2027-13', 'pf-2027-01', 'INCOME_TAX-2027-01', 'PF-2027-01-01', '']) expect(dueOfId(id)).toBeNull();
+  // 300 of a village by 15 February, and 1,250 of a town by 31 March.
+  const places = [{ amount: decimal(1_250), day: parseDay('2027-03-31') }, { amount: decimal(300), day: parseDay('2027-02-15') }];
+  const at = (paid: number, today: string) => [stateOf(places, decimal(paid), parseDay(today)), formatDay(openDay(places, decimal(paid))!)];
+
+  it('is late only by what had to be paid until then, and the day is the first one that is open', () => {
+    expect([at(0, '2027-02-15'), at(0, '2027-02-16'), at(299, '2027-02-16')]).toEqual([['OPEN', '2027-02-15'], ['LATE', '2027-02-15'], ['LATE', '2027-02-15']]);
+    expect([at(300, '2027-02-16'), at(300, '2027-03-31'), at(300, '2027-04-01')]).toEqual([['PART', '2027-03-31'], ['PART', '2027-03-31'], ['LATE', '2027-03-31']]);
+    expect(at(1_550, '2027-04-01')).toEqual(['PAID', '2027-03-31']);
+  });
+
+  it('has no day where nobody knows it', () => {
+    expect([openDay([{ amount: decimal(100), day: null }], decimal(0)), openDay([], decimal(0))]).toEqual([null, null]);
+  });
 });

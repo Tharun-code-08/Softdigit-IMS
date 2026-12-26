@@ -8,7 +8,7 @@ import { useAuthStore } from '@/store/authStore';
 import { PAY_HIDDEN_NOTE } from '../employees/form-link';
 import { Banner, Card, EmptyState, LoadProblem, TextLink } from '../ui/basics';
 import { OwnRunButton } from './OwnRunButton';
-import { monthOf, people } from './payroll-format';
+import { isOtherRun, monthOf, people } from './payroll-format';
 
 /** In place of the pay of one person that the Owner has hidden. */
 export const PayIsHidden = () => <EmptyState icon="lock" title="Pay is hidden" body={PAY_HIDDEN_NOTE} />;
@@ -28,7 +28,7 @@ function OwnRun({ run }: { run: FullRun }) {
   const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
   const all = useAllPayrollRuns();
   const isOn = !!usePaySetup().data;
-  const own = all.data?.find((one) => one.ownerOnly && monthOf(one) === monthOf(run));
+  const own = all.data?.find((one) => one.ownerOnly && !isOtherRun(one) && monthOf(one) === monthOf(run));
   // While the new payroll is switched off a run can be opened, and none started.
   if (!all.data || !canManage || (!own && !isOn)) return null;
   return <OwnRunButton small month={{ periodYear: run.periodYear, periodMonth: run.periodMonth }} run={own} />;

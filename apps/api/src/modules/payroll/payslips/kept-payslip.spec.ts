@@ -101,3 +101,25 @@ describe('the numbers on paper', () => {
     for (const text of ['100000000001', 'Ending in 0009', 'Asha Example', '15,840.00']) expect(html).toContain(text);
   });
 });
+
+it('what settles another month names the month once, and arrears and pay that was too much say how they are made up', () => {
+  const NOVEMBER = parseDay('2026-11-01');
+  const parts = [{ componentId: 'basic', kind: 'BASIC', name: 'Basic', amount: '700.00' }, { componentId: 'rent', kind: 'HOUSE_RENT', name: 'House rent', amount: '-100.00' }];
+  const lines = [
+    { ...line('Arrears for November 2026', 'EARNING', 'ARREARS', 600, { of: 'ARREARS', parts }), month: NOVEMBER }, { ...line('PF for November 2026', 'DEDUCTION', 'PF', 72, { of: 'PF' }), month: NOVEMBER },
+    { ...line('ESI for November 2026', 'DEDUCTION', 'ESI', 4, { of: 'ESI' }), month: NOVEMBER },
+    line('Advance of 2 December 2026', 'DEDUCTION', 'ADVANCE', 2_000, { of: 'ADVANCE' }), line('Overpaid in December 2026', 'DEDUCTION', 'OVERPAID', 300, { of: 'OVERPAID', month: '2026-12', parts }),
+  ];
+  const shown = [{ name: 'Basic', amount: '700.00' }, { name: 'House rent', amount: '-100.00' }];
+  const { earnings, deductions } = kept({ lines });
+  expect(earnings).toEqual([{ name: 'Arrears', amount: '600.00', month: '2026-11', parts: shown }]);
+  expect(deductions).toEqual([
+    { name: 'Provident fund', amount: '72.00', month: '2026-11' }, { name: 'ESI', amount: '4.00', month: '2026-11' }, { name: 'Advance of 2 December 2026', amount: '2000.00' },
+    { name: 'Overpaid', amount: '300.00', month: '2026-12', parts: shown },
+  ]);
+  expect(pageOf({ lines })).toContain('Arrears for November 2026');
+});
+
+it('a payslip with nothing but arrears counts no days', () => {
+  expect(kept({ printed: { ...printed, days: null, rates: [] } })).toMatchObject({ days: { worked: null, paid: null, unpaid: null }, rates: [] });
+});

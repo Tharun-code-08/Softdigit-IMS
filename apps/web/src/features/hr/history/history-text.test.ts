@@ -38,6 +38,12 @@ describe('a line of the history in words', () => {
     expect(said('PAY_DUE_FILE_APPROVED', ['approvedOn', '2027-01-12', null])[1]).toBe('Not approved any more. It was approved on 12 Jan 2027');
   });
 
+  it('names the half-year, the year or the month of the payment that a tax is for', () => {
+    expect(said('PAY_DUE_PAID', ['due', null, 'PROFESSIONAL_TAX'], ['dueHalfYear', null, '2026-10'], ['amount', null, '1940.00'])).toEqual(['Payment of a due entered', 'Due: Professional tax', 'Half-year: October 2026 to March 2027', 'Amount: ₹1,940']);
+    expect(said('PAY_DUE_LIST_MADE', ['due', null, 'WELFARE_FUND'], ['dueYear', null, '2026-12'])).toEqual(['List for a due made', 'Due: Welfare fund', 'Year: 2026']);
+    expect(said('PAY_DUE_MOVED', ['due', null, 'INCOME_TAX'], ['duePaidIn', null, '2027-01']).slice(1)).toEqual(['Due: Income tax', 'Paid in: January 2027']);
+  });
+
   it('says in words whether changes of pay wait', () => {
     expect(said('SETTING_SET', ['setting', null, 'PAYROLL_APPROVAL'], ['value', 'OWNER', 'OWNER_ALL'])).toEqual([
       'Setting changed', 'Setting: Who approves payroll', 'Value: The Owner → The Owner, and changes wait for the Owner',

@@ -3,7 +3,6 @@ import type { NumberMark } from '../../employees/employee-secrets';
 import { lawOn, type LawRow, TAMIL_NADU } from '../../hr-settings/law-values';
 import type { LineDetail } from '../month/month-lines';
 import { payMonth, type PayMonth } from '../month-pay';
-import { parseDay } from '../pay-lines';
 import { pfAdminCharge } from '../statutory/contributions';
 import { dueNextMonth } from './due-days';
 import { arrearsOf, isSplitAnew, type PfAmounts, wholeRupees } from './pf-fields';
@@ -55,7 +54,7 @@ export const plus = (a: PfAmounts, b: PfAmounts) => Object.fromEntries(KEYS.map(
 
 export type DueLine = { name: string; amount: Prisma.Decimal };
 const sum = (amounts: Prisma.Decimal[]) => amounts.reduce((all, amount) => all.plus(amount), ZERO);
-export const totalOf = (lines: readonly DueLine[]) => sum(lines.map(({ amount }) => amount));
+export const totalOf = (lines: readonly Pick<DueLine, 'amount'>[]) => sum(lines.map(({ amount }) => amount));
 
 /** What is due for PF of a month, for the people given. The admin charge is on all of them together. */
 export function pfDue(parts: readonly PfPart[], law: readonly LawRow[], { end }: PayMonth): DueLine[] {
@@ -120,16 +119,16 @@ export function openForFile(people: Iterable<PfPart>, filed: readonly FiledPerso
 }
 
 export type DueState = 'OPEN' | 'PART' | 'PAID' | 'LATE';
-/** `paid`: without interest and fee. Late from the day after the last one on. */
-export function stateOf(amount: Prisma.Decimal, paid: Prisma.Decimal, dueOn: Date | null, today: Date): DueState {
-  if (paid.gte(amount)) return 'PAID';
-  if (dueOn && today > dueOn) return 'LATE';
+/** What is owed until when. The places of a professional tax can have different days; a payment does not say for which one it is, so it counts for the first ones. */
+export type ByDay = readonly { amount: Prisma.Decimal; day: Date | null }[];
+/** `paid`: without interest and fee. Late when less was paid than what had to be by yesterday. */
+export function stateOf(byDay: ByDay, paid: Prisma.Decimal, today: Date): DueState {
+  if (paid.gte(totalOf(byDay))) return 'PAID';
+  if (paid.lt(totalOf(byDay.filter(({ day }) => day && today > day)))) return 'LATE';
   return paid.isZero() ? 'OPEN' : 'PART';
 }
-
-/** 'PF-2027-01', and back. Null for anything else. */
-export const dueId = (kind: string, month: string) => `${kind}-${month}`;
-export function dueOfId(id: string): { kind: 'PF' | 'ESI'; month: PayMonth; period: Date } | null {
-  const [, kind, month] = /^(PF|ESI)-(\d{4}-(?:0[1-9]|1[0-2]))$/.exec(id) ?? [];
-  return kind ? { kind: kind as 'PF' | 'ESI', month: monthOfText(month), period: parseDay(`${month}-01`) } : null;
+/** The first day by which more has to be paid. With everything paid it is the last one. Null: nobody knows it. */
+export function openDay(byDay: ByDay, paid: Prisma.Decimal): Date | null {
+  const known = byDay.flatMap(({ day }) => day ?? []).sort((a, b) => a.getTime() - b.getTime());
+  return known.find((day) => paid.lt(totalOf(byDay.filter((one) => one.day && one.day <= day)))) ?? (paid.lt(totalOf(byDay)) ? null : (known.at(-1) ?? null));
 }

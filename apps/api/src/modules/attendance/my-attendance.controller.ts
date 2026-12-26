@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@ne
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { AllowAfterLastDay } from '../../common/decorators/after-last-day.decorator';
 import { AllowStaff } from '../../common/decorators/allow-staff.decorator';
 import { AuthenticatedOnly } from '../../common/decorators/authenticated-only.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -25,7 +26,9 @@ import type { AttendanceDayDto } from './punches.dto';
 export class MyAttendanceController {
   constructor(private readonly attendance: MyAttendanceService) {}
 
+  // The night shift of the last day ends on the morning after it.
   @AllowStaff()
+  @AllowAfterLastDay('SEND')
   @Get('attendance')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'HR app: how and where the person checks in today, and their days from yesterday to 7 days ahead' })

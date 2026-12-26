@@ -9,14 +9,19 @@ import type { AccountLine, Sealed } from '../../employees/bank-accounts';
 import { openEmployeeSecret } from '../../employees/employee-secrets';
 import { holidayOn, shopOn, workingPeriod } from '../../hr-setup/roster-day';
 import type { Named } from '../../hr-setup-list/setup-facts';
-import type { MonthNow, RunOf } from '../month/month-now';
+import type { Note } from '../month/month-notes';
+import type { MonthNow, RunNow } from '../month/month-now';
 import type { LoadedPerson } from '../month/month.loader';
-import { employedIn } from '../month/person-month';
-import { monthOf, payMonth } from '../month-pay';
+import { employedIn, runPage } from '../month/person-month';
+import { pageMonth } from '../month/person-run';
+import { monthOf, payMonth, type PayMonth } from '../month-pay';
 import { dayAfter, dayBefore, formatDay } from '../pay-lines';
 import { monthText } from '../pay-months';
+import { holdOf } from '../payments/payment-lines';
+import { loadHolds } from '../payments/payment-store';
 import { RUN_OF_A_MONTH } from '../run-method';
 import { groupBy } from '../run-staff';
+import { runsNotThere } from '../seen-pay';
 import { runsFrom } from '../setup/setup.loader';
 import { loadCoverFacts } from '../statutory/cover-facts';
 import { later, openCovers } from '../statutory/covers';
@@ -24,7 +29,8 @@ import { accountsOn, newAccounts } from './accounts';
 import type { SlipLine } from './compare';
 import type { CheckedPerson, leftAfterReview, Reader } from './findings';
 import { forMonthOf, type Held, heldMonths, linesOfMonthBefore, newestHeld } from './held';
-import { loadPayDays } from './pay-day.loader';
+import { FINISHED } from '../month/finished';
+import { loadDues, loadPayDays } from './pay-day.loader';
 import { type Numbers, sharedNumbers } from './shared-numbers';
 import { seesOwnersRuns } from './whose-month';
 
@@ -33,6 +39,10 @@ type Tx = Prisma.TransactionClient;
 /** What the two lists of a check are made from. `leftLater`: what leftAfterReview takes. */
 type CheckFacts = {
   people: CheckedPerson[];
+  /** Whoever is left out of the run, with what it says about them. */
+  leftOut: { person: Named; notes: Note[] }[];
+  /** Whoever has nothing but arrears in the run, with what holds them. */
+  heldArrears: { person: Named; hold: NonNullable<CheckedPerson['hold']> }[];
   leftLater: { person: Named; lastDay: Date; paid: Parameters<typeof leftAfterReview>[2] }[];
   since: Date | null;
   salaryChanged: Named[];
@@ -48,14 +58,27 @@ const ID_NUMBERS = { pan: 'PAN', idNumber: 'ID_PROOF', uan: 'UAN', esiNumber: 'E
  * lines of the stored payslips. People whose pay is hidden from the reader are taken out first, so that nothing here is about them,
  * and what the reader may not know is not even read.
  */
-export async function loadCheck(db: Tx, user: RequestUser, { companyId, ownerOnly }: RunOf, now: MonthNow, slips: ReadonlyMap<string, SlipLine[]>, reader: Reader, hasAttendance: boolean): Promise<CheckFacts> {
+export async function loadCheck(db: Tx, user: RequestUser, run: RunNow, now: MonthNow, slips: ReadonlyMap<string, SlipLine[]>, reader: Reader, hasAttendance: boolean): Promise<CheckFacts> {
+  const { id: runId, companyId, ownerOnly, type } = run;
   const { month } = now;
   const monthBefore = monthOf(dayBefore(month.start));
-  const inMonth = [...now.included.map(({ person, notes }) => ({ person, notes, problem: null })), ...now.left.map(({ person, problem }) => ({ person, notes: [], problem }))]
-    .filter(({ person }) => !isPayHiddenFrom(user, person));
+  const isShown = ({ person }: { person: LoadedPerson }) => !isPayHiddenFrom(user, person);
+  const pointsOf = new Map(now.points.map(({ person, notes }) => [person.id, notes]));
+  const isMonthly = type === 'MONTHLY';
+  const ofPeople = [...groupBy(now.included, ({ person }) => person.id).values()];
+  const hasMonth = (slips: MonthNow['included']) => slips.some(({ holdsMonth }) => holdsMonth);
+  const inRun = isMonthly ? ofPeople.filter(hasMonth) : ofPeople;
+  // They are looked at in the run that has the month. Here is only said that their payment is held.
+  const onlyArrears = (isMonthly ? ofPeople : []).filter((slips) => !hasMonth(slips)).map(([slip]) => slip).filter(isShown).map(({ person }) => person);
+  const inMonth = [
+    ...inRun.map((slips) => ({ person: slips[0].person, notes: [...slips.flatMap(({ notes }) => notes), ...(pointsOf.get(slips[0].person.id) ?? [])], problem: null, holdsMonths: slips.flatMap((slip) => (slip.holdsMonth ? [slip.month] : [])) })),
+    ...now.left.map(({ person, problem }) => ({ person, notes: [], problem, holdsMonths: [] })),
+  ].filter(isShown);
+  const leftOut = now.points.filter((one) => one.isLeftOut && isShown(one)).map(({ person, notes }) => ({ person: named(person), notes }));
   const ids = inMonth.map(({ person }) => person.id);
   const seesAll = seesOwnersRuns(user);
-  const [everybody, held, last, timeZone, covers, heldBefore] = await Promise.all([
+  const notThere = await runsNotThere(db, user, { companyId });
+  const [everybody, held, last, timeZone, covers, heldBefore, holds, leaverRuns, dueOf] = await Promise.all([
     db.employee.findMany({
       where: { companyId },
       select: {
@@ -63,20 +86,26 @@ export async function loadCheck(db: Tx, user: RequestUser, { companyId, ownerOnl
         homeShops: { select: { validFrom: true, shopId: true } }, lastDays: { where: { takenBackAt: null }, select: { enteredAt: true } },
       },
     }),
-    newestHeld(db, companyId, month.start, seesAll),
+    newestHeld(db, companyId, month.start, seesAll, runId),
     db.payrollRun.findFirst({
-      where: { companyId, ...RUN_OF_A_MONTH, ownerOnly, status: { not: 'DRAFT' }, NOT: runsFrom(month.start) }, orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }],
+      where: { companyId, ...RUN_OF_A_MONTH, ownerOnly, status: { not: 'DRAFT' }, NOT: runsFrom(month.start), id: { notIn: [...notThere] } }, orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }],
       select: { id: true, periodYear: true, periodMonth: true, reviewedAt: true },
     }),
     companyTimeZone(db, companyId),
     loadCoverFacts(db, companyId, ids),
-    heldMonths(db, companyId, { employeeId: { in: ids }, ...forMonthOf(monthBefore.start) }),
+    heldMonths(db, companyId, { employeeId: { in: ids }, runId: { not: runId }, ...forMonthOf(monthBefore.start) }),
+    loadHolds(db, companyId, [...ids, ...onlyArrears.map(({ id }) => id)]),
+    db.payrollRun.findMany({ where: { companyId, ...FINISHED, type: 'LEAVER', ...(seesAll ? {} : { ownerOnly: false }) }, select: { lastDay: true, people: { select: { employeeId: true } } } }),
+    loadDues(db, companyId, [run]),
   ]);
   const visible = everybody.filter((person) => !isPayHiddenFrom(user, person));
   const heldBy = ids.flatMap((id) => held.get(id) ?? []);
   const oldest = heldBy.reduce((first, one) => (one.month < first ? one.month : first), month.start);
   const [payDays, linesBefore] = await Promise.all([loadPayDays(db, companyId, oldest, month.start), linesOfMonthBefore(db, held, month.start)]);
-  const accountDay = later(payDays.dueOf(month.start), businessDate(new Date(), timeZone));
+  // As freezeRun prints the account.
+  const [due, today] = [dueOf(run), businessDate(new Date(), timeZone)];
+  const accountDay = due ? later(due, today) : today;
+  const hasLeaverRun = ({ id, exitDate }: { id: string; exitDate: Date | null }) => !!exitDate && leaverRuns.some(({ lastDay, people: of }) => lastDay?.getTime() === exitDate.getTime() && of.some(({ employeeId }) => employeeId === id));
 
   const isInMonth = new Set(ids);
   // Whoever has left before the month shares nothing with anybody any more.
@@ -93,7 +122,7 @@ export async function loadCheck(db: Tx, user: RequestUser, { companyId, ownerOnl
     const lines = linesBefore.get(person.id);
     if (lines) return lines;
     // To others that month is the Owner's, and nothing is said of it.
-    return comparedWith && !heldBefore.has(person.id) && employedIn(person, monthBefore) ? 'MISSING' : null;
+    return isMonthly && comparedWith && !heldBefore.has(person.id) && employedIn(person, monthBefore) ? 'MISSING' : null;
   };
   const newAccountsOf = (id: string): CheckedPerson['newAccounts'] => {
     const one = held.get(id);
@@ -107,7 +136,17 @@ export async function loadCheck(db: Tx, user: RequestUser, { companyId, ownerOnl
     return [...(pf && person.pf.length ? (['PF'] as const) : []), ...(esi && person.esi.length ? (['ESI'] as const) : [])];
   };
 
-  const people = inMonth.map(({ person, notes, problem }): CheckedPerson => {
+  const holdFor = ({ id }: LoadedPerson, months: readonly Date[], pageOf: (of: Date) => PayMonth): CheckedPerson['hold'] => {
+    const hold = holdOf(holds.get(id) ?? [], { id: runId, type, month: month.start }, months);
+    return hold && { id: hold.id, month: hold.month, link: runPage({ id }, hold.runId ? month : pageOf(hold.month), 'Inputs') };
+  };
+  const heldArrears = onlyArrears.flatMap((person) => {
+    // The month, with what is typed for it, is in the run of HR.
+    const hold = holdFor(person, [], monthOf);
+    return hold ? [{ person: named(person), hold }] : [];
+  });
+
+  const people = inMonth.map(({ person, notes, problem, holdsMonths }): CheckedPerson => {
     const { id, name, joiningDate, exitDate } = person;
     const { homeShops, shopId, dateOfBirth } = recordOf.get(id)!;
     // As loadRoster does it: without lines the shop of the record holds on every day.
@@ -116,22 +155,23 @@ export async function loadCheck(db: Tx, user: RequestUser, { companyId, ownerOnl
     let holidays = 0;
     if (employed) for (let day = employed.first; day <= employed.last; day = dayAfter(day)) if (holidayOn(payDays.holidays, shopOn(home, day), day)) holidays += 1;
     return {
-      id, name, joiningDate, exitDate, problem, notes, holidays, lines: slips.get(id) ?? null, openCovers: openCoversOf(id), before: beforeOf(person),
+      id, name, joiningDate, exitDate, problem, notes, holidays, lines: slips.get(id) ?? null, isOtherRun: !isMonthly, hasLeaverRun: hasLeaverRun(person), openCovers: openCoversOf(id), before: beforeOf(person),
       hasAccount: !reader.numbers || accountsOn(accountsOf(id), accountDay).length > 0, newAccounts: newAccountsOf(id), shared: sharedBy.get(id) ?? [],
+      hold: holdFor(person, holdsMonths, (of) => pageMonth(now, { month, ownerOnly }, of)),
       neverCheckedIn: !!employed && isNeverIn({ id, dateOfBirth, shop: shopOn(home, employed.last) }, employed.last, month.start),
     };
   });
 
-  const leftLater = visible.flatMap((person) => {
+  const leftLater = (isMonthly ? visible : []).flatMap((person) => {
     const one = held.get(person.id);
-    if (!one || one.runId !== last?.id || isInMonth.has(person.id) || !person.exitDate || person.exitDate >= month.start) return [];
+    if (!one || one.runId !== last?.id || isInMonth.has(person.id) || !person.exitDate || person.exitDate >= month.start || hasLeaverRun(person)) return [];
     return isLater(person.exitDate, person.lastDays[0]?.enteredAt, one) ? [{ person: named(person), lastDay: person.exitDate, paid: { month: one.month, days: one.days } }] : [];
   });
   const salaryChanged = covers.people.filter(({ id, entries }) => {
     const at = held.get(id)?.reviewedAt;
     return at && entries.some(({ createdAt, endedAt, voidedAt }) => [createdAt, endedAt, voidedAt].some((typed) => typed && typed > at));
   });
-  return { people, leftLater, since: last?.reviewedAt ?? null, salaryChanged: salaryChanged.map(named), comparedWith, unread };
+  return { people, leftOut, heldArrears, leftLater, since: last?.reviewedAt ?? null, salaryChanged: salaryChanged.map(named), comparedWith, unread };
 }
 
 /** Whether a payslip was sent for review without this last day. That of the payroll of before does not say what it knew, so there the time counts at which the day was entered. */

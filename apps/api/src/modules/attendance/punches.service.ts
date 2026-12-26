@@ -7,7 +7,7 @@ import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-fl
 import { PrismaService } from '../../prisma/prisma.service';
 import { shopOn } from '../hr-setup/roster-day';
 import { dayAfter, formatDay } from '../payroll/pay-lines';
-import { loadPerson, loadPunches, loadWay, type PersonFacts } from './attendance.loader';
+import { loadPerson, loadPunches, loadWay, type Came, type PersonFacts } from './attendance.loader';
 import { allowedShopIds, checkInRuleOn } from './check-in-rule';
 import { momentAfter } from './day-changes';
 import { attendanceDays } from './day-result';
@@ -75,8 +75,8 @@ export class PunchesService {
 
   /** By the day the check-in belongs to: the night shift of somebody's last day ends on the morning after it. */
   private async assertOpen(who: Me, { from, to, days }: Around, kind: 'IN' | 'OUT', time: Date, receivedAt: Date) {
-    const { punches } = await loadPunches(this.prisma, who, from, to, who.timeZone);
-    const day = dayOf('new', days, [...punches, arriving('new', kind, time, receivedAt)], who.timeZone);
+    const { punches, corrections } = await loadPunches(this.prisma, who, from, to, who.timeZone);
+    const day = dayOf('new', days, { punches: [...punches, arriving('new', kind, time, receivedAt)], corrections }, who.timeZone);
     if (day.kind === 'NOT_WORKING') throw notWorkingThen();
     if (!day.attendance) throw attendanceNotStarted();
   }
@@ -116,15 +116,15 @@ export class PunchesService {
   /** The check-in with the day it belongs to, as they are now. */
   private async answer(who: Me, { id }: Stored, { from, to, days }: Around, now: Date): Promise<PunchAnswerDto> {
     const came = await loadPunches(this.prisma, who, from, to, who.timeZone);
-    const { date } = dayOf(id, days, came.punches, who.timeZone);
+    const { date } = dayOf(id, days, came, who.timeZone);
     const [day] = attendanceDays({ days, ...came }, { from: date, to: date, now, timeZone: who.timeZone, forHr: false });
     return { punch: day.punches.find((punch) => punch.id === id)!, day };
   }
 }
 
 /** The day a check-in belongs to. */
-function dayOf(id: string, days: WorkDay[], punches: PunchFacts[], timeZone: string): WorkDay {
-  const [date] = [...punchesByDay(days, punches, timeZone)].find(([, ofDay]) => ofDay.some((punch) => punch.id === id))!;
+function dayOf(id: string, days: WorkDay[], came: Pick<Came, 'punches' | 'corrections'>, timeZone: string): WorkDay {
+  const [date] = [...punchesByDay(days, came, timeZone)].find(([, ofDay]) => ofDay.some((punch) => punch.id === id))!;
   return days.find((day) => day.date === date)!;
 }
 

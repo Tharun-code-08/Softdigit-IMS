@@ -151,7 +151,7 @@ describe('pay parts', () => {
       part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL' }), part('hra', 'House rent', { kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE' }),
       part('fuel', 'Fuel bills', { kind: 'BILL_REFUND', wageGroup: 'NEVER' }), part('union', 'Union fee', { type: 'DEDUCTION', kind: 'UNION' }), part('extra', 'Special pay'),
     );
-    expect(tabs()).toEqual(['Runs', 'PF, ESI and tax', 'Registers and dues', 'Reports', 'Pay parts', 'Pay setup']);
+    expect(tabs()).toEqual(['Runs', 'Advances', 'PF, ESI and tax', 'Registers and dues', 'Reports', 'Pay parts', 'Pay setup']);
     expect(screen.getAllByRole('columnheader').map(({ textContent }) => textContent)).toEqual(['Code', 'Name', 'Type', 'Kind', 'Counts for PF and ESI', 'Typed as', 'Status', 'Actions']);
     const cells = (name: string) => within(screen.getAllByText(name)[0].closest('tr')!).getAllByRole('cell').slice(3, 5).map(({ textContent }) => textContent);
     expect(cells('Basic pay')).toEqual(['Basic pay', 'In full']);
@@ -573,7 +573,6 @@ describe('Pay setup', () => {
       Object.assign(setup, { firstMonth: '2027-01', endedPeople: 12, missing: [{ code: 'SHOP_PLACE', text: 'Velachery has no town or village yet.', link: null }] });
       await openSetup('?month=2027-03');
       expect(await screen.findByText('The new payroll makes the runs from January 2027 on. Months before it stay as they are.')).toBeInTheDocument();
-      expect(screen.getByText('Payments are not ready yet.')).toBeInTheDocument();
       expect(screen.getByText('Still missing for January 2027:')).toBeInTheDocument();
       expect(screen.queryByLabelText('First month')).not.toBeInTheDocument();
       expect(api.get.mock.calls.filter(([url]) => url === '/payroll/setup').every(([, config]) => !config?.params)).toBe(true);

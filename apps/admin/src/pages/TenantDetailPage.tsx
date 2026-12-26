@@ -183,7 +183,8 @@ function Overview({ data, companyId }: { data: TenantOverview; companyId: string
                     {planLabel(p.plan)} · {formatRupees(p.amountPaise / 100)}
                   </span>
                   <span className={clsx(p.status === 'failed' ? 'text-red-700' : 'text-slate-500')}>
-                    {p.status} · {date(p.createdAt)}
+                    {p.status}
+                    {p.status === 'paid' && p.refundedPaise ? `, ${formatRupees(p.refundedPaise / 100)} refunded` : ''} · {date(p.createdAt)}
                   </span>
                 </li>
               ))}

@@ -1,0 +1,26 @@
+import { NotFoundException } from '@nestjs/common';
+import { type PayrollRun, type Prisma, RoleName } from '@prisma/client';
+import type { RequestUser } from '../../../common/types/request-user';
+import { requireCompanyId } from '../../../common/utils/shop-scope';
+import { runsNotThere } from '../seen-pay';
+import { isOtherType } from './other-runs';
+import { seesOwnersRuns } from './whose-month';
+
+const notFound = () => new NotFoundException('Payroll run not found');
+
+/** For everybody but the Owner a run of the Owner's is one that does not exist. */
+export const isThereFor = (user: RequestUser, { ownerOnly }: Pick<PayrollRun, 'ownerOnly'>): boolean => !ownerOnly || seesOwnersRuns(user);
+
+/**
+ * The run without its payslips, once it is one of the company that this person may know of. Nor does one of the new payroll exist for somebody who
+ * may see nobody in it. Before every other refusal, or that one would tell of it.
+ */
+export async function knownRun(db: Pick<Prisma.TransactionClient, 'payrollRun' | 'payslip' | 'hrRunPerson'>, user: RequestUser, runId: string): Promise<PayrollRun> {
+  const run = await db.payrollRun.findUnique({ where: { id: runId } });
+  if (!run || run.companyId !== requireCompanyId(user) || !isThereFor(user, run)) throw notFound();
+  // A draft that was given up, and stays only for its bank files.
+  if (isOtherType(run.type) && !(await db.hrRunPerson.findFirst({ where: { runId }, select: { runId: true } }))) throw notFound();
+  if (run.method !== 'FULL' || user.role === RoleName.OWNER) return run;
+  if ((await runsNotThere(db, user, { id: runId })).size) throw notFound();
+  return run;
+}

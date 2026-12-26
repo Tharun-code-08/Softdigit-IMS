@@ -1,5 +1,5 @@
 import { type PayrollRunType, Prisma, type SalaryComponentType } from '@prisma/client';
-import type { Table } from '../../../common/spreadsheets/table-file';
+import { type Table, withNotes } from '../../../common/spreadsheets/table-file';
 import { money } from '../statutory/pay-view';
 
 /** The salary register and the cost of each shop, from the payslips of approved runs. No database here. */
@@ -18,6 +18,8 @@ export type ReportSlip = {
   shop: Named | null;
   lines: { name: string; type: SalaryComponentType; amount: Prisma.Decimal }[];
   gross: Prisma.Decimal; deductions: Prisma.Decimal; net: Prisma.Decimal;
+  /** Of the deductions: pay of an earlier month that was too much. It was a cost then, and comes back now. */
+  takenBack: Prisma.Decimal;
   /** Null for a month of the older payroll, which keeps nothing of it. */
   company: CompanyPart | null;
 };
@@ -52,7 +54,7 @@ export function registerOf(slips: readonly ReportSlip[]): Register {
   };
   return {
     columns: [...columns.values()],
-    rows: slips.map(({ lines, gross, deductions, net, company, ...slip }) => ({
+    rows: slips.map(({ lines, gross, deductions, net, company, takenBack: _takenBack, ...slip }) => ({
       ...slip, amounts: inOrder.map((key) => amountOf(lines, key)).map((amount) => amount && money(amount)), gross: money(gross), deductions: money(deductions), net: money(net), company: company && money(allOf(company)),
     })),
     totals: {
@@ -63,22 +65,26 @@ export function registerOf(slips: readonly ReportSlip[]): Register {
   };
 }
 
-export type ShopCost = { shop: Named | null; people: number; gross: string; pf: string | null; pension: string | null; insurance: string | null; esi: string | null; welfareFund: string | null; total: string };
+export type ShopCost = { shop: Named | null; people: number; gross: string; takenBack: string; pf: string | null; pension: string | null; insurance: string | null; esi: string | null; welfareFund: string | null; total: string };
 /** `adminCharge`: that for PF, which is worked out for the whole company. Null for one shop, when it would tell what somebody hidden earns, and when only the older payroll paid these months. */
 export type Costs = { rows: ShopCost[]; withoutCompanyPart: number; adminCharge: string | null; total: string };
 
-/** What each shop costs: the pay before deductions, and what the company pays on top. By name, and people without a shop last. */
+/**
+ * What each shop costs: the pay before deductions, less what was paid too much before and is taken back, and what the company pays on top.
+ * An advance is none, neither when it is given nor when it is taken off the pay. By name, and people without a shop last.
+ */
 export function costsOf(slips: readonly ReportSlip[], adminCharge: Prisma.Decimal | null): Costs {
   const shops = new Map<string, ReportSlip[]>();
   for (const slip of slips) shops.set(slip.shop?.id ?? '', [...(shops.get(slip.shop?.id ?? '') ?? []), slip]);
   const totals: Prisma.Decimal[] = [];
   const rows = [...shops.values()].map((ofShop) => {
-    const [gross, company] = [sum(ofShop.map(({ gross }) => gross)), knownParts(ofShop)];
-    const total = company ? gross.plus(allOf(company)) : gross;
+    const [gross, takenBack, company] = [sum(ofShop.map(({ gross }) => gross)), sum(ofShop.map(({ takenBack }) => takenBack)), knownParts(ofShop)];
+    const pay = gross.minus(takenBack);
+    const total = company ? pay.plus(allOf(company)) : pay;
     const shown = (amount: Prisma.Decimal | undefined) => (amount ? money(amount) : null);
     totals.push(total);
     return {
-      shop: ofShop[0].shop, people: new Set(ofShop.map(({ employeeId }) => employeeId)).size, gross: money(gross),
+      shop: ofShop[0].shop, people: new Set(ofShop.map(({ employeeId }) => employeeId)).size, gross: money(gross), takenBack: money(takenBack),
       pf: shown(company?.pf), pension: shown(company?.pension), insurance: shown(company?.insurance), esi: shown(company?.esi), welfareFund: shown(company?.welfareFund), total: money(total),
     };
   });
@@ -90,8 +96,6 @@ export function costsOf(slips: readonly ReportSlip[], adminCharge: Prisma.Decima
 type About = { inOwnersRun: number };
 const leftOutNote = ({ inOwnersRun: count }: About) => (count ? [`${count} ${count === 1 ? 'person is' : 'people are'} in the Owner's run and not in this report. Only the Owner sees this pay.`] : []);
 const olderNote = (count: number) => (count ? [`${count} ${count === 1 ? 'payslip is' : 'payslips are'} of the payroll of before, which does not know what the company paid on top. So that is not in here.`] : []);
-/** Below the table, in its first column. */
-const withNotes = ({ columns, rows }: Table, notes: string[]): Table => ({ columns, rows: [...rows, ...notes.map((note) => [note, ...columns.slice(1).map(() => '')])] });
 
 const TYPES: Record<PayrollRunType, string> = { MONTHLY: 'Monthly', LEAVER: 'Final pay', EXTRA: 'Extra pay' };
 /** Numbers, so that Excel can add them up. */
@@ -110,11 +114,11 @@ export function registerTable({ columns, rows, totals, withoutCompanyPart }: Reg
 
 export function costsTable({ rows, adminCharge, total, withoutCompanyPart }: Costs, about: About): Table {
   return withNotes({
-    columns: ['Shop', 'People', 'Gross pay', 'Provident fund', 'Pension', 'Insurance', 'ESI', 'Welfare fund', 'Cost'],
+    columns: ['Shop', 'People', 'Gross pay', 'Overpaid pay taken back', 'Provident fund', 'Pension', 'Insurance', 'ESI', 'Welfare fund', 'Cost'],
     rows: [
-      ...rows.map(({ shop, people, gross, pf, pension, insurance, esi, welfareFund, total }) => [shop?.name ?? 'No shop', people, ...[gross, pf, pension, insurance, esi, welfareFund, total].map(cell)]),
-      ...(adminCharge === null ? [] : [['PF admin charge, whole company', '', '', '', '', '', '', '', cell(adminCharge)]]),
-      ['Total', '', '', '', '', '', '', '', cell(total)],
+      ...rows.map(({ shop, people, gross, takenBack, pf, pension, insurance, esi, welfareFund, total }) => [shop?.name ?? 'No shop', people, ...[gross, takenBack, pf, pension, insurance, esi, welfareFund, total].map(cell)]),
+      ...(adminCharge === null ? [] : [['PF admin charge, whole company', '', '', '', '', '', '', '', '', cell(adminCharge)]]),
+      ['Total', '', '', '', '', '', '', '', '', cell(total)],
     ],
   }, [
     'A month of a person counts whole for the home shop at the end of that month, also when they worked in two shops.',

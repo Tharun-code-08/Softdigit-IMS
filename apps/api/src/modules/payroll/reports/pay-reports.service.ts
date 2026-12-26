@@ -89,7 +89,7 @@ export class PayReportsService {
         where: { AND: [inMonths, seenPayslips(user)] },
         select: {
           id: true, employeeId: true, forYear: true, forMonth: true, gross: true, deductions: true, net: true, printed: true, run: { select: { type: true, method: true } },
-          lines: { select: { name: true, type: true, amount: true, detail: true }, orderBy: [{ kind: 'asc' }, { createdAt: 'asc' }, { name: 'asc' }] },
+          lines: { select: { name: true, type: true, kind: true, amount: true, detail: true }, orderBy: [{ kind: 'asc' }, { createdAt: 'asc' }, { name: 'asc' }] },
           statutory: { select: { pfEmployer: true, pension: true, insurance: true, esiEmployer: true, welfareEmployer: true } },
           employee: { select: { name: true, employeeCode: true, joiningDate: true, exitDate: true, shopId: true, homeShops: { select: { validFrom: true, shopId: true } } } },
         },
@@ -119,7 +119,7 @@ export class PayReportsService {
       const { name, employeeCode } = kept ?? employee;
       return {
         ...totals, id, employeeId, name, employeeCode, month: monthText(month.start), type: run.type, shop: shopOfSlip(kept, home),
-        lines, company: run.method === 'FULL' ? companyPart(statutory, lines.map(({ detail }) => detail as LineDetail | null)) : null,
+        lines, takenBack: lines.filter(({ kind }) => kind === 'OVERPAID').reduce((all, { amount }) => all.plus(amount), ZERO), company: run.method === 'FULL' ? companyPart(statutory, lines.map(({ detail }) => detail as LineDetail | null)) : null,
       };
     });
     slips.sort((a, b) => a.month.localeCompare(b.month) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
