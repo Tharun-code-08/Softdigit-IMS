@@ -79,7 +79,7 @@ export type SetupAction =
  * the company, as in "2026-12-24 08:58".
  */
 export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DAY_ENDS_CONFIRMED' | 'DAYS_CORRECTED' | 'CORRECTION_UNDONE' | 'CORRECTION_KEPT'
-  | 'DAY_KEPT' | 'REQUEST_APPROVED' | 'REQUEST_REJECTED';
+  | 'DAY_KEPT' | 'REQUEST_APPROVED' | 'REQUEST_REJECTED' | 'EXTRA_TIME_CONFIRMED' | 'HOLIDAY_WORK_SET' | 'HOLIDAY_WORK_TAKEN_BACK';
 
 /** What HR changed about leave. In a line about a leave type the first change names it; the others are about the days of an employee. */
 export type LeaveAction = 'LEAVE_TYPE_ADDED' | 'LEAVE_TYPE_CHANGED' | 'LEAVE_TYPE_ARCHIVED' | 'LEAVE_OPENING_SET' | 'LEAVE_DAYS_ADJUSTED';
