@@ -120,7 +120,7 @@ export class MyCorrectionsService {
     const [day] = theirs.days;
     if (day.kind === 'NOT_WORKING') throw notWorkingThen();
     if (day.state === 'NO_ATTENDANCE') throw attendanceNotStarted();
-    const times = typedInstants(day, { checkIn, checkOut }, { now, timeZone });
+    const times = typedInstants(day, { checkIn, checkOut }, { now, timeZone, forHr: false });
     if (typeof times === 'string') throw refused(checkOut === undefined ? 'checkIn' : 'checkOut', times);
     return {
       checkIn: checkIn === undefined ? null : times.checkIn, checkOut: checkOut === undefined ? null : times.checkOut,
