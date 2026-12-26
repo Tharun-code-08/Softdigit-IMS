@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { HrPages } from '../../../common/auth/hr-door.guard';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
+import { OneNameInUsage } from '../../../common/decorators/one-name-in-usage.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
 import { PayrollService } from '../payroll.service';
@@ -14,6 +15,8 @@ import { RunCheckAnswerDto, type RunCheckDto } from './run-check.dto';
 @ApiBearerAuth()
 @RequiresModule('employees')
 @HrPages()
+// Its own name would tell of a run in draft or in review that stands in no list.
+@OneNameInUsage('PayrollController')
 @UseGuards(PayrollSwitchGuard)
 @Controller('payroll/runs/:id/check')
 export class RunCheckController {

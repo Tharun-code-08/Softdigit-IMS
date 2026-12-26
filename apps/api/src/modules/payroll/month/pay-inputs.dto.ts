@@ -1,12 +1,12 @@
 import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { HrPayInputKind, HrPfMissedPayer } from '@prisma/client';
-import { IsEnum, IsNotEmpty, IsString, IsUUID, Matches, MaxLength, ValidateIf, type ValidationArguments } from 'class-validator';
+import { IsEnum, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateIf, type ValidationArguments } from 'class-validator';
 import { HrSetupAnswer, TidyText } from '../../hr-setup/hr-setup.dto';
 import { isNumberKind, NUMBER_KINDS, type NumberKind } from './typed-inputs';
 
-const A_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
-const MONTH = { message: 'Choose a month like 2027-01.' };
+export const A_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+export const MONTH = { message: 'Choose a month like 2027-01.' };
 const REASON = { message: 'Write why.' };
 const AGAIN = { message: 'Load the page again.' };
 const CONSENT = { message: "Type the reference of the inspector's written consent. Without it the company pays this share." };
@@ -19,6 +19,11 @@ export class PayInputsQuery {
   @ApiProperty({ description: 'From the first month of the new payroll to 12 months after this one', example: '2027-01' })
   @Matches(A_MONTH, MONTH)
   month!: string;
+
+  @ApiPropertyOptional({ enum: ['true'], description: "The people of the Owner's own run in place of those of the run of HR. For the Owner alone" })
+  @IsOptional()
+  @IsIn(['true'], { message: 'Choose true, or leave it out.' })
+  ownerOnly?: 'true';
 }
 
 export class NewPayInputDto {
@@ -85,7 +90,7 @@ export class NewPayInputDto {
 }
 
 /** Each wrong text breaks one of the two, so there is one sentence for it. */
-function NumberText() {
+export function NumberText() {
   return applyDecorators(
     Matches(/^\d{1,6}(\.\d+)?$/, { message: 'Type a number such as 1.5.' }),
     Matches(/^(?!\d+\.\d{3,}$)/, { message: 'Use at most two decimals, such as 7.25.' }),

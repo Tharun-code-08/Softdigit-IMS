@@ -46,7 +46,7 @@ const texts = (all: HTMLElement[]) => all.map((one) => one.textContent);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  answers = { '/hr-home': () => home(), '/hr-approvals/counts': () => waiting() };
+  answers = { '/hr-home': () => home(), '/hr-approvals/counts': () => waiting(), '/payroll/changes': () => ({ waiting: [] }) };
   api.get.mockImplementation(async (url: string) => ({ data: { success: true, data: await answers[url](), meta: {} } }));
 });
 afterEach(() => vi.useRealTimers());
@@ -111,7 +111,7 @@ describe('Home', () => {
     for (const text of [
       'Everybody has a salary, and a bank account or a UPI ID.', 'Nothing waits for you.', 'No payroll run has been started yet.',
       'Nobody is new or has left, and no bank account and no salary was changed.', 'Nobody but an Owner changed settings, check-in rules, shifts or holidays.',
-    ]) expect(screen.getByText(text)).toBeInTheDocument();
+    ]) expect(await screen.findByText(text)).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Late' })).not.toBeInTheDocument();
   });
 });
@@ -167,9 +167,27 @@ describe('to do', () => {
     expect(needsYou.queryByText('Nothing waits for you.')).not.toBeInTheDocument();
     expect((await card('To do')).queryByText(/for the Owner/)).not.toBeInTheDocument();
     unmount();
+    // Whoever works for HR can decide them too, or nobody works for HR.
     answers['/hr-approvals/counts'] = () => waiting({ DAY: 4 });
     open();
-    expect(await screen.findByText('Nothing waits for you.')).toBeInTheDocument();
+    await card('To do');
+    expect((await card('Needs you')).getByRole('link')).toHaveTextContent('Approvals: 4');
+    expect((await card('Needs you')).getByRole('link')).toHaveAttribute('href', '/hr/approvals');
+    expect(screen.queryByText('Nothing waits for you.')).not.toBeInTheDocument();
+  });
+
+  it('gives the Owner the changes of pay that wait for a yes, and claims nothing while they are not known', async () => {
+    answers['/hr-home'] = () => home({ attendance: true, owner: owner() });
+    answers['/payroll/changes'] = () => ({ waiting: [{ id: 'c1' }, { id: 'c2' }] });
+    const { unmount } = open();
+    const row = await (await card('Needs you')).findByRole('link');
+    expect(row).toHaveTextContent('Changes of pay and accounts: 2');
+    expect(row).toHaveAttribute('href', '/hr/payroll/changes');
+    unmount();
+    answers['/payroll/changes'] = () => { throw new Error('down'); };
+    open();
+    expect(await screen.findByText('Nothing about attendance waits for HR.')).toBeInTheDocument();
+    expect(screen.queryByText('Nothing waits for you.')).not.toBeInTheDocument();
   });
 
   it('that does not load says so, and no block claims that nothing waits', async () => {
@@ -202,6 +220,17 @@ describe('what only the Owner sees', () => {
     expect((await card('This payroll')).getByText('24 people, ₹4,10,000 net. ₹12,000 more than November, 1 person more.')).toBeInTheDocument();
     expect((await card('Late')).getByRole('link')).toHaveTextContent('Payroll of November 2026Approved, and not paid yetApproved');
     expect(texts(screen.getAllByRole('heading', { level: 2 }))).toEqual(['Needs you', 'This payroll', 'Late', 'Look before you say yes', 'What HR changed', 'People']);
+  });
+
+  it('tells the own payroll of the Owner from the one of HR for the same month, and opens it by its id', async () => {
+    const both = [{ month: '2027-01', since: null, id: 'run-1', ownerOnly: false }, { month: '2027-01', since: null, id: 'own-1', ownerOnly: true }];
+    answers['/hr-home'] = () => home({ owner: owner({ needsYou: both, late: [both[1]] }) });
+    open();
+    const waits = (await card('Needs you')).getAllByRole('link');
+    expect(waits.map((link: HTMLElement) => link.getAttribute('href'))).toEqual(['/hr/payroll/runs/2027-01', '/hr/payroll/runs/own-1']);
+    expect(waits[0]).toHaveTextContent(/^Payroll of January 2027/);
+    expect(waits[1]).toHaveTextContent(/^Your own payroll of January 2027/);
+    expect((await card('Late')).getByRole('link')).toHaveTextContent(/^Your own payroll of January 2027/);
   });
 
   it('names who changed since the last approval, with the lines of the history behind it', async () => {

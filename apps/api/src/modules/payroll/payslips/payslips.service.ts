@@ -129,7 +129,7 @@ export class PayslipsService {
     const month = monthInWords(found.month);
     const email = renderNoticeEmail({
       kind: 'workspace', subject: `Your payslip for ${month}`, title: `Your payslip for ${month}`, greetingName: kept.employee.name,
-      paragraphs: [`${kept.company.name} sends you your payslip for ${month}. It is in the attached file.`, 'Ask HR when something on it is not right.'],
+      paragraphs: [`${kept.company.name} sends you your payslip for ${month}. It is in the attached file.`, ...(found.ownerOnly ? [] : ['Ask HR when something on it is not right.'])],
       workspaceName: kept.company.name,
     });
     try {
@@ -164,7 +164,7 @@ export class PayslipsService {
   /** Before a file leaves the server. More people read the general log, so it has only an id, and nothing about a run of the Owner. */
   private async record(user: RequestUser, action: PayslipAction, versions: Pick<PayslipVersion, 'id' | 'companyId' | 'runId' | 'employeeId' | 'month' | 'version' | 'ownerOnly'>[]): Promise<void> {
     const [{ companyId, runId, ownerOnly }] = versions;
-    await this.prisma.$transaction((tx) => recordHrChanges(tx, user, { action, runId, people: versions.map(({ employeeId, month, version }) => ({ employeeId, changes: changesOf(month, version) })) }));
+    await this.prisma.$transaction((tx) => recordHrChanges(tx, user, { action, runId, people: versions.map(({ employeeId, month, version }) => ({ employeeId, ownerOnly, changes: changesOf(month, version) })) }));
     if (ownerOnly) return;
     const what = versions.length === 1 ? { entityType: 'PAYSLIP', entityId: versions[0].id } : { entityType: 'PAYROLL_RUN', entityId: runId };
     await this.audit.logRequired({ companyId, userId: user.id, action: AuditAction.EXPORT_REPORT, ...what, newValues: { change: action, payslips: versions.length } });

@@ -5,6 +5,8 @@ import { loadLawValues } from '../../hr-settings/law-values';
 import { monthOf } from '../month-pay';
 import { NOT_CORRECTED } from '../pay-lines';
 import { monthsLater } from '../pay-months';
+import { isOwners, type WhoseMonth } from '../run/whose-month';
+import { loadWhose } from '../run/whose-month.loader';
 import { groupBy } from '../run-staff';
 import { loadTaxFacts } from '../statutory/tax-facts';
 import { isFundMonth, mostPeople, twelveMonthsTo } from '../statutory/welfare-fund';
@@ -15,8 +17,11 @@ import type { MonthCompany, MonthPerson } from './person-month';
 type Tx = Prisma.TransactionClient;
 
 export type LoadedPart = MonthPart & Pick<SalaryComponent, 'code' | 'isActive'>;
-/** `payHiddenAt`: whoever has one is in no run, and only the Owner hears of them. */
-export type LoadedPerson = MonthPerson & { userId: string | null; payHiddenAt: Date | null };
+/**
+ * `payHiddenAt`: only the Owner hears of whoever has one. `whose`: whose run holds the month. In a month of HR's nothing is said of
+ * what a run of the Owner's holds of the person, because HR reads what comes of it.
+ */
+export type LoadedPerson = MonthPerson & { userId: string | null; payHiddenAt: Date | null; whose: WhoseMonth };
 /** `rules`: null when nobody has chosen where the days of the month come from. */
 export type LoadedMonth = Omit<MonthCompany, 'parts'> & { rules: RunRules | null; parts: ReadonlyMap<string, LoadedPart>; people: LoadedPerson[] };
 
@@ -37,7 +42,7 @@ export async function loadMonth(db: Tx, companyId: string, start: Date, { runId,
       { OR: [{ exitDate: null }, { exitDate: { gte: month.start } }, { isActive: true, status: 'ACTIVE' }] },
     ],
   } satisfies Prisma.EmployeeWhereInput;
-  const [employees, lines, parts, inputs, jobLines, facts, rules, law, payroll, pfCovers, esiCovers, owed, payslips, taxes] = await Promise.all([
+  const [employees, lines, parts, inputs, jobLines, facts, rules, law, payroll, pfCovers, esiCovers, owed, payslips, whoseOf, taxes] = await Promise.all([
     db.employee.findMany({
       where: { companyId, ...(employeeId ? { id: employeeId } : { OR: [canBelong, { payInputs: { some: typed } }] }) },
       orderBy: [{ employeeCode: 'asc' }, { id: 'asc' }],
@@ -57,16 +62,17 @@ export async function loadMonth(db: Tx, companyId: string, start: Date, { runId,
     db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true, firstMonth: true, defaultShopId: true } }),
     db.hrPfCover.findMany({ where: ofPerson, select: { employeeId: true, month: true, cover: true, employeeOn: true, employerOn: true, proposed: true } }),
     db.hrEsiCover.findMany({ where: ofPerson, select: { employeeId: true, month: true, cover: true, until: true, proposed: true } }),
-    db.hrOwed.findMany({ where: { ...ofPerson, kind: 'OTHER', month: { lt: start } }, select: { employeeId: true, id: true, month: true, componentId: true, amount: true } }),
+    db.hrOwed.findMany({ where: { ...ofPerson, kind: 'OTHER', month: { lt: start } }, select: { employeeId: true, id: true, month: true, componentId: true, amount: true, run: { select: { ownerOnly: true } } } }),
     // Also of later months, and of long ago when they took something that was owed.
     db.payslip.findMany({
       where: { ...ofPerson, run: { ...FINISHED, id: { not: runId } }, OR: [{ statutory: { some: lookedAt } }, { lines: { some: FOR_EARLIER_MONTHS } }] },
       select: {
-        employeeId: true,
+        employeeId: true, run: { select: { ownerOnly: true } },
         statutory: { where: lookedAt, select: { month: true, wages: true, pfEmployee: true, pension: true, pfEmployer: true, insurance: true } },
         lines: { where: FOR_EARLIER_MONTHS, select: { owedId: true, amount: true, detail: true } },
       },
     }),
+    loadWhose(db, companyId, start),
     loadTaxFacts(db, companyId, start, { runId, employeeIds: employeeId ? [employeeId] : null }),
   ]);
   // Everybody who worked here, not only those of this month. In the other months nobody asks.
@@ -83,10 +89,20 @@ export async function loadMonth(db: Tx, companyId: string, start: Date, { runId,
     parts: new Map(parts.map((part) => [part.id, part])),
     law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null, firstMonth: payroll?.firstMonth ?? month.start, defaultShopId: payroll?.defaultShopId ?? null, shops: taxes.shops,
     mostPeople: mostPeople(everybody, twelveMonthsTo(month), month.end),
-    people: employees.map(({ shopId, ...person }) => ({
-      ...person, lines: linesOf(person.id), inputs: inputsOf(person.id), jobLines: jobsOf(person.id), notPaidFrom: factsOf(person.id)[0]?.notPaidFrom ?? null,
-      pfCovers: pfOf(person.id), esiCovers: esiOf(person.id), owed: stillOwed(owedOf(person.id), payslipsOf(person.id)), finished: finishedPay(payslipsOf(person.id)),
-      ...taxes.of({ id: person.id, shopId }), isFree: !!factsOf(person.id)[0]?.ptFreeReason,
-    })),
+    people: employees.map(({ shopId, ...person }) => {
+      const whose = whoseOf(person);
+      const mayHold = ({ run }: { run: { ownerOnly: boolean } | null }) => isOwners(whose) || !run?.ownerOnly;
+      const ofOwner = finishedPay(payslipsOf(person.id).filter((payslip) => !mayHold(payslip)));
+      // The months of a run of the Owner's stay out, and what it has taken for an earlier month is taken.
+      const finished = finishedPay(payslipsOf(person.id).map((payslip) => (mayHold(payslip) ? payslip : { ...payslip, statutory: [] })));
+      const isOfOwner = (month: Date | null) => ofOwner.some((pay) => pay.month.getTime() === month?.getTime());
+      return {
+        ...person, whose, lines: linesOf(person.id), inputs: inputsOf(person.id).filter(({ missedMonth }) => !isOfOwner(missedMonth)), jobLines: jobsOf(person.id),
+        notPaidFrom: factsOf(person.id)[0]?.notPaidFrom ?? null, pfCovers: pfOf(person.id), esiCovers: esiOf(person.id),
+        // What a run of the Owner's has taken of a rest is taken, whoever pays the month.
+        owed: stillOwed(owedOf(person.id).filter(mayHold), payslipsOf(person.id)), finished,
+        ...taxes.of({ id: person.id, shopId }, isOwners(whose)), isFree: !!factsOf(person.id)[0]?.ptFreeReason,
+      };
+    }),
   };
 }

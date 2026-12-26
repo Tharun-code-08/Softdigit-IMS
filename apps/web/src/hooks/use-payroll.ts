@@ -120,6 +120,8 @@ export type PayrollRun = {
   payGaps?: PayGap[];
   /** People of this month whose pay only the Owner sees, and who are not in the payslips. */
   ownerOnlyCount?: number;
+  /** People who have a payslip in this run and whose pay was hidden since, so that nobody but the Owner is shown it. */
+  hiddenSinceCount?: number;
   /** Building now would give other payslips. Only ever true in a draft or a run in review. */
   outOfDate?: boolean;
   payslips?: Payslip[];
@@ -142,8 +144,8 @@ export type LineDetail =
   /** CEILING: only so much of the wages counts. FULL_PAY: the employee pays on more than that. */
   | { of: 'PF'; percent: number; wages: string; on: 'WAGES' | 'CEILING' | 'FULL_PAY' }
   | { of: 'ESI'; percent: number; wages: string }
-  /** `income`: of half of the tax year before; null: not known. `taken`: before this month. Whole rupees but for `taken`. */
-  | { of: 'PROFESSIONAL_TAX'; halfYear: string; place: { id: string; name: string }; income: number | null; amount: number; taken: string; chosen: boolean }
+  /** `income`: of half of the tax year before; null: not known. `amount`: of the whole half-year. `taken`: before this month. Whole rupees but for `taken`. Without the last two the line says only what this month takes. */
+  | { of: 'PROFESSIONAL_TAX'; halfYear: string; place: { id: string; name: string }; income: number | null; amount: number | null; taken: string | null; chosen: boolean }
   /** The share of the employee for an earlier month, and what the company pays for it. */
   | { of: 'PF_MISSED'; month: string; wages: string; employee: string; pension: string; employer: string; insurance: string; paidBy: PfMissedPayer; consent: string | null }
   /** A deduction that did not fit whole into so many percent of the pay. */
@@ -172,7 +174,7 @@ export type CompanyPart = { pf: string; pension: string; insurance: string; esi:
 /** What counts for PF and ESI: `above` is the part of the allowances above `percent` of both. */
 export type CountedWages = { full: string; allowance: string; percent: number; above: string; counted: string };
 /** Something to look at on a payslip that can be calculated. */
-export type PayslipNote = { code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED' | 'INCOME_TAX_LIKELY' | 'NO_PAN' | 'PT_MOVED' | 'PT_OVER_LIMIT'; text: string; link: string };
+export type PayslipNote = { code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED' | 'INCOME_TAX_LIKELY' | 'NO_PAN' | 'PT_MOVED' | 'PT_OVER_LIMIT' | 'PT_WITH_OWNER'; text: string; link: string };
 /** What stands on a payslip about the person and the month, as it was when the run was sent for review. */
 export type PayslipFacts = {
   designation: string | null;
@@ -207,6 +209,10 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   payDue?: string;
   /** Another one after every calculation that changes a payslip. Null without payslips. */
   calculation?: string | null;
+  /** For the people whose pay is hidden. Nobody but the Owner is ever told that it exists. */
+  ownerOnly?: boolean;
+  /** Only in the Owner's own run: what to know before it is sent for review or back. Null: nothing. */
+  warning?: string | null;
   /** In review: why this person may not approve it. Null: they may. */
   cannotApprove?: string | null;
   payslips: FullPayslip[];
@@ -214,7 +220,7 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   employer?: (CompanyPart & { pfAdmin: string }) | null;
 };
 /** A run in the list of runs, which has both payrolls. The new one also says when the salaries are due. */
-export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null };
+export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null; ownerOnly?: boolean };
 
 /** One point of the check of a run. The hash is another one as soon as anything about the point is. */
 export type Finding = { code: string; /** Null for a point about the company. */ employeeId: string | null; name: string; text: string; link: string; hash: string };
@@ -246,6 +252,7 @@ const keys = {
   components: ['payroll', 'components'] as const,
   structures: (employeeId: string) => ['payroll', 'structure', employeeId] as const,
   runs: ['payroll', 'runs'] as const,
+  allRuns: ['payroll', 'runs', 'all'] as const,
   run: (id: string) => ['payroll', 'runs', id] as const,
   check: (id: string) => ['payroll', 'runs', id, 'check'] as const,
 };
@@ -346,12 +353,30 @@ export function useRemoveStructureLine() {
 
 // ── Runs ─────────────────────────────────────────────────────────────────────────
 
+/** Never has a run of the Owner's own: each month has at most one run here. */
 export function usePayrollRuns(enabled = true) {
   return useQuery({
     queryKey: keys.runs,
     queryFn: async () => {
       const res = await api.get('/payroll/runs');
       return (res.data.data ?? []) as ListedRun[];
+    },
+    enabled,
+  });
+}
+
+/** The same with the runs for the people whose pay is hidden. Only for the Owner. */
+export function useAllPayrollRuns(enabled = true) {
+  return useQuery({
+    queryKey: keys.allRuns,
+    queryFn: async () => {
+      try {
+        return (apiData(await api.get('/payroll/runs', { params: { types: 'ALL' } })) ?? []) as ListedRun[];
+      } catch (error: unknown) {
+        // An older server refuses the word, and has no such runs.
+        if ((error as { response?: { status?: number } }).response?.status !== 400) throw error;
+        return (apiData(await api.get('/payroll/runs')) ?? []) as ListedRun[];
+      }
     },
     enabled,
   });
@@ -391,15 +416,17 @@ export function useCreatePayrollRun() {
   const qc = useQueryClient();
   const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async (payload: { periodYear: number; periodMonth: number }) => {
+    /** `ownerOnly`: the Owner's own run, for the people whose pay is hidden. */
+    mutationFn: async (payload: { periodYear: number; periodMonth: number; ownerOnly?: true }) => {
       const res = await api.post('/payroll/runs', payload);
       return apiData(res) as PayrollRun;
     },
-    onSuccess: (run) => {
-      // In the list at once: the page of the run finds it there by its month.
-      qc.setQueryData<ListedRun[]>(keys.runs, (list) => list && [run, ...list.filter((other) => other.id !== run.id)]);
-      invalidate();
+    onSuccess: (run, { ownerOnly }) => {
+      // In the list at once: the page of the run finds it there by its month. One of the Owner's own opens by its id.
+      if (!ownerOnly) qc.setQueryData<ListedRun[]>(keys.runs, (list) => list && [run, ...list.filter((other) => other.id !== run.id)]);
     },
+    // After a refusal and a lost answer too: the run may be there already.
+    onSettled: invalidate,
   });
 }
 

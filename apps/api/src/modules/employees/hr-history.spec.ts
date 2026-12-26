@@ -100,6 +100,18 @@ describe('recordHrChange', () => {
     expect(await saved({ isHr: true }, 'PAY_HIDDEN')).not.toHaveProperty('alerts');
   });
 
+  it('keeps that only the Owner reads a line, which one about a run always says', async () => {
+    const user = { id: 'u1', companyId: 'c1' };
+    for (const ownerOnly of [true, false]) {
+      await recordHrChange(tx, user, { action: 'RUN_REVIEW', runId: 'r1', ownerOnly, changes: [] });
+      expect(create.mock.lastCall[0].data).toMatchObject({ runId: 'r1', ownerOnly });
+    }
+    // @ts-expect-error A run without a word about whose it is.
+    await recordHrChange(tx, user, { action: 'RUN_REVIEW', runId: 'r1', changes: [] });
+    await recordHrChange(tx, user, { action: 'PAY_INPUT_ADDED', employeeId: 'e1', ownerOnly: true, changes: [] });
+    expect(create.mock.lastCall[0].data).toMatchObject({ employeeId: 'e1', ownerOnly: true });
+  });
+
   it('adds nothing when a day came that was entered before, and does not keep that word', async () => {
     await recordHrChange(tx, { id: 'u1', companyId: 'c1' }, { action: 'EMPLOYEE_CHANGED', employeeId: 'e1', changes: [{ field: 'status', from: 'ON_NOTICE', to: 'EXITED' }], byTime: true });
     expect(create.mock.lastCall[0].data).toEqual({ action: 'EMPLOYEE_CHANGED', employeeId: 'e1', changes: [{ field: 'status', from: 'ON_NOTICE', to: 'EXITED' }], companyId: 'c1', actorId: 'u1' });
@@ -134,5 +146,14 @@ describe('recordHrChanges', () => {
     await recordHrChanges(tx, user, { action: 'ROSTER_DAYS_CHANGED', people });
     expect(lines).toHaveBeenCalledTimes(2);
     expect(alerts).toHaveBeenCalledTimes(1);
+  });
+
+  it('says of each person whether only the Owner reads the line, in one change about hidden and other pay', async () => {
+    const user = { id: 'u1', companyId: 'c1' };
+    const typed = (employeeId: string) => ({ employeeId, changes: [{ field: 'amount', from: '5000.00' }] });
+    await recordHrChanges(tx, user, { action: 'PAY_INPUT_TAKEN_OUT', people: [{ ...typed('e1'), ownerOnly: true }, { ...typed('e2'), ownerOnly: false }] });
+    expect((lines.mock.lastCall[0].data as { employeeId: string; ownerOnly: boolean }[]).map(({ employeeId, ownerOnly }) => [employeeId, ownerOnly])).toEqual([['e1', true], ['e2', false]]);
+    // @ts-expect-error What is typed for a month without a word about who reads it.
+    await recordHrChanges(tx, user, { action: 'PAY_INPUT_TAKEN_OUT', people: [typed('e1')] });
   });
 });

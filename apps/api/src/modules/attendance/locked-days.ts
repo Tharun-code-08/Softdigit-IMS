@@ -26,16 +26,16 @@ export type LockedDay = Omit<Day, 'punches' | 'locked'> & {
 };
 /** `changed`: by what came or changed since, the day would be another one now. */
 export type Locked = { month: string; changed: boolean };
-export type Copy = { lockId: string; month: string; lockedAt: Date; day: LockedDay; pay: PayDay; /** What HR changed after the month was paid. */ change: { first: HalfResult; second: HalfResult; pay: PayDay } | null };
+export type Copy = { lockId: string; month: string; lockedAt: Date; day: LockedDay; pay: PayDay; /** What HR changed after the month was paid, and when. */ change: { first: HalfResult; second: HalfResult; pay: PayDay; at: Date } | null };
 
 /** The copies that stand, by the person and the day, in two queries. */
 export async function loadCopies(db: Pick<Tx, 'hrLockedDay' | 'hrPaidDayChange'>, companyId: string, employeeIds: string[], from: Date, to: Date): Promise<Map<string, Map<string, Copy>>> {
   const theirs = { companyId, employeeId: { in: employeeIds }, date: { gte: from, lte: to } };
   const rows = await db.hrLockedDay.findMany({ where: { ...theirs, standing: true }, select: { lockId: true, employeeId: true, date: true, day: true, pay: true, lock: { select: { month: true, lockedAt: true } } } });
   if (!rows.length) return new Map();
-  const changes = await db.hrPaidDayChange.findMany({ where: { ...theirs, takenBackAt: null }, orderBy: [{ enteredAt: 'asc' }, { id: 'asc' }], select: { employeeId: true, date: true, first: true, second: true, pay: true } });
+  const changes = await db.hrPaidDayChange.findMany({ where: { ...theirs, takenBackAt: null }, orderBy: [{ enteredAt: 'asc' }, { id: 'asc' }], select: { employeeId: true, date: true, first: true, second: true, pay: true, enteredAt: true } });
   // The last one of a day wins.
-  const changeOf = new Map(changes.map(({ employeeId, date, first, second, pay }) => [`${employeeId} ${formatDay(date)}`, { first: first as HalfResult, second: second as HalfResult, pay: pay as unknown as PayDay }]));
+  const changeOf = new Map(changes.map(({ employeeId, date, first, second, pay, enteredAt }) => [`${employeeId} ${formatDay(date)}`, { first: first as HalfResult, second: second as HalfResult, pay: pay as unknown as PayDay, at: enteredAt }]));
   const copies = new Map<string, Map<string, Copy>>();
   for (const { lockId, employeeId, date: day_, day, pay, lock } of rows) {
     const date = formatDay(day_);
@@ -46,8 +46,12 @@ export async function loadCopies(db: Pick<Tx, 'hrLockedDay' | 'hrPaidDayChange'>
   return copies;
 }
 
-/** Whether something came or changed since: the day of now is not the copy, nor what HR made of it after the month was paid. */
-export function isAnotherDay(now: Day, { day, change }: Copy): boolean {
+/**
+ * Whether something came or changed since: the day of now is not the copy, nor what HR made of it after the month was paid. Also a
+ * check-in beside a result by hand, which stays as it is: HR did not know of it when they set it.
+ */
+export function isAnotherDay(now: Day, { day, lockedAt, change }: Copy): boolean {
+  if (now.corrected?.lookAgain === 'NEW_CHECK_IN' && now.punches.some(({ receivedAt }) => new Date(receivedAt) > (change?.at ?? lockedAt))) return true;
   const differs = (then: Compared) => COMPARED.some((field) => (now[field] ?? 0) !== (then[field] ?? 0));
   // HR heard of the halves they set, but not of other minutes in them.
   return differs(day.found ?? day) && (!change || now.first !== change.first || now.second !== change.second || now.workedMinutes !== change.pay.normalMinutes + change.pay.extraMinutes);
@@ -63,30 +67,33 @@ export function asLocked(now: Day, copy: Copy): Day {
 
 /**
  * The same for extra time and its week, which read what HR set by hand and not the two halves: so a change after the month was paid
- * stands there as if HR had set it. A half that is leave they do not set.
+ * stands there as if HR had set it. A half on leave, paid or not, that the change left as it was they did not set. With the time of
+ * closing, because check-ins that came later add no work to the day.
  */
 export function asLockedForExtra(now: Day, copy: Copy): Day {
-  const day = asLocked(now, copy);
-  if (!copy.change) return day;
-  const byHand = (half: HalfResult) => (half === 'LEAVE' ? null : half) as HandResult | null;
-  const result = { id: '', reason: '', by: null, at: copy.lockedAt.toISOString(), first: byHand(copy.change.first), second: byHand(copy.change.second) };
+  const locked = asLocked(now, copy);
+  const day: Day = { ...locked, locked: { ...locked.locked!, at: copy.lockedAt } };
+  const { change } = copy;
+  if (!change) return day;
+  const byHand = (half: 'first' | 'second') => (copy.day.leave?.[half] && change[half] === copy.day[half] ? (copy.day.corrected?.result?.[half] ?? null) : change[half]) as HandResult | null;
+  const result = { id: '', reason: '', by: null, at: copy.lockedAt.toISOString(), first: byHand('first'), second: byHand('second') };
   return { ...day, corrected: { times: null, lookAgain: null, ...day.corrected, result } };
 }
 
 /**
  * Closed days before `before` that can be another one now: something came from a phone since, the person does not work here on them
  * any more, or they were closed for this person alone, whom a holiday for everybody does not wait for. Everything else about such a
- * day is refused, so only these are worked out again. Up to a year back.
+ * day is refused, so only these are worked out again. Up to a year back, by the month, so that many people are read at once.
  */
-export function olderDaysToLookAt(db: Pick<Tx, '$queryRaw'>, companyId: string, before: Date): Promise<{ employeeId: string; from: Date; to: Date }[]> {
+export function olderDaysToLookAt(db: Pick<Tx, '$queryRaw'>, companyId: string, before: Date): Promise<{ employeeId: string; month: Date }[]> {
   return db.$queryRaw`
-    SELECT k.employee_id AS "employeeId", min(k.date) AS "from", max(k.date) AS "to"
+    SELECT DISTINCT k.employee_id AS "employeeId", l.month
     FROM hr_locked_days k JOIN hr_month_locks l ON l.id = k.lock_id JOIN employees e ON e.id = k.employee_id
     WHERE k.company_id = ${companyId}::uuid AND k.standing AND k.date < ${before}::date AND k.date >= ${before}::date - interval '12 months'
       AND (l.employee_id IS NOT NULL OR e.joining_date > k.date OR e.exit_date < k.date OR EXISTS (
         SELECT 1 FROM hr_punches p WHERE p.employee_id = k.employee_id AND p.received_at > l.locked_at AND p.time >= k.date - interval '1 day' AND p.time < k.date + interval '3 days'
       ))
-    GROUP BY k.employee_id`;
+    ORDER BY l.month, k.employee_id`;
 }
 
 /** Only a company that closes its months has such a setting, so the others cost no query. */

@@ -163,7 +163,15 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     const [mail] = mailer.sendPlatformMail.mock.calls[0];
     expect(mail).toMatchObject({ to: 'asha@example.com', sensitive: true, template: 'payslip', attachments: [{ contentType: 'application/pdf' }] });
     for (const text of [mail.text, mail.html]) expect(text).not.toMatch(/18,?000/);
+    expect(mail.text).toContain('Ask HR when something on it is not right.');
     expect((await actionsOf(companyId)).at(-1)).toBe('PAYSLIP_EMAILED');
+
+    // Of a run of the Owner HR knows nothing, so nobody is sent there with it.
+    const own = await approved({ ownerOnly: true });
+    await service().release(own.owner, own.run.id);
+    await service().email(own.owner, own.asha.id, { to: 'asha@example.com' });
+    const [ofOwn] = mailer.sendPlatformMail.mock.calls[1];
+    for (const text of [ofOwn.text, ofOwn.html]) expect(text).not.toMatch(/Ask HR/);
   });
 
   it('show in the app to the person alone, once the PDF is there', async () => {
@@ -182,6 +190,23 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await expect(mine.pdf(owner, {}, asha.id)).rejects.toMatchObject({ response: { code: 'PAYSLIP_TAKEN_BACK' } });
     await prisma.payslip.delete({ where: { id: asha.id } });
     await expect(mine.pdf(owner, {}, asha.id)).rejects.toMatchObject({ response: { code: 'PAYSLIP_NOT_FOUND' } });
+  });
+
+  it('one of a run of the Owner that was taken back is not awaited in the app once the month belongs to the run of HR', async () => {
+    const { companyId, run, asha, owner } = await approved({ ownerOnly: true });
+    const mine = new MyPayslipsService(prisma, { isEnabled: async () => true } as never, { get: async () => ({ companyId, employeeId: asha.employeeId }) } as never, files as never);
+    await prisma.employee.update({ where: { id: asha.employeeId }, data: { payHiddenAt: new Date() } });
+    await service().release(owner, run.id);
+    await prisma.$transaction((tx) => takeBackPayslips(tx, owner, run));
+    await prisma.payrollRun.update({ where: { id: run.id }, data: { status: 'DRAFT' } });
+    expect(await mine.list(owner, {})).toMatchObject([{ id: asha.id, status: 'BEING_CORRECTED' }]);
+    // The pay is shown again, and the run of HR takes the month.
+    await prisma.employee.update({ where: { id: asha.employeeId }, data: { payHiddenAt: null } });
+    expect(await mine.list(owner, {})).toEqual([]);
+    await expect(mine.pdf(owner, {}, asha.id)).rejects.toMatchObject({ response: { code: 'PAYSLIP_NOT_FOUND' } });
+    // Finished without her, that run cannot take it any more, so the draft of the Owner still does.
+    await prisma.payrollRun.create({ data: { companyId, periodYear: 2027, periodMonth: 1, method: 'FULL', status: 'APPROVED' } });
+    expect(await mine.list(owner, {})).toMatchObject([{ status: 'BEING_CORRECTED' }]);
   });
 
   describe('the PDFs', () => {
