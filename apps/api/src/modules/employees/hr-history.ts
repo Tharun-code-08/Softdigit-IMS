@@ -146,22 +146,25 @@ export function ownerAlertKinds({ action, changes }: { action: HrAction; changes
 /** Who changed something. */
 export type HrActor = Pick<RequestUser, 'id' | 'companyId' | 'isHr' | 'seesPay'>;
 
-const alertsOf = (companyId: string, user: HrActor, entry: { action: HrAction; changes: HrChange[] }) =>
-  ownerAlertKinds(entry).map((kind) => ({ companyId, kind, marked: !!user.isHr || !!user.seesPay }));
+const alertsOf = (companyId: string, user: HrActor, entry: { action: HrAction; changes: HrChange[] }, changesPay = false) => {
+  const kinds = ownerAlertKinds(entry);
+  return (changesPay && !kinds.includes('PAY') ? [...kinds, 'PAY' as const] : kinds).map((kind) => ({ companyId, kind, marked: !!user.isHr || !!user.seesPay }));
+};
 
 /**
  * Keeps a change to staff, pay or the HR setup. In the same transaction as the change, so neither exists without the other. Salary
  * amounts belong here and not in the audit log: this table is read only by HR code, which checks payroll:read. Bank and
  * ID numbers must be masked by the caller. What the Owner has to be told is kept with it, for the job in hr-owner-alerts.
- * `byTime`: nobody did it now. A day came that was entered before, and the Owner was told of it then. Answers the line.
+ * `byTime`: nobody did it now. A day came that was entered before, and the Owner was told of it then. `changesPay`: a pay part
+ * counts in another way for people who have it, which its fields do not say. Answers the line.
  */
 export async function recordHrChange(
   tx: Prisma.TransactionClient,
   user: HrActor,
-  { byTime, ...entry }: { action: HrAction; employeeId?: string; runId?: string; changes: HrChange[]; reason?: string; byTime?: boolean },
+  { byTime, changesPay, ...entry }: { action: HrAction; employeeId?: string; runId?: string; changes: HrChange[]; reason?: string; byTime?: boolean; changesPay?: boolean },
 ) {
   const companyId = requireCompanyId(user as RequestUser);
-  const alerts = byTime ? [] : alertsOf(companyId, user, entry);
+  const alerts = byTime ? [] : alertsOf(companyId, user, entry, changesPay);
   return tx.hrHistory.create({ data: { ...entry, companyId, actorId: user.id, ...(alerts.length ? { alerts: { create: alerts } } : {}) } });
 }
 

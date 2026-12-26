@@ -203,7 +203,9 @@ describe('Row-level security coverage (e2e)', () => {
       const payChange = await prisma.hrPayChange.create({ data: { ...asked, companyId: b.companyId, employeeId: employee.id } });
       const totals = await prisma.hrOpeningTotals.create({ data: { ...before, companyId: b.companyId, employeeId: employee.id } });
       const payInput = await prisma.hrPayInput.create({ data: { ...typed, companyId: b.companyId, employeeId: employee.id, key: randomUUID() } });
-      return { department, employee, component, payLine, run, payslip, payslipLine, secret, entry, alert, account, payroll, place, rate, facts, pfCover, esiCover, payChange, totals, payInput };
+      const owed = await prisma.hrOwed.create({ data: { companyId: b.companyId, employeeId: employee.id, kind: 'ADVANCE', amount: 100, madeAt: new Date() } });
+      const statutory = await prisma.payslipStatutory.create({ data: { payslipId: payslip.id, month: new Date('2026-01-01'), companyId: b.companyId, wages: 100, law: {} } });
+      return { department, employee, component, payLine, run, payslip, payslipLine, secret, entry, alert, account, payroll, place, rate, facts, pfCover, esiCover, payChange, totals, payInput, owed, statutory };
     });
     const visible = (companyId: string) =>
       asTenant(companyId, () =>
@@ -228,10 +230,12 @@ describe('Row-level security coverage (e2e)', () => {
           prisma.hrPayChange.count({ where: { id: hr.payChange.id } }),
           prisma.hrOpeningTotals.count({ where: { employeeId: hr.totals.employeeId } }),
           prisma.hrPayInput.count({ where: { id: hr.payInput.id } }),
+          prisma.hrOwed.count({ where: { id: hr.owed.id } }),
+          prisma.payslipStatutory.count({ where: { payslipId: hr.payslip.id } }),
         ]),
       );
-    expect(await visible(b.companyId)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
-    expect(await visible(a.companyId)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(await visible(b.companyId)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+    expect(await visible(a.companyId)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
     // A cannot change B's rows, by B's ids...
     const changed = await asTenant(a.companyId, () =>
@@ -256,9 +260,11 @@ describe('Row-level security coverage (e2e)', () => {
         prisma.hrPayChange.updateMany({ where: { id: hr.payChange.id }, data: { upiId: 'from-a@bank' } }),
         prisma.hrOpeningTotals.updateMany({ where: { employeeId: hr.totals.employeeId }, data: { pay: 2 } }),
         prisma.hrPayInput.deleteMany({ where: { id: hr.payInput.id } }),
+        prisma.hrOwed.updateMany({ where: { id: hr.owed.id }, data: { amount: 1 } }),
+        prisma.payslipStatutory.updateMany({ where: { payslipId: hr.payslip.id }, data: { wages: 1 } }),
       ]),
     );
-    expect(changed.map((result) => result.count)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(changed.map((result) => result.count)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
     // ...nor add rows to B. A payslip line has no company of its own: it follows its payslip.
     const companyId = b.companyId;
@@ -283,6 +289,8 @@ describe('Row-level security coverage (e2e)', () => {
       () => prisma.hrPayChange.create({ data: { ...asked, companyId, employeeId: hr.employee.id } }),
       () => prisma.hrOpeningTotals.create({ data: { ...before, companyId, employeeId: hr.employee.id } }),
       () => prisma.hrPayInput.create({ data: { ...typed, companyId, employeeId: hr.employee.id, month: new Date('2027-02-01'), key: randomUUID() } }),
+      () => prisma.hrOwed.create({ data: { companyId, employeeId: hr.employee.id, kind: 'ADVANCE', amount: 1, madeAt: new Date() } }),
+      () => prisma.payslipStatutory.create({ data: { payslipId: hr.payslip.id, month: new Date('2026-02-01'), companyId, wages: 1, law: {} } }),
     ];
     for (const write of writes) {
       await expect(asTenant(a.companyId, async () => await write())).rejects.toThrow(/row-level security/);

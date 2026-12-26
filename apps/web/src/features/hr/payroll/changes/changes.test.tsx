@@ -85,6 +85,7 @@ describe('what waits for the Owner', () => {
     ['an account', { kind: 'BANK', part: null, now: 'Asha Rao, •••• 2222, HDFC0000123', next: 'Asha Rao, •••• 2222 (another number), HDFC0000123', reason: null }, 'Bank account of Asha Rao (EMP-1)',
       'From 1 Jan 2027 on the bank account of Asha Rao (EMP-1) is: Asha Rao, •••• 2222 (another number), HDFC0000123. Before: Asha Rao, •••• 2222, HDFC0000123.'],
     ['a UPI ID whose day has passed', { kind: 'UPI', part: null, now: 'No UPI ID', next: 'asha@bank', day: '2026-12-20', reason: null }, 'UPI ID of Asha Rao (EMP-1)', 'From today on the UPI ID of Asha Rao (EMP-1) is: asha@bank.'],
+    ['an account before a planned one', { kind: 'BANK', part: null, now: 'No account', next: 'Asha Rao, •••• 2222', until: '2027-01-31', reason: null }, 'Bank account of Asha Rao (EMP-1)', 'From 1 Jan 2027 to 31 Jan 2027 the bank account of Asha Rao (EMP-1) is: Asha Rao, •••• 2222.'],
     ['pay from a day that has passed', { day: '2026-12-20' }, 'Basic pay of Asha Rao (EMP-1)', 'From 20 Dec 2026 on Basic pay of Asha Rao (EMP-1) is ₹20,000 a month in place of ₹18,000 a month.'],
   ];
   it.each(ASKS)('asks once more what a yes to %s does, and then says yes', async (_, more, name, sentence) => {
@@ -113,11 +114,12 @@ describe('what waits for the Owner', () => {
       others: [
         { pay: '₹25,000 a month', from: '2027-02-01', until: null, effect: 'STAYS' }, { pay: '₹19,000 a month', from: '2027-01-10', until: '2027-01-20', effect: 'TAKEN_OUT' },
         { pay: '₹17,000 a month', from: '2026-01-01', until: '2026-12-31', effect: 'CHANGES' }, { pay: '₹16,000 a month', from: '2025-01-01', until: null, effect: 'CHANGES' }, { pay: '₹15,000 a month', from: '2027-03-01', until: null, effect: 'COMES_BACK' },
+        { pay: '₹14,000 a month', from: '2027-01-02', until: '2027-03-31', effect: 'END_LOST' },
       ],
     })];
     const SENTENCES = [
       '₹25,000 a month from 1 Feb 2027 stays as it is.', '₹19,000 a month from 10 Jan 2027 to 20 Jan 2027 is taken out and does not count any more.', '₹17,000 a month from 1 Jan 2026 then ends on 31 Dec 2026.',
-      '₹16,000 a month from 1 Jan 2025 then goes on without a last day.', '₹15,000 a month from 1 Mar 2027 counts again.',
+      '₹16,000 a month from 1 Jan 2025 then goes on without a last day.', '₹15,000 a month from 1 Mar 2027 counts again.', '₹14,000 a month from 2 Jan 2027 was to end on 31 Mar 2027. The new pay goes on after that day.',
     ];
     open();
     const shown = await card();

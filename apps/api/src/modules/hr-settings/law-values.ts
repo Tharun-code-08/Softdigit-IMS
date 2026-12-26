@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { versionOn } from '../hr-setup/shift-times';
+import { formatDay } from '../payroll/pay-lines';
 
 /** Professional tax for a half-year, by the income of a half-year. The last amount is for everything above the last limit. */
 type ProfessionalTax = {
@@ -45,6 +46,8 @@ export type LawValues = {
   ESI_PEOPLE: { people: number };
   /** So much of all pay can be allowances. What is above counts as wages. */
   WAGES_ALLOWANCES: { percent: number };
+  /** So much of the pay of a month can all its deductions take together. */
+  DEDUCTIONS_LIMIT: { percent: number };
   PT_TOWN: ProfessionalTax;
   PT_CHENNAI: ProfessionalTax;
   PT_VILLAGE: ProfessionalTax;
@@ -63,11 +66,21 @@ export type LawRow = { state: string; key: string; validFrom: Date; value: unkno
 
 export const TAMIL_NADU = 'TN';
 
-/** What the law says on a day: for the state, else for all India. Null when it says nothing. */
-export function lawOn<K extends LawKey>(rows: readonly LawRow[], key: K, state: string, day: Date): LawValues[K] | null {
+function rowOn(rows: readonly LawRow[], key: LawKey, state: string, day: Date): LawRow | undefined {
   const of = (place: string) => versionOn(rows.filter((row) => row.key === key && row.state === place), day);
-  return ((of(state) ?? of(''))?.value ?? null) as LawValues[K] | null;
+  return of(state) ?? of('');
 }
+
+/** What the law says on a day: for the state, else for all India. Null when it says nothing. */
+export const lawOn = <K extends LawKey>(rows: readonly LawRow[], key: K, state: string, day: Date): LawValues[K] | null =>
+  (rowOn(rows, key, state, day)?.value ?? null) as LawValues[K] | null;
+
+/** Since when that value holds, for each key that has one: which row was used, in a way that is the same in every database. */
+export const lawSince = (rows: readonly LawRow[], keys: readonly LawKey[], state: string, day: Date): Partial<Record<LawKey, string>> =>
+  Object.fromEntries(keys.flatMap((key) => {
+    const row = rowOn(rows, key, state, day);
+    return row ? [[key, formatDay(row.validFrom)]] : [];
+  }));
 
 /** What lawOn needs, also the rows that start later. */
 export const loadLawValues = (db: Pick<Prisma.TransactionClient, 'hrLawValue'>): Promise<LawRow[]> =>
