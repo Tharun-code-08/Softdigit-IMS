@@ -217,7 +217,7 @@ export function closedOf(person: PayPerson, { parts, daysBefore }: Pick<MonthCom
   const [paidAhead, keptAhead] = [(person.paidAhead ?? []).filter((date) => date < start), (person.paidAhead ?? []).filter((date) => date >= start)];
   return {
     days: [...before, ...withTyped(ofMonth(person, month), typedDays(person.inputs))], paysBefore, paidAhead, keptAhead, joined: person.joiningDate,
-    left: isLast && !(person.exitDate && person.exitDate <= month.end) ? month.end : person.exitDate, isWeeklyOff: (date) => isWeeklyOff(person, date), esiPays: maternityPaidBy(person, month) === 'ESI', withoutExtras,
+    goneAfter: person.goneAfter ?? null, left: person.goneAfter ?? (isLast && !(person.exitDate && person.exitDate <= month.end) ? month.end : person.exitDate), isWeeklyOff: (date) => isWeeklyOff(person, date), esiPays: maternityPaidBy(person, month) === 'ESI', withoutExtras,
   };
 }
 
@@ -354,7 +354,10 @@ export const problem = (code: ProblemCode, text: string, link: string): { proble
 export const undecided = (person: Named) => problem('NOT_DECIDED', `Something about ${person.name} is not decided yet. The Owner and HR see what it is.`, salaryTab(person));
 
 /** What decides the pay of some days: how it was agreed, what is typed, and what was kept of them. */
-export type PayPerson = Employment & Pick<MonthPerson, 'id' | 'name' | 'payType' | 'jobLines' | 'lines' | 'inputs' | 'closedDays' | 'paidAhead' | 'maternity' | 'usual' | 'typedBefore' | 'notPaidFrom'>;
+export type PayPerson = Employment & Pick<MonthPerson, 'id' | 'name' | 'payType' | 'jobLines' | 'lines' | 'inputs' | 'closedDays' | 'paidAhead' | 'maternity' | 'usual' | 'typedBefore' | 'notPaidFrom'> & {
+  /** Of a month that is paid: a last day before the one that its payslip knew. */
+  goneAfter?: Date | null;
+};
 /** `days`: those with an earning. `closed`: null where HR types the days. */
 export type Pay = { pays: PartPay[]; works: Works; numbers: TypedDays; days: { day: Date; perHour: boolean }[]; closed: { days: ClosedDays; rules: AttendanceRules } | null };
 

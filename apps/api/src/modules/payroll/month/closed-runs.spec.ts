@@ -80,3 +80,75 @@ it('a day off that was paid ahead stays paid by its month when the last day is t
   // 27 days of work and the Sundays 6, 13 and 20.
   expect(result && 'slips' in result && linesOf(result.slips)).toEqual(['Basic pay 21600.00']);
 });
+
+describe('the last week of a paid month', () => {
+  const both = closedDays('2026-11-01', '2026-12-31');
+  const LAST = '2026-11-30';
+  const perHour = (more: Partial<Runs['more']> = {}) => ({ payType: 'HOURLY' as const, closedDays: both, ...more });
+  const paidByHour = (more: Partial<Runs['more']> = {}) => new Runs({ entries: [hourly], more: perHour(more), company: companyWith(ALL) });
+  const lastPay = (lastDay: string) => ({ type: 'LEAVER' as const, lastDay, typed: [numberOf('LEAVE_DAYS', 0)] });
+
+  it('is paid by the leaver run when the last day is entered after the payment, and not twice when it goes again', () => {
+    const runs = paidByHour();
+    // 25 days of work and four Sundays: that of the 29th waits for December.
+    expect(netsOf(runs.finish('2026-11', '2026-12-03'))).toEqual(['2026-11 20880.00']);
+    runs.more = perHour({ exitDate: parseDay(LAST) });
+    expect(linesOf(runs.finishOther('2026-11', '2026-12-04', lastPay(LAST)))).toEqual(['Arrears for November 2026 720.00']);
+    runs.more = perHour();
+    // 27 days of work, the Sundays 6, 13 and 20, and that of 29 November. The arrears are taken back.
+    expect(nets(runs.calculate('2026-12'))).toEqual(['2026-12 21600.00']);
+  });
+
+  it('comes with the next monthly run when the payroll ends with the month, and only once', () => {
+    const runs = paidByHour();
+    runs.finish('2026-11', '2026-12-03');
+    runs.more = perHour({ notPaidFrom: parseDay('2026-12-01') });
+    expect(linesOf(runs.finish('2026-12', '2027-01-03'))).toEqual(['Arrears for November 2026 720.00']);
+    expect(runs.calculate('2027-01')).toBeNull();
+  });
+
+  it('counts with its end, when an unpaid day in it is put right', () => {
+    const exitDate = parseDay(LAST);
+    const runs = paidByHour({ exitDate, closedDays: closedDays('2026-11-01', LAST, [LAST]) });
+    // 24 days of work and four Sundays.
+    expect(netsOf(runs.finish('2026-11', '2026-12-03'))).toEqual(['2026-11 20160.00']);
+    runs.more = perHour({ exitDate });
+    // The 30th and the Sunday before it.
+    expect(linesOf(runs.finishOther('2026-11', '2026-12-04', lastPay(LAST)))).toEqual(['Arrears for November 2026 1440.00']);
+  });
+});
+
+describe('a last day that is moved back after the payment', () => {
+  const overpaid = (runs: Runs) => runs.debts.filter(({ kind }) => kind === 'OVERPAID').map(({ amount }) => amount.toFixed(2));
+  const typed = [numberOf('LEAVE_DAYS', 0)];
+
+  it('takes the days off behind it, once HR has changed the working days', () => {
+    const runs = new Runs({ entries: [basic], more: { closedDays: closedDays('2026-11-01', '2026-11-30') }, company: companyWith(ALL) });
+    runs.finish('2026-11', '2026-12-03');
+    const absent = ['21', '23', '24', '25', '26', '27', '28', '30'].map((day) => `2026-11-${day}`);
+    runs.more = { exitDate: parseDay('2026-11-20'), closedDays: closedDays('2026-11-01', '2026-11-30', absent) };
+    runs.finishOther('2026-11', '2026-12-04', { type: 'LEAVER', lastDay: '2026-11-20', typed });
+    // 10 of 30 days of 18,000: eight days of work and two Sundays.
+    expect(overpaid(runs)).toEqual(['6000.00']);
+  });
+
+  it('leaves the day off of a week that began before it', () => {
+    const runs = new Runs({ entries: [hourly], more: { payType: 'HOURLY', closedDays: closedDays('2026-11-01', '2026-11-30') }, company: companyWith(ALL) });
+    runs.finish('2026-11', '2026-12-03');
+    runs.more = { payType: 'HOURLY', exitDate: parseDay('2026-11-26'), closedDays: closedDays('2026-11-01', '2026-11-30', ['2026-11-27', '2026-11-28', '2026-11-30']) };
+    runs.finishOther('2026-11', '2026-12-04', { type: 'LEAVER', lastDay: '2026-11-26', typed });
+    // Three days of 720. The Sunday of the 22nd stays paid, and that of the 29th never was.
+    expect(overpaid(runs)).toEqual(['2160.00']);
+  });
+});
+
+it('maternity leave that ended with the month before still decides the day off of its last week', () => {
+  const days = closedDays('2026-12-01', '2027-02-28').map((day): ClosedDay => (day.date >= '2026-12-28' && day.date <= '2026-12-31' ? { ...day, leave: true, leaveKind: 'MATERNITY', paidLeaveHalves: 2, normalMinutes: 0 } : day));
+  const more = { payType: 'HOURLY' as const, closedDays: days, maternity: { paidBy: 'ESI' as const, saidOn: parseDay('2026-10-01') } };
+  const runs = new Runs({ entries: [hourly], more, company: companyWith({ ...ALL, '2027-02': fromAttendance('ATTENDANCE') }) });
+  // 26 days of work and the Sundays 3, 10, 17 and 24, but not 27 December.
+  expect(linesOf(runs.finish('2027-01', '2027-02-02'))).toEqual(['Basic pay 21600.00']);
+  // 24 days of work, the Sundays 7, 14 and 21, and that of 31 January.
+  const result = runs.calculate('2027-02');
+  expect(result && 'slips' in result && linesOf(result.slips)).toEqual(['Basic pay 19440.00', 'Basic pay 720.00']);
+});

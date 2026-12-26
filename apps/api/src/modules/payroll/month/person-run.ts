@@ -54,7 +54,7 @@ export function personRun(person: RunPerson, company: RunCompany, run: RunScope,
   const personIn = (month: Date): MonthPerson => ({ ...person, inputs: typedFor(person, month) });
   const earn = (month: Date, finished = person.finished) => earnedIn({ ...person, finished }, companyIn(company, month), pageOf(month), tellsFacts);
   const ofRun = earn(start);
-  if (!ofRun) return null;
+  if (!ofRun) return lastWeek(person, company, run, old);
   const leftOut = leftOutOf(person.typed, start);
   if (leftOut) return { slips: [], points: [leftOutPoint(leftOut, person, run.month)] };
 
@@ -148,8 +148,25 @@ function onlyArrears(person: RunPerson, company: RunCompany, run: RunScope, old:
   if (!run.ownerOnly || person.whose.isHidden || !employedIn(person, run.month) || leftOutOf(person.typed, run.month.start)) return null;
   const settled = settleAll(person, company, run, old);
   if ('problem' in settled) return settled;
-  const { lines, statutory } = settled;
+  return arrearsSlip(run, settled);
+}
+
+/** A payslip with nothing but what earlier months still bring, and the PF and ESI on it. */
+function arrearsSlip(run: RunScope, { lines, statutory }: AllSettled): ReturnType<typeof personRun> {
   return lines.length ? { slips: [{ month: run.month.start, holdsMonth: false, lines: [...lines.filter(({ type }) => type === 'EARNING'), ...lines.filter(({ type }) => type === 'DEDUCTION')], statutory, notes: [], daysWithoutPay: 0 }], points: [] } : null;
+}
+
+/**
+ * In the first month in which somebody is not paid through payroll any more: a day off that waited for the end of its week comes with this
+ * run, because no other one has the person. Only somebody paid by the hour, by closed days, can have one.
+ */
+function lastWeek(person: RunPerson, company: RunCompany, run: RunScope, old: readonly HeldMonth[]): ReturnType<typeof personRun> {
+  if (!person.notPaidFrom || !isSame(person.notPaidFrom, run.month.start)) return null;
+  const before = old.filter(({ month }) => isSame(month, monthsLater(run.month.start, -1)));
+  const isByHour = person.slips.some((slip) => slip.holdsMonth && before.some(({ month }) => isSame(slip.month, month)) && isFromClosed(slip) && slip.lines.some(({ detail }) => (detail as LineDetail | null)?.of === 'HOURS'));
+  if (!isByHour) return null;
+  const settled = settleAll(person, company, run, before);
+  return 'problem' in settled ? settled : arrearsSlip(run, settled);
 }
 
 /** "28 to 30 November" */

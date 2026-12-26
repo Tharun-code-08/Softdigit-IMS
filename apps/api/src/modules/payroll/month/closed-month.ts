@@ -21,7 +21,7 @@ export type AttendanceRules = { oneDayPay: RuleValues['ONE_DAY_PAY']; cutsLate: 
  * when that month took its days from attendance too, so that its last days off are still to be paid. `paidAhead`: those that were paid. `isWeeklyOff`: by the usual shift; null: there is none.
  * `keptAhead`: days off of the month itself that its finished payslip paid before their week ended, because the person was leaving then.
  */
-export type ClosedDays = { days: readonly ClosedDay[]; joined: Date | null; left: Date | null; esiPays: boolean; withoutExtras: (date: string) => boolean; paysBefore: readonly PartPay[]; paidAhead: readonly string[]; keptAhead?: readonly string[]; isWeeklyOff: (date: string) => boolean | null };
+export type ClosedDays = { days: readonly ClosedDay[]; joined: Date | null; left: Date | null; /** Nobody pays a day off or a holiday behind it. */ goneAfter?: Date | null; esiPays: boolean; withoutExtras: (date: string) => boolean; paysBefore: readonly PartPay[]; paidAhead: readonly string[]; keptAhead?: readonly string[]; isWeeklyOff: (date: string) => boolean | null };
 
 type PayHalves = ClosedDay['unpaidHalves'];
 const HALF_DAY = 240;
@@ -49,6 +49,10 @@ export function isAbsentAllMonth(days: readonly ClosedDay[]): boolean {
   const working = days.filter(({ kind }) => kind === 'SHIFT');
   return working.length > 0 && working.every(({ absentHalves }) => absentHalves === 2);
 }
+
+/** Of a last day that was moved to an earlier one: what was closed for the days behind it counts, but nothing is paid for time off among them. */
+const isBehind = (day: ClosedDay, { goneAfter }: Pick<ClosedDays, 'goneAfter'>) => !!goneAfter && parseDay(day.date) > goneAfter;
+const isFreeBehind = (day: ClosedDay, closed: Pick<ClosedDays, 'goneAfter'>) => day.kind !== 'SHIFT' && isBehind(day, closed);
 
 /** Minutes of a day that are not paid, at most the whole day. */
 function missedOf(day: ClosedDay, { esiPays }: Pick<ClosedDays, 'esiPays'>, { cutsLate }: Pick<AttendanceRules, 'cutsLate'>): number {
@@ -90,7 +94,8 @@ const weekOf = (day: Date) => { const ends = endOfWeek(day); return { starts: da
  * The weekly days off that are paid now: each in the month in which its week ends, when nothing was unpaid on the other days of the week.
  * Days off of the month before are among them, and a festival holiday on a weekly day off that is not paid as a holiday yet. `isAhead`: its week is not over, but the person has left, and nobody comes back for it.
  */
-function freeDaysOff({ days, esiPays, joined, left, paidAhead, keptAhead = [], isWeeklyOff }: ClosedDays, last: Date, month: PayMonth): { day: ClosedDay; isBefore: boolean; isAhead: boolean }[] {
+function freeDaysOff({ days: all, goneAfter, esiPays, joined, left, paidAhead, keptAhead = [], isWeeklyOff }: ClosedDays, last: Date, month: PayMonth): { day: ClosedDay; isBefore: boolean; isAhead: boolean }[] {
+  const days = all.filter((day) => !isBehind(day, { goneAfter }));
   return days.flatMap((day) => {
     const at = parseDay(day.date);
     const { starts, ends } = weekOf(at);
@@ -180,8 +185,8 @@ export function closedMonthPay(pays: readonly PartPay[], closed: ClosedDays, emp
   const isAbsent = isAbsentAllMonth(days);
   const unpaidDays = isAbsent ? daysInclusive(employed.first, employed.last) : total(days.map((day) => unpaidHalves(day, closed.esiPays))) / 2;
   const span = { from: formatDay(employed.first), to: formatDay(employed.last) };
-  // Said on the payslip, because another answer for a later leave changes nothing of this month.
-  const byEsi = closed.esiPays && hasMaternity(days) ? { esiPays: true as const } : {};
+  // Said on the payslip, because another answer for a later leave changes nothing of this month. Leave in the last week before it decides a day off that is paid here.
+  const byEsi = closed.esiPays && hasMaternity(closed.days) ? { esiPays: true as const } : {};
   const piecesOf = ({ amounts }: PartPay) => amounts.map(({ from, to, amount }) => ({ from: formatDay(from), to: formatDay(to), amount: money(amount) }));
   const ofPart = (pay: PartPay, amount: Prisma.Decimal, detail: LineDetail | null): MonthLine => {
     const { id, name, type, kind, wageGroup } = pay.part;
@@ -200,7 +205,8 @@ export function closedMonthPay(pays: readonly PartPay[], closed: ClosedDays, emp
     const { reducedForUnpaid: reduced } = pay.part;
     // Of a month of absence only what was worked, on whatever day, and nothing of a part that is otherwise paid in full.
     const worked = add(days.map((day) => exact(amountOn(pay, parseDay(day.date)) ?? 0).times(day.normalMinutes).div(day.dueMinutes || FULL_DAY))).div(divisor);
-    const paid = isAbsent ? (reduced ? worked : exact(0)) : reduced ? full.minus(isCapped ? most : byDay) : full;
+    const behind = add(own.filter(({ day }) => isFreeBehind(day, closed)).map(({ amount }) => amount)).div(divisor);
+    const paid = isAbsent ? (reduced ? worked : exact(0)) : reduced ? full.minus(isCapped ? most : byDay).minus(behind) : full;
     return ofPart(pay, toMoney(paid), {
       of: 'MONTH', amounts: piecesOf(pay), monthDays: month.days, employed: span, unpaidDays: String(unpaidDays), reduced, closed: { divisor, cutMinutes: missed, isCapped: reduced && isCapped, isAbsent, ...rules, ...byEsi },
     });
@@ -209,7 +215,7 @@ export function closedMonthPay(pays: readonly PartPay[], closed: ClosedDays, emp
   const daysOff = freeDaysOff(closed, employed.last, month).filter(({ day }) => !closed.withoutExtras(day.date));
   const hourly = (pay: PartPay) => {
     const own = days.flatMap((day) => { const amount = amountOn(pay, parseDay(day.date)); return amount ? [{ day, rate: exact(amount) }] : []; });
-    const free = (day: ClosedDay) => (isAbsent || closed.withoutExtras(day.date) ? 0 : freeMinutes(day, closed));
+    const free = (day: ClosedDay) => (isAbsent || closed.withoutExtras(day.date) || isFreeBehind(day, closed) ? 0 : freeMinutes(day, closed));
     const off = (isAbsent ? [] : daysOff).flatMap(({ day, isBefore, isAhead }) => { const amount = isBefore ? null : amountOn(pay, parseDay(day.date)); return amount ? [{ date: day.date, isAhead, minutes: Math.min(FULL_DAY, day.dueMinutes), rate: exact(amount) }] : []; });
     const paidAhead = off.filter(({ isAhead }) => isAhead).map(({ date }) => date);
     const worked = total(own.map(({ day }) => day.normalMinutes + day.permissionMinutes));
