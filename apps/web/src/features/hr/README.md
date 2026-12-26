@@ -8,6 +8,7 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | Pay setup, the kinds of pay parts, the salary of an employee, and who is in PF and ESI | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
 | The job history of an employee, with the joining day and the last day | **Connected** to the API. Part of every build, for companies with it switched on |
 | The documents of an employee, and PAN, PF, ESI and ID numbers | **Connected** to the API. Part of every build, for companies with the job history switched on |
+| The bank accounts of an employee, each from its own day | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
 | The lock of the HR pages, and who works for HR and sees salaries | **Connected** to the API. Part of every build, for companies with an HR role |
 | The privacy notice, and who has read it | **Connected** to the API. Part of every build, for companies with the notice switched on |
 | Roster, shifts, holidays, shops and check-in rules, and how each person checks in | **Connected** to the API. Part of every build, for companies with attendance switched on |
@@ -93,6 +94,11 @@ or a server that does not know the address, means that it is off. While it is of
 without it. With it on, what somebody is paid is set on the tab "Salary" of the employee, because every change needs a
 reason, and the page "Pay structures" and the field "Basic pay" of the form go. Every new page and field for it asks
 `usePaySetup` first.
+
+With the new payroll on, the card "Bank" on the tab `bank` has every bank account and UPI ID with its first day, for people
+with `employee:private` and `payroll:read`. Accounts are entered there and taken back there: the Owner and HR, with a fresh
+code, and HR not their own. The form has a note in place of the bank fields. While it is off, or the server does not know
+`GET /payroll/employees/:id/bank-accounts`, the card shows the record and the form changes it.
 
 Messages have their own switch, the `hr-messages` feature flag, off by default. With it on, and only then:
 
@@ -181,6 +187,11 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   is saved: the desktop app has no new tabs.
 - `employees/NumberField.tsx` and `employees/HiddenNumber.tsx` are for the numbers that are saved encrypted. The page has
   only the masked number, so the form sends a new one, `null` to remove the saved one, or nothing.
+- `accounts/` is the card "Bank" on the tab "Bank and pay", with `@/hooks/use-bank-accounts`. Its windows send the version of
+  the person. A line with nothing in it says that there is none from its day, and an answer with the same version that nothing
+  was different. "Show full number" gives the number of the record, and is offered only when `isInRecord` in
+  `accounts/account-text.ts` says that it belongs to the account shown. The accounts are loaded again before it is shown. A typed number is not kept in the cache of the
+  mutations either.
 - `leave/` has the leave types, the balances and the opening balances, with `@/hooks/use-leave`. The server works out every balance.
   `leave/leave-form.ts` says which fields a kind of leave has, and sends for the others what the kind fixes: change it
   together with the server's `modules/hr-leave/leave-rules.ts`. An opening balance goes back with the number the window
