@@ -124,7 +124,14 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
       jest.setSystemTime(Date.now() + 1000);
       return as(() => dues.takeBack(hr, PF, paymentId, 'Wrong month'));
     };
-    const entries = () => prisma.glVoucher.findMany({ where: { companyId, sourceType: 'PAYROLL_DUES' }, orderBy: { createdAt: 'asc' }, select: { sourceEvent: true, postingDate: true, reference: true, description: true, totalDebit: true, totalCredit: true } });
+    /** The totals are what the lines of an entry add up to. */
+    const entries = async () => {
+      const found = await prisma.glVoucher.findMany({
+        where: { companyId, sourceType: 'PAYROLL_DUES' }, orderBy: { seq: 'asc' },
+        select: { sourceEvent: true, postingDate: true, reference: true, description: true, entries: { select: { debit: true, credit: true } } },
+      });
+      return found.map(({ entries: lines, ...entry }) => ({ ...entry, totalDebit: Prisma.Decimal.sum(...lines.map(({ debit }) => debit)), totalCredit: Prisma.Decimal.sum(...lines.map(({ credit }) => credit)) }));
+    };
     return { companyId, shops, runId, bankId, otherId, owner, hr, as, approveAgain, missedInFebruary, balances, pay, dueOf, takeBack, entries };
   }
   const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: HttpException) => { const answer = error.getResponse?.() as { code?: string; details?: { field?: string } } | undefined; return answer?.details?.field ?? answer?.code ?? error; });
