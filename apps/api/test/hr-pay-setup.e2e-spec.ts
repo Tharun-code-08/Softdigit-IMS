@@ -360,8 +360,10 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       expect(simple).toMatchObject({ actions: ['generate', 'review'], outOfDate: false, payslips: [{ net: new Prisma.Decimal(18_000) }] });
       // Its payslips are not what building them the old way would give.
       expect(full).toMatchObject({ method: 'FULL', status: 'DRAFT', actions: ['generate'], notCalculated: [], payGaps: [], outOfDate: true, payslips: [{ lines: [{ name: 'Bonus' }] }] });
+      // Only the new payroll has more than one type of run.
+      expect([full, simple].map((run) => 'type' in run && run.type)).toEqual(['MONTHLY', false]);
       for (const run of [simple, full]) {
-        for (const column of ['type', 'rules', 'wageMethod', 'pfAdmin', 'entryNo', 'bookedOn', 'bookedPfAdmin', 'adminShopId']) expect(run).not.toHaveProperty(column);
+        for (const column of ['rules', 'wageMethod', 'pfAdmin', 'entryNo', 'bookedOn', 'bookedPfAdmin', 'adminShopId']) expect(run).not.toHaveProperty(column);
         for (const column of ['forYear', 'forMonth', 'calcHash', 'printed', 'shopDays']) expect(run.payslips[0]).not.toHaveProperty(column);
       }
       // Every key, so that a column that is added to the tables cannot come along unseen.
