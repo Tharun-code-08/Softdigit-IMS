@@ -53,7 +53,7 @@ import { type Asker, assertReady, checkRun, outOfDate } from './run/run-check';
 import type { RunCheckDto } from './run/run-check.dto';
 import { assertOwnersRuns, seesOwnersRuns } from './run/whose-month';
 import { assertGoesOn, assertSimpleRun, methodOfNewRun, RUN_OF_A_MONTH } from './run-method';
-import { runsNotThere } from './seen-pay';
+import { runsNotThere, runsOnlyOwnerSees } from './seen-pay';
 import { groupBy, selectRunStaff, type NotCalculated, type RunStaff } from './run-staff';
 import { addUpHidden, type HiddenInRun, withoutHidden } from './run-totals';
 import { takeBackPayslips } from './payslips/payslip-versions';
@@ -688,14 +688,14 @@ export class PayrollService {
     const { payslips } = run;
     // Somebody can have several payslips in a run, and is paid once.
     const people = [...groupBy(payslips.map(({ employee, gross, deductions, net }) => ({ employee, amounts: [gross, deductions, net].map(String) })), ({ employee }) => employee.id).values()];
-    const { ownerOnly, type } = await this.prisma.payrollRun.findUniqueOrThrow({ where: { id }, select: { ownerOnly: true, type: true } });
+    const { ownerOnly, type, method } = await this.prisma.payrollRun.findUniqueOrThrow({ where: { id }, select: { ownerOnly: true, type: true, method: true } });
     // The Owner's file of a run of HR also has whoever was hidden since. Everybody else's leaves them out.
     const hasHidden = user.role === RoleName.OWNER && !ownerOnly && !!(await this.prisma.payslip.findFirst({ where: { runId: id, employee: { payHiddenAt: { not: null } } }, select: { id: true } }));
     await this.prisma.$transaction((tx) =>
       recordHrChange(tx, user, { action: 'RUN_EXPORTED', runId: id, ownerOnly, changes: [{ field: 'period', to: period }, { field: 'employeeCount', to: String(people.length) }] }),
     );
     // The audit log is read by others too, and for them there is no such run.
-    if (!ownerOnly) await this.auditStrict(user, { action: AuditAction.EXPORT_REPORT, entityType: 'PAYROLL_RUN', entityId: id, newValues: { period, payslips: payslips.length } });
+    if (await this.isThereForOthers(this.prisma, { id, ownerOnly, method })) await this.auditStrict(user, { action: AuditAction.EXPORT_REPORT, entityType: 'PAYROLL_RUN', entityId: id, newValues: { period, payslips: payslips.length } });
     const rows = people.map((slips) => {
       const [{ employee }] = slips;
       return [employee.employeeCode, employee.name, ...[0, 1, 2].map((at) => Number(addUp(slips.map(({ amounts }) => amounts[at])).toFixed(2)))];
@@ -1051,7 +1051,7 @@ export class PayrollService {
     const companyId = requireCompanyId(user);
     const rules = await this.hrOffice.rulesFor(user);
     const isOn = await this.hrOffice.has(companyId, 'hr-payroll');
-    const { run, updated } = await runSerializableTxWithRetry(this.prisma, async (tx) => {
+    const { run, updated, isTold } = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const run = await this.requireRun(tx, user, runId);
       const isFull = run.method === 'FULL';
       if (isFull) {
@@ -1059,6 +1059,8 @@ export class PayrollService {
         await lockRun(tx, run);
       }
       await this.assertNoHiddenPay(tx, user, run);
+      // As it was: a draft is there again.
+      const isTold = await this.isThereForOthers(tx, run);
       if (run.status === 'PAID') throw runStatusConflict('This run is paid, so it can no longer go back to draft.', run.status);
       if (run.status === 'DRAFT') throw runStatusConflict('This run is already a draft.', run.status);
       // Somebody has approved it, or sent it for review again, since the page was opened.
@@ -1091,9 +1093,9 @@ export class PayrollService {
         where: { id: runId },
         select: { id: true, status: true, returnedById: true, returnedAt: true, returnReason: true },
       });
-      return { run, updated };
+      return { run, updated, isTold };
     });
-    if (!run.ownerOnly) {
+    if (isTold) {
       await this.auditStrict(user, {
         action: AuditAction.UPDATE,
         entityType: 'PAYROLL_RUN_RETURNED',
@@ -1169,6 +1171,11 @@ export class PayrollService {
     if (!run || run.companyId !== requireCompanyId(user) || !isThereFor(user, run)) throw new NotFoundException('Payroll run not found');
     if (run.method === 'FULL' && (await runsNotThere(db, user, { id: runId })).size) throw new NotFoundException('Payroll run not found');
     return run;
+  }
+
+  /** Whether anybody but the Owner may know of a run, so that the audit log, which others read, has a line about it. */
+  private async isThereForOthers(db: Tx, { id, ownerOnly, method }: Pick<PayrollRun, 'id' | 'ownerOnly' | 'method'>): Promise<boolean> {
+    return !ownerOnly && !(method === 'FULL' && (await runsOnlyOwnerSees(db, { id })).size);
   }
 
   /** Changes a run only if it still has the status the caller saw, so two people cannot both do it. */
