@@ -5,10 +5,14 @@ import { refused } from '../../hr-setup/refusals';
 export type PartFacts = Pick<SalaryComponent, 'name' | 'type' | 'kind' | 'wageGroup'>;
 
 /** What of a part changes the pay of everybody who has it. */
-const FOR_EVERYBODY = ['kind', 'wageGroup', 'calc', 'percentOfId', 'reducedForUnpaid'] as const;
+const FOR_EVERYBODY = ['kind', 'wageGroup', 'calc', 'percentOfId', 'reducedForUnpaid', 'countsForPt', 'taxable'] as const;
 type ForEverybody = Pick<SalaryComponent, (typeof FOR_EVERYBODY)[number]>;
 /** Whether a change of a part would change the pay of whoever has it. The same value again does not, nor does another name. */
-export const changesPayOfAll = (before: ForEverybody, after: ForEverybody): boolean => FOR_EVERYBODY.some((field) => (before[field] ?? null) !== (after[field] ?? null));
+export function changesPayOfAll(before: ForEverybody, after: ForEverybody): boolean {
+  // An empty mark counts as its kind says.
+  const [was, is] = [before, after].map((part) => ({ ...part, ...taxMarks(part) }));
+  return FOR_EVERYBODY.some((field) => (was[field] ?? null) !== (is[field] ?? null));
+}
 
 /** `countsForPt`, `taxable`: whether such an earning counts for professional tax, and whether it is taxable pay. */
 type TaxMarks = { countsForPt: boolean; taxable: boolean };
@@ -39,6 +43,18 @@ export function taxMarks({ kind, countsForPt, taxable }: MarkedPart): { countsFo
   const byKind = kind && PART_KINDS[kind];
   if (!byKind || byKind.type !== 'EARNING') return { countsForPt: null, taxable: null };
   return { countsForPt: countsForPt ?? byKind.countsForPt ?? null, taxable: taxable ?? byKind.taxable ?? null };
+}
+
+/** The marks as they are stored after a change. A new kind brings its own. One that is as the kind says stays empty. */
+export function markSettings(part: Pick<SalaryComponent, 'type'> & MarkedPart, kind: SalaryPartKind | null, sent: { countsForPt?: boolean; taxable?: boolean }): Pick<SalaryComponent, 'countsForPt' | 'taxable'> {
+  const after = (field: 'countsForPt' | 'taxable'): boolean | null => {
+    const value = sent[field] ?? null;
+    if (value === null) return kind === part.kind ? part[field] : null;
+    if (part.type !== 'EARNING') throw refused(field, 'Only an earning has this choice.');
+    if (!kind) throw refused(field, 'Choose the kind first.');
+    return value === PART_KINDS[kind][field] ? null : value;
+  };
+  return { countsForPt: after('countsForPt'), taxable: after('taxable') };
 }
 
 /** Whether unpaid days make a part less, after a change. A deduction is never less for them, so it has no such choice. */

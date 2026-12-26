@@ -18,6 +18,7 @@ import { againWhenTaken } from '../employees/employee-number';
 import { changedFields, recordHrChange } from '../employees/hr-history';
 import { assertSignedIn } from '../hr-setup/hr-attendance.guard';
 import type { CreateSalaryComponentDto } from './dto/create-salary-component.dto';
+import type { PartKindDto } from './dto/part-kind.dto';
 import type { UpdateSalaryComponentDto } from './dto/update-salary-component.dto';
 import type { CreateStructureLineDto } from './dto/create-structure-line.dto';
 import type { CreatePayrollRunDto } from './dto/create-payroll-run.dto';
@@ -38,7 +39,7 @@ import { assertMayCalculate, assertSimpleRun, methodOfNewRun, RUN_OF_A_MONTH } f
 import { groupBy, selectRunStaff, type NotCalculated, type RunStaff } from './run-staff';
 import { addUpHidden, type HiddenInRun, withoutHidden } from './run-totals';
 import { endOldPart } from './setup/old-deductions';
-import { changesPayOfAll, partSettings, reducedSetting } from './setup/pay-parts';
+import { changesPayOfAll, type MarkedPart, markSettings, partSettings, reducedSetting, taxMarks } from './setup/pay-parts';
 import { payrollOff } from './setup/payroll-switch.guard';
 import { assertPercentage, PERCENTAGES, percentOfIt, percentSettings } from './setup/percent-parts';
 import { firstPayMonth } from './setup/setup.loader';
@@ -47,8 +48,10 @@ type Tx = Prisma.TransactionClient;
 type RunPeriod = { periodYear: number; periodMonth: number };
 
 const componentSelect = {
-  id: true, code: true, name: true, type: true, isStatutory: true, kind: true, wageGroup: true, calc: true, percentOfId: true, reducedForUnpaid: true, isActive: true,
+  id: true, code: true, name: true, type: true, isStatutory: true, kind: true, wageGroup: true, calc: true, percentOfId: true, reducedForUnpaid: true, countsForPt: true, taxable: true, isActive: true,
 } satisfies Prisma.SalaryComponentSelect;
+/** With the marks as they count. */
+const withMarks = <T extends MarkedPart>(component: T) => ({ ...component, ...taxMarks(component) });
 
 const structureLineSelect = {
   id: true,
@@ -109,6 +112,16 @@ async function assertMayChangePay(tx: Tx, user: RequestUser, rules: HrRules, { i
 }
 /** For the history, which names a part by its code. */
 const percentFacts = (calc: SalaryPartCalc, base: { code: string } | null) => ({ calc, percentOf: base?.code });
+
+/** Only what somebody chose: what a kind brings is said by the kind. */
+const markChanges = (before: Partial<MarkedPart>, after: MarkedPart) => {
+  const [was, is] = [taxMarks({ kind: before.kind ?? null, countsForPt: before.countsForPt ?? null, taxable: before.taxable ?? null }), taxMarks(after)];
+  return (['countsForPt', 'taxable'] as const).filter((field) => (before[field] ?? null) !== (after[field] ?? null)).flatMap((field) => changedFields(was, is, [field]));
+};
+
+/** What of a sent part came with the new payroll. No and nothing are not the same. */
+const cameWithIt = ({ kind, wageGroup, calc, percentOfId, reducedForUnpaid, countsForPt, taxable }: PartKindDto) =>
+  [kind, wageGroup, calc, percentOfId, ...[reducedForUnpaid, countsForPt, taxable].map((choice) => choice !== undefined)];
 
 const countOf = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -205,11 +218,11 @@ export class PayrollService {
   /** `onlyOwner`: somebody has the part, so what changes the pay of everybody who has it is for the Owner. Only while changes of pay wait. */
   async listComponents(user: RequestUser) {
     const companyId = requireCompanyId(user);
-    const components = await this.prisma.salaryComponent.findMany({
+    const components = (await this.prisma.salaryComponent.findMany({
       where: { companyId },
       orderBy: [{ type: 'asc' }, { name: 'asc' }],
       select: componentSelect,
-    });
+    })).map(withMarks);
     if (!holdsPermission(user.permissions ?? [], 'payroll:manage') || (await waitsForOwner(this.prisma, this.hrOffice, user)) === 'COUNTS') return components;
     const firstMonth = await firstPayMonth(this.prisma, companyId);
     const paid = await this.prisma.employeeSalaryStructureLine.findMany({ where: { companyId, ...paidFrom(firstMonth), employee: worksFrom(firstMonth) }, distinct: ['componentId'], select: { componentId: true } });
@@ -220,7 +233,7 @@ export class PayrollService {
   async createComponent(user: RequestUser, dto: CreateSalaryComponentDto) {
     const companyId = requireCompanyId(user);
     const code = dto.code.trim().toUpperCase();
-    const hasNewPayroll = await this.hasNewPayroll(companyId, dto.kind, dto.wageGroup, dto.calc, dto.percentOfId, dto.reducedForUnpaid !== undefined);
+    const hasNewPayroll = await this.hasNewPayroll(companyId, ...cameWithIt(dto));
     const component = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const existing = await tx.salaryComponent.findFirst({
         where: { companyId, code },
@@ -239,6 +252,7 @@ export class PayrollService {
       const base = await percentBase(tx, companyId, percent.percentOfId);
       assertPercentage({ id: null, type, kind: settings.kind, calc: percent.calc }, base, { percentLines: 0, asBase: [] });
       const reducedForUnpaid = reducedSetting({ type, kind: settings.kind, reducedForUnpaid: true }, dto.reducedForUnpaid);
+      const marks = markSettings({ type, kind: null, countsForPt: null, taxable: null }, settings.kind, dto);
       const added = await tx.salaryComponent.create({
         data: {
           companyId,
@@ -248,13 +262,14 @@ export class PayrollService {
           ...settings,
           ...percent,
           reducedForUnpaid,
+          ...marks,
           isStatutory: dto.isStatutory ?? false,
           createdById: user.id,
         },
         select: componentSelect,
       });
       if (hasNewPayroll) {
-        const changes = [...changedFields<typeof added>({}, added, ['name', 'type', 'kind', 'wageGroup']), ...(base ? changedFields({}, percentFacts(added.calc, base), ['calc', 'percentOf']) : []), ...(reducedForUnpaid ? [] : [{ field: 'reducedForUnpaid', to: 'false' }])];
+        const changes = [...changedFields<typeof added>({}, added, ['name', 'type', 'kind', 'wageGroup']), ...(base ? changedFields({}, percentFacts(added.calc, base), ['calc', 'percentOf']) : []), ...(reducedForUnpaid ? [] : [{ field: 'reducedForUnpaid', to: 'false' }]), ...markChanges({}, added)];
         await recordHrChange(tx, user, { action: 'PAY_PART_ADDED', changes: [{ field: 'component', to: code }, ...changes] });
       }
       return added;
@@ -265,7 +280,7 @@ export class PayrollService {
       entityId: component.id,
       newValues: { code, name: component.name, type: component.type },
     });
-    return component;
+    return withMarks(component);
   }
 
   /** Switching a component off needs the last day it is paid while anybody still has it. */
@@ -274,7 +289,7 @@ export class PayrollService {
     if (dto.lastDay && dto.isActive !== false) {
       throw new BadRequestException('A last day is only used when you switch a component off');
     }
-    await this.hasNewPayroll(companyId, dto.kind, dto.wageGroup, dto.calc, dto.percentOfId, dto.reducedForUnpaid !== undefined);
+    await this.hasNewPayroll(companyId, ...cameWithIt(dto));
     const timeZone = await companyTimeZone(this.prisma, companyId);
     const rules = await this.hrOffice.rulesFor(user);
     const waits = await waitsForOwner(this.prisma, this.hrOffice, user);
@@ -290,13 +305,16 @@ export class PayrollService {
         await endWaiting(tx, { componentId: id }, user);
       } else if (dto.isActive && !existing.isActive) assertPercentage(next, base, { percentLines: 0, asBase: [] });
       const reducedForUnpaid = reducedSetting({ ...existing, kind: settings.kind }, dto.reducedForUnpaid);
-      const [isOtherOnUnpaid, isOtherGroup] = [reducedForUnpaid !== existing.reducedForUnpaid, settings.wageGroup !== existing.wageGroup];
+      const marks = markSettings(existing, settings.kind, dto);
+      const isOtherOnUnpaid = reducedForUnpaid !== existing.reducedForUnpaid;
+      // How what is paid counts: for PF and ESI, or for professional tax.
+      const isOtherGroup = settings.wageGroup !== existing.wageGroup || taxMarks({ kind: settings.kind, ...marks }).countsForPt !== taxMarks(existing).countsForPt;
       if (isOtherOnUnpaid || isOtherGroup) {
         const firstMonth = await firstPayMonth(tx, companyId);
         // Before a start the group is only being set up, and the payroll of before does not read it.
         if (isOtherOnUnpaid || firstMonth) await assertMayChangePay(tx, user, rules, existing, firstMonth, isOtherGroup);
       }
-      const changesPay = changesPayOfAll(existing, { ...settings, ...percent, reducedForUnpaid }) && (await isInPay(tx, companyId, id));
+      const changesPay = changesPayOfAll(existing, { ...settings, ...percent, reducedForUnpaid, ...marks }) && (await isInPay(tx, companyId, id));
       if (changesPay && waits !== 'COUNTS') throw onlyOwnerForAll();
       if (dto.isActive === false) await assertNoPercentageOf(tx, companyId, id);
       if (dto.isActive === false && (dto.lastDay || existing.isActive)) {
@@ -353,6 +371,7 @@ export class PayrollService {
           ...settings,
           ...percent,
           reducedForUnpaid,
+          ...marks,
           // The code is the component's identity; leave it alone so old payslips stay traceable.
           isStatutory: dto.isStatutory,
           isActive: dto.isActive,
@@ -362,6 +381,7 @@ export class PayrollService {
       const changes = [
         ...changedFields<typeof updated>(existing, updated, ['name', 'kind', 'wageGroup', 'reducedForUnpaid', 'isStatutory', 'isActive']),
         ...changedFields(percentFacts(existing.calc, existing.percentOf), percentFacts(updated.calc, base), ['calc', 'percentOf']),
+        ...markChanges(existing, updated),
       ];
       if (dto.lastDay) changes.push({ field: 'lastDay', to: dto.lastDay });
       if (changes.length) await recordHrChange(tx, user, { action: 'COMPONENT_CHANGED', changes: [{ field: 'component', to: existing.code }, ...changes], changesPay });
@@ -374,7 +394,7 @@ export class PayrollService {
       oldValues: { name: existing.name, isActive: existing.isActive },
       newValues: { name: updated.name, isActive: updated.isActive, ...(dto.lastDay ? { lastDay: dto.lastDay } : {}) },
     });
-    return updated;
+    return withMarks(updated);
   }
 
   /** Whether the company has the new payroll. Without it nothing is taken that came with it. */
