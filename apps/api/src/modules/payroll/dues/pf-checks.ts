@@ -5,7 +5,7 @@ import { unpaidDaysInFile, wholeRupees, type PfAmounts, type PfArrearsPerson, ty
 
 export type PfCode =
   | 'NOBODY' | 'NO_UAN' | 'UAN_FORM' | 'UAN_TWICE' | 'NO_NAME' | 'NAME_SIGN' | 'NAME_UNUSUAL' | 'NOT_WHOLE' | 'NOT_EMPLOYED' | 'UNPAID_DAYS' | 'HALF_DAY'
-  | 'PF_ABOVE_GROSS' | 'PENSION_WAGES_ABOVE_PF' | 'PENSION_PART_TOO_HIGH';
+  | 'SPLIT_ANEW' | 'UAN_CHANGED' | 'PF_ABOVE_GROSS' | 'PENSION_WAGES_ABOVE_PF' | 'PENSION_PART_TOO_HIGH';
 /** `employeeId` and `name` are null when it is about the whole file. The name stands in the text as it is here. */
 export type PfFinding = { code: PfCode; employeeId: string | null; name: string | null; text: string };
 /** What stops a file, and what HR only has to know. */
@@ -60,6 +60,13 @@ const halfDayWarnings = (person: PfMonthPerson, month: PayMonth) =>
   findingsOf(person, {
     HALF_DAY: !Number.isInteger(person.unpaidDays) && !person.pfWages.isZero()
       && `${person.name} has ${person.unpaidDays} unpaid days. The file says ${unpaidDaysInFile(person, month)}, because it has no half days.`,
+  });
+
+/** What no file can put right after the return was approved. `isSplit`: isSplitAnew. */
+export const portalFindings = (person: PfMember, { isSplit, hasOtherUan }: { isSplit: boolean; hasOtherUan: boolean }): PfFinding[] =>
+  findingsOf(person, {
+    SPLIT_ANEW: isSplit && `The share of the company for ${person.name} is split between pension and provident fund in another way than in the approved return. Nothing more is due for that. Correct it at the portal.`,
+    UAN_CHANGED: hasOtherUan && `The UAN of ${person.name} is another one than in the approved return. Correct it at the portal.`,
   });
 
 /** The people who can stand in a file, and what is said when somebody cannot. */

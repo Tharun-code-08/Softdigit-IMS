@@ -1,11 +1,12 @@
 import { type PayslipStatutory, Prisma } from '@prisma/client';
+import type { NumberMark } from '../../employees/employee-secrets';
 import { lawOn, type LawRow, TAMIL_NADU } from '../../hr-settings/law-values';
 import type { LineDetail } from '../month/month-lines';
 import { payMonth, type PayMonth } from '../month-pay';
 import { parseDay } from '../pay-lines';
 import { pfAdminCharge } from '../statutory/contributions';
 import { dueNextMonth } from './due-days';
-import { arrearsOf, type PfAmounts, wholeRupees } from './pf-fields';
+import { arrearsOf, isSplitAnew, type PfAmounts, wholeRupees } from './pf-fields';
 
 /** What a company owes for PF and ESI of a salary month, added up from its payslips. No database here. */
 
@@ -75,10 +76,29 @@ export function dueByLaw(kind: 'PF' | 'ESI', month: PayMonth, law: readonly LawR
   return rule && dueNextMonth(month, rule.day);
 }
 
-/** The amounts of one person in a file, as texts: they are kept as JSON. */
-export type FiledPerson = { employeeId: string } & Record<keyof PfAmounts, string>;
-export const toFiled = (employeeId: string, amounts: PfAmounts): FiledPerson => ({ employeeId, ...(Object.fromEntries(KEYS.map((key) => [key, amounts[key].toFixed(0)])) as Record<keyof PfAmounts, string>) });
+/** The amounts of one person in a file, as texts: they are kept as JSON. `uan`: under which number, which nobody can read from it. */
+export type FiledPerson = { employeeId: string; uan?: NumberMark } & Record<keyof PfAmounts, string>;
+export const toFiled = (employeeId: string, amounts: PfAmounts, uan?: NumberMark): FiledPerson => ({ employeeId, ...(uan && { uan }), ...(Object.fromEntries(KEYS.map((key) => [key, amounts[key].toFixed(0)])) as Record<keyof PfAmounts, string>) });
 const fromFiled = (filed: FiledPerson) => Object.fromEntries(KEYS.map((key) => [key, new Prisma.Decimal(filed[key])])) as PfAmounts;
+
+/** What was filed for each person, all files together. */
+function filedBefore(filed: readonly FiledPerson[]): Map<string, PfAmounts> {
+  const before = new Map<string, PfAmounts>();
+  for (const person of filed) {
+    const [amounts, other] = [fromFiled(person), before.get(person.employeeId)];
+    before.set(person.employeeId, other ? plus(other, amounts) : amounts);
+  }
+  return before;
+}
+
+/** Whose share of the company is split in another way than it was filed. */
+export function splitAnew(people: Iterable<PfPart>, filed: readonly FiledPerson[]): Set<string> {
+  const before = filedBefore(filed);
+  return new Set([...people].flatMap(({ employeeId, pf: now }) => {
+    const was = before.get(employeeId);
+    return was && isSplitAnew({ now, filed: was }) ? [employeeId] : [];
+  }));
+}
 
 export type OpenForFile = { month: PfPart[]; arrears: { employeeId: string; pf: PfAmounts }[] };
 /**
@@ -86,11 +106,7 @@ export type OpenForFile = { month: PfPart[]; arrears: { employeeId: string; pf: 
  * everything; for the others only what came on top since, in the file of arrears.
  */
 export function openForFile(people: Iterable<PfPart>, filed: readonly FiledPerson[]): OpenForFile {
-  const before = new Map<string, PfAmounts>();
-  for (const person of filed) {
-    const [amounts, other] = [fromFiled(person), before.get(person.employeeId)];
-    before.set(person.employeeId, other ? plus(other, amounts) : amounts);
-  }
+  const before = filedBefore(filed);
   const open: OpenForFile = { month: [], arrears: [] };
   for (const person of people) {
     const was = before.get(person.employeeId);
