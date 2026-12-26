@@ -142,10 +142,11 @@ export const oldOf = (person: RunPerson, company: Pick<RunCompany, 'days'>, mont
 /**
  * For somebody whose pay is shown again, and whose month belongs to the run of HR: what months of the Owner's own runs still bring comes
  * with the Owner's run, on a payslip that takes nothing but PF and ESI. Whoever is left out of the month waits for the next run, also when
- * an earlier month cannot be worked out again.
+ * an earlier month cannot be worked out again. Once the person is not paid through payroll any more only the last week can bring something.
  */
 function onlyArrears(person: RunPerson, company: RunCompany, run: RunScope, old: readonly HeldMonth[]): ReturnType<typeof personRun> {
-  if (!run.ownerOnly || person.whose.isHidden || !employedIn(person, run.month) || leftOutOf(person.typed, run.month.start)) return null;
+  if (!run.ownerOnly || person.whose.isHidden || leftOutOf(person.typed, run.month.start)) return null;
+  if (!employedIn(person, run.month)) return lastWeek(person, company, run, old);
   const settled = settleAll(person, company, run, old);
   if ('problem' in settled) return settled;
   return arrearsSlip(run, settled);

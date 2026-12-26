@@ -209,8 +209,10 @@ export function closedMonthPay(pays: readonly PartPay[], closed: ClosedDays, emp
     const { reducedForUnpaid: reduced } = pay.part;
     // Of a month of absence only what was worked, on whatever day, and nothing of a part that is otherwise paid in full.
     const worked = add(days.map((day) => exact(amountOn(pay, parseDay(day.date)) ?? 0).times(day.normalMinutes).div(day.dueMinutes || FULL_DAY))).div(divisor);
-    const behind = add(own.filter(({ day }) => isFreeBehind(day, closed)).map(({ amount }) => amount)).div(divisor);
-    const paid = isAbsent ? (reduced ? worked : exact(0)) : reduced ? full.minus(isCapped ? most : byDay).minus(behind) : full;
+    // An unpaid day makes this part no smaller, but a day on which nobody worked behind the last one is none of the work here.
+    const goneOf = (day: ClosedDay) => (isFreeBehind(day, closed) ? 1 : !reduced && isBehind(day, closed) ? unpaidHalves(day, closed.esiPays) / 2 : 0);
+    const behind = add(own.map(({ day, amount }) => amount.times(goneOf(day)))).div(divisor);
+    const paid = isAbsent ? (reduced ? worked : exact(0)) : reduced ? full.minus(isCapped ? most : byDay).minus(behind) : full.minus(behind);
     return ofPart(pay, toMoney(paid), {
       of: 'MONTH', amounts: piecesOf(pay), monthDays: month.days, employed: span, unpaidDays: String(unpaidDays), reduced, closed: { divisor, cutMinutes: missed, isCapped: reduced && isCapped, isAbsent, ...rules, ...byEsi },
     });
