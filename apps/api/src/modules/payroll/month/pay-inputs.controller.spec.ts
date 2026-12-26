@@ -151,7 +151,7 @@ describe('the addresses of what is typed for a month over HTTP', () => {
     const fields = (name: string) => Object.keys(schemas[name].properties).sort();
     expect(fields('PayInputsDto')).toEqual(['month', 'people', 'run']);
     expect([fields('RunInputsDto'), fields('RunTypedDto'), fields('RunLeaveDto')]).toEqual([['months', 'people'], ['employeeId', 'inputs', 'leave', 'takes'], ['before', 'isAsked', 'left', 'months']]);
-    expect(fields('InputPersonDto')).toEqual(['employedDays', 'employee', 'inputs', 'mayType', 'missedPf', 'takes', 'withoutExtras']);
+    expect(fields('InputPersonDto')).toEqual(['changedAfter', 'collectOutside', 'employedDays', 'employee', 'inMonthlyRun', 'inputs', 'lastDay', 'mayType', 'missedPf', 'state', 'takes', 'withoutExtras']);
     expect(fields('PayInputDto')).toEqual(['amount', 'at', 'by', 'component', 'consentReference', 'id', 'kind', 'missedMonth', 'number', 'paidBy', 'reason', 'runId']);
     expect(fields('MissedPfDto')).toEqual(['company', 'employee', 'month']);
     const conflict = (path: string, method: 'get' | 'post' | 'delete') => (paths[`/api/v1/payroll/inputs${path}`][method]!.responses['409'] as { description: string }).description;
