@@ -14,6 +14,7 @@ import { sealFile } from '../src/common/private-files/private-file';
 import { StorageService } from '../src/common/storage/storage.service';
 import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import { AuthService } from '../src/modules/auth/auth.service';
+import { SubscriptionService } from '../src/modules/billing/subscription.service';
 import { payslipKeyName } from '../src/modules/payroll/payslips/payslip-file-rotation';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
@@ -235,6 +236,8 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
       'GET hr/me/leave/:id': (by) => call('get', `hr/me/leave/${leaveId}`, undefined, by.token).set(by.headers),
       'GET hr/me/notice': (by) => call('get', 'hr/me/notice', undefined, by.token).set(by.headers),
       'GET hr/me/notices': (by) => call('get', 'hr/me/notices', undefined, by.token).set(by.headers),
+      'GET hr/me/notification-choices': (by) => call('get', 'hr/me/notification-choices', undefined, by.token).set(by.headers),
+      'POST hr/me/notification-choices/:topic': (by) => call('post', 'hr/me/notification-choices/GENERAL', { on: false }, by.token).set(by.headers),
       'GET hr/me/payslips': (by) => call('get', 'hr/me/payslips', undefined, by.token).set(by.headers),
       'GET hr/me/payslips/:id/pdf': (by) => call('get', `hr/me/payslips/${payslip}/pdf`, undefined, by.token).set(by.headers),
       'GET hr/me/permission': (by) => call('get', 'hr/me/permission', undefined, by.token).set(by.headers),
@@ -242,6 +245,7 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
       'POST hr/me/permission': (by) => call('post', 'hr/me/permission', sentAway, by.token).set(by.headers),
       'POST hr/me/permission/:id/cancel': (by) => call('post', `hr/me/permission/${permissionId}/cancel`, undefined, by.token).set(by.headers),
       'POST hr/me/permission/preview': (by) => call('post', 'hr/me/permission/preview', { ...away, date: day(3) }, by.token).set(by.headers),
+      'GET hr/me/profile': (by) => call('get', 'hr/me/profile', undefined, by.token).set(by.headers),
       'POST hr/me/corrections': (by) => call('post', 'hr/me/corrections', asked, by.token).set(by.headers),
       'POST hr/me/corrections/:id/cancel': (by) => call('post', `hr/me/corrections/${request0}/cancel`, undefined, by.token).set(by.headers),
       'POST hr/me/leave': (by) => call('post', 'hr/me/leave', sent, by.token).set(by.headers),
@@ -408,5 +412,57 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     for (const path of ['hr-approvals', 'hr-approvals/counts']) await call('get', path).expect(403);
     await call('post', 'hr-approvals/corrections/decide', { ids: [requestId], decision: 'APPROVED' }).expect(403);
     await app.get(FeatureFlagsService).setEnabled(companyId, 'hr-attendance', true);
+  });
+
+  it('the own record shows what HR entered, and hides the numbers, also of somebody whose pay only the Owner sees', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const profile = async () => call('get', 'hr/me/profile', undefined, staff).set(HR_APP).expect(200);
+    const managerId = data<{ id: string }>(await call('post', 'employees', { name: 'Meena', employeeCode: 'E-9', shopId }).expect(201)).id;
+    // The company has a privacy notice: the bank account is entered after their yes.
+    const { id: noticeId } = data<{ id: string }>(await call('get', 'hr/me/notice', undefined, staff).set(HR_APP).expect(200));
+    await call('post', 'hr/me/notice/answers', { key: randomUUID(), noticeId, language: 'EN', answer: 'READ', bank: 'YES' }, staff).set(HR_APP).expect(200);
+    await call('patch', `employees/${employeeId}`, {
+      designation: 'Cashier', reportsToId: managerId, phone: '98400 01234', email: 'asha@example.com', address: '7, 2nd Street, Chennai',
+      panNumber: 'ABCDE1234F', bankAccountName: 'Asha', bankAccountNumber: '123456789036', bankIfsc: 'HDFC0000123',
+    }).expect(200);
+    const shown = {
+      code: 'E-1', name: 'Asha', designation: 'Cashier', shop: 'Main shop', department: null, manager: 'Meena', joiningDate: day(-3),
+      mobile: '+91 ••••• •1234', email: 'as•••@example.com', address: '7, 2nd Street, Chennai', pan: '•••• 234F', bankAccount: '•••• 9036',
+    };
+    const res = await profile();
+    expect(data(res)).toEqual(shown);
+    for (const whole of ['ABCDE1234F', '123456789036', '98400', 'asha@example.com']) expect(res.text).not.toContain(whole);
+    await prisma.employee.update({ where: { id: employeeId }, data: { payHiddenAt: new Date() } });
+    expect(data(await profile())).toEqual(shown);
+    // Another account from today on, before the hourly job has brought it into the record.
+    const { id: _, ...line } = await prisma.hrBankAccount.findFirstOrThrow({ where: { employeeId, way: 'BANK' } });
+    await prisma.hrBankAccount.create({ data: { ...line, hint: '7777', validFrom: new Date(day(0)), enteredAt: new Date(), applied: false } });
+    expect(data(await profile())).toEqual({ ...shown, bankAccount: '•••• 7777' });
+  });
+
+  it('for 30 days after the end of the plan check-ins and their photos are taken, and nothing else is saved', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { subscriptionEndsAt } = await prisma.company.findUniqueOrThrow({ where: { id: companyId } });
+    const endsAt = async (time: Date | null, subscriptionStatus: SubscriptionStatus = SubscriptionStatus.EXPIRED) => {
+      await prisma.company.update({ where: { id: companyId }, data: { subscriptionEndsAt: time, subscriptionStatus } });
+      app.get(SubscriptionService).clearWriteBlockCache(companyId);
+    };
+    const correction = () => call('post', 'hr/me/corrections', { key: randomUUID(), date: day(-2), checkIn: '09:00', checkOut: '18:00', reason: 'x' }, staff).set(HR_APP);
+    // Its files have a limit of space.
+    const space = await prisma.companySetting.create({ data: { companyId, key: 'tenant-quota-overrides-v1', value: JSON.stringify({ storage_bytes: { limit: 100_000_000, period: 'lifetime', mode: 'soft' } }) } });
+    try {
+      await endsAt(new Date(Date.now() - 29 * DAY_MS));
+      const { punch: { id } } = data<{ punch: { id: string } }>(await send(punch()).expect(201));
+      expect(data(await sendPhoto(id).expect(200))).toEqual({ photo: 'HERE' });
+      await call('get', 'hr/me/attendance', undefined, staff).set(HR_APP).expect(200);
+      expect(await refusal(correction())).toBe('403 SUBSCRIPTION_READ_ONLY');
+      expect(await refusal(call('patch', `employees/${employeeId}`, { designation: 'x' }))).toBe('403 SUBSCRIPTION_READ_ONLY');
+      await endsAt(new Date(Date.now() - 30 * DAY_MS));
+      expect(await refusal(send(punch()))).toBe('403 SUBSCRIPTION_READ_ONLY');
+      expect(await refusal(sendPhoto(id))).toBe('403 SUBSCRIPTION_READ_ONLY');
+    } finally {
+      await prisma.companySetting.delete({ where: { id: space.id } });
+      await endsAt(subscriptionEndsAt, SubscriptionStatus.ACTIVE);
+    }
   });
 });

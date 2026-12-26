@@ -652,6 +652,7 @@ model Company {
   hrOwnerAlerts               HrOwnerAlert[]
   hrWaitingMessages           HrWaitingMessage[]
   hrOpenedNotices             HrOpenedNotice[]
+  hrSilentTopics              HrSilentTopic[]
   hrShopRules                 HrShopRules[]
   shifts                      Shift[]
   shiftVersions               ShiftVersion[]
@@ -697,6 +698,9 @@ model Company {
   payslipStatutory            PayslipStatutory[]
   payslipVersions             PayslipVersion[]
   payslipFiles                PayslipFile[]
+  hrDues                      HrDue[]
+  hrDuePayments               HrDuePayment[]
+  hrDueFiles                  HrDueFile[]
   hrNotices                   HrNotice[]
   hrNoticeAnswers             HrNoticeAnswer[]
   hrLeaveTypes                HrLeaveType[]
@@ -12190,6 +12194,7 @@ model Employee {
   holidayWork   HrHolidayWork[]
   correctionRequests HrCorrectionRequest[]
   openedNotices      HrOpenedNotice[]
+  silentTopics       HrSilentTopic[]
   noticeAnswers HrNoticeAnswer[]
   leaveLines    HrLeaveLine[]
   requests      HrRequest[]
@@ -12499,6 +12504,28 @@ model HrOpenedNotice {
   @@index([companyId])
   @@index([openedAt])
   @@map("hr_opened_notices")
+}
+
+/// HR: a kind of notification of the HR app with a switch in its settings.
+enum HrNotificationTopic {
+  APPROVALS
+  ATTENDANCE
+  PAYSLIPS
+  GENERAL
+}
+
+/// HR: a kind of notification that a person has switched off. Without a row it is on.
+model HrSilentTopic {
+  companyId  String              @map("company_id") @db.Uuid
+  employeeId String              @map("employee_id") @db.Uuid
+  topic      HrNotificationTopic
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@id([employeeId, topic])
+  @@index([companyId])
+  @@map("hr_silent_topics")
 }
 
 /// HR: what happens with a check-in outside the shop, or without a location. FLAG lets it through for HR to look at.
@@ -14793,6 +14820,97 @@ model PayslipFile {
 
   @@index([companyId])
   @@map("payslip_files")
+}
+
+/// HR: what a company owes to an authority for its pay.
+enum HrDueKind {
+  PF
+  ESI
+  PROFESSIONAL_TAX
+  WELFARE_FUND
+  INCOME_TAX
+}
+
+/// HR: a file for PF. ARREARS: what came on top for people who were filed before.
+enum HrDueFileKind {
+  MONTH
+  ARREARS
+}
+
+/// HR: a due whose last day was moved. The amounts of a due are added up from the payslips each time and stand nowhere.
+model HrDue {
+  companyId   String    @map("company_id") @db.Uuid
+  kind        HrDueKind
+  /// The first of the month it is for, by a check in the migration, here and in the two tables below.
+  period      DateTime  @db.Date
+  /// Empty: again the day of the law.
+  dueOn       DateTime? @map("due_on") @db.Date
+  reason      String    @db.VarChar(500)
+  version     Int
+  /// A plain id, so the row outlives the login.
+  changedById String    @map("changed_by_id") @db.Uuid
+  changedAt   DateTime  @map("changed_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, kind, period])
+  @@map("hr_dues")
+}
+
+/// HR: one challan. Never changed: it is taken back, and another one is entered.
+model HrDuePayment {
+  id             String    @id @default(uuid()) @db.Uuid
+  companyId      String    @map("company_id") @db.Uuid
+  kind           HrDueKind
+  period         DateTime  @db.Date
+  paidOn         DateTime  @map("paid_on") @db.Date
+  /// Of what is due, without the next two.
+  amount         Decimal   @db.Decimal(14, 2)
+  interest       Decimal   @db.Decimal(14, 2)
+  fee            Decimal   @db.Decimal(14, 2)
+  challan        String    @db.VarChar(60)
+  /// Entered by the Owner for a month in which somebody is in the Owner's run.
+  ownerOnly      Boolean   @map("owner_only")
+  /// Made once by the page: the same request adds one row.
+  key            String    @db.Uuid
+  enteredById    String    @map("entered_by_id") @db.Uuid
+  enteredAt      DateTime  @map("entered_at") @db.Timestamptz(6)
+  takenBackById  String?   @map("taken_back_by_id") @db.Uuid
+  takenBackAt    DateTime? @map("taken_back_at") @db.Timestamptz(6)
+  takeBackReason String?   @map("take_back_reason") @db.VarChar(500)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, key])
+  @@index([companyId, kind, period])
+  @@map("hr_due_payments")
+}
+
+/// HR: a file that was made for a portal. The file itself is not kept.
+model HrDueFile {
+  id           String        @id @default(uuid()) @db.Uuid
+  companyId    String        @map("company_id") @db.Uuid
+  kind         HrDueKind
+  period       DateTime      @db.Date
+  what         HrDueFileKind
+  /// Of the people whom only the Owner sees.
+  ownerOnly    Boolean       @map("owner_only")
+  /// Who is in it, with the amounts (FiledPerson in modules/payroll/dues/due-amounts.ts).
+  people       Json
+  /// Of arrears: the approved returns that were subtracted for them.
+  standsOn     String[]      @default([]) @map("stands_on") @db.Uuid
+  sha256       String        @db.Char(64)
+  madeById     String        @map("made_by_id") @db.Uuid
+  madeAt       DateTime      @map("made_at") @db.Timestamptz(6)
+  /// When the portal approved the return. From then on the people and amounts count as filed.
+  approvedOn   DateTime?     @map("approved_on") @db.Date
+  approvedById String?       @map("approved_by_id") @db.Uuid
+  approvedAt   DateTime?     @map("approved_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, kind, period])
+  @@map("hr_due_files")
 }
 
 model PayslipLine {

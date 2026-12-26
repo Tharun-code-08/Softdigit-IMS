@@ -4,7 +4,7 @@ type Tx = Prisma.TransactionClient;
 
 /** A moment after every line of the history about a run that others read: from it on they are told no total that somebody hidden is in. */
 export async function hiddenSince(tx: Tx, companyId: string): Promise<Date> {
-  const { _max } = await tx.hrHistory.aggregate({ where: { companyId, runId: { not: null }, ownerOnly: false }, _max: { createdAt: true } });
+  const { _max } = await tx.hrHistory.aggregate({ where: { companyId, ownerOnly: false, OR: [{ runId: { not: null } }, { action: { startsWith: 'PAY_DUE_' } }] }, _max: { createdAt: true } });
   return new Date(Math.max(Date.now(), (_max.createdAt?.getTime() ?? 0) + 1));
 }
 

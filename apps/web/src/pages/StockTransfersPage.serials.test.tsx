@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { StockTransfersPage } from './StockTransfersPage';
 
 const post = vi.fn();
+const create = vi.fn();
 const getDetail = vi.fn();
 const modules = { serials: true };
 const transfers = [{ id: 'st-1', transferNumber: 'ST-0001', transferDate: '2026-11-25', fromShopId: 's1', toShopId: 's2', status: 'DRAFT', itemCount: 1, fromShop: { id: 's1', shopName: 'Main', shopNumber: 'M' }, toShop: { id: 's2', shopName: 'Branch', shopNumber: 'B' } }];
@@ -20,7 +21,7 @@ const detail = (serialNumbers: string[]) => ({
 
 vi.mock('@/hooks/use-stock-transfers', () => ({
   useStockTransfers: () => ({ data: transfers, refetch: vi.fn() }),
-  useCreateStockTransfer: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useCreateStockTransfer: () => ({ mutateAsync: create, isPending: false }),
   usePostStockTransfer: () => ({ mutateAsync: post, isPending: false }),
 }));
 vi.mock('@/api/client', () => ({ api: { get: (...args: unknown[]) => getDetail(...args) } }));
@@ -142,5 +143,48 @@ describe('StockTransfersPage posting serials (B3.7d)', () => {
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
     expect(getDetail).not.toHaveBeenCalled();
     expect(screen.queryByTestId('transfer-post-serials')).toBeNull();
+  });
+});
+
+describe('StockTransfersPage: the key of a new transfer', () => {
+  it('stays while the same transfer is tried again, and goes with a discarded one', async () => {
+    vi.clearAllMocks();
+    const stored = 'softdigit:draft:c1:me:stock-transfer';
+    const typed = JSON.stringify({
+      savedAt: '2026-11-25T05:00:00.000Z',
+      value: { fromShopId: 's1', toShopId: 's2', fromStorageLocationId: '', toStorageLocationId: '', transferDate: '2026-11-25', notes: '', lines: [{ productId: 'p1', quantity: 2, uom: 'unit' }] },
+    });
+    const save = async (count: number) => {
+      await screen.findByText(/Your unsaved entries were brought back\./);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Save draft transfer' }));
+      });
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(count));
+    };
+    try {
+      localStorage.setItem(stored, typed);
+      create.mockRejectedValue(new Error('Network Error'));
+      render(
+        <MemoryRouter initialEntries={['/stock-transfers/new']}>
+          <Routes>
+            <Route path="/stock-transfers" element={<StockTransfersPage />} />
+            <Route path="/stock-transfers/new" element={<StockTransfersPage createOnly />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      await save(1);
+      await save(2);
+      fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      localStorage.setItem(stored, typed);
+      fireEvent.click(await screen.findByRole('button', { name: 'New transfer' }));
+      await save(3);
+      const [first, retried, second] = create.mock.calls.map(([body]) => body);
+      expect(retried).toEqual(first);
+      expect({ ...second, idempotencyKey: first.idempotencyKey }).toEqual(first);
+      expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+    } finally {
+      localStorage.removeItem(stored);
+    }
   });
 });

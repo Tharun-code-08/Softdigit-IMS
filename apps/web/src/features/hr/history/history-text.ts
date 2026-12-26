@@ -3,11 +3,13 @@ import { GST_STATES } from '@/lib/gst-states';
 import type { HrHistoryLine } from '@/hooks/use-hr-history';
 import { formatMonth } from '../data/dates';
 import { DOCUMENT_KINDS } from '../documents/document-text';
+import { DUE_KINDS, halfYearText } from '../dues/due-text';
 import { lengthText } from '../attendance/day-text';
 import { WAYS } from '../employees/check-in-text';
 import { RELATIVES } from '../employees/employee-status';
 import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
 import { CREDITS, forWhomText, JOINING, LEAVE_KINDS, PARTS } from '../leave/leave-text';
+import { rupees } from '../payroll/payroll-format';
 import { HOW as HOW_BACK } from '../payroll/owed/owed-text';
 import { PART_CALCS, PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
@@ -87,6 +89,13 @@ const ACTIONS: Record<string, string> = {
   PAYSLIP_TAKEN_BACK: 'Payslip taken back',
   PAYSLIP_DOWNLOADED: 'Payslip downloaded',
   PAYSLIP_EMAILED: 'Payslip sent by email',
+  PAY_DUE_MOVED: 'Last day of a due changed',
+  PAY_DUE_PAID: 'Payment of a due entered',
+  PAY_DUE_PAYMENT_TAKEN_BACK: 'Payment of a due taken back',
+  PAY_DUE_FILE_MADE: 'File for PF made',
+  PAY_DUE_FILE_APPROVED: 'Approval of a return for PF',
+  PAY_DUE_LIST_MADE: 'List for a due made',
+  PAY_REPORT_EXPORTED: 'Report about pay exported',
   RUN_MADE: 'Leaver or extra run started',
   RUN_REVIEW: 'Payroll run sent for review',
   RUN_APPROVED: 'Payroll run approved',
@@ -199,6 +208,7 @@ const FIELDS: Record<string, string> = {
   esiRegistered: 'Registered for ESI', esiCode: 'ESI code', esiSince: 'Registered for ESI since',
   place: 'Place', state: 'State', amounts: 'Amounts', checkedAgainst: 'Checked against', documentDate: 'Date of that document',
   firstMonth: 'First month', type: 'Type', wageGroup: 'Counts for PF and ESI', calc: 'Typed as', percent: 'Percentage', percentOf: 'Percentage of',
+  report: 'Report', due: 'Due', dueMonth: 'Salary month', dueHalfYear: 'Half-year', dueYear: 'Year', duePaidIn: 'Paid in', dueOn: 'Last day', dueFile: 'File', approvedOn: 'Approved on', interest: 'Interest', fee: 'Fee', challan: 'Challan number',
   payslipMonth: 'Month', month: 'From which month', pfCover: 'PF', esiCover: 'ESI', employeeOn: 'The employee pays on', employerOn: 'The company pays on', until: 'Until',
   disabilityFrom: 'Disability from', notPaidFrom: 'Not paid through payroll from', notPaidReason: 'Why not paid through payroll', ptFreeReason: 'Why free from professional tax',
   confirmedBy: 'The Owner who said yes',
@@ -246,6 +256,8 @@ const VALUES: Record<string, Record<string, string>> = {
   what: { ADVANCE: 'Advance', OVERPAID: 'Overpaid pay' },
   how: { ...HOW_BACK, GIVEN_UP: 'Given up', MISTAKE: 'Entered by mistake' },
   taxable: YES_OR_NO,
+  due: DUE_KINDS,
+  dueFile: { MONTH: 'Of the month', ARREARS: 'Of arrears' },
   paidBy: { COMPANY: 'The company', EMPLOYEE: 'The employee' },
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
@@ -281,12 +293,15 @@ const VALUES: Record<string, Record<string, string>> = {
   decidesPermission: titles(DECIDES_CHOICES),
   leavePart: words(PARTS),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'halfYear', 'givenOn', 'paidOn', 'undoneOn']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'halfYear', 'givenOn', 'paidOn', 'undoneOn', 'dueOn', 'paymentDate', 'approvedOn']);
 /** As in 2027-01. */
-const MONTHS = new Set(['payslipMonth', 'firstMonth', 'month', 'missedMonth', 'notPaidFrom', 'notBefore', 'firstCut']);
+const MONTHS = new Set(['dueMonth', 'duePaidIn', 'payslipMonth', 'firstMonth', 'month', 'missedMonth', 'notPaidFrom', 'notBefore', 'firstCut']);
 const LENGTHS = new Set(['found', 'minutes', 'unpaidMinutes']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);
+
+/** Of a payment to an authority. */
+const DUE_AMOUNTS = new Set(['amount', 'interest', 'fee']);
 
 /** "netTotal" to "Net total": a field of payroll that has no name of its own above. */
 const spelledOut = (key: string) => {
@@ -301,6 +316,8 @@ export function valueText(field: string, value: string | null): string {
   if (value === null || value === '') return 'empty';
   if (DATES.has(field) && /^\d{4}-\d{2}-\d{2}/.test(value)) return formatDate(value);
   if (MONTHS.has(field)) return formatMonth(value);
+  if (field === 'dueHalfYear') return halfYearText(value);
+  if (field === 'dueYear') return value.slice(0, 4);
   if (field === 'percent') return `${value}%`;
   if (LENGTHS.has(field)) return lengthText(Number(value));
   if (TIMES.has(field)) return `${formatDate(value)}, ${value.slice(11)}`;
@@ -327,6 +344,9 @@ export function changeText({ field, from, to }: HrHistoryLine['changes'][number]
   if (field === 'month' && (action?.startsWith('PAY_INPUT_') || action?.startsWith('MONTH_'))) return `Month: ${valueText(field, to ?? from)}`;
   // Of one month. Elsewhere it is what was taken before the first month of the new payroll.
   if (field === 'incomeTax' && action?.startsWith('PAY_INPUT_')) return `Income tax: ${to ?? from}`;
+  if (action?.startsWith('PAY_DUE_') && DUE_AMOUNTS.has(field)) return `${fieldText(field)}: ${rupees(to)}`;
+  // The approval was entered by mistake.
+  if (action === 'PAY_DUE_FILE_APPROVED' && field === 'approvedOn' && to === null) return `Not approved any more. It was approved on ${valueText(field, from)}`;
   // Of a salary. Elsewhere it is how a debt came back or was closed.
   if (field === 'how' && action?.startsWith('PAYMENT_')) return `How it was paid: ${HOW_PAID[to as keyof typeof HOW_PAID] ?? to}`;
   if (action === 'PAY_INPUT_TAKEN_OUT') return `${fieldText(field)}: ${valueText(field, from)}`;

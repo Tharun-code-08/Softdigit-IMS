@@ -3,6 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import type { ReportAsked, ReportFormat } from '@/hooks/use-attendance-reports';
 import { useHrSettings } from '@/hooks/use-hr-settings';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
+import { usePaySetup } from '@/hooks/use-pay-setup';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 import { ALL_SHOPS, ShopField, shopIdOf } from '../attendance/ShopField';
 import { companyToday } from '../payroll/payroll-format';
 import { Button, LoadProblem } from '../ui/basics';
@@ -11,6 +14,7 @@ import { DateField, FilterChips, TextField } from '../ui/fields';
 import { PageHeader, TabLinks } from '../ui/page';
 import { useParam } from '../ui/use-param';
 import { useSearchBox } from '../ui/use-search-box';
+import { PAY_REPORTS } from './pay-report-text';
 import { lastMonth, periodIn, problemOf, REPORTS, thisMonth, type Period, type ReportName } from './report-text';
 import { useReportFile } from './use-report-file';
 
@@ -40,6 +44,9 @@ export function ReportFrame({ report, shops, children }: Props) {
   const [shop, setShop] = useParam('shop', ALL_SHOPS);
   const [typed, setTyped, search] = useSearchBox();
   const tabs = useTabs(report);
+  const seesPay = useAuthStore((s) => hasPermission(s.user, 'payroll:read'));
+  // They have months of their own, so they do not take the period with them.
+  const payTabs = usePaySetup('', seesPay).data ? Object.values(PAY_REPORTS).map((one) => ({ label: one.title, to: one.to })) : [];
   const file = useReportFile();
   const { title, subtitle } = REPORTS[report];
 
@@ -77,7 +84,7 @@ export function ReportFrame({ report, shops, children }: Props) {
           />
         )}
       />
-      <TabLinks label="Reports" tabs={tabs.map((name) => ({ label: REPORTS[name].tab, to: withKept(REPORTS[name].to) }))} />
+      <TabLinks label="Reports" tabs={[...tabs.map((name) => ({ label: REPORTS[name].tab, to: withKept(REPORTS[name].to) })), ...payTabs]} />
       <div className="flex flex-wrap items-start gap-3">
         <DateField label="From" value={period.from} onChange={setDay('from')} className="w-[200px]" />
         <DateField label="To" value={period.to} onChange={setDay('to')} error={problem ?? undefined} className="w-[200px]" />

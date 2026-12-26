@@ -66,7 +66,7 @@ export type Day = {
   punches: Punch[];
   /** The corrections of HR that count. */
   corrected: Corrected | null;
-  /** Its month is closed, and this is the day as it was then. `changed`: by what came or changed since it would be another one now. `at`: when it was closed, only where extra time is worked out. */
+  /** Its month is closed, and this is the day as it was then. `changed`: by what came or changed since it would be another one now, and HR has not kept it as it was. `at`: when it was closed, only where extra time is worked out. */
   locked?: { month: string; changed: boolean; at?: Date };
   /** Only for HR: they looked at the day and left it as it is. Null when nobody did, or once something about the day has changed. */
   kept?: { reason: string; by: string | null; at: string } | null;
@@ -102,7 +102,7 @@ export type Asked = { from: string; to: string; now: Date; timeZone: string; for
 
 /** The results from `from` to `to`. */
 export function attendanceDays({ days, punches, confirmed, corrections, kept }: AttendanceFacts, { from, to, ...asked }: Asked): Day[] {
-  const placed = punchesByDay(days, punches, asked.timeZone);
+  const placed = punchesByDay(days, { punches, corrections }, asked.timeZone);
   return days
     .filter(({ date }) => date >= from && date <= to)
     .map((day) => dayResult(day, placed.get(day.date) ?? [], confirmed.get(day.date) ?? null, asked, corrections.get(day.date), kept.get(day.date)));
@@ -118,8 +118,8 @@ const leaveHalf = (leave: DayLeave | null | undefined): HalfResult | null => (le
 
 /** `punches` are those of this day, in the order of their time. */
 export function dayResult(day: WorkDay, placed: PlacedPunch[], confirmed: ConfirmedEnd | null, asked: AskedDay, corrections: Correction[] = [], keptLines: Kept[] = []): Day {
-  const punches = inTimeOnLeave(day, placed, asked.timeZone);
   const { times, result, newest } = standing(corrections);
+  const punches = inTimeOnLeave(day, placed, times?.checkIn ?? null, asked.timeZone);
   const kept = keptOf(keptLines, day, punches, corrections);
   const { endOpen, cameOnLeave, awayIn, ...byDay } = byTimes(day, punches, { confirmed, typed: times, kept: kept !== null }, asked);
   const found = { ...byDay, ...(asked.forHr && { endOpen, cameOnLeave, kept: kept && { reason: kept.reason, by: kept.by, at: kept.at.toISOString() } }) };
@@ -142,13 +142,16 @@ export function dayResult(day: WorkDay, placed: PlacedPunch[], confirmed: Confir
 }
 
 /** By the whole shift a check-out can be too late that is in time once the work ends with the leave or a permission. */
-function inTimeOnLeave(day: WorkDay, punches: PlacedPunch[], timeZone: string): PlacedPunch[] {
+function inTimeOnLeave(day: WorkDay, punches: PlacedPunch[], typedIn: Date | null, timeZone: string): PlacedPunch[] {
   if (!day.leave && !day.permissions) return punches;
   const shift = shiftSpan(day, timeZone);
   const work = workSpan(shift, day.leave, permissionSpans(day, timeZone));
   let lastIn: number | null = null;
+  let typed = typedIn?.getTime() ?? null;
   return punches.map((punch) => {
     const time = punch.time.getTime();
+    // As in punchesByDay.
+    if (typed !== null && typed < wholeMinute(punch.time)) [lastIn, typed] = [typed, null];
     if (punch.kind === 'IN' && counts(punch)) lastIn = time;
     return punch.afterTime && lastIn !== null && time <= lastCheckOut(shift, lastIn, work)! ? { ...punch, afterTime: false } : punch;
   });
@@ -196,12 +199,12 @@ function byTimes(day: WorkDay, punches: PlacedPunch[], { confirmed, typed, kept 
   }
 
   const counted = punches.filter(counts);
-  const taps = typed ? withTyped(counted, typedTap('IN', typed.checkIn, typed), typedTap('OUT', typed.checkOut, typed)) : counted;
-  const work = pairUp(taps);
+  const taps = typed ? withTyped(counted, typedTap('IN', typed.checkIn, typed), typedTap('OUT', typed.checkOut, typed), workTime?.to) : counted;
+  const work = pairUp(taps, workTime?.to);
   const doubtful = new Set<Tap>(punches.filter((_, index) => empty.punches[index].state === 'TO_CHECK'));
   // With both times typed HR has settled every check-in, with one of them those that it replaced.
   // A check-out that was left out still waits: the work before it is in no minutes.
-  const toCheck = (!(typed?.checkIn && typed.checkOut) && taps.some((tap) => doubtful.has(tap))) || (typed ? work.outLeftOut : work.leftOut);
+  const toCheck = (!(typed?.checkIn && typed.checkOut) && taps.some((tap) => doubtful.has(tap))) || (typed ? work.outLeftOut || (work.cameBack && !typed.checkOut) : work.leftOut);
   const came = {
     ...empty,
     shop: counted.find(({ place }) => place === 'AT_SHOP')?.shop ?? day.shop,
@@ -254,15 +257,25 @@ type Tap = Pick<PlacedPunch, 'kind' | 'time' | 'receivedAt' | 'decision'>;
 const typedTap = (kind: Tap['kind'], time: Date | null, { at }: TimesCorrection): Tap | null => time && { kind, time, receivedAt: at, decision: null };
 
 /**
- * Each check-in with its check-out. `leftOut`: a second check-in or check-out in a row, which does not count here.
- * `outLeftOut`: one of them is a check-out, so the work before it is in no minutes.
+ * Each check-in with its check-out. `leftOut`: a second check-in or check-out in a row. It does not count here, but for a
+ * check-in after the end of the work.
+ * `outLeftOut`: one of them is a check-out, so the work before it is in no minutes. `cameBack`: one is such a check-in.
  */
-type Work<T = Tap> = { pairs: { in: T; out: T }[]; open: T | null; leftOut: boolean; outLeftOut: boolean };
+type Work<T = Tap> = { pairs: { in: T; out: T }[]; open: T | null; leftOut: boolean; outLeftOut: boolean; cameBack: boolean };
 
-export function pairUp<T extends Pick<Tap, 'kind'>>(taps: T[]): Work<T> {
-  const work: Work<T> = { pairs: [], open: null, leftOut: false, outLeftOut: false };
+/**
+ * `workTo`: the end of the work, when there is a shift. Somebody who comes back after it without a check-out before has worked
+ * until then, as on a day that is closed automatically. When they really left nobody knows, so HR looks at it.
+ */
+export function pairUp<T extends Pick<Tap, 'kind' | 'time'>>(taps: T[], workTo: number | null = null): Work<T> {
+  const work: Work<T> = { pairs: [], open: null, leftOut: false, outLeftOut: false, cameBack: false };
   for (const punch of taps) {
-    if (punch.kind === 'IN' && !work.open) work.open = punch;
+    if (punch.kind === 'IN' && work.open && workTo !== null && work.open.time.getTime() < workTo && punch.time.getTime() >= workTo) {
+      work.pairs.push({ in: work.open, out: { ...punch, kind: 'OUT', time: new Date(workTo) } });
+      work.open = punch;
+      work.leftOut = true;
+      work.cameBack = true;
+    } else if (punch.kind === 'IN' && !work.open) work.open = punch;
     else if (punch.kind === 'OUT' && work.open) {
       work.pairs.push({ in: work.open, out: punch });
       work.open = null;
@@ -370,10 +383,11 @@ function spansOf({ pairs, open }: Work, closedAt: number | null): Span[] {
 }
 
 /** The time worked on a day as it is shown: from its check-ins, the times HR typed, and the automatic end. */
-export function spansIn({ punches, corrected, closedAt }: Pick<Day, 'punches' | 'corrected' | 'closedAt'>): Span[] {
+export function spansIn({ punches, corrected, closedAt, workTo }: Pick<Day, 'punches' | 'corrected' | 'closedAt' | 'workTo'>): Span[] {
   const typed = (kind: Tap['kind'], time: string | null | undefined): Tap | null => (time ? { kind, time: new Date(time), receivedAt: new Date(corrected!.times!.at), decision: null } : null);
   const counted: Tap[] = punches.filter(isCounted).map(({ kind, time, receivedAt }) => ({ kind, time: new Date(time), receivedAt: new Date(receivedAt), decision: null }));
-  const work = pairUp(withTyped(counted, typed('IN', corrected?.times?.checkIn), typed('OUT', corrected?.times?.checkOut)));
+  const end = workTo === null ? null : Date.parse(workTo);
+  const work = pairUp(withTyped(counted, typed('IN', corrected?.times?.checkIn), typed('OUT', corrected?.times?.checkOut), end), end);
   // A closed end beside a check-out counts only while HR has not chosen: then the check-out does.
   const isClosed = closedAt !== null && !corrected?.times?.checkOut && (work.open !== null || work.pairs.length > 0);
   return spansOf(work, isClosed ? Date.parse(closedAt) : null);

@@ -3,6 +3,7 @@ import { companyToday } from '../../common/utils/tenant-today';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { contactAmong, contactsIn } from '../hr-settings/hr-contact';
 import { workingPeriod } from '../hr-setup/roster-day';
+import { dayAfter, formatDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
 import type { AskingPerson, Manager, People, WaitsFor } from './request-turn';
 
@@ -44,6 +45,9 @@ export async function loadRequestPeople(db: Tx, companyId: string, employeeIds: 
   const ownId = contact && loginOf.get(contact.userId)?.ownEmployeeId;
   const ofContact = contact ? await db.employee.findMany({ where: { companyId, OR: [{ userId: contact.userId }, ...(ownId ? [{ id: ownId }] : [])] }, select: EMPLOYMENT }) : [];
 
+  // Whoever stands for HR and has left has no requests any more, as a manager who has left. The Owner gets them.
+  const isContactHere = !ofContact.length || ofContact.some((person) => workingPeriod(person, today, null));
+
   const managersOf = new Map(asking.map(({ id, reportsTo }) => [id, reportsTo ? [reportsTo, ...(reportsTo.reportsTo ? [reportsTo.reportsTo] : [])] : []]));
   const everybody: Staff[] = [...[...managersOf.values()].flat(), ...ofContact];
   const isAway = await onLeaveAllDay(db, companyId, everybody.map(({ id }) => id), today);
@@ -61,7 +65,7 @@ export async function loadRequestPeople(db: Tx, companyId: string, employeeIds: 
     },
     peopleOf: (employeeId, filedBy) => ({
       managers: (managersOf.get(employeeId) ?? []).map((manager) => managerOf(manager, filedBy ? loginOf.get(filedBy) : undefined)),
-      hr: contact && { userId: contact.userId, isOwner: contact.role === 'OWNER', isAway: ofContact.some(({ id }) => isAway.has(id)) },
+      hr: contact && isContactHere ? { userId: contact.userId, isOwner: contact.role === 'OWNER', isAway: ofContact.some(({ id }) => isAway.has(id)) } : null,
     }),
     viewOf: ({ as, userId }) => {
       if (as === 'MANAGER') {
@@ -73,6 +77,19 @@ export async function loadRequestPeople(db: Tx, companyId: string, employeeIds: 
       return { as: decider?.role ?? as, name: decider?.name ?? null, designation: (decider && decider.userId === contact?.userId && ofContact[0]?.designation) || null };
     },
   };
+}
+
+/**
+ * The first day from `first` on for which the person can ask for leave or permission. What an Owner asks for counts at once, so a day
+ * of a closed month is none of theirs. Everybody else can ask for it: the request goes to who can open the month.
+ */
+export async function firstDayFor(db: Tx, companyId: string, employeeId: string, first: Date): Promise<Date> {
+  const rows = await db.hrLockedDay.findMany({ where: { companyId, employeeId, standing: true, date: { gte: first } }, select: { date: true } });
+  const closed = new Set(rows.map(({ date }) => formatDay(date)));
+  if (!closed.has(formatDay(first)) || !(await loadRequestPeople(db, companyId, [employeeId])).personOf(employeeId).isOwner) return first;
+  let day = first;
+  while (closed.has(formatDay(day))) day = dayAfter(day);
+  return day;
 }
 
 /** Who has approved leave for the whole of a day. On a day off or a holiday nobody has. */

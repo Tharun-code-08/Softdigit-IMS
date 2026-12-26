@@ -9,6 +9,8 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | The job history of an employee, with the joining day and the last day | **Connected** to the API. Part of every build, for companies with it switched on |
 | The documents of an employee, and PAN, PF, ESI and ID numbers | **Connected** to the API. Part of every build, for companies with the job history switched on |
 | Payslips of the new payroll: giving them out, the PDFs, emails, and the tab of an employee | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
+| What is due for PF and ESI, the challans, and the files for the PF portal | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
+| Reports about pay: salary register and cost by shop, as Excel or CSV too | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
 | The bank accounts of an employee, each from its own day | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
 | The lock of the HR pages, and who works for HR and sees salaries | **Connected** to the API. Part of every build, for companies with an HR role |
 | The privacy notice, and who has read it | **Connected** to the API. Part of every build, for companies with the notice switched on |
@@ -44,6 +46,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/advances?show=all&open=` | "Advances": advances, pay that was too much, and deductions that did not fit. `show=all` also has the closed ones, `open` is the one whose panel is open | the same, and the switch `hr-payroll`. Somebody whose pay is hidden stands there only for the Owner |
 | `/hr/payroll/structures?employee=` | What one person is paid. With the new payroll it leads to the tab `salary` of the person, with its `month` | the same |
 | `/hr/payroll/covers?month=2027-01&show=open` | "PF, ESI and tax": who is in, whose professional tax has to be decided, and what is proposed. `show=open` has only the people about whom somebody has to decide. `month` counts only before the start | the same, and the switch `hr-payroll`. Only the Owner and HR see proposals and decide |
+| `/hr/statutory?open=PF-2027-01&kind=PROFESSIONAL_TAX` | "Registers and dues": what is due for PF, ESI, professional tax, the welfare fund and income tax by the approved runs, the challans, the files for the PF portal, and lists of the people behind the taxes. `open` is the due whose panel is open, `kind` the only one that is listed. A month whose run was sent back stays while it has payments or files. While somebody of the month is in the Owner's run, only the Owner sees and enters payments | `payroll:read`, changes `payroll:manage`, the files also `employee:private`; and the switch `hr-payroll` |
 | `/hr/payroll/components` | Earnings and deductions. With the new payroll "Pay parts", each with its kind | the same |
 | `/hr/payroll/trial?month=2026-12` | "Try a month": a month before the start worked out in the new way, beside the present run. What is typed stays on the page, and nothing is saved | `payroll:manage`, and the switch `hr-payroll` |
 | `/hr/payroll/setup?month=2027-01` | What the new payroll needs before it can start, and its start. `month` is the one to start with; after the start nothing looks at it | the same, and the switch `hr-payroll`. Only the Owner starts it, takes the start back, and chooses who approves payroll and whether changes of pay wait |
@@ -70,6 +73,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/reports?from=2026-12-01&to=2026-12-25&shop=none&search=` | How many days everybody was present, absent, late or off, for at most 92 days. Without a period: this month up to today | the same |
 | `/hr/reports/late`, `/hr/reports/absent` | Every late or absent day. `open` is a person and a day (`id:2026-12-23`), the rest as above | the same |
 | `/hr/reports/joiners-and-leavers` | Who joined and who left, with the job of that day. The period, the shop and the search as above. No pay is in it, so it also has people whose pay is hidden. Unlike the reports above, its file needs a fresh code, and each one stands in the change history | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
+| `/hr/reports/salary-register?from=2027-01&to=2027-03&shop=none&search=`, `/hr/reports/cost-by-shop` | Every payslip of the approved runs line by line, and what each shop costs, for at most 12 salary months. Without months: last month. A file needs a fresh code, and each one stands in the change history | `payroll:read`, and the switch `hr-payroll` |
 | `/hr/employees/import` | New people from an Excel file: template, check, save | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/setup` | What is entered and what is still missing, with the page of each line. `?show=Still+open` leaves out what is done | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/settings/company` | What happens with a new phone and after a forgotten check-out, how many days back somebody can ask for a correction, and who stands for HR: today, coming and earlier values. `/hr/settings` leads here | `employee:write`, and the switch `hr-people` |
@@ -128,8 +132,14 @@ Messages have their own switch, the `hr-messages` feature flag, off by default. 
 - The HR app has a list of what concerns the person: `GET /hr/me/notices`. It is worked out from the history, the requests
   and the days each time. Only what somebody has opened is stored.
 
+What a person wants to hear about on their phone is kept without that switch: `GET /hr/me/notification-choices`. Which notices
+a switch can keep from the phone, and which never, is in `hr-messages/notification-topics.ts`. The list always shows all.
+
 What waits needs attendance switched on too. The HR app does not get messages on a locked phone yet: that needs a Firebase
 project for the app first.
+
+The HR app shows people their own record, `GET /hr/me/profile`: the work as HR entered it, and of the mobile number, the
+email, the PAN and the bank account only the end or the first letters. It has no switch, and never what is said of pay.
 
 App logins show only for companies with the `hr-app-logins` feature flag. A login that is already open, and the phones it
 is used on, still show on the employee's page without it. A new phone waits until the Owner or HR approves it, unless the company accepts new phones at once (`/hr/settings/company`).

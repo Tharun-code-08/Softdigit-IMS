@@ -201,9 +201,11 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
   it('confirms nothing that nobody has seen, and nothing of another company', async () => {
     const [of, other] = [await company(), await company()];
     const arun = await hire(of, 'Arun');
-    await lock(of);
+    const { version } = await lock(of);
     const { checked } = await yearOf(of);
+    await as(of, () => months.reopen(of.owner, '2026-12', { version: version!, reason: 'Counted wrong' }));
     await as(of, async () => opening.set(of.owner, arun.id, { days: [{ typeId: await casual(of), days: 6, was: 4.5 }] } as never));
+    await lock(of);
     expect(await refusal(confirm(of, { checked }))).toBe('409 CHANGED_MEANWHILE');
     expect((await yearOf(other)).lines).toEqual([]);
     expect(await refusal(as(of, () => years.ofYear(of.owner, 2025, {})))).toBe('404 NOT_FOUND');

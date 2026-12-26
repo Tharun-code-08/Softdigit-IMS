@@ -36,6 +36,11 @@ export type LawValues = {
   PF_INSURANCE: { percent: number };
   /** For the whole company and month: at least so much, and so much without any member. */
   PF_ADMIN: { percent: number; least: number; leastWithoutMembers: number };
+  /** The day of the month after the salary month until which it is paid and filed. */
+  PF_DUE: { day: number };
+  ESI_DUE: { day: number };
+  /** Of the month after the payment; what is paid in March has a last day of its own, such as 04-30. */
+  INCOME_TAX_DUE: { day: number; march: string };
   /** From so many people on a company has to register. Apprentices do not count for PF. */
   PF_PEOPLE: { people: number };
   /** Wages of a month up to which somebody is in ESI. */
@@ -62,6 +67,8 @@ export type LawValues = {
   PT_TOWN: ProfessionalTax;
   PT_CHENNAI: ProfessionalTax;
   PT_VILLAGE: ProfessionalTax;
+  /** In towns: when there was no pay in the month of the cut, it is paid so many days after the first pay that follows. */
+  PT_LATE_CUT: { days: number };
   /** The most that one person pays in a year. */
   PT_LIMIT: { yearly: number };
   /** The labour welfare fund, once a year. */
