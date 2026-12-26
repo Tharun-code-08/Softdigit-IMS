@@ -55,6 +55,12 @@ export function useHrSettings(enabled = true) {
   return { ...query, isError: query.isLoadingError };
 }
 
+/** Whether changes of pay and accounts wait for the Owner today. False while nobody can tell. */
+export function useChangesWait(): boolean {
+  // This setting has no card yet, so it is not among the keys.
+  return useHrSettings().data?.find(({ key }) => (key as string) === 'PAYROLL_APPROVAL')?.now.value === 'OWNER_ALL';
+}
+
 export function useHrContacts() {
   return useQuery({ queryKey: [...KEY, 'contacts'], queryFn: async () => apiData(await api.get('/hr-settings/contacts')) as HrContact[] });
 }

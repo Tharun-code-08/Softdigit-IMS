@@ -8,6 +8,10 @@ export const CHANGE_WORDS = {
   sent: 'Sent to the Owner',
   /** Before saving. */
   before: (what: 'amount' | 'account') => `The Owner has to say yes. Until then the old ${what} counts.`,
+  /** After saving what counts already, while something else waited. */
+  takenBack: 'The change that was waiting is taken back.',
+  /** Before a part is typed in another way. */
+  partEnds: 'Whatever waits for the Owner with this part ends. Ask for it again afterwards.',
   waits: 'Waits for the Owner:',
   refusedOn: (day: string) => `The Owner said no on ${day}.`,
   about: 'It was about:',

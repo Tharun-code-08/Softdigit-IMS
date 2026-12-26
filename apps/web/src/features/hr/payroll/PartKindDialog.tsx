@@ -1,6 +1,9 @@
 import { useState } from 'react';
+import { useChangesWait } from '@/hooks/use-hr-settings';
 import { useSalaryComponents, useUpdateSalaryComponent, type SalaryComponent, type SalaryWageGroup } from '@/hooks/use-payroll';
+import { Note } from '../ui/basics';
 import { SelectField } from '../ui/fields';
+import { CHANGE_WORDS } from './change-words';
 import { calcProblem, PartCalcFields, sentCalc } from './PartCalcFields';
 import { kindOf, kindsOf, WAGE_GROUPS } from './pay-part-text';
 import { SetupWindow, useSetupForm } from './setup/setup-window';
@@ -15,6 +18,7 @@ export function PartKindDialog({ part, onClose }: { part: SalaryComponent; onClo
   const parts = useSalaryComponents().data ?? [];
   const [before] = useState({ calc: part.calc ?? 'FIXED', percentOfId: part.percentOfId ?? '' });
   const [calc, setCalc] = useState(before);
+  const changesWait = useChangesWait();
   const isEarning = part.type === 'EARNING';
   // Only when it changes: a part that somebody has a percentage of already stays as it is.
   const hasNewCalc = calc.calc !== before.calc || (calc.calc === 'PERCENT' && calc.percentOfId !== before.percentOfId);
@@ -54,6 +58,7 @@ export function PartKindDialog({ part, onClose }: { part: SalaryComponent; onClo
       )}
       {groups.length === 1 && <p className="hr-body">{groups[0] === 'NEVER' ? 'It never counts for PF and ESI.' : 'It counts for PF and ESI in full.'}</p>}
       {isEarning && <PartCalcFields value={calc} onChange={setCalc} parts={parts} partId={part.id} errors={form.problem.fields} />}
+      {hasNewCalc && changesWait && <Note icon="info">{CHANGE_WORDS.partEnds}</Note>}
     </SetupWindow>
   );
 }

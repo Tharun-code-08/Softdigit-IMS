@@ -262,8 +262,11 @@ export class PayrollService {
       const percent = percentSettings(existing, dto);
       const base = await percentBase(tx, companyId, percent.percentOfId);
       const next = { id, type: existing.type, kind: settings.kind, calc: percent.calc };
-      if (percent.calc !== existing.calc || base?.id !== existing.percentOf?.id) assertPercentage(next, base, await percentUses(tx, companyId, id));
-      else if (dto.isActive && !existing.isActive) assertPercentage(next, base, { percentLines: 0, asBase: [] });
+      if (percent.calc !== existing.calc || base?.id !== existing.percentOf?.id) {
+        assertPercentage(next, base, await percentUses(tx, companyId, id));
+        // What waits was asked for with the part as it was, and a yes must not mean something else.
+        await endWaiting(tx, { componentId: id }, user);
+      } else if (dto.isActive && !existing.isActive) assertPercentage(next, base, { percentLines: 0, asBase: [] });
       if (dto.isActive === false) await assertNoPercentageOf(tx, companyId, id);
       if (dto.isActive === false && (dto.lastDay || existing.isActive)) {
         const lines = await tx.employeeSalaryStructureLine.findMany({

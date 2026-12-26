@@ -673,6 +673,31 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       expect(await refusal(create(owner))).toBe('done');
     });
 
+    it('a part that becomes a percentage of something else ends what waits with it, and another name or group does not', async () => {
+      const { companyId, owner, hr, employeeId, componentId, part, setPay, list, confirm, as } = await waiting();
+      const [house, special] = [await part(), await part()];
+      await prisma.salaryComponent.update({ where: { id: house }, data: { kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE', calc: 'PERCENT', percentOfId: componentId } });
+      await prisma.salaryComponent.update({ where: { id: special }, data: { kind: 'OTHER', wageGroup: 'FULL' } });
+      await prisma.hrPayroll.create({ data: { companyId, firstMonth: parseDay('2027-01-01'), version: 1, changedById: owner.id, changedAt: new Date() } });
+      const change = (id: string, dto: object) => as(() => services.payroll.updateComponent(hr, id, dto as never));
+      await setPay(40, { componentId: house, unit: 'PERCENT' });
+      const [asked] = await list();
+      expect(asked).toMatchObject({ next: '40% of Basic pay' });
+      await change(house, { name: 'House' });
+      expect(await list()).toMatchObject([{ id: asked.id }]);
+      await change(house, { percentOfId: special, calc: 'PERCENT' });
+      expect([await list(), await refusal(confirm(owner, asked.id))]).toEqual([[], '409 CHANGE_DECIDED']);
+      expect(await prisma.employeeSalaryStructureLine.count({ where: { employeeId, componentId: house } })).toBe(0);
+
+      const travel = await part();
+      await prisma.salaryComponent.update({ where: { id: travel }, data: { kind: 'SPECIAL', wageGroup: 'FULL' } });
+      await setPay(500, { componentId: travel });
+      await change(travel, { wageGroup: 'ALLOWANCE' });
+      expect(await list()).toHaveLength(1);
+      await change(travel, { calc: 'PERCENT', percentOfId: componentId });
+      expect(await list()).toEqual([]);
+    });
+
     it('of a hidden person HR sees nothing that waits', async () => {
       const { hr, employeeId, setPay, list, accounts, as } = await waiting();
       await setPay(20_000);
@@ -682,7 +707,7 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
     });
   });
 
-  it('the list of the Owner is read with as many queries for 200 changes as for 4, and in under 2 seconds', async () => {
+  it('the list of the Owner is read with no more queries for 200 changes than for 4, and in under 2 seconds', async () => {
     const { companyId, employeeId, componentId, set, hire, change } = await company();
     const owner = { id: randomUUID(), companyId, role: RoleName.OWNER, permissions: ['payroll:read'] } as unknown as RequestUser;
     const office = new HrOffice({ isEnabled: async () => true } as never);
@@ -702,7 +727,9 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
     const start = performance.now();
     const many = await queries.of(list);
     const took = Math.round(performance.now() - start);
-    expect({ many, isFast: took < 2_000 }).toEqual({ many: few, isFast: true });
+    // The first time also reads the time zone of the company, which is remembered for a while.
+    expect(many).toBeLessThanOrEqual(few);
+    expect(took).toBeLessThan(2_000);
     const { waiting } = await list();
     expect(waiting).toHaveLength(200);
     expect(new Set(waiting.map(({ kind, now, next }) => `${kind}: ${now} > ${next}`))).toEqual(new Set(['PAY_SET: ₹18,000 a month > ₹20,000 a month', 'BANK: Before, HDFC0000123 > After, HDFC0000123']));
