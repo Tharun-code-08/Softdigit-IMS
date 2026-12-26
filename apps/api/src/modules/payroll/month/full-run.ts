@@ -121,7 +121,7 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, isOn: bo
         orderBy: { id: 'asc' },
         include: {
           employee: { select: { id: true, name: true, employeeCode: true, payHiddenAt: true } },
-          lines: { omit: { payslipId: true, createdAt: true, isManual: true, wageGroup: true, owedId: true }, include: { input: { select: { reason: true, enteredAt: true } } } },
+          lines: { omit: { payslipId: true, createdAt: true, isManual: true, wageGroup: true, countsForPt: true, taxable: true, owedId: true }, include: { input: { select: { reason: true, enteredAt: true } } } },
         },
       },
     },
