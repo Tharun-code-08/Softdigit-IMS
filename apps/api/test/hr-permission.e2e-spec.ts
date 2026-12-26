@@ -251,6 +251,56 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await prisma.hrLeaveRequest.findUniqueOrThrow({ where: { requestId: id! } })).toMatchObject({ part: 'WHOLE', askedFrom: null, askedTo: null });
   });
 
+  it('HR pays for nothing in their own past by a permission of their own', async () => {
+    const of = await company();
+    const meena = await hire(of, 'Meena');
+    await prisma.companyMembership.updateMany({ where: { companyId: of.companyId, userId: meena.user.id }, data: { roleId: roles[RoleName.ADMIN], isHr: true } });
+    const hr = { ...meena.user, role: RoleName.ADMIN, isHr: true, permissions: RIGHTS, tenantShopIds: [of.shop] } as RequestUser;
+    const at = { from: '10:00', to: '11:30' };
+    const [first, second] = [(await record(of, meena, { date: '2026-12-17', ...at })).id!, (await record(of, meena, { date: '2026-12-18', ...at })).id!];
+    const past = (await record(of, meena, { date: '2026-12-10', ...at })).id!;
+    const unpaid = { paidMinutes: 0, unpaidMinutes: 90, monthUsed: true };
+    expect(await stored(past)).toEqual(unpaid);
+    await cancel(meena, first);
+    expect(await stored(past)).toEqual(unpaid);
+    await as(of, () => permissions.change(hr, second, { date: '2027-01-05', ...at, reason: 'Next month' }));
+    expect(await stored(past)).toEqual(unpaid);
+    const third = (await record(of, meena, { date: '2026-12-21', ...at })).id!;
+    await as(of, () => permissions.cancel(hr, third, { reason: 'Not needed' }));
+    expect(await stored(past)).toEqual(unpaid);
+    // The Owner does, by whatever they change about it.
+    const last = (await record(of, meena, { date: '2026-12-21', ...at })).id!;
+    await as(of, () => permissions.cancel(of.owner, last, { reason: 'Not needed' }));
+    expect(await stored(past)).toEqual({ paidMinutes: 90, unpaidMinutes: 0, monthUsed: false });
+  });
+
+  it('nor by half a day of leave that stands for one', async () => {
+    const of = await company();
+    const meena = await hire(of, 'Meena');
+    const hr = { ...meena.user, role: RoleName.ADMIN, isHr: true, permissions: RIGHTS, tenantShopIds: [of.shop] } as RequestUser;
+    const typeId = await casual(of);
+    const onLeave = async (from: string, to = from) => (await as(of, () => leave.record(of.owner, { key: randomUUID(), typeId, employeeIds: [meena.id], from, to, part: 'WHOLE', reason: 'Family' } as never))).results[0].requestId!;
+    const paidHalves = (requestId: string) => prisma.hrLeaveDay.count({ where: { requestId, paid: true } });
+    // 4.5 days: four are taken ahead, so half of the past day is unpaid.
+    const ahead = await onLeave('2026-12-21', '2026-12-24');
+    const past = await onLeave('2026-12-10');
+    expect(await paidHalves(past)).toBe(1);
+    await as(of, () => leave.cancel(hr, ahead, { reason: 'Not needed' } as never));
+    expect(await paidHalves(past)).toBe(1);
+    const { id } = await as(of, () => permissions.record(hr, { employeeId: meena.id, key: randomUUID(), reason: 'Bank', date: '2026-12-30', from: '15:30', to: '18:00', over: 'HALF_DAY_LEAVE' }));
+    expect(await paidHalves(id!)).toBe(1);
+    expect(await paidHalves(past)).toBe(1);
+  });
+
+  it('one from before the shift was changed still takes its time', async () => {
+    const { of, arun } = await office();
+    await record(of, arun, { date: '2026-12-16', from: '10:00', to: '12:00' });
+    const { id: later } = await prisma.shift.create({ data: { companyId: of.companyId, name: 'Late', versions: { create: { companyId: of.companyId, starts: 660, ends: 1200, restFrom: 840, restTo: 900, graceMinutes: 10 } } } as never });
+    await as(of, () => roster.changeDays(of.owner, { employeeIds: [arun.id], from: '2026-12-16', to: '2026-12-16', change: 'SHIFT', shiftId: later } as never));
+    expect(await refusal(preview(arun, { date: '2026-12-16', from: '11:30', to: '12:30' }))).toBe('409 OVERLAPS');
+    expect(await refusal(preview(arun, { date: '2026-12-16', from: '12:00', to: '13:00' }))).toBe('done');
+  });
+
   it('nobody of another company sees it', async () => {
     const [{ of, arun }, other] = [await office(), await office()];
     const { id } = await record(of, arun, { date: '2026-12-16', from: '16:00', to: '17:00' });

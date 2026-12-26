@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { recordHrChanges, type HrChange } from '../employees/hr-history';
 import { loadOpenDays } from '../hr-setup/month-lock';
-import { formatDay } from '../payroll/pay-lines';
+import { dayAfter, formatDay } from '../payroll/pay-lines';
 import { paidNow, type PermissionMinutes } from './permission-count';
 import type { Planned } from './permission-plan';
 import { loadOpenPermissions, monthAround, clockTimesOf, type AskedTimes } from './permission.loader';
@@ -28,13 +28,14 @@ export function permissionChanges(was: PermissionBefore | null, is: PermissionBe
 
 /**
  * One of the month is gone: those that were unpaid only because the month was used up are paid now, as far as their days can
- * still change. With the person locked. `month`: any day of it.
+ * still change. With the person locked. `month`: any day of it. `isOwn`: whoever changes it works for HR and it is their own, so
+ * nothing of theirs up to today is paid by it: that takes the Owner.
  */
-export async function payAgain(tx: Tx, user: Pick<RequestUser, 'id' | 'companyId'>, companyId: string, employeeId: string, month: Date, { today, now }: { today: Date; now: Date }): Promise<void> {
+export async function payAgain(tx: Tx, user: Pick<RequestUser, 'id' | 'companyId'>, companyId: string, employeeId: string, month: Date, { today, now, isOwn }: { today: Date; now: Date; isOwn: boolean }): Promise<void> {
   const [first, last] = monthAround(month);
   const ofMonth = (await loadOpenPermissions(tx, companyId, [employeeId], first, last)).filter(({ status }) => status === 'APPROVED');
   const { payFrom } = await loadOpenDays(tx, companyId, today);
-  const paid = paidNow(ofMonth).filter(({ date }) => date >= payFrom);
+  const paid = paidNow(ofMonth).filter(({ date }) => date >= (isOwn ? dayAfter(today) : payFrom));
   if (!paid.length) return;
   const rowOf = new Map(ofMonth.map((row) => [row.requestId, row]));
   for (const { requestId, paidMinutes, unpaidMinutes } of paid) {

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { isOwnRecord } from '../../common/auth/hr-office.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { companyToday } from '../../common/utils/tenant-today';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
@@ -20,7 +21,7 @@ import { sentBefore } from '../hr-leave/leave-refusals';
 import { leaveStartOf, lockLeave, readTypes, type LeaveFacts } from '../hr-leave/leave.loader';
 import { MyLeaveService } from '../hr-leave/my-leave.service';
 import { askCounts } from '../hr-leave/request-counts';
-import { loadRequestPeople } from '../hr-leave/request-people';
+import { loadHrMarks, loadRequestPeople } from '../hr-leave/request-people';
 import { loginNames, loginsIn, OLDEST_FIRST, stepViews } from '../hr-leave/request-steps';
 import { cancelRequest, lockRequest, waitsFor } from '../hr-leave/request-store';
 import { planAsk, saveAsk, type NewAsk } from './permission-asked';
@@ -135,7 +136,8 @@ export class MyPermissionService {
       await cancelRequest(tx, { id, companyId }, { kind: 'CANCELLED', by: userId, now, before });
       if (status === 'WAITING') return;
       await recordHrChange(tx, user, { action: 'PERMISSION_CANCELLED', employeeId, changes: permissionChanges(null, before) });
-      await payAgain(tx, user, companyId, employeeId, date, { today, now });
+      const person = { id: employeeId, userId };
+      await payAgain(tx, user, companyId, employeeId, date, { today, now, isOwn: isOwnRecord(user, person) && (await loadHrMarks(tx, companyId))(person) });
     }, PATIENT);
     return this.told(me, id);
   }
@@ -152,7 +154,7 @@ export class MyPermissionService {
     const { date } = ask.times;
     if (date < first) throw askTooFarBack(first, formatDay(first));
     assertOpenDay('date', formatDay(date), today);
-    const about = { companyId, employeeId, timeZone, today, settings, people, facts: await leaveFactsIfAny(db, companyId, today), filedBy: null, words: PERMISSION_TO_THEM };
+    const about = { companyId, employeeId, timeZone, today, settings, people, facts: await leaveFactsIfAny(db, companyId, today), filedBy: null, isOwn: false, words: PERMISSION_TO_THEM };
     return { about, asked: await planAsk(db, about, ask, { isAsked: true }) };
   }
 

@@ -1,7 +1,7 @@
 import type { HrPermissionRequest, HrRequestStatus, Prisma } from '@prisma/client';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { loadPeople } from '../attendance/attendance.loader';
-import { shiftSpan, timesOn, workDays, type ShiftSpan, type Span, type WorkDay } from '../attendance/punch-days';
+import { askedSpan, shiftSpan, workDays, type ShiftSpan, type Span, type WorkDay } from '../attendance/punch-days';
 import { toTime } from '../hr-setup/shift-times';
 import { formatDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
@@ -33,10 +33,10 @@ export async function loadWorkDays(db: Tx, companyId: string, employeeIds: strin
   return (employeeId, date) => days.get(employeeId)?.get(formatDay(date));
 }
 
-/** The shift of a day on which somebody can have permission, and the times inside it. Null on a day off, on a holiday and without a shift. */
+/** The shift of a day on which somebody can have permission, and the times inside it, which can lie outside a shift that was changed since. Null on a day off, on a holiday and without a shift. */
 export function spanOn(day: WorkDay | undefined, times: Omit<AskedTimes, 'date'>, timeZone: string): { shift: ShiftSpan; span: Span } | null {
   if (!day?.shift || day.holiday !== null) return null;
-  return { shift: shiftSpan(day, timeZone)!, span: timesOn(day.date, day.shift, clockTimesOf(times), timeZone) };
+  return { shift: shiftSpan(day, timeZone)!, span: askedSpan(day.date, day.shift, clockTimesOf(times), timeZone) };
 }
 
 /** Which halves of a day open permissions touch, for leave of half a day. All of it where the shift is not known any more. */
