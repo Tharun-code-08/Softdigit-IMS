@@ -119,7 +119,7 @@ export class HrHistoryService {
       ],
       login: [{ action: { in: LOGIN } }],
       pay: seesPay ? [{ action: { in: [...PAY, ...FACTS].filter((action) => !isUntold(action)) }, ...notHidden }] : [],
-      run: seesPay ? [{ action: { in: RUN }, AND: [notHidden, { OR: [{ runId: null }, { runId: { notIn: hidden.runs } }] }] }] : [],
+      run: seesPay ? [{ action: { in: RUN }, ...notHidden }] : [],
       rights: [{ action: { in: RIGHTS } }],
       setup: [{ action: { in: mayChangePeople ? [...SETUP, ...ATTENDANCE] : SETUP } }],
       leave: mayChangePeople ? [{ action: { in: LEAVE } }] : [],
@@ -178,13 +178,11 @@ export class HrHistoryService {
     };
   }
 
-  /** Whose pay this person may not see, since when the last of them is hidden, and the runs that hold nobody else. Nobody's for the Owner. */
-  private async hiddenPay(user: RequestUser, companyId: string): Promise<{ ids: string[]; since: Date | null; runs: string[] }> {
-    if (user.role === RoleName.OWNER) return { ids: [], since: null, runs: [] };
+  /** Whose pay this person may not see, and since when the last of them is hidden. Nobody's for the Owner. */
+  private async hiddenPay(user: RequestUser, companyId: string): Promise<{ ids: string[]; since: Date | null }> {
+    if (user.role === RoleName.OWNER) return { ids: [], since: null };
     const people = await this.prisma.employee.findMany({ where: { companyId, payHiddenAt: { not: null } }, select: { id: true, payHiddenAt: true }, orderBy: { payHiddenAt: 'desc' } });
-    // A leaver or an extra run in which everybody is hidden does not exist for this person.
-    const runs = people.length ? await this.prisma.payrollRun.findMany({ where: { companyId, type: { not: 'MONTHLY' }, people: { some: {}, every: { employee: { payHiddenAt: { not: null } } } } }, select: { id: true } }) : [];
-    return { ids: people.map(({ id }) => id), since: people[0]?.payHiddenAt ?? null, runs: runs.map(({ id }) => id) };
+    return { ids: people.map(({ id }) => id), since: people[0]?.payHiddenAt ?? null };
   }
 
   /** Runs that still hold hidden pay: from before the mark, or built by an older server after it. */

@@ -503,9 +503,33 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       const { id: december } = await create(own, DECEMBER);
       expect(await paymentsOf(own, december, own.hr)).toMatchObject({ payments: [], paid: 'NONE' });
       expect(await listed(own.hr)).toEqual([december]);
+      // Nor does the check of the next run compare with it or name it.
+      await paid(own, 'Chitra');
+      await calculate(own, december);
+      const ofHr = await check(own, december, own.hr);
+      expect(ofHr).toMatchObject({ comparedWith: null, since: null });
+      expect(JSON.stringify(ofHr)).not.toMatch(/not in the payroll/);
+      const ofOwner = await check(own, december);
+      expect(ofOwner).toMatchObject({ comparedWith: NOVEMBER, since: expect.any(String) });
+      expect(JSON.stringify(ofOwner)).toMatch(/not in the payroll of November 2026/);
       await hide(own, asha, false);
       expect([await listed(own.hr), (await read(own, november, own.hr)).payslips.length, (await told(own.hr)) > 0]).toEqual([[december, november], 1, true]);
     });
+  });
+
+  it('the audit log, which others read, has no line about a step of a run that is not there for them', async () => {
+    for (const isPaid of [true, false]) {
+      const own = await payCompany();
+      const asha = await paid(own, 'Asha');
+      const november = await finished(own, NOVEMBER);
+      if (isPaid) await payOut(own, november, 'Asha');
+      await hide(own, asha);
+      const lines = () => prisma.auditLog.count({ where: { companyId: own.companyId, entityId: november } });
+      const before = await lines();
+      if (isPaid) await as(own, () => payroll.exportRun(own.owner, november));
+      else await sendBack(own, november);
+      expect([isPaid, await lines()]).toEqual([isPaid, before]);
+    }
   });
 
   describe('a month that is paid already', () => {

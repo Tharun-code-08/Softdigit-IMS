@@ -15,3 +15,7 @@ export async function loadPayDays(db: Pick<Prisma.TransactionClient, 'hrLockedDa
 /** The same for one person. */
 export const payDays = async (db: Parameters<typeof loadPayDays>[0], companyId: string, employeeId: string, month: Date, which: 'LOCKED' | 'NOW'): Promise<PayDay[]> =>
   (await loadPayDays(db, companyId, [employeeId], month, which)).get(employeeId) ?? [];
+
+/** So many months back a paid day can still change. */
+const MONTHS_BACK = 12;
+export const isTooLongAgo = (month: Date, today: Date): boolean => month < new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - MONTHS_BACK, 1));

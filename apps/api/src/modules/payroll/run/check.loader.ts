@@ -21,6 +21,7 @@ import { holdOf } from '../payments/payment-lines';
 import { loadHolds } from '../payments/payment-store';
 import { RUN_OF_A_MONTH } from '../run-method';
 import { groupBy } from '../run-staff';
+import { runsNotThere } from '../seen-pay';
 import { runsFrom } from '../setup/setup.loader';
 import { loadCoverFacts } from '../statutory/cover-facts';
 import { later, openCovers } from '../statutory/covers';
@@ -74,6 +75,7 @@ export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyI
   const leftOut = now.points.filter((one) => one.isLeftOut && isShown(one)).map(({ person, notes }) => ({ person: named(person), notes }));
   const ids = inMonth.map(({ person }) => person.id);
   const seesAll = seesOwnersRuns(user);
+  const notThere = await runsNotThere(db, user, { companyId });
   const [everybody, held, last, timeZone, covers, heldBefore, holds] = await Promise.all([
     db.employee.findMany({
       where: { companyId },
@@ -84,7 +86,7 @@ export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyI
     }),
     newestHeld(db, companyId, month.start, seesAll, runId),
     db.payrollRun.findFirst({
-      where: { companyId, ...RUN_OF_A_MONTH, ownerOnly, status: { not: 'DRAFT' }, NOT: runsFrom(month.start) }, orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }],
+      where: { companyId, ...RUN_OF_A_MONTH, ownerOnly, status: { not: 'DRAFT' }, NOT: runsFrom(month.start), id: { notIn: [...notThere] } }, orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }],
       select: { id: true, periodYear: true, periodMonth: true, reviewedAt: true },
     }),
     companyTimeZone(db, companyId),

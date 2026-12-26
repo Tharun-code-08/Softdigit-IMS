@@ -173,6 +173,9 @@ export class MonthDto {
   @ApiProperty({ type: WhyNotDto, nullable: true, description: 'Null: it can be opened again' })
   whyNotReopen!: WhyNotDto | null;
 
+  @ApiProperty({ description: 'Whether paid days of it can be changed: its own pay run or a later one has paid somebody for it, of which this reader may know, and not by an own run of the Owner' })
+  canChangePaidDays!: boolean;
+
   @ApiProperty({ type: String, nullable: true, description: 'Of a closed month: who has days in it that are not closed, such as somebody who was added late' })
   notClosed!: string | null;
 }

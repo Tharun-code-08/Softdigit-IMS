@@ -489,6 +489,32 @@ const OF_RUN: readonly HrPayInputKind[] = ['LEAVE_DAYS', 'DAYS_WORKED', 'EARLIER
       expect([code, message]).toEqual(['RUN_NOT_DRAFT', 'The last working day cannot change at the moment. Ask the Owner.']);
     });
 
+    it('is nobody but the Owner once everybody in a finished run is hidden, also in the audit log', async () => {
+      const own = await payCompany();
+      const [asha, bala] = [await leaver(own), await paid(own, 'Bala')];
+      const [last, together] = [await leaverRun(own, asha), await extraRun(own, DECEMBER, [asha, bala])];
+      await typeLeave(own, last, asha, '0');
+      await finish(own, last);
+      await bonusFor(own, together, asha, DECEMBER);
+      await finish(own, together);
+      await as(own, () => hiddenPay.set(own.owner, asha, { hidden: true }));
+      const aboutLast = () => prisma.auditLog.count({ where: { companyId: own.companyId, entityId: last } });
+      const before = await aboutLast();
+      for (const user of [own.hr, own.accountant]) {
+        expect(await outcome(read(own, last, user))).toBe('404');
+        // Bala is in the other one, although nothing is paid to him by it.
+        expect(await listed(own, user)).toEqual([together]);
+        expect((await read(own, together, user)).people).toEqual([{ id: bala, name: 'Bala' }]);
+        expect((await as(own, () => history.list(user, { kind: 'run', take: 100 }))).data.some(({ runId }) => runId === last)).toBe(false);
+      }
+      expect((await listed(own, own.owner)).sort()).toEqual([last, together].sort());
+      await sendBack(own, together);
+      await sendBack(own, last);
+      expect(await outcome(read(own, last, own.hr))).toBe('404');
+      await remove(own, last, own.owner);
+      expect([await aboutLast(), await prisma.payrollRun.count({ where: { id: last } })]).toEqual([before, 0]);
+    });
+
     it('is taken out of the drafts of HR when the pay is hidden, and a run without anybody goes', async () => {
       const own = await payCompany();
       const [asha, bala] = [await leaver(own), await paid(own, 'Bala')];
