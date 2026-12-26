@@ -12,10 +12,13 @@ function setup(config: Record<string, unknown> = { OTP_PROVIDER: 'dummy', NODE_E
       findFirst: jest.fn().mockResolvedValue(null),
       count: jest.fn().mockResolvedValue(0),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      create: jest.fn(),
+      create: jest.fn().mockResolvedValue({ id: 'new' }),
       update: jest.fn(),
+      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUnique: jest.fn().mockResolvedValue(null),
     },
+    $executeRaw: jest.fn(),
+    $transaction: jest.fn((work: (tx: unknown) => Promise<unknown>): Promise<unknown> => work(prisma)),
   };
   return { service: new OtpService(prisma as never, new ConfigService(config)), prisma };
 }
@@ -45,7 +48,8 @@ describe('OtpService', () => {
     expect(service.isTestMode()).toBe(true);
     await service.sendVerification('u1', PHONE, 'TRIAL');
     expect(prisma.phoneVerification.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ userId: 'u1', purpose: 'TRIAL', verifiedAt: null }) }));
-    expect(prisma.phoneVerification.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: 'u1', phoneE164: PHONE, purpose: 'TRIAL', provider: 'dummy', codeHash: expect.any(String), expiresAt: expect.any(Date) }) });
+    expect(prisma.phoneVerification.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: 'u1', phoneE164: PHONE, purpose: 'TRIAL', provider: 'dummy', expiresAt: expect.any(Date) }), select: { id: true } });
+    expect(prisma.phoneVerification.update).toHaveBeenCalledWith({ where: { id: 'new' }, data: { codeHash: expect.any(String), providerRef: null } });
   });
 
   it('enforces the resend cooldown', async () => {
@@ -133,7 +137,7 @@ describe('OtpService', () => {
       const { service, prisma } = setup();
       expect(service.channels()).toEqual({ sms: true, whatsapp: true });
       await service.sendVerification('u1', PHONE, 'MFA', 'whatsapp');
-      expect(prisma.phoneVerification.create).toHaveBeenCalledWith({ data: expect.objectContaining({ purpose: 'MFA', provider: 'whatsapp-test' }) });
+      expect(prisma.phoneVerification.create).toHaveBeenCalledWith({ data: expect.objectContaining({ purpose: 'MFA', provider: 'whatsapp-test' }), select: { id: true } });
       // The wait between codes is per way of sending, locally too.
       expect(prisma.phoneVerification.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ provider: { in: ['whatsapp', 'whatsapp-test'] } }) }));
     });
@@ -157,7 +161,7 @@ describe('OtpService', () => {
         expect(bodies[0].to).toBe('919876543210');
         const code: string = template.components[0].parameters[0].text;
         expect(code).toMatch(/^\d{6}$/);
-        const saved = prisma.phoneVerification.create.mock.calls[0][0].data;
+        const saved = { ...prisma.phoneVerification.create.mock.calls[0][0].data, ...prisma.phoneVerification.update.mock.calls[0][0].data };
         expect(saved.provider).toBe('whatsapp');
         expect(saved.codeHash).not.toContain(code);
         prisma.phoneVerification.findFirst.mockResolvedValue({ id: 'pv9', verifiedAt: null, ...saved });
@@ -188,7 +192,8 @@ describe('OtpService', () => {
       const send = jest.spyOn(DummyOtpProvider.prototype, 'send');
       await expect(start(service, { userId: null })).resolves.toHaveProperty('ticket');
       expect(send).not.toHaveBeenCalled();
-      expect(prisma.phoneVerification.create.mock.calls[0][0].data).toMatchObject({ userId: null, provider: 'none', codeHash: null });
+      expect(prisma.phoneVerification.create.mock.calls[0][0].data).toMatchObject({ userId: null, provider: 'none' });
+      expect(prisma.phoneVerification.update).not.toHaveBeenCalled();
       send.mockRestore();
     });
 
@@ -198,6 +203,23 @@ describe('OtpService', () => {
       await start(service, { userId: null, purpose: 'SIGN_UP' });
       expect(send).toHaveBeenCalled();
       expect(prisma.phoneVerification.create.mock.calls[0][0].data).toMatchObject({ userId: null, purpose: 'SIGN_UP', provider: 'dummy' });
+      send.mockRestore();
+    });
+
+    it('is counted before it is sent, and taken out again when it was not sent', async () => {
+      const { service, prisma } = setup();
+      const steps: string[] = [];
+      prisma.$executeRaw.mockImplementation(async () => { steps.push('turn'); });
+      prisma.phoneVerification.create.mockImplementation(async () => { steps.push('written'); return { id: 'new' }; });
+      const send = jest.spyOn(DummyOtpProvider.prototype, 'send').mockImplementationOnce(async () => { steps.push('sent'); return { codeHash: 'x' }; });
+      await start(service);
+      // The number, the address, the phone and the day.
+      expect(steps).toEqual(['turn', 'turn', 'turn', 'turn', 'written', 'sent']);
+      expect(prisma.phoneVerification.deleteMany).not.toHaveBeenCalled();
+      send.mockRejectedValueOnce(new Error('down')).mockRejectedValueOnce(new Error('down'));
+      await expect(start(service)).rejects.toThrow('down');
+      await expect(service.sendVerification('u1', PHONE, 'TRIAL')).rejects.toThrow('down');
+      expect(prisma.phoneVerification.deleteMany.mock.calls).toEqual([[{ where: { id: 'new' } }], [{ where: { id: 'new' } }]]);
       send.mockRestore();
     });
 

@@ -1,7 +1,7 @@
 import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { OpsSignalsService } from '../ops-signals/ops-signals.service';
 import { ConfigService } from '@nestjs/config';
-import type { PhoneVerificationPurpose } from '@prisma/client';
+import type { PhoneVerificationPurpose, Prisma } from '@prisma/client';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import { PlatformWhatsApp, WhatsAppCodeError } from '../whatsapp/platform-whatsapp';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -128,10 +128,30 @@ export class OtpService {
     return this.dailyCap;
   }
 
-  /** All codes sent in the last 24 hours, whatever their purpose, stay under the daily cap. */
-  private async assertDailyCap(now: number): Promise<void> {
+  /**
+   * Counting the codes and writing the new one in one short turn, before it is sent: whoever asks at the same moment waits and
+   * counts it too. The locks are taken in the order of `who`, which is the same for everybody, and that of the day comes last.
+   */
+  private inTurn<T>(who: string[], work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      for (const one of who) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`otp-code:${one}`}, 0))`;
+      return work(tx);
+    }, { maxWait: 10_000, timeout: 10_000 });
+  }
+
+  /** Sends the code that is written already. One that was not sent does not count, so it is taken out again. */
+  private async sendWritten(id: string, send: () => Promise<{ codeHash?: string | null; providerRef?: string | null }>): Promise<void> {
+    const sent = await send().catch(async (error: unknown) => {
+      await this.prisma.phoneVerification.deleteMany({ where: { id } }).catch((left: unknown) => this.logger.warn(`A code that was not sent is still counted: ${(left as Error).message}`));
+      throw error;
+    });
+    await this.prisma.phoneVerification.update({ where: { id }, data: { codeHash: sent.codeHash ?? null, providerRef: sent.providerRef ?? null } });
+  }
+
+  /** All codes sent in the last 24 hours, whatever their purpose, stay under the daily cap. In the turn of the day. */
+  private async assertDailyCap(tx: Prisma.TransactionClient, now: number): Promise<void> {
     // Placeholders for unknown numbers send nothing, so they do not use up the cap.
-    const sent = await this.prisma.phoneVerification.count({ where: { sentAt: { gt: new Date(now - 86_400_000) }, provider: { not: PLACEHOLDER_PROVIDER } } });
+    const sent = await tx.phoneVerification.count({ where: { sentAt: { gt: new Date(now - 86_400_000) }, provider: { not: PLACEHOLDER_PROVIDER } } });
     if (sent >= this.dailyCap) {
       this.logger.warn(`Daily text-message cap reached (${this.dailyCap}); codes are paused.`);
       this.signals?.note('sign_in_code_cap_reached');
@@ -139,15 +159,15 @@ export class OtpService {
     }
   }
 
-  private async assertRequesterLimits(requester: OtpRequester, purpose: TicketPurpose, now: number): Promise<void> {
+  private async assertRequesterLimits(tx: Prisma.TransactionClient, requester: OtpRequester, purpose: TicketPurpose, now: number): Promise<void> {
     const { deviceId, ip, client } = requester;
     const sentIn = (who: { deviceId: string } | { ip: string }, windowMs: number) => ({ ...who, purpose: { in: TICKET_PURPOSES }, sentAt: { gt: new Date(now - windowMs) } });
-    const isOver = async (where: ReturnType<typeof sentIn>, limit: number) => (await this.prisma.phoneVerification.count({ where })) >= limit;
+    const isOver = async (where: ReturnType<typeof sentIn>, limit: number) => (await tx.phoneVerification.count({ where })) >= limit;
     /** For the phone's own codes: seconds until the oldest of the last `limit` leaves the window. 0 when under the limit. */
     const phoneWait = async (id: string, limit: number, windowMs: number) => {
       const where = sentIn({ deviceId: id }, windowMs);
       if (!(await isOver(where, limit))) return 0;
-      const oldest = await this.prisma.phoneVerification.findFirst({ where, orderBy: { sentAt: 'desc' }, skip: limit - 1, select: { sentAt: true } });
+      const oldest = await tx.phoneVerification.findFirst({ where, orderBy: { sentAt: 'desc' }, skip: limit - 1, select: { sentAt: true } });
       const freeAt = (oldest?.sentAt.getTime() ?? now) + windowMs;
       return Math.max(1, Math.ceil((freeAt - now) / 1000));
     };
@@ -177,11 +197,17 @@ export class OtpService {
    */
   async startChallenge(args: { userId: string | null; phoneE164: string; purpose: TicketPurpose; requester: OtpRequester; trusted?: boolean; invited?: boolean }): Promise<{ ticket: string; expiresAt: Date }> {
     const provider = this.requireProvider();
-    return TenantContext.runWithSystemAccess(async () => {
+    // A sign-in for a number no account uses: nothing is sent. A sign-up code has no account yet
+    // either, but it is a real code (the number is being proved before the account exists).
+    const placeholder = args.userId === null && args.purpose === 'SIGN_IN' && !args.invited;
+    const { deviceId, ip } = args.requester;
+    const who = [`number:${args.phoneE164}`, ...(ip ? [`ip:${ip}`] : []), ...(deviceId ? [`device:${deviceId}`] : []), ...(placeholder ? [] : ['day'])];
+    const ticket = randomBytes(32).toString('base64url');
+    const write = async (tx: Prisma.TransactionClient) => {
       const now = Date.now();
-      await this.assertRequesterLimits(args.requester, args.purpose, now);
+      await this.assertRequesterLimits(tx, args.requester, args.purpose, now);
       if (!args.trusted) {
-        const byNumber = await this.prisma.phoneVerification.count({
+        const byNumber = await tx.phoneVerification.count({
           where: { phoneE164: args.phoneE164, purpose: { in: TICKET_PURPOSES }, sentAt: { gt: new Date(now - 3600_000) } },
         });
         if (byNumber >= CHALLENGE_LIMITS.numberPerHour) {
@@ -192,24 +218,23 @@ export class OtpService {
           );
         }
       }
-      // A sign-in for a number no account uses: nothing is sent. A sign-up code has no account yet
-      // either, but it is a real code (the number is being proved before the account exists).
-      const placeholder = args.userId === null && args.purpose === 'SIGN_IN' && !args.invited;
-      if (!placeholder) await this.assertDailyCap(now);
+      if (!placeholder) await this.assertDailyCap(tx, now);
       if (args.purpose === 'LINK' && args.userId) {
-        await this.prisma.phoneVerification.updateMany({
+        await tx.phoneVerification.updateMany({
           where: { userId: args.userId, purpose: 'LINK', consumedAt: null, expiresAt: { gt: new Date(now) } },
           data: { expiresAt: new Date(now) },
         });
       }
-      const sent = placeholder ? {} : await this.deliver(provider, args.phoneE164, args.purpose);
-      const ticket = randomBytes(32).toString('base64url');
       const expiresAt = new Date(now + OTP_TTL_MS);
-      await this.prisma.phoneVerification.create({ data: {
-        userId: args.userId, phoneE164: args.phoneE164, purpose: args.purpose, provider: placeholder ? PLACEHOLDER_PROVIDER : provider.name,
-        codeHash: sent.codeHash ?? null, providerRef: sent.providerRef ?? null, expiresAt,
-        ticketHash: sha256(ticket), deviceId: args.requester.deviceId?.slice(0, 128) ?? null, ip: args.requester.ip?.slice(0, 64) ?? null,
-      } });
+      const { id } = await tx.phoneVerification.create({ data: {
+        userId: args.userId, phoneE164: args.phoneE164, purpose: args.purpose, provider: placeholder ? PLACEHOLDER_PROVIDER : provider.name, expiresAt,
+        ticketHash: sha256(ticket), deviceId: deviceId?.slice(0, 128) ?? null, ip: ip?.slice(0, 64) ?? null,
+      }, select: { id: true } });
+      return { id, expiresAt };
+    };
+    return TenantContext.runWithSystemAccess(async () => {
+      const { id, expiresAt } = await this.inTurn(who, write);
+      if (!placeholder) await this.sendWritten(id, () => this.deliver(provider, args.phoneE164, args.purpose));
       if (!placeholder) this.logger.log(`${args.purpose} code sent to ${maskPhone(args.phoneE164)}`);
       return { ticket, expiresAt };
     });
@@ -268,10 +293,10 @@ export class OtpService {
   }
 
   /** A code on Softdigit's WhatsApp number: made here, only its keyed hash kept. */
-  private async deliverOnWhatsApp(phoneE164: string): Promise<{ provider: string; codeHash: string | null; providerRef: string | null }> {
+  private async deliverOnWhatsApp(phoneE164: string): Promise<{ codeHash: string | null; providerRef: string | null }> {
     if (this.isTestMode()) {
       const sent = await this.provider!.send(phoneE164, 'MFA');
-      return { provider: WHATSAPP_TEST_PROVIDER, codeHash: sent.codeHash ?? null, providerRef: sent.providerRef ?? null };
+      return { codeHash: sent.codeHash ?? null, providerRef: sent.providerRef ?? null };
     }
     if (!this.whatsapp.configured()) throw new ServiceUnavailableException('Codes on WhatsApp are not available. Use the text message.');
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
@@ -281,7 +306,7 @@ export class OtpService {
       this.logger.warn(`WhatsApp code to ${maskPhone(phoneE164)} not sent: ${(error as Error).message}`);
       throw new ServiceUnavailableException(error instanceof WhatsAppCodeError && /being set up/.test(error.message) ? error.message : 'We couldn’t send the code on WhatsApp. Try the text message instead.');
     }
-    return { provider: WHATSAPP_CODE_PROVIDER, codeHash: this.whatsappHash(code), providerRef: null };
+    return { codeHash: this.whatsappHash(code), providerRef: null };
   }
 
   private async matches(challenge: { provider: string; phoneE164: string; codeHash: string | null; providerRef: string | null }, code: string): Promise<boolean> {
@@ -312,35 +337,36 @@ export class OtpService {
 
   async sendVerification(userId: string, phoneE164: string, purpose: PhoneVerificationPurpose, channel: OtpChannel = 'sms'): Promise<{ expiresAt: Date }> {
     const provider = channel === 'sms' ? this.requireProvider() : null;
-    return TenantContext.runWithSystemAccess(async () => {
+    const write = async (tx: Prisma.TransactionClient) => {
       const now = Date.now();
       // The wait between codes is per way of sending: "send on WhatsApp instead" works straight after a text.
       // A used code is finished with, so signing in again straight away gets a new one; the hourly limit still counts it.
       const sameWay = channel === 'sms' ? { provider: { notIn: [WHATSAPP_CODE_PROVIDER, WHATSAPP_TEST_PROVIDER] } } : { provider: { in: [WHATSAPP_CODE_PROVIDER, WHATSAPP_TEST_PROVIDER] } };
-      const latest = await this.prisma.phoneVerification.findFirst({ where: { userId, purpose, ...sameWay }, orderBy: { sentAt: 'desc' } });
+      const latest = await tx.phoneVerification.findFirst({ where: { userId, purpose, ...sameWay }, orderBy: { sentAt: 'desc' } });
       if (latest && !latest.verifiedAt && now - latest.sentAt.getTime() < OTP_RESEND_COOLDOWN_MS) {
         const wait = Math.ceil((OTP_RESEND_COOLDOWN_MS - (now - latest.sentAt.getTime())) / 1000);
         throw new HttpException(refusal(429, 'CODE_LIMIT', `Please wait ${wait} seconds before requesting another code.`, { retryAfterSeconds: wait }), HttpStatus.TOO_MANY_REQUESTS);
       }
       const hourAgo = new Date(now - 3600_000);
       const [byUser, byPhone] = await Promise.all([
-        this.prisma.phoneVerification.count({ where: { userId, purpose, sentAt: { gt: hourAgo } } }),
-        this.prisma.phoneVerification.count({ where: { phoneE164, purpose, sentAt: { gt: hourAgo } } }),
+        tx.phoneVerification.count({ where: { userId, purpose, sentAt: { gt: hourAgo } } }),
+        tx.phoneVerification.count({ where: { phoneE164, purpose, sentAt: { gt: hourAgo } } }),
       ]);
       const limit = purpose === 'HR_ACCESS' ? HR_HOURLY_LIMIT : OTP_HOURLY_LIMIT;
       if (byUser >= limit || byPhone >= limit) {
         throw new HttpException(refusal(429, 'CODE_LIMIT', 'Too many codes requested. Try again in an hour.', { retryAfterSeconds: HOUR_MS / 1000 }), HttpStatus.TOO_MANY_REQUESTS);
       }
-      await this.assertDailyCap(now);
+      await this.assertDailyCap(tx, now);
       // A new code replaces any earlier one for this user and purpose.
-      await this.prisma.phoneVerification.updateMany({ where: { userId, purpose, verifiedAt: null, expiresAt: { gt: new Date(now) } }, data: { expiresAt: new Date(now) } });
-      const sent = provider
-        ? { provider: provider.name, ...(await this.deliver(provider, phoneE164, purpose)) }
-        : await this.deliverOnWhatsApp(phoneE164);
+      await tx.phoneVerification.updateMany({ where: { userId, purpose, verifiedAt: null, expiresAt: { gt: new Date(now) } }, data: { expiresAt: new Date(now) } });
       const expiresAt = new Date(now + OTP_TTL_MS);
-      await this.prisma.phoneVerification.create({ data: {
-        userId, phoneE164, purpose, provider: sent.provider, codeHash: sent.codeHash ?? null, providerRef: sent.providerRef ?? null, expiresAt,
-      } });
+      const name = provider?.name ?? (this.isTestMode() ? WHATSAPP_TEST_PROVIDER : WHATSAPP_CODE_PROVIDER);
+      const { id } = await tx.phoneVerification.create({ data: { userId, phoneE164, purpose, provider: name, expiresAt }, select: { id: true } });
+      return { id, expiresAt };
+    };
+    return TenantContext.runWithSystemAccess(async () => {
+      const { id, expiresAt } = await this.inTurn([`number:${phoneE164}`, `user:${userId}`, 'day'], write);
+      await this.sendWritten(id, () => (provider ? this.deliver(provider, phoneE164, purpose) : this.deliverOnWhatsApp(phoneE164)));
       return { expiresAt };
     });
   }
