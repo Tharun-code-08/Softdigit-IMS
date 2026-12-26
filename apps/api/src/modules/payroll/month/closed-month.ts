@@ -50,6 +50,10 @@ export function isAbsentAllMonth(days: readonly ClosedDay[]): boolean {
   return working.length > 0 && working.every(({ absentHalves }) => absentHalves === 2);
 }
 
+/** So many days of these the pay goes without. `days`: those on which somebody works here, `employed`: how many that are. */
+export const unpaidDaysOf = (days: readonly ClosedDay[], employed: number, esiPays: boolean): number =>
+  (isAbsentAllMonth(days) ? employed : total(days.map((day) => unpaidHalves(day, esiPays))) / 2);
+
 /** Minutes of a day that are not paid, at most the whole day. */
 function missedOf(day: ClosedDay, { esiPays }: Pick<ClosedDays, 'esiPays'>, { cutsLate }: Pick<AttendanceRules, 'cutsLate'>): number {
   // A day off or a holiday is paid, whoever came late to it.
@@ -178,7 +182,7 @@ export function closedMonthPay(pays: readonly PartPay[], closed: ClosedDays, emp
   const days = rated.map(({ day }) => day);
   const divisor = divisorOf(days, month, rules.oneDayPay, closed.isWeeklyOff);
   const isAbsent = isAbsentAllMonth(days);
-  const unpaidDays = isAbsent ? daysInclusive(employed.first, employed.last) : total(days.map((day) => unpaidHalves(day, closed.esiPays))) / 2;
+  const unpaidDays = unpaidDaysOf(days, daysInclusive(employed.first, employed.last), closed.esiPays);
   const span = { from: formatDay(employed.first), to: formatDay(employed.last) };
   // Said on the payslip, because another answer for a later leave changes nothing of this month.
   const byEsi = closed.esiPays && hasMaternity(days) ? { esiPays: true as const } : {};
