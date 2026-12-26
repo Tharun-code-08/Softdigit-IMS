@@ -23,7 +23,7 @@ const TOWN = '₹1,08,000 in half of April 2025 to March 2026: ₹1,250 in Madur
 const BANDS: HalfYearTax['amounts'] = [{ upTo: 21_000, amount: 0 }, { upTo: 30_000, amount: 180 }, { upTo: 45_000, amount: 425 }, { upTo: 60_000, amount: 930 }, { upTo: 75_000, amount: 1_250 }, { upTo: null, amount: 1_250 }];
 const half = (more: Partial<HalfYearTax> = {}): HalfYearTax => ({
   halfYear: '2026-10-01', dueWith: '2027-01', takenWith: '2027-01', link: null, place: 'Madurai', income: 108_000, amount: 1_250, proposal: null, chosen: false, open: null, why: TOWN, taken: '0.00', laterMonths: ['2027-02', '2027-03'],
-  notBefore: null, reason: null, by: null, at: null, amounts: BANDS, ...more,
+  notBefore: null, canTakeBack: more.by != null, outdated: null, reason: null, by: null, at: null, amounts: BANDS, ...more,
 });
 const proposed = half({ place: 'Chennai', income: 57_000, amount: null, proposal: 930, open: 'CONFIRM', why: 'Somebody has to look at it.' });
 const HR = ['employee:read', 'employee:write', 'employee:private', 'payroll:read', 'payroll:manage'];
@@ -110,14 +110,19 @@ describe('the card of professional tax', () => {
     expect((await show(half({ notBefore: '2027-03', takenWith: null, laterMonths: [] }))).getByText('Taken: ₹0. Moved to March 2027, after the last pay.')).toBeInTheDocument();
   });
 
-  it('takes back no month of the next half-year that has come', async () => {
-    const shown = await show(half({ notBefore: '2027-04', dueWith: '2027-04', takenWith: '2027-04', laterMonths: ['2027-05'], by: 'Meena Iyer', at: '2027-01-20T06:00:00.000Z' }));
+  it('has no button for a choice that cannot be taken back', async () => {
+    const shown = await show(half({ canTakeBack: false, notBefore: '2027-04', dueWith: '2027-04', takenWith: '2027-04', laterMonths: ['2027-05'], by: 'Meena Iyer', at: '2027-01-20T06:00:00.000Z' }));
     expect(shown.getByText('Taken: ₹0. It comes with the pay of April 2027.')).toBeInTheDocument();
     expect(buttons(shown)).toEqual(['Take it later']);
   });
 
+  it('a choice that only moved the tax was for no other amount', async () => {
+    const shown = await show(half({ amount: null, open: 'NO_INCOME', notBefore: '2027-03', by: 'Meena Iyer', at: '2027-01-20T06:00:00.000Z' }));
+    expect(shown.getByText('Decided by Meena Iyer on 20 Jan 2027')).toBeInTheDocument();
+  });
+
   it('confirming another amount keeps the later month, which it shows, and its reason', async () => {
-    const shown = await show({ ...proposed, notBefore: '2027-03', takenWith: '2027-03', by: 'Meena Iyer', at: '2027-01-20T06:00:00.000Z', reason: 'Little pay' });
+    const shown = await show({ ...proposed, notBefore: '2027-03', takenWith: '2027-03', outdated: 830, canTakeBack: true, by: 'Meena Iyer', at: '2027-01-20T06:00:00.000Z', reason: 'Little pay' });
     expect(shown.getByText('Moved to March 2027.')).toBeInTheDocument();
     expect(shown.getByText('Decided before, for another amount, by Meena Iyer on 20 Jan 2027')).toBeInTheDocument();
     press(shown, 'Confirm ₹930');

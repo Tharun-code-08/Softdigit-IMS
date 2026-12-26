@@ -120,9 +120,10 @@ export async function decideTax(tx: Tx, user: RequestUser, now: PersonNow, { hal
   const isKnown = person.isFree || decidableHalfYears(person, company, coverSpan(from, now.today), now.today).some((one) => one.halfYear.getTime() === halfYear.getTime());
   if (!isKnown) throw refused('halfYear', 'Choose a half-year from the list.');
   const stays = notBefore === null ? moveThatStays(person, company, halfYear, now.today) : null;
-  // A reason for the month that stays is there already.
-  const why = reason ?? (stays && keptMove(person, company, halfYear, now.today)!.reason);
-  const chosen = checkedTaxChoice(person, company, halfYear, { amount, reason: why, notBefore: notBefore === null ? stays : monthStart(notBefore) }, now.today);
+  // Only the move is taken back then, and nobody has to give the amount and the reason again.
+  const before = stays && person.choices.find((one) => one.halfYear.getTime() === halfYear.getTime());
+  const why = reason ?? (before ? before.reason : null);
+  const chosen = checkedTaxChoice(person, company, halfYear, { amount: amount ?? (before ? before.amount : null), reason: why, notBefore: notBefore === null ? stays : monthStart(notBefore) }, now.today);
   return storeTax(tx, user, person, halfYear, chosen, why);
 }
 

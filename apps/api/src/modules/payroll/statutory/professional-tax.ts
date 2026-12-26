@@ -189,9 +189,9 @@ const choiceFor = ({ choices }: TaxPerson, halfYear: Date) => choices.find((one)
 function lookedAt(person: TaxPerson, company: TaxCompany, month: PayMonth): Date[] {
   const current = halfYearStart(month.start);
   const before = monthsLater(current, -HALF_YEAR);
-  // Whoever had no pay from its month of the cut on, or whose tax HR has moved. Never what was to be taken before the first month.
-  const from = later(cutOf(person, company, before), choiceFor(person, before)?.notBefore ?? null);
-  const isLeft = from >= company.firstMonth && (from >= current || !takenFor(person, company, before)?.gt(0));
+  const to = choiceFor(person, before)?.notBefore;
+  // One that ended before the first month is no business of this payroll. Of the others: when nothing was taken for it, or HR has moved the rest here.
+  const isLeft = company.firstMonth < current && ((!!to && to >= current) || !takenFor(person, company, before)?.gt(0));
   return [...(isLeft ? [before] : []), ...(month.start >= cutOf(person, company, current) || isLastPay(person, month) ? [current] : [])];
 }
 const looksAt = (person: TaxPerson, company: TaxCompany, month: Date, halfYear: Date) => lookedAt(person, company, monthOf(month)).some((one) => isSame(one, halfYear));
@@ -204,8 +204,6 @@ export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMo
   // A finished payslip of this month itself has not taken anything from what this month takes.
   const person = { ...someone, finishedTax: someone.finishedTax.filter((one) => !isSame(one.month, month.start)) };
   const isLast = isLastPay(person, month);
-  const cut = cutOf(person, company, halfYearStart(month.start));
-
   const result: MonthTax = { takes: [], notTaken: [], moved: [] };
   for (const halfYear of lookedAt(person, company, month)) {
     const tax = halfYearTax(person, company, halfYear);
@@ -222,7 +220,7 @@ export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMo
     const amount = Prisma.Decimal.min(asked, room);
     if (amount.gt(0)) result.takes.push({ tax, amount });
     // Said once, and not again in every month after it.
-    if (asked.gt(amount) && (amount.gt(0) || isSame(month.start, cut))) result.notTaken.push({ amount: asked.minus(amount), yearly });
+    if (asked.gt(amount) && (amount.gt(0) || isSame(month.start, cutOf(person, company, halfYear)))) result.notTaken.push({ amount: asked.minus(amount), yearly });
   }
   return result;
 }
@@ -270,11 +268,24 @@ export const isStillLookedAt = (person: TaxPerson, company: TaxCompany, halfYear
 const aheadFor = (person: TaxPerson, { firstMonth }: TaxCompany, halfYear: Date, today: Date): Date[] =>
   monthsFrom(later(later(firstMonth, halfYear), monthsLater(today, -1)), lastLook(halfYear)).filter((month) => isAhead(person, month));
 
-/** The month in which a half-year is due without the later month of HR, or from that one on once it has come. Null: in none any more. */
-export function dueWith(person: TaxPerson, company: TaxCompany, halfYear: Date, today: Date): Date | null {
-  const unmoved = { ...person, choices: person.choices.map((one) => (isSame(one.halfYear, halfYear) ? { ...one, notBefore: null } : one)) };
+/**
+ * What has to stay of a move once it is taken back. Only the move makes the next half-year look at the rest of a tax of which something was
+ * taken already. So there the rest is due with the next pay, or stays with the month that has come.
+ */
+export function moveThatStays(person: TaxPerson, company: TaxCompany, halfYear: Date, today: Date): Date | null {
   const to = choiceFor(person, halfYear)?.notBefore;
-  return aheadFor(person, company, halfYear, today).find((month) => looksAt(unmoved, company, month, halfYear) || (!!to && to <= month && looksAt(person, company, month, halfYear))) ?? null;
+  const next = monthsLater(halfYear, HALF_YEAR);
+  if (!to || to < next || !takenFor(person, company, halfYear)?.gt(0)) return null;
+  const [first] = aheadFor(person, company, halfYear, today);
+  if (!first || first < next) return null;
+  return to < first ? to : first;
+}
+
+/** The month in which a half-year is due once the later month of HR is taken back. Null: in none any more. */
+export function dueWith(person: TaxPerson, company: TaxCompany, halfYear: Date, today: Date): Date | null {
+  const notBefore = moveThatStays(person, company, halfYear, today);
+  const unmoved = { ...person, choices: person.choices.map((one) => (isSame(one.halfYear, halfYear) ? { ...one, notBefore } : one)) };
+  return aheadFor(person, company, halfYear, today).find((month) => looksAt(unmoved, company, month, halfYear)) ?? null;
 }
 
 /** The month whose pay takes the next of a half-year, or would once somebody has decided. Null: nothing more is taken. */
@@ -295,16 +306,6 @@ export const monthsAfter = (person: TaxPerson, halfYear: Date, month: Date): Dat
 export function laterMonths(person: TaxPerson, company: TaxCompany, halfYear: Date, today: Date): Date[] {
   const due = dueWith(person, company, halfYear, today);
   return due ? monthsAfter(person, halfYear, due) : [];
-}
-
-/**
- * The month in the next half-year to which HR has moved a tax, once it has come. It stays: without it nobody would look at the
- * half-year any more, and what is open would never be taken.
- */
-export function moveThatStays(person: TaxPerson, company: TaxCompany, halfYear: Date, today: Date): Date | null {
-  const to = choiceFor(person, halfYear)?.notBefore;
-  const due = dueWith(person, company, halfYear, today);
-  return to && due && to >= monthsLater(halfYear, HALF_YEAR) && to <= due ? to : null;
 }
 
 /** `notBefore`: the first of a month. */

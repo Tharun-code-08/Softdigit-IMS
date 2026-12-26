@@ -59,6 +59,10 @@ export type HalfYearTax = {
   taken: string | null;
   laterMonths: string[];
   notBefore: string | null;
+  /** Whether taking the choice back changes something. */
+  canTakeBack: boolean;
+  /** An amount that somebody chose and that does not count any more. */
+  outdated: number | null;
   reason: string | null;
   /** Null: nobody has decided. */
   by: string | null;
