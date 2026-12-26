@@ -196,12 +196,12 @@ function byTimes(day: WorkDay, punches: PlacedPunch[], { confirmed, typed, kept 
   }
 
   const counted = punches.filter(counts);
-  const taps = typed ? withTyped(counted, typedTap('IN', typed.checkIn, typed), typedTap('OUT', typed.checkOut, typed)) : counted;
+  const taps = typed ? withTyped(counted, typedTap('IN', typed.checkIn, typed), typedTap('OUT', typed.checkOut, typed), workTime?.to) : counted;
   const work = pairUp(taps, workTime?.to);
   const doubtful = new Set<Tap>(punches.filter((_, index) => empty.punches[index].state === 'TO_CHECK'));
   // With both times typed HR has settled every check-in, with one of them those that it replaced.
   // A check-out that was left out still waits: the work before it is in no minutes.
-  const toCheck = (!(typed?.checkIn && typed.checkOut) && taps.some((tap) => doubtful.has(tap))) || (typed ? work.outLeftOut : work.leftOut);
+  const toCheck = (!(typed?.checkIn && typed.checkOut) && taps.some((tap) => doubtful.has(tap))) || (typed ? work.outLeftOut || (work.cameBack && !typed.checkOut) : work.leftOut);
   const came = {
     ...empty,
     shop: counted.find(({ place }) => place === 'AT_SHOP')?.shop ?? day.shop,
@@ -256,21 +256,22 @@ const typedTap = (kind: Tap['kind'], time: Date | null, { at }: TimesCorrection)
 /**
  * Each check-in with its check-out. `leftOut`: a second check-in or check-out in a row. It does not count here, but for a
  * check-in after the end of the work.
- * `outLeftOut`: one of them is a check-out, so the work before it is in no minutes.
+ * `outLeftOut`: one of them is a check-out, so the work before it is in no minutes. `cameBack`: one is such a check-in.
  */
-type Work<T = Tap> = { pairs: { in: T; out: T }[]; open: T | null; leftOut: boolean; outLeftOut: boolean };
+type Work<T = Tap> = { pairs: { in: T; out: T }[]; open: T | null; leftOut: boolean; outLeftOut: boolean; cameBack: boolean };
 
 /**
  * `workTo`: the end of the work, when there is a shift. Somebody who comes back after it without a check-out before has worked
  * until then, as on a day that is closed automatically. When they really left nobody knows, so HR looks at it.
  */
 export function pairUp<T extends Pick<Tap, 'kind' | 'time'>>(taps: T[], workTo: number | null = null): Work<T> {
-  const work: Work<T> = { pairs: [], open: null, leftOut: false, outLeftOut: false };
+  const work: Work<T> = { pairs: [], open: null, leftOut: false, outLeftOut: false, cameBack: false };
   for (const punch of taps) {
     if (punch.kind === 'IN' && work.open && workTo !== null && work.open.time.getTime() < workTo && punch.time.getTime() >= workTo) {
       work.pairs.push({ in: work.open, out: { ...punch, kind: 'OUT', time: new Date(workTo) } });
       work.open = punch;
       work.leftOut = true;
+      work.cameBack = true;
     } else if (punch.kind === 'IN' && !work.open) work.open = punch;
     else if (punch.kind === 'OUT' && work.open) {
       work.pairs.push({ in: work.open, out: punch });
@@ -382,7 +383,8 @@ function spansOf({ pairs, open }: Work, closedAt: number | null): Span[] {
 export function spansIn({ punches, corrected, closedAt, workTo }: Pick<Day, 'punches' | 'corrected' | 'closedAt' | 'workTo'>): Span[] {
   const typed = (kind: Tap['kind'], time: string | null | undefined): Tap | null => (time ? { kind, time: new Date(time), receivedAt: new Date(corrected!.times!.at), decision: null } : null);
   const counted: Tap[] = punches.filter(isCounted).map(({ kind, time, receivedAt }) => ({ kind, time: new Date(time), receivedAt: new Date(receivedAt), decision: null }));
-  const work = pairUp(withTyped(counted, typed('IN', corrected?.times?.checkIn), typed('OUT', corrected?.times?.checkOut)), workTo === null ? null : Date.parse(workTo));
+  const end = workTo === null ? null : Date.parse(workTo);
+  const work = pairUp(withTyped(counted, typed('IN', corrected?.times?.checkIn), typed('OUT', corrected?.times?.checkOut), end), end);
   // A closed end beside a check-out counts only while HR has not chosen: then the check-out does.
   const isClosed = closedAt !== null && !corrected?.times?.checkOut && (work.open !== null || work.pairs.length > 0);
   return spansOf(work, isClosed ? Date.parse(closedAt) : null);

@@ -282,6 +282,20 @@ describe('waiting for HR', () => {
       expect(day('OFF', [IN, checkIn('24 19:00'), checkOut('24 20:00')], '24 20:01')).toMatchObject({ workedMinutes: 660, waitingForHr: true });
     });
 
+    it('with a typed check-in too, and the day waits until HR also types the end or sets the result', () => {
+      const withIn = (...more: ReturnType<typeof byHand>[]) => day(GENERAL, [IN, back, home], '26 12:00', { corrections: [typed('24 08:45', null), ...more] });
+      // 9 h 15 less the rest, and 2 h 35.
+      expect(withIn()).toMatchObject({ workedMinutes: 495 + 155, waitingForHr: true });
+      expect(spansIn(withIn())).toHaveLength(2);
+      expect(withIn(byHand('PRESENT', 'PRESENT', '25 11:00'))).toMatchObject({ workedMinutes: 650, waitingForHr: false });
+      // Typed for the evening alone: what came before it is no work.
+      expect(day(GENERAL, [IN, back, home], '26 12:00', { corrections: [typed('24 22:00', null)] })).toMatchObject({ workedMinutes: 185 });
+    });
+
+    it('a typed check-out alone ends the second part', () => {
+      expect(day(GENERAL, [IN, back], '26 12:00', { corrections: [typed(null, '25 01:00')] })).toMatchObject({ workedMinutes: 480 + 150, waitingForHr: false });
+    });
+
     it('both times typed by HR are the work', () => {
       const typedBoth = (to: string) => day(GENERAL, [IN, back, home], '26 12:00', { corrections: [typed('24 09:00', to)] });
       expect(typedBoth('24 18:00')).toMatchObject({ workedMinutes: 480, waitingForHr: false });
