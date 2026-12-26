@@ -13,7 +13,7 @@ import { formatDay, parseDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
 import { NO_PERSON, NOT_SAVED, OWN, TOO_OLD, WAITS } from './attendance-changes.service';
 import { isOpen, type Clock } from './day-changes';
-import { choiceChanges, choiceProblem, confirmedEntries, confirmProblem, takenBackChanges, type ChoiceItem, type ConfirmItem } from './extra-changes';
+import { changedDay, choiceChanges, choiceProblem, confirmedEntries, confirmProblem, takenBackChanges, type ChoiceItem, type ConfirmItem } from './extra-changes';
 import { clockFor, type ExtraView } from './extra-days';
 import { newestOf } from './extra-time';
 import type { ConfirmExtraDto, ExtraResultsDto, SetHolidayWorkDto } from './extra.dto';
@@ -104,7 +104,7 @@ export class ExtraChangesService {
       if (day < clock.firstDay) throw new ConflictException(TOO_OLD);
       if (otherDay && !keepsDayOff && otherDay < clock.firstDay) throw new ConflictException(OTHER_DAY_TOO_OLD);
       await tx.hrHolidayWork.update({ where: { id }, data: { takenBackAt: clock.now, takenBackById: user.id, dayOffKept: keepsDayOff } });
-      if (line.otherDay && !keepsDayOff) await giveBack(tx, { companyId, employeeId, date: line.otherDay, shiftId: line.shiftBeforeId });
+      if (line.otherDay && !keepsDayOff) await giveBack(tx, { companyId, employeeId, date: line.otherDay, shiftId: line.shiftBeforeId, since: line.enteredAt });
       await recordHrChange(tx, user, { action: 'HOLIDAY_WORK_TAKEN_BACK', employeeId, changes: takenBackChanges({ date: day, choice: line.choice, otherDay, keepsDayOff }) });
       return day;
     }, WAITS);
@@ -202,8 +202,10 @@ async function enter(user: RequestUser, { tx, companyId, employeeId, clock }: Lo
   if (free) await tx.hrRosterDay.upsert({ where: { employeeId_date: free }, create: { ...free, companyId, shiftId: null }, update: { shiftId: null } });
 }
 
-/** Only while the day is still off. A shift that is in the archive by now is not given again: then the usual one counts. */
-async function giveBack(tx: Tx, { companyId, employeeId, date, shiftId }: Who & { date: Date; shiftId: string | null }): Promise<void> {
+/** Only while the day is off because of the choice: what somebody planned for it since stays, also a day off. A shift that is in the archive by now is not given again: then the usual one counts. */
+async function giveBack(tx: Tx, { companyId, employeeId, date, shiftId, since }: Who & { date: Date; shiftId: string | null; since: Date }): Promise<void> {
+  const planned = await tx.hrHistory.findMany({ where: { companyId, employeeId, action: 'ROSTER_DAYS_CHANGED', createdAt: { gt: since } }, select: { changes: true } });
+  if (planned.some(({ changes }) => changedDay(changes as HrChange[], formatDay(date)))) return;
   const free = { companyId, employeeId, date, shiftId: null };
   const shift = shiftId && (await tx.shift.findFirst({ where: { id: shiftId, companyId, archived: false }, select: { id: true } }));
   if (shift) await tx.hrRosterDay.updateMany({ where: free, data: { shiftId: shift.id } });

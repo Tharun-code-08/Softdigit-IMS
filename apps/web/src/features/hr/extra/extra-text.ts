@@ -16,7 +16,7 @@ export const WARNING: Record<ExtraWarning, string> = {
 /** Somebody has to act on a choice that does not fit any more. */
 export const PROBLEM: Record<NonNullable<HolidayWork['problem']>, string> = {
   NO_WORK: 'No work on a holiday counts for this day any more. Take the choice back, or keep the free day.',
-  OTHER_DAY: 'The other day is not free any more. Take the choice back, then choose again.',
+  OTHER_DAY: 'The other day was worked, or is no day off for this holiday any more. Take the choice back, then choose again.',
 };
 
 /** The first day with extra time to confirm. The server has the same day in `modules/attendance/extra-days.ts`. */
@@ -25,8 +25,6 @@ export const BEFORE_EXTRA = `Extra time is confirmed here from ${formatDate(EXTR
 
 /** The holiday can still be open while the day given for it, up to three days earlier, is not. The roster of that day stays then. */
 export const isOtherDayTooOld = (otherDay: string | null) => otherDay !== null && otherDay < firstOpenDay(companyToday());
-/** Without a choice nobody would be asked again. */
-export const isNothingLeft = ({ holiday, workedMinutes, problem }: HolidayWork) => problem === 'NO_WORK' || holiday === null || workedMinutes === 0;
 
 export const PAY_NOTE = 'Payroll does not take this over yet. Enter the pay there yourself.';
 export const NO_OTHER_DAY = 'No day within 3 days before or after can be given off.';

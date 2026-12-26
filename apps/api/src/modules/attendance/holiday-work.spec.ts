@@ -1,4 +1,5 @@
 import { byHand, checkIn, checkOut, GENERAL, rejected, typed, workDay } from './attendance.testing';
+import { choiceProblem } from './extra-changes';
 import { dayExtra } from './extra-day';
 import { whyNoOtherDay } from './holiday-work';
 import { choice, clockAt, full, holiday, LATER, on, short, usual, view, worked, works, type Given } from './extra.testing';
@@ -13,7 +14,7 @@ const days = (...them: string[]) => them.map(full);
 describe('work on a paid holiday', () => {
   it('waits for a choice, since the check-out came', () => {
     expect(works(GIVEN)).toEqual([{
-      work: { date: full('14'), holiday: 'Pongal', workedMinutes: 300, choice: null, problem: null, waits: true, otherDays: days('11', '12', '13', '15', '16') },
+      work: { date: full('14'), holiday: 'Pongal', workedMinutes: 300, counts: true, choice: null, problem: null, waits: true, otherDays: days('11', '12', '13', '15', '16') },
       since: new Date(on('14 14:00').getTime() + 5000),
     }]);
   });
@@ -24,6 +25,35 @@ describe('work on a paid holiday', () => {
     expect(works(christmas)).toEqual([]);
     expect(works({ ...GIVEN, facts: { jobLines: [{ validFrom: null, legalGroup: 'TRAVELLING' }] } })).toEqual([]);
     expect(works({ ...GIVEN, facts: { jobLines: [{ validFrom: null, legalGroup: null }] } })).toHaveLength(1);
+  });
+
+  it('is found on a holiday that the roster has as a day off', () => {
+    const off: Given = { days: { 14: workDay(full('14'), 'OFF') }, planned: { 14: { kind: 'HOLIDAY', holiday: 'Pongal' } }, punches: HOURS };
+    expect(work(off)).toMatchObject({ holiday: 'Pongal', workedMinutes: 300, waits: true, otherDays: days('11', '12', '13', '15', '16') });
+    expect(choiceProblem(view(off), { date: full('14'), otherDay: full('13') })).toBeNull();
+    expect(work({ ...off, facts: { choices: [choice('14')] } })).toMatchObject({ holiday: 'Pongal', problem: null, waits: false });
+    // A day off of the roster on any other day is none.
+    expect(works({ ...off, planned: {} })).toEqual([]);
+  });
+
+  it('is none where HR says by hand that nobody worked; for one half it is at most half a day', () => {
+    const said = (first: 'PRESENT' | 'ABSENT', second: 'PRESENT' | 'ABSENT'): Given => ({ ...GIVEN, corrections: { 14: [byHand(first, second, `${full('19')} 10:00`)] } });
+    expect(works(said('ABSENT', 'ABSENT'))).toEqual([]);
+    expect(work(said('PRESENT', 'ABSENT'))).toMatchObject({ workedMinutes: 240, waits: true });
+    const free = { days: { ...GIVEN.days, 13: workDay(full('13'), 'OFF') }, facts: { choices: [choice('14', '13')] } };
+    expect(work({ ...said('ABSENT', 'ABSENT'), ...free })).toMatchObject({ workedMinutes: 0, problem: 'NO_WORK', waits: true });
+  });
+
+  it('waits since HR said no to a request for a correction', () => {
+    expect(works({ ...GIVEN, answered: { 14: '19 10:00' } })[0].since).toEqual(on('19 10:00'));
+  });
+
+  it('says whether somebody has to choose once the choice is gone', () => {
+    const counts = (given: Given) => work({ ...GIVEN, ...given, facts: { choices: [choice('14')], ...given.facts } }).counts;
+    expect(counts({})).toBe(true);
+    expect(counts({ punches: [] })).toBe(false);
+    expect(counts({ days: {} })).toBe(false);
+    expect(counts({ facts: { choices: [choice('14')], jobLines: [{ validFrom: null, legalGroup: 'MANAGER' }] } })).toBe(false);
   });
 
   it('nothing while the day itself waits', () => {
@@ -83,6 +113,22 @@ describe('work on a paid holiday', () => {
     const came = [checkIn(on('13 09:00')), checkOut(on('13 12:00'), { receivedAt: on('22 08:00') })];
     expect(works({ ...chosen, days: free, punches: [...HOURS, ...came] })).toMatchObject([{ work: { problem: 'OTHER_DAY', waits: true }, since: on('22 08:00') }]);
     expect(work({ ...chosen, days: free, punches: [...HOURS, ...came.map((punch) => ({ ...punch, ...rejected(`${full('22')} 10:00`) }))] })).toMatchObject({ problem: null, waits: false });
+  });
+});
+
+describe('a choice whose other day is no day off in exchange any more', () => {
+  const free = (more: Given): Given => ({ ...GIVEN, days: { ...GIVEN.days, 13: workDay(full('13'), 'OFF') }, facts: { choices: [choice('14', '13')] }, ...more });
+
+  it('waits again when a holiday or a weekly day off came onto it', () => {
+    expect(work(free({}))).toMatchObject({ problem: null, waits: false });
+    expect(work(free({ planned: { 13: { kind: 'HOLIDAY', holiday: 'Second day' } } }))).toMatchObject({ problem: 'OTHER_DAY', waits: true });
+    expect(work(free({ planned: { 13: { kind: 'OFF', holiday: null } } }))).toMatchObject({ problem: 'OTHER_DAY', waits: true });
+  });
+
+  it('stands when the roster itself had given a shift on a weekly day off, until a holiday comes', () => {
+    const facts = { choices: [choice('14', '13', '20 10:00', true)] };
+    expect(work(free({ facts, planned: { 13: { kind: 'OFF', holiday: null } } }))).toMatchObject({ problem: null, waits: false });
+    expect(work(free({ facts, planned: { 13: { kind: 'HOLIDAY', holiday: 'Second day' } } }))).toMatchObject({ problem: 'OTHER_DAY', waits: true });
   });
 });
 

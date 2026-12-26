@@ -30,8 +30,10 @@ export type HolidayWork = {
   /** Null when it is no holiday any more, and a choice still stands. */
   holiday: string | null;
   workedMinutes: number;
+  /** Something is chosen for this work. When false, nobody has to choose again once a choice is taken back. */
+  counts: boolean;
   choice: { id: string; choice: HolidayChoice; otherDay: string | null; madeBy: MadeBy; by: string | null; at: string } | null;
-  /** Why a choice waits again. NO_WORK: nobody worked on a holiday any more. OTHER_DAY: that day is not free any more. */
+  /** Why a choice waits again. NO_WORK: nobody worked on a holiday any more. OTHER_DAY: that day was worked, or is no day off in exchange any more. */
   problem: 'NO_WORK' | 'OTHER_DAY' | null;
   waits: boolean;
   /** The days that can be given off now. Empty while a choice stands. */

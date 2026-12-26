@@ -8,6 +8,7 @@ import { timesOf } from './extra-time';
 import { holidayWorkOf } from './holiday-work';
 import { addDays } from './person-days';
 import type { PunchFacts } from './punch';
+import type { RosterDay } from '../hr-setup/roster-day';
 import type { WorkDay } from './punch-days';
 
 /** Short ways to write the days for the tests of extra time. 10 January 2027 is a Sunday, the 16th a Saturday. */
@@ -35,9 +36,13 @@ export type Given = {
   /** Another kind of day than the usual one. */
   days?: Record<string, WorkDay>;
   corrections?: Record<string, Line[]>;
-  facts?: Partial<Omit<ExtraFacts, 'asked'>>;
+  facts?: Partial<Omit<ExtraFacts, 'asked' | 'answered' | 'planned'>>;
   /** Days with a request that waits. */
   asked?: string[];
+  /** Days with a request that got a no, and when. */
+  answered?: Record<string, string>;
+  /** What a day would be without a roster day of its own, where that is not the usual shift. */
+  planned?: Record<string, Pick<RosterDay, 'kind' | 'holiday'>>;
   clock?: Clock;
 };
 
@@ -55,7 +60,15 @@ export function daysOf({ punches = [], days = {}, corrections = {}, clock = LATE
 }
 
 export const view = (given: Given) =>
-  viewOf(daysOf(given), { confirmations: [], choices: [], jobLines: [], dateOfBirth: null, ...given.facts, asked: new Set((given.asked ?? []).map(full)) }, given.clock ?? LATER);
+  viewOf(daysOf(given), {
+    confirmations: [], choices: [], jobLines: [], dateOfBirth: null, ...given.facts, asked: new Set((given.asked ?? []).map(full)),
+    answered: new Map(Object.entries(given.answered ?? {}).map(([day, when]) => [full(day), on(when)])), planned: plannedBy(given),
+  }, given.clock ?? LATER);
+
+function plannedBy({ planned = {} }: Given): ExtraFacts['planned'] {
+  const own = new Map(Object.entries(planned).map(([day, one]) => [full(day), one]));
+  return (date) => own.get(date) ?? usual(date);
+}
 
 export const PERIOD = { from: '2026-12-27', to: '2027-01-31' };
 export const times = (given: Given) => timesOf(view(given), PERIOD);
@@ -66,5 +79,6 @@ export const short = (given: Given) => times(given).map(({ extra: { date, part, 
 let made = 0;
 export const confirmation = (day: string, part: Confirmation['part'], found: number, minutes: number, when = '20 10:00'): Confirmation =>
   ({ id: `c${(made += 1)}`, date: full(day), part, found, minutes, reason: minutes < found ? 'Only this was asked for' : null, by: 'HR person', at: on(when) });
-export const choice = (day: string, otherDay: string | null = null, when = '20 10:00'): Choice =>
-  ({ id: `h${(made += 1)}`, date: full(day), choice: otherDay ? 'OTHER_DAY' : 'DOUBLE_PAY', otherDay: otherDay && full(otherDay), madeBy: 'PERSON', by: 'HR person', at: on(when) });
+/** `hadShift`: the roster had a shift of its own for the other day. */
+export const choice = (day: string, otherDay: string | null = null, when = '20 10:00', hadShift = false): Choice =>
+  ({ hadShift, id: `h${(made += 1)}`, date: full(day), choice: otherDay ? 'OTHER_DAY' : 'DOUBLE_PAY', otherDay: otherDay && full(otherDay), madeBy: 'PERSON', by: 'HR person', at: on(when) });

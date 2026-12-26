@@ -5,7 +5,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDay } from '../data/dates';
 import { Banner } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
-import { choiceText, isNothingLeft, isOtherDayTooOld } from './extra-text';
+import { choiceText, isOtherDayTooOld } from './extra-text';
 import type { HolidayLine } from './ExtraWindow';
 
 /** Takes back what was entered for work on a holiday. The other day goes back to work, or stays free. */
@@ -42,7 +42,7 @@ export function TakeBackDialog({ keepDayOff, line: { about, work }, onClose }: {
       onConfirm={() => void submit()}
     >
       <p className="hr-body">
-        {choiceText(choice)}. {keepDayOff ? 'The choice no longer counts.' : isNothingLeft(work) ? 'Then nothing is left to choose for this holiday.' : 'Then somebody has to choose again.'}
+        {choiceText(choice)}. {keepDayOff ? 'The choice no longer counts.' : work.counts ? 'Then somebody has to choose again.' : 'Then nothing is left to choose for this holiday.'}
       </p>
       {day && (
         <p className="hr-body">

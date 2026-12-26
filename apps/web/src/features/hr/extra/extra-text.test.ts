@@ -35,7 +35,7 @@ describe('what waits', () => {
     expect(detailsOf(holidayLine())).toEqual(['Pongal, worked 10 h', 'Nobody has entered a choice yet: double pay, or another day off.']);
     expect(detailsOf(holidayLine({}, holidayWork({ otherDays: [] }))).at(-1)).toBe('No day within 3 days before or after can be given off.');
     expect(detailsOf(holidayLine({}, dayOff({ problem: 'OTHER_DAY', waits: true })))).toEqual([
-      'Pongal, worked 10 h', 'Other day off: Fri 15 Jan 2027', 'The other day is not free any more. Take the choice back, then choose again.',
+      'Pongal, worked 10 h', 'Other day off: Fri 15 Jan 2027', 'The other day was worked, or is no day off for this holiday any more. Take the choice back, then choose again.',
     ]);
     expect(detailsOf(holidayLine({}, dayOff({ holiday: null, workedMinutes: 0, problem: 'NO_WORK', waits: true })))[0]).toBe('No holiday any more, no work counts');
   });

@@ -31,6 +31,9 @@ type Asking =
 const TOGETHER: Partial<Record<ApprovalKind, AnswerKind | 'EXTRA_TIME'>> = { CORRECTION: 'CORRECTION', CHECK_IN: 'CHECK_IN', CHECK_OUT: 'CHECK_OUT', EXTRA_TIME: 'EXTRA_TIME' };
 const canGoTogether = ({ alone, onlyOwner }: Approval) => alone === null && !onlyOwner;
 
+/** Of extra time and work on a holiday only the own lines are left to others, and anybody else who decides here can take them. */
+const isOwnTime = ({ kind, onlyOwner }: Approval) => onlyOwner && (kind === 'EXTRA_TIME' || kind === 'HOLIDAY_WORK');
+
 const nameAndDay = ({ name, date }: Approval) => (date ? `${name}, ${formatDay(date)}` : name);
 const extraLineOf = (line: Approval): ExtraLine[] => (line.extra ? [{ employeeId: line.employeeId, date: line.extra.date, about: nameAndDay(line), extra: line.extra }] : []);
 
@@ -42,7 +45,7 @@ const EXPORT: CsvColumn<Approval>[] = [
   { header: 'Day', value: (line) => line.date && formatDay(line.date) },
   { header: 'Details', value: (line) => detailsOf(line).join('\n') },
   { header: 'Waiting since', value: (line) => stampText(line.since) },
-  { header: 'Only the Owner can decide', value: (line) => (line.onlyOwner ? 'Yes' : 'No') },
+  { header: 'Only the Owner can decide', value: (line) => (line.onlyOwner && !isOwnTime(line) ? 'Yes' : 'No') },
 ];
 const EXTRA_EXPORT: CsvColumn<Approval>[] = [...EXPORT, { header: 'Extra time in minutes', value: (line) => line.extra?.found }];
 
@@ -73,7 +76,7 @@ export function WaitingList({ asked, onOpen, onShowAll, hasExtra }: WaitingListP
 
   function actionsOf(line: Approval) {
     const { kind, date, day, alone, onlyOwner, employeeId, punchId } = line;
-    if (onlyOwner) return <span className="text-hr-muted">Waits for the Owner</span>;
+    if (onlyOwner) return <span className="text-hr-muted">{isOwnTime(line) ? 'Your own: somebody else decides' : 'Waits for the Owner'}</span>;
     const about = lineName(line);
     const answer = (as: AnswerKind, yes: boolean) => setAsking({ what: 'ANSWER', kind: as, yes, lines: [line] });
     if (kind === 'NEW_PHONE') {

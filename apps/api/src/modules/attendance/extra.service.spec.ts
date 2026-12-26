@@ -7,7 +7,7 @@ import { loadExtra, loadExtraFacts } from './extra.loader';
 import { daysOf, full, holiday, LATER, on, view, worked, type Given } from './extra.testing';
 import { loadDays } from './person-days';
 
-jest.mock('./extra.loader', () => ({ loadExtra: jest.fn(), loadExtraFacts: jest.fn() }));
+jest.mock('./extra.loader', () => ({ ...jest.requireActual<object>('./extra.loader'), loadExtra: jest.fn(), loadExtraFacts: jest.fn() }));
 jest.mock('./person-days', () => ({ ...jest.requireActual('./person-days'), loadDays: jest.fn() }));
 
 const HR = { id: 'hr', companyId: 'c1', role: RoleName.ADMIN, permissions: ['employee:write'] } as unknown as RequestUser;
@@ -70,7 +70,7 @@ describe('extra time in Approvals', () => {
     return new ApprovalsService(prismaOf() as never, new HrOffice(flags as never), flags as never, { notAgreed: jest.fn() } as never);
   };
   beforeEach(() => {
-    jest.mocked(loadExtraFacts).mockReset().mockImplementation(async (_, __, ids) => new Map(ids.map((id) => [id, { confirmations: [], choices: [], jobLines: [] }])));
+    jest.mocked(loadExtraFacts).mockReset().mockImplementation(async (_, __, ids) => new Map(ids.map((id) => [id, { confirmations: [], choices: [], jobLines: [], asked: new Set<string>(), answered: new Map<string, Date>() }])));
     jest.mocked(loadDays).mockReset().mockImplementation(async (_, { employeeIds }) => new Map(employeeIds.map((id) => [id, { person: FACTS, days: daysOf(BUSY).filter(({ date }) => date >= full('10') && date <= full('16')) } as never])));
   });
 

@@ -1,5 +1,5 @@
 import { parseDay } from '../payroll/pay-lines';
-import { byHand, typed, workDay } from './attendance.testing';
+import { byHand, shift, typed, workDay } from './attendance.testing';
 import { extraPeriod } from './extra-days';
 import { timesOf } from './extra-time';
 import { choice, clockAt, confirmation, daysOf, full, holiday, LATER, on, short, times, usual, view, worked, works, type Given } from './extra.testing';
@@ -46,6 +46,13 @@ describe('extra time of a day and of a week', () => {
     const days = ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '01', '02'];
     const punches = days.flatMap((day, n) => worked(day, [4, 10, 8, 8, 8, 8, 8][n]));
     expect(short({ punches })).toEqual(['02 WEEK 240 waits']);
+  });
+
+  it('the hours on a holiday in December are normal hours of the first week: nobody is asked for a choice', () => {
+    const days = { '2026-12-28': holiday('2026-12-28') };
+    const punches = ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '01', '02'].flatMap((day, n) => worked(day, [4, 8, 8, 8, 8, 8, 8][n]));
+    expect(short({ days, punches })).toEqual(['02 WEEK 240 waits']);
+    expect(works({ days, punches })).toEqual([]);
   });
 
   it('counts of a confirmation the newest one, and only while the minutes found are the same', () => {
@@ -98,6 +105,33 @@ describe('extra time of a day and of a week', () => {
   });
 });
 
+describe('a result that HR set by hand', () => {
+  const said = (...halves: Parameters<typeof byHand>): Given['corrections'] => ({ 11: [byHand(halves[0], halves[1], `${full('19')} 10:00`)] });
+  /** With 6 hours on Sunday, and so 56 in the week. */
+  const LONGEST = week([6, 10, 8, 8, 8, 8, 8]);
+
+  it.each(['ABSENT', 'UNPAID_LEAVE'] as const)('%s for the whole day: no hour of it counts, whatever the check-ins say', (result) => {
+    expect(short({ ...LONGEST, corrections: said(result) })).toEqual([]);
+    expect(short({ ...week([8.5, 10, 8, 8, 8, 8, 8]), corrections: said(result) })).toEqual(['10 DAY 30 waits']);
+    expect(times({ ...LONGEST, punches: [...LONGEST.punches!, ...worked('22', 9)], corrections: { ...said(result) } }).map(({ extra: { weekMinutes } }) => weekMinutes)).toEqual([540]);
+    expect(times({ ...week([8.5, 10, 8]), corrections: said(result) })[0].extra.weekMinutes).toBe(990);
+  });
+
+  it('for one half: no extra time of the day, and at most half of the shift for the week', () => {
+    expect(short({ ...LONGEST, corrections: said('PRESENT', 'ABSENT') })).toEqual(['16 WEEK 120 waits']);
+    expect(short({ ...LONGEST, corrections: said('UNPAID_LEAVE', 'PRESENT') })).toEqual(['16 WEEK 120 waits']);
+    // Less than half of it stays what it was.
+    expect(short({ ...week([6, 3, 8, 8, 8, 8, 8]), corrections: said('PRESENT', 'ABSENT') })).toEqual(['16 WEEK 60 waits']);
+    // Half of 12 hours.
+    const days = { 11: workDay(full('11'), shift('09:00', '22:00', '13:00', '14:00')) };
+    expect(short({ ...week([4, 12, 8, 8, 8, 8, 8]), days, corrections: said('PRESENT', 'ABSENT') })).toEqual(['16 WEEK 120 waits']);
+  });
+
+  it('present for the whole day leaves the hours as they are', () => {
+    expect(short({ ...LONGER, corrections: said('PRESENT', 'PRESENT') })).toEqual(['11 DAY 120 waits', '16 WEEK 240 waits']);
+  });
+});
+
 describe('the warnings', () => {
   const warningsOf = (given: Given) => times(given).map(({ extra: { date, part, warnings } }) => `${date.slice(8)} ${part} ${warnings.join(' ')}`.trim());
 
@@ -133,6 +167,11 @@ describe('since when it waits', () => {
     expect(since({ punches: late })).toEqual([['DAY', on('13 08:00')]]);
   });
 
+  it('later when HR said no to a request for a correction, or the person took it back', () => {
+    expect(since({ ...week([0, 10]), answered: { 11: '19 10:00' } })).toEqual([['DAY', on('19 10:00')]]);
+    expect(since({ ...LONG, answered: { 13: '19 10:00' } })).toEqual([['WEEK', on('19 10:00')]]);
+  });
+
   it('a week not before the Sunday after it, and later when one of its days was settled later', () => {
     expect(since(LONG)).toEqual([['WEEK', on('17 00:00')]]);
     expect(since({ ...LONG, corrections: typedOn('13', '09:00', '18:00', '19 10:00') })).toEqual([['WEEK', on('19 10:00')]]);
@@ -156,6 +195,13 @@ describe('a paid holiday in the week', () => {
     expect(short({ ...all(8), clock: { ...LATER, firstDay: full('15') } })).toEqual([]);
     // 4 more hours on Tuesday are of the day, not of the week.
     expect(short({ ...all(8), punches: [...all(8).punches!.filter(({ time }) => time < on('12 00:00') || time > on('13 00:00')), ...worked('12', 12)], facts: { choices: [choice('14')] } })).toEqual(['12 DAY 240 waits']);
+  });
+
+  it('also when the roster has a day off on the holiday', () => {
+    const off: Given = { days: { 14: workDay(full('14'), 'OFF') }, planned: { 14: { kind: 'HOLIDAY', holiday: 'Pongal' } } };
+    expect(short({ ...all(8), ...off })).toEqual([]);
+    expect(short({ ...all(8), ...off, facts: { choices: [choice('14')] } })).toEqual([]);
+    expect(short({ ...all(8), ...off, facts: { choices: [choice('14', '13')] } })).toEqual(['16 WEEK 480 waits']);
   });
 
   it('with another day off the hours of the holiday count in the week', () => {

@@ -2,7 +2,7 @@ import type { HrExtraPart } from '@prisma/client';
 import { startOfDayIn } from '../../common/utils/business-date';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { isUnder18 } from './check-in-rule';
-import { daysIn, EXTRA_FROM, lastHeard, latest, NORMAL_DAY, weekOf, workedInWeek, type Confirmation, type ExtraView, type Period, type SeenDay } from './extra-days';
+import { daysIn, EXTRA_FROM, latest, NORMAL_DAY, weekOf, workedInWeek, type Confirmation, type ExtraView, type Period, type SeenDay } from './extra-days';
 import { addDays } from './person-days';
 
 /** Work above 8 hours on a day, and above 48 hours from Sunday to Saturday. Exact minutes. No database here. */
@@ -40,12 +40,12 @@ export function timesOf(view: ExtraView, period: Period): { extra: ExtraTime; si
       date, part, found, weekMinutes, waits: !counts && seen.isOpen,
       confirmed: counts && { minutes: counts.minutes, reason: counts.reason, by: counts.by, at: counts.at.toISOString() },
       warnings: [
-        ...(part === 'DAY' && seen.day.workedMinutes > MOST_ON_A_DAY ? (['DAY_TOO_LONG'] as const) : []),
+        ...(part === 'DAY' && seen.worked > MOST_ON_A_DAY ? (['DAY_TOO_LONG'] as const) : []),
         ...(weekMinutes > MOST_IN_A_WEEK ? (['WEEK_TOO_LONG'] as const) : []),
         ...(isUnder18(view.facts.dateOfBirth, parseDay(date)) ? (['UNDER_18'] as const) : []),
       ],
     };
-    return [{ extra, since: part === 'DAY' ? lastHeard(seen.day) : weekSince(view, date) }];
+    return [{ extra, since: part === 'DAY' ? seen.heard : weekSince(view, date) }];
   }));
 }
 
@@ -55,7 +55,7 @@ export function foundOn(view: ExtraView, date: string, part: HrExtraPart): numbe
   if (!seen || date < EXTRA_FROM) return 0;
   if (part === 'WEEK') return foundInWeek(view, date);
   if (!seen.isSettled) return null;
-  return seen.isExempt ? 0 : seen.day.extraMinutes;
+  return seen.isExempt ? 0 : seen.extraMinutes;
 }
 
 /**
@@ -71,8 +71,9 @@ function foundInWeek(view: ExtraView, date: string): number | null {
 
 const waitsForChoice = ({ choices }: ExtraView, { day, isHolidayWork, isOpen }: SeenDay): boolean => isHolidayWork && isOpen && !choices.has(day.date);
 
-function ofTheWeek({ choices }: ExtraView, { day, timed, isExempt }: SeenDay): number {
-  const isPaidByItself = day.holiday !== null && choices.get(day.date)?.choice !== 'OTHER_DAY';
+function ofTheWeek({ choices }: ExtraView, { day, holiday, timed, isExempt }: SeenDay): number {
+  // Before the first day of these rules nobody is asked for a choice, so the hours are normal ones.
+  const isPaidByItself = holiday !== null && day.date >= EXTRA_FROM && choices.get(day.date)?.choice !== 'OTHER_DAY';
   return isExempt || isPaidByItself ? 0 : Math.min(NORMAL_DAY, timed);
 }
 
@@ -80,7 +81,7 @@ function ofTheWeek({ choices }: ExtraView, { day, timed, isExempt }: SeenDay): n
 function weekSince(view: ExtraView, saturday: string): Date {
   const week = daysIn(view, weekOf(saturday));
   const sunday = startOfDayIn(formatDay(addDays(parseDay(saturday), 1)), view.clock.timeZone);
-  return latest([sunday, ...week.flatMap(({ day }) => [lastHeard(day), view.choices.get(day.date)?.at])]);
+  return latest([sunday, ...week.flatMap(({ day, heard }) => [heard, view.choices.get(day.date)?.at])]);
 }
 
 /** The last one that was entered for a day or a week. */

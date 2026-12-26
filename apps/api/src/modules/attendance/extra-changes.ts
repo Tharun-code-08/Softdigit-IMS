@@ -58,4 +58,10 @@ export const takenBackChanges = ({ date, choice, otherDay, keepsDayOff }: Omit<C
   became('date', date), { field: 'choice', from: choice, to: null }, ...(otherDay ? [{ field: 'otherDay', from: otherDay, to: null }] : []), ...(keepsDayOff ? [became('dayOff', 'KEPT')] : []),
 ];
 
+/** Whether a line of the history about changed roster days, "2027-01-13" or "2027-01-13 to 2027-01-15", is about this day too. */
+export function changedDay(changes: HrChange[], date: string): boolean {
+  const [first, last = first] = (changes.find(({ field }) => field === 'days')?.to ?? '').split(' to ');
+  return first <= date && date <= last;
+}
+
 const became = (field: string, to: string): HrChange => ({ field, from: null, to });

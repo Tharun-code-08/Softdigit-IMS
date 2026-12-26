@@ -8,7 +8,7 @@ import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-fl
 import { PrismaService } from '../../prisma/prisma.service';
 import { NoticePeopleService } from '../hr-notice/notice-people.service';
 import { hrLogins } from '../hr-settings/hr-contact';
-import { formatDay, parseDay } from '../payroll/pay-lines';
+import { parseDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
 import type { ApprovalCountsDto, ApprovalDto, CountApprovalsDto, DecidedDto, ListApprovalsDto } from './approvals.dto';
 import type { PersonDto } from './attendance.dto';
@@ -17,9 +17,9 @@ import { askedOf } from './correction-requests';
 import type { Clock } from './day-changes';
 import type { Day } from './day-result';
 import { loadDecided } from './decided';
-import { clockFor, extraPeriod, viewOf, type ExtraView } from './extra-days';
+import { clockFor, extraPeriod, type ExtraView } from './extra-days';
 import { timesOf } from './extra-time';
-import { loadExtraFacts } from './extra.loader';
+import { extraViewOf, loadExtraFacts } from './extra.loader';
 import { holidayWorkOf } from './holiday-work';
 import { listPeople, openForHr, personOf } from './people';
 import { loadDays } from './person-days';
@@ -131,9 +131,8 @@ export class ApprovalsService {
         for (const day of waitingDays(days, theirRequests, asked)) add(lineOf(listed.id, day), isOwn);
         const facts = factsOf?.get(listed.id);
         if (facts) {
-          const open = new Set(theirRequests.map(({ date }) => formatDay(date)));
           // Nobody decides about their own here, also in a company without an HR role.
-          for (const line of extraLines(listed.id, viewOf(theirs.days, { ...facts, dateOfBirth: theirs.person.dateOfBirth, asked: open }, asked))) add(line, (rules) => rules.isTheirs(listed));
+          for (const line of extraLines(listed.id, extraViewOf(theirs, facts, asked))) add(line, (rules) => rules.isTheirs(listed));
         }
         for (const { line, leftToOwner } of phonesOf.get(listed.id) ?? []) add(line, leftToOwner);
         const since = sinceOf.get(listed.id);

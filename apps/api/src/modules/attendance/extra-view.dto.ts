@@ -71,10 +71,13 @@ export class HolidayWorkDto implements HolidayWork {
   @ApiProperty({ type: 'integer' })
   workedMinutes!: number;
 
+  @ApiProperty({ description: 'Something is chosen for this work. When false, nobody has to choose again once a choice is taken back' })
+  counts!: boolean;
+
   @ApiProperty({ type: HolidayChoiceDto, nullable: true })
   choice!: HolidayChoiceDto | null;
 
-  @ApiProperty({ type: String, enum: CHOICE_PROBLEMS, nullable: true, description: 'Why a choice that stands waits again. NO_WORK: nobody worked on a holiday any more. OTHER_DAY: the other day is not free any more' })
+  @ApiProperty({ type: String, enum: CHOICE_PROBLEMS, nullable: true, description: 'Why a choice that stands waits again. NO_WORK: nobody worked on a holiday any more. OTHER_DAY: the other day was worked, or is no day off in exchange any more, such as after a holiday was added' })
   problem!: HolidayWork['problem'];
 
   @ApiProperty({ description: 'There is no choice, or a problem, and the day can still be changed' })

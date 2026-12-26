@@ -10,6 +10,7 @@ import type { RequestUser } from '../src/common/types/request-user';
 import type { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import type { DecidedDto } from '../src/modules/attendance/approvals.dto';
 import { ApprovalsService, type Approval, type ApprovalsPage } from '../src/modules/attendance/approvals.service';
+import { AttendanceChangesService } from '../src/modules/attendance/attendance-changes.service';
 import { AttendanceService } from '../src/modules/attendance/attendance.service';
 import { ExtraChangesService } from '../src/modules/attendance/extra-changes.service';
 import type { ConfirmExtraDto, HolidayWorkToSetDto, ListExtraDto } from '../src/modules/attendance/extra.dto';
@@ -39,6 +40,7 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270727000000_hr_extra_
   let changes: ExtraChangesService;
   let approvals: ApprovalsService;
   let attendance: AttendanceService;
+  let corrections: AttendanceChangesService;
   let history: HrHistoryService;
   let roster: RosterService;
   let shops: HrShopsService;
@@ -131,6 +133,7 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270727000000_hr_extra_
     changes = new ExtraChangesService(prisma, audit, office);
     approvals = new ApprovalsService(prisma, office, flags, new NoticePeopleService(prisma, audit, office));
     attendance = new AttendanceService(prisma, audit, office);
+    corrections = new AttendanceChangesService(prisma, audit, office);
     history = new HrHistoryService(prisma, office);
     roster = new RosterService(prisma, audit, office);
     shops = new HrShopsService(prisma, audit);
@@ -230,6 +233,30 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270727000000_hr_extra_
       expect((await lineOf(who))[0].extra).toMatchObject({ found: 150, confirmed: null, waits: true });
     });
 
+    it('a day that HR set to absent by hand has none, and gives its week nothing', async () => {
+      const who = await worker(await company());
+      await works(who, ['10', '09:00', '19:00'], ...BUSY);
+      const absent = { first: 'ABSENT', second: 'ABSENT' } as const;
+      const { done } = await as(who.of, (hr) => corrections.correct(hr, { days: [{ employeeId: who.id, date: full('11') }], change: { kind: 'RESULT', ...absent }, reason: 'Only had the phone here', preview: false }));
+      expect(done).toBe(1);
+      const lines = await lineOf(who);
+      // 10 hours on Sunday, 8 on four days and 4 on the holiday.
+      expect(lines.map(({ extra: of }) => [of!.date, of!.found, of!.weekMinutes])).toEqual([[full('10'), 120, 2_760]]);
+      expect(problems(await confirm(who))).toEqual(['There is no extra time now. Load the page again.']);
+    });
+
+    it('waits since HR said no to a request for a correction', async () => {
+      const who = await worker(await company());
+      await works(who, ...BUSY);
+      const before = (await waiting(who.of)).find(({ kind }) => kind === 'EXTRA_TIME')!.since;
+      expect(before).toBe(india('11 20:00').toISOString());
+      const decidedAt = india('20 10:00');
+      await prisma.hrCorrectionRequest.create({
+        data: { companyId: who.of.companyId, employeeId: who.id, key: randomUUID(), date: date('11'), checkOut: india('11 21:00'), reason: 'Went later', askedAt: india('19 10:00'), status: 'REJECTED', decidedAt, decidedById: who.of.hr.id, comment: 'Nobody saw you' },
+      });
+      expect((await waiting(who.of)).find(({ kind }) => kind === 'EXTRA_TIME')!.since).toBe(decidedAt.toISOString());
+    });
+
     it('two at once: one is saved, and the other is told', async () => {
       const who = await worker(await company());
       await works(who, ...BUSY);
@@ -310,6 +337,40 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270727000000_hr_extra_
       expect(await rosterOf(who, '13')).toBe(of.night);
     });
 
+    const giveOff = (who: Worker, day: string) => as(who.of, (hr) => roster.changeDays(hr, { employeeIds: [who.id], from: full(day), to: full(day), change: 'OFF', reason: 'Planned' }));
+
+    it('is found on a holiday that the roster has as a day off', async () => {
+      const who = await onHoliday();
+      await giveOff(who, '14');
+      expect(await rosterOf(who, '14')).toBeNull();
+      expect((await lineOf(who, 'HOLIDAY_WORK'))[0].holidayWork).toMatchObject({ holiday: 'Pongal', workedMinutes: 240, counts: true, waits: true, otherDays: [full('13')] });
+      expect(problems(await choose(who, '13'))).toEqual([null]);
+    });
+
+    it('waits again when the other day became a holiday or a weekly day off', async () => {
+      const [asha, bala] = [await onHoliday(), await onHoliday()];
+      for (const who of [asha, bala]) expect(problems(await choose(who, '13'))).toEqual([null]);
+      const problemOf = async (who: Worker) => (await lineOf(who, 'HOLIDAY_WORK'))[0].holidayWork;
+      expect(await problemOf(asha)).toMatchObject({ problem: null, waits: false });
+      await prisma.hrHoliday.create({ data: { companyId: asha.of.companyId, date: date('13'), name: 'Day before', kind: 'FESTIVAL', allShops: true } });
+      expect(await problemOf(asha)).toMatchObject({ problem: 'OTHER_DAY', waits: true });
+      // The 13th is a Wednesday.
+      await as(bala.of, (hr) => roster.giveUsual(hr, { employeeIds: [bala.id], shiftId: bala.of.day, weeklyOffs: [0, 3], from: full('10'), reason: 'New week' }));
+      expect(await problemOf(bala)).toMatchObject({ problem: 'OTHER_DAY', waits: true });
+    });
+
+    it('a day off that somebody planned for the other day since is not taken away', async () => {
+      const who = await onHoliday();
+      const { of } = who;
+      const toShift = (shiftId: string) => as(of, (hr) => roster.changeDays(hr, { employeeIds: [who.id], from: full('13'), to: full('13'), change: 'SHIFT', shiftId, reason: 'Early' }));
+      await toShift(of.night);
+      await choose(who, '13');
+      await toShift(of.day);
+      await giveOff(who, '13');
+      expect(await takeBack(of, await choiceId(who))).toEqual({ ok: true });
+      expect(await rosterOf(who, '13')).toBeNull();
+    });
+
     it('two at once: one choice is entered', async () => {
       const who = await onHoliday();
       const both = await Promise.all([choose(who, '13'), choose(who, null)]);
@@ -342,7 +403,13 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270727000000_hr_extra_
   it('a company without this part sees nothing of it', async () => {
     const who = await worker(await company());
     await works(who, ...BUSY);
+    await confirm(who);
+    await choose(who, null);
+    const decided = async () => (await as(who.of, (hr) => approvals.list(hr, { tab: 'DECIDED' }))).data.map(({ kind }) => kind).sort();
+    expect(await decided()).toEqual(['EXTRA_TIME', 'HOLIDAY_WORK']);
     switchedOff.add(who.of.companyId);
+    // Also not what was decided while it was on.
+    expect(await decided()).toEqual([]);
     expect(await waiting(who.of)).toEqual([]);
     expect(await as(who.of, (hr) => approvals.counts(hr, {}))).toMatchObject({ kinds: { EXTRA_TIME: 0, HOLIDAY_WORK: 0 }, extra: false });
     expect((await as(who.of, (hr) => attendance.ofPerson(hr, who.id, full('11')))).extra).toBeNull();

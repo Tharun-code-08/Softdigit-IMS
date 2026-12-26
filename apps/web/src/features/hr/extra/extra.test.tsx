@@ -117,7 +117,9 @@ describe('the two kinds in Approvals', () => {
   it('have no button for somebody who cannot decide', async () => {
     show(extraLine({ onlyOwner: true }), holidayLine({ onlyOwner: true }));
     open();
-    expect(await screen.findAllByText('Waits for the Owner')).toHaveLength(2);
+    // Their own: anybody else who decides here can do it, not only the Owner.
+    expect(await screen.findAllByText('Your own: somebody else decides')).toHaveLength(2);
+    expect(screen.queryByText('Waits for the Owner')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^(Confirm|Double pay|Other day off)/ })).not.toBeInTheDocument();
   });
 });
@@ -278,7 +280,7 @@ describe('work on a holiday', () => {
   });
 
   it('that no longer counts: the choice is taken back, or the free day stays', async () => {
-    show(holidayLine({}, dayOff({ problem: 'NO_WORK', waits: true })));
+    show(holidayLine({}, dayOff({ counts: false, problem: 'NO_WORK', waits: true })));
     open();
     await press(`Take back: ${ABOUT}`);
     const window = await dialog('Take this choice back?');
@@ -300,6 +302,7 @@ describe('work on a holiday', () => {
     show(holidayLine({}, dayOff({ problem: 'OTHER_DAY', waits: true })));
     open();
     expect(await screen.findByRole('button', { name: /^Take back/ })).toBeInTheDocument();
+    expect(screen.getByText('The other day was worked, or is no day off for this holiday any more. Take the choice back, then choose again.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^(Keep the free day|Double pay|Other day off)/ })).not.toBeInTheDocument();
   });
 });
@@ -328,8 +331,10 @@ describe('taking a choice back', () => {
   });
 
   it.each([
-    [{ workedMinutes: 0 }, 'Then nothing is left to choose for this holiday.'],
-    [{ holiday: null }, 'Then nothing is left to choose for this holiday.'],
+    [{ counts: false, workedMinutes: 0 }, 'Then nothing is left to choose for this holiday.'],
+    [{ counts: false, holiday: null }, 'Then nothing is left to choose for this holiday.'],
+    // They are a manager by now, so nobody is asked.
+    [{ counts: false }, 'Then nothing is left to choose for this holiday.'],
     [{}, 'Then somebody has to choose again.'],
   ])('says what comes after double pay: %o', async (patch, text) => {
     const double = { ...dayOff().choice!, choice: 'DOUBLE_PAY' as const, otherDay: null };

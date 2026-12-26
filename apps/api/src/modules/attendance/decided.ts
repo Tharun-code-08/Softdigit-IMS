@@ -19,7 +19,7 @@ import type { ApprovalKind } from './waiting';
 
 const SHOWN_DAYS = 30;
 
-type Asked = Clock & { companyId: string; todayDate: Date };
+type Asked = Clock & { companyId: string; todayDate: Date; /** The company has extra time and work on holidays. */ extra: boolean };
 type Page = { kind?: ApprovalKind; /** Only these people. */ employeeIds?: string[]; cursor?: string; take: number };
 type Decided = Omit<DecidedDto, keyof PersonDto> & { employeeId: string; punchId?: string };
 /** Where the last page ended. `day` only where a person and a day together are the id. */
@@ -30,7 +30,8 @@ const NOTHING = { comment: null, request: null, punch: null, times: null, result
 /** Newest first. Each source gives a full page, so the newest ones of all are among them. */
 export async function loadDecided(prisma: PrismaService, asked: Asked, { kind, employeeIds, cursor, take }: Page): Promise<DecidedDto[]> {
   const after = cursor === undefined ? null : cursorIn(cursor);
-  const found = await Promise.all(SOURCES.filter((source) => kind === undefined || source.kind === kind).map(async ({ kind: ofSource, load }) => {
+  const sources = asked.extra ? [...SOURCES, ...EXTRA_SOURCES] : SOURCES;
+  const found = await Promise.all(sources.filter((source) => kind === undefined || source.kind === kind).map(async ({ kind: ofSource, load }) => {
     // Of the same moment, the kinds follow each other by name.
     const at = { gte: addDays(asked.now, -SHOWN_DAYS), ...(!after ? {} : ofSource < after.kind ? { lte: after.at } : { lt: after.at }) };
     const sameMoment = after?.kind === ofSource ? after : null;
@@ -165,7 +166,6 @@ const SOURCES: Source[] = [
       }));
     },
   },
-  ...EXTRA_SOURCES,
 ];
 
 /** By the correction: the request that led to the times HR kept. The reason of such a line is what the person wrote, not HR. */

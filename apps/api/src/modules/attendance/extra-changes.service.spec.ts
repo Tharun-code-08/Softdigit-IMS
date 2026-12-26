@@ -17,7 +17,7 @@ const FEAST: Given = { days: { 14: holiday('14') }, punches: worked('14', 5) };
 const FREE = { employeeId: ASHA, date: parseDay(full('13')), companyId: 'c1', shiftId: null };
 
 /** `given`: the days of each person. `userOf`: whose login a person has. `rosterShift`: undefined when the roster has nothing of its own for a day. */
-function setup(given: Record<string, Given>, { userOf = {}, rosterShift, line, archived = false }: { userOf?: Record<string, string>; rosterShift?: string | null; line?: object; archived?: boolean } = {}) {
+function setup(given: Record<string, Given>, { userOf = {}, rosterShift, line, archived = false, plannedSince = [] }: { userOf?: Record<string, string>; rosterShift?: string | null; line?: object; archived?: boolean; plannedSince?: string[] } = {}) {
   const steps: string[] = [];
   const write = (name: string) => jest.fn(async (_: unknown) => { steps.push(name); return {}; });
   const tx = {
@@ -27,7 +27,7 @@ function setup(given: Record<string, Given>, { userOf = {}, rosterShift, line, a
     hrHolidayWork: { create: write('chosen'), update: write('taken back'), findFirst: jest.fn(async () => line ?? null) },
     hrRosterDay: { findUnique: jest.fn(async () => (rosterShift === undefined ? null : { shiftId: rosterShift })), upsert: write('free day'), updateMany: write('shift again'), deleteMany: write('usual shift') },
     shift: { findFirst: jest.fn(async () => (archived ? null : { id: 's1' })) },
-    hrHistory: { create: write('history') },
+    hrHistory: { create: write('history'), findMany: jest.fn(async (_: unknown) => plannedSince.map((days) => ({ changes: [{ field: 'days', from: null, to: days }, { field: 'to', from: null, to: 'Day off' }] }))) },
     tenantRegionalSettings: { findUnique: jest.fn(async () => ({ timeZone: 'Asia/Kolkata' })) },
   };
   const prisma = {
@@ -110,7 +110,7 @@ describe('what HR confirms and enters', () => {
   });
 
   describe('taken back', () => {
-    const LINE = { employeeId: ASHA, date: parseDay(full('14')), choice: 'OTHER_DAY', otherDay: FREE.date, shiftBeforeId: 's1' };
+    const LINE = { employeeId: ASHA, date: parseDay(full('14')), choice: 'OTHER_DAY', otherDay: FREE.date, shiftBeforeId: 's1', enteredAt: on('20 10:00') };
     const status = (work: Promise<unknown>) => work.then(() => 'done', (error: { getStatus: () => number }) => error.getStatus());
 
     it('the other day gets the shift it had, while it is still free', async () => {
@@ -129,6 +129,19 @@ describe('what HR confirms and enters', () => {
         expect(steps).toContain('usual shift');
         expect(tx.hrRosterDay.deleteMany).toHaveBeenCalledWith({ where: FREE });
       }
+    });
+
+    it.each([[full('13')], [`${full('12')} to ${full('15')}`]])('what somebody planned for the other day since stays, also a day off: %s', async (days) => {
+      const { service, steps, tx } = setup({ [ASHA]: FEAST }, { line: LINE, plannedSince: [days] });
+      expect(await service.takeBack(HR, 'h1', false)).toEqual({ ok: true });
+      expect(steps).toEqual(['lock shifts', 'lock holidays', 'lock Asha', 'taken back', 'history']);
+      expect(tx.hrHistory.findMany).toHaveBeenCalledWith({ where: { companyId: 'c1', employeeId: ASHA, action: 'ROSTER_DAYS_CHANGED', createdAt: { gt: LINE.enteredAt } }, select: { changes: true } });
+    });
+
+    it('a change of other days in the roster says nothing about it', async () => {
+      const { service, steps } = setup({ [ASHA]: FEAST }, { line: LINE, plannedSince: [full('12'), `${full('14')} to ${full('20')}`] });
+      await service.takeBack(HR, 'h1', false);
+      expect(steps).toContain('shift again');
     });
 
     it('the free day can stay, which double pay has none of', async () => {
