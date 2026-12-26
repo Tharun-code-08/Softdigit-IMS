@@ -579,7 +579,8 @@ import { decideCovers, enterTotals, freeFromTax, stored, payReady } from './help
         const say = (paidBy: 'COMPANY' | 'ESI', version: number, user = own.hr, employeeId = own.employeeId) => refusal(as(own, () => pay.setMaternity(user, employeeId, { paidBy, version })));
         const stored = () => prisma.hrPersonStatutory.findUnique({ where: { employeeId: own.employeeId }, select: { version: true, maternityPaidBy: true, maternitySaidOn: true } });
         expect([await say('ESI', 0, own.hr, mine), await say('ESI', 0, own.hr, boss), await say('ESI', 0, granted)]).toEqual(['403 OWN_RECORD', '403 PAY_HIDDEN', '403 PEOPLE_READ_ONLY']);
-        expect(await stored()).toBeNull();
+        // Only that the person is free from the tax stands there, from the start.
+        expect(await stored()).toEqual({ version: 0, maternityPaidBy: null, maternitySaidOn: null });
         expect(await say('ESI', 0)).toBe('done');
         expect(await stored()).toEqual({ version: 1, maternityPaidBy: 'ESI', maternitySaidOn: expect.any(Date) });
         expect(await say('COMPANY', 0)).toBe('409 CHANGED_MEANWHILE');
