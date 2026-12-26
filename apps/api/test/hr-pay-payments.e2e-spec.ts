@@ -215,7 +215,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     expect(before.payments.map(({ employee, amount, state, accountNow, problem, other }) => [employee.name, amount, state, accountNow?.ending, problem, other])).toEqual([
       ['Asha', '15705.00', 'OPEN', '7890', null, null], ['Bala', '17450.00', 'OPEN', '4444', null, null], ['Chitra', '8725.00', 'OPEN', '6666', null, null],
     ]);
-    expect(await read(own, runId)).toMatchObject({ status: 'APPROVED', paid: 'NONE', actions: ['return'] });
+    expect(await read(own, runId)).toMatchObject({ status: 'APPROVED', paid: 'NONE', actions: ['return', 'release'] });
 
     // A file pays nobody.
     const { name, content } = await makeFile(own, runId, ['Asha', 'Bala']);
@@ -233,11 +233,11 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     expect(filed.payments.map(({ fileId, inFiles }) => [fileId, inFiles])).toEqual([[stored.id, [stored.id]], [stored.id, [stored.id]], [null, []]]);
 
     await record(own, runId, ['Asha', 'Bala'], { how: 'BANK', reference: 'N1', fileId: stored.id, date: '2027-02-03' });
-    expect(await read(own, runId)).toMatchObject({ status: 'APPROVED', paid: 'PART', actions: [] });
+    expect(await read(own, runId)).toMatchObject({ status: 'APPROVED', paid: 'PART', actions: ['release'] });
     expect(await outcome(as(own, () => payroll.exportRun(own.hr, runId)))).toBe('409 RUN_STATUS_CHANGED');
     await record(own, runId, ['Chitra'], { how: 'CHEQUE', reference: 'C77' });
     const done = await read(own, runId);
-    expect(done).toMatchObject({ status: 'PAID', paid: 'ALL', actions: [], paymentReference: null });
+    expect(done).toMatchObject({ status: 'PAID', paid: 'ALL', actions: ['release'], paymentReference: null });
     expect(formatDay(done.paymentDate!)).toBe('2027-02-04');
     expect((await as(own, () => payroll.listRuns(own.accountant)))[0]).toMatchObject({ status: 'PAID', paid: 'ALL' });
     expect((await as(own, () => payroll.exportRun(own.hr, runId))).content.toString('utf8').trim().split('\r\n')).toHaveLength(4);
@@ -314,7 +314,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       expect(await outcome(undo(own, paidAsha.id, 'MISTAKE', { date: '2027-02-05' }))).toBe('400 date');
       await undo(own, paidAsha.id, 'MISTAKE');
       const opened = await read(own, runId);
-      expect(opened).toMatchObject({ status: 'APPROVED', paid: 'PART', paymentReference: null, paymentDate: null, paidAt: null, paidById: null, actions: [] });
+      expect(opened).toMatchObject({ status: 'APPROVED', paid: 'PART', paymentReference: null, paymentDate: null, paidAt: null, paidById: null, actions: ['release'] });
       const again = await one(own, runId, 'Asha');
       expect(again).toMatchObject({ fileId: first, account: { id: paidAsha.account!.id }, amount: '15705.00', state: 'OPEN' });
       expect(await outcome(record(own, runId, ['Asha']))).toBe('409 IN_A_FILE');
@@ -469,14 +469,14 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     await record(own, runId, ['Bala']);
     expect(await refusedWith(sendBack(own, runId, [second]))).toMatchObject({ status: 409, code: 'PAYMENTS_STARTED' });
     await undo(own, (await one(own, runId, 'Bala', 'PAID')).id, 'MISTAKE');
-    expect((await read(own, runId)).actions).toEqual(['return']);
+    expect((await read(own, runId)).actions).toEqual(['return', 'release']);
     await sendBack(own, runId, [second]);
     // What was a mistake stays to be read.
     expect((await list(own, runId)).payments.map(({ state }) => state)).toEqual(['MISTAKE']);
     await approve(own, runId);
     await record(own, runId, ['Bala']);
     await undo(own, (await one(own, runId, 'Bala', 'PAID')).id, 'CAME_BACK');
-    expect((await read(own, runId)).actions).toEqual([]);
+    expect((await read(own, runId)).actions).toEqual(['release']);
     expect(await outcome(sendBack(own, runId))).toBe('409 PAYMENTS_STARTED');
   });
 
@@ -484,7 +484,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     const { own, runId } = await three();
     await prisma.hrPayment.deleteMany({ where: { runId } });
     expect(await list(own, runId)).toMatchObject({ made: false, paid: 'NONE', payments: [], mayRecord: false, mayMakeFile: false });
-    expect(await read(own, runId)).toMatchObject({ paid: 'NONE', actions: ['return'] });
+    expect(await read(own, runId)).toMatchObject({ paid: 'NONE', actions: ['return', 'release'] });
     await sendBack(own, runId);
     await approve(own, runId);
     expect((await list(own, runId)).payments).toHaveLength(3);
@@ -545,7 +545,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       await record(own, runId, ['Asha'], { how: 'BANK', reference: 'N1', fileId: first });
       await undo(own, (await one(own, runId, 'Asha', 'PAID')).id, 'CAME_BACK');
       await record(own, runId, ['Asha', 'Bala', 'Chitra']);
-      expect(await read(own, runId)).toMatchObject({ status: 'PAID', paid: 'ALL', actions: [] });
+      expect(await read(own, runId)).toMatchObject({ status: 'PAID', paid: 'ALL', actions: ['release'] });
       expect(await outcome(sendBack(own, runId))).toBe('409 PAYROLL_PAUSED');
     });
   });
