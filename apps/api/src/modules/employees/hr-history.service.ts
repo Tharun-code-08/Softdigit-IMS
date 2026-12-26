@@ -11,7 +11,7 @@ import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LINE_FIELDS } from '../hr-job/job-lines';
 import { dueInHistory, salaryMonthsOf } from '../payroll/dues/due-kinds';
-import { ownersMonths } from '../payroll/dues/owners-months';
+import { ownersMonths, ownersPaidMonths } from '../payroll/dues/owners-months';
 import { monthText } from '../payroll/pay-months';
 import { runsNotThere } from '../payroll/seen-pay';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
@@ -155,11 +155,12 @@ export class HrHistoryService {
 
     const withHidden = await this.runsWithHiddenPay(hidden, companyId, items);
     const isDue = (action: string) => action in DUE_AMOUNTS;
-    const ownersOnly = user.role !== RoleName.OWNER && items.some(({ action }) => isDue(action)) ? await ownersMonths(this.prisma, companyId) : new Set<string>();
+    const [ownersOnly, ownersPaid] = user.role !== RoleName.OWNER && items.some(({ action }) => isDue(action))
+      ? await Promise.all([ownersMonths(this.prisma, companyId), ownersPaidMonths(this.prisma, companyId)]) : [new Set<string>(), new Set<string>()];
     const shown = items.map((row) => {
       const changes = (Array.isArray(row.changes) ? row.changes : []) as HrChange[];
       const due = isDue(row.action) ? dueInHistory(changes) : null;
-      const isOwners = !!due && salaryMonthsOf(due).some((month) => ownersOnly.has(monthText(month)));
+      const isOwners = !!due && (salaryMonthsOf(due).some((month) => ownersOnly.has(monthText(month))) || (due.kind === 'INCOME_TAX' && ownersPaid.has(monthText(due.period))));
       const mayShow = ({ field }: HrChange) => {
         if (OWNERS_FILES.includes(field)) return user.role === RoleName.OWNER;
         if ((RECORD as string[]).includes(row.action)) return (row.employeeId && hidden.ids.includes(row.employeeId) ? plainFields : fields).has(field as never);

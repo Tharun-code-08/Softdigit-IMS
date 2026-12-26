@@ -4,7 +4,8 @@ import type { LineDetail } from '../month/month-lines';
 import { addUp } from '../month/finished';
 import { payMonth } from '../month-pay';
 import { halfYearStart, monthsLater, monthText } from '../pay-months';
-import { loadPayDays } from '../run/pay-day.loader';
+import { takesProfessionalTax } from '../run/other-runs';
+import { type DueRun, loadDues as loadRunDues, loadPayDays } from '../run/pay-day.loader';
 import { runsOnlyOwnerSees } from '../seen-pay';
 import { isFundMonth } from '../statutory/welfare-fund';
 import { missedPfPart, pfPart } from './due-amounts';
@@ -22,8 +23,13 @@ const MONTHS = 24;
 /** The runs whose amounts are owed. The older payroll keeps none. */
 export const APPROVED = { method: 'FULL', status: { in: ['APPROVED', 'PAID'] } } satisfies Prisma.PayrollRunWhereInput;
 
+/** A leaver or an extra run without people is a draft that was given up. */
+const HAS_PEOPLE = { OR: [{ type: 'MONTHLY' }, { people: { some: {} } }] } satisfies Prisma.PayrollRunWhereInput;
+
 /** Pay in the sense of the taxes: without it a run takes none. A refund alone is no pay. Arrears say themselves how much of them is pay. */
 const HAS_PAY = { type: 'EARNING', source: { not: 'ARREARS' }, wageGroup: { not: 'NEVER' }, amount: { gt: 0 } } satisfies Prisma.PayslipLineWhereInput;
+
+const OF_RUN = { id: true, type: true, periodYear: true, periodMonth: true, lastDay: true } satisfies Prisma.PayrollRunSelect;
 
 /** The dues of every month with an approved run of the new payroll, and those for which something was paid or filed, in one read. A month counts what every run holds of it, also one of a later month. */
 export async function loadDues(db: Tx, companyId: string, today: Date): Promise<LoadedDues> {
@@ -33,11 +39,11 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     loadLawValues(db),
     db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true, firstMonth: true } }),
     db.employee.findMany({ where: { companyId, payHiddenAt: { not: null } }, orderBy: { payHiddenAt: 'desc' }, select: { payHiddenAt: true, joiningDate: true, exitDate: true } }),
-    db.payrollRun.findMany({ where: { companyId, method: 'FULL' }, select: { id: true, periodYear: true, periodMonth: true, ownerOnly: true, status: true } }),
+    db.payrollRun.findMany({ where: { companyId, method: 'FULL', ...HAS_PEOPLE }, select: { ...OF_RUN, ownerOnly: true, status: true } }),
     db.payslip.findMany({
       where: { companyId, run: APPROVED, OR: [{ forYear: { gt: from.getUTCFullYear() } }, { forYear: from.getUTCFullYear(), forMonth: { gt: from.getUTCMonth() } }] },
       select: {
-        id: true, employeeId: true, forYear: true, forMonth: true, runId: true, holdsMonth: true, run: { select: { ownerOnly: true, periodYear: true, periodMonth: true } }, employee: { select: { payHiddenAt: true } }, statutory: true,
+        id: true, employeeId: true, forYear: true, forMonth: true, holdsMonth: true, run: { select: { ...OF_RUN, ownerOnly: true } }, employee: { select: { payHiddenAt: true } }, statutory: true,
         _count: { select: { lines: { where: HAS_PAY } } },
         lines: { where: { kind: { in: ['PF_MISSED', 'PROFESSIONAL_TAX', 'INCOME_TAX', 'ARREARS'] } }, select: { kind: true, amount: true, detail: true } },
       },
@@ -52,22 +58,30 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
       where: { companyId, run: { method: 'FULL', status: { in: ['DRAFT', 'REVIEW'] } } },
       select: { employeeId: true, forYear: true, forMonth: true, run: { select: { ownerOnly: true } }, employee: { select: { payHiddenAt: true } }, statutory: { select: { month: true } } },
     }),
-    db.hrPayment.findMany({ where: { companyId, state: 'PAID', paidOn: { gte: from } }, select: { runId: true, employeeId: true, paidOn: true } }),
+    db.hrPayment.findMany({ where: { companyId, paidOn: { gte: from } }, select: { runId: true, employeeId: true, paidOn: true, state: true, run: { select: { ownerOnly: true } } } }),
   ]);
   const hiddenSince = hidden[0]?.payHiddenAt ?? null;
   const dues = new Map<string, StoredDue & { owners: Set<string> }>();
-  /** The month in which the pay of a run is due. `month`: that of the run. */
+  const leaverDue = await loadRunDues(db, companyId, runs.filter(({ type }) => type === 'LEAVER'));
+  /** The month in which the pay of a salary month is due. */
   const paidIn = (month: Date) => monthsLater(payDays.dueOf(month), 0);
-  const paidOn = new Map(salaries.map(({ runId, employeeId, paidOn: day }) => [`${runId} ${employeeId}`, day!]));
+  /** The same for a run. The law gives an extra run no day of its own, so it goes by the pay day of its month, as a monthly one does. */
+  const runPaidIn = (run: DueRun) => {
+    const leaver = run.type === 'LEAVER' ? leaverDue(run) : null;
+    return leaver ? monthsLater(leaver, 0) : paidIn(payMonth(run.periodYear, run.periodMonth).start);
+  };
+  const paidOn = new Map(salaries.filter(({ state }) => state === 'PAID').map(({ runId, employeeId, paidOn: day }) => [`${runId} ${employeeId}`, day!]));
   /** The month in which somebody was paid by a run. Until then, also once the money came back, the one in which that pay is due. */
-  const incomeMonth = (runId: string, employeeId: string, month: Date) => {
-    const day = paidOn.get(`${runId} ${employeeId}`);
-    return day ? monthsLater(day, 0) : paidIn(month);
+  const incomeMonth = (run: DueRun, employeeId: string) => {
+    const day = paidOn.get(`${run.id} ${employeeId}`);
+    return day ? monthsLater(day, 0) : runPaidIn(run);
   };
   const isBehind = ({ kind, period }: Due) => (month: Date) => ofOwner.has(monthText(month)) && (kind !== 'INCOME_TAX' || paidIn(month).getTime() === period.getTime());
+  /** The months of income tax that a run of the Owner's belongs or belonged to. */
+  const ownersTax = new Set([...salaries.filter(({ run }) => run.ownerOnly).map(({ paidOn: day }) => day!), ...runs.filter(({ ownerOnly }) => ownerOnly).map(runPaidIn)].map(monthText));
   const at = (due: Due) => {
     const key = dueId(due);
-    const facts = dues.get(key) ?? { due, parts: NO_PARTS(), owners: new Set<string>(), hasOwnersRun: salaryMonthsOf(due).some(isBehind(due)), isShown: false, approved: null, open: null, kept: null };
+    const facts = dues.get(key) ?? { due, parts: NO_PARTS(), owners: new Set<string>(), hasOwnersRun: salaryMonthsOf(due).some(isBehind(due)) || (due.kind === 'INCOME_TAX' && ownersTax.has(monthText(due.period))), isShown: false, approved: null, open: null, kept: null };
     dues.set(key, facts);
     return facts;
   };
@@ -87,14 +101,15 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
   };
   const [open, openMonths] = [new Map<string, Known>(), new Map<string, Known>()];
   const setOpen = (map: Map<string, Known>, key: string, isOwners: boolean) => map.set(key, knownWith(map.get(key) ?? null, isOwners));
-  for (const { id, periodYear, periodMonth, ownerOnly, status } of runs) {
+  for (const run of runs) {
+    const { id, periodYear, periodMonth, ownerOnly, status } = run;
     const { start } = payMonth(periodYear, periodMonth);
     if (start < from) continue;
     // One in which only somebody hidden is left is not there for others.
     const isOwners = ownerOnly || onlyHidden.has(id);
     const isOpen = status === 'DRAFT' || status === 'REVIEW';
     if (isOpen) setOpen(openMonths, monthText(start), isOwners);
-    for (const due of [...duesOf(start), dueOf('INCOME_TAX', paidIn(start))]) {
+    for (const due of [...duesOf(start), dueOf('INCOME_TAX', runPaidIn(run))]) {
       if (isOpen) {
         setOpen(open, dueId(due), isOwners);
         continue;
@@ -112,16 +127,16 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     for (const due of [...duesOf(month), ...statutory.flatMap((row) => pfAndEsi(row.month))]) setOpen(open, dueId(due), isOwners);
   }
   const takenTax: PtPart[] = [];
-  for (const { id: payslipId, employeeId, forYear, forMonth, runId, run, holdsMonth, employee, statutory, lines, _count } of payslips) {
+  for (const { id: payslipId, employeeId, forYear, forMonth, run, holdsMonth, employee, statutory, lines, _count } of payslips) {
     const whose = { employeeId, isOwners: run.ownerOnly || employee.payHiddenAt !== null };
     const month = payMonth(forYear, forMonth).start;
     const ofRun = payMonth(run.periodYear, run.periodMonth).start;
-    const incomeTax = dueOf('INCOME_TAX', incomeMonth(runId, employeeId, ofRun));
+    const incomeTax = dueOf('INCOME_TAX', incomeMonth(run, employeeId));
     const touched = [...duesOf(month), incomeTax];
     const countedArrears = addUp(lines.map(({ detail }) => (detail as LineDetail | null)?.of === 'ARREARS' ? (detail as Extract<LineDetail, { of: 'ARREARS' }>).counts : null));
     paid.set(employeeId, [...(paid.get(employeeId) ?? []), {
       // A payslip with nothing but arrears takes no tax.
-      month, run: ofRun, isOwners: whose.isOwners, hasPay: _count.lines > 0 || (holdsMonth !== null && countedArrears.gt(0)), tax: addUp(statutory.map(({ professionalTax }) => professionalTax)), taxBefore: addUp(statutory.map(({ professionalTaxBefore }) => professionalTaxBefore)),
+      month, run: ofRun, isOwners: whose.isOwners, isExtra: !takesProfessionalTax(run.type), hasPay: _count.lines > 0 || (holdsMonth !== null && countedArrears.gt(0)), tax: addUp(statutory.map(({ professionalTax }) => professionalTax)), taxBefore: addUp(statutory.map(({ professionalTaxBefore }) => professionalTaxBefore)),
     }]);
     for (const row of statutory) {
       touched.push(...pfAndEsi(row.month));

@@ -20,7 +20,7 @@ export async function loadPayDays(db: Prisma.TransactionClient, companyId: strin
   return { holidays, dueOf: (month) => payDue(month, ruleOn(rules, 'PAY_DAY', month), holidays, payroll?.defaultShopId ?? null) };
 }
 
-type DueRun = Pick<PayrollRun, 'id' | 'type' | 'periodYear' | 'periodMonth' | 'lastDay'>;
+export type DueRun = Pick<PayrollRun, 'id' | 'type' | 'periodYear' | 'periodMonth' | 'lastDay'>;
 /**
  * When the pay of each of these runs is due: a monthly one by the pay day, and a leaver run soon after the last working day. The law gives
  * an extra run no day of its own.

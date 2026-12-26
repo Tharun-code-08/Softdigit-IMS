@@ -4,8 +4,11 @@ import { monthStart, monthText } from '../pay-months';
 import { dueCut, eachOnce } from './owed-tax';
 
 /** The tax of October 2026 to March 2027, which is taken from the pay of January. */
-const cutWith = (months: Record<string, boolean>, { joined = '2024-03-04', left, first = '2026-10', by = {} }: { joined?: string; left?: string; first?: string; /** The run of a later month that pays one. */ by?: Record<string, string> } = {}) => {
-  const paid = Object.entries(months).map(([month, hasPay]) => ({ month: monthStart(month), run: monthStart(by[month] ?? month), hasPay }));
+const cutWith = (months: Record<string, boolean>, { joined = '2024-03-04', left, first = '2026-10', by = {}, extra = [] }: { joined?: string; left?: string; first?: string; /** The run of a later month that pays one. */ by?: Record<string, string>; /** Months with pay in an extra run. */ extra?: string[] } = {}) => {
+  const paid = [
+    ...extra.map((month) => ({ month: monthStart(month), run: monthStart(month), isExtra: true, hasPay: true })),
+    ...Object.entries(months).map(([month, hasPay]) => ({ month: monthStart(month), run: monthStart(by[month] ?? month), isExtra: false, hasPay })),
+  ];
   const cut = dueCut({ joiningDate: parseDay(joined), exitDate: left ? parseDay(left) : null }, paid, monthStart('2027-01'), monthStart(first));
   return cut && [monthText(cut.month), cut.isLate];
 };
@@ -41,6 +44,14 @@ describe('the month whose pay the tax has to come from', () => {
     expect(cutWith({ '2027-01': false }, { left: '2027-02-10' })).toBeNull();
     // Final pay in another run of that month.
     expect(cutWith({ '2027-01': false, '2027-02': true }, { left: '2027-02-10' })).toEqual(['2027-02', true]);
+  });
+
+  it('is not that of an extra run, which leaves the tax to the monthly or the leaver run', () => {
+    expect(cutWith({ '2026-12': true }, { extra: ['2027-01'] })).toBeNull();
+    expect(cutWith({ '2026-10': true }, { left: '2026-11-20', extra: ['2026-11'] })).toBeNull();
+    expect(cutWith({ '2026-12': true, '2027-01': true }, { extra: ['2027-01'] })).toEqual(['2027-01', false]);
+    // No other pay in January, so it comes late, with that of February.
+    expect(cutWith({ '2027-01': false, '2027-02': true }, { extra: ['2027-01'] })).toEqual(['2027-02', true]);
   });
 
   it('is not called late when only the payroll of before knows whether there was pay', () => {
