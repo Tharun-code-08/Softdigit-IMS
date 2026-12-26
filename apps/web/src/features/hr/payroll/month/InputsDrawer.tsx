@@ -22,6 +22,8 @@ type DrawerProps = {
   /** Everybody on the page, in its order: "Save and next" goes on with the one after this. */
   people: InputPerson[];
   openId: string;
+  /** The run is past the draft, so nothing is typed for its month any more. */
+  isClosed?: boolean;
   /** Reads them again from the server. */
   read: () => Promise<{ data?: PayInputs | null; error?: unknown }>;
   onOpen: (employeeId: string) => void;
@@ -29,11 +31,12 @@ type DrawerProps = {
 };
 
 /** What is typed for one person and one month. */
-export function InputsDrawer({ people, openId, ...props }: DrawerProps) {
+export function InputsDrawer({ people: all, openId, isClosed = false, ...props }: DrawerProps) {
+  const people = isClosed ? all.map((person) => ({ ...person, mayType: false })) : all;
   const at = people.findIndex(({ employee }) => employee.id === openId);
   if (at < 0) return null;
   const next = people.slice(at + 1).find(({ mayType, takes }) => mayType && takes.length > 0);
-  return <PersonDrawer {...props} person={people[at]} nextId={next?.employee.id} />;
+  return <PersonDrawer {...props} isClosed={isClosed} person={people[at]} nextId={next?.employee.id} />;
 }
 
 const inputOf = ({ inputs }: InputPerson, kind: NumberKind) => inputs.find((input) => input.kind === kind);
@@ -43,7 +46,7 @@ const withSaved = (person: InputPerson, saved: NumberSaved[]): InputPerson =>
 /** As the server takes it. */
 const A_NUMBER = /^\d{1,6}(\.\d{1,2})?$/;
 
-function PersonDrawer({ month, person, nextId, read, onOpen, onClose }: Omit<DrawerProps, 'people' | 'openId'> & { person: InputPerson; nextId?: string }) {
+function PersonDrawer({ month, person, nextId, isClosed, read, onOpen, onClose }: Omit<DrawerProps, 'people' | 'openId'> & { person: InputPerson; nextId?: string }) {
   const { employee, mayType, employedDays, takes } = person;
   const save = useSaveNumbers();
   // The numbers are those that the window was opened with, so nobody writes over what somebody else has typed since.
@@ -132,7 +135,7 @@ function PersonDrawer({ month, person, nextId, read, onOpen, onClose }: Omit<Dra
         )}
       >
         {!isHere && <Banner tone="warning" title={`${employee.name} is not in the payroll of ${formatMonth(month)}`} message="What is typed here has to be taken out." />}
-        {!mayType && <WhyNot />}
+        {!mayType && <WhyNot isClosed={isClosed} />}
         {hasFields && (
           <div ref={fields} className="flex flex-col gap-4">
             {kinds.map((kind) => (
@@ -174,8 +177,9 @@ function useFocusOnNext(employeeId: string) {
 }
 
 /** For whoever changes pay elsewhere, and not here. */
-function WhyNot() {
+function WhyNot({ isClosed }: { isClosed?: boolean }) {
   const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
+  if (isClosed) return <Note icon="lock">The run is no longer a draft, so nothing can be typed for it.</Note>;
   if (activeSupportSessionId()) return <Note icon="lock">You can look at this, but not change it.</Note>;
   return canManage ? <Note icon="lock">The Owner types this.</Note> : null;
 }

@@ -10,7 +10,7 @@ import { SetupWindow, useSetupForm } from '../setup/setup-window';
 import { AMOUNT_CHOICES, amountName } from './input-text';
 
 /** As the server takes it. */
-const AN_AMOUNT = /^(?=.*[1-9])\d{1,12}(\.\d{1,2})?$/;
+const AN_AMOUNT = /^(?=.*[1-9])\d{1,9}(\.\d{1,2})?$/;
 
 type DialogProps = { employee: InputPerson['employee']; month: string; onClose: () => void };
 

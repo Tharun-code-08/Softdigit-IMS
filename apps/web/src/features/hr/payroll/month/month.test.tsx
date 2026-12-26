@@ -300,6 +300,16 @@ describe('earnings, deductions and arrears', () => {
     expect(sent(0)).toEqual({ employeeId: '1', month: '2027-01', kind: 'ARREARS_BY_HAND', amount: '700', reason: 'December', key: expect.any(String) });
   });
 
+  it.each(['0', '5,000', '1.005', '1234567890'])('does not send the amount %s', async (amount) => {
+    const dialog = await openDialog();
+    fireEvent.click(dialog.getByRole('radio', { name: 'Arrears of earlier months' }));
+    fireEvent.change(dialog.getByLabelText('Amount'), { target: { value: amount } });
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'December' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText('Type an amount above 0, such as 5000 or 5000.50.')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
   it('takes one out after asking once', async () => {
     people[0].inputs = [input('i5', 'EARNING', { component: { id: 'bonus', name: 'Festival bonus' }, amount: '5000.00', reason: 'Pongal' })];
     await open();

@@ -1,6 +1,7 @@
 import type { AmountKind, InputPerson, NumberKind, PayInput } from '@/hooks/use-pay-inputs';
 import { addDays, addMonths, formatMonth, formatRange } from '../../data/dates';
 import type { Choice } from '../../ui/fields';
+import { rupees } from '../payroll-format';
 
 /** The words for what HR types for a month. The server decides which numbers count for whom. */
 
@@ -20,6 +21,10 @@ export const AMOUNT_CHOICES: Choice<AmountKind>[] = [
 /** What an amount is called: the name of its part, except for arrears. */
 export const amountName = ({ component }: Pick<PayInput, 'component'>) => component?.name ?? 'Arrears';
 export const kindText = (kind: PayInput['kind']) => AMOUNT_CHOICES.find(({ value }) => value === kind)?.title;
+
+/** "2 unpaid days · Festival bonus ₹5,000" */
+export const typedText = (inputs: readonly PayInput[]) =>
+  inputs.map((input) => (input.number === null ? `${amountName(input)} ${rupees(input.amount)}` : numberText(input.kind as NumberKind, input.number))).join(' · ');
 
 /** 28 January 2027 */
 const longDate = (day: string) => `${Number(day.slice(8))} ${formatMonth(day)}`;

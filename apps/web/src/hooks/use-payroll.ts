@@ -92,6 +92,8 @@ export type GenerateResult = {
 
 export type PayrollRun = {
   id: string;
+  /** Left out by the list of runs and by an older server. The other payroll has FullRun. */
+  method?: 'SIMPLE';
   periodYear: number;
   periodMonth: number;
   status: 'DRAFT' | 'REVIEW' | 'APPROVED' | 'PAID';
@@ -142,7 +144,7 @@ export type FullPayslipLine = PayslipLine & {
 /** Somebody without a payslip: why, in a sentence, and the page where it is put right. */
 export type OpenPerson = { employeeId: string; name: string; employeeCode: string; reason: string; text: string; link: string };
 /** A run of the new payroll. */
-export type FullRun = Omit<PayrollRun, 'notCalculated' | 'payslips'> & {
+export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips'> & {
   method: 'FULL';
   notCalculated: OpenPerson[];
   payslips: (Omit<Payslip, 'lines'> & { lines: FullPayslipLine[] })[];
@@ -271,7 +273,7 @@ export function usePayrollRun(id: string, enabled = true) {
     queryKey: keys.run(id),
     queryFn: async () => {
       const res = await api.get(`/payroll/runs/${id}`);
-      return apiData(res) as PayrollRun;
+      return apiData(res) as PayrollRun | FullRun;
     },
     enabled: enabled && !!id,
   });
