@@ -58,7 +58,15 @@ describe('BillingRefundService.recordRefund', () => {
   it('still suspends a workspace whose only purchase was the onboarding payment', async () => {
     const { service, onboarding } = setup({ onboarding: true });
     await service.recordRefund({ razorpayPaymentId: 'pay_1', refundId: 'r', amountPaise: 3_540_000 });
-    expect(onboarding.refund).toHaveBeenCalledWith('pay_1');
+    expect(onboarding.refund).toHaveBeenCalledWith('pay_1', { isLast: true });
+  });
+
+  it.each<[string, number, number | null, boolean]>([
+    ['a part', 0, 1_000, false], ['the rest', 3_539_000, 1_000, true], ['another part', 1_000, 1_000, false], ['more than the rest', 3_539_000, 9_000, true], ['everything, without an amount', 1_000, null, true], ['one after everything was refunded', 3_540_000, 1_000, false],
+  ])('of an onboarding payment, says whether it is the last one: %s', async (_, refundedPaise, amountPaise, isLast) => {
+    const { service, onboarding } = setup({ onboarding: true, payment: { id: 'p1', companyId: 'c1', razorpayOrderId: 'order1', amountPaise: 3_540_000, taxPaise: 540_000, refundedPaise, company: { companyName: 'Acme' } } });
+    await service.recordRefund({ razorpayPaymentId: 'pay_1', refundId: 'r', amountPaise });
+    expect(onboarding.refund).toHaveBeenCalledWith('pay_1', { isLast });
   });
 });
 

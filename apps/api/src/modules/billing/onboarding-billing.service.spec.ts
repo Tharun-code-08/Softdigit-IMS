@@ -80,19 +80,30 @@ describe('Onboarding payment integrity', () => {
   ])('suspends the latest entitlement purchase after a verified refund, and ends its paid time, which %s', async (_, subscriptionEndsAt, endsNow) => {
     const { service, prisma } = setup(); prisma.company.findUniqueOrThrow.mockResolvedValue({ subscriptionEndsAt });
     const asked = Date.now(); prisma.subscriptionPayment.findFirst.mockResolvedValue({ id: 'p1', razorpayOrderId: 'order1' });
-    await service.refund('pay1');
-    expect(prisma.company.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { subscriptionStatus: 'SUSPENDED', subscriptionEndsAt: expect.any(Date) } });
+    await service.refund('pay1', { isLast: true });
+    expect(prisma.company.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { subscriptionStatus: 'SUSPENDED', ...(endsNow && { subscriptionEndsAt: expect.any(Date) }) } });
     const { subscriptionEndsAt: end } = prisma.company.update.mock.calls[0][0].data;
     if (endsNow) expect([end.getTime() >= asked, end.getTime() <= Date.now()]).toEqual([true, true]);
-    else expect(end).toEqual(subscriptionEndsAt);
     expect(prisma.signupIntent.update).toHaveBeenCalledWith({ where: { id: 'i1' }, data: { status: 'CANCELLED' } });
+  });
+  it('a refund of a part suspends and leaves the paid time; the one of the rest ends it, and changes nothing else', async () => {
+    const { service, prisma } = setup(); prisma.company.findUniqueOrThrow.mockResolvedValue({ subscriptionEndsAt: new Date(Date.now() + 90 * 86_400_000) });
+    prisma.subscriptionPayment.findFirst.mockResolvedValue({ id: 'p1', razorpayOrderId: 'order1' });
+    prisma.subscriptionPayment.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValue({ count: 0 });
+    await service.refund('pay1', { isLast: false });
+    expect(prisma.company.update.mock.calls).toEqual([[{ where: { id: 'c1' }, data: { subscriptionStatus: 'SUSPENDED' } }]]);
+    await service.refund('pay1', { isLast: false });
+    expect(prisma.company.update).toHaveBeenCalledTimes(1);
+    await service.refund('pay1', { isLast: true });
+    expect(prisma.company.update.mock.calls[1]).toEqual([{ where: { id: 'c1' }, data: { subscriptionEndsAt: expect.any(Date) } }]);
+    expect(prisma.signupIntent.update).toHaveBeenCalledTimes(1);
   });
   it('does not suspend a later purchase when an older payment is refunded', async () => {
     const { service, prisma } = setup(); prisma.subscriptionPayment.findFirst.mockResolvedValueOnce({ id: 'older', razorpayOrderId: 'order1' }).mockResolvedValueOnce({ id: 'newer' });
-    await service.refund('pay1'); expect(prisma.company.update).not.toHaveBeenCalled();
+    await service.refund('pay1', { isLast: true }); expect(prisma.company.update).not.toHaveBeenCalled();
   });
   it('ignores duplicate refund deliveries', async () => {
     const { service, prisma } = setup(); prisma.subscriptionPayment.findFirst.mockResolvedValue({ id: 'p1', razorpayOrderId: 'order1' }); prisma.subscriptionPayment.updateMany.mockResolvedValue({ count: 0 });
-    await service.refund('pay1'); expect(prisma.company.update).not.toHaveBeenCalled();
+    await service.refund('pay1', { isLast: false }); expect(prisma.company.update).not.toHaveBeenCalled();
   });
 });

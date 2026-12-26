@@ -13,7 +13,7 @@ export type RefundOutcome = 'recorded' | 'duplicate' | 'unknown_payment';
  * admins; it never ends anyone's plan by itself. Ending the paid period and issuing the credit note is a decision a
  * platform admin takes (issueCreditNote), because a refund can be a goodwill part-refund as well as a cancellation.
  * The one exception is a Google-onboarding payment, whose workspace is only opened by that payment: its refund
- * suspends the workspace, as before.
+ * suspends the workspace, and the paid time ends once the whole amount is refunded.
  */
 @Injectable()
 export class BillingRefundService {
@@ -48,10 +48,12 @@ export class BillingRefundService {
     if (args.refundId && !(await this.claim(args.refundId, payment.id))) return 'duplicate';
 
     const isOnboarding = (await this.prisma.signupIntent.findUnique({ where: { orderId: payment.razorpayOrderId }, select: { id: true } })) !== null;
-    if (isOnboarding) await this.onboarding.refund(args.razorpayPaymentId);
-
     const amount = Math.max(0, Math.round(args.amountPaise ?? payment.amountPaise - payment.refundedPaise));
     const refundedPaise = Math.min(payment.amountPaise, payment.refundedPaise + amount);
+    // The refund after which nothing of the payment is left. Only one can be that.
+    const isLast = payment.refundedPaise < payment.amountPaise && refundedPaise >= payment.amountPaise;
+    if (isOnboarding) await this.onboarding.refund(args.razorpayPaymentId, { isLast });
+
     await this.prisma.subscriptionPayment.update({
       where: { id: payment.id },
       data: { refundedPaise, refundedAt: new Date() },
