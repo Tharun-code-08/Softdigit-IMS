@@ -350,7 +350,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         });
         const [basic, , , bonus] = first.payslips.find(({ employee }) => employee.name === 'Esha')!.lines;
         expect(basic).toEqual({
-          id: expect.any(String), componentId: own.basic, name: 'Basic pay', type: 'EARNING', amount: '13066.67', isManual: false, kind: 'BASIC', source: 'PAY', owedId: null, wageGroup: 'FULL', reason: null,
+          id: expect.any(String), componentId: own.basic, name: 'Basic pay', type: 'EARNING', amount: '13066.67', isManual: false, kind: 'BASIC', source: 'PAY', owedId: null, wageGroup: 'FULL', reason: null, month: null,
           detail: { of: 'MONTH', amounts: [{ from: '2026-11-01', to: '2026-11-30', amount: '14000.00' }], monthDays: 30, employed: { from: '2026-11-01', to: '2026-11-30' }, unpaidDays: '2', reduced: true },
         });
         expect(bonus).toMatchObject({ kind: 'BONUS', source: 'INPUT', reason: 'Pongal', detail: null });
