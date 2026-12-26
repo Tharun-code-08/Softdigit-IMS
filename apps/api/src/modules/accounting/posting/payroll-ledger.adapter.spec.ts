@@ -121,6 +121,12 @@ describe('what stops an entry', () => {
   });
 });
 
+it('knows the account that a merged one has become', async () => {
+  const chart = [...TEMPLATE, own('1121', { accountType: 'BANK', mergedIntoId: '1122', isFrozen: true, isActive: false }), own('1122', { accountType: 'BANK' })];
+  const { adapter, tx } = setup({ chart });
+  expect([await adapter.accountNow(tx, 'c1', '1121'), await adapter.accountNow(tx, 'c1', '1122')]).toMatchObject([{ id: '1122' }, { id: '1122' }]);
+});
+
 it('offers the bank and cash accounts that take money, and proposes the one of each way of paying', async () => {
   const bank = { accountType: 'BANK' } as const;
   const chart = [...TEMPLATE, own('1122', bank), own('1121', bank), own('1123', { ...bank, isFrozen: true }), own('1124', { ...bank, currency: 'USD' })].sort((a, b) => (a.code < b.code ? -1 : 1));

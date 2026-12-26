@@ -243,8 +243,16 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
     await as(own, () => told.close(own.hr, id, { as: 'MISTAKE', reason: 'Never given', key: randomUUID() }));
     expect(port.onMoneyUndone.mock.lastCall![1]).toMatchObject({ id, day: parseDay('2026-12-02') });
     const closing = await prisma.hrOwedPayment.findFirstOrThrow({ where: { owedId: id, how: 'MISTAKE' } });
-    await as(own, () => told.takeBack(own.hr, id, closing.id, 'It was given'));
-    expect(port.onMoneyMoved.mock.lastCall![1]).toMatchObject([{ id, out: true, accountId: bank }]);
+    const again = () => as(own, () => told.takeBack(own.hr, id, closing.id, 'It was given'));
+    // Closed in the books meanwhile: nobody chooses an account here, so the refusal names it.
+    port.accountNow.mockResolvedValueOnce({ id: randomUUID(), name: '1129 Old bank' });
+    await expect(again()).rejects.toMatchObject({ response: { code: 'ACCOUNT_CLOSED', message: expect.stringMatching(/^1129 Old bank takes no entries any more\./) } });
+    expect(await prisma.hrOwedPayment.findUniqueOrThrow({ where: { id: closing.id } })).toMatchObject({ takenBackAt: null });
+    // Merged into another one.
+    port.accountNow.mockResolvedValueOnce({ id: cash, name: 'Own CASH' });
+    await again();
+    expect(port.onMoneyMoved.mock.lastCall![1]).toMatchObject([{ id, out: true, accountId: cash }]);
+    expect(await prisma.hrOwed.findUniqueOrThrow({ where: { id } })).toMatchObject({ booksAccountId: cash });
 
     // What is given up stays in the books.
     const calls = () => [port.onMoneyMoved.mock.calls.length, port.onMoneyUndone.mock.calls.length];
@@ -253,6 +261,11 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
     expect(calls()).toEqual(before);
     const lines = await prisma.hrHistory.findMany({ where: { companyId, action: { in: ['PAY_ADVANCE_GIVEN', 'PAY_OWED_PAID_BACK'] } }, orderBy: { createdAt: 'asc' } });
     expect(lines.map(({ changes }) => (changes as { field: string; to?: string }[]).find(({ field }) => field === 'account')?.to)).toEqual(['Own BANK', 'Own CASH']);
+    // As when a run goes back with its debts: the entries stay, and the warning before the pay is hidden too.
+    await prisma.hrOwedPayment.deleteMany({ where: { companyId } });
+    await prisma.hrOwed.deleteMany({ where: { companyId } });
+    expect(await as(own, () => hiddenPay.inBooks(own.owner, asha))).toEqual({ inBooks: true });
+    expect(await as(own, async () => hiddenPay.inBooks(own.owner, await paid(own, 'Bala')))).toEqual({ inBooks: false });
   });
 
   describe('what the database keeps', () => {

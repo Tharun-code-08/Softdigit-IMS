@@ -62,6 +62,8 @@ export interface PayrollPort {
   makeAccounts(tx: Db, companyId: string, userId: string): Promise<void>;
   accountRows(db: Db, companyId: string, chosen: Chosen): Promise<{ rows: AccountRow[]; choices: Record<RowGroup, BooksAccount[]> }>;
   moneyAccounts(db: Db, companyId: string): Promise<MoneyAccounts>;
+  /** The account that a stored one is now: one that was merged is the one that took its place. */
+  accountNow(db: Db, companyId: string, id: string): Promise<BooksAccount>;
   /** What stops an entry on this day with these rows, the month first. */
   problems(db: Db, ask: { companyId: string; day: Date; rows: (PayrollLine | string)[]; chosen: Chosen }): Promise<BooksProblem[]>;
   /** False: every amount was 0, so there is no entry. */

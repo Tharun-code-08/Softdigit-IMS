@@ -7,6 +7,7 @@ export function payrollPortStub(): { [K in keyof PayrollPort]: jest.Mock<ReturnT
     makeAccounts: jest.fn().mockResolvedValue(undefined),
     accountRows: jest.fn().mockResolvedValue({ rows: [], choices: { COST: [], OWED: [], DEDUCTION: [], ADVANCE: [] } }),
     moneyAccounts: jest.fn().mockResolvedValue({ accounts: [], suggested: {} }),
+    accountNow: jest.fn(async (_db, _companyId, id) => ({ id, name: 'Account' })),
     problems: jest.fn().mockResolvedValue([]),
     onRunApproved: jest.fn().mockResolvedValue(false),
     onRunSentBack: jest.fn().mockResolvedValue(undefined),

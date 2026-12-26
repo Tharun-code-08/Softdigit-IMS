@@ -299,6 +299,14 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
     expect(await own.balances('1121')).toEqual(['-7358.00']);
   });
 
+  it('a last pay from before the books started says that it is the last working day that lies before it', async () => {
+    const own = await company({ startsOn: '2027-01-16' });
+    const runId = await own.newRun([slipOf('asha', 9_000, [booked('BASIC', 9_000)])], { type: 'LEAVER', lastDay: parseDay('2027-01-15'), pfAdmin: 0 });
+    await own.approve(runId);
+    const why = await own.pay(runId, await own.paymentsOf(runId), { paidOn: parseDay('2027-01-20') }).then(() => 'done', (error: HttpException) => (error.getResponse() as { message: string }).message);
+    expect(why).toMatch(/^The books do not have this run, because the last working day was before they started\./);
+  });
+
   it('without books nothing is asked and nothing is written', async () => {
     const own = await company({ isActive: false });
     const runId = await own.newRun(FIVE);
