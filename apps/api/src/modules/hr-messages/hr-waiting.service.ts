@@ -103,7 +103,7 @@ export class HrWaitingService {
     const ownOf = new Map(ownRecords.map(({ userId, ownEmployeeId }) => [userId, ownEmployeeId]));
     const emails = new Map((await this.prisma.user.findMany({ where: { id: { in: hr.map(({ id }) => id) }, deletedAt: null }, select: { id: true, email: true } })).map(({ id, email }) => [id, email]));
     return [
-      ...owners.map(({ id, email }) => ({ id, email, rules: new HrRules({ id, companyId, role: RoleName.OWNER, ownEmployeeId: ownOf.get(id) }, true) })),
+      ...owners.map(({ id, email }) => ({ id, email, rules: new HrRules({ id, companyId, role: RoleName.OWNER, ownEmployeeId: ownOf.get(id) ?? undefined }, true) })),
       ...hr.flatMap((login) => (emails.has(login.id) ? [{ id: login.id, email: emails.get(login.id)!, rules: new HrRules(login, true) }] : [])),
     ];
   }
