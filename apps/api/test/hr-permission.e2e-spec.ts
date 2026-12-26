@@ -9,6 +9,7 @@ import { ApprovalsService, type Approval, type ApprovalsPage } from '../src/modu
 import { AttendanceChangesService } from '../src/modules/attendance/attendance-changes.service';
 import { MeService } from '../src/modules/attendance/me.service';
 import { loadDays } from '../src/modules/attendance/person-days';
+import { TeamTodayService } from '../src/modules/attendance/team-today.service';
 import { AuditService } from '../src/modules/audit/audit.service';
 import { DecideRequestsService } from '../src/modules/hr-leave/decide-requests.service';
 import { LeaveBalancesService } from '../src/modules/hr-leave/leave-balances.service';
@@ -34,9 +35,13 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
   const tag = randomUUID().slice(0, 6).toUpperCase();
   let prisma: PrismaService;
   let mine: MyPermissionService;
+  let myLeave: MyLeaveService;
   let permissions: PermissionsService;
   let leave: LeaveRequestsService;
   let team: TeamService;
+  let teamToday: TeamTodayService;
+  /** Switched off for everybody, for one test. */
+  const off = new Set<string>();
   let decideMany: DecideRequestsService;
   let approvals: ApprovalsService;
   let types: LeaveTypesService;
@@ -118,7 +123,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await prisma.role.createMany({ data: [{ name: RoleName.STAFF, permissions: [] }], skipDuplicates: true });
     roles = Object.fromEntries((await prisma.role.findMany()).map((role) => [role.name, role.id]));
     const audit = new AuditService(prisma);
-    const flags = { isEnabled: async (_: string, feature: string) => feature !== 'hr-notice' && feature !== 'hr-month-close' } as unknown as FeatureFlagsService;
+    const flags = { isEnabled: async (_: string, feature: string) => feature !== 'hr-notice' && feature !== 'hr-month-close' && !off.has(feature) } as unknown as FeatureFlagsService;
     const hrOffice = new HrOffice(flags);
     const me = new MeService(prisma, new StaffPhonesService(prisma, audit));
     types = new LeaveTypesService(prisma, audit);
@@ -126,9 +131,11 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     roster = new RosterService(prisma, audit, hrOffice);
     leave = new LeaveRequestsService(prisma, audit);
     permissions = new PermissionsService(prisma, audit);
-    mine = new MyPermissionService(prisma, flags, me, new MyLeaveService(prisma, flags, me, leave));
+    myLeave = new MyLeaveService(prisma, flags, me, leave);
+    mine = new MyPermissionService(prisma, flags, me, myLeave);
     const [ofLeave, ofPermission, changes] = [new LeaveDecisionsService(prisma, audit, hrOffice), new PermissionDecisionsService(prisma, audit, hrOffice), new AttendanceChangesService(prisma, audit, hrOffice)];
     team = new TeamService(prisma, flags, me, ofLeave, ofPermission, changes);
+    teamToday = new TeamTodayService(prisma, flags, me);
     decideMany = new DecideRequestsService(prisma, flags, ofLeave, ofPermission, changes);
     approvals = new ApprovalsService(prisma, hrOffice, flags, new NoticePeopleService(prisma, audit, hrOffice));
   });
@@ -299,6 +306,88 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await as(of, () => roster.changeDays(of.owner, { employeeIds: [arun.id], from: '2026-12-16', to: '2026-12-16', change: 'SHIFT', shiftId: later } as never));
     expect(await refusal(preview(arun, { date: '2026-12-16', from: '11:30', to: '12:30' }))).toBe('409 OVERLAPS');
     expect(await refusal(preview(arun, { date: '2026-12-16', from: '12:00', to: '13:00' }))).toBe('done');
+  });
+
+  describe('the page of one person for their manager', () => {
+    const member = (who: Person, { id }: Person) => as(who.of, () => teamToday.member(who.user, headers(who), id));
+    const askLeave = async (who: Person, from: string, to = from, part = 'WHOLE') =>
+      as(who.of, async () => myLeave.ask(who.user, headers(who), { typeId: await casual(who.of), from, to, part, key: randomUUID(), reason: 'My sister marries', phoneTime: new Date().toISOString() } as never));
+
+    it('has leave and permission without the type, the reason, a balance, or what is unpaid', async () => {
+      const { of, ravi, arun } = await office();
+      const waiting = await askLeave(arun, '2026-12-28', '2026-12-29');
+      // More days than there are, so a part of it is unpaid.
+      await as(of, async () => leave.record(of.owner, { employeeIds: [arun.id], typeId: await casual(of), from: '2027-01-04', to: '2027-01-09', part: 'WHOLE', reason: 'Fever since Monday', key: randomUUID() } as never));
+      const first = await ask(arun, { date: '2026-12-15', from: '16:00', to: '18:30' });
+      await decide(ravi, first.id);
+      const second = await ask(arun, { date: '2026-12-16', from: '16:00', to: '17:00' });
+      const answer = await member(ravi, arun);
+      expect(await prisma.hrLeaveDay.count({ where: { employeeId: arun.id, paid: false } })).toBeGreaterThan(0);
+      expect(answer.leave!.requests).toEqual([
+        { id: expect.any(String), from: '2027-01-04', to: '2027-01-09', part: 'WHOLE', days: 6, status: 'APPROVED', approvalId: null },
+        { id: waiting.id, from: '2026-12-28', to: '2026-12-29', part: 'WHOLE', days: 2, status: 'WAITING', approvalId: waiting.id },
+      ]);
+      expect(answer.permission).toEqual({
+        month: '2026-12', used: 1, limit: 2,
+        requests: [
+          { id: second.id, date: '2026-12-16', from: '16:00', to: '17:00', minutes: 60, status: 'WAITING', approvalId: second.id },
+          { id: first.id, date: '2026-12-15', from: '16:00', to: '18:30', minutes: 150, status: 'APPROVED', approvalId: null },
+        ],
+      });
+      const text = JSON.stringify(answer);
+      expect(text).not.toMatch(/casual|sister|fever|bank|paid|balance|reason|type/i);
+      expect(text).not.toContain(await casual(of));
+      // What it opens is there for them.
+      expect((await as(of, () => team.one(ravi.user, headers(ravi), answer.leave!.requests[1].approvalId!))).id).toBe(waiting.id);
+    });
+
+    it('only the one who has a request now can open it', async () => {
+      const of = await company();
+      const upper = await hire(of, 'Upper');
+      const ravi = await hire(of, 'Ravi', upper);
+      const arun = await hire(of, 'Arun', ravi);
+      const own = await askLeave(ravi, '2026-12-28');
+      await ask(arun, { date: '2026-12-16', from: '16:00', to: '17:00' });
+      expect((await member(upper, ravi)).leave!.requests[0].approvalId).toBe(own.id);
+      const asOwner = (await as(of, () => teamToday.member({ ...of.owner, appDeviceId: 'phone-owner' }, { 'x-client': 'hr-app', 'x-device-id': 'phone-owner' }, arun.id)));
+      expect(asOwner.permission!.requests.map(({ status, approvalId }) => [status, approvalId])).toEqual([['WAITING', null]]);
+      expect(await refusal(member(upper, arun))).toBe('404 PERSON_NOT_FOUND');
+    });
+
+    it('half a day of leave that stands for a permission is only with the leave', async () => {
+      const { ravi, arun } = await office();
+      const { id } = await ask(arun, { date: '2026-12-16', from: '15:30', to: '18:30', over: 'HALF_DAY_LEAVE' });
+      const { leave: ofLeave, permission } = await member(ravi, arun);
+      expect(ofLeave!.requests).toEqual([{ id, from: '2026-12-16', to: '2026-12-16', part: 'SECOND', days: 0.5, status: 'WAITING', approvalId: id }]);
+      expect(permission).toMatchObject({ used: 0, requests: [] });
+    });
+
+    it('a part that is switched off is null', async () => {
+      const { ravi, arun } = await office();
+      await askLeave(arun, '2026-12-28');
+      const parts = async () => { const { leave: ofLeave, permission } = await member(ravi, arun); return [ofLeave !== null, permission !== null]; };
+      try {
+        expect(await parts()).toEqual([true, true]);
+        off.add('hr-permission');
+        expect(await parts()).toEqual([true, false]);
+        off.delete('hr-permission');
+        off.add('hr-leave');
+        expect(await parts()).toEqual([false, false]);
+      } finally {
+        off.clear();
+      }
+    });
+
+    it('leave that ended more than 12 months ago is not there any more', async () => {
+      const { of, ravi, arun } = await office();
+      const { id } = await askLeave(arun, '2026-12-28');
+      await prisma.hrRequest.update({ where: { id }, data: { status: 'REJECTED', waitingAs: null, approverId: null, waitingSince: null, decidedAt: new Date(), decidedById: of.owner.id } });
+      expect((await member(ravi, arun)).leave!.requests).toMatchObject([{ id, days: 1, status: 'REJECTED', approvalId: null }]);
+      jest.setSystemTime(new Date('2027-12-28T10:00:00+05:30'));
+      expect((await member(ravi, arun)).leave!.requests).toHaveLength(1);
+      jest.setSystemTime(new Date('2027-12-29T10:00:00+05:30'));
+      expect((await member(ravi, arun)).leave!.requests).toEqual([]);
+    });
   });
 
   it('nobody of another company sees it', async () => {

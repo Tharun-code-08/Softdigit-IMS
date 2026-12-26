@@ -472,6 +472,99 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       expect(await countOf()).toBe(0);
     });
 
+    describe('one of them', () => {
+      const memberOf = (who: Worker, id: string, month?: string) => as(who.of, () => team.member(...appOf(who), id, month));
+
+      it('has their line of today, and the days of the month', async () => {
+        const of = await company();
+        const lead = await worker(of, { name: 'Lead' });
+        const asha = await worker(of, { reportsToId: lead.id, designation: 'Cashier', joiningDate: '2026-12-21' });
+        await tap(asha, '22 09:20');
+        await tap(asha, '22 18:00', { kind: 'OUT' });
+        await tap(asha, '23 08:55', { location: AWAY });
+        await tap(asha, '24 08:55');
+        clock('24 12:00');
+        const answer = await memberOf(lead, asha.id);
+        expect(answer).toMatchObject({ date: '2026-12-24', serverTime: india('24 12:00'), month: '2026-12', person: { employeeId: asha.id, name: 'Asha', designation: 'Cashier', shop: 'Main' } });
+        expect(answer.today).toEqual((await teamOf(lead)).people[0]);
+        expect(answer.days.map(({ date }) => date.slice(8))).toEqual(['21', '22', '23', '24', '25', '26', '27', '28', '29', '30', '31']);
+        const none = { leave: null, late: false, checkIn: null, checkOut: null, kind: 'SHIFT', holiday: null, closedAutomatically: false, closed: false };
+        const [d21, d22, d23, d24, d25] = answer.days;
+        expect(d21).toEqual({ ...none, date: '2026-12-21', state: 'DONE', first: 'ABSENT', second: 'ABSENT', workFrom: india('21 09:00'), workTo: india('21 18:00') });
+        expect(d22).toEqual({ ...none, date: '2026-12-22', state: 'DONE', first: 'PRESENT', second: 'PRESENT', late: true, checkIn: india('22 09:20'), checkOut: india('22 18:00'), workFrom: india('22 09:00'), workTo: india('22 18:00') });
+        expect(d23).toMatchObject({ closedAutomatically: true, checkOut: null });
+        expect([d24.state, d24.first, d25.state]).toEqual(['WORKING', null, 'COMING']);
+        // The same days as on the attendance page, where the two of them wait for HR.
+        const { data: [page] } = await as(of, (hr) => attendance.ofMonth(hr, { month: '2026-12' })).then(({ data }) => ({ data: data.filter(({ employeeId }) => employeeId === asha.id) }));
+        for (const { date, state, first, second, checkIn } of answer.days) expect(page.days.find((day) => day.date === date)).toMatchObject({ state, first, second, checkIn });
+        expect(page.days.some(({ waiting }) => waiting)).toBe(true);
+        expect(JSON.stringify(answer)).not.toMatch(/waitingForHr|punches|reason|distance|photo|unpaid/i);
+        // A month before: today is still the line of today.
+        const before = await memberOf(lead, asha.id, '2026-11');
+        expect(before).toMatchObject({ month: '2026-11', days: [], today: answer.today });
+        expect(await refusal(memberOf(lead, asha.id, '2027-01'))).toBe('400 month');
+      });
+
+      it('whoever is not in the team is the same answer as nobody', async () => {
+        const [of, other] = [await company(), await company()];
+        const [lead, next, theirLead] = [await worker(of, { name: 'Lead' }), await worker(of, { name: 'Next' }), await worker(other, { name: 'Other' })];
+        const [asha, foreign] = [await worker(of, { reportsToId: lead.id }), await worker(other, { reportsToId: theirLead.id })];
+        clock('24 12:00');
+        const answer = (work: Promise<unknown>) => work.then(() => 'done', (error: HttpException) => JSON.stringify([error.getStatus(), error.getResponse()]));
+        const nobody = await answer(memberOf(lead, randomUUID()));
+        expect(nobody).toBe('[404,{"code":"PERSON_NOT_FOUND","message":"This person is not in your team."}]');
+        expect(await answer(memberOf(lead, asha.id))).toBe('done');
+        // Of another manager, of another company, the manager themself, and by one of the team.
+        for (const work of [memberOf(next, asha.id), memberOf(lead, foreign.id), memberOf(lead, lead.id), memberOf(asha, lead.id)]) expect(await answer(work)).toBe(nobody);
+        const asOwner = (id: string) => as(of, () => team.member(...ownerOf(of), id));
+        expect([await answer(asOwner(asha.id)), await answer(asOwner(lead.id)), await answer(asOwner(foreign.id))]).toEqual(['done', 'done', nobody]);
+        // Another manager, and then the last day.
+        await prisma.employee.update({ where: { id: asha.id }, data: { reportsToId: next.id, status: 'ON_NOTICE', exitDate: new Date('2026-12-24') } });
+        expect([await answer(memberOf(lead, asha.id)), await answer(memberOf(next, asha.id))]).toEqual([nobody, 'done']);
+        expect((await memberOf(next, asha.id)).days.at(-1)!.date).toBe('2026-12-24');
+        clock('25 12:00');
+        expect([await answer(memberOf(next, asha.id)), await answer(asOwner(asha.id))]).toEqual([nobody, nobody]);
+      });
+
+      it('a manager sees nobody after their own last day', async () => {
+        const of = await company();
+        const lead = await worker(of, { name: 'Lead' });
+        const asha = await worker(of, { reportsToId: lead.id });
+        await prisma.employee.update({ where: { id: lead.id }, data: { status: 'ON_NOTICE', exitDate: new Date('2026-12-24') } });
+        clock('24 12:00');
+        expect([await refusal(memberOf(lead, asha.id)), (await teamOf(lead)).size]).toEqual(['done', 1]);
+        clock('25 12:00');
+        expect([await refusal(memberOf(lead, asha.id)), (await teamOf(lead)).size]).toEqual(['404 PERSON_NOT_FOUND', 0]);
+      });
+
+      it('a day of a closed month is as it was closed', async () => {
+        const of = await company();
+        const { companyId, hr } = of;
+        const lead = await worker(of, { name: 'Lead' });
+        const who = await worker(of, { reportsToId: lead.id });
+        await tap(who, '23 08:55', { arrives: '24 10:00' });
+        clock('24 12:00');
+        const shown = async () => (await memberOf(lead, who.id)).days.find(({ date }) => date === '2026-12-23')!;
+        expect(await shown()).toMatchObject({ checkIn: india('23 08:55'), closed: false });
+        await prisma.hrCompanyRule.create({ data: { companyId, key: 'CLOSE_FROM', value: '2026-12-01', validFrom: new Date('2026-01-01'), reason: 'Test', setById: hr.id } });
+        const { punches: _, ...then } = (await dayOf(who, '23')).day;
+        const day = { ...then, state: 'DONE', first: 'UNPAID_LEAVE', second: 'ABSENT', checkIn: null } as object;
+        await prisma.hrMonthLock.create({ data: { companyId, month: new Date('2026-12-01'), key: randomUUID(), lockedAt: new Date(), days: { create: { companyId, employeeId: who.id, date: new Date('2026-12-23'), day, pay: {} } } } });
+        expect(await shown()).toMatchObject({ state: 'DONE', first: 'LEAVE', second: 'ABSENT', checkIn: null, closed: true });
+        expect(JSON.stringify(await memberOf(lead, who.id))).not.toMatch(/unpaid|changed|locked/i);
+      });
+
+      it('unpaid leave that HR set by hand is told as leave', async () => {
+        const of = await company();
+        const lead = await worker(of, { name: 'Lead' });
+        const who = await worker(of, { reportsToId: lead.id });
+        await correct(who, '23', { kind: 'RESULT', first: 'UNPAID_LEAVE', second: 'UNPAID_LEAVE' });
+        const answer = await memberOf(lead, who.id);
+        expect(answer.days[22]).toMatchObject({ date: '2026-12-23', first: 'LEAVE', second: 'LEAVE', leave: null });
+        expect(JSON.stringify(answer)).not.toMatch(/unpaid|Phone was empty/i);
+      });
+    });
+
     it('60 people take as many queries as one', async () => {
       const of = await company();
       const lead = await worker(of, { name: 'Lead' });

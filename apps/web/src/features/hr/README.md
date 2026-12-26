@@ -137,6 +137,8 @@ in".
 The HR app shows a manager the people who report to them, and an Owner everybody: `GET /hr/team/today` and, for the chart,
 `GET /hr/team/on-time`. The days are those of the attendance page. It never has a photo, a distance, pay or the type of
 leave. It needs attendance switched on, and somebody who gets another manager is gone from it at once.
+`GET /hr/team/people/:id` is one of them: today, a month of days, and the dates and states of their leave and permission.
+Unpaid leave is told as leave there, and nothing says what HR still has to look into.
 
 ## The door
 

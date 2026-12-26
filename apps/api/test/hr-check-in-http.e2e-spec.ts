@@ -225,6 +225,7 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
       'GET hr/team/requests/:id': (by) => call('get', `hr/team/requests/${leaveId}`, undefined, by.token).set(by.headers),
       'GET hr/team/today': (by) => call('get', 'hr/team/today', undefined, by.token).set(by.headers),
       'GET hr/team/on-time': (by) => call('get', 'hr/team/on-time?range=WEEK', undefined, by.token).set(by.headers),
+      'GET hr/team/people/:id': (by) => call('get', `hr/team/people/${employeeId}`, undefined, by.token).set(by.headers),
       'POST hr/team/requests/:id/decide': (by) => call('post', `hr/team/requests/${leaveId}/decide`, { decision: 'REJECTED', comment: 'x' }, by.token).set(by.headers),
     };
     const calls: Record<string, (by: By) => request.Test> = {
@@ -293,10 +294,28 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     const { id: theirEmployee } = data<{ id: string }>(await call('post', 'employees', { name: 'Bala', employeeCode: 'E-2', shopId, userId: colleagueId, joiningDate: day(-3) }).expect(201));
     await withShift(theirEmployee);
     for (const by of [colleague, { token: staff, headers: HR_APP }]) {
-      expect(await askThese(ofTeam, by)).toEqual({ 'GET hr/team/calendar': '200 undefined', 'GET hr/team/requests': '200 undefined', 'GET hr/team/requests/:id': '404 REQUEST_NOT_FOUND', 'GET hr/team/today': '200 undefined', 'GET hr/team/on-time': '200 undefined', 'POST hr/team/requests/:id/decide': '404 REQUEST_NOT_FOUND' });
+      expect(await askThese(ofTeam, by)).toEqual({ 'GET hr/team/calendar': '200 undefined', 'GET hr/team/requests': '200 undefined', 'GET hr/team/requests/:id': '404 REQUEST_NOT_FOUND', 'GET hr/team/today': '200 undefined', 'GET hr/team/on-time': '200 undefined', 'GET hr/team/people/:id': '404 PERSON_NOT_FOUND', 'POST hr/team/requests/:id/decide': '404 REQUEST_NOT_FOUND' });
       expect(data<object[]>(await ofTeam['GET hr/team/calendar'](by))).toEqual([]);
       expect(data(await ofTeam['GET hr/team/today'](by))).toMatchObject({ size: 0, people: [] });
+      // Somebody who exists and somebody who does not are the same answer.
+      const [theirs, nobody] = await Promise.all([employeeId, randomUUID()].map((id) => call('get', `hr/team/people/${id}`, undefined, by.token).set(by.headers)));
+      expect(theirs.body.error).toEqual(nobody.body.error);
     }
+    // Once the first person reports to the colleague, who sees nothing of the type or the reason.
+    await prisma.employee.update({ where: { id: employeeId }, data: { reportsToId: theirEmployee } });
+    const one = (query = '') => call('get', `hr/team/people/${employeeId}${query}`, undefined, colleague.token).set(colleague.headers);
+    const told = await one().expect(200);
+    expect(data(told)).toMatchObject({ person: { employeeId }, today: { employeeId }, month: day(0).slice(0, 7), leave: { requests: [{ id: leaveId, from: day(8), days: 1, status: 'WAITING' }] }, permission: { used: 0, limit: 2, requests: [{ id: permissionId, date: day(2), minutes: 60, status: 'WAITING' }] } });
+    for (const secret of ['Casual', 'My sister marries', 'To the bank', 'The phone was empty', typeId]) expect(told.text).not.toContain(secret);
+    expect([await refusal(one('?month=2999-01')), await refusal(one('?month=x')), await refusal(one('?year=1'))]).toEqual(['400 BAD_REQUEST', '400 BAD_REQUEST', '400 BAD_REQUEST']);
+    expect(await refusal(call('get', 'hr/team/people/12', undefined, colleague.token).set(colleague.headers))).toBe('400 BAD_REQUEST');
+    // Not after the last working day of the one who leads.
+    const membership = { userId_companyId: { userId: colleagueId, companyId } };
+    await prisma.companyMembership.update({ where: membership, data: { workEndedAt: new Date(Date.now() - 1000), sendsUntil: new Date(Date.now() + DAY_MS) } });
+    expect(await refusal(one())).toBe('403 ACCESS_ENDED');
+    await prisma.companyMembership.update({ where: membership, data: { workEndedAt: null, sendsUntil: null } });
+    await prisma.employee.update({ where: { id: employeeId }, data: { reportsToId: null } });
+    expect(await refusal(one())).toBe('404 PERSON_NOT_FOUND');
     await switchPayroll(true);
     const known = (await prisma.hrPunch.findMany({ where: { employeeId } })).map(({ id }) => id);
     for (const [route, sent] of Object.entries(calls)) {

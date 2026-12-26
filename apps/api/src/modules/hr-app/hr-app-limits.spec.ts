@@ -60,6 +60,7 @@ describe('how often one internet address may call the HR app', () => {
     team: () => http().get('/hr/team/requests'),
     teamToday: () => http().get('/hr/team/today'),
     onTime: () => http().get('/hr/team/on-time?range=WEEK'),
+    member: () => http().get(`/hr/team/people/${KEY}?month=2026-12`),
     decide: () => http().post(`/hr/team/requests/${KEY}/decide`).send({ decision: 'REJECTED', comment: 'x' }),
     notice: () => http().get('/hr/me/notice'),
     answer: () => http().post('/hr/me/notice/answers').send({ key: KEY, noticeId: KEY, language: 'EN', answer: 'READ' }),
@@ -103,7 +104,7 @@ describe('how often one internet address may call the HR app', () => {
   }, 60_000);
 
   it('and still a limit on each of them, counted alone', async () => {
-    const limits = { start: 600, attendance: 600, days: 600, checkIn: 600, photo: 600, corrections: 600, askCorrection: 600, cancelCorrection: 600, leave: 600, permission: 600, askLeave: 600, team: 600, teamToday: 600, onTime: 600, decide: 600, notice: 600, answer: 600, payslips: 600, payslipPdf: 600, renewal: 300 } as const;
+    const limits = { start: 600, attendance: 600, days: 600, checkIn: 600, photo: 600, corrections: 600, askCorrection: 600, cancelCorrection: 600, leave: 600, permission: 600, askLeave: 600, team: 600, teamToday: 600, onTime: 600, member: 600, decide: 600, notice: 600, answer: 600, payslips: 600, payslipPdf: 600, renewal: 300 } as const;
     for (const [name, limit] of Object.entries(limits)) expect([name, await refused(name as keyof typeof limits, limit), await refused(name as keyof typeof limits, 2)]).toEqual([name, 0, 2]);
   }, 120_000);
 

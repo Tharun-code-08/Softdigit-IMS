@@ -2,7 +2,7 @@ import type { HrLeavePart } from '@prisma/client';
 import { formatDay } from '../payroll/pay-lines';
 import type { Day } from './day-result';
 import { isCounted, type PunchMark } from './punch';
-import { placeOf } from './today';
+import { placeOf, type DayPlace } from './today';
 
 /** What a manager sees of a day of their people in the HR app. No database here. Never a photo, a distance, pay, or the type of leave. */
 
@@ -20,6 +20,18 @@ export function teamMarks(punches: Day['punches']): TeamMark[] {
 export function leavePart(leave: Day['leave']): HrLeavePart | null {
   if (!leave?.first && !leave?.second) return null;
   return leave.first && leave.second ? 'WHOLE' : leave.first ? 'FIRST' : 'SECOND';
+}
+
+export type TeamWho = { employeeId: string; name: string; designation: string | null };
+export type TeamLine = TeamWho & Pick<Day, 'checkIn' | 'checkOut' | 'workFrom'> & { place: DayPlace | null; late: boolean; leave: HrLeavePart | null; marks: TeamMark[] };
+
+/** The line of a person in the list of today, and on their own page. */
+export function teamLine({ employeeId, name, designation }: TeamWho, day: Day): TeamLine {
+  const place = placeOf(day);
+  return {
+    employeeId, name, designation, place, late: place === 'IN' && day.lateMinutes > 0,
+    checkIn: day.checkIn, checkOut: day.checkOut, workFrom: day.workFrom, leave: leavePart(day.leave), marks: teamMarks(day.punches),
+  };
 }
 
 export const TEAM_RANGES = ['WEEK', 'MONTH', 'THREE_MONTHS'] as const;

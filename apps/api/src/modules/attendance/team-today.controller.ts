@@ -1,4 +1,4 @@
-import { Controller, Get, Header, Query, Req } from '@nestjs/common';
+import { Controller, Get, Header, Param, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
@@ -8,11 +8,13 @@ import { AuthenticatedOnly } from '../../common/decorators/authenticated-only.de
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { HR_APP_LIMIT } from '../hr-app/hr-app-limits';
+import { IdPipe } from '../hr-leave/leave-fields';
 import { NamedFields, type Checked } from '../hr-setup/refusals';
+import { TeamMemberAnswerDto, TeamMemberQueryDto, type TeamMemberDto } from './team-member.dto';
 import { TeamOnTimeAnswerDto, TeamOnTimeQueryDto, TeamTodayAnswerDto, type TeamOnTimeDto, type TeamTodayDto } from './team-today.dto';
 import { TeamTodayService } from './team-today.service';
 
-/** The HR app: where the people of a manager are today. */
+/** The HR app: where the people of a manager are today, and one of them. */
 @ApiTags('hr-team')
 @ApiBearerAuth()
 @RequiresModule('employees')
@@ -41,5 +43,15 @@ export class TeamTodayController {
   @ApiResponse({ status: 200, type: TeamOnTimeAnswerDto })
   onTime(@CurrentUser() user: RequestUser, @Req() req: Request, @Query(new NamedFields(TeamOnTimeQueryDto)) { range }: Checked<TeamOnTimeQueryDto>): Promise<TeamOnTimeDto> {
     return this.team.onTime(user, req.headers, range);
+  }
+
+  @AllowStaff()
+  @Get('people/:id')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'HR app: one of the team: today, a month of days, and their leave and permission. Never a photo, a distance, pay, the type or the reason of leave, or a balance' })
+  @ApiResponse({ status: 200, type: TeamMemberAnswerDto })
+  @ApiResponse({ status: 404, description: 'PERSON_NOT_FOUND: not in the team of the caller today, or nobody at all.' })
+  member(@CurrentUser() user: RequestUser, @Req() req: Request, @Param('id', new IdPipe()) id: string, @Query(new NamedFields(TeamMemberQueryDto)) { month }: Checked<TeamMemberQueryDto>): Promise<TeamMemberDto> {
+    return this.team.member(user, req.headers, id, month);
   }
 }
