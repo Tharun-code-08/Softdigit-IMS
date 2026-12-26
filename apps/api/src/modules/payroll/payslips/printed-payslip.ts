@@ -72,6 +72,8 @@ export type PrintedLine = {
   parts?: { name: string; amount: Money }[];
   /** For pay by the hour and extra time: one entry for each rate, because it can change inside the month. */
   hours?: PaidHours[];
+  /** For work on a holiday: how many, and what one is paid. */
+  days?: { count: string; rate: Money };
 };
 
 /**
