@@ -12,6 +12,7 @@ import { notAnEmployee } from '../attendance/punch-refusals';
 import { readPhoneTime } from '../attendance/punch';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { PATIENT } from '../hr-setup/hr-setup-changes';
+import { isClosedFor } from '../hr-setup/month-lock';
 import { assertOpenDay, firstOpenDay, period, refused } from '../hr-setup/refusals';
 import { versionOn } from '../hr-setup/shift-times';
 import { formatDay } from '../payroll/pay-lines';
@@ -157,7 +158,9 @@ export class MyLeaveService {
     const problem = whyNotPossible(planning, person, wanted, takes, TO_THEM);
     if (problem) throw problem;
     const { path } = keptRules(settings, 'LEAVE', facts.today, true);
-    const waits = whoHasIt({ path, person: people.personOf(employeeId), filedBy: null, isPastManagers: false }, people.peopleOf(employeeId, null));
+    // A manager could only be refused: the month has to be opened first, and that is for HR.
+    const isPastManagers = await isClosedFor(db, companyId, employeeId, { from, to });
+    const waits = whoHasIt({ path, person: people.personOf(employeeId), filedBy: null, isPastManagers }, people.peopleOf(employeeId, null));
     return { ask, takes, waits, people, person, refuses: notEnoughOn(settings, facts.today) === 'REFUSE' };
   }
 
@@ -176,10 +179,12 @@ export class MyLeaveService {
     const people = await loadRequestPeople(this.prisma, companyId, [employeeId]);
     const waitingFor = new Map(rows.map((row) => [row.id, row.waitingAs && people.viewOf(waitsFor(row))]));
     const counts = await askCounts(this.prisma, { companyId, facts, timeZone }, employeeId, rows, (id) => waitingFor.get(id)!);
+    const waiting = rows.filter(({ status }) => status === 'WAITING').map(({ leave }) => leave!);
+    const closed = waiting.length ? await this.prisma.hrLockedDay.findMany({ where: { companyId, employeeId, standing: true, OR: waiting.map(({ firstDay, lastDay }) => ({ date: { gte: firstDay, lte: lastDay } })) }, select: { date: true } }) : [];
     return rows.map(({ id, leave, status, reason, steps }) => {
       const { typeId, type, firstDay, lastDay, part } = leave!;
       const isEntered = steps.some(({ kind, byId }) => (kind === 'FILED' || kind === 'RECORDED') && byId !== userId);
-      return { id, typeId, type, from: formatDay(firstDay), to: formatDay(lastDay), part, status, count: counts.get(id)!, reason: isEntered ? null : reason, waitingFor: waitingFor.get(id)!, cancel: cancelOf(status, firstDay, lastDay, facts.today), monthClosed: false };
+      return { id, typeId, type, from: formatDay(firstDay), to: formatDay(lastDay), part, status, count: counts.get(id)!, reason: isEntered ? null : reason, waitingFor: waitingFor.get(id)!, cancel: cancelOf(status, firstDay, lastDay, facts.today), monthClosed: status === 'WAITING' && closed.some(({ date }) => date >= firstDay && date <= lastDay) };
     });
   }
 }

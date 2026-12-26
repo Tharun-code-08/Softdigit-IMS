@@ -11,6 +11,7 @@ import { ruleOn } from '../hr-settings/company-rules';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { assertUnchanged } from '../hr-setup/changed-meanwhile';
 import { PATIENT } from '../hr-setup/hr-setup-changes';
+import { isClosedFor } from '../hr-setup/month-lock';
 import { assertOpenDay, inWords, period, refused } from '../hr-setup/refusals';
 import { rosterDays } from '../hr-setup/roster-day';
 import { loadRoster } from '../hr-setup/roster.loader';
@@ -160,7 +161,8 @@ export class LeaveRequestsService {
     const problem = whyNotPossible(planning, person, wanted, takes, ABOUT_THEM);
     if (problem) return refuse(problem);
 
-    const waitsFor = isFiled && deciders ? whoHasIt({ path: kept.path, person: deciders.personOf(person.id), filedBy: user.id, isPastManagers: false }, deciders.peopleOf(person.id, user.id)) : null;
+    const isPastManagers = isFiled && (await isClosedFor(db, requireCompanyId(user), person.id, { from: ask.from, to: ask.to }));
+    const waitsFor = isFiled && deciders ? whoHasIt({ path: kept.path, person: deciders.personOf(person.id), filedBy: user.id, isPastManagers }, deciders.peopleOf(person.id, user.id)) : null;
     if (!waitsFor && isOwnRecord(user, person) && touchesPast(settled, facts.today)) return refuse(ownDaysUntilToday());
     if (refuses && isTooMuch(takes)) return refuse(tooMuch(takes));
     return { person, requestId, settled, count, isNew: true, waitsFor, decides: waitsFor && deciders!.viewOf(waitsFor) };
