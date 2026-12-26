@@ -2,6 +2,7 @@ import { formatDay, parseDay } from '../payroll/pay-lines';
 import { balanceOf, balanceOn, entriesOf, yearLines } from './balance';
 import type { LeavePerson, LineFacts } from './credits';
 import { payable } from './leave-paid';
+import { whyNotConfirmText } from './leave-refusals';
 import type { TypeFacts } from './leave-rules';
 import { leaveYearOf } from './leave-year';
 import { by, EARNED, earned, leaveFrom, leaveType, line, opening, person, rules } from './leave.testing';
@@ -102,6 +103,41 @@ describe('another number than the proposed one', () => {
     const fewer = confirm(has(8, saves), saves, 1);
     expect([on(fewer, saves, '2027-01-01'), isOpen(ending(fewer, saves))]).toEqual([13, false]);
   });
+});
+
+describe('a number that HR typed, after a later yes', () => {
+  const saves = leaveType({ kind: 'OTHER' }, rules({ carryOver: 10 }));
+  /** Said yes on a day, with a number of their own or with the one that is proposed. */
+  function yes(who: LeavePerson, type: TypeFacts, when: string, own?: number): LeavePerson {
+    const now = ending(who, type);
+    const lines = endingLines(now, own ?? now.carriedOver, OLD).map(({ kind, day, days, part }) =>
+      line(formatDay(day), kind, days, { ...by(type), id: `${part} ${(nr += 1)}`, enteredAt: parseDay(when), reason: own === undefined ? null : 'Agreed so' }));
+    return { ...who, lines: [...who.lines, ...lines] };
+  }
+  const more = (who: LeavePerson, ...lines: LineFacts[]) => ({ ...who, lines: [...who.lines, ...lines] });
+  /** So many days are taken late, the year is confirmed once more, and then they come back. */
+  const thereAndBack = (who: LeavePerson, type: TypeFacts, days: number) =>
+    more(yes(more(who, line('2026-12-20', 'TAKEN', -days, by(type))), type, '2027-01-20'), line('2026-12-20', 'RETURNED', days, by(type)));
+
+  it('still holds when the days come back, below the limit and above it', () => {
+    expect(ending(thereAndBack(yes(has(8, saves), saves, '2027-01-05', 1), saves, 7), saves)).toMatchObject({ left: 8, carriedOver: 1, lapses: 7 });
+    expect(ending(thereAndBack(yes(has(50, earned()), earned(), '2027-01-05', 47), earned(), 5), earned())).toMatchObject({ left: 50, carriedOver: 47, lapses: 3 });
+    // Where nobody typed one, the limit of the type does.
+    expect(ending(thereAndBack(yes(has(50, earned()), earned(), '2027-01-05'), earned(), 5), earned())).toMatchObject({ left: 50, carriedOver: 45, lapses: 5 });
+  });
+
+  it('gives way to another one, up to all of the days', () => {
+    const one = thereAndBack(yes(has(8, saves), saves, '2027-01-05', 1), saves, 7);
+    expect(leastCarried(one, saves, START, OLD, ending(one, saves), 0)).toBe(0);
+    const all = yes(one, saves, '2027-02-01', 8);
+    expect([ending(all, saves), isOpen(ending(all, saves))]).toMatchObject([{ left: 8, carriedOver: 8, lapses: 0 }, false]);
+  });
+});
+
+it('says how the days of the last month get settled: by closing it, or by themselves where nobody closes months', () => {
+  const [closes, not] = [true, false].map((one) => whyNotConfirmText('MONTH_OPEN', parseDay('2026-12-31'), one));
+  expect(closes).toBe('The days until 31 December 2026 can still change. Close that month first, under Month close.');
+  expect(not).toBe('The days until 31 December 2026 can still change. Wait until they can no longer change.');
 });
 
 it('the yes to a year never changes a balance, whatever is left and taken', () => {

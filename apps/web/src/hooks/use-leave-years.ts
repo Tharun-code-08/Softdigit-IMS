@@ -49,8 +49,8 @@ export function useLeaveYear({ year, typeId }: { year: number; typeId?: string }
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
   const pages = query.data?.pages;
-  const [refetch, isMixed] = [query.refetch, !!pages && !query.isFetching && pages.some(({ checked }) => checked !== pages[0].checked)];
-  // Something has changed between two pages, so all of them are read anew.
+  const [refetch, isMixed] = [query.refetch, !!pages && !query.isFetching && !query.isRefetchError && pages.some(({ checked }) => checked !== pages[0].checked)];
+  // Something has changed between two pages, so all of them are read anew. Once: when that fails, the page says that it is not up to date.
   useEffect(() => { if (isMixed) void refetch(); }, [isMixed, refetch]);
   // `checked` of the first page: with the one of a later page old lines would pass as seen.
   return { ...query, data: pages && { ...pages[pages.length - 1], checked: pages[0].checked, lines: pages.flatMap(({ lines }) => lines) }, isError: query.isLoadingError };

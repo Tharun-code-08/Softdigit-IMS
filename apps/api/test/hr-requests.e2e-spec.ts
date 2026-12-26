@@ -279,6 +279,21 @@ const migration = (name: string) => readFileSync(join(MIGRATIONS, name, 'migrati
       expect(await why({ typeId: only })).toEqual([409, 'TYPE_NOT_OFFERED', expect.any(String)]);
     });
 
+    it('says the first day that can be asked for: that one is taken, and the day before is not', async () => {
+      const { of, arun } = await office();
+      const firstDay = async () => (await own(arun)).firstDay;
+      const answers = async (...days: string[]) => { const all: string[] = []; for (const from of days) all.push(await refusal(preview(arun, { from }))); return all; };
+      expect(await firstDay()).toBe('2026-12-17');
+      expect(await answers('2026-12-16', '2026-12-17')).toEqual(['409 TOO_FAR_BACK', 'done']);
+      // Somebody who joined since, and a company where leave is still to begin.
+      await prisma.employee.update({ where: { id: arun.id }, data: { joiningDate: parseDay('2026-12-22') } });
+      expect(await firstDay()).toBe('2026-12-22');
+      expect(await answers('2026-12-21', '2026-12-22')).toEqual(['409 NOT_WORKING_THEN', 'done']);
+      await prisma.hrCompanyRule.updateMany({ where: { companyId: of.companyId, key: 'LEAVE_FROM' }, data: { value: '2026-12-29' } });
+      expect(await firstDay()).toBe('2026-12-29');
+      expect(await answers('2026-12-28', '2026-12-29')).toEqual(['400 from', 'done']);
+    });
+
     it('keeps the rules of the day it came: what the balance does not cover is refused when the company wants that', async () => {
       const { of, arun, ravi } = await office({ NOT_ENOUGH_LEAVE: 'REFUSE' });
       const much = { from: '2026-12-26', to: '2026-12-31' };
@@ -823,6 +838,28 @@ const migration = (name: string) => readFileSync(join(MIGRATIONS, name, 'migrati
       expect((await ask(ravi)).waitingFor).toMatchObject({ as: 'OWNER' });
     });
 
+    it('for a closed day goes past the managers to HR, who can open the month', async () => {
+      const { of, arun, hema } = await office();
+      const { id: lockId } = await prisma.hrMonthLock.create({ data: { companyId: of.companyId, month: parseDay('2026-12-01'), employeeId: arun.id, key: randomUUID(), lockedAt: new Date(), lockedById: of.owner.id } });
+      await prisma.hrLockedDay.create({ data: { lockId, employeeId: arun.id, date: parseDay('2026-12-29'), companyId: of.companyId, day: {}, pay: {} } });
+      const [closed, open] = [await ask(arun, { from: '2026-12-28', to: '2026-12-30' }), await ask(arun, { from: '2027-01-04' })];
+      expect(closed).toMatchObject({ monthClosed: true, waitingFor: { as: 'HR', name: hema.name } });
+      expect(open).toMatchObject({ monthClosed: false, waitingFor: { as: 'MANAGER' } });
+    });
+
+    it('a closed day that takes no leave changes nothing about who decides', async () => {
+      const { of, arun, ravi, hema } = await office();
+      // Only the free Sunday of these three days is closed.
+      for (const { id: employeeId } of [arun, ravi]) {
+        const { id: lockId } = await prisma.hrMonthLock.create({ data: { companyId: of.companyId, month: parseDay('2026-12-01'), employeeId, key: randomUUID(), lockedAt: new Date(), lockedById: of.owner.id } });
+        await prisma.hrLockedDay.create({ data: { lockId, employeeId, date: parseDay('2026-12-27'), companyId: of.companyId, day: {}, pay: {} } });
+      }
+      const days = { from: '2026-12-26', to: '2026-12-28' };
+      expect(await ask(arun, days)).toMatchObject({ monthClosed: false, count: { days: 2 }, waitingFor: { as: 'MANAGER', name: 'Ravi' } });
+      const { results } = await as(of, async () => requests.record(web(hema), { ...days, key: randomUUID(), employeeIds: [ravi.id], typeId: await typeOf(of, 'CASUAL'), part: 'WHOLE', reason: 'He called', as: 'FILED' } as never));
+      expect(results).toMatchObject([{ ok: true, decides: { as: 'MANAGER', name: 'Meena' } }]);
+    });
+
     it('leave that begins after a last day is cancelled, and earlier leave waits on', async () => {
       const { of, arun } = await office();
       const [before, later] = [await ask(arun, { from: '2026-12-28' }), await ask(arun, { from: '2027-01-04' })];
@@ -910,7 +947,7 @@ const migration = (name: string) => readFileSync(join(MIGRATIONS, name, 'migrati
       await ask(arun);
       await ask(hema);
       const lines = await prisma.hrCompanyRule.findMany({ where: { companyId: of.companyId } });
-      const start = (userId: string, leads: number, isOwner = false) => as(of, () => teamApprovals(prisma, { companyId: of.companyId, userId, isOwner, leads }, lines, parseDay('2026-12-24')));
+      const start = (userId: string, leads: number, isOwner = false) => as(of, () => teamApprovals(prisma, { companyId: of.companyId, userId, isOwner, leads, hasPermission: false }, lines, parseDay('2026-12-24')));
       expect([await start(ravi.userId, 1), await start(arun.userId, 0), await start(of.owner.id, 0, true)]).toEqual([{ kinds: ['LEAVE'], waiting: 1 }, null, { kinds: ['LEAVE', 'CORRECTION'], waiting: 1 }]);
     });
   });

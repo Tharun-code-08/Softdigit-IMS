@@ -152,11 +152,34 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await lock(of);
     const typeId = await casual(of);
     const change = (who: Person, carriedOver: number) => ({ changes: [{ employeeId: who.id, typeId, carriedOver, reason: 'Could not take it' }] });
-    expect(await refusal(confirm(of, change(arun, 5)))).toBe('409 NOT_POSSIBLE');
+    await expect(confirm(of, change(arun, 5))).rejects.toMatchObject({ response: { code: 'NOT_POSSIBLE', message: 'Arun, Casual leave: choose from 0 to 4.5 days.', details: { employeeId: arun.id, typeId, least: 0, most: 4.5 } } });
     expect(await refusal(confirm(of, { user: hr, ...change(meena, 2) }))).toBe('403 OWN_RECORD');
     await confirm(of, { user: hr, ...change(arun, 2) });
     expect((await ledger(arun)).map(([day, kind, days]) => [day, kind, days])).toEqual([['2026-12-31', 'CARRIED_OVER', -2], ['2026-12-31', 'LAPSED', -2.5], ['2027-01-01', 'CARRIED_OVER', 2]]);
     expect(await prisma.hrHistory.count({ where: { companyId: of.companyId, action: 'LEAVE_YEAR_CONFIRMED' } })).toBe(2);
+    // The answer was lost, and the page sends the same number once more with what it shows by then.
+    expect(await confirm(of, { user: hr, ...change(arun, 2) })).toMatchObject({ open: 0, whyNot: { code: 'ALREADY_CONFIRMED' } });
+    expect([await prisma.hrLeaveYear.count({ where: { companyId: of.companyId } }), await prisma.hrHistory.count({ where: { companyId: of.companyId, action: 'LEAVE_YEAR_CONFIRMED' } })]).toEqual([1, 2]);
+  });
+
+  it('says how many days of earned leave were rejected in each year, also of a request that goes over its end', async () => {
+    const of = await company();
+    const arun = await hire(of, 'Arun');
+    const earned = (await as(of, () => types.list(of.owner))).find(({ kind }) => kind === 'EARNED')!.id;
+    await as(of, () => opening.set(of.owner, arun.id, { days: [{ typeId: earned, days: 20, was: null }] } as never));
+    const rejected = async (from: string, to: string, days: number) => {
+      const [id, at] = [randomUUID(), new Date()];
+      await prisma.hrRequest.create({ data: { id, companyId: of.companyId, employeeId: arun.id, kind: 'LEAVE', status: 'REJECTED', key: randomUUID(), reason: 'Home', askedAt: at, receivedAt: at, decidedAt: at, decidedById: of.owner.id } });
+      await prisma.hrLeaveRequest.create({ data: { requestId: id, companyId: of.companyId, typeId: earned, firstDay: parseDay(from), lastDay: parseDay(to), part: 'WHOLE' } });
+      await prisma.hrRequestStep.create({ data: { companyId: of.companyId, requestId: id, kind: 'SENT', at, before: { from, to, part: 'WHOLE', days, unpaidDays: 0 } } });
+    };
+    await rejected('2026-12-16', '2026-12-17', 2);
+    // Four days of the old year, and five of the new one, which has a Sunday between them.
+    await rejected('2026-12-28', '2027-01-06', 9);
+    const rejectedIn = async (year: number) => (await as(of, () => years.ofYear(of.owner, year, { typeId: earned }))).lines.map(({ rejectedDays }) => rejectedDays);
+    expect(await rejectedIn(2026)).toEqual([6]);
+    jest.setSystemTime(new Date('2028-01-05T10:00:00+05:30'));
+    expect(await rejectedIn(2027)).toEqual([5]);
   });
 
   it('another number waits for the last month again, and does not reach into a closed month of the new year', async () => {

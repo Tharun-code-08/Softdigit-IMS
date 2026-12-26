@@ -42,13 +42,15 @@ describe('Approval notifications (e2e)', () => {
     });
     return { user, api: authed(app, (await login(app, user.email, PASSWORD)).accessToken) };
   }
-  /** Publishes waiting events until the approval's are acknowledged (as the relay job does). */
+  /** Publishes waiting events until the approval's are acknowledged (as the relay job does). Events of other suites can wait before them, so it takes as many turns as it needs. */
   async function relay(approvalId: string) {
-    for (let i = 0; i < 6; i += 1) {
+    const MOST_TURNS = 60;
+    for (let turn = 1; turn <= MOST_TURNS; turn += 1) {
       await asSystem(() => app.get(EventRelayService).tick());
       const pending = await asSystem(() => prisma.outboxEvent.count({ where: { aggregateId: approvalId, status: { not: 'ACKNOWLEDGED' } } }));
       if (!pending) return;
     }
+    throw new Error(`The events of this approval still wait after ${MOST_TURNS} turns of the relay`);
   }
   const notesFor = (userId: string, approvalId: string) => asSystem(() => prisma.notification.findMany({ where: { userId, referenceId: approvalId }, orderBy: { createdAt: 'asc' } }));
 
