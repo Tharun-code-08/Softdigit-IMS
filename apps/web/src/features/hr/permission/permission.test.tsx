@@ -65,9 +65,9 @@ afterEach(() => { vi.useRealTimers(); });
 describe('permission in words', () => {
   it('says what it takes, and why some of it is unpaid', () => {
     expect(countText(count())).toBe('2 h. Number 1 of the month, of 2.');
-    expect(countText(count(TOO_LONG))).toBe('2 h 30 min. Number 1 of the month, of 2. 30 min above the longest time of 2 h, and so unpaid.');
+    expect(countText(count(TOO_LONG))).toBe('2 h 30 min. Number 1 of the month, of 2. 30 minutes above the longest time of 2 h, and so unpaid.');
     expect(countText(count({ used: 2, usedAfter: 3, minutes: 90, over: { why: 'MONTH_USED', minutes: 90, choice: 'UNPAID', halfDay: null } }))).toBe('1 h 30 min. Number 3 of the month, of 2. The month has only 2, so all of it is unpaid.');
-    expect(permissionText(count(TOO_LONG))).toBe('2 h 30 min, 30 min unpaid');
+    expect(permissionText(count(TOO_LONG))).toBe('2 h 30 min, 30 minutes unpaid');
     expect(halfDayText(HALF)).toBe('Half a day of Casual, the second half. 4.5 days left now.');
   });
 
@@ -116,7 +116,7 @@ describe('the page', () => {
     const box = await window_('New times');
     fill(box.getByRole('textbox', { name: /^To/ }), '18:30');
     press(box, 'See what it takes');
-    expect(await box.findByText(/30 min above the longest time/)).toBeInTheDocument();
+    expect(await box.findByText(/30 minutes above the longest time/)).toBeInTheDocument();
     expect(api.post.mock.calls[0]).toEqual(['/hr-permission/p1/change', { version: 3, date: '2026-12-16', from: '16:00', to: '18:30', preview: true }]);
     fill(box.getByRole('textbox', { name: /Reason/ }), 'It took longer');
     press(box, 'Save the new times');

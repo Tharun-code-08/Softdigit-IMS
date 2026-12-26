@@ -51,6 +51,11 @@ const OPEN_TO_STAFF = [
   'PunchesController.send',
   'PunchesController.sendPhoto',
   // The HR app: a manager and the requests that wait or waited for them, and the days of the people who report to them.
+  'MyPermissionController.ask',
+  'MyPermissionController.cancel',
+  'MyPermissionController.list',
+  'MyPermissionController.one',
+  'MyPermissionController.preview',
   'TeamController.calendar',
   'TeamController.decide',
   'TeamController.list',

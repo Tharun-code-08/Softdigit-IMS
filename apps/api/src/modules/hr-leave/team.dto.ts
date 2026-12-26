@@ -32,31 +32,34 @@ export class ListTeamRequestsDto {
   cursor?: string;
 }
 
+/** Two numbers that belong together: with one of them both have to be there. */
+const oneSent = (...names: string[]) => (seen: object) => names.some((name) => (seen as Record<string, unknown>)[name] !== undefined);
+
 /** Of leave its days, of permission its minutes. */
 export class SeenDaysDto {
   @ApiPropertyOptional({ description: 'LEAVE: count.days of the request as it was shown', example: 2 })
-  @ValidateIf(sent)
+  @ValidateIf(oneSent('days', 'unpaidDays'))
   @IsNumber({ maxDecimalPlaces: 1 }, SEEN)
   @Min(0, SEEN)
   @Max(366, SEEN)
   days?: number;
 
   @ApiPropertyOptional({ example: 0 })
-  @ValidateIf(sent)
+  @ValidateIf(oneSent('days', 'unpaidDays'))
   @IsNumber({ maxDecimalPlaces: 1 }, SEEN)
   @Min(0, SEEN)
   @Max(366, SEEN)
   unpaidDays?: number;
 
   @ApiPropertyOptional({ type: 'integer', description: 'PERMISSION: permissionCount.minutes of the request as it was shown', example: 120 })
-  @ValidateIf(sent)
+  @ValidateIf(oneSent('minutes', 'unpaidMinutes'))
   @IsInt(SEEN)
   @Min(0, SEEN)
   @Max(1440, SEEN)
   minutes?: number;
 
   @ApiPropertyOptional({ type: 'integer', description: 'PERMISSION: the minutes of permissionCount.over, 0 without it', example: 0 })
-  @ValidateIf(sent)
+  @ValidateIf(oneSent('minutes', 'unpaidMinutes'))
   @IsInt(SEEN)
   @Min(0, SEEN)
   @Max(1440, SEEN)
