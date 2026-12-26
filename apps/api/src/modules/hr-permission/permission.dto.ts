@@ -319,6 +319,9 @@ export class MyPermissionPageDto {
   @ApiProperty({ type: 'integer', example: 120 })
   longestMinutes!: number;
 
+  @ApiProperty({ format: 'date', description: 'The first day for which the person can ask for permission now, whatever month is shown. A later day can still be refused, such as one without a shift', example: '2026-12-17' })
+  firstDay!: string;
+
   @ApiProperty({ type: [MyPermissionDto], description: 'Of the month, and for the month of today also the later ones; the latest first' })
   requests!: MyPermissionDto[];
 }

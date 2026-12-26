@@ -63,8 +63,9 @@ export function AttendanceMonthPage() {
   const hasLeave = useLeaveAvailable(true).data?.available === true;
   const title = formatMonth(month);
   const closing = useClosingMonths(useClosesMonths()).data?.find((one) => one.month === month);
-  // The server takes changes back to the first day of last month, and where months are closed in every one that is still open.
-  const mayChoose = closing ? closing.status === 'OPEN' : month >= addMonths(thisMonth, -1);
+  // The server takes changes back to the first day of last month, and where months are closed in every one that is still open. Somebody
+  // who was added late can have open days in a closed month too.
+  const mayChoose = closing?.status === 'OPEN' || ((!closing || !!closing.notClosed) && month >= addMonths(thisMonth, -1));
 
   function goTo(next: string) {
     // While a year is typed the box already gives months like 0002-01.

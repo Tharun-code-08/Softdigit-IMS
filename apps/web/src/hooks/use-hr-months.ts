@@ -23,6 +23,8 @@ export type ClosingMonth = {
   /** Null: it can be closed once nothing is open in it, or opened again. */
   whyNotLock: WhyNot | null;
   whyNotReopen: WhyNot | null;
+  /** Of a closed month: who has days in it that are not closed, such as somebody who was added late. */
+  notClosed: string | null;
 };
 /** Something to settle before a month can be closed. `requestId`: of a request for leave or permission. */
 export type OpenLine = DayRef & { name: string; employeeCode: string; code: OpenKind; about: 'CORRECTION' | 'LEAVE' | 'PERMISSION' | null; requestId: string | null; state: string | null };
