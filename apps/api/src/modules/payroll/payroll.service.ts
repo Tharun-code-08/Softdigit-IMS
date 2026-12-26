@@ -83,14 +83,21 @@ async function assertNoPercentageOf(tx: Tx, companyId: string, id: string) {
   const where = { companyId, percentOfId: id, isActive: true };
   if (await tx.salaryComponent.findFirst({ where })) throw percentOfIt(await tx.salaryComponent.findMany({ where, orderBy: { name: 'asc' }, select: { id: true, name: true } }));
 }
-/** Before a part counts in another way on unpaid days, or for PF and ESI: that changes the pay of everybody who has it from the first month on. Before a start that can be the earliest one. */
-async function assertMayChangePay(tx: Tx, user: RequestUser, rules: HrRules, { id, name, companyId }: { id: string; name: string; companyId: string }, firstMonth: Date | null) {
+/**
+ * Before a part counts in another way on unpaid days, or for PF and ESI: that changes the pay of everybody who has it from the first
+ * month on. Before a start that can be the earliest one. `isOtherGroup`: what is typed for a month counts by the group as well.
+ */
+async function assertMayChangePay(tx: Tx, user: RequestUser, rules: HrRules, { id, name, companyId }: { id: string; name: string; companyId: string }, firstMonth: Date | null, isOtherGroup: boolean) {
+  const typed = isOtherGroup
+    ? await tx.hrPayInput.findMany({ where: { companyId, componentId: id, takenOutAt: null, month: { gte: firstMonth ?? monthStart(FIRST_PAY_MONTH) } }, select: { employee: { select: WHOSE } } })
+    : [];
   const lines = await tx.employeeSalaryStructureLine.findMany({
     where: { companyId, componentId: id, AND: [NOT_CORRECTED, { OR: [{ effectiveTo: null }, { effectiveTo: { gte: firstMonth ?? monthStart(FIRST_PAY_MONTH) } }] }] },
     select: { employee: { select: WHOSE } },
   });
-  lines.forEach(({ employee }) => rules.assertNotOwn(employee));
-  if (lines.some(({ employee }) => isPayHiddenFrom(user, employee))) throw new PayHidden(`"${name}" is in the pay of somebody whose pay only the Owner sees. Only the Owner can change this.`);
+  const whose = [...lines, ...typed].map(({ employee }) => employee);
+  whose.forEach((employee) => rules.assertNotOwn(employee));
+  if (whose.some((employee) => isPayHiddenFrom(user, employee))) throw new PayHidden(`"${name}" is in the pay of somebody whose pay only the Owner sees. Only the Owner can change this.`);
 }
 /** For the history, which names a part by its code. */
 const percentFacts = (calc: SalaryPartCalc, base: { code: string } | null) => ({ calc, percentOf: base?.code });
@@ -273,7 +280,7 @@ export class PayrollService {
       if (isOtherOnUnpaid || isOtherGroup) {
         const firstMonth = await firstPayMonth(tx, companyId);
         // Before a start the group is only being set up, and the payroll of before does not read it.
-        if (isOtherOnUnpaid || firstMonth) await assertMayChangePay(tx, user, rules, existing, firstMonth);
+        if (isOtherOnUnpaid || firstMonth) await assertMayChangePay(tx, user, rules, existing, firstMonth, isOtherGroup);
       }
       if (dto.isActive === false) await assertNoPercentageOf(tx, companyId, id);
       if (dto.isActive === false && (dto.lastDay || existing.isActive)) {

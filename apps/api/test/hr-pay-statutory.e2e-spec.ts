@@ -26,7 +26,7 @@ import { countQueries } from './helpers/count-queries';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 import { payReady, setCovers, startedFrom } from './helpers/pay-ready';
 
-const MIGRATIONS = ['20270724050000_hr_statutory_kinds', '20270724051000_hr_statutory', '20270724052000_hr_payslip_statutory', '20270724053000_hr_payslip_line_groups', '20270724054000_hr_missed_pf'];
+const MIGRATIONS = ['20270724050000_hr_statutory_kinds', '20270724051000_hr_statutory', '20270724052000_hr_payslip_statutory', '20270724053000_hr_payslip_line_groups', '20270724054000_hr_missed_pf', '20270724055000_hr_owed_run'];
 
 /** PF, ESI and the deductions of a month: what the database keeps of them, and what a run makes of them (no Redis, no HTTP). */
 (process.env.DATABASE_URL ? describe : describe.skip)('PF, ESI and the deductions of the new payroll (e2e)', () => {
@@ -586,6 +586,30 @@ const MIGRATIONS = ['20270724050000_hr_statutory_kinds', '20270724051000_hr_stat
           answers.push([await count(travel), await count(food), await count(free), await count(travel, own.owner), await count(food, own.owner)]);
         }
         expect(answers).toEqual([['done', 'done', 'done', 'done', 'done'], ['403 OWN_RECORD', '403 PAY_HIDDEN', 'done', 'done', 'done']]);
+      });
+
+      it('nor for what is typed for a month and stands in no pay, until it is taken out', async () => {
+        const own = await payCompany(NOVEMBER);
+        const [bonus, gift] = [await partOf(own, 'Bonus', TRAVEL), await partOf(own, 'Gift', TRAVEL)];
+        const typed = await type(own, await paid(own, 'Meena', 18_000, {}, { userId: own.hr.id }), 'EARNING', '2000', { componentId: bonus });
+        const boss = await paid(own, 'Boss', 18_000);
+        await type(own, boss, 'EARNING', '2000', { componentId: gift });
+        await hide(own, boss);
+        const count = (id: string) => refusal(as(own, () => payroll.updateComponent(own.hr, id, { wageGroup: 'FULL' })));
+        expect([await count(bonus), await count(gift)]).toEqual(['403 OWN_RECORD', '403 PAY_HIDDEN']);
+        await as(own, () => inputs.takeOut(own.owner, typed.id));
+        expect(await count(bonus)).toBe('done');
+      });
+
+      it('a first day of the registration that is put right makes a draft out of date, also when nobody is in PF', async () => {
+        const own = await payCompany(NOVEMBER);
+        await paid(own, 'Asha', 18_000, { pf: 'OUT', esi: 'OUT' });
+        const runId = await runOf(own);
+        expect(await read(own, runId)).toMatchObject({ outOfDate: false, employer: { pfAdmin: '75.00' } });
+        await prisma.hrPayroll.update({ where: { companyId: own.companyId }, data: { pfSince: parseDay('2026-12-01') } });
+        expect((await read(own, runId)).outOfDate).toBe(true);
+        await calculate(own, runId);
+        expect(await read(own, runId)).toMatchObject({ outOfDate: false, employer: { pfAdmin: '0.00' } });
       });
 
       it('another company types and reads nothing, and the audit log has no amount and no name', async () => {
