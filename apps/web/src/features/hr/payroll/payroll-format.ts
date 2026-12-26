@@ -91,6 +91,8 @@ export const percentText = (percent: string, of: string | null | undefined) => `
 
 /** The month of a run as its address has it: 2026-12. */
 export const monthOf = (run: Pick<PayrollRun, 'periodYear' | 'periodMonth'>) => `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}`;
+/** What tells the files of a month apart: nothing for the monthly run. */
+export const kindInName = ({ id, type }: { id: string; type?: 'MONTHLY' | 'LEAVER' | 'EXTRA' }) => (!type || type === 'MONTHLY' ? '' : `-${type.toLowerCase()}-${id.slice(0, 4)}`);
 /** A month like "2026-12", as the server names the period of a run. */
 export const periodOf = (month: string) => ({ periodYear: Number(month.slice(0, 4)), periodMonth: Number(month.slice(5, 7)) });
 /** By its month, and one of the Owner's own by its id, because a month can have both. */

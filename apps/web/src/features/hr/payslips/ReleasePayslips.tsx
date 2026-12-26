@@ -19,7 +19,7 @@ const NOT_GIVEN = { released: null, version: 0, file: null, opened: null };
 const releaseOf = ({ release }: FullPayslip) => release ?? NOT_GIVEN;
 
 /** The payslips of an approved run: which ones the people have, and giving out the others. */
-export function ReleasePayslips({ run, payslips, amounts, onOpen }: { run: FullRun; payslips: FullPayslip[]; /** As in a run that is not approved yet. */ amounts: Column<FullPayslip>[]; /** Gives the employee. */ onOpen: (employeeId: string) => void }) {
+export function ReleasePayslips({ run, payslips, amounts, monthText = () => '', onOpen }: { run: FullRun; payslips: FullPayslip[]; /** As in a run that is not approved yet. */ amounts: Column<FullPayslip>[]; /** Empty where the month needs no word. */ monthText?: (payslip: FullPayslip) => string; onOpen: (payslip: FullPayslip) => void }) {
   const user = useAuthStore((s) => s.user);
   const release = useReleasePayslips(run.id);
   const { saving, saveOne, saveAll } = useSavePayslip();
@@ -40,7 +40,16 @@ export function ReleasePayslips({ run, payslips, amounts, onOpen }: { run: FullR
   const chosen = open.filter(({ id }) => picked.has(id));
   const toRelease = chosen.length ? chosen : open;
   const ready = out.filter(isReady).length;
+  const releasedPeople = new Set(toRelease.map(({ employeeId }) => employeeId)).size;
+  const isOfRun = toRelease.every((payslip) => (payslip.month ?? month) === month);
   useRunWhileMaking(run.id, out.some(isMaking));
+
+  /** The server gives out all payslips of a person together, so they are chosen together. */
+  function onPick(next: ReadonlySet<string>) {
+    const isNew = ({ id }: FullPayslip) => next.has(id) && !picked.has(id);
+    const [added, touched] = [new Set(open.filter(isNew).map(({ employeeId }) => employeeId)), new Set(open.filter(({ id }) => next.has(id) !== picked.has(id)).map(({ employeeId }) => employeeId))];
+    setPicked(new Set(open.filter(({ id, employeeId }) => (touched.has(employeeId) ? added.has(employeeId) : next.has(id))).map(({ id }) => id)));
+  }
 
   async function onRelease() {
     try {
@@ -54,7 +63,7 @@ export function ReleasePayslips({ run, payslips, amounts, onOpen }: { run: FullR
   }
 
   const menuOf = (payslip: FullPayslip): MenuItem[] => {
-    const about = { month, employeeCode: payslip.employee.employeeCode };
+    const about = { month: payslip.month ?? month, employeeCode: payslip.employee.employeeCode };
     return [
       { label: 'Download PDF', icon: 'download', onSelect: () => void saveOne(about, { payslipId: payslip.id }) },
       { label: 'Download with lines to sign', icon: 'edit', onSelect: () => void saveOne(about, { payslipId: payslip.id, signatures: 'true' }) },
@@ -62,7 +71,7 @@ export function ReleasePayslips({ run, payslips, amounts, onOpen }: { run: FullR
     ];
   };
   const columns: Column<FullPayslip>[] = [
-    { key: 'name', header: 'Employee', cell: ({ employeeId, employee }) => <PersonCell name={employee.name} sub={employee.employeeCode} onOpen={() => onOpen(employeeId)} /> },
+    { key: 'name', header: 'Employee', cell: (payslip) => <PersonCell name={payslip.employee.name} sub={[payslip.employee.employeeCode, monthText(payslip)].filter(Boolean).join(', ')} onOpen={() => onOpen(payslip)} /> },
     ...amounts,
     {
       key: 'payslip', header: 'Payslip', width: 260,
@@ -74,7 +83,7 @@ export function ReleasePayslips({ run, payslips, amounts, onOpen }: { run: FullR
     ...(mayDownload ? [{ key: 'actions', header: <span className="sr-only">Actions</span>, width: 60, right: true, cell: (payslip: FullPayslip) => isReady(payslip) && <RowMenu name={payslip.employee.name} items={menuOf(payslip)} /> }] : []),
   ];
   const pager = usePages(payslips, columns, '', 25);
-  const nameOf = new Map(payslips.map(({ id, employee }) => [id, employee.name]));
+  const nameOf = new Map(payslips.map((payslip) => [payslip.id, [payslip.employee.name, monthText(payslip)].filter(Boolean).join(', ')]));
 
   return (
     <>
@@ -91,18 +100,18 @@ export function ReleasePayslips({ run, payslips, amounts, onOpen }: { run: FullR
         columns={columns}
         rows={pager.rows}
         rowKey={({ id }) => id}
-        onOpen={({ employeeId }) => onOpen(employeeId)}
-        selection={mayRelease && open.length > 0 ? { keys: picked, onChange: setPicked, labelOf: (id) => nameOf.get(id) ?? '', canSelect: (id) => open.some((payslip) => payslip.id === id), allLabel: 'Choose all that are not released' } : undefined}
+        onOpen={onOpen}
+        selection={mayRelease && open.length > 0 ? { keys: picked, onChange: onPick, labelOf: (id) => nameOf.get(id) ?? '', canSelect: (id) => open.some((payslip) => payslip.id === id), allLabel: 'Choose all that are not released' } : undefined}
       >
         {payslips.length > 8 && <Pagination pager={pager} />}
       </DataTable>
       {asking && (
-        <Confirm title={`Release the payslips of ${people(toRelease.length)}?`} confirmLabel="Release" busyLabel="Releasing" busy={release.isPending} onClose={() => setAsking(false)} onConfirm={() => void onRelease()}>
-          <p className="hr-body">They see their payslip for {formatMonth(month)} in the HR app as soon as its PDF is made. When the run is sent back, the payslips are taken back too.</p>
+        <Confirm title={`Release the payslips of ${people(releasedPeople)}?`} confirmLabel="Release" busyLabel="Releasing" busy={release.isPending} onClose={() => setAsking(false)} onConfirm={() => void onRelease()}>
+          <p className="hr-body">{isOfRun ? `They see their payslip for ${formatMonth(month)} in the HR app as soon as its PDF is made.` : 'They see their payslips in the HR app as soon as the PDFs are made, also those for an earlier month.'} When the run is sent back, the payslips are taken back too.</p>
           {release.isError && <Banner tone="danger" title="The payslips were not released" message={getApiErrorMessage(release.error, 'Try again.')} />}
         </Confirm>
       )}
-      {mailing && <EmailPayslipDialog payslipId={mailing.id} month={month} employee={mailing.employee} onClose={() => setMailing(null)} />}
+      {mailing && <EmailPayslipDialog payslipId={mailing.id} month={mailing.month ?? month} employee={mailing.employee} onClose={() => setMailing(null)} />}
     </>
   );
 }

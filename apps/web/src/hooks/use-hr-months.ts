@@ -11,7 +11,7 @@ export type OpenKind = (typeof OPEN_KINDS)[number];
 type WhyNot = { code: string; text: string };
 export type ClosingMonth = {
   month: string;
-  /** PAID: closed, and its pay went out. */
+  /** PAID: closed, and its own pay run has paid somebody. */
   status: 'OPEN' | 'LOCKED' | 'PAID';
   /** Sent back when the month is opened again. */
   version: number | null;
@@ -23,6 +23,8 @@ export type ClosingMonth = {
   /** Null: it can be closed once nothing is open in it, or opened again. */
   whyNotLock: WhyNot | null;
   whyNotReopen: WhyNot | null;
+  /** Whether paid days of it can be changed, also when a later payroll has paid it. An older server leaves it out. */
+  canChangePaidDays?: boolean;
   /** Of a closed month: who has days in it that are not closed, such as somebody who was added late. */
   notClosed: string | null;
 };

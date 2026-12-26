@@ -623,14 +623,14 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       expect(await outcome(approve(own, runId))).toBe('done');
     });
 
-    it('nobody is paid by it: an approved run takes no payment and is not exported', async () => {
+    it('is not paid as a whole, and is not exported before everybody is paid', async () => {
       const own = await payCompany();
       await paid(own, 'Asha', 18_000);
       const runId = await runOf(own);
       await review(own, runId);
       await approve(own, runId);
       expect(await refusedWith(as(own, () => payroll.pay(own.owner, runId, { expectedNetTotal: '15705.00', paymentReference: 'B-1', paymentDate: '2027-02-02' })))).toMatchObject({
-        status: 409, code: 'USE_PAYMENTS', message: 'Payments of this run are not ready on the website yet, so pay nobody by it.',
+        status: 409, code: 'USE_PAYMENTS', message: 'Who was paid is recorded in the list of payments of this run on the website.',
       });
       expect(await outcome(as(own, () => payroll.exportRun(own.owner, runId)))).toBe('409 RUN_STATUS_CHANGED');
     });

@@ -194,7 +194,7 @@ import { payReady, startedFrom } from './helpers/pay-ready';
     expect(typed.people[1].now).toMatchObject({ gross: '17600.00', deductions: '2244.00', net: '15356.00' });
     expect(typed.people[0]).toMatchObject({
       now: { net: '15705.00' },
-      said: expect.arrayContaining([{ code: 'INPUT_DOES_NOT_FIT', text: 'Type 0.5 to 30 days, whole or half. Asha works here on 30 days of November 2026. What you typed is not used here.', link }]),
+      said: expect.arrayContaining([{ code: 'INPUT_DOES_NOT_FIT', text: 'Type 0 to 30 days, whole or half. Asha works here on 30 days of November 2026. What you typed is not used here.', link }]),
     });
     const again = [400, 'numbers', 'Load the page again.'];
     expect(await refusal(workOut(own, NOVEMBER, [{ employeeId: randomUUID(), kind: 'HOURS', number: '1' }]))).toEqual(again);

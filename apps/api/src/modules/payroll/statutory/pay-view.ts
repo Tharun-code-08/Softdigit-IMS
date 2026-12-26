@@ -12,7 +12,7 @@ import { wholeMonth, withoutKind } from './wages';
 export const money = (amount: Prisma.Decimal): string => roundMoney(amount).toFixed(2);
 
 /** The day itself, or the nearest one on which the person works here. */
-function dayHere({ joiningDate, exitDate }: Employment, day: Date): Date {
+export function dayHere({ joiningDate, exitDate }: Employment, day: Date): Date {
   if (joiningDate && joiningDate > day) return joiningDate;
   return exitDate && exitDate < day ? exitDate : day;
 }

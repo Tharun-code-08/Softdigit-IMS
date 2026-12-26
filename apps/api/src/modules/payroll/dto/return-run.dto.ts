@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsIn, IsOptional, IsString, Length } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, IsUUID, Length } from 'class-validator';
 
 export class ReturnRunDto {
   @ApiProperty({ description: 'Why the run goes back to draft', minLength: 3, maxLength: 500 })
@@ -13,4 +13,11 @@ export class ReturnRunDto {
   @IsOptional()
   @IsIn(['REVIEW', 'APPROVED'])
   status?: 'REVIEW' | 'APPROVED';
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid', description: 'For an approved run of the new payroll: the bank files of which somebody has just said that they did not pay the people of this run, and will not' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID(undefined, { each: true })
+  notPaidBy?: string[];
 }

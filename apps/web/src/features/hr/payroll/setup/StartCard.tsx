@@ -32,10 +32,7 @@ export function StartCard({ firstMonth, month, asked, months, onMonth }: StartCa
       <CardTitle action={query.data && (query.data.missing.length > 0 || query.data.tellsCovers !== false) && <Badge status={query.data.missing.length ? 'setup-missing' : 'setup-done'} />}>New payroll</CardTitle>
       <div className="hr-sub flex flex-col gap-3 border-t border-hr-pressed px-4 py-3">
         {firstMonth ? (
-          <>
-            <p className="font-semibold">The new payroll makes the runs from {formatMonth(firstMonth)} on. Months before it stay as they are.</p>
-            <p>Payments are not ready yet.</p>
-          </>
+          <p className="font-semibold">The new payroll makes the runs from {formatMonth(firstMonth)} on. Months before it stay as they are.</p>
         ) : (
           <SelectField label="First month" helper="From this month on the new payroll makes the runs. Months before it stay as they are." value={month} onChange={onMonth} options={months} className="w-full max-w-[420px]" />
         )}

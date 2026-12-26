@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ClosedPerson, ClosingMonth, OpenLine, PayDay } from '@/hooks/use-hr-months';
 import { useAuthStore } from '@/store/authStore';
@@ -179,6 +179,27 @@ describe('Month close', () => {
     press(box, 'See what it changes');
     expect(await box.findByText(/Until now 0.5 days unpaid, then fully paid/)).toBeTruthy();
     expect(api.post.mock.calls[0]).toEqual(['/hr-months/paid-days', { employeeId: 'e1', date: '2026-12-01', second: 'PRESENT', preview: true }]);
+  });
+
+  it('a paid day also changes in a month that the payroll of a later one has paid', async () => {
+    answers['/hr-months'] = () => [JANUARY, month({ ...CLOSED, run: 'DRAFT', canChangePaidDays: true, whyNotReopen: { code: 'MONTH_PAID', text: 'Days of December 2026 are paid by the payroll for January 2027.' } })];
+    open('/hr/month-close?month=2026-12');
+    expect(await screen.findByRole('button', { name: 'Change a paid day' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open it again' })).toBeNull();
+    expect(await screen.findByRole('columnheader', { name: 'Changed since it was paid' })).toBeTruthy();
+  });
+
+  it('no paid day is offered where the server changes none, and what was changed can still be taken back', async () => {
+    const CHANGED = { id: 'pd1', date: '2026-12-16', first: 'PRESENT' as const, second: 'UNPAID_LEAVE' as const, reason: 'Was not here', at: '2027-01-04T05:00:00Z', by: 'Meena' };
+    answers['/hr-months'] = () => [JANUARY, month({ ...CLOSED, canChangePaidDays: false, whyNotReopen: { code: 'MONTH_PAID', text: 'Days of December 2026 are paid by your own run for January 2027.' } })];
+    open('/hr/month-close?month=2026-12');
+    expect(await screen.findByRole('table', { name: 'Closed days of December 2026' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Change a paid day' })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Changed since it was paid' })).toBeNull();
+    cleanup();
+    answers['/hr-months/2026-12/people'] = () => [closed({ paidDays: [CHANGED] })];
+    open('/hr/month-close?month=2026-12');
+    expect(await screen.findByRole('button', { name: /^Take back: Asha Rao/ })).toBeTruthy();
   });
 
   it('a month that is paid stays closed, and a change of a day in it can be taken back', async () => {

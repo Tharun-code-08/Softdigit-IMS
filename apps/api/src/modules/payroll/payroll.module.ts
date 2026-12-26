@@ -13,8 +13,13 @@ import { HiddenPayController } from './hidden-pay.controller';
 import { HiddenPayService } from './hidden-pay.service';
 import { PayInputsController } from './month/pay-inputs.controller';
 import { PayInputsService } from './month/pay-inputs.service';
+import { AdvancesController } from './owed/advances.controller';
+import { AdvancesService } from './owed/advances.service';
+import { RunPaymentsController } from './payments/run-payments.controller';
+import { RunPaymentsService } from './payments/run-payments.service';
 import { PayrollController } from './payroll.controller';
 import { PayrollService } from './payroll.service';
+import { PayslipsModule } from './payslips/payslips.module';
 import { OpeningTotalsController } from './opening/opening-totals.controller';
 import { OpeningTotalsService } from './opening/opening-totals.service';
 import { PayReportsController } from './reports/pay-reports.controller';
@@ -30,14 +35,14 @@ import { TrialController } from './trial/trial.controller';
 import { TrialService } from './trial/trial.service';
 
 @Module({
-  imports: [HrOfficeModule, WorkflowEngineModule],
+  imports: [HrOfficeModule, WorkflowEngineModule, PayslipsModule],
   controllers: [
     PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController, OpeningTotalsController, PayChangesController, PayInputsController,
-    RunCheckController, TrialController, DuesController, PayReportsController,
+    RunCheckController, RunPaymentsController, TrialController, AdvancesController, DuesController, PayReportsController,
   ],
   providers: [
     PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes, OpeningTotalsService, PayChangesService, PayInputsService,
-    TrialService, DuesService, DueFilesService, PayReportsService,
+    RunPaymentsService, TrialService, AdvancesService, DuesService, DueFilesService, PayReportsService,
   ],
   exports: [PayrollService],
 })

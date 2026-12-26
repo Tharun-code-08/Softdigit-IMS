@@ -5,13 +5,17 @@ import { formatDate, formatMonth } from '../data/dates';
 import { periodOf, runPath } from '../payroll/payroll-format';
 import { RUN_STATUS } from '../payroll/RunsPage';
 import { Card, CardTitle, TextLink } from '../ui/basics';
-import { hrChangedText, runText, sinceText } from './home-text';
+import { hrChangedText, lateText, runText, sinceText } from './home-text';
 import { Calm, employeePath, LinkRow, NameRow, Names } from './home-parts';
 import { APPROVALS, FOR_OWNER } from './ToDo';
 
 const runOf = (month: string) => runPath(periodOf(month));
 /** A month can have the run of HR and the Owner's own. */
-const runRow = ({ month, id, ownerOnly }: RunSince) => ({ to: runPath({ ...periodOf(month), id, ownerOnly }), title: `${ownerOnly ? 'Your own payroll' : 'Payroll'} of ${formatMonth(month)}` });
+const runRow = ({ month, id, ownerOnly, type = 'MONTHLY', people = [] }: RunSince) => ({
+  // Everything but the monthly run of HR opens by its id.
+  to: runPath({ ...periodOf(month), id, ownerOnly: ownerOnly || type !== 'MONTHLY' }),
+  title: { MONTHLY: `${ownerOnly ? 'Your own payroll' : 'Payroll'} of ${formatMonth(month)}`, LEAVER: `Leaver run of ${people.join(', ')}`, EXTRA: `Extra run of ${formatMonth(month)}` }[type],
+});
 
 /** What only the Owner sees. Each is a card in the columns of the page. */
 export function OwnerBlocks({ owner, approvals }: { owner: OwnerHome; /** How many wait, and how many of them only the Owner can decide. Undefined until it is known. */ approvals?: { total: number; forOwner: number } }) {
@@ -44,8 +48,8 @@ export function OwnerBlocks({ owner, approvals }: { owner: OwnerHome; /** How ma
         <Card aria-label="Late">
           <CardTitle>Late</CardTitle>
           <ul>
-            {late.map((unpaid) => ({ ...runRow(unpaid), since: unpaid.since })).map(({ to, title, since }) => (
-              <LinkRow key={to} to={to} title={title} text={since ? `Approved ${stampText(since)}, and not paid yet` : 'Approved, and not paid yet'} status="run-approved" />
+            {late.map((unpaid) => ({ ...runRow(unpaid), text: lateText(unpaid) })).map(({ to, title, text }) => (
+              <LinkRow key={to} to={to} title={title} text={text} status="run-approved" />
             ))}
           </ul>
         </Card>

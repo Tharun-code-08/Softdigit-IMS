@@ -54,16 +54,18 @@ export class MyPayslipsService {
 
   /**
    * Whether a run still has a payslip of the person for a month. Without one the person was left out of it. A draft of the Owner's can
-   * still have that of somebody whose month belongs to the run of HR now, and it gives them none any more.
+   * still have that of somebody whose month belongs to the run of HR now, and it gives them none any more, but for one with nothing but
+   * arrears of the Owner's months, which comes with that draft whoever has the month.
    */
   private async runsOf({ companyId, employeeId }: Me): Promise<(place: Place) => boolean> {
     const payslips = await this.prisma.payslip.findMany({
-      where: { companyId, employeeId }, select: { runId: true, forYear: true, forMonth: true, run: { select: { ownerOnly: true, status: true } }, employee: { select: { id: true, payHiddenAt: true } } },
+      where: { companyId, employeeId }, select: { runId: true, forYear: true, forMonth: true, run: { select: { ownerOnly: true, status: true } }, lines: { select: { source: true } }, employee: { select: { id: true, payHiddenAt: true } } },
     });
     const places = new Set<string>();
-    for (const { runId, forYear, forMonth, run: { ownerOnly, status }, employee } of payslips) {
+    for (const { runId, forYear, forMonth, run: { ownerOnly, status }, lines, employee } of payslips) {
       const { start } = payMonth(forYear, forMonth);
-      if (ownerOnly && status === 'DRAFT' && !belongs((await loadWhose(this.prisma, companyId, start))(employee), { id: runId, ownerOnly })) continue;
+      const isOnlyArrears = lines.length > 0 && !lines.some(({ source }) => source === 'PAY');
+      if (ownerOnly && status === 'DRAFT' && !isOnlyArrears && !belongs((await loadWhose(this.prisma, companyId, start))(employee), { id: runId, ownerOnly })) continue;
       places.add(placeOf(runId, monthText(start)));
     }
     return ({ runId, month }) => places.has(placeOf(runId, monthText(month)));
