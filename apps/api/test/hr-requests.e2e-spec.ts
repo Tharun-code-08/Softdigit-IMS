@@ -894,6 +894,17 @@ const migration = (name: string) => readFileSync(join(MIGRATIONS, name, 'migrati
       expect(results).toMatchObject([{ ok: true, decides: { as: 'MANAGER', name: 'Meena' } }]);
     });
 
+    it('the first day to ask for is an open one for an Owner, and the same as before for everybody else', async () => {
+      const { of, arun } = await office();
+      const olga = await hire(of, 'Olga', { role: RoleName.OWNER });
+      for (const { id: employeeId } of [arun, olga]) {
+        const { id: lockId } = await prisma.hrMonthLock.create({ data: { companyId: of.companyId, month: parseDay('2026-12-01'), employeeId, key: randomUUID(), lockedAt: new Date(), lockedById: of.owner.id } });
+        await prisma.hrLockedDay.createMany({ data: ['2026-12-17', '2026-12-18'].map((day) => ({ lockId, employeeId, date: parseDay(day), companyId: of.companyId, day: {}, pay: {} })) });
+      }
+      expect([(await own(olga)).firstDay, (await own(arun)).firstDay]).toEqual(['2026-12-19', '2026-12-17']);
+      expect([await refusal(ask(olga, { from: '2026-12-18' })), await refusal(ask(olga, { from: '2026-12-19' })), await refusal(ask(arun, { from: '2026-12-17' }))]).toEqual(['409 MONTH_LOCKED', 'done', 'done']);
+    });
+
     it('leave that begins after a last day is cancelled, and earlier leave waits on', async () => {
       const { of, arun } = await office();
       const [before, later] = [await ask(arun, { from: '2026-12-28' }), await ask(arun, { from: '2027-01-04' })];

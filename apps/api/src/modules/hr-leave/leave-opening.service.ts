@@ -13,7 +13,7 @@ import { noEmployee } from '../hr-job/job-refusals';
 import { loadLawValues } from '../hr-settings/law-values';
 import { changedMeanwhile } from '../hr-setup/changed-meanwhile';
 import { about, BEHIND_AN_IMPORT, PATIENT } from '../hr-setup/hr-setup-changes';
-import { assertOpen } from '../hr-setup/month-lock';
+import { closedMonth } from '../hr-setup/month-lock';
 import { refused } from '../hr-setup/refusals';
 import { formatDay } from '../payroll/pay-lines';
 import { isOpening, openingOf, sumOf } from './balance';
@@ -22,7 +22,7 @@ import { LeaveBalancesService } from './leave-balances.service';
 import { writeDueCredits } from './due-credits';
 import { payWhatFits } from './leave-recount';
 import type { CheckedOpeningDto, SavedOpeningDto, SetOpeningDto } from './leave-opening.dto';
-import { notHereThen, openingTooLow, ownRecord, typeNotForThem } from './leave-refusals';
+import { notHereThen, openingIsKept, openingTooLow, ownRecord, typeNotForThem } from './leave-refusals';
 import { leaveFactsOf, loadLeavePeople, lockLeave, readLeaveFacts, type LeaveFacts, type LeaveStaff } from './leave.loader';
 import { checkOpening, hasAnyOpening, hasOpening, isDaysOfOpening, isHereAtStart, openingTypes, WRONG_DAYS, wrongOpening } from './opening-check';
 import { openingTemplate } from './opening-template';
@@ -145,8 +145,8 @@ async function otherNumber(tx: Tx, { lines }: LeaveStaff, typeId: string) {
 
 /**
  * Writes what differs from the numbers that are here. The first number of a type is its opening line, also when it is 0; later
- * ones are written as the difference. Answers for how many people something changed. Refuses days of a closed month, as days added by
- * hand are refused.
+ * ones are written as the difference. Answers for how many people something changed. Refuses what would change the balance of a
+ * closed month.
  */
 async function writeOpening(tx: Tx, user: RequestUser, facts: LeaveFacts, rows: Numbers[], reason?: string): Promise<number> {
   const companyId = requireCompanyId(user);
@@ -155,9 +155,10 @@ async function writeOpening(tx: Tx, user: RequestUser, facts: LeaveFacts, rows: 
     const numbers = [...days].map(([typeId, to]) => ({ typeId, from: openingOf(person.lines, typeId), to })).filter(({ from, to }) => from !== to);
     return numbers.length ? [{ person, numbers }] : [];
   });
-  // The first day of leave can lie in a closed month, which keeps what everybody had left then. A first number of 0 changes no balance.
+  // Every closed month from the first day of leave on keeps what people had left then. A first number of 0 changes no balance.
   const moved = changed.filter(({ numbers }) => numbers.some(({ from, to }) => to !== (from ?? 0))).map(({ person }) => person.id);
-  await assertOpen(tx, companyId, moved, [{ from: facts.start.from, to: facts.start.from }]);
+  const closed = await closedMonth(tx, companyId, moved, [{ from: facts.start.from, to: null }]);
+  if (closed) throw openingIsKept(closed);
   // A lower number can rest on days that are due and not written yet. From now on nothing takes them back.
   for (const type of facts.types) {
     const lowered = changed.filter(({ numbers }) => numbers.some(({ typeId, from, to }) => typeId === type.id && from !== null && to < from));
