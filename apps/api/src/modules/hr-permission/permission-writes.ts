@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { recordHrChanges, type HrChange } from '../employees/hr-history';
-import { firstOpenDay } from '../hr-setup/refusals';
+import { loadOpenDays } from '../hr-setup/month-lock';
 import { formatDay } from '../payroll/pay-lines';
 import { paidNow, type PermissionMinutes } from './permission-count';
 import type { Planned } from './permission-plan';
@@ -33,7 +33,8 @@ export function permissionChanges(was: PermissionBefore | null, is: PermissionBe
 export async function payAgain(tx: Tx, user: Pick<RequestUser, 'id' | 'companyId'>, companyId: string, employeeId: string, month: Date, { today, now }: { today: Date; now: Date }): Promise<void> {
   const [first, last] = monthAround(month);
   const ofMonth = (await loadOpenPermissions(tx, companyId, [employeeId], first, last)).filter(({ status }) => status === 'APPROVED');
-  const paid = paidNow(ofMonth).filter(({ date }) => date >= firstOpenDay(today));
+  const { payFrom } = await loadOpenDays(tx, companyId, today);
+  const paid = paidNow(ofMonth).filter(({ date }) => date >= payFrom);
   if (!paid.length) return;
   const rowOf = new Map(ofMonth.map((row) => [row.requestId, row]));
   for (const { requestId, paidMinutes, unpaidMinutes } of paid) {

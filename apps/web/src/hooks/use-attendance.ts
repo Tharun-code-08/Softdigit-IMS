@@ -87,6 +87,8 @@ export type Day = {
   permissions?: DayPermission[];
   permissionMinutes?: number;
   unpaidMinutes?: number;
+  /** Its month is closed, and this is the day as it was then. `changed`: something came or changed since. */
+  locked?: { month: string; changed: boolean };
   /** What is worked of the shift, without the half on leave and without permission at its start or its end. */
   workFrom?: string | null;
   workTo?: string | null;

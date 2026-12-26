@@ -1,0 +1,251 @@
+import { randomUUID } from 'crypto';
+import type { HttpException } from '@nestjs/common';
+import { BillingCycle, type Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { HrOffice } from '../src/common/auth/hr-office.service';
+import { TenantContext } from '../src/common/tenant/tenant-context';
+import type { RequestUser } from '../src/common/types/request-user';
+import type { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
+import { ApprovalsService, type Approval, type ApprovalsPage } from '../src/modules/attendance/approvals.service';
+import { AttendanceChangesService } from '../src/modules/attendance/attendance-changes.service';
+import { AttendanceService } from '../src/modules/attendance/attendance.service';
+import { AuditService } from '../src/modules/audit/audit.service';
+import { LeaveBalancesService } from '../src/modules/hr-leave/leave-balances.service';
+import { LeaveOpeningService } from '../src/modules/hr-leave/leave-opening.service';
+import { LeaveRequestsService } from '../src/modules/hr-leave/leave-requests.service';
+import { LeaveTypesService } from '../src/modules/hr-leave/leave-types.service';
+import { HrMonthsService } from '../src/modules/hr-months/hr-months.service';
+import { LockedDaysService } from '../src/modules/hr-months/locked-days.service';
+import { payDays } from '../src/modules/hr-months/pay-days';
+import { NoticePeopleService } from '../src/modules/hr-notice/notice-people.service';
+import { PermissionsService } from '../src/modules/hr-permission/permissions.service';
+import { HrHolidaysService } from '../src/modules/hr-setup/hr-holidays.service';
+import { RosterService } from '../src/modules/hr-setup/roster.service';
+import { parseDay } from '../src/modules/payroll/pay-lines';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { deleteTestCompanies } from './helpers/delete-test-companies';
+
+/** Closing a month on a real database. What blocks it and what is kept: blockers.spec.ts and pay-day.spec.ts. */
+(process.env.DATABASE_URL ? describe : describe.skip)('Month close (e2e)', () => {
+  const tag = randomUUID().slice(0, 6).toUpperCase();
+  let prisma: PrismaService;
+  let months: HrMonthsService;
+  let days: LockedDaysService;
+  let roster: RosterService;
+  let holidays: HrHolidaysService;
+  let changes: AttendanceChangesService;
+  let attendance: AttendanceService;
+  let approvals: ApprovalsService;
+  let leave: LeaveRequestsService;
+  let permissions: PermissionsService;
+  let types: LeaveTypesService;
+  let opening: LeaveOpeningService;
+  let roles: Record<string, string>;
+  const companies: string[] = [];
+  const users: string[] = [];
+  let seq = 0;
+  jest.setTimeout(180_000);
+
+  type Company = { companyId: string; shop: string; shift: string; owner: RequestUser };
+  type Person = { of: Company; id: string; name: string; userId: string };
+  const RIGHTS = ['employee:read', 'employee:write'];
+
+  async function login(name: string, companyId: string, role: RoleName): Promise<string> {
+    const { id } = await prisma.user.create({ data: { name, email: `mc-${tag.toLowerCase()}-${++seq}@e2e.local`, passwordHash: 'x', roleId: roles[role] } });
+    users.push(id);
+    await prisma.companyMembership.create({ data: { userId: id, companyId, roleId: roles[role] } });
+    return id;
+  }
+  const setting = (of: Company, key: string, value: Prisma.InputJsonValue) => prisma.hrCompanyRule.create({ data: { companyId: of.companyId, key, value, validFrom: parseDay('2026-01-01'), reason: 'Test', setById: of.owner.id } });
+  async function company(): Promise<Company> {
+    const n = ++seq;
+    const { id: companyId } = await prisma.company.create({ data: { companyCode: `MC${tag}${n}`, companyName: `Months ${tag} ${n}`, subscriptionPlan: SubscriptionPlan.PLUS, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: BillingCycle.YEARLY } });
+    companies.push(companyId);
+    const { id: shop } = await prisma.shop.create({ data: { companyId, shopNumber: `MC-${tag}-${n}`, shopName: 'Main shop', address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `mc-${tag.toLowerCase()}-s${n}@e2e.local` } });
+    await prisma.hrShopRules.create({ data: { shopId: shop, companyId, attendanceFrom: parseDay('2026-12-01') } as never });
+    const { id: shift } = await prisma.shift.create({ data: { companyId, name: 'Day', versions: { create: { companyId, starts: 600, ends: 1140, restFrom: 840, restTo: 900, graceMinutes: 10 } } } as never });
+    const owner = { id: await login('The Owner', companyId, RoleName.OWNER), email: 'owner@e2e.local', role: RoleName.OWNER, shopId: null, companyId, tenantShopIds: [shop], permissions: RIGHTS } as RequestUser;
+    const of = { companyId, shop, shift, owner };
+    await setting(of, 'LEAVE_FROM', '2026-11-01');
+    await setting(of, 'CLOSE_FROM', '2026-12-01');
+    return of;
+  }
+  /** Inside the company, as over HTTP. The clock goes on a little, for the order of the steps. */
+  const as = <T>(of: Company, fn: () => Promise<T>) => {
+    jest.setSystemTime(Date.now() + 1);
+    return TenantContext.run({ companyId: of.companyId, inRLSTx: false, systemAccess: false }, async () => await fn());
+  };
+  /** 10 to 19 with a rest from 14 to 15 on every day but Sunday, and 4.5 days of casual leave. Without a phone every day is settled by itself. */
+  async function hire(of: Company, name: string, { way = 'NOT_NEEDED', ...more }: { way?: 'NOT_NEEDED' | 'PHONE'; joiningDate?: Date } = {}): Promise<Person> {
+    const userId = await login(name, of.companyId, RoleName.STAFF);
+    const { id } = await prisma.employee.create({ data: { companyId: of.companyId, employeeCode: `E-${++seq}`, name, shopId: of.shop, userId, joiningDate: parseDay('2020-01-01'), ...more } });
+    if (way !== 'PHONE') await prisma.hrPersonCheckInRule.create({ data: { companyId: of.companyId, employeeId: id, validFrom: parseDay('2026-11-01'), way, outside: false, reason: 'Office' } });
+    await as(of, () => roster.giveUsual(of.owner, { employeeIds: [id], shiftId: of.shift, weeklyOffs: [0], from: '2026-11-01', reason: 'Start' } as never));
+    await as(of, async () => opening.set(of.owner, id, { days: [{ typeId: await casual(of), days: 4.5, was: null }] } as never));
+    return { of, id, name, userId };
+  }
+  const casual = async (of: Company) => (await as(of, () => types.list(of.owner))).find(({ kind }) => kind === 'CASUAL')!.id;
+  const lock = (of: Company, month = '2026-12', key = randomUUID()) => as(of, () => months.lock(of.owner, month, { key }));
+  const list = async (of: Company) => (await as(of, () => months.list(of.owner))).map(({ month, status, whyNotLock, whyNotReopen }) => [month, status, whyNotLock?.code ?? null, whyNotReopen?.code ?? null]);
+  const at = (instant: string) => jest.setSystemTime(new Date(`${instant}:00+05:30`));
+  const run = (of: Company, status: 'DRAFT' | 'REVIEW' | 'PAID') =>
+    prisma.payrollRun.create({ data: { companyId: of.companyId, periodYear: 2026, periodMonth: 12, status } });
+  const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: HttpException) => {
+    if (!error.getStatus) throw error;
+    const { code, details } = error.getResponse() as { code?: string; details?: { field?: string } };
+    return `${error.getStatus()} ${code ?? details?.field}`;
+  });
+
+  beforeAll(async () => {
+    prisma = new PrismaService();
+    await prisma.$connect();
+    await prisma.role.createMany({ data: [{ name: RoleName.STAFF, permissions: [] }], skipDuplicates: true });
+    roles = Object.fromEntries((await prisma.role.findMany()).map((role) => [role.name, role.id]));
+    const audit = new AuditService(prisma);
+    const flags = { isEnabled: async (_: string, feature: string) => feature !== 'hr-notice' } as unknown as FeatureFlagsService;
+    const hrOffice = new HrOffice(flags);
+    types = new LeaveTypesService(prisma, audit);
+    opening = new LeaveOpeningService(prisma, audit, new LeaveBalancesService(prisma, audit));
+    roster = new RosterService(prisma, audit, hrOffice);
+    holidays = new HrHolidaysService(prisma, audit);
+    leave = new LeaveRequestsService(prisma, audit);
+    permissions = new PermissionsService(prisma, audit);
+    changes = new AttendanceChangesService(prisma, audit, hrOffice);
+    attendance = new AttendanceService(prisma, audit, hrOffice);
+    approvals = new ApprovalsService(prisma, hrOffice, flags, new NoticePeopleService(prisma, audit, hrOffice));
+    months = new HrMonthsService(prisma, audit, hrOffice);
+    days = new LockedDaysService(prisma, audit, hrOffice);
+  });
+  beforeEach(() => { jest.useFakeTimers({ now: new Date('2027-01-05T10:00:00+05:30'), doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] }); });
+  afterEach(() => { jest.useRealTimers(); });
+  afterAll(async () => {
+    if (!prisma) return;
+    await prisma.companyMembership.deleteMany({ where: { companyId: { in: companies } } });
+    await deleteTestCompanies(prisma, companies);
+    await prisma.$disconnect();
+  });
+
+  it('closes a month in which every day is settled, once, and keeps a copy of each day', async () => {
+    const of = await company();
+    const arun = await hire(of, 'Arun');
+    at('2027-01-01T10:00');
+    expect(await list(of)).toEqual([['2027-01', 'OPEN', 'TOO_EARLY', 'NOT_LOCKED'], ['2026-12', 'OPEN', 'TOO_EARLY', 'NOT_LOCKED']]);
+    expect(await refusal(lock(of))).toBe('409 TOO_EARLY');
+
+    at('2027-01-05T10:00');
+    await as(of, async () => leave.record(of.owner, { employeeIds: [arun.id], typeId: await casual(of), from: '2026-12-28', to: '2027-01-04', part: 'WHOLE', key: randomUUID(), reason: 'Home' } as never));
+    const key = randomUUID();
+    expect(await lock(of, '2026-12', key)).toMatchObject({ month: '2026-12', status: 'LOCKED', lockedBy: 'The Owner', people: 1, whyNotReopen: null });
+    expect((await lock(of, '2026-12', key)).status).toBe('LOCKED');
+    expect(await refusal(lock(of))).toBe('409 ALREADY_LOCKED');
+
+    const pay = await as(of, () => payDays(prisma, of.companyId, arun.id, parseDay('2026-12-01'), 'LOCKED'));
+    expect(pay).toHaveLength(31);
+    // 4.5 days of leave were left for the four days in December.
+    expect(pay.filter(({ kind }) => kind === 'OFF')).toHaveLength(4);
+    expect(pay.reduce((sum, { paidLeaveHalves }) => sum + paidLeaveHalves, 0)).toBe(8);
+    expect(pay.every(({ dueMinutes, shopId }) => dueMinutes === 480 && shopId === of.shop)).toBe(true);
+    expect(await as(of, () => days.people(of.owner, '2026-12', {}))).toMatchObject([{ name: 'Arun', closedAlone: false, sums: { days: { PRESENT: 23, LEAVE: 4, OFF: 4, ABSENT: 0 } }, leave: expect.arrayContaining([expect.objectContaining({ kind: 'CASUAL', taken: 4, left: 0.5 })]) }]);
+  });
+
+  it('says what is open, and closes nothing before that is settled', async () => {
+    const of = await company();
+    const arun = await hire(of, 'Arun', { way: 'PHONE', joiningDate: parseDay('2026-12-30') });
+    expect(await refusal(lock(of))).toBe('409 MONTH_NOT_READY');
+    expect(await as(of, () => months.whatIsOpen(of.owner, '2026-12', {}))).toMatchObject({ counts: { DAY: 2 }, lines: [{ name: 'Arun', code: 'DAY', date: '2026-12-30' }, { date: '2026-12-31' }], nextCursor: null });
+    expect(await prisma.hrMonthLock.count({ where: { companyId: of.companyId } })).toBe(0);
+    const both = ['2026-12-30', '2026-12-31'].map((date) => ({ employeeId: arun.id, date }));
+    await as(of, () => changes.correct(of.owner, { days: both, change: { kind: 'RESULT', first: 'PRESENT', second: 'ABSENT' }, reason: 'Said so' } as never));
+    expect((await lock(of)).status).toBe('LOCKED');
+    expect(await as(of, () => payDays(prisma, of.companyId, arun.id, parseDay('2026-12-01'), 'LOCKED'))).toMatchObject([{ absentHalves: 1, unpaidHalfMinutes: 240, normalMinutes: 240 }, { absentHalves: 1 }]);
+  });
+
+  it('then nothing changes its days, and everything after it goes on', async () => {
+    const of = await company();
+    const arun = await hire(of, 'Arun');
+    await lock(of);
+    const day = { employeeId: arun.id, date: '2026-12-16' };
+    const plan = (from: string) => as(of, () => roster.changeDays(of.owner, { employeeIds: [arun.id], from, to: from, change: 'OFF', reason: 'Closed' } as never));
+    expect(await refusal(plan('2026-12-16'))).toBe('409 MONTH_LOCKED');
+    expect(await refusal(plan('2027-01-06'))).toBe('done');
+    expect(await refusal(as(of, () => holidays.add(of.owner, { date: '2026-12-25', name: 'Christmas', kind: 'FESTIVAL', allShops: true, shopIds: [] } as never)))).toBe('409 MONTH_LOCKED');
+    const corrected = await as(of, () => changes.correct(of.owner, { days: [day], change: { kind: 'RESULT', first: 'ABSENT', second: 'ABSENT' }, reason: 'Said so' } as never));
+    expect(corrected.results[0]).toMatchObject({ ok: false, problem: 'December 2026 is closed. Open the month again first, under Month close.' });
+    expect(await refusal(as(of, async () => leave.record(of.owner, { employeeIds: [arun.id], typeId: await casual(of), from: '2026-12-16', to: '2026-12-16', part: 'WHOLE', key: randomUUID(), reason: 'Home' } as never)))).toBe('409 MONTH_LOCKED');
+    expect(await refusal(as(of, () => permissions.record(of.owner, { ...day, from: '16:00', to: '17:00', key: randomUUID(), reason: 'Bank' })))).toBe('409 MONTH_LOCKED');
+    expect(await as(of, () => attendance.ofPerson(of.owner, arun.id, '2026-12-16'))).toMatchObject({ canChange: false, day: { first: 'PRESENT', locked: { month: '2026-12', changed: false } } });
+  });
+
+  it('opens the newest closed month again, with a reason, until it is paid', async () => {
+    const of = await company();
+    await hire(of, 'Arun');
+    const { version } = await lock(of);
+    const reopen = (opened = version) => as(of, () => months.reopen(of.owner, '2026-12', { version: opened!, reason: 'One day was wrong' }));
+    expect(await refusal(reopen(7))).toBe('409 CHANGED_MEANWHILE');
+    expect((await reopen()).status).toBe('OPEN');
+    await lock(of);
+    expect(await prisma.hrLockedDay.groupBy({ by: ['standing'], where: { companyId: of.companyId }, _count: { _all: true }, orderBy: { standing: 'asc' } })).toMatchObject([{ standing: false, _count: { _all: 31 } }, { standing: true, _count: { _all: 31 } }]);
+    const { id } = await run(of, 'REVIEW');
+    expect(await refusal(reopen(1))).toBe('409 RUN_NOT_DRAFT');
+    await prisma.payrollRun.update({ where: { id }, data: { status: 'PAID' } });
+    expect(await refusal(reopen(1))).toBe('409 MONTH_PAID');
+  });
+
+  it('changes a day of a paid month beside its copy', async () => {
+    const of = await company();
+    const arun = await hire(of, 'Arun');
+    await lock(of);
+    const change = (more: object = {}) => as(of, () => days.changePaid(of.owner, { employeeId: arun.id, date: '2026-12-16', first: 'PRESENT', second: 'UNPAID_LEAVE', reason: 'Was not here', ...more }));
+    expect(await refusal(change())).toBe('409 MONTH_NOT_PAID');
+    await run(of, 'PAID');
+    expect(await change({ preview: true })).toMatchObject({ before: { unpaidHalves: 0 }, after: { unpaidHalves: 1, absentHalves: 0, unpaidHalfMinutes: 240 } });
+    await change();
+    const of16 = async (which: 'LOCKED' | 'NOW') => (await as(of, () => payDays(prisma, of.companyId, arun.id, parseDay('2026-12-01'), which)))[15].unpaidHalves;
+    expect([await of16('LOCKED'), await of16('NOW')]).toEqual([0, 1]);
+    expect(await refusal(change({ date: '2026-12-20' }))).toBe('409 NOT_A_WORKING_DAY');
+    const [{ paidDays: [{ id }] }] = await as(of, () => days.people(of.owner, '2026-12', {}));
+    await as(of, () => days.takeBackPaid(of.owner, id, { reason: 'Was here' }));
+    expect(await of16('NOW')).toBe(0);
+  });
+
+  it('closes somebody who leaves alone, and the month closes for the others later', async () => {
+    const of = await company();
+    const [arun, bala] = [await hire(of, 'Arun'), await hire(of, 'Bala')];
+    await prisma.employee.update({ where: { id: bala.id }, data: { exitDate: parseDay('2026-12-10') } });
+    at('2026-12-12T10:00');
+    const close = (who: Person) => as(of, () => months.lockPerson(of.owner, who.id, { key: randomUUID() }));
+    expect(await refusal(close(arun))).toBe('409 NO_LAST_DAY');
+    expect(await close(bala)).toEqual({ months: ['2026-12'] });
+    expect(await refusal(close(bala))).toBe('409 NO_OPEN_DAYS');
+    // A holiday for everybody is saved all the same: Bala's days stay as they were closed.
+    await as(of, () => holidays.add(of.owner, { date: '2026-12-09', name: 'Feast', kind: 'FESTIVAL', allShops: true, shopIds: [] } as never));
+    at('2027-01-05T10:00');
+    expect(await lock(of)).toMatchObject({ people: 1, closedAlone: 1 });
+    const kindOf9 = async (who: Person) => (await as(of, () => payDays(prisma, of.companyId, who.id, parseDay('2026-12-01'), 'LOCKED'))).find(({ date }) => date === '2026-12-09')!.kind;
+    expect([await kindOf9(arun), await kindOf9(bala)]).toEqual(['HOLIDAY', 'SHIFT']);
+  });
+
+  it('what comes after closing changes nothing, and HR looks at it', async () => {
+    const of = await company();
+    const arun = await hire(of, 'Arun', { way: 'PHONE', joiningDate: parseDay('2026-12-31') });
+    const day = { employeeId: arun.id, date: '2026-12-31' };
+    await as(of, () => changes.correct(of.owner, { days: [day], change: { kind: 'RESULT', first: 'ABSENT', second: 'ABSENT' }, reason: 'Was not here' } as never));
+    await lock(of);
+    const waiting = async () => ((await as(of, () => approvals.list(of.owner, { kind: 'AFTER_LOCK' }))) as ApprovalsPage<Approval>).data;
+    expect(await waiting()).toEqual([]);
+    // The phone had no internet.
+    for (const [kind, time] of [['IN', '2026-12-31T10:00:00+05:30'], ['OUT', '2026-12-31T19:00:00+05:30']] as const) {
+      await prisma.hrPunch.create({ data: { companyId: of.companyId, employeeId: arun.id, key: randomUUID(), kind, time: new Date(time), phoneTime: time, receivedAt: new Date(), secondsAgo: 0, timeSure: true, refused: false, marks: [], place: 'AT_SHOP', shopId: of.shop, photo: 'NONE', deviceId: 'd' } });
+    }
+    expect(await waiting()).toMatchObject([{ kind: 'AFTER_LOCK', date: '2026-12-31', day: { first: 'ABSENT', locked: { month: '2026-12', changed: true } } }]);
+    await as(of, () => days.keep(of.owner, { ...day, reason: 'Sent by a colleague' }));
+    expect(await waiting()).toEqual([]);
+  });
+
+  it('nobody of another company sees or closes it', async () => {
+    const [one, other] = [await company(), await company()];
+    const arun = await hire(one, 'Arun');
+    await lock(one);
+    expect(await list(other)).toEqual([['2027-01', 'OPEN', 'TOO_EARLY', 'NOT_LOCKED'], ['2026-12', 'OPEN', null, 'NOT_LOCKED']]);
+    expect(await refusal(as(other, () => months.lockPerson(other.owner, arun.id, { key: randomUUID() })))).toBe('404 NOT_FOUND');
+  });
+});

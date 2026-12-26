@@ -23,7 +23,8 @@ export type HrAction =
   | SetupAction
   | AttendanceAction
   | LeaveAction
-  | PermissionAction;
+  | PermissionAction
+  | MonthAction;
 
 /** What was entered for the new payroll, a pay part that was added there, and the start and its end. Only whoever sees pay reads these. */
 export type PaySetupAction =
@@ -89,6 +90,9 @@ export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DA
 /** What HR changed about leave. In a line about a leave type the first change names it; the others are about the days of an employee. */
 export type LeaveAction = 'LEAVE_TYPE_ADDED' | 'LEAVE_TYPE_CHANGED' | 'LEAVE_TYPE_ARCHIVED' | 'LEAVE_OPENING_SET' | 'LEAVE_DAYS_ADJUSTED'
   | 'LEAVE_FILED' | 'LEAVE_APPROVED' | 'LEAVE_REJECTED' | 'LEAVE_RECORDED' | 'LEAVE_CHANGED' | 'LEAVE_CANCELLED' | 'LEAVE_COUNTED_AGAIN';
+
+/** A month that was closed or opened again, for everybody or with the employee, and a day of a month that is paid. */
+export type MonthAction = 'MONTH_LOCKED' | 'MONTH_REOPENED' | 'PAID_DAY_CHANGED' | 'PAID_DAY_TAKEN_BACK' | 'LOCKED_DAY_KEPT';
 
 /** What became of a permission of an employee. */
 export type PermissionAction = 'PERMISSION_FILED' | 'PERMISSION_APPROVED' | 'PERMISSION_REJECTED' | 'PERMISSION_RECORDED' | 'PERMISSION_CHANGED' | 'PERMISSION_CANCELLED' | 'PERMISSION_COUNTED_AGAIN';

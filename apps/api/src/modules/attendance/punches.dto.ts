@@ -290,6 +290,14 @@ export class LeaveHalvesDto implements LeaveHalves {
   second!: DayLeaveDto | null;
 }
 
+class LockedDto {
+  @ApiProperty({ example: '2026-12' })
+  month!: string;
+
+  @ApiProperty({ description: 'Something came or changed since. HR decides whether it still counts' })
+  changed!: boolean;
+}
+
 export class AttendanceDayDto implements Day {
   @ApiProperty({ format: 'date', example: '2026-12-24' })
   date!: string;
@@ -317,6 +325,9 @@ export class AttendanceDayDto implements Day {
 
   @ApiPropertyOptional({ type: [DayPermissionDto], description: 'Approved permission of this day, also of one still to come. Left out without any' })
   permissions?: DayPermissionDto[];
+
+  @ApiPropertyOptional({ type: LockedDto, description: 'Its month is closed: the day is shown as it was then, with every check-in that came. Left out while the month is open' })
+  locked?: LockedDto;
 
   @ApiPropertyOptional({ type: 'integer', description: 'Only with permission: minutes of it that the person was really away, as far as they are paid. They are in no other minutes' })
   permissionMinutes?: number;

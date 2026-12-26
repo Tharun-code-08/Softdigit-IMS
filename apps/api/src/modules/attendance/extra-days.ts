@@ -1,5 +1,6 @@
 import type { HrChoiceMadeBy, HrExtraPart, HrHolidayChoice, HrLegalGroup } from '@prisma/client';
 import { businessDate } from '../../common/utils/business-date';
+import { loadOpenDays } from '../hr-setup/month-lock';
 import { firstOpenDay } from '../hr-setup/refusals';
 import type { RosterDay } from '../hr-setup/roster-day';
 import { shiftHours, toMinutes, versionOn, type FromDay } from '../hr-setup/shift-times';
@@ -108,9 +109,14 @@ function halfOf(shift: Day['shift']): number {
   return Math.max(NORMAL_DAY, workMinutes) / 2;
 }
 
-export function clockFor(now: Date, timeZone: string): Clock {
+/** `open`: the first day that can still change, where the company closes its months. */
+export function clockFor(now: Date, timeZone: string, open?: Date): Clock {
   const today = businessDate(now, timeZone);
-  return { now, timeZone, today: formatDay(today), firstDay: formatDay(firstOpenDay(today)) };
+  return { now, timeZone, today: formatDay(today), firstDay: formatDay(open ?? firstOpenDay(today)) };
+}
+
+export async function openClock(db: Parameters<typeof loadOpenDays>[0], companyId: string, now: Date, timeZone: string): Promise<Clock> {
+  return clockFor(now, timeZone, (await loadOpenDays(db, companyId, businessDate(now, timeZone))).open);
 }
 
 /** An empty group is a worker. */

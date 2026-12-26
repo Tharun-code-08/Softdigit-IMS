@@ -10,6 +10,7 @@ import { loadPerson, loadPunches, type PersonFacts } from './attendance.loader';
 import { allowedShopIds, checkInRuleOn } from './check-in-rule';
 import { firstDayToAsk } from './correction-requests';
 import { attendanceDays, type Day } from './day-result';
+import { withCopies } from './locked-days';
 import { MeService, type Headers, type Me } from './me.service';
 import type { ListMyDaysDto, MyAttendanceDto } from './my-attendance.dto';
 import { workDays } from './punch-days';
@@ -67,6 +68,7 @@ export class MyAttendanceService {
     if (!person) throw notAnEmployee();
     const { joiningDate } = person.person;
     const shown = { from: formatDay(joiningDate && joiningDate > from ? joiningDate : from), to: formatDay(to) };
-    return { person, days: attendanceDays({ days: workDays(person, first, last), ...came }, { ...shown, now, timeZone: me.timeZone, forHr: false }) };
+    const days = attendanceDays({ days: workDays(person, first, last), ...came }, { ...shown, now, timeZone: me.timeZone, forHr: false });
+    return (await withCopies(this.prisma, me.companyId, new Map([[me.employeeId, { person, days }]]), from, to)).get(me.employeeId)!;
   }
 }

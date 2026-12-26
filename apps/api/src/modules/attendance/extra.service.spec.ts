@@ -105,7 +105,7 @@ describe('extra time in Approvals', () => {
   it('is not there while the company does not have it, and nothing more is read', async () => {
     const approvals = setup(false);
     expect((await approvals.list(HR, { take: 100 })).data).toEqual([]);
-    expect(await approvals.counts(HR, {})).toEqual({ total: 0, kinds: { CORRECTION: 0, CHECK_IN: 0, CHECK_OUT: 0, DAY: 0, EXTRA_TIME: 0, HOLIDAY_WORK: 0, LEAVE: 0, PERMISSION: 0, NEW_PHONE: 0, NOTICE: 0 }, forOwner: 0, withManagers: 0, extra: false });
+    expect(await approvals.counts(HR, {})).toEqual({ total: 0, kinds: { CORRECTION: 0, CHECK_IN: 0, CHECK_OUT: 0, DAY: 0, EXTRA_TIME: 0, HOLIDAY_WORK: 0, LEAVE: 0, PERMISSION: 0, AFTER_LOCK: 0, NEW_PHONE: 0, NOTICE: 0 }, forOwner: 0, withManagers: 0, extra: false });
     expect(loadExtraFacts).not.toHaveBeenCalled();
     expect(jest.mocked(loadDays).mock.calls[0][1]).toMatchObject({ from: new Date(LATER.firstDay), to: new Date(full('25')) });
   });

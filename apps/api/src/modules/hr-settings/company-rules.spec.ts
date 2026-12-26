@@ -5,7 +5,7 @@ const line = (key: string, value: unknown, from: string): RuleLine => ({ key, va
 
 describe('the settings of HR on a day', () => {
   it('have their start values without a line', () => {
-    expect(RULE_KEYS.map((key) => [key, ruleOn([], key, day('2026-12-24'))])).toEqual([['NEW_PHONE', 'FLAG'], ['HR_CONTACT', null], ['FORGOTTEN_CHECK_OUT', 'CLOSE'], ['CORRECTION_DAYS', 7], ['LEAVE_YEAR_START', 1], ['LEAVE_FROM', null], ['NOT_ENOUGH_LEAVE', 'UNPAID'], ['DECIDES_LEAVE', 'MANAGER'], ['DECIDES_CORRECTION', 'MANAGER'], ['DECIDES_PERMISSION', 'MANAGER'], ['PERMISSION_LIMITS', { longestMinutes: 120, perMonth: 2 }], ['UNANSWERED', { remind: 1, toHr: 2, tellOwner: 4 }], ['DAYS_FROM', null]]);
+    expect(RULE_KEYS.map((key) => [key, ruleOn([], key, day('2026-12-24'))])).toEqual([['NEW_PHONE', 'FLAG'], ['HR_CONTACT', null], ['FORGOTTEN_CHECK_OUT', 'CLOSE'], ['CORRECTION_DAYS', 7], ['LEAVE_YEAR_START', 1], ['LEAVE_FROM', null], ['NOT_ENOUGH_LEAVE', 'UNPAID'], ['DECIDES_LEAVE', 'MANAGER'], ['DECIDES_CORRECTION', 'MANAGER'], ['DECIDES_PERMISSION', 'MANAGER'], ['PERMISSION_LIMITS', { longestMinutes: 120, perMonth: 2 }], ['UNANSWERED', { remind: 1, toHr: 2, tellOwner: 4 }], ['CLOSE_FROM', null], ['DAYS_FROM', null]]);
   });
 
   it('a line holds from its first day until the day before the next one, in whatever order they come', () => {

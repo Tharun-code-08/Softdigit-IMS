@@ -14,7 +14,8 @@ import { deciderOf } from '../hr-leave/request-decider';
 import { loadRequestPeople } from '../hr-leave/request-people';
 import { answerRequest, lockRequest, nextAfter, waitsFor } from '../hr-leave/request-store';
 import { whyNotTheirs } from '../hr-leave/request-turn';
-import { firstOpenDay, refused } from '../hr-setup/refusals';
+import { assertOpen, closedDays, shareMonths } from '../hr-setup/month-lock';
+import { refused } from '../hr-setup/refusals';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
 import type { DecideRequestsDto } from './approvals.dto';
@@ -23,18 +24,20 @@ import { standing, type Correction } from './corrections';
 import { basisOn, CHANGED_SINCE, clockTime, correctDays, correctionChanges, isOpen, momentAfter, seenOf, undoneChanges, whyNotConfirmed, whyNotKept, type Answer, type Change, type Clock } from './day-changes';
 import { monthDay, type MonthDay } from './day-counts';
 import type { Day } from './day-result';
+import { openClock } from './extra-days';
 import { addDays, loadDays, monthOf, type PersonDays } from './person-days';
 import { NOT_AN_OPEN_DAY, whyNoCorrection, whyNoResult } from './typed-times';
 
 type Tx = Prisma.TransactionClient;
 /** One person whose record is locked, and the time after the lock was given. */
-type Locked = Clock & { tx: Tx; companyId: string; employeeId: string };
+/** `closed`: the days asked about whose month is closed, each with the sentence that says so. */
+type Locked = Clock & { tx: Tx; companyId: string; employeeId: string; closed: ReadonlyMap<string, string> };
 /** One line of the history. */
 type Entry = { action: AttendanceAction; changes: HrChange[]; reason?: string };
 /** A day or a check-in that HR asked to change. */
 type Item = { employeeId: string; date: string };
 /** What the history says about a change to many people. */
-type Step = { action: AttendanceAction; reason?: string; notFound?: string; /** Each item is refused by itself where it is not theirs to decide. */ isInApp?: boolean };
+type Step = { action: AttendanceAction; reason?: string; notFound?: string; /** Each item is refused by itself where it is not theirs to decide. */ isInApp?: boolean; /** A no changes no day, so it is possible in a closed month too. */ changesNoDay?: boolean };
 /** What was changed is one line of the history, or the lines of `entries` where each item has one of its own. */
 type Done = { answers: Answer[] } & ({ changes: HrChange[] } | { entries: Entry[] });
 type Work<T extends Item> = (locked: Locked, items: T[]) => Promise<Done>;
@@ -90,12 +93,16 @@ export class AttendanceChangesService {
     const action = verdict === 'ACCEPTED' ? 'CHECK_INS_ACCEPTED' : 'CHECK_INS_REJECTED';
     return this.save(user, items, { action, reason: reason || undefined, notFound: NO_CHECK_IN }, async (locked, punches) => {
       const theirs = await this.daysAround(locked, punches);
+      // A check-in can belong to the day beside that of its tap.
+      const closed = await closedDays(locked.tx, companyId, locked.employeeId, theirs?.days.map(({ date }) => date) ?? []);
       const decided: Prisma.HrPunchDecisionCreateManyInput[] = [];
       const changes: HrChange[] = [];
       const answers = punches.map(({ id, date: tapped }): Answer => {
         const day = theirs?.days.find(({ punches: ofDay }) => ofDay.some((punch) => punch.id === id));
         if (!theirs || !day || day.date < locked.firstDay) return { date: day?.date ?? tapped, problem: TOO_OLD };
         const { date } = day;
+        const isClosed = closed.get(date);
+        if (isClosed) return { date, problem: isClosed };
         const { kind, time, state } = day.punches.find((punch) => punch.id === id)!;
         const { refused: cameRefused, decision } = theirs.facts.punches.find((punch) => punch.id === id)!;
         if (undecided && decision) return { date, problem: ALREADY_DECIDED };
@@ -166,7 +173,7 @@ export class AttendanceChangesService {
 
     const action = decision === 'APPROVED' ? 'REQUEST_APPROVED' : 'REQUEST_REJECTED';
     const rules = await this.hrOffice.rulesFor(user);
-    return this.save(user, items, { action, notFound: NO_REQUEST, isInApp }, async (locked, theirItems) => {
+    return this.save(user, items, { action, notFound: NO_REQUEST, isInApp, changesNoDay: decision === 'REJECTED' }, async (locked, theirItems) => {
       const { tx, employeeId, now } = locked;
       for (const id of theirItems.map((item) => item.id).sort()) await lockRequest(tx, companyId, id);
       const theirRequests = await tx.hrCorrectionRequest.findMany({ where: { companyId, employeeId, id: { in: theirItems.map(({ id }) => id) } }, include: WITH_LINE });
@@ -297,10 +304,12 @@ export class AttendanceChangesService {
     work: (locked: Locked, theirsOf: () => Promise<PersonDays>) => Promise<Entry>,
   ): Promise<{ ok: true }> {
     const { action } = await this.prisma.$transaction(async (tx) => {
+      await shareMonths(tx, companyId);
       const employee = await lockEmployee(tx, companyId, employeeId);
       if (!employee) throw missing();
       office.assertNotOwn(employee);
-      const locked: Locked = { ...(await clockOf(tx, companyId)), tx, companyId, employeeId };
+      await assertOpen(tx, companyId, [employeeId], [{ from: parseDay(date), to: parseDay(date) }]);
+      const locked: Locked = { ...(await clockOf(tx, companyId)), tx, companyId, employeeId, closed: new Map() };
       const entry = await work(locked, async () => (await this.daysOf(locked, parseDay(date), parseDay(date)))!);
       await recordHrChange(tx, user, { ...entry, employeeId, changes: [dated(date), ...entry.changes] });
       return entry;
@@ -328,16 +337,19 @@ export class AttendanceChangesService {
     return results;
   }
 
-  private async saveOne<T extends Item>(user: RequestUser, office: HrRules, who: Pick<Locked, 'companyId' | 'employeeId'>, items: T[], { action, reason }: Step, work: Work<T>): Promise<Answer[]> {
+  private async saveOne<T extends Item>(user: RequestUser, office: HrRules, who: Pick<Locked, 'companyId' | 'employeeId'>, items: T[], { action, reason, changesNoDay }: Step, work: Work<T>): Promise<Answer[]> {
     try {
       return await this.prisma.$transaction(async (tx) => {
+        await shareMonths(tx, who.companyId);
         const employee = await lockEmployee(tx, who.companyId, who.employeeId);
         if (!employee) return same(items, NO_PERSON);
         if (office.isOwn(employee)) return same(items, OWN);
-        const done = await work({ ...(await clockOf(tx, who.companyId)), ...who, tx }, items);
+        const closed = changesNoDay ? new Map<string, string>() : await closedDays(tx, who.companyId, who.employeeId, items.map(({ date }) => date));
+        const open = items.filter(({ date }) => !closed.has(date));
+        const done = open.length ? await work({ ...(await clockOf(tx, who.companyId)), ...who, tx, closed }, open) : { answers: [], entries: [] };
         const entries = 'entries' in done ? done.entries : done.changes.length ? [{ action, changes: done.changes, reason }] : [];
         for (const entry of entries) await recordHrChange(tx, user, { ...entry, employeeId: who.employeeId });
-        return done.answers;
+        return items.map((item) => (closed.has(item.date) ? { date: item.date, problem: closed.get(item.date) } : done.answers[open.indexOf(item)]));
       }, WAITS);
     } catch (error) {
       // The people before this one are saved, so the answer has to say what was done.
@@ -392,11 +404,7 @@ const dated = (date: string): HrChange => ({ field: 'date', from: null, to: date
 const earliest = (days: Date[]) => new Date(Math.min(...days.map((day) => day.getTime())));
 const latest = (days: Date[]) => new Date(Math.max(...days.map((day) => day.getTime())));
 
-async function clockOf(db: Pick<Tx, 'tenantRegionalSettings'>, companyId: string): Promise<Clock> {
-  const [timeZone, now] = [await companyTimeZone(db, companyId), new Date()];
-  const today = businessDate(now, timeZone);
-  return { now, timeZone, today: formatDay(today), firstDay: formatDay(firstOpenDay(today)) };
-}
+const clockOf = async (db: Pick<Tx, 'tenantRegionalSettings' | '$queryRaw'>, companyId: string): Promise<Clock> => openClock(db, companyId, new Date(), await companyTimeZone(db, companyId));
 
 /** The correction for a request. A time means the hour that the person asked for, also when the shift is another one by now. */
 function asAsked(theirs: PersonDays | undefined, { date, checkIn, checkOut, reason }: Asked, clock: Clock): { answer: Answer; line?: Correction } {

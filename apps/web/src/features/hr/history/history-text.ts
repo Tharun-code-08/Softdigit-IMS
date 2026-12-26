@@ -123,6 +123,11 @@ const ACTIONS: Record<string, string> = {
   LEAVE_CHANGED: 'Leave changed',
   LEAVE_CANCELLED: 'Leave cancelled',
   LEAVE_COUNTED_AGAIN: 'Leave counted again',
+  MONTH_LOCKED: 'Month closed',
+  MONTH_REOPENED: 'Month opened again',
+  PAID_DAY_CHANGED: 'Paid day changed',
+  PAID_DAY_TAKEN_BACK: 'Change of a paid day taken back',
+  LOCKED_DAY_KEPT: 'Closed day kept as it was',
   PERMISSION_FILED: 'Request for permission sent for the person',
   PERMISSION_APPROVED: 'Permission approved',
   PERMISSION_REJECTED: 'Permission rejected',
@@ -158,7 +163,7 @@ const FIELDS: Record<string, string> = {
   carryOver: 'Carried over, at most', halfDays: 'Half days', forWhom: 'For whom', onlyHr: 'Only HR records it', leaveDays: 'Days of leave', day: 'Day', giveBy: 'To be given by',
   leaveYearStart: 'The leave year starts on', leaveFrom: 'First day of leave', notEnoughLeave: 'When leave is not enough',
   decidesLeave: 'Who decides about leave', decidesCorrection: 'Who decides about corrections', decidesPermission: 'Who decides about permission', permissionLimits: 'Longest time in minutes, and how many a month',
-  permissionFrom: 'From', permissionTo: 'To', unpaidMinutes: 'Unpaid', unanswered: 'Days until a reminder, until HR gets it, until the Owner is told',
+  closeFrom: 'First month that is closed', months: 'Months', people: 'People', permissionFrom: 'From', permissionTo: 'To', unpaidMinutes: 'Unpaid', unanswered: 'Days until a reminder, until HR gets it, until the Owner is told',
   firstDay: 'First day', lastDay: 'Last day', leavePart: 'Part of the day', unpaidDays: 'Unpaid days', takenOut: 'Days taken out',
   pfRegistered: 'Registered for PF', pfCode: 'PF code', pfSince: 'Registered for PF since', defaultShop: 'Default shop',
   esiRegistered: 'Registered for ESI', esiCode: 'ESI code', esiSince: 'Registered for ESI since',
@@ -229,7 +234,7 @@ const VALUES: Record<string, Record<string, string>> = {
   decidesPermission: titles(DECIDES_CHOICES),
   leavePart: words(PARTS),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
 /** As in 2027-01. */
 const MONTHS = new Set(['firstMonth', 'month', 'notPaidFrom']);
 const LENGTHS = new Set(['found', 'minutes', 'unpaidMinutes']);

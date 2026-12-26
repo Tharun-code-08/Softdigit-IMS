@@ -12,6 +12,7 @@ import { readPhoneTime } from '../attendance/punch';
 import { ruleOn } from '../hr-settings/company-rules';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { PATIENT } from '../hr-setup/hr-setup-changes';
+import { loadOpenDays } from '../hr-setup/month-lock';
 import { assertOpenDay, firstOpenDay, refused } from '../hr-setup/refusals';
 import { toMinutes } from '../hr-setup/shift-times';
 import { formatDay, parseDay } from '../payroll/pay-lines';
@@ -45,7 +46,7 @@ const ASKED = { OR: [{ kind: 'PERMISSION' as const }, { kind: 'LEAVE' as const, 
 /** Leave as it is kept here; null while it has no first day. */
 export async function leaveFactsIfAny(db: Tx, companyId: string, today: Date): Promise<LeaveFacts | null> {
   const start = await leaveStartOf(db, companyId, today);
-  return start && { types: await readTypes(db, companyId), start, today };
+  return start && { types: await readTypes(db, companyId), start, today, ...(await loadOpenDays(db, companyId, today)) };
 }
 
 /** The permission of the person in the HR app: how many of the month are used, what they ask for, and what became of it. */

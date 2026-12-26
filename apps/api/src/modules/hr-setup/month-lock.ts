@@ -1,0 +1,99 @@
+import { ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { formatDay, parseDay } from '../payroll/pay-lines';
+import { firstOpenDay } from './refusals';
+
+/**
+ * Whether the month of a day is still open. Whoever changes what a day is takes shareMonths before every other lock, and asks
+ * assertOpen before it writes. A month is closed under closeMonths, so nobody changes one of its days at that moment. What
+ * comes from the phones, and what staff ask for, is never refused for it.
+ */
+type Tx = Prisma.TransactionClient;
+type Raw = Pick<Tx, '$queryRaw'>;
+const keyOf = (companyId: string) => `hr-setup:months:${companyId}`;
+
+/** First in the transaction of every change of a day. Any number of changes have it at once. */
+export async function shareMonths(tx: Pick<Tx, '$executeRaw'>, companyId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${keyOf(companyId)}, 0))`;
+}
+/** For closing and reopening: waits until no change of a day is running, and lets none begin. */
+export async function closeMonths(tx: Pick<Tx, '$executeRaw'>, companyId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${keyOf(companyId)}, 0))`;
+}
+
+export const monthStart = (day: Date): Date => new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 1));
+export const nextMonth = (month: Date): Date => new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1));
+/** 2027-01 */
+export const monthKey = (day: Date): string => formatDay(day).slice(0, 7);
+export const monthInWords = (month: Date): string => month.toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/** `open`: the first day that can still change. `payFrom`: the first day on which unpaid leave can still become paid by itself. */
+export type OpenDays = { open: Date; payFrom: Date };
+/** Of the lock `l`: the pay of its month went out. While it has not, a closed month can be opened again. */
+const IS_PAID = Prisma.sql`EXISTS (
+  SELECT 1 FROM payroll_runs r WHERE r.company_id = l.company_id AND r.period_year = EXTRACT(YEAR FROM l.month) AND r.period_month = EXTRACT(MONTH FROM l.month) AND r.status = 'PAID'
+)`;
+type Closing = { closeFrom: string | null; locked: string[] | null };
+
+/** The earlier one of the first day of last month and of the first month that waits to be closed: otherwise an old one could never be put right. */
+export function openDaysOf({ closeFrom, locked }: Closing, today: Date): OpenDays {
+  const usual = firstOpenDay(today);
+  if (!closeFrom) return { open: usual, payFrom: usual };
+  const closed = new Set(locked ?? []);
+  let month = parseDay(closeFrom);
+  while (closed.has(formatDay(month))) month = nextMonth(month);
+  const open = month < usual ? month : usual;
+  return { open, payFrom: month > open && closed.size ? month : open };
+}
+
+export async function loadOpenDays(db: Raw, companyId: string, today: Date): Promise<OpenDays> {
+  const [found] = await db.$queryRaw<Closing[]>`
+    SELECT (SELECT value #>> '{}' FROM hr_company_rules WHERE company_id = ${companyId}::uuid AND key = 'CLOSE_FROM' ORDER BY valid_from DESC LIMIT 1) AS "closeFrom",
+      (SELECT array_agg(to_char(month, 'YYYY-MM-DD')) FROM hr_month_locks WHERE company_id = ${companyId}::uuid AND employee_id IS NULL AND reopened_at IS NULL) AS locked`;
+  return openDaysOf({ closeFrom: found?.closeFrom ?? null, locked: found?.locked ?? null }, today);
+}
+
+/** Without `to` there is no end. */
+export type Days = { from: Date; to: Date | null };
+type ClosedMonth = { month: string; at: Date; by: string | null; isPaid: boolean };
+
+/** `employeeIds`: whose days change; a day is closed when a copy of it stands. EVERYBODY: only a lock for everybody counts, and who was closed alone keeps the copy. */
+export async function closedMonth(db: Raw, companyId: string, employeeIds: string[] | 'EVERYBODY', days: readonly Days[]): Promise<ClosedMonth | null> {
+  if (!days.length || !employeeIds.length) return null;
+  const [froms, tos] = [days.map(({ from }) => from), days.map(({ to }) => to ?? new Date('9999-12-31'))];
+  const rows = employeeIds === 'EVERYBODY'
+    ? await db.$queryRaw<ClosedMonth[]>`
+      SELECT to_char(l.month, 'YYYY-MM-DD') AS month, l.locked_at AS at, u.name AS by, ${IS_PAID} AS "isPaid"
+      FROM hr_month_locks l LEFT JOIN users u ON u.id = l.locked_by_id JOIN unnest(${froms}::date[], ${tos}::date[]) AS d(first, last) ON d.first < l.month + interval '1 month' AND d.last >= l.month
+      WHERE l.company_id = ${companyId}::uuid AND l.employee_id IS NULL AND l.reopened_at IS NULL ORDER BY l.month LIMIT 1`
+    : await db.$queryRaw<ClosedMonth[]>`
+      SELECT to_char(l.month, 'YYYY-MM-DD') AS month, l.locked_at AS at, u.name AS by, ${IS_PAID} AS "isPaid"
+      FROM hr_locked_days k JOIN hr_month_locks l ON l.id = k.lock_id LEFT JOIN users u ON u.id = l.locked_by_id JOIN unnest(${froms}::date[], ${tos}::date[]) AS d(first, last) ON k.date BETWEEN d.first AND d.last
+      WHERE k.company_id = ${companyId}::uuid AND k.employee_id = ANY(${employeeIds}::uuid[]) AND k.standing ORDER BY k.date LIMIT 1`;
+  return rows[0] ?? null;
+}
+
+export async function assertOpen(db: Raw, companyId: string, employeeIds: string[] | 'EVERYBODY', days: readonly Days[]): Promise<void> {
+  const closed = await closedMonth(db, companyId, employeeIds, days);
+  if (closed) throw monthIsClosed(closed);
+}
+
+export const closedSentence = ({ month, isPaid }: Pick<ClosedMonth, 'month' | 'isPaid'>): string => {
+  const name = monthInWords(parseDay(month));
+  return isPaid ? `${name} is closed and paid. Change the paid day under Month close instead.` : `${name} is closed. Open the month again first, under Month close.`;
+};
+export const monthIsClosed = (closed: ClosedMonth) =>
+  new ConflictException({ code: closed.isPaid ? 'MONTH_PAID' : 'MONTH_LOCKED', message: closedSentence(closed), details: { month: closed.month.slice(0, 7), by: closed.by, at: closed.at.toISOString() } });
+
+/** The days of one person that are closed, each with the sentence that says so. */
+export async function closedDays(db: Raw, companyId: string, employeeId: string, dates: readonly string[]): Promise<ReadonlyMap<string, string>> {
+  if (!dates.length) return new Map();
+  const rows = await db.$queryRaw<{ date: string; month: string; isPaid: boolean }[]>`
+    SELECT to_char(k.date, 'YYYY-MM-DD') AS date, to_char(l.month, 'YYYY-MM-DD') AS month, ${IS_PAID} AS "isPaid"
+    FROM hr_locked_days k JOIN hr_month_locks l ON l.id = k.lock_id
+    WHERE k.company_id = ${companyId}::uuid AND k.employee_id = ${employeeId}::uuid AND k.standing AND k.date = ANY(${[...new Set(dates)].map(parseDay)}::date[])`;
+  return new Map(rows.map(({ date, ...closed }) => [date, closedSentence(closed)]));
+}
+
+export const hasClosedMonth = async (db: Pick<Tx, 'hrMonthLock'>, companyId: string): Promise<boolean> => (await db.hrMonthLock.findFirst({ where: { companyId }, select: { id: true } })) !== null;
+export const monthsHaveBegun = () => new ConflictException({ code: 'MONTHS_ARE_CLOSED', message: 'A month was closed already, so this cannot change any more.' });

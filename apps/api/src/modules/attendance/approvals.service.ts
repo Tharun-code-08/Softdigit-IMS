@@ -26,7 +26,10 @@ import { askedOf } from './correction-requests';
 import type { Clock } from './day-changes';
 import type { Day } from './day-result';
 import { loadDecided } from './decided';
-import { clockFor, extraPeriod, type ExtraView } from './extra-days';
+import { seenOf } from './day-changes';
+import { extraPeriod, latest, openClock, type ExtraView } from './extra-days';
+import { asLocked, isAnotherDay, isCopyKept, loadCopies, mayHaveCopies } from './locked-days';
+import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { timesOf } from './extra-time';
 import { extraViewOf, loadExtraFacts } from './extra.loader';
 import { holidayWorkOf } from './holiday-work';
@@ -134,7 +137,7 @@ export class ApprovalsService {
   }
 
   private async askedAt(open: Pick<Asked, 'companyId' | 'office' | 'now' | 'timeZone'>): Promise<Asked> {
-    const clock = clockFor(open.now, open.timeZone);
+    const clock = await openClock(this.prisma, open.companyId, open.now, open.timeZone);
     return { ...open, ...clock, todayDate: parseDay(clock.today), extra: await this.hrOffice.has(open.companyId, 'hr-month-close') };
   }
 
@@ -162,12 +165,15 @@ export class ApprovalsService {
     const [requestsOf, leavesOf, phonesOf] = [groupBy(requests, ({ employeeId }) => employeeId), groupBy(leaves, ({ employeeId }) => employeeId), groupBy(phones, ({ employeeId }) => employeeId)];
     const sinceOf = new Map(notAgreed.map(({ employeeId, since }) => [employeeId, since]));
     const lines: Waiting[] = [];
+    const closes = mayHaveCopies(await loadCompanyRules(this.prisma, companyId));
     for (let start = 0; start < people.length; start += PEOPLE_AT_ONCE) {
       const some = people.slice(start, start + PEOPLE_AT_ONCE);
       const employeeIds = some.map(({ id }) => id);
-      const [daysOf, factsOf] = await Promise.all([
+      const [daysOf, factsOf, copiesOf] = await Promise.all([
+       
         loadDays(this.prisma, { ...asked, employeeIds, from: first, to: last }),
         asked.extra ? loadExtraFacts(this.prisma, companyId, employeeIds, first, last) : null,
+        closes ? loadCopies(this.prisma, companyId, employeeIds, from, to) : null,
       ]);
       for (const listed of some) {
         const theirs = daysOf.get(listed.id);
@@ -180,7 +186,16 @@ export class ApprovalsService {
         const ofRequest: LeftToOwner = (rules) => isLeftToOwner(rules, listed, askedByHr);
         const isOwn: LeftToOwner = (rules) => rules.isOwn(listed);
         const theirRequests = requestsOf.get(listed.id) ?? [];
-        const days = theirs.days.filter(({ date }) => date >= asked.firstDay && date <= asked.today);
+        const copies = copiesOf?.get(listed.id);
+        const inPeriod = theirs.days.filter(({ date }) => date >= asked.firstDay && date <= asked.today);
+        // A closed day waits for nothing but a look at what came since.
+        const days = copies ? inPeriod.filter(({ date }) => !copies.has(date)) : inPeriod;
+        for (const day of copies ? inPeriod : []) {
+          const copy = copies!.get(day.date);
+          if (!copy || !isAnotherDay(day, copy) || isCopyKept(theirs.facts.kept.get(day.date) ?? [], seenOf(theirs, day))) continue;
+          const since = latest([...day.punches.map(({ receivedAt }) => receivedAt), day.corrected?.times?.at, day.corrected?.result?.at].filter((at) => at && new Date(at) > copy.lockedAt));
+          add({ ...OF_NO_DAY, id: `${listed.id}:${day.date}:LOCKED`, kind: 'AFTER_LOCK', date: day.date, since: (since > copy.lockedAt ? since : copy.lockedAt).toISOString(), day: asLocked(day, copy) }, isOwn);
+        }
         for (const day of waitingDays(days, theirRequests, asked)) {
           // Without leave managers have no inbox, and the job has not given it to HR yet.
           add(lineOf(listed.id, day), day.request ? ofRequest : isOwn, isLeaveOn && day.request?.waitingAs === 'MANAGER');
@@ -191,7 +206,8 @@ export class ApprovalsService {
         const facts = factsOf?.get(listed.id);
         if (facts) {
           // Nobody decides about their own here, also in a company without an HR role. The person is told that somebody else does, who need not be the Owner.
-          for (const line of extraLines(listed.id, extraViewOf(theirs, facts, asked))) add(line, (rules) => rules.isTheirs(listed), false, office.isOwner ? deciders : []);
+          const open = extraLines(listed.id, extraViewOf(theirs, facts, asked)).filter(({ date }) => !copies?.has(date!));
+          for (const line of open) add(line, (rules) => rules.isTheirs(listed), false, office.isOwner ? deciders : []);
         }
         for (const { line, leftToOwner } of phonesOf.get(listed.id) ?? []) add(line, leftToOwner);
         const since = sinceOf.get(listed.id);

@@ -11,7 +11,7 @@ import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LINE_FIELDS } from '../hr-job/job-lines';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
-import { ACCOUNT_ACTIONS, DOCUMENT_ACTIONS, JOB_ACTIONS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type PermissionAction, type LoginAction, type NoticeAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
+import { ACCOUNT_ACTIONS, DOCUMENT_ACTIONS, JOB_ACTIONS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type PermissionAction, type LoginAction, type MonthAction, type NoticeAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
@@ -43,7 +43,8 @@ const SETUP = Object.keys({
 const ATTENDANCE = Object.keys({
   CHECK_INS_ACCEPTED: 1, CHECK_INS_REJECTED: 1, DAY_ENDS_CONFIRMED: 1, DAYS_CORRECTED: 1, CORRECTION_UNDONE: 1, CORRECTION_KEPT: 1, DAY_KEPT: 1,
   REQUEST_APPROVED: 1, REQUEST_REJECTED: 1, EXTRA_TIME_CONFIRMED: 1, HOLIDAY_WORK_SET: 1, HOLIDAY_WORK_TAKEN_BACK: 1,
-} satisfies Record<AttendanceAction, 1>);
+  MONTH_LOCKED: 1, MONTH_REOPENED: 1, PAID_DAY_CHANGED: 1, PAID_DAY_TAKEN_BACK: 1, LOCKED_DAY_KEPT: 1,
+} satisfies Record<AttendanceAction | MonthAction, 1>);
 const LEAVE = Object.keys({ LEAVE_TYPE_ADDED: 1, LEAVE_TYPE_CHANGED: 1, LEAVE_TYPE_ARCHIVED: 1, LEAVE_OPENING_SET: 1, LEAVE_DAYS_ADJUSTED: 1, LEAVE_FILED: 1, LEAVE_APPROVED: 1, LEAVE_REJECTED: 1, LEAVE_RECORDED: 1, LEAVE_CHANGED: 1, LEAVE_CANCELLED: 1, LEAVE_COUNTED_AGAIN: 1, PERMISSION_FILED: 1, PERMISSION_APPROVED: 1, PERMISSION_REJECTED: 1, PERMISSION_RECORDED: 1, PERMISSION_CHANGED: 1, PERMISSION_CANCELLED: 1, PERMISSION_COUNTED_AGAIN: 1 } satisfies Record<LeaveAction | PermissionAction, 1>);
 
 /** What people do themselves. After a reset their login is no longer of this company, but the employee still is. */

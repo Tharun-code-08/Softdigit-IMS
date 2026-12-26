@@ -21,7 +21,8 @@ import { ruleOn } from '../hr-settings/company-rules';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { assertUnchanged } from '../hr-setup/changed-meanwhile';
 import { PATIENT } from '../hr-setup/hr-setup-changes';
-import { assertOpenDay, firstOpenDay } from '../hr-setup/refusals';
+import { assertOpen, loadOpenDays } from '../hr-setup/month-lock';
+import { assertOpenDay } from '../hr-setup/refusals';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
 import { askOf, leaveFactsIfAny } from './my-permission.service';
@@ -76,15 +77,16 @@ export class PermissionsService {
     const row = await this.prisma.hrRequest.findFirst({ where: { id, companyId, kind: 'PERMISSION' }, include: { ...WITH_PERMISSION, steps: { orderBy: OLDEST_FIRST } } });
     if (!row?.permission) throw noSuchPermission();
     const { employeeId, employee, permission: { date }, steps, status } = row;
-    const [today, facts, counts, people, nameOf] = await Promise.all([
-      companyToday(this.prisma, companyId), loadPeople(this.prisma, companyId, [employeeId], date, date), permissionCounts(this.prisma, companyId, [row]), loadRequestPeople(this.prisma, companyId, [employeeId]), loginNames(this.prisma, loginsIn(steps)),
+    const today = await companyToday(this.prisma, companyId);
+    const [{ open }, facts, counts, people, nameOf] = await Promise.all([
+      loadOpenDays(this.prisma, companyId, today), loadPeople(this.prisma, companyId, [employeeId], date, date), permissionCounts(this.prisma, companyId, [row]), loadRequestPeople(this.prisma, companyId, [employeeId]), loginNames(this.prisma, loginsIn(steps)),
     ]);
     const theirs = facts.get(employeeId);
     if (!theirs) throw noSuchPermission();
     const mayChange = !user.apiKeyId && !user.supportSessionId && (!isOwnRecord(user, employee) || date > today);
     return {
-      ...viewOf(row, counts.get(id)!, people), person: personOf(employee, theirs, date), reason: row.reason, version: row.version, canChange: status === 'APPROVED' && mayChange && date >= firstOpenDay(today),
-      onlyOwner: status === 'WAITING' && isLeftToOwner(new HrRules(user, true), employee, people.personOf(employeeId).worksForHr), firstOpenDay: formatDay(firstOpenDay(today)), steps: stepViews<PermissionBefore>(row, steps, nameOf),
+      ...viewOf(row, counts.get(id)!, people), person: personOf(employee, theirs, date), reason: row.reason, version: row.version, canChange: status === 'APPROVED' && mayChange && date >= open,
+      onlyOwner: status === 'WAITING' && isLeftToOwner(new HrRules(user, true), employee, people.personOf(employeeId).worksForHr), firstOpenDay: formatDay(open), steps: stepViews<PermissionBefore>(row, steps, nameOf),
     };
   }
 
@@ -99,7 +101,8 @@ export class PermissionsService {
         await companyToday(db, companyId), await loadCompanyRules(db, companyId), await loadRequestPeople(db, companyId, [employeeId]), await db.employee.findFirst({ where: { id: employeeId, companyId }, ...PERSON }), await companyTimeZone(db, companyId),
       ];
       if (!employee) throw noSuchPerson();
-      assertOpenDay('date', body.date, today);
+      assertOpenDay('date', body.date, today, (await loadOpenDays(db, companyId, today)).open);
+      await assertOpen(db, companyId, [employeeId], [dayOf(body.date)]);
       const about = { companyId, employeeId, timeZone, today, settings, people, facts: await leaveFactsIfAny(db, companyId, today), filedBy: isFiled ? user.id : null, words: PERMISSION_ABOUT_THEM };
       const asked = await planAsk(db, about, askOf(preview ? { ...body, over: undefined } : body), { isAsked: isFiled });
       if (!asked.waits && isOwnRecord(user, employee) && asked.planned.times.date <= today) throw ownDaysUntilToday();
@@ -115,8 +118,9 @@ export class PermissionsService {
   /** Another day or other times of an approved one. */
   async change(user: RequestUser, id: string, { version, reason = '', preview = false, ...body }: ChangePermissionDto): Promise<PermissionCount> {
     const { times } = askOf(body);
-    const count = await this.alter(user, id, version, preview, async (tx, { companyId, employee, permission, today, now }) => {
-      assertOpenDay('date', body.date, today);
+    const count = await this.alter(user, id, version, preview, async (tx, { companyId, employee, permission, today, open, now }) => {
+      assertOpenDay('date', body.date, today, open);
+      await assertOpen(tx, companyId, [employee.id], [dayOf(body.date)]);
       if (isOwnRecord(user, employee) && times.date <= today) throw ownDaysUntilToday();
       const { date, longestMinutes, perMonth } = permission;
       const planned = await planPermission(tx, { companyId, employeeId: employee.id, timeZone: await companyTimeZone(tx, companyId) }, { times, limits: { longestMinutes, perMonth }, requestId: id, sentBefore: null }, PERMISSION_ABOUT_THEM);
@@ -146,7 +150,7 @@ export class PermissionsService {
   }
 
   /** One that is approved and whose day can still change, read again behind the locks. A preview writes nothing, so nobody has to wait for it. */
-  private async alter<T>(user: RequestUser, id: string, version: number | undefined, isPreview: boolean, work: (tx: Tx, found: { companyId: string; employee: Row['employee']; permission: NonNullable<Row['permission']>; today: Date; now: Date }) => Promise<T>): Promise<T> {
+  private async alter<T>(user: RequestUser, id: string, version: number | undefined, isPreview: boolean, work: (tx: Tx, found: { companyId: string; employee: Row['employee']; permission: NonNullable<Row['permission']>; today: Date; open: Date; now: Date }) => Promise<T>): Promise<T> {
     const companyId = requireCompanyId(user);
     const found = await this.prisma.hrRequest.findFirst({ where: { id, companyId, kind: 'PERMISSION' }, select: { employeeId: true } });
     if (!found) throw noSuchPermission();
@@ -159,9 +163,11 @@ export class PermissionsService {
       if (row.status !== 'APPROVED') throw NOT_APPROVED[row.status]();
       await assertUnchanged(tx, version, { version: row.version, changedById: row.changedAt ? row.changedById : row.decidedById, changedAt: row.changedAt ?? row.askedAt });
       const [now, today, { permission, employee }] = [new Date(), await companyToday(tx, companyId), row];
-      if (permission!.date < firstOpenDay(today)) throw permissionStays(firstOpenDay(today));
+      const { open } = await loadOpenDays(tx, companyId, today);
+      if (permission!.date < open) throw permissionStays(open);
+      await assertOpen(tx, companyId, [employee.id], [{ from: permission!.date, to: permission!.date }]);
       if (isOwnRecord(user, employee) && permission!.date <= today) throw ownDaysUntilToday();
-      return work(tx, { companyId, employee, permission: permission!, today, now });
+      return work(tx, { companyId, employee, permission: permission!, today, open, now });
     }, PATIENT);
   }
 
@@ -184,6 +190,7 @@ export class PermissionsService {
   }
 }
 
+const dayOf = (date: string) => ({ from: parseDay(date), to: parseDay(date) });
 const viewOf = ({ id, status, permission, waitingAs, approverId }: Pick<Row, 'id' | 'status' | 'permission' | 'waitingAs' | 'approverId'>, count: PermissionCount, people: RequestPeople) => {
   const waitingFor = waitingAs && people.viewOf(waitsFor({ waitingAs, approverId }));
   return { id, date: formatDay(permission!.date), ...clockTimesOf(permission!), status, count: { ...count, decides: waitingFor }, asLeave: null, waitingFor };

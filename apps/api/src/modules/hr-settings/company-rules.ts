@@ -33,6 +33,8 @@ export type RuleValues = {
   PERMISSION_LIMITS: PermissionLimits;
   /** After how many days without an answer the one who has a request is reminded, HR gets it, and the Owner is told. */
   UNANSWERED: UnansweredDays;
+  /** The first month that is closed here, by its first day such as 2027-01-01; null: none yet. Days before it are in no copy. */
+  CLOSE_FROM: string | null;
   /** Where the days of a month come from for the pay. TYPED: HR types them. Null: nobody has chosen yet. */
   DAYS_FROM: 'TYPED' | null;
 };
@@ -70,6 +72,7 @@ export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
   DECIDES_PERMISSION: { start: 'MANAGER', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-permission' },
   PERMISSION_LIMITS: { start: { longestMinutes: 120, perMonth: 2 }, part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-permission' },
   UNANSWERED: { start: { remind: 1, toHr: 2, tellOwner: 4 }, part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-leave' },
+  CLOSE_FROM: { start: null, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW', feature: 'hr-month-close' },
   DAYS_FROM: { start: null, part: 'PAYROLL', whoMayChange: 'HR', starts: 'MONTH', feature: 'hr-payroll' },
 };
 

@@ -22,6 +22,7 @@ import { LeaveTypesPage } from './leave/LeaveTypesPage';
 import { OpeningImportPage } from './leave/OpeningImportPage';
 import { RequestsPage } from './leave/RequestsPage';
 import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
+import { MonthClosePage } from './months/MonthClosePage';
 import { PermissionPage } from './permission/PermissionPage';
 import { ComponentsPage } from './payroll/ComponentsPage';
 import { RunPage } from './payroll/RunPage';
@@ -82,6 +83,7 @@ export function HrApp() {
         <Route element={allowed('employee:write', <Approvals />)}>
           <Route path="approvals" element={<ApprovalsPage />} />
         </Route>
+        <Route path="month-close" element={allowed('employee:write', <MonthClose />)} />
         <Route path="reports/joiners-and-leavers" element={allowed('employee:write', <JoinersLeavers />)} />
         <Route element={allowed('employee:write', <Reports />)}>
           <Route path="reports" element={<ReportPage report="attendance" />} />
@@ -114,6 +116,7 @@ export function HrApp() {
 
 /** In a company with an HR role an Admin may look at people, but not change them. */
 const PeopleForm = () => <ForPeople><EmployeeFormPage /></ForPeople>;
+const MonthClose = () => <ForPeople><MonthClosePage /></ForPeople>;
 const Import = () => <ForPeople><ImportSwitch /></ForPeople>;
 
 function ForPeople({ children }: { children: ReactNode }) {

@@ -19,6 +19,7 @@ export const KIND: Record<ApprovalKind, { many: string; one: string }> = {
   HOLIDAY_WORK: { many: 'Work on holidays', one: 'Work on a holiday' },
   LEAVE: { many: 'Leave', one: 'Leave' },
   PERMISSION: { many: 'Permission', one: 'Permission' },
+  AFTER_LOCK: { many: 'After closing', one: 'After closing' },
   NEW_PHONE: { many: 'New phones', one: 'New phone' },
   NOTICE: { many: 'Privacy notice', one: 'Privacy notice' },
 };
@@ -98,6 +99,7 @@ export function detailsOf(line: Approval): string[] {
     ];
   }
   if (!day) return [];
+  if (kind === 'AFTER_LOCK') return ['Something came or changed after the month was closed', `Closed as: ${resultText(day)}`];
   if (kind === 'CHECK_IN') {
     const punch = punchOf(line);
     if (!punch) return [];

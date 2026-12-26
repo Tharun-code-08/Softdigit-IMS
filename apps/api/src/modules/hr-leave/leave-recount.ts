@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { companyToday } from '../../common/utils/tenant-today';
-import { firstOpenDay } from '../hr-setup/refusals';
+import { loadOpenDays } from '../hr-setup/month-lock';
 import { rosterDays } from '../hr-setup/roster-day';
 import { loadRoster } from '../hr-setup/roster.loader';
 import { formatDay } from '../payroll/pay-lines';
@@ -34,7 +34,7 @@ export async function recountLeave(tx: Tx, { companyId, employeeIds, days, by }:
 /** Counts no day anew: halves that were unpaid so far become paid when these people have the days for it now. */
 export async function payWhatFits(tx: Tx, { companyId, employeeIds, by }: Omit<Recount, 'days'>): Promise<void> {
   const open = await tx.hrLeaveDay.findMany({
-    where: { companyId, employeeId: employeeIds && { in: employeeIds }, paid: false, date: { gte: firstOpenDay(await companyToday(tx, companyId)) }, type: { kind: { not: 'UNPAID' } } },
+    where: { companyId, employeeId: employeeIds && { in: employeeIds }, paid: false, date: { gte: (await loadOpenDays(tx, companyId, await companyToday(tx, companyId))).payFrom }, type: { kind: { not: 'UNPAID' } } },
     distinct: ['employeeId'], select: { employeeId: true },
   });
   if (open.length) await settleAgain(tx, companyId, open.map(({ employeeId }) => employeeId), [], by);
@@ -49,15 +49,22 @@ async function settleAgain(tx: Tx, companyId: string, employeeIds: string[], lea
   const [types, people, stored, roster] = await Promise.all([
     readTypes(tx, companyId), loadLeavePeople(tx, companyId, employeeIds), loadStoredHalves(tx, companyId, employeeIds, leaves.map(({ requestId }) => requestId)), loadRoster(tx, companyId, employeeIds, first, last),
   ]);
+  const { open, payFrom } = await loadOpenDays(tx, companyId, today);
+  // Days that were closed stay as they are, also of somebody who was closed alone.
+  const closed = await tx.hrLockedDay.findMany({ where: { companyId, employeeId: { in: employeeIds }, standing: true, date: { gte: first } }, select: { employeeId: true, date: true } });
+  const isClosed = new Set(closed.map(({ employeeId, date }) => `${employeeId} ${formatDay(date)}`));
   const typeOf = new Map(types.map((type) => [type.id, type]));
   const leavesOf = groupBy(leaves, ({ employeeId }) => employeeId);
   const changed = people.map((person) => {
+    const theirs = stored.get(person.id) ?? [];
+    const stays = ({ date }: { date: string }) => isClosed.has(`${person.id} ${date}`);
     const counted = new Map((leavesOf.get(person.id) ?? []).map((leave) => {
       const days = rosterDays(roster.people.get(person.id)!, roster.holidays, leave.from, leave.to);
-      return [leave.requestId, { typeId: leave.typeId, halves: countHalves(leave, days).halves }];
+      const halves = [...countHalves(leave, days).halves.filter((half) => !stays(half)), ...theirs.filter((half) => half.requestId === leave.requestId && stays(half))];
+      return [leave.requestId, { typeId: leave.typeId, halves }];
     }));
-    return { person, settled: settle(person, typeOf, start, { stored: stored.get(person.id) ?? [], counted, payFrom: formatDay(firstOpenDay(today)) }) };
+    return { person, settled: settle(person, typeOf, start, { stored: theirs.filter((half) => half.paid || counted.has(half.requestId) || !stays(half)), counted, payFrom: formatDay(payFrom) }) };
   }).filter(({ settled }) => !isNothing(settled));
   if (!changed.length) return;
-  await saveSettled(tx, { companyId, facts: { types, start, today }, changed, own: new Set(), actorId: typeof by === 'string' ? by : await by(), now: new Date() });
+  await saveSettled(tx, { companyId, facts: { types, start, today, open, payFrom }, changed, own: new Set(), actorId: typeof by === 'string' ? by : await by(), now: new Date() });
 }
