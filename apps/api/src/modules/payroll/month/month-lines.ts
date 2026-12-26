@@ -39,7 +39,7 @@ export type LineDetail =
   | { of: 'EXTRA'; pay: string; rate: string; hours: string; extraHours: string }
   | { of: 'HOLIDAY'; dayPay: string; days: string }
   /** CEILING: only so much of the wages counts. FULL_PAY: the employee pays on more than that. */
-  | { of: 'PF'; percent: number; wages: string; on: 'WAGES' | 'CEILING' | 'FULL_PAY'; /** What other runs took for the same month. Only on a line for an earlier one. */ before?: string }
+  | { of: 'PF'; percent: number; wages: string; on: 'WAGES' | 'CEILING' | 'FULL_PAY'; /** What other runs took for the same month, when they took something. */ before?: string }
   | { of: 'ESI'; percent: number; wages: string; before?: string }
   /**
    * `income`: of half of the tax year before, in whole rupees. `taken`: before this month. `law`: the first day of each value that was
@@ -48,8 +48,10 @@ export type LineDetail =
   | { of: 'PROFESSIONAL_TAX'; halfYear: string; place: { id: string; name: string }; income: number | null; amount: number | null; taken: string | null; chosen: boolean; law: { [key: string]: string } }
   /** What is missing of PF of an earlier month: the share of the employee, and what the company pays in each case. */
   | { of: 'PF_MISSED'; month: string; wages: string; employee: string; pension: string; employer: string; insurance: string; paidBy: HrPfMissedPayer; consent: string | null }
-  /** A deduction that did not fit whole into so many percent of the pay. */
-  | { of: 'CUT'; asked: string; left: string; percent: number }
+  /** Unused leave: the pay of the months from `from` to `to`, by the days worked in them. Null: of the last month before them with work. */
+  | { of: 'LEAVE'; days: string; pay: string; worked: string; from: string | null; to: string | null }
+  /** A deduction that did not fit whole into so many percent of the pay. Null: this run takes no such deduction. */
+  | { of: 'CUT'; asked: string; left: string; percent: number | null }
   /** What an earlier month left over: so much was open, and so much still is. */
   | { of: 'OWED'; month: string; open: string; left: string }
   /**
@@ -175,6 +177,8 @@ export function monthPay(pays: readonly PartPay[], days: TypedDays, employed: Sp
 
 /** Amounts that are no part of the pay. */
 const WITHOUT_PART: Partial<Record<HrPayInputKind, Pick<MonthLine, 'name' | 'type' | 'wageGroup' | 'countsForPt' | 'taxable'>>> = {
+  NOTICE_PAY: { name: 'Notice pay', type: 'EARNING', wageGroup: 'NEVER', ...FOR_BOTH },
+  GRATUITY: { name: 'Gratuity', type: 'EARNING', wageGroup: 'NEVER', countsForPt: false, taxable: true },
   ARREARS_BY_HAND: { name: 'Arrears', type: 'EARNING', wageGroup: 'FULL', ...FOR_BOTH },
   INCOME_TAX: { name: 'Income tax', type: 'DEDUCTION', wageGroup: null, ...NO_MARKS },
   COURT_ORDER: { name: 'Court order', type: 'DEDUCTION', wageGroup: null, ...NO_MARKS },
@@ -184,7 +188,8 @@ const WITHOUT_PART: Partial<Record<HrPayInputKind, Pick<MonthLine, 'name' | 'typ
 export function typedLines(inputs: readonly MonthInput[], parts: ReadonlyMap<string, MonthPart>): MonthLine[] {
   const inOrder = [...inputs].sort((a, b) => a.enteredAt.getTime() - b.enteredAt.getTime() || (a.id < b.id ? -1 : 1));
   return inOrder.flatMap(({ id: inputId, kind, componentId, amount }): MonthLine[] => {
-    if (!amount) return [];
+    // These two are only numbers for the unused leave.
+    if (!amount || kind === 'PAY_BEFORE' || kind === 'EARLIER_PAY') return [];
     const typed = { source: 'INPUT', inputId, componentId, owedId: null, amount, detail: null } as const;
     const withoutPart = WITHOUT_PART[kind];
     if (withoutPart) return [{ ...typed, ...withoutPart, kind: kind as PayslipLineKind }];

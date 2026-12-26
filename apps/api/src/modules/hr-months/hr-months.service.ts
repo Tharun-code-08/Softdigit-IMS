@@ -249,7 +249,7 @@ export class HrMonthsService {
     const [timeZone, settings, locks, runs] = await Promise.all([
       companyTimeZone(db, companyId), loadCompanyRules(db, companyId),
       db.hrMonthLock.findMany({ where: { companyId, employeeId: null, reopenedAt: null }, orderBy: { month: 'asc' }, include: { lockedBy: NAME } }),
-      db.payrollRun.findMany({ where: { companyId }, select: { id: true, periodYear: true, periodMonth: true, status: true, ownerOnly: true, payments: { where: { state: { in: [...MOVED] } }, take: 1, select: { id: true } } } }),
+      db.payrollRun.findMany({ where: { companyId }, select: { id: true, type: true, periodYear: true, periodMonth: true, status: true, ownerOnly: true, payments: { where: { state: { in: [...MOVED] } }, take: 1, select: { id: true } } } }),
     ]);
     const hasPaid = new Set(runs.filter(({ status, payments }) => status === 'APPROVED' && payments.length > 0).map(({ id }) => id));
     const notThere = await runsNotThere(db, user, { companyId });
@@ -261,7 +261,9 @@ export class HrMonthsService {
     const clock = await openClock(db, companyId, new Date(), timeZone);
     const from = ruleOn(settings, 'CLOSE_FROM', parseDay(clock.today));
     const [ofHr, own] = [new Map<string, PayrollRunStatus>(), new Map<string, PayrollRunStatus>()];
-    for (const { id, periodYear, periodMonth, status, ownerOnly } of runs) {
+    for (const { id, type, periodYear, periodMonth, status, ownerOnly } of runs) {
+      // A last pay, or a bonus beside it, is not the pay of the month.
+      if (type !== 'MONTHLY') continue;
       const [runOf, key] = [ownerOnly || notThere.has(id) ? own : ofHr, `${periodYear}-${String(periodMonth).padStart(2, '0')}`];
       runOf.set(key, furthest(runOf.get(key), hasPaid.has(id) ? 'PAID' : status)!);
     }

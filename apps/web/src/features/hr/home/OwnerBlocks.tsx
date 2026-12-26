@@ -2,7 +2,7 @@ import type { OwnerHome, RunSince } from '@/hooks/use-hr-home';
 import { usePayChanges } from '@/hooks/use-pay-changes';
 import { stampText } from '../attendance/clock';
 import { formatDate, formatMonth } from '../data/dates';
-import { periodOf, runPath } from '../payroll/payroll-format';
+import { isOtherRun, periodOf, runPath, titleOfRun } from '../payroll/payroll-format';
 import { RUN_STATUS } from '../payroll/RunsPage';
 import { Card, CardTitle, TextLink } from '../ui/basics';
 import { hrChangedText, lateText, runText, sinceText } from './home-text';
@@ -10,12 +10,8 @@ import { Calm, employeePath, LinkRow, NameRow, Names } from './home-parts';
 import { APPROVALS, FOR_OWNER } from './ToDo';
 
 const runOf = (month: string) => runPath(periodOf(month));
-/** A month can have the run of HR and the Owner's own. */
-const runRow = ({ month, id, ownerOnly, type = 'MONTHLY', people = [] }: RunSince) => ({
-  // Everything but the monthly run of HR opens by its id.
-  to: runPath({ ...periodOf(month), id, ownerOnly: ownerOnly || type !== 'MONTHLY' }),
-  title: { MONTHLY: `${ownerOnly ? 'Your own payroll' : 'Payroll'} of ${formatMonth(month)}`, LEAVER: `Leaver run of ${people.join(', ')}`, EXTRA: `Extra run of ${formatMonth(month)}` }[type],
-});
+/** A month can have the run of HR, the Owner's own, and leaver and extra runs. */
+const runRow = ({ month, id, ownerOnly, type, people }: RunSince) => ({ to: runPath({ ...periodOf(month), id, ownerOnly, type }), title: isOtherRun({ type }) ? titleOfRun({ ...periodOf(month), ownerOnly, type, people }) : `${ownerOnly ? 'Your own payroll' : 'Payroll'} of ${formatMonth(month)}` });
 
 /** What only the Owner sees. Each is a card in the columns of the page. */
 export function OwnerBlocks({ owner, approvals }: { owner: OwnerHome; /** How many wait, and how many of them only the Owner can decide. Undefined until it is known. */ approvals?: { total: number; forOwner: number } }) {

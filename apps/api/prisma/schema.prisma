@@ -652,6 +652,7 @@ model Company {
   hrOwnerAlerts               HrOwnerAlert[]
   hrWaitingMessages           HrWaitingMessage[]
   hrOpenedNotices             HrOpenedNotice[]
+  hrSilentTopics              HrSilentTopic[]
   hrShopRules                 HrShopRules[]
   shifts                      Shift[]
   shiftVersions               ShiftVersion[]
@@ -690,6 +691,7 @@ model Company {
   hrPtChoices                 HrPtChoice[]
   hrPayInputs                 HrPayInput[]
   hrOwed                      HrOwed[]
+  hrRunPeople                 HrRunPerson[]
   hrOwedPayments              HrOwedPayment[]
   hrPaymentFiles              HrPaymentFile[]
   hrPayments                  HrPayment[]
@@ -12157,6 +12159,7 @@ model Employee {
   ptChoices     HrPtChoice[]
   payInputs     HrPayInput[]
   owed          HrOwed[]
+  runs          HrRunPerson[]
   payments      HrPayment[]
   payslipVersions PayslipVersion[]
   /// Their invitation to the HR app, and the login it became.
@@ -12191,6 +12194,7 @@ model Employee {
   holidayWork   HrHolidayWork[]
   correctionRequests HrCorrectionRequest[]
   openedNotices      HrOpenedNotice[]
+  silentTopics       HrSilentTopic[]
   noticeAnswers HrNoticeAnswer[]
   leaveLines    HrLeaveLine[]
   requests      HrRequest[]
@@ -12500,6 +12504,28 @@ model HrOpenedNotice {
   @@index([companyId])
   @@index([openedAt])
   @@map("hr_opened_notices")
+}
+
+/// HR: a kind of notification of the HR app with a switch in its settings.
+enum HrNotificationTopic {
+  APPROVALS
+  ATTENDANCE
+  PAYSLIPS
+  GENERAL
+}
+
+/// HR: a kind of notification that a person has switched off. Without a row it is on.
+model HrSilentTopic {
+  companyId  String              @map("company_id") @db.Uuid
+  employeeId String              @map("employee_id") @db.Uuid
+  topic      HrNotificationTopic
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@id([employeeId, topic])
+  @@index([companyId])
+  @@map("hr_silent_topics")
 }
 
 /// HR: what happens with a check-in outside the shop, or without a location. FLAG lets it through for HR to look at.
@@ -14305,6 +14331,14 @@ enum HrPayInputKind {
   COURT_ORDER
   PF_MISSED
   LEAVE_OUT
+  /// These are typed for a leaver run. A check in the migration says that they belong to a run and never to a month.
+  LEAVE_DAYS
+  DAYS_WORKED
+  PAY_BEFORE
+  EARLIER_DAYS
+  EARLIER_PAY
+  NOTICE_PAY
+  GRATUITY
   /// The money waits until somebody releases it. It has neither an amount nor a number, and changes no payslip.
   HOLD
 }
@@ -14343,16 +14377,37 @@ model HrPayInput {
   enteredAt    DateTime       @map("entered_at") @db.Timestamptz(6)
   takenOutById String?        @map("taken_out_by_id") @db.Uuid
   takenOutAt   DateTime?      @map("taken_out_at") @db.Timestamptz(6)
+  /// Typed for a leaver or an extra run: it counts in that run alone, and goes with it. Which kinds can have one is said by a check
+  /// in the migration.
+  runId        String?        @map("run_id") @db.Uuid
 
   company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee     Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   component    SalaryComponent? @relation(fields: [componentId], references: [id], onDelete: NoAction)
+  run          PayrollRun?      @relation(fields: [runId], references: [id], onDelete: Cascade)
   payslipLines PayslipLine[]
 
   @@unique([companyId, key])
   @@index([companyId, month])
   @@index([componentId])
+  @@index([runId])
   @@map("hr_pay_inputs")
+}
+
+/// Payroll: who is in a leaver or an extra run. A monthly run has no rows here: it holds whoever works here in the month.
+model HrRunPerson {
+  runId      String @map("run_id") @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  companyId  String @map("company_id") @db.Uuid
+
+  run      PayrollRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  employee Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  company  Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([runId, employeeId])
+  @@index([employeeId])
+  @@index([companyId])
+  @@map("hr_run_people")
 }
 
 /// Payroll: what a line of a payslip of the new payroll is: a part by its kind, or something that is no part.
@@ -14385,6 +14440,9 @@ enum PayslipLineKind {
   ARREARS
   ADVANCE
   OVERPAID
+  LEAVE_PAID_OUT
+  NOTICE_PAY
+  GRATUITY
 }
 
 /// Payroll: where such a line comes from: the pay of the person, something typed for the month, a rule, or what an earlier month
@@ -14510,6 +14568,10 @@ model PayrollRun {
   pfAdmin    Decimal         @default(0) @map("pf_admin") @db.Decimal(14, 2)
   /// How often its entry in the books was made again.
   entryNo    Int             @default(0) @map("entry_no")
+  /// The last working day that a leaver run was made for, exactly with that type, by a check in the migration.
+  lastDay    DateTime?       @map("last_day") @db.Date
+  /// Made once by the page that started a leaver or an extra run: the same request starts it once.
+  key        String?         @db.Uuid
   status     PayrollRunStatus @default(DRAFT)
   /// Totals over the payslips; recomputed whenever the run's payslips change.
   grossTotal  Decimal        @default(0) @map("gross_total") @db.Decimal(14, 2)
@@ -14539,9 +14601,12 @@ model PayrollRun {
   company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
   payslips    Payslip[]
   owed        HrOwed[]
+  people      HrRunPerson[]
+  inputs      HrPayInput[]
   paymentFiles HrPaymentFile[]
   payments    HrPayment[]
 
+  @@unique([companyId, key])
   @@index([companyId, status])
   @@map("payroll_runs")
 }

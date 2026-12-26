@@ -44,7 +44,7 @@ const DUE_AMOUNTS: Partial<Record<HrAction, readonly string[]>> = {
 };
 const FACTS: FactsAction[] = ['PERSON_FACTS_SET'];
 const STAFF = Object.keys({ STAFF_EXPORTED: 1 } satisfies Record<StaffAction, 1>);
-const RUN = Object.keys({ RUN_REVIEW: 1, RUN_APPROVED: 1, RUN_RETURNED: 1, RUN_PAID: 1, RUN_EXPORTED: 1, RUN_DELETED: 1 } satisfies Record<RunAction, 1>);
+const RUN = Object.keys({ RUN_REVIEW: 1, RUN_APPROVED: 1, RUN_RETURNED: 1, RUN_PAID: 1, RUN_EXPORTED: 1, RUN_DELETED: 1, RUN_MADE: 1 } satisfies Record<RunAction, 1>);
 const LOGIN = Object.keys({
   LOGIN_INVITED: 1, LOGIN_NUMBER_CORRECTED: 1, LOGIN_INVITATION_CANCELLED: 1, LOGIN_CODE_SHOWN: 1, LOGIN_JOINED: 1, LOGIN_CODE_USED: 1,
   LOGIN_BLOCKED: 1, LOGIN_UNBLOCKED: 1, LOGIN_RESET: 1, LOGIN_CLOSED: 1, LOGIN_OPENED_AGAIN: 1, PHONE_NEW: 1, PHONE_APPROVED: 1, PHONE_SIGNED_OUT: 1,
@@ -62,7 +62,7 @@ const ATTENDANCE = Object.keys({
   REQUEST_APPROVED: 1, REQUEST_REJECTED: 1, EXTRA_TIME_CONFIRMED: 1, HOLIDAY_WORK_SET: 1, HOLIDAY_WORK_TAKEN_BACK: 1,
   MONTH_LOCKED: 1, MONTH_REOPENED: 1, PAID_DAY_CHANGED: 1, PAID_DAY_TAKEN_BACK: 1, LOCKED_DAY_KEPT: 1,
 } satisfies Record<AttendanceAction | MonthAction, 1>);
-const LEAVE = Object.keys({ LEAVE_TYPE_ADDED: 1, LEAVE_TYPE_CHANGED: 1, LEAVE_TYPE_ARCHIVED: 1, LEAVE_OPENING_SET: 1, LEAVE_DAYS_ADJUSTED: 1, LEAVE_FILED: 1, LEAVE_APPROVED: 1, LEAVE_REJECTED: 1, LEAVE_RECORDED: 1, LEAVE_CHANGED: 1, LEAVE_CANCELLED: 1, LEAVE_COUNTED_AGAIN: 1, LEAVE_YEAR_CONFIRMED: 1, PERMISSION_FILED: 1, PERMISSION_APPROVED: 1, PERMISSION_REJECTED: 1, PERMISSION_RECORDED: 1, PERMISSION_CHANGED: 1, PERMISSION_CANCELLED: 1, PERMISSION_COUNTED_AGAIN: 1 } satisfies Record<LeaveAction | PermissionAction, 1>);
+const LEAVE = Object.keys({ LEAVE_TYPE_ADDED: 1, LEAVE_TYPE_CHANGED: 1, LEAVE_TYPE_ARCHIVED: 1, LEAVE_OPENING_SET: 1, LEAVE_DAYS_ADJUSTED: 1, LEAVE_FILED: 1, LEAVE_APPROVED: 1, LEAVE_REJECTED: 1, LEAVE_RECORDED: 1, LEAVE_CHANGED: 1, LEAVE_CANCELLED: 1, LEAVE_COUNTED_AGAIN: 1, LEAVE_YEAR_CONFIRMED: 1, LEAVE_PAID_OUT: 1, PERMISSION_FILED: 1, PERMISSION_APPROVED: 1, PERMISSION_REJECTED: 1, PERMISSION_RECORDED: 1, PERMISSION_CHANGED: 1, PERMISSION_CANCELLED: 1, PERMISSION_COUNTED_AGAIN: 1 } satisfies Record<LeaveAction | PermissionAction, 1>);
 
 /** What people do themselves. After a reset their login is no longer of this company, but the employee still is. */
 const OWN = new Set<string>(['LOGIN_JOINED', 'LOGIN_CODE_USED', 'PHONE_NEW'] satisfies LoginAction[]);
@@ -127,7 +127,7 @@ export class HrHistoryService {
       ],
       login: [{ action: { in: LOGIN } }],
       pay: seesPay ? [{ action: { in: [...PAY, ...FACTS].filter((action) => !isUntold(action)) }, ...notHidden }] : [],
-      run: seesPay ? [{ action: { in: RUN } }] : [],
+      run: seesPay ? [{ action: { in: RUN }, ...notHidden }] : [],
       rights: [{ action: { in: RIGHTS } }],
       setup: [{ action: { in: mayChangePeople ? [...SETUP, ...ATTENDANCE] : SETUP } }],
       leave: mayChangePeople ? [{ action: { in: LEAVE } }] : [],

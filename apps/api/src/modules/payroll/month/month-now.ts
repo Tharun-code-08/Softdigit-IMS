@@ -4,17 +4,21 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { idempotencyFingerprint } from '../../../common/utils/idempotency';
 import { payMonth, type PayMonth } from '../month-pay';
 import { monthText } from '../pay-months';
+import { loadOther } from '../run/other.loader';
+import { isOtherType } from '../run/other-runs';
 import { belongs, isOwners, seesOwnersRuns } from '../run/whose-month';
 import type { PayGap } from '../run-staff';
 import { calcHash } from './month-lines';
 import type { Note } from './month-notes';
+import { otherRun } from './other-run';
 import { type LoadedPerson, loadRun } from './month.loader';
 import { comesUpIn, type Problem, type ProblemCode } from './person-month';
 import { personRun, type Slip } from './person-run';
 
 export type RunOf = Pick<PayrollRun, 'id' | 'companyId' | 'periodYear' | 'periodMonth' | 'ownerOnly'>;
+type TypeOf = Pick<PayrollRun, 'type' | 'lastDay'>;
 /** `reviewedAt`: only what was finished before the review counts for a run that is past the draft. */
-export type RunNow = RunOf & Pick<PayrollRun, 'reviewedAt'>;
+export type RunNow = RunOf & TypeOf & Pick<PayrollRun, 'reviewedAt'>;
 export const monthOfRun = ({ periodYear, periodMonth }: Pick<RunOf, 'periodYear' | 'periodMonth'>): PayMonth => payMonth(periodYear, periodMonth);
 
 /** Somebody without a payslip, and where that is put right. */
@@ -32,8 +36,11 @@ export type MonthNow = Awaited<ReturnType<typeof monthNow>>;
  * is left out of it. For a run of HR's the Owner also hears how many people are the Owner's.
  */
 export async function monthNow(db: Prisma.TransactionClient, user: RequestUser, run: RunNow) {
-  const month: PayMonth = { ...monthOfRun(run), ...(run.ownerOnly && { ownRunId: run.id }) };
-  const { rules, people, ...company } = await loadRun(db, run.companyId, { id: run.id, month: month.start, reviewedAt: run.reviewedAt });
+  const { type, lastDay, ownerOnly } = run;
+  // The address with a month is the monthly run of HR's.
+  const month: PayMonth = { ...monthOfRun(run), ...((ownerOnly || isOtherType(type)) && { ownRunId: run.id }) };
+  const other = isOtherType(type) ? { type, ...(await loadOther(db, run)) } : null;
+  const { rules, people, ...company } = await loadRun(db, run.companyId, { id: run.id, month: month.start, reviewedAt: run.reviewedAt, ...(other && { other: { people: other.people, ownerOnly } }) });
   const included: Included[] = [];
   const left: { person: LoadedPerson; problem: Problem }[] = [];
   const points: { person: LoadedPerson; isLeftOut: boolean; notes: Note[] }[] = [];
@@ -43,9 +50,10 @@ export async function monthNow(db: Prisma.TransactionClient, user: RequestUser, 
   let owners = 0;
   for (const person of people) {
     const { taken } = person.whose;
-    if (taken && taken.runId !== run.id) elsewhere.push({ person, runId: taken.runId, ownerOnly: taken.ownerOnly });
-    if (!belongs(person.whose, run) && isOwners(person.whose) && comesUpIn(person, month)) owners += 1;
-    const result = personRun(person, company, { id: run.id, month, ownerOnly: run.ownerOnly }, isOwnerOrHr(user));
+    if (!other && taken && taken.runId !== run.id) elsewhere.push({ person, runId: taken.runId, ownerOnly: taken.ownerOnly });
+    if (!other && !belongs(person.whose, run) && isOwners(person.whose) && comesUpIn(person, month)) owners += 1;
+    const scope = { id: run.id, month, ownerOnly };
+    const result = other ? otherRun(person, company, { ...scope, type: other.type, lastDay }, other.factsOf(person.id), isOwnerOrHr(user)) : personRun(person, company, scope, isOwnerOrHr(user));
     if (!result) continue;
     if ('problem' in result) {
       left.push({ person, problem: result.problem });

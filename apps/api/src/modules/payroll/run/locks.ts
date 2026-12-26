@@ -13,6 +13,20 @@ export async function lockRun(tx: Tx, { id, companyId }: Pick<PayrollRun, 'id' |
   await tx.$queryRaw`SELECT id FROM payroll_runs WHERE id = ${id}::uuid AND company_id = ${companyId}::uuid FOR UPDATE`;
 }
 
+/**
+ * For a step of a leaver or an extra run: its people first, and then the run. A last working day that changes has the person too, so it never
+ * passes a step. Nobody is added to such a run or taken out of it by its own steps.
+ */
+export async function lockPeopleOf(tx: Tx, { id, companyId }: Pick<PayrollRun, 'id' | 'companyId'>, lock: (employeeIds: string[]) => Promise<void> = (ids) => lockPeople(tx, companyId, ids)): Promise<void> {
+  const people = await tx.hrRunPerson.findMany({ where: { runId: id, companyId }, select: { employeeId: true } });
+  await lock(people.map(({ employeeId }) => employeeId));
+}
+
+/** Last in an approval, before the charge that all runs of a month share is worked out: two of them come one after the other. */
+export async function lockCharge(tx: Tx, companyId: string): Promise<void> {
+  await tx.$executeRaw`UPDATE hr_payroll SET changed_at = changed_at WHERE company_id = ${companyId}::uuid`;
+}
+
 /** What a review stands on, once its run is locked: no finished run goes back to draft, and nobody in this one is changed, until it is done. */
 export async function lockForReview(tx: Tx, { id, companyId }: Pick<PayrollRun, 'id' | 'companyId'>, employeeIds: string[]): Promise<void> {
   await tx.$queryRaw`SELECT id FROM payroll_runs WHERE company_id = ${companyId}::uuid AND id <> ${id}::uuid AND status <> 'DRAFT' ORDER BY id FOR SHARE`;

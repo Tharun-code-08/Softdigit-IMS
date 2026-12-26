@@ -13,7 +13,8 @@ import { hasMoneyMoved } from '../payments/payment-store';
 import { groupBy } from '../run-staff';
 import { later, rupees } from '../statutory/covers';
 import { forMonthOf } from './held';
-import { loadPayDays } from './pay-day.loader';
+import { runInWords } from './other-runs';
+import { loadDues } from './pay-day.loader';
 import { type PrintedPerson, printedOf } from './printed';
 import { seesOwnersRuns } from './whose-month';
 
@@ -23,12 +24,13 @@ type Tx = Prisma.TransactionClient;
  * For a run that goes to review: which payslip holds which month, what is printed on each beside its lines, and what the next runs take:
  * what did not fit into the pay, and pay of earlier months that was too much. `now`: what is stored, as calculating gives it.
  */
-export async function freezeRun(tx: Tx, { id: runId, companyId }: RunOf, now: MonthNow, hasLeave: boolean): Promise<void> {
-  const { month, parts, included } = now;
+export async function freezeRun(tx: Tx, run: RunNow, now: MonthNow, hasLeave: boolean): Promise<void> {
+  const { id: runId, companyId } = run;
+  const { parts, included } = now;
   const people = await loadPrinted(tx, companyId, now, hasLeave);
   const { companyName: name } = await tx.company.findUniqueOrThrow({ where: { id: companyId }, select: { companyName: true } });
-  const { dueOf } = await loadPayDays(tx, companyId, month.start, month.start);
-  const accountDay = later(dueOf(month.start), await companyToday(tx, companyId));
+  const [due, today] = [(await loadDues(tx, companyId, [run]))(run), await companyToday(tx, companyId)];
+  const accountDay = due ? later(due, today) : today;
   const printed = included.map(({ person: { id }, month: of, lines }) => JSON.stringify(printedOf(people.get(id)!, { name, parts }, lines, monthOf(of), accountDay)));
   const months = included.map(({ month: of }) => forMonthOf(of));
   // The database lets one payslip hold the month of a person, and no second one.
@@ -123,16 +125,16 @@ export async function assertNothingStandsOnIt(tx: Tx, user: RequestUser, run: Ru
       OR EXISTS (SELECT 1 FROM hr_owed o JOIN own ON own.employee_id = o.employee_id AND own.holds_month = o.month WHERE o.run_id = later.id AND o.kind = 'OVERPAID')
       OR EXISTS (SELECT 1 FROM payslips p JOIN payslip_lines l ON l.payslip_id = p.id JOIN own ON own.employee_id = p.employee_id AND to_char(own.holds_month, 'YYYY-MM') = l.detail->>'month' WHERE p.run_id = later.id AND l.kind = 'PF_MISSED')`;
   const others = await tx.payrollRun.findMany({
-    where: { companyId, id: { in: standing.map(({ id }) => id) } }, orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }, { ownerOnly: 'asc' }], select: { id: true, periodYear: true, periodMonth: true, ownerOnly: true },
+    where: { companyId, id: { in: standing.map(({ id }) => id) } }, orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }, { ownerOnly: 'asc' }], select: { id: true, periodYear: true, periodMonth: true, ownerOnly: true, type: true },
   });
   if (others.length) {
     const other = others.find(({ ownerOnly }) => seesAll || !ownerOnly);
     if (!other) throw onlyOwnerNow();
-    const { id, ownerOnly } = other;
+    const { id, ownerOnly, type } = other;
     const month = monthOfRun(other).start;
     throw new ConflictException({
-      message: `${ownerOnly ? 'Your own run' : 'The run'} for ${monthInWords(month)} already stands on this one: it takes what was left over here, or PF that was missed. ${(await hasMoneyMoved(tx, id)) ? 'Somebody was paid from that run, so it has to stay, and this one too. If that was recorded by mistake, say so at the payment there first.' : 'Send that run back first.'}`,
-      code: 'LATER_RUN_USES_IT', details: { run: { id, month: monthText(month), ownerOnly } },
+      message: `${type === 'MONTHLY' ? `${ownerOnly ? 'Your own run' : 'The run'} for ${monthInWords(month)}` : `${ownerOnly ? 'Your own' : 'The'} ${runInWords({ type, month })}`} already stands on this one: it takes what was left over here, or PF that was missed. ${(await hasMoneyMoved(tx, id)) ? 'Somebody was paid from that run, so it has to stay, and this one too. If that was recorded by mistake, say so at the payment there first.' : 'Send that run back first.'}`,
+      code: 'LATER_RUN_USES_IT', details: { run: { id, month: monthText(month), ownerOnly, type } },
     });
   }
   await assertNothingPaidBack(tx, runId, companyId, seesAll || !run.ownerOnly);

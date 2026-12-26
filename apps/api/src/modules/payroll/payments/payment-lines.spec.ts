@@ -1,7 +1,7 @@
 import { type HrPaymentState, Prisma } from '@prisma/client';
 import { parseDay } from '../pay-lines';
 import { monthStart } from '../pay-months';
-import { areNamed, fileNameOf, filesOf, type Hold, holdOf, isLate, isMade, lastPayment, newLines, type PaidSlip, paidState, referenceOf, type RunOfPayments } from './payment-lines';
+import { areNamed, fileNameOf, filesOf, type Hold, holdFor, holdOf, isLate, isMade, lastPayment, newLines, type PaidSlip, paidState, referenceOf, type RunOfPayments } from './payment-lines';
 
 const D = (amount: string) => new Prisma.Decimal(amount);
 const of = (...states: HrPaymentState[]) => states.map((state) => ({ state }));
@@ -85,6 +85,16 @@ describe('what holds a salary', () => {
     expect(holdOf([hold('h', january, 'extra')], extra, [])?.id).toBe('h');
     expect(holdOf([hold('h', january, 'extra')], MONTHLY, [january])).toBeNull();
     expect(holdOf([hold('month', january), hold('run', january, 'leaver')], leaver, [january])?.id).toBe('run');
+  });
+
+  it('belongs to the newest month that the run holds, and without one, or beside the monthly runs, to the run alone', () => {
+    expect(holdFor(MONTHLY, [december, january])).toEqual({ month: january, runId: null });
+    expect(holdFor(MONTHLY, [december])).toEqual({ month: december, runId: null });
+    // Nothing but arrears: another run can have the month itself.
+    expect(holdFor(MONTHLY, [])).toEqual({ month: january, runId: MONTHLY.id });
+    expect(holdFor(leaver, [december, january])).toEqual({ month: january, runId: 'leaver' });
+    expect(holdFor(extra, [])).toEqual({ month: january, runId: 'extra' });
+    for (const [run, months] of [[MONTHLY, []], [leaver, [january]], [extra, []]] as const) expect(holdOf([hold('h', holdFor(run, months).month, holdFor(run, months).runId)], run, months)?.id).toBe('h');
   });
 });
 

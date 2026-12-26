@@ -130,6 +130,9 @@ export type PayrollRun = {
   /** What this person may do with the run now. An older server leaves it out. */
   actions?: RunAction[];
 };
+type Named = { id: string; name: string };
+/** LEAVER: the last pay of one person. EXTRA: beside the monthly run, for some people. */
+export type RunType = 'MONTHLY' | 'LEAVER' | 'EXTRA';
 export type RunAction = 'generate' | 'review' | 'approve' | 'return' | 'pay' | 'release';
 
 type AmountOfDays = { from: string; to: string; amount: string };
@@ -149,7 +152,9 @@ export type LineDetail =
   /** The share of the employee for an earlier month, and what the company pays for it. */
   | { of: 'PF_MISSED'; month: string; wages: string; employee: string; pension: string; employer: string; insurance: string; paidBy: PfMissedPayer; consent: string | null }
   /** A deduction that did not fit whole into so many percent of the pay. */
-  | { of: 'CUT'; asked: string; left: string; percent: number }
+  | { of: 'CUT'; asked: string; left: string; /** Null: this run takes no such deduction. */ percent: number | null }
+  /** Unused leave: `pay` of the months from `from` to `to`, by the days worked in them. */
+  | { of: 'LEAVE'; days: string; pay: string; worked: string; /** Null: the last month before those that count. */ from: string | null; to: string | null }
   /** What an earlier month left over: so much was open, and so much still is. */
   | { of: 'OWED'; month: string; open: string; left: string }
   /** For an earlier month. `should`, `paid`: null when this person may not know them. */
@@ -164,7 +169,7 @@ export type PfMissedPayer = 'COMPANY' | 'EMPLOYEE';
 
 export type FullPayslipLine = PayslipLine & {
   isManual: false;
-  kind: Exclude<SalaryPartKind, 'OLD_STATUTORY'> | 'EXTRA_TIME' | 'HOLIDAY_WORK' | 'ARREARS_BY_HAND' | 'PF' | 'ESI' | 'INCOME_TAX' | 'COURT_ORDER' | 'PF_MISSED' | 'PROFESSIONAL_TAX' | 'WELFARE_FUND' | 'ARREARS' | 'ADVANCE' | 'OVERPAID';
+  kind: Exclude<SalaryPartKind, 'OLD_STATUTORY'> | 'EXTRA_TIME' | 'HOLIDAY_WORK' | 'ARREARS_BY_HAND' | 'PF' | 'ESI' | 'INCOME_TAX' | 'COURT_ORDER' | 'PF_MISSED' | 'PROFESSIONAL_TAX' | 'WELFARE_FUND' | 'ARREARS' | 'ADVANCE' | 'OVERPAID' | 'LEAVE_PAID_OUT' | 'NOTICE_PAY' | 'GRATUITY';
   /** From the pay, by a rule, typed for the month, left over from an earlier one, or for an earlier month that was paid too little. */
   source: 'PAY' | 'RULE' | 'INPUT' | 'OWED' | 'ARREARS';
   /** The earlier month (YYYY-MM). Only with the source ARREARS. */
@@ -220,16 +225,20 @@ type RunSums = { grossTotal?: RunSum; deductionsTotal?: RunSum; netTotal?: RunSu
 export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' | keyof RunSums> & RunSums & {
   method: 'FULL';
   notCalculated: OpenPerson[] | null;
-  /** The day on which the salaries of the month are due (YYYY-MM-DD). An older server leaves it out. */
-  payDue?: string;
+  /** The day on which the salaries are due (YYYY-MM-DD). Null for an extra run. An older server leaves it out. */
+  payDue?: string | null;
+  /** An older server leaves it out, and has only monthly ones. */
+  type?: RunType;
+  /** Of a leaver run: the last working day it was made for. */
+  lastDay?: string | null;
+  /** Of a leaver or an extra run: who is in it, as far as this person may know. */
+  people?: Named[];
   /** Another one after every calculation that changes a payslip. Null without payslips. */
   calculation?: string | null;
   /** Whether the people that this person sees are paid. An older server, which has no payments, leaves it out. */
   paid?: PaidState;
   /** For the people whose pay is hidden. Nobody but the Owner is ever told that it exists. */
   ownerOnly?: boolean;
-  /** LEAVER: the last pay of somebody. EXTRA: beside the monthly run. Left out, it is the monthly one. */
-  type?: 'MONTHLY' | 'LEAVER' | 'EXTRA';
   /** Only in the Owner's own run: what to know before it is sent for review or back. Null: nothing. */
   warning?: string | null;
   /** In review: why this person may not approve it. Null: they may. */
@@ -241,7 +250,7 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   employer?: (CompanyPart & { pfAdmin: string }) | null;
 };
 /** A run in the list of runs, which has both payrolls. The new one also says when the salaries are due. */
-export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null; ownerOnly?: boolean; paid?: PaidState };
+export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null; ownerOnly?: boolean; type?: RunType; lastDay?: string | null; people?: Named[]; paid?: PaidState };
 
 /** One point of the check of a run. The hash is another one as soon as anything about the point is. */
 export type Finding = { code: string; /** Null for a point about the company. */ employeeId: string | null; name: string; text: string; link: string; hash: string };
@@ -386,7 +395,7 @@ export function usePayrollRuns(enabled = true) {
   });
 }
 
-/** The same with the runs for the people whose pay is hidden. Only for the Owner. */
+/** All of them: also leaver and extra runs, and for the Owner those for the people whose pay is hidden. */
 export function useAllPayrollRuns(enabled = true) {
   return useQuery({
     queryKey: keys.allRuns,
@@ -433,20 +442,35 @@ export function useReadAgain(id: string) {
   return { run, both, isReading: useIsFetching({ queryKey: keys.run(id) }) > 0 };
 }
 
+type NewRun =
+  | { periodYear: number; periodMonth: number; ownerOnly?: true }
+  /** `key`: made once, so that sending it twice starts one run. */
+  | { type: 'LEAVER'; employeeIds: string[]; key: string }
+  | { type: 'EXTRA'; periodYear: number; periodMonth: number; employeeIds: string[]; ownerOnly?: true; key: string };
+
 export function useCreatePayrollRun() {
   const qc = useQueryClient();
   const invalidate = usePayrollInvalidate();
   return useMutation({
     /** `ownerOnly`: the Owner's own run, for the people whose pay is hidden. */
-    mutationFn: async (payload: { periodYear: number; periodMonth: number; ownerOnly?: true }) => {
+    mutationFn: async (payload: NewRun) => {
       const res = await api.post('/payroll/runs', payload);
       return apiData(res) as PayrollRun;
     },
-    onSuccess: (run, { ownerOnly }) => {
+    onSuccess: (run, payload) => {
       // In the list at once: the page of the run finds it there by its month. One of the Owner's own opens by its id.
-      if (!ownerOnly) qc.setQueryData<ListedRun[]>(keys.runs, (list) => list && [run, ...list.filter((other) => other.id !== run.id)]);
+      if (!('type' in payload) && !payload.ownerOnly) qc.setQueryData<ListedRun[]>(keys.runs, (list) => list && [run, ...list.filter((other) => other.id !== run.id)]);
     },
     // After a refusal and a lost answer too: the run may be there already.
+    onSettled: invalidate,
+  });
+}
+
+/** Only the draft of a leaver or an extra run. */
+export function useDeletePayrollRun() {
+  const invalidate = usePayrollInvalidate();
+  return useMutation({
+    mutationFn: async (runId: string) => { await api.delete(`/payroll/runs/${runId}`); },
     onSettled: invalidate,
   });
 }

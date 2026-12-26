@@ -35,13 +35,13 @@ export type LoadedMonth = Omit<MonthCompany, 'parts'> & Pick<RunCompany, 'finish
 export type LoadedRun = Omit<RunCompany, 'parts'> & Loaded;
 
 /** The run that something is worked out for. `id`: null for one that is not made yet. `reviewedAt`: null for a draft. */
-export type ReadFor = { id: string | null; month: Date; reviewedAt: Date | null };
+export type ReadFor = { id: string | null; month: Date; reviewedAt: Date | null; /** Only for a leaver or an extra run: who is in it, and whether it is the Owner's. */ other?: { people: string[]; ownerOnly: boolean } };
 
 /**
  * One month as it is now. `start`: its first day. The people are those who can belong to it, whoever has something typed for it, and whoever
- * has a payslip that holds it. `employeeId`: only that person. Of earlier months only what is owed and what was taken is read.
+ * has a payslip that holds it. `employeeId`: only that person, or these. Of earlier months only what is owed and what was taken is read.
  */
-export async function loadMonth(db: Tx, companyId: string, start: Date, { employeeId }: { employeeId?: string } = {}): Promise<LoadedMonth> {
+export async function loadMonth(db: Tx, companyId: string, start: Date, { employeeId }: { employeeId?: string | { in: string[] } } = {}): Promise<LoadedMonth> {
   const { mostPeople: most, ...loaded } = await load(db, companyId, start, { from: start, run: null, employeeId });
   return { ...loaded, mostPeople: most.get(start.getTime()) ?? 0 };
 }
@@ -51,10 +51,10 @@ export async function loadMonth(db: Tx, companyId: string, start: Date, { employ
  * and booked does not count as taken, or calculated again they would take less. While it is in review, neither does anything of a run that
  * was sent for review after it, so no run is out of date by itself.
  */
-export const loadRun = (db: Tx, companyId: string, run: ReadFor): Promise<LoadedRun> => load(db, companyId, run.month, { from: monthsLater(run.month, -MONTHS_BACK), run });
+export const loadRun = (db: Tx, companyId: string, run: ReadFor): Promise<LoadedRun> => load(db, companyId, run.month, { from: monthsLater(run.month, -MONTHS_BACK), run, employeeId: run.other && { in: run.other.people } });
 
 /** `from`: the first month of which the payslips are read with all their earnings. */
-async function load(db: Tx, companyId: string, start: Date, { from, run, employeeId }: { from: Date; run: ReadFor | null; employeeId?: string }): Promise<LoadedRun> {
+async function load(db: Tx, companyId: string, start: Date, { from, run, employeeId }: { from: Date; run: ReadFor | null; employeeId?: string | { in: string[] } }): Promise<LoadedRun> {
   const month = monthOf(start);
   const ofPerson = { companyId, employeeId };
   const back = monthsLater(start, -MONTHS_BACK);
@@ -71,9 +71,8 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
     ],
   } satisfies Prisma.EmployeeWhereInput;
   const [employees, entries, parts, inputs, jobLines, facts, rules, law, payroll, pfCovers, esiCovers, owed, payslips, ownPayslips, runs, held, drafted, timeZone, lastDays, marks] = await Promise.all([
-   
     db.employee.findMany({
-      where: { companyId, ...(employeeId ? { id: employeeId } : { OR: [canBelong, { payInputs: { some: { month: start, takenOutAt: null } } }, { payslips: { some: { holdsMonth: start } } }] }) },
+      where: { companyId, ...(employeeId ? { id: employeeId } : { OR: [canBelong, { payInputs: { some: { month: start, runId: null, takenOutAt: null } } }, { payslips: { some: { holdsMonth: start } } }] }) },
       orderBy: [{ employeeCode: 'asc' }, { id: 'asc' }],
       select: { id: true, name: true, employeeCode: true, userId: true, status: true, isActive: true, payType: true, joiningDate: true, exitDate: true, payHiddenAt: true, shopId: true, createdAt: true },
     }),
@@ -87,7 +86,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
     db.salaryComponent.findMany({ where: { companyId }, select: { id: true, code: true, name: true, type: true, kind: true, wageGroup: true, percentOfId: true, reducedForUnpaid: true, countsForPt: true, taxable: true, isActive: true } }),
     db.hrPayInput.findMany({
       // PF of an earlier month can be typed for another month that is not paid yet either.
-      where: { ...ofPerson, takenOutAt: null, OR: [{ month: { gte: from, lte: start } }, { kind: 'PF_MISSED', month: { gte: back, lte: start } }] },
+      where: { ...ofPerson, runId: null, takenOutAt: null, OR: [{ month: { gte: from, lte: start } }, { kind: 'PF_MISSED', month: { gte: back, lte: start } }] },
       select: { employeeId: true, id: true, month: true, kind: true, componentId: true, amount: true, number: true, missedMonth: true, paidBy: true, consent: true, reason: true, enteredAt: true },
     }),
     db.hrJobLine.findMany({ where: ofPerson, select: { employeeId: true, validFrom: true, legalGroup: true, employmentType: true, apprentice: true } }),
@@ -111,7 +110,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
         employeeId: true, forYear: true, forMonth: true, holdsMonth: true, run: { select: { id: true, ownerOnly: true, reviewedAt: true, approvedAt: true } },
         statutory: { where: { month: lookedAt }, omit: { payslipId: true, companyId: true } },
         lines: {
-          where: { OR: [...FOR_EARLIER_MONTHS.OR, { kind: 'ARREARS' }, { type: 'EARNING', payslip: { holdsMonth: { gte: from, lte: start } } }] },
+          where: { OR: [...FOR_EARLIER_MONTHS.OR, { kind: 'ARREARS' }, { type: 'EARNING', payslip: { OR: [{ holdsMonth: { gte: from, lte: start } }, { run: { type: { not: 'MONTHLY' } } }] } }] },
           select: { kind: true, source: true, componentId: true, owedId: true, name: true, type: true, amount: true, detail: true, wageGroup: true, countsForPt: true, taxable: true, month: true },
         },
       },
@@ -130,7 +129,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
   ]);
   const firstMonth = payroll?.firstMonth ?? start;
   const oldest = from > firstMonth ? from : firstMonth;
-  const taxes = await loadTaxFacts(db, companyId, oldest < start ? oldest : start, { runId: run?.id ?? null, reviewedBefore: reviewedAt, employeeIds: employeeId ? [employeeId] : null });
+  const taxes = await loadTaxFacts(db, companyId, oldest < start ? oldest : start, { runId: run?.id ?? null, reviewedBefore: reviewedAt, employeeIds: employeeId ? (typeof employeeId === 'string' ? [employeeId] : employeeId.in) : null });
   // Everybody who worked here, not only those of this month. In the other months nobody asks.
   const fundMonths: Date[] = [];
   for (let day = from; day <= start; day = monthsLater(day, 1)) if (isFundMonth(law, monthOf(day))) fundMonths.push(day);
@@ -164,7 +163,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
       const taken = holding.find((one) => isThis(one.month));
       const whose = { isHidden, taken, isLastWay: isLastWay({ isHidden, inOwnersDraft: ownersDrafts.some(isThis), isHrFinished }) };
       const open = openMonth({ whose, ownersDrafts }, { finishedRuns: allFinished }, start);
-      const isTheirs = isOwners(whose);
+      const isTheirs = run?.other?.ownerOnly ?? isOwners(whose);
 
       const slips = payslipsOf(id).map(({ forYear, forMonth, holdsMonth, employeeId: _employeeId, ...slip }): StoredSlip => ({ ...slip, month: payMonth(forYear, forMonth).start, holdsMonth: holdsMonth !== null }));
       const earlier = slips.map((slip) => ({ ...slip, statutory: slip.statutory.filter((row) => row.month < start) }));

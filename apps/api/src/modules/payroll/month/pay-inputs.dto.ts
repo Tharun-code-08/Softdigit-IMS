@@ -1,9 +1,10 @@
 import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { HrPayInputKind, HrPfMissedPayer } from '@prisma/client';
-import { IsEnum, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateIf, type ValidationArguments } from 'class-validator';
+import { IsEnum, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, Validate, ValidateIf, type ValidationArguments, ValidatorConstraint, type ValidatorConstraintInterface } from 'class-validator';
 import { HrSetupAnswer, TidyText } from '../../hr-setup/hr-setup.dto';
 import type { MonthState } from '../run/whose-month';
+import { LEAVE_NUMBERS, type RunInputKind } from '../run/other-runs';
 import { isNumberKind, NUMBER_KINDS, type NumberKind } from './typed-inputs';
 
 export const A_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -12,7 +13,10 @@ const REASON = { message: 'Write why.' };
 const AGAIN = { message: 'Load the page again.' };
 const CONSENT = { message: "Type the reference of the inspector's written consent. Without it the company pays this share." };
 const isMissedPf = ({ kind }: NewPayInputDto) => kind === 'PF_MISSED';
-const hasAmount = ({ kind }: NewPayInputDto) => !isNumberKind(kind) && kind !== 'PF_MISSED' && kind !== 'LEAVE_OUT' && kind !== 'HOLD';
+const hasAmount = ({ kind }: NewPayInputDto) => !isNumberKind(kind) && kind !== 'PF_MISSED' && kind !== 'LEAVE_OUT' && kind !== 'HOLD' && !isLeaveNumber(kind);
+/** A number of days, or an amount, from which the server works out what the unused leave is worth. */
+const isLeaveNumber = (kind: HrPayInputKind) => (LEAVE_NUMBERS as readonly HrPayInputKind[]).includes(kind);
+const isLeaveAmount = (kind: HrPayInputKind) => kind === 'PAY_BEFORE' || kind === 'EARLIER_PAY';
 const isPart = ({ kind }: NewPayInputDto) => kind === 'EARNING' || kind === 'DEDUCTION';
 /** What another kind has is not looked at. */
 const OnlyWith = (belongs: (body: NewPayInputDto) => boolean) => ValidateIf((body: NewPayInputDto) => belongs(body));
@@ -26,6 +30,23 @@ export class PayInputsQuery {
   @IsOptional()
   @IsIn(['true'], { message: 'Choose true, or leave it out.' })
   ownerOnly?: 'true';
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'A leaver or an extra run: only its people, and what is typed for the run' })
+  @IsOptional()
+  @IsUUID(undefined, { message: 'Load the page again.' })
+  runId?: string;
+}
+
+const mayBeNothing = ({ object }: ValidationArguments) => (object as NewPayInputDto).kind === 'PAY_BEFORE';
+/** 0 only for the pay of the months before the new payroll: somebody can have had none. */
+@ValidatorConstraint({ name: 'amountText' })
+class AmountText implements ValidatorConstraintInterface {
+  validate(value: unknown, about: ValidationArguments): boolean {
+    return typeof value === 'string' && /^\d{1,9}(\.\d{1,2})?$/.test(value) && (Number(value) > 0 || mayBeNothing(about));
+  }
+  defaultMessage(about: ValidationArguments): string {
+    return mayBeNothing(about) ? 'Type an amount, such as 18000. Type 0 when there was no pay.' : 'Type an amount above 0, such as 5000 or 5000.50.';
+  }
 }
 
 export class NewPayInputDto {
@@ -46,18 +67,18 @@ export class NewPayInputDto {
   @IsUUID(undefined, { message: ({ object }: ValidationArguments) => ((object as NewPayInputDto).kind === 'DEDUCTION' ? 'Choose a deduction from the list.' : 'Choose an earning from the list.') })
   componentId?: string;
 
-  @ApiPropertyOptional({ description: 'Rupees above 0, with at most 9 digits before the point, as a text. With EARNING, DEDUCTION, ARREARS_BY_HAND, INCOME_TAX and COURT_ORDER', example: '5000.50' })
-  @OnlyWith(hasAmount)
-  @Matches(/^(?=.*[1-9])\d{1,9}(\.\d{1,2})?$/, { message: 'Type an amount above 0, such as 5000 or 5000.50.' })
+  @ApiPropertyOptional({ description: 'Rupees above 0, with at most 9 digits before the point, as a text. With EARNING, DEDUCTION, ARREARS_BY_HAND, INCOME_TAX, COURT_ORDER, NOTICE_PAY, GRATUITY, EARLIER_PAY and PAY_BEFORE, which can be 0', example: '5000.50' })
+  @OnlyWith((body) => hasAmount(body) || isLeaveAmount(body.kind))
+  @Validate(AmountText)
   amount?: string;
 
   @ApiPropertyOptional({ description: 'Days in halves, holidays whole, hours with at most two decimals, as a text. With the kinds that are days or hours', example: '1.5' })
-  @OnlyWith(({ kind }) => isNumberKind(kind))
+  @OnlyWith(({ kind }) => isNumberKind(kind) || (isLeaveNumber(kind) && !isLeaveAmount(kind)))
   @NumberText()
   number?: string;
 
   @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true, description: 'With a number: the id of the one that the page showed, which this one replaces. Null: it showed none' })
-  @OnlyWith(({ kind, replaces }) => isNumberKind(kind) && replaces !== null)
+  @OnlyWith(({ kind, replaces }) => (isNumberKind(kind) || isLeaveNumber(kind)) && replaces !== null)
   @IsUUID(undefined, AGAIN)
   replaces?: string | null;
 
@@ -78,6 +99,11 @@ export class NewPayInputDto {
   @IsNotEmpty(CONSENT)
   @MaxLength(200, { message: ({ value }: ValidationArguments) => (typeof value === 'string' ? 'The reference can have at most 200 letters.' : CONSENT.message) })
   consentReference?: string | null;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'A leaver or an extra run: it counts in that run alone. Always with LEAVE_DAYS, DAYS_WORKED, PAY_BEFORE, EARLIER_DAYS, EARLIER_PAY, NOTICE_PAY and GRATUITY; also possible with EARNING, ARREARS_BY_HAND, INCOME_TAX, COURT_ORDER and HOLD' })
+  @IsOptional()
+  @IsUUID(undefined, AGAIN)
+  runId?: string;
 
   @ApiProperty({ maxLength: 500 })
   @TidyText()
@@ -140,6 +166,9 @@ export class PayInputDto {
 
   @ApiProperty({ format: 'date-time' })
   at!: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'The leaver or extra run that it is typed for' })
+  runId?: string;
 }
 
 class InputEmployeeDto {
@@ -210,12 +239,56 @@ export class InputPersonDto {
   collectOutside?: string | null;
 }
 
+class MonthSpanDto {
+  @ApiProperty({ example: '2026-09' })
+  from!: string;
+
+  @ApiProperty({ example: '2026-11', description: 'Included' })
+  to!: string;
+}
+
+class RunLeaveDto {
+  @ApiProperty({ type: String, nullable: true, description: 'Earned leave left on the last working day, by the leave here. Null: it is not in use', example: '5' })
+  left!: string | null;
+
+  @ApiProperty({ type: MonthSpanDto, description: 'In which months the days worked count' })
+  months!: MonthSpanDto;
+
+  @ApiProperty({ type: MonthSpanDto, nullable: true, description: 'Those of them whose pay has to be typed' })
+  before!: MonthSpanDto | null;
+}
+
+export class RunTypedDto {
+  @ApiProperty({ format: 'uuid' })
+  employeeId!: string;
+
+  @ApiProperty({ type: [String], description: 'What can be typed for the run' })
+  takes!: RunInputKind[];
+
+  @ApiProperty({ type: [PayInputDto], description: 'In the order in which they were typed' })
+  inputs!: PayInputDto[];
+
+  @ApiProperty({ type: RunLeaveDto, nullable: true, description: 'Null in an extra run, and where an earlier leaver run has asked about the leave' })
+  leave!: RunLeaveDto | null;
+}
+
+export class RunInputsDto {
+  @ApiProperty({ type: [String], description: 'The months that this run pays, the oldest first. An extra run can have none', example: ['2026-11', '2026-12'] })
+  months!: string[];
+
+  @ApiProperty({ type: [RunTypedDto] })
+  people!: RunTypedDto[];
+}
+
 export class PayInputsDto {
   @ApiProperty({ example: '2027-01' })
   month!: string;
 
-  @ApiProperty({ type: [InputPersonDto], description: 'By name: who belongs to the month, and whoever has something typed for it' })
+  @ApiProperty({ type: [InputPersonDto], description: 'By name: who belongs to the month, and whoever has something typed for it. With runId everybody in that run' })
   people!: InputPersonDto[];
+
+  @ApiPropertyOptional({ type: RunInputsDto, description: 'With runId' })
+  run?: RunInputsDto;
 }
 
 export class PayInputsAnswerDto extends HrSetupAnswer {

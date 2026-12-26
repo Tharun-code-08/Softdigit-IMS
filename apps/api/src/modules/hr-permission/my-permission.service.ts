@@ -21,7 +21,7 @@ import { sentBefore } from '../hr-leave/leave-refusals';
 import { leaveStartOf, lockLeave, readTypes, type LeaveFacts } from '../hr-leave/leave.loader';
 import { MyLeaveService } from '../hr-leave/my-leave.service';
 import { askCounts } from '../hr-leave/request-counts';
-import { loadHrMarks, loadRequestPeople } from '../hr-leave/request-people';
+import { firstDayFor, loadHrMarks, loadRequestPeople } from '../hr-leave/request-people';
 import { loginNames, loginsIn, OLDEST_FIRST, stepViews } from '../hr-leave/request-steps';
 import { cancelRequest, lockRequest, waitsFor } from '../hr-leave/request-store';
 import { planAsk, saveAsk, type NewAsk } from './permission-asked';
@@ -74,8 +74,9 @@ export class MyPermissionService {
       this.prisma.hrRequest.findMany({ where: { companyId, employeeId, AND: [ASKED, { OR: [{ permission: { date: days } }, { leave: { firstDay: days } }] }] }, include: WITH_ALL }),
     ]);
     if (!person) throw notAnEmployee();
+    const firstDay = await firstDayFor(this.prisma, companyId, employeeId, latestDay(firstDayToAsk(settings, today), person.joiningDate));
     const requests = (await this.tell(me, today, rows)).sort((a, b) => `${b.date} ${b.from}`.localeCompare(`${a.date} ${a.from}`));
-    return { month: formatDay(first).slice(0, 7), used, ...ruleOn(settings, 'PERMISSION_LIMITS', today), firstDay: formatDay(latestDay(firstDayToAsk(settings, today), person.joiningDate)), requests };
+    return { month: formatDay(first).slice(0, 7), used, ...ruleOn(settings, 'PERMISSION_LIMITS', today), firstDay: formatDay(firstDay), requests };
   }
 
   /** What it would take, and who would decide. Nothing is saved. */

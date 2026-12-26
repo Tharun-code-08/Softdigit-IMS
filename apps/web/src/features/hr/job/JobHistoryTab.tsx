@@ -1,10 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { JOB_FIELDS, useEmployeeJob, useTakeBackJobChange, type EmployeeJob, type JobLine } from '@/hooks/use-employee-job';
+import { useHrHome } from '@/hooks/use-hr-home';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { cn } from '@/lib/cn';
-import { formatDay } from '../data/dates';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
+import { formatDay, longDayText } from '../data/dates';
 import { jobTabPath } from '../employees/form-link';
-import { companyToday } from '../payroll/payroll-format';
+import { companyToday, LEAVE_MAY_BE_OPEN, leaverRunPath } from '../payroll/payroll-format';
 import { saveProblem } from '../roster/save-problem';
 import { Badge, Banner, Button, Card, CardTitle, Note, TextLink } from '../ui/basics';
 import { Confirm, focusCard } from '../ui/dialogs';
@@ -49,6 +52,7 @@ export function JobHistoryTab({ employee, isOwn }: { employee: Person; isOwn: bo
               <div className="flex min-w-0 flex-col gap-5">
                 <JobNow job={job} today={today} hasLeft={employee.status === 'EXITED' || !employee.isActive} />
                 <FirstAndLastDay job={job} isActive={isActive} onOpen={setOpen} />
+                {job.lastDay && job.lastDay.day <= today && <LastPay employeeId={employeeId} isOwn={isOwn} />}
                 {leads.length > 0 && (
                   <Card>
                     <CardTitle>Reports to {name}</CardTitle>
@@ -96,6 +100,21 @@ function HistoryLine({ line, before, joiningDay, onTakeBack }: { line: JobLine; 
       {reason && <p className="hr-sub mt-2 wrap-anywhere">Reason: {reason}</p>}
       {by && at && <p className="hr-foot mt-1 text-hr-muted">{enteredBy(by, at)}</p>}
     </li>
+  );
+}
+
+/** For somebody whose last pay is open, once their last day has come. */
+function LastPay({ employeeId, isOwn }: { employeeId: string; isOwn: boolean }) {
+  const user = useAuthStore((s) => s.user);
+  const home = useHrHome(hasPermission(user, 'payroll:read')).data;
+  const pay = home && typeof home === 'object' ? home.lastPays?.find(({ id }) => id === employeeId) : undefined;
+  if (!pay) return null;
+  return (
+    <Banner
+      tone={pay.payOpen ? 'warning' : 'info'}
+      title={pay.payOpen ? `The last pay is due on ${longDayText(pay.due)}.` : LEAVE_MAY_BE_OPEN}
+      action={hasPermission(user, 'payroll:manage') && !isOwn && <TextLink to={leaverRunPath(employeeId)}>Start the leaver run</TextLink>}
+    />
   );
 }
 

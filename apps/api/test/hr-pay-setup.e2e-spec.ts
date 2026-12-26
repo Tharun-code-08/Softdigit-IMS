@@ -190,13 +190,13 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       await expect(run({ method: 'FULL' })).rejects.toMatchObject(twice);
       await run({ method: 'FULL', ownerOnly: true });
       await expect(run({ method: 'FULL', ownerOnly: true })).rejects.toMatchObject(twice);
-      for (const type of ['LEAVER', 'LEAVER', 'EXTRA', 'EXTRA'] as const) await run({ method: 'FULL', type });
+      for (const type of ['LEAVER', 'LEAVER', 'EXTRA', 'EXTRA'] as const) await run({ method: 'FULL', type, ...(type === 'LEAVER' && { lastDay: parseDay('2026-11-20') }) });
       await run({ periodMonth: 12 });
     });
 
     it('a run made the old way has nothing of the new one', async () => {
       const { companyId } = await company();
-      const newer: Partial<Prisma.PayrollRunUncheckedCreateInput>[] = [{ type: 'LEAVER' }, { type: 'EXTRA' }, { ownerOnly: true }, { rules: {} }, { wageMethod: 'CASH' }, { pfAdmin: 500 }, { entryNo: 1 }];
+      const newer: Partial<Prisma.PayrollRunUncheckedCreateInput>[] = [{ type: 'LEAVER', lastDay: parseDay('2026-11-20') }, { type: 'EXTRA' }, { ownerOnly: true }, { rules: {} }, { wageMethod: 'CASH' }, { pfAdmin: 500 }, { entryNo: 1 }];
       for (const more of newer) {
         const run = { companyId, periodYear: 2026, periodMonth: 11, ...more };
         expect([more, await refusedBy(prisma.payrollRun.create({ data: run }))]).toEqual([more, 'payroll_runs_simple_check']);
@@ -338,7 +338,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
 
     it('knows one run of a month: not one of a leaver, an extra one, or the one of the Owner', async () => {
       const own = await company();
-      for (const more of [{ type: 'LEAVER' }, { type: 'EXTRA' }, { ownerOnly: true }] as const) await newRun(own, { periodYear: 2026, periodMonth: 12, ...more });
+      for (const more of [{ type: 'LEAVER', lastDay: parseDay('2026-12-11') }, { type: 'EXTRA' }, { ownerOnly: true }] as const) await newRun(own, { periodYear: 2026, periodMonth: 12, ...more });
       expect(await as(own, (owner) => payroll.listRuns(owner))).toEqual([]);
       const { id } = await openRun(own, '2026-12');
       expect((await as(own, (owner) => payroll.listRuns(owner))).map((run) => run.id)).toEqual([id]);

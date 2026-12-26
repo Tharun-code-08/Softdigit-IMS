@@ -129,7 +129,7 @@ function marksOf({ componentId, kind }: PartAmount, parts: Parts) {
 const lawThen = (law: readonly LawRow[], used: Statutory['law']): LawRow[] =>
   law.filter(({ key, validFrom }) => !(key in used) || used[key as keyof typeof used] === formatDay(validFrom));
 
-type Settled = { lines: MonthLine[]; statutory: (Statutory & { month: Date })[] };
+export type Settled = { lines: MonthLine[]; statutory: (Statutory & { month: Date })[] };
 /** The arrears of a month with the PF and ESI on them. `all`: everything that was paid for the month, by any run. */
 function arrearsOf(person: PayPerson & { entries: readonly PricedEntry[] }, old: OldMonth, parts: Parts, lines: MonthLine[], { arrears, parts: ofParts }: ReturnType<typeof difference>, slips: readonly StoredSlip[], law: readonly LawRow[]): Settled {
   const { month, slip, typed, paid, booked, givenUp, withOwners } = old;
@@ -179,6 +179,22 @@ export function settle(
   const differs = difference(should.lines, old);
   if (differs.arrears.gt(0)) return { arrears: arrearsOf(person, old, parts, should.lines, differs, slips, company.law) };
   return differs.overpaid.gt(0) ? { overpaid: { month: old.month, parts: lineParts(differs.parts), open: differs.overpaid } } : null;
+}
+
+/**
+ * The same with earnings that are typed now for this month, beside those that were paid with it: PF and ESI are worked out on all of them. `added`:
+ * what they cost when the month itself brings no arrears.
+ */
+export function settleWith(
+  person: PayPerson & { entries: readonly PricedEntry[] }, company: { parts: Parts; law: readonly LawRow[] }, old: OldMonth, slips: readonly StoredSlip[], typed: readonly MonthLine[], ownRunId?: string,
+): { settled: ReturnType<typeof settle>; added: Settled | null } {
+  const withThem = { ...old, typed: [...old.typed, ...typed.map((line): SlipLine => ({ ...line, month: null, detail: null }))] };
+  const settled = settle(person, company, withThem, slips, ownRunId);
+  if (!typed.length || (settled && !('overpaid' in settled))) return { settled, added: null };
+  const parts = partsThen(company.parts, old.slip.lines);
+  const should = shouldBe(person, parts, old, ownRunId) as OldPay;
+  const { lines, statutory } = arrearsOf(person, withThem, parts, should.lines, { arrears: new Prisma.Decimal(0), overpaid: new Prisma.Decimal(0), parts: [] }, slips, company.law);
+  return { settled, added: { lines: lines.filter(({ kind }) => kind !== 'ARREARS'), statutory } };
 }
 
 /** For the sentence about a month that cannot be worked out again. */

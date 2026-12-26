@@ -1,25 +1,31 @@
 import type { HrHome } from '@/hooks/use-hr-home';
 import { Card, CardTitle, TextLink } from '../ui/basics';
-import { Calm, CountRow, employeePath, NameRow } from './home-parts';
+import { useOwnRecord } from '../door/use-hr-can';
+import { lastPayText, leaverRunPath } from '../payroll/payroll-format';
+import { Calm, CountRow, employeePath, LINE, LinkRow, NameRow } from './home-parts';
 import { ToDo, type Counted } from './ToDo';
 
 const answersPath = (show: string) => `/hr/settings/privacy-notice?view=Who+has+read+it&show=${show}`;
 const toBank = (id: string) => employeePath(id, 'bank');
 
 /** What HR and the Owner see. Each is a card in the columns of the page; one that is null is not there. */
-export function HrBlocks({ home: { attendance, owner, people, phoneApp, documents, notice, notReady }, approvals }: { home: HrHome; approvals: Counted }) {
+export function HrBlocks({ home: { attendance, owner, people, phoneApp, documents, notice, notReady, lastPays }, approvals }: { home: HrHome; approvals: Counted }) {
+  const isOwn = useOwnRecord();
+  const duePays = (lastPays ?? []).filter(({ payOpen }) => payOpen);
   return (
     <>
       {attendance && <ToDo approvals={approvals} isOwner={owner !== null} />}
-      <Card aria-label="People">
-        <CardTitle action={<TextLink to="/hr/employees">Employees</TextLink>}>People</CardTitle>
-        <ul>
-          <CountRow label="Work here today" count={people.working} />
-          <CountRow label="On notice" count={people.onNotice} to="/hr/employees?status=ON_NOTICE" />
-          <CountRow label="Joined in the last 30 days" count={people.joined} />
-          <CountRow label="Last day within the next 30 days" count={people.leaving} />
-        </ul>
-      </Card>
+      {people && (
+        <Card aria-label="People">
+          <CardTitle action={<TextLink to="/hr/employees">Employees</TextLink>}>People</CardTitle>
+          <ul>
+            <CountRow label="Work here today" count={people.working} />
+            <CountRow label="On notice" count={people.onNotice} to="/hr/employees?status=ON_NOTICE" />
+            <CountRow label="Joined in the last 30 days" count={people.joined} />
+            <CountRow label="Last day within the next 30 days" count={people.leaving} />
+          </ul>
+        </Card>
+      )}
       {phoneApp && (
         <Card aria-label="Phone app">
           <CardTitle action={<TextLink to="/hr/employees" aria-label="Employees, with their app access">App access</TextLink>}>Phone app</CardTitle>
@@ -53,6 +59,15 @@ export function HrBlocks({ home: { attendance, owner, people, phoneApp, document
             {notice.notAgreed && <NameRow title="Do not agree" list={notice.notAgreed} to={(id) => employeePath(id, 'login')} all={{ to: answersPath('NOT_AGREED'), label: 'Answers' }} />}
             <NameRow title="Said no to a bank account, and one is still here" list={notice.accountAfterNo} to={(id) => employeePath(id, 'login')} all={{ to: answersPath('BANK_NO'), label: 'Answers' }} />
           </ul>
+        </Card>
+      )}
+      {duePays.length > 0 && (
+        <Card aria-label="Last pay due">
+          <CardTitle>Last pay due</CardTitle>
+          <ul>{duePays.map((pay) => (isOwn(pay)
+            // Only the Owner starts a run for whoever reads this.
+            ? <li key={pay.id} className={`${LINE} px-4 py-3`}><p className="hr-body-medium">{pay.name}</p><p className="hr-foot text-hr-muted">{lastPayText(pay)} Only the Owner can start this run.</p></li>
+            : <LinkRow key={pay.id} to={leaverRunPath(pay.id)} title={pay.name} text={lastPayText(pay)} />))}</ul>
         </Card>
       )}
       {notReady && (

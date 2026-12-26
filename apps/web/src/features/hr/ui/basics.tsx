@@ -230,11 +230,12 @@ export function DetailList({ children, className }: { children: ReactNode; class
   return <dl className={cn('rounded-hr-control border border-hr-line', className)}>{children}</dl>;
 }
 
-export function DetailRow({ label, children }: { label: string; children: ReactNode }) {
+/** `longLabel`: the label goes over several lines, and the value keeps its room. */
+export function DetailRow({ label, longLabel, children }: { label: string; longLabel?: boolean; children: ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-4 px-4 py-3">
-      <dt className="hr-sub shrink-0 text-hr-muted">{label}</dt>
-      <dd className="hr-body-medium min-w-0 break-words text-right">{children}</dd>
+      <dt className={cn('hr-sub text-hr-muted', longLabel ? 'min-w-0' : 'shrink-0')}>{label}</dt>
+      <dd className={cn('hr-body-medium text-right', longLabel ? 'shrink-0' : 'min-w-0 break-words')}>{children}</dd>
     </div>
   );
 }

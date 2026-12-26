@@ -50,11 +50,14 @@ function sharesOf({ wages, pf, esi }: Statutory, law: readonly LawRow[], lastDay
   };
 }
 
-/** What the employee pays. Without an amount there is no line. */
-export function statutoryLines(statutory: Statutory, law: readonly LawRow[], lastDay: Date): MonthLine[] {
+/** What the employee pays. Without an amount there is no line. `taken`: what other runs took for the month already. */
+export function statutoryLines(statutory: Statutory, law: readonly LawRow[], lastDay: Date, taken?: TakenFor): MonthLine[] {
   const shares = sharesOf(statutory, law, lastDay);
-  return ([['PF', statutory.pf], ['ESI', statutory.esi]] as const).flatMap(([kind, of]): MonthLine[] =>
-    (of?.employee.gt(0) ? [{ kind, source: 'RULE', componentId: null, inputId: null, owedId: null, name: kind, type: 'DEDUCTION', wageGroup: null, ...NO_MARKS, amount: of.employee, detail: shares[kind] }] : []));
+  return ([['PF', statutory.pf, taken?.pf], ['ESI', statutory.esi, taken?.esi]] as const).flatMap(([kind, of, before]): MonthLine[] => {
+    const amount = of && (before ? of.employee.minus(before.employee) : of.employee);
+    const detail = before?.employee.gt(0) ? { ...shares[kind]!, before: money(before.employee) } : shares[kind];
+    return amount?.gt(0) ? [{ kind, source: 'RULE', componentId: null, inputId: null, owedId: null, name: kind, type: 'DEDUCTION', wageGroup: null, ...NO_MARKS, amount, detail }] : [];
+  });
 }
 
 /** What finished payslips took for a month already. */
