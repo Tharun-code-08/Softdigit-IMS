@@ -11,7 +11,7 @@ import { workingPeriod } from '../../hr-setup/roster-day';
 import { formatDay } from '../pay-lines';
 import { monthsLater, monthText } from '../pay-months';
 import { acceptProposals, assertMayDecide, changePerson, logDecided, mayDecide } from './change-person';
-import { loadCoverFacts, monthAsked } from './cover-facts';
+import { loadCoverFacts, monthAsked, openFor } from './cover-facts';
 import { coverSpan, esiIn, later, openCovers, pfIn } from './covers';
 import type { AcceptCoversDto, CoversAcceptedDto, CoversDto, CoversQuery } from './employee-pay.dto';
 import { fullMonth, shownOpen } from './pay-view';
@@ -36,7 +36,7 @@ export class CoversService {
     const seesAll = isOwnerOrHr(user);
 
     const all = people.filter((person) => !isPayHiddenFrom(user, person)).flatMap((person) => {
-      const { from, to } = coverSpan(monthAsked(person, month, today), today);
+      const { from, to } = coverSpan(monthAsked(openFor(user, company, person), month, today), today);
       if (!workingPeriod(person, from, null)) return [];
       const now = later(from, monthsLater(today, 0));
       const { wholeMonth } = fullMonth(person, company, later(from, today));

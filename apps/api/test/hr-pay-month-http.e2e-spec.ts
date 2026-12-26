@@ -110,13 +110,13 @@ describe('The month of the new payroll over HTTP (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     const { id } = await call(hr, 'post', INPUTS, 201, days('1'));
     await call(hr, 'delete', `${INPUTS}/${id}`, 200);
-    const events = () => prisma.tenantUsageEvent.findMany({ where: { companyId: owner.companyId, dimensions: { path: ['endpoint'], string_starts_with: 'PayInputsController' } }, select: { dimensions: true } });
-    // The outcome of a request is written after its answer.
-    for (let tries = 0; tries < 50 && (await events()).length < 4; tries++) await new Promise((done) => setTimeout(done, 100));
+    const events = () => prisma.tenantUsageEvent.findMany({ where: { companyId: owner.companyId, dimensions: { path: ['endpoint'], string_starts_with: 'Pay' } }, select: { dimensions: true } });
+    // Of these two requests and of the pay that was set before them. The outcome of a request is written after its answer.
+    for (let tries = 0; tries < 50 && (await events()).length < 6; tries++) await new Promise((done) => setTimeout(done, 100));
     const written = await events();
-    expect(written).toHaveLength(4);
+    expect(written).toHaveLength(6);
     for (const { dimensions } of written) expect(dimensions).not.toHaveProperty('method');
-    expect(new Set(written.map(({ dimensions }) => (dimensions as Json).endpoint))).toEqual(new Set(['PayInputsController']));
+    expect(new Set(written.map(({ dimensions }) => (dimensions as Json).endpoint))).toEqual(new Set(['PayrollController']));
   });
 
   it('is closed while the new payroll is switched off, and to another company', async () => {

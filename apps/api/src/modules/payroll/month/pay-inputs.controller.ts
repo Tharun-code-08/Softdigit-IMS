@@ -18,7 +18,8 @@ const STATE = 'NOT_IN_RUN: the person is not in the run of the month. RUN_NOT_DR
 @ApiBearerAuth()
 @RequiresModule('employees')
 @HrPages()
-@OneNameInUsage()
+// Its own name would tell that somebody types for a run that stands in no list.
+@OneNameInUsage('PayrollController')
 @UseGuards(PayrollSwitchGuard)
 @ApiResponse({ status: 403, description: 'PAYROLL_OFF: not switched on for the company. PAY_HIDDEN: only the Owner sees this pay. OWN_RECORD: for changes. Or the right is missing.' })
 @Controller('payroll/inputs')

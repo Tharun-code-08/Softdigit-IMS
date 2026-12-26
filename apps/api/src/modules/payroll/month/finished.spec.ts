@@ -31,6 +31,11 @@ it('PF that a later month took for it counts as taken, whoever paid it', () => {
   }
 });
 
+it('PF that was taken for a month counts also from a payslip whose own month is left out', () => {
+  const october = { statutory: [row('2026-10', 18_000, NOT_IN_PF)], lines: [] };
+  expect(months([october, { statutory: [], lines: [missed('2026-10', 'COMPANY')] }])).toEqual(['2026-10: 18000; 2160 1499 661 90']);
+});
+
 it('what is owed is open until finished months have taken all of it', () => {
   const owed = [{ id: 'a', month: monthStart('2026-10'), componentId: 'damage', amount: D(1_295) }, { id: 'b', month: monthStart('2026-11'), componentId: 'loan', amount: D(500) }];
   const open = (...lines: FinishedPayslip['lines']) => stillOwed(owed, [{ statutory: [], lines }]).map((one) => `${one.id} ${one.open}`);

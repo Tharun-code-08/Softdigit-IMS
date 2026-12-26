@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import type { RequestUser } from '../../../common/types/request-user';
 import { businessDate } from '../../../common/utils/business-date';
 import { companyTimeZone } from '../../../common/utils/tenant-today';
 import { loadLawValues } from '../../hr-settings/law-values';
@@ -6,7 +7,9 @@ import { byName } from '../../hr-setup-list/setup-facts';
 import { finishedMonths } from '../finished-months';
 import { checkedPayMonth, firstOpenMonth, setupMonth } from '../pay-months';
 import { heldMonths } from '../run/held';
-import { openCovers, type CoverCompany } from './covers';
+import { isLastWay, isOwners, seesOwnersRuns } from '../run/whose-month';
+import { monthsInOwnersDrafts } from '../run/whose-month.loader';
+import { later, openCovers, type CoverCompany } from './covers';
 
 type Tx = Prisma.TransactionClient;
 
@@ -26,12 +29,13 @@ const PERSON = {
 /** What decides who is in PF and in ESI: of the company, and of everybody or only of these people. */
 export async function loadCoverFacts(db: Tx, companyId: string, employeeIds?: string[]) {
   const ofPeople = employeeIds && { in: employeeIds };
-  const [payroll, finished, finishedByOwner, held, law, parts, timeZone, employees] = await Promise.all([
+  const [payroll, finished, finishedByOwner, held, drafted, law, parts, timeZone, employees] = await Promise.all([
     db.hrPayroll.findUnique({ where: { companyId } }),
     finishedMonths(db, companyId),
     finishedMonths(db, companyId, true),
     // Only these can be held by another run than the one that the person belongs to now.
     heldMonths(db, companyId, { employeeId: ofPeople, OR: [{ run: { ownerOnly: true } }, { employee: { payHiddenAt: { not: null } } }] }),
+    monthsInOwnersDrafts(db, companyId, { employeeId: ofPeople }),
     loadLawValues(db),
     db.salaryComponent.findMany({ where: { companyId }, select: { id: true, name: true, type: true, wageGroup: true, percentOfId: true } }),
     companyTimeZone(db, companyId),
@@ -44,10 +48,20 @@ export async function loadCoverFacts(db: Tx, companyId: string, employeeIds?: st
     firstOpen: firstMonth && firstOpenMonth(firstMonth, finished),
     pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null,
   } satisfies CoverCompany & { firstMonth: Date | null; firstOpen: Date | null };
+  /** The months that are finished for a person: by the run of HR or by that of the Owner's, whichever the month belongs to. */
+  const finishedFor = ({ id, payHiddenAt }: { id: string; payHiddenAt: Date | null }) => {
+    const isIn = (months: readonly Date[], month: Date) => months.some((one) => one.getTime() === month.getTime());
+    const isHidden = payHiddenAt !== null;
+    return [...finished, ...finishedByOwner].filter((month) => {
+      const isHrFinished = isIn(finished, month);
+      const isOwn = isOwners({ isHidden, taken: undefined, isLastWay: isLastWay({ isHidden, inOwnersDraft: isIn(drafted.get(id) ?? [], month), isHrFinished }) });
+      return isOwn ? isIn(finishedByOwner, month) : isHrFinished;
+    });
+  };
   const people = employees.map(({ salaryStructure, statutory, pfCovers, esiCovers, ...person }) => ({
     ...person,
     /** From which month on HR is asked about this person: the first one that no finished run holds for them, and whose run of their kind is not finished. */
-    firstOpen: firstMonth && firstOpenMonth(firstMonth, [...(person.payHiddenAt ? finishedByOwner : finished), ...(held.get(person.id) ?? []).map(({ month }) => month)]),
+    firstOpen: firstMonth && firstOpenMonth(firstMonth, [...finishedFor(person), ...(held.get(person.id) ?? []).map(({ month }) => month)]),
     statutory, disabilityFrom: statutory?.disabilityFrom ?? null, notPaidFrom: statutory?.notPaidFrom ?? null, pf: pfCovers, esi: esiCovers,
     entries: salaryStructure.map((line) => ({ ...line, endTypedOn: dayOf(line.endedAt), voidedOn: dayOf(line.voidedAt) })),
   })).sort(byName);
@@ -66,6 +80,10 @@ export async function loadUndecided(db: Tx, companyId: string, month: Date): Pro
     return pf || esi;
   });
 }
+
+/** The first open month of a person for whoever asks. One that lies before that of the company is open in the Owner's own run, of which nobody else is told. */
+export const openFor = (user: RequestUser, company: PayCompany, person: Pick<PayPerson, 'firstOpen'>): Pick<PayCompany, 'firstOpen'> =>
+  ({ firstOpen: person.firstOpen && !seesOwnersRuns(user) ? later(person.firstOpen, company.firstOpen) : person.firstOpen });
 
 /** The month from which on HR is asked about the company or about a person: the first open one, and while there is no start the one that a page asks for. */
 export function monthAsked({ firstOpen }: Pick<PayCompany, 'firstOpen'>, asked: string | undefined, today: Date): Date {

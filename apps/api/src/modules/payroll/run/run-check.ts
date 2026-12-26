@@ -25,7 +25,8 @@ export const checkRun = async (db: Tx, asker: Asker, run: Checked): Promise<RunC
 
 async function checkOf(db: Tx, { user, rules, hasAttendance }: Asker, run: Checked, now: MonthNow, slips: Slips): Promise<RunCheckDto> {
   const reader: Reader = { facts: isOwnerOrHr(user), numbers: holdsPermission(user.permissions ?? [], 'employee:private'), attendance: rules.mayChangePeople };
-  const linesOf = new Map(slips.map(({ employeeId, lines }) => [employeeId, lines as SlipLine[]]));
+  // One without lines only keeps a place (KEEPS_PLACE).
+  const linesOf = new Map(slips.filter(({ lines }) => lines.length > 0).map(({ employeeId, lines }) => [employeeId, lines as SlipLine[]]));
   const { people, leftLater, since, ...facts } = await loadCheck(db, user, run, now, linesOf, reader, hasAttendance);
   const found: (Named & { mustFix: Finding[]; lookAt: Finding[] })[] = [
     ...people.map((person) => ({ id: person.id, name: person.name, ...findingsOf(person, now.month, reader) })),

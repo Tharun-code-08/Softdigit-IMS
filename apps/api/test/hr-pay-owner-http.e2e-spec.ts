@@ -142,7 +142,10 @@ describe("The Owner's own run and a month on trial over HTTP (e2e)", () => {
     const asked = { month: '2026-10', numbers: [] };
     const res = await send(hr, 'post', '/payroll/trial', asked);
     expect([res.status, res.headers['cache-control']]).toEqual([200, 'no-store']);
-    expect(unwrap<Json>(res.body)).toMatchObject({ month: '2026-10', hasRun: false, ownerOnlyCount: 1, people: [{ employee: { name: 'Asha' }, now: { net: '18000.00' } }] });
+    const answer = unwrap<Json>(res.body);
+    expect(answer).toMatchObject({ month: '2026-10', hasRun: false, people: [{ employee: { name: 'Asha' }, now: { net: '18000.00' } }] });
+    // Nobody is told how many people are not in it.
+    expect(answer).not.toHaveProperty('ownerOnlyCount');
     expect(await call(hr, 'post', '/payroll/trial', 409, { month, numbers: [] })).toMatchObject({ code: 'NOT_A_TRIAL' });
     expect(await call(hr, 'post', '/payroll/trial', 400, { month: '2026-10' })).toMatchObject({ details: { field: 'numbers' } });
     for (const token of [accountant, admin]) await call(token, 'post', '/payroll/trial', 403, asked);

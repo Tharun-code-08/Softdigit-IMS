@@ -16,7 +16,7 @@ import { formatDay, parseDay } from '../pay-lines';
 import { monthsLater, monthStart, monthText } from '../pay-months';
 import { PayrollService } from '../payroll.service';
 import { changePerson, decideEsi, decidePf, logDecided, mayDecide, personMonth, type PersonWork } from './change-person';
-import { loadCoverFacts, monthAsked } from './cover-facts';
+import { loadCoverFacts, monthAsked, openFor } from './cover-facts';
 import { coverSpan, later, openCovers } from './covers';
 import type { EmployeePayDto, SetEsiDto, SetFactsDto, SetPfDto } from './employee-pay.dto';
 import { decisions, fullMonth, money, shownOpen } from './pay-view';
@@ -43,7 +43,7 @@ export class EmployeePayService {
     const lines = await this.payroll.getEmployeeStructure(user, employeeId);
     const today = await companyToday(this.prisma, companyId);
     const { company, people: [person] } = await loadCoverFacts(this.prisma, companyId, [employeeId]);
-    const span = coverSpan(monthAsked(person, month, today), today);
+    const span = coverSpan(monthAsked(openFor(user, company, person), month, today), today);
     const now = later(span.from, monthsLater(today, 0));
     const seesAll = isOwnerOrHr(user);
     const open = seesAll ? openCovers(person, company, span.from, span.to) : { pf: null, esi: null };

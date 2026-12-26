@@ -86,7 +86,9 @@ export async function loadMonth(db: Tx, companyId: string, start: Date, { runId,
     people: employees.map((person) => {
       const whose = whoseOf(person);
       const mayHold = ({ run }: { run: { ownerOnly: boolean } | null }) => isOwners(whose) || !run?.ownerOnly;
-      const [finished, ofOwner] = [finishedPay(payslipsOf(person.id).filter(mayHold)), finishedPay(payslipsOf(person.id).filter((payslip) => !mayHold(payslip)))];
+      const ofOwner = finishedPay(payslipsOf(person.id).filter((payslip) => !mayHold(payslip)));
+      // The months of a run of the Owner's stay out, and what it has taken for an earlier month is taken.
+      const finished = finishedPay(payslipsOf(person.id).map((payslip) => (mayHold(payslip) ? payslip : { ...payslip, statutory: [] })));
       const isOfOwner = (month: Date | null) => ofOwner.some((pay) => pay.month.getTime() === month?.getTime());
       return {
         ...person, whose, lines: linesOf(person.id), inputs: inputsOf(person.id).filter(({ missedMonth }) => !isOfOwner(missedMonth)), jobLines: jobsOf(person.id),

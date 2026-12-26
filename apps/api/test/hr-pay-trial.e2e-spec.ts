@@ -171,7 +171,7 @@ import { payReady, startedFrom } from './helpers/pay-ready';
     expect(await refusal(workOut(own, NOVEMBER, [hours, { ...hours, number: '2' }]))).toEqual(again);
   });
 
-  it('has hidden pay only for the Owner, and others hear how many people are left out', async () => {
+  it('has hidden pay only for the Owner, and tells others nothing of it', async () => {
     const own = await payCompany();
     await asha(own);
     const boss = await hire(own, 'Boss');

@@ -27,7 +27,7 @@ import type { PayRunDto } from './dto/pay-run.dto';
 import type { PayslipLineDto } from './dto/payslip-line.dto';
 import type { ReturnRunDto } from './dto/return-run.dto';
 import type { ReviewRunDto } from './dto/review-run.dto';
-import { calculateRun, fullRun, savePfAdmin } from './month/full-run';
+import { calculateRun, fullRun, KEEPS_PLACE, raiseOwnersPfAdmin, savePfAdmin } from './month/full-run';
 import { monthOfRun } from './month/month-now';
 import { loadMonth } from './month/month.loader';
 import { personMonth } from './month/person-month';
@@ -976,6 +976,7 @@ export class PayrollService {
       }
       if (isFull) await savePfAdmin(tx, run);
       await this.moveRun(tx, companyId, runId, 'REVIEW', { status: 'APPROVED', approvedById: user.id, approvedAt: new Date() });
+      if (isFull && !run.ownerOnly) await raiseOwnersPfAdmin(tx, run);
       const updated = await tx.payrollRun.findUniqueOrThrow({
         where: { id: runId },
         select: { id: true, status: true, approvedById: true, netTotal: true },
@@ -1267,7 +1268,7 @@ export class PayrollService {
         GROUP BY ps.id
       ) sums
       WHERE p.id = sums.id`;
-    const totals = { ...(await this.addUpRun(tx, runId)), employeeCount: await tx.payslip.count({ where: { runId } }) };
+    const totals = { ...(await this.addUpRun(tx, runId)), employeeCount: await tx.payslip.count({ where: { runId, NOT: KEEPS_PLACE } }) };
     await this.moveRun(tx, companyId, runId, 'DRAFT', totals);
     return totals;
   }
