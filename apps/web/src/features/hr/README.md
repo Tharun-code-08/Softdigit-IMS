@@ -311,7 +311,8 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
 - **The books** are the general ledger of Accounting (`@/hooks/use-pay-books`). `payroll/setup/AccountsCard.tsx` chooses the account of each
   kind of line, and is not there while the company has no books in use. `books` of a run says where it stands; whoever approves ticks
   `mustKnow`, because the books show pay to everybody who can open them. `payroll/payments/MoneyAccount.tsx` asks which bank or cash
-  account the money left, only for a day on which the books are in use, and `dues/DueMoney.tsx` the same for a paid due. No page of Accounting links to a run: the Owner's own does not
+  account the money left, only for a day on which the books are in use, `dues/DueMoney.tsx` the same for a paid due, and
+  `payroll/owed/OwedAccount.tsx` for an advance and for money that comes back outside payroll. No page of Accounting links to a run: the Owner's own does not
   exist for others.
 - `payroll/setup/PayDayCard.tsx` is the setting "Pay day", which counts for the salary of whole months.
 - `approvals/` is one list of what waits for HR. The server puts it together from the days, the requests and the phones each

@@ -60,7 +60,7 @@ export type Owed = {
   moves: OwedMove[];
 };
 /** `most`: the highest new advance. `mostCut`: the highest cut in a month. `cuts`: at most so many. `firstCuts`: the months to choose from. */
-export type AdvanceLimits = { fullMonth: string; open: string; most: string; mostCut: string; cuts: number; firstCuts: string[] };
+export type AdvanceLimits = { fullMonth: string; open: string; most: string; mostCut: string; cuts: number; firstCuts: string[]; /** An advance of the day makes an entry in the books. An older server leaves it out. */ inBooks?: boolean };
 
 const PATH = '/payroll/advances';
 /** Under "payroll", so the lock of the HR pages takes it away too. */
@@ -113,13 +113,15 @@ function useOwedMutation<Input>(send: (input: Input) => Promise<{ data?: unknown
 
 /** Made once, so that sending it twice does it once. */
 type WithKey = { key: string };
-export type NewAdvance = WithKey & { employeeId: string; amount: string; givenOn: string; monthlyCut: string; firstCut: string; reason: string };
+/** The bank or cash account of the books, for a day on which they are in use. */
+type WithAccount = WithKey & { booksAccountId?: string };
+export type NewAdvance = WithAccount & { employeeId: string; amount: string; givenOn: string; monthlyCut: string; firstCut: string; reason: string };
 
 export const useGiveAdvance = () => useOwedMutation((advance: NewAdvance) => api.post(PATH, advance));
 export const useChangeAdvance = (id: string) =>
   useOwedMutation((plan: { monthlyCut: string; skipped: string[]; reason: string; version: number }) => api.patch(`${PATH}/${id}`, plan));
 export const usePayBack = (id: string) =>
-  useOwedMutation((payment: WithKey & { amount: string; paidOn: string; how: PaidBackHow; reference: string | null }) => api.post(`${PATH}/${id}/paid-back`, payment));
+  useOwedMutation((payment: WithAccount & { amount: string; paidOn: string; how: PaidBackHow; reference: string | null }) => api.post(`${PATH}/${id}/paid-back`, payment));
 export const useCloseOwed = (id: string) =>
   useOwedMutation((closing: WithKey & { as: 'GIVEN_UP' | 'MISTAKE'; reason: string; /** The amount that was shown. Only with GIVEN_UP. */ left?: string }) => api.post(`${PATH}/${id}/close`, closing));
 export const useTakeBackPayment = (id: string) =>

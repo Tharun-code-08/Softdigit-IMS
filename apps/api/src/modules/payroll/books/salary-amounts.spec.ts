@@ -2,7 +2,7 @@ import { PayslipLineKind, Prisma } from '@prisma/client';
 import { PAYROLL_LINES } from '../../../common/ledger-port/payroll-port';
 import { formatDay, parseDay } from '../pay-lines';
 import { booked, slipOf } from './books.testing';
-import { adminAmount, type BookedSlip, entryDay, LINE_OF, paymentAmounts, rowsOf, salaryAmounts, standsAlone } from './salary-amounts';
+import { adminAmount, type BookedKind, type BookedSlip, entryDay, LINE_OF, owedAmounts, paymentAmounts, rowsOf, salaryAmounts, standsAlone } from './salary-amounts';
 
 const MOVED = [{ shopId: 'A', days: 10 }, { shopId: 'B', days: 21 }];
 const read = (slip: BookedSlip) => salaryAmounts(slip).map(({ of, line, partId, shopId, amount }) => [of, partId ?? line, shopId, amount.toFixed(2)]);
@@ -44,12 +44,30 @@ describe('the amounts of a payslip', () => {
     expect([owed(byCompany), owed(byPerson)]).toEqual(['4410.00', '4410.00']);
   });
 
+  const parts = (...all: [string | null, string, BookedKind?][]) => ({ parts: all.map(([componentId, amount, kind = 'BASIC']) => ({ componentId, kind, amount })) });
+
   it('arrears and pay that was too high go to their parts, and what is of no part to the salaries', () => {
-    const parts = (...all: [string | null, string][]) => ({ parts: all.map(([componentId, amount]) => ({ componentId, amount })) });
     const slip = slipOf('a', 400, [booked('ARREARS', 700, null, parts(['basic', '1000.00'], ['travel', '-300.00'])), booked('OVERPAID', 300, null, parts(['basic', '700.00'], [null, '-100.00']))]);
     expect(read(slip)).toEqual([
       ['EARNING', 'basic', 'A', '1000.00'], ['EARNING', 'travel', 'A', '-300.00'], ['DEDUCTION', 'basic', 'A', '350.00'], ['DEDUCTION', 'SALARIES', 'A', '-50.00'], ['NET', 'NET_SALARY', 'A', '400.00'],
     ]);
+  });
+
+  it('extra time and work on a holiday go to their own rows, also as arrears and as pay that was too high', () => {
+    const slip = slipOf('a', 900, [booked('ARREARS', 1_000, null, parts(['basic', '600.00'], [null, '300.00', 'EXTRA_TIME'], [null, '100.00', 'HOLIDAY_WORK'])), booked('OVERPAID', 100, null, parts([null, '200.00', 'EXTRA_TIME']))]);
+    expect(read(slip)).toEqual([
+      ['EARNING', 'basic', 'A', '600.00'], ['EARNING', LINE_OF.EXTRA_TIME, 'A', '300.00'], ['EARNING', LINE_OF.HOLIDAY_WORK, 'A', '100.00'], ['DEDUCTION', LINE_OF.EXTRA_TIME, 'A', '100.00'], ['NET', 'NET_SALARY', 'A', '900.00'],
+    ]);
+  });
+
+  it('of money that comes back outside a run clear what it was owed for', () => {
+    const back = (...debt: Parameters<typeof owedAmounts>) => owedAmounts(...debt).map(({ line, partId, shopId, amount }) => [partId ?? line, shopId, amount.toFixed(2)]);
+    const D = (amount: number) => new Prisma.Decimal(amount);
+    expect(back({ kind: 'ADVANCE', componentId: null, parts: null }, D(500), 'A')).toEqual([['ADVANCES', 'A', '500.00']]);
+    expect(back({ kind: 'OTHER', componentId: 'damage', parts: null }, D(200), 'A')).toEqual([['damage', 'A', '200.00']]);
+    // A third of what was too high: 600 of the pay and 300 of extra time.
+    expect(back({ kind: 'OVERPAID', componentId: null, parts: parts(['basic', '600.00'], [null, '300.00', 'EXTRA_TIME']).parts }, D(300), 'B')).toEqual([['basic', 'B', '200.00'], [LINE_OF.EXTRA_TIME, 'B', '100.00']]);
+    expect(back({ kind: 'OVERPAID', componentId: null, parts: null }, D(300), 'B')).toEqual([['SALARIES', 'B', '300.00']]);
   });
 
   it('of nothing are none', () => {

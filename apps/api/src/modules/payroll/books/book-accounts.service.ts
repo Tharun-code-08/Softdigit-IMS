@@ -82,13 +82,14 @@ export class BookAccountsService {
 
   /** Whether anything that is paid later stands in the books, whoever it is about. */
   private async isInUse(tx: Tx, companyId: string): Promise<boolean> {
-    const [run, payment, owed, due] = [
+    const [run, payment, owed, paidBack, due] = [
       await tx.payrollRun.findFirst({ where: { companyId, bookedOn: { not: null } }, select: { id: true } }),
       await tx.hrPayment.findFirst({ where: { companyId, booksAccountId: { not: null } }, select: { id: true } }),
       await tx.hrOwed.findFirst({ where: { companyId, booksAccountId: { not: null } }, select: { id: true } }),
+      await tx.hrOwedPayment.findFirst({ where: { companyId, booksAccountId: { not: null } }, select: { id: true } }),
       await tx.hrDuePayment.findFirst({ where: { companyId, booksAccountId: { not: null } }, select: { id: true } }),
     ];
-    return !!(run ?? payment ?? owed ?? due);
+    return !!(run ?? payment ?? owed ?? paidBack ?? due);
   }
 }
 

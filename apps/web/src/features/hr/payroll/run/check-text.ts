@@ -4,8 +4,6 @@ import { formatLongDay } from '../../data/dates';
 /** 'Sunday 31 January 2027' */
 export const longDay = (day: string) => formatLongDay(day).replace(',', '');
 export const NOTHING_IN_BOOKS = 'Nothing of this run goes into the books.';
-/** Of a leaver or an extra run. */
-export const NOT_BOOKED = 'This run and its payments are not in the books. Ask your accountant to enter them.';
 
 /** In the order of the page. A code that this page does not know stands under the last one, so no point is ever left out. */
 const GROUPS: [title: string, codes: string[]][] = [

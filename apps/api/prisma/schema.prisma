@@ -8627,6 +8627,7 @@ model GlAccount {
   salaryComponents            SalaryComponent[]
   hrPayments                  HrPayment[]
   hrOwed                      HrOwed[]
+  hrOwedPayments HrOwedPayment[]
   hrDuePayments               HrDuePayment[]
 
   landedCostCharges LandedCostCharge[]
@@ -14585,12 +14586,16 @@ model HrOwedPayment {
   takenBackById   String?       @map("taken_back_by_id") @db.Uuid
   takenBackAt     DateTime?     @map("taken_back_at") @db.Timestamptz(6)
   takenBackReason String?       @map("taken_back_reason") @db.VarChar(500)
+  /// The bank or cash account in the books. There exactly when it made an entry.
+  booksAccountId  String?       @map("books_account_id") @db.Uuid
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   owed    HrOwed  @relation(fields: [owedId], references: [id], onDelete: NoAction)
+  booksAccount GlAccount? @relation(fields: [booksAccountId], references: [id], onDelete: NoAction)
 
   @@unique([companyId, key])
   @@index([owedId])
+  @@index([booksAccountId])
   @@map("hr_owed_payments")
 }
 

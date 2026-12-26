@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useChangeAdvance, useCloseOwed, usePayBack, useTakeBackPayment, type Owed, type OwedMove, type PaidBackHow } from '@/hooks/use-advances';
+import { useMoneyAccounts } from '@/hooks/use-pay-books';
 import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 import { formatMonth } from '../../data/dates';
 import { Banner, Button, Note } from '../../ui/basics';
@@ -8,6 +9,7 @@ import { AN_AMOUNT, WRONG_AMOUNT } from '../month/input-text';
 import { lostAfter } from '../month/unanswered';
 import { companyToday, rupees } from '../payroll-format';
 import { SetupWindow, useSetupForm } from '../setup/setup-window';
+import { OwedAccountField, useOwedAccount } from './OwedAccount';
 import { HOW_CHOICES, isOpen, moveText, owedName, paise } from './owed-text';
 
 type DialogProps = { owed: Owed; onClose: () => void };
@@ -69,20 +71,22 @@ export function PayBackDialog({ owed, onClose }: DialogProps) {
   const [lost, setLost] = useState<readonly string[]>([]);
   const amount = typed.trim();
   const needsReference = how !== 'CASH';
+  const account = useOwedAccount({ how, date: paidOn });
 
   async function submit() {
-    const payment = { amount, paidOn, how, reference: needsReference ? reference.trim() : null };
+    const payment = { amount, paidOn, how, reference: needsReference ? reference.trim() : null, ...account.sent };
     // The same content again goes with the same key, so that a lost answer counts no money twice.
     sent.current = requestKeyFor(sent.current, payment);
     const { key, payload } = sent.current;
     const isTooMuch = !lost.includes(payload) && paise(amount) > paise(owed.left);
     const error = await form.submit({ ...payment, key }, {
       done: `${rupees(amount)} recorded as paid back`,
-      fields: ['amount', 'paidOn', 'how', ...(needsReference ? ['reference'] : [])],
+      fields: ['amount', 'paidOn', 'how', ...(needsReference ? ['reference'] : []), ...(account.isAsked ? ['booksAccountId'] : [])],
       wrong: {
         ...(!AN_AMOUNT.test(amount) ? { amount: WRONG_AMOUNT } : isTooMuch && { amount: `At most ${rupees(owed.left)} is left.` }),
         ...(!paidOn && { paidOn: 'Choose the day.' }),
         ...(needsReference && !reference.trim() && { reference: 'Type the number of the transfer or the cheque.' }),
+        ...account.wrong,
       },
     });
     if (error) setLost((now) => lostAfter(now, payload, error));
@@ -95,6 +99,7 @@ export function PayBackDialog({ owed, onClose }: DialogProps) {
       <TextField label="Paid back on" type="date" max={companyToday()} value={paidOn} onChange={setPaidOn} error={fields.paidOn} />
       <ChoiceCards legend="How" quietLegend value={how} onChange={setHow} choices={HOW_CHOICES} columns={2} error={fields.how} />
       {needsReference && <TextField label="Number of the transfer or cheque" autoComplete="off" maxLength={100} value={reference} onChange={setReference} error={fields.reference} />}
+      <OwedAccountField account={account} label="Came to" error={fields.booksAccountId} />
       <Note icon="info">Record it only once the money is there: nothing is collected here.</Note>
     </SetupWindow>
   );
@@ -106,6 +111,8 @@ export function CloseDialog({ owed, as, onClose }: DialogProps & { as: 'GIVEN_UP
   const sent = useRef<RequestKey | null>(null);
   const [reason, setReason] = useState('');
   const isMistake = as === 'MISTAKE';
+  // Of the other two nothing stands in the books.
+  const staysInBooks = useMoneyAccounts(!isMistake && owed.kind === 'ADVANCE').data?.inUse;
   /** What this person has read and agreed to give up. */
   const [left, setLeft] = useState(owed.left);
   /** As in the window above. The closing itself leaves nothing open, and nobody else has changed anything then. */
@@ -122,6 +129,7 @@ export function CloseDialog({ owed, as, onClose }: DialogProps & { as: 'GIVEN_UP
   return (
     <SetupWindow title={isMistake ? 'Entered by mistake?' : 'Give up the rest?'} subtitle={about(owed)} form={isMistake ? form : { ...form, isOld: false }} isReady={!isOther} save={isMistake ? 'Close it' : 'Give it up'} saving="Closing" danger onClose={onClose} onSubmit={() => void submit()}>
       <p className="hr-body">{isMistake ? 'Only when the money was never given. Nothing is taken for it then.' : `${rupees(left)} will not be asked for any more.`}</p>
+      {!isMistake && owed.kind === 'ADVANCE' && staysInBooks && <p className="hr-body">In the books it stays under Employee Advances. Ask your accountant to close it there.</p>}
       {isOther && <Banner tone="warning" title={`Now ${rupees(owed.left)} is open.`} message={lost.length > 0 ? 'Your last try got no answer, and may have been stored.' : 'Something was taken or paid back meanwhile.'} action={isOpen(owed) && <Button look="secondary" size="small" onClick={() => setLeft(owed.left)}>Give up {rupees(owed.left)}</Button>} />}
       <TextArea label="Reason" helper={READ_BY} maxLength={500} value={reason} onChange={setReason} error={form.problem.fields.reason} />
     </SetupWindow>

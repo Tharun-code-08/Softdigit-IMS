@@ -77,6 +77,15 @@ async function loadClosed(db: Tx, companyId: string, employeeIds: string[], { fr
   };
 }
 
+/** The weekly days off of a month before that a finished payslip has paid, also one of a month after the run: the month that they lie in does not pay them again. */
+async function loadPaidLater(db: Tx, companyId: string, employeeIds: string[], from: Date, run: Prisma.PayrollRunWhereInput): Promise<(id: string) => string[]> {
+  const lines = await db.payslipLine.findMany({
+    where: { detail: { path: ['of'], equals: 'DAY_OFF' }, payslip: { companyId, employeeId: { in: employeeIds }, holdsMonth: { gt: from }, run } }, select: { detail: true, payslip: { select: { employeeId: true } } },
+  });
+  const linesOf = groupBy(lines, ({ payslip }) => payslip.employeeId);
+  return (id) => [...new Set((linesOf.get(id) ?? []).map(({ detail }) => (detail as { date: string }).date))];
+}
+
 /**
  * A run with the months before it that are looked at again, in as many queries for 200 people as for one. What its own payslips have taken
  * and booked does not count as taken, or calculated again they would take less. While it is in review, neither does anything of a run that
@@ -196,6 +205,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
   const firstClosed = [...days].find(([time, { attendance }]) => attendance || madeFromClosed.has(time))?.[0];
   const isTypedBefore = inputs.some((input) => input.month.getTime() === monthsLater(new Date(firstClosed ?? start), -1).getTime());
   const closed = firstClosed === undefined ? null : await loadClosed(db, companyId, employees.map(({ id }) => id), { from: new Date(firstClosed), to: start, isTypedBefore }, otherRun);
+  const paidLaterOf = firstClosed === undefined ? null : await loadPaidLater(db, companyId, employees.map(({ id }) => id), new Date(firstClosed), otherRun);
   const [daysFrom, { attendance }] = [ruleOn(rules, 'DAYS_FROM', start), days.get(start.getTime())!];
   return {
     rules: daysFrom && (attendance ? { DAYS_FROM: 'ATTENDANCE', ONE_DAY_PAY: attendance.oneDayPay, CUT_LATE: attendance.cutsLate } : { DAYS_FROM: 'TYPED' }), days,
@@ -237,7 +247,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
         addedIn: person.joiningDate ? null : monthsLater(dayOf(createdAt), 0),
         away: awayDays(lastDaysOf(id).map(({ day, takenBackAt }) => ({ day, backOn: dayOf(takenBackAt!) })), marksOf(id).flatMap(({ changes, createdAt: at }) => markBack(changes as HrChange[], dayOf(at)))),
         ...taxes.of({ id, shopId }, isTheirs), isFree: !!factsOf(id)[0]?.ptFreeReason,
-        ...(closed && { closedDays: closed.daysOf(id), paidAhead: closed.paidAheadOf(id), usual: closed.usualOf(id), typedBefore: typed.filter((input) => input.month.getTime() === monthsLater(start, -1).getTime()), maternity: maternityOf(factsOf(id)[0]) }),
+        ...(closed && { closedDays: closed.daysOf(id), paidAhead: closed.paidAheadOf(id), paidLater: paidLaterOf?.(id), usual: closed.usualOf(id), typedBefore: typed.filter((input) => input.month.getTime() === monthsLater(start, -1).getTime()), maternity: maternityOf(factsOf(id)[0]) }),
       };
     }),
   };

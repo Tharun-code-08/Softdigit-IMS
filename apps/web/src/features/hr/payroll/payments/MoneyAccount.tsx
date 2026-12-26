@@ -16,7 +16,7 @@ type Asked = {
 };
 
 export function useMoneyAccount({ run, how, date, isNeeded = true }: Asked) {
-  const mayBeAsked = isNeeded && run.books !== undefined && run.books.state !== 'NOT_IN_USE' && run.books.state !== 'NOT_BOOKED';
+  const mayBeAsked = isNeeded && run.books !== undefined && run.books.state !== 'NOT_IN_USE';
   const query = useMoneyAccounts(mayBeAsked);
   /** Of cash and of the bank apart, so that another way brings its own account. */
   const [picked, setPicked] = useState<Partial<Record<PaymentHow, string>>>({});

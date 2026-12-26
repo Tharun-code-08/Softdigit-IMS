@@ -13,7 +13,7 @@ import { Checkbox } from '../../ui/fields';
 import { Loaded } from '../../ui/page';
 import { isUnanswered } from '../month/unanswered';
 import { isOtherRun, monthOf, noTotalText, people as peopleText, rupees } from '../payroll-format';
-import { inGroups, longDay, NOT_BOOKED, NOT_TOLD, NOTHING_IN_BOOKS, whyNotSend } from './check-text';
+import { inGroups, longDay, NOT_TOLD, NOTHING_IN_BOOKS, whyNotSend } from './check-text';
 import { NO_TICKS, type Ticks } from './use-ticks';
 
 type CheckProps = {
@@ -178,7 +178,7 @@ function ApprovalSteps({ run, reviewedAt, onApprove, onReturn }: CheckProps & { 
 /** What the yes does in the books. */
 function BooksBefore({ run: { books } }: { run: FullRun }) {
   const text = books && {
-    NOT_IN_USE: '', NOT_BOOKED, BOOKED: '', NO_ENTRY: '',
+    NOT_IN_USE: '', BOOKED: '', NO_ENTRY: '',
     BEFORE_START: 'Your books start later, so this run makes no entry.',
     NOTHING: NOTHING_IN_BOOKS,
     WILL_BOOK: `With your yes the run goes into the books on ${longDay(books.day)}. Later each payment is an entry of its own: whoever can open the books sees its amount, but no name.`,
