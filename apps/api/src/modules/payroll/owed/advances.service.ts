@@ -264,7 +264,7 @@ async function payLimits(db: Tx, companyId: string, employeeId: string, today: D
 /** Unless another advance was given or opened again since the closing, everything is only as it was before, whatever the pay is now. */
 async function assertFitsAgain(tx: Tx, companyId: string, { employeeId, employee }: OwedRow, { amount, enteredAt }: HrOwedPayment, today: Date) {
   const advances = await tx.hrOwed.findMany({ where: { companyId, employeeId, kind: 'ADVANCE' }, include: OWED_ROW });
-  const isNewSince = ({ madeAt, payments }: OwedRow) => madeAt > enteredAt || payments.some(({ how, takenBackAt }) => isClosing(how) && !!takenBackAt && takenBackAt > enteredAt);
+  const isNewSince = ({ madeAt, payments }: OwedRow) => madeAt > enteredAt || payments.some(({ takenBackAt }) => !!takenBackAt && takenBackAt > enteredAt);
   if (!advances.some((one) => leftOf(one).gt(0) && isNewSince(one))) return;
   const { fullMonth, limits } = await payLimits(tx, companyId, employeeId, today, true);
   const open = advances.reduce((sum, one) => sum.plus(leftOf(one)), amount);

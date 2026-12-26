@@ -5,7 +5,7 @@ import { payMonth, type PayMonth } from '../month-pay';
 import { entry } from '../pay-entries.testing';
 import { parseDay } from '../pay-lines';
 import { monthStart } from '../pay-months';
-import { type CheckedPerson, type Finding, findingsOf, leftAfterReview, notConfirmed, notesFor, type Reader } from './findings';
+import { type CheckedPerson, type Finding, findingsOf, heldArrears, leftAfterReview, notConfirmed, notesFor, type Reader } from './findings';
 import { NOT_IN_MONTHLY_RUN } from './other-runs';
 import { basic, HOURLY, JANUARY, januaryWith, OLD_DECEMBER, slipOf } from './slips.testing';
 
@@ -184,6 +184,8 @@ describe('what somebody has to look at', () => {
     allDifferent([hashOf(hold('h1')), hashOf(hold('h2'))]);
     // That of a month that this run pays late.
     expect(lookAt(hold('h1', '2026-10'))).toEqual([{ code: 'HELD', text: 'The salary will be held with that of October 2026: nothing of it is paid until somebody releases it.', link: pageOf('2026-10', 'Inputs') }]);
+    // The same words for arrears that go on without the pay of the month.
+    expect(shown([heldArrears({ id: 'asha', name: 'Asha Rao' }, hold('h1').hold, november)])).toEqual(lookAt(hold('h1')));
   });
 
   it('is what the calculation found, in the order of the page', () => {

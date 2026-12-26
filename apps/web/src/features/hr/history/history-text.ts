@@ -8,11 +8,11 @@ import { WAYS } from '../employees/check-in-text';
 import { RELATIVES } from '../employees/employee-status';
 import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
 import { CREDITS, forWhomText, JOINING, LEAVE_KINDS, PARTS } from '../leave/leave-text';
-import { HOW } from '../payroll/owed/owed-text';
+import { HOW as HOW_BACK } from '../payroll/owed/owed-text';
 import { PART_CALCS, PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
 import { capital, ESI_WORDS, PF_BASES, PF_WORDS } from '../salary/salary-text';
-import { HOW } from '../payroll/payments/payment-text';
+import { HOW as HOW_PAID } from '../payroll/payments/payment-text';
 import { DAYS_FROM_TYPED, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
@@ -185,7 +185,7 @@ const FIELDS: Record<string, string> = {
   part: 'Extra time', found: 'Found', minutes: 'Confirmed', choice: 'Choice', madeBy: 'Who chose', otherDay: 'Other day off', dayOff: 'The free day',
   newPhone: 'New phone',
   pointsConfirmed: 'Points confirmed',
-  how: 'How it was paid', paidOn: 'Paid on', undoneOn: 'Came back, or noticed, on', file: 'Bank file', format: 'Format', notPaidBy: 'Not paid by the bank from file', fileOwn: 'Your own bank file', notPaidByOwn: 'Not paid by the bank from your own file', hold: 'Salary held',
+  paidOn: 'Paid on', undoneOn: 'Came back, or noticed, on', file: 'Bank file', format: 'Format', notPaidBy: 'Not paid by the bank from file', fileOwn: 'Your own bank file', notPaidByOwn: 'Not paid by the bank from your own file', hold: 'Salary held',
   setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
   version: 'Version', signedOn: 'Signed on',
   legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends', document: 'Kind',
@@ -221,7 +221,6 @@ const VALUES: Record<string, Record<string, string>> = {
   isActive: { true: 'Active', false: 'Archived' },
   status: { ACTIVE: 'Active', ON_NOTICE: 'On notice', EXITED: 'Exited' },
   payType: { MONTHLY: 'Per month', HOURLY: 'Per hour' },
-  how: HOW,
   hold: { yes: 'Yes' },
   format: { xlsx: 'Excel', csv: 'CSV' },
   // Of a shop, and of one person.
@@ -245,7 +244,7 @@ const VALUES: Record<string, Record<string, string>> = {
   leaveOut: YES_OR_NO,
   afterApproval: YES_OR_NO,
   what: { ADVANCE: 'Advance', OVERPAID: 'Overpaid pay' },
-  how: { ...HOW, GIVEN_UP: 'Given up', MISTAKE: 'Entered by mistake' },
+  how: { ...HOW_BACK, GIVEN_UP: 'Given up', MISTAKE: 'Entered by mistake' },
   taxable: YES_OR_NO,
   paidBy: { COMPANY: 'The company', EMPLOYEE: 'The employee' },
   allShops: { true: 'Yes', false: 'No' },
@@ -328,6 +327,8 @@ export function changeText({ field, from, to }: HrHistoryLine['changes'][number]
   if (field === 'month' && (action?.startsWith('PAY_INPUT_') || action?.startsWith('MONTH_'))) return `Month: ${valueText(field, to ?? from)}`;
   // Of one month. Elsewhere it is what was taken before the first month of the new payroll.
   if (field === 'incomeTax' && action?.startsWith('PAY_INPUT_')) return `Income tax: ${to ?? from}`;
+  // Of a salary. Elsewhere it is how a debt came back or was closed.
+  if (field === 'how' && action?.startsWith('PAYMENT_')) return `How it was paid: ${HOW_PAID[to as keyof typeof HOW_PAID] ?? to}`;
   if (action === 'PAY_INPUT_TAKEN_OUT') return `${fieldText(field)}: ${valueText(field, from)}`;
   // How many days nobody had settled, and what HR said of them.
   if (field === 'countedAs') return `${from} ${from === '1' ? 'day' : 'days'} that nobody settled: ${to && HALVES[to as keyof typeof HALVES]}`;

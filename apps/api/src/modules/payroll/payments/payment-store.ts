@@ -112,8 +112,8 @@ export async function makePayments(tx: Tx, user: RequestUser, run: PayrollRun): 
 
 /**
  * Before an approved run goes back to draft, after the lock of the run and while its payslips still say which months they hold: its
- * payments go, unless money has moved. What was held stays held
- * for the next approval, and what was released stays released. Answers what the history says of the files that people have left.
+ * payments go, unless money has moved. What was held stays held for the next approval, and what was released stays released, for this very run
+ * and for the months that these payslips hold: a hold of any other month belongs to the run that has it. Answers what the history says of the files that people have left.
  */
 export async function dropPayments(tx: Tx, user: RequestUser, run: PayrollRun, notPaidBy: readonly string[]): Promise<HrChange[]> {
   const { id: runId, companyId } = run;
@@ -124,8 +124,9 @@ export async function dropPayments(tx: Tx, user: RequestUser, run: PayrollRun, n
   const [paid, slips, holds] = [runOfPayments(run), groupBy(await slipsOf(tx, runId), ({ employeeId }) => employeeId), await loadHolds(tx, companyId, lines.map(({ employeeId }) => employeeId))];
   const monthsOf = (employeeId: string) => (slips.get(employeeId) ?? []).flatMap(({ holdsMonth }) => holdsMonth ?? []);
   const holdsOf = ({ employeeId }: NamedLine) => (holds.get(employeeId) ?? []).filter((hold) => holdOf([hold], paid, monthsOf(employeeId)));
+  const isHere = ({ employeeId }: NamedLine, month: Date) => monthsOf(employeeId).some((one) => one.getTime() === month.getTime());
   const toHold = lines.filter((line) => line.state === 'HELD' && !holdsOf(line).length);
-  const released = lines.filter(({ state }) => state === 'OPEN').flatMap((line) => holdsOf(line).map((hold) => ({ line, hold })));
+  const released = lines.filter(({ state }) => state === 'OPEN').flatMap((line) => holdsOf(line).filter((hold) => hold.runId !== null || isHere(line, hold.month)).map((hold) => ({ line, hold })));
   await lockPeople(tx, companyId, [...toHold, ...released.map(({ line }) => line)].map(({ employeeId }) => employeeId));
 
   const now = new Date();

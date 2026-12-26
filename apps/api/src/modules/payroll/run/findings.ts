@@ -75,6 +75,9 @@ export function findingsOf(person: CheckedPerson, month: PayMonth, reader: Reade
 /** What a run says about somebody who has no payslip in it. */
 export const notesFor = (person: Named, notes: readonly Note[], { facts, owner }: Reader): Finding[] => shownNotes(notes, facts, owner).flatMap(pointOf).map((point) => findingOf(person, point));
 
+/** What a run says of somebody who has nothing but arrears in it, when their salary is held. */
+export const heldArrears = (person: Named, hold: NonNullable<CheckedPerson['hold']>, month: PayMonth): Finding => findingOf(person, held(hold, month));
+
 /** Those that nobody has said yes to as they are now. */
 export function notConfirmed<P extends Pick<Finding, 'hash'>>(lookAt: readonly P[], confirmed: readonly Pick<Finding, 'hash'>[]): P[] {
   const hashes = new Set(confirmed.map(({ hash }) => hash));

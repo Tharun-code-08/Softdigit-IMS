@@ -133,7 +133,7 @@ export async function assertNothingStandsOnIt(tx: Tx, user: RequestUser, run: Ru
     const { id, ownerOnly, type } = other;
     const month = monthOfRun(other).start;
     throw new ConflictException({
-      message: `${type === 'MONTHLY' ? `${ownerOnly ? 'Your own run' : 'The run'} for ${monthInWords(month)}` : `${ownerOnly ? 'Your own' : 'The'} ${runInWords({ type, month })}`} already stands on this one: it takes what was left over here, or PF that was missed. ${(await hasMoneyMoved(tx, id)) ? 'Somebody was paid from that run, so neither of the two can go back.' : 'Send that run back first.'}`,
+      message: `${type === 'MONTHLY' ? `${ownerOnly ? 'Your own run' : 'The run'} for ${monthInWords(month)}` : `${ownerOnly ? 'Your own' : 'The'} ${runInWords({ type, month })}`} already stands on this one: it takes what was left over here, or PF that was missed. ${(await hasMoneyMoved(tx, id)) ? 'Somebody was paid from that run, so it has to stay, and this one too. If that was recorded by mistake, say so at the payment there first.' : 'Send that run back first.'}`,
       code: 'LATER_RUN_USES_IT', details: { run: { id, month: monthText(month), ownerOnly, type } },
     });
   }

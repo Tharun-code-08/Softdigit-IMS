@@ -188,7 +188,8 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
     const { id } = await paymentOf(of, runId, name);
     return as(of, () => payments.undo(of.hr, id, { as: 'MISTAKE', date: new Date(Date.now()).toISOString().slice(0, 10), reason: 'Not paid' }));
   };
-  const liveHolds = async (employeeId: string) => (await prisma.hrPayInput.findMany({ where: { employeeId, kind: 'HOLD', takenOutAt: null } })).map(({ month, reason }) => `${month.toISOString().slice(0, 7)} ${reason}`);
+  /** Those of a month, as people type them. */
+  const liveHolds = async (employeeId: string) => (await prisma.hrPayInput.findMany({ where: { employeeId, kind: 'HOLD', runId: null, takenOutAt: null } })).map(({ month, reason }) => `${month.toISOString().slice(0, 7)} ${reason}`);
 
   const refusedWith = (work: Promise<unknown>) => work.then(() => { throw new Error('This was not refused'); }, (error: HttpException) => {
     if (!error.getStatus) throw error;
@@ -559,7 +560,7 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       await undo(own, november, 'Asha');
       expect(await refusedWith(sendBack(own, november))).toMatchObject({ code: 'LATER_RUN_USES_IT', message: expect.stringMatching(/Send that run back first\.$/) });
       await payOut(own, december, 'Asha');
-      expect(await refusedWith(sendBack(own, november))).toMatchObject({ code: 'LATER_RUN_USES_IT', message: expect.stringMatching(/Somebody was paid from that run, so neither of the two can go back\.$/) });
+      expect(await refusedWith(sendBack(own, november))).toMatchObject({ code: 'LATER_RUN_USES_IT', message: expect.stringMatching(/Somebody was paid from that run, so it has to stay, and this one too\. If that was recorded by mistake, say so at the payment there first\.$/) });
       // Also before what was paid back outside payroll.
       const [{ id }] = await owedBy(own);
       await inCash(own, id, '200');
@@ -678,6 +679,40 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       await calculate(own, second);
       await finish(own, second);
       expect(await paidLines(own, second)).toEqual(['Farid 2000.00 OPEN']);
+    });
+
+    it('a hold that HR typed stops the arrears in the own run as well, and is still there for the salary when that run goes back', async () => {
+      const { own, farid } = await shownAgain();
+      await raise(own, farid, 42_000, '2027-01-01');
+      const second = await finished(own, FEBRUARY, true);
+      expect(await paidLines(own, second)).toEqual(['Farid 2000.00 OPEN']);
+      await type(own, farid, 'HOLD', null, FEBRUARY, { reason: 'Keys not returned' });
+      // The payment was open because the hold came later, and not because somebody released it.
+      await sendBack(own, second);
+      expect(await liveHolds(farid)).toEqual(['2027-02 Keys not returned']);
+      expect((await check(own, second)).lookAt.map(({ code, name, text, link }) => [code, name, text, link])).toEqual([
+        ['HELD', 'Farid', 'The salary will be held: it is not paid until somebody releases it.', `/hr/payroll/runs/${FEBRUARY}?part=Inputs&open=${farid}`],
+      ]);
+      await finish(own, second);
+      expect(await paidLines(own, second)).toEqual(['Farid 2000.00 HELD']);
+      // What the Owner releases are the arrears alone.
+      await as(own, async () => payments.release(own.owner, (await paymentOf(own, second, 'Farid')).id, { reason: 'Only the arrears' }));
+      await sendBack(own, second);
+      expect(await liveHolds(farid)).toEqual(['2027-02 Keys not returned']);
+      expect(await paidLines(own, await finished(own, FEBRUARY))).toEqual(['Asha 15705.00 OPEN', 'Farid 39000.00 HELD']);
+    });
+
+    it('arrears that the Owner holds by hand hold no salary in the run of HR, who reads nothing of it', async () => {
+      const { own, farid } = await shownAgain();
+      await raise(own, farid, 42_000, '2027-01-01');
+      const second = await finished(own, FEBRUARY, true);
+      await as(own, async () => payments.hold(own.owner, (await paymentOf(own, second, 'Farid')).id, { reason: 'Arrears still disputed', notPaidBy: [] }));
+      await sendBack(own, second);
+      expect(await liveHolds(farid)).toEqual([]);
+      const ofHr = await finished(own, FEBRUARY);
+      expect(await paidLines(own, ofHr)).toEqual(['Asha 15705.00 OPEN', 'Farid 39000.00 OPEN']);
+      const told = [await typedIn(own, FEBRUARY), await read(own, ofHr, own.hr), await story(own, own.hr)];
+      expect(JSON.stringify(told)).not.toMatch(/disputed/);
     });
 
     it('pay that was too much in a month of the own run is told to the Owner, because no run takes it back', async () => {
@@ -976,6 +1011,12 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       expect(await takeBack(own, first.id, closing!)).toMatchObject({ left: '36000.00' });
       // The first one was made before the second was closed, and is open again only since.
       expect(await refusedWith(takeBack(own, second.id, later!))).toMatchObject(tooMuch);
+      // The same when the first one is open again because money did not come back after all.
+      const { moves } = await inCash(own, first.id, '36000');
+      expect(await takeBack(own, second.id, later!)).toMatchObject({ left: '36000.00' });
+      const [{ id: last }] = (await close(own, second.id, 'MISTAKE')).moves.filter(({ takenBack }) => !takenBack);
+      expect(await takeBack(own, first.id, moves.find(({ what, takenBack }) => what === 'PAID_BACK' && !takenBack)!.id!)).toMatchObject({ left: '36000.00' });
+      expect(await refusedWith(takeBack(own, second.id, last!))).toMatchObject(tooMuch);
     });
 
     it('the rest is given up as it was shown, a mistake is one only while nothing was taken, and both come back', async () => {

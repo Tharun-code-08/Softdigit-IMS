@@ -27,6 +27,8 @@ import type { PunchAnswerDto, PunchBodyDto, PunchLocationDto } from '../src/modu
 import { PunchesService } from '../src/modules/attendance/punches.service';
 import type { Report } from '../src/modules/attendance/report-lines';
 import { AttendanceReportsService } from '../src/modules/attendance/reports.service';
+import type { TeamRange } from '../src/modules/attendance/team-today';
+import { TeamTodayService } from '../src/modules/attendance/team-today.service';
 import { AuditService } from '../src/modules/audit/audit.service';
 import type { CreateEmployeeDto } from '../src/modules/employees/dto/create-employee.dto';
 import { EmployeesService } from '../src/modules/employees/employees.service';
@@ -65,6 +67,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
   let changes: AttendanceChangesService;
   let reports: AttendanceReportsService;
   let opener: OpenPunchService;
+  let team: TeamTodayService;
   let history: HrHistoryService;
   let shops: HrShopsService;
   let shifts: ShiftsService;
@@ -198,6 +201,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
     photos = new PunchPhotosService(prisma, me, storage);
     mine = new MyAttendanceService(prisma, on, me);
     attendance = new AttendanceService(prisma, audit, office);
+    team = new TeamTodayService(prisma, on, me);
     changes = new AttendanceChangesService(prisma, audit, office);
     reports = new AttendanceReportsService(prisma, audit, office);
     opener = new OpenPunchService(prisma, audit, office, storage);
@@ -380,6 +384,107 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       clock('15 12:00');
       expect(await inMonth('2026-12', of.main)).toEqual(['Main']);
       expect(await inMonth('2026-12', of.second)).toEqual([]);
+    });
+  });
+
+  describe('the team in the HR app', () => {
+    const teamOf = (who: Worker) => as(who.of, () => team.today(...appOf(who)));
+    const onTime = async (who: Worker, range: TeamRange) => (await as(who.of, () => team.onTime(...appOf(who), range))).bars;
+    const ownerOf = ({ hr }: Company) => [{ ...hr, appDeviceId: `phone-${tag}-owner` }, { 'x-client': 'hr-app', 'x-device-id': `phone-${tag}-owner` }] as const;
+
+    it('has the people who report to the caller, with what the attendance page says of them, and nothing that is only for HR', async () => {
+      const of = await company();
+      const lead = await worker(of, { name: 'Lead' });
+      const reportsToId = lead.id;
+      const asha = await worker(of, { reportsToId, designation: 'Cashier' });
+      const bala = await worker(of, { name: 'Bala', reportsToId });
+      const chitra = await worker(of, { name: 'Chitra', reportsToId });
+      await worker(of, { name: 'Of nobody' });
+      await worker(of, { name: 'From tomorrow', reportsToId, joiningDate: '2026-12-25' });
+      await tap(asha, '24 08:55', { location: AWAY });
+      await tap(bala, '24 09:20', { arrives: '24 09:40' });
+      clock('24 12:00');
+      const answer = await teamOf(lead);
+      expect(answer).toEqual({
+        date: '2026-12-24', serverTime: india('24 12:00'), size: 3,
+        counts: { in: 2, late: 1, notIn: 1, onLeave: 0, startsLater: 0, off: 0, noShift: 0, hrMarks: 0, notStarted: 0 },
+        people: [
+          { employeeId: asha.id, name: 'Asha', designation: 'Cashier', place: 'IN', late: false, checkIn: india('24 08:55'), checkOut: null, workFrom: india('24 09:00'), leave: null, marks: ['OUTSIDE'] },
+          { employeeId: bala.id, name: 'Bala', designation: null, place: 'IN', late: true, checkIn: india('24 09:20'), checkOut: null, workFrom: india('24 09:00'), leave: null, marks: ['SENT_LATER'] },
+          { employeeId: chitra.id, name: 'Chitra', designation: null, place: 'NOT_IN', late: false, checkIn: null, checkOut: null, workFrom: india('24 09:00'), leave: null, marks: [] },
+        ],
+      });
+      const page = await as(of, (hr) => attendance.ofDay(hr, { date: '2026-12-24' }));
+      for (const { employeeId, place, checkIn } of answer.people) expect(page.find((row) => row.employeeId === employeeId)).toMatchObject({ place, day: { checkIn } });
+      // Whoever leads nobody, and the Owner, who has no employee record here.
+      expect(await teamOf(asha)).toMatchObject({ size: 0, people: [] });
+      expect((await as(of, () => team.today(...ownerOf(of)))).people.map(({ name }) => name)).toEqual(['Asha', 'Bala', 'Chitra', 'Lead', 'Of nobody']);
+    });
+
+    it('somebody who gets another manager, or whose last day is over, is not in it any more', async () => {
+      const of = await company();
+      const [lead, next] = [await worker(of, { name: 'Lead' }), await worker(of, { name: 'Next' })];
+      const who = await worker(of, { reportsToId: lead.id });
+      const sizes = async () => [(await teamOf(lead)).size, (await teamOf(next)).size];
+      clock('24 12:00');
+      expect(await sizes()).toEqual([1, 0]);
+      await prisma.employee.update({ where: { id: who.id }, data: { reportsToId: next.id } });
+      expect(await sizes()).toEqual([0, 1]);
+      await prisma.employee.update({ where: { id: who.id }, data: { status: 'ON_NOTICE', exitDate: new Date('2026-12-24') } });
+      expect(await sizes()).toEqual([0, 1]);
+      clock('25 12:00');
+      expect(await sizes()).toEqual([0, 0]);
+    });
+
+    it('the chart counts who came on time, and the companies stay apart', async () => {
+      const of = await company();
+      const lead = await worker(of, { name: 'Lead' });
+      const [asha, bala] = [await worker(of, { reportsToId: lead.id }), await worker(of, { name: 'Bala', reportsToId: lead.id })];
+      await tap(asha, '23 08:55');
+      await tap(bala, '23 08:59');
+      await tap(asha, '24 08:55');
+      await tap(bala, '24 09:20');
+      clock('24 12:00');
+      const week = await onTime(lead, 'WEEK');
+      expect(week.map(({ from }) => from)).toEqual([18, 19, 20, 21, 22, 23, 24].map((day) => `2026-12-${day}`));
+      expect(week.slice(-2)).toEqual([{ from: '2026-12-23', count: 2 }, { from: '2026-12-24', count: 1 }]);
+      expect((await onTime(lead, 'MONTH')).map(({ from }) => from)).toEqual(['2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21']);
+      expect((await onTime(lead, 'THREE_MONTHS')).map(({ from, count }) => [from, count])).toEqual([['2026-10-01', null], ['2026-11-01', 0], ['2026-12-01', 0]]);
+      const other = await company();
+      expect(await as(other, () => team.today(...ownerOf(other)))).toMatchObject({ size: 0, people: [] });
+    });
+
+    it('the chart has a day of a closed month as it was closed', async () => {
+      const of = await company();
+      const { companyId, hr } = of;
+      const lead = await worker(of, { name: 'Lead' });
+      const who = await worker(of, { reportsToId: lead.id });
+      await tap(who, '23 08:55', { arrives: '24 10:00' });
+      clock('24 12:00');
+      const countOf = async () => (await onTime(lead, 'WEEK')).find(({ from }) => from === '2026-12-23')!.count;
+      expect(await countOf()).toBe(1);
+      // Closed before the check-in arrived.
+      await prisma.hrCompanyRule.create({ data: { companyId, key: 'CLOSE_FROM', value: '2026-12-01', validFrom: new Date('2026-01-01'), reason: 'Test', setById: hr.id } });
+      const { punches: _, ...then } = (await dayOf(who, '23')).day;
+      const day = { ...then, state: 'DONE', first: 'ABSENT', second: 'ABSENT', checkIn: null } as object;
+      await prisma.hrMonthLock.create({ data: { companyId, month: new Date('2026-12-01'), key: randomUUID(), lockedAt: new Date(), days: { create: { companyId, employeeId: who.id, date: new Date('2026-12-23'), day, pay: {} } } } });
+      expect((await dayOf(who, '23')).day).toMatchObject({ first: 'ABSENT', checkIn: null, locked: { month: '2026-12' } });
+      expect(await countOf()).toBe(0);
+    });
+
+    it('60 people take as many queries as one', async () => {
+      const of = await company();
+      const lead = await worker(of, { name: 'Lead' });
+      await worker(of, { reportsToId: lead.id });
+      clock('24 12:00');
+      const counted = async () => [await queries.of(() => teamOf(lead)), await queries.of(() => onTime(lead, 'THREE_MONTHS'))];
+      await counted();
+      const few = await counted();
+      const ids = await crowd(of, 59);
+      await prisma.employee.updateMany({ where: { id: { in: ids } }, data: { reportsToId: lead.id } });
+      expect(few.every((count) => count > 5)).toBe(true);
+      expect(await counted()).toEqual(few);
+      expect((await teamOf(lead)).size).toBe(60);
     });
   });
 

@@ -223,6 +223,8 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
       'GET hr/team/calendar': (by) => call('get', `hr/team/calendar?from=${day(0)}&to=${day(9)}`, undefined, by.token).set(by.headers),
       'GET hr/team/requests': (by) => call('get', 'hr/team/requests', undefined, by.token).set(by.headers),
       'GET hr/team/requests/:id': (by) => call('get', `hr/team/requests/${leaveId}`, undefined, by.token).set(by.headers),
+      'GET hr/team/today': (by) => call('get', 'hr/team/today', undefined, by.token).set(by.headers),
+      'GET hr/team/on-time': (by) => call('get', 'hr/team/on-time?range=WEEK', undefined, by.token).set(by.headers),
       'POST hr/team/requests/:id/decide': (by) => call('post', `hr/team/requests/${leaveId}/decide`, { decision: 'REJECTED', comment: 'x' }, by.token).set(by.headers),
     };
     const calls: Record<string, (by: By) => request.Test> = {
@@ -291,8 +293,9 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     const { id: theirEmployee } = data<{ id: string }>(await call('post', 'employees', { name: 'Bala', employeeCode: 'E-2', shopId, userId: colleagueId, joiningDate: day(-3) }).expect(201));
     await withShift(theirEmployee);
     for (const by of [colleague, { token: staff, headers: HR_APP }]) {
-      expect(await askThese(ofTeam, by)).toEqual({ 'GET hr/team/calendar': '200 undefined', 'GET hr/team/requests': '200 undefined', 'GET hr/team/requests/:id': '404 REQUEST_NOT_FOUND', 'POST hr/team/requests/:id/decide': '404 REQUEST_NOT_FOUND' });
+      expect(await askThese(ofTeam, by)).toEqual({ 'GET hr/team/calendar': '200 undefined', 'GET hr/team/requests': '200 undefined', 'GET hr/team/requests/:id': '404 REQUEST_NOT_FOUND', 'GET hr/team/today': '200 undefined', 'GET hr/team/on-time': '200 undefined', 'POST hr/team/requests/:id/decide': '404 REQUEST_NOT_FOUND' });
       expect(data<object[]>(await ofTeam['GET hr/team/calendar'](by))).toEqual([]);
+      expect(data(await ofTeam['GET hr/team/today'](by))).toMatchObject({ size: 0, people: [] });
     }
     await switchPayroll(true);
     const known = (await prisma.hrPunch.findMany({ where: { employeeId } })).map(({ id }) => id);
