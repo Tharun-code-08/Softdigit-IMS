@@ -107,6 +107,64 @@ describe('Changes that wait and opening totals over HTTP (e2e)', () => {
     expect(await call(hr, 'delete', `/payroll/structure/${lineId}?lastDay=${month(3)}-01`, 403)).toMatchObject({ code: 'OWNER_ONLY' });
   });
 
+  describe('what waits and what was refused, on the pages of a person', () => {
+    const pay = () => `/payroll/employees/${asha.id}/pay`;
+    const bank = () => `/payroll/employees/${asha.id}/bank-accounts`;
+    /** An amount and an account that wait, and an amount that was refused. */
+    async function ask() {
+      await choose();
+      await setPay(hr, 20_000);
+      const { waiting: [{ id }] } = await call(owner.token, 'get', '/payroll/changes', 200);
+      await call(owner.token, 'post', `/payroll/changes/${id}/refuse`, 200, { reason: 'Too much for now' });
+      await setPay(hr, 21_000);
+      const { version } = await call(hr, 'get', bank(), 200);
+      await call(hr, 'post', bank(), 200, { way: 'UPI', from: todayDateString(), upi: 'asha@bank', version });
+    }
+
+    it('the Owner and HR read both', async () => {
+      if (!E2E_DB_ENABLED) return;
+      await ask();
+      for (const token of [owner.token, hr]) {
+        expect((await call(token, 'get', pay(), 200)).changes).toMatchObject([{ next: '₹21,000 a month', refused: null }, { next: '₹20,000 a month', refused: { reason: 'Too much for now' } }]);
+        expect((await call(token, 'get', bank(), 200)).changes).toMatchObject([{ next: 'asha@bank' }]);
+      }
+    });
+
+    it('the Accountant reads the pay that counts, and nothing of what was only asked for', async () => {
+      if (!E2E_DB_ENABLED) return;
+      await setPay(owner.token, 18_000);
+      await ask();
+      const answer = await call(accountant, 'get', pay(), 200);
+      expect(answer).toMatchObject({ lines: [{ amount: '18000' }], changes: [] });
+      expect(JSON.stringify(answer)).not.toMatch(/20,?000|21,?000|Too much|asha@bank/);
+      await call(accountant, 'get', bank(), 403);
+    });
+
+    it('an Admin reads neither', async () => {
+      if (!E2E_DB_ENABLED) return;
+      await ask();
+      const admin = await login(RoleName.ADMIN);
+      for (const path of [pay(), bank()]) await call(admin, 'get', path, 403);
+    });
+
+    it('a salesperson reads neither', async () => {
+      if (!E2E_DB_ENABLED) return;
+      await ask();
+      const seller = await login(RoleName.SALES);
+      for (const path of [pay(), bank()]) await call(seller, 'get', path, 403);
+    });
+
+    it('HR reads neither of a hidden person, and the Owner both', async () => {
+      if (!E2E_DB_ENABLED) return;
+      await ask();
+      await prisma.employee.update({ where: { id: asha.id }, data: { payHiddenAt: new Date() } });
+      for (const path of [pay(), bank()]) {
+        expect(await call(hr, 'get', path, 403)).toMatchObject({ code: 'PAY_HIDDEN' });
+        expect((await call(owner.token, 'get', path, 200)).changes).not.toEqual([]);
+      }
+    });
+  });
+
   it('the usage of the organisation and the audit log name nobody with what was decided', async () => {
     if (!E2E_DB_ENABLED) return;
     await choose();

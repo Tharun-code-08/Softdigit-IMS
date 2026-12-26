@@ -371,7 +371,7 @@ export class EmployeePayDto {
   @ApiProperty({ description: 'Whether a change of pay by this person would wait for the Owner' })
   waits!: boolean;
 
-  @ApiProperty({ type: [PayChangeDto], description: 'What waits for the Owner, and what the Owner refused in the last 30 days, newest first' })
+  @ApiProperty({ type: [PayChangeDto], description: 'What waits for the Owner, and what the Owner refused in the last 30 days, newest first. Empty for somebody who only reads pay' })
   changes!: PayChangeDto[];
 }
 

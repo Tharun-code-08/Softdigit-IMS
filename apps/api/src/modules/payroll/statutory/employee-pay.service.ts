@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { HrPersonStatutory } from '@prisma/client';
+import { holdsPermission } from '../../../common/auth/permission-catalog';
 import { HrOffice, isOwnerOrHr } from '../../../common/auth/hr-office.service';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
@@ -81,7 +82,8 @@ export class EmployeePayService {
       } : null,
       facts: seesAll ? factsOf(person.statutory) : null,
       waits: (await waitsForOwner(this.prisma, this.hrOffice, user)) === 'WAITS',
-      changes: await changesOf(this.prisma, companyId, employeeId, ['PAY_SET', 'PAY_END']),
+      // Who only reads pay is told what counts, and no amount that was only asked for or refused.
+      changes: holdsPermission(user.permissions ?? [], 'payroll:manage') ? await changesOf(this.prisma, companyId, employeeId, ['PAY_SET', 'PAY_END']) : [],
     };
   }
 
