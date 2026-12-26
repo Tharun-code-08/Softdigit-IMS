@@ -113,7 +113,7 @@ describe('The payments of a run of the new payroll over HTTP (e2e)', () => {
     }
     await code(new Date());
     // The PDFs are not made here.
-    const begin = jest.spyOn(app.get(PayslipFilesQueue, { strict: false }), 'begin').mockResolvedValue();
+    const begin = jest.spyOn(app.get(PayslipFilesQueue, { strict: false }), 'begin').mockResolvedValue(undefined);
     expect(await call(owner.token, 'post', `/payroll/runs/${run}/payments`, 200, both)).toEqual({ ok: true, released: 2 });
     expect(begin).toHaveBeenCalledTimes(1);
     expect(await call(accountant, 'get', `/payroll/runs/${run}`, 200)).toMatchObject({ status: 'PAID', paid: 'ALL' });
