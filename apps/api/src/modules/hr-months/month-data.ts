@@ -1,6 +1,8 @@
 import type { HrHolidayKind, HrLeaveKind, Prisma } from '@prisma/client';
 import type { Clock } from '../attendance/day-changes';
-import type { ExtraView } from '../attendance/extra-days';
+import type { HandResult } from '../attendance/corrections';
+import type { Day } from '../attendance/day-result';
+import type { ExtraView, SeenDay } from '../attendance/extra-days';
 import { loadExtra } from '../attendance/extra.loader';
 import type { LockedDay } from '../attendance/locked-days';
 import { payDayOf, shiftMinutes, type PayDay } from '../attendance/pay-day';
@@ -21,8 +23,10 @@ const PEOPLE_AT_ONCE = 200;
 
 export type MonthOfPerson = { view: ExtraView; theirs: PersonDays; closed: ReadonlySet<string>; blocking: BlockingLine[] };
 
-/** What the days of one month say about these people, and what still has to be settled. In a fixed number of queries for each part of them. */
-/** `hasPermission`: while it is off, nobody can answer a request for it, so none blocks a month. */
+/**
+ * What the days of one month say about these people, and what still has to be settled. In a fixed number of queries for each part of
+ * them. `hasPermission`: while it is off, nobody can answer a request for it, so none blocks a month.
+ */
 export async function loadMonth(db: Tx, companyId: string, employeeIds: string[], month: Date, clock: Clock, { hasPermission }: { hasPermission: boolean }): Promise<Map<string, MonthOfPerson>> {
   const [first, last] = monthOf(month);
   const period = { from: formatDay(first), to: formatDay(last) };
@@ -54,6 +58,28 @@ export async function loadMonth(db: Tx, companyId: string, employeeIds: string[]
     }
   }
   return months;
+}
+
+/** The days of a month before `firstDay` that nobody settled: at least one half says nothing. */
+export function unsettledBefore({ view, closed }: MonthOfPerson, month: Date, firstDay: string): string[] {
+  const [first, last] = monthOf(month).map(formatDay);
+  return [...view.days.values()].flatMap(({ day }) =>
+    (day.date >= first && day.date <= last && day.date < firstDay && !closed.has(day.date) && day.kind !== 'NOT_WORKING' && day.state !== 'NO_ATTENDANCE' && (day.first === null || day.second === null) ? [day.date] : [])).sort();
+}
+
+/** What HR says of days that can no longer be settled one by one. */
+export type SaidOfDays = { dates: ReadonlySet<string>; result: HandResult; by: string | null; at: Date };
+/** These days as if HR had set the result by hand. A half that is settled stays. */
+export function settledAs(theirs: MonthOfPerson, { dates, result, by, at }: SaidOfDays): MonthOfPerson {
+  const isWorked = result === 'PRESENT';
+  const settled = (seen: SeenDay): SeenDay => {
+    const { day } = seen;
+    const [first, second] = [day.first ?? result, day.second ?? result];
+    const byHand = { id: '', reason: 'Said when the days of this person were closed', by, at: at.toISOString(), first: day.first ? null : result, second: day.second ? null : result };
+    const corrected = { times: null, lookAgain: null, ...day.corrected, result: byHand } as Day['corrected'];
+    return { ...seen, day: { ...day, first, second, state: 'DONE', waitingForHr: false, corrected }, ...(!isWorked && { worked: 0, timed: 0, extraMinutes: 0 }) };
+  };
+  return { ...theirs, view: { ...theirs.view, days: new Map([...theirs.view.days].map(([date, seen]) => [date, dates.has(date) ? settled(seen) : seen])) } };
 }
 
 export type CopiedDay = { date: string; shopId: string | null; day: LockedDay; pay: PayDay };

@@ -59,6 +59,13 @@ export class LockMonthDto {
   key!: string;
 }
 
+export class LockPersonDto extends LockMonthDto {
+  @ApiPropertyOptional({ enum: HAND_RESULTS, description: 'How the days count that nobody settled and that can no longer change. Asked for with DAYS_NOT_SETTLED' })
+  @IsOptional()
+  @IsIn(HAND_RESULTS, RESULT)
+  unsettled?: HandResult;
+}
+
 export class ReopenMonthDto {
   @ApiPropertyOptional({ type: 'integer', minimum: 1, description: 'The version the page was opened with' })
   @IsOptional()

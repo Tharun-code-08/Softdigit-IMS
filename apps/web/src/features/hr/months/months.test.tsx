@@ -137,6 +137,24 @@ describe('Month close', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-months/2026-12/reopen', { version: 4, reason: 'One day was wrong' }));
   });
 
+  it('asks how the days count that nobody settled, and sends the answer', async () => {
+    answers['/hr-months'] = () => [JANUARY, month(CLOSED)];
+    answers['/employees'] = () => [{ id: 'e1', name: 'Bala', employeeCode: 'EMP-1', isActive: true }];
+    api.post.mockRejectedValueOnce(refusal(409, 'DAYS_NOT_SETTLED', 'Nobody settled 3 days of this person.')).mockResolvedValue(ok({ months: ['2026-12'] }));
+    open('/hr/month-close');
+    fireEvent.click(await screen.findByRole('button', { name: 'Close one person' }));
+    const box = await window_('Close the days of one person');
+    fireEvent.click(box.getByRole('combobox', { name: 'People' }));
+    fireEvent.click(await screen.findByRole('option', { name: /Bala/ }));
+    press(box, 'Close the days');
+    expect(await box.findByText('Nobody settled 3 days of this person.')).toBeTruthy();
+    choose(box.getByRole('combobox', { name: /How the days count/ }), 'Absent');
+    press(box, 'Close the days');
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    expect(api.post.mock.calls.map(([, sent]) => (sent as { unsettled?: string }).unsettled)).toEqual([undefined, 'ABSENT']);
+    expect(api.post.mock.calls[1][1].key).not.toBe(api.post.mock.calls[0][1].key);
+  });
+
   it('a paid day changes only in the half that is chosen, after a look at what that changes', async () => {
     answers['/hr-months'] = () => [JANUARY, month({ ...CLOSED, status: 'PAID', whyNotReopen: { code: 'MONTH_PAID', text: 'December 2026 is paid.' } })];
     answers['/employees'] = () => [{ id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', isActive: true }];

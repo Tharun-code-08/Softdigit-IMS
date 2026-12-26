@@ -83,8 +83,8 @@ export class HrJobService {
       if (exitDate && day > exitDate) throw afterLastDay('from', exitDate);
       const change = newIn(lines, day, sent);
       if (!Object.keys(change).length) return null;
-      // The copies of a closed month say in which shop somebody was.
-      if (change.shopId !== undefined) await assertMonthsOpen(step.tx, requireCompanyId(user), [employeeId], [{ from: day, to: null }]);
+      // The copies of a closed month say in which shop somebody was. Once it is paid they stay, and what is true is entered all the same.
+      if (change.shopId !== undefined) await assertMonthsOpen(step.tx, requireCompanyId(user), [employeeId], [{ from: day, to: null }], { isPaidFine: true });
       await this.assertGoodChange(step, day, change);
       const next = withChange(lines, day, change, enteredBy(by, reason));
       if (change.reportsToId) await assertNoNewCircle(step.tx, state.person, lines, next, day);

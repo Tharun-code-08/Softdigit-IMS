@@ -172,15 +172,18 @@ export class ApprovalsService {
     const [requestsOf, leavesOf, phonesOf] = [groupBy(requests, ({ employeeId }) => employeeId), groupBy(leaves, ({ employeeId }) => employeeId), groupBy(phones, ({ employeeId }) => employeeId)];
     const sinceOf = new Map(notAgreed.map(({ employeeId, since }) => [employeeId, since]));
     const lines: Waiting[] = [];
-    // While the switch is off nobody can settle such a line.
-    const closes = asked.extra && mayHaveCopies(await loadCompanyRules(this.prisma, companyId));
+    const hasCopies = mayHaveCopies(await loadCompanyRules(this.prisma, companyId));
+    // While the switch is off nobody can settle what came after closing. The closed days stay as they are.
+    const closes = asked.extra && hasCopies;
+    // A request can be older than every day that is still open.
+    const oldest = new Date(Math.min(first.getTime(), ...requests.map(({ date }) => date.getTime())));
     for (let start = 0; start < people.length; start += PEOPLE_AT_ONCE) {
       const some = people.slice(start, start + PEOPLE_AT_ONCE);
       const employeeIds = some.map(({ id }) => id);
       const [daysOf, factsOf, copiesOf] = await Promise.all([
         loadDays(this.prisma, { ...asked, employeeIds, from: first, to: last }),
         asked.extra ? loadExtraFacts(this.prisma, companyId, employeeIds, first, last) : null,
-        closes ? loadCopies(this.prisma, companyId, employeeIds, from, to) : null,
+        hasCopies ? loadCopies(this.prisma, companyId, employeeIds, oldest, last) : null,
       ]);
       for (const listed of some) {
         const theirs = daysOf.get(listed.id);
@@ -197,7 +200,7 @@ export class ApprovalsService {
         const inPeriod = theirs.days.filter(({ date }) => date >= asked.firstDay && date <= asked.today);
         // A closed day waits for nothing but a look at what came since.
         const days = copies ? inPeriod.filter(({ date }) => !copies.has(date)) : inPeriod;
-        for (const line of copies ? changedSince(listed.id, theirs, inPeriod, copies) : []) add(line, isOwn);
+        for (const line of copies && closes ? changedSince(listed.id, theirs, inPeriod, copies) : []) add(line, isOwn);
         for (const day of waitingDays(days, theirRequests, asked)) {
           // A request about a closed day: once the month is open again it can get a yes.
           const copy = day.request && copies?.get(day.date);
@@ -212,7 +215,7 @@ export class ApprovalsService {
         const facts = factsOf?.get(listed.id);
         if (facts) {
           // Nobody decides about their own here, also in a company without an HR role. The person is told that somebody else does, who need not be the Owner.
-          const open = extraLines(listed.id, extraViewOf(theirs, facts, asked)).filter(({ date }) => !copies?.has(date!));
+          const open = extraLines(listed.id, extraViewOf(copies ? { ...theirs, days: theirs.days.map((day) => { const copy = copies.get(day.date); return copy ? asLocked(day, copy) : day; }) } : theirs, facts, asked)).filter(({ date }) => !copies?.has(date!));
           for (const line of open) add(line, (rules) => rules.isTheirs(listed), NOBODY, office.isOwner ? deciders : []);
         }
         for (const { line, leftToOwner } of phonesOf.get(listed.id) ?? []) add(line, leftToOwner);

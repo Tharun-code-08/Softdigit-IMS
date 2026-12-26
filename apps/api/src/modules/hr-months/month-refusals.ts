@@ -22,8 +22,8 @@ const SENTENCE: Record<WhyNot, (month: string) => string> = {
   MONTH_PAID: () => 'This month is paid, so it stays closed. Change single days of it instead.',
 };
 export const whyNotText = (code: WhyNot, month: string): string => SENTENCE[code](month);
-export const personHasOpenDays = ({ name, month }: { name: string; month: string }, others: number) =>
-  `${name} has days in ${monthInWords(parseDay(`${month}-01`))} that are not closed${others ? `, and ${others} more ${others === 1 ? 'person has' : 'people have'} such days` : ''}. Close them with "Close one person" first.`;
+export const personHasOpenDays = ({ name, employeeCode, month }: { name: string; employeeCode: string; month: string }, others: number) =>
+  `${name} (${employeeCode}) has days in ${monthInWords(parseDay(`${month}-01`))} that are not closed${others ? `, and ${others} more ${others === 1 ? 'person has' : 'people have'} such days` : ''}. Close them with "Close one person" first.`;
 export const cannotBecause = ({ code, text }: { code: WhyNot; text: string }) => conflict(code, text);
 export const cannot = (code: WhyNot, month: string) => cannotBecause({ code, text: whyNotText(code, month) });
 
@@ -39,4 +39,8 @@ export const tooLongAgo = () => conflict('TOO_LONG_AGO', 'A paid day can change 
 export const noChange = () => conflict('NOTHING_CHANGED', 'The day has these two halves already.');
 export const nothingToKeep = () => conflict('NOTHING_CHANGED', 'The day is as it was closed, so there is nothing to keep any more. Load the page again.');
 export const leaveStays = (field: string) => conflict('LEAVE_STAYS', 'This half is paid leave. Leave of a paid month cannot change here.', { field });
+export const bothHalves = (field: string) => conflict('BOTH_HALVES', 'Nobody settled this day before it was closed. Say how both halves count.', { field });
+/** `days`: closed for everybody else, and in no copy of this person. */
+export const daysNotSettled = (days: string[]) =>
+  conflict('DAYS_NOT_SETTLED', `Nobody settled ${days.length === 1 ? inWords(parseDay(days[0])) : `${days.length} days of this person, the first on ${inWords(parseDay(days[0]))}`}, and ${days.length === 1 ? 'it' : 'they'} can no longer change. Say how ${days.length === 1 ? 'it counts' : 'they count'}.`, { days });
 export const onlyWorkingDays = () => conflict('NOT_A_WORKING_DAY', 'Only a day with a shift can change here.');
