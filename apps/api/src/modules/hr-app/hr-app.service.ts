@@ -55,13 +55,14 @@ export class HrAppService {
       employee ? this.leadsOf(companyId, employee.id) : 0,
       this.contactOf(companyId),
     ]);
+    const access = accessOf(user);
     const companies = person.memberships.map((m) => ({ id: m.companyId, name: m.company.companyName, active: m.companyId === companyId }));
     return {
       serverTime: new Date().toISOString(),
       app: { minVersion: hrAppMinVersion(this.config) },
       person: { id: user.id, name: person.name, phone: person.phoneE164 && shownNumber(person.phoneE164), role: user.role },
       company: { id: companyId, name: companies.find((c) => c.active)?.name ?? '', timeZone },
-      access: accessOf(user),
+      access,
       companies,
       invitations,
       employee: employee && employeeAnswer(employee, leads),
@@ -71,7 +72,8 @@ export class HrAppService {
         ...PARTS,
         attendance: employee !== null && (await this.hasAttendance(companyId, employee, timeZone)),
         messages: employee !== null && (await this.flags.isEnabled(companyId, 'hr-messages')),
-        payslips: employee !== null && (await this.hasPayslips(companyId, timeZone)),
+        // They close with the last working day, and their addresses answer nothing then.
+        payslips: employee !== null && access.state === 'OPEN' && (await this.hasPayslips(companyId, timeZone)),
       },
       notice: employee && (await this.notice.onStart(companyId, employee.id, timeZone)),
     };

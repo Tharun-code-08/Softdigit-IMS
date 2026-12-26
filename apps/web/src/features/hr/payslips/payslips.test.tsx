@@ -79,6 +79,13 @@ describe('the payslips of an approved run', () => {
     expect((screen.getByRole('button', { name: 'Download all' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('says why a PDF does not come, and downloads the others without it', async () => {
+    showRun([slip('1', 'Asha', OUT), slip('2', 'Bala', { ...OUT, file: 'STORAGE_FULL' })], { actions: [] });
+    expect(screen.getByText(/^No PDF: the storage of the company is full/)).toBeTruthy();
+    press('Download 1 of 2');
+    await waitFor(() => expect(saved).toHaveBeenCalledWith(expect.any(Blob), 'payslips-2027-01.zip'));
+  });
+
   it('saves a PDF without the name of the person', async () => {
     showRun([slip('1', 'Asha', OUT)], { actions: [] });
     await choose('Actions for Asha', 'Download PDF');

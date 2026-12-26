@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { type HrDueFile, type HrDuePayment, Prisma, RoleName } from '@prisma/client';
+import { lockPeople } from '../../../common/auth/staff-phones';
 import type { RequestUser } from '../../../common/types/request-user';
 import { runSerializableTxWithRetry } from '../../../common/utils/serializable-tx';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
@@ -14,7 +15,7 @@ import { groupBy } from '../run-staff';
 import { money } from '../statutory/pay-view';
 import { dueByLaw, dueId, dueOfId, esiDue, type FiledPerson, openForFile, pfByPerson, pfDue, stateOf, totalOf } from './due-amounts';
 import { challanTwice, keyUsed, noDue, noPayment, ownersDue } from './due-refusals';
-import { loadDues, type LoadedDues, type MonthOfDues } from './dues.loader';
+import { APPROVED, loadDues, type LoadedDues, type MonthOfDues } from './dues.loader';
 import type { DueDto, DueFileDto, DuePaymentDto, MoveDueDto, OpenFileDto, PayDueDto } from './dues.dto';
 
 type Tx = Prisma.TransactionClient;
@@ -67,8 +68,7 @@ export class DuesService {
 
   /** One challan. The same key again adds nothing. */
   async pay(user: RequestUser, id: string, dto: PayDueDto): Promise<DueDto> {
-    const { companyId, due, today, owners } = await this.open(user, id);
-    this.assertMayPay(user, owners);
+    const { companyId, due, today } = await this.open(user, id);
     const [amount, interest, fee] = [dto.amount, dto.interest ?? '0', dto.fee ?? '0'].map((text) => new Prisma.Decimal(text));
     if (amount.plus(interest).plus(fee).isZero()) throw refused('amount', 'Type what was paid.');
     const paidOn = parseDay(dto.paidOn);
@@ -76,6 +76,7 @@ export class DuesService {
     if (paidOn <= due.month.start) throw refused('paidOn', 'Choose a day after the beginning of the salary month.');
     const sent = { kind: due.kind, period: due.period, paidOn, amount, interest, fee, challan: dto.challan };
     const write = () => runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const owners = await this.ownersNow(tx, user, companyId, due, today);
       const before = await tx.hrDuePayment.findUnique({ where: { companyId_key: { companyId, key: dto.key } } });
       if (before) {
         if (contentOf(before) !== contentOf(sent)) throw keyUsed();
@@ -95,11 +96,11 @@ export class DuesService {
 
   /** A payment that was entered by mistake. It stays in the list with the reason. */
   async takeBack(user: RequestUser, id: string, paymentId: string, reason: string): Promise<DueDto> {
-    const { companyId, due, today, owners } = await this.open(user, id);
+    const { companyId, due, today } = await this.open(user, id);
     await runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const owners = await this.ownersNow(tx, user, companyId, due, today);
       const payment = await tx.hrDuePayment.findFirst({ where: { id: paymentId, companyId, kind: due.kind, period: due.period } });
       if (!payment || (payment.ownerOnly && !isOwner(user))) throw noPayment();
-      this.assertMayPay(user, owners);
       // Pressed twice, or by two people: it is done, as asked.
       if (payment.takenBackAt) return;
       await tx.hrDuePayment.update({ where: { id: paymentId }, data: { takenBackById: user.id, takenBackAt: new Date(), takeBackReason: reason } });
@@ -123,8 +124,19 @@ export class DuesService {
     return (await this.shown(user, companyId, await loadDues(this.prisma, companyId, today), [due], today))[0];
   }
 
-  private assertMayPay(user: RequestUser, owners: ReadonlySet<string>): void {
+  /**
+   * Whose pay of the month only the Owner sees, before a payment is written. With these people locked nobody is hidden in the same
+   * moment: the line in the history would keep an amount that holds their pay.
+   */
+  private async ownersNow(tx: Tx, user: RequestUser, companyId: string, { period }: Due, today: Date): Promise<ReadonlySet<string>> {
+    const ofMonth = { companyId, run: APPROVED, forYear: period.getUTCFullYear(), forMonth: period.getUTCMonth() + 1 };
+    const others = { companyId, run: APPROVED, OR: [{ statutory: { some: { month: period } } }, { lines: { some: { kind: 'PF_MISSED' as const } } }] };
+    const people = await tx.payslip.findMany({ where: { OR: [ofMonth, others] }, select: { employeeId: true }, distinct: ['employeeId'] });
+    await lockPeople(tx, companyId, people.map(({ employeeId }) => employeeId));
+    const owners = (await loadDues(tx, companyId, today)).months.get(monthText(period))?.owners;
+    if (!owners) throw noDue();
     if (owners.size && !isOwner(user)) throw ownersDue();
+    return owners;
   }
 
   private async shown(user: RequestUser, companyId: string, loaded: LoadedDues, dues: Due[], today: Date): Promise<DueDto[]> {
@@ -190,7 +202,7 @@ const named = ({ kind, period }: Due): HrChange[] => [{ field: 'due', to: kind }
  * The line in the history. While somebody of the month is in the Owner's run it is about these people and has no amount: then
  * only the Owner reads it for as long as their pay is hidden, and nobody works something out later.
  */
-export function recordAboutDue(tx: Tx, user: RequestUser, action: PayDueAction, due: Due, owners: ReadonlySet<string>, changes: HrChange[], reason?: string): Promise<void> {
-  if (!owners.size) return recordHrChange(tx, user, { action, reason, changes: [...named(due), ...changes] });
-  return recordHrChanges(tx, user, { action, reason, people: [...owners].map((employeeId) => ({ employeeId, changes: named(due) })) });
+async function recordAboutDue(tx: Tx, user: RequestUser, action: PayDueAction, due: Due, owners: ReadonlySet<string>, changes: HrChange[], reason?: string): Promise<void> {
+  if (!owners.size) await recordHrChange(tx, user, { action, reason, changes: [...named(due), ...changes] });
+  else await recordHrChanges(tx, user, { action, reason, people: [...owners].map((employeeId) => ({ employeeId, changes: named(due) })) });
 }

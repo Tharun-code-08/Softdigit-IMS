@@ -14301,6 +14301,8 @@ model PayslipVersion {
   fileNextAt    DateTime? @map("file_next_at") @db.Timestamptz(6)
   /// Where the last try puts the PDF, also when it breaks off.
   fileKey       String?   @map("file_key")
+  /// Why the last try failed, when somebody in the company can put it right (FileProblem in modules/payroll/payslips/release-state.ts).
+  fileProblem   String?   @map("file_problem") @db.VarChar(20)
 
   company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee Employee     @relation(fields: [employeeId], references: [id], onDelete: NoAction)

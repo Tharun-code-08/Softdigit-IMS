@@ -28,6 +28,8 @@ const PAY = Object.keys({
   PAYROLL_STARTED: 1, PAYROLL_START_TAKEN_BACK: 1, PAY_PF_SET: 1, PAY_ESI_SET: 1, PAY_INPUT_ADDED: 1, PAY_INPUT_TAKEN_OUT: 1,
   PAY_CHANGE_ASKED: 1, PAY_CHANGE_REFUSED: 1, PAY_OPENING_SET: 1,
 } satisfies Record<PayAction, 1>);
+/** Lines with an amount that was added up from the pay of everybody of a month, and where it stands. */
+const DUE_AMOUNTS: Partial<Record<HrAction, readonly string[]>> = { PAY_DUE_PAID: ['amount', 'interest', 'fee'], PAY_DUE_PAYMENT_TAKEN_BACK: ['amount', 'interest', 'fee'] };
 const FACTS: FactsAction[] = ['PERSON_FACTS_SET'];
 const STAFF = Object.keys({ STAFF_EXPORTED: 1 } satisfies Record<StaffAction, 1>);
 const RUN = Object.keys({ RUN_REVIEW: 1, RUN_APPROVED: 1, RUN_RETURNED: 1, RUN_PAID: 1, RUN_EXPORTED: 1, RUN_DELETED: 1 } satisfies Record<RunAction, 1>);
@@ -139,8 +141,10 @@ export class HrHistoryService {
       const changes = (Array.isArray(row.changes) ? row.changes : []) as HrChange[];
       const mayShow = ({ field }: HrChange) => {
         if ((RECORD as string[]).includes(row.action)) return (row.employeeId && hidden.ids.includes(row.employeeId) ? plainFields : fields).has(field as never);
-        // The total from before somebody was hidden, less the total after it, is their pay.
-        const holdsHidden = (hidden.since && row.createdAt < hidden.since) || (row.runId && withHidden.has(row.runId));
+        // The total from before somebody was hidden, less the total after it, is their pay. What is due for PF and ESI gives it away too.
+        const isOld = hidden.since && row.createdAt < hidden.since;
+        if (isOld && DUE_AMOUNTS[row.action as HrAction]?.includes(field)) return false;
+        const holdsHidden = isOld || (row.runId && withHidden.has(row.runId));
         return !(field === 'netTotal' && RUN.includes(row.action) && holdsHidden);
       };
       // Why somebody is in PF or not is for the Owner and HR alone.

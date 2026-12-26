@@ -1,11 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { HrDueFileKind } from '@prisma/client';
 import { IsBoolean, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsCalendarDay } from '../../../common/dto/is-calendar-day.decorator';
 import { HrSetupAnswer, TidyText } from '../../hr-setup/hr-setup.dto';
 import type { DueState } from './due-amounts';
 
-const DAY = /^20\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-const CHOOSE_DAY = { message: 'Choose a day.' };
+const A_DAY = { message: 'Choose a day.', minYear: 2000 };
 const WHY = { message: 'Write why.' };
 const REASON_LENGTH = { message: 'The reason can have at most 500 letters.' };
 const AGAIN = { message: 'Load the page again.' };
@@ -15,7 +15,7 @@ const RUPEES = { message: 'Type an amount such as 5000 or 5000.50.' };
 export class MoveDueDto {
   @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The new last day. Null: again the one of the law' })
   @ValidateIf(({ dueOn }: MoveDueDto) => dueOn !== null)
-  @Matches(DAY, CHOOSE_DAY)
+  @IsCalendarDay(A_DAY)
   dueOn!: string | null;
 
   @ApiProperty({ maxLength: 500 })
@@ -33,7 +33,7 @@ export class MoveDueDto {
 
 export class PayDueDto {
   @ApiProperty({ format: 'date' })
-  @Matches(DAY, CHOOSE_DAY)
+  @IsCalendarDay(A_DAY)
   paidOn!: string;
 
   @ApiProperty({ description: 'What was paid of the amount that is due, without interest and fee', example: '25400' })
@@ -101,7 +101,7 @@ export class MakeDueFileDto {
 export class ApproveDueFileDto {
   @ApiProperty({ type: String, format: 'date', nullable: true, description: 'When the portal approved the return. Null: it did not, and it was entered by mistake' })
   @ValidateIf(({ approvedOn }: ApproveDueFileDto) => approvedOn !== null)
-  @Matches(DAY, CHOOSE_DAY)
+  @IsCalendarDay(A_DAY)
   approvedOn!: string | null;
 }
 
