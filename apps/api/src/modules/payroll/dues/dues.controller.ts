@@ -9,7 +9,7 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { NamedFields, type Checked } from '../../hr-setup/refusals';
 import { PayrollSwitchGuard } from '../setup/payroll-switch.guard';
 import { DueFilesService } from './due-files.service';
-import { ApproveDueFileDto, DueAnswerDto, DueFileCheckAnswerDto, DueFileQuery, DuesAnswerDto, MakeDueFileDto, MoveDueDto, PayDueDto, TakeBackPaymentDto, type DueDto, type DueFileCheckDto } from './dues.dto';
+import { ApproveDueFileDto, DueAnswerDto, DueCorrectionsAnswerDto, DueFileCheckAnswerDto, DueFileQuery, DuesAnswerDto, MakeDueFileDto, MoveDueDto, PayDueDto, TakeBackPaymentDto, type DueDto, type DueFileCheckDto, type PfFindingDto } from './dues.dto';
 import { DuesService } from './dues.service';
 
 const FIELD = { status: 400, description: 'details.field names the field that is wrong. Nothing was saved.' };
@@ -83,6 +83,14 @@ export class DuesController {
     return this.files.check(user, id, { what, ownerOnly: ownerOnly === 'true' });
   }
 
+  @RequirePermission('payroll:read', 'employee:private')
+  @Get(':id/corrections')
+  @ApiOperation({ summary: 'What has changed since the approved returns for PF and goes into no file, so somebody corrects it at the portal' })
+  @ApiResponse({ status: 200, type: DueCorrectionsAnswerDto })
+  corrections(@CurrentUser() user: RequestUser, @Due() id: string): Promise<PfFindingDto[]> {
+    return this.files.corrections(user, id);
+  }
+
   @RequirePermission('payroll:manage', 'employee:private')
   @RequireHrCode()
   @Post(':id/file')
@@ -105,7 +113,7 @@ export class DuesController {
   @ApiBody({ type: ApproveDueFileDto })
   @ApiResponse({ status: 200, type: DueAnswerDto })
   @ApiResponse(FIELD)
-  @ApiResponse({ status: 409, description: 'ALREADY_FILED. LATER_RETURN: a later return stands on this one.' })
+  @ApiResponse({ status: 409, description: 'ALREADY_FILED. BASE_NOT_APPROVED: the return that this file stands on is not approved. LATER_RETURN: a later return stands on this one.' })
   approve(@CurrentUser() user: RequestUser, @Due() id: string, @Param('fileId', new ParseUUIDPipe()) fileId: string, @Body(new NamedFields(ApproveDueFileDto)) dto: Checked<ApproveDueFileDto>): Promise<DueDto> {
     return this.files.approve(user, id, fileId, dto);
   }

@@ -69,9 +69,9 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await before();
   });
   /** What somebody reads in the history about the payments of dues, the oldest first. */
-  const historyOf = async (user: RequestUser) => {
+  const historyOf = async (user: RequestUser, begins = 'PAY_DUE_PA') => {
     const { data } = await new HrHistoryService(prisma, { rulesFor: async () => ({ mayChangePeople: true }) } as never).list(user, { kind: 'pay', take: 100 });
-    return data.filter(({ action }) => action.startsWith('PAY_DUE_PA')).reverse().map(({ action, changes }) => [action, Object.fromEntries(changes.map(({ field, to }) => [field, to]))] as const);
+    return data.filter(({ action }) => action.startsWith(begins)).reverse().map(({ action, changes }) => [action, Object.fromEntries(changes.map(({ field, to }) => [field, to]))] as const);
   };
   const pfOf = async (user: RequestUser) => (await dues.list(user)).find(({ id }) => id === PF)!;
 
@@ -241,6 +241,42 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await pfOf(owner)).toMatchObject({ waits: true, paid: '4000.00' });
   });
 
+  it('what the Owner pays for a hidden person who is in no approved run stays with the Owner, on the page and in the history', async () => {
+    const one = await company();
+    const { run, runOf, person, slipIn, owner, hr } = one;
+    const [asha, bala] = [await person('ASHA'), await person('BALA')];
+    await slipIn(run.id, asha);
+    const { id: slip } = await slipIn(run.id, bala);
+    await hide(one, bala);
+    await prisma.payslip.delete({ where: { id: slip } });
+    // One challan for everybody: twice 4,410 and the charge of 500.
+    expect(await dues.pay(owner, PF, challan({ amount: '9320' }))).toMatchObject({ amount: '4910.00', paid: '9320.00', payments: [{ amount: '9320.00' }] });
+    expect(await pfOf(hr)).toMatchObject({ amount: '4910.00', paid: null, state: null, payments: null });
+    expect(JSON.stringify([await dues.list(hr), await historyOf(hr)])).not.toContain('9320');
+
+    // The run of the month was sent back with everybody in it, and only one for extra pay is approved.
+    await prisma.payrollRun.update({ where: { id: run.id }, data: { status: 'DRAFT' } });
+    await prisma.hrDuePayment.deleteMany({ where: { companyId: one.companyId } });
+    await slipIn((await runOf({ type: 'EXTRA' })).id, asha, { ...inPf, pfWages: 1_000, pensionWages: 1_000, insuranceWages: 1_000, pfEmployee: 120, pension: 83, pfEmployer: 37, insurance: 5 });
+    // 245 and the charge of 500.
+    expect(await pfOf(hr)).toMatchObject({ amount: '745.00', waits: false });
+    await dues.pay(owner, PF, challan({ amount: '9320' }));
+    expect(await pfOf(hr)).toMatchObject({ amount: '745.00', paid: null, payments: null });
+  });
+
+  it('what the Owner pays of the amount that others see is told as always, and the first payment above it is not', async () => {
+    const one = await company();
+    const { run, person, slipIn, owner, hr } = one;
+    await slipIn(run.id, await person('ASHA'));
+    await hide(one, await person('BALA'));
+    await dues.pay(owner, PF, challan({ amount: '4910' }));
+    expect(await pfOf(hr)).toMatchObject({ paid: '4910.00', state: 'PAID', payments: [{ amount: '4910.00' }] });
+    await dues.pay(owner, PF, challan({ amount: '4410' }));
+    expect(await pfOf(hr)).toMatchObject({ paid: null, payments: null });
+    expect((await historyOf(hr)).map(([, { amount }]) => amount)).toEqual(['4910.00', undefined]);
+    expect(await pfOf(owner)).toMatchObject({ paid: '9320.00' });
+  });
+
   it('somebody who is hidden in the same moment as a payment is entered: it waits, and is then for the Owner', async () => {
     const one = await company();
     const { companyId, run, person, slipIn, hr } = one;
@@ -286,6 +322,74 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect((await pfOf(hr)).openFiles).toEqual([{ what: 'MONTH', ownerOnly: false, people: 2 }, { what: 'ARREARS', ownerOnly: false, people: 1 }]);
     expect(linesOf(await files.make(hr, PF, { what: 'MONTH' })).map(([, name]) => name)).toEqual(['BALA']);
     expect(linesOf(await files.make(hr, PF, { what: 'ARREARS' })).map((fields) => fields.slice(1))).toEqual([['ASHA', '1000', '1000', '1000', '120', '37', '83']]);
+  });
+
+  it('a share that only went over to the other one is no arrears: the due stays, and somebody corrects it at the portal', async () => {
+    const { companyId, run, person, slipIn, hr } = await company();
+    const { id: payslipId } = await slipIn(run.id, await person('ASHA'));
+    await files.make(hr, PF, { what: 'MONTH' });
+    const [{ id: fileId }] = (await pfOf(hr)).files;
+    await files.approve(hr, PF, fileId, { approvedOn: '2026-12-12' });
+    expect(await files.corrections(hr, PF)).toEqual([]);
+    // The pension has ended: all of the 2,160 is for the provident fund now.
+    await prisma.payslipStatutory.updateMany({ where: { companyId, payslipId }, data: { pensionWages: 0, pension: 0, pfEmployer: 2_160 } });
+    expect(await pfOf(hr)).toMatchObject({ amount: '4910.00', openFiles: [] });
+    expect(await files.corrections(hr, PF)).toMatchObject([{ code: 'SPLIT_ANEW', name: 'ASHA' }]);
+    // Whoever makes another file of the month reads it too.
+    await slipIn(run.id, await person('BALA'));
+    expect(await files.check(hr, PF, { what: 'MONTH' })).toMatchObject({ people: 1, stops: [], warnings: [{ code: 'SPLIT_ANEW', name: 'ASHA' }] });
+  });
+
+  it('arrears count with the return they were made from, also when that is marked again', async () => {
+    const { run, runOf, person, slipIn, hr } = await company();
+    const asha = await person('ASHA');
+    await slipIn(run.id, asha);
+    await files.make(hr, PF, { what: 'MONTH' });
+    const [{ id: base }] = (await pfOf(hr)).files;
+    const mark = (fileId: string, approvedOn: string | null) => {
+      later();
+      return files.approve(hr, PF, fileId, { approvedOn });
+    };
+    await mark(base, '2026-12-12');
+    await slipIn((await runOf({ type: 'EXTRA' })).id, asha, { ...inPf, pfWages: 1_000, pensionWages: 1_000, insuranceWages: 1_000, pfEmployee: 120, pension: 83, pfEmployer: 37, insurance: 5 });
+    later();
+    await files.make(hr, PF, { what: 'ARREARS' });
+    const arrears = (await pfOf(hr)).files.find(({ what }) => what === 'ARREARS')!.id;
+    await mark(base, null);
+    await expect(mark(arrears, '2026-12-12')).rejects.toMatchObject({ response: { code: 'BASE_NOT_APPROVED' } });
+    await mark(base, '2026-12-12');
+    expect(await mark(arrears, '2026-12-12')).toMatchObject({ openFiles: [] });
+    await expect(mark(base, null)).rejects.toMatchObject({ response: { code: 'LATER_RETURN' } });
+  });
+
+  it('a UAN that is another one than in the approved return is named, and what is kept of a file does not show it', async () => {
+    const { companyId, run, person, slipIn, hr } = await company();
+    const asha = await person('ASHA', '100000000071');
+    await slipIn(run.id, asha);
+    await files.make(hr, PF, { what: 'MONTH' });
+    const [{ id: fileId }] = (await pfOf(hr)).files;
+    await files.approve(hr, PF, fileId, { approvedOn: '2026-12-12' });
+    expect(await files.corrections(hr, PF)).toEqual([]);
+    expect(JSON.stringify(await prisma.hrDueFile.findMany({ where: { companyId } }))).not.toContain('100000000071');
+    await prisma.$transaction((tx) => saveSecret(tx, { companyId, employeeId: asha }, 'UAN', '100000000171'));
+    expect(await files.corrections(hr, PF)).toMatchObject([{ code: 'UAN_CHANGED', employeeId: asha, name: 'ASHA' }]);
+  });
+
+  it('how many people are in a file from before somebody was hidden is for the Owner', async () => {
+    const one = await company();
+    const { run, person, slipIn, owner, hr } = one;
+    const bala = await person('BALA');
+    await slipIn(run.id, await person('ASHA'));
+    await slipIn(run.id, bala);
+    await files.make(hr, PF, { what: 'MONTH' });
+    expect((await pfOf(hr)).files).toMatchObject([{ people: 2 }]);
+    await hide(one, bala);
+    const [file] = (await pfOf(hr)).files;
+    expect([file.people, (await pfOf(owner)).files[0].people]).toEqual([null, 2]);
+    later();
+    await files.approve(hr, PF, file.id, { approvedOn: '2026-12-12' });
+    const told = await historyOf(hr, 'PAY_DUE_FILE');
+    expect(told.map(([action, { employeeCount }]) => [action, employeeCount])).toEqual([['PAY_DUE_FILE_MADE', undefined], ['PAY_DUE_FILE_APPROVED', undefined]]);
   });
 
   it('two files of the same people cannot both be approved', async () => {

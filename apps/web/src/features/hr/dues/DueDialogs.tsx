@@ -91,7 +91,7 @@ export function ApproveFileDialog({ due, file, onClose }: WindowProps & { file: 
   );
 }
 
-const Findings = ({ items }: { items: PfFinding[] }) => <ul className="hr-sub max-h-60 list-disc space-y-1 overflow-y-auto pl-5">{items.map((item) => <li key={`${item.code}:${item.employeeId}`}><FindingText {...item} /></li>)}</ul>;
+export const Findings = ({ items }: { items: PfFinding[] }) => <ul className="hr-sub max-h-60 list-disc space-y-1 overflow-y-auto pl-5">{items.map((item) => <li key={`${item.code}:${item.employeeId}`}><FindingText {...item} /></li>)}</ul>;
 
 /** The name leads to where it is put right: the UAN is among the documents of the person. */
 function FindingText({ code, employeeId, name, text }: PfFinding) {

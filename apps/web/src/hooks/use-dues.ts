@@ -12,8 +12,9 @@ export type DuePayment = {
   takenBack: { by: string; at: string; reason: string } | null;
 };
 /** `ownerOnly`: of the people whom only the Owner sees. */
-export type DueFile = { id: string; what: DueFileKind; ownerOnly: boolean; people: number; by: string; at: string; approvedOn: string | null };
-export type OpenFile = Pick<DueFile, 'what' | 'ownerOnly' | 'people'>;
+/** `people`: null for others than the Owner when the file is from before a pay was hidden. */
+export type DueFile = { id: string; what: DueFileKind; ownerOnly: boolean; people: number | null; by: string; at: string; approvedOn: string | null };
+export type OpenFile = Pick<DueFile, 'what' | 'ownerOnly'> & { people: number };
 export type Due = {
   /** Such as PF-2027-01. */
   id: string;
@@ -63,6 +64,9 @@ export const useApproveDueFile = (id: string) => useDueMutation(({ fileId, appro
 export function useDueFileCheck(id: string, { what, ownerOnly }: Pick<OpenFile, 'what' | 'ownerOnly'>) {
   return useQuery({ queryKey: [...KEY, id, 'check', what, ownerOnly], queryFn: async () => apiData(await api.get(`/payroll/dues/${id}/file-check`, { params: { what, ownerOnly } })) as FileCheck });
 }
+/** What changed since the approved returns and goes into no file. Needs `employee:private` too. */
+export const useDueCorrections = (id: string, enabled: boolean) =>
+  useQuery({ queryKey: [...KEY, id, 'corrections'], queryFn: async () => apiData(await api.get(`/payroll/dues/${id}/corrections`)) as PfFinding[], enabled });
 /** The text file. The server writes down who took it and who is in it. */
 export const useMakeDueFile = (id: string) =>
   useDueMutation(async (asked: { what: DueFileKind; ownerOnly: boolean; signAtEnd: boolean }) => (await api.post(`/payroll/dues/${id}/file`, asked, { responseType: 'blob' })).data as Blob);

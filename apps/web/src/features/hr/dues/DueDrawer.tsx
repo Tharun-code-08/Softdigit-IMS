@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useApproveDueFile, type Due, type DueFile, type DuePayment, type OpenFile } from '@/hooks/use-dues';
+import { useApproveDueFile, useDueCorrections, type Due, type DueFile, type DuePayment, type OpenFile } from '@/hooks/use-dues';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatRegionalDate } from '@/lib/format-money';
@@ -8,10 +8,10 @@ import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from '../data/dates';
 import { people, rupees } from '../payroll/payroll-format';
-import { Badge, Button, DetailList, DetailRow, Note } from '../ui/basics';
+import { Badge, Banner, Button, DetailList, DetailRow, Note } from '../ui/basics';
 import { Drawer } from '../ui/dialogs';
 import { DUE_STATUS, dueName, fileName, ownersNote } from './due-text';
-import { ApproveFileDialog, MakeFileDialog, MoveDueDialog, PayDueDialog, TakeBackPaymentDialog } from './DueDialogs';
+import { ApproveFileDialog, Findings, MakeFileDialog, MoveDueDialog, PayDueDialog, TakeBackPaymentDialog } from './DueDialogs';
 
 type Open = { window: 'pay' | 'move' } | { window: 'back'; payment: DuePayment } | { window: 'make'; file: OpenFile } | { window: 'approve'; file: DueFile } | null;
 const BOX = 'rounded-hr-control border border-hr-line';
@@ -30,6 +30,7 @@ export function DueDrawer({ due, onClose }: { due: Due; onClose: () => void }) {
   const canManage = hasPermission(user, 'payroll:manage');
   // The file has the whole PF number of each person.
   const canMakeFiles = canManage && hasPermission(user, 'employee:private');
+  const corrections = useDueCorrections(due.id, hasPermission(user, 'employee:private') && due.files.some(({ approvedOn }) => approvedOn));
   const note = ownersNote(due.inOwnersRun, isOwnerUser(user));
   const close = () => setOpen(null);
 
@@ -78,6 +79,8 @@ export function DueDrawer({ due, onClose }: { due: Due; onClose: () => void }) {
           </ul>
         </section>
       )}
+      {!!corrections.data?.length && <><Banner tone="warning" title="Correct this at the portal" message="It changed after the return was approved, and no file can put it right." /><Findings items={corrections.data} /></>}
+      {corrections.isError && <Note icon="info">Whether something in an approved return has to be corrected could not be looked up. Load the page again.</Note>}
       {(due.openFiles.length > 0 || due.files.length > 0) && (
         <section>
           <h3 className="hr-headline mb-3">Files for the portal</h3>
@@ -94,7 +97,7 @@ export function DueDrawer({ due, onClose }: { due: Due; onClose: () => void }) {
             {due.files.map((file) => (
               <li key={file.id} className={ROW}>
                 <div className="min-w-0 flex-1">
-                  <p className="hr-body-medium">{fileName(file)}, {people(file.people)}</p>
+                  <p className="hr-body-medium">{fileName(file)}{file.people !== null && `, ${people(file.people)}`}</p>
                   <p className="hr-foot text-hr-muted">Made by {file.by} on {formatRegionalDate(file.at)}. {file.approvedOn ? `The return was approved on ${formatDate(file.approvedOn)}.` : 'The return is not approved yet.'}</p>
                 </div>
                 {canManage && (file.approvedOn

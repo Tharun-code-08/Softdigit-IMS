@@ -15,4 +15,5 @@ export const runSentBack = () => conflict('RUN_NOT_APPROVED', 'The run of this m
 export const nothingOpen = () => conflict('NOTHING_OPEN', 'Nobody has to go into this file any more.');
 export const fileStopped = ({ stops, warnings }: PfFindings) => conflict('FILE_STOPPED', 'The file cannot be made yet. Look at what has to be put right.', { stops, warnings });
 export const alreadyFiled = () => conflict('ALREADY_FILED', 'Somebody in this file is in an approved return already. Make the file again.');
+export const baseNotApproved = () => conflict('BASE_NOT_APPROVED', 'This file has what came on top of another return, which is not marked as approved. Mark that one first.');
 export const laterReturn = () => conflict('LATER_RETURN', 'A later return stands on this one. Take that one back first.');

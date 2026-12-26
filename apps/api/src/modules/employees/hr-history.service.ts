@@ -28,8 +28,10 @@ const PAY = Object.keys({
   PAYROLL_STARTED: 1, PAYROLL_START_TAKEN_BACK: 1, PAY_PF_SET: 1, PAY_ESI_SET: 1, PAY_TAX_SET: 1, PAY_INPUT_ADDED: 1, PAY_INPUT_TAKEN_OUT: 1,
   PAY_CHANGE_ASKED: 1, PAY_CHANGE_REFUSED: 1, PAY_OPENING_SET: 1,
 } satisfies Record<PayAction, 1>);
-/** Lines with an amount that was added up from the pay of everybody of a month, and where it stands. */
-const DUE_AMOUNTS: Partial<Record<HrAction, readonly string[]>> = { PAY_DUE_PAID: ['amount', 'interest', 'fee'], PAY_DUE_PAYMENT_TAKEN_BACK: ['amount', 'interest', 'fee'] };
+/** Lines with an amount that was added up from the pay of everybody of a month, or with how many people a file has, and where it stands. */
+const DUE_AMOUNTS: Partial<Record<HrAction, readonly string[]>> = {
+  PAY_DUE_PAID: ['amount', 'interest', 'fee'], PAY_DUE_PAYMENT_TAKEN_BACK: ['amount', 'interest', 'fee'], PAY_DUE_FILE_MADE: ['employeeCount'], PAY_DUE_FILE_APPROVED: ['employeeCount'],
+};
 const FACTS: FactsAction[] = ['PERSON_FACTS_SET'];
 const STAFF = Object.keys({ STAFF_EXPORTED: 1 } satisfies Record<StaffAction, 1>);
 const RUN = Object.keys({ RUN_REVIEW: 1, RUN_APPROVED: 1, RUN_RETURNED: 1, RUN_PAID: 1, RUN_EXPORTED: 1, RUN_DELETED: 1 } satisfies Record<RunAction, 1>);

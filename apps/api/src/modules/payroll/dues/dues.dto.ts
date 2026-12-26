@@ -152,8 +152,8 @@ export class DueFileDto {
   @ApiProperty()
   ownerOnly!: boolean;
 
-  @ApiProperty({ type: 'integer' })
-  people!: number;
+  @ApiProperty({ type: 'integer', nullable: true, description: 'Null for others than the Owner when the file is from before somebody was hidden' })
+  people!: number | null;
 
   @ApiProperty()
   by!: string;
@@ -259,6 +259,11 @@ export class DueFileCheckDto {
 
   @ApiProperty({ type: [PfFindingDto] })
   warnings!: PfFindingDto[];
+}
+
+export class DueCorrectionsAnswerDto extends HrSetupAnswer {
+  @ApiProperty({ type: [PfFindingDto] })
+  data!: PfFindingDto[];
 }
 
 export class DueFileCheckAnswerDto extends HrSetupAnswer {
