@@ -17,23 +17,57 @@ export const CHANGE_WORDS = {
   about: 'It was about:',
   /** Pay counts from the day that was asked for. An account does not. */
   accountDayHasPassed: 'That day has passed, so it starts on the day of the yes.',
+  /** A newer change took its place, somebody took it back, or another Owner was faster. */
+  decided: 'This is decided already, or a newer change took its place.',
+  saidYes: 'Changed',
+  saidNo: 'Refused',
+  staysAsItIs: 'What counts now goes on.',
   bankOfPerson: 'Bank details of this person wait for the Owner.',
   bankSaved: (saved: string) => `${saved}. The bank details wait for the Owner.`,
 };
 
 /** "Basic pay, ₹20,000 a month from 1 Jan 2027" */
-function whatText({ kind, part, next, day }: PayChange): string {
+function whatText(change: PayChange): string {
+  const { kind, part, next, day } = change;
   if (kind !== 'PAY_END') return `${part ? `${part}, ` : ''}${next} from ${formatDate(day)}`;
-  // Of a mistake the day is the one before it started, and says nothing.
-  return next === 'Ends' ? `${part} ends on ${formatDate(day)}` : `${part}, ${next.charAt(0).toLowerCase()}${next.slice(1)}`;
+  return isMistake(change) ? `${part}, ${next.charAt(0).toLowerCase()}${next.slice(1)}` : `${part} ends on ${formatDate(day)}`;
+}
+
+const isAccount = ({ kind }: PayChange) => kind === 'BANK' || kind === 'UPI';
+/** Only an account whose first day has passed starts later than it was asked for. */
+export const isLateAccount = (change: PayChange, today: string) => isAccount(change) && change.day < today;
+
+/** What is changed: "Basic pay", "Bank account" */
+export const whatOf = ({ kind, part }: PayChange) => (kind === 'BANK' ? 'Bank account' : kind === 'UPI' ? 'UPI ID' : part);
+/** "Basic pay of Asha Rao" */
+export const titleOf = (change: PayChange) => `${whatOf(change)} of ${change.employee.name}`;
+/** Taken out as if it had never been there. Then the day is the one before it started, and says nothing. */
+export const isMistake = ({ kind, next }: PayChange) => kind === 'PAY_END' && next !== 'Ends';
+
+/** What there is instead of an amount or an account, in the words of the server. */
+const NOTHING = new Set(['None', 'No account', 'No UPI ID']);
+
+/** What a yes does, asked once more before it. */
+export function yesText(change: PayChange, today: string): string {
+  const { kind, next, day, now, employee } = change;
+  const before = now && !NOTHING.has(now) ? now : null;
+  if (isAccount(change)) {
+    const from = isLateAccount(change, today) ? 'today' : formatDate(day);
+    return `From ${from} on the ${kind === 'BANK' ? 'bank account' : 'UPI ID'} of ${employee.name} is: ${next}.${before ? ` Before: ${before}.` : ''}`;
+  }
+  const what = titleOf(change);
+  if (kind === 'PAY_END') return isMistake(change) ? `${what} is taken out as a mistake, and is never paid.` : `${what} ends on ${formatDate(day)}.`;
+  return `From ${formatDate(day)} on ${what} is ${next}${before ? ` in place of ${before}` : ''}.`;
 }
 
 const reasonText = (reason: string | null) => (reason ? ` Reason: ${reason}` : '');
 
+/** "Meena Iyer, 24 Dec 2026. Reason: Raise" */
+export const askedText = ({ by, at, reason }: PayChange) => `${by}, ${formatDate(dayOf(at))}.${reasonText(reason)}`;
+
 export function changeText(change: PayChange, today: string): string {
-  const { kind, refused, day, by, at, reason } = change;
-  const asked = `${whatText(change)}. ${by}, ${formatDate(dayOf(at))}.${reasonText(reason)}`;
+  const { refused } = change;
+  const asked = `${whatText(change)}. ${askedText(change)}`;
   if (refused) return `${CHANGE_WORDS.refusedOn(formatDate(dayOf(refused.at)))}${reasonText(refused.reason.replace(/\.$/, ''))}. ${CHANGE_WORDS.about} ${asked}`;
-  const isLateAccount = (kind === 'BANK' || kind === 'UPI') && day < today;
-  return `${CHANGE_WORDS.waits} ${asked}${isLateAccount ? ` ${CHANGE_WORDS.accountDayHasPassed}` : ''}`;
+  return `${CHANGE_WORDS.waits} ${asked}${isLateAccount(change, today) ? ` ${CHANGE_WORDS.accountDayHasPassed}` : ''}`;
 }

@@ -1,0 +1,177 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { toast } from 'sonner';
+import type { PayChange } from '@/hooks/use-pay-changes';
+import { useAuthStore } from '@/store/authStore';
+import { HrApp } from '../../HrApp';
+
+// The real hooks run against a fake API, so these tests see exactly what is sent.
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn(), defaults: { headers: { common: {} } } }));
+vi.mock('@/api/client', () => ({ api }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }, Toaster: () => null }));
+
+const ok = (data: unknown) => ({ data: { success: true, data, meta: {} } });
+const refusal = (status: number, code: string, message: string, details?: object) => ({ response: { status, data: { success: false, error: { code, message, details } } } });
+const change = (more: Partial<PayChange> = {}): PayChange => ({
+  id: 'c1', kind: 'PAY_SET', employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1' }, part: 'Basic pay', now: '₹18,000 a month', next: '₹20,000 a month', day: '2027-01-01',
+  reason: 'Raise', by: 'Meena Iyer', at: '2026-12-24T06:00:00.000Z', refused: null, ...more,
+});
+const setting = (value: string) => ({ key: 'PAYROLL_APPROVAL', version: 1, now: { id: null, value, text: value, from: null, by: null, reason: null }, coming: [], earlier: [], whoMayChange: 'OWNER', problem: null });
+
+let waiting: PayChange[];
+let answers: Record<string, () => unknown>;
+const signIn = (role: string, permissions: string[] = [], more: object = {}) =>
+  useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role, permissions, ...more } } as never);
+function open(path = '/hr/payroll/changes') {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[path]}><Routes><Route path="/hr/*" element={<HrApp />} /></Routes></MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+const card = async (name = 'Basic pay of Asha Rao') => within(await screen.findByRole('region', { name }));
+const window_ = async () => within(await screen.findByRole('dialog'));
+const isClosed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+type Queries = ReturnType<typeof within>;
+const press = (inside: Queries, name: string) => fireEvent.click(inside.getByRole('button', { name }));
+const askedFor = (url: string) => api.get.mock.calls.filter(([called]) => called === url).length;
+const tabs = () => within(screen.getByRole('navigation', { name: 'Payroll' })).getAllByRole('link').map((link) => link.textContent);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-25T06:00:00Z') });
+  signIn('OWNER');
+  waiting = [change()];
+  answers = {
+    '/auth/hr-access': () => ({ applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true }, twoStep: null }),
+    '/payroll/setup': () => ({ version: 4, firstMonth: '2027-01', month: '2027-01', missing: [], warnings: [] }),
+    '/payroll/covers': () => ({ month: '2027-01', people: [], open: 0, tellsEsi: true }),
+    '/payroll/changes': () => ({ waiting }),
+    '/payroll/runs': () => [],
+    '/hr-settings': () => [setting('OWNER_ALL')],
+  };
+  api.get.mockImplementation(async (url: string) => {
+    if (url in answers) return ok(await answers[url]());
+    throw new Error(`no answer for ${url}`);
+  });
+  api.post.mockImplementation(async () => { waiting = waiting.slice(1); return ok({ waiting }); });
+});
+afterEach(() => { vi.useRealTimers(); });
+
+describe('what waits for the Owner', () => {
+  it('says what was, what is asked for, from when, by whom and why', async () => {
+    open();
+    const shown = await card();
+    expect(shown.getAllByRole('definition').map(({ textContent }) => textContent)).toEqual(['₹18,000 a month', '₹20,000 a month', '1 Jan 2027']);
+    expect(shown.getByText('Meena Iyer, 24 Dec 2026. Reason: Raise')).toBeInTheDocument();
+    expect(shown.getByRole('link', { name: 'Asha Rao' })).toHaveAttribute('href', '/hr/employees/e1?tab=salary');
+  });
+
+  const ASKS: [string, Partial<PayChange>, string, string][] = [
+    ['pay', {}, 'Basic pay of Asha Rao', 'From 1 Jan 2027 on Basic pay of Asha Rao is ₹20,000 a month in place of ₹18,000 a month.'],
+    ['pay of a new part', { now: 'None' }, 'Basic pay of Asha Rao', 'From 1 Jan 2027 on Basic pay of Asha Rao is ₹20,000 a month.'],
+    ['a last day', { kind: 'PAY_END', next: 'Ends', day: '2027-03-31' }, 'Basic pay of Asha Rao', 'Basic pay of Asha Rao ends on 31 Mar 2027.'],
+    ['a mistake', { kind: 'PAY_END', next: 'Taken out as a mistake', day: '2026-12-31' }, 'Basic pay of Asha Rao', 'Basic pay of Asha Rao is taken out as a mistake, and is never paid.'],
+    ['an account', { kind: 'BANK', part: null, now: 'Asha Rao, •••• 2222, HDFC0000123', next: 'Asha Rao, •••• 2222 (another number), HDFC0000123', reason: null }, 'Bank account of Asha Rao',
+      'From 1 Jan 2027 on the bank account of Asha Rao is: Asha Rao, •••• 2222 (another number), HDFC0000123. Before: Asha Rao, •••• 2222, HDFC0000123.'],
+    ['a UPI ID whose day has passed', { kind: 'UPI', part: null, now: 'No UPI ID', next: 'asha@bank', day: '2026-12-20', reason: null }, 'UPI ID of Asha Rao', 'From today on the UPI ID of Asha Rao is: asha@bank.'],
+    ['pay from a day that has passed', { day: '2026-12-20' }, 'Basic pay of Asha Rao', 'From 20 Dec 2026 on Basic pay of Asha Rao is ₹20,000 a month in place of ₹18,000 a month.'],
+  ];
+  it.each(ASKS)('asks once more what a yes to %s does, and then says yes', async (_, more, name, sentence) => {
+    waiting = [change(more)];
+    open();
+    press(await card(name), 'Yes');
+    const dialog = await window_();
+    expect(dialog.getByText(sentence)).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+    press(dialog, 'Yes, change it');
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/changes/c1/confirm'));
+    await isClosed();
+    expect(await screen.findByText('Nothing waits for you.')).toBeInTheDocument();
+  });
+
+  it('an account whose first day has passed says so on its card, and pay does not', async () => {
+    waiting = [change({ day: '2026-12-20' }), change({ id: 'c2', kind: 'BANK', part: null, day: '2026-12-20' })];
+    open();
+    expect((await card('Bank account of Asha Rao')).getByText('That day has passed, so it starts on the day of the yes.')).toBeInTheDocument();
+    expect((await card()).queryByText(/has passed/)).not.toBeInTheDocument();
+  });
+
+  it('a no needs its reason', async () => {
+    open();
+    press(await card(), 'No');
+    const dialog = await window_();
+    press(dialog, 'Say no');
+    expect(dialog.getByLabelText('Reason')).toHaveAccessibleDescription('Write why not.');
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: ' Too early ' } });
+    press(dialog, 'Say no');
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/changes/c1/refuse', { reason: 'Too early' }));
+    await isClosed();
+  });
+
+  it.each(['Yes', 'No'])('one that is decided already closes the window, says so and is gone: %s', async (button) => {
+    api.post.mockImplementationOnce(async () => { waiting = []; throw refusal(409, 'CHANGE_DECIDED', 'This is decided already, or a newer change took its place. Load the page again.'); });
+    open();
+    press(await card(), button);
+    const dialog = await window_();
+    if (button === 'No') fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'x' } });
+    press(dialog, button === 'Yes' ? 'Yes, change it' : 'Say no');
+    await isClosed();
+    expect(toast.error).toHaveBeenCalledWith('This is decided already, or a newer change took its place.', expect.anything());
+    expect(await screen.findByText('Nothing waits for you.')).toBeInTheDocument();
+  });
+
+  it('what a rule refuses stands in the window, and it goes on waiting', async () => {
+    api.post.mockRejectedValueOnce(refusal(409, 'BANK_YES_MISSING', 'Asha Rao has not said yes to the bank text.'));
+    open();
+    press(await card(), 'Yes');
+    const dialog = await window_();
+    press(dialog, 'Yes, change it');
+    expect(await dialog.findByText('Asha Rao has not said yes to the bank text.')).toBeInTheDocument();
+    press(dialog, 'Cancel');
+    await card();
+  });
+});
+
+describe('the tab and who sees it', () => {
+  it('has its number for the Owner while changes wait', async () => {
+    open('/hr/payroll');
+    await waitFor(() => expect(tabs()).toContain('Waiting for you (1)'));
+  });
+
+  it('is there without a number when nothing waits', async () => {
+    waiting = [];
+    open('/hr/payroll');
+    await waitFor(() => expect(tabs()).toContain('Waiting for you'));
+  });
+
+  it('is there while something is left from before, also when changes count at once', async () => {
+    answers['/hr-settings'] = () => [setting('OWNER')];
+    open('/hr/payroll');
+    await waitFor(() => expect(tabs()).toContain('Waiting for you (1)'));
+  });
+
+  it('is gone when changes count at once and nothing waits', async () => {
+    waiting = [];
+    answers['/hr-settings'] = () => [setting('OWNER')];
+    open('/hr/payroll');
+    await waitFor(() => expect(askedFor('/payroll/changes')).toBeGreaterThan(0));
+    await waitFor(() => expect(tabs()).toContain('Pay setup'));
+    expect(tabs().join()).not.toContain('Waiting');
+  });
+
+  it.each([
+    ['HR', 'SALES', ['employee:read', 'employee:write', 'payroll:read', 'payroll:manage'], { isHr: true }],
+    ['the Accountant', 'ACCOUNTANT', ['employee:read', 'payroll:read'], {}],
+  ])('%s has no tab, and on the page only the sentence', async (_, role, permissions, more) => {
+    signIn(role, permissions, more);
+    open();
+    expect(await screen.findByText('This page is for the Owner')).toBeInTheDocument();
+    await waitFor(() => expect(tabs()).toContain('Pay setup'));
+    expect(tabs().join()).not.toContain('Waiting');
+    expect(askedFor('/payroll/changes')).toBe(0);
+  });
+});

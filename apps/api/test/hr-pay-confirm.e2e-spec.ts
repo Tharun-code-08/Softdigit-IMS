@@ -740,6 +740,22 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       expect(await list()).toMatchObject([{ now: 'Asha Rao, •••• 6666, HDFC0000123', day: '2027-01-01' }]);
     });
 
+    it('another number that ends as the one before is called another one, without a digit more of it', async () => {
+      const { owner, hr, employeeId, enter, list, accounts, refuse, as } = await waiting();
+      await enter(NUMBER, '2026-12-26', owner);
+      await enter('999988882222');
+      expect(await list()).toMatchObject([{ now: 'Asha Rao, •••• 2222, HDFC0000123', next: 'Asha Rao, •••• 2222 (another number), HDFC0000123' }]);
+      expect((await accounts()).changes).toMatchObject([{ next: 'Asha Rao, •••• 2222 (another number), HDFC0000123' }]);
+      const { version } = await accounts();
+      await as(() => services.accounts.add(hr, employeeId, { way: 'BANK', from: '2027-01-01', holder: 'Asha R', account: NUMBER, ifsc: 'HDFC0000123', version }));
+      expect(await list()).toMatchObject([{ next: 'Asha R, •••• 2222, HDFC0000123' }]);
+      await enter(NEXT);
+      expect(await list()).toMatchObject([{ next: 'Asha Rao, •••• 4444, HDFC0000123' }]);
+      await enter('999988882222');
+      await refuse();
+      expect((await accounts()).changes).toMatchObject([{ next: 'Asha Rao, HDFC0000123' }]);
+    });
+
     it('each change is shown beside the pay of its own person and part, per hour or per month', async () => {
       const { companyId, employeeId, componentId, hr, hire, part, setPay, list, as } = await waiting();
       const [other, somebody, day] = [await part(), await hire(), parseDay('2027-01-01')];

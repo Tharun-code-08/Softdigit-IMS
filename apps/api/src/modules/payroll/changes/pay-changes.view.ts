@@ -1,10 +1,11 @@
 import type { EmployeeSalaryStructureLine, HrPayChange, PayLineUnit, PayType, Prisma } from '@prisma/client';
 import { companyToday } from '../../../common/utils/tenant-today';
-import { loadLinesOf } from '../../employees/account-store';
-import { type AccountFacts, type AccountLine, accountOn } from '../../employees/bank-accounts';
+import { loadLinesOf, opener } from '../../employees/account-store';
+import { type AccountFacts, type AccountLine, accountOn, isSameNumber } from '../../employees/bank-accounts';
 import { maskNumber } from '../../employees/employee-secrets';
 import { formatDay, NOT_CORRECTED, paidDays } from '../pay-lines';
 import { later, rupees } from '../statutory/covers';
+import { factsOf } from './pay-changes';
 import type { PayChangeDto } from './pay-changes.dto';
 
 type Db = Pick<Prisma.TransactionClient, 'hrPayChange' | 'hrBankAccount' | 'employeeSalaryStructureLine' | 'user' | 'tenantRegionalSettings'>;
@@ -29,12 +30,13 @@ const accountInWords = (way: 'BANK' | 'UPI', facts: AccountFacts | null): string
 };
 
 /** What was asked for. Without the number and the UPI ID once it is decided. */
-function nextInWords({ kind, unit, amount, payType, component, line, day, isNone, holder, ifsc, hint, upiId, state }: Row): string {
+function nextInWords(held: Held, row: Row): string {
+  const { kind, unit, amount, payType, component, line, day, isNone, holder, ifsc, hint, upiId, state } = row;
   if (kind === 'PAY_SET') return payInWords({ unit: unit!, amount: amount!, payType: payType! }, component!.percentOf);
   if (kind === 'PAY_END') return line && day < line.effectiveFrom ? 'Taken out as a mistake' : 'Ends';
   if (isNone) return kind === 'BANK' ? 'No account' : 'No UPI ID';
   if (kind === 'UPI' && state !== 'WAITING') return 'Another UPI ID';
-  return [holder, hint && maskNumber(hint), ifsc, upiId].filter(Boolean).join(', ') || 'Another account';
+  return [holder, hint && `${maskNumber(hint)}${endsAsBefore(held, row) ? ' (another number)' : ''}`, ifsc, upiId].filter(Boolean).join(', ') || 'Another account';
 }
 
 /** What people have, for all changes that are shown at once. */
@@ -50,9 +52,22 @@ async function loadHeld(db: Db, companyId: string, rows: Row[]): Promise<Held> {
   };
 }
 
-/** What holds on the day without the change. An account whose day has passed starts on the day of the yes, so then it is what holds today. */
-function nowInWords({ today, accounts, pay }: Held, { kind, employeeId, componentId, day, component }: Row): string {
-  if (kind === 'BANK' || kind === 'UPI') return accountInWords(kind, accountOn(accounts.get(employeeId) ?? [], kind, later(day, today)));
+/** The account that a yes would end. One whose day has passed starts on the day of the yes, so then it is what holds today. */
+const accountBefore = ({ today, accounts }: Held, way: 'BANK' | 'UPI', { employeeId, day }: Row) => accountOn(accounts.get(employeeId) ?? [], way, later(day, today));
+
+/** Whether another number looks like the one before, because only its end is shown. */
+function endsAsBefore(held: Held, row: Row): boolean {
+  const before = accountBefore(held, 'BANK', row)?.sealed;
+  const { sealed } = factsOf(row);
+  const { companyId, employeeId } = row;
+  return !!before && !!sealed && before.hint === sealed.hint && isSameNumber(sealed, before, opener({ companyId, employeeId })) !== true;
+}
+
+/** What holds on the day without the change. */
+function nowInWords(held: Held, row: Row): string {
+  const { kind, employeeId, componentId, day, component } = row;
+  if (kind === 'BANK' || kind === 'UPI') return accountInWords(kind, accountBefore(held, kind, row));
+  const { pay } = held;
   const line = pay.find((one) => one.employeeId === employeeId && one.componentId === componentId && paidDays(one, { from: day, to: day }));
   return line ? payInWords(line, component!.percentOf) : 'None';
 }
@@ -66,7 +81,7 @@ async function shown(db: Db, companyId: string, rows: Row[]): Promise<PayChangeD
     const { id, kind, employee, component, day, reason, state, askedById, askedAt, decidedById, decidedAt, decisionReason } = row;
     const isRefused = state === 'REFUSED';
     return {
-      id, kind, employee, part: component?.name ?? null, now: isRefused ? null : nowInWords(held, row), next: nextInWords(row), day: formatDay(day), reason, by: nameOf(askedById), at: askedAt.toISOString(),
+      id, kind, employee, part: component?.name ?? null, now: isRefused ? null : nowInWords(held, row), next: nextInWords(held, row), day: formatDay(day), reason, by: nameOf(askedById), at: askedAt.toISOString(),
       refused: isRefused ? { by: nameOf(decidedById!), at: decidedAt!.toISOString(), reason: decisionReason! } : null,
     };
   });
