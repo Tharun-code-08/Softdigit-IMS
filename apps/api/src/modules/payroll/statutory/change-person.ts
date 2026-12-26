@@ -27,7 +27,7 @@ type Tx = Prisma.TransactionClient;
 type PersonNow = { person: PayPerson; company: PayCompany; today: Date };
 /** `ownerOnly`: nobody but the Owner ever reads it. */
 type Line = { action: CoverAction | FactsAction; changes: HrChange[]; reason?: string; ownerOnly?: boolean };
-type PersonChange = { lines: Line[]; facts?: Pick<HrPersonStatutory, 'disabilityFrom' | 'notPaidFrom' | 'notPaidReason' | 'ptFreeReason'> };
+type PersonChange = { lines: Line[]; facts?: Partial<Pick<HrPersonStatutory, 'disabilityFrom' | 'notPaidFrom' | 'notPaidReason' | 'ptFreeReason' | 'maternityPaidBy' | 'maternitySaidOn'>> };
 /** Changes something about one person and says what. Null: nothing, and then nothing is written. */
 export type PersonWork = (tx: Tx, now: PersonNow) => Promise<PersonChange | null>;
 

@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { isCalendarDate } from '../../common/config/custom-fields';
 import { companyToday } from '../../common/utils/tenant-today';
+import type { WorkflowFeature } from '../../common/workflow-engine/ops/feature-flags.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { assertStartMayChange, leaveHasBegun } from '../hr-leave/leave.loader';
 import type { UnansweredDays } from '../hr-leave/request-clock';
@@ -10,7 +11,8 @@ import type { PermissionLimits } from '../hr-permission/permission-count';
 import { closeMonths, hasClosedMonth, monthsHaveBegun } from '../hr-setup/month-lock';
 import { firstOpenDay, inWords, refused } from '../hr-setup/refusals';
 import { formatDay, parseDay } from '../payroll/pay-lines';
-import type { RuleKey, RuleValues } from './company-rules';
+import { type RuleKey, ruleOn, type RuleValues } from './company-rules';
+import { loadCompanyRules } from './company-rules.loader';
 import { possibleContacts } from './hr-contact';
 import { lawOn, loadLawValues, TAMIL_NADU } from './law-values';
 
@@ -29,6 +31,8 @@ type Form<V> = {
   kept?: (value: V) => string;
   /** Only of a setting that can close: whether it cannot change any more. */
   isClosed?: (db: Prisma.TransactionClient, companyId: string) => Promise<boolean>;
+  /** The switch that a value needs beside that of the setting. */
+  needs?: (value: V) => WorkflowFeature | null;
   /** Refuses a change of a closed one, or one that does not fit the rest. In the transaction of the change, once it is written. */
   assertMayChange?: (tx: Prisma.TransactionClient, companyId: string, today: Date) => Promise<void>;
 };
@@ -42,6 +46,29 @@ const FORGOTTEN_CHECK_OUT: Record<RuleValues['FORGOTTEN_CHECK_OUT'], string> = {
   CLOSE: 'The day ends with the shift, and HR confirms the time',
   LEAVE_OPEN: 'The day stays open until HR enters the time',
 };
+
+const DAYS_FROM: Record<NonNullable<RuleValues['DAYS_FROM']>, string> = { TYPED: 'HR types them', ATTENDANCE: 'From attendance, once the month is closed' };
+const ONE_DAY_PAY: Record<RuleValues['ONE_DAY_PAY'], string> = { MONTH_DAYS: 'The pay divided by all days of the month', WORKING_DAYS: 'The pay divided by the days without the weekly days off' };
+/** A month is closed on the 2nd at the earliest, and its run is looked at on another day than it is approved. */
+const FIRST_PAY_DAY = 4;
+
+/**
+ * With days from attendance the months have to be closed here from then on, and there have to be some days between closing a month and
+ * paying it. Asked with every change of one of the three settings, for each day on which one of them begins.
+ */
+async function assertDaysFit(tx: Prisma.TransactionClient, companyId: string, today: Date): Promise<void> {
+  const rules = await loadCompanyRules(tx, companyId);
+  const closeFrom = ruleOn(rules, 'CLOSE_FROM', today);
+  for (const { validFrom: day } of rules.filter(({ key }) => key === 'DAYS_FROM' || key === 'PAY_DAY')) {
+    if (ruleOn(rules, 'DAYS_FROM', day) !== 'ATTENDANCE') continue;
+    if (!closeFrom || closeFrom > formatDay(day)) {
+      throw refused('value', `Days come from attendance from ${inWords(day)} on. Months have to be closed here from then on: set the first month that is closed first, in the company settings.`);
+    }
+    if (ruleOn(rules, 'PAY_DAY', day) < FIRST_PAY_DAY) {
+      throw refused('value', `With days from attendance a month is closed on the 2nd at the earliest, so the salary can be due on the ${ordinal(FIRST_PAY_DAY)} at the earliest.`);
+    }
+  }
+}
 
 const PAYROLL_APPROVAL: Record<RuleValues['PAYROLL_APPROVAL'], string> = {
   OWNER: 'The Owner. Changes of pay and accounts count at once, and the Owner is told',
@@ -177,18 +204,37 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
     },
     text: (value) => (value === null ? 'Not set' : inWords(parseDay(value))),
     isClosed: hasClosedMonth,
-    assertMayChange: async (tx, companyId) => {
+    assertMayChange: async (tx, companyId, today) => {
       await closeMonths(tx, companyId);
       if (await hasClosedMonth(tx, companyId)) throw monthsHaveBegun();
+      await assertDaysFit(tx, companyId, today);
     },
   },
   DAYS_FROM: {
     field: 'value',
     check: (value) => {
-      if (value !== 'TYPED') throw refused('value', 'Choose TYPED.');
+      if (value !== 'TYPED' && value !== 'ATTENDANCE') throw refused('value', 'Choose TYPED or ATTENDANCE.');
       return value;
     },
-    text: (value) => (value === null ? 'Nobody has chosen yet' : 'HR types them'),
+    text: (value) => (value === null ? 'Nobody has chosen yet' : DAYS_FROM[value]),
+    needs: (value) => (value === 'ATTENDANCE' ? 'hr-month-close' : null),
+    assertMayChange: assertDaysFit,
+  },
+  ONE_DAY_PAY: {
+    field: 'value',
+    check: (value) => {
+      if (value !== 'MONTH_DAYS' && value !== 'WORKING_DAYS') throw refused('value', 'Choose MONTH_DAYS or WORKING_DAYS.');
+      return value;
+    },
+    text: (value) => ONE_DAY_PAY[value],
+  },
+  CUT_LATE: {
+    field: 'cutLate',
+    check: (value) => {
+      if (typeof value !== 'boolean') throw refused('value', 'Say true or false.');
+      return value;
+    },
+    text: (value) => (value ? 'Late and early minutes are not paid' : 'Late and early minutes are paid'),
   },
   PAY_DAY: {
     field: 'value',
@@ -200,6 +246,7 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
       return value;
     },
     text: (value) => `The ${ordinal(value)} of the month after`,
+    assertMayChange: assertDaysFit,
   },
   PAYROLL_APPROVAL: {
     field: 'value',

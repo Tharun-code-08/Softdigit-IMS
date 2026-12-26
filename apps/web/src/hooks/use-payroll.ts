@@ -134,12 +134,14 @@ export type RunAction = 'generate' | 'review' | 'approve' | 'return' | 'pay' | '
 
 type AmountOfDays = { from: string; to: string; amount: string };
 /** The numbers that a line of the new payroll was worked out with, as they were then. Days are included on both sides. */
+/** Behind the pay of a month whose days come from attendance. `divisor`: so many days divide the pay. `isCapped`: less was cut than day by day. `isAbsent`: absent on every working day. */
+export type ClosedMonth = { divisor: number; cutMinutes: number; isCapped: boolean; isAbsent: boolean };
 export type LineDetail =
-  | { of: 'MONTH'; amounts: AmountOfDays[]; monthDays: number; employed: { from: string; to: string }; unpaidDays: string; reduced: boolean }
+  | { of: 'MONTH'; amounts: AmountOfDays[]; monthDays: number; employed: { from: string; to: string }; unpaidDays: string; reduced: boolean; closed?: ClosedMonth }
   /** `rate`: the average an hour, for the hours and for the free days. `freeDayHours`: so many hours a free day counts. */
-  | { of: 'HOURS'; amounts: AmountOfDays[]; employed: { from: string; to: string }; hours: string; freeDays: string; freeDayHours: number; rate: string }
+  | { of: 'HOURS'; amounts: AmountOfDays[]; employed: { from: string; to: string }; hours: string; freeDays: string; freeDayHours: number; rate: string; closed?: true }
   /** `pay`: the earnings per month. `rate`: those per hour. Extra time is paid at twice the two together. */
-  | { of: 'EXTRA'; pay: string; rate: string; hours: string; extraHours: string }
+  | { of: 'EXTRA'; pay: string; rate: string; hours: string; extraHours: string; closed?: true }
   | { of: 'HOLIDAY'; dayPay: string; days: string }
   /** CEILING: only so much of the wages counts. FULL_PAY: the employee pays on more than that. */
   | { of: 'PF'; percent: number; wages: string; on: 'WAGES' | 'CEILING' | 'FULL_PAY' }

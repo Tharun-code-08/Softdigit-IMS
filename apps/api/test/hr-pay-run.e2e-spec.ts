@@ -742,6 +742,41 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       expect(await outcome(as(own, () => settings.takeBack(own.hr, 'PAY_DAY', id!)))).toBe('409 SETTING_HAS_STARTED');
     });
 
+    it('days from attendance come from the closed month, and only from there', async () => {
+      const own = await payCompany();
+      const { companyId } = own;
+      const employeeId = await paid(own, 'Asha', 18_000);
+      const set = as(own, () => settings.set(own.hr, 'DAYS_FROM', { value: 'ATTENDANCE', from: '2027-01-01', reason: 'Everybody checks in' }));
+      expect(await refusedWith(set)).toMatchObject({ status: 400, message: 'Month close is not switched on for your company, so the days cannot come from there.' });
+      await prisma.hrCompanyRule.updateMany({ where: { companyId, key: 'DAYS_FROM' }, data: { value: 'ATTENDANCE' } });
+      expect(await outcome(type(own, employeeId, 'UNPAID_DAYS', '1'))).toMatch(/^400/);
+
+      const runId = await runOf(own);
+      expect((await read(own, runId)).notCalculated).toMatchObject([{ employeeId, reason: 'NOT_LOCKED', link: '/hr/month-close?month=2027-01' }]);
+      const days = Array.from({ length: 31 }, (_, at) => {
+        const date = `2027-01-${String(at + 1).padStart(2, '0')}`;
+        const [isOff, isAbsent] = [parseDay(date).getUTCDay() === 0, date === '2027-01-05'];
+        const half = { due: 240, unpaid: isAbsent ? 240 : 0, overLimit: 0, missed: 0, permission: 0, normal: isAbsent || isOff ? 0 : 240 };
+        const pay = {
+          date, employed: true, kind: isOff ? 'OFF' : 'SHIFT', holidayKind: null, unpaidHalves: isAbsent ? 2 : 0, absentHalves: isAbsent ? 2 : 0, unpaidHalfMinutes: isAbsent ? 480 : 0, overLimitMinutes: 0,
+          missedMinutes: 0, dueMinutes: 480, leave: false, paidLeaveHalves: 0, leaveKind: null, permissionMinutes: 0, normalMinutes: half.normal * 2, extraMinutes: 0, weekMinutes: 0, holidayHalves: 0,
+          shopId: own.shopId, halves: [half, half],
+        };
+        return { companyId, employeeId, date: parseDay(date), day: {}, pay };
+      });
+      await prisma.hrMonthLock.create({ data: { companyId, month: parseDay('2027-01-01'), key: randomUUID(), lockedAt: new Date(), days: { create: days } } as never });
+      expect(await read(own, runId)).toMatchObject({ outOfDate: true });
+      await calculate(own, runId);
+      // 18,000 less one of 31 days.
+      expect((await prisma.payslip.findFirstOrThrow({ where: { runId } })).gross.toFixed(2)).toBe('17419.35');
+      expect(await prisma.payrollRun.findUniqueOrThrow({ where: { id: runId } })).toMatchObject({ rules: { DAYS_FROM: 'ATTENDANCE', ONE_DAY_PAY: 'MONTH_DAYS', CUT_LATE: false } });
+      expect((await as(own, () => inputs.list(own.hr, JANUARY)))).toMatchObject({ daysFrom: 'ATTENDANCE', people: [{ takes: [], closed: { openDays: 0, unpaidDays: 1, missedMinutes: 480 } }] });
+      // Nobody could open the month again while the switch is off.
+      expect((await check(own, runId)).mustFix).toMatchObject([{ code: 'MONTH_CLOSE_OFF', employeeId: null }]);
+      await prisma.hrLockedDay.updateMany({ where: { companyId }, data: { standing: false } });
+      expect(await read(own, runId)).toMatchObject({ outOfDate: true, notCalculated: [{ reason: 'NOT_LOCKED' }] });
+    });
+
     it('the pay is due before a Sunday and before a holiday of the default shop', async () => {
       const own = await payCompany();
       await paid(own, 'Asha', 18_000);

@@ -25,10 +25,13 @@ export type Works = {
   perHour: boolean;
   /** A manager, or somebody whose work is travelling, on each of these days. */
   noExtras: boolean;
+  /** The days of the month come from attendance, so none of these numbers is typed. */
+  isClosed?: true;
 };
 
 /** The numbers that count for this person. The hours are also what the pay of a month is divided by for extra time. */
-export function numbersFor({ perMonth, perHour, noExtras }: Works): NumberKind[] {
+export function numbersFor({ perMonth, perHour, noExtras, isClosed }: Works): NumberKind[] {
+  if (isClosed) return [];
   const counts: Record<NumberKind, boolean> = {
     UNPAID_DAYS: perMonth, HOURS: perHour || !noExtras, EXTRA_HOURS: !noExtras, HOLIDAYS_WORKED: !noExtras, FREE_DAYS: perHour && !noExtras,
   };
@@ -57,7 +60,8 @@ export function wrongNumber(kind: NumberKind, number: Prisma.Decimal, works: Wor
   return { field: 'number', text: `Type ${limits(most)}. ${name} works here on ${inDays(days)} of ${monthInWords(month)}.` };
 }
 
-function whyNot(kind: NumberKind, { perMonth, perHour }: Works): string {
+function whyNot(kind: NumberKind, { month, perMonth, perHour, isClosed }: Works): string {
+  if (isClosed) return `: the days of ${monthInWords(month)} come from attendance.`;
   if (kind === 'UNPAID_DAYS' && !perMonth) return ', who is paid per hour.';
   if (kind === 'FREE_DAYS' && !perHour) return ', who is paid per month.';
   return ': managers and people whose work is travelling get no extra time, no double pay for a holiday and no free days.';

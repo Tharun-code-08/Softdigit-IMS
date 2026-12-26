@@ -1,4 +1,5 @@
-import type { InputPerson, MoneyKind, NumberKind, PayInput } from '@/hooks/use-pay-inputs';
+import type { ClosedDays, InputPerson, MoneyKind, NumberKind, PayInput } from '@/hooks/use-pay-inputs';
+import { lengthText } from '../../attendance/day-text';
 import { addDays, addMonths, formatMonth, formatRange } from '../../data/dates';
 import type { Choice } from '../../ui/fields';
 import { rupees } from '../payroll-format';
@@ -20,7 +21,8 @@ export const MONEY_CHOICES: Choice<MoneyKind>[] = [
   { value: 'INCOME_TAX', title: 'Income tax' }, { value: 'COURT_ORDER', title: 'Court order' }, { value: 'PF_MISSED', title: 'PF of an earlier month' },
 ];
 /** What something typed is called: the name of its part, or what it is. */
-export function moneyName({ kind, component, missedMonth }: Pick<PayInput, 'kind' | 'component' | 'missedMonth'>): string {
+export function moneyName({ kind, component, missedMonth, number }: Pick<PayInput, 'kind' | 'component' | 'missedMonth'> & Partial<Pick<PayInput, 'number'>>): string {
+  if (typeof number === 'string') return numberText(kind as NumberKind, number);
   if (component) return component.name;
   if (kind === 'PF_MISSED') return `PF of ${missedMonth ? formatMonth(missedMonth) : 'an earlier month'}`;
   if (kind === 'HOLD') return 'Salary held';
@@ -40,6 +42,19 @@ export const typedText = (inputs: readonly PayInput[]) =>
     if (input.number !== null) return numberText(input.kind as NumberKind, input.number);
     return input.amount === null ? moneyName(input) : `${moneyName(input)} ${rupees(input.amount)}`;
   }).join(' · ');
+
+/** "1.5 unpaid days, 12 h not paid, 176 h worked", from the closed month. */
+export function closedText({ openDays, unpaidDays, missedMinutes, normalMinutes, extraMinutes, holidaysWorked }: ClosedDays): string {
+  if (openDays) return `${openDays} ${openDays === 1 ? 'day is' : 'days are'} not closed yet`;
+  return [
+    `${lengthText(normalMinutes)} worked`,
+    unpaidDays > 0 && numberText('UNPAID_DAYS', String(unpaidDays)),
+    missedMinutes > 0 && `${lengthText(missedMinutes)} not paid`,
+    extraMinutes > 0 && `${lengthText(extraMinutes)} extra time`,
+    holidaysWorked > 0 && numberText('HOLIDAYS_WORKED', String(holidaysWorked)),
+  ].filter(Boolean).join(', ');
+}
+export const monthClosePath = (month: string) => `/hr/month-close?month=${month}`;
 
 /** 28 January 2027 */
 const longDate = (day: string) => `${Number(day.slice(8))} ${formatMonth(day)}`;

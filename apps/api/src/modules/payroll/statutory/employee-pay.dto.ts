@@ -110,6 +110,12 @@ export class SetFactsDto extends WithVersion {
 }
 
 const AMOUNT = { message: 'Choose an amount.' };
+export class SetMaternityDto extends WithVersion {
+  @ApiProperty({ enum: ['COMPANY', 'ESI'], description: 'ESI: the days are unpaid here, but nobody counts as absent' })
+  @IsIn(['COMPANY', 'ESI'], { message: 'Choose the company or ESI.' })
+  paidBy!: 'COMPANY' | 'ESI';
+}
+
 export class SetTaxDto extends WithVersion {
   @ApiProperty({ format: 'date', description: 'The first day of the half-year: 1 April or 1 October', example: '2026-10-01' })
   @IsCalendarDay({ message: 'Choose a half-year from the list.' })

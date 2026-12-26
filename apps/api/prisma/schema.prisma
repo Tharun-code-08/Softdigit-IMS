@@ -14094,6 +14094,9 @@ model HrPersonStatutory {
   notPaidReason  String?   @map("not_paid_reason") @db.VarChar(500)
   /// Why the person is free from professional tax. Empty: they are not.
   ptFreeReason   String?   @map("pt_free_reason") @db.VarChar(500)
+  /// COMPANY or ESI: who pays during maternity leave, and the day on which that was said. Both or neither, by a check in the migration.
+  maternityPaidBy String?  @map("maternity_paid_by") @db.VarChar(10)
+  maternitySaidOn DateTime? @map("maternity_said_on") @db.Date
   /// Goes up with every fact and every cover of the person; a page that was opened with an older one is refused.
   version        Int
   /// A plain id, so the row outlives the login.
