@@ -174,18 +174,18 @@ export class PayrollBooks {
   }
 
   /**
-   * An advance that is given, or money that comes back outside a run. Answers the account that belongs on the row, or null without an
+   * An advance that is given, a due that is paid, or money that comes back outside a run. Answers the account that belongs on the row, or null without an
    * entry.
    */
   async owedMoved(tx: Tx, user: RequestUser, companyId: string, move: {
-    id: string; out: boolean; day: Date; shopId: string; amounts: Amount[]; reference: string | null; text: string; how: HrPayment['how'] | null; booksAccountId: string | null;
+    id: string; out: boolean; day: Date; shopId: string; amounts: Amount[]; reference: string | null; text: string; how: HrPayment['how'] | null; booksAccountId: string | null; source?: MoneySource;
   }): Promise<string | null> {
-    const { booksAccountId, how, reference, ...money } = move;
+    const { booksAccountId, how, reference, source = 'PAYROLL_ADVANCE', ...money } = move;
     if (!(await this.isInBooks(tx, companyId, move.day))) return null;
     const { id: accountId } = await this.moneyAccount(tx, companyId, how, booksAccountId, move.out ? 'Choose the account that the money left.' : 'Choose the account that the money came to.');
     const chosen = await loadChosen(tx, companyId);
     this.assertNone(await this.port.problems(tx, { companyId, day: move.day, rows: rowsOf(move.amounts.map((amount) => ({ ...amount, of: 'DEDUCTION' as const })), chosen.parts), chosen }));
-    await this.port.onMoneyMoved(tx, [{ ...money, companyId, userId: user.id, source: 'PAYROLL_ADVANCE', accountId, reference: reference ?? 'Advance' }], chosen);
+    await this.port.onMoneyMoved(tx, [{ ...money, companyId, userId: user.id, source, accountId, reference: reference ?? 'Advance' }], chosen);
     return accountId;
   }
 

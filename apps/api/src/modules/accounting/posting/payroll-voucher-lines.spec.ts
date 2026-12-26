@@ -175,7 +175,7 @@ describe('the account of a row', () => {
   const id = (row: string, chosen: Chosen, ...more: ChartAccount[]) => resolveAccounts([...CHART, ...more], chosen, 'INR')(row)?.id ?? null;
 
   it('is the choice, else the start account, and for the other earnings that of the salaries', () => {
-    expect(PAYROLL_LINES.map((line) => id(line, NONE))).toEqual(['5201', '5201', '5201', '5201', '5201', '5201', '5201', '5225', '5226', '5227', '2171', '2172', '2173', '2174', '2175', '2176', '2177', '1142']);
+    expect(PAYROLL_LINES.map((line) => id(line, NONE))).toEqual(['5201', '5201', '5201', '5201', '5201', '5201', '5201', '5225', '5226', '5227', '5224', '2171', '2172', '2173', '2174', '2175', '2176', '2177', '1142']);
     expect(['SALARIES', 'EXTRA_TIME', 'EMPLOYER_PF'].map((line) => id(line, chose({ lines: { SALARIES: 'x' } }), own('x')))).toEqual(['x', 'x', '5225']);
     const parts = { bonus: part('EARNING'), union: part('DEDUCTION'), rent: part('EARNING', 'x') };
     expect(['bonus', 'union', 'rent', 'unknown'].map((row) => id(row, chose({ parts }), own('x')))).toEqual(['5201', '2177', 'x', null]);

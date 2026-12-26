@@ -14,6 +14,7 @@ import { monthInWords, monthText } from '../pay-months';
 import { groupBy } from '../run-staff';
 import { money } from '../statutory/pay-view';
 import { type FiledPerson, openForFile, pfByPerson, type PfPart, stateOf, totalOf } from './due-amounts';
+import { accountName, DueBooks } from './due-books';
 import { type Due, dueId, dueOfId, named, salaryMonthsOf } from './due-kinds';
 import { challanTwice, keyUsed, noDue, noPayment, ownersDue, runSentBack, sayWhose } from './due-refusals';
 import { asksWhose, type DueFacts, factsFor, holdsOwnersPay, inOrder, isFromBefore, isOwnersPayment, lastDaysOf, linesOf, type LoadedDues, paymentsFor, takenBefore } from './due-rules';
@@ -34,7 +35,10 @@ export const filedIn = ({ people }: Pick<HrDueFile, 'people'>) => people as unkn
  */
 @Injectable()
 export class DuesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly books: DueBooks,
+  ) {}
 
   async list(user: RequestUser): Promise<DueDto[]> {
     const companyId = requireCompanyId(user);
@@ -77,15 +81,16 @@ export class DuesService {
       const isAsked = asksWhose(isOwner(user), facts, loaded);
       const before = await tx.hrDuePayment.findUnique({ where: { companyId_key: { companyId, key: dto.key } } });
       if (before) {
-        if (contentOf(before) !== contentOf(sent) || (isAsked && before.ownerOnly !== dto.holdsHidden)) throw keyUsed();
+        if (contentOf(before) !== contentOf(sent) || (before.booksAccountId && before.booksAccountId !== dto.booksAccountId) || (isAsked && before.ownerOnly !== dto.holdsHidden)) throw keyUsed();
         return;
       }
       if (facts.waits) throw runSentBack();
       if (await tx.hrDuePayment.findFirst({ where: { companyId, kind: due.kind, period: due.period, challan: dto.challan, takenBackAt: null }, select: { id: true } })) throw challanTwice(due.kind);
       if (isAsked && dto.holdsHidden === undefined) throw sayWhose();
       const ownerOnly = holdsOwnersPay(facts) || (isAsked && dto.holdsHidden === true);
-      await tx.hrDuePayment.create({ data: { ...sent, companyId, key: dto.key, ownerOnly, enteredById: user.id, enteredAt: new Date() } });
-      await recordAboutDue(tx, user, 'PAY_DUE_PAID', due, ownerOnly, [...amountsOf(sent), { field: 'paymentDate', to: dto.paidOn }, { field: 'challan', to: dto.challan }]);
+      const payment = await tx.hrDuePayment.create({ data: { ...sent, companyId, key: dto.key, ownerOnly, enteredById: user.id, enteredAt: new Date() } });
+      const account = await this.books.paid(tx, user, { loaded, facts }, payment, { booksAccountId: dto.booksAccountId ?? null, unpaidInBooks: dto.unpaidInBooks ?? false, knowsBooks: dto.knowsBooks ?? false });
+      await recordAboutDue(tx, user, 'PAY_DUE_PAID', due, ownerOnly, [...amountsOf(sent), { field: 'paymentDate', to: dto.paidOn }, { field: 'challan', to: dto.challan }, ...(account ? [{ field: 'account', to: account }] : [])]);
     });
     // Somebody sent the same in the same moment: the second time it is found.
     await write().catch((error: unknown) => {
@@ -106,6 +111,7 @@ export class DuesService {
       // Pressed twice, or by two people: it is done, as asked.
       if (payment.takenBackAt) return;
       await tx.hrDuePayment.update({ where: { id: paymentId }, data: { takenBackById: user.id, takenBackAt: new Date(), takeBackReason: reason } });
+      await this.books.takenBack(tx, user, payment);
       await recordAboutDue(tx, user, 'PAY_DUE_PAYMENT_TAKEN_BACK', due, ownerOnly, [...amountsOf(payment), { field: 'challan', to: payment.challan }], reason);
     });
     return this.one(user, companyId, due, today);
@@ -152,16 +158,17 @@ export class DuesService {
     const dues = asked.flatMap((due) => factsFor(isOwner(user), loaded, dueId(due)) ?? []);
     if (!dues.length) return [];
     const of = { companyId, period: { in: [...new Set(dues.map(({ due }) => due.period.getTime()))].map((time) => new Date(time)) } };
-    const [moved, payments, files] = await Promise.all([
+    const [moved, payments, files, hasBooks] = await Promise.all([
       this.prisma.hrDue.findMany({ where: of }),
-      this.prisma.hrDuePayment.findMany({ where: of, orderBy: [{ paidOn: 'asc' }, { enteredAt: 'asc' }, { id: 'asc' }] }),
+      this.prisma.hrDuePayment.findMany({ where: of, include: { booksAccount: { select: { code: true, name: true } } }, orderBy: [{ paidOn: 'asc' }, { enteredAt: 'asc' }, { id: 'asc' }] }),
       this.prisma.hrDueFile.findMany({ where: of, orderBy: [{ madeAt: 'desc' }, { id: 'desc' }] }),
+      this.books.isInUse(this.prisma, companyId),
     ]);
     const ids = new Set([...payments.flatMap(({ enteredById, takenBackById }) => [enteredById, takenBackById]), ...files.map(({ madeById }) => madeById)].filter((id) => id !== null));
     const names = new Map((await this.prisma.user.findMany({ where: { id: { in: [...ids] } }, select: { id: true, name: true } })).map(({ id, name }) => [id, name]));
     const nameOf = (id: string | null) => (id && names.get(id)) || 'A former user';
     const keyOf = ({ kind, period }: { kind: HrDueKind; period: Date }) => dueId({ kind, period });
-    const [movedOf, paymentsOf, filesOf] = [new Map(moved.map((row) => [keyOf(row), row])), groupBy<HrDuePayment>(payments, keyOf), groupBy<HrDueFile>(files, keyOf)];
+    const [movedOf, paymentsOf, filesOf] = [new Map(moved.map((row) => [keyOf(row), row])), groupBy<ReadPayment>(payments, keyOf), groupBy<HrDueFile>(files, keyOf)];
 
     return dues.map((facts) => {
       const { due, waits, owners, hasOwnersRun, parts } = facts;
@@ -175,7 +182,7 @@ export class DuesService {
       return {
         id: key, kind: due.kind, month: monthText(due.period), dueOn: dueOn && formatDay(dueOn), dueByLaw: law && formatDay(law), movedReason: own?.dueOn ? own.reason : null, version: own?.version ?? 0,
         waits, inOwnersRun: owners.size, amount: money(amount), lines: lines.map(({ name, amount: own, place, dueOn: day }) => ({ name, amount: money(own), placeId: place?.id ?? null, place: place?.name ?? null, dueOn: day ? formatDay(day) : null })),
-        paid: ofDue && money(paid), state: ofDue && !waits ? stateOf(byDay, paid, today) : null, payments: ofDue && ofDue.map((payment) => shownPayment(payment, nameOf)), asksWhose: asksWhose(isOwner(user), facts, loaded), takenBefore: before && monthText(before),
+        paid: ofDue && money(paid), state: ofDue && !waits ? stateOf(byDay, paid, today) : null, payments: ofDue && ofDue.map((payment) => shownPayment(payment, nameOf)), asksWhose: asksWhose(isOwner(user), facts, loaded), books: ofDue && hasBooks ? this.books.about(isOwner(user), facts) : null, takenBefore: before && monthText(before),
         openFiles: due.kind === 'PF' ? openFiles(parts.pf, filesOf.get(key) ?? []) : [], files: itsFiles.map((file) => shownFile(file, nameOf, isOwner(user) || !(hasOwnersRun || isFromBefore(file.madeAt, loaded.hiddenSince)))),
       };
     });
@@ -192,9 +199,10 @@ function openFiles(parts: PfPart[], files: HrDueFile[]): OpenFileDto[] {
   });
 }
 
-const shownPayment = ({ id, paidOn, amount, interest, fee, challan, enteredById, enteredAt, takenBackById, takenBackAt, takeBackReason }: HrDuePayment, nameOf: (id: string | null) => string): DuePaymentDto => ({
+type ReadPayment = HrDuePayment & { booksAccount: { code: string; name: string } | null };
+const shownPayment = ({ id, paidOn, amount, interest, fee, challan, enteredById, enteredAt, takenBackById, takenBackAt, takeBackReason, booksAccount }: ReadPayment, nameOf: (id: string | null) => string): DuePaymentDto => ({
   id, paidOn: formatDay(paidOn), amount: money(amount), interest: money(interest), fee: money(fee), challan, by: nameOf(enteredById), at: enteredAt.toISOString(),
-  takenBack: takenBackAt && { by: nameOf(takenBackById), at: takenBackAt.toISOString(), reason: takeBackReason ?? '' },
+  takenBack: takenBackAt && { by: nameOf(takenBackById), at: takenBackAt.toISOString(), reason: takeBackReason ?? '' }, account: accountName(booksAccount),
 });
 /** `seesCount`: somebody who is the Owner's now could be in it, and then how many were is for the Owner. */
 const shownFile = ({ id, what, ownerOnly, people, madeById, madeAt, approvedOn }: HrDueFile, nameOf: (id: string | null) => string, seesCount: boolean): DueFileDto => ({

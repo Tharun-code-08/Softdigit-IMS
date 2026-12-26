@@ -153,7 +153,8 @@ export class PaySetupService {
   /** Without the rows of PF or ESI for a company that is not registered. */
   private withoutAccount(db: Prisma.TransactionClient, companyId: string, payroll: HrPayroll | null, month: Date): Promise<string[]> {
     const lastDay = monthOf(month).end;
-    return this.books.withoutAccount(db, companyId, lastDay, [...(payroll?.pfRegistered ? [] : ['EMPLOYER_PF', 'PF'] as const), ...(payroll?.esiRegistered ? [] : ['EMPLOYER_ESI', 'ESI'] as const)]);
+    // Interest is paid seldom, and is refused then with a sentence that names the row.
+    return this.books.withoutAccount(db, companyId, lastDay, ['DUES_CHARGES', ...(payroll?.pfRegistered ? [] : ['EMPLOYER_PF', 'PF'] as const), ...(payroll?.esiRegistered ? [] : ['EMPLOYER_ESI', 'ESI'] as const)]);
   }
 
   /** For the Owner alone. Whoever has left by the first month is not counted, because nothing is taken from them. */
