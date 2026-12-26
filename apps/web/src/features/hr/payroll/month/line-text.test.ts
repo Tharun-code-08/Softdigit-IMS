@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import type { FullPayslipLine, LineDetail } from '@/hooks/use-payroll';
+import { extrasText, helpText, numberText } from './input-text';
+import { lineText } from './line-text';
+
+const november = { from: '2026-11-01', to: '2026-11-30' };
+const all = (amount: string) => [{ ...november, amount }];
+const month = (more: object = {}): LineDetail => ({ of: 'MONTH', amounts: all('22000.00'), monthDays: 30, employed: november, unpaidDays: '0', reduced: true, ...more });
+const hours = (more: object = {}): LineDetail => ({ of: 'HOURS', amounts: all('90.00'), employed: november, hours: '176', freeDays: '0', freeDayHours: 8, rate: '90.00', ...more });
+const extra = (more: object = {}): LineDetail => ({ of: 'EXTRA', pay: '18000.00', rate: '0.00', hours: '208', extraHours: '2', ...more });
+const inTwo = (first: string, second: string) => [{ from: '2026-11-01', to: '2026-11-15', amount: first }, { from: '2026-11-16', to: '2026-11-30', amount: second }];
+
+const LINES: [string, LineDetail | null, string][] = [
+  ['a whole month', month(), '₹22,000 for 30 of 30 days'],
+  ['unpaid days', month({ unpaidDays: '2' }), '₹22,000 for 30 of 30 days, less 2 unpaid days'],
+  ['half an unpaid day', month({ unpaidDays: '0.5' }), '₹22,000 for 30 of 30 days, less 0.5 unpaid days'],
+  ['a part that is paid in full', month({ amounts: all('2000.00'), unpaidDays: '2', reduced: false }), '₹2,000 for 30 of 30 days, not reduced for 2 unpaid days'],
+  ['a part that is paid in full, without a paid day', month({ amounts: all('2000.00'), unpaidDays: '30', reduced: false }), '₹2,000 for 30 of 30 days, less 30 unpaid days'],
+  ['a raise', month({ amounts: inTwo('18000.00', '21000.00'), unpaidDays: '1' }), '₹18,000 for 15 and ₹21,000 for 15 of 30 days, less 1 unpaid day'],
+  ['somebody who joined', month({ amounts: [{ from: '2026-11-18', to: '2026-11-30', amount: '18000.00' }], employed: { from: '2026-11-18', to: '2026-11-30' } }), '₹18,000 for 13 of 30 days'],
+  ['hours and free days', hours({ freeDays: '5' }), '₹90 an hour for 176 hours and 5 free days of 8 hours'],
+  ['hours alone', hours({ hours: '1' }), '₹90 an hour for 1 hour'],
+  ['free days alone', hours({ hours: '0', freeDays: '1' }), '₹90 an hour for 1 free day of 8 hours'],
+  ['no hours at all', hours({ hours: '0' }), '₹90 an hour for 0 hours'],
+  ['a raise by the hour', hours({ amounts: inTwo('90.00', '100.00'), hours: '200', rate: '95.00' }), '₹95 an hour on average, for 200 hours'],
+  ['a part that is paid by the hour on some days only', hours({ amounts: [{ from: '2026-11-16', to: '2026-11-30', amount: '10.00' }], hours: '200', rate: '5.00' }), '₹5 an hour on average, for 200 hours'],
+  ['a free day that counted other hours', hours({ hours: '0', freeDays: '2', freeDayHours: 7 }), '₹90 an hour for 2 free days of 7 hours'],
+  ['extra hours of a month', extra(), '₹18,000 ÷ 208 hours × 2 × 2 extra hours'],
+  ['extra hours by the hour', extra({ pay: '0.00', rate: '90.00', hours: '176', extraHours: '4' }), '₹90 an hour × 2 × 4 extra hours'],
+  ['extra hours of both', extra({ pay: '933.33', rate: '90.00', hours: '200', extraHours: '1' }), '(₹933.33 ÷ 200 hours + ₹90 an hour) × 2 × 1 extra hour'],
+  ['extra hours without a paid day', extra({ pay: '0.00' }), '₹0 ÷ 208 hours × 2 × 2 extra hours'],
+  ['one holiday', { of: 'HOLIDAY', dayPay: '600.00', days: '1' }, '1 day at ₹600'],
+  ['two holidays', { of: 'HOLIDAY', dayPay: '650.50', days: '2' }, '2 days at ₹650.50'],
+  ['a deduction of the pay', null, 'In full, as set in the pay'],
+];
+
+describe('what a line comes from', () => {
+  it.each(LINES)('%s', (_, detail, text) => {
+    expect(lineText({ source: 'PAY', reason: null, detail })).toBe(text);
+  });
+
+  it('something typed says why', () => {
+    expect(lineText({ source: 'INPUT', reason: 'Festival bonus', detail: null } satisfies Pick<FullPayslipLine, 'source' | 'reason' | 'detail'>)).toBe('Typed: Festival bonus');
+  });
+});
+
+describe('what to type', () => {
+  const PER_MONTH = ['UNPAID_DAYS', 'HOURS', 'EXTRA_HOURS', 'HOLIDAYS_WORKED'] as const;
+  const PER_HOUR = ['HOURS', 'EXTRA_HOURS', 'HOLIDAYS_WORKED', 'FREE_DAYS'] as const;
+  const help = (kind: Parameters<typeof helpText>[0], takes: readonly Parameters<typeof helpText>[0][], withoutExtras: { from: string; to: string }[] = []) => helpText(kind, { takes: [...takes], withoutExtras }, '2027-01');
+
+  it('hours are explained by how somebody is paid', () => {
+    expect(help('HOURS', PER_MONTH)).toBe('Only needed with extra hours. The hours really worked, without extra hours, leave and permission: the pay of the month is divided by them. Leave out the first 8 hours of a day under Holidays worked.');
+    expect(help('HOURS', PER_HOUR)).toBe('Hours worked and paid permission, without extra hours. Type 0 when there were none. Leave out the first 8 hours of a day under Holidays worked.');
+    // A manager who is paid by the hour has neither extra hours nor holidays worked.
+    expect(help('HOURS', ['HOURS'])).toBe('Hours worked and paid permission. Type 0 when there were none.');
+    expect(help('HOLIDAYS_WORKED', PER_MONTH)).not.toContain('Counts as 8 hours');
+    expect(help('HOLIDAYS_WORKED', PER_HOUR)).toContain('Counts as 8 hours');
+  });
+
+  it('a number that does not count any more can only go', () => {
+    expect(help('FREE_DAYS', PER_MONTH)).toBe('This does not count for this person any more. Empty the field to take it out.');
+  });
+
+  it('says on which days the extras count', () => {
+    expect(extrasText({ withoutExtras: [] }, '2027-01')).toBe('');
+    expect(extrasText({ withoutExtras: [{ from: '2027-01-28', to: '2027-01-31' }] }, '2027-01')).toBe('Only for the days before 28 January 2027.');
+    expect(extrasText({ withoutExtras: [{ from: '2027-01-01', to: '2027-01-27' }] }, '2027-01')).toBe('Only for the days from 28 January 2027 on.');
+    expect(extrasText({ withoutExtras: [{ from: '2027-01-05', to: '2027-01-10' }] }, '2027-01')).toBe('Not for 5 to 10 Jan.');
+    expect(extrasText({ withoutExtras: [{ from: '2027-01-01', to: '2027-01-04' }, { from: '2027-01-31', to: '2027-01-31' }] }, '2027-01')).toBe('Not for 1 to 4 Jan and 31 Jan.');
+    const manager = [{ from: '2027-01-28', to: '2027-01-31' }];
+    for (const kind of ['EXTRA_HOURS', 'HOLIDAYS_WORKED', 'FREE_DAYS'] as const) expect(help(kind, PER_HOUR, manager)).toMatch(/^Only for the days before 28 January 2027\. /);
+    expect(help('HOURS', PER_HOUR, manager)).not.toContain('Only for the days');
+  });
+
+  it('counts one and many', () => {
+    expect([numberText('HOLIDAYS_WORKED', '1'), numberText('HOLIDAYS_WORKED', '2'), numberText('FREE_DAYS', '0.5')]).toEqual(['1 holiday worked', '2 holidays worked', '0.5 free days']);
+  });
+});

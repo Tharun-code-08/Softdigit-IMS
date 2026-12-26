@@ -10,6 +10,7 @@ export type HrAction =
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED' | 'RUN_DELETED'
   | PaySetupAction
+  | PayInputAction
   | CoverAction
   | FactsAction
   | JobAction
@@ -27,6 +28,9 @@ export type HrAction =
 export type PaySetupAction =
   | 'PAY_SETUP_CHANGED' | 'PAY_PLACE_ADDED' | 'PAY_PLACE_REMOVED' | 'PAY_PLACE_CONFIRMED' | 'PAY_SHOP_PLACE_SET' | 'PAY_PART_ADDED'
   | 'PAYROLL_STARTED' | 'PAYROLL_START_TAKEN_BACK';
+
+/** What was typed for a person and a month of the new payroll. The changes begin with that month. */
+export type PayInputAction = 'PAY_INPUT_ADDED' | 'PAY_INPUT_TAKEN_OUT';
 
 /** Whether somebody is in PF or in ESI from a month on. The changes begin with that month. */
 export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET';

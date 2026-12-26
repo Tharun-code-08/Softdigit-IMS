@@ -1,5 +1,5 @@
 import { SalaryPartKind, SalaryWageGroup } from '@prisma/client';
-import { partSettings, type PartFacts } from './pay-parts';
+import { partSettings, reducedSetting, type PartFacts } from './pay-parts';
 
 const part = (more: Partial<PartFacts> = {}): PartFacts => ({ name: 'HRA', type: 'EARNING', kind: null, wageGroup: null, ...more });
 const refusal = (field: string) => expect.objectContaining({ status: 400, response: { message: expect.stringMatching(/^[A-Z][^.]*\.$/), details: { field } } });
@@ -39,6 +39,19 @@ describe('the kind of a pay part', () => {
     for (const sent of [{}, { kind: 'HOUSE_RENT' }, { wageGroup: 'FULL' }] as const) expect(partSettings(rent, sent)).toEqual({ kind: 'HOUSE_RENT', wageGroup: 'FULL' });
     expect(partSettings(rent, { wageGroup: 'ALLOWANCE' })).toEqual({ kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE' });
     expect(partSettings(rent, { kind: 'TRAVEL' })).toEqual({ kind: 'TRAVEL', wageGroup: 'ALLOWANCE' });
+  });
+
+  it('decides whether unpaid days have to make it less: only an earning can stay whole', () => {
+    const travel = { type: 'EARNING', kind: 'TRAVEL', reducedForUnpaid: true } as const;
+    const refused = expect.objectContaining({ status: 400, response: { message: 'Only an earning with a kind has this choice.', details: { field: 'reducedForUnpaid' } } });
+    expect(reducedSetting(travel, undefined)).toBe(true);
+    expect(reducedSetting(travel, false)).toBe(false);
+    expect(reducedSetting({ ...travel, reducedForUnpaid: false }, undefined)).toBe(false);
+    expect(reducedSetting({ ...travel, reducedForUnpaid: false }, true)).toBe(true);
+    for (const part of [{ ...travel, kind: null }, { ...travel, type: 'DEDUCTION', kind: 'UNION' }] as const) {
+      expect(reducedSetting(part, undefined)).toBe(true);
+      expect(() => reducedSetting(part, false)).toThrow(refused);
+    }
   });
 
   it('comes before the group', () => {
