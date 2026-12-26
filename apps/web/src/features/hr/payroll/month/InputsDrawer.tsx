@@ -172,8 +172,10 @@ function PersonDrawer({ month, person, nextId, isClosed, read, onOpen, onClose }
 
   /** What is stored is not what stands in the field. */
   const isStoredElse = (kind: NumberKind) => !!inputOf(record, kind) && !isSame(valueOf(kind).trim(), numberOf(record, kind));
-  const isGone = ({ kind, number }: PayInput) => !!person.closed && number !== null && !takes.includes(kind as NumberKind);
-  const listed = person.inputs.filter((input) => !mayType || input.number === null || isGone(input));
+  const hasNoField = ({ kind, number }: PayInput) => !!person.closed && number !== null && !takes.includes(kind as NumberKind);
+  /** While days are open nobody knows yet whether these two are for days before attendance began. */
+  const isGone = (input: PayInput) => hasNoField(input) && !(person.closed?.openDays && (input.kind === 'HOURS' || input.kind === 'UNPAID_DAYS'));
+  const listed = person.inputs.filter((input) => !mayType || input.number === null || hasNoField(input));
   const isHere = employedDays > 0;
   const hasFields = mayType && kinds.length > 0;
   return (

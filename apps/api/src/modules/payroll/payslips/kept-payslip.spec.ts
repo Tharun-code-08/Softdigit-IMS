@@ -79,6 +79,7 @@ describe('the words on paper', () => {
     ['Damage for December 2026 250.00', line('Damage', 'DEDUCTION', 'DAMAGE', 250, { of: 'OWED', month: '2026-12', open: '250.00', left: '0.00' })],
     ['Provident fund for November 2026 2,160.00', line('PF of November 2026', 'DEDUCTION', 'PF_MISSED', 2_160, { of: 'PF_MISSED', month: '2026-11', employee: '2160.00', employer: '661.00', pension: '1499.00', insurance: '90.00', paidBy: 'EMPLOYEE' })],
     ['Work on a holiday 2 days at ₹580.65 a day 1,161.30', line('Work on a holiday', 'EARNING', 'HOLIDAY_WORK', '1161.30', { of: 'HOLIDAY', dayPay: '580.65', days: '2' })],
+    ['Basic pay Weekly day off on 29 November 2026. 8 hours at ₹90.00 an hour 720.00', line('Basic pay', 'EARNING', 'BASIC', 720, { of: 'DAY_OFF', date: '2026-11-29', hours: '8', rate: '90.00' })],
     ['Extra time 2 hours at twice ₹86.54 an hour 346.15', line('Extra time', 'EARNING', 'EXTRA_TIME', '346.15', { of: 'EXTRA', pay: '18000.00', rate: '0.00', hours: '208', extraHours: '2' })],
     ['Arrears 400.00', line('Arrears', 'EARNING', 'ARREARS_BY_HAND', 400)],
   ])('are "%s"', (text, one) => row(text, one));

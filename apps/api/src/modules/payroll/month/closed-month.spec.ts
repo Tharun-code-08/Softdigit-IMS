@@ -32,10 +32,11 @@ function daysFrom(first: string, last: string, others: Others = {}): ClosedDay[]
   return days;
 }
 const NOVEMBER: Span = { first: november.start, last: november.end };
-const closed = (days: ClosedDay[], more: Partial<ClosedDays> = {}): ClosedDays => ({ days, joined: parseDay('2024-03-04'), left: null, esiPays: false, paysBefore: [], paidAhead: [], withoutExtras: () => false, ...more });
+const closed = (days: ClosedDay[], more: Partial<ClosedDays> = {}): ClosedDays => ({ days, joined: parseDay('2024-03-04'), left: null, esiPays: false, paysBefore: [], paidAhead: [], isWeeklyOff: () => null, withoutExtras: () => false, ...more });
 type Entries = Parameters<typeof pricedLines>[0];
 const pay = (entries: Entries, days: ClosedDays, rules = MONTH_DAYS, employed = NOVEMBER, month = november) =>
   closedMonthPay(partPays(pricedLines(entries), PARTS, employed), days, employed, month, rules);
+const isSunday = (date: string) => parseDay(date).getUTCDay() === 0;
 /** Name and amount of each line. */
 const amounts = (...of: Parameters<typeof pay>) => pay(...of).map(({ name, amount }) => `${name} ${amount.toFixed(2)}`);
 const detail = <K extends LineDetail['of']>(of: K, ...rest: Parameters<typeof pay>) => pay(...rest).map((line) => line.detail).find((one) => one?.of === of) as Extract<LineDetail, { of: K }>;
@@ -106,6 +107,18 @@ describe('pay per month', () => {
     expect(amounts([basic(18_000)], every(UNPAID_LEAVE))).toEqual(['Basic pay 3000.00']);
   });
 
+  it('is only for the time worked when somebody was absent on every working day', () => {
+    const days = closed(daysFrom('2026-11-01', '2026-11-30').map((day) => (day.kind === 'SHIFT' ? { ...day, ...ABSENT } : day.date === '2026-11-08' ? { ...day, normalMinutes: 60 } : day)));
+    // One hour of a day of 600, and nothing of the part that unpaid days do not lower.
+    expect(amounts([basic(18_000), entry('phone', 2_000, '2026-01-01')], days)).toEqual(['Basic pay 75.00', 'Phone 0.00']);
+  });
+
+  it('knows the weekly days off by the usual shift, also when one was worked for another day off', () => {
+    const [joined, august] = [parseDay('2027-08-12'), payMonth(2027, 8)];
+    const days = closed(daysFrom('2027-08-12', '2027-08-31', { '2027-08-15': { kind: 'SHIFT', normalMinutes: 480 }, '2027-08-17': { kind: 'HOLIDAY', holidayKind: 'NATIONAL', normalMinutes: 0 } }), { joined, isWeeklyOff: isSunday });
+    expect(amounts([basic(18_000)], days, WORKING_DAYS, { first: joined, last: august.end }, august)).toEqual(['Basic pay 12000.00']);
+  });
+
   it('is cut for maternity leave only when ESI pays it', () => {
     const days = daysFrom('2026-11-01', '2026-11-30', { '2026-11-10': { leave: true, paidLeaveHalves: 2, leaveKind: 'MATERNITY', normalMinutes: 0 } });
     expect([amounts([basic(18_000)], closed(days)), amounts([basic(18_000)], closed(days, { esiPays: true }))]).toEqual([['Basic pay 18000.00'], ['Basic pay 17400.00']]);
@@ -154,7 +167,7 @@ describe('pay per hour', () => {
     const days = daysFrom('2026-11-28', '2026-11-30', { '2026-11-28': ABSENT, '2026-11-29': { normalMinutes: 480 }, '2026-11-30': ABSENT });
     expect(amounts(rate(), closed(days, { joined }), MONTH_DAYS, { first: joined, last: november.end })).toEqual(['Basic pay 720.00']);
     const worked = closed([dayOn('2027-01-25', ABSENT), dayOn('2027-01-26', { kind: 'HOLIDAY', holidayKind: 'NATIONAL', holidayHalves: 2, normalMinutes: 0 })]);
-    expect(amounts(rate(), worked, MONTH_DAYS, { first: parseDay('2027-01-25'), last: parseDay('2027-01-26') }, january)).toEqual(['Basic pay 720.00', 'Work on a holiday 720.00']);
+    expect(amounts(rate(), worked, MONTH_DAYS, { first: parseDay('2027-01-25'), last: parseDay('2027-01-26') }, january)).toEqual(['Basic pay 0.00', 'Work on a holiday 720.00']);
   });
 
   it('pays a festival holiday only after 30 days here', () => {
@@ -163,6 +176,13 @@ describe('pay per hour', () => {
       return amounts(rate(), closed([day], { joined: parseDay(joined) }), MONTH_DAYS, { first: november.end, last: november.end });
     };
     expect([festival('2026-10-31'), festival('2026-11-01')]).toEqual([['Basic pay 720.00'], ['Basic pay 0.00']]);
+  });
+
+  it('pays the day off that a week of work has earned also when a festival lies on it', () => {
+    const [joined, march] = [parseDay('2027-03-01'), payMonth(2027, 3)];
+    const days = daysFrom('2027-03-14', '2027-03-20', { '2027-03-14': { kind: 'HOLIDAY', holidayKind: 'FESTIVAL' } });
+    const paid = (isWeeklyOff: ClosedDays['isWeeklyOff']) => amounts(rate(), closed(days, { joined, isWeeklyOff }), MONTH_DAYS, { first: parseDay('2027-03-14'), last: parseDay('2027-03-20') }, march);
+    expect([paid(isSunday), paid(() => false)]).toEqual([['Basic pay 5040.00'], ['Basic pay 4320.00']]);
   });
 
   it('pays permission and paid leave, of a day at most 8 hours', () => {
@@ -294,6 +314,49 @@ describe('a person', () => {
       const spread = withTyped(days, { hours: new Prisma.Decimal('0.25'), unpaidDays: new Prisma.Decimal(0) }).filter(({ noAttendance }) => noAttendance);
       expect(spread.map(({ normalMinutes }) => normalMinutes)).toEqual([2, 2, 2, 2, 2, 2, 2, 1]);
     });
+  });
+
+  describe('paid per hour in January', () => {
+    const RATE = [entry('basic', 90, '2026-01-01', HOURLY)];
+    const inJanuary = (more: Partial<MonthPerson>, inputs: MonthPerson['inputs'] = []) => personMonth(personWith(RATE, inputs, { payType: 'HOURLY', ...more }), company, january);
+    const linesOf = (result: ReturnType<typeof inJanuary>) => (result && 'lines' in result ? result.lines.map(({ name, amount }) => `${name} ${amount.toFixed(2)}`) : result);
+    const from = (last: string, more: Partial<ClosedDay>) => Object.fromEntries(daysFrom('2027-01-01', last).map(({ date }) => [date, more]));
+
+    it('days that were closed after the last one do not count', () => {
+      const away = daysFrom('2027-01-01', '2027-01-31', { '2027-01-28': ABSENT, '2027-01-29': ABSENT, '2027-01-30': ABSENT });
+      // 23 days of work and the Sundays 3, 10, 17 and 24.
+      expect(linesOf(inJanuary({ closedDays: away, exitDate: parseDay('2027-01-27') }))).toEqual(['Basic pay 19440.00']);
+      const untimed = daysFrom('2027-01-01', '2027-01-31').map((day) => (day.kind === 'SHIFT' ? { ...day, normalMinutes: 0, noAttendance: true as const } : day));
+      // 136 hours on 17 days, and three Sundays.
+      expect(linesOf(inJanuary({ closedDays: untimed, exitDate: parseDay('2027-01-20') }, [numberOf('HOURS', 136)]))).toEqual(['Basic pay 14400.00']);
+    });
+
+    it('a day before attendance and before the first usual shift is a day off as that shift has it', () => {
+      const closedDays = daysFrom('2027-01-01', '2027-01-31', from('2027-01-10', { kind: 'SHIFT', normalMinutes: 0, noAttendance: true, noShift: true }));
+      const usual = [{ validFrom: parseDay('2027-01-11'), weeklyOffs: [0] }];
+      // 64 hours on the 8 other days, 18 days with times, and the Sundays 3, 10, 17 and 24.
+      expect(linesOf(inJanuary({ closedDays, usual }, [numberOf('HOURS', 64)]))).toEqual(['Basic pay 21600.00']);
+      const without = inJanuary({ closedDays }, [numberOf('HOURS', 64)]);
+      expect(without && 'notes' in without && without.notes).toMatchObject([{ code: 'NO_SHIFT_DAYS', text: expect.stringContaining('on 10 days from 1 January 2027 to 10 January 2027') }]);
+    });
+
+    it('whoever is not paid from the next month on gets the day off that waits', () => {
+      const result = inJanuary({ closedDays: daysFrom('2027-01-01', '2027-01-31'), notPaidFrom: parseDay('2027-02-01') });
+      // 26 days of work and all five Sundays.
+      expect(linesOf(result)).toEqual(['Basic pay 22320.00']);
+      expect(result && 'lines' in result && result.lines[0].detail).toMatchObject({ paidAhead: ['2027-01-31'] });
+    });
+  });
+
+  it('a day off of the month before is not earned in a week with days that were typed as unpaid', () => {
+    const untimed = daysFrom('2026-11-01', '2026-11-30').map((day) => (day.kind === 'SHIFT' ? { ...day, normalMinutes: 0, noAttendance: true as const } : day));
+    const inDecember = (typedBefore: MonthPerson['inputs']) => {
+      const one = personWith([entry('basic', 90, '2026-01-01', HOURLY)], [], { payType: 'HOURLY', closedDays: [...untimed, ...daysFrom('2026-12-01', '2026-12-31')], typedBefore });
+      const result = personMonth(one, { ...company, daysBefore: 'ATTENDANCE' }, december);
+      return result && 'lines' in result ? result.lines.map(({ name, amount }) => `${name} ${amount.toFixed(2)}`) : result;
+    };
+    expect(inDecember([numberOf('HOURS', 200)])).toEqual(['Basic pay 21600.00', 'Basic pay 720.00']);
+    expect(inDecember([numberOf('HOURS', 0), numberOf('UNPAID_DAYS', 25)])).toEqual(['Basic pay 21600.00']);
   });
 
   it('says when nobody knows whether a day off of the month before was paid', () => {

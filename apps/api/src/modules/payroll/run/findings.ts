@@ -21,7 +21,7 @@ import type { Shared } from './shared-numbers';
 
 /** In the order in which the page shows them. */
 const LOOK_AT = [
-  'NET_CHANGED', 'JOINED', 'LEFT', 'PAY_GAP', 'NO_BANK', 'NEW_BANK', 'SAME_ACCOUNT', 'SAME_PHONE', 'SAME_ID', 'FEW_HOURS', 'ONLY_FREE_DAYS', 'DAY_OFF_BEFORE', 'NEVER_CHECKED_IN',
+  'NET_CHANGED', 'JOINED', 'LEFT', 'PAY_GAP', 'NO_BANK', 'NEW_BANK', 'SAME_ACCOUNT', 'SAME_PHONE', 'SAME_ID', 'FEW_HOURS', 'ONLY_FREE_DAYS', 'DAY_OFF_BEFORE', 'NO_SHIFT_DAYS', 'NEVER_CHECKED_IN',
   'COVER_CHANGED', 'OVER_HALF', 'HELD', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT', 'PT_WITH_OWNER',
 ] as const;
 type LookAt = (typeof LOOK_AT)[number];

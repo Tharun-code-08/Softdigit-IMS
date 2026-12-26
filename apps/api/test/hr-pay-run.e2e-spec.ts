@@ -779,6 +779,109 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       expect((await check(own, runId)).mustFix.map(({ code }) => code)).toEqual(['MONTH_CLOSE_OFF', 'NOT_LOCKED']);
     });
 
+    describe('with days from attendance over the end of a month', () => {
+      type Kept = { state?: string; roster?: string; absent?: true };
+      /** Closes these days, 8 hours of work on each but Sunday. */
+      async function close({ companyId, shopId }: Own, employeeId: string, month: string, others: Record<string, Kept> = {}) {
+        const first = parseDay(`${month}-01`);
+        const count = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+        const days = Array.from({ length: count }, (_, at) => {
+          const date = `${month}-${String(at + 1).padStart(2, '0')}`;
+          const { state = 'DONE', roster, absent } = others[date] ?? {};
+          const isOff = !roster && parseDay(date).getUTCDay() === 0;
+          return { companyId, employeeId, date: parseDay(date), day: { state, kind: roster ?? (isOff ? 'OFF' : 'SHIFT'), workedMinutes: isOff ? 0 : 480 }, pay: payDay(date, shopId, { isOff, absent, isUnknown: state === 'NO_ATTENDANCE' }) };
+        });
+        await prisma.hrMonthLock.create({ data: { companyId, month: first, key: randomUUID(), lockedAt: new Date(), days: { create: days } } as never });
+      }
+      function payDay(date: string, shopId: string, { isOff = false, absent = false, isUnknown = false }: { isOff?: boolean; absent?: boolean; isUnknown?: boolean } = {}) {
+        const half = { due: 240, unpaid: absent ? 240 : 0, overLimit: 0, missed: 0, permission: 0, normal: isOff || absent || isUnknown ? 0 : 240 };
+        return {
+          date, employed: true, kind: isOff ? 'OFF' : 'SHIFT', holidayKind: null, unpaidHalves: absent ? 2 : 0, absentHalves: absent ? 2 : 0, unpaidHalfMinutes: half.unpaid * 2, overLimitMinutes: 0, missedMinutes: 0,
+          dueMinutes: 480, leave: false, paidLeaveHalves: 0, leaveKind: null, permissionMinutes: 0, normalMinutes: half.normal * 2, extraMinutes: 0, weekMinutes: 0, holidayHalves: 0, shopId, halves: [half, half],
+        };
+      }
+      /** Somebody paid 90 an hour. March 2027 is the first month of the new payroll, and both months come from attendance. */
+      async function hourly(until?: string) {
+        const own = await payCompany();
+        const { companyId, basic, owner } = own;
+        at('2027-05-02');
+        await startedFrom(prisma, companyId, '2027-03');
+        await prisma.hrCompanyRule.updateMany({ where: { companyId, key: 'DAYS_FROM' }, data: { value: 'ATTENDANCE' } });
+        const { id: employeeId } = await prisma.employee.create({ data: { companyId, shopId: own.shopId, employeeCode: `E-${String(++seq).padStart(5, '0')}`, name: 'Asha', payType: 'HOURLY', joiningDate: parseDay('2024-03-04') } });
+        await payLine(own, employeeId, basic, 90, { payType: 'HOURLY', ...(until && { effectiveTo: parseDay(until) }) });
+        await setCovers(prisma, { companyId, userId: owner.id, employeeId }, '2027-03', { pf: 'OUT', esi: 'OUT' });
+        await freeFromTax(prisma, companyId, employeeId);
+        await prisma.hrBankAccount.create({ data: { companyId, employeeId, way: 'UPI', upiId: 'asha@bank', applied: true, enteredAt: parseDay('2026-01-01') } });
+        return { own, employeeId };
+      }
+      const earned = async (runId: string) => (await prisma.payslipLine.findMany({ where: { payslip: { runId }, type: 'EARNING' }, orderBy: { amount: 'desc' }, select: { amount: true } })).map(({ amount }) => amount.toFixed(2));
+
+      it('a day off is paid in the month in which its week ends, with what HR has changed since the month before was closed', async () => {
+        const { own, employeeId } = await hourly();
+        await close(own, employeeId, '2027-03');
+        await close(own, employeeId, '2027-04');
+        const runId = await runOf(own, '2027-04');
+        // 26 days of work and the Sundays 4, 11 and 18; the 25th waits. Beside it 28 March.
+        expect(await earned(runId)).toEqual(['20880.00', '720.00']);
+        await prisma.hrPaidDayChange.create({
+          data: { companyId: own.companyId, employeeId, date: parseDay('2027-03-29'), first: 'ABSENT', second: 'ABSENT', pay: payDay('2027-03-29', own.shopId, { absent: true }), reason: 'Was not here', enteredAt: new Date() },
+        });
+        expect(await read(own, runId)).toMatchObject({ outOfDate: true });
+        await calculate(own, runId);
+        expect(await earned(runId)).toEqual(['20880.00']);
+      });
+
+      it('a day off is paid by the hour also when the pay is per month from the next day on', async () => {
+        const { own, employeeId } = await hourly('2027-03-31');
+        await payLine(own, employeeId, own.basic, 18_000, { effectiveFrom: parseDay('2027-04-01') });
+        await close(own, employeeId, '2027-03');
+        await close(own, employeeId, '2027-04');
+        expect(await earned(await runOf(own, '2027-04'))).toEqual(['18000.00', '720.00']);
+      });
+
+      it('a day off that was paid ahead is not paid again when the last day goes', async () => {
+        const { own, employeeId } = await hourly();
+        await close(own, employeeId, '2027-03');
+        await close(own, employeeId, '2027-04');
+        const lastDay = (exitDate: Date | null) => prisma.employee.update({ where: { id: employeeId }, data: { exitDate } });
+        await lastDay(parseDay('2027-03-31'));
+        const march = await runOf(own, '2027-03');
+        // 27 days of work and all four Sundays.
+        expect(await earned(march)).toEqual(['22320.00']);
+        await review(own, march);
+        await lastDay(null);
+        expect(await earned(await runOf(own, '2027-04'))).toEqual(['20880.00']);
+      });
+
+      it('days before attendance began take typed hours, and are days off as the first usual shift has them', async () => {
+        const { own, employeeId } = await hourly();
+        const { companyId } = own;
+        const before = Object.fromEntries(['01', '02', '03', '04', '05', '06', '07'].map((day) => [`2027-03-${day}`, { state: 'NO_ATTENDANCE', roster: 'NO_SHIFT' }]));
+        await close(own, employeeId, '2027-03', before);
+        const { id: shiftId } = await prisma.shift.create({ data: { companyId, name: 'Day', versions: { create: { companyId, starts: 600, ends: 1080 } } } as never });
+        await prisma.hrUsualShift.create({ data: { companyId, employeeId, shiftId, validFrom: parseDay('2027-03-08'), weeklyOffs: [0] } });
+        const runId = await runOf(own, '2027-03');
+        expect((await read(own, runId)).notCalculated).toMatchObject([{ employeeId, reason: 'HOURS_MISSING' }]);
+        expect((await as(own, () => inputs.list(own.hr, '2027-03'))).people).toMatchObject([{ takes: ['UNPAID_DAYS', 'HOURS'], closed: { untimedDays: 6 } }]);
+        await type(own, employeeId, 'HOURS', '48', { month: '2027-03' });
+        await calculate(own, runId);
+        // 27 days of 8 hours and the Sundays 7, 14 and 21.
+        expect(await earned(runId)).toEqual(['21600.00']);
+      });
+
+      it('and a pay day before the 4th are never both saved', async () => {
+        for (let round = 0; round < 3; round += 1) {
+          const own = await payCompany();
+          const { companyId, owner } = own;
+          for (const feature of ['hr-attendance', 'hr-leave', 'hr-month-close'] as const) await flags.setEnabled(companyId, feature, true);
+          await prisma.hrCompanyRule.create({ data: { companyId, key: 'CLOSE_FROM', value: '2027-01-01', validFrom: parseDay('2027-01-01'), reason: 'x', setById: owner.id } });
+          const set = (key: string, value: unknown) => as(own, () => settings.set(own.hr, key, { value, from: '2027-04-01', reason: 'As agreed' }));
+          const both = await Promise.all([set('DAYS_FROM', 'ATTENDANCE'), set('PAY_DAY', 1)].map(outcome));
+          expect(both.sort()).toEqual(['400 value', 'done']);
+        }
+      });
+    });
+
     it('the pay is due before a Sunday and before a holiday of the default shop', async () => {
       const own = await payCompany();
       await paid(own, 'Asha', 18_000);

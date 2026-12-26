@@ -44,6 +44,10 @@ export type MonthPerson = TaxPerson & Pick<Employee, 'employeeCode' | 'payType'>
   closedDays?: readonly ClosedDay[];
   /** Days off of the month before that its payslip paid before their week ended. */
   paidAhead?: readonly string[];
+  /** The weekly days off of each usual shift. */
+  usual?: readonly { validFrom: Date; weeklyOffs: readonly number[] }[];
+  /** What was typed for the month before, for days before attendance began. */
+  typedBefore?: readonly MonthInput[];
   /** Who pays maternity leave, and since when that is said. */
   maternity?: { paidBy: 'COMPANY' | 'ESI'; saidOn: Date } | null;
 };
@@ -150,8 +154,35 @@ function weekNotes(person: MonthPerson, { parts, attendance, daysBefore }: Month
   return [{ code: 'DAY_OFF_BEFORE', text, link, onlyHr: false }];
 }
 
+/** By the usual shift of that day; before the first one by that. Null: the person has none. */
+function isWeeklyOff({ usual = [] }: Pick<MonthPerson, 'usual'>, date: string): boolean | null {
+  const day = parseDay(date);
+  const line = versionOn(usual, day) ?? [...usual].sort((a, b) => a.validFrom.getTime() - b.validFrom.getTime())[0];
+  return line ? line.weeklyOffs.includes(day.getUTCDay()) : null;
+}
+
+/**
+ * The closed days on which the person works here: a last day can be entered after the days behind it were closed. A day before attendance
+ * began that has no shift is a day off when the first usual shift has one then.
+ */
+const keptDays = (person: MonthPerson): ClosedDay[] => (person.closedDays ?? []).flatMap((day) => {
+  const at = parseDay(day.date);
+  if ((person.joiningDate && at < person.joiningDate) || (person.exitDate && at > person.exitDate)) return [];
+  const isOff = day.noShift && untimedDays([day]) > 0 && isWeeklyOff(person, day.date);
+  return [isOff ? { ...day, kind: 'OFF' as const, noAttendance: undefined } : day];
+});
+
+/** The days before attendance began of which nobody can say whether they were days off, because the person has no usual shift. */
+function shiftNotes(person: MonthPerson, month: PayMonth, link: string): Note[] {
+  const days = person.usual?.length ? [] : ofMonth(person, month).filter(({ noShift }) => noShift);
+  if (!days.length) return [];
+  const [first, last] = [days[0], days[days.length - 1]].map(({ date }) => inWords(parseDay(date)));
+  const when = days.length === 1 ? `on ${first}` : `on ${days.length} days from ${first} to ${last}`;
+  return [{ code: 'NO_SHIFT_DAYS', text: `Had no usual shift ${when}, before attendance began, so no weekly day off is known. If one was earned, add it as an earning.`, link, onlyHr: false }];
+}
+
 /** The days of the month itself. */
-const ofMonth = ({ closedDays = [] }: MonthPerson, { start }: PayMonth) => closedDays.filter(({ date }) => date >= formatDay(start));
+const ofMonth = (person: MonthPerson, { start }: PayMonth) => keptDays(person).filter(({ date }) => date >= formatDay(start));
 /** On how many days of a month from attendance nobody recorded anything, because it began later. */
 export const untimedOf = (person: MonthPerson, month: PayMonth): number => untimedDays(ofMonth(person, month));
 
@@ -159,9 +190,14 @@ export const untimedOf = (person: MonthPerson, month: PayMonth): number => untim
 export function closedOf(person: MonthPerson, { parts, daysBefore }: Pick<MonthCompany, 'parts' | 'daysBefore'>, month: PayMonth): ClosedDays {
   const week = daysBefore === 'ATTENDANCE' ? weekBefore(person, month) : null;
   const paysBefore = week ? partPays(person.lines, parts, week) : [];
-  const before = (person.closedDays ?? []).filter(({ date }) => date < formatDay(month.start));
+  const weekStart = formatDay(new Date(Date.UTC(month.start.getUTCFullYear(), month.start.getUTCMonth(), -5)));
+  // The whole month before, as far as it was read, because the typed days are its first ones. Of it only the last week counts.
+  const before = withTyped(keptDays(person).filter(({ date }) => date < formatDay(month.start)), typedDays(daysBefore === 'ATTENDANCE' ? (person.typedBefore ?? []) : [])).filter(({ date }) => date >= weekStart);
+  // Nobody whose pay ends with the month gets anything in the next one.
+  const isLast = !!person.notPaidFrom && person.notPaidFrom <= dayAfter(month.end);
   const withoutExtras = (date: string) => EXTRAS_FOR_NOBODY.includes(versionOn(person.jobLines, parseDay(date))?.legalGroup);
-  return { days: [...before, ...withTyped(ofMonth(person, month), typedDays(person.inputs))], paysBefore, paidAhead: person.paidAhead ?? [], joined: person.joiningDate, left: person.exitDate, esiPays: maternityPaidBy(person, month) === 'ESI', withoutExtras };
+  return { days: [...before, ...withTyped(ofMonth(person, month), typedDays(person.inputs))], paysBefore, paidAhead: person.paidAhead ?? [], joined: person.joiningDate, left: isLast && !(person.exitDate && person.exitDate <= month.end) ? month.end : person.exitDate,
+    isWeeklyOff: (date) => isWeeklyOff(person, date), esiPays: maternityPaidBy(person, month) === 'ESI', withoutExtras };
 }
 
 /** The days on which somebody works here and that nobody has closed yet. */
@@ -349,7 +385,7 @@ export function personMonth(person: MonthPerson, company: MonthCompany, month: P
   const payslip = payslipOf(person, company, month, employed, lines, { pf, esi }, tax, days.at(-1)!.day);
   // One such payslip could not be saved, and would stop the run for everybody.
   if (isTooMuch(payslip.lines)) return problem('INPUT_DOES_NOT_FIT', `The amounts for ${inThisMonth} are too large for a payslip. Look at the hours and amounts that are typed.`, typed);
-  return { ...payslip, daysWithoutPay: works.days - days.length, notes: [...payslip.notes, ...changedCovers(person, company, month, { pf, esi }, salary), ...weekNotes(person, company, month, typed)] };
+  return { ...payslip, daysWithoutPay: works.days - days.length, notes: [...payslip.notes, ...changedCovers(person, company, month, { pf, esi }, salary), ...weekNotes(person, company, month, typed), ...(closed ? shiftNotes(person, month, typed) : [])] };
 }
 
 /** As in the payroll of before: only while there is pay for the month, or everybody who ever left would be named each time. */

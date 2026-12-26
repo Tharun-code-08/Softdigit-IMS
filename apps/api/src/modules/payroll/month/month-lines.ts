@@ -31,7 +31,7 @@ type Piece = { from: string; to: string; amount: string };
 /**
  * Behind the pay of a month whose days come from attendance. `divisor`: so many days the pay of the month is divided by. `cutMinutes`: not
  * worked and not paid. `isCapped`: less was cut than day by day, because no more may be cut than the time that was missed. `isAbsent`:
- * absent on every working day, so nothing is paid.
+ * absent on every working day, so only what was worked is paid.
  */
 export type ClosedMonth = { divisor: number; cutMinutes: number; isCapped: boolean; isAbsent: boolean };
 type Days = { from: string; to: string };

@@ -30,6 +30,7 @@ function extraRate({ pay, rate, hours }: Extract<LineDetail, { of: 'EXTRA' }>): 
 
 function hoursOf(detail: LineDetail | null): PaidHours[] {
   if (detail?.of === 'EXTRA') return [{ hours: detail.extraHours, rate: extraRate(detail), double: true }];
+  if (detail?.of === 'DAY_OFF') return [{ hours: detail.hours, rate: detail.rate, double: false }];
   if (detail?.of !== 'HOURS') return [];
   const free = new Prisma.Decimal(detail.freeDays).times(detail.freeDayHours).toString();
   return [detail.hours, free].filter((hours) => Number(hours)).map((hours) => ({ hours, rate: detail.rate, double: false }));
@@ -40,7 +41,7 @@ function printedLine({ name, kind, amount, detail: stored }: Line): PrintedLine 
   const hours = hoursOf(detail);
   const days = detail?.of === 'HOLIDAY' ? { count: detail.days, rate: detail.dayPay } : null;
   const month = detail?.of === 'PF_MISSED' || detail?.of === 'OWED' ? detail.month : undefined;
-  return { name: kind === 'PF' || kind === 'PF_MISSED' ? PF : name, amount: money(amount), ...(month && { month }), ...(hours.length && { hours }), ...(days && { days }) };
+  return { name: kind === 'PF' || kind === 'PF_MISSED' ? PF : name, amount: money(amount), ...(month && { month }), ...(hours.length && { hours }), ...(days && { days }), ...(detail?.of === 'DAY_OFF' && { dayOff: detail.date }) };
 }
 
 /** What the company pays on top. The part for another month names it. */

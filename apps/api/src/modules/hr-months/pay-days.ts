@@ -14,13 +14,13 @@ export async function loadPayDays(db: Pick<Prisma.TransactionClient, 'hrLockedDa
 
 /**
  * With what the copy says beside the pay. `noAttendance`: a working day before attendance began in the shop, so nobody knows its hours.
- * `holidayMinutes`: what was worked on a holiday with double pay, up to 8 hours.
+ * `noShift`: on such a day the person had no usual shift yet, so it can have been a weekly day off. `holidayMinutes`: what was worked on a holiday with double pay, up to 8 hours.
  */
-export type ClosedDay = PayDay & { noAttendance?: true; holidayMinutes?: number };
+export type ClosedDay = PayDay & { noAttendance?: true; noShift?: true; holidayMinutes?: number };
 function closedDay({ day, pay, change }: Copy, which: 'LOCKED' | 'NOW'): ClosedDay {
   const of = which === 'NOW' && change ? change.pay : pay;
   return {
-    ...of, ...(day.state === 'NO_ATTENDANCE' && of.kind === 'SHIFT' && { noAttendance: true }),
+    ...of, ...(day.state === 'NO_ATTENDANCE' && of.kind === 'SHIFT' && { noAttendance: true, ...(day.kind === 'NO_SHIFT' && { noShift: true }) }),
     ...(of.holidayHalves === 2 && { holidayMinutes: Math.min(NORMAL_DAY, day.workedMinutes) }),
   };
 }
