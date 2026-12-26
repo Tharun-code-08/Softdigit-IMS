@@ -58,7 +58,7 @@ export class DuesController {
   @ApiBody({ type: PayDueDto })
   @ApiResponse({ status: 200, type: DueAnswerDto })
   @ApiResponse(FIELD)
-  @ApiResponse({ status: 409, description: 'CHALLAN_TWICE. KEY_USED: the key came with something else before.' })
+  @ApiResponse({ status: 409, description: 'CHALLAN_TWICE. KEY_USED: the key came with something else before. NO_ACCOUNT, PERIOD_CLOSED, NO_DEFAULT_SHOP: what stops the entry in the books. NO_APPROVAL_ENTRY: unpaidInBooks is missing. BOOKS_SHOW_PAY: knowsBooks is missing.' })
   pay(@CurrentUser() user: RequestUser, @Due() id: string, @Body(new NamedFields(PayDueDto)) dto: Checked<PayDueDto>): Promise<DueDto> {
     return this.dues.pay(user, id, dto);
   }
@@ -70,6 +70,7 @@ export class DuesController {
   @ApiOperation({ summary: 'Take a payment back that was entered by mistake. It stays in the list with the reason' })
   @ApiBody({ type: TakeBackPaymentDto })
   @ApiResponse({ status: 200, type: DueAnswerDto })
+  @ApiResponse({ status: 409, description: 'PERIOD_CLOSED: the month of its entry is closed in the books.' })
   @ApiResponse(FIELD)
   takeBack(@CurrentUser() user: RequestUser, @Due() id: string, @Param('paymentId', new ParseUUIDPipe()) paymentId: string, @Body(new NamedFields(TakeBackPaymentDto)) { reason }: Checked<TakeBackPaymentDto>): Promise<DueDto> {
     return this.dues.takeBack(user, id, paymentId, reason);

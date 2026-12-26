@@ -10,6 +10,7 @@ import { Checkbox, ChoiceCards, DateField, TextArea, TextField } from '../ui/fie
 import { Loaded } from '../ui/page';
 import { saveFile } from '../ui/save-file';
 import { dueName, fileName } from './due-text';
+import { DueMoneyFields, useDueMoney } from './DueMoney';
 
 type WindowProps = { due: Due; onClose: () => void };
 const AMOUNT = /^\d{1,10}(\.\d{1,2})?$/;
@@ -36,17 +37,18 @@ export function PayDueDialog({ due, onClose }: WindowProps) {
   const [whose, setWhose] = useState<(typeof WHOSE)[number]['value'] | ''>('');
   // Also when the server asks for it because somebody was hidden since the page was read.
   const asksWhose = due.asksWhose || !!whose || !!form.problem.fields.holdsHidden;
+  const money = useDueMoney(due, paidOn, whose === 'YES');
   function submit() {
     const more = { interest: interest.trim(), fee: fee.trim() };
-    const problems = { amount: amountProblem(amount), interest: more.interest && amountProblem(more.interest), fee: more.fee && amountProblem(more.fee), challan: challan.trim() ? '' : 'Type the challan number.', holdsHidden: asksWhose && !whose ? 'Choose one of the two.' : '' };
+    const problems = { amount: amountProblem(amount), interest: more.interest && amountProblem(more.interest), fee: more.fee && amountProblem(more.fee), challan: challan.trim() ? '' : 'Type the challan number.', holdsHidden: asksWhose && !whose ? 'Choose one of the two.' : '', booksAccountId: money.problem };
     return form.submit(
-      { paidOn, amount: amount.trim(), ...(more.interest && { interest: more.interest }), ...(more.fee && { fee: more.fee }), challan: challan.trim(), ...(whose && { holdsHidden: whose === 'YES' }), key },
+      { paidOn, amount: amount.trim(), ...(more.interest && { interest: more.interest }), ...(more.fee && { fee: more.fee }), challan: challan.trim(), ...(whose && { holdsHidden: whose === 'YES' }), ...money.sent, key },
       { done: 'Payment entered', fields: ['paidOn', ...Object.keys(problems)], wrong: found(problems) },
     );
   }
   const { fields } = form.problem;
   return (
-    <SetupWindow title="Enter a payment" subtitle={dueName(due)} form={form} save="Enter" onClose={onClose} onSubmit={() => void submit()}>
+    <SetupWindow title="Enter a payment" subtitle={dueName(due)} form={form} save="Enter" isReady={money.isReady} onClose={onClose} onSubmit={() => void submit()}>
       <p className="hr-body">Enter each challan on its own. This moves no money: pay at the portal first.</p>
       <DateField label="Paid on" value={paidOn} onChange={setPaidOn} error={fields.paidOn} />
       <TextField label="Amount" helper={`Without interest and fee. ${rupees(openAmount(due))} is open.`} inputMode="decimal" value={amount} onChange={setAmount} error={fields.amount} />
@@ -54,6 +56,7 @@ export function PayDueDialog({ due, onClose }: WindowProps) {
       <TextField label="Fee or damages (optional)" inputMode="decimal" placeholder="0" value={fee} onChange={setFee} error={fields.fee} />
       <TextField label="Challan number" maxLength={60} value={challan} onChange={setChallan} error={fields.challan} />
       {asksWhose && <ChoiceCards legend="Does this payment hold pay that only you see?" quietLegend value={whose} onChange={setWhose} choices={WHOSE} error={fields.holdsHidden} />}
+      <DueMoneyFields due={due} money={money} error={fields.booksAccountId} />
     </SetupWindow>
   );
 }
@@ -82,7 +85,7 @@ export function TakeBackPaymentDialog({ due, payment, onClose }: WindowProps & {
   const submit = () => form.submit({ paymentId: payment.id, reason: reason.trim() }, { done: 'Payment taken back', fields: ['reason'], wrong: found({ reason: reason.trim() ? '' : 'Write why.' }) });
   return (
     <SetupWindow title="Take this payment back" subtitle={`${dueName(due)}, challan ${payment.challan}`} form={form} save="Take back" saving="Taking back" danger onClose={onClose} onSubmit={() => void submit()}>
-      <p className="hr-body">For a payment that was entered by mistake. It stays in the list with your reason.</p>
+      <p className="hr-body">For a payment that was entered by mistake. It stays in the list with your reason.{payment.account && ' Its entry in the books is turned round.'}</p>
       <TextArea label="Reason" maxLength={500} value={reason} onChange={setReason} error={form.problem.fields.reason} />
     </SetupWindow>
   );

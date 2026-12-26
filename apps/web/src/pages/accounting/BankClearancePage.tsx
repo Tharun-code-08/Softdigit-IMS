@@ -24,7 +24,7 @@ const STATUSES: { value: ClearanceStatus; label: string }[] = [
   { value: 'UNCLEARED', label: 'Not cleared' },
 ];
 const METHOD: Record<BankMatchMethod, string> = { AUTO: 'Matched automatically', MANUAL: 'Matched by hand', RULE: 'Matched by a rule', CLEARED: 'Cleared by hand' };
-const SOURCE: Record<string, string> = { PAYMENT_RECEIPT: 'Customer receipt', SUPPLIER_PAYMENT: 'Supplier payment', JOURNAL_ENTRY: 'Journal', PAYMENT_ENTRY: 'Payment entry', PAYROLL_PAYMENT: 'Salary', PAYROLL_ADVANCE: 'Advance to staff' };
+const SOURCE: Record<string, string> = { PAYMENT_RECEIPT: 'Customer receipt', SUPPLIER_PAYMENT: 'Supplier payment', JOURNAL_ENTRY: 'Journal', PAYMENT_ENTRY: 'Payment entry', PAYROLL_PAYMENT: 'Salary', PAYROLL_ADVANCE: 'Advance to staff', PAYROLL_DUES: 'PF, ESI or tax' };
 const sourceLabel = (type: string) => labelFor(SOURCE, type);
 const documentLink = (p: ReconPosting) =>
   p.sourceType === 'JOURNAL_ENTRY' ? `/accounting/journals/${p.sourceId}` : p.sourceType === 'PAYMENT_ENTRY' ? `/accounting/payment-entries/${p.sourceId}` : null;
