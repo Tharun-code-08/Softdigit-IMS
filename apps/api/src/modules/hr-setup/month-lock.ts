@@ -67,7 +67,7 @@ export async function monthsDone(db: Raw, companyId: string, today: Date): Promi
 
 /** Without `to` there is no end. */
 export type Days = { from: Date; to: Date | null };
-type ClosedMonth = { month: string; at: Date; by: string | null; isPaid: boolean };
+export type ClosedMonth = { month: string; at: Date; by: string | null; isPaid: boolean };
 
 /** `employeeIds`: whose days change; a day is closed when a copy of it stands. EVERYBODY: only a lock for everybody counts, and who was closed alone keeps the copy. `isPaidFine`: only a month counts that can be opened again. */
 export async function closedMonth(db: Raw, companyId: string, employeeIds: string[] | 'EVERYBODY', days: readonly Days[], { isPaidFine = false } = {}): Promise<ClosedMonth | null> {

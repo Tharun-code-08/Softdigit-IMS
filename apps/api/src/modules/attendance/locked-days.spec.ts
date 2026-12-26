@@ -1,8 +1,10 @@
-import { byHand, checkIn, checkOut, leave } from './attendance.testing';
+import { accepted, byHand, checkIn, checkOut, leave } from './attendance.testing';
+import type { Kept } from './corrections';
+import { basisOn } from './day-changes';
 import type { HalfResult } from './day-result';
 import { viewOf, type ExtraFacts } from './extra-days';
-import { daysOf, full, LATER, on, usual, type Given } from './extra.testing';
-import { asLocked, asLockedForExtra, isAnotherDay, type Copy } from './locked-days';
+import { daysOf, factsOf, full, LATER, on, usual, type Given } from './extra.testing';
+import { asLocked, asLockedForExtra, COPY_KEPT, isAnotherDay, seenNow, type Copy } from './locked-days';
 import type { PayDay } from './pay-day';
 
 /** Monday 11 January 2027, closed on the 20th, and changed on the 21st after the month was paid. */
@@ -20,7 +22,7 @@ const between = (from: string, to: string, receivedAt?: Date) => [checkIn(on(`11
 const said = (...halves: [Parameters<typeof byHand>[0], Parameters<typeof byHand>[1]]): Given['corrections'] => ({ 11: [byHand(halves[0], halves[1], `${full('19')} 10:00`)] });
 const FACTS: ExtraFacts = { confirmations: [], choices: [], jobLines: [], dateOfBirth: null, asked: new Set(), answered: new Map(), planned: () => ({ kind: 'SHIFT', holiday: null }) };
 /** The minutes that the closed day has in its week. `now`: the day with what came since. */
-const inWeek = (copy: Copy, now: Given) => viewOf([asLockedForExtra(dayOf(now), copy)], FACTS, LATER).days.get(full('11'))!.worked;
+const inWeek = (copy: Copy, now: Given) => viewOf([asLockedForExtra(dayOf(now), copy, { facts: factsOf(now) })], FACTS, LATER).days.get(full('11'))!.worked;
 
 describe('a closed day in its week', () => {
   it('keeps what was worked in a half on leave, paid or not, when the other half was taken after the month was paid', () => {
@@ -44,7 +46,7 @@ describe('a closed day in its week', () => {
     // The same where HR had taken the half before the month was closed.
     const before = { corrections: said('ABSENT', null) };
     expect(inWeek(copyOf({ ...morning, ...before }), { ...later, ...before })).toBe(0);
-    expect(asLockedForExtra(dayOf(later), changed).punches).toHaveLength(4);
+    expect(asLockedForExtra(dayOf(later), changed, { facts: factsOf(later) }).punches).toHaveLength(4);
   });
 });
 
@@ -58,7 +60,31 @@ describe('a closed day that is another one now', () => {
     const now = dayOf(came('22 09:00'));
     expect(now).toMatchObject({ first: 'ABSENT', second: 'ABSENT', workedMinutes: 0, lateMinutes: 0 });
     expect([isAnotherDay(dayOf(absent), copy), isAnotherDay(now, copy)]).toEqual([false, true]);
-    expect(asLocked(now, copy).locked).toEqual({ month: '2027-01', changed: true });
+    expect(asLocked(now, copy, { facts: factsOf(came('22 09:00')) }).locked).toEqual({ month: '2027-01', changed: true });
+  });
+
+  it('has changed no more once HR has kept it, until something newer comes, for HR and for the person alike', () => {
+    const copy = copyOf(absent);
+    const lines: Kept[] = [];
+    /** What HR and the person are told, with everything that HR kept so far. */
+    const changed = (now: Given) => {
+      const facts = { ...factsOf(now), kept: new Map([[full('11'), lines]]) };
+      return [true, false].map((forHr) => asLocked(daysOf(now, facts, forHr).find(({ date }) => date === full('11'))!, copy, { facts }).locked!.changed);
+    };
+    const keep = (now: Given, at: string) => {
+      const facts = factsOf(now);
+      lines.push({ reason: 'A colleague sent it', by: 'HR person', at: on(at), basis: { ...basisOn(facts, full('11')), [COPY_KEPT]: seenNow({ facts }, dayOf(now)) } as Kept['basis'] });
+    };
+    // Only HR sees when one of them was accepted.
+    const early = checkIn(on('11 08:30'), accepted('2027-01-18 10:00'));
+    const tapped = (...more: NonNullable<Given['punches']>): Given => ({ ...absent, punches: [early, ...more] });
+    const one = tapped(checkIn(on('11 09:00'), { receivedAt: on('22 09:00') }));
+    const two = tapped(...one.punches!.slice(1), checkIn(on('11 09:30'), { receivedAt: on('23 09:00') }));
+    expect([changed(tapped()), changed(one)]).toEqual([[false, false], [true, true]]);
+    keep(one, '22 10:00');
+    expect([changed(one), changed(two)]).toEqual([[false, false], [true, true]]);
+    keep(two, '23 10:00');
+    expect(changed(two)).toEqual([false, false]);
   });
 
   it('is none with a check-in that HR knew when they changed the paid day', () => {

@@ -66,7 +66,7 @@ export type Day = {
   punches: Punch[];
   /** The corrections of HR that count. */
   corrected: Corrected | null;
-  /** Its month is closed, and this is the day as it was then. `changed`: by what came or changed since it would be another one now. `at`: when it was closed, only where extra time is worked out. */
+  /** Its month is closed, and this is the day as it was then. `changed`: by what came or changed since it would be another one now, and HR has not kept it as it was. `at`: when it was closed, only where extra time is worked out. */
   locked?: { month: string; changed: boolean; at?: Date };
   /** Only for HR: they looked at the day and left it as it is. Null when nobody did, or once something about the day has changed. */
   kept?: { reason: string; by: string | null; at: string } | null;

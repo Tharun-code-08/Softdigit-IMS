@@ -294,7 +294,7 @@ class LockedDto {
   @ApiProperty({ example: '2026-12' })
   month!: string;
 
-  @ApiProperty({ description: 'Something came or changed since. HR decides whether it still counts' })
+  @ApiProperty({ description: 'Something came or changed since. HR decides whether it still counts. False again once HR has kept the day as it was, until something newer comes' })
   changed!: boolean;
 }
 
