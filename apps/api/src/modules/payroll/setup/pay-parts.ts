@@ -4,24 +4,36 @@ import { refused } from '../../hr-setup/refusals';
 /** A part of the pay is a row of the salary components. */
 export type PartFacts = Pick<SalaryComponent, 'name' | 'type' | 'kind' | 'wageGroup'>;
 
-type Kind = { type: SalaryComponentType; groups: readonly SalaryWageGroup[] };
-const IN_FULL: Kind = { type: 'EARNING', groups: ['FULL'] };
-const ALLOWANCE: Kind = { type: 'EARNING', groups: ['ALLOWANCE', 'FULL'] };
-const OTHER_PAY: Kind = { type: 'EARNING', groups: ['FULL', 'ALLOWANCE'] };
+/** `countsForPt`, `taxable`: whether such an earning counts for professional tax, and whether it is taxable pay. */
+type TaxMarks = { countsForPt: boolean; taxable: boolean };
+type Kind = { type: SalaryComponentType; groups: readonly SalaryWageGroup[] } & Partial<TaxMarks>;
+const FOR_BOTH: TaxMarks = { countsForPt: true, taxable: true };
+const IN_FULL: Kind = { type: 'EARNING', groups: ['FULL'], ...FOR_BOTH };
+const ALLOWANCE: Kind = { type: 'EARNING', groups: ['ALLOWANCE', 'FULL'], ...FOR_BOTH };
+const OTHER_PAY: Kind = { type: 'EARNING', groups: ['FULL', 'ALLOWANCE'], ...FOR_BOTH };
 const DEDUCTION: Kind = { type: 'DEDUCTION', groups: [] };
 
 /**
- * What each kind is, and how it can count for PF and ESI; the first group is the start value. The deductions are a closed
- * list: there is no kind for a fine, a till shortage or a notice that was not served.
+ * What each kind is, how it can count for PF and ESI, and whether it counts for the taxes; the first group is the start value.
+ * The deductions are a closed list: there is no kind for a fine, a till shortage or a notice that was not served.
  */
 export const PART_KINDS: Readonly<Record<SalaryPartKind, Kind>> = {
   BASIC: IN_FULL, DEARNESS: IN_FULL,
-  HOUSE_RENT: ALLOWANCE, TRAVEL: ALLOWANCE, COMMISSION: ALLOWANCE, BONUS: ALLOWANCE,
+  HOUSE_RENT: ALLOWANCE, TRAVEL: ALLOWANCE, COMMISSION: ALLOWANCE, BONUS: { ...ALLOWANCE, countsForPt: false },
   SPECIAL: OTHER_PAY, OTHER: OTHER_PAY,
-  BILL_REFUND: { type: 'EARNING', groups: ['NEVER'] },
+  BILL_REFUND: { type: 'EARNING', groups: ['NEVER'], countsForPt: false, taxable: false },
   DAMAGE: DEDUCTION, HOUSING: DEDUCTION, AMENITY: DEDUCTION, WELFARE_LOAN: DEDUCTION, COOPERATIVE: DEDUCTION, UNION: DEDUCTION,
   OLD_STATUTORY: DEDUCTION,
 };
+
+/** The marks of a part as they are stored: empty where its kind says it. */
+export type MarkedPart = Pick<SalaryComponent, 'kind' | 'countsForPt' | 'taxable'>;
+/** Whether a part counts for professional tax and as taxable pay. Null for a deduction, and while a part has no kind. */
+export function taxMarks({ kind, countsForPt, taxable }: MarkedPart): { countsForPt: boolean | null; taxable: boolean | null } {
+  const byKind = kind && PART_KINDS[kind];
+  if (!byKind || byKind.type !== 'EARNING') return { countsForPt: null, taxable: null };
+  return { countsForPt: countsForPt ?? byKind.countsForPt ?? null, taxable: taxable ?? byKind.taxable ?? null };
+}
 
 /** Whether unpaid days make a part less, after a change. A deduction is never less for them, so it has no such choice. */
 export function reducedSetting({ type, kind, reducedForUnpaid }: Pick<SalaryComponent, 'type' | 'kind' | 'reducedForUnpaid'>, sent: boolean | undefined): boolean {

@@ -130,9 +130,9 @@ it('an income tax and a court order are deductions without a part', () => {
 it('typed amounts stand as they were typed, in that order', () => {
   const inputs = [amountOf('EARNING', 5_000, 'bonus'), amountOf('DEDUCTION', '1000.50', 'damage'), amountOf('ARREARS_BY_HAND', 750)];
   expect(typedLines([...inputs].reverse(), PARTS).map(({ amount, ...line }) => ({ ...line, amount: amount.toFixed(2) }))).toEqual([
-    { kind: 'BONUS', source: 'INPUT', componentId: 'bonus', inputId: inputs[0].id, owedId: null, name: 'Festival bonus', type: 'EARNING', wageGroup: 'ALLOWANCE', amount: '5000.00', detail: null },
-    { kind: 'DAMAGE', source: 'INPUT', componentId: 'damage', inputId: inputs[1].id, owedId: null, name: 'Damage', type: 'DEDUCTION', wageGroup: null, amount: '1000.50', detail: null },
-    { kind: 'ARREARS_BY_HAND', source: 'INPUT', componentId: null, inputId: inputs[2].id, owedId: null, name: 'Arrears', type: 'EARNING', wageGroup: 'FULL', amount: '750.00', detail: null },
+    { kind: 'BONUS', source: 'INPUT', componentId: 'bonus', inputId: inputs[0].id, owedId: null, name: 'Festival bonus', type: 'EARNING', wageGroup: 'ALLOWANCE', countsForPt: false, taxable: true, amount: '5000.00', detail: null },
+    { kind: 'DAMAGE', source: 'INPUT', componentId: 'damage', inputId: inputs[1].id, owedId: null, name: 'Damage', type: 'DEDUCTION', wageGroup: null, countsForPt: null, taxable: null, amount: '1000.50', detail: null },
+    { kind: 'ARREARS_BY_HAND', source: 'INPUT', componentId: null, inputId: inputs[2].id, owedId: null, name: 'Arrears', type: 'EARNING', wageGroup: 'FULL', countsForPt: true, taxable: true, amount: '750.00', detail: null },
   ]);
 });
 

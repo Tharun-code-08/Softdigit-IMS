@@ -1,22 +1,32 @@
 import type { HrEsiCoverKind, Prisma } from '@prisma/client';
+import { lawOn, type LawRow, TAMIL_NADU } from '../../hr-settings/law-values';
+import type { PayMonth } from '../month-pay';
+import { monthsInWords } from '../opening/totals-span';
+import { monthInWords, monthsLater } from '../pay-months';
 import type { PfCover } from '../statutory/contributions';
 import { rupees } from '../statutory/covers';
+import { taxYearStart } from '../statutory/half-years';
+import type { MonthTax } from '../statutory/professional-tax';
 import { type MonthLine, sum } from './month-lines';
 
 /** What HR should look at on a payslip that can be calculated. `link`: the page where it is changed. No database here. */
 export type Note = {
-  code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED'; text: string; link: string;
-  /** About ESI of the person: nobody but the Owner and HR may read it. */
+  code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED' | 'INCOME_TAX_LIKELY' | 'NO_PAN' | 'PT_MOVED' | 'PT_OVER_LIMIT'; text: string; link: string;
+  /** About ESI of the person, or what HR decided about professional tax: nobody but the Owner and HR may read it. */
   onlyHr: boolean;
 };
 
 const amountOf = (lines: readonly MonthLine[]) => sum(lines.map(({ amount }) => amount));
 
-/** `inFull`: those of `taken` that do not ask what is left of the limit. */
-export function deductionNotes(earnings: readonly MonthLine[], taken: readonly MonthLine[], inFull: readonly MonthLine[], limit: Prisma.Decimal, percent: number, link: string): Note[] {
+/** `inFull`: those of `taken` that do not ask what is left of the limit. `salary`: the tab of the person on which professional tax is moved. */
+export function deductionNotes(earnings: readonly MonthLine[], taken: readonly MonthLine[], inFull: readonly MonthLine[], limit: Prisma.Decimal, percent: number, link: string, salary: string): Note[] {
   const notes: Note[] = [];
   const net = amountOf(earnings).minus(amountOf(taken));
-  if (net.lt(0)) notes.push({ code: 'NEGATIVE_NET', text: `${rupees(net.negated())} more is taken than there is pay. Change what is typed for this month.`, link, onlyHr: false });
+  if (net.lt(0)) {
+    const canMove = taken.some(({ kind }) => kind === 'PROFESSIONAL_TAX');
+    const text = `${rupees(net.negated())} more is taken than there is pay. Change what is typed for this month.${canMove ? ' Or take the professional tax in a later month.' : ''}`;
+    notes.push({ code: 'NEGATIVE_NET', text, link: canMove ? salary : link, onlyHr: false });
+  }
   const whole = amountOf(inFull);
   if (whole.gt(limit)) {
     const text = `${rupees(whole)} of PF, ESI, tax and court orders are taken in full. That is more than ${percent}% of the pay, so nothing else is taken.`;
@@ -35,4 +45,25 @@ export function coverNotes(before: Covers, now: Covers, link: string): Note[] {
   const pension = wasIn && isIn && before.pf.cover !== now.pf.cover ? [now.pf.cover === 'PF_ONLY' ? 'Pension has ended.' : 'In pension from this month on.'] : [];
   const note = (onlyHr: boolean) => (text: string): Note => ({ code: 'COVER_CHANGED', text, link, onlyHr });
   return [...[...change('PF', wasIn, isIn), ...pension].map(note(false)), ...change('ESI', before.esi !== 'OUT', now.esi !== 'OUT').map(note(true))];
+}
+
+type YearPay = { expected: Prisma.Decimal; hasTyped: boolean; hasPan: boolean };
+type TaxLinks = { typed: string; salary: string; form: string };
+/** What to look at about the taxes. `expected`: the taxable pay of the tax year. `hasTyped`: an income tax is typed for the month. */
+export function taxNotes({ notTaken, moved }: MonthTax, { expected, hasTyped, hasPan }: YearPay, law: readonly LawRow[], month: PayMonth, { typed, salary, form }: TaxLinks): Note[] {
+  const year = taxYearStart(month.start);
+  const notes: Note[] = moved.map(({ amount, to }) => (
+    { code: 'PT_MOVED', text: `${rupees(amount)} of professional tax was moved to ${monthInWords(to)}, and this is the last pay. Take the choice back to take it now.`, link: salary, onlyHr: true }));
+  if (notTaken.gt(0)) {
+    const { yearly } = lawOn(law, 'PT_LIMIT', TAMIL_NADU, year)!;
+    notes.push({ code: 'PT_OVER_LIMIT', text: `${rupees(notTaken)} of professional tax is above the most for one tax year (${rupees(yearly)}) and is not taken.`, link: salary, onlyHr: false });
+  }
+  const free = lawOn(law, 'TAX_FREE_PAY', TAMIL_NADU, month.end)?.yearly;
+  const isLikely = free !== undefined && expected.gt(free);
+  if (isLikely) {
+    const text = `${rupees(expected)} are expected for ${monthsInWords(year, monthsLater(year, 11))}, more than ${rupees(free)}. Income tax is likely: ask your accountant, and type it for the month.`;
+    notes.push({ code: 'INCOME_TAX_LIKELY', text, link: typed, onlyHr: false });
+  }
+  if (!hasPan && (hasTyped || isLikely)) notes.push({ code: 'NO_PAN', text: 'No PAN is saved. Without it more income tax has to be taken.', link: form, onlyHr: false });
+  return notes;
 }
