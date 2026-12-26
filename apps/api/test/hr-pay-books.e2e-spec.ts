@@ -426,12 +426,13 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
     const office = new HrOffice({ isEnabled: async (_: string, feature: string) => feature !== 'hr-leave' } as never);
     const payroll = new PayrollService(prisma, new AuditService(prisma), office, books);
     const lastDay = parseDay('2027-01-15');
+    const reviewedAt = new Date();
     for (const isChangeFirst of [true, false]) {
       const own = await company();
       const { companyId, shops } = own;
       const { id: employeeId } = await prisma.employee.create({ data: { companyId, employeeCode: `E${++seq}`, name: 'Person asha', shopId: shops.A, joiningDate: parseDay('2024-03-04'), exitDate: lastDay, status: 'EXITED' } });
       const { id: runId } = await prisma.payrollRun.create({
-        data: { companyId, type: 'LEAVER', lastDay, periodYear: 2027, periodMonth: 1, method: 'FULL', status: 'REVIEW', reviewedAt: new Date(), netTotal: 9_000, pfAdmin: 0, people: { create: { companyId, employeeId } } },
+        data: { companyId, type: 'LEAVER', lastDay, periodYear: 2027, periodMonth: 1, method: 'FULL', status: 'REVIEW', reviewedAt, netTotal: 9_000, pfAdmin: 0, people: { create: { companyId, employeeId } } },
       });
       await prisma.payslip.create({
         data: {
@@ -443,9 +444,8 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
         data: { companyId, code: '2199', name: 'Own', parentId: (await loadChart(prisma, companyId)).find(({ code }) => code === '2100')!.id, rootType: 'LIABILITY' },
       });
       const { version } = await own.as(() => accounts.get(own.owner));
-      const { reviewedAt } = await own.readRun(runId);
       const change = () => refusal(own.as(() => accounts.set(own.owner, 'NET_SALARY', { accountId, version })));
-      const approve = () => refusal(own.as(() => payroll.approve(own.owner, runId, { expectedNetTotal: '9000.00', reviewedAt: reviewedAt!.toISOString(), knowsBooks: true })));
+      const approve = () => refusal(own.as(() => payroll.approve(own.owner, runId, { expectedNetTotal: '9000.00', reviewedAt: reviewedAt.toISOString(), knowsBooks: true })));
       const [changed, approved] = isChangeFirst ? await Promise.all([change(), approve()]) : await Promise.all([approve(), change()]).then(([a, b]) => [b, a]);
       expect(approved).toBe('done');
       // Whoever came first: the change holds for the entry, or it is refused because the entry stands.
