@@ -21,7 +21,7 @@ export async function assertLastDayFree(tx: Prisma.TransactionClient, user: Requ
   await deleteOtherDrafts(tx, user, companyId, answer.drafts);
 }
 
-/** Before the approval. The day can have changed while somebody counted as paid by the run, and that was a mistake. */
+/** Before the approval, and before anybody is paid. The day can have changed while somebody counted as paid by the run, and that was a mistake. */
 export async function assertSameLastDay(tx: Prisma.TransactionClient, { id: runId, companyId, lastDay }: Pick<PayrollRun, 'id' | 'companyId' | 'lastDay'>): Promise<void> {
   const [row] = await tx.hrRunPerson.findMany({ where: { runId, companyId }, select: { employee: { select: { name: true, exitDate: true } } } });
   const text = row && lastDayChanged(row.employee, lastDay!);

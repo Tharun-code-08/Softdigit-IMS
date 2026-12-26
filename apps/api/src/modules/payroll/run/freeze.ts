@@ -64,9 +64,9 @@ async function loadPrinted(tx: Tx, companyId: string, { included }: MonthNow, ha
     where: { companyId, id: { in: ids } },
     select: {
       id: true, name: true, employeeCode: true, fatherOrHusband: true, fatherOrHusbandName: true, joiningDate: true, exitDate: true, designation: true,
-      department: { select: { name: true } }, shop: { select: { shopName: true } },
+      department: { select: { name: true } }, shop: { select: { id: true, shopName: true } },
       jobLines: { select: { validFrom: true, designation: true, department: { select: { name: true } } } },
-      homeShops: { select: { validFrom: true, shop: { select: { shopName: true } } } },
+      homeShops: { select: { validFrom: true, shop: { select: { id: true, shopName: true } } } },
       secrets: { where: { kind: { in: ['UAN', 'ESI_NUMBER'] } }, select: { kind: true, hint: true } },
     },
   });
@@ -80,7 +80,7 @@ async function loadPrinted(tx: Tx, companyId: string, { included }: MonthNow, ha
     const homes = homeShops.length ? homeShops : [{ validFrom: null, shop }];
     const theirs = leave?.people.get(id);
     return [id, {
-      ...person, jobLines: jobs.map((line) => ({ ...line, department: line.department?.name ?? null })), homeShops: homes.map((line) => ({ validFrom: line.validFrom, shop: line.shop?.shopName ?? null })),
+      ...person, jobLines: jobs.map((line) => ({ ...line, department: line.department?.name ?? null })), homeShops: homes.map((line) => ({ validFrom: line.validFrom, shopId: line.shop?.id ?? null, shop: line.shop?.shopName ?? null })),
       pay: payOf.get(id)!, accounts: accounts.get(id) ?? [], uanEnding: endingOf('UAN'), esiEnding: endingOf('ESI_NUMBER'),
       leave: leave && theirs ? { person: theirs, types: leave.types, start: leave.start } : null,
     }];
@@ -111,7 +111,7 @@ export async function unfreezeRun(tx: Tx, { id: runId, companyId }: RunOf): Prom
 export async function assertNothingStandsOnIt(tx: Tx, user: RequestUser, run: RunNow): Promise<void> {
   const { id: runId, companyId, reviewedAt } = run;
   const seesAll = seesOwnersRuns(user);
-  // A row without wages and taxes, as with a gratuity alone, needs nothing of the month.
+  // A row without wages and taxes, as with a gratuity alone, needs nothing of the month. Arrears do, also of a part that adds nothing to the wages.
   // By a query, because the same month and the same person have to be compared in every row.
   const standing = await tx.$queryRaw<{ id: string }[]>`
     WITH own AS (SELECT p.id, p.employee_id, p.holds_month FROM payslips p WHERE p.run_id = ${runId}::uuid),
@@ -123,6 +123,7 @@ export async function assertNothingStandsOnIt(tx: Tx, user: RequestUser, run: Ru
     SELECT later.id FROM later WHERE
       EXISTS (SELECT 1 FROM payslips p JOIN payslip_statutory s ON s.payslip_id = p.id JOIN settled ON settled.employee_id = p.employee_id AND settled.month = s.month
         WHERE p.run_id = later.id AND (p.holds_month = s.month OR s.wages > 0 OR s.professional_tax > 0 OR s.professional_tax_before > 0 OR s.welfare_employee > 0 OR s.pf_wages > 0 OR s.esi_wages > 0))
+      OR EXISTS (SELECT 1 FROM payslips p JOIN payslip_lines l ON l.payslip_id = p.id JOIN settled ON settled.employee_id = p.employee_id AND settled.month = l.month WHERE p.run_id = later.id AND l.kind = 'ARREARS')
       OR EXISTS (SELECT 1 FROM payslips p JOIN payslip_lines l ON l.payslip_id = p.id JOIN hr_owed o ON o.id = l.owed_id WHERE p.run_id = later.id AND o.run_id = ${runId}::uuid)
       OR EXISTS (SELECT 1 FROM hr_owed o JOIN own ON own.employee_id = o.employee_id AND own.holds_month = o.month WHERE o.run_id = later.id AND o.kind = 'OVERPAID')
       OR EXISTS (SELECT 1 FROM payslips p JOIN payslip_lines l ON l.payslip_id = p.id JOIN own ON own.employee_id = p.employee_id AND to_char(own.holds_month, 'YYYY-MM') = l.detail->>'month' WHERE p.run_id = later.id AND l.kind = 'PF_MISSED')`;

@@ -5,11 +5,13 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { companyToday } from '../../../common/utils/tenant-today';
 import { lockPeople } from '../../../common/auth/staff-phones';
 import { recordHrChanges } from '../../employees/hr-history';
+import { byName } from '../../hr-setup-list/setup-facts';
 import { inOrder } from '../month/line-order';
 import { payMonth } from '../month-pay';
 import { formatDay } from '../pay-lines';
 import { monthText } from '../pay-months';
 import type { Printed } from '../run/printed';
+import { groupBy } from '../run-staff';
 import { seenPayslips } from '../seen-pay';
 import { keptPayslip } from './kept-payslip';
 import { notFrozen } from './payslip-refusals';
@@ -66,14 +68,28 @@ export async function releasePayslips(tx: Tx, user: RequestUser, run: Run, emplo
   return versions.length;
 }
 
+const RUN = { id: true, type: true, ownerOnly: true, periodYear: true, periodMonth: true } satisfies Prisma.PayrollRunSelect;
+/** The payslips that were not given out yet, of people whom this person sees, in the runs `r` of the company that are approved or paid and that `which` names. */
+async function notGivenOut(tx: Tx, user: RequestUser, companyId: string, which: Prisma.Sql) {
+  const open = await tx.$queryRaw<{ id: string }[]>`
+    SELECT p.id FROM payslips p JOIN payroll_runs r ON r.id = p.run_id
+    WHERE r.company_id = ${companyId}::uuid AND ${which} AND EXISTS (SELECT 1 FROM payslip_lines l WHERE l.payslip_id = p.id)
+      AND NOT EXISTS (SELECT 1 FROM payslip_versions v WHERE v.run_id = p.run_id AND v.employee_id = p.employee_id AND v.month = make_date(p.for_year, p.for_month, 1) AND v.taken_back_at IS NULL)`;
+  if (!open.length) return [];
+  return tx.payslip.findMany({ where: { AND: [{ companyId, id: { in: open.map(({ id }) => id) } }, seenPayslips(user)] }, select: { employee: { select: { id: true, name: true, employeeCode: true } }, run: { select: RUN } } });
+}
+type Waiting = Awaited<ReturnType<typeof notGivenOut>>;
+const eachOnce = (payslips: Waiting) => [...new Map(payslips.map(({ employee }) => [employee.id, employee])).values()];
+
 /** The people whom this person sees in an approved run and who still wait for a payslip of it, each once. */
-export async function withoutPayslip(tx: Tx, user: RequestUser, { id: runId, companyId }: Pick<Run, 'id' | 'companyId'>) {
-  const payslips = await tx.payslip.findMany({
-    where: { AND: [{ companyId, runId, lines: { some: {} } }, seenPayslips(user)] }, select: { forYear: true, forMonth: true, employee: { select: { id: true, name: true, employeeCode: true } } },
-  });
-  const isOut = new Set((await tx.payslipVersion.findMany({ where: { companyId, runId, takenBackAt: null }, select: { employeeId: true, month: true } })).map(keyOf));
-  const waiting = payslips.filter(({ employee, forYear, forMonth }) => !isOut.has(keyOf({ employeeId: employee.id, month: payMonth(forYear, forMonth).start })));
-  return [...new Map(waiting.map(({ employee }) => [employee.id, employee])).values()];
+export const withoutPayslip = async (tx: Tx, user: RequestUser, { id: runId, companyId }: Pick<Run, 'id' | 'companyId'>) => eachOnce(await notGivenOut(tx, user, companyId, Prisma.sql`r.id = ${runId}::uuid`));
+
+/** The same for every run that is paid, the newest month first. In as many queries for many runs and people as for one. */
+export async function paidWithoutPayslip(tx: Tx, user: RequestUser, companyId: string): Promise<{ run: Waiting[number]['run']; people: Waiting[number]['employee'][] }[]> {
+  const waiting = await notGivenOut(tx, user, companyId, Prisma.sql`r.method = 'FULL' AND r.status = 'PAID'`);
+  return [...groupBy(waiting, ({ run }) => run.id).values()]
+    .map((payslips) => ({ run: payslips[0].run, people: eachOnce(payslips).sort(byName) }))
+    .sort(({ run: a }, { run: b }) => b.periodYear - a.periodYear || b.periodMonth - a.periodMonth || Number(a.ownerOnly) - Number(b.ownerOnly) || (a.id < b.id ? -1 : 1));
 }
 
 /** Those of these people whose payslips can be given out. An older server did not keep at the review what is printed on them. */

@@ -233,6 +233,98 @@ describe('Home of HR (e2e)', () => {
     expect((await home()).owner).toMatchObject({ needsYou: [], late: [{ month: '2026-09' }], run: { month, status: 'APPROVED' } });
   });
 
+  describe('what is still open about pay', () => {
+    const month = day().slice(0, 7);
+    const firstOf = (one: string) => new Date(`${one}-01`);
+    const [year, no] = [Number(month.slice(0, 4)), Number(month.slice(5))];
+    async function newPayroll() {
+      await payReady(prisma, app.get(FeatureFlagsService, { strict: false }), { companyId: owner.companyId, shopId: owner.shopId, userId: owner.user.id }, { registered: false });
+      await startedFrom(prisma, owner.companyId, month);
+    }
+    const advanceOf = (employeeId: string) => ({
+      companyId: owner.companyId, employeeId, kind: 'ADVANCE' as const, amount: 4_000, givenOn: firstOf(month), monthlyCut: 4_000, firstCut: firstOf(month), reason: 'Fees', key: randomUUID(), madeById: owner.user.id, madeAt: new Date(),
+    });
+    const paidRun = (more: Partial<Prisma.PayrollRunUncheckedCreateInput> = {}) =>
+      prisma.payrollRun.create({ data: { companyId: owner.companyId, periodYear: year, periodMonth: no, method: 'FULL', status: 'PAID', reviewedAt: new Date(), ...more } });
+    /** With a line, as a payslip that was calculated. */
+    async function payslips(runId: string, employeeIds: string[]) {
+      const made = employeeIds.map((employeeId) => ({ id: randomUUID(), runId, companyId: owner.companyId, employeeId, forYear: year, forMonth: no }));
+      await prisma.payslip.createMany({ data: made });
+      await prisma.payslipLine.createMany({ data: made.map(({ id: payslipId }) => ({ payslipId, name: 'Basic pay', type: 'EARNING' as const, amount: 100 })) });
+      return made;
+    }
+
+    it('is what somebody owes and no run takes any more, and what is hidden or of an own run only for the Owner', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const [hr, accountant] = [await hrLogin(), await login(RoleName.ACCOUNTANT)];
+      await newPayroll();
+      const gone = { exitDate: new Date(day(-1)), status: 'EXITED' as const };
+      const [asha, bala, chitra, devi, boss] = [await known('Asha', gone), await known('Bala'), await known('Chitra'), await known('Devi', gone), await known('Boss', { ...gone, payHiddenAt: new Date() })];
+      // The next run takes a cut from Bala. Chitra is not paid through payroll, so none takes one from her.
+      await prisma.hrPersonStatutory.create({ data: { companyId: owner.companyId, employeeId: chitra.id, notPaidFrom: firstOf(month), notPaidReason: 'Partner', version: 1, changedById: owner.user.id, changedAt: new Date() } });
+      await prisma.hrOwed.createMany({ data: [asha, bala, chitra, boss].map(({ id }) => advanceOf(id)) });
+      const { id: own } = await paidRun({ ownerOnly: true });
+      await prisma.hrOwed.create({ data: { companyId: owner.companyId, employeeId: devi.id, kind: 'OVERPAID', month: firstOf(month), runId: own, amount: 600, parts: [], madeAt: new Date() } });
+      const seen = async (token?: string) => { const { count, debts } = (await home(token)).openDebts!; return [count, debts.map(({ employee, kind, left, lastDay }) => [employee.name, kind, left, lastDay])]; };
+      const forOthers = [2, [['Asha', 'ADVANCE', '4000.00', day(-1)], ['Chitra', 'ADVANCE', '4000.00', null]]];
+      expect([await seen(hr.token), await seen(accountant.token)]).toEqual([forOthers, forOthers]);
+      expect(await seen()).toEqual([4, [['Asha', 'ADVANCE', '4000.00', day(-1)], ['Boss', 'ADVANCE', '4000.00', day(-1)], ['Chitra', 'ADVANCE', '4000.00', null], ['Devi', 'OVERPAID', '600.00', day(-1)]]]);
+      await prisma.hrOwedPayment.create({ data: { companyId: owner.companyId, owedId: (await prisma.hrOwed.findFirstOrThrow({ where: { employeeId: asha.id } })).id, how: 'CASH', amount: 4_000, paidOn: new Date(day()), key: randomUUID(), enteredById: owner.user.id, enteredAt: new Date() } });
+      expect((await home(hr.token)).openDebts).toMatchObject({ count: 1, debts: [{ employee: { name: 'Chitra' } }] });
+    });
+
+    it('is who waits for a payslip of a paid run, and nothing of an own run or of hidden pay for others', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const hr = await hrLogin();
+      await newPayroll();
+      const [asha, bala, boss] = [await known('Asha'), await known('Bala'), await known('Boss', { payHiddenAt: new Date() })];
+      const [{ id: ofAll }, { id: own }, { id: approved }] = [await paidRun(), await paidRun({ ownerOnly: true }), await paidRun({ type: 'EXTRA', status: 'APPROVED' })];
+      const [, forBala] = await payslips(ofAll, [asha.id, bala.id, boss.id]);
+      await payslips(own, [boss.id]);
+      await payslips(approved, [asha.id]);
+      const version = { companyId: owner.companyId, employeeId: bala.id, runId: ofAll, payslipId: forBala.id, month: firstOf(month), ownerOnly: false, printed: {}, releasedById: owner.user.id, releasedAt: new Date() };
+      const given = await prisma.payslipVersion.create({ data: { ...version, version: 1 } });
+      const seen = async (token?: string) => (await home(token)).payslipsLeft!.map(({ id, month: of, type, left }) => [id, of, type, left.count, names(left)]);
+      expect(await seen(hr.token)).toEqual([[ofAll, month, 'MONTHLY', 1, ['Asha']]]);
+      expect(await seen()).toEqual([[ofAll, month, 'MONTHLY', 2, ['Asha', 'Boss']], [own, month, 'MONTHLY', 1, ['Boss']]]);
+      // Taken back, it is to be given out again.
+      await prisma.payslipVersion.update({ where: { id: given.id }, data: { takenBackAt: new Date(), takenBackById: owner.user.id } });
+      expect(await seen(hr.token)).toEqual([[ofAll, month, 'MONTHLY', 2, ['Asha', 'Bala']]]);
+      // A run in which everybody is hidden is not there for others.
+      await prisma.employee.updateMany({ where: { id: { in: [asha.id, bala.id] } }, data: { payHiddenAt: new Date() } });
+      expect(await seen(hr.token)).toEqual([]);
+    });
+
+    it('is not told to somebody without the right to see pay, nor before the new payroll', async () => {
+      if (!E2E_DB_ENABLED) return;
+      expect(await home()).toMatchObject({ lastPays: null, openDebts: null, payslipsLeft: null });
+      await newPayroll();
+      expect(await home()).toMatchObject({ openDebts: { count: 0, debts: [] }, payslipsLeft: [] });
+      // An Admin changes staff here until the company has an HR role, and sees no pay.
+      expect(await home((await login(RoleName.ADMIN)).token)).toMatchObject({ lastPays: null, openDebts: null, payslipsLeft: null });
+    });
+
+    it('needs no queries of its own for each of 200 people', async () => {
+      if (!E2E_DB_ENABLED) return;
+      await newPayroll();
+      const { id: runId } = await paidRun();
+      const crowd = async (count: number) => {
+        const people = Array.from({ length: count }, (_, n) => ({ id: randomUUID(), companyId: owner.companyId, employeeCode: `D-${randomUUID().slice(0, 8)}`, name: `Crowd ${n}`, exitDate: new Date(day(-1)), status: 'EXITED' as const }));
+        await prisma.employee.createMany({ data: people });
+        await prisma.hrOwed.createMany({ data: people.map(({ id }) => advanceOf(id)) });
+        await payslips(runId, people.map(({ id }) => id));
+      };
+      const fewest = async () => Math.min(await queries.of(() => home()), await queries.of(() => home()), await queries.of(() => home()));
+      await crowd(3);
+      const few = await fewest();
+      await crowd(197);
+      // As in the test of today: one or two more or fewer say nothing.
+      expect((await fewest()) - few).toBeLessThanOrEqual(2);
+      const { openDebts, payslipsLeft } = await home();
+      expect([openDebts!.count, openDebts!.debts.length, payslipsLeft![0].left.count, payslipsLeft![0].left.people.length]).toEqual([200, 20, 200, 20]);
+    });
+  });
+
   it('has nobody whose pay is hidden in a number or a name, but for the Owner', async () => {
     if (!E2E_DB_ENABLED) return;
     for (const name of ['hr-app-logins', 'hr-notice'] as const) await flag(name, true);

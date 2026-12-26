@@ -94,9 +94,9 @@ export class Runs {
   }
 
   /** What a leaver or an extra run brings now. `typed`: for this run alone. */
-  calculateOther(month: string, { type, lastDay, ownerOnly = false, typed = [], ...facts }: Other) {
+  calculateOther(month: string, { type, lastDay, ownerOnly = false, typed = [], ...facts }: Other, isOwner = false) {
     const told: OtherFacts = { isLeavePaid: false, leaveBefore: null, elsewhere: [], ...facts, typed: typed.map((input) => ({ ...input, month: monthStart(month), reason: 'As told' })) };
-    return otherRun(this.person(month, null), this.company(null), { id: 'other', month: { ...monthOf(monthStart(month)), ownRunId: 'other' }, ownerOnly, type, lastDay: lastDay ? parseDay(lastDay) : null }, told);
+    return otherRun(this.person(month, null), this.company(null), { id: 'other', month: { ...monthOf(monthStart(month)), ownRunId: 'other' }, ownerOnly, type, lastDay: lastDay ? parseDay(lastDay) : null }, told, true, isOwner);
   }
   finishOther(month: string, reviewedOn: string, other: Other): Slip[] {
     return this.store(this.calculateOther(month, other), { id: newId(), ownerOnly: other.ownerOnly ?? false, reviewedOn, approvedOn: reviewedOn });

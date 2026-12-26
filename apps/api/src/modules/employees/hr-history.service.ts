@@ -135,7 +135,7 @@ export class HrHistoryService {
     const allowed = query.kind ? kinds[query.kind] : Object.values(kinds).flat();
     if (!allowed.length) return { data: [], meta: { nextCursor: null, limit: take, hasMore: false } };
 
-    const notThere = hidden.ids.length ? await runsNotThere(this.prisma, user, { companyId }) : new Set<string>();
+    const notThere = hidden.ids.length ? await this.runsNotThere(user, companyId) : new Set<string>();
     const zone = query.from || query.to ? await companyTimeZone(this.prisma, companyId) : undefined;
     const rows = await this.prisma.hrHistory.findMany({
       where: {
@@ -191,6 +191,15 @@ export class HrHistoryService {
       })),
       meta,
     };
+  }
+
+  /** Also those that are deleted, when their deletion is told to the Owner alone. */
+  private async runsNotThere(user: RequestUser, companyId: string): Promise<Set<string>> {
+    const [there, deleted] = await Promise.all([
+      runsNotThere(this.prisma, user, { companyId }),
+      this.prisma.hrHistory.findMany({ where: { companyId, action: 'RUN_DELETED', ownerOnly: true, runId: { not: null } }, select: { runId: true } }),
+    ]);
+    return new Set([...there, ...deleted.map(({ runId }) => runId!)]);
   }
 
   /** Whose pay this person may not see, and since when the last of them is hidden. Nobody's for the Owner. */

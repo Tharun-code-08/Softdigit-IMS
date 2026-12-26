@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { EmployeeSecretKind, StaffPhoneState } from '@prisma/client';
 import { isPayHiddenFrom } from '../../common/auth/hidden-pay';
-import { HrOffice, hrRefusal } from '../../common/auth/hr-office.service';
+import { HrOffice, hrRefusal, type HrRules } from '../../common/auth/hr-office.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import type { RequestUser } from '../../common/types/request-user';
 import { businessDate } from '../../common/utils/business-date';
@@ -16,11 +16,15 @@ import { NoticePeopleService } from '../hr-notice/notice-people.service';
 import { byName, type Named } from '../hr-setup-list/setup-facts';
 import type { SetupLineDto } from '../hr-setup-list/setup-list.dto';
 import { SetupListService } from '../hr-setup-list/setup-list.service';
+import { monthOfRun } from '../payroll/month/month-now';
+import { loadOpenDebts } from '../payroll/owed/open-debts';
 import { formatDay } from '../payroll/pay-lines';
+import { monthText } from '../payroll/pay-months';
 import { PayrollService } from '../payroll/payroll.service';
+import { paidWithoutPayslip } from '../payroll/payslips/payslip-versions';
 import { loadLastPays } from '../payroll/run/last-pays.loader';
 import { StaffLoginsService, type StaffLoginState } from '../staff-logins/staff-logins.service';
-import { listOf, peopleCounts, soonAfter, worksOn } from './home-facts';
+import { listOf, LONGEST, peopleCounts, soonAfter, worksOn } from './home-facts';
 import type { HomeDto, HomeTodayDto } from './home.dto';
 import { OwnerHomeService } from './owner-home.service';
 
@@ -55,12 +59,14 @@ export class HomeService {
     const shown = everybody.filter((person) => !isPayHiddenFrom(user, person));
     const isOn = may(user, 'payroll:read') && (await this.flags.isEnabled(companyId, 'hr-payroll'));
     const lastPays = isOn ? await this.lastPays(companyId, shown, today, timeZone) : null;
+    // Before the new payroll nobody owes anything here, and no payslip of it is there.
+    const [openDebts, payslipsLeft] = lastPays ? await Promise.all([this.openDebts(user, office, companyId, today), this.payslipsLeft(user, companyId)]) : [null, null];
     if (!may(user, 'employee:write') || !office.mayChangePeople) {
       // Refused here and not by the permission of the route, so that the website can tell this refusal from others and open another page.
       if (!lastPays) throw hrRefusal('PEOPLE_READ_ONLY', 'Home is for the people who may change staff records.');
-      // Whoever only reads pay has nothing here but who leaves and still has to be paid.
+      // Whoever only reads pay has nothing here but what is still open about pay.
       const nothing = { owner: null, attendance: false, setup: null, people: null, phoneApp: null, documents: null, notice: null, notReady: null };
-      return { date: formatDay(today), at: now.toISOString(), ...nothing, lastPays };
+      return { date: formatDay(today), at: now.toISOString(), ...nothing, lastPays, openDebts, payslipsLeft };
     }
     const working = worksOn(shown, today);
     const ids = working.map(({ id }) => id);
@@ -76,13 +82,23 @@ export class HomeService {
     return {
       date: formatDay(today), at: now.toISOString(),
       owner: owner && { ...owner, leaverLogins: openLogins(lines) },
-      attendance, setup: missing(lines), people: peopleCounts(working, today), phoneApp, documents, notice, notReady, lastPays,
+      attendance, setup: missing(lines), people: peopleCounts(working, today), phoneApp, documents, notice, notReady, lastPays, openDebts, payslipsLeft,
     };
   }
 
   private async lastPays(companyId: string, people: Awaited<ReturnType<HomeService['everybody']>>, today: Date, timeZone: string): Promise<HomeDto['lastPays']> {
     const open = await loadLastPays(this.prisma, companyId, people, today, timeZone);
     return open && open.map(({ lastDay, due, ...one }) => ({ ...one, lastDay: formatDay(lastDay), due: formatDay(due) }));
+  }
+
+  private async openDebts(user: RequestUser, rules: HrRules, companyId: string, today: Date): Promise<HomeDto['openDebts']> {
+    const debts = await loadOpenDebts(this.prisma, user, rules, companyId, today);
+    return { count: debts.length, debts: debts.slice(0, LONGEST) };
+  }
+
+  private async payslipsLeft(user: RequestUser, companyId: string): Promise<HomeDto['payslipsLeft']> {
+    const runs = await paidWithoutPayslip(this.prisma, user, companyId);
+    return runs.map(({ run: { id, type, ownerOnly, ...period }, people }) => ({ id, type, ownerOnly, month: monthText(monthOfRun(period).start), left: listOf(people) }));
   }
 
   /** Counts the rows of the attendance page, so both say the same. */
