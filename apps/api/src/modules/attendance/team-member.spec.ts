@@ -7,7 +7,7 @@ import { memberDay, memberDays, monthAsked } from './team-member';
 import { asManagerSees, teamLine } from './team-today';
 
 type More = Parameters<typeof workDay>[2];
-type Rest = Parameters<typeof dayOf>[4];
+type Rest = NonNullable<Parameters<typeof dayOf>[4]>;
 const on = (punches: PunchFacts[], { now = '26 12:00', more = {}, ...rest }: { now?: string; more?: More } & Rest = {}) =>
   dayOf('24', [23, 24, 25].map((day) => workDay(`${day}`, GENERAL, day === 24 ? more : {})), punches, now, { forHr: true, ...rest });
 const FULL = [checkIn('24 08:55'), checkOut('24 18:05')];
