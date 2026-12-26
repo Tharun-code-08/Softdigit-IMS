@@ -294,6 +294,14 @@ describe('the Owner', () => {
     expect((await ask('Hide this pay')).getByText('No payroll run pays them any more')).toBeInTheDocument();
   });
 
+  it('has the new words before that month too, once a run of it is there', async () => {
+    answers['/payroll/setup'] = { firstMonth: '2099-01' };
+    answers['/payroll/runs'] = [{ id: 'own-1', method: 'FULL', ownerOnly: true, periodYear: 2099, periodMonth: 1, status: 'DRAFT' }];
+    record = { ...hidden, ...pay };
+    open('/hr/employees/e1?tab=bank');
+    expect(await screen.findByText('Only you. You pay this person with your own run.')).toBeInTheDocument();
+  });
+
   it('stays open with the sentence when the own run of a month is finished already', async () => {
     const sentence = 'Your own run of January 2027 is finished, and the payroll of January is not. Hide this pay after that payroll is approved, or send your own run back first.';
     record = { ...hidden, ...pay, payHidden: false };

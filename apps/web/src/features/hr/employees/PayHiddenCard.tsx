@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSetPayHidden, type Employee, type HidePayResult } from '@/hooks/use-employees';
 import { usePaySetup } from '@/hooks/use-pay-setup';
-import { usePayrollRuns, type ListedRun } from '@/hooks/use-payroll';
+import { useAllPayrollRuns, usePayrollRuns, type ListedRun } from '@/hooks/use-payroll';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { formatMonth } from '../data/dates';
@@ -15,9 +15,11 @@ import { TextArea } from '../ui/fields';
 export function PayHiddenCard({ employee }: { employee: Employee }) {
   const [asking, setAsking] = useState(false);
   const isHidden = employee.payHidden === true;
-  // From the first month of the new payroll on the Owner has runs of their own for these people.
-  const firstMonth = usePaySetup().data?.firstMonth;
-  const ownRunsFrom = firstMonth && firstMonth <= companyToday().slice(0, 7) ? firstMonth : null;
+  // From the first month of the new payroll on the Owner has runs of their own for these people. A run can be there before its month.
+  const firstMonth = usePaySetup().data?.firstMonth ?? null;
+  const isComing = firstMonth !== null && firstMonth > companyToday().slice(0, 7);
+  const runs = useAllPayrollRuns(isComing).data;
+  const ownRunsFrom = !isComing || runs?.some((run) => run.method === 'FULL' && monthOf(run) === firstMonth) ? firstMonth : null;
   return (
     <Card>
       <CardTitle action={<Button size="small" look="secondary" onClick={() => setAsking(true)}>{isHidden ? 'Show it again' : 'Hide this pay'}</Button>}>Who sees this pay</CardTitle>
