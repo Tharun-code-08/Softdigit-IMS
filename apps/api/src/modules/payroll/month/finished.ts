@@ -23,7 +23,7 @@ export type FinishedPayslip = {
 /** Added up. Nothing counts as 0. */
 export const addUp = (amounts: (Prisma.Decimal | string | null)[]): Prisma.Decimal => amounts.reduce<Prisma.Decimal>((all, amount) => all.plus(amount ?? 0), new Prisma.Decimal(0));
 
-export const missedPfIn = (lines: readonly Pick<PayslipLine, 'detail'>[]) =>
+export const missedPfIn = (lines: readonly { detail: unknown }[]) =>
   lines.flatMap(({ detail }) => {
     const from = detail as LineDetail | null;
     return from?.of === 'PF_MISSED' ? [from] : [];
@@ -47,6 +47,17 @@ export function finishedPay(payslips: readonly FinishedPayslip[]): FinishedPay[]
         insurance: addUp([...rows, ...since].map(({ insurance }) => insurance)),
       },
     };
+  });
+}
+
+/** The same months once a payslip has taken PF that was missed in them. */
+export function plusMissed(finished: FinishedPay[], lines: readonly { detail: unknown }[]): FinishedPay[] {
+  const missed = missedPfIn(lines);
+  if (!missed.length) return finished;
+  return finished.map((pay) => {
+    const since = missed.filter((one) => one.month === monthText(pay.month));
+    const more = (side: 'employee' | 'pension' | 'employer' | 'insurance') => addUp([pay.pf[side], ...since.map((one) => one[side])]);
+    return { ...pay, pf: { ...pay.pf, employee: more('employee'), pension: more('pension'), employer: more('employer'), insurance: more('insurance') } };
   });
 }
 
@@ -86,6 +97,20 @@ export function debtsOf(rows: readonly DebtRow[], payslips: readonly Pick<Finish
     advances: ofKind('ADVANCE').map((row) => ({ id: row.id, givenOn: row.givenOn!, monthlyCut: row.monthlyCut!, firstCut: row.firstCut!, skipped: row.skipped, open: openOf(row, payslips) })).filter(isOpen),
     overpaid: ofKind('OVERPAID').map((row) => ({ id: row.id, month: row.month!, parts: row.parts as LinePart[], open: openOf(row, payslips) })).filter(isOpen),
   };
+}
+
+/**
+ * The plan of an advance as a run in review has taken it, once it was changed since: by the lines of the run itself. `slips`: the payslips
+ * of the person in it.
+ */
+export function planThen(row: DebtRow, slips: readonly { month: Date; lines: readonly { owedId: string | null; detail: unknown }[] }[]): DebtRow {
+  const askedIn = ({ lines }: (typeof slips)[number]) => {
+    const detail = lines.find(({ owedId }) => owedId === row.id)?.detail as LineDetail | undefined;
+    return detail?.of === 'ADVANCE' ? new Prisma.Decimal(detail.asked) : null;
+  };
+  // Each asked for the cut, or for less where the pay or the rest was smaller, which it is again.
+  const monthlyCut = slips.reduce((most, slip) => Prisma.Decimal.max(most, askedIn(slip) ?? 0), new Prisma.Decimal(0));
+  return { ...row, monthlyCut, skipped: slips.filter((slip) => !askedIn(slip)).map(({ month }) => month) };
 }
 
 /** What finished runs have said was too much, whether it is taken already or not. */

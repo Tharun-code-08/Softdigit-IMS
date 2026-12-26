@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { monthStart } from '../pay-months';
-import { bookedOf, type DebtRow, debtsOf, type FinishedPayslip, finishedPay, leftOverOf, stillOwed } from './finished';
+import { bookedOf, type DebtRow, debtsOf, type FinishedPayslip, finishedPay, leftOverOf, planThen, stillOwed } from './finished';
 
 const D = (amount: number) => new Prisma.Decimal(amount);
 const row = (month: string, wages: number, [pfEmployee, pension, pfEmployer, insurance]: (number | null)[]): FinishedPayslip['statutory'][number] => {
@@ -60,6 +60,13 @@ describe('a debt', () => {
   it('of pay that was too much is booked for good, and only what was given up is not asked for', () => {
     const payments = [{ how: 'GIVEN_UP' as const, amount: D(400) }, { how: 'CASH' as const, amount: D(200) }];
     expect(bookedOf([debt({}), overpaid({ payments })])).toEqual([{ month: monthStart('2026-11'), ownerOnly: false, parts: PARTS, givenUp: D(400) }]);
+  });
+
+  it('has the plan that a run in review has taken, whatever the plan is since', () => {
+    const slip = (month: string, asked?: string) => ({ month: monthStart(month), lines: asked ? [{ owedId: 'a', detail: { of: 'ADVANCE', givenOn: '2026-12-02', open: '6000.00', asked, left: '4000.00' } }] : [{ owedId: 'b', detail: null }] });
+    // November had less pay, and December was skipped.
+    const { monthlyCut, skipped } = planThen(debt({ monthlyCut: D(1_000), skipped: [monthStart('2027-01')] }), [slip('2026-11', '600.00'), slip('2026-12'), slip('2027-01', '2000.00')]);
+    expect([monthlyCut?.toNumber(), skipped]).toEqual([2_000, [monthStart('2026-12')]]);
   });
 
   it('is made by what a run finds, once and whole, and by each deduction that did not fit', () => {

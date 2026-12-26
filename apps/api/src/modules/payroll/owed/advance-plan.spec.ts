@@ -17,9 +17,9 @@ it('all advances together are at most two months of pay, and a cut is at most a 
 });
 
 describe('a plan', () => {
-  type Told = { cut: number | string; next?: string; first?: string; skipped?: string[]; before?: { cut: number; skipped?: string[] } };
-  const wrong = (left: number, { cut, next = '2027-01', first = '2027-01', skipped = [], before }: Told) =>
-    wrongPlan({ left: D(left), cut: D(cut), next: monthStart(next), firstCut: monthStart(first), skipped: months(...skipped), before: before ? { cut: D(before.cut), skipped: months(...(before.skipped ?? [])) } : null }, D(18_000), LIMITS);
+  type Told = { cut: number | string; next?: string; first?: string; held?: string[]; skipped?: string[]; before?: { cut: number; skipped?: string[] } };
+  const wrong = (left: number, { cut, next = '2027-01', first = '2027-01', held = [], skipped = [], before }: Told) =>
+    wrongPlan({ left: D(left), cut: D(cut), months: planMonths(monthStart(next), monthStart(first), LIMITS).filter((month) => !months(...held).some((one) => one.getTime() === month.getTime())), skipped: months(...skipped), before: before ? { cut: D(before.cut), skipped: months(...(before.skipped ?? [])) } : null }, D(18_000), LIMITS);
 
   it('ends within twelve months from its first cut on', () => {
     expect(wrong(36_000, { cut: 3_000 })).toBeNull();
@@ -43,6 +43,10 @@ describe('a plan', () => {
     expect(skip(1_000, three.slice(0, 1))).toEqual({ field: 'skipped', text: 'With this month skipped it is not paid back within 12 months.' });
     expect(skip(1_200, three.slice(0, 2))).toBeNull();
     expect(skip(1_200, three)).toEqual({ field: 'skipped', text: 'With these months skipped it is not paid back within 12 months.' });
+    // A month that is paid already takes nothing, also when it comes after one that is not.
+    const paid = { cut: 1_000, held: ['2027-02'], before: { cut: 1_000 } };
+    expect(wrong(11_000, paid)).toBeNull();
+    expect(wrong(11_000, { ...paid, skipped: ['2027-03'] })).toMatchObject({ field: 'skipped' });
   });
 
   it('is not asked again about what stays as it was', () => {

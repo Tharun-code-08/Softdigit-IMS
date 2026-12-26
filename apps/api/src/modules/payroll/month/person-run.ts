@@ -5,7 +5,7 @@ import type { PricedEntry } from '../pay-amounts';
 import { dayAfter } from '../pay-lines';
 import { monthInWords, monthsLater, monthText } from '../pay-months';
 import { later, rupees } from '../statutory/covers';
-import { MONTHS_BACK } from './finished';
+import { MONTHS_BACK, plusMissed } from './finished';
 import type { LineDetail, MonthLine, Span } from './month-lines';
 import type { Note } from './month-notes';
 import { type Booked, employedThen, type OldMonth, oldMonthOf, oldMonthProblem, settle, type StoredSlip } from './old-month';
@@ -49,9 +49,9 @@ export function personRun(person: RunPerson, company: RunCompany, run: RunScope,
   // The run opens by its own month, and an earlier month of the Owner's by the id of that run.
   const pageOf = (month: Date): PayMonth => (isSame(month, start) ? run.month : { ...monthOf(month), ...(run.ownerOnly && { ownRunId: ownRunOf(company, month) }) });
   const [companyIn, personIn] = [(month: Date): MonthCompany => ({ ...company, mostPeople: company.mostPeople.get(month.getTime()) ?? 0 }), (month: Date): MonthPerson => ({ ...person, inputs: typedFor(person, month) })];
-  const earn = (month: Date) => {
+  const earn = (month: Date, finished = person.finished) => {
     const thatMonth = pageOf(month);
-    const earned = monthEarnings(personIn(month), companyIn(month), thatMonth, tellsFacts);
+    const earned = monthEarnings({ ...personIn(month), finished }, companyIn(month), thatMonth, tellsFacts);
     const employed = employedIn(person, thatMonth);
     // Hours that are missing are asked for with the reason.
     const isAsked = !!earned && (!('problem' in earned) || earned.problem.code === 'HOURS_MISSING');
@@ -62,21 +62,25 @@ export function personRun(person: RunPerson, company: RunCompany, run: RunScope,
   const leftOut = leftOutOf(person.typed, start);
   if (leftOut) return { slips: [], points: [leftOutPoint(leftOut, person, run.month)] };
 
+  const said = (month: Date, { problem }: { problem: Problem }) => (isSame(month, start) ? { problem } : { problem: { ...problem, text: `${monthInWords(month)}: ${problem.text}` } });
   const months: { month: Date; earned: Earned }[] = [];
   for (const month of [...notPaid, start]) {
     const earned = isSame(month, start) ? ofRun : earn(month)!;
-    if ('problem' in earned) return isSame(month, start) ? earned : { problem: { ...earned.problem, text: `${monthInWords(month)}: ${earned.problem.text}` } };
+    if ('problem' in earned) return said(month, earned);
     months.push({ month, earned });
   }
   const settled = settleAll(person, company, run, old);
   if ('problem' in settled) return settled;
 
-  let now = { advances: person.advances, overpaid: [...person.overpaid, ...settled.overpaid.map((one) => ({ ...one, id: null }))], owed: person.owed, finishedTax: person.finishedTax };
+  let now = { advances: person.advances, overpaid: [...person.overpaid, ...settled.overpaid.map((one) => ({ ...one, id: null }))], owed: person.owed, finishedTax: person.finishedTax, finished: person.finished };
   const slips: Slip[] = [];
-  for (const { month, earned } of months) {
+  for (const { month, earned: before } of months) {
     const isOfRun = isSame(month, start);
+    // PF of an earlier month that the payslip before has taken is not missing any more.
+    const earned = now.finished === person.finished ? before : earn(month, now.finished)!;
+    if ('problem' in earned) return said(month, earned);
     const slip = slipOf({ ...personIn(month), ...now }, companyIn(month), pageOf(month), earned, isOfRun ? settled.lines : [], tellsFacts);
-    if ('problem' in slip) return isOfRun ? slip : { problem: { ...slip.problem, text: `${monthInWords(month)}: ${slip.problem.text}` } };
+    if ('problem' in slip) return said(month, slip);
     slips.push({ ...slip, month, holdsMonth: true, statutory: [{ ...slip.statutory, month }, ...(isOfRun ? settled.statutory : [])] });
     now = after(now, month, slip);
   }
@@ -85,9 +89,9 @@ export function personRun(person: RunPerson, company: RunCompany, run: RunScope,
 
 const ownRunOf = ({ finishedRuns }: RunCompany, month: Date) => finishedRuns.find((run) => run.ownerOnly && isSame(run.month, month))?.id;
 
-type Standing = Pick<MonthPerson, 'advances' | 'overpaid' | 'owed' | 'finishedTax'>;
-/** What is open once a payslip has taken its part, and what that one took of professional tax. */
-function after({ advances, overpaid, owed, finishedTax }: Standing, month: Date, { lines, statutory: { taxes } }: PersonMonth): Standing & { overpaid: MonthPerson['overpaid'] } {
+type Standing = Pick<MonthPerson, 'advances' | 'overpaid' | 'owed' | 'finishedTax' | 'finished'>;
+/** What is open once a payslip has taken its part, and what that one took of professional tax and of PF that was missed. */
+function after({ advances, overpaid, owed, finishedTax, finished }: Standing, month: Date, { lines, statutory: { taxes } }: PersonMonth): Standing & { overpaid: MonthPerson['overpaid'] } {
   const taken = (of: (line: MonthLine) => boolean) => lines.filter(of).reduce((all, { amount }) => all.plus(amount), new Prisma.Decimal(0));
   const isFound = (day: Date) => ({ detail }: MonthLine) => detail?.of === 'OVERPAID' && detail.found && detail.month === monthText(day);
   const rest = <T extends { id: string | null; open: Prisma.Decimal }>(debts: readonly T[], isOf: (debt: NoInfer<T>) => (line: MonthLine) => boolean): T[] =>
@@ -97,6 +101,7 @@ function after({ advances, overpaid, owed, finishedTax }: Standing, month: Date,
   return {
     advances: rest(advances, byId), owed: rest(owed, byId), overpaid: rest(overpaid, (debt) => (debt.id ? byId(debt) : isFound(debt.month))),
     finishedTax: [...finishedTax, { month, ptIncome: ptIncomeOf(earnings), taxablePay: taxableOf(earnings), tax: taxes.professionalTax, taxBefore: taxes.professionalTaxBefore }],
+    finished: plusMissed(finished, lines),
   };
 }
 
@@ -120,10 +125,11 @@ const oldOf = (person: RunPerson, month: Date): OldMonth => oldMonthOf(month, pe
 
 /**
  * For somebody whose pay is shown again, and whose month belongs to the run of HR: what months of the Owner's own runs still bring comes
- * with the Owner's run, on a payslip that takes nothing but PF and ESI.
+ * with the Owner's run, on a payslip that takes nothing but PF and ESI. Whoever is left out of the month waits for the next run, also when
+ * an earlier month cannot be worked out again.
  */
 function onlyArrears(person: RunPerson, company: RunCompany, run: RunScope, old: readonly HeldMonth[]): ReturnType<typeof personRun> {
-  if (!run.ownerOnly || person.whose.isHidden || !employedIn(person, run.month)) return null;
+  if (!run.ownerOnly || person.whose.isHidden || !employedIn(person, run.month) || leftOutOf(person.typed, run.month.start)) return null;
   const settled = settleAll(person, company, run, old);
   if ('problem' in settled) return settled;
   const { lines, statutory } = settled;
