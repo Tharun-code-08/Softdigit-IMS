@@ -11,18 +11,18 @@ import { type PtPart, untakenPart } from './tax-dues';
 
 const ZERO = new Prisma.Decimal(0);
 
-/** An approved payslip. `run`: the month of the run that pays it, which can be a later one. `isOwners`: in a run of the Owner's, or the pay of the person is hidden. `tax`, `taxBefore`: for the half-year of the month, and for the one before it. */
-export type PaidMonth = { month: Date; run: Date; isOwners: boolean; hasPay: boolean; tax: Prisma.Decimal; taxBefore: Prisma.Decimal };
+/** An approved payslip. `run`: the month of the run that pays it, which can be a later one. `isOwners`: in a run of the Owner's, or the pay of the person is hidden. `isExtra`: of an extra run, which never takes this tax. `tax`, `taxBefore`: for the half-year of the month, and for the one before it. */
+export type PaidMonth = { month: Date; run: Date; isOwners: boolean; isExtra: boolean; hasPay: boolean; tax: Prisma.Decimal; taxBefore: Prisma.Decimal };
 
 type Cut = { month: Date; isLate: boolean };
 /**
  * The month whose pay the tax of a half-year has to come from: the first one with pay from the month of the cut on, or the last pay of
  * somebody who leaves before. Once the month of the last day is approved without pay, no pay can come any more, and it is that month.
  * Null: nothing is owed yet. The answer has the month of the run with which that pay came. `isLate`: there was no pay with the month of
- * the cut, and it came afterwards. `firstMonth`: of the new payroll, which does not know whether there was pay before it.
+ * the cut, and it came afterwards. An extra run counts for none of this: the monthly or the leaver run still takes the tax. `firstMonth`: of the new payroll, which does not know whether there was pay before it.
  */
-export function dueCut({ joiningDate, exitDate }: Pick<Employment, 'joiningDate' | 'exitDate'>, paid: readonly Pick<PaidMonth, 'month' | 'run' | 'hasPay'>[], cut: Date, firstMonth: Date): Cut | null {
-  const inOrder = [...paid].sort((a, b) => a.month.getTime() - b.month.getTime() || a.run.getTime() - b.run.getTime());
+export function dueCut({ joiningDate, exitDate }: Pick<Employment, 'joiningDate' | 'exitDate'>, paid: readonly Pick<PaidMonth, 'month' | 'run' | 'isExtra' | 'hasPay'>[], cut: Date, firstMonth: Date): Cut | null {
+  const inOrder = paid.filter(({ isExtra }) => !isExtra).sort((a, b) => a.month.getTime() - b.month.getTime() || a.run.getTime() - b.run.getTime());
   const isLast = (month: Date) => !!exitDate && exitDate <= monthOf(month).end;
   const pay = inOrder.find((one) => one.hasPay && (one.month >= cut || isLast(one.month)));
   if (!pay) {
