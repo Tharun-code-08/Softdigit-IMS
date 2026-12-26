@@ -21,7 +21,7 @@ const upi = (more: Partial<AccountLine> = {}) => account({ id: 'upi', way: 'UPI'
 /** Asha, who works here until 20 January, but for what is given. */
 const asha = (more: Partial<PrintedPerson> = {}): PrintedPerson => ({
   name: 'Asha Rao', employeeCode: 'E-1', fatherOrHusband: 'FATHER', fatherOrHusbandName: 'Mohan Rao', joiningDate: parseDay('2024-03-04'), exitDate: LAST_DAY,
-  jobLines: [{ validFrom: null, designation: 'Cashier', department: 'Sales' }], homeShops: [{ validFrom: null, shop: 'Main shop' }], pay: pricedLines([basic()]), accounts: [account({})],
+  jobLines: [{ validFrom: null, designation: 'Cashier', department: 'Sales' }], homeShops: [{ validFrom: null, shopId: 'main', shop: 'Main shop' }], pay: pricedLines([basic()]), accounts: [account({})],
   uanEnding: '6789', esiEnding: '4321', leave: null, ...more,
 });
 const UNTIL_20 = slipOf(personWith([basic()], [numberOf('UNPAID_DAYS', 2)], { exitDate: LAST_DAY }), january);
@@ -31,7 +31,7 @@ describe('what is printed on a payslip', () => {
   it('is texts, numbers and nothing else', () => {
     const all = printed();
     expect(all).toEqual({
-      company: 'Rao Stores', name: 'Asha Rao', employeeCode: 'E-1', fatherOrHusband: { name: 'Mohan Rao', is: 'FATHER' }, designation: 'Cashier', department: 'Sales', shop: 'Main shop',
+      company: 'Rao Stores', name: 'Asha Rao', employeeCode: 'E-1', fatherOrHusband: { name: 'Mohan Rao', is: 'FATHER' }, designation: 'Cashier', department: 'Sales', shop: 'Main shop', shopId: 'main',
       joined: '2024-03-04', lastDay: '2027-01-20', days: { month: 31, employed: 20, unpaid: '2', hours: null }, rates: [{ name: 'Basic pay', amount: '18000.00', per: 'MONTH' }],
       account: { way: 'BANK', ending: '2222' }, uanEnding: '6789', esiEnding: '4321', leave: null,
     });
@@ -44,17 +44,17 @@ describe('what is printed on a payslip', () => {
       { validFrom: null, designation: 'Helper', department: null }, { validFrom: before, designation: 'Cashier', department: 'Sales' },
       { validFrom: last, designation: 'Head cashier', department: 'Front' }, { validFrom: after, designation: 'Manager', department: 'Office' },
     ];
-    const homeShops = [{ validFrom: null, shop: 'First' }, { validFrom: last, shop: 'Second' }, { validFrom: after, shop: 'Third' }];
+    const homeShops = [{ validFrom: null, shopId: '1', shop: 'First' }, { validFrom: last, shopId: '2', shop: 'Second' }, { validFrom: after, shopId: '3', shop: 'Third' }];
     const pay = pricedLines([entry('basic', 18_000, '2026-01-01'), entry('basic', 20_000, '2027-01-20'), entry('rent', 40, '2026-01-01', { unit: 'PERCENT' }), entry('union', 100, '2026-01-01')]);
     expect(printed({ jobLines, homeShops, pay })).toMatchObject({
-      designation: 'Head cashier', department: 'Front', shop: 'Second', rates: [{ name: 'Basic pay', amount: '20000.00', per: 'MONTH' }, { name: 'House rent', amount: '8000.00', per: 'MONTH' }],
+      designation: 'Head cashier', department: 'Front', shop: 'Second', shopId: '2', rates: [{ name: 'Basic pay', amount: '20000.00', per: 'MONTH' }, { name: 'House rent', amount: '8000.00', per: 'MONTH' }],
     });
   });
 
   it('is a last day in a later month too, and nothing for what nobody has entered', () => {
     const none = { fatherOrHusbandName: null, joiningDate: null, jobLines: [{ validFrom: null, designation: null, department: null }], homeShops: [], accounts: [], uanEnding: null, esiEnding: null };
     expect(printed({ ...none, exitDate: parseDay('2027-03-31') })).toMatchObject({
-      fatherOrHusband: null, designation: null, department: null, shop: null, joined: null, lastDay: '2027-03-31', account: null, uanEnding: null, esiEnding: null,
+      fatherOrHusband: null, designation: null, department: null, shop: null, shopId: null, joined: null, lastDay: '2027-03-31', account: null, uanEnding: null, esiEnding: null,
     });
     expect(printed({ exitDate: null, fatherOrHusband: null })).toMatchObject({ lastDay: null, fatherOrHusband: { name: 'Mohan Rao', is: null } });
   });

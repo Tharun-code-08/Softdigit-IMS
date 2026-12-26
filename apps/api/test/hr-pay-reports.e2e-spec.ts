@@ -87,7 +87,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     const [north, south] = [await shopOf('North'), await shopOf('South')];
     const run = await runOf({ status: 'PAID' });
     const asha = await slipOf(run, 'Asha', south);
-    const printed = (shop: string | null) => prisma.payslip.updateMany({ where: { runId: run.id }, data: { printed: { name: 'Asha', employeeCode: 'E-1', shop } } });
+    const printed = (shop: string | null, more: { shopId?: string } = {}) => prisma.payslip.updateMany({ where: { runId: run.id }, data: { printed: { name: 'Asha', employeeCode: 'E-1', shop, ...more } } });
     await printed('South');
     await prisma.hrHomeShop.createMany({ data: [{ companyId, employeeId: asha, validFrom: null, shopId: south }, { companyId, employeeId: asha, validFrom: new Date('2027-01-20'), shopId: north }] });
     const shops = async () => (await reports.costs(accountant, JANUARY)).data.rows.map(({ shop }) => shop?.name ?? null);
@@ -98,6 +98,11 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     // The shop has another name by now.
     await printed('South Street');
     expect(await shops()).toEqual(['North']);
+    // By its id it is found all the same, also when another shop has taken the old name.
+    await printed('South', { shopId: south });
+    await prisma.shop.update({ where: { id: south }, data: { shopName: 'South Street' } });
+    await shopOf('South');
+    expect(await shops()).toEqual(['South Street']);
   });
 
   it('go out as a file with a line in the history that has no amount', async () => {

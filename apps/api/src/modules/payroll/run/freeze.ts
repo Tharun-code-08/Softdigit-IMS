@@ -42,9 +42,9 @@ async function loadPrinted(tx: Tx, companyId: string, { included }: MonthNow, ha
     where: { companyId, id: { in: ids } },
     select: {
       id: true, name: true, employeeCode: true, fatherOrHusband: true, fatherOrHusbandName: true, joiningDate: true, exitDate: true, designation: true,
-      department: { select: { name: true } }, shop: { select: { shopName: true } },
+      department: { select: { name: true } }, shop: { select: { id: true, shopName: true } },
       jobLines: { select: { validFrom: true, designation: true, department: { select: { name: true } } } },
-      homeShops: { select: { validFrom: true, shop: { select: { shopName: true } } } },
+      homeShops: { select: { validFrom: true, shop: { select: { id: true, shopName: true } } } },
       secrets: { where: { kind: { in: ['UAN', 'ESI_NUMBER'] } }, select: { kind: true, hint: true } },
     },
   });
@@ -58,7 +58,7 @@ async function loadPrinted(tx: Tx, companyId: string, { included }: MonthNow, ha
     const homes = homeShops.length ? homeShops : [{ validFrom: null, shop }];
     const theirs = leave?.people.get(id);
     return [id, {
-      ...person, jobLines: jobs.map((line) => ({ ...line, department: line.department?.name ?? null })), homeShops: homes.map((line) => ({ validFrom: line.validFrom, shop: line.shop?.shopName ?? null })),
+      ...person, jobLines: jobs.map((line) => ({ ...line, department: line.department?.name ?? null })), homeShops: homes.map((line) => ({ validFrom: line.validFrom, shopId: line.shop?.id ?? null, shop: line.shop?.shopName ?? null })),
       pay: payOf.get(id)!, accounts: accounts.get(id) ?? [], uanEnding: endingOf('UAN'), esiEnding: endingOf('ESI_NUMBER'),
       leave: leave && theirs ? { person: theirs, types: leave.types, start: leave.start } : null,
     }];
