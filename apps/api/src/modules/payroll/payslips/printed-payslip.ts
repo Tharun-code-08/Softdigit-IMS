@@ -18,8 +18,8 @@ export type PrintedPayslip = {
     name: string;
     /** Address and contact, one line each, as `loadShopCompanyContext` gives them. */
     lines: string[];
-    /** The picture itself, so that an old payslip never shows a newer logo (`inlineUploadAsset`). */
-    logo: `data:image/${string}` | null;
+    /** From `inlineUploadAsset`, when the PDF is made. The PDF is kept, so an old payslip never shows a newer logo. */
+    logo: string | null;
   };
   /** The salary month. The wage period is this whole month, also for somebody who joined or left in it. */
   month: string;
@@ -30,7 +30,8 @@ export type PrintedPayslip = {
   employee: {
     name: string;
     code: string;
-    fatherOrHusband: { name: string; is: HrFatherOrHusband } | null;
+    /** `is`: null when nobody has said which of the two. */
+    fatherOrHusband: { name: string; is: HrFatherOrHusband | null } | null;
     designation: string | null;
     department: string | null;
     shop: string | null;
@@ -71,6 +72,8 @@ export type PrintedLine = {
   parts?: { name: string; amount: Money }[];
   /** For pay by the hour and extra time: one entry for each rate, because it can change inside the month. */
   hours?: PaidHours[];
+  /** For work on a holiday: how many, and what one is paid. */
+  days?: { count: string; rate: Money };
 };
 
 /**

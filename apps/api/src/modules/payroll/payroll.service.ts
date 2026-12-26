@@ -37,6 +37,7 @@ import { FIRST_PAY_MONTH, monthInWords, monthStart, monthText } from './pay-mont
 import { assertMayCalculate, assertSimpleRun, methodOfNewRun, RUN_OF_A_MONTH } from './run-method';
 import { groupBy, selectRunStaff, type NotCalculated, type RunStaff } from './run-staff';
 import { addUpHidden, type HiddenInRun, withoutHidden } from './run-totals';
+import { takeBackPayslips } from './payslips/payslip-versions';
 import { endOldPart } from './setup/old-deductions';
 import { changesPayOfAll, partSettings, reducedSetting } from './setup/pay-parts';
 import { payrollOff } from './setup/payroll-switch.guard';
@@ -527,7 +528,7 @@ export class PayrollService {
       include: {
         payslips: {
           orderBy: { id: 'asc' },
-          omit: { forYear: true, forMonth: true, calcHash: true },
+          omit: { forYear: true, forMonth: true, calcHash: true, printed: true },
           include: {
             employee: { select: { id: true, name: true, employeeCode: true, payHiddenAt: true } },
             lines: { omit: { kind: true, source: true, inputId: true, owedId: true, wageGroup: true, detail: true }, orderBy: [{ type: 'asc' }, { id: 'asc' }] },
@@ -895,6 +896,8 @@ export class PayrollService {
         returnedAt: new Date(),
         returnReason: dto.reason,
       });
+      // What was given out of it does not count any more.
+      if (run.method === 'FULL') await takeBackPayslips(tx, user, run);
       await recordHrChange(tx, user, { action: 'RUN_RETURNED', runId, changes: [...runChanges(run, run.netTotal), { field: 'status', from: run.status, to: 'DRAFT' }], reason: dto.reason });
       const updated = await tx.payrollRun.findUniqueOrThrow({
         where: { id: runId },
