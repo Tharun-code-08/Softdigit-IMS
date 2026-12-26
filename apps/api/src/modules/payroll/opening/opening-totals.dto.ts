@@ -118,6 +118,17 @@ export class PersonTotalsDto {
   totals!: TotalsAmountsDto | null;
 }
 
+class TotalsColumnDto {
+  @ApiProperty({ enum: TOTALS_FIELDS })
+  field!: TotalsField;
+
+  @ApiProperty({ example: 'Salary from April to December 2026' })
+  name!: string;
+
+  @ApiProperty({ description: 'What to type' })
+  about!: string;
+}
+
 export class OpeningTotalsDto {
   @ApiProperty({ example: '2027-01' })
   firstMonth!: string;
@@ -125,8 +136,8 @@ export class OpeningTotalsDto {
   @ApiProperty({ format: 'date', description: 'The last day that the totals are about', example: '2026-12-31' })
   until!: string;
 
-  @ApiProperty({ enum: TOTALS_FIELDS, isArray: true, description: 'The numbers that this first month asks for' })
-  fields!: TotalsField[];
+  @ApiProperty({ type: [TotalsColumnDto], description: 'The numbers that this first month asks for, by the names they have in the file' })
+  columns!: TotalsColumnDto[];
 
   @ApiProperty({ type: 'integer', description: 'How many people have none' })
   missing!: number;

@@ -12,6 +12,7 @@ import { ButtonLink, Card, CardTitle, EmptyState } from '../../ui/basics';
 import { Loaded, PageHeader } from '../../ui/page';
 import { useParam } from '../../ui/use-param';
 import { companyToday } from '../payroll-format';
+import { OpeningCard } from '../opening/OpeningCard';
 import { PayrollTabs } from '../PayrollTabs';
 import { NumbersCard } from './NumbersCard';
 import { PlacesCard } from './PlacesCard';
@@ -46,6 +47,7 @@ function Cards({ setup }: { setup: PaySetup }) {
       <StartCard firstMonth={setup.firstMonth} month={chosen || setup.month} asked={chosen} months={months} onMonth={setMonth} />
       <PartsCard />
       <SettingsCards mayChange={mayChange} />
+      <OpeningCard asked={chosen} />
       <Loaded query={bodies}>
         {(data) => (
           <>

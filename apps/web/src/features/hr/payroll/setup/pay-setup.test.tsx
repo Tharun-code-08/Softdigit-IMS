@@ -86,6 +86,7 @@ beforeEach(() => {
     '/auth/hr-access': () => ({ applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true }, twoStep: null }),
     '/payroll/setup': (params) => ({ ...setup, month: setup.firstMonth ?? params?.month ?? setup.month }),
     '/payroll/runs': () => [],
+    '/payroll/opening-totals': () => { throw refusal(404, 'NOT_FOUND', 'Cannot GET'); },
     '/payroll/components': () => [part('basic', 'Basic pay'), part('pf', 'Provident fund', { type: 'DEDUCTION', isStatutory: true })],
     '/payroll/employees/e1/structure': () => [],
     '/employees/e1': () => ({ id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', isActive: true, payType: 'HOURLY', joiningDate: null }),

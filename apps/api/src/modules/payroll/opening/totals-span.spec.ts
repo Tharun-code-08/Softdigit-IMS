@@ -29,12 +29,12 @@ describe('the columns of the file', () => {
 
   it('name the months', () => {
     expect(names('2027-01')).toEqual([
-      'Employee number', 'Name', 'Pay for April to December 2026', 'Of it without bonus and gratuity', 'Income tax taken from it',
-      'Professional tax April to September 2026', 'Professional tax October 2026 to March 2027', 'Pay for April 2025 to March 2026 without bonus and gratuity',
+      'Employee number', 'Name', 'Salary from April to December 2026', 'Of it without bonus and gratuity', 'Income tax taken from it',
+      'Professional tax April to September 2026', 'Professional tax October 2026 to March 2027', 'Salary from April 2025 to March 2026 without bonus and gratuity',
     ]);
-    expect(names('2027-05')[2]).toBe('Pay for April 2027');
-    expect(names('2027-03')[2]).toBe('Pay for April 2026 to February 2027');
-    expect(names('2027-04')).toEqual(['Employee number', 'Name', 'Pay for April 2026 to March 2027 without bonus and gratuity']);
+    expect(names('2027-05')[2]).toBe('Salary of April 2027');
+    expect(names('2027-03')[2]).toBe('Salary from April 2026 to February 2027');
+    expect(names('2027-04')).toEqual(['Employee number', 'Name', 'Salary from April 2026 to March 2027 without bonus and gratuity']);
   });
 
   it('say which salaries belong to them', () => {

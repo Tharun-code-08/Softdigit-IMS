@@ -29,8 +29,8 @@ const COMPANY: TotalsCompany = {
 };
 const with_ = (more: Partial<TotalsPerson>): Partial<TotalsCompany> => ({ people: [{ ...asha, ...more }] });
 const HEADER = [
-  'Employee number', 'Name', 'Pay for April to December 2026', 'Of it without bonus and gratuity', 'Income tax taken from it',
-  'Professional tax April to September 2026', 'Professional tax October 2026 to March 2027', 'Pay for April 2025 to March 2026 without bonus and gratuity',
+  'Employee number', 'Name', 'Salary from April to December 2026', 'Of it without bonus and gratuity', 'Income tax taken from it',
+  'Professional tax April to September 2026', 'Professional tax October 2026 to March 2027', 'Salary from April 2025 to March 2026 without bonus and gratuity',
 ];
 const [NUMBER, , PAY, PART, TAX, FIRST, SECOND, LAST] = HEADER;
 const ROW: Typed[] = ['EMP-00012', 'Asha Rao', '1,62,000', '1,50,000', 0, 690, 'Not taken yet', '1,14,000'];
@@ -104,13 +104,13 @@ describe('a file with opening totals', () => {
   });
 
   it('no part of the pay is more than the pay', () => {
-    const more = 'MORE_THAN_PAY: This cannot be more than the pay.';
+    const more = 'MORE_THAN_PAY: This cannot be more than the salary.';
     expect(problemsOf(check([row({ [PART]: 170_000 })]))).toEqual([`2 ${PART}: ${more}`]);
     expect(problemsOf(check([row({ [PART]: 162_000, [TAX]: '1,62,000.01' })]))).toEqual([`2 ${TAX}: ${more}`]);
   });
 
   it('asks for the pay of somebody who has no totals yet', () => {
-    const needed = 'NEEDED: Type the pay, or 0.';
+    const needed = 'NEEDED: Type the salary, or 0.';
     expect(problemsOf(check([row({ [PAY]: '', [PART]: '' })]))).toEqual([`2 ${PAY}: ${needed}`, `2 ${PART}: ${needed}`]);
     expect(amounts(check([row({ [PAY]: 0, [PART]: 0 })]))[0].slice(1, 3)).toEqual(['0.00', '0.00']);
   });
@@ -154,7 +154,7 @@ describe('a file with opening totals', () => {
     });
 
     it('a lower pay is compared with what is there', () => {
-      expect(problemsOf(check([['EMP-00012', 140_000]], with_({ saved }), [NUMBER, PAY]))).toEqual([`2 ${PART}: MORE_THAN_PAY: This cannot be more than the pay.`]);
+      expect(problemsOf(check([['EMP-00012', 140_000]], with_({ saved }), [NUMBER, PAY]))).toEqual([`2 ${PART}: MORE_THAN_PAY: This cannot be more than the salary.`]);
     });
 
     it('the same amounts for another first month are a change', () => {
@@ -163,13 +163,13 @@ describe('a file with opening totals', () => {
 
     it('those for another first month count as none', () => {
       const checked = check([['EMP-00012', 0]], with_({ saved: { ...saved, firstMonth: monthStart('2026-12') } }), [NUMBER, SECOND]);
-      expect(problemsOf(checked).filter((problem) => !problem.includes('warning'))).toEqual([PAY, PART].map((column) => `2 ${column}: NEEDED: Type the pay, or 0.`));
+      expect(problemsOf(checked).filter((problem) => !problem.includes('warning'))).toEqual([PAY, PART].map((column) => `2 ${column}: NEEDED: Type the salary, or 0.`));
     });
   });
 
   it('with an April as the first month only last year is asked, and it can be empty', () => {
     const april = { firstMonth: monthStart('2027-04') };
-    const column = 'Pay for April 2026 to March 2027 without bonus and gratuity';
+    const column = 'Salary from April 2026 to March 2027 without bonus and gratuity';
     const checked = check([['EMP-00012', '2,16,000'], ['EMP-00030', '']], april, [NUMBER, column]);
     expect(problemsOf(checked)).toEqual([`3 ${column}: NO_LAST_YEAR (warning): Without last year's pay HR picks the professional tax by hand.`]);
     expect(amounts(checked)).toEqual([['asha', '0.00', '0.00', '0.00', null, null, '216000.00'], ['free', '0.00', '0.00', '0.00', null, null, null]]);

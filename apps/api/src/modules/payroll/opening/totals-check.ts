@@ -38,7 +38,7 @@ const TAX_FIELDS = ['ptFirstHalf', 'ptSecondHalf'] as const;
 const isTax = (field: TotalsField) => field === 'ptFirstHalf' || field === 'ptSecondHalf';
 const ZERO = new Prisma.Decimal(0);
 
-const WRONG = { BAD_AMOUNT: 'Type an amount such as 145000 or 145000.50.', MORE_THAN_PAY: 'This cannot be more than the pay.' } as const;
+const WRONG = { BAD_AMOUNT: 'Type an amount such as 145000 or 145000.50.', MORE_THAN_PAY: 'This cannot be more than the salary.' } as const;
 type Wrong = { field: TotalsField; code: keyof typeof WRONG | 'NOT_ASKED'; text: string };
 
 /** The digits in groups of two or three, and at the end three, or without groups. */
@@ -121,7 +121,7 @@ function totalsOf(row: Row<string>, person: TotalsPerson, columnOf: ReadonlyMap<
     if (!column || row.isEmpty(column)) return saved ? saved[field] : column ? whenEmpty() : null;
     return row.read(column, isTax(field) ? taxOf : amountOf);
   };
-  const needed = (field: TotalsField) => read(field, () => { row.error(columnOf.get(field)!, 'NEEDED', 'Type the pay, or 0.'); return null; }) ?? ZERO;
+  const needed = (field: TotalsField) => read(field, () => { row.error(columnOf.get(field)!, 'NEEDED', 'Type the salary, or 0.'); return null; }) ?? ZERO;
   const orEmpty = (field: TotalsField) => read(field, () => null);
   const totals: Totals = {
     pay: needed('pay'), payWithoutBonus: needed('payWithoutBonus'), incomeTax: orEmpty('incomeTax') ?? ZERO,

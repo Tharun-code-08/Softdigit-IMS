@@ -16,12 +16,12 @@ import { loadLawValues } from '../../hr-settings/law-values';
 import { assertUnchanged } from '../../hr-setup/changed-meanwhile';
 import { BEHIND_AN_IMPORT, lockHrSetup, PATIENT } from '../../hr-setup/hr-setup-changes';
 import { refused } from '../../hr-setup/refusals';
-import { formatDay } from '../pay-lines';
+import { dayBefore, formatDay } from '../pay-lines';
 import { checkedPayMonth, monthInWords, monthText, setupMonth } from '../pay-months';
 import { firstPayMonth, tellsEverybody } from '../setup/setup.loader';
 import type { CheckedTotalsDto, OpeningTotalsDto, OpeningTotalsQuery, PersonTotalsDto, SavedTotalsDto, SaveTotalsDto, SetTotalsDto } from './opening-totals.dto';
 import { belongsInTotals, checkTotals, type Totals, TOTALS_FIELDS, whyNoTotals, wrongTotals } from './totals-check';
-import { totalsSpan } from './totals-span';
+import { totalsColumns } from './totals-span';
 import { totalsTemplate } from './totals-template';
 import { loadTotalsPeople, totalsFor, type TotalsStaff } from './totals.loader';
 
@@ -49,9 +49,9 @@ export class OpeningTotalsService {
     const rules = await this.hrOffice.rulesFor(user);
     const people = (await loadTotalsPeople(this.prisma, companyId)).filter((person) => !isPayHiddenFrom(user, person) && belongsInTotals(person, firstMonth));
     const missing = people.filter((person) => !totalsFor(person, firstMonth));
-    const { until, fields } = totalsSpan(firstMonth);
+    const columns = totalsColumns(firstMonth).flatMap(({ field, ...column }) => (field ? { field, ...column } : []));
     return {
-      firstMonth: monthText(firstMonth), until: formatDay(until), fields, missing: missing.length, tellsAll: await tellsEverybody(this.prisma, user, companyId),
+      firstMonth: monthText(firstMonth), until: formatDay(dayBefore(firstMonth)), columns, missing: missing.length, tellsAll: await tellsEverybody(this.prisma, user, companyId),
       people: (show === 'missing' ? missing : people).map((person) => shown(user, rules, person, firstMonth)),
     };
   }

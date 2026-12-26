@@ -34,9 +34,10 @@ export function halvesInWords(firstMonth: Date): Record<'ptFirstHalf' | 'ptSecon
 /** "April 2027", "April to December 2026", "April 2026 to February 2027" */
 function monthsInWords(from: Date, to: Date): string {
   const [first, last] = [monthInWords(from), monthInWords(to)];
-  if (first === last) return first;
-  return `${from.getUTCFullYear() === to.getUTCFullYear() ? nameOfMonth(from) : first} to ${last}`;
+  return first === last ? first : `${from.getUTCFullYear() === to.getUTCFullYear() ? nameOfMonth(from) : first} to ${last}`;
 }
+/** "Salary of April 2027", "Salary from April to December 2026" */
+const salaryOf = (from: Date, to: Date) => `Salary ${monthInWords(from) === monthInWords(to) ? 'of' : 'from'} ${monthsInWords(from, to)}`;
 const nameOfMonth = (day: Date): string => monthInWords(day).split(' ')[0];
 
 /** The columns of the file, and what to type in each. */
@@ -45,7 +46,7 @@ export function totalsColumns(firstMonth: Date): { name: string; field: TotalsFi
   const last = monthsInWords(lastYear.from, lastYear.to);
   const columns: Partial<Record<TotalsField, [name: string, about: string]>> = {
     ...(from && ofThisYear(from, until)),
-    lastYearPay: [`Pay for ${last} without bonus and gratuity`, `The salaries of ${last}. Professional tax is worked out from them. Leave it empty when you do not know them.`],
+    lastYearPay: [`${salaryOf(lastYear.from, lastYear.to)} without bonus and gratuity`, `The salaries of ${last}. Professional tax is worked out from them. Leave it empty when you do not know them.`],
   };
   return [
     { name: NUMBER_COLUMN, field: null, about: 'Decides whose row it is. Do not change it.' },
@@ -61,9 +62,9 @@ function ofThisYear(from: Date, until: Date): Record<Exclude<TotalsField, 'lastY
   const halves = halvesInWords(from);
   const tax = 'What was taken in this half-year. Type 0 or "Not taken yet" when nothing was taken. Leave it empty when you do not know it.';
   return {
-    pay: [`Pay for ${months}`, `${salaries} Not the salary of ${march}, paid in April.`],
+    pay: [salaryOf(from, until), `${salaries} Not the salary of ${march}, paid in April.`],
     payWithoutBonus: ['Of it without bonus and gratuity', 'The same salaries without bonus and gratuity.'],
-    incomeTax: ['Income tax taken from it', 'The income tax that was taken from these salaries. An empty cell is 0.'],
+    incomeTax: ['Income tax taken from it', 'The income tax that was taken from these salaries. Left empty it is 0.'],
     ptFirstHalf: [`Professional tax ${halves.ptFirstHalf}`, tax],
     ptSecondHalf: [`Professional tax ${halves.ptSecondHalf}`, tax],
   };

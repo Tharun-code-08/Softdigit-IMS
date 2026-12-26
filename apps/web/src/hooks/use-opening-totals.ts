@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { isOff } from './use-employee-job';
 import { fetchTemplate, useCheckFile, useSaveFile, type CheckedFile } from './use-employee-import';
 
 /** What people were paid in this tax year before the first month of the new payroll. Months are YYYY-MM, amounts are rupees as text. */
@@ -28,8 +29,8 @@ export type OpeningTotals = {
   firstMonth: string;
   /** The last day that the totals are about. */
   until: string;
-  /** What this first month asks for. */
-  fields: TotalsField[];
+  /** What this first month asks for, by the names it has in the file. `about`: what to type. */
+  columns: { field: TotalsField; name: string; about: string }[];
   missing: number;
   /** False: somebody without totals may not be named, so no page may say that all is done. */
   tellsAll: boolean;
@@ -44,11 +45,18 @@ const PATH = '/payroll/opening-totals';
 const KEY = ['payroll', 'opening'] as const;
 const RELOADED = ['payroll', 'hr-history'];
 
-/** `firstMonth`: '' for the one of the company, or the one that Pay setup is about. */
+/** `firstMonth`: '' for the one of the company, or the one that Pay setup is about. Null while the server does not know the address. */
 export function useOpeningTotals({ firstMonth, onlyMissing }: { firstMonth: string; onlyMissing: boolean }, enabled = true) {
   const query = useQuery({
     queryKey: [...KEY, firstMonth, onlyMissing],
-    queryFn: async () => apiData(await api.get(PATH, { params: { ...(firstMonth && { firstMonth }), ...(onlyMissing && { show: 'missing' }) } })) as OpeningTotals,
+    queryFn: async () => {
+      try {
+        return apiData(await api.get(PATH, { params: { ...(firstMonth && { firstMonth }), ...(onlyMissing && { show: 'missing' }) } })) as OpeningTotals;
+      } catch (error: unknown) {
+        if (isOff(error)) return null;
+        throw error;
+      }
+    },
     enabled,
     staleTime: 2_000,
   });

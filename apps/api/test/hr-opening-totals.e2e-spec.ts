@@ -19,8 +19,8 @@ import { decideCovers, enterTotals, payReady } from './helpers/pay-ready';
 type Cells = (string | number)[][];
 const RIGHTS = ['employee:read', 'employee:write', 'payroll:read', 'payroll:manage'];
 const HEADER = [
-  'Employee number', 'Name', 'Pay for April to December 2026', 'Of it without bonus and gratuity', 'Income tax taken from it',
-  'Professional tax April to September 2026', 'Professional tax October 2026 to March 2027', 'Pay for April 2025 to March 2026 without bonus and gratuity',
+  'Employee number', 'Name', 'Salary from April to December 2026', 'Of it without bonus and gratuity', 'Income tax taken from it',
+  'Professional tax April to September 2026', 'Professional tax October 2026 to March 2027', 'Salary from April 2025 to March 2026 without bonus and gratuity',
 ];
 const [NUMBER, , , , , , SECOND] = HEADER;
 
@@ -105,6 +105,8 @@ const [NUMBER, , , , , , SECOND] = HEADER;
   it('a file brings the totals of many people, once, and says in the history what changed for each', async () => {
     const { save, list, story, companyId } = await company();
     expect(await list()).toMatchObject({ firstMonth: '2027-01', until: '2026-12-31', missing: 2, tellsAll: true, people: [{ employee: { name: 'Asha' }, version: 0, totals: null, mayChange: true }, { totals: null }] });
+    // By the same names as in the file.
+    expect((await list()).columns).toEqual((['pay', 'payWithoutBonus', 'incomeTax', 'ptFirstHalf', 'ptSecondHalf', 'lastYearPay'] as const).map((field, at) => ({ field, name: HEADER[at + 2], about: expect.any(String) })));
     const key = randomUUID();
     expect(await save([ASHA, BALA], { key })).toEqual({ people: 2, changed: 2 });
     expect(await list()).toMatchObject({
@@ -199,7 +201,7 @@ const [NUMBER, , , , , , SECOND] = HEADER;
     await as(() => setup.takeBackStart(owner, true, version));
     await expect(start('2027-02')).rejects.toMatchObject({ response: { code: 'NOT_READY' } });
     const header = [NUMBER, 'Professional tax October 2026 to March 2027'];
-    expect((await check([['E-1', 0]], hr, '2027-02', header)).rows[0].problems.map(({ column, code }) => [column, code]).slice(0, 2)).toEqual([['Pay for April 2026 to January 2027', 'NEEDED'], ['Of it without bonus and gratuity', 'NEEDED']]);
+    expect((await check([['E-1', 0]], hr, '2027-02', header)).rows[0].problems.map(({ column, code }) => [column, code]).slice(0, 2)).toEqual([['Salary from April 2026 to January 2027', 'NEEDED'], ['Of it without bonus and gratuity', 'NEEDED']]);
     expect(await refusal(save([['E-1', 0]], { firstMonth: '2027-02', header }))).toBe('409 HAS_ERRORS');
     expect((await missing('2027-02')).join()).toContain('opening totals');
   });
