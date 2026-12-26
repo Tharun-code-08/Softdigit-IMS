@@ -53,6 +53,9 @@ export function mayTypeNow({ mayType, state }: Pick<InputPerson, 'mayType' | 'st
   return state === 'APPROVED' ? 'NUMBERS' : 'ALL';
 }
 
+/** Whether only a leaver run can still pay or take something: the last day alone does not say so, because its month can be open. */
+export const needsLeaverRun = ({ lastDay, inMonthlyRun }: Pick<InputPerson, 'lastDay' | 'inMonthlyRun'>) => !!lastDay && inMonthlyRun === false;
+
 /** On which days the extras count, for somebody for whom they count on only some of them. '' for everybody else. */
 export function extrasText({ withoutExtras }: Pick<InputPerson, 'withoutExtras'>, month: string): string {
   if (!withoutExtras.length) return '';

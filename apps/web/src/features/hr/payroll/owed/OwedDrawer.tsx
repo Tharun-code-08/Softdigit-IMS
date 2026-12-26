@@ -8,22 +8,25 @@ import { useIsOwnRecord } from '../../door/use-hr-can';
 import { dayOf } from '../../job/job-text';
 import { Banner, Button, DetailList, DetailRow, LoadProblem, Note, TextLink } from '../../ui/basics';
 import { ActionMenu, CancelButton, Drawer, type MenuItem } from '../../ui/dialogs';
+import { needsLeaverRun } from '../month/input-text';
 import { rupees } from '../payroll-format';
 import { ChangePlanDialog, CloseDialog, PayBackDialog, TakeBackMoveDialog } from './OwedDialogs';
 import { isOpen, isUntouched, moveText, owedName } from './owed-text';
 
 type Asking = 'CUT' | 'SKIP' | 'PAID_BACK' | 'GIVEN_UP' | 'MISTAKE' | { move: OwedMove };
 
-type DrawerProps = { owed: Owed; /** Why these numbers can be old. Null: they are the newest. */ oldBecause: unknown; onReload: () => void; onClose: () => void };
+type DrawerProps = { owed: Owed; /** It is not there any more, and this is what it was. */ isGone: boolean; /** Why these numbers can be old. Null: they are the newest. */ oldBecause: unknown; onReload: () => void; onClose: () => void };
 
 /** One debt: what is still open, how it is planned, and everything that happened to it. */
-export function OwedDrawer({ owed, oldBecause, onReload, onClose }: DrawerProps) {
-  const { employee, kind, mayChange, moves, reason, fromBefore, canSkip, skipped, lastDay } = owed;
+export function OwedDrawer({ owed, isGone, oldBecause, onReload, onClose }: DrawerProps) {
+  const { employee, kind, moves, reason, fromBefore, canSkip, skipped, lastDay } = owed;
+  const mayChange = owed.mayChange && !isGone;
   const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage')) && !activeSupportSessionId();
   const isOwn = useIsOwnRecord(employee);
   const [asking, setAsking] = useState<Asking | null>(null);
   const close = () => setAsking(null);
   const isAdvance = kind === 'ADVANCE';
+  const onlyLeaverRun = needsLeaverRun(owed);
   const items: MenuItem[] = !mayChange || !isOpen(owed) ? [] : [
     ...(isAdvance ? [{ label: 'Change the cut', onSelect: () => setAsking('CUT') }] : []),
     ...(isAdvance && canSkip.length > 0 ? [{ label: 'Skip a month', onSelect: () => setAsking('SKIP') }] : []),
@@ -40,7 +43,8 @@ export function OwedDrawer({ owed, oldBecause, onReload, onClose }: DrawerProps)
         footer={<><CancelButton onClick={onClose}>Close</CancelButton>{items.length > 0 && <ActionMenu trigger={<Button>Change</Button>} items={items} />}</>}
       >
         {oldBecause !== null && <LoadProblem what="newest version of these numbers" error={oldBecause} onRetry={onReload} />}
-        {canManage && !mayChange && isOwn && <Note icon="lock">Only the Owner changes this.</Note>}
+        {isGone && <Banner tone="info" title="This is not there any more." message="Below is what stood here before." />}
+        {canManage && !owed.mayChange && isOwn && <Note icon="lock">Only the Owner changes this.</Note>}
         <DetailList>
           <DetailRow label="Still open">{rupees(owed.left)}</DetailRow>
           <DetailRow label={fromBefore ? 'Open at the start of the new payroll' : 'Amount'}>{rupees(owed.amount)}</DetailRow>
@@ -55,8 +59,8 @@ export function OwedDrawer({ owed, oldBecause, onReload, onClose }: DrawerProps)
             </>
           )}
         </DetailList>
-        {isOpen(owed) && lastDay && <Banner tone="warning" title={`${employee.name} left on ${longDate(lastDay)}.`} message="The next leaver run takes what fits into the pay. No monthly run does." />}
-        {isOpen(owed) && !lastDay && <p className="hr-sub text-hr-muted">A run takes only what fits into the pay. The rest is still open, and without another pay it stays open.</p>}
+        {isOpen(owed) && !isGone && onlyLeaverRun && <Banner tone="warning" title={`${employee.name} left on ${longDate(lastDay!)}.`} message="The next leaver run takes what fits into the pay. No monthly run does." />}
+        {isOpen(owed) && !isGone && !onlyLeaverRun && <p className="hr-sub text-hr-muted">A run takes only what fits into the pay. The rest is still open, and without another pay it stays open.</p>}
         {reason && <p className="hr-sub wrap-anywhere">Reason: {reason}</p>}
         <Moves moves={moves} mayChange={mayChange} onTakeBack={(move) => setAsking({ move })} />
       </Drawer>

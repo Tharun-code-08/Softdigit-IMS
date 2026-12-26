@@ -53,6 +53,8 @@ export type Owed = {
   mayChange: boolean;
   /** The last working day of somebody who has left. Null: they work here. */
   lastDay?: string | null;
+  /** Whether a month of somebody who has left still goes into a monthly run. Only sent with a last day. */
+  inMonthlyRun?: boolean;
   moves: OwedMove[];
 };
 /** `most`: the highest new advance. `mostCut`: the highest cut in a month. `cuts`: at most so many. `firstCuts`: the months to choose from. */
@@ -86,7 +88,8 @@ export function useAdvanceLimits(employeeId: string, givenOn: string) {
   const query = useQuery({
     queryKey: [...KEY, 'limits', employeeId, givenOn],
     queryFn: async () => apiData(await api.get(`${PATH}/limits`, { params: { employeeId, givenOn } })) as AdvanceLimits,
-    enabled: !!employeeId && !!givenOn,
+    // While a year is typed, the field gives days such as in the year 20.
+    enabled: !!employeeId && givenOn >= '2000-01-01',
     // Those of the same person stay until the ones for another day are there.
     placeholderData: (before, { queryKey } = {} as never) => (queryKey?.[3] === employeeId ? before : undefined),
     staleTime: 0,
