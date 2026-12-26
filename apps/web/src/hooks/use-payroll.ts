@@ -152,10 +152,10 @@ export type LineDetail =
   /** What an earlier month left over: so much was open, and so much still is. */
   | { of: 'OWED'; month: string; open: string; left: string }
   /** For an earlier month. `should`, `paid`: null when this person may not know them. */
-  | { of: 'ARREARS'; should: string | null; paid: string | null; givenUp: string; counts: string; parts: LinePart[]; withOwners: boolean }
+  | { of: 'ARREARS'; should: string | null; paid: string | null; givenUp: string; counts: string; parts: readonly LinePart[]; withOwners: boolean }
   /** `open`: before this payslip. `asked`: what was planned. `left`: after it. */
   | { of: 'ADVANCE'; givenOn: string; open: string; asked: string; left: string }
-  | { of: 'OVERPAID'; month: string; open: string; left: string; found: boolean; parts: LinePart[] };
+  | { of: 'OVERPAID'; month: string; open: string; left: string; found: boolean; parts: readonly LinePart[] };
 /** The parts of the pay in a difference. They add up to it, so one of them can be below 0. */
 export type LinePart = { componentId: string | null; name: string; amount: string };
 /** Who pays the share of the employee of PF that was missed. */

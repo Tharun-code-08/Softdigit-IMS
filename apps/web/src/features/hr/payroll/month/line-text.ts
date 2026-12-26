@@ -48,7 +48,7 @@ function taxText({ halfYear, place, income, amount, taken, chosen }: Extract<Lin
 }
 
 /** ": Basic pay ₹700, House rent -₹100" */
-const partsText = (parts: LinePart[]) => (parts.length ? `: ${parts.map(({ name, amount }) => `${name} ${rupees(amount)}`).join(', ')}` : '');
+const partsText = (parts: readonly LinePart[]) => (parts.length ? `: ${parts.map(({ name, amount }) => `${name} ${rupees(amount)}`).join(', ')}` : '');
 
 function arrearsText({ should, paid, givenUp, parts }: Extract<LineDetail, { of: 'ARREARS' }>, month: string | null | undefined): string {
   const amounts = should === null || paid === null ? '' : `, ${rupees(paid)} in place of ${rupees(should)}`;

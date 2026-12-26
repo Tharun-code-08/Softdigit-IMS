@@ -91,10 +91,10 @@ export const useAdvanceLimits = (employeeId: string) =>
   });
 
 /** Loads again also after a refusal: a run or somebody else may have been faster. The window waits for it. */
-function useOwedMutation<Input>(send: (input: Input) => Promise<unknown>) {
+function useOwedMutation<Input>(send: (input: Input) => Promise<{ data?: unknown }>) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: Input) => apiData((await send(input)) as Awaited<ReturnType<typeof api.post>>) as Owed,
+    mutationFn: async (input: Input) => apiData(await send(input)) as Owed,
     onSettled: () => Promise.all([['payroll'], ['hr-history']].map((queryKey) => qc.invalidateQueries({ queryKey }))),
   });
 }
