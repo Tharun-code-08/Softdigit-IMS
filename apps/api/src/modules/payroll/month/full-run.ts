@@ -129,26 +129,29 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, isOn: bo
   const visible = payslips.filter(({ employee }) => !isPayHiddenFrom(user, employee));
   const totals = visible.length === payslips.length ? run : withoutHidden(run, addUpHidden(payslips));
   const mayCalculate = isOn && run.status === 'DRAFT' && holdsPermission(user.permissions ?? [], 'payroll:manage') && !user.apiKeyId && !user.supportSessionId;
+  const { hasRules, ...points } = run.status === 'DRAFT' ? await openPoints(db, user, run, payslips) : { hasRules: true, notCalculated: [], payGaps: [], ownerOnlyCount: 0, outOfDate: false };
   return {
     ...run,
     method: 'FULL' as const,
     grossTotal: money(totals.grossTotal), deductionsTotal: money(totals.deductionsTotal), netTotal: money(totals.netTotal), employeeCount: totals.employeeCount,
-    actions: mayCalculate ? (['generate'] as const) : [],
+    // Without a choice of where the days come from a calculation is always refused.
+    actions: mayCalculate && hasRules ? (['generate'] as const) : [],
     payslips: visible.map(({ id, employeeId, employee: { payHiddenAt: _payHiddenAt, ...employee }, gross, deductions, net, lines }) => ({
       id, employeeId, employee, gross: money(gross), deductions: money(deductions), net: money(net),
       lines: lines.sort(inOrder).map(({ amount, detail, input, inputId: _inputId, ...line }) => ({
         ...line, amount: money(amount), isManual: false as const, reason: input?.reason ?? null, detail: detail as LineDetail | null,
       })),
     })),
-    ...(run.status === 'DRAFT' ? await openPoints(db, user, run, payslips) : { notCalculated: [], payGaps: [], ownerOnlyCount: 0, outOfDate: false }),
+    ...points,
   };
 }
 
 /** What calculating a draft now would leave out, and whether it would give other payslips. */
 async function openPoints(db: Tx, user: RequestUser, run: Pick<PayrollRun, 'companyId' | 'periodYear' | 'periodMonth'>, payslips: { employeeId: string; calcHash: string | null }[]) {
   const month = monthOf(run);
-  const { included, ...left } = staffOf(await loadMonth(db, run.companyId, month.start), month, user);
+  const loaded = await loadMonth(db, run.companyId, month.start);
+  const { included, ...left } = staffOf(loaded, month, user);
   const stored = new Map(payslips.map(({ employeeId, calcHash }) => [employeeId, calcHash]));
   const isSame = stored.size === included.length && included.every(({ person, hash }) => hash !== null && stored.get(person.id) === hash);
-  return { ...left, outOfDate: payslips.length > 0 && !isSame };
+  return { ...left, hasRules: loaded.rules !== null, outOfDate: payslips.length > 0 && !isSame };
 }

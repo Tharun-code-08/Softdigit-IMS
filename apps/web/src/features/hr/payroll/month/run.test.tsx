@@ -74,7 +74,7 @@ beforeEach(() => {
 describe('the run of the new payroll', () => {
   it('starts with what is typed for everybody of the month', async () => {
     people.push(person('3', 'Devi Nair', { takes: ['HOURS'] }), person('4', 'Kiran', { employedDays: 0, takes: [], inputs: [input('i4', 'ARREARS_BY_HAND', { amount: '750.00' })] }));
-    run = full({ notCalculated: [{ employeeId: '3', name: 'Devi Nair', employeeCode: 'EMP-3', reason: 'HOURS_MISSING', text: 'No hours are typed.', link: '/x' }] });
+    run = full({ notCalculated: [{ employeeId: '3', name: 'Devi Nair', employeeCode: 'EMP-3', reason: 'HOURS_MISSING', text: 'No hours are typed.', link: '/x' }, { employeeId: '2', name: 'Bala Kumar', employeeCode: 'EMP-2', reason: 'NO_PAY_LINES', text: 'No pay is set.', link: '/x' }] });
     await open();
     const inputs = await table('Typed for January 2027');
     expect(texts(row(inputs, /Asha/)).slice(1, 3)).toEqual(['31 of 31 days', '2 unpaid days · Festival bonus ₹5,000']);
@@ -82,7 +82,7 @@ describe('the run of the new payroll', () => {
     expect(texts(row(inputs, /Devi/)).slice(1, 3)).toEqual(['31 of 31 days', 'Hours are missing']);
     expect(texts(row(inputs, /Kiran/)).slice(1, 3)).toEqual(['Not in the payroll of this month', 'Arrears ₹750']);
     expect(screen.getByText('This run cannot be sent for review yet.')).toBeInTheDocument();
-    expect(screen.getByText('₹24,580.65')).toBeInTheDocument();
+    expect(['earnings', 'taken off', 'to pay'].map((caption) => screen.getByText(caption).parentElement!.textContent)).toEqual(['₹25,580.65earnings', '₹1,000taken off', '₹24,580.65to pay']);
   });
 
   it('opens the drawer of a person, keeps it in the address, and goes on in the order of the search', async () => {
@@ -109,7 +109,9 @@ describe('the run of the new payroll', () => {
     const payslips = await table('Payslips for January 2027');
     expect(texts(row(payslips, /Asha/)).slice(1)).toEqual(['₹25,580.65', '₹1,000', '₹24,580.65']);
     fireEvent.click(payslips.getByRole('button', { name: 'Asha Rao' }));
-    const items = within(await screen.findByRole('dialog', { name: 'Asha Rao' })).getAllByRole('listitem').map(({ textContent }) => textContent);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Asha Rao' }));
+    expect(dialog.getByText('Net pay').parentElement).toHaveTextContent('Net pay₹24,580.65');
+    const items = dialog.getAllByRole('listitem').map(({ textContent }) => textContent);
     expect(items).toEqual(['Basic pay₹22,000 for 31 of 31 days, less 2 unpaid days₹20,580.65', 'Festival bonusTyped: Pongal₹5,000', 'DamageTyped: Broken glass₹1,000']);
   });
 
@@ -128,6 +130,55 @@ describe('the run of the new payroll', () => {
   });
 });
 
+describe('the lists of a run', () => {
+  const gap = { employeeId: '2', name: 'Bala Kumar', employeeCode: 'EMP-2', unpaidDays: 1 };
+
+  it('have the payslips by name', async () => {
+    const of = (id: string, name: string) => ({ ...asha, id, employeeId: id, employee: { id, name, employeeCode: `EMP-${id}` } });
+    run = full({ payslips: [of('7', 'Chitra'), of('8', 'Asha Rao'), of('9', 'Bala Kumar')] });
+    await open('?part=Payslips');
+    const payslips = await table('Payslips for January 2027');
+    expect(payslips.getAllByRole('button').map(({ textContent }) => textContent)).toEqual(['Asha Rao', 'Bala Kumar', 'Chitra']);
+  });
+
+  it('say nothing of days without pay while the payslips are out of date', async () => {
+    run = full({ outOfDate: true, payGaps: [gap] });
+    await open('?part=Payslips');
+    await table('Payslips for January 2027');
+    expect(screen.queryByRole('region', { name: /^Days without pay/ })).not.toBeInTheDocument();
+  });
+
+  it('tell the Owner how many hidden people are not in the run', async () => {
+    run = full({ ownerOnlyCount: 1 });
+    await open('?part=Payslips');
+    expect(await screen.findByRole('heading', { name: '1 person of this month, whose pay you hid, is not in this run' })).toBeInTheDocument();
+  });
+
+  it('stay when a refresh of the inputs fails, which is told', async () => {
+    run = full({ outOfDate: true });
+    await open();
+    await table('Typed for January 2027');
+    const answer = api.get.getMockImplementation()!;
+    api.get.mockImplementation(async (url: string) => { if (url === '/payroll/inputs') throw refusal(500, 'INTERNAL', 'Server trouble'); return answer(url); });
+    api.post.mockRejectedValueOnce(refusal(409, 'RUN_STATUS_CHANGED', 'x'));
+    press('Calculate again');
+    expect(await screen.findByText('The newest version of this list did not load')).toBeInTheDocument();
+    expect(screen.getByText('Server trouble')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Typed for January 2027' })).toBeInTheDocument();
+  });
+
+  it('keep the window of the only person when nobody is left in the month', async () => {
+    people = [person('1', 'Asha Rao')];
+    await open('?open=1');
+    const drawer = within(await screen.findByRole('dialog', { name: 'Asha Rao' }));
+    fireEvent.change(drawer.getByLabelText('Unpaid days'), { target: { value: '2' } });
+    fireEvent.change(drawer.getByLabelText('Reason'), { target: { value: 'Register' } });
+    api.post.mockImplementationOnce(async () => { people = []; throw refusal(403, 'PAY_HIDDEN', 'Only the Owner sees this pay.'); });
+    fireEvent.click(drawer.getByRole('button', { name: 'Save' }));
+    expect(await drawer.findByText('Only the Owner sees this pay.')).toBeInTheDocument();
+  });
+});
+
 describe('calculating', () => {
   it('has no button while the payslips are up to date', async () => {
     await open();
@@ -139,13 +190,14 @@ describe('calculating', () => {
     run = full({ payslips: [] });
     await open();
     api.post.mockImplementationOnce(async () => {
-      run = full();
+      run = full({ notCalculated: [{ employeeId: '3', name: 'Devi Nair', employeeCode: 'EMP-3', reason: 'HOURS_MISSING', text: 'No hours are typed.', link: '/x' }] });
       return ok({ ...calculated, removed: [{ employeeId: '9', name: 'Hari', employeeCode: 'EMP-9', manualLines: 0 }], notCalculated: [{}, {}] });
     });
     press('Calculate');
     expect(await screen.findByText('Calculated for 1 person.')).toBeInTheDocument();
     expect(screen.getByText('Taken out of this run: Hari (EMP-9).')).toBeInTheDocument();
-    expect(screen.getByText('2 people not calculated. The names and reasons are under Payslips.')).toBeInTheDocument();
+    // As the list below has it now, and not as the answer had it.
+    expect(await screen.findByText('1 person not calculated. The names and reasons are under Payslips.')).toBeInTheDocument();
     expect(await screen.findByRole('table', { name: 'Payslips for January 2027' })).toBeInTheDocument();
     expect(api.post.mock.calls).toEqual([['/payroll/runs/run-1/generate']]);
     expect(screen.queryByRole('button', { name: /^Calculate/ })).not.toBeInTheDocument();
@@ -174,6 +226,37 @@ describe('calculating', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Calculate again' })).toBeEnabled());
     press('Calculate again');
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('does not tell what it did once something has changed again', async () => {
+    run = full({ outOfDate: true });
+    await open();
+    press('Calculate again');
+    expect(await screen.findByRole('table', { name: 'Payslips for January 2027' })).toBeInTheDocument();
+    expect(screen.getByText('Something changed since this was calculated.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Calculated for/)).not.toBeInTheDocument();
+  });
+
+  it('says that no answer came, and nothing when the payslips are there and up to date', async () => {
+    run = full({ outOfDate: true });
+    await open();
+    api.post.mockRejectedValueOnce(new Error('Network Error'));
+    press('Calculate again');
+    expect(await screen.findByText('No answer came. Look below whether it was calculated.')).toBeInTheDocument();
+    expect(screen.queryByText('The run was not calculated')).not.toBeInTheDocument();
+    api.post.mockImplementationOnce(async () => { run = full(); throw { response: { status: 504 } }; });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Calculate again' })).toBeEnabled());
+    press('Calculate again');
+    await waitFor(() => expect(screen.queryByText('Something changed since this was calculated.')).not.toBeInTheDocument());
+    expect(screen.queryByText(/^No answer came/)).not.toBeInTheDocument();
+  });
+
+  it.each([['the first time', []], ['with payslips that exist already', [asha]]])('has the way to Pay setup in place of the button while nobody has chosen where the days come from, %s', async (_, payslips) => {
+    run = full({ actions: [], outOfDate: payslips.length > 0, payslips });
+    await open();
+    expect(await screen.findByText('Nobody has chosen yet where the days of a month come from.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Pay setup' })).toHaveAttribute('href', '/hr/payroll/setup');
+    expect(screen.queryByRole('button', { name: /^Calculate/ })).not.toBeInTheDocument();
   });
 
   it('leads to Pay setup when nobody has chosen where the days come from', async () => {
@@ -208,10 +291,11 @@ describe('who sees what', () => {
     expect(screen.getByText('This run cannot be sent for review yet.')).toBeInTheDocument();
     expect(screen.queryByText(/^Calculate it/)).not.toBeInTheDocument();
     expect(screen.queryByText('The Owner types this.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Nobody has chosen yet/)).not.toBeInTheDocument();
   });
 
   it('while the new payroll is switched off there are only the payslips', async () => {
-    run = full({ actions: [] });
+    run = full({ actions: [], payGaps: [{ employeeId: '2', name: 'Bala Kumar', employeeCode: 'EMP-2', unpaidDays: 1 }], notCalculated: [{ employeeId: '3', name: 'Devi Nair', employeeCode: 'EMP-3', reason: 'HOURS_MISSING', text: 'No hours are typed.', link: '/x' }] });
     api.get.mockImplementation(async (url: string) => {
       if (url === '/payroll/runs') return ok([run]);
       if (url === '/payroll/inputs') throw refusal(403, 'PAYROLL_OFF', 'Off');
@@ -222,6 +306,9 @@ describe('who sees what', () => {
     expect(screen.getByRole('table', { name: 'Payslips for January 2027' })).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Part of the run' })).not.toBeInTheDocument();
     expect(screen.queryByText('This run cannot be sent for review yet.')).not.toBeInTheDocument();
+    // Their names would lead to pages that are closed.
+    expect(screen.queryByRole('region', { name: /^(Not calculated|Days without pay)/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Nobody has chosen yet/)).not.toBeInTheDocument();
   });
 
   it('past the draft nothing can be typed', async () => {

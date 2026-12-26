@@ -516,8 +516,10 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         const rule = await prisma.hrCompanyRule.findFirstOrThrow(ofCompany);
         await prisma.hrCompanyRule.deleteMany(ofCompany);
         expect(await sentence(calculate(own, runId))).toBe('Nobody has chosen yet where the days of a month come from. Choose it on Pay setup first.');
-        expect(await read(own, runId)).toMatchObject({ outOfDate: true, payslips: [{ net: '18000.00' }] });
+        expect(await read(own, runId)).toMatchObject({ outOfDate: true, actions: [], payslips: [{ net: '18000.00' }] });
+        expect(await read(own, await openRun(own, '2026-12'))).toMatchObject({ outOfDate: false, actions: [], payslips: [] });
         await prisma.hrCompanyRule.create({ data: { ...rule, value: 'TYPED' } });
+        expect(await read(own, runId)).toMatchObject({ outOfDate: false, actions: ['generate'] });
 
         await flags.setEnabled(own.companyId, 'hr-payroll', false);
         expect(await refusal(calculate(own, runId))).toBe('409 PAYROLL_PAUSED');

@@ -3,6 +3,7 @@ import { usePayInputs, type InputPerson, type PayInputs } from '@/hooks/use-pay-
 import { useGeneratePayroll, type FullPayslipLine, type FullRun, type GenerateResult } from '@/hooks/use-payroll';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
+import { activeSupportSessionId } from '@/lib/support-session';
 import { useAuthStore } from '@/store/authStore';
 import { daysInMonth, formatMonth } from '../../data/dates';
 import { salaryTabPath } from '../../employees/form-link';
@@ -19,6 +20,7 @@ import { RUN_STATUS } from '../RunsPage';
 import { typedText } from './input-text';
 import { InputsDrawer } from './InputsDrawer';
 import { lineText } from './line-text';
+import { isUnanswered } from './unanswered';
 
 type FullPayslip = FullRun['payslips'][number];
 const PARTS = ['Inputs', 'Payslips'] as const;
@@ -26,6 +28,7 @@ type Part = (typeof PARTS)[number];
 
 /** A run of the new payroll: what is typed for its month, and the payslips that come out of it. */
 export function MonthRun({ run }: { run: FullRun }) {
+  const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
   const month = monthOf(run);
   const label = formatMonth(month);
   const inputs = usePayInputs(month);
@@ -49,6 +52,9 @@ export function MonthRun({ run }: { run: FullRun }) {
     }
   }
   const mayCalculate = run.actions?.includes('generate');
+  // The one thing that keeps somebody with the right to it from calculating a draft while the new payroll is on.
+  const isWithoutDays = !mayCalculate && canManage && !activeSupportSessionId() && run.status === 'DRAFT' && !!inputs.data;
+  const isLost = refusal !== null && isUnanswered(refusal);
   const button = (name: string) => mayCalculate && <Button size={hasPayslips ? 'small' : 'large'} busy={generate.isPending && 'Calculating'} onClick={() => void calculate()}>{name}</Button>;
 
   return (
@@ -62,7 +68,10 @@ export function MonthRun({ run }: { run: FullRun }) {
       {isOff
         ? <Banner tone="warning" title="The new payroll is switched off for your company at the moment, so this run waits." />
         : run.status === 'DRAFT' && <Banner tone="info" title="This run cannot be sent for review yet." message={mayCalculate && 'Calculate it, and compare it with your present payroll.'} />}
-      {refusal !== null && (
+      {isWithoutDays && <Banner tone="warning" title="Nobody has chosen yet where the days of a month come from." message="Choose it on Pay setup first." action={<ButtonLink look="secondary" size="small" to="/hr/payroll/setup">Open Pay setup</ButtonLink>} />}
+      {/* Payslips that are up to date say it themselves. */}
+      {isLost && !(hasPayslips && !run.outOfDate) && <Banner tone="warning" title="No answer came. Look below whether it was calculated." />}
+      {refusal !== null && !isLost && !isWithoutDays && (
         <Banner
           tone="danger"
           title="The run was not calculated"
@@ -71,7 +80,7 @@ export function MonthRun({ run }: { run: FullRun }) {
         />
       )}
       {run.outOfDate && <Banner tone="warning" title="Something changed since this was calculated." message="The payslips and totals below do not have it yet." action={button('Calculate again')} />}
-      {built && !run.outOfDate && <Report result={built} />}
+      {built && !run.outOfDate && <Report result={built} openCount={run.notCalculated.length} />}
       {hasPayslips && (
         <div className="flex flex-wrap gap-4">
           <Tile title="Staff" value={run.employeeCount ?? run.payslips.length} caption="payslips" icon="people" />
@@ -81,7 +90,7 @@ export function MonthRun({ run }: { run: FullRun }) {
         </div>
       )}
       {!isOff && <Segmented label="Part of the run" value={part} onChange={setPart} options={PARTS} />}
-      {part === 'Payslips' ? <Payslips run={run} label={label} /> : (
+      {part === 'Payslips' ? <Payslips run={run} label={label} isOff={isOff} /> : (
         <>
           {inputs.isRefetchError && <LoadProblem what="newest version of this list" error={inputs.error} onRetry={() => void inputs.refetch()} />}
           <Loaded query={inputs}>{(data) => data && <Inputs run={run} inputs={data} read={inputs.refetch} />}</Loaded>
@@ -91,16 +100,16 @@ export function MonthRun({ run }: { run: FullRun }) {
   );
 }
 
-/** What the calculation did. Who is not in it, and why, stands in the lists of the payslips. */
-function Report({ result: { created, removed, notCalculated } }: { result: GenerateResult }) {
+/** What the calculation did. `openCount`: how many are not calculated now; who they are, and why, stands in the lists of the payslips. */
+function Report({ result: { created, removed }, openCount }: { result: GenerateResult; openCount: number }) {
   return (
     <Banner
       tone="success"
       title={`Calculated for ${peopleText(created)}.`}
-      message={(removed.length > 0 || notCalculated.length > 0) && (
+      message={(removed.length > 0 || openCount > 0) && (
         <>
           {removed.length > 0 && <span className="block">Taken out of this run: {removed.map(({ name, employeeCode }) => `${name} (${employeeCode})`).join(', ')}.</span>}
-          {notCalculated.length > 0 && <span className="block">{peopleText(notCalculated.length)} not calculated. The names and reasons are under Payslips.</span>}
+          {openCount > 0 && <span className="block">{peopleText(openCount)} not calculated. The names and reasons are under Payslips.</span>}
         </>
       )}
     />
@@ -138,19 +147,23 @@ function Inputs({ run, inputs: { month, people }, read }: InputsProps) {
     }] : []),
   ];
   const pager = usePages(found, columns, search, 25);
-  if (!people.length) return <EmptyState icon="people" title={`Nobody works here in ${formatMonth(month)}`} body="Everybody who works here in the month is listed here." />;
   // A link can open somebody whom the search leaves out.
   const inOrder = found.some(({ employee }) => employee.id === openId) ? found : people;
   return (
     <>
-      <TextField type="search" label="Search people" hideLabel leading="search" placeholder="Search people" value={typed} onChange={setTyped} className="w-full sm:w-[280px]" />
-      {found.length === 0
-        ? <EmptyState icon="people" title="Nobody found" body="Nobody in this month fits the search." action={<Button look="secondary" onClick={() => setTyped('')}>Show everybody</Button>} />
-        : (
-          <DataTable caption={`Typed for ${formatMonth(month)}`} columns={columns} rows={pager.rows} rowKey={({ employee }) => employee.id} onOpen={({ employee }) => setOpen(employee.id)}>
-            {found.length > 8 && <Pagination pager={pager} />}
-          </DataTable>
-        )}
+      {people.length === 0 ? <EmptyState icon="people" title={`Nobody works here in ${formatMonth(month)}`} body="Everybody who works here in the month is listed here." /> : (
+        <>
+          <TextField type="search" label="Search people" hideLabel leading="search" placeholder="Search people" value={typed} onChange={setTyped} className="w-full sm:w-[280px]" />
+          {found.length === 0
+            ? <EmptyState icon="people" title="Nobody found" body="Nobody in this month fits the search." action={<Button look="secondary" onClick={() => setTyped('')}>Show everybody</Button>} />
+            : (
+              <DataTable caption={`Typed for ${formatMonth(month)}`} columns={columns} rows={pager.rows} rowKey={({ employee }) => employee.id} onOpen={({ employee }) => setOpen(employee.id)}>
+                {found.length > 8 && <Pagination pager={pager} />}
+              </DataTable>
+            )}
+        </>
+      )}
+      {/* Also when nobody is left in the list: the window says what was refused. */}
       {openId && <InputsDrawer month={month} people={inOrder} openId={openId} isClosed={isClosed} read={read} onOpen={setOpen} onClose={() => setOpen(null)} />}
     </>
   );
@@ -163,7 +176,7 @@ const payslipColumns = (onOpen: (id: string) => void): Column<FullPayslip>[] => 
   { key: 'net', header: 'Net', width: 120, right: true, cell: ({ net }) => <span className="font-semibold">{rupees(net)}</span> },
 ];
 
-function Payslips({ run: { payslips, notCalculated, payGaps = [], ownerOnlyCount = 0, outOfDate, actions }, label }: { run: FullRun; label: string }) {
+function Payslips({ run: { payslips, notCalculated, payGaps = [], ownerOnlyCount = 0, outOfDate, actions }, label, isOff }: { run: FullRun; label: string; isOff: boolean }) {
   /** Only who: the payslip itself is always the newest one. */
   const [openId, setOpenId] = useState<string | null>(null);
   const inOrder = [...payslips].sort((a, b) => a.employee.name.localeCompare(b.employee.name) || a.employee.employeeCode.localeCompare(b.employee.employeeCode));
@@ -173,13 +186,14 @@ function Payslips({ run: { payslips, notCalculated, payGaps = [], ownerOnlyCount
   return (
     <>
       <OwnerOnlyNote count={ownerOnlyCount} payslips={payslips} />
-      {notCalculated.length > 0 && (
+      {/* While the new payroll is off the pages behind the names are closed. */}
+      {notCalculated.length > 0 && !isOff && (
         <NamedList title={`Not calculated: ${peopleText(notCalculated.length)}`} text="They get no payslip in this run. A name leads to where it is put right.">
           {notCalculated.map(({ employeeId, name, employeeCode, text, link }) => <li key={employeeId}><TextLink to={link}>{name}</TextLink> <span className="text-hr-muted">({employeeCode}): {text}</span></li>)}
         </NamedList>
       )}
       {/* Worked out from the pay of now, so it says nothing about payslips that are out of date. */}
-      {payGaps.length > 0 && !outOfDate && (
+      {payGaps.length > 0 && !outOfDate && !isOff && (
         <NamedList title={`Days without pay: ${peopleText(payGaps.length)}`} text="They get a payslip, but no earning is set for some of the days they were employed this month.">
           {payGaps.map(({ employeeId, name, employeeCode, unpaidDays }) => <li key={employeeId}><TextLink to={salaryTabPath(employeeId)}>{name}</TextLink> <span className="text-hr-muted">({employeeCode}): {unpaidDays} {unpaidDays === 1 ? 'day' : 'days'} without pay</span></li>)}
         </NamedList>
