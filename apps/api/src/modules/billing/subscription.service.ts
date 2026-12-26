@@ -75,6 +75,9 @@ export type SubscriptionSnapshot = {
   };
 };
 
+/** So long after the end of the plan or trial check-ins of staff are still taken. */
+const CHECK_INS_AFTER_END_MS = 30 * 24 * 60 * 60 * 1000;
+
 @Injectable()
 export class SubscriptionService {
   constructor(private readonly prisma: PrismaService) {}
@@ -188,7 +191,7 @@ export class SubscriptionService {
     };
   }
 
-  private readonly writeBlockCache = new Map<string, { at: number; reason: string | null }>();
+  private readonly writeBlockCache = new Map<string, { at: number; reason: string | null; endsAt: Date | null }>();
 
   /**
    * Why this company may not create or change data right now (null = it may).
@@ -199,8 +202,19 @@ export class SubscriptionService {
    * guard runs on every write request.
    */
   async writeBlockReason(companyId: string): Promise<string | null> {
+    return (await this.writeBlock(companyId)).reason;
+  }
+
+  /** Whether the plan or trial ended less than 30 days ago. Without a known end, or with one still to come, it did not. */
+  async endedLately(companyId: string): Promise<boolean> {
+    const { endsAt } = await this.writeBlock(companyId);
+    const since = endsAt ? Date.now() - endsAt.getTime() : -1;
+    return since >= 0 && since < CHECK_INS_AFTER_END_MS;
+  }
+
+  private async writeBlock(companyId: string): Promise<{ reason: string | null; endsAt: Date | null }> {
     const cached = this.writeBlockCache.get(companyId);
-    if (cached && Date.now() - cached.at < 60_000) return cached.reason;
+    if (cached && Date.now() - cached.at < 60_000) return cached;
 
     // Called from SubscriptionWriteGuard, before the tenant context exists, so the
     // lookup runs in this company's own context rather than with RLS bypassed.
@@ -233,8 +247,10 @@ export class SubscriptionService {
         reason = 'Your subscription has expired. Your data is read-only until you renew.';
       }
     }
-    this.writeBlockCache.set(companyId, { at: Date.now(), reason });
-    return reason;
+    const endsAt = (company?.subscriptionPlan === SubscriptionPlan.TRIAL ? company.trialEndsAt : company?.subscriptionEndsAt) ?? null;
+    const found = { at: Date.now(), reason, endsAt };
+    this.writeBlockCache.set(companyId, found);
+    return found;
   }
 
   /** Drop the cached read-only state and plan after a plan change. */
