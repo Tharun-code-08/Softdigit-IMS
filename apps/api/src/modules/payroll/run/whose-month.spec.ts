@@ -1,4 +1,6 @@
-import { belongs, isLastWay, isOwners, type WhoseMonth } from './whose-month';
+import { RoleName } from '@prisma/client';
+import type { RequestUser } from '../../../common/types/request-user';
+import { assertOwnersRuns, belongs, isLastWay, isOwners, seesOwnersRuns, type WhoseMonth } from './whose-month';
 
 const HR = { id: 'hr', ownerOnly: false };
 const OWNER = { id: 'owner', ownerOnly: true };
@@ -27,6 +29,16 @@ describe('whose the month of a person is', () => {
     expect(belongs(whose({ taken: byHr }), { id: 'another', ownerOnly: false })).toBe(false);
     expect(belongs(whose({ isHidden: true, taken: byOwner }), { id: null, ownerOnly: true })).toBe(false);
     expect(belongs(whose({ isHidden: true }), { id: null, ownerOnly: true })).toBe(true);
+  });
+
+  it('only the Owner knows of the own runs, signed in and not by a key or support access', () => {
+    const owner = { role: RoleName.OWNER } as RequestUser;
+    const others: RequestUser[] = [
+      ...[RoleName.ADMIN, RoleName.ACCOUNTANT, RoleName.SALES].map((role) => ({ ...owner, role, isHr: true, seesPay: true })), { ...owner, apiKeyId: 'k' }, { ...owner, supportSessionId: 's' },
+    ];
+    expect([owner, ...others].map(seesOwnersRuns)).toEqual([true, false, false, false, false, false]);
+    expect(() => assertOwnersRuns(owner)).not.toThrow();
+    for (const user of others) expect(() => assertOwnersRuns(user)).toThrow('Only the Owner makes a run for people whose pay is hidden.');
   });
 
   it('there is a last way only for somebody who is shown and whom the draft of the Owner holds', () => {

@@ -279,7 +279,7 @@ import { payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-r
       expect(await outcome(sendBack(own, january, 'APPROVED', own.hr))).toBe('403 OWNER_ONLY');
       expect(await outcome(sendBack(own, january, 'REVIEW', own.hr))).toBe('409 RUN_STATUS_CHANGED');
       expect(await refusedWith(sendBack(own, january, 'APPROVED'))).toMatchObject({
-        status: 409, code: 'LATER_RUN_USES_IT', details: { run: { id: february, month: FEBRUARY } },
+        status: 409, code: 'LATER_RUN_USES_IT', details: { run: { id: february, month: FEBRUARY, ownerOnly: false } },
         message: 'The run for February 2027 already stands on this one: it takes what was left over here, or PF that was missed. Send that run back first.',
       });
       await sendBack(own, february, 'REVIEW', own.hr);
@@ -583,7 +583,7 @@ import { payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-r
       // 15,705 and 20,000 less 2,400 and 150.
       expect(whole.netTotal).toBe('33155.00');
       await hide(own, boss);
-      expect(await read(own, runId)).toMatchObject({ netTotal: '33155.00', employeeCount: 2, employer: whole.employer });
+      expect(await read(own, runId)).toMatchObject({ netTotal: '33155.00', employeeCount: 2, employer: whole.employer, hiddenSinceCount: 0, ownerOnlyCount: 0 });
 
       const told = async () => {
         const answers: string[] = [];
@@ -591,7 +591,7 @@ import { payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-r
           const [run, list] = [await read(own, runId, user), await as(own, () => payroll.listRuns(user))];
           answers.push(JSON.stringify([run, list, await as(own, () => history.list(user, { kind: 'run', take: 100 }))]));
           if (run.status === 'APPROVED') {
-            const none = { grossTotal: null, deductionsTotal: null, netTotal: null, employeeCount: 1 };
+            const none = { grossTotal: null, deductionsTotal: null, netTotal: null, employeeCount: 1, hiddenSinceCount: 1 };
             expect(run).toMatchObject({ ...none, employer: null, ownerOnlyCount: 0, actions: [], payslips: [{ employee: { name: 'Asha' }, net: '15705.00' }] });
             expect(list).toMatchObject([{ ...none, method: 'FULL', payDue: '2027-02-05' }]);
           }

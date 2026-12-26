@@ -5,6 +5,8 @@ import { loadLawValues } from '../../hr-settings/law-values';
 import { monthOf } from '../month-pay';
 import { NOT_CORRECTED } from '../pay-lines';
 import { monthsLater } from '../pay-months';
+import { isOwners, type WhoseMonth } from '../run/whose-month';
+import { loadWhose } from '../run/whose-month.loader';
 import { groupBy } from '../run-staff';
 import { FINISHED, finishedPay, FOR_EARLIER_MONTHS, MONTHS_BACK, stillOwed } from './finished';
 import type { MonthPart, RunRules } from './month-lines';
@@ -13,8 +15,11 @@ import type { MonthCompany, MonthPerson } from './person-month';
 type Tx = Prisma.TransactionClient;
 
 export type LoadedPart = MonthPart & Pick<SalaryComponent, 'code' | 'isActive'>;
-/** `payHiddenAt`: whoever has one is in no run, and only the Owner hears of them. */
-export type LoadedPerson = MonthPerson & { userId: string | null; payHiddenAt: Date | null };
+/**
+ * `payHiddenAt`: only the Owner hears of whoever has one. `whose`: whose run holds the month. In a month of HR's nothing is said of
+ * what a run of the Owner's holds of the person, because HR reads what comes of it.
+ */
+export type LoadedPerson = MonthPerson & { userId: string | null; payHiddenAt: Date | null; whose: WhoseMonth };
 /** `rules`: null when nobody has chosen where the days of the month come from. */
 export type LoadedMonth = Omit<MonthCompany, 'parts'> & { rules: RunRules | null; parts: ReadonlyMap<string, LoadedPart>; people: LoadedPerson[] };
 
@@ -35,7 +40,7 @@ export async function loadMonth(db: Tx, companyId: string, start: Date, { runId,
       { OR: [{ exitDate: null }, { exitDate: { gte: month.start } }, { isActive: true, status: 'ACTIVE' }] },
     ],
   } satisfies Prisma.EmployeeWhereInput;
-  const [employees, lines, parts, inputs, jobLines, facts, rules, law, payroll, pfCovers, esiCovers, owed, payslips] = await Promise.all([
+  const [employees, lines, parts, inputs, jobLines, facts, rules, law, payroll, pfCovers, esiCovers, owed, payslips, whoseOf] = await Promise.all([
     db.employee.findMany({
       where: { companyId, ...(employeeId ? { id: employeeId } : { OR: [canBelong, { payInputs: { some: typed } }] }) },
       orderBy: [{ employeeCode: 'asc' }, { id: 'asc' }],
@@ -55,16 +60,17 @@ export async function loadMonth(db: Tx, companyId: string, start: Date, { runId,
     db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true } }),
     db.hrPfCover.findMany({ where: ofPerson, select: { employeeId: true, month: true, cover: true, employeeOn: true, employerOn: true, proposed: true } }),
     db.hrEsiCover.findMany({ where: ofPerson, select: { employeeId: true, month: true, cover: true, until: true, proposed: true } }),
-    db.hrOwed.findMany({ where: { ...ofPerson, kind: 'OTHER', month: { lt: start } }, select: { employeeId: true, id: true, month: true, componentId: true, amount: true } }),
+    db.hrOwed.findMany({ where: { ...ofPerson, kind: 'OTHER', month: { lt: start } }, select: { employeeId: true, id: true, month: true, componentId: true, amount: true, run: { select: { ownerOnly: true } } } }),
     // Also of later months, and of long ago when they took something that was owed.
     db.payslip.findMany({
       where: { ...ofPerson, run: { ...FINISHED, id: { not: runId } }, OR: [{ statutory: { some: lookedAt } }, { lines: { some: FOR_EARLIER_MONTHS } }] },
       select: {
-        employeeId: true,
+        employeeId: true, run: { select: { ownerOnly: true } },
         statutory: { where: lookedAt, select: { month: true, wages: true, pfEmployee: true, pension: true, pfEmployer: true, insurance: true } },
         lines: { where: FOR_EARLIER_MONTHS, select: { owedId: true, amount: true, detail: true } },
       },
     }),
+    loadWhose(db, companyId, start),
   ]);
   const byPerson = <T extends { employeeId: string }>(rows: T[]) => {
     const groups = groupBy(rows, (row) => row.employeeId);
@@ -77,9 +83,17 @@ export async function loadMonth(db: Tx, companyId: string, start: Date, { runId,
     rules: daysFrom && { DAYS_FROM: daysFrom },
     parts: new Map(parts.map((part) => [part.id, part])),
     law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null,
-    people: employees.map((person) => ({
-      ...person, lines: linesOf(person.id), inputs: inputsOf(person.id), jobLines: jobsOf(person.id), notPaidFrom: factsOf(person.id)[0]?.notPaidFrom ?? null,
-      pfCovers: pfOf(person.id), esiCovers: esiOf(person.id), owed: stillOwed(owedOf(person.id), payslipsOf(person.id)), finished: finishedPay(payslipsOf(person.id)),
-    })),
+    people: employees.map((person) => {
+      const whose = whoseOf(person);
+      const mayHold = ({ run }: { run: { ownerOnly: boolean } | null }) => isOwners(whose) || !run?.ownerOnly;
+      const [finished, ofOwner] = [finishedPay(payslipsOf(person.id).filter(mayHold)), finishedPay(payslipsOf(person.id).filter((payslip) => !mayHold(payslip)))];
+      const isOfOwner = (month: Date | null) => ofOwner.some((pay) => pay.month.getTime() === month?.getTime());
+      return {
+        ...person, whose, lines: linesOf(person.id), inputs: inputsOf(person.id).filter(({ missedMonth }) => !isOfOwner(missedMonth)), jobLines: jobsOf(person.id),
+        notPaidFrom: factsOf(person.id)[0]?.notPaidFrom ?? null, pfCovers: pfOf(person.id), esiCovers: esiOf(person.id),
+        // What a run of the Owner's has taken of a rest is taken, whoever pays the month.
+        owed: stillOwed(owedOf(person.id).filter(mayHold), payslipsOf(person.id)), finished,
+      };
+    }),
   };
 }

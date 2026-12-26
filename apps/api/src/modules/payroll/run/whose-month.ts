@@ -1,7 +1,20 @@
+import { RoleName } from '@prisma/client';
+import { hrRefusal } from '../../../common/auth/hr-office.service';
+import type { RequestUser } from '../../../common/types/request-user';
+
 /**
  * Whose the month of a person is: people whose pay is hidden are paid by the run of the Owner, everybody else by the run of HR.
  * Everything that asks it asks here: the calculation, the inputs, the counts and the first open month. No database here.
  */
+
+/** Whether somebody may know of the runs of the Owner's. For everybody else each of them is a run that does not exist. */
+export const seesOwnersRuns = ({ role, apiKeyId, supportSessionId }: Pick<RequestUser, 'role' | 'apiKeyId' | 'supportSessionId'>): boolean =>
+  role === RoleName.OWNER && !apiKeyId && !supportSessionId;
+
+/** Before the Owner's own run is made, or what is typed for it is read. */
+export function assertOwnersRuns(user: RequestUser): void {
+  if (!seesOwnersRuns(user)) throw hrRefusal('OWNER_ONLY', 'Only the Owner makes a run for people whose pay is hidden.');
+}
 
 /** The run from review on that holds the month of a person already. */
 export type Taken = { runId: string; ownerOnly: boolean };

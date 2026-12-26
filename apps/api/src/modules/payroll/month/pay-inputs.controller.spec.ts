@@ -78,7 +78,9 @@ describe('the addresses of what is typed for a month over HTTP', () => {
   it('hand on what is sent', async () => {
     const user = expect.objectContaining({ companyId: 'c1' });
     await call('get', '?month=2027-01').expect(200);
-    expect(inputs.list).toHaveBeenLastCalledWith(user, '2027-01');
+    expect(inputs.list).toHaveBeenLastCalledWith(user, '2027-01', false);
+    await call('get', '?month=2027-01&ownerOnly=true').expect(200);
+    expect(inputs.list).toHaveBeenLastCalledWith(user, '2027-01', true);
     for (const body of [BONUS, { ...BONUS, kind: 'DEDUCTION' }, ARREARS, DAYS, { ...DAYS, replaces: ID }, { ...DAYS, kind: 'HOURS', number: '0' }, { ...ARREARS, amount: '999999999.99' }, { ...ARREARS, kind: 'INCOME_TAX' }, { ...ARREARS, kind: 'COURT_ORDER' }, MISSED, { ...MISSED, paidBy: 'COMPANY', consentReference: null }]) {
       await call('post', '', body).expect(201);
       expect(inputs.add).toHaveBeenLastCalledWith(user, body);
@@ -126,6 +128,8 @@ describe('the addresses of what is typed for a month over HTTP', () => {
     ];
     for (const [body, field, text] of cases) expect([body, await wrong(call('post', '', body))]).toEqual([body, [field, text]]);
     for (const query of ['', '?month=2027', '?month=January']) expect(await wrong(call('get', query))).toEqual(['month', 'Choose a month like 2027-01.']);
+    // Any other word could mean yes or no.
+    for (const word of ['false', '1', '']) expect(await wrong(call('get', `?month=2027-01&ownerOnly=${word}`))).toEqual(['ownerOnly', 'Choose true, or leave it out.']);
     await call('delete', '/x').expect(400);
     expect(inputs.add).not.toHaveBeenCalled();
   });

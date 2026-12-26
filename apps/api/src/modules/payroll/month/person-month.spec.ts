@@ -393,6 +393,12 @@ describe('amounts that do not fit into a payslip', () => {
   });
 });
 
+it('the pages of a run of the Owner open by its id, and those of the run of HR by the month', () => {
+  const person = personWith([entry('basic', 100, '2026-01-01', HOURLY)]);
+  expect(personMonth(person, COMPANY, november)).toMatchObject({ problem: { code: 'HOURS_MISSING', link: INPUTS } });
+  expect(personMonth(person, COMPANY, { ...november, ownRunId: 'own-1' })).toMatchObject({ problem: { code: 'HOURS_MISSING', link: '/hr/payroll/runs/own-1?part=Inputs&open=asha' } });
+});
+
 describe('what HR should look at', () => {
   const notesOf = (...of: Parameters<typeof payslip>) => payslip(...of).notes;
   const texts = (...of: Parameters<typeof payslip>) => notesOf(...of).map(({ text }) => text);

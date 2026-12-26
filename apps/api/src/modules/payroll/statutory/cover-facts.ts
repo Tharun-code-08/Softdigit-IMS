@@ -5,6 +5,7 @@ import { loadLawValues } from '../../hr-settings/law-values';
 import { byName } from '../../hr-setup-list/setup-facts';
 import { finishedMonths } from '../finished-months';
 import { checkedPayMonth, firstOpenMonth, setupMonth } from '../pay-months';
+import { heldMonths } from '../run/held';
 import { openCovers, type CoverCompany } from './covers';
 
 type Tx = Prisma.TransactionClient;
@@ -24,22 +25,30 @@ const PERSON = {
 
 /** What decides who is in PF and in ESI: of the company, and of everybody or only of these people. */
 export async function loadCoverFacts(db: Tx, companyId: string, employeeIds?: string[]) {
-  const [payroll, finished, law, parts, timeZone, employees] = await Promise.all([
+  const ofPeople = employeeIds && { in: employeeIds };
+  const [payroll, finished, finishedByOwner, held, law, parts, timeZone, employees] = await Promise.all([
     db.hrPayroll.findUnique({ where: { companyId } }),
     finishedMonths(db, companyId),
+    finishedMonths(db, companyId, true),
+    // Only these can be held by another run than the one that the person belongs to now.
+    heldMonths(db, companyId, { employeeId: ofPeople, OR: [{ run: { ownerOnly: true } }, { employee: { payHiddenAt: { not: null } } }] }),
     loadLawValues(db),
     db.salaryComponent.findMany({ where: { companyId }, select: { id: true, name: true, type: true, wageGroup: true, percentOfId: true } }),
     companyTimeZone(db, companyId),
-    db.employee.findMany({ where: { companyId, ...(employeeIds && { id: { in: employeeIds } }) }, select: PERSON }),
+    db.employee.findMany({ where: { companyId, id: ofPeople }, select: PERSON }),
   ]);
   const dayOf = (at: Date | null) => at && businessDate(at, timeZone);
+  const firstMonth = payroll?.firstMonth ?? null;
   const company = {
-    parts: new Map(parts.map((part) => [part.id, part])), law, firstMonth: payroll?.firstMonth ?? null,
-    firstOpen: payroll?.firstMonth ? firstOpenMonth(payroll.firstMonth, finished) : null,
+    parts: new Map(parts.map((part) => [part.id, part])), law, firstMonth,
+    firstOpen: firstMonth && firstOpenMonth(firstMonth, finished),
     pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null,
   } satisfies CoverCompany & { firstMonth: Date | null; firstOpen: Date | null };
   const people = employees.map(({ salaryStructure, statutory, pfCovers, esiCovers, ...person }) => ({
-    ...person, statutory, disabilityFrom: statutory?.disabilityFrom ?? null, notPaidFrom: statutory?.notPaidFrom ?? null, pf: pfCovers, esi: esiCovers,
+    ...person,
+    /** From which month on HR is asked about this person: the first one that no finished run holds for them, and whose run of their kind is not finished. */
+    firstOpen: firstMonth && firstOpenMonth(firstMonth, [...(person.payHiddenAt ? finishedByOwner : finished), ...(held.get(person.id) ?? []).map(({ month }) => month)]),
+    statutory, disabilityFrom: statutory?.disabilityFrom ?? null, notPaidFrom: statutory?.notPaidFrom ?? null, pf: pfCovers, esi: esiCovers,
     entries: salaryStructure.map((line) => ({ ...line, endTypedOn: dayOf(line.endedAt), voidedOn: dayOf(line.voidedAt) })),
   })).sort(byName);
   return { company, people };
@@ -52,13 +61,14 @@ export type PayPerson = Facts['people'][number];
 export async function loadUndecided(db: Tx, companyId: string, month: Date): Promise<Pick<PayPerson, 'id' | 'name' | 'payHiddenAt'>[]> {
   const { company, people } = await loadCoverFacts(db, companyId);
   return people.filter((person) => {
+    if (person.firstOpen && person.firstOpen > month) return false;
     const { pf, esi } = openCovers(person, company, month, month);
     return pf || esi;
   });
 }
 
-/** The month from which on HR is asked: the first one of the new payroll without a finished run, and while there is no start the one that a page asks for. */
-export function monthAsked({ firstOpen }: PayCompany, asked: string | undefined, today: Date): Date {
+/** The month from which on HR is asked about the company or about a person: the first open one, and while there is no start the one that a page asks for. */
+export function monthAsked({ firstOpen }: Pick<PayCompany, 'firstOpen'>, asked: string | undefined, today: Date): Date {
   const month = asked === undefined ? null : checkedPayMonth('month', asked, today);
   return firstOpen ?? month ?? setupMonth(null, today);
 }

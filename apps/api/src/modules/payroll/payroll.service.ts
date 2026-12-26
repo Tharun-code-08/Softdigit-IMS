@@ -29,6 +29,8 @@ import type { ReturnRunDto } from './dto/return-run.dto';
 import type { ReviewRunDto } from './dto/review-run.dto';
 import { calculateRun, fullRun, savePfAdmin } from './month/full-run';
 import { monthOfRun } from './month/month-now';
+import { loadMonth } from './month/month.loader';
+import { personMonth } from './month/person-month';
 import { inputMonth } from './month/typed-inputs';
 import { payMonth, type PayMonth } from './month-pay';
 import { assertKindFits, checkPay, checkPayEnd, getComponent, requireEmployee, type SentPay, WHOSE, writePay, writePayEnd } from './pay-line-changes';
@@ -41,9 +43,11 @@ import { maySendForReview } from './run/approval';
 import { whyNotApproveNow } from './run/approval.loader';
 import { assertNothingStandsOnIt, freezeRun, unfreezeRun } from './run/freeze';
 import { lockForReview, lockRun } from './run/locks';
+import { assertOwnersRunTakes } from './run/owners-finished';
 import { loadPayDays } from './run/pay-day.loader';
 import { type Asker, assertReady, checkRun } from './run/run-check';
 import type { RunCheckDto } from './run/run-check.dto';
+import { assertOwnersRuns, belongs, seesOwnersRuns } from './run/whose-month';
 import { assertGoesOn, assertSimpleRun, methodOfNewRun, RUN_OF_A_MONTH } from './run-method';
 import { groupBy, selectRunStaff, type NotCalculated, type RunStaff } from './run-staff';
 import { addUpHidden, type HiddenInRun, withoutHidden } from './run-totals';
@@ -63,14 +67,19 @@ const componentSelect = {
 } satisfies Prisma.SalaryComponentSelect;
 
 const listedRunSelect = {
-  id: true, periodYear: true, periodMonth: true, method: true, status: true,
+  id: true, periodYear: true, periodMonth: true, method: true, type: true, ownerOnly: true, status: true,
   grossTotal: true, deductionsTotal: true, netTotal: true, employeeCount: true,
   reviewedAt: true, approvedAt: true, paidAt: true, paymentReference: true, paymentDate: true,
 } satisfies Prisma.PayrollRunSelect;
 type RunSums = 'grossTotal' | 'deductionsTotal' | 'netTotal';
 type RunRow = Prisma.PayrollRunGetPayload<{ select: typeof listedRunSelect }>;
-/** `method` and `payDue`: only of a run of the new payroll. Its sums are null while it holds pay that is hidden from the reader. */
-export type ListedRun = Omit<RunRow, 'method' | RunSums> & { [K in RunSums]: RunRow[K] | null } & { method?: 'FULL'; payDue?: string };
+/**
+ * `payDue` and `hiddenSinceCount`: only of a run of the new payroll. Its sums are null while it holds pay that is hidden from the
+ * reader, of so many people. In the list of every kind each run says which one it is; in the other one only a run of the new payroll has `method`.
+ */
+export type ListedRun = Omit<RunRow, 'method' | 'type' | 'ownerOnly' | RunSums> & { [K in RunSums]: RunRow[K] | null } &
+  Partial<Pick<RunRow, 'method' | 'type' | 'ownerOnly'>> & { payDue?: string; hiddenSinceCount?: number };
+export type RunsAsked = { status?: PayrollRunStatus; types?: 'ALL' };
 
 const structureLineSelect = {
   id: true,
@@ -166,10 +175,20 @@ function assertRunIs(run: { status: PayrollRunStatus }, needed: PayrollRunStatus
   }
 }
 
+/** For everybody but the Owner a run of the Owner's is one that does not exist. */
+const isThereFor = (user: RequestUser, { ownerOnly }: Pick<PayrollRun, 'ownerOnly'>): boolean => !ownerOnly || seesOwnersRuns(user);
+
 /** Before a step of a run of the new payroll. */
 function assertStepOpen(user: RequestUser, isOn: boolean) {
   assertSignedIn(user);
   assertGoesOn(isOn);
+}
+
+/** A draft cannot be deleted, so none is made that would stay empty. */
+async function assertSomebodyIsOwners(tx: Tx, companyId: string, month: PayMonth) {
+  const { people, ...company } = await loadMonth(tx, companyId, month.start);
+  if (people.some((person) => belongs(person.whose, { id: null, ownerOnly: true }) && personMonth(person, company, month))) return;
+  throw new ConflictException({ message: `Nobody whose pay you hid is left for a run of ${monthInWords(month.start)}.`, code: 'NOBODY_HIDDEN' });
 }
 
 type Asked = { asker: Asker; isOn: boolean; hasLeave: boolean };
@@ -521,22 +540,25 @@ export class PayrollService {
 
   // ── Runs ──────────────────────────────────────────────────────────────────────
 
-  async listRuns(user: RequestUser, query: { status?: PayrollRunStatus } = {}) {
+  /** Without `types` each month has at most one run, for the Owner too: pages find the run of a month in this list. With it the Owner also gets the own runs. */
+  async listRuns(user: RequestUser, { status, types }: RunsAsked = {}) {
     const companyId = requireCompanyId(user);
+    const which = types === 'ALL' ? (seesOwnersRuns(user) ? {} : { ownerOnly: false }) : RUN_OF_A_MONTH;
     const runs = await this.prisma.payrollRun.findMany({
-      where: { companyId, ...RUN_OF_A_MONTH, ...(query.status ? { status: query.status } : {}) },
-      orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }],
-      // Ten years: the website finds the run of a month in this list.
-      take: 120,
+      where: { companyId, ...which, ...(status ? { status } : {}) },
+      orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }, { ownerOnly: 'asc' }, { createdAt: 'asc' }],
+      // Ten years.
+      take: types === 'ALL' ? 240 : 120,
       select: listedRunSelect,
     });
     const hidden = user.role === RoleName.OWNER ? new Map<string, HiddenInRun>() : await this.hiddenPayIn(this.prisma, companyId, runs.map(({ id }) => id));
     const months = runs.filter(({ method }) => method === 'FULL').map((run) => monthOfRun(run).start);
     const payDays = months.length ? await loadPayDays(this.prisma, companyId, months.at(-1)!, months[0]) : null;
-    return runs.map(({ method, ...run }): ListedRun => {
+    return runs.map(({ method, type, ownerOnly, ...run }): ListedRun => {
       const ofHidden = hidden.get(run.id);
-      if (method === 'SIMPLE') return { ...run, ...withoutHidden(run, ofHidden) };
-      const shown = { ...run, method, payDue: formatDay(payDays!.dueOf(monthOfRun(run).start)) };
+      const kind = types === 'ALL' ? { method, type, ownerOnly } : {};
+      if (method === 'SIMPLE') return { ...run, ...withoutHidden(run, ofHidden), ...kind };
+      const shown = { ...run, method, ...kind, payDue: formatDay(payDays!.dueOf(monthOfRun(run).start)), hiddenSinceCount: ofHidden?.employeeCount ?? 0 };
       return ofHidden ? { ...shown, grossTotal: null, deductionsTotal: null, netTotal: null, employeeCount: run.employeeCount - ofHidden.employeeCount } : shown;
     });
   }
@@ -563,7 +585,7 @@ export class PayrollService {
     const companyId = requireCompanyId(user);
     const found = await this.prisma.payrollRun.findUnique({
       where: { id },
-      omit: { type: true, ownerOnly: true, rules: true, wageMethod: true, pfAdmin: true, entryNo: true },
+      omit: { type: true, rules: true, wageMethod: true, pfAdmin: true, entryNo: true },
       include: {
         payslips: {
           orderBy: { id: 'asc' },
@@ -575,8 +597,8 @@ export class PayrollService {
         },
       },
     });
-    if (!found || found.companyId !== companyId) throw new NotFoundException('Payroll run not found');
-    const { method, ...run } = found;
+    if (!found || found.companyId !== companyId || !isThereFor(user, found)) throw new NotFoundException('Payroll run not found');
+    const { method, ownerOnly: _ownerOnly, ...run } = found;
     if (method === 'FULL') return fullRun(this.prisma, user, id, { isOn: await this.hrOffice.has(companyId, 'hr-payroll'), rules: await this.hrOffice.rulesFor(user) });
     const now = await this.loadRunStaff(this.prisma, companyId, run);
     const visible = run.payslips.filter((payslip) => !isPayHiddenFrom(user, payslip.employee));
@@ -613,7 +635,7 @@ export class PayrollService {
     const companyId = requireCompanyId(user);
     const { asker } = await this.askFor(user, companyId);
     return this.prisma.$transaction(async (tx) => {
-      const run = await this.requireRun(tx, companyId, id);
+      const run = await this.requireRun(tx, user, id);
       if (run.method !== 'FULL') throw new ConflictException({ message: 'This run belongs to the payroll of before. It is checked on its own page.', code: 'RUN_IS_SIMPLE' });
       if (run.status !== 'DRAFT' && run.status !== 'REVIEW') throw runStatusConflict(`This run is ${STATUS_WORDS[run.status]}, so there is nothing to check any more.`, run.status);
       return checkRun(tx, asker, run);
@@ -629,57 +651,66 @@ export class PayrollService {
     assertRunIs(run, 'PAID', 'Salaries can be exported');
     const period = periodLabel(run);
     const { payslips } = run;
+    const ownerOnly = 'ownerOnly' in run && run.ownerOnly;
     await this.prisma.$transaction((tx) =>
-      recordHrChange(tx, user, { action: 'RUN_EXPORTED', runId: id, ownerOnly: false, changes: [{ field: 'period', to: period }, { field: 'employeeCount', to: String(payslips.length) }] }),
+      recordHrChange(tx, user, { action: 'RUN_EXPORTED', runId: id, ownerOnly, changes: [{ field: 'period', to: period }, { field: 'employeeCount', to: String(payslips.length) }] }),
     );
-    await this.auditStrict(user, { action: AuditAction.EXPORT_REPORT, entityType: 'PAYROLL_RUN', entityId: id, newValues: { period, payslips: payslips.length } });
+    if (!ownerOnly) await this.auditStrict(user, { action: AuditAction.EXPORT_REPORT, entityType: 'PAYROLL_RUN', entityId: id, newValues: { period, payslips: payslips.length } });
     const amount = (value: Prisma.Decimal | string) => Number(new Prisma.Decimal(value).toFixed(2));
     const rows = payslips.map(({ employee, gross, deductions, net }) => [employee.employeeCode, employee.name, amount(gross), amount(deductions), amount(net)]);
     return { filename: `payroll-${period}.csv`, content: toCsv([['Employee number', 'Name', 'Gross', 'Deductions', 'Net'], ...rows]) };
   }
 
-  /** Opens a run for a month. One run per month per company. */
+  /** Opens a run for a month. One run per month per company, and one of the Owner's for the people whose pay is hidden, of which the others are told nothing. */
   async createRun(user: RequestUser, dto: CreatePayrollRunDto) {
     const companyId = requireCompanyId(user);
+    const ownerOnly = dto.ownerOnly === true;
+    if (ownerOnly) assertOwnersRuns(user);
     const { year, month } = periodOf(dto.periodYear, dto.periodMonth);
     const { start } = payMonth(year, month);
     const hasNewPayroll = await this.hrOffice.has(companyId, 'hr-payroll');
     const run = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const firstMonth = await firstPayMonth(tx, companyId);
       const method = methodOfNewRun(start, firstMonth, hasNewPayroll);
-      if (method === 'FULL') {
+      // The payroll of before has no run of the Owner's, so a month of it is refused here.
+      if (method === 'FULL' || ownerOnly) {
         assertSignedIn(user);
         inputMonth(monthText(start), firstMonth, await companyToday(tx, companyId));
       }
       const existing = await tx.payrollRun.findFirst({
-        where: { companyId, periodYear: year, periodMonth: month, ...RUN_OF_A_MONTH },
+        where: { companyId, periodYear: year, periodMonth: month, ...RUN_OF_A_MONTH, ownerOnly },
         select: { id: true },
       });
       if (existing) {
         throwDuplicateRecordConflict(
-          `${monthInWords(start)} already has a payroll run.`,
+          `${monthInWords(start)} already has a ${ownerOnly ? 'run of yours' : 'payroll run'}.`,
           { recordId: existing.id, entity: 'PayrollRun', listPath: '/payroll' },
           { userId: user.id, shopId: user.shopId, companyId: user.companyId },
         );
       }
+      if (ownerOnly) await assertSomebodyIsOwners(tx, companyId, payMonth(year, month));
       return tx.payrollRun.create({
         data: {
           companyId,
           periodYear: year,
           periodMonth: month,
           method,
+          ownerOnly,
           notes: dto.notes ?? null,
           createdById: user.id,
         },
         select: { id: true, periodYear: true, periodMonth: true, status: true },
       });
     });
-    await this.audit.logTenant(user, {
-      action: AuditAction.CREATE,
-      entityType: 'PAYROLL_RUN',
-      entityId: run.id,
-      newValues: { period: periodLabel(run) },
-    });
+    // Whoever reads the audit log sees every line of it, so a run of the Owner's has none at any step. Its history is for the Owner alone.
+    if (!ownerOnly) {
+      await this.audit.logTenant(user, {
+        action: AuditAction.CREATE,
+        entityType: 'PAYROLL_RUN',
+        entityId: run.id,
+        newValues: { period: periodLabel(run) },
+      });
+    }
     return run;
   }
 
@@ -690,16 +721,17 @@ export class PayrollService {
   async generate(user: RequestUser, runId: string): Promise<GeneratePayslipsResult> {
     const companyId = requireCompanyId(user);
     const hasNewPayroll = await this.hrOffice.has(companyId, 'hr-payroll');
-    const result = await runSerializableTxWithRetry(this.prisma, async (tx) => {
+    const { ownerOnly: isOwners, ...result } = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       // Whoever calculates the same run in this moment waits here, and does not write payslips beside these.
       await lockRun(tx, { id: runId, companyId });
-      const run = await this.requireRun(tx, companyId, runId);
+      const run = await this.requireRun(tx, user, runId);
       assertRunIs(run, 'DRAFT', 'Payslips can be built');
       if (run.method === 'FULL') {
         assertStepOpen(user, hasNewPayroll);
         const { built, goneHidden } = await calculateRun(tx, user, run);
-        await this.hideOldTotals(tx, companyId, goneHidden);
-        return { ...built, ...inTexts(await this.recalculateTotals(tx, companyId, runId)) };
+        // Nobody else ever saw a total of a run of the Owner's.
+        if (!run.ownerOnly) await this.hideOldTotals(tx, companyId, goneHidden);
+        return { ownerOnly: run.ownerOnly, ...built, ...inTexts(await this.recalculateTotals(tx, companyId, runId)) };
       }
       const { included, notCalculated, payGaps, ownerOnly } = await this.loadRunStaff(tx, companyId, run);
 
@@ -731,6 +763,7 @@ export class PayrollService {
 
       const totals = await this.recalculateTotals(tx, companyId, runId);
       return {
+        ownerOnly: false,
         created: included.length,
         removed: gone.map(({ employeeId, employee: { name, employeeCode }, _count }) => ({ employeeId, name, employeeCode, manualLines: _count.lines })),
         notCalculated,
@@ -740,12 +773,14 @@ export class PayrollService {
       };
     });
 
-    await this.audit.logTenant(user, {
-      action: AuditAction.UPDATE,
-      entityType: 'PAYROLL_RUN_GENERATED',
-      entityId: runId,
-      newValues: { payslips: result.created, removed: result.removed.length, notCalculated: result.notCalculated.length },
-    });
+    if (!isOwners) {
+      await this.audit.logTenant(user, {
+        action: AuditAction.UPDATE,
+        entityType: 'PAYROLL_RUN_GENERATED',
+        entityId: runId,
+        newValues: { payslips: result.created, removed: result.removed.length, notCalculated: result.notCalculated.length },
+      });
+    }
     return result;
   }
 
@@ -759,9 +794,9 @@ export class PayrollService {
     const line = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const payslip = await tx.payslip.findUnique({
         where: { id: payslipId },
-        select: { companyId: true, runId: true, employeeId: true, employee: { select: WHOSE }, run: { select: { status: true, method: true } } },
+        select: { companyId: true, runId: true, employeeId: true, employee: { select: WHOSE }, run: { select: { status: true, method: true, ownerOnly: true } } },
       });
-      if (!payslip || payslip.companyId !== companyId) throw new NotFoundException('Payslip not found');
+      if (!payslip || payslip.companyId !== companyId || !isThereFor(user, payslip.run)) throw new NotFoundException('Payslip not found');
       assertSimpleRun(payslip.run, 'LINES');
       assertPayShown(user, payslip.employee);
       rules.assertNotOwn(payslip.employee);
@@ -805,10 +840,10 @@ export class PayrollService {
         where: { id: lineId },
         select: {
           name: true, type: true, amount: true, isManual: true, componentId: true, payslipId: true,
-          payslip: { select: { companyId: true, runId: true, employeeId: true, employee: { select: WHOSE }, run: { select: { status: true, method: true } } } },
+          payslip: { select: { companyId: true, runId: true, employeeId: true, employee: { select: WHOSE }, run: { select: { status: true, method: true, ownerOnly: true } } } },
         },
       });
-      if (!line || line.payslip.companyId !== companyId) throw new NotFoundException('Payslip line not found');
+      if (!line || line.payslip.companyId !== companyId || !isThereFor(user, line.payslip.run)) throw new NotFoundException('Payslip line not found');
       assertSimpleRun(line.payslip.run, 'LINES');
       assertPayShown(user, line.payslip.employee);
       rules.assertNotOwn(line.payslip.employee);
@@ -838,7 +873,7 @@ export class PayrollService {
     const companyId = requireCompanyId(user);
     const asked = await this.askFor(user, companyId);
     const { run, notCalculated, updated } = await runSerializableTxWithRetry(this.prisma, async (tx) => {
-      const run = await this.requireRun(tx, companyId, runId);
+      const run = await this.requireRun(tx, user, runId);
       if (run.method === 'FULL') return { run, notCalculated: [], updated: await this.reviewFull(tx, run, dto, asked) };
       assertRunIs(run, 'DRAFT', 'A run can be sent for review');
       const totals = await this.recalculateTotals(tx, companyId, runId);
@@ -871,12 +906,14 @@ export class PayrollService {
       await recordHrChange(tx, user, { action: 'RUN_REVIEW', runId, ownerOnly: run.ownerOnly, changes: runChanges(run, updated.netTotal) });
       return { run, notCalculated, updated };
     });
-    await this.audit.logTenant(user, {
-      action: AuditAction.UPDATE,
-      entityType: 'PAYROLL_RUN_REVIEW',
-      entityId: runId,
-      newValues: { period: periodLabel(run), payslips: updated.employeeCount, notCalculated: notCalculated.length },
-    });
+    if (!run.ownerOnly) {
+      await this.audit.logTenant(user, {
+        action: AuditAction.UPDATE,
+        entityType: 'PAYROLL_RUN_REVIEW',
+        entityId: runId,
+        newValues: { period: periodLabel(run), payslips: updated.employeeCount, notCalculated: notCalculated.length },
+      });
+    }
     return updated;
   }
 
@@ -893,7 +930,7 @@ export class PayrollService {
     const { now, points } = await assertReady(tx, asker, run, dto);
     await freezeRun(tx, run, now, hasLeave);
     await this.moveRun(tx, companyId, runId, 'DRAFT', { status: 'REVIEW', reviewedById: user.id, reviewedAt: new Date(), notCalculated: Prisma.DbNull });
-    await recordHrChange(tx, user, { action: 'RUN_REVIEW', runId, changes: [...runChanges(run, run.netTotal), { field: 'pointsConfirmed', to: String(points) }] });
+    await recordHrChange(tx, user, { action: 'RUN_REVIEW', runId, ownerOnly: run.ownerOnly, changes: [...runChanges(run, run.netTotal), { field: 'pointsConfirmed', to: String(points) }] });
     return tx.payrollRun.findUniqueOrThrow({ where: { id: runId }, select: { id: true, status: true, reviewedById: true, netTotal: true, employeeCount: true } });
   }
 
@@ -903,7 +940,7 @@ export class PayrollService {
     const rules = await this.hrOffice.rulesFor(user);
     const isOn = await this.hrOffice.has(companyId, 'hr-payroll');
     const { run, updated } = await runSerializableTxWithRetry(this.prisma, async (tx) => {
-      const run = await this.requireRun(tx, companyId, runId);
+      const run = await this.requireRun(tx, user, runId);
       const isFull = run.method === 'FULL';
       if (isFull) {
         assertStepOpen(user, isOn);
@@ -944,12 +981,14 @@ export class PayrollService {
       await recordHrChange(tx, user, { action: 'RUN_APPROVED', runId, ownerOnly: run.ownerOnly, changes: runChanges(run, netTotal) });
       return { run, updated };
     });
-    await this.auditStrict(user, {
-      action: AuditAction.APPROVE,
-      entityType: 'PAYROLL_RUN',
-      entityId: runId,
-      newValues: { period: periodLabel(run) },
-    });
+    if (!run.ownerOnly) {
+      await this.auditStrict(user, {
+        action: AuditAction.APPROVE,
+        entityType: 'PAYROLL_RUN',
+        entityId: runId,
+        newValues: { period: periodLabel(run) },
+      });
+    }
     return updated;
   }
 
@@ -959,7 +998,7 @@ export class PayrollService {
     const rules = await this.hrOffice.rulesFor(user);
     const isOn = await this.hrOffice.has(companyId, 'hr-payroll');
     const { run, updated } = await runSerializableTxWithRetry(this.prisma, async (tx) => {
-      const run = await this.requireRun(tx, companyId, runId);
+      const run = await this.requireRun(tx, user, runId);
       const isFull = run.method === 'FULL';
       if (isFull) {
         assertStepOpen(user, isOn);
@@ -972,7 +1011,8 @@ export class PayrollService {
       if (isFull && dto.status && dto.status !== run.status) throw runStatusConflict(`This run is ${STATUS_WORDS[run.status]} now. Open it again.`, run.status);
       if (run.status === 'APPROVED' && (isFull ? user.role !== RoleName.OWNER : !rules.mayDoOwnerSteps)) throw hrRefusal('OWNER_ONLY', 'Only the Owner can send back a run that is approved.');
       if (isFull) {
-        await assertNothingStandsOnIt(tx, run);
+        if (!run.ownerOnly) await assertOwnersRunTakes(tx, run);
+        await assertNothingStandsOnIt(tx, user, run);
         await unfreezeRun(tx, run);
       }
       await this.moveRun(tx, companyId, runId, run.status, {
@@ -993,13 +1033,15 @@ export class PayrollService {
       });
       return { run, updated };
     });
-    await this.auditStrict(user, {
-      action: AuditAction.UPDATE,
-      entityType: 'PAYROLL_RUN_RETURNED',
-      entityId: runId,
-      oldValues: { status: run.status },
-      newValues: { status: updated.status, period: periodLabel(run), reason: dto.reason },
-    });
+    if (!run.ownerOnly) {
+      await this.auditStrict(user, {
+        action: AuditAction.UPDATE,
+        entityType: 'PAYROLL_RUN_RETURNED',
+        entityId: runId,
+        oldValues: { status: run.status },
+        newValues: { status: updated.status, period: periodLabel(run), reason: dto.reason },
+      });
+    }
     return updated;
   }
 
@@ -1013,7 +1055,7 @@ export class PayrollService {
       throw new BadRequestException('The payment date cannot be after today');
     }
     const updated = await runSerializableTxWithRetry(this.prisma, async (tx) => {
-      const run = await this.requireRun(tx, companyId, runId);
+      const run = await this.requireRun(tx, user, runId);
       assertSimpleRun(run, 'PAY');
       const { netTotal } = run;
       await this.assertNoHiddenPay(tx, user, run);
@@ -1061,10 +1103,10 @@ export class PayrollService {
     return { asker: { user, rules, hasAttendance }, isOn, hasLeave };
   }
 
-  /** The run without its payslips, company-checked. */
-  private async requireRun(db: Tx, companyId: string, runId: string) {
+  /** The run without its payslips, once it is one of the company that this person may know of. Before every other refusal, or that one would tell of it. */
+  private async requireRun(db: Tx, user: RequestUser, runId: string) {
     const run = await db.payrollRun.findUnique({ where: { id: runId } });
-    if (!run || run.companyId !== companyId) throw new NotFoundException('Payroll run not found');
+    if (!run || run.companyId !== requireCompanyId(user) || !isThereFor(user, run)) throw new NotFoundException('Payroll run not found');
     return run;
   }
 
@@ -1138,10 +1180,11 @@ export class PayrollService {
 
   /**
    * When hidden pay leaves a run, or somebody's pay is hidden: a moment later than every total in the history, whatever the
-   * clocks of two servers say. Others no longer see the totals from before it, as those may hold the pay.
+   * clocks of two servers say. Others no longer see the totals from before it, as those may hold the pay. They never saw one of a
+   * run of the Owner's, and the time of its lines would tell them of it.
    */
   async hiddenSince(tx: Tx, companyId: string): Promise<Date> {
-    const { _max } = await tx.hrHistory.aggregate({ where: { companyId, runId: { not: null } }, _max: { createdAt: true } });
+    const { _max } = await tx.hrHistory.aggregate({ where: { companyId, runId: { not: null }, ownerOnly: false }, _max: { createdAt: true } });
     return new Date(Math.max(Date.now(), (_max.createdAt?.getTime() ?? 0) + 1));
   }
 
@@ -1160,20 +1203,20 @@ export class PayrollService {
       orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }],
       select: { id: true, periodYear: true, periodMonth: true, ownerOnly: true, payslips: { where: { employee: { payHiddenAt: { not: null } } }, select: { employeeId: true } } },
     });
-    await this.hideOldTotals(tx, companyId, drafts.flatMap(({ payslips }) => payslips));
+    await this.hideOldTotals(tx, companyId, drafts.filter(({ ownerOnly }) => !ownerOnly).flatMap(({ payslips }) => payslips));
     await tx.payrollRun.deleteMany({ where: { id: { in: drafts.map(({ id }) => id) } } });
     for (const run of drafts) await recordHrChange(tx, user, { action: 'RUN_DELETED', runId: run.id, ownerOnly: run.ownerOnly, changes: [{ field: 'period', to: periodLabel(run) }] });
   }
 
   /**
-   * Before somebody's pay is hidden: out of every draft, with the lines typed for them. A run in review or approved is
+   * Before somebody's pay is hidden: out of every draft of HR's, with the lines typed for them. A run in review or approved is
    * finished first, or its total would change under the person who approves or pays it. One of the new payroll that is approved
    * keeps the payslip, and others no longer see any total of it.
    */
   async takeOutOfDrafts(tx: Tx, companyId: string, employeeId: string) {
     const payslips = await tx.payslip.findMany({
-      where: { companyId, employeeId, run: { OR: [{ status: { in: ['DRAFT', 'REVIEW'] } }, { status: 'APPROVED', method: 'SIMPLE' }] } },
-      select: { id: true, runId: true, run: { select: { periodYear: true, periodMonth: true, status: true, method: true, wageMethod: true } }, _count: { select: { lines: { where: { source: null, NOT: CALCULATED } } } } },
+      where: { companyId, employeeId, run: { ownerOnly: false, OR: [{ status: { in: ['DRAFT', 'REVIEW'] } }, { status: 'APPROVED', method: 'SIMPLE' }] } },
+      select: { id: true, runId: true, run: { select: { periodYear: true, periodMonth: true, ownerOnly: true, status: true, method: true, wageMethod: true } }, _count: { select: { lines: { where: { source: null, NOT: CALCULATED } } } } },
     });
     const open = payslips.filter(({ run }) => run.status !== 'DRAFT');
     const periods = open.map(({ run }) => periodLabel(run)).sort();

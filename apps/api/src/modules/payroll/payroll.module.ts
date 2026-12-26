@@ -21,15 +21,18 @@ import { PaySetupService } from './setup/pay-setup.service';
 import { CoversService } from './statutory/covers.service';
 import { EmployeePayController } from './statutory/employee-pay.controller';
 import { EmployeePayService } from './statutory/employee-pay.service';
+import { TrialController } from './trial/trial.controller';
+import { TrialService } from './trial/trial.service';
 
 @Module({
   imports: [HrOfficeModule, WorkflowEngineModule],
   controllers: [
     PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController, OpeningTotalsController, PayChangesController, PayInputsController,
-    RunCheckController,
+    RunCheckController, TrialController,
   ],
   providers: [
     PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes, OpeningTotalsService, PayChangesService, PayInputsService,
+    TrialService,
   ],
   exports: [PayrollService],
 })

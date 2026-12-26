@@ -760,11 +760,12 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         expect(await read(own, runId)).toMatchObject({ ownerOnlyCount: 1, employeeCount: 4 });
         expect((await typedIn(own)).people.map(({ employee }) => employee.name)).not.toContain('Devi');
         expect(await refusal(type(own, devi, 'ARREARS_BY_HAND', '5', { user: own.hr }))).toBe('403 PAY_HIDDEN');
-        expect(await sentence(type(own, devi, 'ARREARS_BY_HAND', '5'))).toBe('The pay of Devi is hidden, so no run holds it.');
+        // The Owner types it for the own run.
+        const { id: arrears } = await type(own, devi, 'ARREARS_BY_HAND', '5');
         const { id } = await prisma.hrPayInput.findFirstOrThrow({ where: { employeeId: devi } });
         expect(await refusal(takeOut(own, id, own.hr))).toBe('403 PAY_HIDDEN');
-        expect(await refusal(takeOut(own, id))).toBe('409 NOT_IN_RUN');
-        expect((await story(own, own.hr)).length).toBe((await story(own)).length - 4);
+        expect(await refusal(takeOut(own, arrears))).toBe('done');
+        expect((await story(own, own.hr)).length).toBe((await story(own)).length - 6);
 
         // Shown again, what was typed counts again.
         await hide(own, devi, false);

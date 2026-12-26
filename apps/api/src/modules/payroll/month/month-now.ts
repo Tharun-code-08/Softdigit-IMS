@@ -1,8 +1,9 @@
-import { type PayrollRun, type Prisma, RoleName } from '@prisma/client';
+import type { PayrollRun, Prisma } from '@prisma/client';
 import { isOwnerOrHr } from '../../../common/auth/hr-office.service';
 import type { RequestUser } from '../../../common/types/request-user';
 import { idempotencyFingerprint } from '../../../common/utils/idempotency';
 import { payMonth, type PayMonth } from '../month-pay';
+import { belongs, isOwners, seesOwnersRuns } from '../run/whose-month';
 import type { PayGap } from '../run-staff';
 import { calcHash, type MonthLine } from './month-lines';
 import type { Note } from './month-notes';
@@ -10,7 +11,7 @@ import { loadMonth, type LoadedPerson } from './month.loader';
 import { personMonth, type Problem, type ProblemCode } from './person-month';
 import type { Statutory } from './statutory';
 
-export type RunOf = Pick<PayrollRun, 'id' | 'companyId' | 'periodYear' | 'periodMonth'>;
+export type RunOf = Pick<PayrollRun, 'id' | 'companyId' | 'periodYear' | 'periodMonth' | 'ownerOnly'>;
 export const monthOfRun = ({ periodYear, periodMonth }: Pick<RunOf, 'periodYear' | 'periodMonth'>): PayMonth => payMonth(periodYear, periodMonth);
 
 /** Somebody without a payslip, and where that is put right. */
@@ -23,21 +24,21 @@ export type MonthNow = Awaited<ReturnType<typeof monthNow>>;
 
 /**
  * What calculating a run would give now: who gets which payslip, and who gets none. What the payslips of the run itself have taken
- * does not count as taken, whatever its state is, so no run is out of date by itself. Hidden people are in neither list. Only the
- * Owner hears of them, and only how many there are.
+ * does not count as taken, whatever its state is, so no run is out of date by itself. Whoever belongs to another run of the month is in
+ * neither list. For a run of HR's the Owner also hears how many people are the Owner's.
  */
 export async function monthNow(db: Prisma.TransactionClient, user: RequestUser, run: RunOf) {
-  const month = monthOfRun(run);
+  const month: PayMonth = { ...monthOfRun(run), ...(run.ownerOnly && { ownRunId: run.id }) };
   const { rules, people, ...company } = await loadMonth(db, run.companyId, month.start, { runId: run.id });
   const included: Included[] = [];
   const left: { person: LoadedPerson; problem: Problem }[] = [];
   const payGaps: PayGap[] = [];
-  let hidden = 0;
+  let owners = 0;
   for (const person of people) {
     const result = personMonth(person, company, month, isOwnerOrHr(user));
     if (!result) continue;
-    if (person.payHiddenAt) {
-      hidden += 1;
+    if (!belongs(person.whose, run)) {
+      if (isOwners(person.whose)) owners += 1;
       continue;
     }
     if ('problem' in result) {
@@ -48,7 +49,7 @@ export async function monthNow(db: Prisma.TransactionClient, user: RequestUser, 
     included.push({ person, lines, statutory, hash: rules && calcHash(rules, lines, statutory), notes });
     if (daysWithoutPay) payGaps.push({ employeeId: person.id, name: person.name, employeeCode: person.employeeCode, unpaidDays: daysWithoutPay });
   }
-  return { month, rules, parts: company.parts, included, left, payGaps, ownerOnlyCount: user.role === RoleName.OWNER ? hidden : 0 };
+  return { month, rules, parts: company.parts, included, left, payGaps, ownerOnlyCount: seesOwnersRuns(user) && !run.ownerOnly ? owners : 0 };
 }
 
 type StoredHash = { employeeId: string; calcHash: string | null };

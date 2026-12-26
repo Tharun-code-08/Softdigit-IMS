@@ -43,7 +43,7 @@ export class EmployeePayService {
     const lines = await this.payroll.getEmployeeStructure(user, employeeId);
     const today = await companyToday(this.prisma, companyId);
     const { company, people: [person] } = await loadCoverFacts(this.prisma, companyId, [employeeId]);
-    const span = coverSpan(monthAsked(company, month, today), today);
+    const span = coverSpan(monthAsked(person, month, today), today);
     const now = later(span.from, monthsLater(today, 0));
     const seesAll = isOwnerOrHr(user);
     const open = seesAll ? openCovers(person, company, span.from, span.to) : { pf: null, esi: null };

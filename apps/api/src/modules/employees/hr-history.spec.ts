@@ -147,4 +147,13 @@ describe('recordHrChanges', () => {
     expect(lines).toHaveBeenCalledTimes(2);
     expect(alerts).toHaveBeenCalledTimes(1);
   });
+
+  it('says of each person whether only the Owner reads the line, in one change about hidden and other pay', async () => {
+    const user = { id: 'u1', companyId: 'c1' };
+    const typed = (employeeId: string) => ({ employeeId, changes: [{ field: 'amount', from: '5000.00' }] });
+    await recordHrChanges(tx, user, { action: 'PAY_INPUT_TAKEN_OUT', people: [{ ...typed('e1'), ownerOnly: true }, { ...typed('e2'), ownerOnly: false }] });
+    expect((lines.mock.lastCall[0].data as { employeeId: string; ownerOnly: boolean }[]).map(({ employeeId, ownerOnly }) => [employeeId, ownerOnly])).toEqual([['e1', true], ['e2', false]]);
+    // @ts-expect-error What is typed for a month without a word about who reads it.
+    await recordHrChanges(tx, user, { action: 'PAY_INPUT_TAKEN_OUT', people: [typed('e1')] });
+  });
 });

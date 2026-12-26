@@ -48,7 +48,7 @@ export type ProblemCode =
 export type Problem = { code: ProblemCode; text: string; link: string };
 
 /** The page of a run with this person open. */
-export const runPage = ({ id }: Pick<Named, 'id'>, month: PayMonth, part: 'Inputs' | 'Payslips') => `/hr/payroll/runs/${monthText(month.start)}?part=${part}&open=${id}`;
+export const runPage = ({ id }: Pick<Named, 'id'>, month: PayMonth, part: 'Inputs' | 'Payslips') => `/hr/payroll/runs/${month.ownRunId ?? monthText(month.start)}?part=${part}&open=${id}`;
 
 const isPaid = ({ notPaidFrom }: MonthPerson, month: PayMonth) => !notPaidFrom || notPaidFrom > month.end;
 

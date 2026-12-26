@@ -125,10 +125,10 @@ export class PaySetupService {
     return this.change(user, version, async (tx, { companyId, payroll }) => {
       if (!payroll?.firstMonth) throw new ConflictException({ message: 'The new payroll has not been started.', code: 'NOT_STARTED' });
       const { firstMonth } = payroll;
-      const run = await tx.payrollRun.findFirst({ where: { companyId, method: 'FULL', status: { not: 'DRAFT' } }, orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }] });
+      const run = await tx.payrollRun.findFirst({ where: { companyId, method: 'FULL', status: { not: 'DRAFT' } }, orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }, { ownerOnly: 'asc' }] });
       if (run) {
         const month = monthInWords(payMonth(run.periodYear, run.periodMonth).start);
-        throw new ConflictException({ message: `The run for ${month} is no longer a draft, so the start stays. Send it back to draft first.`, code: 'RUN_NOT_DRAFT' });
+        throw new ConflictException({ message: `${run.ownerOnly ? 'Your own run' : 'The run'} for ${month} is no longer a draft, so the start stays. Send it back to draft first.`, code: 'RUN_NOT_DRAFT' });
       }
       const percentages = await tx.employeeSalaryStructureLine.findMany({ where: { companyId, ...PERCENTAGES }, select: { employee: { select: { id: true, name: true } } } });
       if (percentages.length) {

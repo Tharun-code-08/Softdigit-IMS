@@ -37,9 +37,9 @@ type Run = {
 };
 const monthOf = ({ periodYear, periodMonth }: Run) => `${periodYear}-${String(periodMonth).padStart(2, '0')}`;
 
-/** The runs in this state, newest first, with the moment since when they are. */
-export const runsIn = (runs: readonly Run[], status: 'REVIEW' | 'APPROVED') =>
-  runs.filter((run) => run.status === status).map((run) => ({ month: monthOf(run), since: (status === 'REVIEW' ? run.reviewedAt : run.approvedAt)?.toISOString() ?? null }));
+/** The runs in this state, newest first, with the moment since when they are. A month can have two: one of the Owner's own opens by its id. */
+export const runsIn = (runs: readonly (Run & { id: string; ownerOnly?: boolean })[], status: 'REVIEW' | 'APPROVED') =>
+  runs.filter((run) => run.status === status).map((run) => ({ id: run.id, ownerOnly: run.ownerOnly ?? false, month: monthOf(run), since: (status === 'REVIEW' ? run.reviewedAt : run.approvedAt)?.toISOString() ?? null }));
 
 export type RunNow = {
   month: string; status: PayrollRunStatus;

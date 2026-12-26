@@ -33,15 +33,16 @@ export class CoversService {
     const rules = await this.hrOffice.rulesFor(user);
     const today = await companyToday(this.prisma, companyId);
     const { company, people } = await loadCoverFacts(this.prisma, companyId);
-    const { from, to } = coverSpan(monthAsked(company, month, today), today);
-    const now = later(from, monthsLater(today, 0));
     const seesAll = isOwnerOrHr(user);
 
-    const all = people.filter((person) => !isPayHiddenFrom(user, person) && workingPeriod(person, from, null)).map((person) => {
+    const all = people.filter((person) => !isPayHiddenFrom(user, person)).flatMap((person) => {
+      const { from, to } = coverSpan(monthAsked(person, month, today), today);
+      if (!workingPeriod(person, from, null)) return [];
+      const now = later(from, monthsLater(today, 0));
       const { wholeMonth } = fullMonth(person, company, later(from, today));
       const open = seesAll ? openCovers(person, company, from, to) : { pf: null, esi: null };
       const esi = esiIn(person.esi, now);
-      return {
+      return [{
         employee: { id: person.id, name: person.name, employeeCode: person.employeeCode },
         version: seesAll ? (person.statutory?.version ?? 0) : 0,
         mayDecide: mayDecide(user, rules, person),
@@ -51,10 +52,10 @@ export class CoversService {
         pf: company.pfSince && { now: pfIn(person.pf, now)?.cover ?? null, open: shownOpen(open.pf) },
         // Only the Owner and HR are told about ESI, as on the page of the person.
         esi: seesAll && company.esiSince ? { now: esi?.cover ?? null, until: esi?.until ? formatDay(esi.until) : null, open: shownOpen(open.esi) } : null,
-      };
+      }];
     });
     const undecided = all.filter(({ pf, esi }) => pf?.open || esi?.open);
-    return { month: monthText(from), people: show === 'open' ? undecided : all, open: undecided.length, tellsEsi: seesAll };
+    return { month: monthText(monthAsked(company, month, today)), people: show === 'open' ? undecided : all, open: undecided.length, tellsEsi: seesAll };
   }
 
   /** One person after the other, so somebody who cannot be saved stops nobody else. */

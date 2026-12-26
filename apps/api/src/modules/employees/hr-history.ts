@@ -171,14 +171,16 @@ export async function recordHrChange(
   return tx.hrHistory.create({ data: { ...entry, companyId, actorId: user.id, ...(alerts.length ? { alerts: { create: alerts } } : {}) } });
 }
 
+type OfPerson = { employeeId: string; changes: HrChange[] };
+/** What was typed for a month says of each person whether nobody but the Owner reads it: one change can be about people of both kinds. */
+type ManyChanges = { reason?: string } & (
+  | { action: PayInputAction; people: (OfPerson & { ownerOnly: boolean })[] }
+  | { action: Exclude<HrAction, PayInputAction>; people: (OfPerson & { ownerOnly?: undefined })[] });
+
 /** The same for one change to many employees, in few statements: a line for each of them, and what the Owner has to be told of it. */
-export async function recordHrChanges(
-  tx: Prisma.TransactionClient,
-  user: HrActor,
-  { action, reason, ownerOnly, people }: { action: HrAction; reason?: string; ownerOnly?: boolean; people: { employeeId: string; changes: HrChange[] }[] },
-) {
+export async function recordHrChanges(tx: Prisma.TransactionClient, user: HrActor, { action, reason, people }: ManyChanges) {
   const companyId = requireCompanyId(user as RequestUser);
-  const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, ownerOnly, companyId, actorId: user.id }));
+  const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, companyId, actorId: user.id }));
   await tx.hrHistory.createMany({ data: lines });
   const alerts = lines.flatMap((line) => alertsOf(companyId, user, line).map((alert) => ({ ...alert, historyId: line.id })));
   if (alerts.length) await tx.hrOwnerAlert.createMany({ data: alerts });
