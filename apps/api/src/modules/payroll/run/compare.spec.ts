@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { deduction, january, numberOf, personWith } from '../month/month.testing';
+import { deduction, earning, january, numberOf, personWith } from '../month/month.testing';
 import { entry } from '../pay-entries.testing';
 import { parseDay } from '../pay-lines';
 import { causesOf, firstCauses, isBigChange, netOf, type SlipLine } from './compare';
@@ -65,4 +65,15 @@ describe('what is another one than in the month before', () => {
     const phone = (amount: number) => slipOf(personWith([entry('phone', amount, '2026-01-01')], [numberOf('UNPAID_DAYS', 2)]), january);
     expect(inDecember(phone(500), phone(600))).toEqual(['Phone ₹100 more']);
   });
+});
+
+it('what settles an earlier month and each advance is a part of its own', () => {
+  const [pay, pf] = [earning(18_000), deduction('PF', 2_160, { name: 'PF' })];
+  const now = [
+    pay, { ...earning(2_000), kind: 'ARREARS' as const, name: 'Arrears for November 2026' }, { ...earning(600), kind: 'ARREARS' as const, name: 'Arrears for December 2026' },
+    pf, deduction('PF', 240, { name: 'PF for November 2026' }), deduction('ADVANCE', 3_000, { name: 'Advance of 3 November 2026' }),
+  ];
+  expect(causesOf([pay, pf, deduction('ADVANCE', 2_500, { name: 'Advance of 3 November 2026' })], now, 'in December 2026')).toEqual([
+    'Arrears for November 2026 ₹2,000, not in December 2026', 'Arrears for December 2026 ₹600, not in December 2026', 'Advance of 3 November 2026 ₹500 more', 'PF for November 2026 ₹240, not in December 2026',
+  ]);
 });

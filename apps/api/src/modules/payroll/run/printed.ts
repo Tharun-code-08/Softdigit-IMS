@@ -26,8 +26,9 @@ export type Printed = {
   joined: string | null;
   /** As it was known then, in whatever month it lies. */
   lastDay: string | null;
-  days: SlipDays;
-  /** The earnings as they were agreed for the last day of the person in the month. */
+  /** Null on a payslip with nothing but arrears of earlier months. */
+  days: SlipDays | null;
+  /** The earnings as they were agreed for the last day of the person in the month. Empty where there are no days. */
   rates: { name: string; amount: string; per: 'MONTH' | 'HOUR' }[];
   /** `ending`: of an account number the last digits, never more. */
   account: { way: 'BANK' | 'UPI'; ending: string | null } | null;
@@ -54,20 +55,20 @@ export type PrintedPerson = Pick<Employee, 'name' | 'employeeCode' | 'fatherOrHu
   leave: { person: LeavePerson; types: TypeFacts[]; start: LeaveStart } | null;
 };
 
-/** `lines`: those of the payslip, with at least one of the pay. `accountDay`: the day that counts for the accounts. */
+/** `lines`: those of the payslip. `accountDay`: the day that counts for the accounts. */
 export function printedOf(person: PrintedPerson, company: { name: string; parts: Parts }, lines: readonly SlipLine[], month: PayMonth, accountDay: Date): Printed {
   const { name, employeeCode, fatherOrHusband: is, fatherOrHusbandName, joiningDate, exitDate, uanEnding, esiEnding } = person;
   const [ofMonth, ofHours] = [detailOf(lines, 'MONTH'), detailOf(lines, 'HOURS')];
-  const { employed } = (ofMonth ?? ofHours)!;
-  const [first, last] = [employed.from, employed.to].map(parseDay);
+  const employed = (ofMonth ?? ofHours)?.employed;
+  const [first, last] = employed ? [employed.from, employed.to].map(parseDay) : [month.start, month.end];
   const job = versionOn(person.jobLines, last);
   const [account] = accountsOn(person.accounts, accountDay);
   return {
     company: company.name, name, employeeCode, fatherOrHusband: fatherOrHusbandName ? { name: fatherOrHusbandName, is } : null,
     designation: job?.designation ?? null, department: job?.department ?? null, shop: versionOn(person.homeShops, last)?.shop ?? null,
     joined: joiningDate && formatDay(joiningDate), lastDay: exitDate && formatDay(exitDate),
-    days: { month: month.days, employed: daysInclusive(first, last), unpaid: ofMonth?.unpaidDays ?? '0', hours: (ofHours ?? detailOf(lines, 'EXTRA'))?.hours ?? null },
-    rates: amountsOn(person.pay, company.parts, last)
+    days: employed ? { month: month.days, employed: daysInclusive(first, last), unpaid: ofMonth?.unpaidDays ?? '0', hours: (ofHours ?? detailOf(lines, 'EXTRA'))?.hours ?? null } : null,
+    rates: !employed ? [] : amountsOn(person.pay, company.parts, last)
       .filter(({ part }) => part.type === 'EARNING')
       .map(({ part, amount, payType }) => ({ name: part.name, amount: money(amount), per: payType === 'HOURLY' ? 'HOUR' : 'MONTH' })),
     account: account ? { way: account.way, ending: account.sealed && account.sealed.hint } : null,

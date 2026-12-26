@@ -48,6 +48,11 @@ export type LawValues = {
   WAGES_ALLOWANCES: { percent: number };
   /** So much of the pay of a month can all its deductions take together. */
   DEDUCTIONS_LIMIT: { percent: number };
+  /**
+   * All open advances of a person together: so many months of pay. An advance is paid back within so many cuts, one a month, and each is
+   * at most the pay divided by `part`.
+   */
+  ADVANCE_LIMITS: { months: number; cuts: number; part: number };
   /** The pay of a month is due on this day of the next one at the latest. */
   PAY_DAY: { latest: number };
   PT_TOWN: ProfessionalTax;

@@ -9,9 +9,11 @@ import { taxYearStart } from '../statutory/half-years';
 import { halfYearInWords, type MonthTax } from '../statutory/professional-tax';
 import { type MonthLine, sum } from './month-lines';
 
+/** What a run says about a person and other months than its own. */
+export type RunPointCode = 'LEFT_OUT' | 'MISSED_MONTH' | 'EMPLOYED_CHANGED' | 'ARREARS_TWICE' | 'TOO_FAR_BACK';
 /** What HR should look at on a payslip that can be calculated. `link`: the page where it is changed. No database here. */
 export type Note = {
-  code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED' | 'INCOME_TAX_LIKELY' | 'NO_PAN' | 'PT_MOVED' | 'PT_OVER_LIMIT'; text: string; link: string;
+  code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED' | 'INCOME_TAX_LIKELY' | 'NO_PAN' | 'PT_MOVED' | 'PT_OVER_LIMIT' | RunPointCode; text: string; link: string;
   /** About ESI of the person, a private number, or what HR decided about professional tax: nobody but the Owner and HR may read it. */
   onlyHr: boolean;
   /** What everybody else reads in its place. */

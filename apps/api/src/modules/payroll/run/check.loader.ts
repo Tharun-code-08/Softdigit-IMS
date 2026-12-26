@@ -9,6 +9,7 @@ import type { AccountLine, Sealed } from '../../employees/bank-accounts';
 import { openEmployeeSecret } from '../../employees/employee-secrets';
 import { holidayOn, shopOn, workingPeriod } from '../../hr-setup/roster-day';
 import type { Named } from '../../hr-setup-list/setup-facts';
+import type { Note } from '../month/month-notes';
 import type { MonthNow, RunOf } from '../month/month-now';
 import type { LoadedPerson } from '../month/month.loader';
 import { employedIn } from '../month/person-month';
@@ -33,6 +34,8 @@ type Tx = Prisma.TransactionClient;
 /** What the two lists of a check are made from. `leftLater`: what leftAfterReview takes. */
 type CheckFacts = {
   people: CheckedPerson[];
+  /** Whoever is left out of the run, with what it says about them. */
+  leftOut: { person: Named; notes: Note[] }[];
   leftLater: { person: Named; lastDay: Date; paid: Parameters<typeof leftAfterReview>[2] }[];
   since: Date | null;
   salaryChanged: Named[];
@@ -48,11 +51,18 @@ const ID_NUMBERS = { pan: 'PAN', idNumber: 'ID_PROOF', uan: 'UAN', esiNumber: 'E
  * lines of the stored payslips. People whose pay is hidden from the reader are taken out first, so that nothing here is about them,
  * and what the reader may not know is not even read.
  */
-export async function loadCheck(db: Tx, user: RequestUser, { companyId, ownerOnly }: RunOf, now: MonthNow, slips: ReadonlyMap<string, SlipLine[]>, reader: Reader, hasAttendance: boolean): Promise<CheckFacts> {
+export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyId, ownerOnly }: RunOf, now: MonthNow, slips: ReadonlyMap<string, SlipLine[]>, reader: Reader, hasAttendance: boolean): Promise<CheckFacts> {
   const { month } = now;
   const monthBefore = monthOf(dayBefore(month.start));
-  const inMonth = [...now.included.map(({ person, notes }) => ({ person, notes, problem: null })), ...now.left.map(({ person, problem }) => ({ person, notes: [], problem }))]
-    .filter(({ person }) => !isPayHiddenFrom(user, person));
+  const isShown = ({ person }: { person: LoadedPerson }) => !isPayHiddenFrom(user, person);
+  const pointsOf = new Map(now.points.map(({ person, notes }) => [person.id, notes]));
+  // Whoever has nothing but arrears in the run is looked at in the run that has the month.
+  const inRun = [...groupBy(now.included, ({ person }) => person.id).values()].filter((slips) => slips.some(({ holdsMonth }) => holdsMonth));
+  const inMonth = [
+    ...inRun.map((slips) => ({ person: slips[0].person, notes: [...slips.flatMap(({ notes }) => notes), ...(pointsOf.get(slips[0].person.id) ?? [])], problem: null })),
+    ...now.left.map(({ person, problem }) => ({ person, notes: [], problem })),
+  ].filter(isShown);
+  const leftOut = now.points.filter((one) => one.isLeftOut && isShown(one)).map(({ person, notes }) => ({ person: named(person), notes }));
   const ids = inMonth.map(({ person }) => person.id);
   const seesAll = seesOwnersRuns(user);
   const [everybody, held, last, timeZone, covers, heldBefore] = await Promise.all([
@@ -63,14 +73,14 @@ export async function loadCheck(db: Tx, user: RequestUser, { companyId, ownerOnl
         homeShops: { select: { validFrom: true, shopId: true } }, lastDays: { where: { takenBackAt: null }, select: { enteredAt: true } },
       },
     }),
-    newestHeld(db, companyId, month.start, seesAll),
+    newestHeld(db, companyId, month.start, seesAll, runId),
     db.payrollRun.findFirst({
       where: { companyId, ...RUN_OF_A_MONTH, ownerOnly, status: { not: 'DRAFT' }, NOT: runsFrom(month.start) }, orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }],
       select: { id: true, periodYear: true, periodMonth: true, reviewedAt: true },
     }),
     companyTimeZone(db, companyId),
     loadCoverFacts(db, companyId, ids),
-    heldMonths(db, companyId, { employeeId: { in: ids }, ...forMonthOf(monthBefore.start) }),
+    heldMonths(db, companyId, { employeeId: { in: ids }, runId: { not: runId }, ...forMonthOf(monthBefore.start) }),
   ]);
   const visible = everybody.filter((person) => !isPayHiddenFrom(user, person));
   const heldBy = ids.flatMap((id) => held.get(id) ?? []);
@@ -131,7 +141,7 @@ export async function loadCheck(db: Tx, user: RequestUser, { companyId, ownerOnl
     const at = held.get(id)?.reviewedAt;
     return at && entries.some(({ createdAt, endedAt, voidedAt }) => [createdAt, endedAt, voidedAt].some((typed) => typed && typed > at));
   });
-  return { people, leftLater, since: last?.reviewedAt ?? null, salaryChanged: salaryChanged.map(named), comparedWith, unread };
+  return { people, leftOut, leftLater, since: last?.reviewedAt ?? null, salaryChanged: salaryChanged.map(named), comparedWith, unread };
 }
 
 /** Whether a payslip was sent for review without this last day. That of the payroll of before does not say what it knew, so there the time counts at which the day was entered. */

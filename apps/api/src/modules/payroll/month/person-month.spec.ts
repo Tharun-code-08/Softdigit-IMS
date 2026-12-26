@@ -102,7 +102,7 @@ describe('what has to be put right first', () => {
   it('a number that no longer fits', () => {
     const leaves = { exitDate: parseDay('2026-11-10') };
     expect(outcome(personWith([basic()], [numberOf('UNPAID_DAYS', 20)], leaves))).toEqual({
-      code: 'INPUT_DOES_NOT_FIT', text: '20 unpaid days are typed. Type 0.5 to 10 days, whole or half. Asha Rao works here on 10 days of November 2026.', link: INPUTS,
+      code: 'INPUT_DOES_NOT_FIT', text: '20 unpaid days are typed. Type 0 to 10 days, whole or half. Asha Rao works here on 10 days of November 2026.', link: INPUTS,
     });
     expect(outcome(personWith([basic()], [numberOf('HOLIDAYS_WORKED', 1)], { jobLines: [jobFrom(null, 'MANAGER')] }))).toMatchObject({
       code: 'INPUT_DOES_NOT_FIT', text: expect.stringMatching(/^1 holiday worked is typed\. This does not count for Asha Rao: managers/),

@@ -114,7 +114,7 @@ async function taxNow(tx: Tx, user: RequestUser, { person, company, today }: Per
 
 /** Stores what HR decided about professional tax for a half-year, or takes it away. Null: nothing is different. `month`: the first one, while there is no start. */
 export async function decideTax(tx: Tx, user: RequestUser, now: PersonNow, { halfYear: sentHalfYear, month, notBefore, reason, amount }: { halfYear: string; month?: string; amount: number | null; notBefore: string | null; reason: string | null }): Promise<Line | null> {
-  const from = monthAsked(openFor(user, now.company, now.person), month, now.today);
+  const from = monthAsked(openFor(user, now.person), month, now.today);
   const { person, company } = await taxNow(tx, user, now, from);
   const halfYear = parseDay(sentHalfYear);
   const isKnown = person.isFree || decidableHalfYears(person, company, coverSpan(from, now.today), now.today).some((one) => one.halfYear.getTime() === halfYear.getTime());
@@ -147,7 +147,7 @@ async function storeTax(tx: Tx, user: RequestUser, person: ViewedPerson, halfYea
 /** The amount has to be the one that was shown, and still the one that waits for a yes. */
 async function acceptTax(tx: Tx, user: RequestUser, now: PersonNow, { halfYear: shown, amount, month }: NonNullable<Accepted['tax']>): Promise<Line | null> {
   const halfYear = parseDay(shown);
-  const { person, company } = await taxNow(tx, user, now, monthAsked(openFor(user, now.company, now.person), month, now.today));
+  const { person, company } = await taxNow(tx, user, now, monthAsked(openFor(user, now.person), month, now.today));
   const tax = halfYearTax(person, company, halfYear);
   if (tax?.open !== 'CONFIRM' || tax.proposal !== amount) throw new ConflictException('The amount is another one now. Look again.');
   const { notBefore, reason } = keptMove(person, company, halfYear, now.today) ?? { notBefore: null, reason: null };

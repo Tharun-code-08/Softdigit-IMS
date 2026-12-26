@@ -70,7 +70,7 @@ export class PaySetupController {
   @ApiQuery({ name: 'bringBack', enum: ['true', 'false'] })
   @ApiQuery({ name: 'version', type: 'integer' })
   @ApiResponse({ status: 200, type: PaySetupAnswerDto })
-  @ApiResponse({ status: 409, description: `NOT_STARTED, RUN_NOT_DRAFT, PART_SWITCHED_OFF. PERCENT_LINES: details.people have a percentage in their pay. ${MEANWHILE}` })
+  @ApiResponse({ status: 409, description: `NOT_STARTED, RUN_NOT_DRAFT, PART_SWITCHED_OFF. ADVANCES_OPEN: details.people have an advance that is not paid back. PERCENT_LINES: details.people have a percentage in their pay. ${MEANWHILE}` })
   takeBackStart(@CurrentUser() user: RequestUser, @Query(new NamedFields(TakeBackStartQuery)) { bringBack, version }: Checked<TakeBackStartQuery>): Promise<PaySetupDto> {
     return this.setup.takeBackStart(user, bringBack === 'true', version);
   }

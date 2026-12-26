@@ -1,6 +1,6 @@
 import type { AccountLine } from '../../employees/bank-accounts';
 import { by, leaveFrom, leaveType, line as leaveLine, opening, person as leavePerson, rules } from '../../hr-leave/leave.testing';
-import { january, numberOf, PARTS, personWith } from '../month/month.testing';
+import { earning, january, numberOf, PARTS, personWith } from '../month/month.testing';
 import { payMonth } from '../month-pay';
 import { pricedLines } from '../pay-amounts';
 import { entry } from '../pay-entries.testing';
@@ -96,4 +96,9 @@ describe('the leave on a payslip', () => {
   it('is not there while leave has not begun', () => {
     expect(printed({ leave: { ...leave, start: leaveFrom('2027-02-01') } }).leave).toBeNull();
   });
+});
+
+it('a payslip with nothing but arrears counts no days and names no agreed pay', () => {
+  const arrears = { ...earning(2_000), kind: 'ARREARS' as const, name: 'Arrears for December 2026' };
+  expect(printedOf(asha({}), COMPANY, [arrears], january, PAY_DAY)).toMatchObject({ name: 'Asha Rao', days: null, rates: [] });
 });

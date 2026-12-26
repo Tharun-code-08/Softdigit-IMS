@@ -20,6 +20,7 @@ import type { Shared } from './shared-numbers';
 
 /** In the order in which the page shows them. */
 const LOOK_AT = [
+  'LEFT_OUT', 'MISSED_MONTH', 'EMPLOYED_CHANGED', 'ARREARS_TWICE', 'TOO_FAR_BACK',
   'NET_CHANGED', 'JOINED', 'LEFT', 'PAY_GAP', 'NO_BANK', 'NEW_BANK', 'SAME_ACCOUNT', 'SAME_PHONE', 'SAME_ID', 'FEW_HOURS', 'ONLY_FREE_DAYS', 'NEVER_CHECKED_IN',
   'COVER_CHANGED', 'OVER_HALF', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT',
 ] as const;
@@ -64,6 +65,9 @@ export function findingsOf(person: CheckedPerson, month: PayMonth, reader: Reade
   const findings = (points: readonly Point<FindingCode>[]) => points.map((point) => findingOf(person, point));
   return { mustFix: findings(mustFixOf(person, notes, month, reader)), lookAt: findings(lookAt) };
 }
+
+/** What a run says about somebody who has no payslip in it. */
+export const notesFor = (person: Named, notes: readonly Note[], { facts }: Reader): Finding[] => shownNotes(notes, facts).flatMap(pointOf).map((point) => findingOf(person, point));
 
 /** Those that nobody has said yes to as they are now. */
 export function notConfirmed<P extends Pick<Finding, 'hash'>>(lookAt: readonly P[], confirmed: readonly Pick<Finding, 'hash'>[]): P[] {

@@ -40,7 +40,7 @@ export class CoversService {
     const taxes = seesAll ? await loadTaxFacts(this.prisma, companyId, monthsLater(today, -1)) : null;
 
     const all = people.filter((person) => !isPayHiddenFrom(user, person)).flatMap((person) => {
-      const { from, to } = coverSpan(monthAsked(openFor(user, company, person), month, today), today);
+      const { from, to } = coverSpan(monthAsked(openFor(user, person), month, today), today);
       if (!workingPeriod(person, from, null)) return [];
       const now = later(from, monthsLater(today, 0));
       const { wholeMonth } = fullMonth(person, company, later(from, today));
