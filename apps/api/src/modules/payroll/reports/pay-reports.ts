@@ -14,7 +14,7 @@ const PARTS = ['pf', 'pension', 'insurance', 'esi', 'welfareFund'] as const;
 export type CompanyPart = Record<(typeof PARTS)[number], Prisma.Decimal>;
 export type ReportSlip = {
   id: string; employeeId: string; name: string; employeeCode: string; month: string; type: PayrollRunType;
-  /** The home shop on the last day of the month on which the person worked. */
+  /** The home shop on the last day of the month on which the person worked, as the payslip has it. */
   shop: Named | null;
   lines: { name: string; type: SalaryComponentType; amount: Prisma.Decimal }[];
   gross: Prisma.Decimal; deductions: Prisma.Decimal; net: Prisma.Decimal;
@@ -64,7 +64,7 @@ export function registerOf(slips: readonly ReportSlip[]): Register {
 }
 
 export type ShopCost = { shop: Named | null; people: number; gross: string; pf: string | null; pension: string | null; insurance: string | null; esi: string | null; welfareFund: string | null; total: string };
-/** `adminCharge`: that for PF, which is worked out for the whole company. Null when it would tell what somebody hidden earns. */
+/** `adminCharge`: that for PF, which is worked out for the whole company. Null for one shop, when it would tell what somebody hidden earns, and when only the older payroll paid these months. */
 export type Costs = { rows: ShopCost[]; withoutCompanyPart: number; adminCharge: string | null; total: string };
 
 /** What each shop costs: the pay before deductions, and what the company pays on top. By name, and people without a shop last. */
@@ -86,28 +86,38 @@ export function costsOf(slips: readonly ReportSlip[], adminCharge: Prisma.Decima
   return { rows, withoutCompanyPart: slips.filter(({ company }) => !company).length, adminCharge: adminCharge && money(adminCharge), total: money(sum([...totals, adminCharge ?? ZERO])) };
 }
 
+/** What the page says beside a report and a file has to say too: whoever gets it does not see the page. `inOwnersRun`: people who are left out. */
+type About = { inOwnersRun: number };
+const leftOutNote = ({ inOwnersRun: count }: About) => (count ? [`${count} ${count === 1 ? 'person is' : 'people are'} in the Owner's run and not in this report. Only the Owner sees this pay.`] : []);
+const olderNote = (count: number) => (count ? [`${count} ${count === 1 ? 'payslip is' : 'payslips are'} of the payroll of before, which does not know what the company paid on top. So that is not in here.`] : []);
+/** Below the table, in its first column. */
+const withNotes = ({ columns, rows }: Table, notes: string[]): Table => ({ columns, rows: [...rows, ...notes.map((note) => [note, ...columns.slice(1).map(() => '')])] });
+
 const TYPES: Record<PayrollRunType, string> = { MONTHLY: 'Monthly', LEAVER: 'Final pay', EXTRA: 'Extra pay' };
 /** Numbers, so that Excel can add them up. */
 const cell = (amount: string | null) => (amount === null ? '' : Number(amount));
 
 /** The words are those of the page. Two parts can have one name, such as an earning and a deduction, so a deduction says so. */
-export function registerTable({ columns, rows, totals }: Register): Table {
+export function registerTable({ columns, rows, totals, withoutCompanyPart }: Register, about: About): Table {
   const names = new Set(columns.filter(({ type }) => type === 'EARNING').map(({ name }) => name));
   const nameOf = ({ type, name }: Column) => (type === 'DEDUCTION' && names.has(name) ? `${name} (deduction)` : name);
   const amountsOf = ({ amounts, gross, deductions, net, company }: Register['totals']) => [...amounts, gross, deductions, net, company].map(cell);
-  return {
+  return withNotes({
     columns: ['Employee number', 'Name', 'Month', 'Kind', 'Shop', ...columns.map(nameOf), 'Gross pay', 'All deductions', 'Net pay', 'Paid by the company'],
     rows: [...rows.map((row) => [row.employeeCode, row.name, row.month, TYPES[row.type], row.shop?.name ?? '', ...amountsOf(row)]), ['', 'Total', '', '', '', ...amountsOf(totals)]],
-  };
+  }, [...leftOutNote(about), ...olderNote(withoutCompanyPart)]);
 }
 
-export function costsTable({ rows, adminCharge, total }: Costs): Table {
-  return {
+export function costsTable({ rows, adminCharge, total, withoutCompanyPart }: Costs, about: About): Table {
+  return withNotes({
     columns: ['Shop', 'People', 'Gross pay', 'Provident fund', 'Pension', 'Insurance', 'ESI', 'Welfare fund', 'Cost'],
     rows: [
       ...rows.map(({ shop, people, gross, pf, pension, insurance, esi, welfareFund, total }) => [shop?.name ?? 'No shop', people, ...[gross, pf, pension, insurance, esi, welfareFund, total].map(cell)]),
       ...(adminCharge === null ? [] : [['PF admin charge, whole company', '', '', '', '', '', '', '', cell(adminCharge)]]),
       ['Total', '', '', '', '', '', '', '', cell(total)],
     ],
-  };
+  }, [
+    'A month of a person counts whole for the home shop at the end of that month, also when they worked in two shops.',
+    ...(adminCharge === null ? ['The PF admin charge, which is for the whole company, is not in here.'] : []), ...leftOutNote(about), ...olderNote(withoutCompanyPart),
+  ]);
 }
