@@ -47,13 +47,15 @@ export function useClosesMonths(enabled = true): boolean {
 }
 
 export function useClosingMonths() {
-  const query = useQuery({ queryKey: [...ALL, 'list'], queryFn: async () => apiData(await api.get(PATH)) as ClosingMonth[] });
+  // Whatever is settled on another page changes these answers, so they are read anew each time the page is opened. The same below.
+  const query = useQuery({ refetchOnMount: 'always', queryKey: [...ALL, 'list'], queryFn: async () => apiData(await api.get(PATH)) as ClosingMonth[] });
   // A failed refresh keeps the page, with the window that is open on it. The same below.
   return { ...query, isError: query.isLoadingError };
 }
 
 export function useOpenLines({ month, ...filters }: { month: string; kind?: OpenKind; shopId?: string }, enabled: boolean) {
   const query = useInfiniteQuery({
+    refetchOnMount: 'always',
     queryKey: [...ALL, 'open', month, filters],
     queryFn: async ({ pageParam }) => apiData(await api.get(`${PATH}/${month}/open`, { params: { ...filters, cursor: pageParam } })) as OpenLines,
     initialPageParam: undefined as number | undefined,
@@ -93,5 +95,5 @@ export const useKeepLockedDay = () => useMonthMutation(async (day: DayRef & { re
 export type PayDay = { unpaidHalves: number; absentHalves: number; normalMinutes: number };
 /** With `preview` nothing is saved, and `reason` is not needed. */
 export const useChangePaidDay = () =>
-  useMonthMutation(async (input: DayRef & { first: HandResult; second: HandResult; reason?: string; preview: boolean }) => apiData(await api.post(`${PATH}/paid-days`, input)) as { before: PayDay; after: PayDay }, ({ preview }) => !preview);
+  useMonthMutation(async (input: DayRef & { /** Left out: the half stays as it is. */ first?: HandResult; second?: HandResult; reason?: string; preview: boolean }) => apiData(await api.post(`${PATH}/paid-days`, input)) as { before: PayDay; after: PayDay }, ({ preview }) => !preview);
 export const useTakeBackPaidDay = () => useMonthMutation(async ({ id, reason }: { id: string; reason: string }) => apiData(await api.post(`${PATH}/paid-days/${id}/take-back`, { reason })) as { ok: true });

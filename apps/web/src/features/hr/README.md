@@ -252,6 +252,9 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   `payroll/month/line-text.ts` says what a line of a payslip comes from, only from the `detail` that the server stored with it:
   no page works out money again. `RunPage` shows `MonthRun` for a run whose `method` is `FULL`, and never looks at the switch: the
   server says with `actions` what can be done, and answers the inputs with `PAYROLL_OFF` while it is off.
+  `CompanyPart.tsx` is what the company pays on top, for a run and for one payslip. A draft that was calculated before there were PF
+  and ESI has no `employer` and no `wages`, and shows neither. The notes of a payslip are of now, so they are hidden while the run is
+  out of date.
 - `approvals/` is one list of what waits for HR. The server puts it together from the days, the requests and the phones each
   time, so nothing has to be ticked off: what is decided is gone from it. Many lines go together only within one kind, and
   a line with `alone` never. `approvals/approval-text.ts` has its words. `approvals/AnswerDialog.tsx` is the one window for a

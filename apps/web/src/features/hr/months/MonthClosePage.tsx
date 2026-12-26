@@ -41,7 +41,7 @@ function Months() {
     <>
       <PageHeader
         {...HEADER}
-        subtitle="Settle what is open, then close the month. Pay is worked out from the closed days, and nothing changes them any more."
+        subtitle="Settle what is open, then close the month. Nothing changes its days any more, until you open it again."
         actions={(
           <>
             <Button look="secondary" onClick={() => setPerson('REOPEN')}>Open one person again</Button>
@@ -58,7 +58,7 @@ function Months() {
           return (
             <>
               <SelectField label="Month" value={month.month} onChange={setChosen} options={list.map((one) => ({ value: one.month, label: `${formatMonth(one.month)}: ${{ OPEN: 'open', LOCKED: 'closed', PAID: 'closed and paid' }[one.status]}` }))} className="w-full sm:w-[340px]" />
-              <MonthView key={month.month} month={month} />
+              <MonthView key={month.month} month={month} onAsk={() => setChosen(month.month)} />
             </>
           );
         }}
@@ -68,8 +68,10 @@ function Months() {
   );
 }
 
-function MonthView({ month }: { month: ClosingMonth }) {
-  const [asking, setAsking] = useState<'LOCK' | 'REOPEN' | 'PAID_DAY' | null>(null);
+/** `onAsk`: keeps the month in the address, so a window stays open when the list is read again. */
+function MonthView({ month, onAsk }: { month: ClosingMonth; onAsk: () => void }) {
+  const [asking, setAsked] = useState<'LOCK' | 'REOPEN' | 'PAID_DAY' | null>(null);
+  const setAsking = (next: typeof asking) => { if (next) onAsk(); setAsked(next); };
   const [shop, setShop] = useParam('shop', ALL_SHOPS);
   const shops = useHrShops();
   const isOpen = month.status === 'OPEN';

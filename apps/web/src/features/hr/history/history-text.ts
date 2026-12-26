@@ -181,6 +181,7 @@ const FIELDS: Record<string, string> = {
   pay: 'Salary from April to the month before', payWithoutBonus: 'Of it without bonus and gratuity', incomeTax: 'Income tax taken from it', lastYearPay: 'Salary of the tax year before',
   ptFirstHalf: 'Professional tax, April to September', ptSecondHalf: 'Professional tax, October to March',
   hours: 'Normal hours', freeDays: 'Paid free days', reducedForUnpaid: 'Reduced for unpaid days',
+  missedMonth: 'PF of', paidBy: 'Who pays the share of the employee', consent: 'Consent of the inspector',
 };
 
 const HALVES = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', UNPAID_LEAVE: 'Unpaid leave', OFF: 'Day off', HOLIDAY: 'Holiday' };
@@ -209,6 +210,7 @@ const VALUES: Record<string, Record<string, string>> = {
   pfRegistered: YES_OR_NO,
   esiRegistered: YES_OR_NO,
   reducedForUnpaid: YES_OR_NO,
+  paidBy: { COMPANY: 'The company', EMPLOYEE: 'The employee' },
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
@@ -245,7 +247,7 @@ const VALUES: Record<string, Record<string, string>> = {
 };
 const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
 /** As in 2027-01. */
-const MONTHS = new Set(['firstMonth', 'month', 'notPaidFrom']);
+const MONTHS = new Set(['firstMonth', 'month', 'missedMonth', 'notPaidFrom']);
 const LENGTHS = new Set(['found', 'minutes', 'unpaidMinutes']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);
@@ -286,6 +288,8 @@ export function changeText({ field, from, to }: HrHistoryLine['changes'][number]
   }
   // The month that something was typed for. Elsewhere it is the one from which on something holds.
   if (field === 'month' && action?.startsWith('PAY_INPUT_')) return `Month: ${valueText(field, to ?? from)}`;
+  // Of one month. Elsewhere it is what was taken before the first month of the new payroll.
+  if (field === 'incomeTax' && action?.startsWith('PAY_INPUT_')) return `Income tax: ${to ?? from}`;
   if (action === 'PAY_INPUT_TAKEN_OUT') return `${fieldText(field)}: ${valueText(field, from)}`;
   if (from === null && to === null) return fieldText(field);
   if (from === null) return `${fieldText(field)}: ${valueText(field, to)}`;

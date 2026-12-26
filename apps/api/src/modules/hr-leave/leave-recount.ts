@@ -9,6 +9,7 @@ import { dayAfter, formatDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
 import { countHalves } from './leave-halves';
 import { settle } from './leave-settle';
+import { loadHrMarks } from './request-people';
 import { isNothing, saveSettled } from './leave-writes';
 import { leaveStartOf, loadApprovedLeave, loadLeavePeople, loadStoredHalves, readTypes, type ApprovedLeave } from './leave.loader';
 
@@ -60,12 +61,12 @@ async function settleAgain(tx: Tx, companyId: string, employeeIds: string[], lea
   ]);
   const { open, payFrom } = await loadOpenDays(tx, companyId, today);
   // Days that were closed stay as they are, also of somebody who was closed alone.
-  const closed = await tx.hrLockedDay.findMany({ where: { companyId, employeeId: { in: employeeIds }, standing: true, date: { gte: first } }, select: { employeeId: true, date: true } });
+  const closed = await tx.hrLockedDay.findMany({ where: { companyId, employeeId: { in: employeeIds }, standing: true, date: { gte: first < payFrom ? first : payFrom } }, select: { employeeId: true, date: true } });
   const isClosed = new Set(closed.map(({ employeeId, date }) => `${employeeId} ${formatDay(date)}`));
   const typeOf = new Map(types.map((type) => [type.id, type]));
   const leavesOf = groupBy(leaves, ({ employeeId }) => employeeId);
   const firstOpen = formatDay(open);
-  const isOwn = typeof by === 'string' ? await ownRecordsOf(tx, companyId, by) : () => false;
+  const isOwn = typeof by === 'string' ? await ownRecordsOf(tx, companyId, by) : await loadHrMarks(tx, companyId);
   const changed = people.filter((person) => person.exitDate || !hasLeft(person)).map((person) => {
     const theirs = stored.get(person.id) ?? [];
     const stays = ({ date }: { date: string }) => date < firstOpen || isClosed.has(`${person.id} ${date}`);
@@ -74,7 +75,7 @@ async function settleAgain(tx: Tx, companyId: string, employeeIds: string[], lea
       const halves = [...theirs.filter((half) => half.requestId === leave.requestId && stays(half)), ...countHalves(leave, days).halves.filter((half) => !stays(half))];
       return [leave.requestId, { typeId: leave.typeId, halves }];
     }));
-    // Nobody but the Owner changes something about their own days until today, also not what is paid.
+    // Whoever works for HR changes nothing about their own days until today, also not what is paid. So the server does not do it for them later.
     return { person, settled: settle(person, typeOf, start, { stored: theirs.filter((half) => half.paid || counted.has(half.requestId) || !stays(half)), counted, payFrom: formatDay(isOwn(person) ? dayAfter(today) : payFrom) }) };
   }).filter(({ settled }) => !isNothing(settled));
   if (!changed.length) return;

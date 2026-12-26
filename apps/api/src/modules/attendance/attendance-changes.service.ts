@@ -37,7 +37,7 @@ type Entry = { action: AttendanceAction; changes: HrChange[]; reason?: string };
 /** A day or a check-in that HR asked to change. */
 type Item = { employeeId: string; date: string };
 /** What the history says about a change to many people. */
-type Step = { action: AttendanceAction; reason?: string; notFound?: string; /** Each item is refused by itself where it is not theirs to decide. */ isInApp?: boolean; /** A no changes no day, so it is possible in a closed month too. */ changesNoDay?: boolean };
+type Step = { action: AttendanceAction; reason?: string; notFound?: string; /** Each item is refused by itself where it is not theirs to decide. */ isInApp?: boolean; /** A no changes no day, so it is possible in a closed month too. */ changesNoDay?: boolean; /** The work itself asks whether the days are closed. */ asksItself?: boolean };
 /** What was changed is one line of the history, or the lines of `entries` where each item has one of its own. */
 type Done = { answers: Answer[] } & ({ changes: HrChange[] } | { entries: Entry[] });
 type Work<T extends Item> = (locked: Locked, items: T[]) => Promise<Done>;
@@ -91,7 +91,8 @@ export class AttendanceChangesService {
     const items = ids.map((id) => found.get(id) ?? { id, employeeId: '', date: '' });
 
     const action = verdict === 'ACCEPTED' ? 'CHECK_INS_ACCEPTED' : 'CHECK_INS_REJECTED';
-    return this.save(user, items, { action, reason: reason || undefined, notFound: NO_CHECK_IN }, async (locked, punches) => {
+    // Whether the day is closed is asked below, of the day that the check-in belongs to.
+    return this.save(user, items, { action, reason: reason || undefined, notFound: NO_CHECK_IN, asksItself: true }, async (locked, punches) => {
       const theirs = await this.daysAround(locked, punches);
       // A check-in can belong to the day beside that of its tap.
       const closed = await closedDays(locked.tx, companyId, locked.employeeId, theirs?.days.map(({ date }) => date) ?? []);
@@ -337,14 +338,14 @@ export class AttendanceChangesService {
     return results;
   }
 
-  private async saveOne<T extends Item>(user: RequestUser, office: HrRules, who: Pick<Locked, 'companyId' | 'employeeId'>, items: T[], { action, reason, changesNoDay }: Step, work: Work<T>): Promise<Answer[]> {
+  private async saveOne<T extends Item>(user: RequestUser, office: HrRules, who: Pick<Locked, 'companyId' | 'employeeId'>, items: T[], { action, reason, changesNoDay, asksItself }: Step, work: Work<T>): Promise<Answer[]> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         await shareMonths(tx, who.companyId);
         const employee = await lockEmployee(tx, who.companyId, who.employeeId);
         if (!employee) return same(items, NO_PERSON);
         if (office.isOwn(employee)) return same(items, OWN);
-        const closed = changesNoDay ? new Map<string, string>() : await closedDays(tx, who.companyId, who.employeeId, items.map(({ date }) => date));
+        const closed = changesNoDay || asksItself ? new Map<string, string>() : await closedDays(tx, who.companyId, who.employeeId, items.map(({ date }) => date));
         const open = items.filter(({ date }) => !closed.has(date));
         const done = open.length ? await work({ ...(await clockOf(tx, who.companyId)), ...who, tx, closed }, open) : { answers: [], entries: [] };
         const entries = 'entries' in done ? done.entries : done.changes.length ? [{ action, changes: done.changes, reason }] : [];

@@ -15,8 +15,8 @@ export const DAY_KINDS = ['CORRECTION', 'CHECK_IN', 'CHECK_OUT', 'DAY'] as const
 export const APPROVAL_KINDS = [...DAY_KINDS, 'EXTRA_TIME', 'HOLIDAY_WORK', 'LEAVE', 'PERMISSION', 'AFTER_LOCK', 'NEW_PHONE', 'NOTICE'] as const;
 export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
 
-/** Why HR decides about it by itself and not many at once. TOO_OLD: the day cannot be corrected any more, so the request can only be rejected. */
-export const ALONE = ['TWO_TIMES', 'FORGOTTEN_OFTEN', 'TOO_OLD'] as const;
+/** Why HR decides about it by itself and not many at once. TOO_OLD: the day cannot be corrected any more, so the request can only be rejected. MONTH_CLOSED: the same until HR opens the month of the day again. */
+export const ALONE = ['TWO_TIMES', 'FORGOTTEN_OFTEN', 'TOO_OLD', 'MONTH_CLOSED'] as const;
 export type Alone = (typeof ALONE)[number];
 
 export type WaitingDay<R> = {

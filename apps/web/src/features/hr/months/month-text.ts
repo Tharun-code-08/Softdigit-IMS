@@ -43,9 +43,9 @@ export function daysOfText({ sums: { days } }: ClosedPerson): string {
 }
 export const leaveLeftText = ({ leave }: ClosedPerson) => leave.map(({ shortName, left }) => `${shortName} ${left}`).join(', ');
 
-/** "0.5 days unpaid" */
-const unpaidText = ({ unpaidHalves }: PayDay) => (unpaidHalves ? `${daysText(unpaidHalves / 2)} unpaid` : 'fully paid');
-export const paidChangeText = ({ before, after }: { before: PayDay; after: PayDay }) => `Until now ${unpaidText(before)}, then ${unpaidText(after)}. The difference comes with a later pay.`;
+/** "1 day unpaid, 0.5 days of it absent" */
+const unpaidText = ({ unpaidHalves, absentHalves }: PayDay) => (unpaidHalves ? `${daysText(unpaidHalves / 2)} unpaid${absentHalves ? `, ${absentHalves === unpaidHalves ? 'all' : daysText(absentHalves / 2)} of it absent` : ''}` : 'fully paid');
+export const paidChangeText = ({ before, after }: { before: PayDay; after: PayDay }) => `Until now ${unpaidText(before)}, then ${unpaidText(after)}. The difference is not paid by itself: type it on the next payslip.`;
 
 const minutes = (value: number) => (value ? lengthText(value) : '');
 export const PEOPLE_EXPORT: CsvColumn<ClosedPerson>[] = [

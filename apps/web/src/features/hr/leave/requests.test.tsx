@@ -295,6 +295,14 @@ describe('one leave', () => {
     expect(within(drawer.getByRole('region', { name: 'Also on leave in this shop' })).getByRole('listitem')).toHaveTextContent('Ravi: 24 to 25 Dec 2026');
   });
 
+  it('a leave of one day keeps its last day when the first one is moved to an earlier day', async () => {
+    const drawer = await openLeave({ from: '2027-04-05', to: '2027-04-05' });
+    press(drawer, 'New dates');
+    const box = await window_('New dates');
+    type_(box.getByLabelText('First day'), '2027-04-03');
+    expect(box.getByLabelText('Last day')).toHaveValue('2027-04-05');
+  });
+
   it('gets new dates in two steps, with the version it was opened with', async () => {
     const drawer = await openLeave();
     press(drawer, 'New dates');

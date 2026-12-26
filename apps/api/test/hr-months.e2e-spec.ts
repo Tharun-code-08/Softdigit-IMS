@@ -144,7 +144,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     // 4.5 days of leave were left for the four days in December.
     expect(pay.filter(({ kind }) => kind === 'OFF')).toHaveLength(4);
     expect(pay.reduce((sum, { paidLeaveHalves }) => sum + paidLeaveHalves, 0)).toBe(8);
-    expect(pay.every(({ dueMinutes, shopId }) => dueMinutes === 480 && shopId === of.shop)).toBe(true);
+    expect([...new Set(pay.map(({ dueMinutes, shopId }) => `${dueMinutes} ${shopId}`))]).toEqual([`480 ${of.shop}`]);
     expect(await as(of, () => days.people(of.owner, '2026-12', {}))).toMatchObject([{ name: 'Arun', closedAlone: false, sums: { days: { PRESENT: 23, LEAVE: 4, OFF: 4, ABSENT: 0 } }, leave: expect.arrayContaining([expect.objectContaining({ kind: 'CASUAL', taken: 4, left: 0.5 })]) }]);
   });
 
@@ -195,13 +195,14 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     const of = await company();
     const arun = await hire(of, 'Arun');
     await lock(of);
-    const change = (more: object = {}) => as(of, () => days.changePaid(of.owner, { employeeId: arun.id, date: '2026-12-16', first: 'PRESENT', second: 'UNPAID_LEAVE', reason: 'Was not here', ...more }));
+    const change = (more: object = {}) => as(of, () => days.changePaid(of.owner, { employeeId: arun.id, date: '2026-12-16', second: 'UNPAID_LEAVE', reason: 'Was not here', ...more }));
     expect(await refusal(change())).toBe('409 MONTH_NOT_PAID');
     await run(of, 'PAID');
     expect(await change({ preview: true })).toMatchObject({ before: { unpaidHalves: 0 }, after: { unpaidHalves: 1, absentHalves: 0, unpaidHalfMinutes: 240 } });
     await change();
     const of16 = async (which: 'LOCKED' | 'NOW') => (await as(of, () => payDays(prisma, of.companyId, arun.id, parseDay('2026-12-01'), which)))[15].unpaidHalves;
     expect([await of16('LOCKED'), await of16('NOW')]).toEqual([0, 1]);
+    expect(((await as(of, () => approvals.list(of.owner, { kind: 'AFTER_LOCK' }))) as ApprovalsPage<Approval>).data).toEqual([]);
     expect(await refusal(change({ date: '2026-12-20' }))).toBe('409 NOT_A_WORKING_DAY');
     const [{ paidDays: [{ id }] }] = await as(of, () => days.people(of.owner, '2026-12', {}));
     await as(of, () => days.takeBackPaid(of.owner, id, { reason: 'Was here' }));
@@ -240,6 +241,34 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await waiting()).toMatchObject([{ kind: 'AFTER_LOCK', date: '2026-12-31', day: { first: 'ABSENT', locked: { month: '2026-12', changed: true } } }]);
     await as(of, () => days.keep(of.owner, { ...day, reason: 'Sent by a colleague' }));
     expect(await waiting()).toEqual([]);
+  });
+
+  it('somebody with days in no copy holds up the next month, by name, and is closed as the days are', async () => {
+    const of = await company();
+    const arun = await hire(of, 'Arun');
+    await prisma.employee.update({ where: { id: arun.id }, data: { exitDate: parseDay('2026-12-10') } });
+    await lock(of);
+    await prisma.employee.update({ where: { id: arun.id }, data: { exitDate: parseDay('2026-12-20') } });
+    const kala = await hire(of, 'Kala', { way: 'PHONE', joiningDate: parseDay('2026-12-15') });
+    at('2027-02-05T10:00');
+    const [january] = (await as(of, () => months.list(of.owner))).filter(({ month }) => month === '2027-01');
+    expect(january.whyNotLock).toEqual({ code: 'EARLIER_MONTH', text: 'Arun has days in December 2026 that are not closed, and 1 more person has such days. Close them with "Close one person" first.' });
+    // Kala never checked in, and nobody can settle a day of December any more.
+    for (const who of [arun, kala]) expect(await as(of, () => months.lockPerson(of.owner, who.id, { key: randomUUID() }))).toEqual({ months: ['2026-12'] });
+    expect(await as(of, () => payDays(prisma, of.companyId, arun.id, parseDay('2026-12-01'), 'LOCKED'))).toHaveLength(20);
+    expect((await as(of, () => months.list(of.owner))).find(({ month }) => month === '2027-01')!.whyNotLock?.code).not.toBe('EARLIER_MONTH');
+  });
+
+  it('one person stays closed while their pay is in review', async () => {
+    const of = await company();
+    const bala = await hire(of, 'Bala');
+    await prisma.employee.update({ where: { id: bala.id }, data: { exitDate: parseDay('2026-12-10') } });
+    await as(of, () => months.lockPerson(of.owner, bala.id, { key: randomUUID() }));
+    const { id } = await run(of, 'REVIEW');
+    const reopen = () => as(of, () => months.reopenPerson(of.owner, bala.id, { version: 1, reason: 'Wrong day' }));
+    expect(await refusal(reopen())).toBe('409 RUN_NOT_DRAFT');
+    await prisma.payrollRun.update({ where: { id }, data: { status: 'DRAFT' } });
+    expect(await refusal(reopen())).toBe('done');
   });
 
   it('nobody of another company sees or closes it', async () => {

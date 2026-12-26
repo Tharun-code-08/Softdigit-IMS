@@ -1,9 +1,10 @@
 import type { HrHolidayKind, HrLeaveKind } from '@prisma/client';
 import { toMinutes } from '../hr-setup/shift-times';
 import { spansIn, type Day, type HalfResult } from './day-result';
-import { NORMAL_DAY, type ExtraView, type SeenDay } from './extra-days';
-import { newestOf } from './extra-time';
-import { middleOf, shiftSpan, type ShiftSpan, type Span } from './punch-days';
+import { NORMAL_DAY, type ExtraView } from './extra-days';
+import { confirmedNow } from './extra-time';
+import { wholeMinute } from './punch';
+import { middleOf, permissionSpans, shiftSpan, type ShiftSpan, type Span } from './punch-days';
 
 /**
  * What the pay needs to know of one day. Worked out once, when the month is closed, and kept as it is; payroll reads this and
@@ -39,11 +40,17 @@ export type PayDay = {
   normalMinutes: number;
   /** Confirmed by HR. What a week adds stands on its Saturday. */
   extraMinutes: number;
+  /** Those of `extraMinutes` that the week adds: they stand on its Saturday, whatever that day was. */
+  weekMinutes: number;
   /** 2: worked on a paid holiday, for double pay. */
   holidayHalves: 0 | 2;
   /** The home shop of that day. */
   shopId: string | null;
+  /** What the numbers above have of each half, so that a later change of one half leaves the other one as it was. */
+  halves: [PayHalf, PayHalf];
 };
+/** Minutes. `due`: the working minutes of the half. */
+export type PayHalf = { due: number; unpaid: number; overLimit: number; missed: number; permission: number; normal: number };
 
 export type PayFacts = {
   view: ExtraView;
@@ -57,78 +64,96 @@ export type PayFacts = {
 };
 
 const MINUTE = 60_000;
-type Pair = [first: number, second: number];
-const minutesIn = ({ from, to }: Span, within: Span): number => Math.max(0, Math.min(to, within.to) - Math.max(from, within.from)) / MINUTE;
+type Pair<T> = [first: T, second: T];
+const both = <T>(of: (index: 0 | 1) => T): Pair<T> => [of(0), of(1)];
+const sum = (minutes: readonly number[]): number => minutes.reduce((all, one) => all + one, 0);
+const shared = (a: Span, b: Span): Span => ({ from: Math.max(a.from, b.from), to: Math.min(a.to, b.to) });
 const isUnpaid = (half: HalfResult | null) => half === 'ABSENT' || half === 'UNPAID_LEAVE';
 const count = (halves: readonly (HalfResult | null)[], is: (half: HalfResult | null) => boolean) => halves.filter(is).length as 0 | 1 | 2;
 
-/** The working minutes of the two halves of a shift. */
-function dueIn(shift: ShiftSpan | null): Pair {
-  if (!shift) return [NORMAL_DAY / 2, NORMAL_DAY / 2];
+/** The minutes of a time that are no rest. */
+function minutesOf(span: Span, rest: Span | null): number {
+  const length = ({ from, to }: Span) => Math.max(0, to - from) / MINUTE;
+  return length(span) - (rest && span.to > span.from ? length(shared(span, rest)) : 0);
+}
+
+const NO_SHIFT = { due: NORMAL_DAY / 2, unpaid: 0, overLimit: 0, missed: 0, permission: 0, normal: 0, byWord: 0 };
+
+/**
+ * What each half of a day with a shift is for the pay. A half that is absent or unpaid is cut by what was not worked in it, and by
+ * nothing else; late, early and permission count only in a half that is present.
+ */
+function halvesOf(day: Day, shift: ShiftSpan | null, timeZone: string): Pair<PayHalf & { /** The minutes of `normal` that no time shows. */ byWord: number }> {
+  if (!shift) return [NO_SHIFT, NO_SHIFT];
   const middle = middleOf(shift);
-  const due = (half: Span) => minutesIn(half, half) - (shift.rest ? minutesIn(shift.rest, half) : 0);
-  return [due({ from: shift.from, to: middle }), due({ from: middle, to: shift.to })];
+  const [first, second]: Pair<Span> = [{ from: shift.from, to: middle }, { from: middle, to: shift.to }];
+  const spans = spansIn(day);
+  const allowed = permissionSpans(day, timeZone).map((one) => ({ ...one, left: one.paidMinutes }));
+  const inside = (some: readonly Span[], within: Span) => sum(some.map((span) => minutesOf(shared(span, within), shift.rest)));
+  // Measured as late and early are, but only as far as they lie in this half.
+  const [workFrom, workTo] = [Date.parse(day.workFrom ?? ''), Date.parse(day.workTo ?? '')];
+  const gaps: Span[] = [
+    ...(day.lateMinutes > 0 && day.checkIn ? [{ from: workFrom, to: wholeMinute(new Date(day.checkIn)) }] : []),
+    ...(day.earlyMinutes > 0 && spans.length ? [{ from: Math.max(workFrom, spans[spans.length - 1].to), to: workTo }] : []),
+  ];
+  const isTimed = day.way === 'PHONE' || !!day.corrected?.times;
+  return both((index) => {
+    const [half, result, byHand] = [[first, second][index], [day.first, day.second][index], day.corrected?.result?.[index ? 'second' : 'first'] ?? null];
+    const due = minutesOf(half, shift.rest);
+    // Where HR says that nobody worked, the check-ins say nothing.
+    const worked = isUnpaid(byHand) ? 0 : inside(spans, half);
+    const nothing = { ...NO_SHIFT, due, normal: worked };
+    if (isUnpaid(result)) return { ...nothing, unpaid: Math.max(0, due - worked) };
+    if (result !== 'PRESENT') return nothing;
+    const away = allowed.map((one) => {
+      const part = shared(one.span, half);
+      const minutes = minutesOf(part, shift.rest) - inside(spans, part);
+      const paid = Math.min(minutes, one.left);
+      one.left -= paid;
+      return { paid, over: minutes - paid };
+    });
+    const [permission, overLimit] = [sum(away.map(({ paid }) => paid)), sum(away.map(({ over }) => over))];
+    // Present without a time that says so: no check-in is needed, or HR set it. A half that permission fills was not worked.
+    const isByWord = worked === 0 && (byHand === 'PRESENT' || !isTimed);
+    const missed = byHand === 'PRESENT' ? 0 : sum(gaps.map((gap) => minutesOf(shared(gap, half), shift.rest) - inside(allowed.map(({ span }) => shared(span, gap)), half)));
+    const byWord = isByWord ? Math.max(0, due - permission - overLimit) : 0;
+    return { ...nothing, overLimit, missed, permission, normal: worked + byWord, byWord };
+  });
 }
 
-/** What was worked in each half, without the rest. */
-function workedIn(day: Day, shift: ShiftSpan | null): Pair {
-  if (!shift) return [0, 0];
-  const middle = middleOf(shift);
-  const of = (half: Span) => spansIn(day).reduce((sum, span) => {
-    const inside = { from: Math.max(span.from, half.from), to: Math.min(span.to, half.to) };
-    return inside.to <= inside.from ? sum : sum + minutesIn(inside, inside) - (shift.rest ? minutesIn(shift.rest, inside) : 0);
-  }, 0);
-  return [of({ from: shift.from, to: middle }), of({ from: middle, to: shift.to })];
-}
-
-const isByHand = (day: Day, half: 'first' | 'second') => day.corrected?.result?.[half] === 'PRESENT';
-
-/** Late and early are measured over the whole shift. What lies in a half that is absent is no pay already, and a half that HR set to present has none missed. */
-function missedMinutes(day: Day, [dueFirst, dueSecond]: Pair): number {
-  const { first, second, lateMinutes, earlyMinutes } = day;
-  const late = first === 'ABSENT' ? (second === 'PRESENT' ? Math.max(0, lateMinutes - dueFirst) : 0) : lateMinutes;
-  const early = second === 'ABSENT' ? (first === 'PRESENT' ? Math.max(0, earlyMinutes - dueSecond) : 0) : earlyMinutes;
-  return (isByHand(day, 'first') || (first === 'ABSENT' && isByHand(day, 'second')) ? 0 : late) + (isByHand(day, 'second') || (second === 'ABSENT' && isByHand(day, 'first')) ? 0 : early);
-}
-
-/** Present without a time that says so: no check-in is needed, or HR set it. Then the half counts with its working minutes, without the permission in it. */
-function withoutTimes({ day }: SeenDay, due: Pair, worked: Pair): number {
-  const present = [day.first, day.second].map((half, index) => (half === 'PRESENT' && worked[index] === 0 ? due[index] : 0));
-  const all = present[0] + present[1];
-  return Math.max(0, all - (all === due[0] + due[1] ? (day.permissionMinutes ?? 0) + (day.unpaidMinutes ?? 0) : 0));
-}
+/** The numbers of the day that are sums of its halves. */
+const totalsOf = (halves: Pair<PayHalf>) => ({
+  unpaidHalfMinutes: sum(halves.map(({ unpaid }) => unpaid)), overLimitMinutes: sum(halves.map(({ overLimit }) => overLimit)),
+  missedMinutes: sum(halves.map(({ missed }) => missed)), permissionMinutes: sum(halves.map(({ permission }) => permission)),
+});
 
 export function payDayOf(date: string, { view, timeZone, shopId, holidayKindOf, leaveKindOf, usualMinutes }: PayFacts): PayDay {
   const seen = view.days.get(date)!;
   const { day, holiday } = seen;
   const shift = shiftSpan(day, timeZone);
-  const [due, worked] = [dueIn(shift), workedIn(day, shift)];
   const choice = view.choices.get(date);
   /** The holiday this day is free for. */
   const standsFor = [...view.choices.values()].find(({ otherDay }) => otherDay === date);
   const kind = standsFor || (holiday !== null && choice?.choice !== 'OTHER_DAY') ? 'HOLIDAY' : day.kind === 'OFF' || day.kind === 'HOLIDAY' ? (choice ? 'SHIFT' : 'OFF') : 'SHIFT';
-  const halves = kind === 'SHIFT' ? [day.first, day.second] : [];
+  const halves = halvesOf(day, shift, timeZone);
+  const results = kind === 'SHIFT' ? [day.first, day.second] : [];
   const isDouble = choice?.choice === 'DOUBLE_PAY' && seen.countsAsHoliday;
-  const confirmed = (part: 'DAY' | 'WEEK') => {
-    const line = newestOf(view.facts.confirmations, date, part);
-    return line && !seen.isExempt ? line.minutes : 0;
-  };
-  const extraMinutes = confirmed('DAY') + confirmed('WEEK');
+  const weekMinutes = confirmedNow(view, date, 'WEEK')?.minutes ?? 0;
+  const extraMinutes = weekMinutes + (confirmedNow(view, date, 'DAY')?.minutes ?? 0);
   const ofHoliday = isDouble ? Math.min(NORMAL_DAY, seen.worked) : 0;
   const leaves = [day.first === 'LEAVE' ? day.leave?.first : null, day.second === 'LEAVE' ? day.leave?.second : null].flatMap((one) => one ?? []);
-  const unpaid = halves.map(isUnpaid);
+  // Also work outside the shift, which is in neither half. Not where HR took a half: then only what is left of the shift counts.
+  const isCut = isUnpaid(day.corrected?.result?.first ?? null) || isUnpaid(day.corrected?.result?.second ?? null);
+  const worked = isCut && shift ? sum(halves.map(({ normal }) => normal)) : seen.worked + (kind === 'SHIFT' ? sum(halves.map(({ byWord }) => byWord)) : 0);
   return {
     date, employed: day.kind !== 'NOT_WORKING', kind,
     holidayKind: kind === 'HOLIDAY' ? holidayKindOf(standsFor?.date ?? date) : null,
-    unpaidHalves: count(halves, isUnpaid), absentHalves: count(halves, (half) => half === 'ABSENT'),
-    unpaidHalfMinutes: unpaid.reduce((sum, isOf, index) => (isOf ? sum + Math.max(0, due[index] - worked[index]) : sum), 0),
-    overLimitMinutes: day.unpaidMinutes ?? 0,
-    missedMinutes: kind === 'SHIFT' ? missedMinutes(day, due) : 0,
-    dueMinutes: shift ? due[0] + due[1] : (usualMinutes ?? NORMAL_DAY),
+    unpaidHalves: count(results, isUnpaid), absentHalves: count(results, (half) => half === 'ABSENT'),
+    ...totalsOf(halves),
+    dueMinutes: shift ? halves[0].due + halves[1].due : (usualMinutes ?? NORMAL_DAY),
     leave: leaves.length > 0, paidLeaveHalves: leaves.length as 0 | 1 | 2, leaveKind: leaves[0] ? leaveKindOf(leaves[0].type.id) : null,
-    permissionMinutes: day.permissionMinutes ?? 0,
-    normalMinutes: seen.worked + (kind === 'SHIFT' ? withoutTimes(seen, due, worked) : 0) - extraMinutes - ofHoliday,
-    extraMinutes, holidayHalves: isDouble ? 2 : 0, shopId,
+    normalMinutes: worked - extraMinutes - ofHoliday,
+    extraMinutes, weekMinutes, holidayHalves: isDouble ? 2 : 0, shopId, halves: both((index) => { const { byWord: _, ...half } = halves[index]; return half; }),
   };
 }
 
@@ -138,14 +163,24 @@ export function shiftMinutes({ starts, ends, restFrom, restTo }: { starts: strin
   return length(starts, ends) - (restFrom && restTo ? length(restFrom, restTo) : 0);
 }
 
-/** What HR makes of a day after its month was paid: other halves, and everything of the day that hangs on them. */
-export function changedPayDay(pay: PayDay, [first, second]: readonly [HalfResult, HalfResult], leaveKind: HrLeaveKind | null): PayDay {
-  const halves = [first, second];
-  const each = pay.dueMinutes / 2;
-  const [unpaid, present, onLeave] = [count(halves, isUnpaid), count(halves, (half) => half === 'PRESENT'), count(halves, (half) => half === 'LEAVE')];
+/**
+ * What HR makes of a day after its month was paid. Only a half with another result is another one for the pay: then it is all missed,
+ * or all worked. Extra time of the day and what was worked outside the shift stay while no half is taken.
+ */
+export function changedPayDay(pay: PayDay, was: readonly [HalfResult | null, HalfResult | null], results: readonly [HalfResult | null, HalfResult | null]): PayDay {
+  const halves = both((index): PayHalf => {
+    const { due } = pay.halves[index];
+    if (results[index] === was[index]) return pay.halves[index];
+    const other = { due, unpaid: 0, overLimit: 0, missed: 0, permission: 0, normal: 0 };
+    return isUnpaid(results[index]) ? { ...other, unpaid: due } : { ...other, normal: due };
+  });
+  const isTaken = results.some((result, index) => isUnpaid(result) && !isUnpaid(was[index]));
+  const normalOf = (some: Pair<PayHalf>) => sum(some.map(({ normal }) => normal));
+  // What the day has beside its halves: work outside the shift, less the extra time in it.
+  const beside = pay.normalMinutes + pay.extraMinutes - normalOf(pay.halves);
+  const extraMinutes = isTaken ? pay.weekMinutes : pay.extraMinutes;
   return {
-    ...pay, unpaidHalves: unpaid, absentHalves: count(halves, (half) => half === 'ABSENT'), unpaidHalfMinutes: unpaid * each, overLimitMinutes: 0, missedMinutes: 0,
-    leave: onLeave > 0, paidLeaveHalves: onLeave, leaveKind: onLeave ? (leaveKind ?? pay.leaveKind) : null,
-    normalMinutes: present === 2 ? Math.max(pay.normalMinutes, pay.dueMinutes - pay.permissionMinutes) : present * each, extraMinutes: present === 2 ? pay.extraMinutes : 0,
+    ...pay, ...totalsOf(halves), halves, unpaidHalves: count(results, isUnpaid), absentHalves: count(results, (half) => half === 'ABSENT'),
+    extraMinutes, normalMinutes: Math.max(0, normalOf(halves) + (isTaken ? 0 : beside) - extraMinutes),
   };
 }

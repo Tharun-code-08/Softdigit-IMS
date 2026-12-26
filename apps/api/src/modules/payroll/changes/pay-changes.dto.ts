@@ -23,7 +23,7 @@ export class RefusePayChangeDto {
   reason!: string;
 }
 
-class LeftDto {
+class PayChangeLeftDto {
   @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The last working day; null when nobody has entered it' })
   on!: string | null;
 }
@@ -38,13 +38,13 @@ class PayChangeEmployeeDto {
   @ApiProperty({ example: 'EMP-00012' })
   employeeCode!: string;
 
-  @ApiProperty({ type: LeftDto, nullable: true, description: 'Null: works here' })
-  left!: LeftDto | null;
+  @ApiProperty({ type: PayChangeLeftDto, nullable: true, description: 'Null: works here' })
+  left!: PayChangeLeftDto | null;
 }
 
-const EFFECTS: LineEffectKind[] = ['TAKEN_OUT', 'STAYS', 'CHANGES', 'COMES_BACK'];
+const EFFECTS: LineEffectKind[] = ['TAKEN_OUT', 'STAYS', 'CHANGES', 'COMES_BACK', 'END_LOST'];
 
-/** Pay of the same part that the request does not name. */
+/** Pay of the same part, or an account of the same way, that the request does not name. */
 class OtherPayDto {
   @ApiProperty({ example: '₹25,000 a month' })
   pay!: string;
@@ -52,10 +52,10 @@ class OtherPayDto {
   @ApiProperty({ format: 'date' })
   from!: string;
 
-  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Its last day after a yes, and of pay that is taken out the one before it; null: none' })
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Its last day after a yes, and of pay that is taken out or whose end is lost the one before it; null: none' })
   until!: string | null;
 
-  @ApiProperty({ enum: EFFECTS, description: 'CHANGES: it gets another last day, or none' })
+  @ApiProperty({ enum: EFFECTS, description: 'CHANGES: it gets another last day, or none. END_LOST: the new pay takes its place and goes past its last day. An account only STAYS' })
   effect!: LineEffectKind;
 }
 
@@ -93,7 +93,7 @@ export class PayChangeDto {
   @ApiProperty({ format: 'date', description: 'The first day, and when pay ends the last one; of pay that is taken out as a mistake its own first day', example: '2027-01-01' })
   day!: string;
 
-  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The last day of new pay, when other pay is planned after it. Only while it waits' })
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The last day of new pay or of an account, when another one is planned after it. Only while it waits' })
   until!: string | null;
 
   @ApiProperty({ type: [OtherPayDto], description: 'What a yes today does to other pay of the same part, and what of it stays after that day. Only while it waits' })

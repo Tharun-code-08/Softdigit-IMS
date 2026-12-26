@@ -1,7 +1,7 @@
 import type { HrLeaveKind } from '@prisma/client';
 import type { Day, HalfResult } from '../attendance/day-result';
 import type { ExtraView } from '../attendance/extra-days';
-import { newestOf } from '../attendance/extra-time';
+import { confirmedNow } from '../attendance/extra-time';
 import type { LockedDay } from '../attendance/locked-days';
 import type { PayDay } from '../attendance/pay-day';
 import { sumOf, type Entry } from '../hr-leave/balance';
@@ -25,7 +25,7 @@ export type LeaveLeft = { typeId: string; name: string; shortName: string; kind:
 export function lockedDayOf(view: ExtraView, date: string): LockedDay {
   const { day: { punches: _punches, locked: _locked, ...day }, worked } = view.days.get(date)!;
   const of = (part: 'DAY' | 'WEEK') => {
-    const line = newestOf(view.facts.confirmations, date, part);
+    const line = confirmedNow(view, date, part);
     return line && { found: line.found, minutes: line.minutes };
   };
   const choice = view.choices.get(date);
@@ -40,7 +40,8 @@ const RESULTS: HalfResult[] = ['PRESENT', 'ABSENT', 'LEAVE', 'UNPAID_LEAVE', 'OF
 export function sumsOf(days: readonly { day: Pick<Day, 'first' | 'second' | 'state' | 'workedMinutes'>; pay: PayDay }[]): MonthSums {
   const halves = days.flatMap(({ day: { first, second } }) => [first, second]);
   const add = (of: (pay: PayDay) => number) => days.reduce((sum, { pay }) => sum + of(pay), 0);
-  const isFreeDay = ({ pay }: (typeof days)[number]) => pay.kind !== 'SHIFT';
+  // Also the day of a holiday that somebody worked for another day off.
+  const isFreeDay = ({ day: { first, second } }: (typeof days)[number]) => [first, second].every((half) => half === 'OFF' || half === 'HOLIDAY');
   return {
     days: Object.fromEntries(RESULTS.map((result) => [result, halves.filter((half) => half === result).length / 2])) as MonthSums['days'],
     withoutAttendance: days.filter(({ day }) => day.state === 'NO_ATTENDANCE').length,

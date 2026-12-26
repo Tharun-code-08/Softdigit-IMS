@@ -1,6 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { parseDay } from '../payroll/pay-lines';
 import { monthInWords } from '../hr-setup/month-lock';
+import { inWords } from '../hr-setup/refusals';
 import type { Blocker } from './blockers';
 
 /** Why a month cannot be closed or opened again. The page reads the code, people read the message. */
@@ -21,9 +22,14 @@ const SENTENCE: Record<WhyNot, (month: string) => string> = {
   MONTH_PAID: () => 'This month is paid, so it stays closed. Change single days of it instead.',
 };
 export const whyNotText = (code: WhyNot, month: string): string => SENTENCE[code](month);
-export const cannot = (code: WhyNot, month: string) => conflict(code, whyNotText(code, month));
+export const personHasOpenDays = ({ name, month }: { name: string; month: string }, others: number) =>
+  `${name} has days in ${monthInWords(parseDay(`${month}-01`))} that are not closed${others ? `, and ${others} more ${others === 1 ? 'person has' : 'people have'} such days` : ''}. Close them with "Close one person" first.`;
+export const cannotBecause = ({ code, text }: { code: WhyNot; text: string }) => conflict(code, text);
+export const cannot = (code: WhyNot, month: string) => cannotBecause({ code, text: whyNotText(code, month) });
 
-export const notReady = (counts: Partial<Record<Blocker, number>>) => conflict('MONTH_NOT_READY', 'Something is still open. Settle it first, then close the month.', { counts });
+/** `first`: the first day with something open, for one person, whose days nobody else lists. */
+export const notReady = (counts: Partial<Record<Blocker, number>>, first?: string) =>
+  conflict('MONTH_NOT_READY', first ? `Something is still open for this person, the first on ${inWords(parseDay(first))}. Settle it first.` : 'Something is still open. Settle it first, then close the month.', { counts, first });
 export const noOpenDays = () => conflict('NO_OPEN_DAYS', 'This person has no open days to close.');
 export const noLastDay = () => conflict('NO_LAST_DAY', 'Enter the last working day first. Somebody who stays is closed with the month.');
 export const lastDayToCome = () => conflict('TOO_EARLY', 'The last working day is not over yet.');
@@ -31,4 +37,6 @@ export const noSuchDay = () => new NotFoundException({ code: 'NOT_FOUND', messag
 export const notPaid = () => conflict('MONTH_NOT_PAID', 'This month is not paid. Open it again, and change the day itself.');
 export const tooLongAgo = () => conflict('TOO_LONG_AGO', 'A paid day can change for 12 months after its month.');
 export const noChange = () => conflict('NOTHING_CHANGED', 'The day has these two halves already.');
+export const nothingToKeep = () => conflict('NOTHING_CHANGED', 'The day is as it was closed, so there is nothing to keep any more. Load the page again.');
+export const leaveStays = (field: string) => conflict('LEAVE_STAYS', 'This half is paid leave. Leave of a paid month cannot change here.', { field });
 export const onlyWorkingDays = () => conflict('NOT_A_WORKING_DAY', 'Only a day with a shift can change here.');
