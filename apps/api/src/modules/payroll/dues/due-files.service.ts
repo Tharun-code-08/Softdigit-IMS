@@ -75,7 +75,7 @@ export class DueFilesService {
 
   /** The portal has approved the return with this file, or that was entered by mistake. */
   async approve(user: RequestUser, id: string, fileId: string, { approvedOn }: ApproveDueFileDto): Promise<DueDto> {
-    const { companyId, due, loaded, today } = await this.dues.open(user, id);
+    const { companyId, due, loaded, month, today } = await this.dues.open(user, id);
     const day = approvedOn ? parseDay(approvedOn) : null;
     if (day && day > today) throw refused('approvedOn', 'The day cannot be after today.');
     await runSerializableTxWithRetry(this.prisma, async (tx) => {
@@ -93,7 +93,7 @@ export class DueFilesService {
       if (!day && sharing.some((one) => one.standsOn.includes(fileId))) throw laterReturn();
       if (!day && !file.approvedOn) return;
       await tx.hrDueFile.update({ where: { id: fileId }, data: day ? { approvedOn: day, approvedById: user.id, approvedAt: new Date() } : { approvedOn: null, approvedById: null, approvedAt: null } });
-      await recordFile(tx, user, 'PAY_DUE_FILE_APPROVED', due, { ...file, people: filedIn(file) }, { approved: { from: file.approvedOn && formatDay(file.approvedOn), to: approvedOn }, withCount: !isOlder(file, loaded.hiddenSince) });
+      await recordFile(tx, user, 'PAY_DUE_FILE_APPROVED', due, { ...file, people: filedIn(file) }, { approved: { from: file.approvedOn && formatDay(file.approvedOn), to: approvedOn }, withCount: !month.hasOwnersRun && !isOlder(file, loaded.hiddenSince) });
     });
     return this.dues.one(user, companyId, due, today);
   }
@@ -160,9 +160,9 @@ export class DueFilesService {
 }
 
 type RecordedFile = { id: string; what: HrDueFileKind; ownerOnly: boolean; people: FiledPerson[] };
-/** A file that only the Owner has is a line about each person in it, so whoever may not see their pay does not read it. */
+/** A file that only the Owner has is a line about each person in it, which nobody else ever reads. */
 async function recordFile(tx: Prisma.TransactionClient, user: RequestUser, action: 'PAY_DUE_FILE_MADE' | 'PAY_DUE_FILE_APPROVED', due: Due, { what, ownerOnly, people }: RecordedFile, { approved, withCount }: { approved?: { from: string | null; to: string | null }; withCount: boolean }): Promise<void> {
   const changes = [{ field: 'due', to: due.kind }, { field: 'dueMonth', to: monthText(due.period) }, { field: 'dueFile', to: what }, ...(approved ? [{ field: 'approvedOn', ...approved }] : [])];
-  if (ownerOnly) await recordHrChanges(tx, user, { action, people: people.map(({ employeeId }) => ({ employeeId, changes })) });
+  if (ownerOnly) await recordHrChanges(tx, user, { action, people: people.map(({ employeeId }) => ({ employeeId, ownerOnly, changes })) });
   else await recordHrChange(tx, user, { action, changes: [...changes, ...(withCount ? [{ field: 'employeeCount', to: String(people.length) }] : [])] });
 }

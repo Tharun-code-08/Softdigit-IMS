@@ -190,11 +190,11 @@ export async function recordHrChange(
 }
 
 type OfPerson = { employeeId: string; changes: HrChange[] };
-/** What was typed for a month, and what became of a payslip, says of each person whether nobody but the Owner reads it: one change of inputs can be about people of both kinds. */
+/** What was typed for a month, what became of a payslip and who is in a file for PF says of each person whether nobody but the Owner reads it: one change of inputs can be about people of both kinds. */
 type ManyChanges = { reason?: string } & (
-  | { action: PayInputAction; runId?: undefined; people: (OfPerson & { ownerOnly: boolean })[] }
+  | { action: PayInputAction | PayDueAction; runId?: undefined; people: (OfPerson & { ownerOnly: boolean })[] }
   | { action: PayslipAction; runId: string; people: (OfPerson & { ownerOnly: boolean })[] }
-  | { action: Exclude<HrAction, PayInputAction | PayslipAction>; runId?: undefined; people: (OfPerson & { ownerOnly?: undefined })[] });
+  | { action: Exclude<HrAction, PayInputAction | PayDueAction | PayslipAction>; runId?: undefined; people: (OfPerson & { ownerOnly?: undefined })[] });
 
 /** The same for one change to many employees, in few statements: a line for each of them, and what the Owner has to be told of it. */
 export async function recordHrChanges(tx: Prisma.TransactionClient, user: HrActor, { action, reason, runId, people }: ManyChanges) {
