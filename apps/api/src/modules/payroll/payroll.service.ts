@@ -31,7 +31,7 @@ import { inputMonth } from './month/typed-inputs';
 import { payMonth, type PayMonth } from './month-pay';
 import { assertKindIsSet, endComponent, enterPayLine, recordPayEnded, replayLines } from './pay-line-writes';
 import { formatDay, NOT_CORRECTED, parseDay, payLineState, type PayLineSpan } from './pay-lines';
-import { monthInWords, monthText } from './pay-months';
+import { FIRST_PAY_MONTH, monthInWords, monthStart, monthText } from './pay-months';
 import { assertMayCalculate, assertSimpleRun, methodOfNewRun, RUN_OF_A_MONTH } from './run-method';
 import { groupBy, selectRunStaff, type NotCalculated, type RunStaff } from './run-staff';
 import { addUpHidden, type HiddenInRun, withoutHidden } from './run-totals';
@@ -83,10 +83,10 @@ async function assertNoPercentageOf(tx: Tx, companyId: string, id: string) {
   const where = { companyId, percentOfId: id, isActive: true };
   if (await tx.salaryComponent.findFirst({ where })) throw percentOfIt(await tx.salaryComponent.findMany({ where, orderBy: { name: 'asc' }, select: { id: true, name: true } }));
 }
-/** Before a part counts in another way on unpaid days: that changes the pay of everybody who has it from the first month on. */
+/** Before a part counts in another way on unpaid days: that changes the pay of everybody who has it from the first month on. Before a start that can be the earliest one. */
 async function assertMayChangePay(tx: Tx, user: RequestUser, rules: HrRules, { id, name, companyId }: { id: string; name: string; companyId: string }, firstMonth: Date | null) {
   const lines = await tx.employeeSalaryStructureLine.findMany({
-    where: { companyId, componentId: id, AND: [NOT_CORRECTED, ...(firstMonth ? [{ OR: [{ effectiveTo: null }, { effectiveTo: { gte: firstMonth } }] }] : [])] },
+    where: { companyId, componentId: id, AND: [NOT_CORRECTED, { OR: [{ effectiveTo: null }, { effectiveTo: { gte: firstMonth ?? monthStart(FIRST_PAY_MONTH) } }] }] },
     select: { employee: { select: WHOSE } },
   });
   lines.forEach(({ employee }) => rules.assertNotOwn(employee));
@@ -633,6 +633,8 @@ export class PayrollService {
     const companyId = requireCompanyId(user);
     const hasNewPayroll = await this.hrOffice.has(companyId, 'hr-payroll');
     const result = await runSerializableTxWithRetry(this.prisma, async (tx) => {
+      // Whoever calculates the same run in this moment waits here, and does not write payslips beside these.
+      await tx.$queryRaw`SELECT id FROM payroll_runs WHERE id = ${runId}::uuid AND company_id = ${companyId}::uuid FOR UPDATE`;
       const run = await this.requireRun(tx, companyId, runId);
       assertRunIs(run, 'DRAFT', 'Payslips can be built');
       if (run.method === 'FULL') {

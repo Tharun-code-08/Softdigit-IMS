@@ -78,7 +78,7 @@ describe('the addresses of what is typed for a month over HTTP', () => {
     const user = expect.objectContaining({ companyId: 'c1' });
     await call('get', '?month=2027-01').expect(200);
     expect(inputs.list).toHaveBeenLastCalledWith(user, '2027-01');
-    for (const body of [BONUS, { ...BONUS, kind: 'DEDUCTION' }, ARREARS, DAYS, { ...DAYS, replaces: ID }, { ...DAYS, kind: 'HOURS', number: '0' }]) {
+    for (const body of [BONUS, { ...BONUS, kind: 'DEDUCTION' }, ARREARS, DAYS, { ...DAYS, replaces: ID }, { ...DAYS, kind: 'HOURS', number: '0' }, { ...ARREARS, amount: '999999999.99' }]) {
       await call('post', '', body).expect(201);
       expect(inputs.add).toHaveBeenLastCalledWith(user, body);
     }
@@ -106,7 +106,7 @@ describe('the addresses of what is typed for a month over HTTP', () => {
       [without(BONUS, 'kind'), 'kind', 'Choose from the list.'],
       [without(BONUS, 'componentId'), 'componentId', 'Choose an earning from the list.'],
       [{ ...BONUS, kind: 'DEDUCTION', componentId: 'x' }, 'componentId', 'Choose a deduction from the list.'],
-      ...[undefined, '', '0', '0.00', '-5', '5,000', '1.005', '1e3', 5000, '1234567890123'].map((amount) => [{ ...BONUS, amount }, 'amount', AMOUNT] as [object, string, string]),
+      ...[undefined, '', '0', '0.00', '-5', '5,000', '1.005', '1e3', 5000, '1234567890', '1234567890123'].map((amount) => [{ ...BONUS, amount }, 'amount', AMOUNT] as [object, string, string]),
       ...[undefined, null, '', 'two', '-1', '1,5', '.5', 1.5].map((number) => [{ ...DAYS, number }, 'number', NUMBER] as [object, string, string]),
       ...['7.255', '0.001', '8.000'].map((number) => [{ ...DAYS, kind: 'HOURS', number }, 'number', TWO] as [object, string, string]),
       [without(DAYS, 'replaces'), 'replaces', AGAIN],
@@ -123,10 +123,15 @@ describe('the addresses of what is typed for a month over HTTP', () => {
   });
 
   it('declare what they answer, field by field', () => {
-    const { schemas } = SwaggerModule.createDocument(app, new DocumentBuilder().build()).components as { schemas: Record<string, { properties: Record<string, object> }> };
+    const { components, paths } = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    const { schemas } = components as { schemas: Record<string, { properties: Record<string, object> }> };
     const fields = (name: string) => Object.keys(schemas[name].properties).sort();
     expect(fields('PayInputsDto')).toEqual(['month', 'people']);
     expect(fields('InputPersonDto')).toEqual(['employedDays', 'employee', 'inputs', 'mayType', 'takes', 'withoutExtras']);
     expect(fields('PayInputDto')).toEqual(['amount', 'at', 'by', 'component', 'id', 'kind', 'number', 'reason']);
+    const conflict = (path: string, method: 'get' | 'post' | 'delete') => (paths[`/api/v1/payroll/inputs${path}`][method]!.responses['409'] as { description: string }).description;
+    // Taking something out does not ask whether the new payroll was started.
+    const isNamed = (code: string) => [conflict('', 'get'), conflict('', 'post'), conflict('/{id}', 'delete')].map((text) => text.includes(code));
+    expect([isNamed('NOT_STARTED'), isNamed('RUN_NOT_DRAFT'), isNamed('NOT_IN_RUN'), isNamed('CHANGED_MEANWHILE')]).toEqual([[true, true, false], [false, true, true], [false, true, true], [false, true, true]]);
   });
 });

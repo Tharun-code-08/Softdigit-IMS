@@ -12,7 +12,7 @@ import { NewPayInputDto, PayInputAnswerDto, PayInputsAnswerDto, PayInputsQuery, 
 import { PayInputsService } from './pay-inputs.service';
 
 const FIELD = 'details.field names the field that is wrong.';
-const STATE = 'NOT_STARTED. NOT_IN_RUN: the person is in no run of the month. RUN_NOT_DRAFT: the run of the month is past the draft. CHANGED_MEANWHILE: details.by and details.at say who changed the number and when.';
+const STATE = 'NOT_IN_RUN: the person is in no run of the month. RUN_NOT_DRAFT: the run of the month is past the draft. CHANGED_MEANWHILE: details.by and details.at say who changed the number and when.';
 
 @ApiTags('payroll')
 @ApiBearerAuth()
@@ -43,7 +43,7 @@ export class PayInputsController {
   @ApiResponse({ status: 201, type: PayInputAnswerDto })
   @ApiResponse({ status: 400, description: FIELD })
   @ApiResponse({ status: 404, description: 'No such person in the company.' })
-  @ApiResponse({ status: 409, description: `${STATE} OLD_PART, PART_NOT_SET: the pay part cannot be used. KEY_USED: the key came with something else before.` })
+  @ApiResponse({ status: 409, description: `NOT_STARTED. ${STATE} OLD_PART, PART_NOT_SET: the pay part cannot be used. KEY_USED: the key came with something else before.` })
   add(@CurrentUser() user: RequestUser, @Body(new NamedFields(NewPayInputDto)) dto: Checked<NewPayInputDto>): Promise<PayInputDto> {
     return this.inputs.add(user, dto);
   }

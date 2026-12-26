@@ -36,6 +36,8 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
   let history: HrHistoryService;
   /** Since a test has set it to 0. */
   let queries = 0;
+  /** While a test has set it: what a transaction waits for before it reads payslips. */
+  let beforePayslips: (() => Promise<void>) | null = null;
   const companies: string[] = [];
   let seq = 0;
   jest.setTimeout(120_000);
@@ -73,11 +75,29 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
       database.startTransaction = async (level) => {
         const tx = await start(level);
         const read = tx.queryRaw.bind(tx);
-        tx.queryRaw = (sql) => { queries += 1; return read(sql); };
+        // As in a large table. In a small one the database reads all of it, and finds conflicts that it does not find later.
+        if (beforePayslips) await tx.executeRaw({ sql: 'SET LOCAL enable_seqscan = off', args: [], argTypes: [] });
+        tx.queryRaw = async (sql) => {
+          queries += 1;
+          if (/FROM "public"\."payslips"/.test(sql.sql)) await beforePayslips?.();
+          return read(sql);
+        };
         return tx;
       };
       return database;
     });
+  }
+
+  /** Two transactions read payslips only once both are there. Where one waits for the end of the other, that goes on after a while. */
+  function meetAtPayslips() {
+    let here = 0;
+    let go = () => undefined as void;
+    const both = new Promise<void>((resolve) => { go = resolve; });
+    beforePayslips = async () => {
+      here += 1;
+      if (here === 2) go();
+      await Promise.race([both, new Promise((resolve) => { setTimeout(resolve, 300); })]);
+    };
   }
 
   beforeAll(async () => {
@@ -411,6 +431,69 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         expect(isIn).toBe(!outOfDate);
       });
 
+      for (const [which, firstMonth, method] of [['of the new payroll', NOVEMBER, 'FULL'], ['of the payroll of before', null, 'SIMPLE']] as const) {
+        it(`two who calculate a run ${which} for the first time at once both get it, and each line is there once`, async () => {
+          const own = await payCompany(firstMonth);
+          for (const name of ['Asha', 'Bala', 'Chitra']) await paid(own, name, 18_000);
+          const outcomes: string[] = [];
+          // Each time with a run that has no payslip yet.
+          for (const month of ['2026-11', '2026-12', '2027-01', '2027-02', '2027-03']) {
+            const runId = await openRun(own, month);
+            meetAtPayslips();
+            const both = await Promise.all([own.owner, own.hr].map((user) => calculate(own, runId, user).then(({ created }) => `${created}`, ({ code, message }) => code ?? message)));
+            beforePayslips = null;
+            outcomes.push(...both, `${await prisma.payslip.count({ where: { runId } })} ${await prisma.payslipLine.count({ where: { payslip: { runId } } })}`);
+            expect(await prisma.payrollRun.findUniqueOrThrow({ where: { id: runId } })).toMatchObject({ method, netTotal: new Prisma.Decimal(54_000) });
+          }
+          expect(outcomes).toEqual(Array.from({ length: 5 }, () => ['3', '3', '3 3']).flat());
+        });
+      }
+
+      it('has everybody who belongs to the month by one day, and names who is at work after the last one', async () => {
+        const own = await payCompany();
+        const [ends, starts] = [await paid(own, 'Ends on the 1st', 18_000), await hire(own, 'Starts on the 30th')];
+        const { id: lineId } = await prisma.employeeSalaryStructureLine.findFirstOrThrow({ where: { employeeId: ends } });
+        await as(own, () => payroll.removeStructureLine(own.owner, lineId, '2026-11-01', 'Until then'));
+        await setPay(own, starts, own.basic, 18_000, '2026-11-30');
+        await paid(own, 'Joins on the 30th', 18_000, { joiningDate: parseDay('2026-11-30') });
+        await paid(own, 'Leaves on the 1st', 18_000, { status: 'EXITED', isActive: false, exitDate: parseDay('2026-11-01') });
+        await paid(own, 'Still here', 18_000, { exitDate: parseDay('2026-10-31') });
+        const runId = await openRun(own);
+        const { notCalculated } = await calculate(own, runId);
+        expect(notCalculated.map(({ name, reason }) => [name, reason])).toEqual([['Still here', 'LAST_DAY_IN_PAST']]);
+        const { payslips } = await read(own, runId);
+        expect(Object.fromEntries(payslips.map(({ employee, net }) => [employee.name, net]))).toEqual({ 'Ends on the 1st': '600.00', 'Starts on the 30th': '600.00', 'Joins on the 30th': '600.00', 'Leaves on the 1st': '600.00' });
+      });
+
+      it('writes the month of the run on each payslip', async () => {
+        const own = await payCompany();
+        await paid(own, 'Asha', 18_000);
+        for (const [month, forYear, forMonth] of [[NOVEMBER, 2026, 11], [JANUARY, 2027, 1]] as const) {
+          const runId = await openRun(own, month);
+          await calculate(own, runId);
+          expect(await prisma.payslip.findMany({ where: { runId }, select: { forYear: true, forMonth: true } })).toEqual([{ forYear, forMonth }]);
+        }
+      });
+
+      it('has the lines in the same order after every calculation, also two of one part', async () => {
+        const own = await payCompany();
+        const devi = await paid(own, 'Devi', 90, { payType: 'HOURLY' });
+        const rent = await partOf(own, 'House rent', { kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE' });
+        const line = { companyId: own.companyId, employeeId: devi, componentId: rent, typedOn: parseDay('2026-01-01') };
+        await prisma.employeeSalaryStructureLine.createMany({ data: [
+          { ...line, amount: 3_000, payType: 'MONTHLY', effectiveFrom: parseDay('2026-01-01'), effectiveTo: parseDay('2026-11-15'), supersededAt: new Date(), endReason: 'REPLACED' },
+          { ...line, amount: 10, payType: 'HOURLY', effectiveFrom: parseDay('2026-11-16') },
+        ] });
+        await type(own, devi, 'HOURS', '100');
+        const runId = await openRun(own);
+        const orders: string[] = [];
+        for (let times = 0; times < 10; times += 1) {
+          await calculate(own, runId);
+          orders.push((await read(own, runId)).payslips[0].lines.map(({ name, amount }) => `${name} ${amount}`).join(', '));
+        }
+        expect(orders).toEqual(Array(10).fill('Basic pay 9000.00, House rent 500.00, House rent 1500.00'));
+      });
+
       it('is made for a month from the first one to 12 months ahead, by a signed-in person', async () => {
         const own = await payCompany(JANUARY);
         expect(await sentence(openRun(own, '2028-01'))).toBe('Choose a month from January 2027 to December 2027.');
@@ -596,6 +679,17 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         expect(await refusal(typedIn(other))).toBe('409 NOT_STARTED');
       });
 
+      for (const [why, facts] of [['is not paid through payroll', { notPaidFrom: parseDay('2026-11-01'), notPaidReason: 'Partner' }], ['does not work here', null]] as const) {
+        it(`why somebody is not in the month is told to the Owner and HR alone: ${why}`, async () => {
+          const own = await payCompany();
+          const asha = await paid(own, 'Asha', 18_000, facts ? {} : { status: 'EXITED', exitDate: parseDay('2026-10-31') });
+          if (facts) await prisma.hrPersonStatutory.create({ data: { companyId: own.companyId, employeeId: asha, ...facts, version: 1, changedById: own.owner.id, changedAt: new Date() } });
+          const other = { ...own.accountant, permissions: own.owner.permissions };
+          const told = (user: RequestUser) => sentence(type(own, asha, 'UNPAID_DAYS', '1', { user }));
+          expect([await told(own.owner), await told(own.hr), await told(other)]).toEqual([`Asha ${why} in November 2026.`, `Asha ${why} in November 2026.`, 'Asha is not in the payroll in November 2026.']);
+        });
+      }
+
       it('leaves no number and no amount in the audit log', async () => {
         const own = await payCompany();
         const { days } = await five(own);
@@ -628,6 +722,25 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         expect(await whole(travel, own.owner, true)).toBe('done');
         expect(await whole(own.pf, own.owner)).toBe('400 reducedForUnpaid');
       });
+
+      for (const [when, firstMonth, over, counts] of [['after a start', NOVEMBER, '2026-10-31', '2026-11-01'], ['before one', null, '2026-09-30', '2026-10-01']] as const) {
+        it(`how a part counts on unpaid days is open to HR once their own pay and hidden pay have ended with it: ${when}`, async () => {
+          const own = await payCompany(firstMonth);
+          const [travel, phone] = [await partOf(own, 'Travel', { kind: 'TRAVEL', wageGroup: 'ALLOWANCE' }), await partOf(own, 'Phone', { kind: 'OTHER', wageGroup: 'FULL' })];
+          const [self, hidden] = [await hire(own, 'Meena', { userId: own.hr.id }), await hire(own, 'Hari')];
+          const change = (id: string) => refusal(as(own, () => payroll.updateComponent(own.hr, id, { reducedForUnpaid: false })));
+          const answers: string[] = [];
+          for (const [part, employeeId] of [[travel, self], [phone, hidden]]) {
+            const { id } = await setPay(own, employeeId, part, 500);
+            await as(own, () => payroll.removeStructureLine(own.owner, id, counts, 'Until then'));
+            if (employeeId === hidden) await prisma.employee.update({ where: { id: hidden }, data: { payHiddenAt: new Date() } });
+            answers.push(await change(part));
+            await as(own, () => payroll.removeStructureLine(own.owner, id, over, 'Until then'));
+            answers.push(await change(part));
+          }
+          expect(answers).toEqual(['403 OWN_RECORD', 'done', '403 PAY_HIDDEN', 'done']);
+        });
+      }
 
       it('hidden people are in no answer for anybody else: no name, no amount and no number of them', async () => {
         const own = await payCompany();

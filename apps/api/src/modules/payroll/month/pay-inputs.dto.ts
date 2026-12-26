@@ -37,9 +37,9 @@ export class NewPayInputDto {
   @IsUUID(undefined, { message: ({ object }: ValidationArguments) => ((object as NewPayInputDto).kind === 'DEDUCTION' ? 'Choose a deduction from the list.' : 'Choose an earning from the list.') })
   componentId?: string;
 
-  @ApiPropertyOptional({ description: 'Rupees above 0, as a text. With EARNING, DEDUCTION and ARREARS_BY_HAND', example: '5000.50' })
+  @ApiPropertyOptional({ description: 'Rupees above 0, with at most 9 digits before the point, as a text. With EARNING, DEDUCTION and ARREARS_BY_HAND', example: '5000.50' })
   @OnlyWith(({ kind }) => !isNumberKind(kind))
-  @Matches(/^(?=.*[1-9])\d{1,12}(\.\d{1,2})?$/, { message: 'Type an amount above 0, such as 5000 or 5000.50.' })
+  @Matches(/^(?=.*[1-9])\d{1,9}(\.\d{1,2})?$/, { message: 'Type an amount above 0, such as 5000 or 5000.50.' })
   amount?: string;
 
   @ApiPropertyOptional({ description: 'Days in halves, holidays whole, hours with at most two decimals, as a text. With the other kinds', example: '1.5' })

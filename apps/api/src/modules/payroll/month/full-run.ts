@@ -86,18 +86,29 @@ export async function calculateRun(tx: Tx, user: RequestUser, companyId: string,
   };
 }
 
-type StoredLine = { id: string; name: string; type: SalaryComponentType; kind: PayslipLineKind | null; source: PayslipLineSource | null; input: Pick<HrPayInput, 'reason' | 'enteredAt'> | null };
+type StoredLine = { id: string; componentId: string | null; amount: Prisma.Decimal; detail: Prisma.JsonValue; name: string; type: SalaryComponentType; kind: PayslipLineKind | null; source: PayslipLineSource | null; input: Pick<HrPayInput, 'reason' | 'enteredAt'> | null };
 
 const KINDS = Object.values(PayslipLineKind);
 /** The pay, what a rule adds to it, and what was typed. */
 const SOURCES: PayslipLineSource[] = ['PAY', 'RULE', 'INPUT'];
+/** Two lines of one part, such as one per month and one per hour, by what they come from. Never by the id alone: each calculation makes new ones. */
+function inPart(a: StoredLine, b: StoredLine): number {
+  const placeOf = ({ componentId, detail }: StoredLine) => {
+    const from = detail as LineDetail | null;
+    return [componentId ?? '', from?.of ?? '', from && 'amounts' in from ? from.amounts[0].from : ''];
+  };
+  const [first, second] = [placeOf(a), placeOf(b)];
+  const at = first.findIndex((place, i) => place !== second[i]);
+  if (at >= 0) return first[at] < second[at] ? -1 : 1;
+  return a.amount.comparedTo(b.amount) || (a.id < b.id ? -1 : 1);
+}
 /** Earnings before deductions, in each the pay by kind and name, and typed lines as they were typed. */
 function inOrder(a: StoredLine, b: StoredLine): number {
   const placeOf = ({ type, source, input, kind }: StoredLine) => [Number(type === 'DEDUCTION'), SOURCES.indexOf(source!), input?.enteredAt.getTime() ?? 0, KINDS.indexOf(kind!)];
   const [first, second] = [placeOf(a), placeOf(b)];
   const at = first.findIndex((place, i) => place !== second[i]);
   if (at >= 0) return first[at] - second[at];
-  return a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1);
+  return a.name.localeCompare(b.name) || inPart(a, b);
 }
 
 /** A run of the new payroll with its payslips, as this person may see it. `isOn`: the new payroll is switched on. */
