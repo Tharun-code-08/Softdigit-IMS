@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FullPayslipLine, LineDetail } from '@/hooks/use-payroll';
 import { extrasText, helpText, numberText } from './input-text';
-import { countedText, lineText } from './line-text';
+import { countedText, daysText, lineText, netChangeText } from './line-text';
 
 const november = { from: '2026-11-01', to: '2026-11-30' };
 const all = (amount: string) => [{ ...november, amount }];
@@ -101,4 +101,16 @@ describe('what to type', () => {
   it('counts one and many', () => {
     expect([numberText('HOLIDAYS_WORKED', '1'), numberText('HOLIDAYS_WORKED', '2'), numberText('FREE_DAYS', '0.5')]).toEqual(['1 holiday worked', '2 holidays worked', '0.5 free days']);
   });
+});
+
+it.each<[string, string | null | undefined, string]>([
+  ['9000.00', '16200.00', '₹7,200 less'], ['15160.00', '9000.00', '₹6,160 more'], ['0.30', '0.10', '₹0.20 more'], ['9500.00', '9500.00', 'None'], ['9000.00', null, '—'], ['9000.00', undefined, '—'],
+])('%s after %s is %s', (now, before, text) => {
+  expect(netChangeText(now, before)).toBe(text);
+});
+
+it('says the days and hours of a month', () => {
+  expect(daysText({ month: 31, employed: 31, unpaid: '0', hours: null })).toBe('31 of 31 days');
+  expect(daysText({ month: 31, employed: 13, unpaid: '1', hours: null })).toBe('13 of 31 days, 1 unpaid day');
+  expect(daysText({ month: 30, employed: 30, unpaid: '0.0', hours: '176' })).toBe('30 of 30 days, 176 hours');
 });

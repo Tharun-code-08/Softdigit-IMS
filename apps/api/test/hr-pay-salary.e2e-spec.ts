@@ -21,7 +21,7 @@ import type { AcceptCoversDto, CoversDto, CoversQuery, SetEsiDto, SetFactsDto, S
 import { EmployeePayService } from '../src/modules/payroll/statutory/employee-pay.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
-import { decideCovers, enterTotals, stored, payReady } from './helpers/pay-ready';
+import { decideCovers, enterTotals, freeFromTax, stored, payReady } from './helpers/pay-ready';
 
 /** Percentages in the pay, and who is in PF and ESI, on a real database (no Redis, no HTTP). */
 (process.env.DATABASE_URL ? describe : describe.skip)('Salary of a person (e2e)', () => {
@@ -214,6 +214,7 @@ import { decideCovers, enterTotals, stored, payReady } from './helpers/pay-ready
       const [owner, hr] = [await login(companyId, 'Suganya', RoleName.OWNER), await login(companyId, 'Meena', RoleName.SALES, { isHr: true })];
       const shop = await prisma.shop.create({ data: { companyId, shopNumber: `SA-${tag}-${++seq}`, shopName: 'Main', address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `sa-${tag.toLowerCase()}-${seq}@e2e.local` } });
       const parts = await payReady(prisma, flags, { companyId, shopId: shop.id, userId: owner.id });
+      await freeFromTax(prisma, companyId, employeeId);
       return { companyId, employeeId, shopId: shop.id, owner, hr, basic: parts.basic.id, pf: parts.pf.id };
     }
     async function login(companyId: string, name: string, role: RoleName, marks: Partial<RequestUser> = {}): Promise<RequestUser> {
@@ -222,8 +223,11 @@ import { decideCovers, enterTotals, stored, payReady } from './helpers/pay-ready
       await prisma.companyMembership.create({ data: { userId: id, companyId, roleId } });
       return { id, email, role, shopId: null, companyId, tenantShopIds: [], permissions: ['employee:read', 'employee:write', 'payroll:read', 'payroll:manage'], ...marks };
     }
-    const hire = async ({ companyId, shopId }: Pay, name: string, more: Partial<Prisma.EmployeeUncheckedCreateInput> = {}) =>
-      (await prisma.employee.create({ data: { companyId, shopId, employeeCode: `E-${++seq}`, name, ...more } })).id;
+    const hire = async ({ companyId, shopId }: Pay, name: string, more: Partial<Prisma.EmployeeUncheckedCreateInput> = {}) => {
+      const { id } = await prisma.employee.create({ data: { companyId, shopId, employeeCode: `E-${++seq}`, name, ...more } });
+      await freeFromTax(prisma, companyId, id);
+      return id;
+    };
     /** Runs a call as over HTTP: inside the company, never above it. The clock goes on a little, for the order of the history. */
     const as = <T>({ companyId }: Company, call: () => Promise<T>) => {
       jest.setSystemTime(Date.now() + 1);
@@ -461,7 +465,7 @@ import { decideCovers, enterTotals, stored, payReady } from './helpers/pay-ready
         await prisma.employee.update({ where: { id: own.employeeId }, data: { dateOfBirth: parseDay('1990-05-10') } });
         await setPay(own, own.basic, 18_000, '2026-01-01', { user: own.hr });
         expect(await payPage(own)).toEqual({
-          version: 0, canChange: true, tellsEsi: true, payType: 'MONTHLY', firstMonth: null, withoutKind: [], waits: false, changes: [], facts: { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, ptFreeReason: null },
+          version: 0, canChange: true, tellsEsi: true, payType: 'MONTHLY', firstMonth: null, withoutKind: [], waits: false, changes: [], facts: { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, ptFreeReason: 'By the rule' }, tax: { free: true, halfYears: [] },
           lines: [expect.objectContaining({ unit: 'AMOUNT', amount: '18000', percentOf: null, inRupees: null, reason: 'As agreed', by: 'Meena', state: 'CURRENT' })],
           wholeMonth: { day: '2026-12-28', pay: '18000.00', wages: '18000.00', hours: null },
           pf: { covers: [], open: { month: '2027-01', cover: 'PF_AND_PENSION', until: null, why: '₹18,000 a month counts, at most ₹25,000.', asksBefore: false } },
@@ -578,7 +582,7 @@ import { decideCovers, enterTotals, stored, payReady } from './helpers/pay-ready
         expect(await refusal(accept(own, [{ employeeId: own.employeeId, version: 0, pf: null, esi: null }], granted))).toBe('403 PEOPLE_READ_ONLY');
         expect(await refusal(payPage(own, own.hr, boss))).toBe('403 PAY_HIDDEN');
         expect([(await payPage(own, own.hr, mine)).canChange, (await payPage(own, own.hr)).canChange, (await payPage(own, granted)).canChange]).toEqual([false, true, false]);
-        expect(await prisma.hrPersonStatutory.count({ where: { companyId: own.companyId } })).toBe(0);
+        expect(await prisma.hrPersonStatutory.count({ where: { companyId: own.companyId, version: { gt: 0 } } })).toBe(0);
         expect(await refusal(setPf(own, {}, own.owner, boss))).toBe('done');
       });
     });
@@ -742,11 +746,12 @@ import { decideCovers, enterTotals, stored, payReady } from './helpers/pay-ready
         expect(await both((own) => setFacts(own, { disabilityFrom: JANUARY }))).toMatchObject({ started: 'done', other: 'done' });
       });
 
-      it('200 people take as many queries as 3, and at most 12', async () => {
+      it('200 people take as many queries as 3, and at most 22', async () => {
         const own = await payCompany();
         const crowd = async (count: number) => {
           const staff = Array.from({ length: count }, () => ({ id: randomUUID(), companyId: own.companyId, employeeCode: `C-${++seq}`, name: `Worker ${seq}` }));
           await prisma.employee.createMany({ data: staff });
+          await freeFromTax(prisma, own.companyId, ...staff.map(({ id }) => id));
           const line = { companyId: own.companyId, componentId: own.basic, amount: 18_000, payType: 'MONTHLY', typedOn: parseDay('2026-01-01'), effectiveFrom: parseDay('2026-01-01') } as const;
           await prisma.employeeSalaryStructureLine.createMany({ data: staff.map(({ id }) => ({ ...line, employeeId: id })) });
         };
@@ -760,7 +765,7 @@ import { decideCovers, enterTotals, stored, payReady } from './helpers/pay-ready
         const few = await queriesOf(3);
         await crowd(197);
         expect(await queriesOf(200)).toBe(few);
-        expect(few).toBeLessThanOrEqual(12);
+        expect(few).toBeLessThanOrEqual(22);
       });
     });
 
@@ -786,7 +791,7 @@ import { decideCovers, enterTotals, stored, payReady } from './helpers/pay-ready
               for (const other of rest) expect(other).toEqual(first);
               const all = await list(own, user, { month });
               expect(all).toMatchObject({ tellsEsi: false, open: 0 });
-              expect(all.people.map(({ employee: _employee, ...person }) => person)).toEqual(Array(3).fill({ version: 0, mayDecide: false, pay: '23000.00', wages: '23000.00', hours: null, pf: { now: 'PF_AND_PENSION', open: null }, esi: null }));
+              expect(all.people.map(({ employee: _employee, ...person }) => person)).toEqual(Array(3).fill({ version: 0, mayDecide: false, pay: '23000.00', wages: '23000.00', hours: null, pf: { now: 'PF_AND_PENSION', open: null }, esi: null, tax: null }));
               expect((await list(own, user, { month, show: 'open' })).people).toEqual([]);
             }
             expect(await story(own, user, /ESI|FACTS/)).toEqual([]);

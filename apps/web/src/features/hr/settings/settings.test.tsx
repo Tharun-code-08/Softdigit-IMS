@@ -202,7 +202,7 @@ describe('the settings of the company', () => {
   });
 
   it('leaves out a setting that this page does not know', async () => {
-    settingsAre(phone(), { ...phone(), key: 'PAY_DAY' as never, now: { ...start, value: 7, text: 'The 7th' } });
+    settingsAre(phone(), { ...phone(), key: 'NOT_KNOWN_YET' as never, now: { ...start, value: 7, text: 'The 7th' } });
     open();
     expect(await screen.findByText(FLAG)).toBeInTheDocument();
     expect(screen.queryByText('The 7th')).not.toBeInTheDocument();

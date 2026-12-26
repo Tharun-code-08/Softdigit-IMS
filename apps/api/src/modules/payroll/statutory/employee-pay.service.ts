@@ -11,15 +11,19 @@ import { changedFields } from '../../employees/hr-history';
 import { refused } from '../../hr-setup/refusals';
 import { waitsForOwner } from '../changes/pay-changes';
 import { changesOf } from '../changes/pay-changes.view';
+import { payMonth } from '../month-pay';
 import { amountsOn, pricedLines } from '../pay-amounts';
 import { formatDay, parseDay } from '../pay-lines';
 import { monthsLater, monthStart, monthText } from '../pay-months';
 import { PayrollService } from '../payroll.service';
-import { changePerson, decideEsi, decidePf, logDecided, mayDecide, personMonth, type PersonWork } from './change-person';
-import { loadCoverFacts, monthAsked } from './cover-facts';
+import { seesOwnersRuns } from '../run/whose-month';
+import { changePerson, decideEsi, decidePf, decideTax, logDecided, mayDecide, personMonth, type PersonWork } from './change-person';
+import { loadCoverFacts, monthAsked, openFor, taxCompanyOf, taxPersonOf } from './cover-facts';
 import { coverSpan, later, openCovers } from './covers';
-import type { EmployeePayDto, SetEsiDto, SetFactsDto, SetPfDto } from './employee-pay.dto';
+import type { EmployeePayDto, EmployeeTaxDto, SetEsiDto, SetFactsDto, SetPfDto, SetTaxDto } from './employee-pay.dto';
 import { decisions, fullMonth, money, shownOpen } from './pay-view';
+import { loadTaxFacts } from './tax-facts';
+import { decidableHalfYears, type RunOfMonth, shownHalfYear } from './tax-view';
 
 const NO_FACTS = { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, ptFreeReason: null };
 const factsOf = (row: HrPersonStatutory | null) => (row ? {
@@ -43,17 +47,26 @@ export class EmployeePayService {
     const lines = await this.payroll.getEmployeeStructure(user, employeeId);
     const today = await companyToday(this.prisma, companyId);
     const { company, people: [person] } = await loadCoverFacts(this.prisma, companyId, [employeeId]);
-    const span = coverSpan(monthAsked(company, month, today), today);
+    const span = coverSpan(monthAsked(openFor(user, company, person), month, today), today);
     const now = later(span.from, monthsLater(today, 0));
     const seesAll = isOwnerOrHr(user);
     const open = seesAll ? openCovers(person, company, span.from, span.to) : { pf: null, esi: null };
 
-    const writers = [...person.entries.map(({ createdById }) => createdById), ...[...person.pf, ...person.esi].map(({ enteredById }) => enteredById)];
+    const taxes = seesAll ? await loadTaxFacts(this.prisma, companyId, monthsLater(today, -1), { employeeIds: [employeeId] }) : null;
+    const taxed = taxes && { person: taxPersonOf(person, taxes), company: taxCompanyOf(company, taxes, span.from) };
+
+    const writers = [...person.entries.map(({ createdById }) => createdById), ...[...person.pf, ...person.esi, ...(taxed?.person.choices ?? [])].map(({ enteredById }) => enteredById)];
     const users = await this.prisma.user.findMany({ where: { id: { in: writers.filter((id) => id !== null) } }, select: { id: true, name: true } });
     const nameOf = (id: string) => users.find((one) => one.id === id)?.name ?? 'A former user';
     const entered = ({ reason, enteredById, enteredAt }: { reason: string | null; enteredById: string; enteredAt: Date }) =>
       ({ reason: seesAll ? reason : null, by: nameOf(enteredById), at: enteredAt.toISOString() });
 
+    const isOwner = seesOwnersRuns(user);
+    const ownRuns = taxed && isOwner ? await this.ownRuns(companyId) : null;
+    // That of HR has the month in its address, and one of the Owner's its id.
+    const runOf: RunOfMonth = (one) => (person.isOwnersMonth(one) ? (ownRuns?.get(one.getTime()) ?? null) : monthText(one));
+    /** Who is free says a lot about somebody, and so does an amount of 0, so others hear nothing at all. */
+    const tax: EmployeeTaxDto | null = taxed && { free: taxed.person.isFree, halfYears: decidableHalfYears(taxed.person, taxed.company, span, today, isOwner).map((one) => shownHalfYear(taxed.person, taxed.company, one, today, { isOwner, nameOf, runOf })) };
     const priced = pricedLines(person.entries);
     return {
       version: seesAll ? (person.statutory?.version ?? 0) : 0,
@@ -80,11 +93,18 @@ export class EmployeePayService {
         covers: decisions(person.esi, now).map((one) => ({ month: monthText(one.month), state: one.state, cover: one.cover, until: one.until && formatDay(one.until), ...entered(one) })),
         open: shownOpen(open.esi),
       } : null,
+      tax,
       facts: seesAll ? factsOf(person.statutory) : null,
       waits: (await waitsForOwner(this.prisma, this.hrOffice, user)) === 'WAITS',
       // Who only reads pay is told what counts, and no amount that was only asked for or refused.
       changes: holdsPermission(user.permissions ?? [], 'payroll:manage') ? await changesOf(this.prisma, companyId, employeeId, ['PAY_SET', 'PAY_END']) : [],
     };
+  }
+
+  /** The Owner's own runs by their month, drafts too. */
+  private async ownRuns(companyId: string): Promise<ReadonlyMap<number, string>> {
+    const runs = await this.prisma.payrollRun.findMany({ where: { companyId, type: 'MONTHLY', ownerOnly: true }, select: { id: true, periodYear: true, periodMonth: true } });
+    return new Map(runs.map(({ id, periodYear, periodMonth }) => [payMonth(periodYear, periodMonth).start.getTime(), id]));
   }
 
   setPf(user: RequestUser, employeeId: string, { version, ...sent }: SetPfDto): Promise<EmployeePayDto> {
@@ -93,6 +113,13 @@ export class EmployeePayService {
 
   setEsi(user: RequestUser, employeeId: string, { version, ...sent }: SetEsiDto): Promise<EmployeePayDto> {
     return this.change(user, employeeId, version, async (tx, now) => ({ lines: [await decideEsi(tx, user, now, sent)] }));
+  }
+
+  setTax(user: RequestUser, employeeId: string, { version, ...sent }: SetTaxDto): Promise<EmployeePayDto> {
+    return this.change(user, employeeId, version, async (tx, now) => {
+      const line = await decideTax(tx, user, now, sent);
+      return line && { lines: [line] };
+    }, sent.month);
   }
 
   setFacts(user: RequestUser, employeeId: string, { version, disabilityFrom, notPaidFrom, notPaidReason, ptFreeReason }: SetFactsDto): Promise<EmployeePayDto> {
@@ -111,8 +138,8 @@ export class EmployeePayService {
     });
   }
 
-  private async change(user: RequestUser, employeeId: string, version: number, work: PersonWork): Promise<EmployeePayDto> {
+  private async change(user: RequestUser, employeeId: string, version: number, work: PersonWork, month?: string): Promise<EmployeePayDto> {
     await logDecided(this.audit, user, await changePerson({ prisma: this.prisma, hrOffice: this.hrOffice }, user, employeeId, version, work));
-    return this.of(user, employeeId);
+    return this.of(user, employeeId, month);
   }
 }

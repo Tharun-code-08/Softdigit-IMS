@@ -12,13 +12,14 @@ import { NewPayInputDto, PayInputAnswerDto, PayInputsAnswerDto, PayInputsQuery, 
 import { PayInputsService } from './pay-inputs.service';
 
 const FIELD = 'details.field names the field that is wrong.';
-const STATE = 'NOT_IN_RUN: the person is in no run of the month. RUN_NOT_DRAFT: the run of the month is past the draft. CHANGED_MEANWHILE: details.by and details.at say who changed the number and when.';
+const STATE = 'NOT_IN_RUN: the person is not in the run of the month. RUN_NOT_DRAFT: the run of the month is past the draft. CHANGED_MEANWHILE: details.by and details.at say who changed the number and when.';
 
 @ApiTags('payroll')
 @ApiBearerAuth()
 @RequiresModule('employees')
 @HrPages()
-@OneNameInUsage()
+// Its own name would tell that somebody types for a run that stands in no list.
+@OneNameInUsage('PayrollController')
 @UseGuards(PayrollSwitchGuard)
 @ApiResponse({ status: 403, description: 'PAYROLL_OFF: not switched on for the company. PAY_HIDDEN: only the Owner sees this pay. OWN_RECORD: for changes. Or the right is missing.' })
 @Controller('payroll/inputs')
@@ -29,11 +30,13 @@ export class PayInputsController {
   @Get()
   @ApiOperation({ summary: 'What is typed for each person and a month of the new payroll, and what can be' })
   @ApiQuery({ name: 'month', example: '2027-01' })
+  @ApiQuery({ name: 'ownerOnly', enum: ['true'], required: false, description: "The people of the Owner's own run. For the Owner alone" })
   @ApiResponse({ status: 200, type: PayInputsAnswerDto })
   @ApiResponse({ status: 400, description: FIELD })
+  @ApiResponse({ status: 403, description: "OWNER_ONLY: somebody else asks for the Owner's own run." })
   @ApiResponse({ status: 409, description: 'NOT_STARTED' })
-  list(@CurrentUser() user: RequestUser, @Query(new NamedFields(PayInputsQuery)) { month }: Checked<PayInputsQuery>): Promise<PayInputsDto> {
-    return this.inputs.list(user, month);
+  list(@CurrentUser() user: RequestUser, @Query(new NamedFields(PayInputsQuery)) { month, ownerOnly }: Checked<PayInputsQuery>): Promise<PayInputsDto> {
+    return this.inputs.list(user, month, ownerOnly === 'true');
   }
 
   @RequirePermission('payroll:manage')

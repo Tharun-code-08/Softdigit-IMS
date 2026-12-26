@@ -6,7 +6,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatMonth } from '../data/dates';
-import { monthOf, people, rupees } from '../payroll/payroll-format';
+import { monthOf, people } from '../payroll/payroll-format';
 import { Banner, Button, Card } from '../ui/basics';
 import { Confirm, RowMenu, type MenuItem } from '../ui/dialogs';
 import { DataTable, Pagination, PersonCell, usePages, type Column } from '../ui/table';
@@ -19,7 +19,7 @@ const NOT_GIVEN = { released: null, version: 0, file: null, opened: null };
 const releaseOf = ({ release }: FullPayslip) => release ?? NOT_GIVEN;
 
 /** The payslips of an approved run: which ones the people have, and giving out the others. */
-export function ReleasePayslips({ run, payslips, onOpen }: { run: FullRun; payslips: FullPayslip[]; onOpen: (id: string) => void }) {
+export function ReleasePayslips({ run, payslips, amounts, onOpen }: { run: FullRun; payslips: FullPayslip[]; /** As in a run that is not approved yet. */ amounts: Column<FullPayslip>[]; /** Gives the employee. */ onOpen: (employeeId: string) => void }) {
   const user = useAuthStore((s) => s.user);
   const release = useReleasePayslips(run.id);
   const { saving, saveOne, saveAll } = useSavePayslip();
@@ -62,8 +62,8 @@ export function ReleasePayslips({ run, payslips, onOpen }: { run: FullRun; paysl
     ];
   };
   const columns: Column<FullPayslip>[] = [
-    { key: 'name', header: 'Employee', cell: ({ id, employee }) => <PersonCell name={employee.name} sub={employee.employeeCode} onOpen={() => onOpen(id)} /> },
-    { key: 'net', header: 'Net', width: 120, right: true, cell: ({ net }) => <span className="font-semibold">{rupees(net)}</span> },
+    { key: 'name', header: 'Employee', cell: ({ employeeId, employee }) => <PersonCell name={employee.name} sub={employee.employeeCode} onOpen={() => onOpen(employeeId)} /> },
+    ...amounts,
     {
       key: 'payslip', header: 'Payslip', width: 260,
       cell: (payslip) => {
@@ -91,7 +91,7 @@ export function ReleasePayslips({ run, payslips, onOpen }: { run: FullRun; paysl
         columns={columns}
         rows={pager.rows}
         rowKey={({ id }) => id}
-        onOpen={({ id }) => onOpen(id)}
+        onOpen={({ employeeId }) => onOpen(employeeId)}
         selection={mayRelease && open.length > 0 ? { keys: picked, onChange: setPicked, labelOf: (id) => nameOf.get(id) ?? '', canSelect: (id) => open.some((payslip) => payslip.id === id), allLabel: 'Choose all that are not released' } : undefined}
       >
         {payslips.length > 8 && <Pagination pager={pager} />}

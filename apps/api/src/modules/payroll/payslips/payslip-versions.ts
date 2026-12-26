@@ -42,7 +42,7 @@ export async function releasePayslips(tx: Tx, user: RequestUser, run: Run, emplo
     select: {
       id: true, employeeId: true, forYear: true, forMonth: true, gross: true, deductions: true, net: true, printed: true,
       lines: { select: { id: true, componentId: true, name: true, type: true, kind: true, source: true, amount: true, detail: true, input: { select: { reason: true, enteredAt: true } } } },
-      statutory: { select: { month: true, pfEmployer: true, pension: true, insurance: true, esiEmployer: true }, orderBy: { month: 'desc' } },
+      statutory: { select: { month: true, pfEmployer: true, pension: true, insurance: true, esiEmployer: true, welfareEmployer: true }, orderBy: { month: 'desc' } },
     },
   });
   const before = await tx.payslipVersion.findMany({ where: ofPeople, select: { employeeId: true, month: true, version: true, takenBackAt: true } });
@@ -61,16 +61,16 @@ export async function releasePayslips(tx: Tx, user: RequestUser, run: Run, emplo
     return { companyId, runId, payslipId, employeeId, month: payslip.month, version, ownerOnly: run.ownerOnly, printed: kept, releasedById: user.id, releasedAt: now };
   });
   await tx.payslipVersion.createMany({ data: versions });
-  await recordHrChanges(tx, user, { action: 'PAYSLIP_RELEASED', runId, people: versions.map(({ employeeId, month, version }) => ({ employeeId, changes: changesOf(month, version) })) });
+  await recordHrChanges(tx, user, { action: 'PAYSLIP_RELEASED', runId, people: versions.map(({ employeeId, month, version, ownerOnly }) => ({ employeeId, ownerOnly, changes: changesOf(month, version) })) });
   return versions.length;
 }
 
 /** All payslips of a run that goes back to draft: they do not count any more, and the next ones have a higher number. In its transaction. */
-export async function takeBackPayslips(tx: Tx, user: RequestUser, { id: runId, companyId }: Pick<Run, 'id' | 'companyId'>): Promise<void> {
+export async function takeBackPayslips(tx: Tx, user: RequestUser, { id: runId, companyId, ownerOnly }: Pick<Run, 'id' | 'companyId' | 'ownerOnly'>): Promise<void> {
   const taken = await tx.payslipVersion.updateManyAndReturn({
     where: { companyId, runId, takenBackAt: null }, data: { takenBackAt: new Date(), takenBackById: user.id }, select: { employeeId: true, month: true, version: true },
   });
-  await recordHrChanges(tx, user, { action: 'PAYSLIP_TAKEN_BACK', runId, people: taken.map(({ employeeId, month, version }) => ({ employeeId, changes: changesOf(month, version) })) });
+  await recordHrChanges(tx, user, { action: 'PAYSLIP_TAKEN_BACK', runId, people: taken.map(({ employeeId, month, version }) => ({ employeeId, ownerOnly, changes: changesOf(month, version) })) });
 }
 
 /** What the history says about a payslip. */

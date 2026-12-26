@@ -1,7 +1,7 @@
 import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import type { EmployeeSecretKind, Prisma } from '@prisma/client';
 import { refused } from '../hr-setup/refusals';
-import { keyringFromEnv, openSecret, sealSecret, VaultUnavailableError, type SealedSecret } from '../secret-vault/vault-crypto';
+import { isMarkOf, keyringFromEnv, markValue, openSecret, sealSecret, VaultUnavailableError, type SealedSecret } from '../secret-vault/vault-crypto';
 
 /**
  * Bank account and ID numbers of staff. They are stored sealed (employee_secrets) and leave the API only through the
@@ -116,6 +116,15 @@ export async function saveSealed(tx: Tx, owner: { companyId: string; employeeId:
 
 export const openEmployeeSecret = (row: SealedSecret & { companyId: string; employeeId: string; kind: EmployeeSecretKind }) =>
   withKeys(() => openSecret(keyringFromEnv(), row.companyId, secretName(row.employeeId, row.kind), row));
+
+type NumberOf = { companyId: string; employeeId: string; kind: EmployeeSecretKind };
+/** What is noted of a number that went out, to see later whether it has changed: its last characters and a keyed hash. */
+export type NumberMark = { ending: string; mark: string };
+export const markNumber = ({ companyId, employeeId, kind }: NumberOf, value: string): NumberMark =>
+  withKeys(() => ({ ending: hintOf(value), mark: markValue(keyringFromEnv(), companyId, secretName(employeeId, kind), value) }));
+/** With the key of then gone only the last characters say it. */
+export const isSameNumber = ({ companyId, employeeId, kind }: NumberOf, value: string, { ending, mark }: NumberMark): boolean =>
+  withKeys(() => isMarkOf(keyringFromEnv(), companyId, secretName(employeeId, kind), value, mark)) ?? hintOf(value) === ending;
 
 /** The binding name of a stored row, for the key rotation. */
 export const secretNameOf = (row: { employeeId: string; kind: EmployeeSecretKind }) => secretName(row.employeeId, row.kind);

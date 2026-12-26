@@ -96,7 +96,11 @@ export const STATUS = status({
   'run-draft': { label: 'Draft', icon: 'edit', tone: 'neutral' },
   'run-review': { label: 'In review', icon: 'eye', tone: 'info' },
   'run-approved': { label: 'Approved', icon: 'check', tone: 'accent' },
+  'owner-run': { label: 'Your own run', icon: 'lock', tone: 'neutral' },
   'run-paid': { label: 'Paid', icon: 'check-circle', tone: 'success' },
+  'due-open': { label: 'To pay', icon: 'clock', tone: 'neutral' },
+  'due-part': { label: 'Partly paid', icon: 'clock', tone: 'warning' },
+  'due-late': { label: 'Late', icon: 'warning', tone: 'danger' },
 });
 
 export type StatusName = keyof typeof STATUS;

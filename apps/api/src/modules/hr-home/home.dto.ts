@@ -79,6 +79,10 @@ class HomeNotReadyDto {
 }
 
 export class HomeRunSinceDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+  @ApiProperty({ description: "The Owner's own run, for the people whose pay is hidden. It opens by its id, and the other one by its month" })
+  ownerOnly!: boolean;
   @ApiProperty({ example: '2026-12' })
   month!: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })

@@ -9,7 +9,8 @@ import { refusalCode } from './use-hr-settings';
 export type Named = { id: string; name: string };
 /** `people` are at most 20 of the `count`. */
 export type NameList = { count: number; people: Named[] };
-export type RunSince = { month: string; since: string | null };
+/** `ownerOnly`: the Owner's own run, which opens by its id. An older server leaves out both. */
+export type RunSince = { month: string; since: string | null; id?: string; ownerOnly?: boolean };
 export type HomeRun = {
   month: string;
   status: 'DRAFT' | 'REVIEW' | 'APPROVED' | 'PAID';

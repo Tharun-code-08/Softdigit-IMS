@@ -4,7 +4,7 @@ import { showActionSuccess } from '@/lib/action-feedback';
 import { formatDate } from '../data/dates';
 import { unfinishedInputs } from '../employees/typed-inputs';
 import { companyToday } from '../payroll/payroll-format';
-import { FIRST_PAY_MONTH } from '../payroll/setup/setup-text';
+import { FIRST_PAY_MONTH, firstMonths, PAY_DAYS } from '../payroll/setup/setup-text';
 import { NO_PROBLEM, saveProblem } from '../roster/save-problem';
 import { Banner, Button } from '../ui/basics';
 import { CancelButton, Confirm, Modal } from '../ui/dialogs';
@@ -231,12 +231,14 @@ function LeaveDialog({ setting, onClose, label, options, valueOf, closes = CLOSE
 /** Counts from today: what was changed before stays as it is. */
 export function ApprovalDialog({ setting, onClose }: SettingDialogProps) {
   const form = useSettingForm(setting, onClose);
-  const isWaiting = setting.now.value === 'OWNER_ALL';
-  const [value, setValue] = useState<PayApproval>(isWaiting ? 'OWNER' : 'OWNER_ALL');
+  // As it was when the window opened.
+  const [now] = useState(() => (setting.now.value ?? 'OWNER') as PayApproval);
+  const [value, setValue] = useState(now);
+  const wrong: Record<string, string> = value === now ? { value: 'Choose another one.' } : {};
   return (
-    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value, from: companyToday() }, {}, ['value', 'from'])}>
-      <ChoiceCards legend="When HR changes pay or an account" quietLegend value={value} onChange={setValue} choices={APPROVAL_CHOICES} error={form.problem.fields.value} />
-      {isWaiting && value === 'OWNER' && <Banner tone="info" title="What waits already goes on waiting for you." />}
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value, from: companyToday() }, wrong, ['value', 'from'])}>
+      <ChoiceCards legend="Who approves payroll" quietLegend value={value} onChange={setValue} choices={APPROVAL_CHOICES} error={form.problem.fields.value} />
+      {now === 'OWNER_ALL' && value !== now && <Banner tone="info" title="What waits already goes on waiting for you." />}
     </SettingWindow>
   );
 }
@@ -247,6 +249,23 @@ export function DaysDialog({ setting, onClose }: SettingDialogProps) {
   return (
     <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value: 'TYPED', from: `${FIRST_PAY_MONTH}-01` }, {}, [])}>
       <p className="hr-body">HR types the unpaid days and hours of each person for every month. What stands in Attendance changes no pay by itself.</p>
+    </SettingWindow>
+  );
+}
+
+/** It counts for the salary of whole months. How late the day can be, and from which month it can still change, is up to the server. */
+export function PayDayDialog({ setting, onClose }: SettingDialogProps) {
+  const form = useSettingForm(setting, onClose);
+  const [months] = useState(() => firstMonths(companyToday()));
+  const [now] = useState(() => String(setting.now.value ?? ''));
+  const [day, setDay] = useState(now);
+  const [month, setMonth] = useState(() => companyToday().slice(0, 7));
+  const isChosen = months.some(({ value }) => value === month);
+  const wrong: Record<string, string> = { ...(!day && { value: 'Choose a day.' }), ...(!isChosen && { from: 'Choose a month.' }) };
+  return (
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value: Number(day), from: `${month}-01` }, wrong, ['value', 'from'])}>
+      <SelectField label="Salaries are due on" placeholder="Choose a day" helper="Of the month after the salary month." value={day} onChange={setDay} options={PAY_DAYS} error={form.problem.fields.value} />
+      <SelectField label="From the salary of" placeholder="Choose a month" value={isChosen ? month : ''} onChange={setMonth} options={months} error={form.problem.fields.from} />
     </SettingWindow>
   );
 }

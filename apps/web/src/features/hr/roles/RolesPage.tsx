@@ -11,6 +11,7 @@ import { Loaded, PageHeader } from '../ui/page';
 import { DataTable, type Column } from '../ui/table';
 import { HrInvitations } from './HrInvitations';
 import { QUESTIONS, salaryText, toDo } from './roles-text';
+import { useApprovalSentence } from './use-approval-sentence';
 
 /** Who works for HR and who sees salaries. For the Owner alone; the server checks it too. */
 export function RolesPage() {
@@ -28,6 +29,7 @@ export function RolesPage() {
 
 function Roles({ data: { available, people, roles, invitations } }: { data: HrRoles }) {
   const step = useHrRoleStep();
+  const approval = useApprovalSentence();
   const [asking, setAsking] = useState<{ step: HrRoleStep; person: HrRolePerson } | null>(null);
   const shown = available ? people : people.filter(hasHrMark);
   const question = asking && QUESTIONS[asking.step];
@@ -61,7 +63,7 @@ function Roles({ data: { available, people, roles, invitations } }: { data: HrRo
       {roles.length > 0 && <RightsOfRoles roles={roles} />}
       {asking && question && (
         <Confirm title={question.title(asking.person.name)} confirmLabel={question.confirm} busyLabel="Working" cancelLabel="Go back" danger={question.danger} busy={step.isPending} onClose={() => setAsking(null)} onConfirm={() => void onConfirm()}>
-          <p className="hr-body">{question.text(asking.person, ofRole(asking.person))}</p>
+          <p className="hr-body">{question.text(asking.person, ofRole(asking.person), approval)}</p>
         </Confirm>
       )}
     </>

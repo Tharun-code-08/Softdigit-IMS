@@ -29,9 +29,9 @@ export const monthInWords = (month: Date): string => month.toLocaleDateString('e
 
 /** `open`: the first day that can still change. `payFrom`: the first day on which unpaid leave can still become paid by itself. */
 export type OpenDays = { open: Date; payFrom: Date };
-/** Of the lock `l`: the pay of its month went out. While it has not, a closed month can be opened again. */
+/** Of the lock `l`: the pay of its month went out, by the run that everybody knows of. While it has not, a closed month can be opened again. */
 const IS_PAID = Prisma.sql`EXISTS (
-  SELECT 1 FROM payroll_runs r WHERE r.company_id = l.company_id AND r.period_year = EXTRACT(YEAR FROM l.month) AND r.period_month = EXTRACT(MONTH FROM l.month) AND r.status = 'PAID'
+  SELECT 1 FROM payroll_runs r WHERE r.company_id = l.company_id AND r.period_year = EXTRACT(YEAR FROM l.month) AND r.period_month = EXTRACT(MONTH FROM l.month) AND r.status = 'PAID' AND NOT r.owner_only
 )`;
 type Closing = { closeFrom: string | null; locked: string[] | null };
 

@@ -62,7 +62,7 @@ export function StartDialog({ setup: { month, version }, onClose }: { setup: Pay
       )}
     >
       <p className="hr-body">From {formatMonth(month)} on the new payroll makes the runs. Months before it stay as they are and are never worked out again.</p>
-      <p className="hr-body">Its runs can be calculated, but not sent for review yet.</p>
+      <p className="hr-body">Its runs can be calculated, reviewed and approved. Payments are not ready yet.</p>
     </SetupWindow>
   );
 }

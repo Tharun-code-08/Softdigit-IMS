@@ -48,3 +48,12 @@ export function pfAdminCharge(pfWages: Prisma.Decimal, law: readonly LawRow[], l
   const { percent, least, leastWithoutMembers } = lawOn(law, 'PF_ADMIN', TAMIL_NADU, lastDay)!;
   return pfWages.isZero() ? new Prisma.Decimal(leastWithoutMembers) : Prisma.Decimal.max(least, wholeRupees(share(pfWages, percent)));
 }
+
+/**
+ * What one of several runs of a month carries of the charge: what is due on the PF wages of all of them together, without what the
+ * others carry already. Only for a company that is registered.
+ */
+export function adminChargeOf(pfWages: Prisma.Decimal, others: readonly { pfWages: Prisma.Decimal; carried: Prisma.Decimal }[], law: readonly LawRow[], lastDay: Date): Prisma.Decimal {
+  const all = others.reduce((sum, other) => sum.plus(other.pfWages), pfWages);
+  return Prisma.Decimal.max(0, others.reduce((due, { carried }) => due.minus(carried), pfAdminCharge(all, law, lastDay)));
+}

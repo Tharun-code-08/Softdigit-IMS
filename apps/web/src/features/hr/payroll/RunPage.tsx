@@ -35,7 +35,7 @@ import { NotCalculatedList, PayGapList } from './NotCalculatedList';
 import { OwnerOnlyNote } from './OwnerOnlyNote';
 import { PayRunDialog } from './PayRunDialog';
 import { ReturnRunDialog } from './ReturnRunDialog';
-import { monthOf, people, periodLabel, rupees, STATUS_LABEL } from './payroll-format';
+import { monthInAddress, monthOf, people, periodLabel, rupees, STATUS_LABEL } from './payroll-format';
 import { RUN_STATUS } from './RunsPage';
 
 /** What a run offers at each step when the server does not say it. */
@@ -43,9 +43,14 @@ const ACTIONS: Record<PayrollRun['status'], RunAction[]> = { DRAFT: ['generate',
 
 const STEP = { DRAFT: 2, REVIEW: 3, APPROVED: 5, PAID: 5 } as const;
 
-/** The run of the month in the address. The server knows runs by id, so the month is looked up in the list first. */
+/** The run of the month in the address, which is the one of HR for the Owner too, or the run with the id in the address. */
 export function RunPage() {
   const { month = '' } = useParams();
+  return monthInAddress(month) ? <RunOfMonth month={month} /> : <LoadedRun key={month} id={month} />;
+}
+
+/** The server knows runs by id, so the month is looked up in the list first. */
+function RunOfMonth({ month }: { month: string }) {
   const runs = usePayrollRuns();
   return (
     <Loaded query={runs}>
@@ -66,6 +71,10 @@ function LoadedRun({ id }: { id: string }) {
     const { data } = await run.refetch({ throwOnError: true });
     if (!data || data.method === 'FULL') throw new Error('Could not load the payroll run.');
     return data;
+  }
+  // 400: the address has something that is no id at all.
+  if (run.isLoadingError && [400, 404].includes((run.error as { response?: { status?: number } }).response?.status ?? 0)) {
+    return <EmptyState icon="file" title="There is no such run" body="Go on from the list of runs." action={<ButtonLink to="/hr/payroll">Open payroll</ButtonLink>} />;
   }
   return (
     <Loaded query={run}>

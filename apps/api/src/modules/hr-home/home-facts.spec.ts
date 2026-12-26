@@ -36,7 +36,7 @@ describe('the people of Home', () => {
 
 describe('the payroll runs', () => {
   type Run = Parameters<typeof runsIn>[0][number];
-  const run = (month: number, status: Run['status'], employeeCount: number, net: string, more: Partial<Run> = {}): Run => ({ periodYear: 2026, periodMonth: month, status, employeeCount, netTotal: new Prisma.Decimal(net), reviewedAt: null, approvedAt: null, ...more });
+  const run = (month: number, status: Run['status'], employeeCount: number, net: string, more: Partial<Run> = {}): Run => ({ id: `run ${month}`, periodYear: 2026, periodMonth: month, status, employeeCount, netTotal: new Prisma.Decimal(net), reviewedAt: null, approvedAt: null, ...more });
   const [sent, approved] = [day('2026-12-23T10:00:00Z'), day('2026-12-01T10:00:00Z')];
   const november = run(11, 'PAID', 23, '398000', { approvedAt: approved });
   const december = run(12, 'REVIEW', 24, '410000', { reviewedAt: sent });
@@ -54,8 +54,9 @@ describe('the payroll runs', () => {
   });
   it('that wait for the Owner, and that are not paid', () => {
     const late = run(9, 'APPROVED', 49, '1', { reviewedAt: sent, approvedAt: approved });
-    expect(runsIn([december, november, late], 'REVIEW')).toEqual([{ month: '2026-12', since: sent.toISOString() }]);
-    expect(runsIn([december, november, late], 'APPROVED')).toEqual([{ month: '2026-09', since: approved.toISOString() }]);
+    expect(runsIn([december, november, late], 'REVIEW')).toEqual([{ id: 'run 12', ownerOnly: false, month: '2026-12', since: sent.toISOString() }]);
+    expect(runsIn([december, november, late], 'APPROVED')).toEqual([{ id: 'run 9', ownerOnly: false, month: '2026-09', since: approved.toISOString() }]);
+    expect(runsIn([{ ...december, id: 'own', ownerOnly: true }, december], 'REVIEW').map(({ id, ownerOnly }) => [id, ownerOnly])).toEqual([['own', true], ['run 12', false]]);
   });
   it('the last approval is that of the newest run that has one, or 30 days ago', () => {
     expect(lastApproval([december, november, run(10, 'PAID', 1, '1', { approvedAt: sent })], TODAY)).toEqual({ at: approved, month: '2026-11' });

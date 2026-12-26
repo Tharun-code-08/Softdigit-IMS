@@ -16,7 +16,7 @@ export type FrozenPayslip = Pick<Payslip, 'gross' | 'deductions' | 'net'> & {
   month: Date;
   printed: Printed;
   lines: Line[];
-  statutory: Pick<PayslipStatutory, 'month' | 'pfEmployer' | 'pension' | 'insurance' | 'esiEmployer'>[];
+  statutory: Pick<PayslipStatutory, 'month' | 'pfEmployer' | 'pension' | 'insurance' | 'esiEmployer' | 'welfareEmployer'>[];
 };
 
 /** The PF line is called "PF" on the pages, and by its full name on paper. */
@@ -47,7 +47,7 @@ function printedLine({ name, kind, amount, detail: stored }: Line): PrintedLine 
 function paidByCompany({ month, lines, statutory }: FrozenPayslip): PrintedLine[] {
   const ofMonth = statutory.flatMap((row) => {
     const other = row.month.getTime() === month.getTime() ? {} : { month: monthText(row.month) };
-    return ([[PF, row.pfEmployer], ['Pension', row.pension], ['Insurance', row.insurance], ['ESI', row.esiEmployer]] as const).map(([name, amount]) => ({ name, amount, ...other }));
+    return ([[PF, row.pfEmployer], ['Pension', row.pension], ['Insurance', row.insurance], ['ESI', row.esiEmployer], ['Welfare fund', row.welfareEmployer]] as const).map(([name, amount]) => ({ name, amount, ...other }));
   });
   const missed = lines.flatMap(({ detail: stored }) => {
     const detail = stored as LineDetail | null;

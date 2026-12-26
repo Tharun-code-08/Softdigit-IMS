@@ -83,6 +83,9 @@ export const rupees = (value: string | number | null | undefined) => {
   return Number(value) < 0 ? `-₹${money(-Number(value))}` : `₹${money(value)}`;
 };
 
+/** Why a run of the new payroll shows a dash in place of its totals. `count`: whose payslips in it were hidden since. */
+export const noTotalText = (count = 0) => `No total, because the pay of ${count > 0 ? people(count) : 'somebody'} is with the Owner.`;
+
 /** "40% of Basic pay" */
 export const percentText = (percent: string, of: string | null | undefined) => `${percent}% of ${of ?? 'another part'}`;
 
@@ -90,4 +93,5 @@ export const percentText = (percent: string, of: string | null | undefined) => `
 export const monthOf = (run: Pick<PayrollRun, 'periodYear' | 'periodMonth'>) => `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}`;
 /** A month like "2026-12", as the server names the period of a run. */
 export const periodOf = (month: string) => ({ periodYear: Number(month.slice(0, 4)), periodMonth: Number(month.slice(5, 7)) });
-export const runPath = (run: Pick<PayrollRun, 'periodYear' | 'periodMonth'>) => `/hr/payroll/runs/${monthOf(run)}`;
+/** By its month, and one of the Owner's own by its id, because a month can have both. */
+export const runPath = (run: Pick<PayrollRun, 'periodYear' | 'periodMonth'> & { id?: string; ownerOnly?: boolean }) => `/hr/payroll/runs/${run.ownerOnly && run.id ? run.id : monthOf(run)}`;

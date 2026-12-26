@@ -45,6 +45,9 @@ describe('the door of the HR pages', () => {
     expect(routes.filter(({ read }) => read(HR_CODE_KEY) === true).map(({ name }) => name).sort()).toEqual([
       'BankAccountsController.add',
       'BankAccountsController.takeBack',
+      'DuesController.file',
+      'DuesController.pay',
+      'DuesController.takeBack',
       'EmployeesController.reveal',
       'HiddenPayController.set',
       'HrDocumentsController.open',
@@ -54,6 +57,8 @@ describe('the door of the HR pages', () => {
       'JoinersLeaversController.file',
       'PayChangesController.confirm',
       'PayChangesController.refuse',
+      'PayReportsController.costsFile',
+      'PayReportsController.registerFile',
       'PaySetupController.start',
       'PaySetupController.takeBackStart',
       'PayrollController.approve',

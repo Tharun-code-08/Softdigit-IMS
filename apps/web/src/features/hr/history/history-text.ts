@@ -8,6 +8,7 @@ import { WAYS } from '../employees/check-in-text';
 import { RELATIVES } from '../employees/employee-status';
 import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
 import { CREDITS, forWhomText, JOINING, LEAVE_KINDS, PARTS } from '../leave/leave-text';
+import { rupees } from '../payroll/payroll-format';
 import { PART_CALCS, PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
 import { capital, ESI_WORDS, PF_BASES, PF_WORDS } from '../salary/salary-text';
@@ -61,6 +62,7 @@ const ACTIONS: Record<string, string> = {
   PAY_SHOP_PLACE_SET: 'Place of a shop set',
   PAY_PF_SET: 'PF decided',
   PAY_ESI_SET: 'ESI decided',
+  PAY_TAX_SET: 'Professional tax decided',
   PERSON_FACTS_SET: 'Facts for PF, ESI and tax changed',
   PAYROLL_STARTED: 'New payroll started',
   PAYROLL_START_TAKEN_BACK: 'Start of the new payroll taken back',
@@ -72,6 +74,12 @@ const ACTIONS: Record<string, string> = {
   PAYSLIP_TAKEN_BACK: 'Payslip taken back',
   PAYSLIP_DOWNLOADED: 'Payslip downloaded',
   PAYSLIP_EMAILED: 'Payslip sent by email',
+  PAY_DUE_MOVED: 'Last day of a due changed',
+  PAY_DUE_PAID: 'Payment of a due entered',
+  PAY_DUE_PAYMENT_TAKEN_BACK: 'Payment of a due taken back',
+  PAY_DUE_FILE_MADE: 'File for PF made',
+  PAY_DUE_FILE_APPROVED: 'Approval of a return for PF',
+  PAY_REPORT_EXPORTED: 'Report about pay exported',
   RUN_REVIEW: 'Payroll run sent for review',
   RUN_APPROVED: 'Payroll run approved',
   RUN_RETURNED: 'Payroll run sent back',
@@ -167,6 +175,7 @@ const FIELDS: Record<string, string> = {
   askedCheckIn: 'Check-in asked for', askedCheckOut: 'Check-out asked for', comment: 'Answer',
   part: 'Extra time', found: 'Found', minutes: 'Confirmed', choice: 'Choice', madeBy: 'Who chose', otherDay: 'Other day off', dayOff: 'The free day',
   newPhone: 'New phone',
+  pointsConfirmed: 'Points confirmed',
   setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
   version: 'Version', signedOn: 'Signed on',
   legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends', document: 'Kind',
@@ -180,12 +189,14 @@ const FIELDS: Record<string, string> = {
   esiRegistered: 'Registered for ESI', esiCode: 'ESI code', esiSince: 'Registered for ESI since',
   place: 'Place', state: 'State', amounts: 'Amounts', checkedAgainst: 'Checked against', documentDate: 'Date of that document',
   firstMonth: 'First month', type: 'Type', wageGroup: 'Counts for PF and ESI', calc: 'Typed as', percent: 'Percentage', percentOf: 'Percentage of',
+  report: 'Report', due: 'Due', dueMonth: 'Salary month', dueOn: 'Last day', dueFile: 'File', approvedOn: 'Approved on', interest: 'Interest', fee: 'Fee', challan: 'Challan number',
   payslipMonth: 'Month', month: 'From which month', pfCover: 'PF', esiCover: 'ESI', employeeOn: 'The employee pays on', employerOn: 'The company pays on', until: 'Until',
   disabilityFrom: 'Disability from', notPaidFrom: 'Not paid through payroll from', notPaidReason: 'Why not paid through payroll', ptFreeReason: 'Why free from professional tax',
   confirmedBy: 'The Owner who said yes',
   pay: 'Salary from April to the month before', payWithoutBonus: 'Of it without bonus and gratuity', incomeTax: 'Income tax taken from it', lastYearPay: 'Salary of the tax year before',
   ptFirstHalf: 'Professional tax, April to September', ptSecondHalf: 'Professional tax, October to March',
   hours: 'Normal hours', freeDays: 'Paid free days', reducedForUnpaid: 'Reduced for unpaid days',
+  halfYear: 'Half-year from', professionalTax: 'Professional tax', notBefore: 'Not taken before', countsForPt: 'Counts for professional tax', taxable: 'Counts as taxable pay',
   missedMonth: 'PF of', paidBy: 'Who pays the share of the employee', consent: 'Consent of the inspector',
 };
 
@@ -215,12 +226,15 @@ const VALUES: Record<string, Record<string, string>> = {
   pfRegistered: YES_OR_NO,
   esiRegistered: YES_OR_NO,
   reducedForUnpaid: YES_OR_NO,
+  countsForPt: YES_OR_NO,
+  taxable: YES_OR_NO,
+  dueFile: { MONTH: 'Of the month', ARREARS: 'Of arrears' },
   paidBy: { COMPANY: 'The company', EMPLOYEE: 'The employee' },
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
   setting: Object.fromEntries(Object.entries(SETTINGS).map(([key, { title }]) => [key, title])),
-  value: { ...titles([...NEW_PHONE_CHOICES, ...FORGOTTEN_CHOICES]), TYPED: DAYS_FROM_TYPED, OWNER: 'They count at once, and the Owner is told', OWNER_ALL: 'They wait until the Owner says yes' },
+  value: { ...titles([...NEW_PHONE_CHOICES, ...FORGOTTEN_CHOICES]), TYPED: DAYS_FROM_TYPED, OWNER: 'The Owner', HR: 'The Owner or HR', OWNER_ALL: 'The Owner, and changes wait for the Owner' },
   way: { PHONE: WAYS.PHONE.title, HR_MARKS: WAYS.HR_MARKS.title, NOT_NEEDED: WAYS.NOT_NEEDED.title },
   // The home shop is always allowed and never named.
   shops: { none: 'No other shop' },
@@ -250,12 +264,15 @@ const VALUES: Record<string, Record<string, string>> = {
   decidesPermission: titles(DECIDES_CHOICES),
   leavePart: words(PARTS),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'halfYear', 'dueOn', 'paymentDate', 'approvedOn']);
 /** As in 2027-01. */
-const MONTHS = new Set(['payslipMonth', 'firstMonth', 'month', 'missedMonth', 'notPaidFrom']);
+const MONTHS = new Set(['dueMonth', 'payslipMonth', 'firstMonth', 'month', 'missedMonth', 'notPaidFrom', 'notBefore']);
 const LENGTHS = new Set(['found', 'minutes', 'unpaidMinutes']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);
+
+/** Of a payment to an authority. */
+const DUE_AMOUNTS = new Set(['amount', 'interest', 'fee']);
 
 /** "netTotal" to "Net total": a field of payroll that has no name of its own above. */
 const spelledOut = (key: string) => {
@@ -295,6 +312,9 @@ export function changeText({ field, from, to }: HrHistoryLine['changes'][number]
   if (field === 'month' && (action?.startsWith('PAY_INPUT_') || action?.startsWith('MONTH_'))) return `Month: ${valueText(field, to ?? from)}`;
   // Of one month. Elsewhere it is what was taken before the first month of the new payroll.
   if (field === 'incomeTax' && action?.startsWith('PAY_INPUT_')) return `Income tax: ${to ?? from}`;
+  if (action?.startsWith('PAY_DUE_') && DUE_AMOUNTS.has(field)) return `${fieldText(field)}: ${rupees(to)}`;
+  // The approval was entered by mistake.
+  if (action === 'PAY_DUE_FILE_APPROVED' && field === 'approvedOn' && to === null) return `Not approved any more. It was approved on ${valueText(field, from)}`;
   if (action === 'PAY_INPUT_TAKEN_OUT') return `${fieldText(field)}: ${valueText(field, from)}`;
   // How many days nobody had settled, and what HR said of them.
   if (field === 'countedAs') return `${from} ${from === '1' ? 'day' : 'days'} that nobody settled: ${to && HALVES[to as keyof typeof HALVES]}`;

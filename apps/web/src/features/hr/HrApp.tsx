@@ -23,6 +23,7 @@ import { OpeningImportPage } from './leave/OpeningImportPage';
 import { RequestsPage } from './leave/RequestsPage';
 import { YearEndPage } from './leave/YearEndPage';
 import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
+import { DuesPage } from './dues/DuesPage';
 import { MonthClosePage } from './months/MonthClosePage';
 import { PayChangesPage } from './payroll/changes/PayChangesPage';
 import { PermissionPage } from './permission/PermissionPage';
@@ -33,12 +34,14 @@ import { RunPage } from './payroll/RunPage';
 import { RunsPage } from './payroll/RunsPage';
 import { PaySetupPage } from './payroll/setup/PaySetupPage';
 import { StructuresPage } from './payroll/StructuresPage';
+import { TrialPage } from './payroll/trial/TrialPage';
 import { JoinersLeaversPage, ReportPage } from './reports/ReportPage';
 import { AttendanceSwitch } from './roster/AttendanceSwitch';
 import { HolidaysPage } from './roster/HolidaysPage';
 import { RosterPage } from './roster/RosterPage';
 import { ShiftsPage } from './roster/ShiftsPage';
 import { ShopRulesPage } from './roster/ShopRulesPage';
+import { PayReportPage } from './reports/PayReportPage';
 import { RolesPage } from './roles/RolesPage';
 import { CoversPage } from './salary/CoversPage';
 import { CompanyPage } from './settings/CompanyPage';
@@ -78,6 +81,8 @@ export function HrApp() {
         <Route path="payroll/structures" element={allowed('payroll:read', <StructuresPage />)} />
         <Route path="payroll/components" element={allowed('payroll:read', <ComponentsPage />)} />
         <Route path="payroll/covers" element={allowed('payroll:read', <CoversPage />)} />
+        <Route path="payroll/trial" element={allowed('payroll:manage', <TrialPage />)} />
+        <Route path="statutory" element={allowed('payroll:read', <DuesPage />)} />
         <Route path="payroll/setup" element={allowed('payroll:read', <PaySetupPage />)} />
         <Route path="payroll/changes" element={allowed('payroll:read', <PayChangesPage />)} />
         <Route path="payroll/opening" element={allowed('payroll:read', <OpeningTotalsPage />)} />
@@ -90,6 +95,8 @@ export function HrApp() {
         <Route element={allowed('employee:write', <Approvals />)}>
           <Route path="approvals" element={<ApprovalsPage />} />
         </Route>
+        <Route path="reports/salary-register" element={allowed('payroll:read', <PayReportPage report="salary-register" />)} />
+        <Route path="reports/cost-by-shop" element={allowed('payroll:read', <PayReportPage report="cost-by-shop" />)} />
         <Route path="month-close" element={allowed('employee:write', <MonthClose />)} />
         <Route path="reports/joiners-and-leavers" element={allowed('employee:write', <JoinersLeavers />)} />
         <Route element={allowed('employee:write', <Reports />)}>
