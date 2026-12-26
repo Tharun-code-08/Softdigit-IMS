@@ -423,9 +423,9 @@ describe('one debt', () => {
       expect(bodies()[1]).toEqual(bodies()[0]);
     });
 
-    it.each([500, 503, 429])('stays lost after an answer %d, which decides nothing', async (status) => {
+    it.each([[500, 'X'], [503, 'X'], [429, 'X'], [400, 'DATABASE_ERROR'], [409, 'TRANSACTION_CONFLICT']])('stays lost after an answer %d %s, which decides nothing', async (status, code) => {
       const dialog = await loseIt();
-      api.post.mockRejectedValueOnce(refusal(status, 'X', 'Try again later.'));
+      api.post.mockRejectedValueOnce(refusal(status, code, 'Try again later.'));
       press(dialog, 'Save');
       await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
       await waitFor(() => expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled());
