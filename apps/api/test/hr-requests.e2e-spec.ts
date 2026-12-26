@@ -413,6 +413,16 @@ const migration = (name: string) => readFileSync(join(MIGRATIONS, name, 'migrati
       expect((await opened(of, ravi, next.id)).past).toEqual([{ from: '2026-12-28', to: '2026-12-29', part: 'WHOLE', days: 2, status: 'APPROVED' }]);
     });
 
+    it('a request of somebody who got the HR role since has no button for the manager any more', async () => {
+      const { of, arun, ravi } = await office();
+      const { id } = await ask(arun);
+      expect(await inbox(of, ravi)).toMatchObject([{ id, isYours: true }]);
+      await prisma.companyMembership.updateMany({ where: { companyId: of.companyId, userId: arun.user.id }, data: { isHr: true } });
+      expect(await inbox(of, ravi)).toMatchObject([{ id, isYours: false }]);
+      expect(await opened(of, ravi, id)).toMatchObject({ isYours: false });
+      expect(await refusal(decide(of, ravi, id))).not.toBe('done');
+    });
+
     it('a no needs a reason and takes nothing', async () => {
       const { of, arun, ravi } = await office();
       const { id } = await ask(arun);
