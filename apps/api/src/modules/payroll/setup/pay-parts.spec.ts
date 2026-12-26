@@ -1,5 +1,5 @@
 import { SalaryPartKind, SalaryWageGroup } from '@prisma/client';
-import { partSettings, reducedSetting, type PartFacts, taxMarks } from './pay-parts';
+import { changesPayOfAll, partSettings, reducedSetting, type PartFacts, taxMarks } from './pay-parts';
 
 const part = (more: Partial<PartFacts> = {}): PartFacts => ({ name: 'HRA', type: 'EARNING', kind: null, wageGroup: null, ...more });
 const refusal = (field: string) => expect.objectContaining({ status: 400, response: { message: expect.stringMatching(/^[A-Z][^.]*\.$/), details: { field } } });
@@ -18,6 +18,13 @@ it('a part counts for professional tax and as taxable pay as its kind says, unle
   for (const [kind] of PAY) expect([kind, marks(kind)]).toEqual([kind, kind === 'BONUS' ? [false, true] : kind === 'BILL_REFUND' ? [false, false] : [true, true]]);
   for (const kind of [...DEDUCTIONS, null]) expect([kind, marks(kind)]).toEqual([kind, [null, null]]);
   expect([marks('BONUS', true), marks('TRAVEL', false, false)]).toEqual([[true, true], [false, false]]);
+});
+
+it('another kind, group, way of typing or choice for unpaid days changes the pay of everybody who has a part, and the same again does not', () => {
+  const travel = { kind: 'TRAVEL', wageGroup: 'ALLOWANCE', calc: 'PERCENT', percentOfId: 'basic', reducedForUnpaid: true } as const;
+  expect(changesPayOfAll(travel, { ...travel })).toBe(false);
+  for (const other of [{ kind: 'BONUS' }, { wageGroup: 'FULL' }, { calc: 'FIXED' }, { percentOfId: 'special' }, { reducedForUnpaid: false }] as const) expect(changesPayOfAll(travel, { ...travel, ...other })).toBe(true);
+  expect(changesPayOfAll({ ...travel, kind: null }, travel)).toBe(true);
 });
 
 describe('the kind of a pay part', () => {

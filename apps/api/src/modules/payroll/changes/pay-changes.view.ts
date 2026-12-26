@@ -5,7 +5,7 @@ import { loadLinesOf, opener } from '../../employees/account-store';
 import { type AccountFacts, type AccountLine, accountOn, isSameNumber } from '../../employees/bank-accounts';
 import { maskNumber } from '../../employees/employee-secrets';
 import { hasLeft } from '../../employees/leaving';
-import { formatDay, paidDays } from '../pay-lines';
+import { dayBefore, formatDay, paidDays } from '../pay-lines';
 import { lastDayOfOldPart } from '../setup/old-deductions';
 import { firstPayMonth } from '../setup/setup.loader';
 import { later, rupees } from '../statutory/covers';
@@ -86,10 +86,21 @@ function nowInWords(held: Held, row: Row): string {
   return line ? payInWords(line, component!.percentOf) : 'None';
 }
 
+/** The accounts that are planned after the one asked for: each still takes over on its day. */
+function accountsAfter({ today, accounts }: Held, { kind, employeeId, day }: Row): Pick<PayChangeDto, 'until' | 'others'> {
+  const way = kind as 'BANK' | 'UPI';
+  const lines = accounts.get(employeeId) ?? [];
+  const from = later(day, today);
+  const days = [...new Set(lines.flatMap(({ way: ofWay, validFrom }) => (ofWay === way && validFrom && validFrom > from ? validFrom.getTime() : [])))].sort((a, b) => a - b).map((time) => new Date(time));
+  const others = days.map((first, at) => ({ pay: accountInWords(way, accountOn(lines, way, first)), from: formatDay(first), until: days[at + 1] ? formatDay(dayBefore(days[at + 1])) : null, effect: 'STAYS' as const }));
+  return { until: days.length ? formatDay(dayBefore(days[0])) : null, others };
+}
+
 /** What a yes today does beside what was asked for. `seen` is another one as soon as something of it is. */
 function yesToday(held: Held, row: Row, now: string | null): Pick<PayChangeDto, 'until' | 'others' | 'seen'> {
   const { state, component, lineId, day } = row;
-  if (state !== 'WAITING' || !component) return { until: null, others: [], seen: null };
+  if (state !== 'WAITING') return { until: null, others: [], seen: null };
+  if (!component) return { ...accountsAfter(held, row), seen: null };
   const { today, firstMonth } = held;
   // From the first month on such a part is refused at the yes.
   const lastDay = !lineId && firstMonth && day < firstMonth ? lastDayOfOldPart(component, day, firstMonth) : null;

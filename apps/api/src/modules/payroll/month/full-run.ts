@@ -101,13 +101,16 @@ export async function calculateRun(tx: Tx, user: RequestUser, companyId: string,
   };
 }
 
-/** The admin charge for PF of a run, from its stored payslips. A company that is not registered in the month pays none. */
+/** The admin charge for PF of a month. A company that is not registered in it pays none. */
+const adminChargeFor = (pfSince: Date | null | undefined, pfWages: Parameters<typeof addUp>[0], law: LoadedMonth['law'], { end }: PayMonth) =>
+  pfSince && pfSince <= end ? pfAdminCharge(addUp(pfWages), law, end) : new Prisma.Decimal(0);
+
+/** Stores the admin charge of a run, from its stored payslips. */
 export async function savePfAdmin(tx: Tx, companyId: string, runId: string): Promise<void> {
-  const { end } = monthOf(await tx.payrollRun.findUniqueOrThrow({ where: { id: runId }, select: { periodYear: true, periodMonth: true } }));
+  const month = monthOf(await tx.payrollRun.findUniqueOrThrow({ where: { id: runId }, select: { periodYear: true, periodMonth: true } }));
   const payroll = await tx.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true } });
   const { _sum } = await tx.payslipStatutory.aggregate({ where: { companyId, payslip: { runId } }, _sum: { pfWages: true } });
-  const isRegistered = !!payroll?.pfSince && payroll.pfSince <= end;
-  const pfAdmin = isRegistered ? pfAdminCharge(addUp([_sum.pfWages]), await loadLawValues(tx), end) : 0;
+  const pfAdmin = adminChargeFor(payroll?.pfSince, [_sum.pfWages], await loadLawValues(tx), month);
   await tx.payrollRun.update({ where: { id: runId }, data: { pfAdmin }, select: { id: true } });
 }
 
@@ -134,7 +137,7 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, isOn: bo
   const isWhole = visible.length === payslips.length;
   const totals = isWhole ? run : withoutHidden(run, addUpHidden(payslips));
   const mayCalculate = isOn && run.status === 'DRAFT' && holdsPermission(user.permissions ?? [], 'payroll:manage') && !user.apiKeyId && !user.supportSessionId;
-  const { hasRules, notesOf, ...points } = run.status === 'DRAFT' ? await openPoints(db, user, run, payslips) : NO_POINTS;
+  const { hasRules, notesOf, ...points } = run.status === 'DRAFT' ? await openPoints(db, user, { ...run, pfAdmin }, payslips) : NO_POINTS;
   const law = await loadLawValues(db);
   const paidOnTop = companyPart(visible.flatMap(({ statutory }) => statutory), visible.flatMap(({ lines }) => lines));
   // For others that of the payslips they see: the charge of all would give the hidden wages away, and none at all that there are some.
@@ -160,11 +163,13 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, isOn: bo
 }
 
 /** What calculating a draft now would leave out, whether it would give other payslips, and what there is to look at on each of them. */
-async function openPoints(db: Tx, user: RequestUser, run: Pick<PayrollRun, 'id' | 'companyId' | 'periodYear' | 'periodMonth'>, payslips: { employeeId: string; calcHash: string | null }[]) {
+async function openPoints(db: Tx, user: RequestUser, run: Pick<PayrollRun, 'id' | 'companyId' | 'periodYear' | 'periodMonth' | 'pfAdmin'>, payslips: { employeeId: string; calcHash: string | null }[]) {
   const month = monthOf(run);
   const loaded = await loadMonth(db, run.companyId, month.start, { runId: run.id });
   const { included, ...left } = staffOf(loaded, month, user);
   const stored = new Map(payslips.map(({ employeeId, calcHash }) => [employeeId, calcHash]));
-  const isSame = stored.size === included.length && included.every(({ person, hash }) => hash !== null && stored.get(person.id) === hash);
+  // The charge can change alone, when the first day of the registration is put right.
+  const charge = adminChargeFor(loaded.pfSince, included.map(({ statutory }) => statutory.pf?.wages ?? null), loaded.law, month);
+  const isSame = stored.size === included.length && charge.equals(run.pfAdmin) && included.every(({ person, hash }) => hash !== null && stored.get(person.id) === hash);
   return { ...left, hasRules: loaded.rules !== null, outOfDate: payslips.length > 0 && !isSame, notesOf: new Map(included.map(({ person, notes }) => [person.id, notes])) };
 }

@@ -485,6 +485,60 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       expect(await list()).toEqual([]);
     });
 
+    describe('what changes the pay of everybody who has a part', () => {
+      /** Asha has basic pay and, as an amount from before, house rent. Nobody has the last one. */
+      async function parts(value: 'OWNER' | 'OWNER_ALL') {
+        const own = await waiting(value);
+        const { companyId, employeeId, componentId: basic, part, as } = own;
+        const [other, third, house, spare] = [await part(), await part(), await part(), await part()];
+        await prisma.salaryComponent.updateMany({ where: { id: { in: [other, third] } }, data: { kind: 'OTHER', wageGroup: 'FULL' } });
+        await prisma.salaryComponent.update({ where: { id: house }, data: { kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE', calc: 'PERCENT', percentOfId: other } });
+        const day = parseDay('2027-01-01');
+        await prisma.employeeSalaryStructureLine.create({ data: { companyId, employeeId, componentId: house, amount: 500, payType: 'MONTHLY', effectiveFrom: day, typedOn: day } });
+        const change = (user: RequestUser, id: string, dto: object) => refusal(as(() => services.payroll.updateComponent(user, id, dto as never)));
+        const told = () => prisma.hrOwnerAlert.count({ where: { companyId, kind: 'PAY', history: { action: 'COMPONENT_CHANGED' } } });
+        const FOR_ALL: [string, object][] = [[basic, { kind: 'DEARNESS' }], [basic, { reducedForUnpaid: false }], [basic, { calc: 'PERCENT', percentOfId: other }], [house, { calc: 'PERCENT', percentOfId: third }], [house, { wageGroup: 'FULL' }]];
+        return { ...own, basic, house, spare, change, told, FOR_ALL };
+      }
+
+      it('is only for the Owner, and the Owner is told', async () => {
+        const { owner, hr, basic, house, spare, change, told, FOR_ALL, as } = await parts('OWNER_ALL');
+        for (const [id, dto] of FOR_ALL) expect([dto, await change(hr, id, dto)]).toEqual([dto, '403 OWNER_ONLY']);
+        // The same again and another name change no pay, and nobody has the last part.
+        expect(await change(hr, basic, { name: 'Basic', kind: 'BASIC', calc: 'FIXED', reducedForUnpaid: true })).toBe('done');
+        expect([await change(hr, spare, { kind: 'SPECIAL' }), await change(hr, spare, { kind: 'OTHER', reducedForUnpaid: false })]).toEqual(['done', 'done']);
+        expect(await told()).toBe(0);
+        const locked = async (user: RequestUser) => (await as(() => services.payroll.listComponents(user))).flatMap((one) => ('onlyOwner' in one && one.onlyOwner ? one.id : [])).sort();
+        expect([await locked(hr), await locked(owner)]).toEqual([[basic, house].sort(), []]);
+        for (const [id, dto] of FOR_ALL) expect([dto, await change(owner, id, dto)]).toEqual([dto, 'done']);
+        expect(await told()).toBe(FOR_ALL.length);
+      });
+
+      it('is open to HR where changes count at once, and the Owner is told', async () => {
+        const { hr, spare, change, told, FOR_ALL } = await parts('OWNER');
+        for (const [id, dto] of FOR_ALL) expect([dto, await change(hr, id, dto)]).toEqual([dto, 'done']);
+        expect(await told()).toBe(FOR_ALL.length);
+        await change(hr, spare, { kind: 'SPECIAL' });
+        expect(await told()).toBe(FOR_ALL.length);
+      });
+
+      it('is open to HR again once whoever had the part has left', async () => {
+        const { hr, employeeId, basic, change } = await parts('OWNER_ALL');
+        await prisma.employee.update({ where: { id: employeeId }, data: { status: 'EXITED', exitDate: parseDay('2026-09-30') } });
+        expect(await change(hr, basic, { kind: 'DEARNESS' })).toBe('done');
+      });
+    });
+
+    it('an account that is planned later is named, because it takes over on its day', async () => {
+      const { owner, enter, list } = await waiting();
+      await enter(NUMBER, '2026-12-26', owner);
+      await enter('700055556666', '2027-02-01', owner);
+      await enter(NEXT, '2027-01-01');
+      expect(await list()).toMatchObject([{ now: 'Asha Rao, •••• 2222, HDFC0000123', until: '2027-01-31', others: [{ pay: 'Asha Rao, •••• 6666, HDFC0000123', from: '2027-02-01', until: null, effect: 'STAYS' }], seen: null }]);
+      at('2027-02-02');
+      expect(await list()).toMatchObject([{ now: 'Asha Rao, •••• 6666, HDFC0000123', until: null, others: [] }]);
+    });
+
     it('an account waits, the old one stays, and after the yes it goes into the record', async () => {
       const { hr, owner, employeeId, enter, accounts, list, confirm, record, story } = await waiting();
       await enter(NUMBER, '2026-12-26', owner);

@@ -27,6 +27,8 @@ export type SalaryComponent = {
   percentOfId?: string | null;
   /** False: paid in full in a month with unpaid days. Always true for a deduction, which no day changes. */
   reducedForUnpaid?: boolean;
+  /** Changes of pay wait and people have it: only the Owner can change its kind, how it is typed and how unpaid days count. */
+  onlyOwner?: boolean;
 };
 
 export type StructureLine = {
