@@ -842,6 +842,43 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       expect((await as(() => services.pay.of(hr, employeeId))).changes).toMatchObject([{ next: '40%' }]);
     });
 
+    it('who may read pay and not change it finds no request in the history', async () => {
+      const { hr, setPay, refuse, confirm, as } = await waiting();
+      await setPay(26_000);
+      await refuse();
+      await setPay(20_000);
+      const seen = async (permissions: string[]) => (await as(() => services.history.list({ ...hr, permissions }, { take: 100 }))).data.map(({ action }) => action).sort();
+      const reader = RIGHTS.filter((right) => right !== 'payroll:manage');
+      expect(await seen(reader)).toEqual([]);
+      await confirm();
+      expect(await seen(reader)).toEqual(['PAY_SET']);
+      expect(await seen(RIGHTS)).toEqual(['PAY_CHANGE_ASKED', 'PAY_CHANGE_ASKED', 'PAY_CHANGE_REFUSED', 'PAY_SET']);
+    });
+
+    it('who may read bank details and not change people is told of no request, and HR is, also on the own record', async () => {
+      const { owner, hr, employeeId, enter, accounts, as } = await waiting();
+      await enter(NUMBER, '2026-12-26', owner);
+      await enter(NEXT);
+      const readers = [{ ...hr, permissions: RIGHTS.filter((right) => right !== 'employee:write') }, { ...hr, isHr: false, role: RoleName.ACCOUNTANT }];
+      const requests = async (user: RequestUser) => (await as(() => services.history.list(user, { kind: 'employee', take: 100 }))).data.filter(({ action }) => action === 'BANK_CHANGE_ASKED').length;
+      for (const reader of readers) expect([(await accounts(reader)).lines.length, (await accounts(reader)).changes, await requests(reader)]).toEqual([1, [], 0]);
+      await prisma.employee.update({ where: { id: employeeId }, data: { userId: hr.id } });
+      expect([(await accounts()).canChange, (await accounts()).changes.length, await requests(hr)]).toEqual([false, 1, 1]);
+    });
+
+    it('taking back a request by entering what counts stands in the history and in the answer, also for a page that did not know of it', async () => {
+      const { companyId, owner, enter, story } = await waiting();
+      await enter(NUMBER, '2026-12-26', owner);
+      expect(await enter(NUMBER)).not.toHaveProperty('takenBack');
+      const before = await story('employee');
+      await enter(NEXT);
+      expect(await enter(NUMBER)).toMatchObject({ takenBack: true, changes: [] });
+      expect((await story('employee')).slice(before.length + 1)).toEqual(['BANK_CHANGE_TAKEN_BACK by Meena: bankAccountNumber •••• 4444 > •••• 2222']);
+      expect(await enter(NUMBER)).not.toHaveProperty('takenBack');
+      expect(await story('employee')).toHaveLength(before.length + 2);
+      expect(await prisma.hrOwnerAlert.count({ where: { companyId, history: { action: 'BANK_CHANGE_TAKEN_BACK' } } })).toBe(0);
+    });
+
     it('of a hidden person HR sees nothing that waits', async () => {
       const { hr, employeeId, setPay, list, accounts, as } = await waiting();
       await setPay(20_000);

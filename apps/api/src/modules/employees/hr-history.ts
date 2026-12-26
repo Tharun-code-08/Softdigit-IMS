@@ -38,7 +38,8 @@ export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET';
 export type FactsAction = 'PERSON_FACTS_SET';
 
 /** A change of pay that waits for the Owner, and the no of the Owner. The pay is as before; after a yes the change has a line of its own. */
-export type PayRequestAction = 'PAY_CHANGE_ASKED' | 'PAY_CHANGE_REFUSED';
+export const PAY_REQUESTS = ['PAY_CHANGE_ASKED', 'PAY_CHANGE_REFUSED'] as const;
+export type PayRequestAction = (typeof PAY_REQUESTS)[number];
 
 /** Somebody's job from a day on, their joining day and their last day. */
 export const JOB_ACTIONS = ['JOB_CHANGED', 'JOB_CHANGE_TAKEN_BACK', 'LAST_DAY_SET', 'LAST_DAY_TAKEN_BACK'] as const;
@@ -49,7 +50,7 @@ export const ACCOUNT_ACTIONS = ['BANK_ACCOUNT_SET', 'BANK_ACCOUNT_TAKEN_BACK'] a
 export type AccountAction = (typeof ACCOUNT_ACTIONS)[number];
 
 /** The same about an account as PayRequestAction. Apart from ACCOUNT_ACTIONS, because nothing about the person has changed. */
-export const ACCOUNT_REQUESTS = ['BANK_CHANGE_ASKED', 'BANK_CHANGE_REFUSED'] as const;
+export const ACCOUNT_REQUESTS = ['BANK_CHANGE_ASKED', 'BANK_CHANGE_REFUSED', 'BANK_CHANGE_TAKEN_BACK'] as const;
 export type AccountRequestAction = (typeof ACCOUNT_REQUESTS)[number];
 
 /** The lines that ask the Owner for a yes, and change nothing. */

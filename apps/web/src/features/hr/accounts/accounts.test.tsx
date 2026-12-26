@@ -410,14 +410,29 @@ describe('entering an account', () => {
 
   it.each([['BANK', 'Enter an account'], ['UPI', 'Enter a UPI ID']] as const)('the same as before takes back what waits, and says so: %s', async (kind, button) => {
     const other = change({ id: 'other', kind: kind === 'BANK' ? 'UPI' : 'BANK' });
-    accounts = { ...accounts, waits: true, changes: [change({ kind, day: '2026-12-25' }), other] };
-    api.post.mockImplementation(async () => { accounts = { ...accounts, changes: [other] }; return ok(accounts); });
+    // This page is older than the request.
+    accounts = { ...accounts, waits: true, changes: [other] };
+    api.post.mockImplementation(async () => ok({ ...accounts, takenBack: true }));
     const dialog = await enter(button);
     if (kind === 'BANK') fill(dialog);
     else type(dialog, 'UPI ID', 'asha@bank');
     press(dialog, 'Save');
     await isClosed();
     expect(toast.success).toHaveBeenCalledWith('The change that was waiting is taken back.', expect.anything());
+  });
+
+  it('says nothing of a yes where saving only takes something back', async () => {
+    const NOTE = 'The Owner has to say yes. Until then the old account counts.';
+    accounts = { ...accounts, waits: true, lines: [], changes: [change()] };
+    const dialog = await enter();
+    expect(dialog.getByText(NOTE)).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'No account from this day' }));
+    expect(dialog.queryByText(NOTE)).not.toBeInTheDocument();
+    cleanup();
+    accounts = { ...accounts, lines: [line()] };
+    const other = await enter();
+    fireEvent.click(other.getByRole('checkbox', { name: 'No account from this day' }));
+    expect(other.getByText(NOTE)).toBeInTheDocument();
   });
 
   it('nothing was taken back when the Owner refused it meanwhile', async () => {

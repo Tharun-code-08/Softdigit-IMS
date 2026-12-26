@@ -112,8 +112,11 @@ export class BankAccountsDto {
   @ApiProperty({ description: 'Whether a change by this person would wait for the Owner' })
   waits!: boolean;
 
-  @ApiProperty({ type: [PayChangeDto], description: 'What waits for the Owner, and what the Owner refused in the last 30 days, newest first' })
+  @ApiProperty({ type: [PayChangeDto], description: 'What waits for the Owner, and what the Owner refused in the last 30 days, newest first. Empty for somebody who only reads accounts' })
   changes!: PayChangeDto[];
+
+  @ApiPropertyOptional({ description: 'Only after entering what counts already: a change that was waiting was taken back with it' })
+  takenBack?: boolean;
 }
 
 export class BankAccountsAnswerDto extends HrSetupAnswer {

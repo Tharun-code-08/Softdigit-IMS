@@ -58,12 +58,16 @@ export async function askOwner(tx: Tx, user: RequestUser, { employeeId, day, rea
   await tx.hrPayChange.create({ data: { ...who, ...asked, ...account, ...sealed, isNone, askedById: user.id, askedAt: new Date(), historyId } });
 }
 
-/** Ends what waits for a part or a way, because a newer change takes its place. Otherwise the older one could still be confirmed over it. */
-export async function endWaiting(tx: Tx, of: Of, by: RequestUser): Promise<void> {
-  const ended = await tx.hrPayChange.findMany({ where: waiting(requireCompanyId(by), of), select: { id: true, historyId: true } });
-  if (!ended.length) return;
+/**
+ * Ends what waits for a part or a way, because a newer change takes its place. Otherwise the older one could still be confirmed
+ * over it. Answers what it ended, as it waited.
+ */
+export async function endWaiting(tx: Tx, of: Of, by: RequestUser): Promise<HrPayChange[]> {
+  const ended = await tx.hrPayChange.findMany({ where: waiting(requireCompanyId(by), of) });
+  if (!ended.length) return [];
   await tx.hrPayChange.updateMany({ where: { id: { in: ended.map(({ id }) => id) }, state: 'WAITING' }, data: { state: 'REPLACED', decidedById: by.id, decidedAt: new Date(), ...NO_NUMBERS } });
   await dropNotices(tx, ended);
+  return ended;
 }
 
 /** Nobody is told any more that a change waits once it is decided. What was told or emailed before stays. */

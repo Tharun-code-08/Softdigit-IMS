@@ -11,7 +11,7 @@ import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LINE_FIELDS } from '../hr-job/job-lines';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
-import { ACCOUNT_ACTIONS, ACCOUNT_REQUESTS, DOCUMENT_ACTIONS, JOB_ACTIONS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type NoticeAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
+import { ACCOUNT_ACTIONS, ACCOUNT_REQUESTS, DOCUMENT_ACTIONS, JOB_ACTIONS, PAY_REQUESTS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type NoticeAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
@@ -86,6 +86,10 @@ export class HrHistoryService {
     // As on the pages of attendance and leave.
     const { mayChangePeople } = await this.hrOffice.rulesFor(user);
     const seesAll = isOwnerOrHr(user);
+    // What was only asked for or refused is for whoever may make the change, as on the pages of a person.
+    const seesPayRequests = holdsPermission(user.permissions ?? [], 'payroll:manage');
+    const seesAccountRequests = mayChangePeople && holdsPermission(user.permissions ?? [], 'employee:write');
+    const isUntold = (action: string) => (!seesAll && ONLY_FOR_HR.includes(action)) || (!seesPayRequests && (PAY_REQUESTS as readonly string[]).includes(action));
     const fields = new Set([...HISTORY_FIELDS, ...LINE_FIELDS, ...PRIVATE_FIELDS].filter((field) => (seesPay || !payFields.has(field)) && (seesPrivate || !privateFields.has(field))));
 
     const hidden = await this.hiddenPay(user, companyId);
@@ -100,11 +104,11 @@ export class HrHistoryService {
         { action: { in: [...JOB_ACTIONS, ...STAFF] } },
         { action: { in: RECORD }, AND: [notHidden, { OR: showsOne(fields) }] },
         ...(hidden.ids.length ? [{ action: { in: RECORD }, employeeId: { in: hidden.ids }, OR: showsOne(plainFields) }] : []),
-        ...(seesPrivate ? [{ action: { in: ['NUMBER_SHOWN', ...DOCUMENT_ACTIONS, ...ACCOUNT_ACTIONS, ...ACCOUNT_REQUESTS] }, ...notHidden }] : []),
+        ...(seesPrivate ? [{ action: { in: ['NUMBER_SHOWN', ...DOCUMENT_ACTIONS, ...ACCOUNT_ACTIONS, ...(seesAccountRequests ? ACCOUNT_REQUESTS : [])] }, ...notHidden }] : []),
         { action: { in: NOTICE } },
       ],
       login: [{ action: { in: LOGIN } }],
-      pay: seesPay ? [{ action: { in: [...PAY, ...FACTS].filter((action) => seesAll || !ONLY_FOR_HR.includes(action)) }, ...notHidden }] : [],
+      pay: seesPay ? [{ action: { in: [...PAY, ...FACTS].filter((action) => !isUntold(action)) }, ...notHidden }] : [],
       run: seesPay ? [{ action: { in: RUN } }] : [],
       rights: [{ action: { in: RIGHTS } }],
       setup: [{ action: { in: mayChangePeople ? [...SETUP, ...ATTENDANCE] : SETUP } }],

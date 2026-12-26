@@ -16,7 +16,8 @@ import type { Who } from '../../hr-job/job-store';
 import { BankYes } from '../../hr-notice/bank-yes.service';
 import { assertOpenDay, refused } from '../../hr-setup/refusals';
 import { newestFirst } from '../../hr-setup/shift-times';
-import { askOwner, endWaiting, onlyOwnerNow, waitsForOwner } from '../changes/pay-changes';
+import { recordHrChange } from '../../employees/hr-history';
+import { askOwner, endWaiting, factsOf as askedFacts, onlyOwnerNow, waitsForOwner } from '../changes/pay-changes';
 import { changesOf } from '../changes/pay-changes.view';
 import { formatDay, parseDay } from '../pay-lines';
 import { type AccountDone, type AccountLines, type AccountStep, changeAccounts } from './account-changes';
@@ -56,16 +57,18 @@ export class BankAccountsService {
     const [rules, today, lines, isNeeded] = await Promise.all([
       this.hrOffice.rulesFor(user), companyToday(this.prisma, companyId), loadLines(this.prisma, { companyId, employeeId }), this.bankYes.isNeeded(companyId),
     ]);
+    const changesPeople = rules.mayChangePeople && holdsPermission(user.permissions ?? [], 'employee:write');
     // Shown as in use already, while the next change or the hourly job still has to bring them into the record.
     const onTheWay = Object.values(HrAccountWay).filter((way) => accountOn(lines, way, today)?.applied === false).length;
     return {
       // The one that the record has with them, so a page that shows them can be saved.
       version: person.recordVersion + onTheWay,
-      canChange: rules.mayChangePeople && !rules.isOwn(person) && holdsPermission(user.permissions ?? [], 'employee:write') && !user.apiKeyId && !user.supportSessionId,
+      canChange: changesPeople && !rules.isOwn(person) && !user.apiKeyId && !user.supportSessionId,
       yes: !isNeeded ? 'NOT_NEEDED' : (await this.bankYes.isGiven(this.prisma, companyId, employeeId)) ? 'GIVEN' : 'MISSING',
       lines: await this.shown(lines, today),
       waits: (await waitsForOwner(this.prisma, this.hrOffice, user)) === 'WAITS',
-      changes: await changesOf(this.prisma, companyId, employeeId, ['BANK', 'UPI']),
+      // Who only reads accounts is told of none that was only asked for or refused. HR is, also on their own record.
+      changes: changesPeople ? await changesOf(this.prisma, companyId, employeeId, ['BANK', 'UPI']) : [],
     };
   }
 
@@ -74,14 +77,19 @@ export class BankAccountsService {
     const { way, from } = dto;
     const needsYes = !!(dto.account || dto.upi) && (await this.bankYes.isNeeded(requireCompanyId(user)));
     const waits = await waitsForOwner(this.prisma, this.hrOffice, user);
-    return this.write(user, employeeId, dto.version, async ({ tx, who, lines, today, by }) => {
+    let takenBack = false;
+    const page = await this.write(user, employeeId, dto.version, async ({ tx, who, lines, today, by }) => {
       assertOpenDay('from', from, today, today);
       const day = parseDay(from);
       const facts = factsOf(who, dto);
       const changes = accountChanges(accountOn(lines, way, day), facts, opener(who));
       if (!changes.length) {
         // Who enters what counts already does not want what waits in its place.
-        await endWaiting(tx, { employeeId, way }, user);
+        const [asked] = await endWaiting(tx, { employeeId, way }, user);
+        if (asked) {
+          await recordHrChange(tx, user, { action: 'BANK_CHANGE_TAKEN_BACK', employeeId, changes: accountChanges(askedFacts(asked), facts, opener(who)) });
+          takenBack = true;
+        }
         return null;
       }
       if (needsYes) await this.bankYes.assertGiven(tx, who.companyId, employeeId);
@@ -95,6 +103,7 @@ export class BankAccountsService {
       await endWaiting(tx, { employeeId, way }, user);
       return { action: 'BANK_ACCOUNT_SET', changes: said };
     });
+    return takenBack ? { ...page, takenBack } : page;
   }
 
   /** Does not wait: another account can be entered in its place, and that one does. */

@@ -41,6 +41,8 @@ export type BankAccounts = {
   waits?: boolean;
   /** What waits, and what the Owner refused in the last 30 days, newest first. */
   changes?: PayChange[];
+  /** Only after saving what counts already: a change that was waiting was taken back with it. */
+  takenBack?: true;
 };
 
 /** Under "payroll", so the lock of the HR pages takes it away too. */

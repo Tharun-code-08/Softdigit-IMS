@@ -17,6 +17,7 @@ describe('a line of the history in words', () => {
   it('says who said yes to a change that waited, and what was asked for and refused', () => {
     expect(said('PAY_CHANGE_ASKED', ['amount', null, '20000.00'])).toEqual(['Pay change waits for the Owner', 'Amount: 20000.00']);
     expect(said('PAY_SET', ['confirmedBy', null, 'Suganya'])).toEqual(['Pay line set', 'The Owner who said yes: Suganya']);
+    expect(actionText('BANK_CHANGE_TAKEN_BACK')).toBe('Bank account that was waiting taken back');
     expect(['PAY_CHANGE_REFUSED', 'BANK_CHANGE_ASKED', 'BANK_CHANGE_REFUSED'].map(actionText)).toEqual(['Pay change refused by the Owner', 'Bank account waits for the Owner', 'Bank account refused by the Owner']);
   });
 

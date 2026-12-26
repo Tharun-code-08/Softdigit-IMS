@@ -32,16 +32,15 @@ export function AccountDialog({ employeeId, name, accounts: openedWith, way, onC
   const dayBox = useRef<HTMLDivElement>(null);
   const { title, enter, one, none, saved } = WORDS[way];
   const ofWay = lines.filter((line) => line.way === way && line.state !== 'PAST');
-  const waiting = waitingOf(way, changes);
+  const isEntered = ofWay.some((line) => !isNone(line));
   // "None" also takes back what waits.
-  const hasOne = waiting.length > 0 || ofWay.some((line) => !isNone(line));
+  const hasOne = isEntered || waitingOf(way, changes).length > 0;
 
-  function doneText({ version: newVersion, changes: now = [] }: BankAccounts): string {
-    // Saving what counts already ends what waits, so what is there now was sent.
+  function doneText({ version: newVersion, changes: now, takenBack }: BankAccounts): string {
+    // Also one that this page did not know of.
+    if (takenBack) return CHANGE_WORDS.takenBack;
     if (waitingOf(way, now).length > 0) return CHANGE_WORDS.sent;
-    if (newVersion !== version) return `${ends ? none : saved} from ${formatDate(from)}`;
-    // One that was refused meanwhile is still in the answer.
-    return waiting.some(({ id }) => now.every((change) => change.id !== id)) ? CHANGE_WORDS.takenBack : `Nothing was changed. The same is saved for ${formatDate(from)} already.`;
+    return newVersion !== version ? `${ends ? none : saved} from ${formatDate(from)}` : `Nothing was changed. The same is saved for ${formatDate(from)} already.`;
   }
 
   function submit() {
@@ -71,7 +70,8 @@ export function AccountDialog({ employeeId, name, accounts: openedWith, way, onC
   const field = (key: keyof typeof typed) => ({ value: typed[key], onChange: (value: string) => setTyped({ ...typed, [key]: value }), error: form.problem.fields[key], autoComplete: 'off' });
   return (
     <SetupWindow title={canOnlyEnd ? `${none} from a day` : enter} subtitle={name} form={form} onClose={onClose} onSubmit={() => void submit()}>
-      {waits && <WaitsNote what="account" />}
+      {/* Without an account "none" only takes something back, and that needs no yes. */}
+      {waits && (isEntered || !ends) && <WaitsNote what="account" />}
       <div ref={dayBox}><TextField label="From" name="from" type="date" helper={dayHelp()} value={from} onChange={setFrom} error={form.problem.fields.from} /></div>
       {hasOne && !canOnlyEnd && <Checkbox showLabel label={`${none} from this day`} checked={ends} onChange={setEnds} />}
       {!ends && way === 'BANK' && (

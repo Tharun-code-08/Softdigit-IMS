@@ -24,6 +24,7 @@ const ACTIONS: Record<string, string> = {
   BANK_ACCOUNT_TAKEN_BACK: 'Coming bank account taken back',
   BANK_CHANGE_ASKED: 'Bank account waits for the Owner',
   BANK_CHANGE_REFUSED: 'Bank account refused by the Owner',
+  BANK_CHANGE_TAKEN_BACK: 'Bank account that was waiting taken back',
   STAFF_EXPORTED: 'Joiners and leavers exported',
   DOCUMENT_ADDED: 'Document added',
   DOCUMENT_OPENED: 'Document opened',
