@@ -1,6 +1,6 @@
 import type { HrContact, HrSettingKey, HrSettingLine, UnansweredDays } from '@/hooks/use-hr-settings';
 import type { Choice } from '../ui/fields';
-import { addMonths, formatDate, monthName } from '../data/dates';
+import { addMonths, formatDate, formatMonth, monthName } from '../data/dates';
 
 export type NewPhone = 'FLAG' | 'ACCEPT';
 export type ForgottenCheckOut = 'CLOSE' | 'LEAVE_OPEN';
@@ -22,6 +22,7 @@ export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE' | 'PAYR
   DECIDES_PERMISSION: { group: 'LEAVE', title: 'Who decides about permission', about: 'Who gets it when somebody asks for time off inside a shift. HR and the Owner can decide every request at any time.', button: 'Change who decides' },
   PERMISSION_LIMITS: { group: 'LEAVE', title: 'Limits of permission', about: 'How long one permission can be paid, and how many a month. Time above that is unpaid, or half a day of leave.', button: 'Change the limits' },
   UNANSWERED: { group: 'LEAVE', title: 'When nobody answers', about: 'What happens to a request that waits. Nothing is approved or rejected by itself.', button: 'Change the days' },
+  CLOSE_FROM: { group: 'COMPANY', title: 'First month that is closed', about: 'From this month on HR closes each month before pay. The days before it stay as they are.', button: 'Choose the month' },
   DAYS_FROM: { group: 'PAYROLL', title: 'Days of the month', about: 'Where the new payroll gets the unpaid days and hours of each person from.', button: 'Choose where they come from' },
   PAYROLL_APPROVAL: { group: 'PAYROLL', title: 'Changes of pay and accounts', about: 'What happens when somebody other than the Owner changes the pay, the bank account or the UPI ID of a person.', button: 'Choose what happens' },
 };
@@ -67,6 +68,8 @@ export const contactOptions = (contacts: HrContact[]) => [
 ];
 
 export const LEAVE_YEAR_STARTS = Array.from({ length: 12 }, (_, at) => ({ value: String(at + 1), label: `1 ${monthName(at + 1)}` }));
+/** The same months, by their name. */
+export const closeFirstMonths = (today: string) => leaveFirstDays(today).map(({ value }) => ({ value, label: formatMonth(value.slice(0, 7)) }));
 /** The first of each month from last month to one year ahead: who starts with 1 January can still say so on 2 January. */
 export const leaveFirstDays = (today: string) => Array.from({ length: 14 }, (_, at) => `${addMonths(today.slice(0, 7), at - 1)}-01`).map((day) => ({ value: day, label: formatDate(day) }));
 

@@ -11,6 +11,7 @@ import { recountLeave } from '../hr-leave/leave-recount';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import type { HrHolidayDto, HrHolidayYearDto, SaveHrHolidayDto } from './hr-holidays.dto';
 import { about, BEHIND_AN_IMPORT, lockHrSetup } from './hr-setup-changes';
+import { assertOpen, shareMonths } from './month-lock';
 import { refused, taken } from './refusals';
 
 type Tx = Prisma.TransactionClient;
@@ -95,11 +96,14 @@ export class HrHolidaysService {
   ): Promise<HrHolidayDto> {
     const companyId = requireCompanyId(user);
     const { holiday, action, changes, today } = await this.prisma.$transaction(async (tx) => {
+      await shareMonths(tx, companyId);
       await lockHrSetup(tx, companyId, 'holidays');
       // Before the holiday is written: only then it is certain who has leave.
       await lockPeople(tx, companyId);
       const today = await companyToday(tx, companyId);
       const done = await work(tx, companyId, today);
+      // Somebody whose days were closed alone keeps them.
+      await assertOpen(tx, companyId, 'EVERYBODY', done.days.map((day) => ({ from: day, to: day })));
       if (done.changes.length) await recordHrChange(tx, user, { action: done.action, changes: [about('holiday', done.holiday.name), ...done.changes], reason: reason || undefined });
       if (done.days.length) await recountLeave(tx, { companyId, days: done.days.map((day) => ({ from: day, to: day })), by: user.id });
       return { ...done, today };

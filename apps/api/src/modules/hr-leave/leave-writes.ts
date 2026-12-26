@@ -2,6 +2,7 @@ import { type HrLeavePart, Prisma } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { recordHrChanges, type HrChange } from '../employees/hr-history';
 import { about } from '../hr-setup/hr-setup-changes';
+import { assertOpen } from '../hr-setup/month-lock';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { writeDueCredits } from './due-credits';
 import type { LeaveAsk } from './leave-halves';
@@ -40,6 +41,10 @@ export async function saveSettled(tx: Tx, { companyId, facts, changed, own, acto
   const others = [...personOf.keys()];
   const before = others.length ? await countsOf(tx, others) : new Map<string, Counted>();
 
+  // The one place that writes a half: none of a closed month.
+  for (const { person, settled: { gone, added, nowPaid } } of changed) {
+    await assertOpen(tx, companyId, [person.id], [...new Set([...gone, ...added, ...nowPaid].map(({ date }) => date))].map((date) => ({ from: parseDay(date), to: parseDay(date) })));
+  }
   await writeHalves(tx, companyId, changed);
   await writeLines(tx, companyId, facts, changed, actorId, now);
   if (!others.length) return;

@@ -1,5 +1,6 @@
 import type { HrChoiceMadeBy, HrExtraPart, HrHolidayChoice, HrLegalGroup } from '@prisma/client';
 import { businessDate } from '../../common/utils/business-date';
+import { loadOpenDays } from '../hr-setup/month-lock';
 import { firstOpenDay } from '../hr-setup/refusals';
 import type { RosterDay } from '../hr-setup/roster-day';
 import { shiftHours, toMinutes, versionOn, type FromDay } from '../hr-setup/shift-times';
@@ -78,12 +79,13 @@ export function viewOf(days: Day[], facts: ExtraFacts, clock: Clock): ExtraView 
     const { worked, extraMinutes } = countedMinutes(day);
     const holiday = day.holiday ?? (day.kind === 'OFF' ? facts.planned(day.date).holiday : null);
     const isExempt = isExemptOn(facts, day.date);
-    const isSettled = day.date < clock.firstDay || (SETTLED.has(day.state) && !isWaiting(day) && !facts.asked.has(day.date));
+    // A closed day is as it was, whatever is asked for or comes since.
+    const isSettled = !!day.locked || day.date < clock.firstDay || (SETTLED.has(day.state) && !isWaiting(day) && !facts.asked.has(day.date));
     const countsAsHoliday = !isExempt && holiday !== null && worked > 0 && day.date >= EXTRA_FROM;
     return {
       day, holiday, worked, extraMinutes, isExempt, isSettled, countsAsHoliday,
       timed: !day.shift || day.way === 'PHONE' || day.corrected?.times ? worked : 0,
-      heard: latest([lastHeard(day), facts.answered.get(day.date)]), isOpen: isOpen(day, clock), isHolidayWork: isSettled && countsAsHoliday,
+      heard: latest([lastHeard(day), facts.answered.get(day.date)]), isOpen: !day.locked && isOpen(day, clock), isHolidayWork: isSettled && countsAsHoliday,
     };
   };
   return { days: new Map(days.map((day) => [day.date, seen(day)])), choices: new Map(facts.choices.map((one) => [one.date, one])), facts, clock };
@@ -108,9 +110,14 @@ function halfOf(shift: Day['shift']): number {
   return Math.max(NORMAL_DAY, workMinutes) / 2;
 }
 
-export function clockFor(now: Date, timeZone: string): Clock {
+/** `open`: the first day that can still change, where the company closes its months. */
+export function clockFor(now: Date, timeZone: string, open?: Date): Clock {
   const today = businessDate(now, timeZone);
-  return { now, timeZone, today: formatDay(today), firstDay: formatDay(firstOpenDay(today)) };
+  return { now, timeZone, today: formatDay(today), firstDay: formatDay(open ?? firstOpenDay(today)) };
+}
+
+export async function openClock(db: Parameters<typeof loadOpenDays>[0], companyId: string, now: Date, timeZone: string): Promise<Clock> {
+  return clockFor(now, timeZone, (await loadOpenDays(db, companyId, businessDate(now, timeZone))).open);
 }
 
 /** An empty group is a worker. */

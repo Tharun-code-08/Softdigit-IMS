@@ -1,5 +1,6 @@
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { APPROVAL_KINDS, useApprovalCounts, useListAsCounted, type ApprovalKind } from '@/hooks/use-hr-approvals';
+import { useClosesMonths } from '@/hooks/use-hr-months';
 import { useHasPermission } from '@/hooks/use-hr-permission';
 import { useHrShops } from '@/hooks/use-hr-setup';
 import { useLeaveAvailable } from '@/hooks/use-leave';
@@ -22,8 +23,8 @@ const TABS: Record<Tab, string> = { WAITING: 'Waiting', MANAGERS: 'With managers
 const KINDS: Record<Tab, readonly ApprovalKind[]> = {
   WAITING: APPROVAL_KINDS,
   MANAGERS: ['CORRECTION', 'LEAVE', 'PERMISSION'],
-  // Another way of checking in settles it, and that is no decision of this page.
-  DECIDED: APPROVAL_KINDS.filter((kind) => kind !== 'NOTICE'),
+  // Another way of checking in, or opening the month again, settles these: that is no decision of this page.
+  DECIDED: APPROVAL_KINDS.filter((kind) => kind !== 'NOTICE' && kind !== 'AFTER_LOCK'),
 };
 /** Only for a company that has this part. */
 const isOfExtra = (kind: string) => kind === 'EXTRA_TIME' || kind === 'HOLIDAY_WORK';
@@ -43,6 +44,7 @@ export function ApprovalsPage() {
   const [leave, setLeave] = useParam('leave');
   const [permission, setPermission] = useParam('permission');
   const hasPermission = useHasPermission();
+  const closesMonths = useClosesMonths();
   const shops = useHrShops();
   // Without leave managers decide nothing.
   const hasLeave = useLeaveAvailable(true).data?.available === true;
@@ -52,7 +54,7 @@ export function ApprovalsPage() {
   // The number in the menu has read this already. Until it is here, a link to one of these kinds counts.
   const { data: everywhere } = useApprovalCounts();
   const hasExtra = everywhere ? everywhere.extra === true : isOfExtra(inAddress);
-  const kinds = KINDS[tab].filter((one) => (hasLeave || one !== 'LEAVE') && (hasPermission || one !== 'PERMISSION') && (hasExtra || !isOfExtra(one)));
+  const kinds = KINDS[tab].filter((one) => (hasLeave || one !== 'LEAVE') && (hasPermission || one !== 'PERMISSION') && (closesMonths || one !== 'AFTER_LOCK') && (hasExtra || !isOfExtra(one)));
   const kind = kinds.find((one) => one === inAddress);
   const forOwner = forWhom === 'owner' && tab === 'WAITING';
   const asked = { kind, shopId: shopIdOf(shop), forOwner };

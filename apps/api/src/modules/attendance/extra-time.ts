@@ -27,6 +27,12 @@ export type ExtraTime = {
   warnings: ExtraWarning[];
 };
 
+/** What HR confirmed, as long as the minutes found are those of now. Null also where there is no extra time any more. */
+export function confirmedNow(view: ExtraView, date: string, part: HrExtraPart): Confirmation | null {
+  const line = newestOf(view.facts.confirmations, date, part);
+  return line && line.found > 0 && line.found === foundOn(view, date, part) ? line : null;
+}
+
 /** `since`: when it was there to be confirmed. */
 export function timesOf(view: ExtraView, period: Period): { extra: ExtraTime; since: Date }[] {
   return daysIn(view, period).flatMap((seen) => EXTRA_PARTS.flatMap((part) => {
