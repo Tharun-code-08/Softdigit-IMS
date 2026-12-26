@@ -67,6 +67,7 @@ export function ReopenMonthDialog({ month: { month, version }, onClose }: { mont
   return (
     <ReasonWindow title={`Open ${formatMonth(month)} again?`} verb={{ label: 'Open again', busy: 'Opening' }} done={`${formatMonth(month)} is open again`} save={(reason) => reopen.mutateAsync({ month, version: version ?? 1, reason })} onClose={onClose}>
       <p className="hr-body">Then its days can change again. A pay run that is a draft has to be worked out again after you close the month once more.</p>
+      <p className="hr-body">Whoever has had a last pay for the month stays closed.</p>
     </ReasonWindow>
   );
 }

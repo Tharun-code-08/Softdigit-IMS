@@ -138,6 +138,7 @@ describe('Month close', () => {
     expect(await screen.findByText('20 present, 4.5 on leave, 1.5 on unpaid leave, 4 off, 1 on holidays')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Open it again' }));
     const box = await window_('Open December 2026 again?');
+    expect(box.getByText('Whoever has had a last pay for the month stays closed.')).toBeTruthy();
     press(box, 'Open again');
     expect(await box.findByText('Write why.')).toBeTruthy();
     expect(api.post).not.toHaveBeenCalled();
