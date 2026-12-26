@@ -9,6 +9,7 @@ import { saveSecret } from '../src/modules/employees/employee-secrets';
 import { HrHistoryService } from '../src/modules/employees/hr-history.service';
 import { DueFilesService } from '../src/modules/payroll/dues/due-files.service';
 import { DueListsService } from '../src/modules/payroll/dues/due-lists.service';
+import { dueBooksStub } from '../src/modules/payroll/dues/due-books.testing';
 import { DuesService } from '../src/modules/payroll/dues/dues.service';
 import { parseDay } from '../src/modules/payroll/pay-lines';
 import { PayrollService } from '../src/modules/payroll/payroll.service';
@@ -86,7 +87,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     jest.useFakeTimers({ now: new Date('2026-12-12T06:00:00Z'), doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'queueMicrotask', 'hrtime'] });
     prisma = new PrismaService();
     await prisma.$connect();
-    dues = new DuesService(prisma);
+    dues = new DuesService(prisma, dueBooksStub());
     files = new DueFilesService(prisma, audit as never, dues);
     lists = new DueListsService(prisma, audit as never, dues);
   });
@@ -525,6 +526,41 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     // Typed after that run, so no pay goes by it yet.
     await typed(2, '2026-12-09T06:00:00Z', null);
     expect(await line()).toEqual(whole);
+  });
+
+  it('a month from attendance has the unpaid days that counted when the later run was made', async () => {
+    const { companyId, run, extraOf, person, slipIn, hr } = await company();
+    const asha = await person('ASHA');
+    const closed = { divisor: 30, cutMinutes: 960, isCapped: false, isAbsent: false, oneDayPay: 'MONTH_DAYS', cutsLate: false };
+    // 16,800 for 28 of 30 days.
+    const { id: payslipId } = await slipIn(run.id, asha, { ...inPf, wages: 16_800, pfWages: 16_800, pensionWages: 16_800, insuranceWages: 16_800, pfEmployee: 2_016, pension: 1_399, pfEmployer: 617, insurance: 84 });
+    await prisma.payslipLine.updateMany({ where: { payslipId }, data: { amount: 16_800, detail: { of: 'MONTH', unpaidDays: '2', employed: { from: '2026-11-01', to: '2026-11-30' }, closed } } });
+    const payOf = (date: string, unpaidHalves: 0 | 2) => ({ date, employed: true, kind: 'SHIFT', unpaidHalves, absentHalves: 0, paidLeaveHalves: 0, leaveKind: null, dueMinutes: 480, unpaidHalfMinutes: unpaidHalves * 240, normalMinutes: 480 - unpaidHalves * 240 });
+    const dates = Array.from({ length: 30 }, (_, at) => `2026-11-${String(at + 1).padStart(2, '0')}`);
+    await prisma.hrMonthLock.create({
+      data: {
+        companyId, month: parseDay('2026-11-01'), key: randomUUID(), lockedAt: new Date('2026-12-02T06:00:00Z'),
+        days: { create: dates.map((date) => ({ companyId, employeeId: asha, date: parseDay(date), day: {}, pay: payOf(date, ['2026-11-10', '2026-11-11'].includes(date) ? 2 : 0) })) },
+      } as never,
+    });
+    const putRight = (date: string, enteredAt: string) => prisma.hrPaidDayChange.create({ data: { companyId, employeeId: asha, date: parseDay(date), first: 'PRESENT', second: 'PRESENT', pay: payOf(date, 0), reason: 'Was here', enteredAt: new Date(enteredAt) } });
+    const unpaid = async () => linesOf(await files.make(hr, PF, { what: 'MONTH' })).map((fields) => fields.slice(-2)[0]);
+    await putRight('2026-11-10', '2026-12-07T06:00:00Z');
+    // Put right, but not paid yet.
+    expect(await unpaid()).toEqual(['2']);
+
+    const extra = await extraOf([asha], { periodMonth: 12, reviewedAt: new Date('2026-12-08T06:00:00Z') });
+    await prisma.payslip.create({
+      data: {
+        runId: extra.id, companyId, employeeId: asha, forYear: 2026, forMonth: 12, gross: 600, net: 528,
+        statutory: { create: { ...inPf, companyId, month: parseDay('2026-11-01'), wages: 600, law: {}, pfWages: 600, pensionWages: 600, insuranceWages: 600, pfEmployee: 72, pension: 50, pfEmployer: 22, insurance: 3 } },
+        lines: { create: { name: 'Arrears', type: 'EARNING', amount: 600, kind: 'ARREARS', source: 'ARREARS', wageGroup: 'FULL', month: parseDay('2026-11-01'), detail: { of: 'ARREARS' } } },
+      },
+    });
+    expect(await unpaid()).toEqual(['1']);
+    // The other day was put right after that run, so no pay goes by it yet.
+    await putRight('2026-11-11', '2026-12-09T06:00:00Z');
+    expect(await unpaid()).toEqual(['1']);
   });
 
   it('arrears for a month whose return is approved go into the file of arrears', async () => {

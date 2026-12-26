@@ -31,13 +31,13 @@ export type Copy = { lockId: string; month: string; lockedAt: Date; day: LockedD
 
 /**
  * The copies that stand, by the person and the day, in two queries. A change belongs to the copy that stood when it was entered: once the
- * month was opened and closed again it does not count any more.
+ * month was opened and closed again it does not count any more. `at`: with the changes that counted at that moment, not those of now.
  */
-export async function loadCopies(db: Pick<Tx, 'hrLockedDay' | 'hrPaidDayChange'>, companyId: string, employeeIds: string[], from: Date, to: Date): Promise<Map<string, Map<string, Copy>>> {
+export async function loadCopies(db: Pick<Tx, 'hrLockedDay' | 'hrPaidDayChange'>, companyId: string, employeeIds: string[], from: Date, to: Date, at?: Date): Promise<Map<string, Map<string, Copy>>> {
   const theirs = { companyId, employeeId: { in: employeeIds }, date: { gte: from, lte: to } };
   const rows = await db.hrLockedDay.findMany({ where: { ...theirs, standing: true }, select: { lockId: true, employeeId: true, date: true, day: true, pay: true, lock: { select: { month: true, lockedAt: true } } } });
   if (!rows.length) return new Map();
-  const changes = await db.hrPaidDayChange.findMany({ where: { ...theirs, takenBackAt: null }, orderBy: [{ enteredAt: 'asc' }, { id: 'asc' }], select: { employeeId: true, date: true, first: true, second: true, pay: true, enteredAt: true } });
+  const changes = await db.hrPaidDayChange.findMany({ where: { ...theirs, ...(at ? { enteredAt: { lte: at }, OR: [{ takenBackAt: null }, { takenBackAt: { gt: at } }] } : { takenBackAt: null }) }, orderBy: [{ enteredAt: 'asc' }, { id: 'asc' }], select: { employeeId: true, date: true, first: true, second: true, pay: true, enteredAt: true } });
   // The last one of a day wins.
   const changeOf = new Map(changes.map(({ employeeId, date, first, second, pay, enteredAt }) => [`${employeeId} ${formatDay(date)}`, { first: first as HalfResult, second: second as HalfResult, pay: pay as unknown as PayDay, at: enteredAt }]));
   const copies = new Map<string, Map<string, Copy>>();

@@ -34,6 +34,8 @@ export type StoredDue = {
   open: Known;
   /** Something was paid or filed for it. */
   kept: Known;
+  /** Of PF: a run of its month carries some of the admin charge and has no entry in the books. */
+  adminNotBooked?: Known;
 };
 /** `waits`: what was paid or filed is there, and its run was sent back, so nothing is owed until that is approved again. */
 export type DueFacts = StoredDue & { waits: boolean };

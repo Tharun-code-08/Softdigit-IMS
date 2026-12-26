@@ -152,6 +152,8 @@ in".
 The HR app shows a manager the people who report to them, and an Owner everybody: `GET /hr/team/today` and, for the chart,
 `GET /hr/team/on-time`. The days are those of the attendance page. It never has a photo, a distance, pay or the type of
 leave. It needs attendance switched on, and somebody who gets another manager is gone from it at once.
+`GET /hr/team/people/:id` is one of them: today, a month of days, and the dates and states of their leave and permission.
+Unpaid leave is told as leave there, and nothing says what HR still has to look into.
 
 ## The door
 
@@ -309,8 +311,8 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
 - **The books** are the general ledger of Accounting (`@/hooks/use-pay-books`). `payroll/setup/AccountsCard.tsx` chooses the account of each
   kind of line, and is not there while the company has no books in use. `books` of a run says where it stands; whoever approves ticks
   `mustKnow`, because the books show pay to everybody who can open them. `payroll/payments/MoneyAccount.tsx` asks which bank or cash
-  account the money left, only for a day on which the books are in use. `payroll/owed/OwedAccount.tsx` asks
-  the same for an advance and for money that comes back outside payroll. No page of Accounting links to a run: the Owner's own does not
+  account the money left, only for a day on which the books are in use, `dues/DueMoney.tsx` the same for a paid due, and
+  `payroll/owed/OwedAccount.tsx` for an advance and for money that comes back outside payroll. No page of Accounting links to a run: the Owner's own does not
   exist for others.
 - `payroll/setup/PayDayCard.tsx` is the setting "Pay day", which counts for the salary of whole months.
 - `approvals/` is one list of what waits for HR. The server puts it together from the days, the requests and the phones each

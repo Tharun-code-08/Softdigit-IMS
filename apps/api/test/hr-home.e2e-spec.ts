@@ -323,8 +323,8 @@ describe('Home of HR (e2e)', () => {
       expect(await home()).toMatchObject({ lastPays: null, openDebts: null, payslipsLeft: null });
       await newPayroll();
       expect(await home()).toMatchObject({ openDebts: { count: 0, debts: [] }, payslipsLeft: [] });
-      // An Admin changes staff here until the company has an HR role, and sees no pay.
-      expect(await home((await login(RoleName.ADMIN)).token)).toMatchObject({ lastPays: null, openDebts: null, payslipsLeft: null });
+      // The new payroll needs the HR role, and with that an Admin changes no staff and sees no pay: Home is not there for them.
+      expect(await code(send('get', '/hr-home', undefined, (await login(RoleName.ADMIN)).token))).toBe('403 PEOPLE_READ_ONLY');
     });
 
     it('needs no queries of its own for each of 200 people', async () => {

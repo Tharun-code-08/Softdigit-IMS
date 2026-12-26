@@ -85,6 +85,7 @@ beforeEach(() => {
     '/hr-settings': () => [daysFrom],
     '/auth/hr-access': () => ({ applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true }, twoStep: null }),
     '/payroll/setup': (params) => ({ ...setup, month: setup.firstMonth ?? params?.month ?? setup.month }),
+    '/payroll/setup/accounts': () => ({ inUse: false, startsOn: null, version: 0, rows: [], choices: {} }),
     '/payroll/runs': () => [],
     '/payroll/opening-totals': () => { throw refusal(404, 'NOT_FOUND', 'Cannot GET'); },
     '/payroll/components': () => [part('basic', 'Basic pay'), part('pf', 'Provident fund', { type: 'DEDUCTION', isStatutory: true })],
@@ -468,6 +469,8 @@ describe('Pay setup', () => {
   it('shows everything and no button to somebody who only reads', async () => {
     signIn('ACCOUNTANT', READER);
     bodies.places.push(place('p2', 'Madurai'));
+    const salaries = { row: 'SALARIES_AND_WAGES', name: 'Salaries and wages', group: 'COST', account: { id: 'a1', name: '5201 Salaries' }, isStart: true, canPost: true, mayChange: true };
+    answers['/payroll/setup/accounts'] = () => ({ inUse: true, startsOn: '2027-01-10', version: 1, rows: [salaries], choices: {} });
     Object.assign(setup, { pfRegistered: true, pfCode: 'TNMAS0012345000', pfSince: '2024-04-01', esiRegistered: false, defaultShopId: 's1', warnings: ['9 people work here.'] });
     await openSetup();
     expect(screen.getByText('Registered since 1 Apr 2024, code TNMAS0012345000')).toBeInTheDocument();
@@ -479,6 +482,7 @@ describe('Pay setup', () => {
     expect(row('Chennai').getAllByRole('cell').slice(1).map(({ textContent }) => textContent)).toEqual(['1 Oct 2026', '₹0', '₹180', '₹425', '₹930', '₹1,025', '₹1,200', 'Notice of the corporation, 5 Oct 2026. Confirmed by Meena Iyer.']);
     expect(row('Velachery').getAllByText('Not set')).toHaveLength(2);
     expect(await screen.findByText('Only the Owner starts it.')).toBeInTheDocument();
+    expect(await screen.findByText('5201 Salaries, start value')).toBeInTheDocument();
     expect(within(screen.getByRole('main')).queryAllByRole('button').map(({ textContent }) => textContent)).toEqual([]);
     // Settings and the Setup list are for people with another right.
     expect(screen.queryByRole('link', { name: /Settings|Setup list/ })).not.toBeInTheDocument();

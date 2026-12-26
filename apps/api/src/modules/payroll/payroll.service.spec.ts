@@ -67,6 +67,7 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
     },
     payrollRun: {
       findFirst: jest.fn(),
+      create: jest.fn(),
       findUnique: jest.fn(async () => ({ ...run })),
       findUniqueOrThrow: jest.fn(async () => ({ ...run })),
       updateMany: jest.fn(async ({ where, data }) => {
@@ -77,12 +78,12 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
     },
     payslip: {
       // Generate asks which payslips exist; review asks for their calculated lines, here the ones Generate would build.
-      // Every step of a run asks for hidden people's payslips, and there are none.
-      findMany: jest.fn(async ({ where, select }: { where: { employee?: unknown }; select: { lines?: unknown } }) => (select.lines && !where.employee ? [builtPayslip] : [])),
+      // Every step of a run asks for hidden people's payslips, and there are none. The totals ask who is in the run.
+      findMany: jest.fn(async ({ where, select }: { where: { employee?: unknown; NOT?: unknown }; select: { lines?: unknown } }) =>
+        (where.NOT ? [{ employeeId: 'e1' }] : select.lines && !where.employee ? [builtPayslip] : [])),
       findUnique: jest.fn(async () => ({ companyId: 'co-1', runId: run.id, employee: SOMEBODY, run: { status: run.status } })),
       deleteMany: jest.fn(),
       createMany: jest.fn(),
-      count: jest.fn().mockResolvedValue(1),
     },
     payslipLine: {
       deleteMany: jest.fn(),
@@ -115,6 +116,14 @@ describe('payroll runs', () => {
     const { svc, tx, user } = setup();
     tx.payrollRun.findFirst.mockResolvedValueOnce({ id: 'run-9' });
     await expect(svc.createRun(user, { periodYear: 2027, periodMonth: 5 })).rejects.toThrow(/already has a payroll run/);
+  });
+
+  it('names the run that somebody else made at the same moment', async () => {
+    const { svc, tx, user } = setup();
+    tx.payrollRun.create.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('taken', { code: 'P2002', clientVersion: 'x' }));
+    tx.payrollRun.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'run-9' });
+    await expect(svc.createRun(user, { periodYear: 2027, periodMonth: 5 })).rejects.toThrow(/already has a payroll run/);
+    expect(tx.payrollRun.create).toHaveBeenCalledTimes(1);
   });
 
   it('builds payslips in the transaction and says who is left out', async () => {
@@ -167,7 +176,7 @@ describe('payroll runs', () => {
 
   it('review needs payslips, and a yes by name for everybody who is not calculated', async () => {
     const { svc, tx, user, run } = setup();
-    tx.payslip.count.mockResolvedValueOnce(0);
+    tx.payslip.findMany.mockResolvedValueOnce([]);
     await expect(svc.review(user, 'run-9')).rejects.toBeInstanceOf(BadRequestException);
     await expect(svc.review(user, 'run-9')).rejects.toMatchObject({
       response: { code: 'STAFF_NOT_CALCULATED', details: { notCalculated: [expect.objectContaining({ employeeId: 'e2' })] } },
@@ -181,7 +190,8 @@ describe('payroll runs', () => {
   it('review refuses payslips that no longer match staff and pay', async () => {
     const { svc, tx, user, run } = setup();
     const review = () => svc.review(user, 'run-9', { confirmedEmployeeIds: ['e2'] });
-    tx.payslip.findMany.mockResolvedValueOnce([]);
+    // Somebody is in it, and none of the lines is there any more.
+    tx.payslip.findMany.mockResolvedValueOnce([{ employeeId: 'e1' }]).mockResolvedValueOnce([]);
     await expect(review()).rejects.toEqual(code('RUN_OUT_OF_DATE'));
     tx.employeeSalaryStructureLine.findMany.mockResolvedValueOnce([payLine('e1', 'basic', '7500'), payLine('e1', 'pf', '600', 'DEDUCTION')]);
     await expect(review()).rejects.toEqual(code('RUN_OUT_OF_DATE'));

@@ -24,6 +24,7 @@ const pf = (more: Partial<Due> = {}): Due => ({
 let dues: Due[];
 let check: FileCheck;
 let corrections: PfFinding[];
+let accounts: object;
 const signIn = (role: string, permissions: string[]) => useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role, permissions } } as never);
 
 async function open(id = 'PF-2027-01') {
@@ -38,9 +39,11 @@ beforeEach(() => {
   dues = [pf()];
   check = { people: 2, stops: [], warnings: [] };
   corrections = [];
+  accounts = { inUse: true, startsOn: '2020-01-01', accounts: [{ id: 'bank', name: '1121 Bank', kind: 'BANK' }, { id: 'cash', name: '1111 Cash', kind: 'CASH' }], suggested: { BANK: 'bank', CASH: 'cash' } };
   api.get.mockImplementation(async (url: string) => {
     if (url === '/payroll/dues') return ok(dues);
     if (url === '/payroll/setup') return ok({ firstMonth: '2027-01', month: '2027-01', missing: [] });
+    if (url === '/payroll/money-accounts') return ok(accounts);
     if (url.endsWith('/file-check')) return ok(check);
     if (url.endsWith('/corrections')) return ok(corrections);
     return ok([]);
@@ -93,6 +96,68 @@ describe('what is due', () => {
     fireEvent.click(screen.getByRole('radio', { name: /^No/ }));
     press('Enter');
     await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/payroll/dues/PF-2027-01/paid', expect.objectContaining({ holdsHidden: false })));
+  });
+
+  const paid = () => screen.findByLabelText('Paid from');
+  const sent = () => api.post.mock.calls[0]?.[1];
+
+  it('asks which account the money left while the books are in use, and proposes the bank', async () => {
+    dues = [pf({ books: { notThere: false, mustKnow: null } })];
+    await open();
+    press('Enter a payment');
+    expect((await paid() as HTMLSelectElement).value).toBe('bank');
+    fireEvent.change(await paid(), { target: { value: 'cash' } });
+    fireEvent.change(screen.getByLabelText('Challan number'), { target: { value: 'CH-2' } });
+    press('Enter');
+    await waitFor(() => expect(sent()).toMatchObject({ booksAccountId: 'cash' }));
+    for (const field of ['unpaidInBooks', 'knowsBooks']) expect(sent()).not.toHaveProperty(field);
+  });
+
+  it('asks for no account on a day before the books start', async () => {
+    accounts = { ...accounts, startsOn: '2999-01-01' };
+    dues = [pf({ books: { notThere: true, mustKnow: null } })];
+    await open();
+    press('Enter a payment');
+    fireEvent.change(screen.getByLabelText('Challan number'), { target: { value: 'CH-2' } });
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Enter' }) as HTMLButtonElement).disabled).toBe(false));
+    press('Enter');
+    await waitFor(() => expect(sent()).toMatchObject({ challan: 'CH-2' }));
+    expect([screen.queryByLabelText('Paid from'), sent().booksAccountId, sent().unpaidInBooks]).toEqual([null, undefined, undefined]);
+  });
+
+  it('waits for the word that the amount stands in the books when a run made no entry', async () => {
+    dues = [pf({ books: { notThere: true, mustKnow: null } })];
+    await open();
+    press('Enter a payment');
+    await paid();
+    fireEvent.change(screen.getByLabelText('Challan number'), { target: { value: 'CH-2' } });
+    expect((screen.getByRole('button', { name: 'Enter' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'The unpaid PF stands in the books already.' }));
+    press('Enter');
+    await waitFor(() => expect(sent()).toMatchObject({ booksAccountId: 'bank', unpaidInBooks: true }));
+  });
+
+  it('lets the Owner confirm that the books show a payment that others do not see here', async () => {
+    dues = [pf({ asksWhose: true, books: { notThere: false, mustKnow: null } })];
+    await open();
+    press('Enter a payment');
+    await paid();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Challan number'), { target: { value: 'CH-2' } });
+    fireEvent.click(screen.getByRole('radio', { name: /^Yes/ }));
+    expect(screen.getByText(/^Everybody who can open the books sees this payment/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Enter' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'I know that' }));
+    press('Enter');
+    await waitFor(() => expect(sent()).toMatchObject({ holdsHidden: true, knowsBooks: true }));
+  });
+
+  it('says of each payment whether it stands in the books, and nothing while there are none', async () => {
+    const [first] = pf().payments!;
+    dues = [pf({ books: { notThere: false, mustKnow: null }, payments: [{ ...first, account: null }, { ...first, id: 'pay-2', challan: 'CH-2', account: '1121 Bank' }] })];
+    const window = await open();
+    expect(window.getByText(/Not in the books$/)).toBeTruthy();
+    expect(window.getByText(/In the books, paid from 1121 Bank$/)).toBeTruthy();
   });
 
   it('moves the last day only with a reason', async () => {

@@ -11,6 +11,8 @@ export type DueFileKind = 'MONTH' | 'ARREARS';
 export type DuePayment = {
   id: string; paidOn: string; amount: string; interest: string; fee: string; challan: string; by: string; at: string;
   takenBack: { by: string; at: string; reason: string } | null;
+  /** In the books, that the money left. Null: it made no entry. An older server leaves it out. */
+  account?: string | null;
 };
 /** `ownerOnly`: of the people whom only the Owner sees. */
 /** `people`: null for others than the Owner when the file is from before a pay was hidden. */
@@ -40,6 +42,8 @@ export type Due = {
   payments: DuePayment[] | null;
   /** Only for the Owner: a payment has to say whether it holds pay that only they see. An older server leaves it out. */
   asksWhose?: boolean;
+  /** Null while the books are not in use, and where the payments are. `notThere`: a run behind it made no entry. `mustKnow`: what the Owner has to confirm before a payment. */
+  books?: { notThere: boolean; mustKnow: string | null } | null;
   /** Only for the half-year in which the new payroll began: professional tax that was taken before this month is not in the amount. */
   takenBefore?: string | null;
   openFiles: OpenFile[];
@@ -61,7 +65,9 @@ function useDueMutation<Input, Answer>(mutationFn: (input: Input) => Promise<Ans
   return useMutation({ mutationFn, onSettled: () => Promise.all([KEY, ['hr-history']].map((queryKey) => client.invalidateQueries({ queryKey }))) });
 }
 
-export type PaymentEntry = { paidOn: string; amount: string; interest?: string; fee?: string; challan: string; holdsHidden?: boolean; key: string };
+/** Only for a day on which the books are in use. */
+export type PaymentInBooks = { booksAccountId?: string; unpaidInBooks?: true; knowsBooks?: true };
+export type PaymentEntry = PaymentInBooks & { paidOn: string; amount: string; interest?: string; fee?: string; challan: string; holdsHidden?: boolean; key: string };
 export const useMoveDue = (id: string) => useDueMutation((change: { dueOn: string | null; reason: string; version: number }) => api.patch(`/payroll/dues/${id}`, change));
 export const usePayDue = (id: string) => useDueMutation((payment: PaymentEntry) => api.post(`/payroll/dues/${id}/paid`, payment));
 export const useTakeBackDuePayment = (id: string) => useDueMutation(({ paymentId, reason }: { paymentId: string; reason: string }) => api.post(`/payroll/dues/${id}/paid/${paymentId}/take-back`, { reason }));

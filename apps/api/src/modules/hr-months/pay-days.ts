@@ -17,17 +17,17 @@ export async function loadPayDays(db: Pick<Prisma.TransactionClient, 'hrLockedDa
  * `noShift`: on such a day the person had no usual shift yet, so it can have been a weekly day off. `holidayMinutes`: what was worked on a holiday with double pay, up to 8 hours.
  */
 export type ClosedDay = PayDay & { noAttendance?: true; noShift?: true; holidayMinutes?: number };
-function closedDay({ day, pay, change }: Copy, which: 'LOCKED' | 'NOW'): ClosedDay {
-  const of = which === 'NOW' && change ? change.pay : pay;
+function closedDay({ day, pay, change }: Copy, which: 'LOCKED' | 'NOW' | Date): ClosedDay {
+  const of = which !== 'LOCKED' && change ? change.pay : pay;
   return {
     ...of, ...(day.state === 'NO_ATTENDANCE' && of.kind === 'SHIFT' && { noAttendance: true, ...(day.kind === 'NO_SHIFT' && { noShift: true }) }),
     ...(of.holidayHalves === 2 && { holidayMinutes: Math.min(NORMAL_DAY, day.workedMinutes) }),
   };
 }
 
-/** The same from one day to another, both included. */
-export async function loadPayDaysOf(db: Parameters<typeof loadPayDays>[0], companyId: string, employeeIds: string[], [from, to]: readonly [Date, Date], which: 'LOCKED' | 'NOW'): Promise<Map<string, ClosedDay[]>> {
-  const copies = await loadCopies(db, companyId, employeeIds, from, to);
+/** The same from one day to another, both included. A moment: with what HR had changed by then. */
+export async function loadPayDaysOf(db: Parameters<typeof loadPayDays>[0], companyId: string, employeeIds: string[], [from, to]: readonly [Date, Date], which: 'LOCKED' | 'NOW' | Date): Promise<Map<string, ClosedDay[]>> {
+  const copies = await loadCopies(db, companyId, employeeIds, from, to, which instanceof Date ? which : undefined);
   return new Map([...copies].map(([id, days]) => [id, [...days.values()].map((copy) => closedDay(copy, which)).sort((a, b) => a.date.localeCompare(b.date))]));
 }
 

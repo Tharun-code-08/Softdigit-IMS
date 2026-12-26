@@ -8628,6 +8628,7 @@ model GlAccount {
   hrPayments                  HrPayment[]
   hrOwed                      HrOwed[]
   hrOwedPayments HrOwedPayment[]
+  hrDuePayments               HrDuePayment[]
 
   landedCostCharges LandedCostCharge[]
   stockCategories   ProductCategory[]
@@ -14944,11 +14945,17 @@ model HrDuePayment {
   takenBackById  String?   @map("taken_back_by_id") @db.Uuid
   takenBackAt    DateTime? @map("taken_back_at") @db.Timestamptz(6)
   takeBackReason String?   @map("take_back_reason") @db.VarChar(500)
+  /// The bank or cash account in the books. This and the next exactly when it made an entry, by a check in the migration.
+  booksAccountId String?   @map("books_account_id") @db.Uuid
+  /// What the entry cleared at each shop (Kept in modules/payroll/dues/due-entry.ts).
+  booksAmounts   Json?     @map("books_amounts")
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company      Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  booksAccount GlAccount? @relation(fields: [booksAccountId], references: [id], onDelete: NoAction)
 
   @@unique([companyId, key])
   @@index([companyId, kind, period])
+  @@index([booksAccountId])
   @@map("hr_due_payments")
 }
 
