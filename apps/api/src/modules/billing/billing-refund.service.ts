@@ -4,16 +4,20 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformRevenueService } from '../platform-notifications/platform-revenue.service';
 import { SubscriptionInvoiceService } from '../subscription-lifecycle/subscription-invoice.service';
 import { OnboardingBillingService } from './onboarding-billing.service';
-import { historyEntry } from './payment-history';
+import { correctedRefundSum, historyEntry, type RefundLine } from './payment-history';
 import { SubscriptionService } from './subscription.service';
 
 export type RefundOutcome = 'recorded' | 'duplicate' | 'unknown_payment';
 
-/** A refund as a line of the status history. */
-type RefundLine = { source: string; reference?: string; amountPaise?: number };
-
 /** One refund of a payment: `amountPaise` is this one, `refundedPaise` all of them together. */
-type RefundEntry = { paymentId: string; refundedPaise: number; refundedAt: Date; amountPaise: number; reference?: string; status: 'refunded' | 'partially_refunded' };
+type RefundEntry = { paymentId: string; refundedPaise: number; refundedAt: Date | null; amountPaise: number; reference?: string; status: 'refunded' | 'partially_refunded' | 'refund_removed' };
+
+/** The amount that the Control Center recorded on this payment for the refund, if it did. */
+const recordedByHand = (payment: { statusHistory: unknown }, refundId: string) =>
+  (payment.statusHistory as RefundLine[]).find((line) => line.source === 'control-center' && line.reference === refundId)?.amountPaise;
+
+/** Whether a refund of this payment has closed its workspace, and it is closed still. */
+const wasClosed = (payment: { status: string; company: { subscriptionStatus: string } | null }) => payment.status === 'refunded' && payment.company?.subscriptionStatus === 'SUSPENDED';
 
 /**
  * Refunds of subscription payments. A refund event records what was refunded on the payment and tells the platform
@@ -34,36 +38,79 @@ export class BillingRefundService {
     private readonly subscriptions: SubscriptionService,
   ) {}
 
+  /** The payment, held until the caller's transaction ends, so refunds at the same moment add up. */
+  private async hold(tx: Prisma.TransactionClient, id: string) {
+    await tx.$queryRaw`SELECT id FROM subscription_payments WHERE id = ${id}::uuid FOR UPDATE`;
+    return tx.subscriptionPayment.findUniqueOrThrow({
+      where: { id },
+      select: { amountPaise: true, refundedPaise: true, refundedAt: true, status: true, statusHistory: true, invoiceId: true, company: { select: { companyName: true, subscriptionStatus: true } } },
+    });
+  }
+
+  private async hasCreditNotes(tx: Prisma.TransactionClient, invoiceId: string | null): Promise<boolean> {
+    return invoiceId !== null && (await tx.subscriptionInvoice.count({ where: { relatedInvoiceId: invoiceId, documentType: 'CREDIT_NOTE' } })) > 0;
+  }
+
+  /** Takes a refund off the payment on which it was recorded by hand, because the provider names another payment. */
+  private async takeOff(tx: Prisma.TransactionClient, paymentId: string, refundId: string) {
+    const payment = await this.hold(tx, paymentId);
+    const recordedPaise = recordedByHand(payment, refundId);
+    if (recordedPaise === undefined) return null;
+    const refundedPaise = correctedRefundSum(payment, refundId, recordedPaise, 0);
+    await this.write(tx, 'razorpay-webhook', { paymentId, refundedPaise, refundedAt: refundedPaise > 0 ? payment.refundedAt : null, amountPaise: 0, reference: refundId, status: 'refund_removed' });
+    return {
+      companyName: payment.company?.companyName ?? 'a workspace',
+      recordedPaise,
+      isClosed: wasClosed(payment) && refundedPaise < payment.amountPaise,
+      hasCreditNotes: await this.hasCreditNotes(tx, payment.invoiceId),
+    };
+  }
+
   /**
    * Counts a refund of the provider, all in the caller's transaction. Razorpay re-delivers webhooks, so its id is stored
-   * with the amount and it counts once: then the answer is null. The row is locked, so refunds at the same moment add up,
-   * and one of them sees that everything is refunded. Without an amount it is all that is left.
+   * with the amount and it counts once: then the answer is null. The payment is held, so one of several refunds at the
+   * same moment sees that everything is refunded. Without an amount it is all that is left.
    */
   private async count(tx: Prisma.TransactionClient, paymentId: string, args: { refundId?: string | null; amountPaise?: number | null }) {
-    await tx.$queryRaw`SELECT id FROM subscription_payments WHERE id = ${paymentId}::uuid FOR UPDATE`;
-    const key = args.refundId ? `razorpay:refund.processed:${args.refundId}` : null;
+    const before = await this.hold(tx, paymentId);
+    const { refundId } = args;
+    const key = refundId ? `razorpay:refund.processed:${refundId}` : null;
     const known = key ? await tx.idempotencyKey.findUnique({ where: { key }, select: { result: true } }) : null;
-    // A platform admin has recorded and counted it already, and this is its first event.
-    const isByHand = (known?.result as { recordedBy?: string } | undefined)?.recordedBy === 'control-center';
-    if (known && !isByHand) return null;
+    // A platform admin has recorded it already, on this payment or on another one, and this is its first event.
+    const byHand = known?.result as { paymentId: string; recordedBy?: string } | undefined;
+    if (byHand && byHand.recordedBy !== 'control-center') return null;
+    const isByHand = byHand?.paymentId === paymentId;
+    const wrongPayment = refundId && byHand && !isByHand ? await this.takeOff(tx, byHand.paymentId, refundId) : null;
 
-    const before = await tx.subscriptionPayment.findUniqueOrThrow({ where: { id: paymentId }, select: { amountPaise: true, refundedPaise: true, refundedAt: true, statusHistory: true } });
     const told = args.amountPaise == null ? null : Math.max(0, Math.round(args.amountPaise));
-    const line = isByHand ? (before.statusHistory as RefundLine[]).find((l) => l.source === 'control-center' && l.reference === args.refundId) : undefined;
-    const recordedPaise = isByHand ? (line?.amountPaise ?? told ?? 0) : 0;
-    const amount = told ?? (isByHand ? recordedPaise : before.amountPaise - before.refundedPaise);
+    const recordedPaise = refundId && isByHand ? (recordedByHand(before, refundId) ?? told ?? 0) : 0;
+    const amount = told ?? (isByHand ? recordedPaise : (wrongPayment?.recordedPaise ?? before.amountPaise - before.refundedPaise));
     // The amount of the provider counts, also when another one was recorded by hand.
-    const refundedPaise = Math.min(before.amountPaise, before.refundedPaise - recordedPaise + amount);
-    const isWhole = refundedPaise >= before.amountPaise;
     const isOther = isByHand && amount !== recordedPaise;
+    let { refundedPaise } = before;
+    if (refundId && isOther) refundedPaise = correctedRefundSum(before, refundId, recordedPaise, amount);
+    else if (!isByHand) refundedPaise = Math.min(before.amountPaise, refundedPaise + amount);
+    const isWhole = refundedPaise >= before.amountPaise;
     if (!isByHand || isOther) {
       const refundedAt = (isByHand && before.refundedAt) || new Date();
-      await this.write(tx, 'razorpay-webhook', { paymentId, refundedPaise, refundedAt, amountPaise: amount, reference: args.refundId ?? undefined, status: isWhole ? 'refunded' : 'partially_refunded' });
+      await this.write(tx, 'razorpay-webhook', { paymentId, refundedPaise, refundedAt, amountPaise: amount, reference: refundId ?? undefined, status: isWhole ? 'refunded' : 'partially_refunded' });
     }
-    if (key && !isByHand) await tx.idempotencyKey.create({ data: { key, scope: 'razorpay-webhook', result: { paymentId } } });
-    const isClosed = isWhole && (await this.onboarding.refund(tx, paymentId, { isWholeSinceNow: before.refundedPaise < before.amountPaise }));
-    if (key && isByHand) await tx.idempotencyKey.update({ where: { key }, data: { result: { paymentId } } });
-    return { isByHand, amount, isClosed, recordedPaise: isOther ? recordedPaise : null };
+    if (key && !known) await tx.idempotencyKey.create({ data: { key, scope: 'razorpay-webhook', result: { paymentId } } });
+    const isClosedNow = isWhole && (await this.onboarding.refund(tx, paymentId, { isWholeSinceNow: before.refundedPaise < before.amountPaise }));
+    if (key && known) await tx.idempotencyKey.update({ where: { key }, data: { result: { paymentId } } });
+    return {
+      isByHand,
+      // One recorded by hand is news only when it closed the workspace or had another amount.
+      isNews: !isByHand || isClosedNow || isOther,
+      notice: {
+        refundedPaise: amount,
+        recordedPaise: isOther ? recordedPaise : null,
+        isWhole,
+        isClosed: isClosedNow || (isOther && wasClosed(before)),
+        wrongPayment: wrongPayment && { companyName: wrongPayment.companyName, recordedPaise: wrongPayment.recordedPaise, isClosed: wrongPayment.isClosed },
+        hasCreditNotes: Boolean(wrongPayment?.hasCreditNotes) || (isOther && (await this.hasCreditNotes(tx, before.invoiceId))),
+      },
+    };
   }
 
   async recordRefund(args: { razorpayPaymentId: string; refundId?: string | null; amountPaise?: number | null }): Promise<RefundOutcome> {
@@ -74,25 +121,21 @@ export class BillingRefundService {
     if (!payment) return 'unknown_payment';
     const counted = await this.prisma.$transaction((tx) => this.count(tx, payment.id, args), { timeout: 20_000 });
     if (!counted) return 'duplicate';
-    const { isByHand, amount, isClosed, recordedPaise } = counted;
     if (payment.companyId) this.subscriptions.clearWriteBlockCache(payment.companyId);
 
-    // One recorded by hand is news only when it closed the workspace or had another amount.
-    if (payment.companyId && (!isByHand || isClosed || recordedPaise !== null)) {
+    if (payment.companyId && counted.isNews) {
       await this.revenue
         .onPaymentRefunded({
           companyId: payment.companyId,
           companyName: payment.company?.companyName ?? 'A workspace',
           paymentId: payment.id,
           refundId: args.refundId ?? null,
-          isClosed,
-          recordedPaise,
-          refundedPaise: amount,
           totalPaise: payment.amountPaise,
+          ...counted.notice,
         })
         .catch((err: unknown) => this.logger.warn(`Refund notice for payment ${payment.id} was not sent: ${(err as Error).message}`));
     }
-    return isByHand ? 'duplicate' : 'recorded';
+    return counted.isByHand ? 'duplicate' : 'recorded';
   }
 
   /**

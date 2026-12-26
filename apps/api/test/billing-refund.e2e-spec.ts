@@ -18,7 +18,7 @@ const PAID = 100_000;
   let refunds: BillingRefundService;
   let onboarding: OnboardingBillingService;
   /** What the admins were told. */
-  const told: { paymentId: string; isClosed: boolean; recordedPaise: number | null; refundedPaise: number }[] = [];
+  const told: { paymentId: string; isWhole: boolean; isClosed: boolean; recordedPaise: number | null; refundedPaise: number; wrongPayment: { companyName: string; recordedPaise: number; isClosed: boolean } | null }[] = [];
   const news = ({ paymentId }: { paymentId: string }) => told.filter((n) => n.paymentId === paymentId).map((n) => [n.refundedPaise, n.recordedPaise, n.isClosed]);
   let seq = 0;
   jest.setTimeout(120_000);
@@ -34,7 +34,7 @@ const PAID = 100_000;
     const terms = { plan: SubscriptionPlan.PRO, billingCycle: BillingCycle.YEARLY, amountPaise: PAID, companyId };
     await prisma.signupIntent.create({ data: { ...terms, pricingVersion: 'test', status: 'SUBSCRIPTION_ACTIVE', sessionHash: `${name}-s`, stateHash: `${name}-t`, nonceHash: `${name}-n`, oauthExpiresAt: endsAt, expiresAt: endsAt, orderId: `${name}-order` } });
     const { id: paymentId } = await prisma.subscriptionPayment.create({ data: { ...terms, razorpayOrderId: `${name}-order`, razorpayPaymentId: `${name}-pay`, status: 'paid', consumedAt: new Date(), verifiedAt: new Date() } });
-    return { companyId, paymentId, razorpayPaymentId: `${name}-pay`, endsAt };
+    return { name, companyId, paymentId, razorpayPaymentId: `${name}-pay`, endsAt };
   });
   type Paid = Awaited<ReturnType<typeof paid>>;
 
@@ -171,6 +171,58 @@ const PAID = 100_000;
     expect(await now(first)).toEqual(CLOSED);
     expect(news(first)).toEqual([[60_000, PAID, false], [40_000, null, true]]);
     expect(await history(first)).toEqual([['refunded', PAID, 'control-center'], ['partially_refunded', 60_000, 'razorpay-webhook'], ['refunded', 40_000, 'razorpay-webhook']]);
+  });
+
+  it.each<[string, number[]]>([['first', [60_000, 40_000]], ['last', [40_000, 60_000]]])('a refund of 60 that was recorded as 100 by hand and one of 40 make the whole amount, with the message about the corrected one %s', async (when, amounts) => {
+    const first = await paid();
+    const refundId = await byHand(first, PAID);
+    for (const amount of amounts) await message(first, amount, amount === 60_000 ? refundId : undefined);
+    expect(await now(first)).toEqual(CLOSED);
+    expect(news(first)).toEqual(when === 'first' ? [[60_000, PAID, false], [40_000, null, true]] : [[40_000, null, true], [60_000, PAID, true]]);
+  });
+
+  it('a correction below the whole amount leaves the company closed and says so, and the rest closes it again', async () => {
+    const first = await paid();
+    const refundId = await byHand(first, 70_000);
+    await message(first, 30_000);
+    expect(await now(first)).toEqual(CLOSED);
+    await message(first, 20_000, refundId);
+    expect(await now(first)).toEqual([50_000, 'refunded', 'CANCELLED', 'SUSPENDED', 'ended']);
+    expect(told.at(-1)).toMatchObject({ paymentId: first.paymentId, refundedPaise: 20_000, recordedPaise: 70_000, isWhole: false, isClosed: true });
+    await reopen(first);
+    await message(first, 50_000);
+    expect(await now(first)).toEqual(CLOSED);
+  });
+
+  it('a refund that was recorded by hand on another payment counts on the one that the provider names', async () => {
+    const [right, wrong] = [await paid(), await paid()];
+    const refundId = await byHand(wrong, PAID);
+    expect(await message(right, 60_000, refundId)).toBe('recorded');
+    expect(await message(right, 60_000, refundId)).toBe('duplicate');
+    expect(await now(right)).toEqual(open(60_000));
+    expect(await now(wrong)).toEqual(open(0));
+    expect(await history(wrong)).toEqual([['refunded', PAID, 'control-center'], ['refund_removed', 0, 'razorpay-webhook']]);
+    expect(told.at(-1)).toMatchObject({ paymentId: right.paymentId, refundedPaise: 60_000, recordedPaise: null, wrongPayment: { companyName: wrong.name, recordedPaise: PAID, isClosed: false } });
+  });
+
+  it('a company that was closed with a refund of another payment stays closed, and the admins are told', async () => {
+    const [right, wrong] = [await paid(), await paid()];
+    const refundId = await byHand(wrong, 70_000);
+    await message(wrong, 30_000);
+    expect(await now(wrong)).toEqual(CLOSED);
+    await message(right, 70_000, refundId);
+    expect(await now(right)).toEqual(open(70_000));
+    expect(await now(wrong)).toEqual([30_000, 'refunded', 'CANCELLED', 'SUSPENDED', 'ended']);
+    expect(told.at(-1)).toMatchObject({ paymentId: right.paymentId, isClosed: false, wrongPayment: { companyName: wrong.name, recordedPaise: 70_000, isClosed: true } });
+  });
+
+  it('closing does not wait for a new row that names the company', async () => {
+    const first = await paid();
+    await sys(() => prisma.$transaction(async (tx) => {
+      await tx.subscriptionPayment.create({ data: { companyId: first.companyId, plan: SubscriptionPlan.PRO, billingCycle: BillingCycle.YEARLY, amountPaise: PAID, razorpayOrderId: `rf-${tag}-${++seq}-order`, status: 'created' } });
+      expect(await message(first, PAID)).toBe('recorded');
+    }, { timeout: 30_000 }));
+    expect(await now(first)).toEqual(CLOSED);
   });
 
   it('a purchase that is being applied at the same moment keeps the company open', async () => {

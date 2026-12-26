@@ -6,7 +6,7 @@ function setup(opts: { payment?: Record<string, unknown> | null; duplicate?: boo
     : opts.payment;
   const prisma = {
     subscriptionPayment: { findFirst: jest.fn().mockResolvedValue(payment), findUnique: jest.fn().mockResolvedValue(payment), findUniqueOrThrow: jest.fn().mockResolvedValue(payment), update: jest.fn() },
-    subscriptionInvoice: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'i1', totalPaise: 3_540_000 }) },
+    subscriptionInvoice: { findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'i1', totalPaise: 3_540_000 }), count: jest.fn().mockResolvedValue(0) },
     idempotencyKey: {
       findUnique: jest.fn().mockResolvedValue(opts.byHand ? { result: { paymentId: 'p1', recordedBy: 'control-center' } } : opts.duplicate ? { result: { paymentId: 'p1' } } : null),
       create: jest.fn(),
@@ -26,10 +26,14 @@ function setup(opts: { payment?: Record<string, unknown> | null; duplicate?: boo
 /** The lines that were added to the history of the payment. */
 const lines = (prisma: ReturnType<typeof setup>['prisma']) => prisma.$executeRaw.mock.calls.map(([, entry]) => JSON.parse(entry as string) as Record<string, unknown>);
 
-/** A payment of ₹35,400 for which the Control Center has recorded the refund "r". */
+/** A payment of ₹35,400 for which the Control Center has recorded the refund "r". What else is refunded came from the provider. */
 const recordedByHand = (refundedPaise: number, amountPaise: number) => ({
-  id: 'p1', companyId: 'c1', razorpayOrderId: 'order1', amountPaise: 3_540_000, taxPaise: 540_000, refundedPaise, refundedAt: new Date('2027-01-05T06:30:00Z'), company: { companyName: 'Acme' },
-  statusHistory: [{ status: 'paid', source: 'onboarding' }, { status: 'partially_refunded', source: 'control-center', amountPaise, reference: 'r' }],
+  id: 'p1', companyId: 'c1', razorpayOrderId: 'order1', amountPaise: 3_540_000, taxPaise: 540_000, refundedPaise, refundedAt: new Date('2027-01-05T06:30:00Z'), status: 'paid', invoiceId: 'i1',
+  company: { companyName: 'Acme', subscriptionStatus: 'ACTIVE' },
+  statusHistory: [
+    { status: 'paid', source: 'onboarding' }, { status: 'partially_refunded', source: 'control-center', amountPaise, reference: 'r' },
+    ...(refundedPaise > amountPaise ? [{ status: 'partially_refunded', source: 'razorpay-webhook', amountPaise: refundedPaise - amountPaise, reference: 'other' }] : []),
+  ],
 });
 
 describe('BillingRefundService.recordRefund', () => {
@@ -98,7 +102,7 @@ describe('BillingRefundService.recordRefund', () => {
     const { service, onboarding, revenue } = setup({ byHand: true, payment: recordedByHand(3_540_000, 3_540_000) });
     onboarding.refund.mockResolvedValue(true);
     await service.recordRefund({ razorpayPaymentId: 'pay_1', refundId: 'r', amountPaise: 3_540_000 });
-    expect(revenue.onPaymentRefunded.mock.calls).toEqual([[{ companyId: 'c1', companyName: 'Acme', paymentId: 'p1', refundId: 'r', isClosed: true, recordedPaise: null, refundedPaise: 3_540_000, totalPaise: 3_540_000 }]]);
+    expect(revenue.onPaymentRefunded.mock.calls).toEqual([[{ companyId: 'c1', companyName: 'Acme', paymentId: 'p1', refundId: 'r', isWhole: true, isClosed: true, recordedPaise: null, refundedPaise: 3_540_000, totalPaise: 3_540_000, wrongPayment: null, hasCreditNotes: false }]]);
   });
 
   it.each<[string, number, number, number, number, string]>([
@@ -113,6 +117,41 @@ describe('BillingRefundService.recordRefund', () => {
     expect(lines(prisma)).toEqual([expect.objectContaining({ status, source: 'razorpay-webhook', amountPaise, reference: 'r' })]);
     expect(onboarding.refund).toHaveBeenCalledTimes(status === 'refunded' ? 1 : 0);
     expect(revenue.onPaymentRefunded).toHaveBeenCalledWith(expect.objectContaining({ refundId: 'r', recordedPaise, refundedPaise: amountPaise }));
+  });
+
+  it.each<[string, string, string, boolean]>([
+    ['closed by a refund', 'refunded', 'SUSPENDED', true], ['opened again since', 'refunded', 'ACTIVE', false], ['suspended by something else', 'paid', 'SUSPENDED', false],
+  ])('says after a correction below the whole amount whether the workspace is closed: %s', async (_, status, subscriptionStatus, isClosed) => {
+    const { service, revenue } = setup({ byHand: true, payment: { ...recordedByHand(3_540_000, 2_000_000), status, company: { companyName: 'Acme', subscriptionStatus } } });
+    await service.recordRefund({ razorpayPaymentId: 'pay_1', refundId: 'r', amountPaise: 1_000_000 });
+    expect(revenue.onPaymentRefunded).toHaveBeenCalledWith(expect.objectContaining({ isWhole: false, isClosed, recordedPaise: 2_000_000 }));
+  });
+
+  it.each([[1, true], [0, false]])('a corrected amount asks for a look at the credit notes when there are any: %s', async (count, hasCreditNotes) => {
+    const { service, prisma, revenue } = setup({ byHand: true, payment: recordedByHand(1_000_000, 1_000_000) });
+    prisma.subscriptionInvoice.count.mockResolvedValue(count);
+    await service.recordRefund({ razorpayPaymentId: 'pay_1', refundId: 'r', amountPaise: 900_000 });
+    expect(prisma.subscriptionInvoice.count).toHaveBeenCalledWith({ where: { relatedInvoiceId: 'i1', documentType: 'CREDIT_NOTE' } });
+    expect(revenue.onPaymentRefunded).toHaveBeenCalledWith(expect.objectContaining({ hasCreditNotes }));
+  });
+
+  it('counts a refund on the payment that the provider names, and takes it off the one on which it was recorded by hand', async () => {
+    const { service, prisma, revenue } = setup();
+    const right = { id: 'p1', amountPaise: 3_540_000, refundedPaise: 0, refundedAt: null, status: 'paid', statusHistory: [], invoiceId: null, company: null };
+    const wrong = { ...recordedByHand(1_500_000, 1_000_000), id: 'p2', company: { companyName: 'Other', subscriptionStatus: 'ACTIVE' } };
+    prisma.subscriptionPayment.findUniqueOrThrow.mockImplementation(async ({ where }: { where: { id: string } }) => (where.id === 'p2' ? wrong : right));
+    prisma.idempotencyKey.findUnique.mockResolvedValue({ result: { paymentId: 'p2', recordedBy: 'control-center' } });
+    prisma.subscriptionInvoice.count.mockResolvedValue(1);
+    await expect(service.recordRefund({ razorpayPaymentId: 'pay_1', refundId: 'r', amountPaise: 900_000 })).resolves.toBe('recorded');
+    expect(prisma.subscriptionPayment.update.mock.calls).toEqual([
+      [{ where: { id: 'p2' }, data: { refundedPaise: 500_000, refundedAt: wrong.refundedAt } }],
+      [{ where: { id: 'p1' }, data: { refundedPaise: 900_000, refundedAt: expect.any(Date) } }],
+    ]);
+    expect(lines(prisma)).toEqual([
+      expect.objectContaining({ status: 'refund_removed', amountPaise: 0, reference: 'r' }), expect.objectContaining({ status: 'partially_refunded', amountPaise: 900_000, reference: 'r' }),
+    ]);
+    expect(prisma.idempotencyKey.update).toHaveBeenCalledWith({ where: { key: 'razorpay:refund.processed:r' }, data: { result: { paymentId: 'p1' } } });
+    expect(revenue.onPaymentRefunded).toHaveBeenCalledWith(expect.objectContaining({ paymentId: 'p1', refundedPaise: 900_000, recordedPaise: null, wrongPayment: { companyName: 'Other', recordedPaise: 1_000_000, isClosed: false }, hasCreditNotes: true }));
   });
 
   it('keeps the mark of one recorded by hand when the workspace could not be closed', async () => {

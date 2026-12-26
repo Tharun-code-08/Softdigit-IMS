@@ -117,7 +117,8 @@ export class OnboardingBillingService {
     if (!claimed.count && !isWholeSinceNow) return false;
     await tx.signupIntent.update({ where: { id: intent.id }, data: { status: 'CANCELLED' } });
     // Only the most recent entitlement purchase ends the plan. A purchase that is being applied holds the company's row.
-    await tx.$queryRaw`SELECT id FROM companies WHERE id = ${intent.companyId}::uuid FOR UPDATE`;
+    // Whoever only names the company, as a new invoice does, does not wait: with FOR UPDATE each could wait for the other.
+    await tx.$queryRaw`SELECT id FROM companies WHERE id = ${intent.companyId}::uuid FOR NO KEY UPDATE`;
     const latest = await tx.subscriptionPayment.findFirst({ where: { companyId: intent.companyId, consumedAt: { not: null } }, orderBy: { consumedAt: 'desc' } });
     if (latest?.id !== paymentId) return false;
     const { subscriptionEndsAt } = await tx.company.findUniqueOrThrow({ where: { id: intent.companyId }, select: { subscriptionEndsAt: true } });

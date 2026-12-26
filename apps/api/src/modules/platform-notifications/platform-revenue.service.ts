@@ -125,29 +125,45 @@ export class PlatformRevenueService {
     });
   }
 
-  /** Told once for each refund, so the last part is told too. `recordedPaise`: another amount that was recorded by hand for it. */
+  /**
+   * Told once for each refund, so the last part is told too. `recordedPaise`: another amount that was recorded by hand for it.
+   * `wrongPayment`: the payment on which it was recorded by hand, when it is another one; it was taken off there.
+   */
   async onPaymentRefunded(args: {
     companyId: string;
     companyName: string;
     paymentId: string;
     refundId: string | null;
-    isClosed: boolean;
-    recordedPaise: number | null;
     refundedPaise: number;
     totalPaise: number;
+    recordedPaise: number | null;
+    isWhole: boolean;
+    isClosed: boolean;
+    wrongPayment: { companyName: string; recordedPaise: number; isClosed: boolean } | null;
+    hasCreditNotes: boolean;
   }) {
     const id = args.refundId ?? args.paymentId;
     const inr = (paise: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(paise / 100);
-    const difference = args.recordedPaise === null ? '' : ` ${inr(args.recordedPaise)} was recorded by hand for this refund; the amount of Razorpay counts.`;
-    const plan = args.isClosed
-      ? 'Everything is refunded, so the workspace was closed.'
-      : 'Their plan is unchanged; end it and issue the credit note if this was a cancellation.';
+    const wrong = args.wrongPayment;
+    const plan = !args.isClosed
+      ? 'Their plan is unchanged; end it and issue the credit note if this was a cancellation.'
+      : args.isWhole
+        ? 'Everything is refunded, so the workspace was closed.'
+        : 'Not everything is refunded, but the workspace was closed. Check it and open it again.';
+    const message = [
+      `${args.companyName}: ${inr(args.refundedPaise)} of ${inr(args.totalPaise)} was refunded.`,
+      args.recordedPaise !== null && `${inr(args.recordedPaise)} was recorded by hand for this refund; the amount of Razorpay counts.`,
+      plan,
+      wrong && `${inr(wrong.recordedPaise)} was recorded by hand for this refund on another payment, of ${wrong.companyName}, and was taken off there.`,
+      wrong?.isClosed && `Not everything of that payment is refunded, but the workspace ${wrong.companyName} was closed. Check it and open it again.`,
+      args.hasCreditNotes && 'Check the credit notes.',
+    ].filter(Boolean).join(' ');
     return this.notifications.dispatch({
       category: PlatformNotificationCategory.REVENUE,
       severity: PlatformNotificationSeverity.HIGH,
       notificationKey: `${PLATFORM_NOTIFICATION_KEYS.PAYMENT_REFUNDED}:${id}`,
       title: 'Subscription payment refunded',
-      message: `${args.companyName}: ${inr(args.refundedPaise)} of ${inr(args.totalPaise)} was refunded.${difference} ${plan}`,
+      message,
       actionUrl: '/platform/subscriptions',
       referenceType: 'SUBSCRIPTION_PAYMENT',
       referenceId: args.paymentId,

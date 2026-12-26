@@ -82,6 +82,7 @@ describe('Onboarding payment integrity', () => {
     const asked = Date.now(); prisma.subscriptionPayment.findFirst.mockResolvedValue({ id: 'p1' });
     expect(await service.refund(prisma as any, 'p1', { isWholeSinceNow: true })).toBe(true);
     // The company is held before the latest purchase is looked up.
+    expect(prisma.$queryRaw.mock.calls.map(([sql]) => sql.join('?'))).toEqual(['SELECT id FROM companies WHERE id = ?::uuid FOR NO KEY UPDATE']);
     expect(prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(prisma.subscriptionPayment.findFirst.mock.invocationCallOrder[0]);
     expect(prisma.subscriptionPayment.updateMany).toHaveBeenCalledWith({ where: { id: 'p1', status: { not: 'refunded' } }, data: { status: 'refunded' } });
     expect(prisma.company.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { subscriptionStatus: 'SUSPENDED', ...(endsNow && { subscriptionEndsAt: expect.any(Date) }) } });
