@@ -41,6 +41,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/history` | Every change in HR | `employee:write` |
 | `/hr/payroll` | Runs | `payroll:read` |
 | `/hr/payroll/runs/2026-12?part=Check&open=` | One run: build, review, approve, send back, pay. `part` and `open` are for a run of the new payroll: `Inputs`, `Check` or `Payslips`, and the employee whose window is open | `payroll:read`, changes `payroll:manage` |
+| `/hr/advances?show=all&open=` | "Advances": advances, pay that was too much, and deductions that did not fit. `show=all` also has the closed ones, `open` is the one whose panel is open | the same, and the switch `hr-payroll`. Somebody whose pay is hidden stands there only for the Owner |
 | `/hr/payroll/structures?employee=` | What one person is paid. With the new payroll it leads to the tab `salary` of the person, with its `month` | the same |
 | `/hr/payroll/covers?month=2027-01&show=open` | "PF, ESI and tax": who is in, whose professional tax has to be decided, and what is proposed. `show=open` has only the people about whom somebody has to decide. `month` counts only before the start | the same, and the switch `hr-payroll`. Only the Owner and HR see proposals and decide |
 | `/hr/payroll/components` | Earnings and deductions. With the new payroll "Pay parts", each with its kind | the same |
@@ -256,6 +257,11 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   `CompanyPart.tsx` is what the company pays on top, for a run and for one payslip. A draft that was calculated before there were PF
   and ESI has no `employer` and no `wages`, and shows neither. The notes of a payslip are of now, so they are hidden while the run is
   out of date.
+- `payroll/owed/` is the page "Advances", with `@/hooks/use-advances`. What is left, the limits and the next planned cut are the
+  server's. A run takes only what fits into the pay, so no page says that a rest will be taken, only that it is still open. The page
+  adds nothing up: a total could tell of somebody who is not shown. Giving, paying back and closing go with a key made once.
+- `payroll/month/`: what can be typed for a person depends on how far the month of this person is (`state`), not on the run:
+  `mayTypeNow` in `input-text.ts`. A person can have more than one payslip in a run, each with its `month`.
 - `payroll/run/` has the steps of a run of the new payroll. `CheckPart.tsx` shows what must be put right and what to look at. The
   server leaves out what somebody may not know, so the page filters nothing and only says that such points are for the Owner and HR.
   Each point is ticked alone and named by its `hash`, which is another one as soon as anything about the point is. The hashes of the

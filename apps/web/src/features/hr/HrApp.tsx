@@ -29,6 +29,7 @@ import { OpeningTotalsImportPage } from './payroll/opening/OpeningTotalsImportPa
 import { OpeningTotalsPage } from './payroll/opening/OpeningTotalsPage';
 import { RunPage } from './payroll/RunPage';
 import { RunsPage } from './payroll/RunsPage';
+import { AdvancesPage } from './payroll/owed/AdvancesPage';
 import { PaySetupPage } from './payroll/setup/PaySetupPage';
 import { StructuresPage } from './payroll/StructuresPage';
 import { TrialPage } from './payroll/trial/TrialPage';
@@ -75,6 +76,7 @@ export function HrApp() {
           <Route path="departments" element={<DepartmentsPage />} />
           <Route path="leave" element={<LeaveSettingsPage />} />
         </Route>
+        <Route path="advances" element={allowed('payroll:read', <AdvancesPage />)} />
         <Route path="payroll" element={allowed('payroll:read', <RunsPage />)} />
         <Route path="payroll/runs/:month" element={allowed('payroll:read', <RunPage />)} />
         <Route path="payroll/structures" element={allowed('payroll:read', <StructuresPage />)} />

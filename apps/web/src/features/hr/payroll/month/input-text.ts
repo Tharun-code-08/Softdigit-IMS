@@ -15,6 +15,10 @@ const NUMBERS: Record<NumberKind, [one: string, many: string]> = {
 /** "2 unpaid days" */
 export const numberText = (kind: NumberKind, number: string) => `${number} ${NUMBERS[kind][Number(number) === 1 ? 0 : 1]}`;
 
+/** An amount above 0, as the server takes it. */
+export const AN_AMOUNT = /^(?=.*[1-9])\d{1,9}(\.\d{1,2})?$/;
+export const WRONG_AMOUNT = 'Type an amount above 0, such as 5000 or 5000.50.';
+
 export const MONEY_CHOICES: Choice<MoneyKind>[] = [
   { value: 'EARNING', title: 'Earning' }, { value: 'DEDUCTION', title: 'Deduction' }, { value: 'ARREARS_BY_HAND', title: 'Arrears of earlier months' },
   { value: 'INCOME_TAX', title: 'Income tax' }, { value: 'COURT_ORDER', title: 'Court order' }, { value: 'PF_MISSED', title: 'PF of an earlier month' },
@@ -22,6 +26,7 @@ export const MONEY_CHOICES: Choice<MoneyKind>[] = [
 /** What something typed is called: the name of its part, or what it is. */
 export function moneyName({ kind, component, missedMonth }: Pick<PayInput, 'kind' | 'component' | 'missedMonth'>): string {
   if (component) return component.name;
+  if (kind === 'LEAVE_OUT') return 'Left out of the run';
   if (kind === 'PF_MISSED') return `PF of ${missedMonth ? formatMonth(missedMonth) : 'an earlier month'}`;
   if (kind === 'INCOME_TAX') return 'Income tax';
   return kind === 'COURT_ORDER' ? 'Court order' : 'Arrears';
@@ -41,6 +46,15 @@ export const typedText = (inputs: readonly PayInput[]) =>
 
 /** 28 January 2027 */
 const longDate = (day: string) => `${Number(day.slice(8))} ${formatMonth(day)}`;
+
+/**
+ * What can be typed for a person now. NUMBERS: the month is paid, and a corrected number leads to a difference. An older server does not
+ * say how far the month of a person is, so there the run decides.
+ */
+export function mayTypeNow({ mayType, state }: Pick<InputPerson, 'mayType' | 'state'>, isClosed: boolean): 'ALL' | 'NUMBERS' | 'NOTHING' {
+  if (!mayType || state === 'IN_REVIEW' || (!state && isClosed)) return 'NOTHING';
+  return state === 'APPROVED' ? 'NUMBERS' : 'ALL';
+}
 
 /** On which days the extras count, for somebody for whom they count on only some of them. '' for everybody else. */
 export function extrasText({ withoutExtras }: Pick<InputPerson, 'withoutExtras'>, month: string): string {
