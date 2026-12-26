@@ -41,7 +41,7 @@ export const isInHundredths = (days: number): boolean => Math.round(days * 100) 
 
 const isIn = ({ day }: Pick<Days, 'day'>, from: Date, to: Date) => day >= from && day <= to;
 
-const NOT_WRITTEN = { id: null, key: null, reason: null, giveBy: null, enteredById: null, enteredAt: null };
+const NOT_WRITTEN = { id: null, key: null, reason: null, giveBy: null, enteredById: null, enteredAt: null, requestId: null };
 
 /** The lines of a type, and the credits until a day that are due and not written yet. */
 export function entriesOf(person: LeavePerson, type: TypeFacts, start: LeaveStart, until: Date): Entry[] {

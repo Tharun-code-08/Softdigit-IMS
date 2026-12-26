@@ -58,7 +58,7 @@ it('what is owed is a line of its part, from the oldest month on, and two of one
   const rows = [owed('2026-11', 50, 'a'), owed('2026-10', 20, 'c', 'union'), owed('2026-10', 30, 'b')];
   for (const some of [rows, [...rows].reverse()]) expect(owedLines(some, PARTS).map(({ owedId }) => owedId)).toEqual(['b', 'c', 'a']);
   expect(owedLines(rows, PARTS)[1]).toEqual({
-    kind: 'UNION', source: 'OWED', componentId: 'union', inputId: null, owedId: 'c', name: 'Union fee', type: 'DEDUCTION', wageGroup: null, amount: new Prisma.Decimal(20),
+    kind: 'UNION', source: 'OWED', componentId: 'union', inputId: null, owedId: 'c', name: 'Union fee', type: 'DEDUCTION', wageGroup: null, countsForPt: null, taxable: null, amount: new Prisma.Decimal(20),
     detail: { of: 'OWED', month: '2026-10', open: '20.00', left: '20.00' },
   });
 });

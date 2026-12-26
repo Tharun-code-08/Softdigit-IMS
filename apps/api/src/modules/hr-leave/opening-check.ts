@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
 import type { Employee } from '@prisma/client';
-import { CellProblem, checkedRows, codeUpTo, filledRows, readHeader, Row, same, type CellReader, type CheckedRow, type Sheet } from '../../common/spreadsheets/list-file';
+import { CellProblem, checkedList, filledRows, NAME_COLUMN, NUMBER_COLUMN, peopleIn, readHeader, Row, type CellReader, type CheckedRow, type Sheet } from '../../common/spreadsheets/list-file';
 import type { LawRow } from '../hr-settings/law-values';
 import { inWords } from '../hr-setup/refusals';
 import { workingPeriod } from '../hr-setup/roster-day';
 import { versionOn } from '../hr-setup/shift-times';
 import { formatDay } from '../payroll/pay-lines';
-import { groupBy } from '../payroll/run-staff';
 import { isInHundredths, openingFits, openingOf, smallestOpening } from './balance';
 import { isFor, type LeavePerson } from './credits';
 import { hasBalance, inDays, leastOf, type LeaveStart, type TypeFacts } from './leave-rules';
@@ -27,10 +26,8 @@ export type OpeningCompany = {
   own: readonly string[];
 };
 
-const [NUMBER, NAME] = ['Employee number', 'Name'];
 /** The columns beside those of the leave types, so no type can be called like one of them. */
-export const FIXED_COLUMNS: readonly string[] = [NUMBER, NAME];
-const LONGEST = { number: 30, name: 150 };
+export const FIXED_COLUMNS: readonly string[] = [NUMBER_COLUMN, NAME_COLUMN];
 
 /** The types with a column: their days are counted, they are in use, and they are there on the first day of leave. */
 export const openingTypes = (types: readonly TypeFacts[], { from }: LeaveStart): TypeFacts[] =>
@@ -70,46 +67,22 @@ const numberOfDays: CellReader<number> = ({ kind, text }) => {
 export function checkOpening(sheet: Sheet, checksum: string, company: OpeningCompany): { result: CheckedOpening; people: { employeeId: string; days: Map<string, number> }[] } {
   const types = openingTypes(company.types, company.start);
   const names = types.map(({ name }) => name);
-  const header = readHeader(sheet, [...FIXED_COLUMNS, ...names], [NUMBER, ...names]);
+  const header = readHeader(sheet, [...FIXED_COLUMNS, ...names], [NUMBER_COLUMN, ...names]);
   const rows = filledRows(sheet, header).map(({ number, cells }) => new Row(number, cells, header.columnOf));
 
-  const byNumber = groupBy(company.people, ({ employeeCode }) => same(employeeCode));
-  // Without the column of the numbers nobody can be found, and the header says so.
-  const found = (header.columnOf.has(NUMBER) ? rows : []).flatMap((row) => {
-    const person = personOf(row, byNumber, company, types);
-    return person ? [{ row, person }] : [];
+  const found = peopleIn(rows, header, company.people, (person) => {
+    const { start, own } = company;
+    if (!hasAnyOpening(person, types, start)) return { code: 'NOT_HERE_THEN', text: `${person.name} does not work here on ${inWords(start.from)}. Delete the row.` };
+    return own.includes(person.id) ? { code: 'OWN_RECORD', text: 'This is your own record. The Owner enters it. Delete the row.' } : null;
   });
-  for (const twins of groupBy(found, ({ person }) => person.id).values()) {
-    if (twins.length > 1) for (const { row } of twins) row.error(NUMBER, 'NUMBER_TWICE', 'This number is in the file twice.');
-  }
   const columns = types.filter(({ name }) => header.columnOf.has(name));
   const people = found.map(({ row, person }) => ({ person, days: daysOf(row, person, columns, company) }));
 
-  const result = {
-    people: rows.length,
-    ...checkedRows(header.problems, rows.map((row) => ({ row: row.number, name: row.shown(NAME, LONGEST.name), employeeCode: row.shown(NUMBER, LONGEST.number), problems: row.problems }))),
-  };
+  const result = checkedList(header, rows);
   // Also names what the numbers of the file stand for here, and what is here now: both can be something else at the save.
   const meant = people.map(({ person, days }) => [person.id, [...days].map(([typeId, number]) => [typeId, number, openingOf(person.lines, typeId)])]);
   const checked = createHash('sha256').update(JSON.stringify([checksum, formatDay(company.start.from), result, meant])).digest('hex');
   return { result: { checked, ...result }, people: people.map(({ person, days }) => ({ employeeId: person.id, days })) };
-}
-
-/** Whose numbers a row has. Null when nobody's can be taken from it: then the row says why. */
-function personOf(row: Row<string>, byNumber: ReadonlyMap<string, OpeningPerson[]>, { start, own }: OpeningCompany, types: readonly TypeFacts[]): OpeningPerson | null {
-  const refuse = (code: string, text: string) => { row.error(NUMBER, code, text); return null; };
-  if (row.isEmpty(NUMBER)) return refuse('NEEDED', 'Type the employee number.');
-  const code = row.read(NUMBER, codeUpTo(LONGEST.number));
-  if (code === null) return null;
-  const alike = byNumber.get(same(code)) ?? [];
-  // Two numbers can differ in their capital letters only: then it must be typed exactly.
-  const person = alike.find(({ employeeCode }) => employeeCode === code) ?? (alike.length === 1 ? alike[0] : null);
-  if (!person) return refuse('NUMBER_UNKNOWN', 'Nobody here has this number.');
-  if (!hasAnyOpening(person, types, start)) return refuse('NOT_HERE_THEN', `${person.name} does not work here on ${inWords(start.from)}. Delete the row.`);
-  if (own.includes(person.id)) return refuse('OWN_RECORD', 'This is your own record. The Owner enters it. Delete the row.');
-  const name = row.shown(NAME, LONGEST.name);
-  if (name && same(name) !== same(person.name)) row.warn(NAME, 'OTHER_NAME', `${person.employeeCode} is ${person.name} here.`);
-  return person;
 }
 
 /** The number of each type that is for the person. An empty cell is 0. */

@@ -10,6 +10,7 @@ import { FROM_HR } from '../employees/form-link';
 import { inOneLine } from '../job/job-text';
 import { EndPayLineDialog } from '../payroll/EndPayLineDialog';
 import { PayIsHidden } from '../payroll/OwnerOnlyNote';
+import { ChangeList } from '../payroll/waits-note';
 import { companyToday, LINE_STATE, monthInAddress, percentText, rupees } from '../payroll/payroll-format';
 import { useAskedMonth } from '../payroll/use-asked-month';
 import { Badge, Banner, Button, Card, CardTitle, EmptyState, Note, TextLink } from '../ui/basics';
@@ -22,10 +23,12 @@ import { EsiDialog, PfDialog } from './CoverDialogs';
 import { FactsCard, FactsDialog } from './FactsCard';
 import { ESI_NOT_TOLD, esiLineText, esiText, payText, pfLineText, pfText } from './salary-text';
 import { SetPayDialog } from './SetPayDialog';
+import { TaxCard, type TaxOpen } from './TaxCard';
+import { TaxDialog } from './TaxDialog';
 
-type Open = 'pay' | 'pf' | 'esi' | 'facts' | { ending: PayLine } | null;
+type Open = 'pay' | 'pf' | 'esi' | 'facts' | { ending: PayLine } | { tax: TaxOpen } | null;
 
-/** The tab "Salary" of one employee, in a company with the new payroll: the pay, PF, ESI, and what they depend on. */
+/** The tab "Salary" of one employee, in a company with the new payroll: the pay, PF, ESI, professional tax, and what they depend on. */
 export function SalaryTab({ employee: { id: employeeId, name, joiningDate }, isOwn }: { employee: Employee; isOwn: boolean }) {
   const { months, asked } = useAskedMonth(usePaySetup().data?.firstMonth ?? null);
   const query = useEmployeePay(employeeId, asked);
@@ -39,7 +42,7 @@ export function SalaryTab({ employee: { id: employeeId, name, joiningDate }, isO
   return (
     <Loaded query={query}>
       {(pay) => {
-        const { version, canChange, firstMonth, pf, esi, tellsEsi, facts } = pay;
+        const { version, canChange, firstMonth, pf, esi, tellsEsi, facts, tax } = pay;
         const joiningDay = joiningDate?.slice(0, 10) ?? null;
         const shared = { employeeId, name, pay, onClose: () => setOpen(null) };
         const notBefore = [firstMonth, joiningDay?.slice(0, 7)].map((month) => month ?? '');
@@ -51,14 +54,16 @@ export function SalaryTab({ employee: { id: employeeId, name, joiningDate }, isO
             <div className="grid items-start gap-5 lg:grid-cols-2">
               <CoverCard scheme="PF" tellsOpen={tellsEsi} about={pf} mayDecide={canChange} textOf={pfText} lineText={pfLineText} accepted={({ month, cover }) => ({ employeeId, version, pf: { month, cover }, esi: null })} onDecide={() => setOpen('pf')} />
               <CoverCard scheme="ESI" notTold={tellsEsi ? undefined : ESI_NOT_TOLD} tellsOpen about={esi} mayDecide={canChange} textOf={esiText} lineText={(line) => esiLineText(line, companyToday())} accepted={(shown) => ({ employeeId, version, pf: null, esi: shown })} onDecide={() => setOpen('esi')} />
+              {tax && <TaxCard employeeId={employeeId} tax={tax} freeReason={facts?.ptFreeReason ?? null} version={version} mayDecide={canChange} isOwn={isOwn} month={asked} onOpen={(of) => setOpen({ tax: of })} />}
               {facts && <FactsCard facts={facts} onChange={canChange ? () => setOpen('facts') : undefined} />}
             </div>
             {open === 'pay' && <SetPayDialog {...shared} joiningDate={joiningDay} runMonth={runMonth} />}
             {open === 'pf' && <PfDialog {...ofCover} />}
             {open === 'esi' && <EsiDialog {...ofCover} />}
             {open === 'facts' && <FactsDialog {...ofCover} />}
-            {open !== null && typeof open === 'object' && (
-              <EndPayLineDialog line={open.ending} amount={open.ending.unit === 'PERCENT' ? percentText(open.ending.amount, open.ending.percentOf) : rupees(open.ending.amount)} employeeName={name} asksReason onClose={shared.onClose} />
+            {tax && open !== null && typeof open === 'object' && 'tax' in open && <TaxDialog employeeId={employeeId} name={name} version={version} halfYears={tax.halfYears} open={open.tax} month={asked} onClose={shared.onClose} />}
+            {open !== null && typeof open === 'object' && 'ending' in open && (
+              <EndPayLineDialog line={open.ending} amount={open.ending.unit === 'PERCENT' ? percentText(open.ending.amount, open.ending.percentOf) : rupees(open.ending.amount)} employeeName={name} asksReason waits={pay.waits} onClose={shared.onClose} />
             )}
           </div>
         );
@@ -67,7 +72,7 @@ export function SalaryTab({ employee: { id: employeeId, name, joiningDate }, isO
   );
 }
 
-function Pay({ pay: { payType, lines, wholeMonth, withoutKind }, name, employeeId, mayChange, onOpen }: { pay: EmployeePay; name: string; employeeId: string; mayChange: boolean; onOpen: (open: Open) => void }) {
+function Pay({ pay: { payType, lines, wholeMonth, withoutKind, changes = [] }, name, employeeId, mayChange, onOpen }: { pay: EmployeePay; name: string; employeeId: string; mayChange: boolean; onOpen: (open: Open) => void }) {
   const columns: Column<PayLine>[] = [
     {
       key: 'part', header: 'Part',
@@ -108,6 +113,7 @@ function Pay({ pay: { payType, lines, wholeMonth, withoutKind }, name, employeeI
             <p className="break-words">{inOneLine(withoutKind)} {withoutKind.length === 1 ? 'has' : 'have'} no kind yet, so nobody can say what counts. <TextLink to="/hr/payroll/components">Open pay parts</TextLink></p>
           )}
         </div>
+        <ChangeList label="Changes of pay" changes={changes} />
       </Card>
       {lines.length
         ? <DataTable caption={`Pay lines of ${name}`} columns={columns} rows={lines} rowKey={({ id }) => id} />

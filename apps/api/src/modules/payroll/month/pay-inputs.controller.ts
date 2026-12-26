@@ -38,12 +38,12 @@ export class PayInputsController {
 
   @RequirePermission('payroll:manage')
   @Post()
-  @ApiOperation({ summary: 'Type days, hours, an earning, a deduction or arrears for a person and a month, with a reason. A number takes the place of the one before' })
+  @ApiOperation({ summary: 'Type days, hours, an earning, a deduction, arrears, income tax, a court order or missed PF for a person and a month, with a reason. A number takes the place of the one before' })
   @ApiBody({ type: NewPayInputDto })
   @ApiResponse({ status: 201, type: PayInputAnswerDto })
   @ApiResponse({ status: 400, description: FIELD })
   @ApiResponse({ status: 404, description: 'No such person in the company.' })
-  @ApiResponse({ status: 409, description: `NOT_STARTED. ${STATE} OLD_PART, PART_NOT_SET: the pay part cannot be used. KEY_USED: the key came with something else before.` })
+  @ApiResponse({ status: 409, description: `NOT_STARTED. ${STATE} OLD_PART, PART_NOT_SET: the pay part cannot be used. ALREADY_TYPED: PF of that earlier month is typed for this month. KEY_USED: the key came with something else before.` })
   add(@CurrentUser() user: RequestUser, @Body(new NamedFields(NewPayInputDto)) dto: Checked<NewPayInputDto>): Promise<PayInputDto> {
     return this.inputs.add(user, dto);
   }

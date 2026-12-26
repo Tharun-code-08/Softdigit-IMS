@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, type HrPayInput, Prisma } from '@prisma/client';
+import { AuditAction, type HrPayInput, type HrPayInputKind, Prisma } from '@prisma/client';
 import { assertPayShown } from '../../../common/auth/hidden-pay';
 import { HrOffice, isOwnerOrHr } from '../../../common/auth/hr-office.service';
 import { holdsPermission } from '../../../common/auth/permission-catalog';
@@ -17,20 +17,22 @@ import { byName } from '../../hr-setup-list/setup-facts';
 import { monthOf } from '../month-pay';
 import { formatDay } from '../pay-lines';
 import { kindMissing } from '../pay-line-writes';
-import { monthInWords, monthStart, monthText } from '../pay-months';
+import { monthInWords, monthsLater, monthStart, monthText } from '../pay-months';
 import { RUN_OF_A_MONTH } from '../run-method';
 import { groupBy } from '../run-staff';
 import { lastDayOfOldPart } from '../setup/old-deductions';
 import { firstPayMonth } from '../setup/setup.loader';
 import { money } from '../statutory/pay-view';
-import { type LoadedMonth, type LoadedPart, loadMonth } from './month.loader';
-import type { NewPayInputDto, PayInputDto, PayInputsDto } from './pay-inputs.dto';
-import { periodsWithoutExtras, whyNotIn, worksOf } from './person-month';
+import { addUp, MONTHS_BACK } from './finished';
+import { type LoadedMonth, type LoadedPart, type LoadedPerson, loadMonth } from './month.loader';
+import type { MissedPfDto, NewPayInputDto, PayInputDto, PayInputsDto } from './pay-inputs.dto';
+import { missingPf, type MonthCompany, periodsWithoutExtras, whyNotIn, worksOf } from './person-month';
 import { inputMonth, isNumberKind, numbersFor, type NumberKind, wrongNumber } from './typed-inputs';
 
 type Tx = Prisma.TransactionClient;
+type Typed = Pick<HrPayInput, 'kind' | 'amount' | 'number' | 'missedMonth' | 'paidBy' | 'consent'>;
 /** What somebody sent, with nothing that does not belong to its kind. */
-type Sent = Pick<HrPayInput, 'employeeId' | 'month' | 'kind' | 'componentId' | 'amount' | 'number' | 'reason'>;
+type Sent = Typed & Pick<HrPayInput, 'employeeId' | 'month' | 'componentId' | 'reason'>;
 
 const WITH_PART = { component: { select: { id: true, code: true, name: true } } } satisfies Prisma.HrPayInputInclude;
 type WithPart = Prisma.HrPayInputGetPayload<{ include: typeof WITH_PART }>;
@@ -40,11 +42,20 @@ const notInRun = (message: string) => new ConflictException({ message, code: 'NO
 
 /** How the history calls a number. */
 const FIELDS: Record<NumberKind, string> = { UNPAID_DAYS: 'unpaidDays', HOURS: 'hours', EXTRA_HOURS: 'extraHours', HOLIDAYS_WORKED: 'holidaysWorked', FREE_DAYS: 'freeDays' };
+/** And an amount, where it is not that of a part or of arrears. */
+const AMOUNTS: Partial<Record<HrPayInputKind, string>> = { INCOME_TAX: 'incomeTax', COURT_ORDER: 'courtOrder' };
 /** What the history says of something typed, on the side `from` or `to`. */
-const changesOf = ({ kind, amount, number, component }: Pick<WithPart, 'kind' | 'amount' | 'number'> & { component: { code: string } | null }, side: 'from' | 'to'): HrChange[] =>
-  isNumberKind(kind) ? [{ field: FIELDS[kind], [side]: number!.toString() }] : [...(component ? [{ field: 'component', [side]: component.code }] : []), { field: 'amount', [side]: money(amount!) }];
+function changesOf({ kind, amount, number, component, missedMonth, paidBy, consent }: Typed & { component: { code: string } | null }, side: 'from' | 'to'): HrChange[] {
+  const values: [field: string, value: string | null | undefined][] = [
+    ['component', component?.code],
+    isNumberKind(kind) ? [FIELDS[kind], number!.toString()] : [AMOUNTS[kind] ?? 'amount', amount && money(amount)],
+    ['missedMonth', missedMonth && monthText(missedMonth)], ['paidBy', paidBy], ['consent', consent],
+  ];
+  return values.flatMap(([field, value]) => (value ? [{ field, [side]: value }] : []));
+}
 
-const contentOf = ({ employeeId, month, kind, componentId, amount, number, reason }: Sent) => JSON.stringify([employeeId, formatDay(month), kind, componentId, amount && money(amount), number?.toString() ?? null, reason]);
+const contentOf = ({ employeeId, month, kind, componentId, amount, number, missedMonth, paidBy, consent, reason }: Sent) =>
+  JSON.stringify([employeeId, formatDay(month), kind, componentId, amount && money(amount), number?.toString() ?? null, missedMonth && monthText(missedMonth), paidBy, consent, reason]);
 
 /** What HR types for the months of the new payroll. Nothing is written over: a row is taken out, and another one added. */
 @Injectable()
@@ -62,15 +73,15 @@ export class PayInputsService {
     const month = monthOf(start);
     const rules = await this.hrOffice.rulesFor(user);
     const mayChange = holdsPermission(user.permissions ?? [], 'payroll:manage') && !user.apiKeyId && !user.supportSessionId;
-    const [{ parts, people }, rows] = await Promise.all([
+    const [loaded, rows] = await Promise.all([
       loadMonth(this.prisma, companyId, start),
       this.prisma.hrPayInput.findMany({ where: { companyId, month: start, takenOutAt: null }, include: WITH_PART, orderBy: [{ enteredAt: 'asc' }, { id: 'asc' }] }),
     ]);
     const [rowsOf, nameOf] = [groupBy(rows, ({ employeeId }) => employeeId), await this.namesOf(rows)];
     return {
       month: asked,
-      people: people.filter(({ payHiddenAt }) => !payHiddenAt).sort(byName).flatMap((person) => {
-        const works = worksOf(person, parts, month);
+      people: loaded.people.filter(({ payHiddenAt }) => !payHiddenAt).sort(byName).flatMap((person) => {
+        const works = worksOf(person, loaded.parts, month);
         const { id, name, employeeCode } = person;
         const inputs = (rowsOf.get(id) ?? []).map((row) => shown(row, nameOf(row.enteredById)));
         if (!works && !inputs.length) return [];
@@ -78,6 +89,7 @@ export class PayInputsService {
           employee: { id, name, employeeCode }, mayType: mayChange && !rules.isOwn(person), employedDays: works?.days ?? 0, takes: works ? numbersFor(works) : [],
           withoutExtras: works && !works.noExtras ? periodsWithoutExtras(person, month).map(({ first, last }) => ({ from: formatDay(first), to: formatDay(last) })) : [],
           inputs,
+          missedPf: works ? missedPfOf(person, loaded) : [],
         }];
       }),
     };
@@ -91,11 +103,7 @@ export class PayInputsService {
       const { employeeId, kind, key, reason } = dto;
       const found = await lockEmployee(tx, companyId, employeeId);
       if (!found) throw new NotFoundException('Employee not found');
-      const sent: Sent = {
-        employeeId, month: monthStart(dto.month), kind, reason,
-        componentId: kind === 'EARNING' || kind === 'DEDUCTION' ? dto.componentId! : null,
-        amount: isNumberKind(kind) ? null : new Prisma.Decimal(dto.amount!), number: isNumberKind(kind) ? new Prisma.Decimal(dto.number!) : null,
-      };
+      const sent = sentOf(dto);
       // Before everything about the state: what is stored already is done.
       const before = await tx.hrPayInput.findUnique({ where: { companyId_key: { companyId, key } }, include: WITH_PART });
       if (before) {
@@ -108,7 +116,7 @@ export class PayInputsService {
       const month = inputMonth(dto.month, firstMonth, await companyToday(tx, companyId));
       assertInRuns(found);
       await assertDraft(tx, companyId, month);
-      const part = checked(user, sent, await loadMonth(tx, companyId, month, employeeId), firstMonth);
+      const part = checked(user, sent, await loadMonth(tx, companyId, month, { employeeId }), firstMonth);
       const old = isNumberKind(kind) ? await replacedNumber(tx, companyId, sent, dto.replaces ?? null) : null;
       const now = { enteredById: user.id, enteredAt: new Date() };
       if (old) await tx.hrPayInput.update({ where: { id: old.id }, data: { takenOutById: now.enteredById, takenOutAt: now.enteredAt } });
@@ -170,9 +178,39 @@ export class PayInputsService {
   }
 }
 
-const shown = ({ id, kind, component, amount, number, reason, enteredAt }: WithPart, by: string): PayInputDto => ({
-  id, kind, component: component && { id: component.id, name: component.name }, amount: amount && money(amount), number: number?.toString() ?? null, reason, by, at: enteredAt.toISOString(),
+const shown = ({ id, kind, component, amount, number, missedMonth, paidBy, consent, reason, enteredAt }: WithPart, by: string): PayInputDto => ({
+  id, kind, component: component && { id: component.id, name: component.name }, amount: amount && money(amount), number: number?.toString() ?? null,
+  missedMonth: missedMonth && monthText(missedMonth), paidBy, consentReference: consent, reason, by, at: enteredAt.toISOString(),
 });
+
+function sentOf({ employeeId, month, kind, componentId, amount, number, missedMonth, paidBy, consentReference, reason }: NewPayInputDto): Sent {
+  const none = { componentId: null, amount: null, number: null, missedMonth: null, paidBy: null, consent: null };
+  const sent = { ...none, employeeId, month: monthStart(month), kind, reason };
+  if (isNumberKind(kind)) return { ...sent, number: new Prisma.Decimal(number!) };
+  if (kind === 'PF_MISSED') {
+    if (paidBy === 'COMPANY' && consentReference) throw refused('consentReference', 'Leave this empty when the company pays.');
+    return { ...sent, missedMonth: monthStart(missedMonth!), paidBy: paidBy!, consent: paidBy === 'EMPLOYEE' ? consentReference! : null };
+  }
+  return { ...sent, amount: new Prisma.Decimal(amount!), componentId: kind === 'EARNING' || kind === 'DEDUCTION' ? componentId! : null };
+}
+
+const isTyped = ({ inputs }: LoadedPerson, missedMonth: Date) => inputs.some((input) => input.missedMonth?.getTime() === missedMonth.getTime());
+
+/** The months whose PF can be typed. */
+const missedPfOf = (person: LoadedPerson, company: MonthCompany): MissedPfDto[] =>
+  person.finished.flatMap(({ month }) => {
+    const missing = isTyped(person, month) ? null : missingPf(person, company, month);
+    return missing ? [{ month: monthText(month), employee: money(missing.employee), company: money(addUp([missing.employer, missing.pension, missing.insurance])) }] : [];
+  });
+
+/** Refuses PF of an earlier month that lacks none, or that is typed already. */
+function assertPfMissing(person: LoadedPerson, company: MonthCompany, start: Date, missedMonth: Date) {
+  if (missedMonth < monthsLater(start, -MONTHS_BACK)) throw refused('missedMonth', `Choose one of the last ${MONTHS_BACK} months.`);
+  if (isTyped(person, missedMonth)) {
+    throw new ConflictException({ message: `PF of ${monthInWords(missedMonth)} is typed for this month already. Take it out first.`, code: 'ALREADY_TYPED' });
+  }
+  if (!missingPf(person, company, missedMonth)) throw refused('missedMonth', `Nothing is missing for PF of ${monthInWords(missedMonth)}.`);
+}
 
 /** Everybody but the Owner is refused before this. */
 function assertInRuns({ name, payHiddenAt }: { name: string; payHiddenAt: Date | null }) {
@@ -188,7 +226,8 @@ async function assertDraft(tx: Tx, companyId: string, month: Date) {
 }
 
 /** Refuses what does not fit the person, the month or the part. Answers the part. */
-function checked(user: RequestUser, { month: start, kind, componentId, number }: Sent, { parts, people: [person] }: LoadedMonth, firstMonth: Date | null): LoadedPart | null {
+function checked(user: RequestUser, { month: start, kind, componentId, number, missedMonth }: Sent, loaded: LoadedMonth, firstMonth: Date | null): LoadedPart | null {
+  const { parts, people: [person] } = loaded;
   const month = monthOf(start);
   const works = worksOf(person, parts, month);
   if (!works) throw notInRun(`${person.name} ${whyNotIn(person, month, isOwnerOrHr(user))} in ${monthInWords(start)}.`);
@@ -197,6 +236,7 @@ function checked(user: RequestUser, { month: start, kind, componentId, number }:
     if (wrong) throw refused(wrong.field, wrong.text);
     return null;
   }
+  if (missedMonth) assertPfMissing(person, loaded, start, missedMonth);
   if (!componentId) return null;
   const part = parts.get(componentId);
   if (part?.type !== kind) throw refused('componentId', kind === 'DEDUCTION' ? 'Choose a deduction from the list.' : 'Choose an earning from the list.');

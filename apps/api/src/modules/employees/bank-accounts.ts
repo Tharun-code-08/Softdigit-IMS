@@ -70,7 +70,8 @@ export function isSameAccount(line: AccountFacts, record: AccountFacts, open: Op
   return isSameNumber(line.sealed, record.sealed, open);
 }
 
-function isSameNumber(line: Sealed | null, record: Sealed | null, open: Open): boolean | null {
+/** Null: the vault cannot say it. */
+export function isSameNumber(line: Sealed | null, record: Sealed | null, open: Open): boolean | null {
   if (!line || !record) return line === record;
   if (line.ciphertext === record.ciphertext) return true;
   const number = opened(record, open);

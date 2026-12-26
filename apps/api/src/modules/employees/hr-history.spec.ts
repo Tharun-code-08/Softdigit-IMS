@@ -27,6 +27,13 @@ describe('what the Owner is told of a line in the HR history', () => {
     expect(kinds(action, { field: 'component', to: 'BASIC' })).toEqual(['PAY']);
   });
 
+  it('tells of a change that waits for the yes of the Owner, and not of the no', () => {
+    expect(kinds('PAY_CHANGE_ASKED', { field: 'component', to: 'BASIC' })).toEqual(['PAY']);
+    expect(kinds('BANK_CHANGE_ASKED', { field: 'upiId', from: null, to: 'a@b' })).toEqual(['BANK']);
+    expect(kinds('PAY_CHANGE_REFUSED', { field: 'component', to: 'BASIC' })).toEqual([]);
+    expect(kinds('BANK_CHANGE_REFUSED', { field: 'upiId', from: null, to: 'a@b' })).toEqual([]);
+  });
+
   it('tells of the pay on the staff record, and of a new person only when there is an amount', () => {
     expect(kinds('EMPLOYEE_CHANGED', { field: 'basicSalary', from: '100', to: null })).toEqual(['PAY']);
     expect(kinds('EMPLOYEE_CHANGED', { field: 'payType', from: 'MONTHLY', to: 'DAILY' })).toEqual(['PAY']);
