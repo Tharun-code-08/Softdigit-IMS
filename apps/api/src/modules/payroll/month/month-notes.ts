@@ -62,9 +62,10 @@ function ownersText(one: ForOwner): string {
   const { tax: { halfYear, amount } } = one;
   const tax = `professional tax for ${halfYearInWords(halfYear)}`;
   switch (one.about) {
-    case 'DRAFT': return `Your own run that takes the ${tax} is a draft. This run takes none of it by itself. Finish yours, or calculate it again.`;
+    case 'DRAFT': return `Your own run that takes the ${tax} is a draft, so this run takes none of it. Finish yours, or calculate it again.`;
+    case 'REST': return `Your own run took less ${tax} than it is now, and ${rupees(one.amount)} are left. This run takes them only when you choose the amount. Choose what was taken when nothing more is to be taken.`;
     case 'CHOICE': return one.tax.isDue && amount !== null
-      ? `No run of yours has taken the ${tax}. This run goes by your choice of ${rupees(amount)}.`
+      ? `No run of yours has taken the ${tax}. This run goes by ${one.tax.chosen ? `your choice of ${rupees(amount)}` : `the rule, ${rupees(amount)}, because you have only moved it`}.`
       : `No run of yours has taken the ${tax}, and nobody is asked about it. Choose the amount, or take your choice back.`;
     case 'EARLIER': return `This run takes ${rupees(one.amount)} of ${tax}, because your own run of a later month took ${rupees(one.byOwner)}. Look whether both are right.`;
     case 'MOVED': return `You moved ${rupees(one.amount)} of ${tax} to ${monthInWords(one.to)}, and this is the last pay. Choose the amount again without a later month to take it now.`;

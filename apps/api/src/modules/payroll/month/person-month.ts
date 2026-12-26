@@ -214,8 +214,10 @@ const isTooMuch = (lines: readonly MonthLine[]): boolean =>
   (['EARNING', 'DEDUCTION'] as const).some((type) => sum(lines.filter((line) => line.type === type).map(({ amount }) => amount)).gt(MOST));
 
 /** What somebody has to do about professional tax before a month can be calculated. */
-export function openTaxProblem({ open, halfYear, why }: HalfYearTax, salary: string, firstMonth: Date): Problem {
+export function openTaxProblem({ open, halfYear, why, settled }: HalfYearTax, salary: string, firstMonth: Date): Problem {
   if (open === 'PLACE') return { code: 'PLACE_NOT_CONFIRMED', text: why, link: '/hr/payroll/setup' };
+  // The tab shows it to nobody but the Owner, so the page of the person is enough.
+  if (settled) return { code: 'PT_NOT_DECIDED', text: `Ask the Owner. Only the Owner chooses the professional tax for ${halfYearInWords(halfYear)}.`, link: salary.split('?')[0] };
   if (open === 'NOT_SAID') return { code: 'PT_NOT_DECIDED', text: why, link: `/hr/payroll/opening?month=${monthText(firstMonth)}` };
   return { code: 'PT_NOT_DECIDED', text: `Nobody has ${open === 'CONFIRM' ? 'confirmed' : 'chosen'} the professional tax for ${halfYearInWords(halfYear)} yet.`, link: salary };
 }

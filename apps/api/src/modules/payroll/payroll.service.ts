@@ -44,7 +44,7 @@ import { maySendForReview } from './run/approval';
 import { whyNotApproveNow } from './run/approval.loader';
 import { assertNothingStandsOnIt, freezeRun, isHeldTwice, unfreezeRun } from './run/freeze';
 import { lockForReview, lockRun } from './run/locks';
-import { assertOwnersRunTakes } from './run/owners-finished';
+import { assertOwnersRunTakes, leaveToOwner } from './run/owners-finished';
 import { loadPayDays } from './run/pay-day.loader';
 import { type Asker, assertReady, checkRun, outOfDate } from './run/run-check';
 import type { RunCheckDto } from './run/run-check.dto';
@@ -1003,6 +1003,7 @@ export class PayrollService {
         });
       }
       if (isFull) await savePfAdmin(tx, run);
+      if (isFull && !seesOwnersRuns(user)) await leaveToOwner(tx, user, run);
       await this.moveRun(tx, companyId, runId, 'REVIEW', { status: 'APPROVED', approvedById: user.id, approvedAt: new Date() });
       if (isFull && !run.ownerOnly) await raiseOwnersPfAdmin(tx, run);
       const updated = await tx.payrollRun.findUniqueOrThrow({
