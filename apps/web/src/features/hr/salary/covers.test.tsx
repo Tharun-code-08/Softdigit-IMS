@@ -92,8 +92,8 @@ it('shows what is proposed and why, and leads to the person where nothing can be
 
 it('says on the tab how many people wait, and leads there', async () => {
   open('/hr/payroll/covers');
-  await waitFor(() => expect(tabs().map(({ textContent }) => textContent)).toEqual(['Runs', 'PF, ESI and tax (2)', 'Pay parts', 'Pay setup']));
-  expect(tabs()[1]).toHaveAttribute('href', '/hr/payroll/covers?show=open');
+  await waitFor(() => expect(tabs().map(({ textContent }) => textContent)).toEqual(['Runs', 'Advances', 'PF, ESI and tax (2)', 'Pay parts', 'Pay setup']));
+  expect(tabs()[2]).toHaveAttribute('href', '/hr/payroll/covers?show=open');
 });
 
 it('accepts all proposals after a question with numbers, each as it was shown', async () => {
@@ -182,7 +182,7 @@ it('somebody who only sees salaries sees who is in PF, and nothing about ESI or 
   expect(screen.getByLabelText('From which month')).toHaveAccessibleDescription('PF is shown for this month.');
   expect(screen.queryByText('Everything is decided')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /To decide|Everybody|Accept/ })).not.toBeInTheDocument();
-  expect(tabs().map(({ textContent }) => textContent)).toEqual(['Runs', 'PF, ESI and tax', 'Pay parts', 'Pay setup']);
+  expect(tabs().map(({ textContent }) => textContent)).toEqual(['Runs', 'Advances', 'PF, ESI and tax', 'Pay parts', 'Pay setup']);
   expect(asked()).toEqual([{ month: '2027-04' }]);
 });
 
@@ -210,7 +210,7 @@ it('is about the month in the address until the start, and takes it along', asyn
   expect(await screen.findByRole('link', { name: 'Asha Rao' })).toHaveAttribute('href', '/hr/employees/e1?tab=salary&month=2027-04');
   expect(asked()).toEqual([{ month: '2027-04', show: 'open' }]);
   expect(screen.getByLabelText('From which month')).toHaveTextContent('April 2027');
-  await waitFor(() => expect(tabs()[1]).toHaveAttribute('href', '/hr/payroll/covers?month=2027-04&show=open'));
+  await waitFor(() => expect(tabs()[2]).toHaveAttribute('href', '/hr/payroll/covers?month=2027-04&show=open'));
   choose(screen.getByLabelText('From which month'), 'May 2027');
   await waitFor(() => expect(asked().at(-1)).toEqual({ month: '2027-05', show: 'open' }));
   expect(screen.getByTestId('address')).toHaveTextContent('/hr/payroll/covers?month=2027-05&show=open');
@@ -237,7 +237,7 @@ it('leads to Pay setup while the company is registered for neither, whoever hear
   open();
   expect(await screen.findByText('Not registered for PF or ESI')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open Pay setup' })).toHaveAttribute('href', '/hr/payroll/setup');
-  expect(tabs()[1]).toHaveTextContent(/^PF, ESI and tax$/);
+  expect(tabs()[2]).toHaveTextContent(/^PF, ESI and tax$/);
 });
 
 describe('professional tax', () => {
@@ -254,6 +254,13 @@ describe('professional tax', () => {
     expect((await cells('Devi Nair')).at(-1)).toBe('October 2026 to March 2027: please decideJoined on 18 November 2026.Decide');
     expect(screen.getByRole('link', { name: 'Decide about the professional tax of Devi Nair' })).toHaveAttribute('href', '/hr/employees/e5?tab=salary');
     expect((await cells('Esha Nair')).at(-1)).toBe('Nothing to decide');
+  });
+
+  it('sends whoever cannot choose to the Owner, without a link to a place that shows nothing', async () => {
+    people = [{ ...joined, tax: { ...joined.tax!, open: 'NO_INCOME' as const, why: 'Ask the Owner.', asksOwner: true } }];
+    open('/hr/payroll/covers');
+    expect((await cells('Devi Nair')).at(-1)).toBe('October 2026 to March 2027Ask the Owner.');
+    expect(screen.queryByRole('link', { name: /^Decide/ })).not.toBeInTheDocument();
   });
 
   it('offers nothing to accept while something is missing elsewhere, and leads there; a later month that stays is named', async () => {

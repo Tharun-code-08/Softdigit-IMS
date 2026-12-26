@@ -10,6 +10,8 @@ import { HiddenPayController } from './hidden-pay.controller';
 import { HiddenPayService } from './hidden-pay.service';
 import { PayInputsController } from './month/pay-inputs.controller';
 import { PayInputsService } from './month/pay-inputs.service';
+import { AdvancesController } from './owed/advances.controller';
+import { AdvancesService } from './owed/advances.service';
 import { RunPaymentsController } from './payments/run-payments.controller';
 import { RunPaymentsService } from './payments/run-payments.service';
 import { PayrollController } from './payroll.controller';
@@ -31,11 +33,11 @@ import { TrialService } from './trial/trial.service';
   imports: [HrOfficeModule, WorkflowEngineModule, PayslipsModule],
   controllers: [
     PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController, OpeningTotalsController, PayChangesController, PayInputsController,
-    RunCheckController, RunPaymentsController, TrialController,
+    RunCheckController, RunPaymentsController, TrialController, AdvancesController,
   ],
   providers: [
     PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes, OpeningTotalsService, PayChangesService, PayInputsService,
-    RunPaymentsService, TrialService,
+    RunPaymentsService, TrialService, AdvancesService,
   ],
   exports: [PayrollService],
 })

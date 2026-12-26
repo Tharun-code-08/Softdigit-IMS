@@ -1,4 +1,4 @@
-import { RoleName } from '@prisma/client';
+import { type PayrollRunStatus, RoleName } from '@prisma/client';
 import { hrRefusal } from '../../../common/auth/hr-office.service';
 import type { RequestUser } from '../../../common/types/request-user';
 
@@ -14,6 +14,13 @@ export const seesOwnersRuns = ({ role, apiKeyId, supportSessionId }: Pick<Reques
 /** Before the Owner's own run is made, or what is typed for it is read. */
 export function assertOwnersRuns(user: RequestUser): void {
   if (!seesOwnersRuns(user)) throw hrRefusal('OWNER_ONLY', 'Only the Owner makes a run for people whose pay is hidden.');
+}
+
+/** How far a month is for one person. NOT_PAID: the run that should have had it is finished without them, so a later one pays it. */
+export type MonthState = 'OPEN' | 'NOT_PAID' | 'IN_REVIEW' | 'APPROVED';
+export function stateOf(held: { status: PayrollRunStatus } | undefined, isMissed: boolean): MonthState {
+  if (held) return held.status === 'REVIEW' ? 'IN_REVIEW' : 'APPROVED';
+  return isMissed ? 'NOT_PAID' : 'OPEN';
 }
 
 /** The run from review on that holds the month of a person already. */

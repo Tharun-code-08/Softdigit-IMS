@@ -547,7 +547,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       expect(await page(own, farid, own.hr)).toEqual(pageOfHr);
       expect(await refusedWith(choose(own, farid, 690, own.hr))).toEqual(refusal);
       await nothingApart(march, MARCH);
-      expect(await forOwner(own, march)).toEqual(['Your own run that takes the professional tax for October 2026 to March 2027 is a draft. This run takes none of it by itself. Finish yours, or calculate it again.']);
+      expect(await forOwner(own, march)).toEqual(['Your own run that takes the professional tax for October 2026 to March 2027 is a draft, so this run takes none of it. Finish yours, or calculate it again.']);
       expect(await forOwner(own, march, own.hr)).toEqual([]);
       // 1,400 less the 150 of February.
       expect(await calculate(own, ownRun)).toMatchObject({ created: 1, netTotal: '35750.00' });
@@ -618,6 +618,78 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       await choose(own, farid, null);
       await calculate(own, february);
       expect((await read(own, february, own.hr)).notCalculated).toMatchObject([{ employeeId: farid, reason: 'PT_NOT_DECIDED' }]);
+    });
+
+    it('where only the Owner can choose the amount, others are sent to the Owner', async () => {
+      const { own, farid } = await two();
+      // Joined in the half-year, so somebody has to choose.
+      await prisma.hrPersonStatutory.deleteMany({ where: { employeeId: farid } });
+      await prisma.employee.update({ where: { id: farid }, data: { joiningDate: parseDay('2026-11-18') } });
+      await choose(own, farid, 690, own.hr);
+      const january = await runOf(own);
+      await finish(own, january);
+      await hide(own, farid);
+      await choose(own, farid, 1_250);
+      await finish(own, await runOf(own, FEBRUARY, true));
+      await hide(own, farid, false);
+      await choose(own, farid, null);
+      await sendBack(own, january);
+      await calculate(own, january);
+      expect((await read(own, january, own.hr)).notCalculated).toMatchObject([{ employeeId: farid, reason: 'PT_NOT_DECIDED', text: 'Ask the Owner. Only the Owner chooses the professional tax for October 2026 to March 2027.', link: `/hr/employees/${farid}` }]);
+      const taxFor = async (user: RequestUser) => (await as(own, () => covers.list(user, {}))).people.find(({ employee }) => employee.id === farid)!.tax;
+      const waits = { halfYear: HALF_YEAR, open: 'NO_INCOME', amount: null, notBefore: null, link: null };
+      expect(await taxFor(own.hr)).toEqual({ ...waits, why: 'Ask the Owner.', asksOwner: true });
+      expect(await taxFor(own.owner)).toEqual({ ...waits, why: 'Your own run of a later month took a part of it.' });
+      await choose(own, farid, 1_250, own.owner, true);
+      expect(await taxFor(own.hr)).toBeNull();
+    });
+
+    it('an amount that is raised while the pay is hidden is confirmed as well, once an own run took a part', async () => {
+      const { own, farid } = await two();
+      // Joined in the half-year, so somebody has to choose.
+      await prisma.hrPersonStatutory.deleteMany({ where: { employeeId: farid } });
+      await prisma.employee.update({ where: { id: farid }, data: { joiningDate: parseDay('2026-11-18') } });
+      await hide(own, farid);
+      await choose(own, farid, 690);
+      const january = await runOf(own, JANUARY, true);
+      // A draft has taken nothing yet.
+      const october = async () => (await halfYearsOf(own, farid)).find(({ halfYear }) => halfYear === HALF_YEAR)!;
+      expect(await october()).not.toHaveProperty('ownTook');
+      await finish(own, january);
+      expect(await october()).toMatchObject({ ownTook: '690.00', taken: '690.00' });
+      expect(await outcome(choose(own, farid, 1_250))).toBe('400 confirmsRest');
+      expect(await outcome(choose(own, farid, 1_250, own.owner, true))).toBe('done');
+      expect(await outcome(choose(own, farid, 315))).toBe('done');
+    });
+
+    it('HR approves without a word of what is left to the Owner, who is told of the person', async () => {
+      const { own, farid } = await two(true);
+      const { companyId } = own;
+      await prisma.hrCompanyRule.create({ data: { companyId, key: 'PAYROLL_APPROVAL', value: 'HR', validFrom: parseDay('2026-12-01'), reason: 'x', setById: own.owner.id } });
+      // The record of Meena is known, and she is paid in none of these runs.
+      const { id: ownEmployeeId } = await prisma.employee.create({ data: { companyId, employeeCode: `E-${String(++seq).padStart(5, '0')}`, name: 'Meena', exitDate: parseDay('2026-06-30'), status: 'EXITED', isActive: false } });
+      await prisma.companyMembership.update({ where: { userId_companyId: { userId: own.hr.id, companyId } }, data: { ownEmployeeId } });
+      const approveAsHr = async (runId: string) => {
+        await review(own, runId, own.hr);
+        const { netTotal, reviewedAt } = await read(own, runId, own.hr);
+        return as(own, () => payroll.approve(own.hr, runId, { expectedNetTotal: netTotal!, reviewedAt: reviewedAt!.toISOString() }));
+      };
+      const lines = () => prisma.hrHistory.findMany({ where: { companyId, action: 'PAY_TAX_LEFT' }, select: { employeeId: true, ownerOnly: true, actorId: true, changes: true, alerts: { select: { kind: true, marked: true } } } });
+      await hide(own, farid);
+      await finish(own, await runOf(own, JANUARY, true));
+      await hide(own, farid, false);
+      await approveAsHr(await runOf(own));
+      expect(await lines()).toEqual([]);
+      await prisma.hrLocalBodyRate.updateMany({ where: { companyId }, data: { amounts: [0, 135, 315, 690, 1025, 1400] } });
+      at('2027-03-02');
+      const february = await runOf(own, FEBRUARY);
+      const audited = await prisma.auditLog.count({ where: { companyId } });
+      expect(await approveAsHr(february)).toMatchObject({ status: 'APPROVED' });
+      expect(await lines()).toEqual([{ employeeId: farid, ownerOnly: true, actorId: own.hr.id, changes: [{ field: 'month', to: FEBRUARY }], alerts: [{ kind: 'PAY', marked: true }] }]);
+      const actions = async (user: RequestUser) => (await story(own, user)).map(({ action }) => action);
+      expect(await actions(own.owner)).toContain('PAY_TAX_LEFT');
+      for (const user of [own.hr, own.accountant]) expect(await actions(user)).not.toContain('PAY_TAX_LEFT');
+      expect(JSON.stringify(await prisma.auditLog.findMany({ where: { companyId }, skip: audited, orderBy: { createdAt: 'asc' }, select: { newValues: true, entityType: true } }))).not.toMatch(/TAX|tax/);
     });
 
     it('shown on 1 September, after the own August took the tax: nobody is asked about it, and nothing more is taken', async () => {

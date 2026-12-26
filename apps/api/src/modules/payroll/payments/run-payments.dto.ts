@@ -176,7 +176,7 @@ export class RunPaymentDto {
   problem!: string | null;
   @ApiProperty({ type: String, nullable: true, description: 'What is another one about the account than somebody may think, or that the Owner goes on with this payment' })
   other!: string | null;
-  @ApiProperty({ description: 'It is open, and recording it gives out a payslip of the person' })
+  @ApiProperty({ description: 'It is open, and recording it gives out at least one payslip of the person: all of this run that are not given out yet, also those for earlier months' })
   givesPayslip!: boolean;
 }
 export class PaymentFileDto {

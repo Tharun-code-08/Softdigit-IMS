@@ -5,7 +5,7 @@ import { payMonth, type PayMonth } from '../month-pay';
 import { entry } from '../pay-entries.testing';
 import { parseDay } from '../pay-lines';
 import { monthStart } from '../pay-months';
-import { type CheckedPerson, type Finding, findingsOf, leftAfterReview, notConfirmed, type Reader } from './findings';
+import { type CheckedPerson, type Finding, findingsOf, heldArrears, leftAfterReview, notConfirmed, notesFor, type Reader } from './findings';
 import { basic, HOURLY, JANUARY, januaryWith, OLD_DECEMBER, slipOf } from './slips.testing';
 
 const RECORD = '/hr/employees/asha';
@@ -16,7 +16,7 @@ const FULL_MONTH = slipOf(personWith([basic()]));
 /** Asha with a payslip about which there is nothing to say, but for what is given. */
 const checked = (more: Partial<CheckedPerson> = {}): CheckedPerson => ({
   id: 'asha', name: 'Asha Rao', joiningDate: parseDay('2024-03-04'), exitDate: null, problem: null, lines: FULL_MONTH, notes: [], openCovers: [], before: FULL_MONTH,
-  holidays: 0, hasAccount: true, newAccounts: [], shared: [], neverCheckedIn: false, holdId: null, ...more,
+  holidays: 0, hasAccount: true, newAccounts: [], shared: [], neverCheckedIn: false, hold: null, ...more,
 });
 const shown = (findings: Finding[]) => findings.map(({ code, text, link }) => ({ code, text, link }));
 const lookAt = (more: Partial<CheckedPerson>, month: PayMonth = november, reader = ALL) => shown(findingsOf(checked(more), month, reader).lookAt);
@@ -176,8 +176,13 @@ describe('what somebody has to look at', () => {
   });
 
   it('is a salary that will be held, and another hold needs another yes', () => {
-    expect(lookAt({ holdId: 'h1' })).toEqual([{ code: 'HELD', text: 'The salary will be held: it is not paid until somebody releases it.', link: pageOf('2026-11', 'Inputs') }]);
-    allDifferent([hashOf({ holdId: 'h1' }), hashOf({ holdId: 'h2' })]);
+    const hold = (id: string, month = '2026-11') => ({ hold: { id, month: monthStart(month), link: pageOf(month, 'Inputs') } });
+    expect(lookAt(hold('h1'))).toEqual([{ code: 'HELD', text: 'The salary will be held: it is not paid until somebody releases it.', link: pageOf('2026-11', 'Inputs') }]);
+    allDifferent([hashOf(hold('h1')), hashOf(hold('h2'))]);
+    // That of a month that this run pays late.
+    expect(lookAt(hold('h1', '2026-10'))).toEqual([{ code: 'HELD', text: 'The salary will be held with that of October 2026: nothing of it is paid until somebody releases it.', link: pageOf('2026-10', 'Inputs') }]);
+    // The same words for arrears that go on without the pay of the month.
+    expect(shown([heldArrears({ id: 'asha', name: 'Asha Rao' }, hold('h1').hold, november)])).toEqual(lookAt(hold('h1')));
   });
 
   it('is what the calculation found, in the order of the page', () => {
@@ -233,4 +238,12 @@ describe('a yes to a point', () => {
     expect(same('one', 'two')).toBe(same('two', 'one'));
     allDifferent([hashOf({ hasAccount: false }), hashOf({ id: 'another', hasAccount: false })]);
   });
+});
+
+it('somebody without a payslip is named because the run leaves them out, and why is told to the Owner and HR alone', () => {
+  const link = pageOf('2026-11', 'Inputs');
+  const [why, others] = ['Left out of this run: Under inquiry. November 2026 comes with the next run.', 'Left out of this run. November 2026 comes with the next run.'];
+  const notes: Note[] = [{ code: 'LEFT_OUT', text: why, link, onlyHr: false, others: { text: others, link } }];
+  const told = (facts: boolean) => shown(notesFor({ id: 'asha', name: 'Asha Rao' }, notes, { ...ALL, facts }));
+  expect([told(true), told(false)]).toEqual([[{ code: 'LEFT_OUT', text: why, link }], [{ code: 'LEFT_OUT', text: others, link }]]);
 });

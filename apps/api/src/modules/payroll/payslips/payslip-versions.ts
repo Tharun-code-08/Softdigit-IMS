@@ -42,7 +42,7 @@ export async function releasePayslips(tx: Tx, user: RequestUser, run: Run, emplo
     orderBy: { id: 'asc' },
     select: {
       id: true, employeeId: true, forYear: true, forMonth: true, gross: true, deductions: true, net: true, printed: true,
-      lines: { select: { id: true, componentId: true, name: true, type: true, kind: true, source: true, amount: true, detail: true, input: { select: { reason: true, enteredAt: true } } } },
+      lines: { select: { id: true, componentId: true, name: true, type: true, kind: true, source: true, amount: true, detail: true, month: true, input: { select: { reason: true, enteredAt: true } } } },
       statutory: { select: { month: true, pfEmployer: true, pension: true, insurance: true, esiEmployer: true, welfareEmployer: true }, orderBy: { month: 'desc' } },
     },
   });

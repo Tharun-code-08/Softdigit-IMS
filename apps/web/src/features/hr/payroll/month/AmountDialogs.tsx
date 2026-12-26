@@ -7,10 +7,7 @@ import { LoadProblem } from '../../ui/basics';
 import { ChoiceCards, SelectField, TextArea, TextField, type Choice } from '../../ui/fields';
 import { rupees } from '../payroll-format';
 import { SetupWindow, useSetupForm } from '../setup/setup-window';
-import { MONEY_CHOICES, moneyName } from './input-text';
-
-/** As the server takes it. */
-const AN_AMOUNT = /^(?=.*[1-9])\d{1,9}(\.\d{1,2})?$/;
+import { AN_AMOUNT, MONEY_CHOICES, moneyName, WRONG_AMOUNT } from './input-text';
 
 type DialogProps = { employee: InputPerson['employee']; month: string; onClose: () => void };
 
@@ -57,7 +54,7 @@ export function AmountDialog({ employee: { id: employeeId, name }, month, missed
       fields: [...(isOfPart ? ['componentId'] : []), ...(kind === 'PF_MISSED' ? ['missedMonth', 'paidBy', ...(isWithConsent ? ['consentReference'] : [])] : ['amount']), 'reason'],
       wrong: {
         ...(isOfPart && !part && { componentId: 'Choose a part.' }),
-        ...(kind !== 'PF_MISSED' && !AN_AMOUNT.test(amount) && { amount: 'Type an amount above 0, such as 5000 or 5000.50.' }),
+        ...(kind !== 'PF_MISSED' && !AN_AMOUNT.test(amount) && { amount: WRONG_AMOUNT }),
         ...(kind === 'PF_MISSED' && !missedMonth && { missedMonth: 'Choose a month.' }),
         ...(kind === 'PF_MISSED' && isWithConsent && !consent.trim() && { consentReference: "Type the reference of the inspector's written consent. Without it the company pays this share." }),
         ...(!common.reason && { reason: 'Write why.' }),

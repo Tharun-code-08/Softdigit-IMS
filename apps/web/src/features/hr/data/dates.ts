@@ -25,6 +25,9 @@ export function formatLongDay(iso: string) {
 /** December 2026 */
 export const formatMonth = (month: string) => `${monthName(Number(month.slice(5, 7)))} ${month.slice(0, 4)}`;
 
+/** 28 January 2027 */
+export const longDate = (iso: string) => `${Number(iso.slice(8, 10))} ${formatMonth(iso)}`;
+
 export function addDays(iso: string, days: number) {
   const date = parse(iso);
   date.setUTCDate(date.getUTCDate() + days);

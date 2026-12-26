@@ -10,15 +10,16 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LINE_FIELDS } from '../hr-job/job-lines';
+import { runsNotThere } from '../payroll/seen-pay';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
 import { ACCOUNT_ACTIONS, ACCOUNT_REQUESTS, DOCUMENT_ACTIONS, JOB_ACTIONS, OWNERS_FILES, PAY_REQUESTS, PAYMENT_STEPS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type MonthAction, type NoticeAction, type PermissionAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
 const OF_THE_WHOLE_RUN = ['netTotal', 'paymentDate', 'paymentReference'];
-/** Why somebody is in PF or not, or why their money is held or came back, is for the Owner and HR alone. */
+/** Why somebody is in PF or not, is left out of a run, or why their money is held or came back, is for the Owner and HR alone. */
 const withoutReason = (action: string, changes: HrChange[]) =>
-  action === 'PAY_PF_SET' || (PAYMENT_STEPS as readonly string[]).includes(action) || (action.startsWith('PAY_INPUT_') && changes.some(({ field }) => field === 'hold'));
+  action === 'PAY_PF_SET' || (PAYMENT_STEPS as readonly string[]).includes(action) || (action.startsWith('PAY_INPUT_') && changes.some(({ field }) => field === 'hold' || field === 'leaveOut'));
 
 type PayAction = Extract<HrAction, `PAY${string}` | 'COMPONENT_CHANGED'>;
 type RunAction = Extract<HrAction, `RUN_${string}`>;
@@ -29,8 +30,8 @@ const PAY = Object.keys({
   PAY_SET: 1, PAY_ENDED: 1, PAY_TAKEN_OUT: 1, COMPONENT_CHANGED: 1, PAY_HIDDEN: 1, PAY_SHOWN: 1, PAYSLIP_LINE_ADDED: 1, PAYSLIP_LINE_REMOVED: 1,
   PAYSLIP_RELEASED: 1, PAYSLIP_TAKEN_BACK: 1, PAYSLIP_DOWNLOADED: 1, PAYSLIP_EMAILED: 1,
   PAY_SETUP_CHANGED: 1, PAY_PLACE_ADDED: 1, PAY_PLACE_REMOVED: 1, PAY_PLACE_CONFIRMED: 1, PAY_SHOP_PLACE_SET: 1, PAY_PART_ADDED: 1,
-  PAYROLL_STARTED: 1, PAYROLL_START_TAKEN_BACK: 1, PAY_PF_SET: 1, PAY_ESI_SET: 1, PAY_TAX_SET: 1, PAY_INPUT_ADDED: 1, PAY_INPUT_TAKEN_OUT: 1,
-  PAY_CHANGE_ASKED: 1, PAY_CHANGE_REFUSED: 1, PAY_OPENING_SET: 1,
+  PAYROLL_STARTED: 1, PAYROLL_START_TAKEN_BACK: 1, PAY_PF_SET: 1, PAY_ESI_SET: 1, PAY_TAX_SET: 1, PAY_TAX_LEFT: 1, PAY_INPUT_ADDED: 1, PAY_INPUT_TAKEN_OUT: 1,
+  PAY_CHANGE_ASKED: 1, PAY_CHANGE_REFUSED: 1, PAY_OPENING_SET: 1, PAY_ADVANCE_GIVEN: 1, PAY_ADVANCE_CHANGED: 1, PAY_OWED_PAID_BACK: 1, PAY_OWED_CLOSED: 1, PAY_OWED_TAKEN_BACK: 1,
   PAYMENT_PAID: 1, PAYMENT_HELD: 1, PAYMENT_RELEASED: 1, PAYMENT_CAME_BACK: 1, PAYMENT_MISTAKE: 1, PAYMENT_FILE_MADE: 1,
 } satisfies Record<PayAction, 1>);
 const FACTS: FactsAction[] = ['PERSON_FACTS_SET'];
@@ -126,12 +127,14 @@ export class HrHistoryService {
     const allowed = query.kind ? kinds[query.kind] : Object.values(kinds).flat();
     if (!allowed.length) return { data: [], meta: { nextCursor: null, limit: take, hasMore: false } };
 
+    const notThere = hidden.ids.length ? await runsNotThere(this.prisma, user, { companyId }) : new Set<string>();
     const zone = query.from || query.to ? await companyTimeZone(this.prisma, companyId) : undefined;
     const rows = await this.prisma.hrHistory.findMany({
       where: {
         companyId,
         // In the query and not afterwards, so that no page has a gap that tells of such a line.
         ...(user.role === RoleName.OWNER ? {} : { ownerOnly: false }),
+        ...(notThere.size ? { OR: [{ runId: null }, { runId: { notIn: [...notThere] } }] } : {}),
         ...(query.employeeId ? { employeeId: query.employeeId } : {}),
         ...(zone ? { createdAt: { ...(query.from ? { gte: startOfDayIn(query.from, zone) } : {}), ...(query.to ? { lt: startOfDayIn(nextDay(query.to), zone) } : {}) } } : {}),
         AND: [{ OR: allowed }],

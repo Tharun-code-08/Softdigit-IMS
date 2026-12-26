@@ -132,6 +132,26 @@ describe('a change that waits for the yes of the Owner', () => {
   });
 });
 
+describe('professional tax that is left to the Owner', () => {
+  const left = (more: Partial<OwnerAlert> = {}) => pay({ taxLeft: true, ...more });
+  const place = { companyName: 'Example Traders', timeZone: ZONE, origin: 'https://app.example.com' };
+
+  it('leads to the salary of the person, in the app and by email, without an amount', () => {
+    expect(describeInApp([left()], ZONE)).toEqual({
+      title: 'Professional tax is left to you', message: `${MEENA} approved a payroll. Only you decide about the professional tax of "Person 1, EMP-1".`, link: '/hr/employees/e1?tab=salary',
+    });
+    expect(describeInMail([left()], place)).toMatchObject({
+      subject: 'Professional tax is left to you – "Example Traders"', list: [`"Person 1, EMP-1": professional tax is left to you, payroll approved by ${MEENA}, 24 Dec 2026, 5:14 pm IST`],
+      button: { label: 'Open the salary', url: 'https://app.example.com/hr/employees/e1?tab=salary' },
+    });
+  });
+
+  it('stands in a row of its own beside pay that has changed', () => {
+    const { subject, list, button } = describeInMail([pay(), left()], place);
+    expect([subject, list?.length, button?.url]).toEqual(['Pay of staff was changed – "Example Traders"', 2, 'https://app.example.com/hr/employees/e1?tab=history']);
+  });
+});
+
 describe('what somebody did about the payment of a salary', () => {
   const place = { companyName: 'Example Traders', timeZone: ZONE, origin: 'https://app.example.com' };
 
@@ -192,5 +212,20 @@ describe('the email to the Owner', () => {
     const { list } = describeInMail(Array.from({ length: 303 }, (_, i) => bank({ employee: person(i) })), place);
     expect(list).toHaveLength(301);
     expect(list?.[300]).toBe('And 3 more in the change history');
+  });
+});
+
+describe('an advance', () => {
+  const advance = (more: Partial<OwnerAlert> = {}) => pay({ isAdvance: true, ...more });
+
+  it('is said as one, because the pay is as before', () => {
+    expect(describeInApp([advance()], ZONE)).toEqual({ title: 'An advance was given', message: `${MEENA} entered an advance for "Person 1, EMP-1".`, link: '/hr/employees/e1?tab=history' });
+  });
+
+  it('has a row of its own in the email, beside a change of pay', () => {
+    const told = (...alerts: OwnerAlert[]) => describeInMail(alerts, { companyName: 'Example Traders', timeZone: ZONE, origin: 'https://app.example.com' });
+    const { list, paragraphs } = told(pay(), advance(), advance());
+    expect(list).toEqual([`"Person 1, EMP-1": changed by ${MEENA}, 24 Dec 2026, 5:14 pm IST`, `"Person 1, EMP-1": 2 advances entered by ${MEENA}, last on 24 Dec 2026, 5:14 pm IST`]);
+    expect([paragraphs?.[0], told(pay()).paragraphs?.[0]]).toEqual(['Somebody else changed what staff are paid, or gave an advance.', 'Somebody else changed what staff are paid.']);
   });
 });

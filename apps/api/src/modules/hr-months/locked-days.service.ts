@@ -7,6 +7,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone, companyToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
+import { seesOwnersRuns } from '../payroll/run/whose-month';
 import { OWN } from '../attendance/attendance-changes.service';
 import { basisOn, momentAfter } from '../attendance/day-changes';
 import { COPY_KEPT, isAnotherDay, loadCopies, seenNow, type Copy } from '../attendance/locked-days';
@@ -21,11 +22,10 @@ import { closedMonth, shareMonths } from '../hr-setup/month-lock';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import type { ChangePaidDayDto, ClosedPeopleQueryDto, ClosedPersonDto, KeepLockedDayDto, PaidDayDto, TakeBackPaidDayDto } from './hr-months.dto';
 import type { LeaveLeft, MonthSums } from './locked-day';
-import { bothHalves, leaveStays, noChange, nothingToKeep, noSuchDay, notPaid, onlyWorkingDays, tooLongAgo } from './month-refusals';
+import { bothHalves, leaveStays, noChange, nothingToKeep, noSuchDay, notPaid, onlyOwnerOpens, onlyWorkingDays, tooLongAgo } from './month-refusals';
+import { isTooLongAgo } from './pay-days';
 
 type Tx = Prisma.TransactionClient;
-/** So many months back a paid day can still change. */
-const MONTHS_BACK = 12;
 const HALF = { first: 'firstHalf', second: 'secondHalf' } as const;
 
 /** What HR reads and does about days whose month is closed. The copy itself never changes. */
@@ -48,6 +48,9 @@ export class LockedDaysService {
       this.prisma.hrLockedPerson.findMany({ where: { companyId, employeeId: { in: ids }, lock: { month: from, reopenedAt: null } }, include: { lock: { select: { employeeId: true, lockedAt: true } } }, orderBy: { lock: { lockedAt: 'asc' } } }),
       this.prisma.hrPaidDayChange.findMany({ where: { companyId, employeeId: { in: ids }, takenBackAt: null, date: { gte: from, lte: to } }, orderBy: { date: 'asc' }, include: { enteredBy: { select: { name: true } } } }),
     ]);
+    // As loadCopies reads them: one from before the month was opened and closed again does not count any more.
+    const copies = await loadCopies(this.prisma, companyId, [...new Set(changes.map(({ employeeId }) => employeeId))], from, to);
+    const counting = changes.filter(({ employeeId, date, enteredAt }) => { const copy = copies.get(employeeId)?.get(formatDay(date)); return !!copy && enteredAt >= copy.lockedAt; });
     return listed.flatMap((one): ClosedPersonDto[] => {
       const theirs = rows.filter(({ employeeId }) => employeeId === one.id);
       const person = facts.get(one.id);
@@ -56,7 +59,7 @@ export class LockedDaysService {
       const sums = theirs.map((row) => row.sums as unknown as MonthSums).reduce(addSums);
       return [{
         ...personOf(one, person, to), sums, leave: theirs[theirs.length - 1].leave as unknown as LeaveLeft[], closedAlone: theirs.every(({ lock }) => lock.employeeId !== null),
-        paidDays: changes.filter(({ employeeId }) => employeeId === one.id).map(({ id, date, first, second, reason, enteredAt, enteredBy }) => ({
+        paidDays: counting.filter(({ employeeId }) => employeeId === one.id).map(({ id, date, first, second, reason, enteredAt, enteredBy }) => ({
           id, date: formatDay(date), first: first as PaidDayDto['first'], second: second as PaidDayDto['second'], reason, at: enteredAt.toISOString(), by: enteredBy?.name ?? null,
         })),
       }];
@@ -81,9 +84,10 @@ export class LockedDaysService {
     let answer: { before: PayDay; after: PayDay } | null = null;
     const work = async (tx: Tx, companyId: string, copy: Copy): Promise<HrChange[]> => {
       const closed = await closedMonth(tx, companyId, [employeeId], [{ from: parseDay(date), to: parseDay(date) }]);
-      if (!closed?.isPaid) throw notPaid();
-      const today = await companyToday(tx, companyId);
-      if (parseDay(closed.month) < new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - MONTHS_BACK, 1))) throw tooLongAgo();
+      const isOwner = seesOwnersRuns(user);
+      if (closed?.isPaid && closed.onlyOwnerKnows && !isOwner) throw onlyOwnerOpens();
+      if (!closed?.isPaid) throw notPaid(closed, isOwner);
+      if (isTooLongAgo(parseDay(closed.month), await companyToday(tx, companyId))) throw tooLongAgo();
       const before = copy.change?.pay ?? copy.pay;
       if (before.kind !== 'SHIFT') throw onlyWorkingDays();
       const now = { first: copy.change?.first ?? copy.day.first, second: copy.change?.second ?? copy.day.second };
