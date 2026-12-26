@@ -131,12 +131,15 @@ Messages have their own switch, the `hr-messages` feature flag, off by default. 
   email about it comes in the evening. What the Owner is told of pay and bank details does not need this switch.
 - The HR app has a list of what concerns the person: `GET /hr/me/notices`. It is worked out from the history, the requests
   and the days each time. Only what somebody has opened is stored.
+- The phone rings for what is new in that list, once the server has the key of a Firebase project (`HR_PUSH_FIREBASE_KEY`).
+  The app gives and takes back its address with `PUT` and `DELETE /hr/me/push-token`, and `parts.push` of the start call says
+  whether pushes go out. A locked phone shows a fixed phrase for each kind (`hr-messages/push-text.ts`). From 21:00 to 07:00
+  only the own request, the own shift and the login make it ring (`push-times.ts`); the rest comes at 07:00.
 
 What a person wants to hear about on their phone is kept without that switch: `GET /hr/me/notification-choices`. Which notices
 a switch can keep from the phone, and which never, is in `hr-messages/notification-topics.ts`. The list always shows all.
 
-What waits needs attendance switched on too. The HR app does not get messages on a locked phone yet: that needs a Firebase
-project for the app first.
+What waits needs attendance switched on too.
 
 The HR app shows people their own record, `GET /hr/me/profile`: the work as HR entered it, and of the mobile number, the
 email, the PAN and the bank account only the end or the first letters. It has no switch, and never what is said of pay.

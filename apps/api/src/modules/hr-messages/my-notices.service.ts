@@ -17,6 +17,8 @@ const SHOWN_DAYS = 30;
 const SHOWN_AT_MOST = 100;
 const LINES_AT_MOST = 300;
 type Line = Pick<HrHistory, 'id' | 'action' | 'changes' | 'createdAt'>;
+/** Whose notices these are. They are the same on every phone. */
+type Person = Omit<Me, 'deviceId'>;
 
 const messagesOff = () => new ForbiddenException({ code: 'MESSAGES_OFF', message: 'Notices are not switched on for your company yet.' });
 
@@ -32,10 +34,15 @@ export class MyNoticesService {
 
   async list(user: RequestUser, headers: Headers): Promise<MyNoticeDto[]> {
     const me = await this.open(user, headers);
-    const notices = await this.notices(me, new Date());
-    const opened = await this.prisma.hrOpenedNotice.findMany({ where: { employeeId: me.employeeId, noticeId: { in: notices.map(({ id }) => id) } }, select: { noticeId: true } });
+    return (await this.of(me, new Date())).map(({ at, ...notice }) => ({ ...notice, at: at.toISOString() }));
+  }
+
+  /** The same list for the job that tells the phone of it. It asks before whether the company has it switched on. */
+  async of(person: Person, now: Date): Promise<(Notice & { isNew: boolean })[]> {
+    const notices = await this.notices(person, now);
+    const opened = await this.prisma.hrOpenedNotice.findMany({ where: { employeeId: person.employeeId, noticeId: { in: notices.map(({ id }) => id) } }, select: { noticeId: true } });
     const isOpened = new Set(opened.map(({ noticeId }) => noticeId));
-    return notices.map(({ at, ...notice }) => ({ ...notice, at: at.toISOString(), isNew: !isOpened.has(notice.id) }));
+    return notices.map((notice) => ({ ...notice, isNew: !isOpened.has(notice.id) }));
   }
 
   /** Of a notice that is not shown any more nothing is kept, and the app needs no other answer. */
@@ -51,7 +58,7 @@ export class MyNoticesService {
     return me;
   }
 
-  private async notices(me: Me, now: Date): Promise<Notice[]> {
+  private async notices(me: Person, now: Date): Promise<Notice[]> {
     const today = businessDate(now, me.timeZone);
     const since = addDays(now, -SHOWN_DAYS);
     const hasAttendance = await this.flags.isEnabled(me.companyId, 'hr-attendance');
@@ -64,7 +71,7 @@ export class MyNoticesService {
   }
 
   /** What others did. Nobody is told of their own change; only a new phone is told, because it may be somebody else's. */
-  private async lines({ companyId, employeeId, userId }: Me, today: Date, since: Date): Promise<Line[]> {
+  private async lines({ companyId, employeeId, userId }: Person, today: Date, since: Date): Promise<Line[]> {
     const createdAt = { gte: since };
     const newest = { orderBy: [{ createdAt: 'desc' as const }, { id: 'asc' as const }], take: LINES_AT_MOST, select: { id: true, action: true, changes: true, createdAt: true } };
     const [own, ofShifts, firstPhone, employee] = await Promise.all([
@@ -94,7 +101,7 @@ export class MyNoticesService {
   }
 
   /** What others did with their requests, and as a manager what waits for them. */
-  private async ofRequests({ companyId, employeeId, userId }: Me, since: Date): Promise<Notice[]> {
+  private async ofRequests({ companyId, employeeId, userId }: Person, since: Date): Promise<Notice[]> {
     const about = { select: { id: true, kind: true, employee: { select: { name: true } } } } as const;
     const [steps, waiting, inPlace] = await Promise.all([
       this.prisma.hrRequestStep.findMany({ where: { companyId, at: { gte: since }, request: { employeeId } }, orderBy: { at: 'desc' }, take: LINES_AT_MOST, include: { request: { select: { id: true, kind: true, leave: { select: { firstDay: true, lastDay: true } }, permission: { select: { date: true } } } } } }),
@@ -109,7 +116,7 @@ export class MyNoticesService {
     ];
   }
 
-  private async ofDays(me: Me, today: Date, since: Date, now: Date): Promise<Notice[]> {
+  private async ofDays(me: Person, today: Date, since: Date, now: Date): Promise<Notice[]> {
     const { companyId, employeeId, userId, timeZone } = me;
     const [{ person, days }, requests] = await Promise.all([
       this.attendance.load(me, addDays(businessDate(since, timeZone), -2), today, now),

@@ -139,6 +139,9 @@ class StartPartsDto {
 
   @ApiProperty({ description: 'The list of notices, GET /hr/me/notices' })
   messages!: boolean;
+
+  @ApiProperty({ description: 'New notices reach the phone while the app is closed, once it has sent PUT /hr/me/push-token' })
+  push!: boolean;
 }
 
 class StartApprovalsDto {

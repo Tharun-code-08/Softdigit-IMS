@@ -62,7 +62,7 @@ export class MyAttendanceService {
   }
 
   /** With two more days on either side, because a check-in can belong to a day beside its own. From the joining day on. */
-  async load(me: Me, from: Date, to: Date, now: Date): Promise<{ person: PersonFacts; days: Day[] }> {
+  async load(me: Omit<Me, 'deviceId'>, from: Date, to: Date, now: Date): Promise<{ person: PersonFacts; days: Day[] }> {
     const [first, last] = [add(from, -2), add(to, 2)];
     const [person, came] = await Promise.all([loadPerson(this.prisma, me, first, last), loadPunches(this.prisma, me, first, last, me.timeZone)]);
     if (!person) throw notAnEmployee();
