@@ -23,6 +23,8 @@ export type Printed = {
   designation: string | null;
   department: string | null;
   shop: string | null;
+  /** Which shop that is, for the reports: its name can change. Payslips from before have no id. */
+  shopId?: string | null;
   joined: string | null;
   /** As it was known then, in whatever month it lies. */
   lastDay: string | null;
@@ -44,8 +46,8 @@ type PrintedLeave = { name: string; taken: number; left: number | null };
 
 export type PrintedPerson = Pick<Employee, 'name' | 'employeeCode' | 'fatherOrHusband' | 'fatherOrHusbandName' | 'joiningDate' | 'exitDate'> & {
   jobLines: (FromDay & Pick<HrJobLine, 'designation'> & { department: string | null })[];
-  /** With the name of the shop. */
-  homeShops: (FromDay & { shop: string | null })[];
+  /** With the id and the name of the shop. */
+  homeShops: (FromDay & { shopId: string | null; shop: string | null })[];
   pay: PricedLine[];
   accounts: AccountLine[];
   /** The last digits, as they are stored beside the sealed number. */
@@ -61,11 +63,11 @@ export function printedOf(person: PrintedPerson, company: { name: string; parts:
   const [ofMonth, ofHours] = [detailOf(lines, 'MONTH'), detailOf(lines, 'HOURS')];
   const employed = (ofMonth ?? ofHours)?.employed;
   const [first, last] = employed ? [employed.from, employed.to].map(parseDay) : [month.start, month.end];
-  const job = versionOn(person.jobLines, last);
+  const [job, home] = [versionOn(person.jobLines, last), versionOn(person.homeShops, last)];
   const [account] = accountsOn(person.accounts, accountDay);
   return {
     company: company.name, name, employeeCode, fatherOrHusband: fatherOrHusbandName ? { name: fatherOrHusbandName, is } : null,
-    designation: job?.designation ?? null, department: job?.department ?? null, shop: versionOn(person.homeShops, last)?.shop ?? null,
+    designation: job?.designation ?? null, department: job?.department ?? null, shop: home?.shop ?? null, shopId: home?.shopId ?? null,
     joined: joiningDate && formatDay(joiningDate), lastDay: exitDate && formatDay(exitDate),
     days: employed ? { month: month.days, employed: daysInclusive(first, last), unpaid: ofMonth?.unpaidDays ?? '0', hours: (ofHours ?? detailOf(lines, 'EXTRA'))?.hours ?? null } : null,
     rates: !employed ? [] : amountsOn(person.pay, company.parts, last)

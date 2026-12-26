@@ -120,6 +120,18 @@ export async function closedMonth(db: Raw, companyId: string, employeeIds: strin
   return rows[0] ?? null;
 }
 
+/** Of each of these people the first month that is closed for them from a day on, in one query. Who has none is not in it. */
+export async function closedSince(db: Raw, companyId: string, employeeIds: string[], from: Date): Promise<ReadonlyMap<string, ClosedMonth>> {
+  if (!employeeIds.length) return new Map();
+  const rows = await db.$queryRaw<(ClosedMonth & { employeeId: string })[]>`
+    SELECT e.id AS "employeeId", c.* FROM unnest(${employeeIds}::uuid[]) AS e(id) CROSS JOIN LATERAL (
+      SELECT to_char(l.month, 'YYYY-MM-DD') AS month, l.locked_at AS at, u.name AS by, ${PAID_FOR_PERSON} AS "isPaid", ${ONLY_OWNER_KNOWS_OF_PERSON} AS "onlyOwnerKnows"
+      FROM hr_locked_days k JOIN hr_month_locks l ON l.id = k.lock_id LEFT JOIN users u ON u.id = l.locked_by_id
+      WHERE k.company_id = ${companyId}::uuid AND k.employee_id = e.id AND k.standing AND k.date >= ${from}::date ORDER BY k.date LIMIT 1
+    ) c`;
+  return new Map(rows.map(({ employeeId, ...closed }) => [employeeId, closed]));
+}
+
 export async function assertOpen(db: Raw, companyId: string, employeeIds: string[] | 'EVERYBODY', days: readonly Days[], options: { isPaidFine?: boolean } = {}): Promise<void> {
   const closed = await closedMonth(db, companyId, employeeIds, days, options);
   if (closed) throw monthIsClosed(closed);
