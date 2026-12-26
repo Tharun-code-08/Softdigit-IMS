@@ -11,9 +11,12 @@ import { withCopies } from './locked-days';
 import { MeService, type Headers } from './me.service';
 import { listPeople, personOf, type Listed } from './people';
 import { loadDays, type PersonDays } from './person-days';
-import { attendanceOff } from './punch-refusals';
+import { attendanceOff, notInTeam } from './punch-refusals';
+import { memberDays, monthAsked } from './team-member';
+import type { TeamMemberDto } from './team-member.dto';
+import { memberLeave, memberPermission } from './team-member.loader';
 import { countToday, placeOf } from './today';
-import { barStarts, countOnTime, leavePart, onTimeBars, teamMarks, type TeamRange } from './team-today';
+import { barStarts, countOnTime, onTimeBars, teamLine, type TeamRange } from './team-today';
 import type { TeamOnTimeDto, TeamTodayDto } from './team-today.dto';
 
 /** People whose days are in memory at the same time, as in the reports. */
@@ -21,7 +24,7 @@ const AT_ONCE = 60;
 
 type Caller = { companyId: string; userId: string; isOwner: boolean; now: Date; timeZone: string; today: Date };
 
-/** What a manager sees of today in the HR app: the people who report to them, and an Owner everybody. The days are those of the attendance page. */
+/** What a manager sees of their team in the HR app: the people who report to them, and an Owner everybody. The days are those of the attendance page. */
 @Injectable()
 export class TeamTodayService {
   constructor(
@@ -46,10 +49,28 @@ export class TeamTodayService {
     return {
       date: formatDay(caller.today), serverTime: caller.now.toISOString(), size: rows.length,
       counts: { ...counts, onLeave: counts.onLeave ?? 0, notStarted },
-      people: rows.map(({ employeeId, name, designation, place, day }) => ({
-        employeeId, name, designation, place, late: place === 'IN' && day.lateMinutes > 0,
-        checkIn: day.checkIn, checkOut: day.checkOut, closedAt: day.closedAt, workFrom: day.workFrom, leave: leavePart(day.leave), marks: teamMarks(day.punches),
-      })),
+      people: rows.map((row) => teamLine(row, row.day)),
+    };
+  }
+
+  /** One of the people of `today`, with a month of their days. Whoever is not among them gets one answer, whether they exist or not. */
+  async member(user: RequestUser, headers: Headers, id: string, month?: string): Promise<TeamMemberDto> {
+    const caller = await this.open(user, headers);
+    const { now, today } = caller;
+    const [first, last] = monthAsked(month, today);
+    const people = await this.peopleOf(caller, id);
+    const theirs = (await this.load(caller, people, first, last)).get(id);
+    if (!theirs) throw notInTeam();
+    const ofToday = last >= today ? theirs : (await this.load(caller, people, today)).get(id);
+    const day = ofToday?.days.find(({ date }) => date === formatDay(today));
+    // Deleted since.
+    if (!day) throw notInTeam();
+    const who = personOf(people[0], theirs.person, today);
+    const [leave, permission] = await this.requestsOf(caller, id);
+    return {
+      date: formatDay(today), serverTime: now.toISOString(),
+      person: { employeeId: who.employeeId, name: who.name, designation: who.designation, shop: who.shop?.name ?? null },
+      today: teamLine(who, day), month: formatDay(first).slice(0, 7), days: memberDays(theirs.days, theirs.person.person), leave, permission,
     };
   }
 
@@ -74,14 +95,21 @@ export class TeamTodayService {
     return { companyId, userId: user.id, isOwner: user.role === RoleName.OWNER, now, timeZone, today: businessDate(now, timeZone) };
   }
 
-  /** Who works here today, by name. */
-  private async peopleOf({ companyId, userId, isOwner, today }: Caller): Promise<Listed[]> {
-    const ids = isOwner ? undefined : (await this.prisma.employee.findMany({ where: { companyId, reportsTo: { userId } }, select: { id: true } })).map(({ id }) => id);
+  /** Who works here today, by name. `only`: this one, if they are among them. */
+  private async peopleOf({ companyId, userId, isOwner, today }: Caller, only?: string): Promise<Listed[]> {
+    const ids = isOwner ? (only === undefined ? undefined : [only]) : (await this.prisma.employee.findMany({ where: { companyId, id: only, reportsTo: { userId } }, select: { id: true } })).map((led) => led.id);
     return listPeople(this.prisma, companyId, { from: today, to: today, ids, shopDay: today });
   }
 
+  /** Leave and permission, each null while it is switched off. Permission needs leave, as on the first page of the app. */
+  private async requestsOf(caller: Caller, id: string): Promise<[TeamMemberDto['leave'], TeamMemberDto['permission']]> {
+    if (!(await this.flags.isEnabled(caller.companyId, 'hr-leave'))) return [null, null];
+    const hasPermission = await this.flags.isEnabled(caller.companyId, 'hr-permission');
+    return Promise.all([memberLeave(this.prisma, caller, id), hasPermission ? memberPermission(this.prisma, caller, id) : null]);
+  }
+
   /** Closed days as they were closed, as on every other page. */
-  private async load({ companyId, now, timeZone, today }: Caller, people: Listed[], from: Date): Promise<Map<string, PersonDays>> {
-    return withCopies(this.prisma, companyId, await loadDays(this.prisma, { companyId, employeeIds: people.map(({ id }) => id), from, to: today, now, timeZone }), from, today);
+  private async load({ companyId, now, timeZone, today }: Caller, people: Listed[], from: Date, to = today): Promise<Map<string, PersonDays>> {
+    return withCopies(this.prisma, companyId, await loadDays(this.prisma, { companyId, employeeIds: people.map(({ id }) => id), from, to, now, timeZone }), from, to);
   }
 }
