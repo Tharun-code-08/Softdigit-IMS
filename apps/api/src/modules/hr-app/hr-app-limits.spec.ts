@@ -13,6 +13,7 @@ import { AuthController } from '../auth/auth.controller';
 import { MyLeaveController } from '../hr-leave/my-leave.controller';
 import { TeamController } from '../hr-leave/team.controller';
 import { MyNoticesController } from '../hr-messages/my-notices.controller';
+import { NotificationChoicesController } from '../hr-messages/notification-choices.controller';
 import { MyNoticeController } from '../hr-notice/my-notice.controller';
 import { MyPermissionController } from '../hr-permission/my-permission.controller';
 import { MyPayslipsController } from '../payroll/payslips/my-payslips.controller';
@@ -62,6 +63,8 @@ describe('how often one internet address may call the HR app', () => {
     answer: () => http().post('/hr/me/notice/answers').send({ key: KEY, noticeId: KEY, language: 'EN', answer: 'READ' }),
     messages: () => http().get('/hr/me/notices'),
     openMessage: () => http().post(`/hr/me/notices/${KEY}/opened`),
+    choices: () => http().get('/hr/me/notification-choices'),
+    choose: () => http().post('/hr/me/notification-choices/GENERAL').send({ on: true }),
     payslips: () => http().get('/hr/me/payslips'),
     payslipPdf: () => http().get(`/hr/me/payslips/${KEY}/pdf`),
     renewal: () => http().post('/auth/mobile/refresh').send({ refreshToken: 'token' }),
@@ -82,7 +85,7 @@ describe('how often one internet address may call the HR app', () => {
     const module = await Test.createTestingModule({
       // The numbers of a server without settings of its own.
       imports: [ThrottlerModule.forRoot({ storage: new ThrottlerRedisStorage(redis as never), throttlers: namedThrottlers({ get: () => undefined }) })],
-      controllers: [HrAppController, PunchesController, MyAttendanceController, MyCorrectionsController, MyLeaveController, MyPermissionController, TeamController, MyNoticeController, MyNoticesController, MyPayslipsController, AuthController],
+      controllers: [HrAppController, PunchesController, MyAttendanceController, MyCorrectionsController, MyLeaveController, MyPermissionController, TeamController, MyNoticeController, MyNoticesController, NotificationChoicesController, MyPayslipsController, AuthController],
       providers: [{ provide: APP_GUARD, useClass: SecurityThrottlerGuard }],
     })
       .useMocker(() => new Proxy({}, { get: (_, name) => (name === 'then' ? undefined : async () => ({ accessToken: 'a', refreshCookieValue: 'r', user: {} })) }))
@@ -100,7 +103,7 @@ describe('how often one internet address may call the HR app', () => {
   }, 60_000);
 
   it('and still a limit on each of them, counted alone', async () => {
-    const limits = { start: 600, attendance: 600, days: 600, checkIn: 600, photo: 600, corrections: 600, askCorrection: 600, cancelCorrection: 600, leave: 600, permission: 600, askLeave: 600, team: 600, decide: 600, notice: 600, answer: 600, payslips: 600, payslipPdf: 600, renewal: 300 } as const;
+    const limits = { start: 600, attendance: 600, days: 600, checkIn: 600, photo: 600, corrections: 600, askCorrection: 600, cancelCorrection: 600, leave: 600, permission: 600, askLeave: 600, team: 600, decide: 600, notice: 600, answer: 600, choices: 600, choose: 600, payslips: 600, payslipPdf: 600, renewal: 300 } as const;
     for (const [name, limit] of Object.entries(limits)) expect([name, await refused(name as keyof typeof limits, limit), await refused(name as keyof typeof limits, 2)]).toEqual([name, 0, 2]);
   }, 120_000);
 

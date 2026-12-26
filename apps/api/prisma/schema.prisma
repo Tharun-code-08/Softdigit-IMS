@@ -652,6 +652,7 @@ model Company {
   hrOwnerAlerts               HrOwnerAlert[]
   hrWaitingMessages           HrWaitingMessage[]
   hrOpenedNotices             HrOpenedNotice[]
+  hrSilentTopics              HrSilentTopic[]
   hrShopRules                 HrShopRules[]
   shifts                      Shift[]
   shiftVersions               ShiftVersion[]
@@ -12182,6 +12183,7 @@ model Employee {
   holidayWork   HrHolidayWork[]
   correctionRequests HrCorrectionRequest[]
   openedNotices      HrOpenedNotice[]
+  silentTopics       HrSilentTopic[]
   noticeAnswers HrNoticeAnswer[]
   leaveLines    HrLeaveLine[]
   requests      HrRequest[]
@@ -12488,6 +12490,28 @@ model HrOpenedNotice {
   @@index([companyId])
   @@index([openedAt])
   @@map("hr_opened_notices")
+}
+
+/// HR: a kind of notification of the HR app with a switch in its settings.
+enum HrNotificationTopic {
+  APPROVALS
+  ATTENDANCE
+  PAYSLIPS
+  GENERAL
+}
+
+/// HR: a kind of notification that a person has switched off. Without a row it is on.
+model HrSilentTopic {
+  companyId  String              @map("company_id") @db.Uuid
+  employeeId String              @map("employee_id") @db.Uuid
+  topic      HrNotificationTopic
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@id([employeeId, topic])
+  @@index([companyId])
+  @@map("hr_silent_topics")
 }
 
 /// HR: what happens with a check-in outside the shop, or without a location. FLAG lets it through for HR to look at.
