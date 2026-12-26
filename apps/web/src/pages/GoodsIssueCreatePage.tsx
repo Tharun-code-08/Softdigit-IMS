@@ -445,7 +445,8 @@ export function GoodsIssueCreatePage() {
             </Link>
           </Button>
         </PageHeader>
-        <DraftNotice draft={draft} />
+        {/* What is entered after this is another issue. */}
+        <DraftNotice draft={draft} onDiscard={() => { createKeyRef.current = null; draft.discard(); }} />
 
         <Card className="border-border/90 shadow-xs">
           <CardHeader className="pb-2">
