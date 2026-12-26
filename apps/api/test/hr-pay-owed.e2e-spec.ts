@@ -28,7 +28,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
 import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-ready';
 
 // The last one makes the check of what is typed as wide again as the one of before has made it narrow.
-const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '20270724092000_hr_pay_input_left_out', '20270724093000_hr_payslip_holds_month', '20270724094000_hr_payslip_line_month', '20270724103000_hr_run_inputs'];
+const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '20270724092000_hr_pay_input_left_out', '20270724093000_hr_payslip_holds_month', '20270724094000_hr_payslip_line_month', '20270724124000_hr_input_checks'];
 
 /** Advances, arrears, pay that was too much, months that no run has paid, and leaving somebody out, on a real database (no Redis, no HTTP). */
 (process.env.DATABASE_URL ? describe : describe.skip)('What is owed in the new payroll (e2e)', () => {
