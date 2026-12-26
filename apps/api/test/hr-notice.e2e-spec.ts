@@ -126,8 +126,9 @@ const ACCOUNT = { bankAccountName: 'Asha', bankAccountNumber: '000123456789', ba
     const office = new HrOffice({ isEnabled: async (companyId: string) => withHrRole.has(companyId) } as unknown as FeatureFlagsService);
     notices = new HrNoticeService(prisma, audit, office);
     people = new NoticePeopleService(prisma, audit, office);
-    mine = new MyNoticeService(prisma, flags, new MeService(prisma, new StaffPhonesService(prisma, audit)));
-    employees = new EmployeesService(prisma, {} as never, audit, office, new BankYes(prisma, flags, { get: (key: string) => settings[key] } as unknown as ConfigService));
+    const bankYes = new BankYes(prisma, flags, { get: (key: string) => settings[key] } as unknown as ConfigService);
+    mine = new MyNoticeService(prisma, flags, new MeService(prisma, new StaffPhonesService(prisma, audit)), bankYes);
+    employees = new EmployeesService(prisma, {} as never, audit, office, bankYes);
     history = new HrHistoryService(prisma, office);
   });
   beforeEach(() => {
@@ -357,6 +358,18 @@ const ACCOUNT = { bankAccountName: 'Asha', bankAccountNumber: '000123456789', ba
       expect(await refusal(answer(who, notice.id, { answer: 'READ', bank: 'YES' }))).toBe('409 BANK_ON_PAPER');
       expect(await start(who)).toMatchObject({ mustAnswer: false, agreed: null });
       expect(await answer(who, notice.id, { answer: 'READ' })).toMatchObject({ answer: { value: 'READ' } });
+    });
+
+    it('does not ask about the bank account from the last day in the settings on; an earlier yes stays and can be taken back', async () => {
+      const own = await company();
+      const who = await worker(own);
+      const notice = await inForce(own, { textTamil: 'தமிழ்', bankTextTamil: 'வங்கி' });
+      settings.HR_BANK_YES_UNTIL = '2026-12-25';
+      expect(await answer(who, notice.id, { answer: 'READ', bank: 'YES' })).toMatchObject({ texts: [{ bankText: TEXT.bankText }, { bankText: 'வங்கி' }], bank: { value: 'YES' } });
+      settings.HR_BANK_YES_UNTIL = '2026-12-24';
+      expect(await read(who)).toMatchObject({ texts: [{ language: 'EN', text: TEXT.text, bankText: null }, { language: 'TA', text: 'தமிழ்', bankText: null }], bank: { value: 'YES' } });
+      expect(await answer(who, notice.id, { bank: 'NO' })).toMatchObject({ texts: [{ bankText: null }, { bankText: null }], bank: { value: 'NO' } });
+      delete settings.HR_BANK_YES_UNTIL;
     });
 
     it('has a limit for one day', async () => {

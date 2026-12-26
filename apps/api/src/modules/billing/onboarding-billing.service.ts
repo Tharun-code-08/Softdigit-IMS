@@ -104,18 +104,25 @@ export class OnboardingBillingService {
     return true;
   }
 
-  async refund(paymentId: string) {
-    // Signed refund events suspend only the most recent entitlement purchase.
+  /** `isWhole`: everything of the payment is refunded now. Then the paid time ends too. */
+  async refund(paymentId: string, { isWhole }: { isWhole: boolean }) {
+    // Signed refund events suspend only the most recent entitlement purchase, with the first refund of it.
     const payment = await this.prisma.subscriptionPayment.findFirst({ where: { razorpayPaymentId: paymentId } });
     if (!payment) return;
     const intent = await this.prisma.signupIntent.findUnique({ where: { orderId: payment.razorpayOrderId } });
     if (!intent?.companyId) return;
     await this.prisma.$transaction(async tx => {
       const claimed = await tx.subscriptionPayment.updateMany({ where: { id: payment.id, status: { not: 'refunded' } }, data: { status: 'refunded' } });
-      if (!claimed.count) return;
-      await tx.signupIntent.update({ where: { id: intent.id }, data: { status: 'CANCELLED' } });
+      const isFirst = claimed.count > 0;
+      if (!isFirst && !isWhole) return;
+      if (isFirst) await tx.signupIntent.update({ where: { id: intent.id }, data: { status: 'CANCELLED' } });
       const latest = await tx.subscriptionPayment.findFirst({ where: { companyId: intent.companyId, consumedAt: { not: null } }, orderBy: { consumedAt: 'desc' } });
-      if (latest?.id === payment.id) await tx.company.update({ where: { id: intent.companyId! }, data: { subscriptionStatus: 'SUSPENDED' } });
+      if (latest?.id !== payment.id) return;
+      const { subscriptionEndsAt } = await tx.company.findUniqueOrThrow({ where: { id: intent.companyId! }, select: { subscriptionEndsAt: true } });
+      const now = new Date();
+      // Paid time that was over before stays as it was.
+      const endsNow = isWhole && !(subscriptionEndsAt && subscriptionEndsAt < now);
+      if (isFirst || endsNow) await tx.company.update({ where: { id: intent.companyId! }, data: { ...(isFirst && { subscriptionStatus: 'SUSPENDED' as const }), ...(endsNow && { subscriptionEndsAt: now }) } });
     });
     this.subscriptions.clearWriteBlockCache(intent.companyId);
   }

@@ -65,6 +65,27 @@ describe('SubscriptionWriteGuard', () => {
     }
   });
 
+  describe('check-ins of staff', () => {
+    const punches = '/api/v1/hr/me/punches';
+    const one = `${punches}/7c0e6d2a-1111-4222-8333-944444444444`;
+    const after = (endedLately: boolean) => new SubscriptionWriteGuard({ ...blocked, endedLately: jest.fn().mockResolvedValue(endedLately) } as never);
+
+    it('are taken with their photos while the plan has ended lately, and not after that', async () => {
+      for (const url of [punches, `${punches}?x=1`, `${one}/photo`]) {
+        await expect(after(true).canActivate(ctx('POST', url))).resolves.toBe(true);
+        await expect(after(false).canActivate(ctx('POST', url))).rejects.toMatchObject({ response: { code: 'SUBSCRIPTION_READ_ONLY' } });
+      }
+    });
+
+    it('and nothing else is', async () => {
+      const others = [
+        ['DELETE', one], ['PATCH', punches], ['POST', one], ['POST', `${one}/photo/more`], ['POST', `${punches}-more`],
+        ['POST', '/api/v1/hr/me/corrections'], ['POST', '/api/v1/hr/me/leave'], ['POST', '/api/v1/hr/me/permission'], ['POST', '/api/v1/hr/me/notice/answers'], ['POST', '/api/v1/employees'],
+      ];
+      for (const [method, url] of others) await expect(after(true).canActivate(ctx(method, url))).rejects.toBeInstanceOf(ForbiddenException);
+    });
+  });
+
   it('allows writes on an active plan and for requests without a company', async () => {
     await expect(new SubscriptionWriteGuard(active as never).canActivate(ctx('POST', '/api/v1/products'))).resolves.toBe(true);
     await expect(

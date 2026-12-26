@@ -14,6 +14,7 @@ import { sealFile } from '../src/common/private-files/private-file';
 import { StorageService } from '../src/common/storage/storage.service';
 import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import { AuthService } from '../src/modules/auth/auth.service';
+import { SubscriptionService } from '../src/modules/billing/subscription.service';
 import { payslipKeyName } from '../src/modules/payroll/payslips/payslip-file-rotation';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
@@ -408,5 +409,31 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     for (const path of ['hr-approvals', 'hr-approvals/counts']) await call('get', path).expect(403);
     await call('post', 'hr-approvals/corrections/decide', { ids: [requestId], decision: 'APPROVED' }).expect(403);
     await app.get(FeatureFlagsService).setEnabled(companyId, 'hr-attendance', true);
+  });
+
+  it('for 30 days after the end of the plan check-ins and their photos are taken, and nothing else is saved', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { subscriptionEndsAt } = await prisma.company.findUniqueOrThrow({ where: { id: companyId } });
+    const endsAt = async (time: Date | null, subscriptionStatus: SubscriptionStatus = SubscriptionStatus.EXPIRED) => {
+      await prisma.company.update({ where: { id: companyId }, data: { subscriptionEndsAt: time, subscriptionStatus } });
+      app.get(SubscriptionService).clearWriteBlockCache(companyId);
+    };
+    const correction = () => call('post', 'hr/me/corrections', { key: randomUUID(), date: day(-2), checkIn: '09:00', checkOut: '18:00', reason: 'x' }, staff).set(HR_APP);
+    // Its files have a limit of space.
+    const space = await prisma.companySetting.create({ data: { companyId, key: 'tenant-quota-overrides-v1', value: JSON.stringify({ storage_bytes: { limit: 100_000_000, period: 'lifetime', mode: 'soft' } }) } });
+    try {
+      await endsAt(new Date(Date.now() - 29 * DAY_MS));
+      const { punch: { id } } = data<{ punch: { id: string } }>(await send(punch()).expect(201));
+      expect(data(await sendPhoto(id).expect(200))).toEqual({ photo: 'HERE' });
+      await call('get', 'hr/me/attendance', undefined, staff).set(HR_APP).expect(200);
+      expect(await refusal(correction())).toBe('403 SUBSCRIPTION_READ_ONLY');
+      expect(await refusal(call('patch', `employees/${employeeId}`, { designation: 'x' }))).toBe('403 SUBSCRIPTION_READ_ONLY');
+      await endsAt(new Date(Date.now() - 30 * DAY_MS));
+      expect(await refusal(send(punch()))).toBe('403 SUBSCRIPTION_READ_ONLY');
+      expect(await refusal(sendPhoto(id))).toBe('403 SUBSCRIPTION_READ_ONLY');
+    } finally {
+      await prisma.companySetting.delete({ where: { id: space.id } });
+      await endsAt(subscriptionEndsAt, SubscriptionStatus.ACTIVE);
+    }
   });
 });

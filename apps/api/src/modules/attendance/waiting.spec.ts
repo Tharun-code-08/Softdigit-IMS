@@ -91,6 +91,13 @@ describe('what waits for HR about the days of a person', () => {
     expect(waits(works('24'), [checkIn('24 08:55', { ...OUTSIDE, ...accepted('25 10:00') })]).map(({ kind }) => kind)).toEqual(['CHECK_OUT']);
   });
 
+  it('a check-in after the shift stays to look at when HR typed only the one in the morning', () => {
+    const back = checkIn('24 19:00', OUTSIDE);
+    const punches = [checkIn('24 08:55', OUTSIDE), back, checkOut('24 20:00')];
+    expect(waits(works('24'), punches, { corrections: [['2026-12-24', typed('24 09:00', null)]] }).map(({ punchId }) => punchId)).toEqual([back.id]);
+    expect(waits(works('24'), punches, { corrections: [['2026-12-24', typed('24 09:00', '24 20:00')]] })).toEqual([]);
+  });
+
   it('a check-in that was refused at the door, also when typed times have settled the day', () => {
     const refused = checkIn('24 08:55', { ...OUTSIDE, refused: true });
     expect(waits(works('24'), [refused]).map(({ kind, punchId }) => [kind, punchId])).toEqual([['CHECK_IN', refused.id]]);

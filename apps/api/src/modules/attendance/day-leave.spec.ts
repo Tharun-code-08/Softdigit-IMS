@@ -32,6 +32,12 @@ describe('leave in the second half', () => {
     expect([clock(done.workFrom), clock(done.workTo)]).toEqual(['24 10:00', '24 15:00']);
   });
 
+  it('a typed check-in after the end of the work: the check-out is in time until 12 hours after it, as for one of the phone', () => {
+    const until = (time: string) => day(SECOND, [checkOut(`25 ${time}`)], LATER, { corrections: [typed('24 16:00', null)] }).punches[0];
+    expect(until('04:00')).toMatchObject({ state: 'COUNTED', marks: [] });
+    expect(until('04:00:00.001')).toMatchObject({ state: 'TO_CHECK', marks: ['AFTER_TIME'] });
+  });
+
   it('without a check-out: closed with the end of the work, 4 hours after the shift', () => {
     expect(short(day(SECOND, [checkIn('24 10:00')], '24 23:00'))).toBe('NOT_CHECKED_OUT');
     const closed = day(SECOND, [checkIn('24 10:00')], '24 23:01');

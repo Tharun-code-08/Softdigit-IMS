@@ -84,6 +84,20 @@ describe('a forgotten check-out', () => {
     expect(forgot(GENERAL, [IN, checkOut('24 13:00'), checkIn('24 14:00', { refused: true })])).toBe(false);
   });
 
+  it('came back after the shift without a check-out before: forgotten, whatever follows', () => {
+    const [back, home] = [checkIn('24 22:30'), checkOut('25 01:05')];
+    expect(forgot(GENERAL, [IN, back, home])).toBe(true);
+    expect(forgot(GENERAL, [IN, back], { now: '24 23:00' })).toBe(true);
+    expect(forgot(GENERAL, [IN, checkIn('24 18:00'), checkOut('24 20:00')])).toBe(true);
+    expect(forgot(GENERAL, [IN, checkIn('24 17:59'), checkOut('24 20:00')])).toBe(false);
+    expect(forgot(GENERAL, [IN, OUT, back, home])).toBe(false);
+    // The check-out before was refused or rejected, or the check-in after it does not count.
+    for (const more of [{ refused: true }, rejected('25 09:00')]) expect(forgot(GENERAL, [IN, checkOut('24 18:00', more), back, home])).toBe(false);
+    expect(forgot(GENERAL, [IN, { ...back, ...rejected('25 09:00') }, home])).toBe(false);
+    // Both after the shift.
+    expect(forgot(GENERAL, [checkIn('24 18:30'), back, home])).toBe(false);
+  });
+
   it('a check-out that came late, is to check, was refused or was rejected is not forgotten', () => {
     for (const more of [{ receivedAt: at('26 11:00') }, { marks: ['OUTSIDE' as const] }, { refused: true }, rejected('25 09:00')]) expect(forgot(GENERAL, [IN, checkOut('24 18:00', more)])).toBe(false);
     expect(forgot(GENERAL, [IN, checkOut('24 22:30')])).toBe(false);
