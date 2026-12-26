@@ -11,7 +11,7 @@ import { openingOf } from './balance';
 import { lockPeople } from '../../common/auth/staff-phones';
 import { isFor, type LeavePerson, type LineFacts, type Worker } from './credits';
 import type { LeaveAsk } from './leave-halves';
-import { leaveOff, startIsClosed, switchInsideAYear } from './leave-refusals';
+import { leaveAskedFor, leaveOff, startIsClosed, switchInsideAYear } from './leave-refusals';
 import { startTypes, wrongSwitch, type LeaveStart, type TypeFacts } from './leave-rules';
 import type { StoredHalf } from './leave-settle';
 import { openingTypes } from './opening-check';
@@ -151,16 +151,18 @@ export async function loadStoredHalves(db: Pick<Tx, 'hrLeaveDay'>, companyId: st
   return new Map([...groupBy(rows, ({ employeeId }) => employeeId)].map(([id, halves]) => [id, halves.map(({ employeeId: _, date, ...half }) => ({ ...half, date: formatDay(date) }))]));
 }
 
-/** Whether anybody has a line in the ledger or leave. From then on the first day of leave and the start of the leave year stay as they are: unpaid leave has no line. */
+/** Whether anybody has a line in the ledger or had leave. From then on the first day of leave and the start of the leave year stay as they are: unpaid leave has no line. What was only asked for is no leave. */
 export async function leaveHasBegun(db: Pick<Tx, 'hrLeaveLine' | 'hrLeaveRequest'>, companyId: string): Promise<boolean> {
   const line = await db.hrLeaveLine.findFirst({ where: { companyId }, select: { id: true } });
-  return line !== null || (await db.hrLeaveRequest.findFirst({ where: { companyId }, select: { requestId: true } })) !== null;
+  const wasApproved: Prisma.HrRequestWhereInput = { OR: [{ status: 'APPROVED' }, { steps: { some: { kind: { in: ['RECORDED', 'APPROVED'] }, waitsAs: null } } }] };
+  return line !== null || (await db.hrLeaveRequest.findFirst({ where: { companyId, request: wasApproved }, select: { requestId: true } })) !== null;
 }
 
 /** For a change of one of the two settings, once it is written in its transaction. Whoever writes a line has the same lock. */
 export async function assertStartMayChange(tx: Tx, companyId: string, today: Date): Promise<void> {
   await lockHrSetup(tx, companyId, 'leave');
   if (await leaveHasBegun(tx, companyId)) throw startIsClosed();
+  if (await tx.hrLeaveRequest.findFirst({ where: { companyId, request: { status: 'WAITING' } }, select: { requestId: true } })) throw leaveAskedFor();
   const start = await leaveStartOf(tx, companyId, today);
   for (const type of await readTypes(tx, companyId)) {
     const wrong = wrongSwitch(type, start);

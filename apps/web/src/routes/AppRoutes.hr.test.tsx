@@ -227,7 +227,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(api.get).not.toHaveBeenCalledWith('/payroll/runs');
   });
 
-  it.each(['/hr/payroll', '/hr/payroll/structures', '/hr/payroll/components', '/hr/payroll/covers', '/hr/payroll/setup', '/hr/payroll/runs/2026-12'])('keeps an Admin, who may not see pay, out of %s', async (path) => {
+  it.each(['/hr/payroll', '/hr/payroll/structures', '/hr/payroll/components', '/hr/payroll/covers', '/hr/payroll/setup', '/hr/payroll/changes', '/hr/payroll/opening', '/hr/payroll/opening/import', '/hr/payroll/runs/2026-12'])('keeps an Admin, who may not see pay, out of %s', async (path) => {
     await openHr(path, { role: 'ADMIN' });
     expect(await screen.findByText(/access|permission/i, { selector: 'h1' }, { timeout: 30_000 })).toBeInTheDocument();
     expect(api.get.mock.calls.some(([url]) => String(url).startsWith('/payroll'))).toBe(false);

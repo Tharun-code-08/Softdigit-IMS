@@ -53,8 +53,9 @@ export function staysWith(now: WaitsFor, asked: Asked, { managers, hr }: People)
     managers: managers.slice(0, STEPS_UP).filter(({ userId }) => userId === now.userId).map((manager) => ({ ...manager, isAway: false })),
     hr: hr && hr.userId === now.userId ? { ...hr, isAway: false } : null,
   };
-  const next = whoHasIt({ ...asked, isPastManagers: now.as !== 'MANAGER' }, only);
-  return next?.as === now.as && next.userId === now.userId;
+  // What an Owner asks for waits for an Owner, although nobody has to decide about them.
+  const next = whoHasIt({ ...asked, isPastManagers: now.as !== 'MANAGER' }, only) ?? OWNER;
+  return next.as === now.as && next.userId === now.userId;
 }
 
 export type Waiting = { waitsFor: WaitsFor; path: RequestPath; person: AskingPerson };
@@ -72,7 +73,9 @@ export function whyNotTheirs({ waitsFor, person }: Waiting, { userId, isOwner, d
   if (isOwner) return null;
   if (isOwn) return 'OWN_RECORD';
   if (decidesForHr) return person.worksForHr ? 'OWNER_ONLY' : null;
-  return waitsFor.userId === userId ? null : 'NOT_THEIRS';
+  if (waitsFor.userId !== userId) return 'NOT_THEIRS';
+  // They got the HR role after they had asked, and the request has not gone to the Owner yet.
+  return person.worksForHr ? 'OWNER_ONLY' : null;
 }
 
 /** Whether nobody is asked after this answer. */

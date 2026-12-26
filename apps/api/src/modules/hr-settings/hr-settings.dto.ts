@@ -22,14 +22,14 @@ export class TakeBackHrSettingDto {
 export class SetHrSettingDto {
   @ApiProperty({
     ...VALUE, example: 'ACCEPT',
-    description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner. FORGOTTEN_CHECK_OUT: CLOSE or LEAVE_OPEN. CORRECTION_DAYS: a whole number from 1 to 31. LEAVE_YEAR_START: a month, 1 to 12. LEAVE_FROM: the first of a month, such as 2027-01-01, from last month to one year ahead. NOT_ENOUGH_LEAVE: UNPAID or REFUSE. DECIDES_LEAVE, DECIDES_CORRECTION and DECIDES_PERMISSION: MANAGER, HR_ONLY or MANAGER_THEN_HR. PERMISSION_LIMITS: { longestMinutes, perMonth }, 15 to 240 and 1 to 31. UNANSWERED: { remind, toHr, tellOwner }, whole days up to 30, each larger than the one before. DAYS_FROM: TYPED',
+    description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner. FORGOTTEN_CHECK_OUT: CLOSE or LEAVE_OPEN. CORRECTION_DAYS: a whole number from 1 to 31. LEAVE_YEAR_START: a month, 1 to 12. LEAVE_FROM: the first of a month, such as 2027-01-01, from last month to one year ahead. NOT_ENOUGH_LEAVE: UNPAID or REFUSE. DECIDES_LEAVE, DECIDES_CORRECTION and DECIDES_PERMISSION: MANAGER, HR_ONLY or MANAGER_THEN_HR. PERMISSION_LIMITS: { longestMinutes, perMonth }, 15 to 240 and 1 to 31. UNANSWERED: { remind, toHr, tellOwner }, whole days up to 30, each larger than the one before. DAYS_FROM: TYPED. PAYROLL_APPROVAL: OWNER or OWNER_ALL',
   })
   @Allow()
   value!: unknown;
 
   @ApiProperty({
     format: 'date', example: '2027-01-15',
-    description: 'The first day: today or up to one year ahead. HR_CONTACT, LEAVE_YEAR_START and LEAVE_FROM: always today. DAYS_FROM: the first of a month, from 2026-10-01 to 12 months ahead',
+    description: 'The first day: today or up to one year ahead. HR_CONTACT, LEAVE_YEAR_START, LEAVE_FROM and PAYROLL_APPROVAL: always today. DAYS_FROM: the first of a month, from 2026-10-01 to 12 months ahead',
   })
   @IsCalendarDay({ message: 'Use a day like 2027-01-15.' })
   from!: string;

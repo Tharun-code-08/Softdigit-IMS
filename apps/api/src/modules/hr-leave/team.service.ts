@@ -38,7 +38,7 @@ const MOST_DAYS = 62;
 const CALENDAR_PAGE = 60;
 const WITH_ALL = {
   leave: { include: { type: { select: { id: true, name: true, shortName: true } } } }, correction: true, permission: true, steps: { orderBy: OLDEST_FIRST },
-  employee: { select: { name: true, employeeCode: true, designation: true, status: true, exitDate: true, shopId: true, shop: { select: { id: true, shopName: true } } } },
+  employee: { select: { name: true, employeeCode: true, designation: true, status: true, exitDate: true, shopId: true, shop: { select: { id: true, shopName: true } }, reportsTo: { select: { userId: true, reportsTo: { select: { userId: true } } } } } },
 } satisfies Prisma.HrRequestInclude;
 type Row = Prisma.HrRequestGetPayload<{ include: typeof WITH_ALL }>;
 /** Whoever asks, as request-turn.ts knows them. */
@@ -150,14 +150,18 @@ export class TeamService {
   private async detail(caller: Caller, id: string): Promise<TeamRequestDetailDto> {
     const { companyId } = caller;
     const row = await this.rowOf(caller, id);
-    const { employeeId, employee, leave, correction, permission, steps } = row;
+    const { employeeId, employee, leave, correction, permission } = row;
+    const isTheirs = isWith(waitsFor(row), caller) || leads(caller, row);
+    const steps = isTheirs ? row.steps : untilItLeft(caller, row.steps);
     const [[shown], nameOf, timeZone] = await Promise.all([this.tell(caller, [row]), loginNames(this.prisma, loginsIn(steps)), companyTimeZone(this.prisma, companyId)]);
     const sentWith = steps.find(({ kind }) => kind === 'SENT' || kind === 'FILED')?.before;
     const asked = sentWith as StepBefore | null | undefined;
     const base = {
-      ...shown, reason: row.reason, noticeUntil: employee.status === 'ON_NOTICE' && employee.exitDate ? formatDay(employee.exitDate) : null,
+      ...shown, reason: row.reason, noticeUntil: isTheirs && employee.status === 'ON_NOTICE' && employee.exitDate ? formatDay(employee.exitDate) : null,
       count: null, permissionCount: null, changedSinceSent: false, away: [], past: [], day: null, steps: stepViews(row, steps, nameOf),
     };
+    // Whoever leads them no more sees what was asked and answered, and nothing of today.
+    if (!isTheirs) return { ...base, count: shown.leave && { days: shown.leave.days, unpaidDays: shown.leave.unpaidDays, balance: null, nextYear: null, notCounted: [], work: null, enough: true, decides: null } };
     if (correction) {
       const days = await loadDays(this.prisma, { companyId, employeeIds: [employeeId], from: correction.date, to: correction.date, now: new Date(), timeZone });
       const [day] = days.get(employeeId)?.days ?? [];
@@ -220,12 +224,23 @@ export class TeamService {
     const { firstDay } = leave!;
     const since = new Date(Date.UTC(firstDay.getUTCFullYear() - 1, firstDay.getUTCMonth(), firstDay.getUTCDate()));
     const rows = await this.prisma.hrRequest.findMany({
-      where: { companyId, employeeId, id: { not: id }, kind: 'LEAVE', status: { not: 'WAITING' }, leave: { lastDay: { gte: since } } }, orderBy: [{ leave: { firstDay: 'desc' } }, { id: 'desc' }], take: SHOWN_PAST, include: { leave: true },
+      where: { companyId, employeeId, id: { not: id }, kind: 'LEAVE', status: { not: 'WAITING' }, leave: { lastDay: { gte: since }, firstDay: { lte: leave!.lastDay } } }, orderBy: [{ leave: { firstDay: 'desc' } }, { id: 'desc' }], take: SHOWN_PAST, include: { leave: true },
     });
     const { days } = await daysOfLeave(this.prisma, companyId, () => leaveFactsOf(this.prisma, companyId), rows);
     return rows.map((row) => ({ from: formatDay(row.leave!.firstDay), to: formatDay(row.leave!.lastDay), part: row.leave!.part, days: days.get(row.id)!.days, status: row.status }));
   }
 }
+
+/** Their manager, the one above, or an Owner. */
+const leads = ({ userId, isOwner }: Caller, { employee: { reportsTo } }: Row): boolean => isOwner || reportsTo?.userId === userId || reportsTo?.reportsTo?.userId === userId;
+
+/** What happened as long as somebody had the request, with the step that ended it. */
+function untilItLeft({ userId }: Caller, steps: Row['steps']): Row['steps'] {
+  const last = steps.map(({ waitsForId }) => waitsForId).lastIndexOf(userId);
+  const next = steps.findIndex(({ kind, waitsAs }, at) => at > last && (waitsAs !== null || ENDS.includes(kind)));
+  return next < 0 ? steps : steps.slice(0, next + 1);
+}
+const ENDS: Row['steps'][number]['kind'][] = ['APPROVED', 'REJECTED', 'CANCELLED', 'CANCELLED_BY'];
 
 const pick = ({ days, unpaidDays }: { days: number; unpaidDays: number }) => ({ days, unpaidDays });
 const partOf = (first: boolean, second: boolean): HrLeavePart => (first && second ? 'WHOLE' : first ? 'FIRST' : 'SECOND');

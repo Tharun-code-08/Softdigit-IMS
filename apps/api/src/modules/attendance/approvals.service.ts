@@ -11,7 +11,7 @@ import type { LeaveCount } from '../hr-leave/leave-count';
 import { leaveFactsOf } from '../hr-leave/leave.loader';
 import { daysOfLeave } from '../hr-leave/request-counts';
 import { loadHrMarks, loadRequestPeople } from '../hr-leave/request-people';
-import { waitsFor } from '../hr-leave/request-store';
+import { NOBODY, waitsFor } from '../hr-leave/request-store';
 import type { PermissionCount } from '../hr-permission/permission-plan';
 import { permissionCounts } from '../hr-permission/permission-view';
 import { clockTimesOf } from '../hr-permission/permission.loader';
@@ -44,16 +44,23 @@ export type ApprovalsPage<T> = { data: T[]; meta: { nextCursor: string | null; l
 type Asked = Clock & { companyId: string; office: HrRules; todayDate: Date; /** The company has extra time and work on holidays. */ extra: boolean };
 /** Whether somebody with these rules has to leave the line to the Owner. */
 type LeftToOwner = (rules: HrRules) => boolean;
-/** `forOwner`: nobody in HR can decide about it. `withManager`: a manager has it, so HR need not do anything yet. */
-type Waiting = { line: Approval; forOwner: boolean; withManager: boolean; leftToOwner: LeftToOwner };
-type Asking = HrCorrectionRequest & Pick<HrRequest, 'waitingAs'>;
-type AskingAway = Pick<HrRequest, 'id' | 'employeeId' | 'waitingAs' | 'waitingSince'> & { kind: 'LEAVE' | 'PERMISSION'; firstDay: Date };
+type Manager = Parameters<HrRules['is']>[0];
+/**
+ * `forOwner`: nobody in HR can decide about it. `manager`: who has it, so nobody else need do anything yet. `isOwners`: it waits for
+ * the Owner, although HR can decide too.
+ */
+type Waiting = { line: Approval; forOwner: boolean; manager: Manager | null; isOwners: boolean; leftToOwner: LeftToOwner };
+/** Not with somebody else: a manager can be the Owner or work for HR, and then it stands in their own list. */
+const isWithManager = ({ manager }: Pick<Waiting, 'manager'>, office: HrRules) => manager !== null && !office.is(manager);
+type Turn = Pick<HrRequest, 'waitingAs' | 'approverId'>;
+type Asking = HrCorrectionRequest & Turn;
+type AskingAway = Pick<HrRequest, 'id' | 'employeeId' | 'waitingSince'> & Turn & { kind: 'LEAVE' | 'PERMISSION'; firstDay: Date };
 /** Lines of these kinds are requests, and have somebody who decides. */
 const isRequest = ({ kind }: { kind: ApprovalKind }) => kind === 'CORRECTION' || kind === 'LEAVE' || kind === 'PERMISSION';
 const WITH_TYPE = { permission: true, leave: { include: { type: { select: { id: true, name: true, shortName: true } } } }, employee: { select: { status: true, exitDate: true } } } satisfies Prisma.HrRequestInclude;
 type AskedLeave = Prisma.HrRequestGetPayload<{ include: typeof WITH_TYPE }>;
 /** `news`: when there was last something to tell: it came to them, or they are reminded. `isUnanswered`: for so long that the Owner is told. */
-type WaitingNews = { kind: ApprovalKind; since: Date; news: Date; isUnanswered: boolean; forOwner: boolean; leftToOwner: LeftToOwner };
+type WaitingNews = { kind: ApprovalKind; since: Date; news: Date; isUnanswered: boolean } & Omit<Waiting, 'line'>;
 type Phone = { employeeId: string; line: Omit<Approval, keyof PersonDto | 'onlyOwner'>; leftToOwner: LeftToOwner };
 
 const OF_NO_DAY = { date: null, alone: null, forgotten: 0, day: null, punchId: null, request: null, leave: null, permission: null, waitingFor: null, phone: null, extra: null, holidayWork: null };
@@ -71,7 +78,7 @@ export class ApprovalsService {
   async counts(user: RequestUser, asked: CountApprovalsDto): Promise<ApprovalCountsDto> {
     const open = await this.open(user);
     const all = await this.waiting(open, asked);
-    const waiting = all.filter(({ withManager }) => !withManager);
+    const waiting = all.filter((one) => !isWithManager(one, open.office));
     const kinds = Object.fromEntries(APPROVAL_KINDS.map((kind) => [kind, waiting.filter(({ line }) => line.kind === kind).length])) as Record<ApprovalKind, number>;
     return { total: waiting.length, kinds, forOwner: waiting.filter(({ forOwner }) => forOwner).length, withManagers: all.length - waiting.length, extra: open.extra };
   }
@@ -84,7 +91,7 @@ export class ApprovalsService {
       return pageOf(await loadDecided(this.prisma, open, { kind, employeeIds: ofShop, cursor, take: take + 1, isLeaveOn: await this.flags.isEnabled(open.companyId, 'hr-leave'), isPermissionOn: await this.flags.isEnabled(open.companyId, 'hr-permission') }), take, ({ at }) => at);
     }
     const { companyId } = open;
-    const waiting = (await this.waiting(open, { shopId, forOwner })).filter(({ withManager }) => withManager === (tab === 'MANAGERS'));
+    const waiting = (await this.waiting(open, { shopId, forOwner })).filter((one) => isWithManager(one, open.office) === (tab === 'MANAGERS'));
     const lines = waiting.map(({ line }) => line).filter((line) => kind === undefined || line.kind === kind);
     const from = cursor === undefined ? 0 : lines.findIndex((line) => cursorOf(line.since, line) > cursor);
     const page = pageOf(from < 0 ? [] : lines.slice(from, from + take + 1), take, ({ since }) => since);
@@ -93,18 +100,18 @@ export class ApprovalsService {
 
   /**
    * Everything that waits in a company, for the messages to those who decide. Nobody asks here, so nothing is refused: the caller
-   * tells each person only of what they may decide, which is what `leftToOwner` does not leave to the Owner.
+   * tells each person only of what they may decide, which is what `leftToOwner` does not leave to the Owner, and of what a manager has
+   * only this manager.
    */
   async waitingIn(companyId: string, { now, timeZone }: Pick<Clock, 'now' | 'timeZone'>): Promise<WaitingNews[]> {
     const office = new HrRules({ id: '', companyId, role: RoleName.OWNER }, true);
-    const waiting = await this.waiting(await this.askedAt({ companyId, office, now, timeZone }), {});
-    const lines = waiting.filter(({ withManager }) => !withManager);
+    const lines = await this.waiting(await this.askedAt({ companyId, office, now, timeZone }), {});
     const ids = lines.flatMap(({ line }) => (isRequest(line) ? [line.id] : []));
     const requests = ids.length ? await this.prisma.hrRequest.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, remindedAt: true, ownerToldAt: true, steps: { where: { waitsAs: { not: null } }, select: { at: true } } } }) : [];
     const newsOf = new Map(requests.map(({ id, remindedAt, ownerToldAt, steps }) => [id, { isUnanswered: ownerToldAt !== null, times: [remindedAt, ownerToldAt, ...steps.map(({ at }) => at)].flatMap((time) => time?.getTime() ?? []) }]));
-    return lines.map(({ line: { id, kind, since }, forOwner, leftToOwner }) => {
+    return lines.map(({ line: { id, kind, since }, ...whose }) => {
       const news = newsOf.get(id);
-      return { kind, since: new Date(since), news: new Date(Math.max(Date.parse(since), ...(news?.times ?? []))), isUnanswered: !!news?.isUnanswered, forOwner, leftToOwner };
+      return { kind, since: new Date(since), news: new Date(Math.max(Date.parse(since), ...(news?.times ?? []))), isUnanswered: !!news?.isUnanswered, ...whose };
     });
   }
 
@@ -158,6 +165,7 @@ export class ApprovalsService {
     const others = [...new Set([...requests, ...leaves, ...phones, ...notAgreed].map(({ employeeId }) => employeeId))].filter((id) => !known.has(id));
     const people = others.length ? [...working, ...(await listPeople(this.prisma, companyId, { ids: others, shopId, shopDay }))] : working;
 
+    const managerOf = await this.managersAmong(companyId, [...requests, ...leaves]);
     const worksForHr = requests.length || leaves.length ? await loadHrMarks(this.prisma, companyId) : () => false;
     const [requestsOf, leavesOf, phonesOf] = [groupBy(requests, ({ employeeId }) => employeeId), groupBy(leaves, ({ employeeId }) => employeeId), groupBy(phones, ({ employeeId }) => employeeId)];
     const sinceOf = new Map(notAgreed.map(({ employeeId, since }) => [employeeId, since]));
@@ -174,8 +182,8 @@ export class ApprovalsService {
         // Deleted since the people were read.
         if (!theirs) continue;
         const person = personOf(listed, theirs.person, shopDay);
-        const add = (line: Phone['line'], leftToOwner: LeftToOwner, withManager = false, inHr = deciders) =>
-          lines.push({ line: { ...person, ...line, onlyOwner: leftToOwner(office) }, forOwner: inHr.length > 0 && inHr.every(leftToOwner), withManager, leftToOwner });
+        const add = (line: Phone['line'], leftToOwner: LeftToOwner, { waitingAs, approverId }: Turn = NOBODY, inHr = deciders) =>
+          lines.push({ line: { ...person, ...line, onlyOwner: leftToOwner(office) }, forOwner: inHr.length > 0 && inHr.every(leftToOwner), manager: waitingAs === 'MANAGER' ? managerOf(approverId!) : null, isOwners: waitingAs === 'OWNER', leftToOwner });
         const askedByHr = worksForHr(listed);
         const ofRequest: LeftToOwner = (rules) => isLeftToOwner(rules, listed, askedByHr);
         const isOwn: LeftToOwner = (rules) => rules.isOwn(listed);
@@ -183,15 +191,15 @@ export class ApprovalsService {
         const days = theirs.days.filter(({ date }) => date >= asked.firstDay && date <= asked.today);
         for (const day of waitingDays(days, theirRequests, asked)) {
           // Without leave managers have no inbox, and the job has not given it to HR yet.
-          add(lineOf(listed.id, day), day.request ? ofRequest : isOwn, isLeaveOn && day.request?.waitingAs === 'MANAGER');
+          add(lineOf(listed.id, day), day.request ? ofRequest : isOwn, isLeaveOn && day.request ? day.request : NOBODY);
         }
-        for (const { id, kind, waitingAs, waitingSince, firstDay } of leavesOf.get(listed.id) ?? []) {
-          add({ ...OF_NO_DAY, id, kind, date: formatDay(firstDay), since: waitingSince!.toISOString() }, ofRequest, waitingAs === 'MANAGER');
+        for (const { id, kind, waitingSince, firstDay, ...turn } of leavesOf.get(listed.id) ?? []) {
+          add({ ...OF_NO_DAY, id, kind, date: formatDay(firstDay), since: waitingSince!.toISOString() }, ofRequest, turn);
         }
         const facts = factsOf?.get(listed.id);
         if (facts) {
           // Nobody decides about their own here, also in a company without an HR role. The person is told that somebody else does, who need not be the Owner.
-          for (const line of extraLines(listed.id, extraViewOf(theirs, facts, asked))) add(line, (rules) => rules.isTheirs(listed), false, office.isOwner ? deciders : []);
+          for (const line of extraLines(listed.id, extraViewOf(theirs, facts, asked))) add(line, (rules) => rules.isTheirs(listed), NOBODY, office.isOwner ? deciders : []);
         }
         for (const { line, leftToOwner } of phonesOf.get(listed.id) ?? []) add(line, leftToOwner);
         const since = sinceOf.get(listed.id);
@@ -204,7 +212,7 @@ export class ApprovalsService {
 
   /** What staff ask for and nobody has decided yet. Leave and permission only while they are switched on. */
   private async requests(companyId: string, { isLeaveOn, isPermissionOn }: { isLeaveOn: boolean; isPermissionOn: boolean }): Promise<{ requests: Asking[]; leaves: AskingAway[] }> {
-    const rows = await this.prisma.hrRequest.findMany({ where: { companyId, status: 'WAITING' }, select: { id: true, kind: true, employeeId: true, waitingAs: true, waitingSince: true } });
+    const rows = await this.prisma.hrRequest.findMany({ where: { companyId, status: 'WAITING' }, select: { id: true, kind: true, employeeId: true, waitingAs: true, approverId: true, waitingSince: true } });
     const rowOf = new Map(rows.map((row) => [row.id, row]));
     const idsOf = (kind: HrRequestKind) => rows.filter((row) => row.kind === kind).map(({ id }) => id);
     const [corrections, leaves, permissions] = [idsOf('CORRECTION'), isLeaveOn ? idsOf('LEAVE') : [], isPermissionOn ? idsOf('PERMISSION') : []];
@@ -214,7 +222,14 @@ export class ApprovalsService {
       permissions.length ? this.prisma.hrPermissionRequest.findMany({ where: { companyId, requestId: { in: permissions } }, select: { requestId: true, date: true } }) : [],
     ]);
     const away = [...days.map((one) => ({ ...one, kind: 'LEAVE' as const })), ...dates.map(({ requestId, date }) => ({ requestId, firstDay: date, kind: 'PERMISSION' as const }))];
-    return { requests: asked.map((one) => ({ ...one, waitingAs: rowOf.get(one.id)!.waitingAs })), leaves: away.map(({ requestId, ...one }) => ({ ...rowOf.get(requestId)!, ...one })) };
+    return { requests: asked.map((one) => ({ ...one, waitingAs: rowOf.get(one.id)!.waitingAs, approverId: rowOf.get(one.id)!.approverId })), leaves: away.map(({ requestId, ...one }) => ({ ...rowOf.get(requestId)!, ...one })) };
+  }
+
+  /** By the login of the app that has a request: the record of the manager, who can have another login for the website. */
+  private async managersAmong(companyId: string, requests: Turn[]): Promise<(login: string) => Manager> {
+    const logins = [...new Set(requests.flatMap(({ waitingAs, approverId }) => (waitingAs === 'MANAGER' && approverId ? [approverId] : [])))];
+    const people = logins.length ? await this.prisma.employee.findMany({ where: { companyId, userId: { in: logins } }, select: { id: true, userId: true } }) : [];
+    return (login) => people.find(({ userId }) => userId === login) ?? { id: null, userId: login };
   }
 
   private async notAgreed(companyId: string): Promise<{ employeeId: string; since: Date }[]> {

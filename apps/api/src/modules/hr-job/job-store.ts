@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { keepCreditsOfJoiningDay } from '../hr-leave/kept-credits';
 import { recountLeave } from '../hr-leave/leave-recount';
 import { cancelAfterLastDay, pickAgain } from '../hr-leave/request-moves';
 import { isSame, LINE_FIELDS, newCircle, RECORD_FIELDS, type JobLine, type LineField, type Lines, type ShopLine } from './job-lines';
@@ -107,6 +108,7 @@ export async function saveState(tx: Prisma.TransactionClient, stored: JobState, 
   if (Object.keys(record).length) await tx.employee.update({ where: { id: employeeId }, data: { ...record, ...(by.id && { updatedById: by.id }) }, select: { id: true } });
   const hasOtherDays = shops.gone.length + shops.written.length > 0 || MAKES_DAYS.some((field) => !isSame(was[field], next.person[field]));
   if (hasOtherDays) await recountLeave(tx, { companyId, employeeIds: [employeeId], days: 'ALL', by: by.id ?? (() => standsFor(tx, next)) });
+  if (!isSame(was.joiningDate, next.person.joiningDate)) await keepCreditsOfJoiningDay(tx, companyId, employeeId, was.joiningDate);
   await cancelAfterLastDay(tx, companyId, next.person, async () => by.id ?? standsFor(tx, next), by.now);
   // Requests that they have as a manager, their own, and those of the people who report to them.
   await pickAgain(tx, companyId, { approverId: next.person.userId ?? undefined, employeeId }, by.now);

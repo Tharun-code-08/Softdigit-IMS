@@ -4,13 +4,14 @@ import { companyToday } from '../../common/utils/tenant-today';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { By } from '../hr-job/job-state';
 import { byEmployee, type Who } from '../hr-job/job-store';
-import { nextStep, recordAccounts, type AccountFacts, type AccountLine, type Sealed } from './bank-accounts';
-import { openEmployeeSecret, saveSealed } from './employee-secrets';
+import { accountChanges, nextStep, recordAccounts, type AccountFacts, type AccountLine, type Sealed } from './bank-accounts';
+import { noVaultKey, openEmployeeSecret, saveSealed, sealedNumber, typedNumber } from './employee-secrets';
+import type { HrChange } from './hr-history';
 
 type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, 'employee' | 'hrBankAccount'>;
 /** An account from a day on. `applied`: the record has it already. */
-type NewLine = { way: HrAccountWay; validFrom: Date; applied: boolean; facts: AccountFacts };
+type NewLine = { way: HrAccountWay; validFrom: Date; applied: boolean; facts: AccountFacts; confirmedById?: string };
 /** Does a piece of work that may fail, and says whether it was done. */
 type Attempt = (what: string, work: () => Promise<unknown>) => Promise<boolean>;
 
@@ -29,6 +30,12 @@ const lineOf = ({ hint, kekId, wrappedKey, ciphertext, ...line }: HrBankAccount)
   ({ ...line, sealed: ciphertext === null ? null : ({ hint, kekId, wrappedKey, ciphertext } as Sealed) });
 
 export const loadLines = async (db: Pick<Db, 'hrBankAccount'>, { companyId, employeeId }: Who) => (await db.hrBankAccount.findMany({ where: { companyId, employeeId } })).map(lineOf);
+
+/** The lines of many people at once. Somebody without any is not in it. */
+export async function loadLinesOf(db: Pick<Db, 'hrBankAccount'>, companyId: string, employeeIds: string[]): Promise<Map<string, AccountLine[]>> {
+  const lines = byEmployee(await db.hrBankAccount.findMany({ where: { companyId, employeeId: { in: employeeIds } } }));
+  return new Map([...lines].map(([employeeId, theirs]) => [employeeId, theirs.map(lineOf)]));
+}
 
 /**
  * Makes the lines of one person and their record say the same today, with the person locked: what has started goes into the
@@ -67,18 +74,18 @@ export const bringPersonUpToDate = (prisma: PrismaService, who: Who, now = new D
 });
 
 /** Enters an account from a day on, with the person locked and up to date. One from today goes into the record at once. */
-export async function enterAccount(tx: Tx, who: Who, { way, from, facts }: { way: HrAccountWay; from: Date; facts: AccountFacts }, today: Date, by: By): Promise<void> {
+export async function enterAccount(tx: Tx, who: Who, { way, from, facts, confirmedById }: { way: HrAccountWay; from: Date; facts: AccountFacts; confirmedById?: string }, today: Date, by: By): Promise<void> {
   // One from the same day that has not started never will. Left behind, it would come back when this one is taken back.
   await tx.hrBankAccount.deleteMany({ where: { ...who, way, validFrom: from, applied: false } });
-  await addLine(tx, who, { way, validFrom: from, applied: false, facts }, by);
+  await addLine(tx, who, { way, validFrom: from, applied: false, facts, confirmedById }, by);
   await bringAccountsUpToDate(tx, who, today, by);
 }
 
-async function addLine(tx: Tx, who: Who, { way, validFrom, applied, facts: { holder, ifsc, upiId, sealed } }: NewLine, { id, now }: By): Promise<void> {
+async function addLine(tx: Tx, who: Who, { way, validFrom, applied, facts: { holder, ifsc, upiId, sealed }, confirmedById }: NewLine, { id, now }: By): Promise<void> {
   const sameDay = (await loadLines(tx, who)).filter((line) => line.way === way && line.validFrom?.getTime() === validFrom.getTime());
   // Later than all of that day, whatever the clock says: of these the one entered last counts.
   const enteredAt = new Date(Math.max(now.getTime(), ...sameDay.map((line) => line.enteredAt.getTime() + 1)));
-  await tx.hrBankAccount.create({ data: { ...who, way, validFrom, holder, ifsc, upiId, ...sealed, applied, enteredById: id, enteredAt } });
+  await tx.hrBankAccount.create({ data: { ...who, way, validFrom, holder, ifsc, upiId, ...sealed, applied, enteredById: id, enteredAt, confirmedById } });
 }
 
 async function copyToRecord(tx: Tx, who: Who, { way, holder, ifsc, upiId, sealed }: AccountLine, today: Date): Promise<void> {
@@ -90,6 +97,29 @@ async function copyToRecord(tx: Tx, who: Who, { way, holder, ifsc, upiId, sealed
   await tx.hrBankAccount.updateMany({ where: { ...who, way, applied: false, validFrom: { lte: today } }, data: { applied: true } });
   // The record had one of a later day if the clocks of the company were set back. Its day comes again.
   await tx.hrBankAccount.updateMany({ where: { ...who, way, applied: true, validFrom: { gt: today } }, data: { applied: false } });
+}
+
+/** Bank details as somebody sent them for the record. A field that is left out stays as it is. */
+export type SentAccounts = { bankAccountName?: string | null; bankAccountNumber?: string | null; bankIfsc?: string | null; upiId?: string | null };
+
+/** What the record of a person would say after such a change, for each way that would be another one, with the person locked. */
+export async function accountsAfter(tx: Tx, who: Who, sent: SentAccounts): Promise<{ way: HrAccountWay; facts: AccountFacts; changes: HrChange[] }[]> {
+  const before = recordAccounts(await tx.employee.findUniqueOrThrow({ where: { id: who.employeeId }, select: RECORD }));
+  // The number still stands in the plain column, and without a key it cannot be sealed.
+  if (!before.BANK) throw noVaultKey();
+  const { BANK, UPI } = before;
+  const or = (value: string | null | undefined, now: string | null) => (value === undefined ? now : value || null);
+  const number = sent.bankAccountNumber === undefined ? undefined : typedNumber('bankAccountNumber', sent.bankAccountNumber);
+  const { hint, kekId, wrappedKey, ciphertext } = number ? sealedNumber(who, KIND, number) : ({} as Sealed);
+  const after = {
+    BANK: { holder: or(sent.bankAccountName, BANK.holder), ifsc: or(sent.bankIfsc?.toUpperCase() ?? sent.bankIfsc, BANK.ifsc), upiId: null, sealed: number === undefined ? BANK.sealed : number && { hint, kekId, wrappedKey, ciphertext } },
+    UPI: { ...UPI!, upiId: or(sent.upiId, UPI!.upiId) },
+  };
+  return WAYS.flatMap((way) => {
+    const facts = after[way] as AccountFacts;
+    const changes = accountChanges(before[way], facts, opener(who));
+    return changes.length ? [{ way, facts, changes }] : [];
+  });
 }
 
 /** Whose lines and record do not say the same. Without a lock: whoever is found is read again under one. */

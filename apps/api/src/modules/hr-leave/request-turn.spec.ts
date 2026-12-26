@@ -87,8 +87,11 @@ describe('whether it stays with the one who has it', () => {
     expect(staysWith(withMeena, asked({ person: { userId: 'arun', isOwner: false, worksForHr: true } }), people())).toBe(false);
   });
 
-  it('always with the Owner', () => {
+  it('always with the Owner, also what an Owner asks for', () => {
     expect(staysWith({ as: 'OWNER', userId: null }, asked(), people())).toBe(true);
+    const byOwner = asked({ person: { userId: 'olga', isOwner: true, worksForHr: false } });
+    expect(staysWith({ as: 'OWNER', userId: null }, byOwner, people())).toBe(true);
+    expect(staysWith(withMeena, byOwner, people())).toBe(false);
   });
 });
 
@@ -115,6 +118,10 @@ describe('who may decide', () => {
 
   it('only the Owner about somebody who works for HR, and a manager does not hear that', () => {
     expect([byHr, byManager, byOwner].map((decider) => whyNotTheirs(ofHr, decider))).toEqual(['OWNER_ONLY', 'NOT_THEIRS', null]);
+  });
+
+  it('only the Owner about somebody who got the HR role while the manager had the request', () => {
+    expect([byManager, byHr, byOwner].map((decider) => whyNotTheirs({ ...request, person: ofHr.person }, decider))).toEqual(['OWNER_ONLY', 'OWNER_ONLY', null]);
   });
 
   it('a yes of the manager is not the last word where HR comes after it', () => {

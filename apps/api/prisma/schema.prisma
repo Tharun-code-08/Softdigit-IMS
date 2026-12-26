@@ -685,6 +685,8 @@ model Company {
   hrPersonStatutory           HrPersonStatutory[]
   hrPfCovers                  HrPfCover[]
   hrEsiCovers                 HrEsiCover[]
+  hrPayChanges                HrPayChange[]
+  hrOpeningTotals             HrOpeningTotals[]
   hrPayInputs                 HrPayInput[]
   hrNotices                   HrNotice[]
   hrNoticeAnswers             HrNoticeAnswer[]
@@ -12129,6 +12131,8 @@ model Employee {
   statutory     HrPersonStatutory?
   pfCovers      HrPfCover[]
   esiCovers     HrEsiCover[]
+  payChanges    HrPayChange[]
+  openingTotals HrOpeningTotals?
   payInputs     HrPayInput[]
   /// Their invitation to the HR app, and the login it became.
   staffLogin    StaffLogin?
@@ -12317,6 +12321,8 @@ model HrBankAccount {
   /// Empty when the server took it over from the record.
   enteredById String?      @map("entered_by_id") @db.Uuid
   enteredAt   DateTime     @map("entered_at") @db.Timestamptz(6)
+  /// The Owner who said yes to it. Empty when nobody had to.
+  confirmedById String?    @map("confirmed_by_id") @db.Uuid
 
   company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
@@ -13826,6 +13832,7 @@ model SalaryComponent {
   percentages SalaryComponent[] @relation("PercentOfPart")
   structureLines EmployeeSalaryStructureLine[]
   payslipLines PayslipLine[]
+  payChanges HrPayChange[]
   payInputs HrPayInput[]
 
   @@unique([companyId, code])
@@ -13887,9 +13894,12 @@ model EmployeeSalaryStructureLine {
   reason       String?         @db.VarChar(500)
   createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   createdById  String?         @map("created_by_id") @db.Uuid
+  /// The Owner who said yes to it. Empty when nobody had to.
+  confirmedById String?        @map("confirmed_by_id") @db.Uuid
   company      Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee     Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   component    SalaryComponent @relation(fields: [componentId], references: [id], onDelete: Restrict)
+  payChanges   HrPayChange[]
 
   @@index([companyId, employeeId, supersededAt])
   @@map("employee_salary_structure_lines")
@@ -13905,6 +13915,8 @@ model HrPersonStatutory {
   /// the migration.
   notPaidFrom    DateTime? @map("not_paid_from") @db.Date
   notPaidReason  String?   @map("not_paid_reason") @db.VarChar(500)
+  /// Why the person is free from professional tax. Empty: they are not.
+  ptFreeReason   String?   @map("pt_free_reason") @db.VarChar(500)
   /// Goes up with every fact and every cover of the person; a page that was opened with an older one is refused.
   version        Int
   /// A plain id, so the row outlives the login.
@@ -13984,6 +13996,102 @@ model HrEsiCover {
   @@unique([employeeId, month])
   @@index([companyId])
   @@map("hr_esi_covers")
+}
+
+/// HR: a change that can wait for the Owner: pay from a day on, its last day, and another bank account or UPI ID.
+enum HrPayChangeKind {
+  PAY_SET
+  PAY_END
+  BANK
+  UPI
+}
+
+/// REPLACED: a newer change took its place.
+enum HrPayChangeState {
+  WAITING
+  CONFIRMED
+  REFUSED
+  REPLACED
+}
+
+/// HR: a change of pay or of an account that somebody asked for, and what the Owner decided. Which columns each kind has is
+/// checked in the migration. One waits for each part of a person and for each way to be paid, by partial indexes
+/// hr_pay_changes_one_part_key and hr_pay_changes_one_account_key (Prisma cannot express them).
+model HrPayChange {
+  id          String           @id @default(uuid()) @db.Uuid
+  companyId   String           @map("company_id") @db.Uuid
+  employeeId  String           @map("employee_id") @db.Uuid
+  kind        HrPayChangeKind
+  componentId String?          @map("component_id") @db.Uuid
+  /// The line that ends.
+  lineId      String?          @map("line_id") @db.Uuid
+  unit        PayLineUnit?
+  amount      Decimal?         @db.Decimal(14, 2)
+  /// As it was when somebody asked: the person can be paid in another way before the Owner decides.
+  payType     PayType?         @map("pay_type")
+  /// The first day, and for PAY_END the last one.
+  day         DateTime         @db.Date
+  holder      String?
+  ifsc        String?
+  /// The account number, sealed as in HrBankAccount. It and the UPI ID are there only while the change waits.
+  hint        String?          @db.VarChar(4)
+  kekId       String?          @map("kek_id") @db.VarChar(32)
+  wrappedKey  String?          @map("wrapped_key")
+  ciphertext  String?
+  upiId       String?          @map("upi_id")
+  /// No account, or no UPI ID, from the day on.
+  isNone      Boolean          @default(false) @map("is_none")
+  reason      String?          @db.VarChar(500)
+  state       HrPayChangeState @default(WAITING)
+  /// Plain ids, so the row outlives the logins.
+  askedById   String           @map("asked_by_id") @db.Uuid
+  askedAt     DateTime         @map("asked_at") @db.Timestamptz(6)
+  /// The line of HrHistory that asks. The notice to the Owner hangs on it, and goes when the change is decided.
+  historyId   String           @map("history_id") @db.Uuid
+  decidedById String?          @map("decided_by_id") @db.Uuid
+  decidedAt   DateTime?        @map("decided_at") @db.Timestamptz(6)
+  /// Why the Owner said no.
+  decisionReason String?       @map("decision_reason") @db.VarChar(500)
+
+  company   Company                      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee  Employee                     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  component SalaryComponent?             @relation(fields: [componentId], references: [id], onDelete: NoAction)
+  line      EmployeeSalaryStructureLine? @relation(fields: [lineId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, state])
+  @@index([componentId])
+  @@index([lineId])
+  @@index([kekId])
+  @@map("hr_pay_changes")
+}
+
+/// HR: what a person was paid before the first month of the new payroll, and what was taken from it: the salaries of the months
+/// from April up to the one before, whenever they were paid.
+model HrOpeningTotals {
+  employeeId      String   @id @map("employee_id") @db.Uuid
+  companyId       String   @map("company_id") @db.Uuid
+  /// The first of the month that the totals go up to.
+  firstMonth      DateTime @map("first_month") @db.Date
+  pay             Decimal  @db.Decimal(14, 2)
+  /// Of it, without bonus and gratuity.
+  payWithoutBonus Decimal  @map("pay_without_bonus") @db.Decimal(14, 2)
+  incomeTax       Decimal  @map("income_tax") @db.Decimal(14, 2)
+  /// Of the tax year before, without bonus and gratuity. Empty: not known.
+  lastYearPay     Decimal? @map("last_year_pay") @db.Decimal(14, 2)
+  /// Professional tax of April to September, and of October to March. 0: not taken yet. Empty: nobody has said.
+  ptFirstHalf     Decimal? @map("pt_first_half") @db.Decimal(8, 2)
+  ptSecondHalf    Decimal? @map("pt_second_half") @db.Decimal(8, 2)
+  /// Goes up with every change; a page that was opened with an older one is refused.
+  version         Int
+  /// A plain id, so the row outlives the login.
+  changedById     String   @map("changed_by_id") @db.Uuid
+  changedAt       DateTime @map("changed_at") @db.Timestamptz(6)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("hr_opening_totals")
 }
 
 /// HR: what can be typed for a person and a month. The last five are numbers of days or hours, the others amounts.

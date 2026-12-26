@@ -1,4 +1,5 @@
 import type { AccountLine, AccountWay } from '@/hooks/use-bank-accounts';
+import type { PayChange } from '@/hooks/use-pay-changes';
 import type { Employee } from '@/hooks/use-employees';
 import { formatDate } from '../data/dates';
 import { dayOf } from '../job/job-text';
@@ -10,6 +11,9 @@ export const WORDS: Record<AccountWay, { title: string; enter: string; one: stri
 
 /** A line without anything says that there is none from its day. */
 export const isNone = ({ holder, account, ifsc, upi }: AccountLine) => !(holder || account || ifsc || upi);
+
+/** What waits for the Owner, of one way. */
+export const waitingOf = (way: AccountWay, changes: readonly PayChange[] = []) => changes.filter(({ kind, refused }) => kind === way && !refused);
 
 /** An account from before can be there in parts only. */
 export const accountText = (line: AccountLine) => [line.account, line.holder, line.ifsc, line.upi].filter(Boolean).join(', ') || WORDS[line.way].none;

@@ -192,7 +192,8 @@ const WHAT: Record<HrRequest['kind'], string> = { LEAVE: 'leave', CORRECTION: 'a
 export function forManager({ id, kind, remindedAt, employee: { name } }: OfTeam, since: Date): Notice[] {
   const about = `${name} asks for ${WHAT[kind]}`;
   const waits: Notice = { id: `${id}:TEAM_REQUEST`, kind: 'TEAM_REQUEST', title: 'A request waits for you', about, at: since, target: to('TEAM_REQUEST', id) };
-  return remindedAt ? [waits, { ...waits, id: `${id}:TEAM_REMINDER`, kind: 'TEAM_REMINDER', title: 'A request still waits for you', at: remindedAt }] : [waits];
+  // The manager who had it before was reminded, not this one.
+  return remindedAt && remindedAt > since ? [waits, { ...waits, id: `${id}:TEAM_REMINDER`, kind: 'TEAM_REMINDER', title: 'A request still waits for you', at: remindedAt }] : [waits];
 }
 
 /** HR or the Owner decided while the manager had it. */
