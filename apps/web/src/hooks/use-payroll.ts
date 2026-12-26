@@ -142,8 +142,8 @@ export type LineDetail =
   | { of: 'EXTRA'; pay: string; rate: string; hours: string; extraHours: string }
   | { of: 'HOLIDAY'; dayPay: string; days: string }
   /** CEILING: only so much of the wages counts. FULL_PAY: the employee pays on more than that. */
-  | { of: 'PF'; percent: number; wages: string; on: 'WAGES' | 'CEILING' | 'FULL_PAY' }
-  | { of: 'ESI'; percent: number; wages: string }
+  | { of: 'PF'; percent: number; /** Null when this person may not know them. */ wages: string | null; on: 'WAGES' | 'CEILING' | 'FULL_PAY'; /** What other runs took for the same month. */ before?: string | null }
+  | { of: 'ESI'; percent: number; wages: string | null; before?: string | null }
   /** `income`: of half of the tax year before; null: not known. `amount`: of the whole half-year. `taken`: before this month. Whole rupees but for `taken`. Without the last two the line says only what this month takes. */
   | { of: 'PROFESSIONAL_TAX'; halfYear: string; place: { id: string; name: string }; income: number | null; amount: number | null; taken: string | null; chosen: boolean }
   /** The share of the employee for an earlier month, and what the company pays for it. */
@@ -151,15 +151,24 @@ export type LineDetail =
   /** A deduction that did not fit whole into so many percent of the pay. */
   | { of: 'CUT'; asked: string; left: string; percent: number }
   /** What an earlier month left over: so much was open, and so much still is. */
-  | { of: 'OWED'; month: string; open: string; left: string };
+  | { of: 'OWED'; month: string; open: string; left: string }
+  /** For an earlier month. `should`, `paid`: null when this person may not know them. */
+  | { of: 'ARREARS'; should: string | null; paid: string | null; givenUp: string; counts: string; parts: readonly LinePart[]; withOwners: boolean }
+  /** `open`: before this payslip. `asked`: what was planned. `left`: after it. */
+  | { of: 'ADVANCE'; givenOn: string; open: string; asked: string; left: string }
+  | { of: 'OVERPAID'; month: string; open: string; left: string; found: boolean; parts: readonly LinePart[] };
+/** The parts of the pay in a difference. They add up to it, so one of them can be below 0. */
+export type LinePart = { componentId: string | null; name: string; amount: string };
 /** Who pays the share of the employee of PF that was missed. */
 export type PfMissedPayer = 'COMPANY' | 'EMPLOYEE';
 
 export type FullPayslipLine = PayslipLine & {
   isManual: false;
-  kind: Exclude<SalaryPartKind, 'OLD_STATUTORY'> | 'EXTRA_TIME' | 'HOLIDAY_WORK' | 'ARREARS_BY_HAND' | 'PF' | 'ESI' | 'INCOME_TAX' | 'COURT_ORDER' | 'PF_MISSED' | 'PROFESSIONAL_TAX' | 'WELFARE_FUND';
-  /** From the pay, by a rule, typed for the month, or left over from an earlier one. */
-  source: 'PAY' | 'RULE' | 'INPUT' | 'OWED';
+  kind: Exclude<SalaryPartKind, 'OLD_STATUTORY'> | 'EXTRA_TIME' | 'HOLIDAY_WORK' | 'ARREARS_BY_HAND' | 'PF' | 'ESI' | 'INCOME_TAX' | 'COURT_ORDER' | 'PF_MISSED' | 'PROFESSIONAL_TAX' | 'WELFARE_FUND' | 'ARREARS' | 'ADVANCE' | 'OVERPAID';
+  /** From the pay, by a rule, typed for the month, left over from an earlier one, or for an earlier month that was paid too little. */
+  source: 'PAY' | 'RULE' | 'INPUT' | 'OWED' | 'ARREARS';
+  /** The earlier month (YYYY-MM). Only with the source ARREARS. */
+  month?: string | null;
   /** How an earning counted for PF and ESI. Null for a deduction; without PF and ESI the server leaves it out. */
   wageGroup?: SalaryWageGroup | null;
   /** Why it was typed. */
@@ -184,6 +193,10 @@ export type PayslipFacts = {
 };
 export type FullPayslip = Omit<Payslip, 'lines'> & {
   lines: FullPayslipLine[];
+  /** The month that it is for (YYYY-MM): somebody can have one for an earlier month beside that of the run. An older server leaves out both. */
+  month?: string;
+  /** Whether it has the normal pay of that month, and not only arrears. */
+  holdsMonth?: boolean;
   /** Both null or left out for a draft that was calculated before there were PF and ESI. */
   employer?: CompanyPart | null;
   wages?: CountedWages | null;
@@ -198,6 +211,8 @@ export type FullPayslip = Omit<Payslip, 'lines'> & {
   /** How it was given out, once the run is approved. An older server leaves it out. */
   release?: PayslipRelease;
 };
+/** Of a run that is approved: nobody, some or everybody. */
+export type PaidState = 'NONE' | 'PART' | 'ALL';
 /** A sum of a run of the new payroll. Null: the run holds pay that is hidden from this person. */
 type RunSum = string | null;
 type RunSums = { grossTotal?: RunSum; deductionsTotal?: RunSum; netTotal?: RunSum };
@@ -209,18 +224,24 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   payDue?: string;
   /** Another one after every calculation that changes a payslip. Null without payslips. */
   calculation?: string | null;
+  /** Whether the people that this person sees are paid. An older server, which has no payments, leaves it out. */
+  paid?: PaidState;
   /** For the people whose pay is hidden. Nobody but the Owner is ever told that it exists. */
   ownerOnly?: boolean;
+  /** LEAVER: the last pay of somebody. EXTRA: beside the monthly run. Left out, it is the monthly one. */
+  type?: 'MONTHLY' | 'LEAVER' | 'EXTRA';
   /** Only in the Owner's own run: what to know before it is sent for review or back. Null: nothing. */
   warning?: string | null;
   /** In review: why this person may not approve it. Null: they may. */
   cannotApprove?: string | null;
   payslips: FullPayslip[];
+  /** People whose month another run has. Only those whom this person may know of. */
+  elsewhere?: { id: string; name: string; runId: string }[];
   /** All payslips together. `pfAdmin`: the admin charge for the PF of the payslips that this person sees. */
   employer?: (CompanyPart & { pfAdmin: string }) | null;
 };
 /** A run in the list of runs, which has both payrolls. The new one also says when the salaries are due. */
-export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null; ownerOnly?: boolean };
+export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null; ownerOnly?: boolean; paid?: PaidState };
 
 /** One point of the check of a run. The hash is another one as soon as anything about the point is. */
 export type Finding = { code: string; /** Null for a point about the company. */ employeeId: string | null; name: string; text: string; link: string; hash: string };
@@ -487,8 +508,8 @@ export function useApprovePayrollRun() {
 export function useReturnPayrollRun() {
   const invalidate = usePayrollInvalidate();
   return useMutation({
-    /** `status`: the state that was on the page, for a run of the new payroll. The server refuses when the run has another one now. */
-    mutationFn: async ({ runId, ...asked }: { runId: string; reason: string; status?: PayrollRun['status'] }) => {
+    /** `notPaidBy`: the bank files of which somebody has just said that they pay nobody. `status`: the state that was on the page, for a run of the new payroll. The server refuses when the run has another one now. */
+    mutationFn: async ({ runId, ...asked }: { runId: string; reason: string; status?: PayrollRun['status']; notPaidBy?: string[] }) => {
       const res = await api.post(`/payroll/runs/${runId}/return`, asked);
       return apiData(res) as PayrollRun;
     },
@@ -518,12 +539,18 @@ export function useAddPayslipLine() {
   });
 }
 
+/** The name that the server gave a file. Null when it cannot be read. */
+export const fileNameIn = (headers: unknown): string | null => /filename="?([^";]+)"?/.exec(String((headers as Record<string, unknown> | undefined)?.['content-disposition'] ?? ''))?.[1] ?? null;
+
 /** The salaries of a paid run, made by the server, which keeps in the history who exported them. */
 export function useExportRun() {
   const queryClient = useQueryClient();
   return useMutation({
     // Read as text and not as a file, so a refusal comes with its code and message like any other.
-    mutationFn: async (runId: string) => String((await api.get<unknown>(`/payroll/runs/${runId}/export`)).data).replace(/^\uFEFF/, ''),
+    mutationFn: async (runId: string) => {
+      const { data, headers } = await api.get<unknown>(`/payroll/runs/${runId}/export`);
+      return { content: String(data).replace(/^\uFEFF/, ''), name: fileNameIn(headers) };
+    },
     // The line is written before the file is sent, so it can be there even when the answer got lost.
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['hr-history'] }),
   });

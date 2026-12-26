@@ -20,6 +20,12 @@ function amountOptions(amounts: HalfYearTax['amounts']): Option[] {
   return amounts.some(({ amount }) => amount === 0) ? options : [{ value: '0', label: `Nothing: ${rupees(0)}` }, ...options];
 }
 
+/** Of a half-year that only the Owner decides about: what was taken ends it, also when the place has other amounts since. */
+function takenOption({ settled, taken, amounts }: HalfYearTax): Option[] {
+  const amount = Number(taken ?? 0);
+  return settled && amount > 0 && Number.isInteger(amount) && !amounts.some((one) => one.amount === amount) ? [{ value: String(amount), label: `What was taken: ${rupees(amount)}` }] : [];
+}
+
 type TaxDialogProps = { employeeId: string; name: string; version: number; halfYears: HalfYearTax[]; open: TaxOpen; month: string; onClose: () => void };
 
 /** Chooses the professional tax of a person for a half-year, or a later month for it. */
@@ -55,7 +61,7 @@ export function TaxDialog({ employeeId, name, version: openedWith, halfYears, op
   return (
     <SetupWindow title={`Professional tax for ${halfYearText(halfYear)}`} subtitle={name} form={form} onClose={onClose} onSubmit={() => void submit()}>
       <p className="hr-body break-words">{why}</p>
-      {choosesAmount && <SelectField label="Amount" placeholder="Choose an amount" value={amount} onChange={setAmount} options={amountOptions(amounts)} error={fields.amount} />}
+      {choosesAmount && <SelectField label="Amount" placeholder="Choose an amount" value={amount} onChange={setAmount} options={[...takenOption(of), ...amountOptions(amounts)]} error={fields.amount} />}
       <SelectField label="Not before" value={later} onChange={setLater} options={[{ value: WHEN_DUE, label: dueWith ? `When it is due: ${formatMonth(dueWith)}` : 'When it is due' }, ...laterMonths.map((value) => ({ value, label: formatMonth(value) }))]} error={fields.notBefore} />
       {isLater && <Note icon="info">The company has to pay the place on time, also when it has not taken the tax yet.</Note>}
       <TextArea label="Reason" helper={`${proposal !== null && choosesAmount ? 'Not needed for what is proposed. ' : ''}${settled ? 'Only the Owner' : 'Only the Owner and HR'} can read it.`} maxLength={500} value={reason} onChange={setReason} error={fields.reason} />

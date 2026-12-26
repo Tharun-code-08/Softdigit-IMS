@@ -10,9 +10,11 @@ import { RELATIVES } from '../employees/employee-status';
 import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
 import { CREDITS, forWhomText, JOINING, LEAVE_KINDS, PARTS } from '../leave/leave-text';
 import { rupees } from '../payroll/payroll-format';
+import { HOW as HOW_BACK } from '../payroll/owed/owed-text';
 import { PART_CALCS, PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
 import { capital, ESI_WORDS, PF_BASES, PF_WORDS } from '../salary/salary-text';
+import { HOW as HOW_PAID } from '../payroll/payments/payment-text';
 import { DAYS_FROM_TYPED, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
@@ -64,11 +66,23 @@ const ACTIONS: Record<string, string> = {
   PAY_PF_SET: 'PF decided',
   PAY_ESI_SET: 'ESI decided',
   PAY_TAX_SET: 'Professional tax decided',
+  PAY_TAX_LEFT: 'Professional tax left to the Owner',
+  PAY_ADVANCE_GIVEN: 'Advance given',
+  PAY_ADVANCE_CHANGED: 'Plan of an advance changed',
+  PAY_OWED_PAID_BACK: 'Paid back outside payroll',
+  PAY_OWED_CLOSED: 'Debt closed',
+  PAY_OWED_TAKEN_BACK: 'Payment or closing of a debt taken back',
   PERSON_FACTS_SET: 'Facts for PF, ESI and tax changed',
   PAYROLL_STARTED: 'New payroll started',
   PAYROLL_START_TAKEN_BACK: 'Start of the new payroll taken back',
   PAY_INPUT_ADDED: 'Typed for a month',
   PAY_INPUT_TAKEN_OUT: 'Taken out of a month',
+  PAYMENT_PAID: 'Salary paid',
+  PAYMENT_HELD: 'Salary held',
+  PAYMENT_RELEASED: 'Held salary released',
+  PAYMENT_CAME_BACK: 'Payment of a salary came back',
+  PAYMENT_MISTAKE: 'Payment of a salary recorded by mistake',
+  PAYMENT_FILE_MADE: 'Bank file made',
   PAYSLIP_LINE_ADDED: 'Line added to a payslip',
   PAYSLIP_LINE_REMOVED: 'Line removed from a payslip',
   PAYSLIP_RELEASED: 'Payslip released',
@@ -178,6 +192,7 @@ const FIELDS: Record<string, string> = {
   part: 'Extra time', found: 'Found', minutes: 'Confirmed', choice: 'Choice', madeBy: 'Who chose', otherDay: 'Other day off', dayOff: 'The free day',
   newPhone: 'New phone',
   pointsConfirmed: 'Points confirmed',
+  paidOn: 'Paid on', undoneOn: 'Came back, or noticed, on', file: 'Bank file', format: 'Format', notPaidBy: 'Not paid by the bank from file', fileOwn: 'Your own bank file', notPaidByOwn: 'Not paid by the bank from your own file', hold: 'Salary held',
   setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
   version: 'Version', signedOn: 'Signed on',
   legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends', document: 'Kind',
@@ -199,6 +214,7 @@ const FIELDS: Record<string, string> = {
   ptFirstHalf: 'Professional tax, April to September', ptSecondHalf: 'Professional tax, October to March',
   hours: 'Normal hours', freeDays: 'Paid free days', reducedForUnpaid: 'Reduced for unpaid days',
   halfYear: 'Half-year from', professionalTax: 'Professional tax', notBefore: 'Not taken before', countsForPt: 'Counts for professional tax', taxable: 'Counts as taxable pay',
+  givenOn: 'Given on', monthlyCut: 'Planned a month', firstCut: 'First cut', skipped: 'Skipped months', what: 'What was owed', how: 'How', leaveOut: 'Left out of the run', afterApproval: 'After the approval',
   missedMonth: 'PF of', paidBy: 'Who pays the share of the employee', consent: 'Consent of the inspector',
 };
 
@@ -212,6 +228,8 @@ const VALUES: Record<string, Record<string, string>> = {
   isActive: { true: 'Active', false: 'Archived' },
   status: { ACTIVE: 'Active', ON_NOTICE: 'On notice', EXITED: 'Exited' },
   payType: { MONTHLY: 'Per month', HOURLY: 'Per hour' },
+  hold: { yes: 'Yes' },
+  format: { xlsx: 'Excel', csv: 'CSV' },
   // Of a shop, and of one person.
   outside: { FLAG: 'Allow and flag', REFUSE: 'Refuse', true: 'Allowed', false: 'The rule of the home shop decides' },
   noLocation: { FLAG: 'Allow and flag', REFUSE: 'Refuse' },
@@ -229,6 +247,10 @@ const VALUES: Record<string, Record<string, string>> = {
   esiRegistered: YES_OR_NO,
   reducedForUnpaid: YES_OR_NO,
   countsForPt: YES_OR_NO,
+  leaveOut: YES_OR_NO,
+  afterApproval: YES_OR_NO,
+  what: { ADVANCE: 'Advance', OVERPAID: 'Overpaid pay' },
+  how: { ...HOW_BACK, GIVEN_UP: 'Given up', MISTAKE: 'Entered by mistake' },
   taxable: YES_OR_NO,
   due: DUE_KINDS,
   dueFile: { MONTH: 'Of the month', ARREARS: 'Of arrears' },
@@ -267,9 +289,9 @@ const VALUES: Record<string, Record<string, string>> = {
   decidesPermission: titles(DECIDES_CHOICES),
   leavePart: words(PARTS),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'halfYear', 'dueOn', 'paymentDate', 'approvedOn']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'halfYear', 'givenOn', 'paidOn', 'undoneOn', 'dueOn', 'paymentDate', 'approvedOn']);
 /** As in 2027-01. */
-const MONTHS = new Set(['dueMonth', 'duePaidIn', 'payslipMonth', 'firstMonth', 'month', 'missedMonth', 'notPaidFrom', 'notBefore']);
+const MONTHS = new Set(['dueMonth', 'duePaidIn', 'payslipMonth', 'firstMonth', 'month', 'missedMonth', 'notPaidFrom', 'notBefore', 'firstCut']);
 const LENGTHS = new Set(['found', 'minutes', 'unpaidMinutes']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);
@@ -297,6 +319,7 @@ export function valueText(field: string, value: string | null): string {
   if (TIMES.has(field)) return `${formatDate(value)}, ${value.slice(11)}`;
   // One day, two with "to" between them, or a list. The period of a payroll run is a month, and stays as it is.
   if (field === 'days' || field === 'period' || field === 'takenOut') return value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => formatDate(day));
+  if (field === 'skipped') return value.replace(/\d{4}-\d{2}/g, (month) => formatMonth(month));
   if (field === 'forWhom') return forWhomText(value === 'EVERYBODY' ? [] : value.split(', '));
   return VALUES[field]?.[value] ?? value;
 }
@@ -320,6 +343,8 @@ export function changeText({ field, from, to }: HrHistoryLine['changes'][number]
   if (action?.startsWith('PAY_DUE_') && DUE_AMOUNTS.has(field)) return `${fieldText(field)}: ${rupees(to)}`;
   // The approval was entered by mistake.
   if (action === 'PAY_DUE_FILE_APPROVED' && field === 'approvedOn' && to === null) return `Not approved any more. It was approved on ${valueText(field, from)}`;
+  // Of a salary. Elsewhere it is how a debt came back or was closed.
+  if (field === 'how' && action?.startsWith('PAYMENT_')) return `How it was paid: ${HOW_PAID[to as keyof typeof HOW_PAID] ?? to}`;
   if (action === 'PAY_INPUT_TAKEN_OUT') return `${fieldText(field)}: ${valueText(field, from)}`;
   // How many days nobody had settled, and what HR said of them.
   if (field === 'countedAs') return `${from} ${from === '1' ? 'day' : 'days'} that nobody settled: ${to && HALVES[to as keyof typeof HALVES]}`;

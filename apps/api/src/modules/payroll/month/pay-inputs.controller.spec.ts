@@ -26,6 +26,7 @@ const BONUS = { ...COMMON, kind: 'EARNING', componentId: ID, amount: '5000.50' }
 const ARREARS = { ...COMMON, kind: 'ARREARS_BY_HAND', amount: '750' };
 const MISSED = { ...COMMON, kind: 'PF_MISSED', missedMonth: '2026-12', paidBy: 'EMPLOYEE', consentReference: 'PF/12' };
 const DAYS = { ...COMMON, kind: 'UNPAID_DAYS', number: '1.5', replaces: null };
+const HELD = { ...COMMON, kind: 'HOLD', reason: 'Keys not returned' };
 const without = (body: object, field: string) => Object.fromEntries(Object.entries(body).filter(([key]) => key !== field));
 
 describe('the addresses of what is typed for a month over HTTP', () => {
@@ -81,7 +82,7 @@ describe('the addresses of what is typed for a month over HTTP', () => {
     expect(inputs.list).toHaveBeenLastCalledWith(user, '2027-01', false);
     await call('get', '?month=2027-01&ownerOnly=true').expect(200);
     expect(inputs.list).toHaveBeenLastCalledWith(user, '2027-01', true);
-    for (const body of [BONUS, { ...BONUS, kind: 'DEDUCTION' }, ARREARS, DAYS, { ...DAYS, replaces: ID }, { ...DAYS, kind: 'HOURS', number: '0' }, { ...ARREARS, amount: '999999999.99' }, { ...ARREARS, kind: 'INCOME_TAX' }, { ...ARREARS, kind: 'COURT_ORDER' }, MISSED, { ...MISSED, paidBy: 'COMPANY', consentReference: null }]) {
+    for (const body of [BONUS, { ...BONUS, kind: 'DEDUCTION' }, ARREARS, DAYS, { ...DAYS, replaces: ID }, { ...DAYS, kind: 'HOURS', number: '0' }, { ...ARREARS, amount: '999999999.99' }, { ...ARREARS, kind: 'INCOME_TAX' }, { ...ARREARS, kind: 'COURT_ORDER' }, MISSED, { ...MISSED, paidBy: 'COMPANY', consentReference: null }, HELD]) {
       await call('post', '', body).expect(201);
       expect(inputs.add).toHaveBeenLastCalledWith(user, body);
     }
@@ -95,6 +96,7 @@ describe('the addresses of what is typed for a month over HTTP', () => {
     await call('post', '', { ...ARREARS, number: 'x', componentId: 5, replaces: 'x' }).expect(201);
     await call('post', '', { ...DAYS, amount: 'x', componentId: 5, missedMonth: 5, paidBy: 5, consentReference: 5 }).expect(201);
     await call('post', '', { ...MISSED, amount: 'x', number: 'x', componentId: 5, replaces: 'x' }).expect(201);
+    await call('post', '', { ...HELD, amount: 'x', number: 'x', componentId: 5, replaces: 'x', missedMonth: 5 }).expect(201);
   });
 
   it('name the field that is wrong, missing or not known', async () => {
@@ -118,6 +120,7 @@ describe('the addresses of what is typed for a month over HTTP', () => {
       [{ ...DAYS, replaces: 'x' }, 'replaces', AGAIN],
       ...[undefined, '  ', 5].map((reason) => [{ ...BONUS, reason }, 'reason', REASON] as [object, string, string]),
       [{ ...BONUS, reason: 'x'.repeat(501) }, 'reason', 'The reason can have at most 500 letters.'],
+      [without(HELD, 'reason'), 'reason', REASON],
       [without(BONUS, 'key'), 'key', AGAIN],
       [{ ...without(ARREARS, 'amount'), kind: 'INCOME_TAX' }, 'amount', AMOUNT],
       ...[undefined, '2026', 5].map((missedMonth) => [{ ...MISSED, missedMonth }, 'missedMonth', 'Choose a month like 2027-01.'] as [object, string, string]),

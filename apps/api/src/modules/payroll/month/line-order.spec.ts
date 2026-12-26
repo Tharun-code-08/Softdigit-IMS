@@ -39,3 +39,18 @@ it('one that was cut comes after the whole ones, and before those that got nothi
   )).toEqual(['Whole', 'Cut', 'Nothing left']);
   expect(names(taken('Whole', 'WELFARE_LOAN', 500, owed('2026-10'), 'OWED'), taken('Cut', 'DAMAGE', 300, owed('2026-10', '200.00'), 'OWED'), taken('Nothing left', 'DAMAGE', 0, owed('2026-10', '500.00'), 'OWED'))).toEqual(['Whole', 'Cut', 'Nothing left']);
 });
+
+it('what settles earlier months stands after what belongs to the month itself, the oldest first', () => {
+  const ofMonth = (line: StoredLine, month: string): StoredLine => ({ ...line, source: 'ARREARS', month: parseDay(`${month}-01`) });
+  const advance = (givenOn: string, left = '0.00'): LineDetail => ({ of: 'ADVANCE', givenOn, open: '500.00', asked: '500.00', left });
+  const overpaid = (month: string): LineDetail => ({ of: 'OVERPAID', month, open: '500.00', left: '0.00', found: true, parts: [] });
+  expect(names(
+    stored(earning(100), { name: 'Basic pay', kind: 'BASIC', source: 'PAY' }), stored(earning(100), { name: 'Bonus', ...typedOn('2026-11-10') }),
+    ofMonth(stored(earning(100), { name: 'Arrears for October', kind: 'ARREARS' }), '2026-10'), ofMonth(stored(earning(100), { name: 'Arrears for November', kind: 'ARREARS' }), '2026-11'),
+    taken('PF', 'PF', 2_160), ofMonth(taken('PF for October', 'PF', 240), '2026-10'), ofMonth(taken('PF for November', 'PF', 240), '2026-11'), taken('ESI', 'ESI', 135),
+    taken('Advance of 3 October', 'ADVANCE', 500, advance('2026-10-03'), 'OWED'), taken('Advance of 5 November', 'ADVANCE', 100, advance('2026-11-05', '400.00'), 'OWED'),
+    taken('Overpaid in September', 'OVERPAID', 500, overpaid('2026-09'), 'OWED'), taken('Damage of August', 'DAMAGE', 500, owed('2026-08'), 'OWED'), taken('Union fee', 'UNION', 100, null, 'PAY'),
+  )).toEqual([
+    'Basic pay', 'Bonus', 'Arrears for October', 'Arrears for November', 'PF', 'PF for October', 'PF for November', 'ESI', 'Advance of 3 October', 'Advance of 5 November', 'Overpaid in September', 'Damage of August', 'Union fee',
+  ]);
+});

@@ -14,8 +14,9 @@ import { Banner, Button, Note } from '../../ui/basics';
 import { CancelButton, Drawer } from '../../ui/dialogs';
 import { TextArea, TextField } from '../../ui/fields';
 import { rupees } from '../payroll-format';
-import { AmountDialog, TakeOutDialog } from './AmountDialogs';
-import { helpText, moneyName, moneyText, NUMBER_LABELS, numberText } from './input-text';
+import { AmountDialog, HoldDialog, TakeOutDialog } from './AmountDialogs';
+import { helpText, mayTypeNow, moneyName, moneyText, needsLeaverRun, NUMBER_LABELS, numberText } from './input-text';
+import { LeaveOutDialog, TakeInDialog } from './LeaveOutDialogs';
 import { isUnanswered } from './unanswered';
 
 type DrawerProps = {
@@ -23,8 +24,10 @@ type DrawerProps = {
   /** Everybody on the page, in its order: "Save and next" goes on with the one after this. */
   people: InputPerson[];
   openId: string;
-  /** The run is past the draft, so nothing is typed for its month any more. */
+  /** The run is past the draft. What can still be typed then depends on the month of each person. */
   isClosed?: boolean;
+  /** The Owner's own run. */
+  isOwnRun?: boolean;
   /** Reads them again from the server. */
   read: () => Promise<{ data?: PayInputs | null; error?: unknown }>;
   onOpen: (employeeId: string) => void;
@@ -39,8 +42,8 @@ export function InputsDrawer({ people: all, openId, isClosed = false, ...props }
   if (at >= 0 && all[at] !== kept) setKept(all[at]);
   const person = all[at] ?? (kept?.employee.id === openId ? { ...kept, inputs: [] } : undefined);
   if (!person) return null;
-  const next = isClosed || at < 0 ? undefined : all.slice(at + 1).find(({ mayType, takes }) => mayType && takes.length > 0);
-  return <PersonDrawer {...props} isClosed={isClosed} person={isClosed ? { ...person, mayType: false } : person} nextId={next?.employee.id} />;
+  const next = at < 0 ? undefined : all.slice(at + 1).find((one) => mayTypeNow(one, isClosed) !== 'NOTHING' && one.takes.length > 0);
+  return <PersonDrawer {...props} isClosed={isClosed} person={person} nextId={next?.employee.id} />;
 }
 
 const inputOf = ({ inputs }: InputPerson, kind: NumberKind) => inputs.find((input) => input.kind === kind);
@@ -53,8 +56,16 @@ const withSaved = (person: InputPerson, saved: NumberSaved[]): InputPerson =>
 /** As the server takes it. */
 const A_NUMBER = /^\d{1,6}(\.\d{1,2})?$/;
 
-function PersonDrawer({ month, person, nextId, isClosed, read, onOpen, onClose }: Omit<DrawerProps, 'people' | 'openId'> & { person: InputPerson; nextId?: string }) {
-  const { employee, mayType, employedDays, takes } = person;
+function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = false, read, onOpen, onClose }: Omit<DrawerProps, 'people' | 'openId'> & { person: InputPerson; nextId?: string }) {
+  const { employee, employedDays, takes, state, collectOutside } = person;
+  const onlyLeaverRun = needsLeaverRun(person);
+  const may = mayTypeNow(person, isClosed);
+  const mayType = may !== 'NOTHING';
+  /** Money that was typed for a month that is paid cannot change any more. */
+  const mayTypeMoney = may === 'ALL';
+  const leftOut = person.inputs.find(({ kind }) => kind === 'LEAVE_OUT');
+  // Only the monthly run of an open month can leave somebody out.
+  const mayLeaveOut = mayTypeMoney && state === 'OPEN';
   const save = useSaveNumbers();
   // The numbers are those that the window was opened with, so nobody writes over what somebody else has typed since.
   const readNow = async () => {
@@ -69,7 +80,7 @@ function PersonDrawer({ month, person, nextId, isClosed, read, onOpen, onClose }
   /** The numbers of the last save that were saved before it was refused. */
   const [savedBefore, setSavedBefore] = useState<NumberKind[]>([]);
   const [isReading, setReading] = useState(false);
-  const [asking, setAsking] = useState<PayInput | 'ADD' | null>(null);
+  const [asking, setAsking] = useState<PayInput | 'ADD' | 'LEAVE_OUT' | 'HOLD' | null>(null);
   const keys = useRef(new Map<NumberKind, RequestKey>());
   const goesOn = useRef(false);
   /** An answer was lost, and what is stored could not be read since. */
@@ -170,7 +181,7 @@ function PersonDrawer({ month, person, nextId, isClosed, read, onOpen, onClose }
 
   /** What is stored is not what stands in the field. */
   const isStoredElse = (kind: NumberKind) => !!inputOf(record, kind) && !isSame(valueOf(kind).trim(), numberOf(record, kind));
-  const listed = person.inputs.filter(({ number }) => !mayType || number === null);
+  const listed = person.inputs.filter(({ kind, number }) => kind !== 'LEAVE_OUT' && (!mayType || number === null));
   const isHere = employedDays > 0;
   const hasFields = mayType && kinds.length > 0;
   return (
@@ -192,7 +203,18 @@ function PersonDrawer({ month, person, nextId, isClosed, read, onOpen, onClose }
         )}
       >
         {!isHere && <Banner tone="warning" title={`${employee.name} is not in the payroll of ${formatMonth(month)}`} message={listed.length + kinds.length > 0 && 'What is typed here has to be taken out.'} />}
-        {!mayType && <WhyNot isClosed={isClosed} />}
+        {!mayType && <WhyNot isClosed={state ? state === 'IN_REVIEW' : isClosed} isReview={state === 'IN_REVIEW'} />}
+        {may === 'NUMBERS' && <Banner tone="info" title={`${formatMonth(month)} is approved for ${employee.name}.`} message={['A number that you put right here does not change that payslip.', ...(collectOutside ? [] : [differenceText(onlyLeaverRun, isOwnRun)])].join(' ')} />}
+        {collectOutside && <Banner tone="warning" title={`${rupees(collectOutside)} too much was paid.`} message="No run takes it back: collect it outside payroll." />}
+        {state === 'NOT_PAID' && isHere && <Banner tone="warning" title={`${formatMonth(month)} is not paid yet for ${employee.name}.`} message={onlyLeaverRun ? 'It is still open. The next leaver run pays it.' : 'It is still open. A later run pays it.'} />}
+        {leftOut && (
+          <Banner
+            tone="neutral"
+            title={`Left out of the run of ${formatMonth(month)}`}
+            message={<><span className="block break-words">{leftOut.reason && `Reason: ${leftOut.reason}. `}By {leftOut.by}, {stampText(leftOut.at)}.</span><span className="block">What is typed here counts when the month is paid.</span></>}
+            action={mayLeaveOut && <Button look="secondary" size="small" onClick={() => setAsking(leftOut)}>Take back</Button>}
+          />
+        )}
         {hasFields && (
           <div ref={fields} className="flex flex-col gap-4">
             {kinds.map((kind) => (
@@ -212,14 +234,27 @@ function PersonDrawer({ month, person, nextId, isClosed, read, onOpen, onClose }
         )}
         {savedBefore.length > 0 && <Banner tone="info" title={`Saved before that: ${savedBefore.map((kind) => NUMBER_LABELS[kind]).join(', ')}.`} />}
         {banner}
-        <TypedList inputs={listed} mayType={mayType} onTakeOut={setAsking} />
-        {mayType && isHere && <Button look="secondary" icon="plus" className="self-start" onClick={() => setAsking('ADD')}>Add an earning or a deduction</Button>}
+        <TypedList inputs={listed} mayType={mayType} mayTakeOut={mayTypeMoney} onTakeOut={setAsking} />
+        {mayTypeMoney && isHere && <Button look="secondary" icon="plus" className="self-start" onClick={() => setAsking('ADD')}>Add an earning or a deduction</Button>}
+        {mayTypeMoney && isHere && !person.inputs.some(({ kind }) => kind === 'HOLD') && <Button look="secondary" className="self-start" onClick={() => setAsking('HOLD')}>Hold the salary</Button>}
+        {mayLeaveOut && isHere && !leftOut && <Button look="secondary" className="self-start" onClick={() => setAsking('LEAVE_OUT')}>Leave out of this run</Button>}
       </Drawer>
       {/* Beside the drawer and not in it: a form inside another one would send both. */}
       {asking === 'ADD' && <AmountDialog employee={employee} month={month} missedPf={person.missedPf} onClose={() => setAsking(null)} />}
-      {asking && asking !== 'ADD' && <TakeOutDialog input={asking} employee={employee} month={month} onClose={() => setAsking(null)} />}
+      {asking === 'HOLD' && <HoldDialog employee={employee} month={month} onClose={() => setAsking(null)} />}
+      {asking === 'LEAVE_OUT' && <LeaveOutDialog employee={employee} month={month} onClose={() => setAsking(null)} />}
+      {typeof asking === 'object' && asking?.kind === 'LEAVE_OUT' && <TakeInDialog input={asking} employee={employee} month={month} onClose={() => setAsking(null)} />}
+      {typeof asking === 'object' && asking && asking.kind !== 'LEAVE_OUT' && <TakeOutDialog input={asking} employee={employee} month={month} onClose={() => setAsking(null)} />}
     </>
   );
+}
+
+/** Which run settles the difference of a month that is paid. */
+function differenceText(onlyLeaverRun: boolean, isOwnRun: boolean): string {
+  if (onlyLeaverRun) return 'The next leaver run settles the difference.';
+  return isOwnRun
+    ? 'A later run of your own pays what was too little. It takes back what was too much only while the pay is hidden.'
+    : 'A later monthly run of this person takes the difference, as arrears or as overpaid pay.';
 }
 
 /** The keyboard goes on with the first field of the next person. */
@@ -235,14 +270,14 @@ function useFocusOnNext(employeeId: string) {
 }
 
 /** For whoever changes pay elsewhere, and not here. */
-function WhyNot({ isClosed }: { isClosed?: boolean }) {
+function WhyNot({ isClosed, isReview }: { isClosed: boolean; isReview: boolean }) {
   const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
-  if (isClosed) return <Note icon="lock">The run is no longer a draft, so nothing can be typed for it.</Note>;
+  if (isClosed) return <Note icon="lock">{isReview ? 'The run with this month is in review, so nothing can be typed for it now.' : 'The run is no longer a draft, so nothing can be typed for it.'}</Note>;
   if (activeSupportSessionId()) return <Note icon="lock">You can look at this, but not change it.</Note>;
   return canManage ? <Note icon="lock">The Owner types this.</Note> : null;
 }
 
-function TypedList({ inputs, mayType, onTakeOut }: { inputs: PayInput[]; mayType: boolean; onTakeOut: (input: PayInput) => void }) {
+function TypedList({ inputs, mayType, mayTakeOut, onTakeOut }: { inputs: PayInput[]; mayType: boolean; mayTakeOut: boolean; onTakeOut: (input: PayInput) => void }) {
   if (!inputs.length) return mayType ? null : <p className="hr-sub text-hr-muted">Nothing is typed for this month.</p>;
   return (
     <section>
@@ -255,11 +290,11 @@ function TypedList({ inputs, mayType, onTakeOut }: { inputs: PayInput[]; mayType
               <div className="min-w-0 flex-1">
                 <p className="hr-body-medium break-words">{number === null ? moneyName(input) : numberText(kind as NumberKind, number)}</p>
                 {number === null && <p className="hr-foot text-hr-muted">{moneyText(input)}</p>}
-                <p className="hr-foot wrap-anywhere">{reason}</p>
+                {reason && <p className="hr-foot wrap-anywhere">{reason}</p>}
                 <p className="hr-foot text-hr-muted">{by}, {stampText(at)}</p>
               </div>
               {amount !== null && <span className="hr-body-medium shrink-0">{rupees(amount)}</span>}
-              {mayType && <Button look="tertiary" size="small" aria-label={`Take out ${moneyName(input)}`} onClick={() => onTakeOut(input)}>Take out</Button>}
+              {mayTakeOut && <Button look="tertiary" size="small" aria-label={`Take out ${moneyName(input)}`} onClick={() => onTakeOut(input)}>Take out</Button>}
             </li>
           );
         })}

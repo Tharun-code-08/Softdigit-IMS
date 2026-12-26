@@ -459,7 +459,7 @@ class HalfYearTaxDto {
   @ApiPropertyOptional({ description: 'True only for the Owner, who alone decides about it: a rest is taken only for a choice of the Owner. Otherwise left out' })
   settled?: boolean;
 
-  @ApiPropertyOptional({ type: String, description: 'With settled: what the own runs of the Owner took', example: '690.00' })
+  @ApiPropertyOptional({ type: String, description: 'Only for the Owner: what the own runs took', example: '690.00' })
   ownTook?: string;
 }
 
@@ -489,6 +489,9 @@ class CoverTaxDto {
 
   @ApiProperty({ type: String, nullable: true, description: 'The page where it is put right; null: the page of the person', example: '/hr/payroll/setup' })
   link!: string | null;
+
+  @ApiPropertyOptional({ description: 'True when only the Owner can choose the amount, and somebody else reads this. Otherwise left out' })
+  asksOwner?: boolean;
 }
 
 const NOT_REGISTERED = 'Null: the company is not registered for it';

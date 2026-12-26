@@ -20,8 +20,9 @@ import type { Shared } from './shared-numbers';
 
 /** In the order in which the page shows them. */
 const LOOK_AT = [
+  'LEFT_OUT', 'MISSED_MONTH', 'EMPLOYED_CHANGED', 'ARREARS_TWICE', 'TOO_FAR_BACK',
   'NET_CHANGED', 'JOINED', 'LEFT', 'PAY_GAP', 'NO_BANK', 'NEW_BANK', 'SAME_ACCOUNT', 'SAME_PHONE', 'SAME_ID', 'FEW_HOURS', 'ONLY_FREE_DAYS', 'NEVER_CHECKED_IN',
-  'COVER_CHANGED', 'OVER_HALF', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT', 'PT_WITH_OWNER',
+  'COVER_CHANGED', 'OVER_HALF', 'HELD', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT', 'PT_WITH_OWNER',
 ] as const;
 type LookAt = (typeof LOOK_AT)[number];
 export type FindingCode = ProblemCode | 'NEGATIVE_NET' | LookAt;
@@ -50,6 +51,8 @@ export type CheckedPerson = Named & Employment & {
   shared: Shared[];
   /** Has to check in by phone, in a shop that had attendance before this month, and has never done it. */
   neverCheckedIn: boolean;
+  /** What holds the salary: the input, the month for which it was typed, and the page of that month. Null: nobody has held it. */
+  hold: { id: string; month: Date; link: string } | null;
 };
 
 /** `values`: what the text leaves out of what the point is about. `ids`: whom or what it names. Never a bank, ID or phone number: it could be worked out from the hash. */
@@ -64,6 +67,12 @@ export function findingsOf(person: CheckedPerson, month: PayMonth, reader: Reade
   const findings = (points: readonly Point<FindingCode>[]) => points.map((point) => findingOf(person, point));
   return { mustFix: findings(mustFixOf(person, notes, month, reader)), lookAt: findings(lookAt) };
 }
+
+/** What a run says about somebody who has no payslip in it. */
+export const notesFor = (person: Named, notes: readonly Note[], { facts, owner }: Reader): Finding[] => shownNotes(notes, facts, owner).flatMap(pointOf).map((point) => findingOf(person, point));
+
+/** What a run says of somebody who has nothing but arrears in it, when their salary is held. */
+export const heldArrears = (person: Named, hold: NonNullable<CheckedPerson['hold']>, month: PayMonth): Finding => findingOf(person, held(hold, month));
 
 /** Those that nobody has said yes to as they are now. */
 export function notConfirmed<P extends Pick<Finding, 'hash'>>(lookAt: readonly P[], confirmed: readonly Pick<Finding, 'hash'>[]): P[] {
@@ -149,8 +158,16 @@ function onPayslip(person: CheckedPerson, lines: readonly SlipLine[], month: Pay
     points.push({ code: 'PAY_GAP', text: `No pay is set for ${without} of ${counted(days, 'day', 'days')}.`, link: tabOf(person, 'salary'), values });
   }
   points.push(...fewHours(lines, days, month, inputs), ...onlyFreeDays(lines, days, person.holidays, inputs));
+  // The reason is not for everybody who reads this. Another hold needs another yes.
+  if (person.hold) points.push(held(person.hold, month));
   if (person.neverCheckedIn && days >= FEW_DAYS) points.push({ code: 'NEVER_CHECKED_IN', text: 'Has never checked in by phone.', link: tabOf(person, 'login') });
   return points;
+}
+
+/** Somebody gets one payment from a run, so the hold of a month that is paid late stops all of it. */
+function held({ id, month: of, link }: NonNullable<CheckedPerson['hold']>, month: PayMonth): Point<'HELD'> {
+  const text = isIn(month, of) ? 'The salary will be held: it is not paid' : `The salary will be held with that of ${monthInWords(of)}: nothing of it is paid`;
+  return { code: 'HELD', text: `${text} until somebody releases it.`, link, ids: [id] };
 }
 
 /** Days in a row on which the person works here and nothing is paid. */
