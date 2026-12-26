@@ -48,7 +48,8 @@ export function MonthRun({ run }: { run: FullRun }) {
       setRefusal(error);
     }
   }
-  const button = (name: string) => run.actions?.includes('generate') && <Button size={hasPayslips ? 'small' : 'large'} busy={generate.isPending && 'Calculating'} onClick={() => void calculate()}>{name}</Button>;
+  const mayCalculate = run.actions?.includes('generate');
+  const button = (name: string) => mayCalculate && <Button size={hasPayslips ? 'small' : 'large'} busy={generate.isPending && 'Calculating'} onClick={() => void calculate()}>{name}</Button>;
 
   return (
     <>
@@ -60,7 +61,7 @@ export function MonthRun({ run }: { run: FullRun }) {
       />
       {isOff
         ? <Banner tone="warning" title="The new payroll is switched off for your company at the moment, so this run waits." />
-        : run.status === 'DRAFT' && <Banner tone="info" title="This run cannot be sent for review yet." message="Calculate it, and compare it with your present payroll." />}
+        : run.status === 'DRAFT' && <Banner tone="info" title="This run cannot be sent for review yet." message={mayCalculate && 'Calculate it, and compare it with your present payroll.'} />}
       {refusal !== null && (
         <Banner
           tone="danger"

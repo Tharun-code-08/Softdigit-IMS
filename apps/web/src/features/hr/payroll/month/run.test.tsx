@@ -204,6 +204,9 @@ describe('who sees what', () => {
     await table('Typed for January 2027');
     expect(screen.getByText('Something changed since this was calculated.')).toBeInTheDocument();
     expect(buttons().sort()).toEqual(['Asha Rao', 'Bala Kumar', 'Inputs', 'Payslips']);
+    // Nobody is told to do what they cannot do.
+    expect(screen.getByText('This run cannot be sent for review yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Calculate it/)).not.toBeInTheDocument();
     expect(screen.queryByText('The Owner types this.')).not.toBeInTheDocument();
   });
 
