@@ -12,6 +12,7 @@ import { payMonth } from '../month-pay';
 import { formatDay } from '../pay-lines';
 import { monthsLater, monthText } from '../pay-months';
 import { heldMonths } from '../run/held';
+import { loadLastPays } from '../run/last-pays.loader';
 import { loadLeavers } from '../run/leavers.loader';
 import { seesOwnersRuns } from '../run/whose-month';
 import { firstPayMonth } from '../setup/setup.loader';
@@ -74,8 +75,9 @@ export async function shownOwed(db: Db, user: RequestUser, rules: HrRules, compa
   if (!rows.length) return [];
   const people = [...new Map(rows.map(({ employee }) => [employee.id, employee])).values()];
   const firstMonth = (await firstPayMonth(db, companyId)) ?? monthsLater(today, 0);
-  const [{ isOpen }, leaverOf, law, timeZone, users] = await Promise.all([
-    loadOpenMonths(db, companyId, people, firstMonth), loadLeavers(db, companyId, people, today), loadLawValues(db), companyTimeZone(db, companyId),
+  const timeZone = await companyTimeZone(db, companyId);
+  const [{ isOpen }, leaverOf, law, withLeaverRun, users] = await Promise.all([
+    loadOpenMonths(db, companyId, people, firstMonth), loadLeavers(db, companyId, people, today), loadLawValues(db), leaverRunsToCome(db, companyId, people, today, timeZone),
     db.user.findMany({ where: { id: { in: rows.flatMap(({ payments }) => payments.flatMap(({ enteredById, takenBackById }) => [enteredById, ...(takenBackById ? [takenBackById] : [])])) } }, select: { id: true, name: true } }),
   ]);
   const limits = lawOn(law, 'ADVANCE_LIMITS', TAMIL_NADU, today)!;
@@ -87,14 +89,28 @@ export async function shownOwed(db: Db, user: RequestUser, rules: HrRules, compa
     const live = payments.filter(isLive);
     const sumOf = (some: readonly { amount: Prisma.Decimal }[]) => money(addUp(some.map((one) => one.amount)));
     const left = leftOf(row);
+    const [plan, leaver] = [planOf(row, left, limits, (one) => isOpen(employee.id, one), today), leaverOf(employee.id)];
+    // Whoever has left has a last run of their own. Of whoever works here an advance waits for its next cut, and anything else for any pay.
+    const canTake = leaver.lastDay ? leaver.inMonthlyRun || withLeaverRun.has(employee.id) : kind === 'ADVANCE' ? plan.nextCut !== null : openMonthsFrom(isOpen, employee.id, firstMonth, today, 1).length > 0;
     return {
       id, employee: { id: employee.id, name: employee.name, employeeCode: employee.employeeCode }, kind, month: month && monthText(month), part: component?.name ?? null,
       givenOn: givenOn && formatDay(givenOn), fromBefore: !!givenOn && givenOn < firstMonth,
       amount: money(amount), taken: sumOf(payslipLines), paidBack: sumOf(live.filter(({ how }) => !isClosing(how))), givenUp: sumOf(live.filter(({ how }) => isClosing(how))), left: money(left),
-      monthlyCut: monthlyCut && money(monthlyCut), firstCut: firstCut && monthText(firstCut), ...planOf(row, left, limits, (one) => isOpen(employee.id, one), today),
-      skipped: inOrder(skipped).map(monthText), reason, version, mayChange: maySend && !rules.isOwn(employee), ...leaverOf(employee.id), moves: movesOf(user, payments, payslipLines, nameOf, (at) => formatDay(businessDate(at, timeZone))),
+      monthlyCut: monthlyCut && money(monthlyCut), firstCut: firstCut && monthText(firstCut), ...plan,
+      skipped: inOrder(skipped).map(monthText), reason, version, mayChange: maySend && !rules.isOwn(employee), ...leaver, noRun: left.gt(0) && !canTake, moves: movesOf(user, payments, payslipLines, nameOf, (at) => formatDay(businessDate(at, timeZone))),
     };
   });
+}
+
+/** Whose leaver run is still open or to come: a draft or one in review, or somebody who stands under the last pays of Home. */
+async function leaverRunsToCome(db: Db, companyId: string, people: readonly Person[], today: Date, timeZone: string): Promise<ReadonlySet<string>> {
+  const left = people.filter(({ exitDate }) => exitDate && exitDate < today);
+  if (!left.length) return new Set();
+  const [toCome, open] = await Promise.all([
+    loadLastPays(db, companyId, left, today, timeZone),
+    db.hrRunPerson.findMany({ where: { companyId, employeeId: { in: left.map(({ id }) => id) }, run: { type: 'LEAVER', status: { in: ['DRAFT', 'REVIEW'] } } }, select: { employeeId: true } }),
+  ]);
+  return new Set([...(toCome ?? []).map(({ id }) => id), ...open.map(({ employeeId }) => employeeId)]);
 }
 
 const inOrder = (days: readonly Date[]) => [...days].sort((a, b) => a.getTime() - b.getTime());

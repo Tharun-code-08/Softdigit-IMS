@@ -961,17 +961,25 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       const asha = await paid(own, 'Asha', 18_000, { exitDate: parseDay('2026-12-20'), status: 'ON_NOTICE' });
       await give(own, asha, { amount: '9000', monthlyCut: '3000' });
       const told = async () => {
-        const [{ lastDay, inMonthlyRun, nextCut }] = await owedBy(own, own.hr);
+        const [{ lastDay, inMonthlyRun, nextCut, noRun }] = await owedBy(own, own.hr);
         const inputsOf = await personIn(own, asha, DECEMBER);
         expect([inputsOf.lastDay, inputsOf.inMonthlyRun]).toEqual([lastDay, inMonthlyRun]);
-        return [lastDay, inMonthlyRun, nextCut];
+        return [lastDay, inMonthlyRun, nextCut, noRun];
       };
-      expect(await told()).toEqual([null, undefined, DECEMBER]);
+      expect(await told()).toEqual([null, undefined, DECEMBER, false]);
       at('2027-01-05');
-      expect(await told()).toEqual(['2026-12-20', true, DECEMBER]);
+      expect(await told()).toEqual(['2026-12-20', true, DECEMBER, false]);
       await finished(own, NOVEMBER);
       await finished(own, DECEMBER);
-      expect(await told()).toEqual(['2026-12-20', false, null]);
+      // A leaver run is still to come, and then nothing is.
+      expect(await told()).toEqual(['2026-12-20', false, null, false]);
+      const { id: last } = await as(own, () => payroll.createRun(own.hr, { type: 'LEAVER', employeeIds: [asha], key: randomUUID() }));
+      const forRun = { employeeId: asha, month: DECEMBER, runId: last, reason: 'As told' };
+      await as(own, () => inputs.add(own.hr, { ...forRun, kind: 'LEAVE_DAYS', number: '0', replaces: null, key: randomUUID() }));
+      await as(own, () => inputs.add(own.hr, { ...forRun, kind: 'GRATUITY', amount: '100', key: randomUUID() }));
+      await calculate(own, last);
+      await finish(own, last);
+      expect(await told()).toEqual(['2026-12-20', false, null, true]);
     });
   });
 
