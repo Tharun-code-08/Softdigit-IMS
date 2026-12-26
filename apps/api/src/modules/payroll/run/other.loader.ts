@@ -40,9 +40,11 @@ export async function loadOther(db: Tx, { id, companyId, periodYear, periodMonth
       const own = others.filter((run) => run.people.some((one) => one.employeeId === employeeId)).map((run) => ({ ...run, month: payMonth(run.periodYear, run.periodMonth).start }));
       const leaveIn = ({ inputs }: (typeof own)[number]) => inputs.find((input) => input.employeeId === employeeId)?.number ?? null;
       const isSameDay = (run: (typeof own)[number]) => !!lastDay && run.lastDay?.getTime() === lastDay.getTime();
-      const before = own.find((run) => !isSameDay(run) && leaveIn(run)?.gt(0));
+      const ofRun = typedOf.get(employeeId) ?? [];
+      const isTypedHere = ofRun.some(({ kind, number }) => kind === 'LEAVE_DAYS' && number?.gt(0));
+      const before = own.find((run) => (isTypedHere || !isSameDay(run)) && leaveIn(run)?.gt(0));
       return {
-        typed: typedOf.get(employeeId) ?? [], isLeavePaid: own.some((run) => isSameDay(run) && leaveIn(run) !== null),
+        typed: ofRun, isLeavePaid: own.some((run) => isSameDay(run) && leaveIn(run) !== null),
         leaveBefore: before ? { id: before.id, month: before.month, days: leaveIn(before)!, ownerOnly: before.ownerOnly } : null,
         elsewhere: own.filter((run) => run.periodYear === periodYear && run.periodMonth === periodMonth).map(({ id: runId, type, ownerOnly, month, reviewedAt: at }): OtherOne => ({ id: runId, type, ownerOnly, month, reviewedOn: at! })),
       };

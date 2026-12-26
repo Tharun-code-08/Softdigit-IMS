@@ -695,6 +695,23 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await answerTo(as(of, () => months.reopen(hr, '2026-12', { version: version!, reason: 'One day of Bala was wrong' })))).toBe('done');
   });
 
+  it('a last pay that also pays the month before closes that one for nobody else either', async () => {
+    const of = await company();
+    const [arun, bala] = [await hire(of, 'Arun'), await hire(of, 'Bala')];
+    const hr = await hrOf(of);
+    const { version } = await lock(of);
+    // The run of December is still to come, and the last pay in January has December of Arun.
+    await prisma.payrollRun.create({ data: { companyId: of.companyId, periodYear: 2026, periodMonth: 12, method: 'FULL' } });
+    const { id: last } = await prisma.payrollRun.create({ data: { companyId: of.companyId, periodYear: 2027, periodMonth: 1, method: 'FULL', type: 'LEAVER', lastDay: parseDay('2027-01-03'), status: 'PAID' } });
+    await payIn(arun, last);
+    const closedFor = (whose: string[] | 'EVERYBODY') => as(of, () => closedMonth(prisma, of.companyId, whose, [{ from: parseDay('2026-12-16'), to: parseDay('2026-12-16') }]));
+    expect(await closedFor([arun.id])).toMatchObject({ isPaid: true });
+    expect(await closedFor([bala.id])).toMatchObject({ isPaid: false, isPaidToOthers: false, isPaidToAnybody: false });
+    expect(await closedFor('EVERYBODY')).toMatchObject({ isPaid: false });
+    for (const user of [hr, of.owner]) expect((await as(of, () => months.list(user))).find(({ month }) => month === '2026-12')).toMatchObject({ status: 'LOCKED', whyNotReopen: null, canChangePaidDays: false });
+    expect(await answerTo(as(of, () => months.reopen(hr, '2026-12', { version: version!, reason: 'One day of Bala was wrong' })))).toBe('done');
+  });
+
   it('one person stays closed only for a run with a payslip of theirs', async () => {
     const of = await company();
     const [bala, chitra] = [await hire(of, 'Bala'), await hire(of, 'Chitra')];

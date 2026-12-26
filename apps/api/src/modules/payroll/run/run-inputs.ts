@@ -6,7 +6,7 @@ import { refused } from '../../hr-setup/refusals';
 import { workingPeriod } from '../../hr-setup/roster-day';
 import { type LoadedPerson, loadRun } from '../month/month.loader';
 import { monthOfRun } from '../month/month-now';
-import { monthsIn, monthsOfLeave, type OtherScope, spanOfMonths } from '../month/other-run';
+import { isOwnersMonth, monthsIn, monthsOfLeave, type OtherScope, spanOfMonths } from '../month/other-run';
 import type { RunCompany } from '../month/person-run';
 import { monthOf } from '../month-pay';
 import { daysInclusive } from '../pay-lines';
@@ -39,7 +39,7 @@ async function loadAll(db: Tx, run: OtherRunRow): Promise<Loaded> {
 type OfPerson = {
   employeeId: string; takes: RunInputKind[];
   /** `left`: by the leave here; null while it is not in use. `months`: in which the days worked count. `before`: those whose pay nobody knows here. */
-  leave: { left: string | null; months: { from: string; to: string }; before: { from: string; to: string } | null } | null;
+  leave: { /** Whether the run waits for it. Not when an earlier leaver run for the last day has asked. */ isAsked: boolean; left: string | null; months: { from: string; to: string }; before: { from: string; to: string } | null } | null;
 };
 /** What can be typed for each person of the run, and which months it pays. `hasLeave`: leave is switched on. */
 export async function openForRun(db: Tx, run: OtherRunRow, hasLeave: boolean): Promise<{ months: string[]; people: OfPerson[] }> {
@@ -47,18 +47,22 @@ export async function openForRun(db: Tx, run: OtherRunRow, hasLeave: boolean): P
   const months = new Set<string>();
   const rows: OfPerson[] = [];
   for (const person of people) {
-    const { isLeavePaid } = factsOf(person.id);
-    const { notPaid } = monthsIn(person, company, scope);
+    const { isLeavePaid, typed } = factsOf(person.id);
+    // What is typed for a month of the Owner's is not for others.
+    const notPaid = monthsIn(person, company, scope).notPaid.filter((month) => run.ownerOnly || !isOwnersMonth(person, company, month));
     for (const month of notPaid) months.add(monthText(month));
-    const takes = takesOf(scope.type, { isLeavePaid });
-    if (scope.type !== 'LEAVER' || isLeavePaid) {
-      rows.push({ employeeId: person.id, takes, leave: null });
+    if (scope.type !== 'LEAVER') {
+      rows.push({ employeeId: person.id, takes: takesOf(scope.type, { withLeave: false }), leave: null });
       continue;
     }
     const ofLeave = monthsOfLeave(person, company, scope.lastDay!);
     const isKnown = (month: Date) => [...notPaid, ...person.slips.filter(({ holdsMonth }) => holdsMonth).map((slip) => slip.month)].some((one) => one.getTime() === month.getTime());
     const earned = hasLeave ? await earnedLeft(db, { companyId: run.companyId, employeeId: person.id, lastDay: scope.lastDay! }) : null;
-    rows.push({ employeeId: person.id, takes, leave: { left: earned && String(earned.left), months: spanOfMonths(ofLeave)!, before: spanOfMonths(ofLeave.filter((month) => !isKnown(month))) } });
+    if (isLeavePaid && earned && earned.left <= 0 && !typed.some(({ kind }) => kind === 'LEAVE_DAYS')) {
+      rows.push({ employeeId: person.id, takes: takesOf(scope.type, { withLeave: false }), leave: null });
+      continue;
+    }
+    rows.push({ employeeId: person.id, takes: takesOf(scope.type, { withLeave: true }), leave: { isAsked: !isLeavePaid, left: earned && String(earned.left), months: spanOfMonths(ofLeave)!, before: spanOfMonths(ofLeave.filter((month) => !isKnown(month))) } });
   }
   return { months: [...months].sort(), people: rows };
 }
@@ -73,12 +77,9 @@ export async function assertForRun(tx: Tx, run: OtherRunRow, { employeeId, month
   const ofRun = monthOfRun(run);
   if (month.getTime() !== ofRun.start.getTime()) throw refused('month', `This run is for ${monthInWords(ofRun.start)}.`);
   if (kind === 'HOLD') return;
-  const { people, company, factsOf } = await loadAll(tx, run);
-  const { isLeavePaid } = factsOf(employeeId);
-  if (!(takesOf(run.type, { isLeavePaid }) as HrPayInput['kind'][]).includes(kind)) {
-    throw refused('kind', isLeavePaid && takesOf(run.type, { isLeavePaid: false }).includes(kind as RunInputKind) ? 'An earlier leaver run for this last working day has asked about the leave already.' : 'This cannot be typed for this run.');
-  }
+  if (!(takesOf(run.type, { withLeave: true }) as HrPayInput['kind'][]).includes(kind)) throw refused('kind', 'This cannot be typed for this run.');
   if (kind !== 'LEAVE_DAYS' && kind !== 'DAYS_WORKED' && kind !== 'EARLIER_DAYS') return;
+  const { people, company } = await loadAll(tx, run);
   const person = people.find(({ id }) => id === employeeId)!;
   const lastDay = run.lastDay!;
   const earned = kind === 'LEAVE_DAYS' && hasLeave ? await earnedLeft(tx, { companyId: run.companyId, employeeId, lastDay }) : null;

@@ -69,6 +69,65 @@ describe('the last pay of somebody who leaves on 11 December', () => {
     expect([linesOf([slip]), netsOf([slip]), slip.holdsMonth, rowsOf(slip)]).toEqual([['Gratuity 50000.00'], ['2026-12 50000.00'], false, { '2026-12': 'undefined undefined undefined undefined; undefined undefined' }]);
   });
 
+  it('books pay that was too much also when nothing else is in the run, and names every debt', () => {
+    const runs = runsFrom('2026-12').advance('a', 4_000, 4_000, '2027-01');
+    runs.finish('2026-12', '2027-01-01');
+    runs.more = { exitDate: parseDay('2026-12-20'), status: 'EXITED' };
+    runs.type('2026-12', numberOf('UNPAID_DAYS', 11));
+    const last = (typed: ReturnType<typeof numberOf>[]) => runs.calculateOther('2026-12', { type: 'LEAVER', lastDay: '2026-12-20', typed });
+    const [slip] = slipsOf(last([numberOf('LEAVE_DAYS', 0)]));
+    // 18,000 less 18,000 × 20 ÷ 31.
+    expect(slip.lines.find(({ kind }) => kind === 'OVERPAID')).toMatchObject({ detail: { found: true, open: '6387.10', left: '6387.10' } });
+    expect(netsOf([slip])).toEqual(['2026-12 0.00']);
+    expect(pointsOf(last([numberOf('LEAVE_DAYS', 0)]))).toEqual([
+      ['LEFT_OWED', '₹4,000 of the advance is left. It is not taken from this pay: collect it, and record it on the page Advances.'],
+      ['LEFT_OWED', '₹6,387.10 of what was overpaid in December 2026 is left. It is not taken from this pay: collect it, and record it on the page Advances.'],
+    ]);
+    // Without anything too much there is no payslip, and the advance is named all the same.
+    runs.takeOut('2026-12', 'UNPAID_DAYS');
+    runs.more = {};
+    const none = runs.calculateOther('2026-12', { type: 'EXTRA' });
+    expect(pointsOf(none)).toEqual([['LEFT_OUT', expect.any(String)]]);
+    runs.more = { exitDate: parseDay('2026-12-31'), status: 'EXITED' };
+    expect(pointsOf(runs.calculateOther('2026-12', { type: 'LEAVER', lastDay: '2026-12-31', typed: [numberOf('LEAVE_DAYS', 0)] }))).toEqual([['LEFT_OUT', expect.any(String)], ['LEFT_OWED', expect.stringMatching(/^₹4,000 of the advance is left\./)]]);
+    expect(pointsOf(runs.calculateOther('2026-12', { type: 'EXTRA' }))).toEqual([['LEFT_OUT', expect.any(String)], ['LEFT_OWED', '₹4,000 of the advance is left. An extra run does not take it: the leaver run does.']]);
+  });
+
+  it('values a day of leave with what an extra run has paid for a month that this one pays', () => {
+    const runs = runsFrom('2026-10', { more: { exitDate: parseDay('2026-12-04'), status: 'ON_NOTICE' } });
+    runs.finish('2026-10', '2026-11-01');
+    runs.finishOther('2026-11', '2026-11-10', { type: 'EXTRA', typed: [amountOf('EARNING', 5_000, 'bonus')] });
+    const slips = slipsOf(runs.calculateOther('2026-12', { type: 'LEAVER', lastDay: '2026-12-04', typed: leave(18_000) }));
+    // (18,000 + 18,000 + 23,000) × 5 ÷ 77.
+    expect(linesOf(slips)).toContain('Unused leave 3831.17');
+  });
+
+  it('pays leave that was forgotten in a run before, and does not ask for it', () => {
+    const runs = leaves('2026-12');
+    runs.finishOther('2026-12', '2026-12-12', { type: 'LEAVER', lastDay: LAST, typed: [numberOf('LEAVE_DAYS', 0)] });
+    expect(linesOf(slipsOf(runs.calculateOther('2026-12', { type: 'LEAVER', lastDay: LAST, isLeavePaid: true, typed: leave(54_000) })))).toContain('Unused leave 3506.49');
+    expect(pointsOf(runs.calculateOther('2026-12', { type: 'LEAVER', lastDay: LAST, isLeavePaid: true }))).toContainEqual(['LEFT_OUT', expect.any(String)]);
+  });
+
+  it('is not calculated for another last working day than the one of the record', () => {
+    const runs = leaves('2026-12');
+    runs.more = { ...runs.more, exitDate: parseDay('2026-12-20') };
+    expect(problemOf(run(runs))).toEqual(['LAST_DAY_CHANGED', 'The last working day of Asha Rao is 20 December 2026 now, and this run was made for 11 December 2026. Delete it, and start another one.']);
+    runs.more = { ...runs.more, exitDate: null, status: 'ACTIVE' };
+    expect(problemOf(run(runs))).toEqual(['LAST_DAY_CHANGED', 'Asha Rao has no last working day any more, and this run was made for 11 December 2026. Delete it.']);
+  });
+
+  it('leads to the earlier month that a point is about, and leaves one that the Owner keeps to the Owner', () => {
+    const runs = leaves('2026-11').type('2026-11', numberOf('UNPAID_DAYS', 40));
+    const result = run(runs, leave(36_000));
+    expect(result && 'problem' in result && result.problem).toMatchObject({ code: 'INPUT_DOES_NOT_FIT', link: '/hr/payroll/runs/other?part=Inputs&open=asha&of=2026-11' });
+    const kept = leaves('2026-11');
+    // The run of HR is finished without her, and a draft of the Owner's has her place.
+    kept.ownersDrafts = ['2026-11'];
+    kept.finished.push({ id: 'november', month: monthStart('2026-11'), ownerOnly: false });
+    expect(problemOf(run(kept, leave(36_000)))).toEqual(['NOT_IN_RUN', 'The Owner has a month that this last pay needs. Ask the Owner to make the run.']);
+  });
+
   it('says that leave was paid before, and tells of a run of the Owner nobody else', () => {
     const before = (ownerOnly: boolean) => leaves('2026-12').calculateOther('2026-12', { type: 'LEAVER', lastDay: LAST, typed: leave(54_000), leaveBefore: { id: 'l', month: monthStart('2026-11'), days: numberOf('LEAVE_DAYS', 5).number!, ownerOnly } });
     const noteOf = (result: Result) => (result && 'points' in result ? result.points.find(({ code }) => code === 'LEAVE_PAID_BEFORE') : undefined);
