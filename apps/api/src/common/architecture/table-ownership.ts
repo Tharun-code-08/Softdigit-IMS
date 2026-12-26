@@ -58,11 +58,11 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'PayrollRun', 'Payslip', 'PayslipLine', 'EmployeeSecret', 'HrBankAccount', 'HrHistory', 'HrOwnerAlert', 'HrWaitingMessage', 'HrOpenedNotice',
     'HrShopRules', 'Shift', 'ShiftVersion', 'HrHoliday', 'HrHolidayShop',
     'HrUsualShift', 'HrRosterDay', 'HrHomeShop', 'HrJobLine', 'HrLastDay', 'HrDocument', 'HrDocumentFile', 'HrEmployeeImport',
-    'HrPersonCheckInRule', 'HrPersonCheckInShop', 'HrPunch', 'HrPunchPoint', 'HrPunchPhoto', 'HrPunchDecision', 'HrConfirmedEnd', 'HrDayCorrection', 'HrDayKept', 'HrCorrectionRequest', 'HrExtraTime', 'HrHolidayWork',
+    'HrPersonCheckInRule', 'HrPersonCheckInShop', 'HrPunch', 'HrPunchPoint', 'HrPunchPhoto', 'HrPunchDecision', 'HrConfirmedEnd', 'HrDayCorrection', 'HrDayKept', 'HrCorrectionRequest', 'HrExtraTime', 'HrHolidayWork', 'HrMonthLock', 'HrLockedDay', 'HrLockedPerson', 'HrPaidDayChange',
     'HrCompanyRule', 'HrSettingVersion', 'HrLawValue',
     'HrPayroll', 'HrLocalBody', 'HrLocalBodyRate', 'HrPersonStatutory', 'HrPfCover', 'HrEsiCover', 'HrPayChange', 'HrOpeningTotals', 'HrPayInput', 'HrOwed', 'PayslipStatutory', 'HrPtChoice',
     'HrNotice', 'HrNoticeAnswer',
-    'HrLeaveType', 'HrLeaveTypeVersion', 'HrLeaveLine', 'HrLeaveImport', 'HrRequest', 'HrRequestStep', 'HrLeaveRequest', 'HrPermissionRequest', 'HrLeaveDay',
+    'HrLeaveType', 'HrLeaveTypeVersion', 'HrLeaveLine', 'HrLeaveImport', 'HrLeaveYear', 'HrRequest', 'HrRequestStep', 'HrLeaveRequest', 'HrPermissionRequest', 'HrLeaveDay',
   ],
   accounting: [
     // Billing documents
@@ -175,7 +175,7 @@ export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
   inventory: [
     'modules/attendance', 'modules/barcodes', 'modules/contracts', 'modules/crm-groups', 'modules/customers', 'modules/damaged-stock',
     'modules/dashboard', 'modules/dispatch', 'modules/employee-import', 'modules/employees', 'modules/goods-issues', 'modules/goods-receipts',
-    'modules/hr-documents', 'modules/hr-job', 'modules/hr-leave', 'modules/hr-messages', 'modules/hr-notice', 'modules/hr-owner-alerts', 'modules/hr-permission', 'modules/hr-settings', 'modules/hr-setup', 'modules/landed-cost', 'modules/material-requests', 'modules/party-book', 'modules/payroll', 'modules/pos',
+    'modules/hr-documents', 'modules/hr-job', 'modules/hr-leave', 'modules/hr-messages', 'modules/hr-months', 'modules/hr-notice', 'modules/hr-owner-alerts', 'modules/hr-permission', 'modules/hr-settings', 'modules/hr-setup', 'modules/landed-cost', 'modules/material-requests', 'modules/party-book', 'modules/payroll', 'modules/pos',
     'modules/pricing', 'modules/products', 'modules/purchase-orders', 'modules/quotation-portal', 'modules/quotations',
     'modules/returns', 'modules/rfqs', 'modules/sales-orders', 'modules/sales-quotations', 'modules/serials',
     'modules/stock', 'modules/stock-transfers', 'modules/stocktake', 'modules/storage-locations', 'modules/supplier-portal',

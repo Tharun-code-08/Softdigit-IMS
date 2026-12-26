@@ -96,7 +96,7 @@ export function WaitingList({ tab, asked, onOpen, onShowAll, hasExtra }: Waiting
       return (
         <>
           <Button look="secondary" size="small" aria-label={`Reject: ${about}`} onClick={() => answer(kind, false)}>Reject</Button>
-          {alone !== 'TOO_OLD' && <Button size="small" aria-label={`Approve: ${about}`} onClick={() => answer(kind, true)}>Approve</Button>}
+          {alone !== 'TOO_OLD' && alone !== 'MONTH_CLOSED' && <Button size="small" aria-label={`Approve: ${about}`} onClick={() => answer(kind, true)}>Approve</Button>}
         </>
       );
     }
