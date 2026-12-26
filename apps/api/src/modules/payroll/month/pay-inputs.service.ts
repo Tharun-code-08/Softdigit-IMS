@@ -14,7 +14,7 @@ import { type HrChange, type PayInputAction, recordHrChange, recordHrChanges } f
 import { changedMeanwhile } from '../../hr-setup/changed-meanwhile';
 import { refused } from '../../hr-setup/refusals';
 import { byName } from '../../hr-setup-list/setup-facts';
-import { monthOf } from '../month-pay';
+import { monthOf, type PayMonth } from '../month-pay';
 import { formatDay } from '../pay-lines';
 import { kindMissing } from '../pay-line-writes';
 import { monthInWords, monthsLater, monthStart, monthText } from '../pay-months';
@@ -25,8 +25,9 @@ import { firstPayMonth } from '../setup/setup.loader';
 import { money } from '../statutory/pay-view';
 import { addUp, MONTHS_BACK } from './finished';
 import { type LoadedMonth, type LoadedPart, type LoadedPerson, loadMonth } from './month.loader';
-import type { MissedPfDto, NewPayInputDto, PayInputDto, PayInputsDto } from './pay-inputs.dto';
-import { missingPf, type MonthCompany, periodsWithoutExtras, whyNotIn, worksOf } from './person-month';
+import type { ClosedDaysDto, MaternityDto, MissedPfDto, NewPayInputDto, PayInputDto, PayInputsDto } from './pay-inputs.dto';
+import { closedSums, hasMaternity, type AttendanceRules } from './closed-month';
+import { closedOf, employedIn, maternityPaidBy, missingPf, type MonthCompany, type MonthPerson, openDaysIn, periodsWithoutExtras, whyNotIn, worksOf } from './person-month';
 import { inputMonth, isNumberKind, numbersFor, type NumberKind, wrongNumber } from './typed-inputs';
 
 type Tx = Prisma.TransactionClient;
@@ -78,10 +79,12 @@ export class PayInputsService {
       this.prisma.hrPayInput.findMany({ where: { companyId, month: start, takenOutAt: null }, include: WITH_PART, orderBy: [{ enteredAt: 'asc' }, { id: 'asc' }] }),
     ]);
     const [rowsOf, nameOf] = [groupBy(rows, ({ employeeId }) => employeeId), await this.namesOf(rows)];
+    const versions = new Map((loaded.attendance ? await this.prisma.hrPersonStatutory.findMany({ where: { companyId }, select: { employeeId: true, version: true } }) : []).map(({ employeeId, version }) => [employeeId, version]));
     return {
       month: asked,
+      daysFrom: loaded.rules?.DAYS_FROM ?? null,
       people: loaded.people.filter(({ payHiddenAt }) => !payHiddenAt).sort(byName).flatMap((person) => {
-        const works = worksOf(person, loaded.parts, month);
+        const works = worksOf(person, loaded.parts, month, !!loaded.attendance);
         const { id, name, employeeCode } = person;
         const inputs = (rowsOf.get(id) ?? []).map((row) => shown(row, nameOf(row.enteredById)));
         if (!works && !inputs.length) return [];
@@ -90,6 +93,8 @@ export class PayInputsService {
           withoutExtras: works && !works.noExtras ? periodsWithoutExtras(person, month).map(({ first, last }) => ({ from: formatDay(first), to: formatDay(last) })) : [],
           inputs,
           missedPf: works ? missedPfOf(person, loaded) : [],
+          closed: loaded.attendance && works ? closedDaysOf(person, month, loaded.attendance) : null,
+          maternity: loaded.attendance && isOwnerOrHr(user) ? maternityOf(person, month, versions.get(id) ?? 0) : null,
         }];
       }),
     };
@@ -212,6 +217,18 @@ function assertPfMissing(person: LoadedPerson, company: MonthCompany, start: Dat
   if (!missingPf(person, company, missedMonth)) throw refused('missedMonth', `Nothing is missing for PF of ${monthInWords(missedMonth)}.`);
 }
 
+/** In place of what is typed: the days of somebody as they were closed. */
+function closedDaysOf(person: MonthPerson, month: PayMonth, rules: AttendanceRules): ClosedDaysDto {
+  const employed = employedIn(person, month)!;
+  return { ...closedSums(closedOf(person, month), employed, rules), openDays: openDaysIn(person, employed) };
+}
+
+/** Null: there is no maternity leave in the month. */
+function maternityOf(person: MonthPerson, month: PayMonth, version: number): MaternityDto | null {
+  const days = (person.closedDays ?? []).filter(({ date }) => date >= formatDay(month.start));
+  return hasMaternity(days) ? { paidBy: maternityPaidBy(person, month), version } : null;
+}
+
 /** Everybody but the Owner is refused before this. */
 function assertInRuns({ name, payHiddenAt }: { name: string; payHiddenAt: Date | null }) {
   if (payHiddenAt) throw notInRun(`The pay of ${name} is hidden, so no run holds it.`);
@@ -229,7 +246,7 @@ async function assertDraft(tx: Tx, companyId: string, month: Date) {
 function checked(user: RequestUser, { month: start, kind, componentId, number, missedMonth }: Sent, loaded: LoadedMonth, firstMonth: Date | null): LoadedPart | null {
   const { parts, people: [person] } = loaded;
   const month = monthOf(start);
-  const works = worksOf(person, parts, month);
+  const works = worksOf(person, parts, month, !!loaded.attendance);
   if (!works) throw notInRun(`${person.name} ${whyNotIn(person, month, isOwnerOrHr(user))} in ${monthInWords(start)}.`);
   if (isNumberKind(kind)) {
     const wrong = wrongNumber(kind, number!, works);

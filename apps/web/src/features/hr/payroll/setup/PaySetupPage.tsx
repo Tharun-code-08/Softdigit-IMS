@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useHrSettings, type HrSetting, type HrSettingLine } from '@/hooks/use-hr-settings';
+import { useHrSettings, type HrSetting, type HrSettingKey, type HrSettingLine } from '@/hooks/use-hr-settings';
 import { useLocalBodies, usePaySetup, type PaySetup } from '@/hooks/use-pay-setup';
 import { useSalaryComponents } from '@/hooks/use-payroll';
 import { hasPermission } from '@/lib/permissions';
@@ -7,7 +7,7 @@ import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
 import { inOneLine } from '../../job/job-text';
 import { SettingCard } from '../../settings/SettingCard';
-import { ApprovalDialog, DaysDialog, TakeBackSettingDialog } from '../../settings/SettingDialogs';
+import { ApprovalDialog, CutLateDialog, DaysDialog, OneDayPayDialog, TakeBackSettingDialog } from '../../settings/SettingDialogs';
 import { ButtonLink, Card, CardTitle, EmptyState } from '../../ui/basics';
 import { Loaded, PageHeader } from '../../ui/page';
 import { useParam } from '../../ui/use-param';
@@ -81,20 +81,27 @@ function PartsCard() {
   );
 }
 
+const DIALOGS = { DAYS_FROM: DaysDialog, ONE_DAY_PAY: OneDayPayDialog, CUT_LATE: CutLateDialog, PAYROLL_APPROVAL: ApprovalDialog };
+const PAY_SETTINGS = Object.keys(DIALOGS) as (keyof typeof DIALOGS)[];
+
 /** The settings of payroll. A server that does not know one of them does not send it. */
 function SettingsCards({ mayChange }: { mayChange: boolean }) {
   const settings = useHrSettings();
   const isOwner = useAuthStore((s) => isOwnerUser(s.user));
   const [open, setOpen] = useState<{ setting: HrSetting; takingBack?: HrSettingLine } | null>(null);
   const close = () => setOpen(null);
-  const ChangeDialog = open?.setting.key === 'PAYROLL_APPROVAL' ? ApprovalDialog : DaysDialog;
+  const ChangeDialog = open && DIALOGS[open.setting.key as keyof typeof DIALOGS];
   return (
     <>
       <Loaded query={settings}>
-        {(list) => (['DAYS_FROM', 'PAYROLL_APPROVAL'] as const).map((key) => {
-          const setting = list?.find((one) => one.key === key);
-          // There is only one way to get the days, so nothing is left to choose after it.
-          const isChosen = key === 'DAYS_FROM' && setting?.now.value !== null;
+        {(list) => PAY_SETTINGS.map((key) => {
+          const find = (wanted: HrSettingKey) => list?.find((one) => one.key === wanted);
+          const [setting, days] = [find(key), find('DAYS_FROM')];
+          // Typed days make no use of these two.
+          const isOfAttendance = key === 'ONE_DAY_PAY' || key === 'CUT_LATE';
+          if (isOfAttendance && !(days && [days.now, ...days.coming].some(({ value }) => value === 'ATTENDANCE'))) return null;
+          // An older server has only one way to get the days, so nothing is left to choose after it.
+          const isChosen = key === 'DAYS_FROM' && setting?.now.value !== null && !find('ONE_DAY_PAY');
           return setting && (
             <SettingCard
               key={key} setting={setting} mayChange={mayChange && (setting.whoMayChange === 'HR' || isOwner)}
@@ -104,7 +111,7 @@ function SettingsCards({ mayChange }: { mayChange: boolean }) {
         })}
       </Loaded>
       {open?.takingBack && <TakeBackSettingDialog setting={open.setting} line={open.takingBack} onClose={close} />}
-      {open && !open.takingBack && <ChangeDialog setting={open.setting} onClose={close} />}
+      {open && ChangeDialog && !open.takingBack && <ChangeDialog setting={open.setting} onClose={close} />}
     </>
   );
 }

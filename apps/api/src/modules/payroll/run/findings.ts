@@ -24,10 +24,10 @@ const LOOK_AT = [
   'COVER_CHANGED', 'OVER_HALF', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT',
 ] as const;
 type LookAt = (typeof LOOK_AT)[number];
-export type FindingCode = ProblemCode | 'NEGATIVE_NET' | LookAt;
+export type FindingCode = ProblemCode | 'NEGATIVE_NET' | 'MONTH_CLOSE_OFF' | LookAt;
 
-/** `hash`: a yes counts only for the point with the same one, so for what was shown. */
-export type Finding = { code: FindingCode; employeeId: string; name: string; text: string; link: string; hash: string };
+/** `hash`: a yes counts only for the point with the same one, so for what was shown. `employeeId`: null for a point about the company. */
+export type Finding = { code: FindingCode; employeeId: string | null; name: string; text: string; link: string; hash: string };
 
 /** What the reader may know. `facts`: who is in ESI, as the Owner and HR do. `numbers`: bank and ID numbers. `attendance`: who checks in, as whoever may change staff records does. */
 export type Reader = { facts: boolean; numbers: boolean; attendance: boolean };
@@ -57,6 +57,12 @@ type Point<C extends FindingCode> = Pick<Finding, 'text' | 'link'> & { code: C; 
 
 const findingOf = ({ id: employeeId, name }: Named, { code, text, link, values = [], ids = [] }: Point<FindingCode>): Finding =>
   ({ code, employeeId, name, text, link, hash: idempotencyFingerprint({ code, employeeId, text, values, ids: [...ids].sort() }) });
+
+/** The days come from closed months, and nobody can close one or open one again. */
+export const monthCloseOff = (): Finding => {
+  const [code, text, link] = ['MONTH_CLOSE_OFF' as const, 'The days of this month come from attendance, but month close is switched off. Ask SoftDigit to switch it on, or let HR type the days.', '/hr/payroll/setup'];
+  return { code, employeeId: null, name: 'Your company', text, link, hash: idempotencyFingerprint({ code, text }) };
+};
 
 export function findingsOf(person: CheckedPerson, month: PayMonth, reader: Reader): { mustFix: Finding[]; lookAt: Finding[] } {
   const notes = shownNotes(person.notes, reader.facts);
@@ -176,7 +182,7 @@ function fewHours(lines: readonly SlipLine[], days: number, month: PayMonth, lin
   const half = new Prisma.Decimal(days).minus(perMonth.unpaidDays).times(HOURS_OF_A_MONTH).div(2 * month.days);
   if (half.lte(hours)) return [];
   const [normal, more] = [counted(Number(hours), 'normal hour is', 'normal hours are'), counted(Number(extraHours), 'extra hour costs', 'extra hours cost')];
-  const text = `Only ${normal} typed, less than half of a full month, so the ${more} ${rupees(extra.amount)}.`;
+  const text = `Only ${normal} ${extra.detail.closed ? 'in the closed month' : 'typed'}, less than half of a full month, so the ${more} ${rupees(extra.amount)}.`;
   return [{ code: 'FEW_HOURS', text, link, values: [hours, extraHours, money(extra.amount)] }];
 }
 
@@ -188,8 +194,8 @@ function onlyFreeDays(lines: readonly SlipLine[], days: number, holidays: number
     const unpaid = Number(perMonth.unpaidDays);
     const paid = days - unpaid;
     if (!unpaid || days < FEW_DAYS || paid <= 0 || paid > Math.ceil(days / 7) + holidays) return [];
-    return point(`${unpaid} of ${days} days are unpaid, so only days off and holidays are paid. Was this leave agreed? Absent without leave: type all ${days} days.`);
+    return point(`${unpaid} of ${days} days are unpaid, so only days off and holidays are paid. Was this leave agreed? ${perMonth.closed ? 'Absent without leave: the days have to be closed as absent.' : `Absent without leave: type all ${days} days.`}`);
   }
   const [hours, freeDays] = [Number(perHour!.hours), Number(perHour!.freeDays)];
-  return hours || !freeDays ? [] : point(`No hours are typed, so only ${counted(freeDays, 'free day is', 'free days are')} paid.`);
+  return hours || !freeDays ? [] : point(`${perHour!.closed ? 'There are no hours in the closed month' : 'No hours are typed'}, so only ${counted(freeDays, 'free day is', 'free days are')} paid.`);
 }

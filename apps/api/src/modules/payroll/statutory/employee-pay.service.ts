@@ -18,7 +18,7 @@ import { PayrollService } from '../payroll.service';
 import { changePerson, decideEsi, decidePf, decideTax, logDecided, mayDecide, personMonth, type PersonWork } from './change-person';
 import { loadCoverFacts, monthAsked, taxCompanyOf, taxPersonOf } from './cover-facts';
 import { coverSpan, later, openCovers } from './covers';
-import type { EmployeePayDto, EmployeeTaxDto, SetEsiDto, SetFactsDto, SetPfDto, SetTaxDto } from './employee-pay.dto';
+import type { EmployeePayDto, EmployeeTaxDto, SetEsiDto, SetFactsDto, SetMaternityDto, SetPfDto, SetTaxDto } from './employee-pay.dto';
 import { decisions, fullMonth, money, shownOpen } from './pay-view';
 import { loadTaxFacts } from './tax-facts';
 import { decidableHalfYears, shownHalfYear } from './tax-view';
@@ -124,6 +124,14 @@ export class EmployeePayService {
         facts: { ...facts, disabilityFrom: disabilityFrom ? parseDay(disabilityFrom) : null, notPaidFrom: notPaidFrom ? monthStart(notPaidFrom) : null },
       };
     });
+  }
+
+  /** Said again it counts from today, also when it is the same. */
+  setMaternity(user: RequestUser, employeeId: string, { version, paidBy }: SetMaternityDto): Promise<EmployeePayDto> {
+    return this.change(user, employeeId, version, async (_tx, { person, today }) => ({
+      lines: [{ action: 'PERSON_FACTS_SET', changes: [{ field: 'maternityPaidBy', from: person.statutory?.maternityPaidBy ?? undefined, to: paidBy }] }],
+      facts: { maternityPaidBy: paidBy, maternitySaidOn: today },
+    }));
   }
 
   private async change(user: RequestUser, employeeId: string, version: number, work: PersonWork, month?: string): Promise<EmployeePayDto> {

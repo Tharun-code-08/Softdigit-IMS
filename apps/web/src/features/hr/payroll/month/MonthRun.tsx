@@ -26,7 +26,8 @@ import { CheckPart } from '../run/CheckPart';
 import { useTicks } from '../run/use-ticks';
 import { RUN_STATUS } from '../RunsPage';
 import { CompanyCard, CompanySection } from './CompanyPart';
-import { typedText } from './input-text';
+import { MonthCloseLink } from './ClosedDaysPart';
+import { closedText, typedText } from './input-text';
 import { InputsDrawer } from './InputsDrawer';
 import { countedText, daysText, GROUP_TEXT, lineText, netChangeText } from './line-text';
 import { isUnanswered } from './unanswered';
@@ -184,7 +185,7 @@ function Report({ result: { created, removed }, openCount }: { result: GenerateR
 
 type InputsProps = { run: FullRun; inputs: PayInputs; read: () => Promise<{ data?: PayInputs | null; error?: unknown }> };
 
-function Inputs({ run, inputs: { month, people }, read }: InputsProps) {
+function Inputs({ run, inputs: { month, daysFrom, people }, read }: InputsProps) {
   const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
   const [typed, setTyped, search] = useSearchBox();
   const [openId, setOpen] = useParam('open');
@@ -196,6 +197,7 @@ function Inputs({ run, inputs: { month, people }, read }: InputsProps) {
   const columns: Column<InputPerson>[] = [
     { key: 'name', header: 'Employee', cell: ({ employee }) => <PersonCell name={employee.name} sub={employee.employeeCode} onOpen={() => setOpen(employee.id)} /> },
     { key: 'days', header: 'Days', width: 130, cell: ({ employedDays }) => (employedDays ? `${employedDays} of ${daysInMonth(month)} days` : 'Not in the payroll of this month') },
+    ...(daysFrom === 'ATTENDANCE' ? [{ key: 'closed', header: 'From attendance', cell: ({ closed }: InputPerson) => closed && closedText(closed) }] : []),
     {
       key: 'typed', header: 'Typed',
       cell: ({ employee, inputs }) => (
@@ -217,6 +219,7 @@ function Inputs({ run, inputs: { month, people }, read }: InputsProps) {
   const inOrder = found.some(({ employee }) => employee.id === openId) ? found : people;
   return (
     <>
+      {daysFrom === 'ATTENDANCE' && <Note icon="calendar">The days and hours come from the closed month. Only earnings and deductions are typed here. <MonthCloseLink month={month} /></Note>}
       {people.length === 0 ? <EmptyState icon="people" title={`Nobody works here in ${formatMonth(month)}`} body="Everybody who works here in the month is listed here." /> : (
         <>
           <TextField type="search" label="Search people" hideLabel leading="search" placeholder="Search people" value={typed} onChange={setTyped} className="w-full sm:w-[280px]" />

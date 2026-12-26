@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { refusalCode, useHrContacts, useSetHrSetting, useTakeBackHrSetting, type HrSetting, type HrSettingLine, type HrSettingValue, type PermissionLimits, type UnansweredDays } from '@/hooks/use-hr-settings';
+import { refusalCode, useHrContacts, useHrSettings, useSetHrSetting, useTakeBackHrSetting, type HrSetting, type HrSettingLine, type HrSettingValue, type PermissionLimits, type UnansweredDays } from '@/hooks/use-hr-settings';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { formatDate } from '../data/dates';
 import { unfinishedInputs } from '../employees/typed-inputs';
@@ -8,9 +8,9 @@ import { FIRST_PAY_MONTH, firstMonths, PAY_DAYS } from '../payroll/setup/setup-t
 import { NO_PROBLEM, saveProblem } from '../roster/save-problem';
 import { Banner, Button } from '../ui/basics';
 import { CancelButton, Confirm, Modal } from '../ui/dialogs';
-import { ChoiceCards, SelectField, TextArea, TextField, type Option } from '../ui/fields';
+import { ChoiceCards, SelectField, TextArea, TextField, type Choice, type Option } from '../ui/fields';
 import { Loaded } from '../ui/page';
-import { ACCEPT_WARNING, APPROVAL_CHOICES, closeFirstMonths, contactOptions, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, leaveFirstDays, MOST_PERMISSION, MOST_UNANSWERED, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS, THE_OWNER, UNANSWERED_FIELDS, type ForgottenCheckOut, type NewPhone, type NotEnoughLeave, type PayApproval, type WhoDecides } from './settings-text';
+import { ACCEPT_WARNING, APPROVAL_CHOICES, closeFirstMonths, contactOptions, DAYS_CHOICES, DECIDES_CHOICES, FORGOTTEN_CHOICES, LATE_CHOICES, LEAVE_YEAR_STARTS, leaveFirstDays, MOST_PERMISSION, MOST_UNANSWERED, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, ONE_DAY_CHOICES, SETTINGS, THE_OWNER, UNANSWERED_FIELDS, type DaysFrom, type ForgottenCheckOut, type NewPhone, type NotEnoughLeave, type OneDayPay, type PayApproval, type WhoDecides, type YesNo } from './settings-text';
 
 export type SettingDialogProps = { setting: HrSetting; onClose: () => void };
 
@@ -243,8 +243,47 @@ export function ApprovalDialog({ setting, onClose }: SettingDialogProps) {
   );
 }
 
+type MonthChoiceProps<V extends string> = SettingDialogProps & { legend: string; choices: Choice<V>[]; start: V; toValue?: (chosen: V) => HrSettingValue; children?: (chosen: V) => ReactNode };
+
+/** One of some choices, from the first of a month on. Up to which month back is up to the server. */
+function MonthChoiceDialog<V extends string>({ setting, onClose, legend, choices, start, toValue = (chosen) => chosen, children }: MonthChoiceProps<V>) {
+  const form = useSettingForm(setting, onClose);
+  const [months] = useState(() => firstMonths(companyToday()));
+  const [value, setValue] = useState(start);
+  // Before the first choice it counts for every month that the new payroll can make.
+  const [month, setMonth] = useState(() => (setting.now.value === null ? FIRST_PAY_MONTH : companyToday().slice(0, 7)));
+  return (
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value: toValue(value), from: `${month}-01` }, {}, ['value', 'from'])}>
+      <ChoiceCards legend={legend} quietLegend value={value} onChange={setValue} choices={choices} error={form.problem.fields.value} />
+      <SelectField label="From the salary of" value={month} onChange={setMonth} options={months} error={form.problem.fields.from} />
+      {children?.(value)}
+    </SettingWindow>
+  );
+}
+
+export function DaysDialog(props: SettingDialogProps) {
+  // Only a server that can take them from attendance knows what one day is worth.
+  const canChoose = useHrSettings().data?.some(({ key }) => key === 'ONE_DAY_PAY');
+  if (!canChoose) return <TypedDaysDialog {...props} />;
+  return (
+    <MonthChoiceDialog<DaysFrom> {...props} legend="Where the days come from" choices={DAYS_CHOICES} start={props.setting.now.value === 'TYPED' ? 'ATTENDANCE' : 'TYPED'}>
+      {(chosen) => chosen === 'ATTENDANCE' && (
+        <Banner tone="info" title="Before you save" message="The first month that is closed has to be set in the company settings, not later than this month. The pay day has to be the 4th or the 5th." />
+      )}
+    </MonthChoiceDialog>
+  );
+}
+
+export function OneDayPayDialog(props: SettingDialogProps) {
+  return <MonthChoiceDialog<OneDayPay> {...props} legend="Pay of one day" choices={ONE_DAY_CHOICES} start={props.setting.now.value === 'MONTH_DAYS' ? 'WORKING_DAYS' : 'MONTH_DAYS'} />;
+}
+
+export function CutLateDialog(props: SettingDialogProps) {
+  return <MonthChoiceDialog<YesNo> {...props} legend="Late and early minutes" choices={LATE_CHOICES} start={props.setting.now.value === true ? 'false' : 'true'} toValue={(chosen) => chosen === 'true'} />;
+}
+
 /** There is only one way, so this window says what it means and asks for a yes. It counts for every month that the new payroll can make. */
-export function DaysDialog({ setting, onClose }: SettingDialogProps) {
+function TypedDaysDialog({ setting, onClose }: SettingDialogProps) {
   const form = useSettingForm(setting, onClose);
   return (
     <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value: 'TYPED', from: `${FIRST_PAY_MONTH}-01` }, {}, [])}>

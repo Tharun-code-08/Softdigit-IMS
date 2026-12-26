@@ -56,6 +56,29 @@ async function partsOffered(field: HTMLElement) {
   fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
   return names;
 }
+describe('with the days from attendance', () => {
+  const closed = { openDays: 0, unpaidDays: 1.5, missedMinutes: 45, normalMinutes: 30, permissionMinutes: 0, extraMinutes: 0, holidaysWorked: 0, isAbsent: false };
+
+  it('shows them as they were closed, with a link and no field, and lets typed numbers only be taken out', async () => {
+    signIn('OWNER', ['payroll:manage', 'employee:write']);
+    people = [person('1', 'Asha Rao', { takes: [], closed, inputs: [input('a', 'UNPAID_DAYS', { number: '2' })] })];
+    await open();
+    expect(screen.queryAllByRole('textbox')).toEqual([]);
+    expect(screen.getByText('45 minutes')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the month close of January 2027' })).toHaveAttribute('href', '/hr/month-close?month=2027-01');
+    expect(screen.getByRole('button', { name: 'Take out 2 unpaid days' })).toBeInTheDocument();
+  });
+
+  it('asks who pays maternity leave', async () => {
+    signIn('OWNER', ['payroll:manage']);
+    api.post.mockResolvedValue(ok({}));
+    people = [person('1', 'Asha Rao', { takes: [], closed, maternity: { paidBy: null, version: 3 } })];
+    await open();
+    press('ESI pays');
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/employees/1/maternity', { version: 3, paidBy: 'ESI' }));
+  });
+});
+
 const ofKind = (kind: PayInput['kind']) => people[0].inputs.find((one) => one.kind === kind);
 
 /** Stores what is sent, as the server does. */

@@ -11,7 +11,7 @@ import { CREDITS, forWhomText, JOINING, LEAVE_KINDS, PARTS } from '../leave/leav
 import { PART_CALCS, PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
 import { capital, ESI_WORDS, PF_BASES, PF_WORDS } from '../salary/salary-text';
-import { DAYS_FROM_TYPED, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS } from '../settings/settings-text';
+import { DAYS_CHOICES, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, ONE_DAY_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
   EMPLOYEE_ADDED: 'Employee added',
@@ -179,7 +179,7 @@ const FIELDS: Record<string, string> = {
   place: 'Place', state: 'State', amounts: 'Amounts', checkedAgainst: 'Checked against', documentDate: 'Date of that document',
   firstMonth: 'First month', type: 'Type', wageGroup: 'Counts for PF and ESI', calc: 'Typed as', percent: 'Percentage', percentOf: 'Percentage of',
   month: 'From which month', pfCover: 'PF', esiCover: 'ESI', employeeOn: 'The employee pays on', employerOn: 'The company pays on', until: 'Until',
-  disabilityFrom: 'Disability from', notPaidFrom: 'Not paid through payroll from', notPaidReason: 'Why not paid through payroll', ptFreeReason: 'Why free from professional tax',
+  disabilityFrom: 'Disability from', notPaidFrom: 'Not paid through payroll from', notPaidReason: 'Why not paid through payroll', ptFreeReason: 'Why free from professional tax', maternityPaidBy: 'Who pays maternity leave', cutLate: 'Late and early minutes are not paid',
   confirmedBy: 'The Owner who said yes',
   pay: 'Salary from April to the month before', payWithoutBonus: 'Of it without bonus and gratuity', incomeTax: 'Income tax taken from it', lastYearPay: 'Salary of the tax year before',
   ptFirstHalf: 'Professional tax, April to September', ptSecondHalf: 'Professional tax, October to March',
@@ -217,11 +217,13 @@ const VALUES: Record<string, Record<string, string>> = {
   countsForPt: YES_OR_NO,
   taxable: YES_OR_NO,
   paidBy: { COMPANY: 'The company', EMPLOYEE: 'The employee' },
+  maternityPaidBy: { COMPANY: 'The company', ESI: 'ESI' },
+  cutLate: YES_OR_NO,
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
   setting: Object.fromEntries(Object.entries(SETTINGS).map(([key, { title }]) => [key, title])),
-  value: { ...titles([...NEW_PHONE_CHOICES, ...FORGOTTEN_CHOICES]), TYPED: DAYS_FROM_TYPED, OWNER: 'The Owner', HR: 'The Owner or HR', OWNER_ALL: 'The Owner, and changes wait for the Owner' },
+  value: { ...titles([...NEW_PHONE_CHOICES, ...FORGOTTEN_CHOICES]), ...titles([...DAYS_CHOICES, ...ONE_DAY_CHOICES]), OWNER: 'The Owner', HR: 'The Owner or HR', OWNER_ALL: 'The Owner, and changes wait for the Owner' },
   way: { PHONE: WAYS.PHONE.title, HR_MARKS: WAYS.HR_MARKS.title, NOT_NEEDED: WAYS.NOT_NEEDED.title },
   // The home shop is always allowed and never named.
   shops: { none: 'No other shop' },

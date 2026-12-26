@@ -8,14 +8,14 @@ import { counted } from '../../hr-setup-list/setup-lines';
 import { calculationOf, isSameAsNow, type MonthNow, monthNow, type RunOf } from '../month/month-now';
 import { loadCheck } from './check.loader';
 import type { SlipLine } from './compare';
-import { type Finding, findingsOf, leftAfterReview, notConfirmed, type Reader } from './findings';
+import { type Finding, findingsOf, leftAfterReview, monthCloseOff, notConfirmed, type Reader } from './findings';
 import { SLIP_LINE } from './held';
 import type { RunCheckDto } from './run-check.dto';
 
 type Tx = Prisma.TransactionClient;
 type Checked = RunOf & { reviewedAt: Date | null };
 /** Who asks, and whether attendance is switched on. Both are read before a transaction starts. */
-export type Asker = { user: RequestUser; rules: HrRules; hasAttendance: boolean };
+export type Asker = { user: RequestUser; rules: HrRules; hasAttendance: boolean; hasMonthClose: boolean };
 
 const loadSlips = (db: Tx, runId: string) => db.payslip.findMany({ where: { runId }, select: { employeeId: true, calcHash: true, lines: { select: SLIP_LINE } } });
 type Slips = Awaited<ReturnType<typeof loadSlips>>;
@@ -23,7 +23,7 @@ type Slips = Awaited<ReturnType<typeof loadSlips>>;
 /** What has to be put right before a run is sent for review and what somebody has to look at, as this person may know it. */
 export const checkRun = async (db: Tx, asker: Asker, run: Checked): Promise<RunCheckDto> => checkOf(db, asker, run, await monthNow(db, asker.user, run), await loadSlips(db, run.id));
 
-async function checkOf(db: Tx, { user, rules, hasAttendance }: Asker, run: Checked, now: MonthNow, slips: Slips): Promise<RunCheckDto> {
+async function checkOf(db: Tx, { user, rules, hasAttendance, hasMonthClose }: Asker, run: Checked, now: MonthNow, slips: Slips): Promise<RunCheckDto> {
   const reader: Reader = { facts: isOwnerOrHr(user), numbers: holdsPermission(user.permissions ?? [], 'employee:private'), attendance: rules.mayChangePeople };
   const linesOf = new Map(slips.map(({ employeeId, lines }) => [employeeId, lines as SlipLine[]]));
   const { people, leftLater, since, ...facts } = await loadCheck(db, user, run, now, linesOf, reader, hasAttendance);
@@ -31,9 +31,10 @@ async function checkOf(db: Tx, { user, rules, hasAttendance }: Asker, run: Check
     ...people.map((person) => ({ id: person.id, name: person.name, ...findingsOf(person, now.month, reader) })),
     ...leftLater.map(({ person, lastDay, paid }) => ({ ...person, mustFix: [], lookAt: [leftAfterReview(person, lastDay, paid)] })),
   ].sort(byName);
+  const ofCompany = now.rules?.DAYS_FROM === 'ATTENDANCE' && !hasMonthClose ? [monthCloseOff()] : [];
   return {
     calculation: calculationOf(slips), reviewedAt: run.reviewedAt?.toISOString() ?? null, upToDate: slips.length > 0 && isSameAsNow(now, slips),
-    mustFix: found.flatMap(({ mustFix }) => mustFix), lookAt: found.flatMap(({ lookAt }) => lookAt), since: since?.toISOString() ?? null, ...facts,
+    mustFix: [...ofCompany, ...found.flatMap(({ mustFix }) => mustFix)], lookAt: found.flatMap(({ lookAt }) => lookAt), since: since?.toISOString() ?? null, ...facts,
   };
 }
 

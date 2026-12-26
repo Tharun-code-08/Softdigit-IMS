@@ -41,7 +41,7 @@ import { FIRST_PAY_MONTH, methodOf, monthInWords, monthStart, monthText } from '
 import { maySendForReview } from './run/approval';
 import { whyNotApproveNow } from './run/approval.loader';
 import { assertNothingStandsOnIt, freezeRun, unfreezeRun } from './run/freeze';
-import { lockForReview, lockRun } from './run/locks';
+import { lockClosedDays, lockForReview, lockRun } from './run/locks';
 import { loadPayDays } from './run/pay-day.loader';
 import { type Asker, assertReady, checkRun } from './run/run-check';
 import type { RunCheckDto } from './run/run-check.dto';
@@ -906,6 +906,7 @@ export class PayrollService {
     const { user, rules } = asker;
     assertStepOpen(user, isOn);
     if (!maySendForReview(user, rules)) throw hrRefusal('PEOPLE_READ_ONLY', 'Only the Owner or HR can send this run for review.');
+    await lockClosedDays(tx, run);
     await lockRun(tx, run);
     assertRunIs(run, 'DRAFT', 'A run can be sent for review');
     const payslips = await tx.payslip.findMany({ where: { runId }, select: { employeeId: true } });
@@ -1076,10 +1077,11 @@ export class PayrollService {
 
   /** What the check and the review of a run of the new payroll ask about somebody and the company. The switches are read outside a transaction. */
   private async askFor(user: RequestUser, companyId: string): Promise<Asked> {
-    const [rules, isOn, hasAttendance, hasLeave] = await Promise.all([
+    const [rules, isOn, hasAttendance, hasLeave, hasMonthClose] = await Promise.all([
       this.hrOffice.rulesFor(user), this.hrOffice.has(companyId, 'hr-payroll'), this.hrOffice.has(companyId, 'hr-attendance'), this.hrOffice.has(companyId, 'hr-leave'),
+      this.hrOffice.has(companyId, 'hr-month-close'),
     ]);
-    return { asker: { user, rules, hasAttendance }, isOn, hasLeave };
+    return { asker: { user, rules, hasAttendance, hasMonthClose }, isOn, hasLeave };
   }
 
   /** The run without its payslips, company-checked. */

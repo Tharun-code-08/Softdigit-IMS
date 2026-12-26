@@ -8,7 +8,12 @@ import { monthOf } from '../attendance/person-days';
  * changed since the month was paid; the difference between the two is paid or taken later. A day that is not closed is in neither.
  */
 export async function loadPayDays(db: Pick<Prisma.TransactionClient, 'hrLockedDay' | 'hrPaidDayChange'>, companyId: string, employeeIds: string[], month: Date, which: 'LOCKED' | 'NOW'): Promise<Map<string, PayDay[]>> {
-  const copies = await loadCopies(db, companyId, employeeIds, ...monthOf(month));
+  return loadPayDaysOf(db, companyId, employeeIds, monthOf(month), which);
+}
+
+/** The same from one day to another, both included. */
+export async function loadPayDaysOf(db: Parameters<typeof loadPayDays>[0], companyId: string, employeeIds: string[], [from, to]: readonly [Date, Date], which: 'LOCKED' | 'NOW'): Promise<Map<string, PayDay[]>> {
+  const copies = await loadCopies(db, companyId, employeeIds, from, to);
   return new Map([...copies].map(([id, days]) => [id, [...days.values()].map(({ pay, change }) => (which === 'NOW' && change ? change.pay : pay)).sort((a, b) => a.date.localeCompare(b.date))]));
 }
 

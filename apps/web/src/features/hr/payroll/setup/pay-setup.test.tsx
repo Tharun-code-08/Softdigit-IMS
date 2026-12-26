@@ -775,6 +775,27 @@ describe('Pay setup', () => {
       expect(screen.queryByRole('button', { name: /^Choose where/ })).not.toBeInTheDocument();
     });
 
+    it('can come from attendance, where the server knows it, and then a day has a worth', async () => {
+      const oneDay: HrSetting = { ...daysFrom, key: 'ONE_DAY_PAY', now: { ...nothing, value: 'MONTH_DAYS', text: 'The pay divided by all days of the month' } };
+      answers['/hr-settings'] = () => [typed, oneDay];
+      await openSetup();
+      fireEvent.click(await screen.findByRole('button', { name: 'Choose where they come from' }));
+      expect(screen.queryByRole('heading', { name: 'Pay of one day' })).not.toBeInTheDocument();
+      const dialog = await window_();
+      choose(dialog.getByLabelText('From the salary of'), 'January 2027');
+      fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Everybody checks in' } });
+      send(dialog, 'Save');
+      await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/DAYS_FROM', { value: 'ATTENDANCE', from: '2027-01-01', reason: 'Everybody checks in', version: 1 }));
+    });
+
+    it('shows what a day is worth once the days come from attendance', async () => {
+      const line = (key: HrSetting['key'], value: unknown, text: string): HrSetting => ({ ...daysFrom, key, now: { ...nothing, value, text } });
+      answers['/hr-settings'] = () => [line('DAYS_FROM', 'ATTENDANCE', 'From attendance'), line('ONE_DAY_PAY', 'MONTH_DAYS', 'By all days'), line('CUT_LATE', false, 'Paid')];
+      await openSetup();
+      expect(await screen.findByRole('heading', { name: 'Pay of one day' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Late and early minutes' })).toBeInTheDocument();
+    });
+
     it('has the day on which salaries are due beside it, which counts from the salary of a month on', async () => {
       const day: HrSetting = { ...daysFrom, key: 'PAY_DAY', version: 3, now: { ...nothing, value: 5, text: 'The 5th of the month after' } };
       answers['/hr-settings'] = () => [typed, day];

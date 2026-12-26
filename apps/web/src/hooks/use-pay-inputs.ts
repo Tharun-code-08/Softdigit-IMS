@@ -42,9 +42,14 @@ export type InputPerson = {
   inputs: PayInput[];
   /** Finished months for which PF is missing, with the share of each side. */
   missedPf?: MissedPf[];
+  /** The days as they were closed, in place of the numbers above. Null, or left out by an older server: HR types them. */
+  closed?: ClosedDays | null;
+  /** Only with maternity leave in a month whose days come from attendance, and for whoever decides. `paidBy` null: nobody has said it. */
+  maternity?: { paidBy: 'COMPANY' | 'ESI' | null; version: number } | null;
 };
+export type ClosedDays = { openDays: number; unpaidDays: number; missedMinutes: number; normalMinutes: number; permissionMinutes: number; extraMinutes: number; holidaysWorked: number; isAbsent: boolean };
 export type MissedPf = { month: string; employee: string; company: string };
-export type PayInputs = { month: string; people: InputPerson[] };
+export type PayInputs = { month: string; daysFrom?: 'TYPED' | 'ATTENDANCE' | null; people: InputPerson[] };
 
 type NewInput = { employeeId: string; month: string; reason: string; /** Made once, so that sending it twice adds it once. */ key: string };
 export type NewNumber = NewInput & { kind: NumberKind; number: string; /** The id of the number that the window showed; null: it showed none. */ replaces: string | null };
@@ -106,3 +111,7 @@ export const useSaveNumbers = () =>
     }
     return { saved, refused: null };
   });
+
+/** Who pays while somebody is on maternity leave. */
+export const useSetMaternity = (employeeId: string) =>
+  usePayInputMutation((answer: { version: number; paidBy: 'COMPANY' | 'ESI' }) => api.post(`/payroll/employees/${employeeId}/maternity`, answer));
