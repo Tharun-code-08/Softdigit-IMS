@@ -209,6 +209,27 @@ describe('the check of a draft', () => {
       await waitFor(() => expect(window.sessionStorage.getItem(KEY)).toBeNull());
     });
 
+    it('keeps none on an open page when the answer got lost and the run is in review', async () => {
+      check = { ...NOTHING, lookAt: [less] };
+      await open();
+      await sendButton();
+      tick(/^Asha Rao/);
+      api.post.mockImplementationOnce(async () => { run = inReview(); throw { response: { status: 504 } }; });
+      press('Send for review');
+      expect(await screen.findByRole('heading', { name: 'Before you say yes' })).toBeInTheDocument();
+      await waitFor(() => expect(window.sessionStorage.getItem(KEY)).toBeNull());
+    });
+
+    it('has none from before the run was sent back, also when this page never saw it in review', async () => {
+      window.sessionStorage.setItem(KEY, JSON.stringify(['NET_CHANGED-1']));
+      run = full({ returnedAt: '2027-02-02T05:00:00.000Z', returnReason: 'Look again' });
+      await open();
+      expect(await isTicked(/^Asha Rao/)).toBe(false);
+      tick(/^Asha Rao/);
+      await comeBack();
+      expect(await isTicked(/^Asha Rao/)).toBe(true);
+    });
+
     it('works while the page is open when the storage is blocked', async () => {
       const { getItem } = Storage.prototype;
       const blocked = (): never => { throw new DOMException('Blocked', 'SecurityError'); };
@@ -276,6 +297,26 @@ describe('the check of a draft', () => {
     run = inReview();
     answer(ok(run));
     expect(await screen.findByRole('heading', { name: 'Before you say yes' })).toBeInTheDocument();
+  });
+
+  it('cannot be sent under the check of other payslips', async () => {
+    check = { ...NOTHING, calculation: 'c2' };
+    await open();
+    expect(await screen.findByText('The run and its check do not fit together')).toBeInTheDocument();
+    expect(await sendButton()).toBeDisabled();
+    check = NOTHING;
+    press('Try again');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send for review' })).toBeEnabled());
+  });
+
+  it('is read again when the check says that nothing has to be calculated any more', async () => {
+    check = NOTHING;
+    const answer = api.get.getMockImplementation()!;
+    let reads = 0;
+    api.get.mockImplementation(async (url: string) => (url === '/payroll/runs/run-1' && ++reads === 1 ? ok(full({ outOfDate: true, actions: ['generate'] })) : answer(url)));
+    await open();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send for review' })).toBeEnabled());
+    expect(screen.queryByText('Something changed since this was calculated.')).not.toBeInTheDocument();
   });
 
   it('says what could not be compared, and then not that there is nothing', async () => {
@@ -505,6 +546,13 @@ describe('the payslips beside the month before', () => {
     expect(await screen.findByText('Nobody works here in January 2027')).toBeInTheDocument();
     press('Payslips');
     await columns();
+    expect(screen.queryByText('This person has no payslip in this run.')).not.toBeInTheDocument();
+  });
+
+  it('do not say that somebody has none when some pay of the run is hidden', async () => {
+    run = full({ status: 'APPROVED', actions: [], notCalculated: null, netTotal: null, grossTotal: null, deductionsTotal: null, ownerOnlyCount: 1 });
+    await open('/hr/payroll/runs/2027-01?part=Payslips&open=4');
+    expect(await screen.findByText('There is no payslip to show here.')).toBeInTheDocument();
     expect(screen.queryByText('This person has no payslip in this run.')).not.toBeInTheDocument();
   });
 

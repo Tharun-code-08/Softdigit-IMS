@@ -293,7 +293,7 @@ function Payslips({ run, label, isOff }: { run: FullRun; label: string; isOff: b
       {payslips.length > 0
         ? <DataTable caption={`Payslips for ${label}`} columns={columns} rows={pager.rows} rowKey={({ id }) => id} onOpen={({ employeeId }) => setOpen(employeeId)}>{pager.total > 8 && <Pagination pager={pager} />}</DataTable>
         : <EmptyState icon="file" title="No payslips yet" body={actions?.includes('generate') ? 'Type what the month brought, then calculate.' : 'There is nothing to show for this month.'} />}
-      {openId && !opened && <Banner tone="info" title="This person has no payslip in this run." />}
+      {openId && !opened && <Banner tone="info" title={run.netTotal === null ? 'There is no payslip to show here.' : 'This person has no payslip in this run.'} />}
       {opened && <PayslipDialog payslip={opened} label={label} before={formatMonth(addMonths(monthOf(run), -1))} onClose={() => setOpen(null)} />}
     </>
   );
