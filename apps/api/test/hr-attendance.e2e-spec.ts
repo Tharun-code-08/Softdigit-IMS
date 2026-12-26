@@ -454,6 +454,24 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       expect(await as(other, () => team.today(...ownerOf(other)))).toMatchObject({ size: 0, people: [] });
     });
 
+    it('the chart has a day of a closed month as it was closed', async () => {
+      const of = await company();
+      const { companyId, hr } = of;
+      const lead = await worker(of, { name: 'Lead' });
+      const who = await worker(of, { reportsToId: lead.id });
+      await tap(who, '23 08:55', { arrives: '24 10:00' });
+      clock('24 12:00');
+      const countOf = async () => (await onTime(lead, 'WEEK')).find(({ from }) => from === '2026-12-23')!.count;
+      expect(await countOf()).toBe(1);
+      // Closed before the check-in arrived.
+      await prisma.hrCompanyRule.create({ data: { companyId, key: 'CLOSE_FROM', value: '2026-12-01', validFrom: new Date('2026-01-01'), reason: 'Test', setById: hr.id } });
+      const { punches: _, ...then } = (await dayOf(who, '23')).day;
+      const day = { ...then, state: 'DONE', first: 'ABSENT', second: 'ABSENT', checkIn: null } as object;
+      await prisma.hrMonthLock.create({ data: { companyId, month: new Date('2026-12-01'), key: randomUUID(), lockedAt: new Date(), days: { create: { companyId, employeeId: who.id, date: new Date('2026-12-23'), day, pay: {} } } } });
+      expect((await dayOf(who, '23')).day).toMatchObject({ first: 'ABSENT', checkIn: null, locked: { month: '2026-12' } });
+      expect(await countOf()).toBe(0);
+    });
+
     it('60 people take as many queries as one', async () => {
       const of = await company();
       const lead = await worker(of, { name: 'Lead' });

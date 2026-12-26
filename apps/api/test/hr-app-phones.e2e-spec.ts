@@ -505,6 +505,11 @@ const SETTINGS: Record<string, string> = {
       switchedOn.delete(shop.companyId);
       expect(await hasTeam()).toBe(false);
       switchedOn.add(shop.companyId);
+      // After the last day of the one who leads.
+      await prisma.employee.update({ where: { id: who.employeeId }, data: { exitDate: day(-1) } });
+      expect(await hasTeam()).toBe(false);
+      await prisma.employee.update({ where: { id: who.employeeId }, data: { exitDate: null } });
+      expect(await hasTeam()).toBe(true);
       await prisma.employee.update({ where: { id: colleague }, data: { reportsToId: null } });
       // Attendance begins, or the person does.
       await begins(shop.shopId, day(30));

@@ -2,7 +2,7 @@ import { parseDay } from '../payroll/pay-lines';
 import { checkIn, checkOut, dayOf, GENERAL, leave, rejected, workDay } from './attendance.testing';
 import type { Day } from './day-result';
 import type { PunchFacts } from './punch';
-import { barStarts, leavePart, onTimeBars, teamMarks } from './team-today';
+import { barStarts, countOnTime, leavePart, onTimeBars, teamMarks } from './team-today';
 
 const on = (date: string, punches: PunchFacts[], { now = '24 12:00', more = {} }: { now?: string; more?: Parameters<typeof workDay>[2] } = {}) =>
   dayOf(date, [22, 23, 24].map((day) => workDay(`${day}`, GENERAL, `${day}` === date ? more : {})), punches, now, { forHr: true });
@@ -28,7 +28,7 @@ it('leave says how much of the day, and not whether it is paid', () => {
 
 describe('the chart of who came on time', () => {
   const [EARLY, LATE] = [(day: string) => [checkIn(`${day} 08:58`)], (day: string) => [checkIn(`${day} 09:20`)]];
-  const counts = (range: Parameters<typeof onTimeBars>[0], days: Day[]) => onTimeBars(range, TODAY, days).map(({ count }) => count);
+  const counts = (range: Parameters<typeof onTimeBars>[0], days: Day[]) => onTimeBars(range, TODAY, countOnTime(days)).map(({ count }) => count);
 
   it('has 7 days, 5 weeks from Monday, or 3 months, and the last one holds today', () => {
     const starts = (range: Parameters<typeof barStarts>[0], today: string) => barStarts(range, parseDay(today)).map((day) => day.toISOString().slice(0, 10));
@@ -51,6 +51,24 @@ describe('the chart of who came on time', () => {
     expect(counts('THREE_MONTHS', days)).toEqual([null, null, 2]);
     // On the first working day there is only today.
     expect(counts('MONTH', [on('24', EARLY('24'))])).toEqual([null, null, null, null, 1]);
+  });
+
+  it('says nothing of today before the shift', () => {
+    expect(counts('WEEK', [on('24', [], { now: '24 08:00' })]).at(-1)).toBeNull();
+    expect(counts('MONTH', [on('24', [], { now: '24 08:00' })]).at(-1)).toBeNull();
+    // Whoever came early is there.
+    expect(counts('WEEK', [on('24', [checkIn('24 08:50')], { now: '24 08:55' })]).at(-1)).toBe(1);
+  });
+
+  it('does not count a day that HR has set to absent', () => {
+    const [came] = [on('24', EARLY('24'))];
+    const absent = { ...came, state: 'DONE' as const, first: 'ABSENT' as const, second: 'ABSENT' as const, corrected: { times: null, lookAgain: null, result: { id: 'r', first: 'ABSENT' as const, second: 'ABSENT' as const, reason: 'Did not come', by: null, at: '2026-12-24T06:00:00Z' } } };
+    expect(counts('WEEK', [came, absent]).at(-1)).toBe(1);
+  });
+
+  it('can go through people in groups', () => {
+    const [first, second] = [[on('23', EARLY('23'))], [on('23', EARLY('23')), on('24', LATE('24'))]];
+    expect(onTimeBars('WEEK', TODAY, countOnTime(second, countOnTime(first)))).toEqual(onTimeBars('WEEK', TODAY, countOnTime([...first, ...second])));
   });
 
   it('leaves out who had nothing to check in for', () => {

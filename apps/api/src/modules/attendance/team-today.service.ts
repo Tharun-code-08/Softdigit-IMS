@@ -7,13 +7,17 @@ import { companyTimeZone } from '../../common/utils/tenant-today';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { formatDay } from '../payroll/pay-lines';
+import { withCopies } from './locked-days';
 import { MeService, type Headers } from './me.service';
 import { listPeople, personOf, type Listed } from './people';
 import { loadDays, type PersonDays } from './person-days';
 import { attendanceOff } from './punch-refusals';
 import { countToday, placeOf } from './today';
-import { barStarts, leavePart, onTimeBars, teamMarks, type TeamRange } from './team-today';
+import { barStarts, countOnTime, leavePart, onTimeBars, teamMarks, type TeamRange } from './team-today';
 import type { TeamOnTimeDto, TeamTodayDto } from './team-today.dto';
+
+/** People whose days are in memory at the same time, as in the reports. */
+const AT_ONCE = 60;
 
 type Caller = { companyId: string; userId: string; isOwner: boolean; now: Date; timeZone: string; today: Date };
 
@@ -52,8 +56,13 @@ export class TeamTodayService {
   /** Of the people who are in the team today, also for the days before. */
   async onTime(user: RequestUser, headers: Headers, range: TeamRange): Promise<TeamOnTimeDto> {
     const caller = await this.open(user, headers);
-    const daysOf = await this.load(caller, await this.peopleOf(caller), barStarts(range, caller.today)[0]);
-    return { range, bars: onTimeBars(range, caller.today, [...daysOf.values()].flatMap(({ days }) => days)) };
+    const [people, from] = [await this.peopleOf(caller), barStarts(range, caller.today)[0]];
+    let byDate = new Map<string, number>();
+    for (let start = 0; start < people.length; start += AT_ONCE) {
+      const daysOf = await this.load(caller, people.slice(start, start + AT_ONCE), from);
+      for (const { days } of daysOf.values()) byDate = countOnTime(days, byDate);
+    }
+    return { range, bars: onTimeBars(range, caller.today, byDate) };
   }
 
   /** Whoever leads nobody gets empty lists. Without an employee record, as an Owner can be, there is no phone to look at. */
@@ -71,7 +80,8 @@ export class TeamTodayService {
     return listPeople(this.prisma, companyId, { from: today, to: today, ids, shopDay: today });
   }
 
-  private load({ companyId, now, timeZone, today }: Caller, people: Listed[], from: Date): Promise<Map<string, PersonDays>> {
-    return loadDays(this.prisma, { companyId, employeeIds: people.map(({ id }) => id), from, to: today, now, timeZone });
+  /** Closed days as they were closed, as on every other page. */
+  private async load({ companyId, now, timeZone, today }: Caller, people: Listed[], from: Date): Promise<Map<string, PersonDays>> {
+    return withCopies(this.prisma, companyId, await loadDays(this.prisma, { companyId, employeeIds: people.map(({ id }) => id), from, to: today, now, timeZone }), from, today);
   }
 }

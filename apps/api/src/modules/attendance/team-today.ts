@@ -2,6 +2,7 @@ import type { HrLeavePart } from '@prisma/client';
 import { formatDay } from '../payroll/pay-lines';
 import type { Day } from './day-result';
 import { isCounted, type PunchMark } from './punch';
+import { placeOf } from './today';
 
 /** What a manager sees of a day of their people in the HR app. No database here. Never a photo, a distance, pay, or the type of leave. */
 
@@ -45,15 +46,21 @@ export function barStarts(range: TeamRange, today: Date): Date[] {
   }
 }
 
-type OnTimeDay = Pick<Day, 'date' | 'state' | 'way' | 'workFrom' | 'checkIn' | 'lateMinutes'>;
-/** Only where the person checks in by phone: nobody else can be on time. */
-const mustCheckIn = ({ state, way, workFrom }: OnTimeDay) => way === 'PHONE' && workFrom !== null && state !== 'NO_ATTENDANCE';
-const isOnTime = ({ checkIn, lateMinutes }: OnTimeDay) => checkIn !== null && lateMinutes === 0;
+type OnTimeDay = Pick<Day, 'date' | 'way' | 'workFrom' | 'lateMinutes'> & Parameters<typeof placeOf>[0];
+/** Only where the person checks in by phone: nobody else can be on time. Not before the shift. */
+const mustCheckIn = (day: OnTimeDay) => day.way === 'PHONE' && day.workFrom !== null && day.state !== 'NO_ATTENDANCE' && placeOf(day) !== 'STARTS_LATER';
+/** As the list says it, so not on a day that HR has set to absent. */
+const isOnTime = (day: OnTimeDay) => day.checkIn !== null && day.lateMinutes === 0 && placeOf(day) === 'IN';
 
-/** How many people came on time: on each day, or for a week or a month the average of its working days. `days` are those of everybody. */
-export function onTimeBars(range: TeamRange, today: Date, days: readonly OnTimeDay[]): OnTimeBar[] {
-  const byDate = new Map<string, number>();
+/** How many came on time on each day on which anybody had to check in. `counted` goes on from the people before. */
+export function countOnTime(days: readonly OnTimeDay[], counted: ReadonlyMap<string, number> = new Map()): Map<string, number> {
+  const byDate = new Map(counted);
   for (const day of days) if (mustCheckIn(day)) byDate.set(day.date, (byDate.get(day.date) ?? 0) + Number(isOnTime(day)));
+  return byDate;
+}
+
+/** How many people came on time: on each day, or for a week or a month the average of its working days. `byDate`: countOnTime of everybody. */
+export function onTimeBars(range: TeamRange, today: Date, byDate: ReadonlyMap<string, number>): OnTimeBar[] {
   const starts = barStarts(range, today).map(formatDay);
   return starts.map((from, index) => {
     const until = starts[index + 1] ?? formatDay(addDays(today, 1));

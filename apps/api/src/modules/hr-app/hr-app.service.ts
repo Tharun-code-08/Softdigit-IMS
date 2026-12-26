@@ -75,7 +75,7 @@ export class HrAppService {
         attendance: employee !== null && (await this.hasAttendance(companyId, employee, timeZone)),
         leave: leave.isOn,
         permission: leave.hasPermission,
-        team: await this.hasTeam(user, companyId, leads),
+        team: await this.hasTeam(user, companyId, employee, leads, timeZone),
         messages: employee !== null && (await this.flags.isEnabled(companyId, 'hr-messages')),
       },
       approvals: leave.approvals,
@@ -104,9 +104,10 @@ export class HrAppService {
     return this.someShopHasAttendance(companyId);
   }
 
-  /** Where their people are today, GET /hr/team/today: for whoever leads somebody, and for an Owner. */
-  private async hasTeam(user: RequestUser, companyId: string, leads: number): Promise<boolean> {
+  /** Where their people are today, GET /hr/team/today: for whoever leads somebody, and for an Owner. Not after the last day. */
+  private async hasTeam(user: RequestUser, companyId: string, employee: EmployeeRow | null, leads: number, timeZone: string): Promise<boolean> {
     if (!leads && user.role !== RoleName.OWNER) return false;
+    if (employee && !workingPeriod(employee, businessDate(new Date(), timeZone), null)) return false;
     return (await this.flags.isEnabled(companyId, 'hr-attendance')) && this.someShopHasAttendance(companyId);
   }
 
