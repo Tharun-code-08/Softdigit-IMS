@@ -16,6 +16,7 @@ import { CancelButton, Drawer } from '../../ui/dialogs';
 import { TextArea, TextField } from '../../ui/fields';
 import { rupees } from '../payroll-format';
 import { AmountDialog, HoldDialog, TakeOutDialog } from './AmountDialogs';
+import { ClosedDaysPart, MaternityPart } from './ClosedDaysPart';
 import { helpText, mayTypeNow, moneyName, moneyText, needsLeaverRun, NUMBER_LABELS, numberText } from './input-text';
 import { LeaveOutDialog, TakeInDialog } from './LeaveOutDialogs';
 import { isUnanswered } from './unanswered';
@@ -99,7 +100,8 @@ function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = fals
     setSavedBefore([]);
   }
 
-  const kinds = NUMBER_KINDS.filter((kind) => takes.includes(kind) || inputOf(record, kind));
+  // With the days from attendance other numbers that were typed are only taken out.
+  const kinds = NUMBER_KINDS.filter((kind) => takes.includes(kind) || (!person.closed && inputOf(record, kind)));
   const valueOf = (kind: NumberKind, of = record) => typed[kind] ?? numberOf(of, kind);
   const isBusy = save.isPending || isReading;
 
@@ -185,7 +187,8 @@ function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = fals
 
   /** What is stored is not what stands in the field. */
   const isStoredElse = (kind: NumberKind) => !!inputOf(record, kind) && !isSame(valueOf(kind).trim(), numberOf(record, kind));
-  const listed = person.inputs.filter(({ kind, number }) => kind !== 'LEAVE_OUT' && (!mayType || number === null));
+  const isGone = ({ kind, number }: PayInput) => !!person.closed && number !== null && !takes.includes(kind as NumberKind);
+  const listed = person.inputs.filter((input) => input.kind !== 'LEAVE_OUT' && (!mayType || input.number === null || isGone(input)));
   const isHere = employedDays > 0;
   const hasFields = mayType && kinds.length > 0;
   return (
@@ -208,7 +211,7 @@ function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = fals
       >
         {!isHere && <Banner tone="warning" title={`${employee.name} is not in the payroll of ${formatMonth(month)}`} message={listed.length + kinds.length > 0 && 'What is typed here has to be taken out.'} />}
         {!mayType && <WhyNot isClosed={state ? state === 'IN_REVIEW' : isClosed} isReview={state === 'IN_REVIEW'} />}
-        {may === 'NUMBERS' && <Banner tone="info" title={`${formatMonth(month)} is approved for ${employee.name}.`} message={['A number that you put right here does not change that payslip.', ...(collectOutside ? [] : [isOtherRun && !isClosed ? HERE[runType] : differenceText(onlyLeaverRun, isOwnRun)])].join(' ')} />}
+        {may === 'NUMBERS' && <Banner tone="info" title={`${formatMonth(month)} is approved for ${employee.name}.`} message={[person.closed ? 'A paid day that you change under Month close does not change that payslip.' : 'A number that you put right here does not change that payslip.', ...(collectOutside ? [] : [isOtherRun && !isClosed ? HERE[runType] : differenceText(onlyLeaverRun, isOwnRun)])].join(' ')} />}
         {collectOutside && <Banner tone="warning" title={`${rupees(collectOutside)} too much was paid.`} message="No run takes it back: collect it outside payroll." />}
         {state === 'NOT_PAID' && isHere && <Banner tone="warning" title={`${formatMonth(month)} is not paid yet for ${employee.name}.`} message={isOtherRun && !isClosed ? 'It is still open, and this run pays it.' : onlyLeaverRun ? 'It is still open. The next leaver run pays it.' : 'It is still open. A later run pays it.'} />}
         {leftOut && (
@@ -219,6 +222,9 @@ function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = fals
             action={mayLeaveOut && <Button look="secondary" size="small" onClick={() => setAsking(leftOut)}>Take back</Button>}
           />
         )}
+        <ClosedDaysPart month={month} person={person} />
+        <MaternityPart key={employee.id} person={person} />
+        {listed.some(isGone) && <Banner tone="warning" title="Days or hours are typed for this month" message="The days come from attendance now, so they have to be taken out." />}
         {hasFields && (
           <div ref={fields} className="flex flex-col gap-4">
             {kinds.map((kind) => (
@@ -289,7 +295,7 @@ function TypedList({ inputs, mayType, mayTakeOut, onTakeOut }: { inputs: PayInpu
   if (!inputs.length) return mayType ? null : <p className="hr-sub text-hr-muted">Nothing is typed for this month.</p>;
   return (
     <section>
-      <h3 className="hr-headline mb-3">{mayType ? 'Earnings, deductions and arrears' : 'Typed for this month'}</h3>
+      <h3 className="hr-headline mb-3">{mayType && inputs.every(({ number }) => number === null) ? 'Earnings, deductions and arrears' : 'Typed for this month'}</h3>
       <ul className="rounded-hr-control border border-hr-line">
         {inputs.map((input) => {
           const { id, kind, amount, number, reason, by, at } = input;

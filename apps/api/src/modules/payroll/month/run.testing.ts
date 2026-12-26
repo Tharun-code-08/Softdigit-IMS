@@ -84,7 +84,7 @@ export class Runs {
     };
   }
   company(runId: string | null, before?: number): RunCompany {
-    return { ...REGISTERED, firstMonth: monthStart('2026-11'), mostPeople: new Map(), finishedRuns: this.finished.filter((run, at) => run.id !== runId && (before === undefined || at < before)), ...this.told.company };
+    return { ...REGISTERED, firstMonth: monthStart('2026-11'), mostPeople: new Map(), days: new Map(), finishedRuns: this.finished.filter((run, at) => run.id !== runId && (before === undefined || at < before)), ...this.told.company };
   }
 
   /** What a run brings now. `id`: of one that is finished already, which reads nothing of itself and of later ones. */

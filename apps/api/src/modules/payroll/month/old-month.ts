@@ -9,14 +9,17 @@ import type { PfCover } from '../statutory/contributions';
 import { money } from '../statutory/pay-view';
 import { wholeMonth } from '../statutory/wages';
 import { addUp, takenFor } from './finished';
-import { type LineDetail, type LinePart, type MonthLine, monthPay, type MonthPart, RULE_GROUPS, type Span } from './month-lines';
-import { type Pay, payIn, type PayPerson, type Problem } from './person-month';
+import type { AttendanceRules } from './closed-month';
+import { type LineDetail, type LinePart, type MonthLine, type MonthPart, RULE_GROUPS, type Span } from './month-lines';
+import { type MonthDays, type Pay, payIn, payLines, type PayPerson, type Problem } from './person-month';
 import { addedFor, addedLines, type Statutory, statutoryOf } from './statutory';
 import { isNumberKind, type MonthInput } from './typed-inputs';
 
 /**
  * A month that is paid is worked out again with what is known now, and what differs is paid or taken with a later run. No database here.
- * How long somebody worked in it, which parts unpaid days made less, and how each part counted stay as they were: from the payslip.
+ * How long somebody worked in it, which parts unpaid days made less, how each part counted, and whether its days were typed or came from
+ * attendance stay as they were: from the payslip. Closed days count with what HR changed after the payment, so a change is paid or taken
+ * once, as the difference to everything that was paid for the month.
  */
 
 type Decimal = Prisma.Decimal;
@@ -33,7 +36,9 @@ export type Booked = { month: Date; ownerOnly: boolean; parts: LinePart[]; given
 
 export type PartAmount = { componentId: string | null; kind: PayslipLineKind; name: string; amount: Decimal };
 /** `paid`: on the payslip that holds it, and as arrears since. `typed`: earnings that were typed for it, which nobody can change any more. */
-export type OldMonth = {
+export type OldMonth = MonthDays & {
+  /** Whether ESI paid the maternity leave in it. */
+  esiPays: boolean;
   month: Date; slip: StoredSlip; employed: Span; numbers: MonthInput[]; paid: PartAmount[]; booked: PartAmount[]; givenUp: Decimal; typed: SlipLine[];
   /** Whether a run of the Owner's had a part in it. */
   withOwners: boolean;
@@ -53,12 +58,23 @@ export function employedThen({ lines }: Pick<StoredSlip, 'lines'>): Span {
   return { first: parseDay(employed.from), last: parseDay(employed.to) };
 }
 
-/** A month that one of these payslips holds, with everything that was paid for it. `inputs`: what counts for it now. */
-export function oldMonthOf(month: Date, slips: readonly StoredSlip[], booked: readonly Booked[], inputs: readonly MonthInput[]): OldMonth {
+/** Whether the days of a payslip were closed ones. */
+export const isFromClosed = ({ lines }: Pick<StoredSlip, 'lines'>): boolean => lines.map(detailOf).some((detail) => !!detail && 'closed' in detail && !!detail.closed);
+/** How the closed days of a month were paid, as the payslip that holds it says. Null: its days were typed. `now`: by the settings, for one without pay per month, which needs none of them. */
+export function attendanceThen(slip: Pick<StoredSlip, 'lines'>, now: AttendanceRules | null): AttendanceRules | null {
+  if (!isFromClosed(slip)) return null;
+  const then = slip.lines.map(detailOf).flatMap((detail) => (detail?.of === 'MONTH' && detail.closed ? [detail.closed] : []))[0];
+  return then ? { oneDayPay: then.oneDayPay, cutsLate: then.cutsLate } : (now ?? { oneDayPay: 'MONTH_DAYS', cutsLate: false });
+}
+
+/** A month that one of these payslips holds, with everything that was paid for it. `inputs`: what counts for it now. `days`: by the settings. */
+export function oldMonthOf(month: Date, slips: readonly StoredSlip[], booked: readonly Booked[], inputs: readonly MonthInput[], days: MonthDays): OldMonth {
   const slip = slips.find((one) => one.holdsMonth && isSame(one.month, month))!;
   const since = slips.flatMap(({ lines, run }) => lines.filter((line) => line.kind === 'ARREARS' && isSame(line.month, month)).map((line) => ({ run, parts: (detailOf(line) as Extract<LineDetail, { of: 'ARREARS' }>).parts })));
   const tooMuch = booked.filter((one) => isSame(one.month, month));
+  const details = slip.lines.map(detailOf);
   return {
+    attendance: attendanceThen(slip, days.attendance), daysBefore: days.daysBefore, esiPays: details.some((detail) => (detail?.of === 'MONTH' && !!detail.closed?.esiPays) || (detail?.of === 'HOURS' && !!detail.esiPays)),
     month, slip, employed: employedThen(slip), numbers: inputs.filter(({ kind }) => isNumberKind(kind)),
     paid: [...slip.lines.filter(isOfMonth).map(({ componentId, kind, name, amount }) => ({ componentId, kind: kind!, name, amount })), ...since.flatMap(({ parts }) => amountsOf(parts))],
     booked: tooMuch.flatMap(({ parts }) => amountsOf(parts)), givenUp: addUp(tooMuch.map(({ givenUp }) => givenUp)),
@@ -75,19 +91,33 @@ export function partsThen(parts: Parts, lines: readonly SlipLine[]): Parts {
     if (!part) continue;
     const detail = detailOf(line);
     then.set(part.id, {
-      ...part, kind: line.kind as SalaryPartKind, wageGroup: line.wageGroup, countsForPt: line.countsForPt, taxable: line.taxable, reducedForUnpaid: detail?.of === 'MONTH' ? detail.reduced : part.reducedForUnpaid,
+      ...part, kind: line.kind as SalaryPartKind, wageGroup: line.wageGroup, countsForPt: line.countsForPt, taxable: line.taxable,
+      // A part can have a line per hour beside the one per month.
+      reducedForUnpaid: detail?.of === 'MONTH' ? detail.reduced : then.get(part.id)!.reducedForUnpaid,
     });
   }
   return then;
 }
 
 type OldPay = { pay: Pay; lines: MonthLine[] };
-/** What the month pays by the pay of `lines` and the numbers of now, or what has to be put right before anybody can say it. */
-export function shouldBe(person: PayPerson, parts: Parts, { month, employed, numbers }: Pick<OldMonth, 'month' | 'employed' | 'numbers'>, ownRunId?: string): OldPay | { problem: Problem } {
+/**
+ * Somebody as the payslip of a month knew them. By the closed days a last day that was entered or taken back since would change the pay of
+ * the month, and the days off in its last week would be paid twice or never.
+ */
+function asThen<P extends PayPerson>(person: P, { month, employed: { first, last }, esiPays }: OldMonth): P {
+  const { start, end } = monthOf(month);
+  const { joiningDate, exitDate, paidAhead = [] } = person;
+  const hadLeft = last < end || exitDate?.getTime() === end.getTime() || paidAhead.some((date) => date >= formatDay(start) && date <= formatDay(end));
+  return { ...person, status: 'ACTIVE', isActive: true, joiningDate: joiningDate && joiningDate > first ? first : joiningDate, exitDate: hadLeft ? last : null, maternity: esiPays ? { paidBy: 'ESI', saidOn: start } : null };
+}
+
+/** What the month pays by the pay of `lines` and the numbers and closed days of now, or what has to be put right before anybody can say it. */
+export function shouldBe(person: PayPerson, parts: Parts, old: OldMonth, ownRunId?: string): OldPay | { problem: Problem } {
+  const { month, employed, numbers, attendance, daysBefore } = old;
   const thatMonth = { ...monthOf(month), ...(ownRunId && { ownRunId }) };
   const lines = person.lines.filter(({ componentId }) => parts.get(componentId)?.type === 'EARNING');
-  const pay = payIn({ ...person, lines, inputs: numbers }, parts, thatMonth, employed);
-  return 'problem' in pay ? pay : { pay, lines: monthPay(pay.pays, pay.numbers, employed, thatMonth) };
+  const pay = payIn({ ...(attendance ? asThen(person, old) : person), lines, inputs: numbers }, { parts, attendance, daysBefore }, thatMonth, employed);
+  return 'problem' in pay ? pay : { pay, lines: payLines(pay, employed, thatMonth) };
 }
 
 /**

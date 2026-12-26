@@ -108,7 +108,7 @@ export class HrMonthsController {
 
   @Post('paid-days')
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Changes the halves of a day whose month is paid. With `preview` nothing is saved. The copy stays, and HR types the difference on the next payslip' })
+  @ApiOperation({ summary: 'Changes the halves of a day whose month is paid. With `preview` nothing is saved. The copy stays. Where the pay reads the closed days a later run settles the difference, and where the days are typed HR puts them right' })
   @ApiBody({ type: ChangePaidDayDto })
   @ApiResponse({ status: 201, description: '{ before, after }: the day for the pay' })
   @ApiResponse(WRONG_FIELD)

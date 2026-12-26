@@ -12,6 +12,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { businessDate } from '../../common/utils/business-date';
 import { companyTimeZone, companyToday } from '../../common/utils/tenant-today';
+import { PayrollBooks } from './books/payroll-books.service';
 import type { ApproveRunDto } from './dto/approve-run.dto';
 import { toCsv } from '../data-import/import-files';
 import { againWhenTaken } from '../employees/employee-number';
@@ -53,7 +54,7 @@ import { assertNothingStandsOnIt, freezeRun, isHeldTwice, unfreezeRun } from './
 import { hiddenSince, hideOldTotals } from './run/hidden-totals';
 import { isThereFor, knownRun } from './run/known-run';
 import { assertSameLastDay } from './run/leaver-day';
-import { lockCharge, lockForReview, lockPeopleOf, lockRun } from './run/locks';
+import { lockCharge, lockClosedDays, lockForReview, lockPeopleOf, lockRun } from './run/locks';
 import { makeOtherRun } from './run/make-run';
 import { aboutOther, deleteOtherDrafts } from './run/other-drafts';
 import { loadRunPeople, shownDay } from './run/other.loader';
@@ -278,6 +279,7 @@ export class PayrollService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly hrOffice: HrOffice,
+    private readonly books: PayrollBooks,
   ) {}
 
   // ── Components ────────────────────────────────────────────────────────────────
@@ -631,11 +633,11 @@ export class PayrollService {
     const companyId = requireCompanyId(user);
     const found = await this.prisma.payrollRun.findUnique({
       where: { id },
-      omit: { type: true, lastDay: true, key: true, rules: true, wageMethod: true, pfAdmin: true, entryNo: true },
+      omit: { type: true, lastDay: true, key: true, rules: true, wageMethod: true, pfAdmin: true, entryNo: true, bookedOn: true, bookedPfAdmin: true, adminShopId: true },
       include: {
         payslips: {
           orderBy: { id: 'asc' },
-          omit: { forYear: true, forMonth: true, holdsMonth: true, calcHash: true, printed: true },
+          omit: { forYear: true, forMonth: true, holdsMonth: true, calcHash: true, shopDays: true, printed: true },
           include: {
             employee: { select: { id: true, name: true, employeeCode: true, payHiddenAt: true } },
             lines: { omit: { kind: true, source: true, inputId: true, owedId: true, wageGroup: true, countsForPt: true, taxable: true, month: true, detail: true }, orderBy: [{ type: 'asc' }, { id: 'asc' }] },
@@ -646,7 +648,7 @@ export class PayrollService {
     if (!found || found.companyId !== companyId || !isThereFor(user, found)) throw new NotFoundException('Payroll run not found');
     const { method, ownerOnly: _ownerOnly, ...run } = found;
     if (method === 'FULL') await this.requireRun(this.prisma, user, id);
-    if (method === 'FULL') return fullRun(this.prisma, user, id, { isOn: await this.hrOffice.has(companyId, 'hr-payroll'), rules: await this.hrOffice.rulesFor(user) });
+    if (method === 'FULL') return fullRun(this.prisma, user, id, { isOn: await this.hrOffice.has(companyId, 'hr-payroll'), rules: await this.hrOffice.rulesFor(user), books: this.books });
     const now = await this.loadRunStaff(this.prisma, companyId, run);
     const visible = run.payslips.filter((payslip) => !isPayHiddenFrom(user, payslip.employee));
     const isWhole = visible.length === run.payslips.length;
@@ -1026,6 +1028,7 @@ export class PayrollService {
     const { user, rules } = asker;
     assertStepOpen(user, isOn);
     if (!maySendForReview(user, rules)) throw hrRefusal('PEOPLE_READ_ONLY', 'Only the Owner or HR can send this run for review.');
+    await lockClosedDays(tx, run);
     await lockPeopleOf(tx, run);
     await lockRun(tx, run);
     assertRunIs(run, 'DRAFT', 'A run can be sent for review');
@@ -1036,6 +1039,7 @@ export class PayrollService {
       // Two runs that both have a month are mostly told apart by the check, which reads again. The database says it when they came at once.
       throw isHeldTwice(error) ? outOfDate() : error;
     });
+    await this.books.freezeShopDays(tx, run);
     // As the approval does, so that nothing else is approved than what the review shows.
     await savePfAdmin(tx, run);
     await this.moveRun(tx, companyId, runId, 'DRAFT', { status: 'REVIEW', reviewedById: user.id, reviewedAt: new Date(), notCalculated: Prisma.DbNull });
@@ -1091,11 +1095,13 @@ export class PayrollService {
       await this.moveRun(tx, companyId, runId, 'REVIEW', { status: 'APPROVED', approvedById: user.id, approvedAt: new Date() });
       if (isFull) await makePayments(tx, user, run);
       if (isFull && !run.ownerOnly) await raiseOwnersPfAdmin(tx, run);
+      // With the admin charge of now, and once there are payments.
+      const bookedOn = isFull ? await this.books.book(tx, user, await tx.payrollRun.findUniqueOrThrow({ where: { id: runId } }), dto.knowsBooks ?? false) : null;
       const updated = await tx.payrollRun.findUniqueOrThrow({
         where: { id: runId },
         select: { id: true, status: true, approvedById: true, netTotal: true },
       });
-      await recordHrChange(tx, user, { action: 'RUN_APPROVED', runId, ownerOnly: run.ownerOnly, changes: runChanges(run, netTotal) });
+      await recordHrChange(tx, user, { action: 'RUN_APPROVED', runId, ownerOnly: run.ownerOnly, changes: [...runChanges(run, netTotal), ...(bookedOn ? [{ field: 'bookedOn', to: formatDay(bookedOn) }] : [])] });
       return { run, updated };
     });
     if (!run.ownerOnly) {
@@ -1149,10 +1155,12 @@ export class PayrollService {
         returnedById: user.id,
         returnedAt: new Date(),
         returnReason: dto.reason,
+        ...(isFull && this.books.sentBack(run)),
       });
+      if (isFull) await this.books.unbook(tx, user, run);
       // What was given out of it does not count any more.
       if (run.method === 'FULL') await takeBackPayslips(tx, user, run);
-      await recordHrChange(tx, user, { action: 'RUN_RETURNED', runId, ownerOnly: run.ownerOnly, changes: [...runChanges(run, run.netTotal), { field: 'status', from: run.status, to: 'DRAFT' }, ...notPaidBy], reason: dto.reason });
+      await recordHrChange(tx, user, { action: 'RUN_RETURNED', runId, ownerOnly: run.ownerOnly, changes: [...runChanges(run, run.netTotal), { field: 'status', from: run.status, to: 'DRAFT' }, ...(run.bookedOn ? [{ field: 'bookedOn', from: formatDay(run.bookedOn) }] : []), ...notPaidBy], reason: dto.reason });
       const updated = await tx.payrollRun.findUniqueOrThrow({
         where: { id: runId },
         select: { id: true, status: true, returnedById: true, returnedAt: true, returnReason: true },
@@ -1223,10 +1231,11 @@ export class PayrollService {
 
   /** What the check and the review of a run of the new payroll ask about somebody and the company. The switches are read outside a transaction. */
   private async askFor(user: RequestUser, companyId: string): Promise<Asked> {
-    const [rules, isOn, hasAttendance, hasLeave] = await Promise.all([
+    const [rules, isOn, hasAttendance, hasLeave, hasMonthClose] = await Promise.all([
       this.hrOffice.rulesFor(user), this.hrOffice.has(companyId, 'hr-payroll'), this.hrOffice.has(companyId, 'hr-attendance'), this.hrOffice.has(companyId, 'hr-leave'),
+      this.hrOffice.has(companyId, 'hr-month-close'),
     ]);
-    return { asker: { user, rules, hasAttendance }, isOn, hasLeave };
+    return { asker: { user, rules, hasAttendance, hasMonthClose, books: this.books }, isOn, hasLeave };
   }
 
   /** The run without its payslips, once it is one of the company that this person may know of. Before every other refusal, or that one would tell of it. */

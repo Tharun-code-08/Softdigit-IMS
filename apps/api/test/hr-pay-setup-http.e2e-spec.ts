@@ -184,9 +184,9 @@ describe('Pay setup over HTTP (e2e)', () => {
 
     // Each setting asks for a right of its own.
     const keys = async (token: string) => (await call(token, 'get', '/hr-settings', 200)).map(({ key }: Json) => key);
-    expect(await keys(accountant)).toEqual(['DAYS_FROM', 'PAY_DAY', 'PAYROLL_APPROVAL']);
+    expect(await keys(accountant)).toEqual(['DAYS_FROM', 'ONE_DAY_PAY', 'CUT_LATE', 'PAY_DAY', 'PAYROLL_APPROVAL']);
     expect(await keys(admin)).toEqual(['NEW_PHONE', 'HR_CONTACT']);
-    expect(await keys(sees)).toEqual(['NEW_PHONE', 'HR_CONTACT', 'DAYS_FROM', 'PAY_DAY', 'PAYROLL_APPROVAL']);
+    expect(await keys(sees)).toEqual(['NEW_PHONE', 'HR_CONTACT', 'DAYS_FROM', 'ONE_DAY_PAY', 'CUT_LATE', 'PAY_DAY', 'PAYROLL_APPROVAL']);
     await call(accountant, 'get', '/hr-settings/contacts', 403);
     await flags.setEnabled(owner.companyId, 'hr-payroll', false);
     await call(accountant, 'get', '/hr-settings', 403);

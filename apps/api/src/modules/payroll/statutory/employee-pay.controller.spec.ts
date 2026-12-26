@@ -28,9 +28,10 @@ const FACTS = { disabilityFrom: '2027-01-15', notPaidFrom: '2027-01', notPaidRea
 const END = { lastDay: '2027-03-31', reason: 'New contract' };
 const TAX = { halfYear: '2026-10-01', amount: 930, notBefore: null, reason: null, version: 0 };
 const PERSON = { employeeId: ID, version: 3, pf: { month: '2027-01', cover: 'OUT' }, esi: null };
+const MATERNITY = { paidBy: 'ESI', version: 3 };
 /** Every address that changes something, and a body that fits. */
 const BODIES = [
-  [`employees/${ID}/pf`, PF], [`employees/${ID}/esi`, ESI], [`employees/${ID}/statutory`, FACTS], [`structure/${ID}/end`, END], ['covers/accept', { people: [PERSON] }], [`employees/${ID}/pt`, TAX],
+  [`employees/${ID}/pf`, PF], [`employees/${ID}/esi`, ESI], [`employees/${ID}/statutory`, FACTS], [`structure/${ID}/end`, END], ['covers/accept', { people: [PERSON] }], [`employees/${ID}/pt`, TAX], [`employees/${ID}/maternity`, MATERNITY],
 ] as const;
 const READS = [`employees/${ID}/pay`, 'covers'];
 const without = (body: object, field: string) => Object.fromEntries(Object.entries(body).filter(([key]) => key !== field));
@@ -38,7 +39,7 @@ const without = (body: object, field: string) => Object.fromEntries(Object.entri
 describe('the addresses of the pay of a person over HTTP', () => {
   let app: INestApplication;
   const isEnabled = jest.fn();
-  const pay = { of: jest.fn(), setPf: jest.fn(), setEsi: jest.fn(), setFacts: jest.fn(), setTax: jest.fn() };
+  const pay = { of: jest.fn(), setPf: jest.fn(), setEsi: jest.fn(), setFacts: jest.fn(), setTax: jest.fn(), setMaternity: jest.fn() };
   const covers = { list: jest.fn(), accept: jest.fn() };
   const payroll = { removeStructureLine: jest.fn() };
   const get = (path: string) => request(app.getHttpServer()).get(`/api/v1/payroll/${path}`);
@@ -88,7 +89,7 @@ describe('the addresses of the pay of a person over HTTP', () => {
       for (const [path, body] of BODIES) await post(path, body).expect(403);
       delete signedIn[kind];
     }
-    for (const mock of [pay.setPf, pay.setEsi, pay.setFacts, pay.setTax, covers.accept, payroll.removeStructureLine]) expect(mock).not.toHaveBeenCalled();
+    for (const mock of [pay.setPf, pay.setEsi, pay.setFacts, pay.setTax, pay.setMaternity, covers.accept, payroll.removeStructureLine]) expect(mock).not.toHaveBeenCalled();
   });
 
   it('hand on what is sent', async () => {
@@ -106,6 +107,8 @@ describe('the addresses of the pay of a person over HTTP', () => {
     expect(payroll.removeStructureLine).toHaveBeenLastCalledWith(user, ID, END.lastDay, END.reason);
     expect(covers.accept).toHaveBeenLastCalledWith(user, { people: [PERSON] });
     expect(pay.setTax).toHaveBeenLastCalledWith(user, ID, TAX);
+    expect(pay.setMaternity).toHaveBeenLastCalledWith(user, ID, MATERNITY);
+    for (const paidBy of [undefined, null, 'EMPLOYEE']) expect(await field(post(`employees/${ID}/maternity`, { ...MATERNITY, paidBy }))).toBe('paidBy');
     const accepted = { ...PERSON, tax: { halfYear: '2026-10-01', amount: 930, month: '2027-01' } };
     await post('covers/accept', { people: [accepted] }).expect(200);
     expect(covers.accept).toHaveBeenLastCalledWith(user, { people: [accepted] });

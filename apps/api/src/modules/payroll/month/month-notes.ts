@@ -15,7 +15,7 @@ export type RunPointCode = 'LEFT_OUT' | 'MISSED_MONTH' | 'EMPLOYED_CHANGED' | 'A
   | 'LEFT_OWED' | 'PAID_ELSEWHERE' | 'LEAVE_PAID_BEFORE';
 /** What HR should look at on a payslip that can be calculated. `link`: the page where it is changed. No database here. */
 export type Note = {
-  code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED' | 'INCOME_TAX_LIKELY' | 'NO_PAN' | 'PT_MOVED' | 'PT_OVER_LIMIT' | 'PT_WITH_OWNER' | RunPointCode; text: string; link: string;
+  code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED' | 'INCOME_TAX_LIKELY' | 'NO_PAN' | 'PT_MOVED' | 'PT_OVER_LIMIT' | 'DAY_OFF_BEFORE' | 'PT_WITH_OWNER' | RunPointCode; text: string; link: string;
   /** About ESI of the person, a private number, or what HR decided about professional tax: nobody but the Owner and HR may read it. */
   onlyHr: boolean;
   /** About a run of the Owner's or a choice for one: nobody but the Owner reads it, or hears that there is something. */

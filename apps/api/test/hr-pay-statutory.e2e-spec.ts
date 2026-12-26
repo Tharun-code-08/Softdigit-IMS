@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HttpException } from '@nestjs/common';
 import { BillingCycle, type HrEsiCoverKind, type HrPayInputKind, type HrPfCoverKind, Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { payrollPortStub } from '../src/common/ledger-port/payroll-port.testing';
+import { PayrollBooks } from '../src/modules/payroll/books/payroll-books.service';
 import { HrOffice } from '../src/common/auth/hr-office.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
@@ -86,7 +88,7 @@ const MIGRATIONS = [
     // The switches are those of the database.
     flags = new FeatureFlagsService({ get: () => undefined } as never, prisma, { get: async () => null, set: async () => 'OK', del: async () => 1 } as never);
     const office = new HrOffice(flags);
-    payroll = new PayrollService(prisma, audit, office);
+    payroll = new PayrollService(prisma, audit, office, new PayrollBooks(payrollPortStub()));
     inputs = new PayInputsService(prisma, audit, office);
     hiddenPay = new HiddenPayService(prisma, payroll, office, audit);
     history = new HrHistoryService(prisma, office);

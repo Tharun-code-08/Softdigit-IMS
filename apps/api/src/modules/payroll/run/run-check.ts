@@ -5,20 +5,21 @@ import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
 import { byName, type Named } from '../../hr-setup-list/setup-facts';
 import { counted } from '../../hr-setup-list/setup-lines';
+import type { BooksRun, PayrollBooks } from '../books/payroll-books.service';
 import { hasPayOfMonth } from '../month/full-run';
 import { calculationOf, isSameAsNow, type MonthNow, monthNow, type RunNow } from '../month/month-now';
 import { loadCheck } from './check.loader';
 import { payMonth } from '../month-pay';
 import type { SlipLine } from './compare';
-import { type Finding, findingsOf, heldArrears, leftAfterReview, notConfirmed, notesFor, type Reader } from './findings';
+import { aboutBooks, type Finding, findingsOf, heldArrears, leftAfterReview, monthCloseOff, notConfirmed, notesFor, type Reader } from './findings';
 import { SLIP_LINE } from './held';
 import type { RunCheckDto } from './run-check.dto';
 import { seesOwnersRuns } from './whose-month';
 
 type Tx = Prisma.TransactionClient;
-type Checked = RunNow;
+type Checked = RunNow & BooksRun;
 /** Who asks, and whether attendance is switched on. Both are read before a transaction starts. */
-export type Asker = { user: RequestUser; rules: HrRules; hasAttendance: boolean };
+export type Asker = { user: RequestUser; rules: HrRules; hasAttendance: boolean; hasMonthClose: boolean; books: PayrollBooks };
 
 const loadSlips = (db: Tx, runId: string) => db.payslip.findMany({ where: { runId }, select: { employeeId: true, forYear: true, forMonth: true, calcHash: true, lines: { select: SLIP_LINE } } });
 type Slips = Awaited<ReturnType<typeof loadSlips>>;
@@ -26,7 +27,7 @@ type Slips = Awaited<ReturnType<typeof loadSlips>>;
 /** What has to be put right before a run is sent for review and what somebody has to look at, as this person may know it. */
 export const checkRun = async (db: Tx, asker: Asker, run: Checked): Promise<RunCheckDto> => checkOf(db, asker, run, await monthNow(db, asker.user, run), await loadSlips(db, run.id));
 
-async function checkOf(db: Tx, { user, rules, hasAttendance }: Asker, run: Checked, now: MonthNow, slips: Slips): Promise<RunCheckDto> {
+async function checkOf(db: Tx, { user, rules, hasAttendance, hasMonthClose, books }: Asker, run: Checked, now: MonthNow, slips: Slips): Promise<RunCheckDto> {
   const reader: Reader = { owner: seesOwnersRuns(user), facts: isOwnerOrHr(user), numbers: holdsPermission(user.permissions ?? [], 'employee:private'), attendance: rules.mayChangePeople };
   // Those with the pay of the month of the run: one without lines only keeps a place (KEEPS_PLACE), and others are for earlier months.
   const isOfRun = ({ forYear, forMonth, lines }: Slips[number]) => payMonth(forYear, forMonth).start.getTime() === now.month.start.getTime() && hasPayOfMonth(lines);
@@ -38,9 +39,12 @@ async function checkOf(db: Tx, { user, rules, hasAttendance }: Asker, run: Check
     ...arrears.map(({ person, hold }) => ({ ...person, mustFix: [], lookAt: [heldArrears(person, hold, now.month)] })),
     ...leftLater.map(({ person, lastDay, paid }) => ({ ...person, mustFix: [], lookAt: [leftAfterReview(person, lastDay, paid)] })),
   ].sort(byName);
+  const ofBooks = (await books.points(db, run)).map(aboutBooks);
+  const isOpen = now.left.some(({ problem }) => problem.code === 'NOT_LOCKED');
+  const ofCompany = isOpen && !hasMonthClose ? [monthCloseOff()] : [];
   return {
     calculation: calculationOf(slips), reviewedAt: run.reviewedAt?.toISOString() ?? null, upToDate: slips.length > 0 && isSameAsNow(now, slips),
-    mustFix: found.flatMap(({ mustFix }) => mustFix), lookAt: found.flatMap(({ lookAt }) => lookAt), since: since?.toISOString() ?? null, ...facts,
+    mustFix: [...ofCompany, ...found.flatMap(({ mustFix }) => mustFix), ...ofBooks], lookAt: found.flatMap(({ lookAt }) => lookAt), since: since?.toISOString() ?? null, ...facts,
   };
 }
 

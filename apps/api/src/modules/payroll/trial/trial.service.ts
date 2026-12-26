@@ -12,7 +12,7 @@ import { companyPart, statutoryRow, type StatutoryRow } from '../month/company-p
 import { addUp } from '../month/finished';
 import type { MonthLine } from '../month/month-lines';
 import { type LoadedPerson, loadMonth } from '../month/month.loader';
-import { type PersonMonth, personMonth, type Problem, whyNotIn, worksOf } from '../month/person-month';
+import { type PersonMonth, personMonth, type Problem, TYPED_DAYS, whyNotIn, worksOf } from '../month/person-month';
 import { type MonthInput, numbersFor, wrongNumber } from '../month/typed-inputs';
 import { monthOf, type PayMonth } from '../month-pay';
 import { checkedPayMonth, monthInWords } from '../pay-months';
@@ -61,8 +61,8 @@ async function workOut(tx: Tx, user: RequestUser, { month: asked, numbers }: Wor
   }
   const month = monthOf(start);
   const { people: loaded, ...facts } = await loadMonth(tx, companyId, start);
-  // As if the new payroll began with it: the opening totals for this month count.
-  const company = { ...facts, firstMonth: start };
+  // As if the new payroll began with it: the opening totals for this month count. Its days are typed here, wherever they come from later.
+  const company = { ...facts, ...TYPED_DAYS, firstMonth: start };
   const covers = await loadCoverFacts(tx, companyId);
   const memberOf = new Map(covers.people.map((person) => [person.id, person]));
   const before = await loadBefore(tx, companyId, month);

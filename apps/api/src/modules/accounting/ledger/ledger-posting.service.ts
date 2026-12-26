@@ -32,6 +32,8 @@ export type PostVoucherInput = {
 };
 
 export type ReverseVoucherInput = {
+  /** Where the line of an account goes in the reversal, such as the account it was merged into. Left out: to the same one. */
+  accountOf?: (accountId: string) => string;
   companyId: string;
   voucherId: string;
   postingDate: Date;
@@ -144,7 +146,7 @@ export class LedgerPostingService {
     const dimensionsOf = new Map<string, Record<string, string>>();
     for (const t of tagged) dimensionsOf.set(t.glEntryId, { ...(dimensionsOf.get(t.glEntryId) ?? {}), [t.dimensionId]: t.valueId });
     const lines = original.entries.map((entry) => ({
-      accountId: entry.accountId,
+      accountId: input.accountOf?.(entry.accountId) ?? entry.accountId,
       debit: entry.credit,
       credit: entry.debit,
       shopId: entry.shopId,

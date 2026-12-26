@@ -68,7 +68,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
   /** As the Owner hides a pay. `before`: runs while the person is locked and not hidden yet for others. */
   const hide = ({ companyId }: { companyId: string }, employeeId: string, before: () => Promise<void> = async () => undefined) => runSerializableTxWithRetry(prisma, async (tx) => {
     await lockEmployee(tx, companyId, employeeId);
-    await tx.employee.update({ where: { id: employeeId }, data: { payHiddenAt: await new PayrollService(prisma, audit as never, {} as never).hiddenSince(tx, companyId) } });
+    await tx.employee.update({ where: { id: employeeId }, data: { payHiddenAt: await new PayrollService(prisma, audit as never, {} as never, {} as never).hiddenSince(tx, companyId) } });
     await before();
   });
   /** What somebody reads in the history about the payments of dues, the oldest first. */

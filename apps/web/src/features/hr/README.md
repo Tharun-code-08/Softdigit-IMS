@@ -303,6 +303,11 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   A person has one payment for a run, over all payslips in it, also those for earlier months. So the hold of a month that is paid late
   stops the whole payment, and the point `HELD` under Check says which month it is.
   Recording a payment gives out all payslips of these people too. This part names whoever is left, each once: paid by an older server, or without money from the run.
+- **The books** are the general ledger of Accounting (`@/hooks/use-pay-books`). `payroll/setup/AccountsCard.tsx` chooses the account of each
+  kind of line, and is not there while the company has no books in use. `books` of a run says where it stands; whoever approves ticks
+  `mustKnow`, because the books show pay to everybody who can open them. `payroll/payments/MoneyAccount.tsx` asks which bank or cash
+  account the money left, only for a day on which the books are in use. No page of Accounting links to a run: the Owner's own does not
+  exist for others.
 - `payroll/setup/PayDayCard.tsx` is the setting "Pay day", which counts for the salary of whole months.
 - `approvals/` is one list of what waits for HR. The server puts it together from the days, the requests and the phones each
   time, so nothing has to be ticked off: what is decided is gone from it. Many lines go together only within one kind, and

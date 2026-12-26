@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HttpException } from '@nestjs/common';
 import { BillingCycle, Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { payrollPortStub } from '../src/common/ledger-port/payroll-port.testing';
+import { PayrollBooks } from '../src/modules/payroll/books/payroll-books.service';
 import { HrOffice } from '../src/common/auth/hr-office.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
@@ -281,7 +283,7 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       const audit = new AuditService(prisma);
       const office = new HrOffice({ isEnabled: async (_: string, feature: string) => ['hr-office', 'hr-people'].includes(feature) || (feature === 'hr-payroll' && isOn) } as never);
       const yes = { isNeeded: async () => needsYes, isGiven: async () => false, assertGiven: async () => { throw Object.assign(new Error('missing'), { getStatus: () => 409, getResponse: () => ({ code: 'BANK_YES_MISSING' }) }); } } as never;
-      const payroll = new PayrollService(prisma, audit, office);
+      const payroll = new PayrollService(prisma, audit, office, new PayrollBooks(payrollPortStub()));
       services = {
         payroll, pay: new EmployeePayService(prisma, audit, office, payroll), accounts: new BankAccountsService(prisma, audit, office, yes),
         employees: new EmployeesService(prisma, {} as never, audit, office, yes), changes: new PayChangesService(prisma, audit, office, yes), history: new HrHistoryService(prisma, office),

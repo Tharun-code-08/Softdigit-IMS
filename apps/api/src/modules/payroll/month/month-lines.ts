@@ -1,6 +1,7 @@
 import { type HrPayInputKind, type HrPfMissedPayer, type PayslipLineKind, type PayslipLineSource, type PayType, Prisma, type SalaryComponent, type SalaryComponentType, type SalaryWageGroup } from '@prisma/client';
 import { idempotencyFingerprint } from '../../../common/utils/idempotency';
 import { roundMoney } from '../../../common/utils/money';
+import type { RuleValues } from '../../hr-settings/company-rules';
 import type { PayMonth } from '../month-pay';
 import { amountsOn, type PricedLine, type PricedPart } from '../pay-amounts';
 import { dayAfter, dayBefore, daysInclusive, formatDay } from '../pay-lines';
@@ -28,15 +29,24 @@ export type PartPay = { part: MonthPart; payType: PayType; amounts: Amounts[] };
 
 /** Amounts as "18000.00", numbers as they were typed. */
 type Piece = { from: string; to: string; amount: string };
+/**
+ * Behind the pay of a month whose days come from attendance. `divisor`: so many days the pay of the month is divided by. `cutMinutes`: not
+ * worked and not paid. `isCapped`: less was cut than day by day, because no more may be cut than the time that was missed. `isAbsent`:
+ * absent on every working day, so nothing is paid. `oneDayPay`, `cutsLate`: the settings that counted, by which the month is worked out
+ * again later, whatever they are then. `esiPays`: ESI paid the maternity leave in it.
+ */
+export type ClosedMonth = { divisor: number; cutMinutes: number; isCapped: boolean; isAbsent: boolean; oneDayPay: RuleValues['ONE_DAY_PAY']; cutsLate: boolean; esiPays?: true };
 type Days = { from: string; to: string };
 /** What one part of the pay has in a difference, which can be below 0. `kind`: tells apart what is no part of the pay, such as extra time. */
 export type LinePart = { componentId: string | null; kind: PayslipLineKind; name: string; amount: string };
 export type LineDetail =
-  | { of: 'MONTH'; amounts: Piece[]; monthDays: number; employed: Days; unpaidDays: string; reduced: boolean }
+  | { of: 'MONTH'; amounts: Piece[]; monthDays: number; employed: Days; unpaidDays: string; reduced: boolean; closed?: ClosedMonth }
   /** `rate`: the average an hour, for the hours and for the free days. `freeDayHours`: so many hours a free day counts. */
-  | { of: 'HOURS'; amounts: Piece[]; employed: Days; hours: string; freeDays: string; freeDayHours: number; rate: string }
+  | { of: 'HOURS'; amounts: Piece[]; employed: Days; hours: string; freeDays: string; freeDayHours: number; rate: string; closed?: true; esiPays?: true; /** Days off that were paid before their week ended, because the person left. */ paidAhead?: string[] }
+  /** A weekly day off of the month before, whose week ended in this one. */
+  | { of: 'DAY_OFF'; date: string; hours: string; rate: string }
   /** `pay`: the earnings per month. `rate`: those per hour. Extra time is paid at twice the two together. */
-  | { of: 'EXTRA'; pay: string; rate: string; hours: string; extraHours: string }
+  | { of: 'EXTRA'; pay: string; rate: string; hours: string; extraHours: string; closed?: true }
   | { of: 'HOLIDAY'; dayPay: string; days: string }
   /** CEILING: only so much of the wages counts. FULL_PAY: the employee pays on more than that. */
   | { of: 'PF'; percent: number; wages: string; on: 'WAGES' | 'CEILING' | 'FULL_PAY'; /** What other runs took for the same month, when they took something. */ before?: string }
@@ -78,7 +88,7 @@ export type MonthLine = {
   /** The first of the earlier month that it settles. Only with the source ARREARS. */
   month?: Date;
 };
-const FOR_BOTH = { countsForPt: true, taxable: true } as const;
+export const FOR_BOTH = { countsForPt: true, taxable: true } as const;
 /** The marks of a deduction. */
 export const NO_MARKS = { countsForPt: null, taxable: null } as const;
 
@@ -117,7 +127,7 @@ const rounded = ({ top, bottom }: Fraction, times: Prisma.Decimal.Value = 1) => 
 export const sum = (amounts: Prisma.Decimal[]) => amounts.reduce((all, amount) => all.plus(amount), new Prisma.Decimal(0));
 /** The amounts of all days added up. */
 const allDays = (pays: readonly PartPay[]) => sum(pays.flatMap(({ amounts }) => amounts.map(({ from, to, amount }) => amount.times(daysInclusive(from, to)))));
-const isEarning = ({ part }: PartPay) => part.type === 'EARNING';
+export const isEarning = ({ part }: PartPay) => part.type === 'EARNING';
 
 /** On how many days one of these is paid. */
 function daysPaid(pays: readonly PartPay[]): number {
@@ -200,7 +210,7 @@ export function typedLines(inputs: readonly MonthInput[], parts: ReadonlyMap<str
 }
 
 /** The settings that a run was calculated with. */
-export type RunRules = { DAYS_FROM: 'TYPED' };
+export type RunRules = { DAYS_FROM: 'TYPED' } | { DAYS_FROM: 'ATTENDANCE'; ONE_DAY_PAY: RuleValues['ONE_DAY_PAY']; CUT_LATE: boolean };
 /** How the wages for PF and ESI are worked out: all pay is the cash pay of the month. */
 export const WAGE_METHOD = 'CASH_PAY_1';
 

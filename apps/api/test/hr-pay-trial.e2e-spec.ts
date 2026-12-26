@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { HttpException } from '@nestjs/common';
 import { BillingCycle, type Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { payrollPortStub } from '../src/common/ledger-port/payroll-port.testing';
+import { PayrollBooks } from '../src/modules/payroll/books/payroll-books.service';
 import { HrOffice } from '../src/common/auth/hr-office.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
@@ -40,7 +42,7 @@ import { payReady, startedFrom } from './helpers/pay-ready';
     prisma = new PrismaService();
     await prisma.$connect();
     flags = new FeatureFlagsService({ get: () => undefined } as never, prisma, { get: async () => null, set: async () => 'OK', del: async () => 1 } as never);
-    payroll = new PayrollService(prisma, new AuditService(prisma), new HrOffice(flags));
+    payroll = new PayrollService(prisma, new AuditService(prisma), new HrOffice(flags), new PayrollBooks(payrollPortStub()));
     trial = new TrialService(prisma);
   });
   beforeEach(() => { at('2026-12-28'); });

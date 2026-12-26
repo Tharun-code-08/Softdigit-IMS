@@ -1,6 +1,7 @@
-import type { Prisma, SalaryComponent } from '@prisma/client';
+import { Prisma, type SalaryComponent } from '@prisma/client';
 import { businessDate } from '../../../common/utils/business-date';
 import { companyTimeZone } from '../../../common/utils/tenant-today';
+import { loadPayDaysOf } from '../../hr-months/pay-days';
 import { ruleOn } from '../../hr-settings/company-rules';
 import { loadCompanyRules } from '../../hr-settings/company-rules.loader';
 import { loadLawValues } from '../../hr-settings/law-values';
@@ -15,8 +16,8 @@ import { loadTaxFacts } from '../statutory/tax-facts';
 import { isFundMonth, mostPeople, twelveMonthsTo } from '../statutory/welfare-fund';
 import { bookedOf, type DebtRow, debtsOf, FINISHED, finishedPay, FOR_EARLIER_MONTHS, MONTHS_BACK, planThen } from './finished';
 import type { MonthPart, RunRules } from './month-lines';
-import type { StoredSlip } from './old-month';
-import type { MonthCompany } from './person-month';
+import { isFromClosed, type StoredSlip } from './old-month';
+import { type MonthCompany, type MonthDays, type MonthPerson, TYPED_DAYS } from './person-month';
 import type { RunCompany, RunPerson } from './person-run';
 import { awayDays, type FinishedRun, openMonth } from './whose-months';
 
@@ -42,8 +43,35 @@ export type ReadFor = { id: string | null; month: Date; reviewedAt: Date | null;
  * has a payslip that holds it. `employeeId`: only that person, or these. Of earlier months only what is owed and what was taken is read.
  */
 export async function loadMonth(db: Tx, companyId: string, start: Date, { employeeId }: { employeeId?: string | { in: string[] } } = {}): Promise<LoadedMonth> {
-  const { mostPeople: most, ...loaded } = await load(db, companyId, start, { from: start, run: null, employeeId });
-  return { ...loaded, mostPeople: most.get(start.getTime()) ?? 0 };
+  const { mostPeople: most, days, ...loaded } = await load(db, companyId, start, { from: start, run: null, employeeId });
+  return { ...loaded, mostPeople: most.get(start.getTime()) ?? 0, ...(days.get(start.getTime()) ?? TYPED_DAYS) };
+}
+
+const maternityOf = (facts: { maternityPaidBy: string | null; maternitySaidOn: Date | null } | undefined): MonthPerson['maternity'] =>
+  (facts?.maternityPaidBy && facts.maternitySaidOn ? { paidBy: facts.maternityPaidBy as 'COMPANY' | 'ESI', saidOn: facts.maternitySaidOn } : null);
+
+/** Six days earlier: a week that ends in the month began then at the earliest. A day off in it can be paid in the month, by the pay of that day. */
+const weekBefore = (start: Date) => new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), -5));
+
+/**
+ * The closed days from a month to a later one, and of the last week before them: a day off in that week can still be paid. All with what HR
+ * changed since the month was paid. A month that is paid is worked out again with them, and one that this person was not paid for yet is
+ * paid by them, so that the same day is never put right twice. `paidAhead`: by the payslips of `otherRun`.
+ */
+async function loadClosed(db: Tx, companyId: string, employeeIds: string[], from: Date, to: Date, otherRun: Prisma.PayrollRunWhereInput) {
+  const months: Date[] = [];
+  for (let month = monthsLater(from, -1); month <= to; month = monthsLater(month, 1)) months.push(month);
+  const days = await loadPayDaysOf(db, companyId, employeeIds, [weekBefore(from), monthOf(to).end], 'NOW');
+  const lines = await db.payslipLine.findMany({
+    where: { detail: { path: ['paidAhead'], not: Prisma.AnyNull }, payslip: { companyId, employeeId: { in: employeeIds }, holdsMonth: { in: months }, run: otherRun } },
+    select: { detail: true, payslip: { select: { employeeId: true } } },
+  });
+  const linesOf = groupBy(lines, ({ payslip }) => payslip.employeeId);
+  return {
+    daysOf: (id: string) => days.get(id) ?? [],
+    // Every line per hour says it.
+    paidAheadOf: (id: string) => [...new Set((linesOf.get(id) ?? []).flatMap(({ detail }) => (detail as { paidAhead?: string[] } | null)?.paidAhead ?? []))],
+  };
 }
 
 /**
@@ -90,7 +118,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
       select: { employeeId: true, id: true, month: true, kind: true, componentId: true, amount: true, number: true, missedMonth: true, paidBy: true, consent: true, reason: true, enteredAt: true },
     }),
     db.hrJobLine.findMany({ where: ofPerson, select: { employeeId: true, validFrom: true, legalGroup: true, employmentType: true, apprentice: true } }),
-    db.hrPersonStatutory.findMany({ where: { ...ofPerson, OR: [{ notPaidFrom: { not: null } }, { ptFreeReason: { not: null } }] }, select: { employeeId: true, notPaidFrom: true, ptFreeReason: true } }),
+    db.hrPersonStatutory.findMany({ where: { ...ofPerson, OR: [{ notPaidFrom: { not: null } }, { ptFreeReason: { not: null } }, { maternityPaidBy: { not: null } }] }, select: { employeeId: true, notPaidFrom: true, ptFreeReason: true, maternityPaidBy: true, maternitySaidOn: true } }),
     loadCompanyRules(db, companyId),
     loadLawValues(db),
     db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true, firstMonth: true, defaultShopId: true } }),
@@ -150,9 +178,23 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
   const isThis = (day: Date) => day.getTime() === start.getTime();
   const isHrFinished = allFinished.some((one) => !one.ownerOnly && isThis(one.month));
 
-  const daysFrom = ruleOn(rules, 'DAYS_FROM', month.start);
+  // Each month by its own settings.
+  const daysOf = (day: Date): MonthDays => {
+    const before = monthsLater(day, -1);
+    return {
+      attendance: ruleOn(rules, 'DAYS_FROM', day) === 'ATTENDANCE' ? { oneDayPay: ruleOn(rules, 'ONE_DAY_PAY', day), cutsLate: ruleOn(rules, 'CUT_LATE', day) } : null,
+      daysBefore: payroll?.firstMonth && before >= payroll.firstMonth ? ruleOn(rules, 'DAYS_FROM', before) : null,
+    };
+  };
+  const days = new Map<number, MonthDays>();
+  for (let day = oldest < start ? oldest : start; day <= start; day = monthsLater(day, 1)) days.set(day.getTime(), daysOf(day));
+  // A payslip that was made from closed days needs them again, whatever the settings are now.
+  const madeFromClosed = new Set(payslips.filter((slip) => slip.holdsMonth && isFromClosed(slip)).map(({ holdsMonth }) => holdsMonth!.getTime()));
+  const firstClosed = [...days].find(([time, { attendance }]) => attendance || madeFromClosed.has(time))?.[0];
+  const closed = firstClosed === undefined ? null : await loadClosed(db, companyId, employees.map(({ id }) => id), new Date(firstClosed), start, otherRun);
+  const [daysFrom, { attendance }] = [ruleOn(rules, 'DAYS_FROM', start), days.get(start.getTime())!];
   return {
-    rules: daysFrom && { DAYS_FROM: daysFrom },
+    rules: daysFrom && (attendance ? { DAYS_FROM: 'ATTENDANCE', ONE_DAY_PAY: attendance.oneDayPay, CUT_LATE: attendance.cutsLate } : { DAYS_FROM: 'TYPED' }), days,
     parts: new Map(parts.map((part) => [part.id, part])),
     law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null, firstMonth, defaultShopId: payroll?.defaultShopId ?? null, shops: taxes.shops, finishedRuns,
     mostPeople: new Map(fundMonths.map((day) => [day.getTime(), mostPeople(everybody, twelveMonthsTo(monthOf(day)), monthOf(day).end)])),
@@ -182,7 +224,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
       return {
         ...person, whose, state: stateOf(taken, open.isMissed),
         entries: pay.map((line) => ({ ...line, endTypedOn: dayOrNull(line.endedAt), voidedOn: dayOrNull(line.voidedAt) })),
-        lines: pay.filter(({ endReason, effectiveFrom, effectiveTo }) => endReason !== 'CORRECTED' && effectiveFrom <= month.end && (!effectiveTo || effectiveTo >= from)),
+        lines: pay.filter(({ endReason, effectiveFrom, effectiveTo }) => endReason !== 'CORRECTED' && effectiveFrom <= month.end && (!effectiveTo || effectiveTo >= weekBefore(from))),
         typed, inputs: typed.filter((input) => isThis(input.month)), jobLines: jobsOf(id),
         notPaidFrom: factsOf(id)[0]?.notPaidFrom ?? null, pfCovers: pfOf(id), esiCovers: esiOf(id),
         // What a run of the Owner's has taken of a rest is taken, whoever pays the month.
@@ -191,6 +233,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
         addedIn: person.joiningDate ? null : monthsLater(dayOf(createdAt), 0),
         away: awayDays(lastDaysOf(id).map(({ day, takenBackAt }) => ({ day, backOn: dayOf(takenBackAt!) })), marksOf(id).flatMap(({ changes, createdAt: at }) => markBack(changes as HrChange[], dayOf(at)))),
         ...taxes.of({ id, shopId }, isTheirs), isFree: !!factsOf(id)[0]?.ptFreeReason,
+        ...(closed && { closedDays: closed.daysOf(id), paidAhead: closed.paidAheadOf(id), maternity: maternityOf(factsOf(id)[0]) }),
       };
     }),
   };

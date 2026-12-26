@@ -31,6 +31,8 @@ export type RunPayment = {
   undoneOn: string | null;
   /** Only for the Owner and HR. */
   reason: string | null;
+  /** It has an entry in the books. An older server leaves it out. */
+  inBooks?: boolean;
   /** The file that it stands in, or was paid by. */
   fileId: string | null;
   /** Every file that holds this person, also one that does not pay them any more: it can still be uploaded. */
@@ -95,8 +97,10 @@ function usePaymentMutation<Input, Answer>(mutationFn: (input: Input) => Promise
   });
 }
 
+/** Only for a day on which the books are in use. `unpaidInBooks`: somebody has said that what is owed stands there already. */
+export type InBooks = { booksAccountId?: string; unpaidInBooks?: true };
 /** `fileId`: the file that paid them, else null. `notPaidBy`: the files of which somebody has just said that the bank did not pay these people from them. */
-export type RecordedPayment = { ids: string[]; how: PaymentHow; date: string; reference: string | null; fileId: string | null; notPaidBy: string[]; expectedTotal: string };
+export type RecordedPayment = { ids: string[]; how: PaymentHow; date: string; reference: string | null; fileId: string | null; notPaidBy: string[]; expectedTotal: string } & InBooks;
 /** `released`: how many payslips were given out with it. An older server gives none out, and leaves it out. */
 export const useRecordPayments = (runId: string) =>
   usePaymentMutation(async (sent: RecordedPayment) => apiData(await api.post(`/payroll/runs/${runId}/payments`, sent)) as { released?: number });
@@ -128,5 +132,5 @@ async function withWords(error: unknown): Promise<unknown> {
 export type PaymentChange =
   | { id: string; step: 'hold'; reason: string; notPaidBy: string[] }
   | { id: string; step: 'release'; reason: string }
-  | { id: string; step: 'undo'; as: 'CAME_BACK' | 'MISTAKE'; date: string; reason: string };
+  | { id: string; step: 'undo'; as: 'CAME_BACK' | 'MISTAKE'; date: string; reason: string; booksAccountId?: string };
 export const useChangePayment = () => usePaymentMutation(({ id, step, ...sent }: PaymentChange) => api.post(`/payroll/payments/${id}/${step}`, sent));

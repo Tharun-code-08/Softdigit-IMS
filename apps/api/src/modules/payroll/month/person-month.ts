@@ -1,14 +1,15 @@
 import { type Employee, Prisma } from '@prisma/client';
 import { lawOn, TAMIL_NADU } from '../../hr-settings/law-values';
 import { hasLeft } from '../../employees/leaving';
-import { shopOn, workingPeriod } from '../../hr-setup/roster-day';
+import { type Employment, shopOn, workingPeriod } from '../../hr-setup/roster-day';
+import type { ClosedDay } from '../../hr-months/pay-days';
 import { type FromDay, versionOn } from '../../hr-setup/shift-times';
 import { inWords } from '../../hr-setup/refusals';
 import type { Named } from '../../hr-setup-list/setup-facts';
 import { monthOf, type PayMonth } from '../month-pay';
 import type { PricedLine } from '../pay-amounts';
-import { dayAfter, dayBefore, daysInclusive, paidDays } from '../pay-lines';
-import { monthInWords, monthText } from '../pay-months';
+import { dayAfter, dayBefore, daysInclusive, formatDay, paidDays, parseDay } from '../pay-lines';
+import { monthInWords, monthsLater, monthText } from '../pay-months';
 import type { Pf, PfCover } from '../statutory/contributions';
 import { esiIn, type EsiLine, pfIn, type PfLine } from '../statutory/covers';
 import { type FinishedPay, missedPf } from '../statutory/missed-pf';
@@ -19,6 +20,7 @@ import { wholeMonth } from '../statutory/wages';
 import { type JobFacts, welfareFund } from '../statutory/welfare-fund';
 import type { Advance } from '../owed/advance-plan';
 import { takeInExtra } from '../run/other-runs';
+import { type AttendanceRules, type ClosedDays, closedMonthPay, hasExtraWithoutHours, hasMaternity, untimedDays, withTyped } from './closed-month';
 import { advanceLines, asTyped, inFullOf, limitOf, type Overpaid, overpaidLines, type Owed, owedLines, payOf, takeDeductions } from './deductions';
 import { type MonthLine, monthPay, type MonthPart, NO_MARKS, type PartPay, partPays, type Span, sum, typedLines } from './month-lines';
 import { type Covers, coverNotes, deductionNotes, type Note, taxNotes } from './month-notes';
@@ -43,18 +45,29 @@ export type MonthPerson = TaxPerson & Pick<Employee, 'employeeCode' | 'payType'>
   finished: FinishedPay[];
   /** Whether a PAN is saved. */
   hasPan: boolean;
+  /** What was kept of the month and of the week before it, with what HR changed after the month was paid. In a run also of the earlier months that it looks at. Only asked for when the days come from attendance. */
+  closedDays?: readonly ClosedDay[];
+  /** Days off that a finished payslip of their month paid before their week ended. */
+  paidAhead?: readonly string[];
+  /** Who pays maternity leave, and since when that is said. */
+  maternity?: { paidBy: 'COMPANY' | 'ESI'; saidOn: Date } | null;
 };
 type Parts = ReadonlyMap<string, MonthPart>;
 /**
  * `pfSince`, `esiSince`: null while the company is not registered. `mostPeople`: on the day with the most of them in the 12 months that
  * end with this one. It counts only in the month of the welfare fund.
  */
-export type MonthCompany = TaxCompany & { parts: Parts; pfSince: Date | null; esiSince: Date | null; mostPeople: number };
+export type MonthCompany = TaxCompany & MonthDays & { parts: Parts; pfSince: Date | null; esiSince: Date | null; mostPeople: number };
+/** Where the days of the month before came from. Null: the new payroll did not make it. */
+export type DaysBefore = 'TYPED' | 'ATTENDANCE' | null;
+/** `attendance`: how the days of a month are paid when they come from there. Null: HR types them. */
+export type MonthDays = { attendance: AttendanceRules | null; daysBefore: DaysBefore };
+export const TYPED_DAYS: MonthDays = { attendance: null, daysBefore: null };
 export type PersonMonth = { lines: MonthLine[]; statutory: Statutory; daysWithoutPay: number; notes: Note[] };
 
 export type ProblemCode =
   | 'LAST_DAY_IN_PAST' | 'LEFT_WITHOUT_LAST_DAY' | 'INPUT_DOES_NOT_FIT' | 'NO_PAY_LINES' | 'OLD_PART' | 'PART_NOT_SET' | 'HOURLY_DEDUCTION' | 'CHANGE_ON_FIRST' | 'HOURS_MISSING'
-  | 'NOT_DECIDED' | 'PLACE_NOT_CONFIRMED' | 'PT_NOT_DECIDED' | 'SAY_DAYS' | 'OLD_MONTH' | 'LEAVE_DAY_UNKNOWN' | 'NOT_IN_RUN' | 'LAST_DAY_CHANGED';
+  | 'NOT_DECIDED' | 'PLACE_NOT_CONFIRMED' | 'PT_NOT_DECIDED' | 'SAY_DAYS' | 'OLD_MONTH' | 'LEAVE_DAY_UNKNOWN' | 'NOT_IN_RUN' | 'LAST_DAY_CHANGED' | 'NOT_LOCKED' | 'MATERNITY_NOT_DECIDED';
 /** `link`: the page where it is put right. */
 export type Problem = { code: ProblemCode; text: string; link: string };
 
@@ -106,18 +119,74 @@ function earningDays(pays: readonly PartPay[], { first, last }: Span): { day: Da
   return days;
 }
 
-function worksIn(person: Pick<MonthPerson, 'name' | 'payType' | 'jobLines'>, pays: readonly PartPay[], employed: Span, month: PayMonth): Works {
+function worksIn(person: Pick<MonthPerson, 'name' | 'payType' | 'jobLines'>, pays: readonly PartPay[], employed: Span, month: PayMonth, untimed: number | undefined): Works {
   const { name, payType } = person;
   const earnings = pays.filter(({ part }) => part.type === 'EARNING');
   const isPaidBy = (type: PartPay['payType']) => (earnings.length ? earnings.some((pay) => pay.payType === type) : payType === type);
   const [period] = withoutExtras(person, employed);
   const noExtras = !!period && daysInclusive(period.first, period.last) === daysInclusive(employed.first, employed.last);
-  return { name, month: month.start, days: daysInclusive(employed.first, employed.last), perMonth: isPaidBy('MONTHLY'), perHour: isPaidBy('HOURLY'), noExtras };
+  return { name, month: month.start, days: daysInclusive(employed.first, employed.last), perMonth: isPaidBy('MONTHLY'), perHour: isPaidBy('HOURLY'), noExtras, ...(untimed !== undefined && { untimed }) };
 }
 
-/** What decides which numbers can be typed for a person; null: they are not in this month. `employed`: the days that a payslip of the month counts, when there is one. */
-export function worksOf(person: MonthPerson, parts: Parts, month: PayMonth, employed = employedIn(person, month)): Works | null {
-  return employed && worksIn(person, partPays(person.lines, parts, employed), employed, month);
+/**
+ * What decides which numbers can be typed for a person; null: they are not in this month. `employed`: the days that a payslip of the month
+ * counts, when there is one. `untimed`: as in Works.
+ */
+export function worksOf(person: MonthPerson, parts: Parts, month: PayMonth, employed = employedIn(person, month), untimed?: number): Works | null {
+  return employed && worksIn(person, partPays(person.lines, parts, employed), employed, month, untimed);
+}
+
+/** An answer counts for so long: after that another leave can be meant. */
+const SAID_FOR = 12;
+/** Who pays the maternity leave of a month; null: nobody has said it, or too long ago. */
+export const maternityPaidBy = ({ maternity }: Pick<MonthPerson, 'maternity'>, month: PayMonth): 'COMPANY' | 'ESI' | null => (maternity && monthsLater(month.start, -SAID_FOR) <= maternity.saidOn ? maternity.paidBy : null);
+
+/** The last week before a month, as far as it lies before it and the person works here; null: there is none. */
+function weekBefore(person: Employment, month: PayMonth): Span | null {
+  const period = month.start.getUTCDay() === 0 ? null : workingPeriod(person, new Date(Date.UTC(month.start.getUTCFullYear(), month.start.getUTCMonth(), 1 - month.start.getUTCDay())), dayBefore(month.start));
+  return period && { first: period.first, last: period.last! };
+}
+const isHourly = ({ part, payType }: PartPay) => part.type === 'EARNING' && payType === 'HOURLY';
+
+/**
+ * A weekly day off is paid in the month in which its week ends. Where one of two months takes its days from attendance and the other one
+ * does not, neither knows whether the other has paid one, so HR looks at it.
+ */
+function weekNotes(person: MonthPerson, { parts, attendance, daysBefore }: MonthCompany, month: PayMonth, link: string): Note[] {
+  const week = !!attendance === (daysBefore === 'ATTENDANCE') ? null : weekBefore(person, month);
+  if (!week || EXTRAS_FOR_NOBODY.includes(versionOn(person.jobLines, week.last)?.legalGroup) || !partPays(person.lines, parts, week).some(isHourly)) return [];
+  const [now, before] = [monthInWords(month.start), monthInWords(week.last)];
+  const text = attendance
+    ? `The last week of ${before} ended in ${now}, and the days of ${before} did not come from attendance. If a weekly day off in it is not paid yet, add it as an earning.`
+    : `The last week of ${before} ended in ${now}, and ${before} did not pay a weekly day off in it. If the whole week was worked, type it as a paid free day, or as an earning.`;
+  return [{ code: 'DAY_OFF_BEFORE', text, link, onlyHr: false }];
+}
+
+/** The days of the month itself: a run knows those of other months too. */
+export const ofMonth = ({ closedDays = [] }: Pick<MonthPerson, 'closedDays'>, { start, end }: PayMonth) => closedDays.filter(({ date }) => date >= formatDay(start) && date <= formatDay(end));
+/** On how many days of a month from attendance nobody recorded anything, because it began later. */
+export const untimedOf = (person: Pick<MonthPerson, 'closedDays'>, month: PayMonth): number => untimedDays(ofMonth(person, month));
+
+/** What was kept of the days of somebody, as the pay needs it, with what is typed for days before attendance began. */
+export function closedOf(person: PayPerson, { parts, daysBefore }: Pick<MonthCompany, 'parts' | 'daysBefore'>, month: PayMonth): ClosedDays {
+  const week = daysBefore === 'ATTENDANCE' ? weekBefore(person, month) : null;
+  const paysBefore = week ? partPays(person.lines, parts, week) : [];
+  const [start, weekStart] = [month.start, new Date(Date.UTC(month.start.getUTCFullYear(), month.start.getUTCMonth(), -5))].map(formatDay);
+  const before = (person.closedDays ?? []).filter(({ date }) => date >= weekStart && date < start);
+  const withoutExtras = (date: string) => EXTRAS_FOR_NOBODY.includes(versionOn(person.jobLines, parseDay(date))?.legalGroup);
+  // Those of the month itself stand on the payslip that holds it: what it has paid ahead stays paid by it.
+  const [paidAhead, keptAhead] = [(person.paidAhead ?? []).filter((date) => date < start), (person.paidAhead ?? []).filter((date) => date >= start)];
+  return {
+    days: [...before, ...withTyped(ofMonth(person, month), typedDays(person.inputs))], paysBefore, paidAhead, keptAhead, joined: person.joiningDate, left: person.exitDate, esiPays: maternityPaidBy(person, month) === 'ESI', withoutExtras,
+  };
+}
+
+/** The days on which somebody works here and that nobody has closed yet. */
+export function openDaysIn({ closedDays = [] }: Pick<MonthPerson, 'closedDays'>, { first, last }: Span): number {
+  const closed = new Set(closedDays.map(({ date }) => date));
+  let open = 0;
+  for (let day = first; day <= last; day = dayAfter(day)) if (!closed.has(formatDay(day))) open += 1;
+  return open;
 }
 
 const NUMBERS: Record<NumberKind, [one: string, many: string]> = {
@@ -244,18 +313,32 @@ export const problem = (code: ProblemCode, text: string, link: string): { proble
 /** To others the same for all of them, or one that they see decided would tell them about the others. */
 export const undecided = (person: Named) => problem('NOT_DECIDED', `Something about ${person.name} is not decided yet. The Owner and HR see what it is.`, salaryTab(person));
 
-/** What decides the pay of some days: how it was agreed, and what is typed. */
-export type PayPerson = Pick<MonthPerson, 'id' | 'name' | 'payType' | 'jobLines' | 'lines' | 'inputs'>;
-/** `days`: those with an earning. */
-export type Pay = { pays: PartPay[]; works: Works; numbers: TypedDays; days: { day: Date; perHour: boolean }[] };
+/** What decides the pay of some days: how it was agreed, what is typed, and what was kept of them. */
+export type PayPerson = Employment & Pick<MonthPerson, 'id' | 'name' | 'payType' | 'jobLines' | 'lines' | 'inputs' | 'closedDays' | 'paidAhead' | 'maternity'>;
+/** `days`: those with an earning. `closed`: null where HR types the days. */
+export type Pay = { pays: PartPay[]; works: Works; numbers: TypedDays; days: { day: Date; perHour: boolean }[]; closed: { days: ClosedDays; rules: AttendanceRules } | null };
 
 /** What the pay of these days is made from, or what has to be put right before it can be worked out. `month`: the one that the days lie in. */
-export function payIn(person: PayPerson, parts: Parts, month: PayMonth, employed: Span): Pay | { problem: Problem } {
-  const { inputs } = person;
+export function payIn(person: PayPerson, company: MonthDays & { parts: Parts }, month: PayMonth, employed: Span): Pay | { problem: Problem } {
+  const { name, inputs } = person;
+  const { parts, attendance } = company;
   const [salary, typed] = [salaryTab(person), runPage(person, month, 'Inputs')];
   const inThisMonth = monthInWords(month.start);
   const pays = partPays(person.lines, parts, employed);
-  const works = worksIn(person, pays, employed, month);
+  const closed = attendance ? closedOf(person, company, month) : null;
+  const monthClose = `/hr/month-close?month=${monthText(month.start)}`;
+  const openDays = closed ? openDaysIn(person, employed) : 0;
+  const works = worksIn(person, pays, employed, month, closed ? untimedOf(person, month) : undefined);
+  if (openDays) {
+    const text = openDays === works.days ? `${inThisMonth} is not closed yet for ${name}. The days come from there.` : `${openDays} of ${works.days} days of ${name} in ${inThisMonth} are not closed yet. Close them with "Close one person".`;
+    return problem('NOT_LOCKED', text, monthClose);
+  }
+  // Its last week ends in this month, so a day off in it is paid now.
+  const week = closed?.paysBefore.some(isHourly) ? weekBefore(person, month) : null;
+  if (week && openDaysIn(person, week)) {
+    const before = dayBefore(month.start);
+    return problem('NOT_LOCKED', `The last days of ${monthInWords(before)} are not closed for ${name}. Their week ends in this month.`, `/hr/month-close?month=${monthText(before)}`);
+  }
   for (const kind of NUMBER_KINDS) {
     const number = inputs.find((input) => input.kind === kind)?.number;
     const wrong = number && wrongNumber(kind, number, works);
@@ -276,17 +359,25 @@ export function payIn(person: PayPerson, parts: Parts, month: PayMonth, employed
   const perHour = pays.find(({ part, payType }) => part.type === 'DEDUCTION' && payType === 'HOURLY');
   if (perHour) return problem('HOURLY_DEDUCTION', `"${perHour.part.name}" is typed per hour. A deduction is always per month now: set it again.`, salary);
   const change = days.find((day) => day.perHour !== days[0].perHour);
-  if (change) {
+  if (change && !closed) {
     return problem('CHANGE_ON_FIRST', `The pay changes between per month and per hour on ${inWords(change.day)}. With typed days it can change only on the first of a month.`, salary);
   }
 
   const numbers = typedDays(inputs);
-  if (works.perHour && !numbers.hours) return problem('HOURS_MISSING', 'Paid per hour, and no hours are typed. Type 0 when there were none.', typed);
+  if (closed && works.untimed && !numbers.hours) {
+    return problem('HOURS_MISSING', `Attendance began later: ${works.untimed} working ${works.untimed === 1 ? 'day' : 'days'} of ${name} in ${inThisMonth} ${works.untimed === 1 ? 'has' : 'have'} no times. Type the hours worked on them, 0 when there were none, and any unpaid days.`, typed);
+  }
+  if (closed && hasExtraWithoutHours(pays, closed, employed)) return problem('HOURS_MISSING', 'There is extra time, but no normal hour in the closed month to work out its rate.', monthClose);
+  if (!closed && works.perHour && !numbers.hours) return problem('HOURS_MISSING', 'Paid per hour, and no hours are typed. Type 0 when there were none.', typed);
   if (works.perMonth && numbers.extraHours.gt(0) && !numbers.hours?.gt(0)) {
     return problem('HOURS_MISSING', 'Extra hours are typed without normal hours, and their rate is the pay divided by them.', typed);
   }
-  return { pays, works, numbers, days };
+  return { pays, works, numbers, days, closed: closed && attendance && { days: closed, rules: attendance } };
 }
+
+/** The lines of the pay itself, by the days that were closed or typed. */
+export const payLines = ({ pays, numbers, closed }: Pay, employed: Span, month: PayMonth): MonthLine[] =>
+  (closed ? closedMonthPay(pays, closed.days, employed, month, closed.rules) : monthPay(pays, numbers, employed, month));
 
 /** Whether somebody comes up in a month at all: they work here, something is typed, or their last working day has to be put right. */
 export const comesUpIn = (person: MonthPerson, month: PayMonth): boolean => !!employedIn(person, month) || person.inputs.length > 0 || (isPaid(person, month) && !!wrongLastDay(person, month));
@@ -304,11 +395,14 @@ export function monthEarnings(person: MonthPerson, company: MonthCompany, month:
   if (!employed) {
     return inputs.length ? problem('INPUT_DOES_NOT_FIT', `Something is typed for ${monthInWords(month.start)}, but ${name} ${whyNotIn(person, month, tellsFacts)} then. Take it out.`, typed) : null;
   }
-  const pay = payIn(person, parts, month, employed);
+  const pay = payIn(person, company, month, employed);
   if ('problem' in pay) return pay;
 
   const { pf, esi } = coversIn(person, company, month, employed.last);
   if (!pf || !esi) return tellsFacts ? problem('NOT_DECIDED', `Nobody has decided yet whether ${name} is in ${pf ? 'ESI' : 'PF'}.`, salaryTab(person)) : undecided(person);
+  if (pay.closed && hasMaternity(ofMonth(person, month)) && !maternityPaidBy(person, month)) {
+    return tellsFacts ? problem('MATERNITY_NOT_DECIDED', `Say who pays the maternity leave of ${name}: the company, or ESI.`, typed) : undecided(person);
+  }
   const missed: MonthLine[] = [];
   for (const input of inputs) {
     if (!input.missedMonth) continue;
@@ -316,24 +410,22 @@ export function monthEarnings(person: MonthPerson, company: MonthCompany, month:
     if (!missing) return problem('INPUT_DOES_NOT_FIT', `PF of ${monthInWords(input.missedMonth)} is typed, but nothing is missing for that month any more. Take it out.`, typed);
     missed.push(missedLine(input, input.missedMonth, missing));
   }
-  const { pays, works, numbers, days } = pay;
-  const lines = [...monthPay(pays, numbers, employed, month), ...typedLines(inputs, parts), ...missed];
-  return { employed, works, lines, covers: { pf, esi }, lastPaid: days.at(-1)!.day, daysWithoutPay: works.days - days.length };
+  const lines = [...payLines(pay, employed, month), ...typedLines(inputs, parts), ...missed];
+  return { employed, works: pay.works, lines, covers: { pf, esi }, lastPaid: pay.days.at(-1)!.day, daysWithoutPay: pay.works.days - pay.days.length };
 }
 
 /** The second half: PF, ESI, the taxes and all deductions. `arrears`: the lines for earlier months that go on this payslip. */
 export function slipOf(person: MonthPerson, company: MonthCompany, month: PayMonth, earned: Earned, arrears: readonly MonthLine[] = [], tellsFacts = true, kind: SlipKind = {}): PersonMonth | { problem: Problem } {
-  const salary = salaryTab(person);
+  const [salary, typed] = [salaryTab(person), runPage(person, month, 'Inputs')];
   // Without pay the tax waits for the next one, and in an extra run for the monthly one.
   const hasPay = !kind.isExtra && payOf([...earned.lines, ...arrears].filter(({ type }) => type === 'EARNING')).gt(0);
   const tax = hasPay ? taxOfMonth(person, company, month, kind.runEnd) : NO_TAX;
   if ('open' in tax) return tellsFacts || tax.open.open === 'PLACE' ? { problem: openTaxProblem(tax.open, salary, company.firstMonth) } : undecided(person);
   const payslip = payslipOf(person, company, month, earned, arrears, tax, kind);
   // One such payslip could not be saved, and would stop the run for everybody.
-  if (isTooMuch(payslip.lines)) {
-    return problem('INPUT_DOES_NOT_FIT', `The amounts for ${monthInWords(month.start)} are too large for a payslip. Look at the hours and amounts that are typed.`, runPage(person, month, 'Inputs'));
-  }
-  return { ...payslip, daysWithoutPay: earned.daysWithoutPay, notes: [...payslip.notes, ...(kind.withoutPay ? [] : changedCovers(person, company, month, earned.covers, salary))] };
+  if (isTooMuch(payslip.lines)) return problem('INPUT_DOES_NOT_FIT', `The amounts for ${monthInWords(month.start)} are too large for a payslip. Look at the hours and amounts that are typed.`, typed);
+  const notes = kind.withoutPay ? [] : [...changedCovers(person, company, month, earned.covers, salary), ...weekNotes(person, company, month, typed)];
+  return { ...payslip, daysWithoutPay: earned.daysWithoutPay, notes: [...payslip.notes, ...notes] };
 }
 
 /** One month by itself. Null: not in this run. `daysWithoutPay`: days on which the person works here and has no earning. `tellsFacts`: as in whyNotIn. */

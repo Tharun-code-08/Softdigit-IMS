@@ -1,15 +1,16 @@
 import { Prisma } from '@prisma/client';
 import { inWords } from '../../hr-setup/refusals';
+import { counted } from '../../hr-setup-list/setup-lines';
 import { monthOf, type PayMonth } from '../month-pay';
 import type { PricedEntry } from '../pay-amounts';
-import { dayAfter } from '../pay-lines';
+import { dayAfter, formatDay } from '../pay-lines';
 import { monthInWords, monthsLater, monthText } from '../pay-months';
 import { later, rupees } from '../statutory/covers';
 import { MONTHS_BACK, plusMissed, takenFor } from './finished';
 import type { LineDetail, MonthLine, Span } from './month-lines';
 import type { Note } from './month-notes';
-import { type Booked, employedThen, type OldMonth, oldMonthOf, oldMonthProblem, settle, type StoredSlip } from './old-month';
-import { type Before, type Earned, employedIn, type MonthCompany, monthEarnings, type MonthPerson, type PersonMonth, type Problem, ptIncomeOf, runPage, slipOf, taxableOf, worksOf } from './person-month';
+import { type Booked, employedThen, isFromClosed, type OldMonth, oldMonthOf, oldMonthProblem, settle, type StoredSlip } from './old-month';
+import { type Before, type Earned, employedIn, type MonthCompany, type MonthDays, monthEarnings, type MonthPerson, ofMonth as closedDaysIn, type PersonMonth, type Problem, ptIncomeOf, runPage, slipOf, taxableOf, TYPED_DAYS, worksOf } from './person-month';
 import type { Statutory } from './statutory';
 import type { MonthInput } from './typed-inputs';
 import { type Away, awayIn, type HeldMonth, isOwedIn, type LookedBack, type LookedBackCompany, monthsOf, type RunScope } from './whose-months';
@@ -27,8 +28,11 @@ export type RunPerson = MonthPerson & LookedBack & {
   booked: readonly Booked[];
   away: readonly Away[];
 };
-/** `mostPeople`: by the time of the month. */
-export type RunCompany = Omit<MonthCompany, 'mostPeople'> & LookedBackCompany & { mostPeople: ReadonlyMap<number, number> };
+/** `mostPeople`, `days`: by the time of the month, because each month has its own settings. One that is not in `days` has typed ones. */
+export type RunCompany = Omit<MonthCompany, 'mostPeople' | keyof MonthDays> & LookedBackCompany & { mostPeople: ReadonlyMap<number, number>; days: ReadonlyMap<number, MonthDays> };
+/** The company as it is for one of the months. */
+export const companyIn = (company: RunCompany, month: Date): MonthCompany => ({ ...company, mostPeople: company.mostPeople.get(month.getTime()) ?? 0, ...daysIn(company, month) });
+const daysIn = ({ days }: Pick<RunCompany, 'days'>, month: Date): MonthDays => days.get(month.getTime()) ?? TYPED_DAYS;
 /** `statutory`: a row for the month itself when it holds that, and for each month that it brings arrears for. `month`: the one it is for. */
 export type Slip = { month: Date; holdsMonth: boolean; lines: MonthLine[]; statutory: (Statutory & { month: Date })[]; notes: Note[]; daysWithoutPay: number };
 
@@ -47,8 +51,8 @@ export function personRun(person: RunPerson, company: RunCompany, run: RunScope,
   if (!isOwn) return onlyArrears(person, company, run, old);
 
   const pageOf = (month: Date) => pageMonth(company, run, month);
-  const [companyIn, personIn] = [(month: Date): MonthCompany => ({ ...company, mostPeople: company.mostPeople.get(month.getTime()) ?? 0 }), (month: Date): MonthPerson => ({ ...person, inputs: typedFor(person, month) })];
-  const earn = (month: Date, finished = person.finished) => earnedIn({ ...person, finished }, companyIn(month), pageOf(month), tellsFacts);
+  const personIn = (month: Date): MonthPerson => ({ ...person, inputs: typedFor(person, month) });
+  const earn = (month: Date, finished = person.finished) => earnedIn({ ...person, finished }, companyIn(company, month), pageOf(month), tellsFacts);
   const ofRun = earn(start);
   if (!ofRun) return null;
   const leftOut = leftOutOf(person.typed, start);
@@ -71,7 +75,7 @@ export function personRun(person: RunPerson, company: RunCompany, run: RunScope,
     // PF of an earlier month that the payslip before has taken is not missing any more.
     const earned = now.finished === person.finished ? before : earn(month, now.finished)!;
     if ('problem' in earned) return said(month, earned);
-    const slip = slipOf({ ...personIn(month), ...now, isLate: !isOfRun }, companyIn(month), pageOf(month), earned, isOfRun ? settled.lines : [], tellsFacts, { before: beforeOf(person.slips, month) });
+    const slip = slipOf({ ...personIn(month), ...now, isLate: !isOfRun }, companyIn(company, month), pageOf(month), earned, isOfRun ? settled.lines : [], tellsFacts, { before: beforeOf(person.slips, month) });
     if ('problem' in slip) return said(month, slip);
     slips.push({ ...slip, month, holdsMonth: true, statutory: [{ ...slip.statutory, month }, ...(isOfRun ? settled.statutory : [])] });
     now = after(now, month, slip);
@@ -84,8 +88,8 @@ export function earnedIn(person: RunPerson, company: MonthCompany, month: PayMon
   const inputs = typedFor(person, month.start);
   const earned = monthEarnings({ ...person, inputs }, company, month, tellsFacts);
   const employed = employedIn(person, month);
-  // Hours that are missing are asked for with the reason.
-  const isAsked = !!earned && (!('problem' in earned) || earned.problem.code === 'HOURS_MISSING');
+  // Hours that are missing are asked for with the reason. Closed days say by themselves whether they were worked.
+  const isAsked = !!earned && !company.attendance && (!('problem' in earned) || earned.problem.code === 'HOURS_MISSING');
   return (isAsked && employed && sayDays(person, company, inputs, employed, month, tellsFacts)) || earned;
 }
 
@@ -122,7 +126,7 @@ type AllSettled = { lines: MonthLine[]; statutory: Slip['statutory']; overpaid: 
 function settleAll(person: RunPerson, company: RunCompany, run: RunScope, old: readonly HeldMonth[]): AllSettled | { problem: Problem } {
   const all: AllSettled = { lines: [], statutory: [], overpaid: [] };
   for (const { month, ownerOnly, runId } of old) {
-    const settled = settle(person, company, oldOf(person, month), person.slips, ownerOnly ? runId : undefined);
+    const settled = settle(person, company, oldOf(person, company, month), person.slips, ownerOnly ? runId : undefined);
     if (!settled) continue;
     if ('problem' in settled) return { problem: oldMonthProblem(settled.problem, month) };
     if ('overpaid' in settled) all.overpaid.push(settled.overpaid);
@@ -133,7 +137,7 @@ function settleAll(person: RunPerson, company: RunCompany, run: RunScope, old: r
   }
   return all;
 }
-export const oldOf = (person: RunPerson, month: Date): OldMonth => oldMonthOf(month, person.slips, person.booked, typedFor(person, month));
+export const oldOf = (person: RunPerson, company: Pick<RunCompany, 'days'>, month: Date): OldMonth => oldMonthOf(month, person.slips, person.booked, typedFor(person, month), daysIn(company, month));
 
 /**
  * For somebody whose pay is shown again, and whose month belongs to the run of HR: what months of the Owner's own runs still bring comes
@@ -222,6 +226,15 @@ function employedChanged(person: RunPerson, { month, ownerOnly, runId }: HeldMon
   for (let day = then.first; day <= then.last; day = dayAfter(day)) if (day < now.first || day > now.last) gone += 1;
   const isLonger = !isPaidOn(now.first) || !isPaidOn(now.last);
   const point = (text: string, link: string): Note => ({ code: 'EMPLOYED_CHANGED', text, link, onlyHr: false });
+  if (isFromClosed(slip)) {
+    // Nothing is typed for such a month: what is changed under Month close comes with the next run.
+    const isWorked = ({ date, kind, unpaidHalves }: ReturnType<typeof closedDaysIn>[number]) => kind === 'SHIFT' && unpaidHalves < 2 && (date < formatDay(now.first) || date > formatDay(now.last));
+    const toChange = closedDaysIn(person, monthOf(month)).filter(({ date }) => date >= formatDay(then.first) && date <= formatDay(then.last)).filter(isWorked).length;
+    if (!isLonger && !toChange) return [];
+    const [change, type] = [`Change the paid days of ${monthInWords(month)} under Month close${toChange ? `: ${counted(toChange, 'day', 'days')} to absent` : ''}`, 'type what was paid too little as an earning'];
+    if (isLonger) return [point(`${was}, and pay does not follow by itself. ${toChange ? `${change}, and ${type}` : `T${type.slice(1)}`}.`, inputsOfRun)];
+    return [point(`${was}, and pay does not follow by itself. ${change}.`, `/hr/month-close?month=${monthText(month)}`)];
+  }
   if (isLonger && gone) return [point(`${was}, and pay does not follow by itself. Put the unpaid days of ${monthInWords(month)} right, and type what was paid too little as an earning.`, inputsOfRun)];
   if (isLonger) return [point(`${was}, and pay does not follow by itself. Type the difference as an earning.`, inputsOfRun)];
   const ofMonth = slip.lines.map(({ detail }) => detail as LineDetail | null).find((detail) => detail?.of === 'MONTH');
