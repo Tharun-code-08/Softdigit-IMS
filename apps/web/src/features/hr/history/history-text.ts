@@ -3,6 +3,7 @@ import { GST_STATES } from '@/lib/gst-states';
 import type { HrHistoryLine } from '@/hooks/use-hr-history';
 import { formatMonth } from '../data/dates';
 import { DOCUMENT_KINDS } from '../documents/document-text';
+import { DUE_KINDS, halfYearText } from '../dues/due-text';
 import { lengthText } from '../attendance/day-text';
 import { WAYS } from '../employees/check-in-text';
 import { RELATIVES } from '../employees/employee-status';
@@ -79,6 +80,7 @@ const ACTIONS: Record<string, string> = {
   PAY_DUE_PAYMENT_TAKEN_BACK: 'Payment of a due taken back',
   PAY_DUE_FILE_MADE: 'File for PF made',
   PAY_DUE_FILE_APPROVED: 'Approval of a return for PF',
+  PAY_DUE_LIST_MADE: 'List for a due made',
   PAY_REPORT_EXPORTED: 'Report about pay exported',
   RUN_REVIEW: 'Payroll run sent for review',
   RUN_APPROVED: 'Payroll run approved',
@@ -189,7 +191,7 @@ const FIELDS: Record<string, string> = {
   esiRegistered: 'Registered for ESI', esiCode: 'ESI code', esiSince: 'Registered for ESI since',
   place: 'Place', state: 'State', amounts: 'Amounts', checkedAgainst: 'Checked against', documentDate: 'Date of that document',
   firstMonth: 'First month', type: 'Type', wageGroup: 'Counts for PF and ESI', calc: 'Typed as', percent: 'Percentage', percentOf: 'Percentage of',
-  report: 'Report', due: 'Due', dueMonth: 'Salary month', dueOn: 'Last day', dueFile: 'File', approvedOn: 'Approved on', interest: 'Interest', fee: 'Fee', challan: 'Challan number',
+  report: 'Report', due: 'Due', dueMonth: 'Salary month', dueHalfYear: 'Half-year', dueYear: 'Year', duePaidIn: 'Paid in', dueOn: 'Last day', dueFile: 'File', approvedOn: 'Approved on', interest: 'Interest', fee: 'Fee', challan: 'Challan number',
   payslipMonth: 'Month', month: 'From which month', pfCover: 'PF', esiCover: 'ESI', employeeOn: 'The employee pays on', employerOn: 'The company pays on', until: 'Until',
   disabilityFrom: 'Disability from', notPaidFrom: 'Not paid through payroll from', notPaidReason: 'Why not paid through payroll', ptFreeReason: 'Why free from professional tax',
   confirmedBy: 'The Owner who said yes',
@@ -228,6 +230,7 @@ const VALUES: Record<string, Record<string, string>> = {
   reducedForUnpaid: YES_OR_NO,
   countsForPt: YES_OR_NO,
   taxable: YES_OR_NO,
+  due: DUE_KINDS,
   dueFile: { MONTH: 'Of the month', ARREARS: 'Of arrears' },
   paidBy: { COMPANY: 'The company', EMPLOYEE: 'The employee' },
   allShops: { true: 'Yes', false: 'No' },
@@ -266,7 +269,7 @@ const VALUES: Record<string, Record<string, string>> = {
 };
 const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'halfYear', 'dueOn', 'paymentDate', 'approvedOn']);
 /** As in 2027-01. */
-const MONTHS = new Set(['dueMonth', 'payslipMonth', 'firstMonth', 'month', 'missedMonth', 'notPaidFrom', 'notBefore']);
+const MONTHS = new Set(['dueMonth', 'duePaidIn', 'payslipMonth', 'firstMonth', 'month', 'missedMonth', 'notPaidFrom', 'notBefore']);
 const LENGTHS = new Set(['found', 'minutes', 'unpaidMinutes']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);
@@ -287,6 +290,8 @@ export function valueText(field: string, value: string | null): string {
   if (value === null || value === '') return 'empty';
   if (DATES.has(field) && /^\d{4}-\d{2}-\d{2}/.test(value)) return formatDate(value);
   if (MONTHS.has(field)) return formatMonth(value);
+  if (field === 'dueHalfYear') return halfYearText(value);
+  if (field === 'dueYear') return value.slice(0, 4);
   if (field === 'percent') return `${value}%`;
   if (LENGTHS.has(field)) return lengthText(Number(value));
   if (TIMES.has(field)) return `${formatDate(value)}, ${value.slice(11)}`;

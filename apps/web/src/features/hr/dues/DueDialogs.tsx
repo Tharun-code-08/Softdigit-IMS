@@ -18,7 +18,7 @@ const found = (problems: Record<string, string>) => Object.fromEntries(Object.en
 
 const WHOSE = [
   { value: 'NO', title: 'No', body: 'HR sees this payment.' },
-  { value: 'YES', title: 'Yes', body: 'It is also for somebody whose pay is hidden. Only you see what was paid for this month then.' },
+  { value: 'YES', title: 'Yes', body: 'It is also for somebody whose pay is hidden. Then only you see what was paid.' },
 ] as const;
 
 /** What is still to be paid; 0 when more was paid. */

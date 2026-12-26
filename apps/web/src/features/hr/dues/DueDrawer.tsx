@@ -10,7 +10,8 @@ import { formatDate } from '../data/dates';
 import { people, rupees } from '../payroll/payroll-format';
 import { Badge, Banner, Button, DetailList, DetailRow, Note } from '../ui/basics';
 import { Drawer } from '../ui/dialogs';
-import { DUE_STATUS, dueName, fileName, ownersNote } from './due-text';
+import { DUE_STATUS, dueName, fileName, listsOf, ownersNote } from './due-text';
+import { DueLists } from './DueLists';
 import { ApproveFileDialog, Findings, MakeFileDialog, MoveDueDialog, PayDueDialog, TakeBackPaymentDialog } from './DueDialogs';
 
 type Open = { window: 'pay' | 'move' } | { window: 'back'; payment: DuePayment } | { window: 'make'; file: OpenFile } | { window: 'approve'; file: DueFile } | null;
@@ -22,7 +23,7 @@ function paymentText({ paidOn, interest, fee, by }: DuePayment): string {
   return `Paid on ${formatDate(paidOn)}${more && `, and ${more}`}. Entered by ${by}`;
 }
 
-/** One due: what it is made of, the challans, and for PF the files for the portal. */
+/** One due: what it is made of, the challans, for PF the files for the portal, and for the taxes the lists. */
 export function DueDrawer({ due, onClose }: { due: Due; onClose: () => void }) {
   const user = useAuthStore((s) => s.user);
   const [open, setOpen] = useState<Open>(null);
@@ -46,16 +47,18 @@ export function DueDrawer({ due, onClose }: { due: Due; onClose: () => void }) {
   return (
     <Drawer title={dueName(due)} onClose={onClose} footer={<Button onClick={onClose}>Done</Button>}>
       {note && <Note icon="lock">{note}</Note>}
-      {due.waits && <Note icon="info">The run of this month was sent back. What has to be paid is here again once the run is approved. What was paid and filed before stays.</Note>}
+      {due.waits && <Note icon="info">{due.kind === 'PF' || due.kind === 'ESI' ? 'The run of this month' : 'The run that it came from'} was sent back. What has to be paid is here again once the run is approved. What was paid and filed before stays.</Note>}
       {!note && !due.payments && <Note icon="lock">What was paid for this is with the Owner, who also enters payments.</Note>}
       <DetailList>
         <DetailRow label="Last day to pay">{due.dueOn ? formatDate(due.dueOn) : 'Not known'}</DetailRow>
         {due.movedReason && <DetailRow label="Why it was changed">{due.movedReason}</DetailRow>}
-        {due.lines.map(({ name, amount }) => <DetailRow key={name} label={name}>{rupees(amount)}</DetailRow>)}
+        {due.lines.map(({ name, amount, dueOn }) => <DetailRow key={name} label={dueOn ? `${name}, by ${formatDate(dueOn)}` : name}>{rupees(amount)}</DetailRow>)}
         {!due.waits && <DetailRow label="To pay">{rupees(due.amount)}</DetailRow>}
         {due.paid !== null && <DetailRow label="Paid">{rupees(due.paid)}</DetailRow>}
         {due.state && <DetailRow label="State"><Badge status={DUE_STATUS[due.state]} /></DetailRow>}
       </DetailList>
+      {due.kind === 'PROFESSIONAL_TAX' && <Note icon="info">The company pays its own professional tax for each shop as well. Its amount is not known here.</Note>}
+      {due.kind === 'INCOME_TAX' && <Note icon="info">Pay counts for the month in which it is due to be paid.</Note>}
       {canManage && (
         <div className="flex flex-wrap gap-3">
           {due.payments && !due.waits && <Button size="small" onClick={() => setOpen({ window: 'pay' })}>Enter a payment</Button>}
@@ -79,6 +82,7 @@ export function DueDrawer({ due, onClose }: { due: Due; onClose: () => void }) {
           </ul>
         </section>
       )}
+      {canMakeFiles && !due.waits && listsOf(due).length > 0 && <DueLists due={due} />}
       {!!corrections.data?.length && <><Banner tone="warning" title="Correct this at the portal" message="It changed after the return was approved, and no file can put it right." /><Findings items={corrections.data} /></>}
       {corrections.isError && <Note icon="info">Whether something in an approved return has to be corrected could not be looked up. Load the page again.</Note>}
       {(due.openFiles.length > 0 || due.files.length > 0) && (

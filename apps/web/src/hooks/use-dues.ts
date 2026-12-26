@@ -2,8 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 
-/** What the company owes for PF and ESI of each month with an approved run of the new payroll. Months are YYYY-MM and days YYYY-MM-DD. */
+/** What the company owes to the state for the pay of the approved runs of the new payroll. Months are YYYY-MM and days YYYY-MM-DD. */
 
+export type DueKind = 'PF' | 'ESI' | 'PROFESSIONAL_TAX' | 'WELFARE_FUND' | 'INCOME_TAX';
 export type DueState = 'OPEN' | 'PART' | 'PAID' | 'LATE';
 /** MONTH: for people who are in no approved return yet. ARREARS: what came on top for the others. */
 export type DueFileKind = 'MONTH' | 'ARREARS';
@@ -18,7 +19,8 @@ export type OpenFile = Pick<DueFile, 'what' | 'ownerOnly'> & { people: number };
 export type Due = {
   /** Such as PF-2027-01. */
   id: string;
-  kind: 'PF' | 'ESI';
+  kind: DueKind;
+  /** The salary month. Of professional tax the first month of the half-year, of the welfare fund the one whose pay it is taken from, of income tax the one in which the pay was paid. */
   month: string;
   dueOn: string | null;
   dueByLaw: string | null;
@@ -29,7 +31,8 @@ export type Due = {
   /** People of the month in the Owner's run. For others than the Owner they are in no number here. */
   inOwnersRun: number;
   amount: string;
-  lines: { name: string; amount: string }[];
+  /** `placeId`, `dueOn`: only of professional tax, where each place is paid to its own office. */
+  lines: { name: string; amount: string; placeId?: string | null; dueOn?: string | null }[];
   /** These three are null for others than the Owner while somebody is in the Owner's run, and for a payment from before a pay was hidden. */
   paid: string | null;
   /** Null too while the due waits. */
@@ -72,3 +75,7 @@ export const useDueCorrections = (id: string, enabled: boolean) =>
 /** The text file. The server writes down who took it and who is in it. */
 export const useMakeDueFile = (id: string) =>
   useDueMutation(async (asked: { what: DueFileKind; ownerOnly: boolean; signAtEnd: boolean }) => (await api.post(`/payroll/dues/${id}/file`, asked, { responseType: 'blob' })).data as Blob);
+
+export type ListAsked = { format: 'xlsx' | 'csv'; placeId?: string };
+/** The people behind a tax or the welfare fund, to type from. The server writes down who took it. */
+export const useMakeDueList = (id: string) => useDueMutation(async (asked: ListAsked) => (await api.post(`/payroll/dues/${id}/list`, asked, { responseType: 'blob' })).data as Blob);
