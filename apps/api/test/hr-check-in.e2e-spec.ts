@@ -30,6 +30,7 @@ import type { CreateEmployeeDto } from '../src/modules/employees/dto/create-empl
 import type { UpdateEmployeeDto } from '../src/modules/employees/dto/update-employee.dto';
 import { EmployeesService } from '../src/modules/employees/employees.service';
 import { HrHistoryService } from '../src/modules/employees/hr-history.service';
+import { HrAppService } from '../src/modules/hr-app/hr-app.service';
 import type { SaveHrShopDto } from '../src/modules/hr-setup/hr-shops.dto';
 import { HrShopsService } from '../src/modules/hr-setup/hr-shops.service';
 import { RosterService } from '../src/modules/hr-setup/roster.service';
@@ -729,6 +730,24 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
       // HR puts it right, and the phone tries again.
       await edit(who, { exitDate: '2026-12-31' });
       expect(await refusal(send(who, tooLate))).toBe('done');
+    });
+
+    it('after the last working day: the app has the check-out until 4 hours after the night shift, and no longer after a day shift', async () => {
+      const own = await company();
+      const [night, daytime] = [await worker(own, { exitDate: '2026-12-24' }, own.night), await worker(own, { exitDate: '2026-12-24' })];
+      const onlyAttendance = { isEnabled: async (_: string, feature: string) => feature === 'hr-attendance' };
+      const start = new HrAppService(prisma, { get: () => undefined } as never, { invitationsFor: async () => [] } as never, phones, onlyAttendance as never, { onStart: async () => null } as never);
+      const shown = () => Promise.all([night, daytime].map(async (who) => (await as(own, () => start.start(...caller(who)))).parts.attendance));
+      clock('24 21:55');
+      await send(night);
+      expect(await shown()).toEqual([true, true]);
+      clock('25 00:01');
+      expect(await shown()).toEqual([true, false]);
+      expect((await as(own, () => attendance.now(...caller(night)))).days[0]).toMatchObject({ date: '2026-12-24', state: 'WORKING', checkOutUntil: '2026-12-25T04:30:00.000Z' });
+      clock('25 10:00');
+      expect(await shown()).toEqual([true, false]);
+      clock('25 10:01');
+      expect(await shown()).toEqual([false, false]);
     });
 
     it('ATTENDANCE_NOT_STARTED: before the first day of the shop, and in a shop without one', async () => {
