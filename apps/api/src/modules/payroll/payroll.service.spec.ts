@@ -67,6 +67,7 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
     },
     payrollRun: {
       findFirst: jest.fn(),
+      create: jest.fn(),
       findUnique: jest.fn(async () => ({ ...run })),
       findUniqueOrThrow: jest.fn(async () => ({ ...run })),
       updateMany: jest.fn(async ({ where, data }) => {
