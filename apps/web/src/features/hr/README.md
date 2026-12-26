@@ -131,6 +131,9 @@ Messages have their own switch, the `hr-messages` feature flag, off by default. 
 What waits needs attendance switched on too. The HR app does not get messages on a locked phone yet: that needs a Firebase
 project for the app first.
 
+The HR app shows people their own record, `GET /hr/me/profile`: the work as HR entered it, and of the mobile number, the
+email, the PAN and the bank account only the end or the first letters. It has no switch, and never what is said of pay.
+
 App logins show only for companies with the `hr-app-logins` feature flag. A login that is already open, and the phones it
 is used on, still show on the employee's page without it. A new phone waits until the Owner or HR approves it, unless the company accepts new phones at once (`/hr/settings/company`).
 While attendance is switched on, the tab "Login and phones" always shows, if only with the card "How this person checks

@@ -19,6 +19,7 @@ import { MyPermissionController } from '../hr-permission/my-permission.controlle
 import { HealthController } from '../health/health.controller';
 import { MyPayslipsController } from '../payroll/payslips/my-payslips.controller';
 import { HrAppController } from './hr-app.controller';
+import { MyProfileController } from './my-profile.controller';
 
 /** Counts as the script in ThrottlerRedisStorage does: a counter for each key, and a block once it is above the limit. */
 function countingRedis() {
@@ -67,6 +68,7 @@ describe('how often one internet address may call the HR app', () => {
     notice: () => http().get('/hr/me/notice'),
     answer: () => http().post('/hr/me/notice/answers').send({ key: KEY, noticeId: KEY, language: 'EN', answer: 'READ' }),
     messages: () => http().get('/hr/me/notices'),
+    profile: () => http().get('/hr/me/profile'),
     openMessage: () => http().post(`/hr/me/notices/${KEY}/opened`),
     payslips: () => http().get('/hr/me/payslips'),
     payslipPdf: () => http().get(`/hr/me/payslips/${KEY}/pdf`),
@@ -97,7 +99,7 @@ describe('how often one internet address may call the HR app', () => {
     const module = await Test.createTestingModule({
       // The numbers of a server without settings of its own.
       imports: [ThrottlerModule.forRoot({ storage: new ThrottlerRedisStorage(redis as never), throttlers: namedThrottlers({ get: () => undefined }) })],
-      controllers: [HealthController, HrAppController, PunchesController, MyAttendanceController, MyCorrectionsController, MyLeaveController, MyPermissionController, TeamController, TeamTodayController, MyNoticeController, MyNoticesController, MyPayslipsController, AuthController],
+      controllers: [HealthController, HrAppController, MyProfileController, PunchesController, MyAttendanceController, MyCorrectionsController, MyLeaveController, MyPermissionController, TeamController, TeamTodayController, MyNoticeController, MyNoticesController, MyPayslipsController, AuthController],
       providers: [{ provide: APP_GUARD, useClass: SecurityThrottlerGuard }],
     })
       .useMocker(() => new Proxy({}, { get: (_, name) => (name === 'then' ? undefined : async () => ({ accessToken: 'a', refreshCookieValue: 'r', user: {} })) }))
@@ -115,7 +117,7 @@ describe('how often one internet address may call the HR app', () => {
   }, 60_000);
 
   it('and still a limit on each of them, counted alone', async () => {
-    const limits = { start: 600, attendance: 600, days: 600, checkIn: 600, photo: 600, corrections: 600, askCorrection: 600, cancelCorrection: 600, leave: 600, permission: 600, askLeave: 600, team: 600, teamToday: 600, onTime: 600, decide: 600, notice: 600, answer: 600, payslips: 600, payslipPdf: 600, renewal: 300, code: 60, signIn: 60, emailCode: 60 } as const;
+    const limits = { start: 600, attendance: 600, days: 600, checkIn: 600, photo: 600, corrections: 600, askCorrection: 600, cancelCorrection: 600, leave: 600, permission: 600, askLeave: 600, team: 600, teamToday: 600, onTime: 600, decide: 600, notice: 600, answer: 600, profile: 600, payslips: 600, payslipPdf: 600, renewal: 300, code: 60, signIn: 60, emailCode: 60 } as const;
     for (const [name, limit] of Object.entries(limits)) expect([name, await refused(name as keyof typeof limits, limit), await refused(name as keyof typeof limits, 2)]).toEqual([name, 0, 2]);
   }, 120_000);
 
