@@ -136,6 +136,8 @@ function SalaryRegister({ asked, search, onClearSearch }: { asked: PayReportAske
   );
 }
 
+/** Only where some shop has it: most months have none. */
+const TAKEN_BACK: Column<ShopCost> = { key: 'takenBack', header: 'Overpaid pay taken back', width: 150, right: true, cell: ({ takenBack }) => rupees(takenBack) };
 const COST_COLUMNS: Column<ShopCost>[] = [
   { key: 'shop', header: 'Shop', cell: ({ shop }) => <span className="hr-sub-strong">{shop?.name ?? 'No shop'}</span>, sortBy: ({ shop }) => shop?.name ?? '' },
   { key: 'people', header: 'People', width: 80, right: true, cell: ({ people: count }) => count, sortBy: ({ people: count }) => count },
@@ -159,7 +161,7 @@ function CostByShop({ asked }: { asked: PayReportAsked }) {
                 {adminCharge !== null && <Tile title="PF admin charge" value={rupees(adminCharge)} caption="whole company" icon="plus" />}
                 <Tile title="Cost" value={rupees(total)} caption="pay, and what the company pays on top" icon="check-circle" tone="violet" />
               </div>
-              <DataTable caption="Cost by shop" columns={COST_COLUMNS} rows={rows} rowKey={({ shop }) => shop?.id ?? 'none'} />
+              <DataTable caption="Cost by shop" columns={rows.some(({ takenBack }) => Number(takenBack ?? 0) > 0) ? COST_COLUMNS.flatMap((column) => (column.key === 'gross' ? [column, TAKEN_BACK] : [column])) : COST_COLUMNS} rows={rows} rowKey={({ shop }) => shop?.id ?? 'none'} />
               <Note icon="info">A month of a person counts whole for the home shop at the end of that month, also when they worked in two shops.</Note>
               <OlderPayroll count={withoutCompanyPart} />
             </>
