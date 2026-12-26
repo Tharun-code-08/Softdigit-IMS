@@ -287,8 +287,26 @@ describe('the Owner', () => {
     expect(await dialog.findByText(text)).toBeInTheDocument();
   });
 
+  it('has the words of before until the first month of the new payroll has come', async () => {
+    answers['/payroll/setup'] = { firstMonth: '2099-01' };
+    record = { ...hidden, ...pay, payHidden: false };
+    open('/hr/employees/e1?tab=bank');
+    expect((await ask('Hide this pay')).getByText('No payroll run pays them any more')).toBeInTheDocument();
+  });
+
+  it('stays open with the sentence when the own run of a month is finished already', async () => {
+    const sentence = 'Your own run of January 2027 is finished, and the payroll of January is not. Hide this pay after that payroll is approved, or send your own run back first.';
+    record = { ...hidden, ...pay, payHidden: false };
+    api.put.mockRejectedValue(refusal(409, { code: 'OWNERS_RUN_FINISHED', message: sentence }));
+    open('/hr/employees/e1?tab=bank');
+    const dialog = await ask('Hide this pay');
+    fireEvent.click(dialog.getByRole('button', { name: 'Hide the pay' }));
+    expect(await dialog.findByText(sentence)).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Hide the pay' })).toBeEnabled();
+  });
+
   it('has other words once the Owner pays these people with runs of their own', async () => {
-    answers['/payroll/setup'] = { firstMonth: '2027-01' };
+    answers['/payroll/setup'] = { firstMonth: '2026-10' };
     record = { ...hidden, ...pay };
     open('/hr/employees/e1?tab=bank');
     expect(await screen.findByText('Only you. You pay this person with your own run.')).toBeInTheDocument();
@@ -297,12 +315,13 @@ describe('the Owner', () => {
   });
 
   it('says before hiding that the person goes into the own run', async () => {
-    answers['/payroll/setup'] = { firstMonth: '2027-01' };
+    answers['/payroll/setup'] = { firstMonth: '2026-10' };
     record = { ...hidden, ...pay, payHidden: false };
     open('/hr/employees/e1?tab=bank');
     const asked = await ask('Hide this pay');
     expect(await asked.findByText('They go into your own run, with what was typed for them')).toBeInTheDocument();
     expect(asked.queryByText(/outside the website/)).not.toBeInTheDocument();
+    expect(asked.getByText('They are taken out of every draft of HR. What was typed for a month before October 2026 is lost.')).toBeInTheDocument();
   });
 
   it('shows the pay again, also after the HR role was switched off', async () => {

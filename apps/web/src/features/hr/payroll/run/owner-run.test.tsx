@@ -17,10 +17,12 @@ const ok = (data: unknown) => ({ data: { success: true, data, meta: {} } });
 const refusal = (status: number, code: string, message: string) => ({ response: { status, data: { success: false, error: { code, message } } } });
 const run = (more: Partial<FullRun>): FullRun => ({
   id: 'hr-1', method: 'FULL', ownerOnly: false, periodYear: 2027, periodMonth: 1, status: 'DRAFT', actions: ['generate'], payDue: '2027-02-05', calculation: null, reviewedAt: null,
-  grossTotal: '0.00', deductionsTotal: '0.00', netTotal: '0.00', employeeCount: 0, notCalculated: [], payGaps: [], ownerOnlyCount: 1, outOfDate: false, payslips: [], ...more,
+  grossTotal: '0.00', deductionsTotal: '0.00', netTotal: '0.00', employeeCount: 0, notCalculated: [], payGaps: [], ownerOnlyCount: 0, outOfDate: false, payslips: [], ...more,
 });
 const farid = { id: '6', name: 'Farid Khan', employeeCode: 'EMP-6' };
 const ofHr = run({});
+/** As the Owner gets it. */
+const withHidden = run({ ownerOnlyCount: 1 });
 const own = run({
   id: 'own-1', ownerOnly: true, ownerOnlyCount: 0, netTotal: '35750.00', employeeCount: 1, calculation: 'c1',
   payslips: [{ id: 'p6', employeeId: '6', employee: farid, gross: '40000.00', deductions: '4250.00', net: '35750.00', lines: [] }],
@@ -57,7 +59,7 @@ beforeEach(() => {
     if (url === '/payroll/inputs') return ok({ month: '2027-01', people: config?.params?.ownerOnly ? [{ employee: farid, mayType: true, employedDays: 31, takes: [], withoutExtras: [], inputs: [] }] : [] });
     if (url === '/employees') return { data: { success: true, data: [{ ...farid, payHidden: true }], meta: { nextCursor: null } } };
     const found = all.find(({ id, ownerOnly }) => url === `/payroll/runs/${id}` && (!ownerOnly || isOwner));
-    if (found) return ok(found);
+    if (found) return ok(found === ofHr && isOwner ? withHidden : found);
     if (url.startsWith('/payroll/runs/')) throw refusal(404, 'NOT_FOUND', 'Payroll run not found');
     return ok([]);
   });
@@ -102,6 +104,30 @@ describe('the list of runs', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Your own run, January 2027' })).toBeInTheDocument();
   });
 
+  it('reads the list again after a lost answer, so that a run that was made is there', async () => {
+    all = [ofHr];
+    open('/hr/payroll');
+    api.post.mockImplementationOnce(async () => { all = [ofHr, own]; throw refusal(504, 'TIMEOUT', 'x'); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Start your own run' }));
+    expect(await screen.findByRole('link', { name: 'Open your own run' })).toHaveAttribute('href', '/hr/payroll/runs/own-1');
+  });
+
+  it('offers none while the own runs are not known', async () => {
+    const answer = api.get.getMockImplementation()!;
+    api.get.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => { if (config?.params?.types) throw refusal(500, 'INTERNAL', 'x'); return answer(url, config); });
+    open('/hr/payroll');
+    expect(await screen.findByRole('link', { name: 'Open this run' })).toBeInTheDocument();
+    await waitFor(() => expect(asked('/payroll/setup').length).toBeGreaterThan(0));
+    expect(screen.queryByRole('button', { name: 'Start your own run' })).not.toBeInTheDocument();
+  });
+
+  it('is the one of before with an older server, which refuses the word for all runs', async () => {
+    const answer = api.get.getMockImplementation()!;
+    api.get.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => { if (config?.params?.types) throw refusal(400, 'VALIDATION', 'property types should not exist'); return answer(url, config); });
+    open('/hr/payroll');
+    expect(await screen.findByRole('link', { name: 'Open January 2027' })).toBeInTheDocument();
+  });
+
   it('says why none could be started', async () => {
     all = [ofHr];
     open('/hr/payroll');
@@ -121,19 +147,28 @@ describe('the page of a run', () => {
     expect(screen.queryByText(/outside the website/)).not.toBeInTheDocument();
   });
 
-  it('tells HR only how many people the Owner has', async () => {
+  it('starts none from the run of HR while the new payroll is switched off', async () => {
+    isOn = false;
+    all = [ofHr];
+    open('/hr/payroll/runs/2027-01?part=Payslips');
+    expect(await screen.findByRole('link', { name: 'Farid Khan' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start your own run' })).not.toBeInTheDocument();
+  });
+
+  it('tells HR nothing of the people who are with the Owner', async () => {
     signInHr();
     open('/hr/payroll/runs/2027-01?part=Payslips');
-    expect(await screen.findByText("1 person is in the Owner's run")).toBeInTheDocument();
+    expect(await screen.findByText('No payslips yet')).toBeInTheDocument();
+    expect(screen.queryByText(/Owner/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /own run/i })).not.toBeInTheDocument();
     expect(screen.queryByText('Farid Khan')).not.toBeInTheDocument();
   });
 
   it('says so when somebody was hidden after the approval, whose payslip is in the run', async () => {
     signInHr();
-    all = [run({ status: 'APPROVED', actions: [], notCalculated: null, netTotal: null, grossTotal: null, deductionsTotal: null })];
+    all = [run({ status: 'APPROVED', actions: [], notCalculated: null, hiddenSinceCount: 1, netTotal: null, grossTotal: null, deductionsTotal: null })];
     open('/hr/payroll/runs/2027-01');
-    expect(await screen.findByText('The pay of 1 person of this run is with the Owner')).toBeInTheDocument();
+    expect(await screen.findByText('The pay of 1 person of this run is with the Owner.')).toBeInTheDocument();
   });
 
   it('of the Owner says that nobody else sees it, and has the inputs of its people', async () => {
@@ -142,6 +177,31 @@ describe('the page of a run', () => {
     expect(screen.getByText('Only you see this run. For everybody else it does not exist.')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Type in for Farid Khan' })).toBeInTheDocument();
     expect(asked('/payroll/inputs')).toEqual([{ month: '2027-01', ownerOnly: true }]);
+    // The browser keeps it for whoever uses it next.
+    expect(document.title).not.toMatch(/own run/i);
+  });
+
+  it('of the Owner can be empty, when everybody is shown again', async () => {
+    const answer = api.get.getMockImplementation()!;
+    api.get.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => (url === '/payroll/inputs' ? ok({ month: '2027-01', people: [] }) : answer(url, config)));
+    open('/hr/payroll/runs/own-1');
+    expect(await screen.findByText('Nobody is in your own run of January 2027')).toBeInTheDocument();
+  });
+
+  it('of the Owner is compared with the own one of the month before, and names the own one that stands on it', async () => {
+    const december = run({ id: 'own-0', ownerOnly: true, periodYear: 2026, periodMonth: 12 });
+    all = [{ ...own, status: 'REVIEW', actions: ['approve', 'return'], reviewedAt: '2027-02-01T05:00:00.000Z' }, december];
+    const answer = api.get.getMockImplementation()!;
+    const check = { upToDate: true, mustFix: [], lookAt: [], since: null, salaryChanged: [], comparedWith: null, unread: 0, calculation: 'c1', reviewedAt: '2027-02-01T05:00:00.000Z' };
+    api.get.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => (url.endsWith('/check') ? ok(check) : answer(url, config)));
+    open('/hr/payroll/runs/own-1');
+    expect(await screen.findByText('The payroll of December 2026 is not finished, so nothing is compared with it.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send back to draft' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Wrong month' } });
+    api.post.mockRejectedValueOnce({ response: { status: 409, data: { success: false, error: { code: 'LATER_RUN_USES_IT', message: 'x', details: { run: { id: 'own-2', month: '2027-02' } } } } } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Send back to draft' }));
+    expect(await dialog.findByRole('link', { name: 'Open your own run of February 2027' })).toHaveAttribute('href', '/hr/payroll/runs/own-2');
   });
 
   it('is not there for anybody else, with the same words as for an id that does not exist', async () => {

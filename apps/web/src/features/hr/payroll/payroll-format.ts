@@ -83,7 +83,7 @@ export const rupees = (value: string | number | null | undefined) => {
   return Number(value) < 0 ? `-₹${money(-Number(value))}` : `₹${money(value)}`;
 };
 
-/** Why a run of the new payroll shows a dash in place of its totals. `count`: how many people of the month have their pay with the Owner. */
+/** Why a run of the new payroll shows a dash in place of its totals. `count`: whose payslips in it were hidden since. */
 export const noTotalText = (count = 0) => `No total, because the pay of ${count > 0 ? people(count) : 'somebody'} is with the Owner.`;
 
 /** "40% of Basic pay" */

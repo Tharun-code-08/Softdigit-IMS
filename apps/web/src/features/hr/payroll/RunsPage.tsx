@@ -25,7 +25,7 @@ const COLUMNS: Column<ListedRun>[] = [
     cell: (run) => (
       <>
         {periodLabel(run)} {run.ownerOnly && <Badge status="owner-run" />}
-        {run.netTotal === null && <span className="hr-foot mt-1 block text-hr-muted">{noTotalText(run.ownerOnlyCount)}</span>}
+        {run.netTotal === null && <span className="hr-foot mt-1 block text-hr-muted">{noTotalText(run.hiddenSinceCount)}</span>}
       </>
     ),
   },
@@ -51,7 +51,7 @@ export function RunsPage() {
     <>
       <PageHeader crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Payroll', to: '/hr/payroll' }, { label: 'Runs' }]} title="Payroll" subtitle="One run for each month, newest first." />
       <PayrollTabs />
-      {canManage && <StartRun runs={runs.data ?? []} own={(all.data ?? []).filter(({ ownerOnly }) => ownerOnly)} />}
+      {canManage && <StartRun runs={runs.data ?? []} own={all.data?.filter(({ ownerOnly }) => ownerOnly)} />}
       <Loaded query={isOwner ? all : runs}>
         {(listed) => (listed.length
           ? <DataTable caption="Payroll runs" columns={listed.some(({ payDue }) => payDue) ? [...COLUMNS.slice(0, 2), DUE, ...COLUMNS.slice(2)] : COLUMNS} rows={listed} rowKey={(run) => run.id} onOpen={(run) => navigate(runPath(run))} />
@@ -61,8 +61,8 @@ export function RunsPage() {
   );
 }
 
-/** `own`: the runs of the Owner, empty for everybody else. */
-function StartRun({ runs, own }: { runs: ListedRun[]; own: ListedRun[] }) {
+/** `own`: the runs of the Owner. Undefined for everybody else, and while nobody knows them. */
+function StartRun({ runs, own }: { runs: ListedRun[]; own: ListedRun[] | undefined }) {
   const navigate = useNavigate();
   const createRun = useCreatePayrollRun();
   const [today] = useState(() => companyToday());
@@ -74,7 +74,7 @@ function StartRun({ runs, own }: { runs: ListedRun[]; own: ListedRun[] }) {
   const exists = runs.some((run) => monthOf(run) === asked);
   const isOwner = useAuthStore((s) => isOwnerUser(s.user));
   const firstMonth = usePaySetup('', isOwner).data?.firstMonth;
-  const ownRun = own.find((run) => monthOf(run) === asked);
+  const ownRun = own?.find((run) => monthOf(run) === asked);
 
   async function start() {
     try {
@@ -93,7 +93,7 @@ function StartRun({ runs, own }: { runs: ListedRun[]; own: ListedRun[] }) {
       {exists
         ? <ButtonLink look="secondary" to={runPath(chosen)}>Open this run</ButtonLink>
         : <Button icon="plus" busy={createRun.isPending && 'Starting'} onClick={() => void start()}>Start a run</Button>}
-      {isOwner && firstMonth && asked >= firstMonth && <OwnRunButton month={chosen} run={ownRun} />}
+      {own && firstMonth && asked >= firstMonth && <OwnRunButton month={chosen} run={ownRun} />}
     </div>
   );
 }

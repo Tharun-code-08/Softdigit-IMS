@@ -64,6 +64,9 @@ describe('a month on trial', () => {
     expect(people.getByText('PF ₹2,160, not in the run of before')).toBeInTheDocument();
     expect(cells(people, /Devi/).slice(1, 4)).toEqual(['—', '—', '—']);
     expect(people.getByText(/^Paid per hour, and no hours are typed\./)).toBeInTheDocument();
+    // Devi is in neither side of the difference.
+    expect(screen.getByText('for 1 of 2 people').parentElement).toHaveTextContent('₹495 less');
+    expect(screen.getByText('The month could not be worked out for 1 person, who is missing under "New".')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Paid by the company on top' })).toHaveTextContent('Admin charge₹500');
   });
 
@@ -96,6 +99,26 @@ describe('a month on trial', () => {
     await waitFor(() => expect(screen.queryByText(/^You typed something since/)).not.toBeInTheDocument());
   });
 
+  it('leaves the page for nothing that is open, because what is typed is only here', async () => {
+    trial.people = [devi, { ...asha, said: [{ code: 'NOT_DECIDED', text: 'Not decided yet.', link: '/hr/employees/1?tab=salary' }] }];
+    await open();
+    await press('Work it out');
+    const link = (await table()).getByRole('link', { name: 'Open what is open for Asha Rao in a new tab' });
+    expect(link).toHaveAttribute('href', '/hr/employees/1?tab=salary');
+    expect(link).toHaveAttribute('target', '_blank');
+    await press('Type it in here');
+    expect(await screen.findByRole('dialog', { name: 'Devi Nair' })).toBeInTheDocument();
+  });
+
+  it('says nothing of a change when the numbers are the same', async () => {
+    await open();
+    await press('Work it out');
+    await press('Type in for Asha Rao');
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Asha Rao' })).getByRole('button', { name: 'Take these numbers' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByText(/^You typed something since/)).not.toBeInTheDocument();
+  });
+
   it('forgets the numbers with the month they belong to', async () => {
     await open();
     await press('Work it out');
@@ -110,12 +133,12 @@ describe('a month on trial', () => {
   });
 
   it('says what holds for the company, and that there is nothing to compare with', async () => {
-    Object.assign(trial, { notes: ['Worked out without PF and ESI.'], hasRun: false, totals: { ...trial.totals, before: null } });
+    Object.assign(trial, { notes: ['Worked out without PF and ESI.'], hasRun: false, totals: { ...trial.totals, before: null }, people: [{ ...asha, before: null, difference: null }] });
     await open();
     await press('Work it out');
     expect(await screen.findByText('Worked out without PF and ESI.')).toBeInTheDocument();
     expect(screen.getByText('There is no run of this month to compare with.')).toBeInTheDocument();
-    expect(screen.queryByText('for everybody together')).not.toBeInTheDocument();
+    expect(screen.queryByText('Difference', { selector: '.hr-sub-strong' })).not.toBeInTheDocument();
   });
 
   it.each([['OWNER', false], ['STAFF', true]])('tells only others that somebody is left out: %s', async (role, isTold) => {

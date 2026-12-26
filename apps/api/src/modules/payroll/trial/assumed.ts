@@ -10,7 +10,9 @@ import type { Proposal } from '../statutory/covers';
  */
 
 /** What the server proposes for the month, as on the page "PF and ESI". Null: there is nothing to decide. */
-export type Proposed = { pf: Proposal<HrPfCoverKind> | null; esi: Proposal<HrEsiCoverKind> | null };
+type Proposed = { pf: Proposal<HrPfCoverKind> | null; esi: Proposal<HrEsiCoverKind> | null };
+/** Works it out from these parts of the pay. A part without a kind has one here, or nobody could say which wages count. */
+export type Propose = (parts: MonthCompany['parts']) => Proposed;
 export type Assumed = { person: MonthPerson; company: MonthCompany; said: Problem[] };
 
 const PF_WAYS: Record<HrPfCoverKind, string> = { PF_AND_PENSION: 'in PF and in the pension scheme', PF_ONLY: 'in PF, without the pension scheme', OUT: 'without PF' };
@@ -18,7 +20,7 @@ const ESI_WAYS: Record<HrEsiCoverKind, string> = { IN: 'in ESI', UNTIL_PERIOD_EN
 const undecided = (way: string, isProposed: boolean) => `Not decided yet. Worked out ${way}${isProposed ? ', as proposed' : ''}.`;
 
 /** `tellsFacts`: as in personMonth. Others are told that something is open, and not what. */
-export function assumed(person: MonthPerson, company: MonthCompany, month: PayMonth, proposed: Proposed, tellsFacts = true): Assumed {
+export function assumed(person: MonthPerson, company: MonthCompany, month: PayMonth, propose: Propose, tellsFacts = true): Assumed {
   const employed = employedIn(person, month);
   if (!employed) return { person, company, said: [] };
   const said: Problem[] = [];
@@ -47,6 +49,7 @@ export function assumed(person: MonthPerson, company: MonthCompany, month: PayMo
     say('HOURLY_DEDUCTION', `${part.name} is typed per hour, so it is left out here.`, salary);
   }
 
+  const proposed = propose(parts);
   const now = coversIn(person, company, month, employed.last);
   const covers: Pick<MonthPerson, 'pfCovers' | 'esiCovers'> = { pfCovers: person.pfCovers, esiCovers: person.esiCovers };
   const notDecided: string[] = [];

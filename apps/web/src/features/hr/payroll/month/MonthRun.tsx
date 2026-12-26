@@ -96,6 +96,7 @@ export function MonthRun({ run }: { run: FullRun }) {
       <PageHeader
         crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Payroll', to: '/hr/payroll' }, { label: title }]}
         title={title}
+        browserTitle={label}
         badge={<Badge status={RUN_STATUS[run.status]} />}
         subtitle={run.payDue ? `Salaries are due on ${formatLongDay(run.payDue).replace(',', '')}` : undefined}
         actions={(
@@ -133,7 +134,7 @@ export function MonthRun({ run }: { run: FullRun }) {
             <Tile title="Deductions" value={rupees(run.deductionsTotal)} caption="taken off" icon="minus" />
             <Tile title="Net" value={rupees(run.netTotal)} caption="after deductions" icon="check-circle" tone="violet" />
           </div>
-          {run.netTotal === null && <Note icon="lock">{noTotalText(run.ownerOnlyCount)}</Note>}
+          {run.netTotal === null && <Note icon="lock">{noTotalText(run.hiddenSinceCount)}</Note>}
         </>
       )}
       {!isOff && <Segmented label="Part of the run" value={part} onChange={setPart} options={parts} />}
@@ -218,7 +219,11 @@ function Inputs({ run, inputs: { month, people }, read }: InputsProps) {
   const inOrder = found.some(({ employee }) => employee.id === openId) ? found : people;
   return (
     <>
-      {people.length === 0 ? <EmptyState icon="people" title={`Nobody works here in ${formatMonth(month)}`} body="Everybody who works here in the month is listed here." /> : (
+      {people.length === 0 ? (
+        run.ownerOnly
+          ? <EmptyState icon="people" title={`Nobody is in your own run of ${formatMonth(month)}`} body="The people whose pay you hid are listed here." />
+          : <EmptyState icon="people" title={`Nobody works here in ${formatMonth(month)}`} body="Everybody who works here in the month is listed here." />
+      ) : (
         <>
           <TextField type="search" label="Search people" hideLabel leading="search" placeholder="Search people" value={typed} onChange={setTyped} className="w-full sm:w-[280px]" />
           {found.length === 0

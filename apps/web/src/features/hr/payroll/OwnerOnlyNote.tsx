@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { fetchAllEmployees } from '@/hooks/use-employees';
+import { usePaySetup } from '@/hooks/use-pay-setup';
 import { useAllPayrollRuns, type FullRun, type Payslip } from '@/hooks/use-payroll';
 import { hasPermission } from '@/lib/permissions';
 import { isOwnerUser } from '@/lib/roles';
@@ -15,18 +16,22 @@ export const PayIsHidden = () => <EmptyState icon="lock" title="Pay is hidden" b
 /** The people of the month whose pay only the Owner sees: how many for everybody else, and who for the Owner. */
 export function OwnerOnlyNote({ count, payslips, run }: { count: number; payslips: Payslip[]; /** Of the new payroll, where the Owner pays them with a run of their own. */ run?: FullRun }) {
   const isOwner = useAuthStore((s) => isOwnerUser(s.user));
+  // Somebody was hidden after the approval: their payslip is in this run, and nobody else is shown it.
+  const since = run?.hiddenSinceCount ?? 0;
+  if (!isOwner && since > 0) return <Banner tone="neutral" icon="lock" title={`The pay of ${people(since)} of this run is with the Owner.`} />;
   if (count === 0) return null;
   if (isOwner) return <HiddenPeople count={count} payslips={payslips} run={run} />;
-  // Somebody was hidden after the approval: their payslip is in this run, and nobody else is shown it.
-  if (run?.netTotal === null) return <Banner tone="neutral" icon="lock" title={`The pay of ${people(count)} of this run is with the Owner`} message="Only the Owner sees this pay, so it is not in the payslips here." />;
   return <Banner tone="neutral" icon="lock" title={`${people(count)} ${count === 1 ? 'is' : 'are'} in the Owner's run`} message="Only the Owner sees this pay, so it is not in the payslips and totals here." />;
 }
 
 function OwnRun({ run }: { run: FullRun }) {
   const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
   const all = useAllPayrollRuns();
-  if (!all.data || !canManage) return null;
-  return <OwnRunButton small month={{ periodYear: run.periodYear, periodMonth: run.periodMonth }} run={all.data.find((one) => one.ownerOnly && monthOf(one) === monthOf(run))} />;
+  const isOn = !!usePaySetup().data;
+  const own = all.data?.find((one) => one.ownerOnly && monthOf(one) === monthOf(run));
+  // While the new payroll is switched off a run can be opened, and none started.
+  if (!all.data || !canManage || (!own && !isOn)) return null;
+  return <OwnRunButton small month={{ periodYear: run.periodYear, periodMonth: run.periodMonth }} run={own} />;
 }
 
 function HiddenPeople({ count, payslips, run }: { count: number; payslips: Payslip[]; run?: FullRun }) {

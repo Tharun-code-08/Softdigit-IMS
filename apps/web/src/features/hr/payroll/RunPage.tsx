@@ -74,7 +74,7 @@ function LoadedRun({ id }: { id: string }) {
   }
   // 400: the address has something that is no id at all.
   if (run.isLoadingError && [400, 404].includes((run.error as { response?: { status?: number } }).response?.status ?? 0)) {
-    return <EmptyState icon="file" title="There is no such run" body="It may have been deleted. The list has every run that you can see." action={<ButtonLink to="/hr/payroll">Open payroll</ButtonLink>} />;
+    return <EmptyState icon="file" title="There is no such run" body="Go on from the list of runs." action={<ButtonLink to="/hr/payroll">Open payroll</ButtonLink>} />;
   }
   return (
     <Loaded query={run}>

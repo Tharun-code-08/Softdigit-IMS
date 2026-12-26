@@ -113,6 +113,8 @@ export type PayrollRun = {
   payGaps?: PayGap[];
   /** People of this month whose pay only the Owner sees, and who are not in the payslips. */
   ownerOnlyCount?: number;
+  /** People who have a payslip in this run and whose pay was hidden since, so that nobody but the Owner is shown it. */
+  hiddenSinceCount?: number;
   /** Building now would give other payslips. Only ever true in a draft or a run in review. */
   outOfDate?: boolean;
   payslips?: Payslip[];
@@ -354,7 +356,15 @@ export function usePayrollRuns(enabled = true) {
 export function useAllPayrollRuns(enabled = true) {
   return useQuery({
     queryKey: keys.allRuns,
-    queryFn: async () => (apiData(await api.get('/payroll/runs', { params: { types: 'ALL' } })) ?? []) as ListedRun[],
+    queryFn: async () => {
+      try {
+        return (apiData(await api.get('/payroll/runs', { params: { types: 'ALL' } })) ?? []) as ListedRun[];
+      } catch (error: unknown) {
+        // An older server refuses the word, and has no such runs.
+        if ((error as { response?: { status?: number } }).response?.status !== 400) throw error;
+        return (apiData(await api.get('/payroll/runs')) ?? []) as ListedRun[];
+      }
+    },
     enabled,
   });
 }
@@ -401,8 +411,9 @@ export function useCreatePayrollRun() {
     onSuccess: (run, { ownerOnly }) => {
       // In the list at once: the page of the run finds it there by its month. One of the Owner's own opens by its id.
       if (!ownerOnly) qc.setQueryData<ListedRun[]>(keys.runs, (list) => list && [run, ...list.filter((other) => other.id !== run.id)]);
-      invalidate();
     },
+    // After a refusal and a lost answer too: the run may be there already.
+    onSettled: invalidate,
   });
 }
 

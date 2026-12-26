@@ -78,6 +78,9 @@ function TrialOfMonth({ month }: { month: string }) {
     }
   }
   const isOld = result !== null && used !== typed;
+  const [compared, open] = [(result?.people ?? []).filter(({ difference }) => difference !== null), (result?.people ?? []).filter(({ now }) => !now)];
+  // Only of people who have both: a gap in the data is no change of pay.
+  const difference = compared.reduce((all, one) => all + Math.round(Number(one.difference) * 100), 0) / 100;
   return (
     <>
       <div><Button busy={trial.isPending && 'Working it out'} onClick={() => void workOut()}>Work it out</Button></div>
@@ -91,15 +94,19 @@ function TrialOfMonth({ month }: { month: string }) {
           <div className="flex flex-wrap gap-4">
             {result.totals.before && <Tile title="Before" value={rupees(result.totals.before.net)} caption="net pay in the run of before" icon="file" />}
             <Tile title="New" value={rupees(result.totals.now.net)} caption="net pay in the new way" icon="check-circle" tone="violet" />
-            {result.totals.before && <Tile title="Difference" value={netChangeText(result.totals.now.net, result.totals.before.net)} caption="for everybody together" icon="info" />}
+            {compared.length > 0 && <Tile title="Difference" value={netChangeText(String(difference), '0')} caption={compared.length < result.people.length ? `for ${compared.length} of ${result.people.length} people` : 'for everybody together'} icon="info" />}
           </div>
+          {open.length > 0 && <Banner tone="warning" title={`The month could not be worked out for ${peopleText(open.length)}, who ${open.length === 1 ? 'is' : 'are'} missing under "New".`} message="What is open stands under the name." />}
           <CompanyCard paid={result.employer} />
-          <PeopleTable month={month} people={result.people} typed={typed} onType={(id, numbers) => setTyped((now) => ({ ...now, [id]: numbers }))} />
+          <PeopleTable month={month} people={result.people} typed={typed} onType={(id, numbers) => setTyped((now) => (JSON.stringify(now[id] ?? {}) === JSON.stringify(numbers) ? now : { ...now, [id]: numbers }))} />
         </>
       )}
     </>
   );
 }
+
+/** What is put right with a number of this page. */
+const TYPED_HERE = ['HOURS_MISSING', 'INPUT_DOES_NOT_FIT'];
 
 type TableProps = { month: string; people: TrialPerson[]; typed: Readonly<Record<string, Numbers>>; onType: (employeeId: string, numbers: Numbers) => void };
 
@@ -110,12 +117,18 @@ function PeopleTable({ month, people, typed, onType }: TableProps) {
   const columns: Column<TrialPerson>[] = [
     {
       key: 'name', header: 'Employee',
-      cell: ({ employee, employedDays, said, causes, now }) => (
+      cell: ({ employee, employedDays, takes, said, causes, now }) => (
         <>
           <PersonCell name={employee.name} sub={`${employee.employeeCode}, ${employedDays} of ${daysInMonth(month)} days`} onOpen={now ? () => setOpenId(employee.id) : undefined} />
           {textsOf(typed[employee.id]).map((text) => <span key={text} className="hr-foot mt-1 block text-hr-muted">Typed: {text}</span>)}
           {said.map(({ code, text, link }) => (
-            <span key={code + text} className="hr-foot mt-1 block text-hr-warning">{text} <TextLink to={link} aria-label={`Open what is open for ${employee.name}`}>Open</TextLink></span>
+            <span key={code + text} className="hr-foot mt-1 block text-hr-warning">
+              {text}{' '}
+              {/* What is typed here is only on this page, so no link may leave it. */}
+              {TYPED_HERE.includes(code) && takes.length > 0
+                ? <button type="button" className="hr-sub-strong rounded text-hr-accent hover:underline" onClick={() => setTypingId(employee.id)}>Type it in here</button>
+                : <TextLink to={link} target="_blank" rel="noreferrer" aria-label={`Open what is open for ${employee.name} in a new tab`}>Open</TextLink>}
+            </span>
           ))}
           {causes.map((cause) => <span key={cause} className="hr-foot mt-1 block text-hr-muted">{cause}</span>)}
         </>

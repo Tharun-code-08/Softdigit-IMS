@@ -11,10 +11,11 @@ const MIN_REASON = 3;
 const MAX_REASON = 500;
 
 /** The later run that already stands on this one, when the server named it. */
-function laterRunOf(err: unknown): string | null {
+function laterRunOf(err: unknown, isOwn: boolean): (ReturnType<typeof periodOf> & { id?: string; ownerOnly: boolean }) | null {
   if (getApiErrorCode(err) !== 'LATER_RUN_USES_IT') return null;
-  const month = (err as { response?: { data?: { error?: { details?: { run?: { month?: unknown } } } } } }).response?.data?.error?.details?.run?.month;
-  return typeof month === 'string' ? monthInAddress(month) : null;
+  const later = (err as { response?: { data?: { error?: { details?: { run?: { id?: string; month?: string } } } } } }).response?.data?.error?.details?.run;
+  // On a run of the Owner's own only another one of them can stand, and those open by their id.
+  return later?.month && monthInAddress(later.month) ? { ...periodOf(later.month), id: later.id, ownerOnly: isOwn } : null;
 }
 
 /** Sends a reviewed or approved run back to draft, with the reason for whoever corrects it. */
@@ -23,7 +24,7 @@ export function ReturnRunDialog({ run, onClose, onRunMoved }: { run: PayrollRun 
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [failure, setFailure] = useState('');
-  const [laterRun, setLaterRun] = useState<string | null>(null);
+  const [laterRun, setLaterRun] = useState<ReturnType<typeof laterRunOf>>(null);
   // As it was when the window opened: the run is read again behind it.
   const [status] = useState(run.status);
 
@@ -49,7 +50,7 @@ export function ReturnRunDialog({ run, onClose, onRunMoved }: { run: PayrollRun 
         return;
       }
       setFailure(message);
-      setLaterRun(laterRunOf(err));
+      setLaterRun(laterRunOf(err, run.method === 'FULL' && !!run.ownerOnly));
     }
   }
 
@@ -63,7 +64,7 @@ export function ReturnRunDialog({ run, onClose, onRunMoved }: { run: PayrollRun 
       footer={<><CancelButton busy={sendBack.isPending} onClick={onClose} /><Button type="submit" busy={sendBack.isPending && 'Sending'}>Send back to draft</Button></>}
     >
       <TextArea label="Reason" helper="It is shown on the run." required maxLength={MAX_REASON} placeholder="What needs to be corrected" value={reason} onChange={setReason} error={error} />
-      {failure && <Banner tone="danger" title={failure} message={laterRun && <TextLink to={runPath(periodOf(laterRun))}>Open {periodLabel(periodOf(laterRun))}</TextLink>} />}
+      {failure && <Banner tone="danger" title={failure} message={laterRun && <TextLink to={runPath(laterRun)}>Open {laterRun.ownerOnly ? 'your own run of ' : ''}{periodLabel(laterRun)}</TextLink>} />}
     </Modal>
   );
 }
