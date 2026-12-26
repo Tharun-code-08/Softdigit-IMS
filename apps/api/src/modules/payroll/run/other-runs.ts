@@ -53,10 +53,10 @@ export const LEAVE_NUMBERS = ['LEAVE_DAYS', 'DAYS_WORKED', 'PAY_BEFORE', 'EARLIE
 const FOR_ANY_RUN = ['EARNING', 'ARREARS_BY_HAND', 'INCOME_TAX', 'COURT_ORDER'] as const satisfies readonly HrPayInputKind[];
 export type RunInputKind = (typeof LEAVE_NUMBERS)[number] | (typeof FOR_ANY_RUN)[number] | 'NOTICE_PAY' | 'GRATUITY';
 
-/** What can be typed for such a run. `isLeavePaid`: an earlier leaver run for the same last day has asked about the leave already. */
-export function takesOf(type: OtherType, { isLeavePaid }: { isLeavePaid: boolean }): RunInputKind[] {
+/** What can be typed for such a run. `withLeave`: unused leave can still be open. */
+export function takesOf(type: OtherType, { withLeave }: { withLeave: boolean }): RunInputKind[] {
   if (type === 'EXTRA') return [...FOR_ANY_RUN];
-  return [...(isLeavePaid ? [] : LEAVE_NUMBERS), 'NOTICE_PAY', 'GRATUITY', ...FOR_ANY_RUN];
+  return [...(withLeave ? LEAVE_NUMBERS : []), 'NOTICE_PAY', 'GRATUITY', ...FOR_ANY_RUN];
 }
 
 /** The most days that somebody can have worked in one month. */
@@ -129,6 +129,12 @@ export function forAnotherLastDay({ name }: { name: string }, runs: readonly Sto
   return { status: 409, code: 'RUN_NOT_DRAFT', text };
 }
 
+/** Why a leaver run does not fit the record any more, or null. */
+export function lastDayChanged({ name, exitDate }: { name: string; exitDate: Date | null }, madeFor: Date): string | null {
+  if (exitDate?.getTime() === madeFor.getTime()) return null;
+  return `${exitDate ? `The last working day of ${name} is ${inWords(exitDate)} now` : `${name} has no last working day any more`}, and this run was made for ${inWords(madeFor)}. Delete it${exitDate ? ', and start another one' : ''}.`;
+}
+
 /** Why a run cannot be deleted, or null. */
 export function whyNotDelete({ type, status }: { type: PayrollRunType; status: PayrollRunStatus }): Refusal | null {
   if (!isOtherType(type)) return { status: 409, code: 'MONTHLY_STAYS', text: 'A monthly run cannot be deleted. Calculate it again, or leave people out.' };
@@ -143,6 +149,9 @@ export type OtherPoint = { code: 'LEFT_OWED' | 'PAID_ELSEWHERE' | 'LEAVE_PAID_BE
 /** What a last pay leaves open of a debt. `what`: "the advance", "what was overpaid in November 2026", "Damage". */
 export const leftOwed = (what: string, left: Prisma.Decimal): OtherPoint =>
   ({ code: 'LEFT_OWED', text: `${rupees(left)} of ${what} is left. It is not taken from this pay: collect it, and record it on the page Advances.`, link: '/hr/advances' });
+/** The same in an extra run, for somebody whose last month it is. */
+export const leftForLeaver = (what: string, left: Prisma.Decimal): OtherPoint =>
+  ({ code: 'LEFT_OWED', text: `${rupees(left)} of ${what} is left. An extra run does not take it: the leaver run does.`, link: '/hr/advances' });
 /** Never about a run that the reader may not know of. */
 export const paidElsewhere = ({ id, type, ownerOnly, month, reviewedOn }: { id: string; type: PayrollRunType; ownerOnly: boolean; month: Date; reviewedOn: Date }): OtherPoint =>
   ({ code: 'PAID_ELSEWHERE', text: `Is also in the ${runInWords({ type, month })} that was sent for review on ${inWords(reviewedOn)}.`, link: type === 'MONTHLY' && !ownerOnly ? `/hr/payroll/runs/${monthText(month)}` : `/hr/payroll/runs/${id}` });

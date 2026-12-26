@@ -97,7 +97,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
     db.hrPfCover.findMany({ where: ofPerson, select: { employeeId: true, month: true, cover: true, employeeOn: true, employerOn: true, proposed: true } }),
     db.hrEsiCover.findMany({ where: ofPerson, select: { employeeId: true, month: true, cover: true, until: true, proposed: true } }),
     db.hrOwed.findMany({
-      where: { ...ofPerson, OR: [{ kind: 'ADVANCE' }, { kind: 'OVERPAID', run: otherRun }, { kind: 'OTHER', month: { lt: start }, run: otherRun }] },
+      where: { ...ofPerson, OR: [{ kind: 'ADVANCE' }, { kind: 'OVERPAID', run: otherRun }, { kind: 'OTHER', month: run?.other ? { lte: start } : { lt: start }, run: otherRun }] },
       select: {
         employeeId: true, id: true, kind: true, month: true, componentId: true, amount: true, givenOn: true, monthlyCut: true, firstCut: true, skipped: true, parts: true, changedAt: true, run: { select: { ownerOnly: true } },
         payments: { where: live, select: { how: true, amount: true } },

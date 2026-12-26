@@ -57,6 +57,8 @@ export type CheckedPerson = Named & Employment & {
   hold: { id: string; month: Date; link: string } | null;
   /** In a leaver or an extra run. */
   isOtherRun?: boolean;
+  /** A finished leaver run for the last working day. */
+  hasLeaverRun?: boolean;
 };
 
 /** `values`: what the text leaves out of what the point is about. `ids`: whom or what it names. Never a bank, ID or phone number: it could be worked out from the hash. */
@@ -114,7 +116,7 @@ function lookAtOf(person: CheckedPerson, month: PayMonth): Point<LookAt>[] {
   const { exitDate, hasAccount, newAccounts, shared, lines } = person;
   const [bank, monthBefore] = [tabOf(person, 'bank'), monthInWords(dayBefore(month.start))];
   const points: Point<LookAt>[] = [...joined(person, month, monthBefore)];
-  if (exitDate && isIn(month, exitDate)) points.push(person.isOtherRun ? { code: 'LEFT', text: `${lastDayIs(exitDate)}.`, link: tabOf(person, 'job') } : { code: 'LEFT', text: `${lastDayIs(exitDate)}. ${NOT_IN_MONTHLY_RUN}`, link: leaverRunLink(person.id) });
+  if (exitDate && isIn(month, exitDate)) points.push(person.isOtherRun || person.hasLeaverRun ? { code: 'LEFT', text: `${lastDayIs(exitDate)}.`, link: tabOf(person, 'job') } : { code: 'LEFT', text: `${lastDayIs(exitDate)}. ${NOT_IN_MONTHLY_RUN}`, link: leaverRunLink(person.id) });
   if (!hasAccount) points.push({ code: 'NO_BANK', text: 'No bank account and no UPI ID.', link: bank });
   for (const { id, way, validFrom } of newAccounts) {
     points.push({ code: 'NEW_BANK', text: `A new ${way === 'BANK' ? 'bank account' : 'UPI ID'} counts since ${inWords(validFrom!)}.`, link: bank, ids: [id] });
@@ -122,7 +124,9 @@ function lookAtOf(person: CheckedPerson, month: PayMonth): Point<LookAt>[] {
   for (const { code, what, with: others } of shared) {
     points.push({ code, text: `Has the same ${what} as ${names(others)}.`, link: code === 'SAME_ACCOUNT' ? bank : recordOf(person), ids: others.map(({ id }) => id) });
   }
-  return lines ? [...points, ...onPayslip(person, lines, month, monthBefore)] : points;
+  if (lines) return [...points, ...onPayslip(person, lines, month, monthBefore)];
+  // A payslip of such a run can have nothing but a bonus or the leave.
+  return person.isOtherRun && person.hold ? [...points, held(person.hold, month)] : points;
 }
 
 const isIn = ({ start, end }: PayMonth, day: Date) => day >= start && day <= end;

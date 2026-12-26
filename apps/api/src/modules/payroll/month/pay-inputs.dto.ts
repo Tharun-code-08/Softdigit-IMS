@@ -248,6 +248,9 @@ class MonthSpanDto {
 }
 
 class RunLeaveDto {
+  @ApiProperty({ description: 'Whether the run waits for it. Not when an earlier leaver run for the same last day has asked: then it can be typed, and is not asked for' })
+  isAsked!: boolean;
+
   @ApiProperty({ type: String, nullable: true, description: 'Earned leave left on the last working day, by the leave here. Null: it is not in use', example: '5' })
   left!: string | null;
 
@@ -268,7 +271,7 @@ export class RunTypedDto {
   @ApiProperty({ type: [PayInputDto], description: 'In the order in which they were typed' })
   inputs!: PayInputDto[];
 
-  @ApiProperty({ type: RunLeaveDto, nullable: true, description: 'Null in an extra run, and where an earlier leaver run has asked about the leave' })
+  @ApiProperty({ type: RunLeaveDto, nullable: true, description: 'Null in an extra run, and where an earlier leaver run has asked and no day is left' })
   leave!: RunLeaveDto | null;
 }
 

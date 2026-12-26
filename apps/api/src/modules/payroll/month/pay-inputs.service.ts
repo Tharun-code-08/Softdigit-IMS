@@ -34,6 +34,7 @@ import { employedThen, oldMonthOf, settle, type StoredSlip } from './old-month';
 import { nextRunAfter, openMonth } from './whose-months';
 import type { MissedPfDto, NewPayInputDto, PayInputDto, PayInputsDto, RunInputsDto } from './pay-inputs.dto';
 import { missingPf, periodsWithoutExtras, whyNotIn, worksOf } from './person-month';
+import { monthOfRun } from './month-now';
 import { inputMonth, isNumberKind, NUMBER_KINDS, numbersFor, type NumberKind, wrongNumber } from './typed-inputs';
 
 type Tx = Prisma.TransactionClient;
@@ -96,8 +97,9 @@ export class PayInputsService {
       this.prisma.hrPayInput.findMany({ where: { companyId, month: start, runId: null, takenOutAt: { not: null }, kind: { in: [...NUMBER_KINDS] } }, select: { employeeId: true, kind: true, takenOutAt: true } }),
     ]);
     const [rowsOf, nameOf] = [groupBy(rows, ({ employeeId }) => employeeId), await this.namesOf(rows)];
-    const people = loaded.people.filter((person) => (run || isOwners(person.whose) === ownerOnly) && !isPayHiddenFrom(user, person)).sort(byName);
+    const people = loaded.people.filter((person) => (run ? run.ownerOnly || !isOwners(person.whose) : isOwners(person.whose) === ownerOnly) && !isPayHiddenFrom(user, person)).sort(byName);
     const forRun = run && (await this.forRun(user, run, new Set(people.map(({ id }) => id))));
+    if (run && asked !== monthText(monthOfRun(run).start) && !forRun!.months.includes(asked)) throw refused('month', 'This run does not pay this month.');
     const leaverOf = await loadLeavers(this.prisma, companyId, people, await companyToday(this.prisma, companyId));
     return {
       month: asked, ...(forRun && { run: forRun }),
