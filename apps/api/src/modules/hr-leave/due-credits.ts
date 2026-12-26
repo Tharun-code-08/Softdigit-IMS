@@ -6,7 +6,7 @@ import type { LeaveFacts, LeaveStaff } from './leave.loader';
  * Writes down the days that are due by the rules. Every balance counts them already, so this changes no number: it settles
  * what somebody was given, whatever changes later.
  */
-type Facts = LeaveFacts & { people: readonly LeaveStaff[] };
+type Facts = Pick<LeaveFacts, 'types' | 'start' | 'today'> & { people: readonly LeaveStaff[] };
 
 export const dueCredits = ({ people, types, start, today }: Facts) =>
   people.flatMap((person) => types.flatMap((type) => entriesOf(person, type, start, today))

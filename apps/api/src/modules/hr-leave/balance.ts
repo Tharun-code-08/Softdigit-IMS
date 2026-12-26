@@ -13,7 +13,7 @@ import { leaveYearOf, leaveYears, type LeaveYear } from './leave-year';
  */
 export type Entry = Omit<LineFacts, 'id' | 'enteredAt'> & { id: string | null; enteredAt: Date | null };
 /** What a balance looks at. */
-export type Days = Pick<Entry, 'day' | 'days'>;
+export type Days = Pick<Entry, 'day' | 'days'> & Partial<Pick<Entry, 'kind'>>;
 
 export type Balance = {
   typeId: string;
@@ -26,7 +26,7 @@ export type Balance = {
   takenThisYear: number;
   /** Everything after the day, also in the next leave year. */
   comingLeave: number;
-  /** Counted, but not confirmed yet. Null in the first leave year. */
+  /** Counted from the first day of the leave year on, confirmed or not. Null in the first leave year. */
   fromLastYear: number | null;
   halfDays: boolean;
   /** Whether the person can ask for it. */
@@ -51,18 +51,35 @@ export function entriesOf(person: LeavePerson, type: TypeFacts, start: LeaveStar
   return [...lines, ...due.map((credit) => ({ ...NOT_WRITTEN, ...credit, typeId: type.id, kind: 'CREDIT' as const }))];
 }
 
+/**
+ * The lines that HR's yes to a year end wrote. A balance never adds them up: what comes over is worked out from the days
+ * themselves, so a day of the old year that changes later still counts. They say only how much HR let come over.
+ */
+export const isOfYearEnd = ({ kind }: Pick<Days, 'kind'>): boolean => kind === 'CARRIED_OVER' || kind === 'LAPSED';
+
+/** What HR has confirmed about the end of a leave year. Both are 0 while nobody has. */
+export function confirmedAt(entries: readonly Days[], { to }: Pick<LeaveYear, 'to'>): { carried: number; lapsed: number } {
+  const taken = (kind: HrLeaveLineKind) => 0 - sumOf(entries.filter((entry) => entry.kind === kind && entry.day.getTime() === to.getTime()).map(({ days }) => days));
+  return { carried: taken('CARRIED_OVER'), lapsed: taken('LAPSED') };
+}
+
+/** The most that goes into the next leave year. Where HR let some lapse, or let more come over than the rules do, it is what HR confirmed. */
+export function carryLimit(entries: readonly Days[], type: TypeFacts, year: LeaveYear): number {
+  const { carried, lapsed } = confirmedAt(entries, year);
+  return lapsed > 0 ? carried : Math.max(versionOn(type.versions, year.to)?.carryOver ?? Infinity, carried);
+}
+
 /** What comes over into a leave year: up to the limit of the day before it, and all of what is below zero. */
 export function fromLastYear(entries: readonly Days[], type: TypeFacts, start: LeaveStart, year: LeaveYear): number | null {
   if (year.from <= start.from) return null;
   const lastDay = dayBefore(year.from);
-  const left = balanceOn(entries, type, start, lastDay);
-  return Math.min(left, versionOn(type.versions, lastDay)?.carryOver ?? left);
+  return Math.min(balanceOn(entries, type, start, lastDay), carryLimit(entries, type, leaveYearOf(lastDay, start.yearStart)));
 }
 
-/** At the end of a day. Nobody confirms a year yet, so it goes back year by year to the first one. */
+/** At the end of a day. It goes back year by year to the first one. */
 export function balanceOn(entries: readonly Days[], type: TypeFacts, start: LeaveStart, day: Date): number {
   const year = leaveYearOf(day, start.yearStart);
-  return sumOf([fromLastYear(entries, type, start, year) ?? 0, ...entries.filter((entry) => isIn(entry, year.from, day)).map(({ days }) => days)]);
+  return sumOf([fromLastYear(entries, type, start, year) ?? 0, ...entries.filter((entry) => !isOfYearEnd(entry) && isIn(entry, year.from, day)).map(({ days }) => days)]);
 }
 
 /** The smallest balance on any of these days. It changes with an entry, and with a new leave year. */
@@ -109,24 +126,25 @@ export function balancesOf(person: LeavePerson, types: readonly TypeFacts[], sta
   });
 }
 
-/** On one day in this order, and then as they were entered. */
+/** On one day in this order, and then as they were entered. What ends a year comes after everything else of its last day. */
 const FIRST: HrLeaveLineKind[] = ['CARRIED_OVER', 'OPENING', 'CREDIT'];
-const placeOf = ({ kind }: Entry) => (FIRST.includes(kind) ? FIRST.indexOf(kind) : FIRST.length);
-const inOrder = (a: Entry, b: Entry) => a.day.getTime() - b.day.getTime() || placeOf(a) - placeOf(b) || (a.enteredAt?.getTime() ?? 0) - (b.enteredAt?.getTime() ?? 0);
+const placeOf = (entry: Entry, { to }: LeaveYear) => (isOfYearEnd(entry) && entry.day.getTime() === to.getTime() ? FIRST.length + 1 : FIRST.includes(entry.kind) ? FIRST.indexOf(entry.kind) : FIRST.length);
+const inOrder = (year: LeaveYear) => (a: Entry, b: Entry) => a.day.getTime() - b.day.getTime() || placeOf(a, year) - placeOf(b, year) || (a.enteredAt?.getTime() ?? 0) - (b.enteredAt?.getTime() ?? 0);
 
 /**
  * Every line of a leave year with the balance of its type after it, oldest first. What nobody has written yet has no id: what
- * comes over from the year before, and the credits until `asOf`.
+ * comes over from the year before as far as HR has not confirmed it, and the credits until `asOf`.
  */
 export function yearLines(person: LeavePerson, types: readonly TypeFacts[], start: LeaveStart, year: LeaveYear, asOf: Date): (Entry & { after: number })[] {
   const entries = types.flatMap((type) => {
     const own = entriesOf(person, type, start, asOf);
-    const days = fromLastYear(own, type, start, year);
+    const confirmed = own.filter(({ kind, day }) => kind === 'CARRIED_OVER' && day.getTime() === year.from.getTime()).map(({ days }) => -days);
+    const days = sumOf([fromLastYear(own, type, start, year) ?? 0, ...confirmed]);
     const first: Entry[] = days ? [{ ...NOT_WRITTEN, typeId: type.id, day: year.from, days, kind: 'CARRIED_OVER' }] : [];
     return [...first, ...own.filter((entry) => isIn(entry, year.from, year.to))];
   });
   const balances = new Map<string, number>();
-  return entries.sort(inOrder).map((entry) => {
+  return entries.sort(inOrder(year)).map((entry) => {
     const after = sumOf([balances.get(entry.typeId) ?? 0, entry.days]);
     balances.set(entry.typeId, after);
     return { ...entry, after };
@@ -153,7 +171,7 @@ export function lateDays(entries: readonly Entry[], left: number, today: Date): 
 }
 
 /** The smallest number from 0 to `most`, in hundredths, that fits. Where one fits, every larger one does. `most` itself always counts as possible. */
-function smallestThatFits(most: number, fits: (days: number) => boolean): number {
+export function smallestThatFits(most: number, fits: (days: number) => boolean): number {
   let [low, high] = [0, Math.round(most * 100)];
   while (low < high) {
     const middle = Math.floor((low + high) / 2);

@@ -15,6 +15,7 @@ import { EXTRA_FROM } from '../extra/extra-text';
 import { ExtraWindow, type ExtraAsk } from '../extra/ExtraWindow';
 import { TakeDayBackDialog } from '../leave/ChangeLeaveDialogs';
 import { OWN_LEAVE, withPart } from '../leave/leave-text';
+import { KeepLockedDialog } from '../months/MonthDialogs';
 import { RecordLeaveDialog } from '../leave/RecordLeaveDialog';
 import { companyToday } from '../payroll/payroll-format';
 import { Banner, Button, DetailList, DetailRow, Note, TextLink } from '../ui/basics';
@@ -34,7 +35,7 @@ type Verdict = 'ACCEPTED' | 'REJECTED';
 type Told = NonNullable<Corrected['times'] | Corrected['result']>;
 /** The window over the panel. */
 type Asking =
-  | { what: 'TIMES' | 'RESULT' | 'KEEP' | 'KEEP_LEAVE' | 'RECORD_LEAVE' }
+  | { what: 'TIMES' | 'RESULT' | 'KEEP' | 'KEEP_LEAVE' | 'KEEP_LOCKED' | 'RECORD_LEAVE' }
   | { what: 'TAKE_LEAVE_BACK'; requestId: string }
   | { what: 'DECIDE'; punch: Punch; verdict: Verdict }
   | { what: 'REQUEST'; line: Approval; yes: boolean }
@@ -90,6 +91,7 @@ function Window({ asking, person: { employeeId, name, employeeCode, day, seen },
   if (asking.what === 'EXTRA') return <ExtraWindow ask={asking.ask} onClose={onClose} />;
   if (asking.what === 'KEEP' || asking.what === 'KEEP_LEAVE') return <KeepDayDialog day={{ employeeId, date: day.date }} seen={seen} about={about} isLeave={asking.what === 'KEEP_LEAVE'} onClose={onClose} />;
   if (asking.what === 'TAKE_LEAVE_BACK') return <TakeDayBackDialog requestId={asking.requestId} date={day.date} about={about} onClose={onClose} />;
+  if (asking.what === 'KEEP_LOCKED') return <KeepLockedDialog day={{ employeeId, date: day.date }} about={about} onClose={onClose} />;
   if (asking.what === 'RECORD_LEAVE') return <RecordLeaveDialog people={[{ id: employeeId, name, employeeCode }]} day={day.date} part={missedPart(day)} onClose={onClose} />;
   if (asking.what === 'UNDO') return <UndoDialog correction={asking.correction} text={asking.text} about={about} onClose={onClose} />;
   return <CorrectDialog title={asking.what === 'TIMES' ? 'Enter attendance by hand' : 'Change the result'} about={about} days={[{ employeeId, date: day.date }]} kind={asking.what} leave={day.leave} onClose={onClose} />;
@@ -168,7 +170,7 @@ function Panel({ person, onAsk }: { person: PersonDay; onAsk: (asking: Asking) =
           onEnter={() => onAsk({ what: 'TIMES' })}
         />
       )}
-      {person.extra && <ExtraSection person={person} extra={person.extra} onAsk={(ask) => onAsk({ what: 'EXTRA', ask })} />}
+      {person.extra && <ExtraSection person={person} extra={day.locked ? { ...person.extra, canDecide: false } : person.extra} onAsk={(ask) => onAsk({ what: 'EXTRA', ask })} />}
       <div className="grid gap-4 sm:grid-cols-2">
         <Side title="From the phone">
           {day.punches.length === 0 ? <p className="hr-sub text-hr-muted">Nothing came from the phone for this day.</p> : (
@@ -183,7 +185,15 @@ function Panel({ person, onAsk }: { person: PersonDay; onAsk: (asking: Asking) =
           <Corrections day={day} onUndo={canChange ? (correction, text) => onAsk({ what: 'UNDO', correction, text }) : undefined} />
         </Side>
       </div>
-      {!canChange && <Note icon="lock">{isOwnToCome ? OWN_LEAVE : whyFixed(day.date)}</Note>}
+      {day.locked?.changed && (
+        <Banner
+          tone="warning"
+          title="Something came after this day was closed"
+          message={<>It changes nothing by itself. Under <TextLink to={`/hr/month-close?month=${day.locked.month}`}>Month close</TextLink> you open the month again, or change the paid day where it is paid. Or keep the day as it was closed.</>}
+          action={!person.isOwn && <Button look="secondary" size="small" onClick={() => onAsk({ what: 'KEEP_LOCKED' })}>Keep the day</Button>}
+        />
+      )}
+      {!canChange && <Note icon="lock">{day.locked ? `${formatMonth(day.locked.month)} is closed. This is the day as it was then.` : isOwnToCome ? OWN_LEAVE : whyFixed(day.date)}</Note>}
       {isOwnToCome && leaveFrom !== null && leavesOf(day).map(({ requestId, part }) => <TextLink key={requestId} to={`/hr/leave/requests?open=${requestId}`} className="self-start">{withPart('Open the leave', part)}</TextLink>)}
       <Facts day={day} hasExtra={Boolean(person.extra && (person.extra.exempt || day.date >= EXTRA_FROM))} />
       <TextLink to={`/hr/employees/${employeeId}?tab=history`} className="self-start">Change history</TextLink>

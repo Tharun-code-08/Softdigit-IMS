@@ -129,6 +129,12 @@ const ACTIONS: Record<string, string> = {
   LEAVE_CHANGED: 'Leave changed',
   LEAVE_CANCELLED: 'Leave cancelled',
   LEAVE_COUNTED_AGAIN: 'Leave counted again',
+  LEAVE_YEAR_CONFIRMED: 'Leave year confirmed',
+  MONTH_LOCKED: 'Month closed',
+  MONTH_REOPENED: 'Month opened again',
+  PAID_DAY_CHANGED: 'Paid day changed',
+  PAID_DAY_TAKEN_BACK: 'Change of a paid day taken back',
+  LOCKED_DAY_KEPT: 'Closed day kept as it was',
   PERMISSION_FILED: 'Request for permission sent for the person',
   PERMISSION_APPROVED: 'Permission approved',
   PERMISSION_REJECTED: 'Permission rejected',
@@ -164,7 +170,7 @@ const FIELDS: Record<string, string> = {
   carryOver: 'Carried over, at most', halfDays: 'Half days', forWhom: 'For whom', onlyHr: 'Only HR records it', leaveDays: 'Days of leave', day: 'Day', giveBy: 'To be given by',
   leaveYearStart: 'The leave year starts on', leaveFrom: 'First day of leave', notEnoughLeave: 'When leave is not enough',
   decidesLeave: 'Who decides about leave', decidesCorrection: 'Who decides about corrections', decidesPermission: 'Who decides about permission', permissionLimits: 'Longest time in minutes, and how many a month',
-  permissionFrom: 'From', permissionTo: 'To', unpaidMinutes: 'Unpaid', unanswered: 'Days until a reminder, until HR gets it, until the Owner is told',
+  countedAs: 'Days that nobody settled', leaveYear: 'Leave year', carriedOver: 'Comes over', closeFrom: 'First month that is closed', months: 'Months', people: 'People', permissionFrom: 'From', permissionTo: 'To', unpaidMinutes: 'Unpaid', unanswered: 'Days until a reminder, until HR gets it, until the Owner is told',
   firstDay: 'First day', lastDay: 'Last day', leavePart: 'Part of the day', unpaidDays: 'Unpaid days', takenOut: 'Days taken out',
   pfRegistered: 'Registered for PF', pfCode: 'PF code', pfSince: 'Registered for PF since', defaultShop: 'Default shop',
   esiRegistered: 'Registered for ESI', esiCode: 'ESI code', esiSince: 'Registered for ESI since',
@@ -240,7 +246,7 @@ const VALUES: Record<string, Record<string, string>> = {
   decidesPermission: titles(DECIDES_CHOICES),
   leavePart: words(PARTS),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'closeFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
 /** As in 2027-01. */
 const MONTHS = new Set(['firstMonth', 'month', 'missedMonth', 'notPaidFrom']);
 const LENGTHS = new Set(['found', 'minutes', 'unpaidMinutes']);
@@ -282,10 +288,12 @@ export function changeText({ field, from, to }: HrHistoryLine['changes'][number]
     return before === after ? `${label}: ${after}` : `${label}: ${before} → ${after}`;
   }
   // The month that something was typed for. Elsewhere it is the one from which on something holds.
-  if (field === 'month' && action?.startsWith('PAY_INPUT_')) return `Month: ${valueText(field, to ?? from)}`;
+  if (field === 'month' && (action?.startsWith('PAY_INPUT_') || action?.startsWith('MONTH_'))) return `Month: ${valueText(field, to ?? from)}`;
   // Of one month. Elsewhere it is what was taken before the first month of the new payroll.
   if (field === 'incomeTax' && action?.startsWith('PAY_INPUT_')) return `Income tax: ${to ?? from}`;
   if (action === 'PAY_INPUT_TAKEN_OUT') return `${fieldText(field)}: ${valueText(field, from)}`;
+  // How many days nobody had settled, and what HR said of them.
+  if (field === 'countedAs') return `${from} ${from === '1' ? 'day' : 'days'} that nobody settled: ${to && HALVES[to as keyof typeof HALVES]}`;
   if (from === null && to === null) return fieldText(field);
   if (from === null) return `${fieldText(field)}: ${valueText(field, to)}`;
   // Only the first day or the reason of a setting changed.
