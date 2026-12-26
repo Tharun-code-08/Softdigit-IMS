@@ -27,9 +27,9 @@ export function DuesPage() {
 const columnsWith = (onOpen: (id: string) => void): Column<Due>[] => [
   { key: 'due', header: 'What', cell: (due) => <button type="button" className="hr-sub-strong text-left" onClick={() => onOpen(due.id)}>{dueName(due)}</button> },
   { key: 'day', header: 'Last day', width: 150, sortBy: ({ dueOn }) => dueOn ?? '', cell: ({ dueOn, movedReason }) => <>{dueOn ? formatDate(dueOn) : 'Not known'}{movedReason && <span className="hr-foot block text-hr-muted">Changed</span>}</> },
-  { key: 'amount', header: 'To pay', width: 130, right: true, cell: ({ amount }) => rupees(amount) },
+  { key: 'amount', header: 'To pay', width: 130, right: true, cell: ({ amount, waits }) => rupees(waits ? null : amount) },
   { key: 'paid', header: 'Paid', width: 130, right: true, cell: ({ paid }) => rupees(paid) },
-  { key: 'state', header: 'State', width: 150, cell: ({ state }) => (state ? <Badge status={DUE_STATUS[state]} /> : <span className="text-hr-muted">The Owner knows</span>) },
+  { key: 'state', header: 'State', width: 150, cell: ({ state, waits }) => (state ? <Badge status={DUE_STATUS[state]} /> : <span className="text-hr-muted">{waits ? 'Run sent back' : 'The Owner knows'}</span>) },
 ];
 
 function List() {

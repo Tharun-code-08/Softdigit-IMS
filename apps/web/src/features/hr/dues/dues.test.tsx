@@ -15,7 +15,7 @@ vi.mock('../ui/save-file', () => ({ saveFile: saved }));
 
 const ok = (data: unknown) => ({ data: { success: true, data, meta: {} } });
 const pf = (more: Partial<Due> = {}): Due => ({
-  id: 'PF-2027-01', kind: 'PF', month: '2027-01', dueOn: '2027-02-15', dueByLaw: '2027-02-15', movedReason: null, version: 0, inOwnersRun: 0, amount: '9320.00',
+  id: 'PF-2027-01', kind: 'PF', month: '2027-01', dueOn: '2027-02-15', dueByLaw: '2027-02-15', movedReason: null, version: 0, waits: false, inOwnersRun: 0, amount: '9320.00',
   lines: [{ name: "Employees' share", amount: '4320.00' }, { name: 'Admin charge', amount: '500.00' }], paid: '4000.00', state: 'PART',
   payments: [{ id: 'pay-1', paidOn: '2027-02-10', amount: '4000.00', interest: '12.00', fee: '0.00', challan: 'CH-1', by: 'Meena Iyer', at: '2027-02-10T06:00:00.000Z', takenBack: null }],
   openFiles: [{ what: 'MONTH', ownerOnly: false, people: 2 }], files: [], ...more,
@@ -89,6 +89,15 @@ describe('what is due', () => {
     expect(window.queryByRole('button', { name: 'Enter a payment' })).toBeNull();
   });
 
+  it('keeps the challans of a month whose run was sent back, and takes no new one', async () => {
+    dues = [pf({ waits: true, amount: '0.00', lines: [], state: null, openFiles: [] })];
+    const window = await open();
+    expect(window.getByText(/^The run of this month was sent back\./)).toBeTruthy();
+    expect(window.getByText('Challan CH-1')).toBeTruthy();
+    expect([window.queryByText('To pay'), window.queryByRole('button', { name: 'Enter a payment' })]).toEqual([null, null]);
+    expect(screen.getByText('Run sent back')).toBeTruthy();
+  });
+
   it('changes nothing for somebody who only reads', async () => {
     signIn('ACCOUNTANT', ['payroll:read']);
     const window = await open();
@@ -99,19 +108,21 @@ describe('what is due', () => {
 
 describe('the file for PF', () => {
   it('is not made while something is wrong', async () => {
-    check = { people: 1, stops: [{ code: 'UAN_FORM', employeeId: '1', text: 'The UAN of Asha does not have 12 digits.' }], warnings: [] };
+    check = { people: 1, stops: [{ code: 'UAN_FORM', employeeId: '1', name: 'Asha', text: 'The UAN of Asha does not have 12 digits.' }], warnings: [] };
     await open();
     press('Make: File of the month');
-    expect(await screen.findByText('The UAN of Asha does not have 12 digits.')).toBeTruthy();
+    expect((await screen.findByRole('link', { name: 'Asha' })).closest('li')?.textContent).toBe('The UAN of Asha does not have 12 digits.');
     expect((screen.getByRole('button', { name: 'Download' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('is saved as text, with what HR has to know shown before', async () => {
-    check.warnings = [{ code: 'NO_UAN', employeeId: '2', text: 'Bala has no UAN and is not in the file.' }];
+    check.warnings = [{ code: 'NO_UAN', employeeId: '2', name: 'Bala', text: 'Bala has no UAN and is not in the file.' }, { code: 'NAME_UNUSUAL', employeeId: '3', name: 'Chitra*', text: 'The name of Chitra* has more than English letters.' }];
     api.post.mockResolvedValue({ data: new Blob(['x']) });
     await open();
     press('Make: File of the month');
-    expect(await screen.findByText('Bala has no UAN and is not in the file.')).toBeTruthy();
+    const link = await screen.findByRole('link', { name: 'Bala' });
+    expect([link.getAttribute('href'), link.closest('li')?.textContent]).toEqual(['/hr/employees/2?tab=documents', 'Bala has no UAN and is not in the file.']);
+    expect(screen.getByRole('link', { name: 'Chitra*' }).getAttribute('href')).toBe('/hr/employees/3');
     press('Download');
     await waitFor(() => expect(saved).toHaveBeenCalledWith(expect.any(Blob), 'pf-return-2027-01.txt'));
     expect(api.post).toHaveBeenCalledWith('/payroll/dues/PF-2027-01/file', { what: 'MONTH', ownerOnly: false, signAtEnd: false }, { responseType: 'blob' });

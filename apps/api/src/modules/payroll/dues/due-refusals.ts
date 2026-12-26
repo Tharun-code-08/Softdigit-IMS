@@ -11,6 +11,7 @@ export const ownersFile = () => new ForbiddenException({ code: 'OWNER_ONLY', mes
 
 export const keyUsed = () => conflict('KEY_USED', 'This was sent before with other content.');
 export const challanTwice = () => conflict('CHALLAN_TWICE', 'This challan number is entered for this month already.');
+export const runSentBack = () => conflict('RUN_NOT_APPROVED', 'The run of this month was sent back, so nobody knows what is due. Enter the payment once the run is approved again.');
 export const nothingOpen = () => conflict('NOTHING_OPEN', 'Nobody has to go into this file any more.');
 export const fileStopped = ({ stops, warnings }: PfFindings) => conflict('FILE_STOPPED', 'The file cannot be made yet. Look at what has to be put right.', { stops, warnings });
 export const alreadyFiled = () => conflict('ALREADY_FILED', 'Somebody in this file is in an approved return already. Make the file again.');

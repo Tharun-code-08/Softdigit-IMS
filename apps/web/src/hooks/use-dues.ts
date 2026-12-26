@@ -23,18 +23,22 @@ export type Due = {
   dueByLaw: string | null;
   movedReason: string | null;
   version: number;
+  /** The run of the month was sent back: nothing is owed until it is approved again. What was paid or filed is still here. */
+  waits: boolean;
   /** People of the month in the Owner's run. For others than the Owner they are in no number here. */
   inOwnersRun: number;
   amount: string;
   lines: { name: string; amount: string }[];
   /** These three are null for others than the Owner while somebody is in the Owner's run, and for a payment from before a pay was hidden. */
   paid: string | null;
+  /** Null too while the due waits. */
   state: DueState | null;
   payments: DuePayment[] | null;
   openFiles: OpenFile[];
   files: DueFile[];
 };
-export type PfFinding = { code: string; employeeId: string | null; text: string };
+/** `name`: as it is in the text. Null when it is about the whole file. */
+export type PfFinding = { code: string; employeeId: string | null; name: string | null; text: string };
 export type FileCheck = { people: number; stops: PfFinding[]; warnings: PfFinding[] };
 
 /** Under "payroll", so the lock of the HR pages takes it away, and a run that is approved or sent back loads it again. */

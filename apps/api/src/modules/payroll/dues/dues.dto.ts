@@ -198,6 +198,9 @@ export class DueDto {
   @ApiProperty({ type: 'integer' })
   version!: number;
 
+  @ApiProperty({ description: 'The run of the month was sent back: nothing is owed until it is approved again. What was paid or filed is still here' })
+  waits!: boolean;
+
   @ApiProperty({ type: 'integer', description: "People of the month who are in the Owner's run. For others than the Owner they are in no number here" })
   inOwnersRun!: number;
 
@@ -210,7 +213,7 @@ export class DueDto {
   @ApiProperty({ type: String, nullable: true, description: "Without interest and fee. Null for others than the Owner while somebody is in the Owner's run, and when a payment is from before somebody was hidden" })
   paid!: string | null;
 
-  @ApiProperty({ enum: ['OPEN', 'PART', 'PAID', 'LATE'], nullable: true, description: 'Null where `paid` is' })
+  @ApiProperty({ enum: ['OPEN', 'PART', 'PAID', 'LATE'], nullable: true, description: 'Null where `paid` is, and while the run was sent back' })
   state!: DueState | null;
 
   @ApiProperty({ type: [DuePaymentDto], nullable: true })
@@ -239,6 +242,9 @@ export class PfFindingDto {
 
   @ApiProperty({ type: String, format: 'uuid', nullable: true })
   employeeId!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: 'Of the person, as it is in the text' })
+  name!: string | null;
 
   @ApiProperty()
   text!: string;

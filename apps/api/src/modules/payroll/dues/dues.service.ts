@@ -14,7 +14,7 @@ import { monthText } from '../pay-months';
 import { groupBy } from '../run-staff';
 import { money } from '../statutory/pay-view';
 import { dueByLaw, dueId, dueOfId, esiDue, type FiledPerson, openForFile, pfByPerson, pfDue, stateOf, totalOf } from './due-amounts';
-import { challanTwice, keyUsed, noDue, noPayment, ownersDue } from './due-refusals';
+import { challanTwice, keyUsed, noDue, noPayment, ownersDue, runSentBack } from './due-refusals';
 import { APPROVED, loadDues, type LoadedDues, type MonthOfDues } from './dues.loader';
 import type { DueDto, DueFileDto, DuePaymentDto, MoveDueDto, OpenFileDto, PayDueDto } from './dues.dto';
 
@@ -39,6 +39,7 @@ export function monthFor(user: RequestUser, loaded: LoadedDues, { kind, month }:
  * What the company owes for PF and ESI of each salary month, and what was paid. The amounts come from the payslips each time.
  * While somebody of a month is in the Owner's run, only the Owner sees and enters payments: they tell what the whole amount is. A
  * payment that was entered before somebody was hidden stays with the Owner too, whoever is in the run by now.
+ * A run can be sent back after its due was paid or filed. The month stays in the list then, so that no challan is lost.
  */
 @Injectable()
 export class DuesService {
@@ -79,12 +80,13 @@ export class DuesService {
     if (paidOn <= due.month.start) throw refused('paidOn', 'Choose a day after the beginning of the salary month.');
     const sent = { kind: due.kind, period: due.period, paidOn, amount, interest, fee, challan: dto.challan };
     const write = () => runSerializableTxWithRetry(this.prisma, async (tx) => {
-      const { owners } = await this.ownersNow(tx, user, companyId, due, today);
+      const { owners, waits } = await this.ownersNow(tx, user, companyId, due, today);
       const before = await tx.hrDuePayment.findUnique({ where: { companyId_key: { companyId, key: dto.key } } });
       if (before) {
         if (contentOf(before) !== contentOf(sent)) throw keyUsed();
         return;
       }
+      if (waits) throw runSentBack();
       if (await tx.hrDuePayment.findFirst({ where: { companyId, kind: due.kind, period: due.period, challan: dto.challan, takenBackAt: null }, select: { id: true } })) throw challanTwice();
       await tx.hrDuePayment.create({ data: { ...sent, companyId, key: dto.key, ownerOnly: owners.size > 0, enteredById: user.id, enteredAt: new Date() } });
       await recordAboutDue(tx, user, 'PAY_DUE_PAID', due, owners, [...amountsOf(sent), { field: 'paymentDate', to: dto.paidOn }, { field: 'challan', to: dto.challan }]);
@@ -132,16 +134,17 @@ export class DuesService {
    * Whose pay of the month only the Owner sees, before a payment is written. With these people locked nobody is hidden in the same
    * moment: the line in the history would keep an amount that holds their pay.
    */
-  private async ownersNow(tx: Tx, user: RequestUser, companyId: string, { period }: Due, today: Date): Promise<{ owners: ReadonlySet<string>; hiddenSince: Date | null }> {
+  private async ownersNow(tx: Tx, user: RequestUser, companyId: string, { period }: Due, today: Date): Promise<Pick<MonthOfDues, 'owners' | 'waits'> & Pick<LoadedDues, 'hiddenSince'>> {
     const ofMonth = { companyId, run: APPROVED, forYear: period.getUTCFullYear(), forMonth: period.getUTCMonth() + 1 };
     const others = { companyId, run: APPROVED, OR: [{ statutory: { some: { month: period } } }, { lines: { some: { kind: 'PF_MISSED' as const } } }] };
     const people = await tx.payslip.findMany({ where: { OR: [ofMonth, others] }, select: { employeeId: true }, distinct: ['employeeId'] });
     await lockPeople(tx, companyId, people.map(({ employeeId }) => employeeId));
     const { months, hiddenSince } = await loadDues(tx, companyId, today);
-    const owners = months.get(monthText(period))?.owners;
-    if (!owners) throw noDue();
+    const month = months.get(monthText(period));
+    if (!month) throw noDue();
+    const { owners, waits } = month;
     if (owners.size && !isOwner(user)) throw ownersDue();
-    return { owners, hiddenSince };
+    return { owners, waits, hiddenSince };
   }
 
   private async shown(user: RequestUser, companyId: string, loaded: LoadedDues, dues: Due[], today: Date): Promise<DueDto[]> {
@@ -161,7 +164,7 @@ export class DuesService {
     return dues.map((due) => {
       const month = monthFor(user, loaded, due)!;
       const [key, own] = [keyOf(due), movedOf.get(keyOf(due))];
-      const lines = due.kind === 'PF' ? pfDue(month.pf, loaded.law, due.month) : esiDue(month.esi);
+      const lines = month.waits ? [] : due.kind === 'PF' ? pfDue(month.pf, loaded.law, due.month) : esiDue(month.esi);
       const [amount, law] = [totalOf(lines), dueByLaw(due.kind, due.month, loaded.law)];
       const dueOn = own?.dueOn ?? law;
       const ofDue = paymentsOf.get(key) ?? [];
@@ -171,8 +174,8 @@ export class DuesService {
       const itsFiles = (filesOf.get(key) ?? []).filter(({ ownerOnly }) => !ownerOnly || isOwner(user));
       return {
         id: key, kind: due.kind, month: monthText(due.period), dueOn: dueOn && formatDay(dueOn), dueByLaw: law && formatDay(law), movedReason: own?.dueOn ? own.reason : null, version: own?.version ?? 0,
-        inOwnersRun: month.owners.size, amount: money(amount), lines: lines.map(({ name, amount }) => ({ name, amount: money(amount) })),
-        paid: seesPayments ? money(paid) : null, state: seesPayments ? stateOf(amount, paid, dueOn, today) : null, payments: seesPayments ? ofDue.map((payment) => shownPayment(payment, nameOf)) : null,
+        waits: month.waits, inOwnersRun: month.owners.size, amount: money(amount), lines: lines.map(({ name, amount }) => ({ name, amount: money(amount) })),
+        paid: seesPayments ? money(paid) : null, state: seesPayments && !month.waits ? stateOf(amount, paid, dueOn, today) : null, payments: seesPayments ? ofDue.map((payment) => shownPayment(payment, nameOf)) : null,
         openFiles: due.kind === 'PF' ? openFiles(month, filesOf.get(key) ?? []) : [], files: itsFiles.map((file) => shownFile(file, nameOf)),
       };
     });

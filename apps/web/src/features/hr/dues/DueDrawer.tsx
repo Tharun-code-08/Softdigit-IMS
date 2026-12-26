@@ -45,18 +45,19 @@ export function DueDrawer({ due, onClose }: { due: Due; onClose: () => void }) {
   return (
     <Drawer title={dueName(due)} onClose={onClose} footer={<Button onClick={onClose}>Done</Button>}>
       {note && <Note icon="lock">{note}</Note>}
+      {due.waits && <Note icon="info">The run of this month was sent back. What has to be paid is here again once the run is approved. What was paid and filed before stays.</Note>}
       {!note && !due.payments && <Note icon="lock">What was paid for this is with the Owner, who also enters payments.</Note>}
       <DetailList>
         <DetailRow label="Last day to pay">{due.dueOn ? formatDate(due.dueOn) : 'Not known'}</DetailRow>
         {due.movedReason && <DetailRow label="Why it was changed">{due.movedReason}</DetailRow>}
         {due.lines.map(({ name, amount }) => <DetailRow key={name} label={name}>{rupees(amount)}</DetailRow>)}
-        <DetailRow label="To pay">{rupees(due.amount)}</DetailRow>
+        {!due.waits && <DetailRow label="To pay">{rupees(due.amount)}</DetailRow>}
         {due.paid !== null && <DetailRow label="Paid">{rupees(due.paid)}</DetailRow>}
         {due.state && <DetailRow label="State"><Badge status={DUE_STATUS[due.state]} /></DetailRow>}
       </DetailList>
       {canManage && (
         <div className="flex flex-wrap gap-3">
-          {due.payments && <Button size="small" onClick={() => setOpen({ window: 'pay' })}>Enter a payment</Button>}
+          {due.payments && !due.waits && <Button size="small" onClick={() => setOpen({ window: 'pay' })}>Enter a payment</Button>}
           <Button size="small" look="secondary" onClick={() => setOpen({ window: 'move' })}>Change the last day</Button>
         </div>
       )}

@@ -4,7 +4,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate } from '../data/dates';
 import { companyToday, people, rupees } from '../payroll/payroll-format';
 import { SetupWindow, useSetupForm } from '../payroll/setup/setup-window';
-import { Banner, Button, DetailList, DetailRow } from '../ui/basics';
+import { Banner, Button, DetailList, DetailRow, TextLink } from '../ui/basics';
 import { CancelButton, Modal } from '../ui/dialogs';
 import { Checkbox, DateField, TextArea, TextField } from '../ui/fields';
 import { Loaded } from '../ui/page';
@@ -91,7 +91,14 @@ export function ApproveFileDialog({ due, file, onClose }: WindowProps & { file: 
   );
 }
 
-const Findings = ({ items }: { items: PfFinding[] }) => <ul className="hr-sub max-h-60 list-disc space-y-1 overflow-y-auto pl-5">{items.map(({ code, employeeId, text }) => <li key={`${code}:${employeeId}`}>{text}</li>)}</ul>;
+const Findings = ({ items }: { items: PfFinding[] }) => <ul className="hr-sub max-h-60 list-disc space-y-1 overflow-y-auto pl-5">{items.map((item) => <li key={`${item.code}:${item.employeeId}`}><FindingText {...item} /></li>)}</ul>;
+
+/** The name leads to where it is put right: the UAN is among the documents of the person. */
+function FindingText({ code, employeeId, name, text }: PfFinding) {
+  const at = name ? text.indexOf(name) : -1;
+  if (!name || at < 0) return text;
+  return <>{text.slice(0, at)}<TextLink to={`/hr/employees/${employeeId}${code.includes('UAN') ? '?tab=documents' : ''}`}>{name}</TextLink>{text.slice(at + name.length)}</>;
+}
 
 /** Shows what is wrong before the file is made: the portal refuses the whole file for one line. */
 export function MakeFileDialog({ due, file, onClose }: WindowProps & { file: OpenFile }) {
