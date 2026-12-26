@@ -68,7 +68,7 @@ function Year({ year }: { year: LeaveYear }) {
         <div className="hr-sub flex flex-col gap-3 border-t border-hr-pressed px-4 py-3">
           <p>{year.confirmedAt ? `Confirmed by ${year.confirmedBy ?? 'a former user'}, ${stampText(year.confirmedAt)}.` : 'Not confirmed yet.'}{year.confirmedAt && year.open > 0 ? ` ${year.open === 1 ? '1 number has' : `${year.open} numbers have`} changed since.` : ''}</p>
           {year.whyNot && year.whyNot.code !== 'ALREADY_CONFIRMED' && <Note icon="lock">{year.whyNot.text}</Note>}
-          {chosen.length > 0 && <p>You have changed {chosen.length === 1 ? '1 number' : `${chosen.length} numbers`}. They count once you confirm the year.</p>}
+          {chosen.length > 0 && <p>You have changed {chosen.length === 1 ? '1 number. It counts' : `${chosen.length} numbers. They count`} once you confirm the year.</p>}
         </div>
       </Card>
       <NotUpToDate query={list} />
