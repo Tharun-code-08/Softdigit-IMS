@@ -46,6 +46,7 @@ const LINES: [string, LineDetail | null, string][] = [
   ['the last of an advance', { of: 'ADVANCE', givenOn: '2026-12-03', open: '2000.00', asked: '2000.00', left: '0.00' }, 'Of 3 Dec 2026, ₹2,000 was open. Nothing is open any more'],
   ['pay that was too much', { of: 'OVERPAID', month: '2026-11', open: '600.00', left: '0.00', found: true, parts: [{ componentId: 'b', name: 'Basic pay', amount: '700.00' }, { componentId: 'h', name: 'House rent', amount: '-100.00' }] }, 'Overpaid in November 2026, ₹600 was open: Basic pay ₹700, House rent -₹100. Nothing is open any more'],
   ['a deduction that this run does not take', { of: 'CUT', asked: '100.00', left: '100.00', percent: null }, '₹100 is due. This run does not take it, so it is still open.'],
+  ['unused leave after months without work', { of: 'LEAVE', days: '5', pay: '18000.00', worked: '24', from: null, to: null }, '5 days of unused leave: ₹18,000 of the last month with work ÷ 24 days worked × 5'],
   ['unused leave', { of: 'LEAVE', days: '5', pay: '54000.00', worked: '77', from: '2026-09', to: '2026-11' }, '5 days of unused leave: ₹54,000 of September to November 2026 ÷ 77 days worked × 5'],
   ['a deduction of the pay', null, 'In full, as set in the pay'],
 ];

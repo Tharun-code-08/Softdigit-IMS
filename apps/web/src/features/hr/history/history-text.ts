@@ -176,7 +176,7 @@ const FIELDS: Record<string, string> = {
   hours: 'Normal hours', freeDays: 'Paid free days', reducedForUnpaid: 'Reduced for unpaid days',
   halfYear: 'Half-year from', professionalTax: 'Professional tax', notBefore: 'Not taken before', countsForPt: 'Counts for professional tax', taxable: 'Counts as taxable pay',
   givenOn: 'Given on', monthlyCut: 'Planned a month', firstCut: 'First cut', skipped: 'Skipped months', what: 'What was owed', how: 'How', leaveOut: 'Left out of the run', afterApproval: 'After the approval',
-  daysWorked: 'Days worked', payBefore: 'Pay before the new payroll', noticePay: 'Notice pay', gratuity: 'Gratuity',
+  daysWorked: 'Days worked', payBefore: 'Pay before the new payroll', earlierDays: 'Days worked in the last month with work', earlierPay: 'Pay of the last month with work', noticePay: 'Notice pay', gratuity: 'Gratuity',
   missedMonth: 'PF of', paidBy: 'Who pays the share of the employee', consent: 'Consent of the inspector',
 };
 

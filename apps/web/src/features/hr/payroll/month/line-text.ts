@@ -36,7 +36,7 @@ const shareText = ({ percent, wages }: { percent: number; wages: string | null }
 const PF_ON = { WAGES: '', CEILING: ', the most that counts', FULL_PAY: ', on full pay' };
 
 function leaveText({ days, pay, worked, from, to }: Extract<LineDetail, { of: 'LEAVE' }>): string {
-  return `${days} ${Number(days) === 1 ? 'day' : 'days'} of unused leave: ${rupees(pay)} of ${monthsText(from, to)} ÷ ${worked} days worked × ${days}`;
+  return `${days} ${Number(days) === 1 ? 'day' : 'days'} of unused leave: ${rupees(pay)} of ${from && to ? monthsText(from, to) : 'the last month with work'} ÷ ${worked} days worked × ${days}`;
 }
 
 function missedText({ month, employee, paidBy, consent }: Extract<LineDetail, { of: 'PF_MISSED' }>): string {

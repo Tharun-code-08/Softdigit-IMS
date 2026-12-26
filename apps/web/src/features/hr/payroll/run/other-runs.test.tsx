@@ -71,7 +71,7 @@ beforeEach(() => {
   all = [monthly, leaver, extra];
   firstMonth = '2026-11';
   lastPays = [{ id: 'e1', name: 'Asha Rao', lastDay: '2026-12-11', due: '2026-12-13', payOpen: true }];
-  typed = [{ employeeId: 'e1', takes: ['LEAVE_DAYS', 'DAYS_WORKED', 'PAY_BEFORE', 'NOTICE_PAY', 'GRATUITY'], inputs: [], leave: LEAVE }];
+  typed = [{ employeeId: 'e1', takes: ['LEAVE_DAYS', 'DAYS_WORKED', 'PAY_BEFORE', 'EARLIER_DAYS', 'EARLIER_PAY', 'NOTICE_PAY', 'GRATUITY'], inputs: [], leave: LEAVE }];
   months = ['2026-11', '2026-12'];
   api.get.mockImplementation(async (url: string, config?: { params?: Record<string, string> }) => {
     if (url === '/payroll/setup') return ok({ firstMonth });
@@ -346,6 +346,25 @@ describe('the page of a leaver run', () => {
     const bodies = api.post.mock.calls.map(([, body]) => body);
     expect(bodies.map(({ kind }) => kind)).toEqual(['LEAVE_DAYS', 'DAYS_WORKED', 'DAYS_WORKED', 'DAYS_WORKED', 'PAY_BEFORE']);
     expect(bodies[3].key).toBe(bodies[1].key);
+  });
+
+  it('asks for the last month with work when no day was worked in the months that count', async () => {
+    open('/hr/payroll/runs/l1');
+    press(await card('Last pay'), 'Type the unused leave');
+    const dialog = await window_('Unused leave');
+    type(dialog, 'Unused days of earned leave', '5');
+    type(dialog, 'Days worked, September to November 2026', '0');
+    expect(dialog.queryByLabelText('Pay of September to October 2026')).not.toBeInTheDocument();
+    type(dialog, 'Days worked in the last month with work', '0');
+    type(dialog, 'Pay of the last month with work', '18000');
+    type(dialog, 'Reason', 'On leave since September, August counts');
+    press(dialog, 'Save');
+    expect(dialog.getByLabelText('Days worked in the last month with work')).toHaveAccessibleDescription(/Type a number of days, such as 25 or 25\.5\./);
+    expect(api.post).not.toHaveBeenCalled();
+    type(dialog, 'Days worked in the last month with work', '24');
+    press(dialog, 'Save');
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(4));
+    expect(api.post.mock.calls.map(([, { kind, number, amount }]) => [kind, number ?? amount])).toEqual([['LEAVE_DAYS', '5'], ['DAYS_WORKED', '0'], ['EARLIER_DAYS', '24'], ['EARLIER_PAY', '18000']]);
   });
 
   it('types notice pay and gratuity as amounts of this run, and takes one out', async () => {

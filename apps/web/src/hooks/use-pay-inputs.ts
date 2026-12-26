@@ -10,8 +10,8 @@ import type { PfMissedPayer } from './use-payroll';
 export const NUMBER_KINDS = ['UNPAID_DAYS', 'HOURS', 'EXTRA_HOURS', 'HOLIDAYS_WORKED', 'FREE_DAYS'] as const;
 export type NumberKind = (typeof NUMBER_KINDS)[number];
 export type AmountKind = 'EARNING' | 'DEDUCTION' | 'ARREARS_BY_HAND' | 'INCOME_TAX' | 'COURT_ORDER' | 'NOTICE_PAY' | 'GRATUITY';
-/** Typed for a leaver run, to work out what the unused leave is worth. */
-export type RunNumberKind = 'LEAVE_DAYS' | 'DAYS_WORKED' | 'PAY_BEFORE';
+/** Typed for a leaver run, to work out what the unused leave is worth. EARLIER: of the last month with work, when none of the months that count has any. */
+export type RunNumberKind = 'LEAVE_DAYS' | 'DAYS_WORKED' | 'PAY_BEFORE' | 'EARLIER_DAYS' | 'EARLIER_PAY';
 /** With an amount, or PF of an earlier month, whose amounts the server knows. */
 export type MoneyKind = AmountKind | 'PF_MISSED';
 

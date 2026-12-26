@@ -153,7 +153,7 @@ export type LineDetail =
   /** A deduction that did not fit whole into so many percent of the pay. */
   | { of: 'CUT'; asked: string; left: string; /** Null: this run takes no such deduction. */ percent: number | null }
   /** Unused leave: `pay` of the months from `from` to `to`, by the days worked in them. */
-  | { of: 'LEAVE'; days: string; pay: string; worked: string; from: string; to: string }
+  | { of: 'LEAVE'; days: string; pay: string; worked: string; /** Null: the last month before those that count. */ from: string | null; to: string | null }
   /** What an earlier month left over: so much was open, and so much still is. */
   | { of: 'OWED'; month: string; open: string; left: string }
   /** For an earlier month. `should`, `paid`: null when this person may not know them. */
