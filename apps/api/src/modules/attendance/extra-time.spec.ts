@@ -131,7 +131,10 @@ describe('a result that HR set by hand', () => {
     // Leave from 14:00 on, and 50 minutes more to hand over.
     const given: Given = { punches: [checkIn(on('11 09:00')), checkOut(on('11 14:50'))], days: { 11: usual('11', { leave: leave(null, 'PAID') }) } };
     const workedOn = (more: Given = {}) => view({ ...given, ...more }).days.get(full('11'))!.worked;
-    expect([workedOn(), workedOn({ corrections: said('PRESENT', null) }), workedOn({ corrections: said('ABSENT', null) })]).toEqual([290, 290, 240]);
+    expect([workedOn(), workedOn({ corrections: said('PRESENT', null) }), workedOn({ corrections: said('ABSENT', null) })]).toEqual([290, 290, 50]);
+    // Everything was worked in the half that HR took.
+    const morning = { punches: [checkIn(on('11 09:00')), checkOut(on('11 13:00'))] };
+    expect([workedOn(morning), workedOn({ ...morning, corrections: said('ABSENT', null) })]).toEqual([240, 0]);
   });
 
   it('present for the whole day leaves the hours as they are', () => {

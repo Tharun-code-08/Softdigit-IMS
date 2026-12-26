@@ -112,6 +112,21 @@ describe('Year end', () => {
     await waitFor(() => expect(api.post.mock.calls[0][1]).toMatchObject({ checked: 'b'.repeat(64) }));
   });
 
+  it('does not ask again and again while the pages cannot be read anew', async () => {
+    let reads = 0;
+    answers['/hr-leave/years/2026'] = ({ cursor }) => {
+      reads += 1;
+      if (reads > 2) throw refusal(500, 'BROKEN', 'Not now.');
+      return { ...year(), checked: cursor ? 'b'.repeat(64) : CHECKED, types: [EARNED], lines: [cursor ? line({ person: { ...asha, employeeId: 'e2', name: 'Bala' } }) : line()], nextCursor: cursor ? null : 100 };
+    };
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: /more/i }));
+    await waitFor(() => expect(reads).toBe(3));
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    expect(reads).toBe(3);
+    expect(screen.getByText('Bala')).toBeInTheDocument();
+  });
+
   it('takes another number between the least and all of it, with a reason, and sends it with the yes', async () => {
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Change: Asha Rao, Earned leave' }));

@@ -76,17 +76,17 @@ export function asLockedForExtra(now: Day, copy: Copy): Day {
 /**
  * Closed days before `before` that can be another one now: something came from a phone since, the person does not work here on them
  * any more, or they were closed for this person alone, whom a holiday for everybody does not wait for. Everything else about such a
- * day is refused, so only these are worked out again. Up to a year back.
+ * day is refused, so only these are worked out again. Up to a year back, by the month, so that many people are read at once.
  */
-export function olderDaysToLookAt(db: Pick<Tx, '$queryRaw'>, companyId: string, before: Date): Promise<{ employeeId: string; from: Date; to: Date }[]> {
+export function olderDaysToLookAt(db: Pick<Tx, '$queryRaw'>, companyId: string, before: Date): Promise<{ employeeId: string; month: Date }[]> {
   return db.$queryRaw`
-    SELECT k.employee_id AS "employeeId", min(k.date) AS "from", max(k.date) AS "to"
+    SELECT DISTINCT k.employee_id AS "employeeId", l.month
     FROM hr_locked_days k JOIN hr_month_locks l ON l.id = k.lock_id JOIN employees e ON e.id = k.employee_id
     WHERE k.company_id = ${companyId}::uuid AND k.standing AND k.date < ${before}::date AND k.date >= ${before}::date - interval '12 months'
       AND (l.employee_id IS NOT NULL OR e.joining_date > k.date OR e.exit_date < k.date OR EXISTS (
         SELECT 1 FROM hr_punches p WHERE p.employee_id = k.employee_id AND p.received_at > l.locked_at AND p.time >= k.date - interval '1 day' AND p.time < k.date + interval '3 days'
       ))
-    GROUP BY k.employee_id`;
+    ORDER BY l.month, k.employee_id`;
 }
 
 /** Only a company that closes its months has such a setting, so the others cost no query. */
