@@ -411,11 +411,13 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
   it('for 30 days after the end of the plan check-ins and their photos are taken, and nothing else is saved', async () => {
     if (!E2E_DB_ENABLED) return;
     const { subscriptionEndsAt } = await prisma.company.findUniqueOrThrow({ where: { id: companyId } });
-    const endsAt = async (time: Date | null) => {
-      await prisma.company.update({ where: { id: companyId }, data: { subscriptionEndsAt: time } });
+    const endsAt = async (time: Date | null, subscriptionStatus: SubscriptionStatus = SubscriptionStatus.EXPIRED) => {
+      await prisma.company.update({ where: { id: companyId }, data: { subscriptionEndsAt: time, subscriptionStatus } });
       app.get(SubscriptionService).clearWriteBlockCache(companyId);
     };
     const correction = () => call('post', 'hr/me/corrections', { key: randomUUID(), date: day(-2), checkIn: '09:00', checkOut: '18:00', reason: 'x' }, staff).set(HR_APP);
+    // Its files have a limit of space.
+    const space = await prisma.companySetting.create({ data: { companyId, key: 'tenant-quota-overrides-v1', value: JSON.stringify({ storage_bytes: { limit: 100_000_000, period: 'lifetime', mode: 'soft' } }) } });
     try {
       await endsAt(new Date(Date.now() - 29 * DAY_MS));
       const { punch: { id } } = data<{ punch: { id: string } }>(await send(punch()).expect(201));
@@ -427,7 +429,8 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
       expect(await refusal(send(punch()))).toBe('403 SUBSCRIPTION_READ_ONLY');
       expect(await refusal(sendPhoto(id))).toBe('403 SUBSCRIPTION_READ_ONLY');
     } finally {
-      await endsAt(subscriptionEndsAt);
+      await prisma.companySetting.delete({ where: { id: space.id } });
+      await endsAt(subscriptionEndsAt, SubscriptionStatus.ACTIVE);
     }
   });
 });
