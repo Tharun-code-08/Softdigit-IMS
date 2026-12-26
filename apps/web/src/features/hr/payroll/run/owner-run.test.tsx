@@ -206,7 +206,7 @@ describe('the page of a run', () => {
   });
 
   it('of the Owner says before it is sent for review or back that a payroll in review counts with it', async () => {
-    const warning = 'The payroll of February 2027 is in review and counts with what this run takes. It can be out of date after this step.';
+    const warning = 'The payroll of February 2027 is in review and counts with what this run takes. It can be out of date when this run changes.';
     const answer = api.get.getMockImplementation()!;
     let status: Pick<FullRun, 'status' | 'actions' | 'reviewedAt'> = { status: 'DRAFT', actions: ['generate', 'review'], reviewedAt: null };
     api.get.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => (

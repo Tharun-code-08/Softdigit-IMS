@@ -42,9 +42,17 @@ describe("a half-year of which a run of the Owner's took something", () => {
 
   it('says what the rule gives and what was taken, and with which pay a rest comes once the Owner has chosen it', () => {
     const who = person({ totals, finishedTax: [month('2027-01', 690, true)] });
-    expect(shownTo(who, '2026-10-01', true)).toMatchObject({ settled: true, amount: 1_250, taken: '690.00', chosen: false, open: null, takenWith: null, canTakeBack: false });
+    expect(shownTo(who, '2026-10-01', true)).toMatchObject({ settled: true, ownTook: '690.00', amount: 1_250, taken: '690.00', chosen: false, open: null, takenWith: null, canTakeBack: false });
     const choice = { id: 'c', companyId: 'co', employeeId: 'asha', halfYear: parseDay('2026-10-01'), amount: 1_250, proposed: null, notBefore: null, reason: 'As told', enteredById: 'u', enteredAt: today, byOwner: true };
     expect(shownTo({ ...who, choices: [choice] }, '2026-10-01', true)).toMatchObject({ amount: 1_250, taken: '690.00', chosen: true, takenWith: '2027-02', canTakeBack: true, by: 'Suganya' });
+  });
+
+  it('nor does anybody else see a choice of the Owner, or is asked', () => {
+    const choice = { id: 'c', companyId: 'co', employeeId: 'asha', halfYear: parseDay('2026-10-01'), amount: 0, proposed: 930, notBefore: null, reason: 'Pays elsewhere', enteredById: 'u', enteredAt: today, byOwner: true };
+    const who = person({ choices: [choice] });
+    expect([true, false].map((isOwner) => listed(who, '2027-02-05', isOwner))).toEqual([['2026-10-01'], []]);
+    expect(openTaxIn(who, of, coverSpan(monthStart('2027-02'), today), today)).toBeNull();
+    expect(shownTo(who, '2026-10-01', true)).toMatchObject({ settled: true, ownTook: '0.00', amount: 0, chosen: true });
   });
 
   it('the month that it holds leads the Owner to the own run, and others nowhere', () => {

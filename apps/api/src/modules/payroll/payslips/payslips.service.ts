@@ -129,7 +129,7 @@ export class PayslipsService {
     const month = monthInWords(found.month);
     const email = renderNoticeEmail({
       kind: 'workspace', subject: `Your payslip for ${month}`, title: `Your payslip for ${month}`, greetingName: kept.employee.name,
-      paragraphs: [`${kept.company.name} sends you your payslip for ${month}. It is in the attached file.`, 'Ask HR when something on it is not right.'],
+      paragraphs: [`${kept.company.name} sends you your payslip for ${month}. It is in the attached file.`, ...(found.ownerOnly ? [] : ['Ask HR when something on it is not right.'])],
       workspaceName: kept.company.name,
     });
     try {

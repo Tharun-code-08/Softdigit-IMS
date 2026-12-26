@@ -166,7 +166,7 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
   ]);
   const before = await linesOfMonthBefore(db, held, start);
   const then = `in ${monthInWords(dayBefore(start))}`;
-  const notesOf = new Map<string, ShownNote[]>(now?.included.map(({ person, notes }) => [person.id, shownNotes(notes, isOwnerOrHr(user))]));
+  const notesOf = new Map<string, ShownNote[]>(now?.included.map(({ person, notes }) => [person.id, shownNotes(notes, isOwnerOrHr(user), seesOwnersRuns(user))]));
 
   const visible = payslips.filter(({ employee }) => !isPayHiddenFrom(user, employee));
   // A total with hidden pay in it, less the payslips, is that pay.
