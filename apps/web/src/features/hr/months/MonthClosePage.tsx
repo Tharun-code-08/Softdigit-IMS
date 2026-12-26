@@ -43,7 +43,7 @@ function Months() {
       <PageHeader
         {...HEADER}
         subtitle="Settle what is open, then close the month. Nothing changes its days any more, until you open it again."
-        actions={(
+        actions={Boolean(months.data?.length) && (
           <>
             <Button look="secondary" onClick={() => setPerson('REOPEN')}>Open one person again</Button>
             <Button look="secondary" icon="people" onClick={() => setPerson('CLOSE')}>Close one person</Button>
@@ -82,7 +82,7 @@ function MonthView({ month, onAsk }: { month: ClosingMonth; onAsk: () => void })
         <CardTitle
           action={isOpen
             ? !month.whyNotLock && <Button size="small" icon="lock" onClick={() => setAsking('LOCK')}>Close the month</Button>
-            : month.status === 'PAID' ? <Button look="secondary" size="small" onClick={() => setAsking('PAID_DAY')}>Change a paid day</Button> : !month.whyNotReopen && <Button look="secondary" size="small" onClick={() => setAsking('REOPEN')}>Open it again</Button>}
+            : canChangePaidDays(month) ? <Button look="secondary" size="small" onClick={() => setAsking('PAID_DAY')}>Change a paid day</Button> : !month.whyNotReopen && <Button look="secondary" size="small" onClick={() => setAsking('REOPEN')}>Open it again</Button>}
         >
           <span className="flex flex-wrap items-center gap-3">{formatMonth(month.month)}<Badge status={MONTH_STATUS[month.status]} /></span>
         </CardTitle>
@@ -92,6 +92,7 @@ function MonthView({ month, onAsk }: { month: ClosingMonth; onAsk: () => void })
           {!isOpen && month.whyNotReopen && <Note icon="lock">{month.whyNotReopen.text}</Note>}
         </div>
       </Card>
+      {!isOpen && month.notClosed && <Banner tone="warning" title="Somebody is missing here" message={month.notClosed} />}
       <div className="flex flex-wrap items-center gap-3"><ShopField shops={shops} value={shop} onChange={setShop} /></div>
       {shops.isLoadingError && <LoadProblem what="list of shops" error={shops.error} onRetry={() => void shops.refetch()} />}
       {isOpen ? <OpenLines month={month.month} shopId={shopIdOf(shop)} /> : <People month={month} shopId={shopIdOf(shop)} />}
@@ -141,6 +142,8 @@ function OpenLines({ month, shopId }: { month: string; shopId?: string }) {
   );
 }
 
+const canChangePaidDays = ({ canChangePaidDays: can, status }: ClosingMonth) => can ?? status === 'PAID';
+
 function People({ month, shopId }: { month: ClosingMonth; shopId?: string }) {
   const people = useClosedPeople({ month: month.month, shopId }, true);
   const [takingBack, setTakingBack] = useState<{ day: PaidDay; name: string } | null>(null);
@@ -151,7 +154,7 @@ function People({ month, shopId }: { month: ClosingMonth; shopId?: string }) {
     { key: 'days', header: 'Days', cell: daysOfText },
     { key: 'extra', header: 'Extra time', width: 120, cell: ({ sums }) => (sums.extra ? lengthText(sums.extra) : '—') },
     { key: 'leave', header: 'Leave left', width: 200, cell: (row) => leaveLeftText(row) || '—' },
-    ...(month.status === 'PAID' ? [{
+    ...(canChangePaidDays(month) || people.data?.some(({ paidDays }) => paidDays.length > 0) ? [{
       key: 'paid', header: 'Changed since it was paid', width: 260,
       cell: ({ name, paidDays }: ClosedPerson) => (paidDays.length === 0 ? '—' : (
         <ul className="flex flex-col gap-1">

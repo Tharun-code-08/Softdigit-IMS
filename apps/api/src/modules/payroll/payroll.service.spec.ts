@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, RoleName } from '@prisma/client';
+import { payrollPortStub } from '../../common/ledger-port/payroll-port.testing';
+import { PayrollBooks } from './books/payroll-books.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { parseDay } from './pay-lines';
@@ -75,12 +77,12 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
     },
     payslip: {
       // Generate asks which payslips exist; review asks for their calculated lines, here the ones Generate would build.
-      // Every step of a run asks for hidden people's payslips, and there are none.
-      findMany: jest.fn(async ({ where, select }: { where: { employee?: unknown }; select: { lines?: unknown } }) => (select.lines && !where.employee ? [builtPayslip] : [])),
+      // Every step of a run asks for hidden people's payslips, and there are none. The totals ask who is in the run.
+      findMany: jest.fn(async ({ where, select }: { where: { employee?: unknown; NOT?: unknown }; select: { lines?: unknown } }) =>
+        (where.NOT ? [{ employeeId: 'e1' }] : select.lines && !where.employee ? [builtPayslip] : [])),
       findUnique: jest.fn(async () => ({ companyId: 'co-1', runId: run.id, employee: SOMEBODY, run: { status: run.status } })),
       deleteMany: jest.fn(),
       createMany: jest.fn(),
-      count: jest.fn().mockResolvedValue(1),
     },
     payslipLine: {
       deleteMany: jest.fn(),
@@ -101,7 +103,7 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
     hrCompanyRule: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const audit = { logTenant: jest.fn(), logRequired: jest.fn() };
-  const svc = new PayrollService(prisma as never, audit as never, new HrOffice({ isEnabled: async () => hrIsOn } as never));
+  const svc = new PayrollService(prisma as never, audit as never, new HrOffice({ isEnabled: async () => hrIsOn } as never), new PayrollBooks(payrollPortStub()));
   const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: RoleName.OWNER, permissions } as RequestUser;
   return { svc, prisma, tx, audit, user, run };
 }
@@ -165,7 +167,7 @@ describe('payroll runs', () => {
 
   it('review needs payslips, and a yes by name for everybody who is not calculated', async () => {
     const { svc, tx, user, run } = setup();
-    tx.payslip.count.mockResolvedValueOnce(0);
+    tx.payslip.findMany.mockResolvedValueOnce([]);
     await expect(svc.review(user, 'run-9')).rejects.toBeInstanceOf(BadRequestException);
     await expect(svc.review(user, 'run-9')).rejects.toMatchObject({
       response: { code: 'STAFF_NOT_CALCULATED', details: { notCalculated: [expect.objectContaining({ employeeId: 'e2' })] } },
@@ -179,7 +181,8 @@ describe('payroll runs', () => {
   it('review refuses payslips that no longer match staff and pay', async () => {
     const { svc, tx, user, run } = setup();
     const review = () => svc.review(user, 'run-9', { confirmedEmployeeIds: ['e2'] });
-    tx.payslip.findMany.mockResolvedValueOnce([]);
+    // Somebody is in it, and none of the lines is there any more.
+    tx.payslip.findMany.mockResolvedValueOnce([{ employeeId: 'e1' }]).mockResolvedValueOnce([]);
     await expect(review()).rejects.toEqual(code('RUN_OUT_OF_DATE'));
     tx.employeeSalaryStructureLine.findMany.mockResolvedValueOnce([payLine('e1', 'basic', '7500'), payLine('e1', 'pf', '600', 'DEDUCTION')]);
     await expect(review()).rejects.toEqual(code('RUN_OUT_OF_DATE'));
@@ -421,5 +424,55 @@ describe('payroll with an HR role in the company', () => {
     expect((await svc.getRun(user, 'run-9')).actions).toEqual(owner);
     expect((await svc.getRun(hr, 'run-9')).actions).toEqual(byHr);
     expect((await svc.getRun({ ...hr, permissions: ['payroll:read'] }, 'run-9')).actions).toEqual([]);
+  });
+});
+
+it('a draft stays when a bank file was made for it, and nothing of it is deleted', async () => {
+  const { svc, tx, user } = setup();
+  const deleteMany = jest.fn();
+  Object.assign(tx.payrollRun, { findMany: jest.fn().mockResolvedValue([{ id: 'run-9', periodYear: 2027, periodMonth: 5, ownerOnly: false, payslips: [] }]), deleteMany });
+  const findFirst = jest.fn().mockResolvedValue({ id: 'file-1' });
+  Object.assign(tx, { hrPaymentFile: { findFirst } });
+  await expect(svc.deleteDrafts(tx as never, user, { method: 'FULL' })).rejects.toEqual(code('RUN_HAS_FILES'));
+  expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { runId: { in: ['run-9'] } } }));
+  expect(deleteMany).not.toHaveBeenCalled();
+  expect(tx.hrHistory.create).not.toHaveBeenCalled();
+  findFirst.mockResolvedValue(null);
+  await svc.deleteDrafts(tx as never, user, { method: 'FULL' });
+  expect(deleteMany).toHaveBeenCalledTimes(1);
+});
+
+describe('the export of a paid run', () => {
+  const HEAD = 'Employee number,Name,Gross,Deductions,Net';
+  const MARK = 'This file holds pay that only the Owner sees. Do not pass it on.';
+
+  it.each([
+    ['of HR', { ownerOnly: false, type: 'MONTHLY' }, false, RoleName.OWNER, 'payroll-2027-05.csv', [HEAD]],
+    ['of HR with somebody hidden since, for the Owner', { ownerOnly: false, type: 'MONTHLY' }, true, RoleName.OWNER, 'payroll-2027-05-with-hidden-pay.csv', [MARK, HEAD]],
+    ['of HR with somebody hidden since, for others', { ownerOnly: false, type: 'MONTHLY' }, true, RoleName.ACCOUNTANT, 'payroll-2027-05.csv', [HEAD]],
+    ['of the Owner alone', { ownerOnly: true, type: 'MONTHLY' }, true, RoleName.OWNER, 'payroll-2027-05-own.csv', [MARK, HEAD]],
+    ['of somebody who leaves', { ownerOnly: false, type: 'LEAVER' }, false, RoleName.OWNER, 'payroll-2027-05-leaver-run-.csv', [HEAD]],
+  ])('says in its name and its first line what is in it: %s', async (_, facts, isHidden, role, filename, top) => {
+    const { svc, prisma, tx, audit, user } = setup();
+    jest.spyOn(svc, 'getRun').mockResolvedValue({ periodYear: 2027, periodMonth: 5, status: 'PAID', payslips: [{ employee: { employeeCode: 'E1', name: 'Asha' }, gross: '1.00', deductions: '0.00', net: '1.00' }] } as never);
+    Object.assign(prisma.payrollRun, { findUniqueOrThrow: jest.fn().mockResolvedValue(facts) });
+    Object.assign(prisma, { payslip: { findFirst: jest.fn().mockResolvedValue(isHidden ? { id: 'p1' } : null) } });
+    const file = await svc.exportRun({ ...user, role }, 'run-9');
+    expect(file.filename).toBe(filename);
+    expect(file.content.toString('utf8').replace(/^\uFEFF/, '').trim().split('\r\n')).toEqual([...top, 'E1,Asha,1,0,1']);
+    expect(tx.hrHistory.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'RUN_EXPORTED', ownerOnly: facts.ownerOnly }) });
+    // Others read the audit log too.
+    expect(audit.logRequired.mock.calls.map(([line]) => line.action)).toEqual(facts.ownerOnly ? [] : ['EXPORT_REPORT']);
+  });
+
+  it('has one row for each person, with all payslips of the run together', async () => {
+    const { svc, prisma, tx, user } = setup();
+    const slip = (id: string, gross: string, deductions: string, net: string) => ({ employee: { id, employeeCode: id, name: id }, gross, deductions, net });
+    jest.spyOn(svc, 'getRun').mockResolvedValue({ periodYear: 2027, periodMonth: 5, status: 'PAID', payslips: [slip('Asha', '1800.00', '230.00', '1570.00'), slip('Bala', '1.10', '0.00', '1.10'), slip('Asha', '18000.00', '2295.00', '15705.00')] } as never);
+    Object.assign(prisma.payrollRun, { findUniqueOrThrow: jest.fn().mockResolvedValue({ ownerOnly: false, type: 'MONTHLY' }) });
+    Object.assign(prisma, { payslip: { findFirst: jest.fn().mockResolvedValue(null) } });
+    const { content } = await svc.exportRun(user, 'run-9');
+    expect(content.toString('utf8').replace(/^\uFEFF/, '').trim().split('\r\n')).toEqual([HEAD, 'Asha,Asha,19800,2525,17275', 'Bala,Bala,1.1,0,1.1']);
+    expect(tx.hrHistory.create).toHaveBeenCalledWith({ data: expect.objectContaining({ changes: expect.arrayContaining([{ field: 'employeeCount', to: '2' }]) }) });
   });
 });

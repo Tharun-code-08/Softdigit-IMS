@@ -125,6 +125,13 @@ describe('what HR still has to enter', () => {
     expect(missingFor(entered({ withoutTotals: withoutTotals.slice(0, 1) }), monthStart('2027-04'))).toEqual(open('Asha Rao has no opening totals up to 31 March 2027.', '2027-04'));
   });
 
+  it('what has no account in the books', () => {
+    const open = (text: string) => [{ code: 'BOOK_ACCOUNTS', text, link: null }];
+    expect(missingFor(entered({ withoutAccount: ['Net salary', 'PF Payable'] }), january)).toEqual(open('Net salary and PF Payable have no account in the books yet.'));
+    expect(missingFor(entered({ withoutAccount: ['Net salary'] }), january)).toEqual(open('Net salary has no account in the books yet.'));
+    expect(missingFor(entered({ withoutAccount: [] }), january)).toEqual([]);
+  });
+
   it('is told all at once, in this order', () => {
     const people = [moves('Asha', [null, null]), person('Bala'), moves('Chitra', [null, 'second']), moves('Devi', [null, 'third'])];
     const shops = [shop('Main'), shop('Second', { state: 'KA', localBodyId: null }), shop('Third', { localBodyId: null })];

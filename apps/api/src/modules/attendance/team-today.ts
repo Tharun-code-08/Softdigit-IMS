@@ -23,14 +23,14 @@ export function leavePart(leave: Day['leave']): HrLeavePart | null {
 }
 
 export type TeamWho = { employeeId: string; name: string; designation: string | null };
-export type TeamLine = TeamWho & Pick<Day, 'checkIn' | 'checkOut' | 'workFrom'> & { place: DayPlace | null; late: boolean; leave: HrLeavePart | null; marks: TeamMark[] };
+export type TeamLine = TeamWho & Pick<Day, 'checkIn' | 'checkOut' | 'closedAt' | 'workFrom'> & { place: DayPlace | null; late: boolean; leave: HrLeavePart | null; marks: TeamMark[] };
 
 /** The line of a person in the list of today, and on their own page. */
 export function teamLine({ employeeId, name, designation }: TeamWho, day: Day): TeamLine {
   const place = placeOf(day);
   return {
     employeeId, name, designation, place, late: place === 'IN' && day.lateMinutes > 0,
-    checkIn: day.checkIn, checkOut: day.checkOut, workFrom: day.workFrom, leave: leavePart(day.leave), marks: teamMarks(day.punches),
+    checkIn: day.checkIn, checkOut: day.checkOut, closedAt: day.closedAt, workFrom: day.workFrom, leave: leavePart(day.leave), marks: teamMarks(day.punches),
   };
 }
 

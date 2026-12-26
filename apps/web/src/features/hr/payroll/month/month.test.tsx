@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { AxiosError } from 'axios';
 import { MemoryRouter } from 'react-router-dom';
 import { toast } from 'sonner';
 import { usePayInputs, type InputPerson, type NumberKind, type PayInput } from '@/hooks/use-pay-inputs';
@@ -31,12 +32,13 @@ let people: InputPerson[];
 const signIn = (role: string, permissions: string[] = []) =>
   useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role, permissions } } as never);
 
+let runType: 'LEAVER' | 'EXTRA' | undefined;
 function Page({ start }: { start: string }) {
   const query = usePayInputs('2027-01');
   useQuery({ queryKey: ['hr-history'], queryFn: () => api.get('/hr-history').then(() => null) });
   const [openId, setOpenId] = useState<string | null>(start);
   if (query.data === null) return <p>Switched off</p>;
-  return openId && query.data ? <InputsDrawer month="2027-01" people={query.data.people} openId={openId} read={query.refetch} onOpen={setOpenId} onClose={() => setOpenId(null)} /> : <p>Closed</p>;
+  return openId && query.data ? <InputsDrawer month="2027-01" people={query.data.people} openId={openId} runType={runType} read={query.refetch} onOpen={setOpenId} onClose={() => setOpenId(null)} /> : <p>Closed</p>;
 }
 async function open(start = '1') {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><Page start={start} /></MemoryRouter></QueryClientProvider>);
@@ -55,6 +57,46 @@ async function partsOffered(field: HTMLElement) {
   fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
   return names;
 }
+describe('with the days from attendance', () => {
+  const closed = { openDays: 0, untimedDays: 0, unpaidDays: 1.5, missedMinutes: 45, normalMinutes: 30, permissionMinutes: 0, extraMinutes: 0, holidaysWorked: 0, isAbsent: false };
+
+  it('shows them as they were closed, with a link and no field, and lets typed numbers only be taken out', async () => {
+    signIn('OWNER', ['payroll:manage', 'employee:write']);
+    people = [person('1', 'Asha Rao', { takes: [], closed, inputs: [input('a', 'UNPAID_DAYS', { number: '2' })] })];
+    await open();
+    expect(screen.queryAllByRole('textbox')).toEqual([]);
+    expect(screen.getByText('45 minutes')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the month close of January 2027' })).toHaveAttribute('href', '/hr/month-close?month=2027-01');
+    expect(screen.getByRole('button', { name: 'Take out 2 unpaid days' })).toBeInTheDocument();
+  });
+
+  it('does not ask to take out hours while the month is open again', async () => {
+    signIn('OWNER', ['payroll:manage']);
+    people = [person('1', 'Asha Rao', { takes: [], closed: { ...closed, openDays: 31 }, inputs: [input('a', 'HOURS', { number: '64' })] })];
+    await open();
+    expect(screen.getByText('64 hours')).toBeInTheDocument();
+    expect(screen.queryByText('Days or hours are typed for this month')).not.toBeInTheDocument();
+  });
+
+  it('has fields only for days before attendance began', async () => {
+    signIn('OWNER', ['payroll:manage']);
+    people = [person('1', 'Asha Rao', { takes: ['UNPAID_DAYS', 'HOURS'], closed: { ...closed, untimedDays: 8 }, inputs: [input('a', 'FREE_DAYS', { number: '1' })] })];
+    await open();
+    expect(fields()).toEqual(['Unpaid days', 'Normal hours', 'Reason']);
+    expect(screen.getByText(/^Hours worked on the 8 working days before attendance began/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Take out 1 free day' })).toBeInTheDocument();
+  });
+
+  it('asks who pays maternity leave', async () => {
+    signIn('OWNER', ['payroll:manage']);
+    api.post.mockResolvedValue(ok({}));
+    people = [person('1', 'Asha Rao', { takes: [], closed, maternity: { paidBy: null, version: 3 } })];
+    await open();
+    press('ESI pays');
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/employees/1/maternity', { version: 3, paidBy: 'ESI' }));
+  });
+});
+
 const ofKind = (kind: PayInput['kind']) => people[0].inputs.find((one) => one.kind === kind);
 
 /** Stores what is sent, as the server does. */
@@ -67,6 +109,7 @@ function store(_: string, body: { employeeId: string; kind: PayInput['kind']; nu
 
 beforeEach(() => {
   vi.clearAllMocks();
+  runType = undefined;
   signIn('OWNER');
   people = [person('1', 'Asha Rao'), person('2', 'Bala Kumar', { mayType: false }), person('3', 'Devi Nair')];
   api.get.mockImplementation(async (url: string) => {
@@ -167,7 +210,7 @@ describe('the numbers of a month', () => {
     await open();
     type('Extra hours', '4');
     type('Reason', 'Register');
-    api.post.mockRejectedValueOnce(new Error('Network Error'));
+    api.post.mockRejectedValueOnce(new AxiosError('Network Error', 'ERR_NETWORK'));
     press('Save');
     await screen.findByRole('alert');
     press('Save');
@@ -234,7 +277,7 @@ describe('the numbers of a month', () => {
     expect(screen.getByLabelText('Unpaid days')).toHaveValue('3');
   });
 
-  it.each([['somebody else was faster', refusal(409, 'CHANGED_MEANWHILE', 'x', { by: 'Meena Iyer' }), 'This was not saved. Reload to see what is stored. What you typed stays.'], ['the connection breaks', new Error('Network Error'), 'Could not reach the API. Check your connection and try again.']])('says what was saved before when %s at the second number', async (_, error, text) => {
+  it.each([['somebody else was faster', refusal(409, 'CHANGED_MEANWHILE', 'x', { by: 'Meena Iyer' }), 'This was not saved. Reload to see what is stored. What you typed stays.'], ['the connection breaks', new AxiosError('Network Error', 'ERR_NETWORK'), 'Could not reach the API. Check your connection and try again.']])('says what was saved before when %s at the second number', async (_, error, text) => {
     await open();
     type('Unpaid days', '2');
     type('Extra hours', '4');
@@ -252,7 +295,7 @@ describe('the numbers of a month', () => {
     await open();
     type('Unpaid days', '2');
     type('Reason', 'Register');
-    api.post.mockImplementationOnce(async (url, body) => { await store(url, body); throw new Error('Network Error'); });
+    api.post.mockImplementationOnce(async (url, body) => { await store(url, body); throw new AxiosError('Network Error', 'ERR_NETWORK'); });
     press('Save');
     await isClosed();
     expect(api.post).toHaveBeenCalledTimes(1);
@@ -263,7 +306,7 @@ describe('the numbers of a month', () => {
     type('Unpaid days', '2');
     type('Extra hours', '4');
     type('Reason', 'Register');
-    api.post.mockImplementationOnce(async (url, body) => { await store(url, body); throw new Error('Network Error'); });
+    api.post.mockImplementationOnce(async (url, body) => { await store(url, body); throw new AxiosError('Network Error', 'ERR_NETWORK'); });
     press('Save');
     expect(await screen.findByText('No answer came for one number, so the ones after it were not sent. Save again.')).toBeInTheDocument();
     expect(screen.getByText('Saved before that: Unpaid days.')).toBeInTheDocument();
@@ -279,7 +322,7 @@ describe('the numbers of a month', () => {
     type('Unpaid days', '2');
     type('Reason', 'Register');
     const answer = api.get.getMockImplementation()!;
-    api.post.mockImplementationOnce(async (url, body) => { await store(url, body); api.get.mockRejectedValue(new Error('Network Error')); throw new Error('Network Error'); });
+    api.post.mockImplementationOnce(async (url, body) => { await store(url, body); api.get.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK')); throw new AxiosError('Network Error', 'ERR_NETWORK'); });
     press('Save');
     expect(await screen.findByText('Could not reach the API. Check your connection and try again.')).toBeInTheDocument();
     type('Unpaid days', '');
@@ -428,6 +471,7 @@ describe('income tax, court orders and missed PF', () => {
   const fill = (dialog: ReturnType<typeof within>, label: string, value: string) => fireEvent.change(dialog.getByLabelText(label), { target: { value } });
   const choices = (dialog: ReturnType<typeof within>) => dialog.getAllByRole('radio').map((radio: HTMLElement) => (radio as HTMLInputElement).labels![0].textContent);
   const save = (dialog: ReturnType<typeof within>) => fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+  const save_ = (dialog: ReturnType<typeof within>) => fireEvent.click(dialog.getByRole('button', { name: 'Hold the salary' }));
   const same = { employeeId: '1', month: '2027-01', key: expect.any(String) };
 
   it.each([
@@ -490,6 +534,20 @@ describe('income tax, court orders and missed PF', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
     expect(sent(1)).toEqual(sent(0));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add an earning or a deduction' })).not.toBeInTheDocument());
+  });
+
+  it('a salary is held with a reason, once', async () => {
+    await open();
+    press('Hold the salary');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Hold the salary' }));
+    save_(dialog);
+    expect(await dialog.findByText('Write why.')).toBeInTheDocument();
+    fill(dialog, 'Reason', 'Keys not returned');
+    save_(dialog);
+    expect(await screen.findByRole('button', { name: 'Take out Salary held' })).toBeInTheDocument();
+    expect(sent(0)).toEqual({ ...same, kind: 'HOLD', reason: 'Keys not returned' });
+    expect(screen.getByText('The payslip is made as usual. The money waits until somebody releases it.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hold the salary' })).not.toBeInTheDocument();
   });
 
   it('missed PF stands in the list with who pays it, and can be taken out', async () => {
@@ -572,6 +630,99 @@ describe('who may type', () => {
     api.get.mockRejectedValue(refusal(403, 'PAYROLL_OFF', 'Off'));
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Page start="1" /></QueryClientProvider>);
     expect(await screen.findByText('Switched off')).toBeInTheDocument();
+  });
+});
+
+describe('how far the month of a person is', () => {
+  it('leaves somebody out with a reason, and takes them in again', async () => {
+    people[0].state = 'OPEN';
+    await open();
+    press('Leave out of this run');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Leave out of this run' }));
+    expect(dialog.getByText(/stays unpaid until another run pays it/)).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Leave out' }));
+    expect(dialog.getByLabelText('Reason')).toHaveAccessibleDescription('Write why.');
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Settles the leave first' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Leave out' }));
+    expect(await screen.findByText('Left out of the run of January 2027')).toBeInTheDocument();
+    expect(sent(0)).toEqual({ employeeId: '1', month: '2027-01', kind: 'LEAVE_OUT', reason: 'Settles the leave first', key: expect.any(String) });
+    expect(screen.queryByRole('button', { name: 'Leave out of this run' })).not.toBeInTheDocument();
+    const { id } = ofKind('LEAVE_OUT')!;
+    press('Take back');
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Take Asha Rao into this run again?' })).getByRole('button', { name: 'Take in' }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith(`/payroll/inputs/${id}`));
+    expect(await screen.findByRole('button', { name: 'Leave out of this run' })).toBeInTheDocument();
+  });
+
+  it('says nothing of a reason that is not told', async () => {
+    people[0] = { ...people[0], state: 'OPEN', mayType: false, inputs: [input('x', 'LEAVE_OUT', { reason: null })] };
+    await open();
+    expect(screen.getByText('Left out of the run of January 2027')).toBeInTheDocument();
+    expect(screen.queryByText(/Reason:/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Take back' })).not.toBeInTheDocument();
+  });
+
+  it('once it is approved only numbers are put right, also to 0, and money stays as it is', async () => {
+    people[0] = { ...people[0], state: 'APPROVED', inputs: [input('d', 'UNPAID_DAYS', { number: '2' }), input('b', 'EARNING', { component: { id: 'bonus', name: 'Festival bonus' }, amount: '500.00' })] };
+    await open();
+    expect(screen.getByText('January 2027 is approved for Asha Rao.')).toBeInTheDocument();
+    for (const name of ['Add an earning or a deduction', 'Leave out of this run', 'Take out Festival bonus']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    type('Unpaid days', '0');
+    type('Reason', 'Was here');
+    press('Save');
+    await isClosed();
+    expect(sent(0)).toMatchObject({ kind: 'UNPAID_DAYS', number: '0', replaces: 'd' });
+  });
+
+  it('of somebody who has left names the leaver run', async () => {
+    people[0] = { ...people[0], state: 'APPROVED', lastDay: '2027-01-15', inMonthlyRun: false };
+    await open();
+    expect(screen.getByText(/The next leaver run settles the difference\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/later monthly run/)).not.toBeInTheDocument();
+  });
+
+  it('names no leaver run while a month of somebody who has left goes into a monthly run', async () => {
+    people[0] = { ...people[0], state: 'NOT_PAID', lastDay: '2027-01-15', inMonthlyRun: true };
+    await open();
+    expect(screen.getByText('It is still open. A later run pays it.')).toBeInTheDocument();
+    cleanup();
+    people[0].state = 'APPROVED';
+    await open();
+    expect(screen.getByText(/A later monthly run of this person takes the difference/)).toBeInTheDocument();
+    expect(screen.queryByText(/leaver run/)).not.toBeInTheDocument();
+  });
+
+  it('in the draft of a leaver run names this run, and no later one', async () => {
+    runType = 'LEAVER';
+    people[0] = { ...people[0], state: 'NOT_PAID', lastDay: '2027-01-15', inMonthlyRun: false };
+    await open();
+    expect(screen.getByText('It is still open, and this run pays it.')).toBeInTheDocument();
+    cleanup();
+    people[0].state = 'APPROVED';
+    await open();
+    expect(screen.getByText(/This run settles the difference\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/next leaver run/)).not.toBeInTheDocument();
+  });
+
+  it('the Owner reads what no run takes back, and nothing that contradicts it', async () => {
+    people[0] = { ...people[0], state: 'APPROVED', collectOutside: '600.00', lastDay: '2027-01-15', inMonthlyRun: false };
+    await open();
+    expect(screen.queryByText(/leaver run|later/)).not.toBeInTheDocument();
+    expect(screen.getByText('₹600 too much was paid.')).toBeInTheDocument();
+    expect(screen.getByText('No run takes it back: collect it outside payroll.')).toBeInTheDocument();
+  });
+
+  it('a month without a payslip can still be typed, and is only read while it is in review', async () => {
+    people[0].state = 'NOT_PAID';
+    await open();
+    expect(screen.getByText('January 2027 is not paid yet for Asha Rao.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add an earning or a deduction' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Leave out of this run' })).not.toBeInTheDocument();
+    cleanup();
+    people[0].state = 'IN_REVIEW';
+    await open();
+    expect(screen.getByText('The run with this month is in review, so nothing can be typed for it now.')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 });
 

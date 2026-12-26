@@ -56,6 +56,9 @@ export class TeamPersonDto {
   @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'The last check-out that counts' })
   checkOut!: string | null;
 
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'The end that counts because there was no check-out' })
+  closedAt!: string | null;
+
   @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'When the work starts today, without the half on leave' })
   workFrom!: string | null;
 

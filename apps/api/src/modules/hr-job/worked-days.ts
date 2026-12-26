@@ -23,7 +23,7 @@ async function workedDays(tx: Prisma.TransactionClient, who: Who, first: Date, l
   const [from, to] = [new Date(first.getTime() - AROUND), new Date(last.getTime() + AROUND)];
   const { punches, corrections } = await loadPunches(tx, who, from, to, timeZone);
   const facts = punches.length ? await loadPerson(tx, who, from, to) : null;
-  const placed = facts ? [...punchesByDay(workDays(facts, from, to), punches, timeZone)] : [];
+  const placed = facts ? [...punchesByDay(workDays(facts, from, to), { punches, corrections }, timeZone)] : [];
   const worked = new Set([
     ...placed.flatMap(([day, ofDay]) => (ofDay.some(counts) ? [day] : [])),
     ...[...corrections].flatMap(([day, ofDay]) => (isWorkedByHand(ofDay) ? [day] : [])),

@@ -89,14 +89,16 @@ export function standing(corrections: Correction[]): { times: TimesCorrection | 
 
 /**
  * The check-ins and check-outs once typed times take the place of the ends of the work. The breaks in the middle stay.
- * `taps` are in the order of their time.
+ * `taps` are in the order of their time. `workTo`: the end of the work, when there is a shift. A check-in after it is somebody
+ * who came back, so a typed check-in before it does not take its place.
  */
-export function withTyped<T extends Pick<PlacedPunch, 'kind' | 'time'>>(taps: T[], checkIn: T | null, checkOut: T | null): T[] {
+export function withTyped<T extends Pick<PlacedPunch, 'kind' | 'time'>>(taps: T[], checkIn: T | null, checkOut: T | null, workTo: number | null = null): T[] {
   let left = taps;
+  const cameBack = (tap: T) => workTo !== null && checkIn!.time.getTime() < workTo && tap.time.getTime() >= workTo;
   if (checkIn) {
     const from = checkIn.time.getTime();
     left = left.filter(({ kind, time }) => (kind === 'IN' ? wholeMinute(time) >= from : wholeMinute(time) > from));
-    while (left[0]?.kind === 'IN') left = left.slice(1);
+    while (left[0]?.kind === 'IN' && !cameBack(left[0])) left = left.slice(1);
     left = [checkIn, ...left];
   }
   if (checkOut) {
@@ -117,7 +119,10 @@ export const handedHalf = (half: HandResult, day: Pick<WorkDay, 'kind' | 'holida
 /** Why HR has to look at a corrected day again. Every correction, also "Keep it", settles what was there before it. */
 export function lookAgainAt({ at, basis }: Pick<Line, 'at' | 'basis'>, day: WorkDay, punches: PlacedPunch[]): LookAgain | null {
   if (punches.some((punch) => punch.receivedAt > at || madeToCountAfter(punch, at))) return 'NEW_CHECK_IN';
-  return isSame(basis, basisOf(day)) ? null : 'DAY_CHANGED';
+  const now = basisOf(day);
+  // An older server did not write down the permission. One that was there already when HR looked at the day has not changed it.
+  const isLeftOut = basis.permission === undefined && !!day.permissionSince && day.permissionSince <= at;
+  return isSame(isLeftOut ? { ...basis, permission: now.permission } : basis, now) ? null : 'DAY_CHANGED';
 }
 
 /**

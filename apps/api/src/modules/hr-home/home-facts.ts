@@ -1,10 +1,12 @@
-import type { PayrollRunStatus, Prisma } from '@prisma/client';
+import type { HrPaymentState, PayrollRunStatus, PayrollRunType, Prisma } from '@prisma/client';
 import { indianMobile } from '../../common/auth/staff-login';
 import { addDays } from '../attendance/person-days';
 import { hasLeft } from '../employees/leaving';
 import type { HrChange } from '../employees/hr-history';
 import { workingPeriod, type Employment } from '../hr-setup/roster-day';
 import { byName, type Named } from '../hr-setup-list/setup-facts';
+import { formatDay } from '../payroll/pay-lines';
+import { isLate, isMade } from '../payroll/payments/payment-lines';
 
 /** What Home works out from what the other parts gave it. No database here. */
 
@@ -37,9 +39,25 @@ type Run = {
 };
 const monthOf = ({ periodYear, periodMonth }: Run) => `${periodYear}-${String(periodMonth).padStart(2, '0')}`;
 
-/** The runs in this state, newest first, with the moment since when they are. */
-export const runsIn = (runs: readonly Run[], status: 'REVIEW' | 'APPROVED') =>
-  runs.filter((run) => run.status === status).map((run) => ({ month: monthOf(run), since: (status === 'REVIEW' ? run.reviewedAt : run.approvedAt)?.toISOString() ?? null }));
+/** The runs in this state, newest first, with the moment since when they are. A month can have two: one of the Owner's own opens by its id. */
+export const runsIn = (runs: readonly (Run & { id: string; ownerOnly?: boolean })[], status: 'REVIEW' | 'APPROVED') =>
+  runs.filter((run) => run.status === status).map((run) => ({ id: run.id, ownerOnly: run.ownerOnly ?? false, month: monthOf(run), since: (status === 'REVIEW' ? run.reviewedAt : run.approvedAt)?.toISOString() ?? null }));
+
+type PaidRun = Run & { id: string; ownerOnly?: boolean; type?: PayrollRunType };
+/** What was said of the payments of a run: in which state how many are, when they were due, and on which day it was approved. */
+type Payments = { states: readonly { state: HrPaymentState; count: number }[]; due: Date | null; approvedOn: Date };
+
+/**
+ * An approved run of the new payroll that waits for a payment longer than it should; null: it does not. One that was approved before
+ * there were payments has nobody who is open or held, and nobody can be paid by it.
+ */
+export function lateRun(run: PaidRun, { states, due, approvedOn }: Payments, today: Date) {
+  const waits = isMade(run, states) ? states : [{ state: 'OPEN' } as const];
+  if (!isLate(waits, due, approvedOn, today)) return null;
+  const count = (state: HrPaymentState) => states.find((one) => one.state === state)?.count ?? 0;
+  const [row] = runsIn([run], 'APPROVED');
+  return { ...row, due: due && formatDay(due), open: count('OPEN'), held: count('HELD') };
+}
 
 export type RunNow = {
   month: string; status: PayrollRunStatus;

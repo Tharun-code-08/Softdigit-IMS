@@ -20,15 +20,18 @@ export type SetupFacts = {
   shops: (Named & { state: string | null; localBodyId: string | null })[];
   places: (Named & { rates: { validFrom: Date }[] })[];
 };
-/** `undecided`: people about whose PF or ESI of the month nobody has decided yet. `withoutTotals`: those who need opening totals and have none. Both by name. */
-export type MonthFacts = SetupFacts & { undecided: Named[]; withoutTotals: Named[] };
+/**
+ * `undecided`: people about whose PF or ESI of the month nobody has decided yet. `withoutTotals`: those who need opening totals and have
+ * none. `withoutAccount`: what has no account in the books; left out: nobody has asked. All by name.
+ */
+export type MonthFacts = SetupFacts & { undecided: Named[]; withoutTotals: Named[]; withoutAccount?: string[] };
 /** With the runs and the pay lines that are there already. */
 export type StartFacts = MonthFacts & {
   runs: { month: Date; status: PayrollRunStatus }[];
   lines: (PayLineSpan & { payType: PayType; person: Named & Pick<Employment, 'exitDate'>; part: Named & PartFacts })[];
 };
 
-export const MISSING_CODES = ['DAYS_FROM', 'PF_ESI', 'DEFAULT_SHOP', 'OTHER_STATE', 'SHOP_PLACE', 'PLACE_OPEN', 'COVERS_OPEN', 'OPENING_TOTALS'] as const;
+export const MISSING_CODES = ['DAYS_FROM', 'PF_ESI', 'DEFAULT_SHOP', 'OTHER_STATE', 'SHOP_PLACE', 'PLACE_OPEN', 'COVERS_OPEN', 'OPENING_TOTALS', 'BOOK_ACCOUNTS'] as const;
 export type MissingCode = (typeof MISSING_CODES)[number];
 export type StartCode = 'RUN_EXISTS' | 'DRAFT_EXISTS' | 'PART_NOT_SET' | 'OLD_DEDUCTIONS' | 'HOURLY_DEDUCTION' | 'SETUP_OPEN';
 /** `link`: the page where it is put right; null when that is Pay setup itself. */
@@ -53,7 +56,7 @@ export function shopsInUse({ payroll, people, shops }: SetupFacts, firstDay: Dat
 
 /** What HR still has to enter before the new payroll can work out the month that begins on `firstDay`. */
 export function missingFor(facts: MonthFacts, firstDay: Date): OpenPoint<MissingCode>[] {
-  const { rules, payroll, undecided, withoutTotals } = facts;
+  const { rules, payroll, undecided, withoutTotals, withoutAccount = [] } = facts;
   const { inUse, withoutShop } = shopsInUse(facts, firstDay);
   const outside = inUse.filter(({ state }) => state && state !== TAMIL_NADU);
   const inside = inUse.filter((shop) => !outside.includes(shop));
@@ -70,6 +73,7 @@ export function missingFor(facts: MonthFacts, firstDay: Date): OpenPoint<Missing
     PLACE_OPEN: unconfirmed.length > 0 && `Nobody has confirmed the amounts of ${names(unconfirmed)} for the half-year from ${inWords(taxDay)}.`,
     COVERS_OPEN: undecided.length > 0 && `Nobody has decided yet about PF or ESI of ${names(undecided)}.`,
     OPENING_TOTALS: withoutTotals.length > 0 && `${who(withoutTotals, 'has', 'have')} no opening totals up to ${inWords(dayBefore(firstDay))}.`,
+    BOOK_ACCOUNTS: withoutAccount.length > 0 && `${who(withoutAccount.map((name) => ({ id: name, name })), 'has', 'have')} no account in the books yet.`,
   };
   const month = monthText(firstDay);
   const links: Partial<Record<MissingCode, string>> = { COVERS_OPEN: `/hr/payroll/covers?month=${month}&show=open`, OPENING_TOTALS: `/hr/payroll/opening?month=${month}&show=missing` };

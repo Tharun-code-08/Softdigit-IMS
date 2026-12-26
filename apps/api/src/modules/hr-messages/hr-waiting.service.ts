@@ -59,10 +59,11 @@ export class HrWaitingService {
   }
 
   private async look(companyId: string, companyName: string, now: Date): Promise<void> {
-    if (!(await this.flags.isEnabled(companyId, 'hr-attendance'))) return;
     const before = await this.prisma.hrWaitingMessage.findMany({ where: { companyId } });
+    if (!(await this.flags.isEnabled(companyId, 'hr-attendance'))) return this.takeAway(companyId, before);
     if (!(await this.isTimeToLook(companyId, before, now))) return;
     const [timeZone, found] = await Promise.all([companyTimeZone(this.prisma, companyId), this.readers(companyId)]);
+    await this.takeAway(companyId, before.filter(({ userId }) => !found.some(({ id }) => id === userId)));
     const readers = await this.claim(companyId, found, before, now);
     if (!readers.length) return;
 
@@ -119,6 +120,16 @@ export class HrWaitingService {
       if (count) claimed.push({ ...reader, last });
     }
     return claimed;
+  }
+
+  /** Nothing waits for these people any more, for example without the HR role. If it does again later, they are told from the start. */
+  private async takeAway(companyId: string, people: HrWaitingMessage[]): Promise<void> {
+    const userId = { in: people.filter(({ toldUntil }) => toldUntil).map((person) => person.userId) };
+    if (!userId.in.length) return;
+    await this.prisma.$transaction([
+      this.prisma.notification.deleteMany({ where: { companyId, userId, type: AlertType.HR_WAITING, isRead: false } }),
+      this.prisma.hrWaitingMessage.updateMany({ where: { companyId, userId }, data: { toldUntil: null } }),
+    ]);
   }
 
   /** One unread notice for each person, with everything that waits for them. Answers what is new since the last one. */

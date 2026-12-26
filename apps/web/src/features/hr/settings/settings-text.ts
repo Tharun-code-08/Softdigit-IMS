@@ -4,7 +4,7 @@ import { addMonths, formatDate, formatMonth, monthName } from '../data/dates';
 
 export type NewPhone = 'FLAG' | 'ACCEPT';
 export type ForgottenCheckOut = 'CLOSE' | 'LEAVE_OPEN';
-export type PayApproval = 'OWNER' | 'OWNER_ALL';
+export type PayApproval = 'OWNER' | 'HR' | 'OWNER_ALL';
 export type NotEnoughLeave = 'UNPAID' | 'REFUSE';
 export type WhoDecides = 'MANAGER' | 'HR_ONLY' | 'MANAGER_THEN_HR';
 
@@ -22,9 +22,12 @@ export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE' | 'PAYR
   DECIDES_PERMISSION: { group: 'LEAVE', title: 'Who decides about permission', about: 'Who gets it when somebody asks for time off inside a shift. HR and the Owner can decide every request at any time.', button: 'Change who decides' },
   PERMISSION_LIMITS: { group: 'LEAVE', title: 'Limits of permission', about: 'How long one permission can be paid, and how many a month. Time above that is unpaid, or half a day of leave.', button: 'Change the limits' },
   UNANSWERED: { group: 'LEAVE', title: 'When nobody answers', about: 'What happens to a request that waits. Nothing is approved or rejected by itself.', button: 'Change the days' },
+  PAY_DAY: { group: 'PAYROLL', title: 'Pay day', about: 'The day of the month after on which salaries are due. A Sunday or a holiday of the default shop: the working day before.', button: 'Change the day' },
   CLOSE_FROM: { group: 'COMPANY', title: 'First month that is closed', about: 'From this month on HR closes each month before pay. The days before it stay as they are.', button: 'Choose the month' },
   DAYS_FROM: { group: 'PAYROLL', title: 'Days of the month', about: 'Where the new payroll gets the unpaid days and hours of each person from.', button: 'Choose where they come from' },
-  PAYROLL_APPROVAL: { group: 'PAYROLL', title: 'Changes of pay and accounts', about: 'What happens when somebody other than the Owner changes the pay, the bank account or the UPI ID of a person.', button: 'Choose what happens' },
+  ONE_DAY_PAY: { group: 'PAYROLL', title: 'Pay of one day', about: 'What an unpaid day costs somebody who is paid per month. Used only when the days come from attendance.', button: 'Change how it is worked out' },
+  CUT_LATE: { group: 'PAYROLL', title: 'Late and early minutes', about: 'Whether somebody is paid for minutes in which they came late or left early. Used only when the days come from attendance.', button: 'Change whether they are paid' },
+  PAYROLL_APPROVAL: { group: 'PAYROLL', title: 'Who approves payroll', about: 'Who says yes to a payroll run, and what happens when somebody other than the Owner changes the pay, the bank account or the UPI ID of a person.', button: 'Choose who approves' },
 };
 
 export const NEW_PHONE_CHOICES: Choice<NewPhone>[] = [
@@ -37,8 +40,9 @@ export const FORGOTTEN_CHOICES: Choice<ForgottenCheckOut>[] = [
 ];
 /** Only the Owner chooses. */
 export const APPROVAL_CHOICES: Choice<PayApproval>[] = [
-  { value: 'OWNER', title: 'They count at once, and I am told', body: 'You get a notice of each change.' },
-  { value: 'OWNER_ALL', title: 'They wait until I say yes', body: 'Until then the old amount or account counts. What you change yourself counts at once.' },
+  { value: 'OWNER', title: 'The Owner', body: 'Changes of pay and accounts count at once, and I am told.' },
+  { value: 'HR', title: 'The Owner or HR', body: 'Changes count at once, and I am told. A run with the pay of somebody in HR is always yours.' },
+  { value: 'OWNER_ALL', title: 'The Owner, and changes wait until I say yes', body: 'Until then the old amount or account counts. What you change yourself counts at once.' },
 ];
 
 export const NOT_ENOUGH_CHOICES: Choice<NotEnoughLeave>[] = [
@@ -57,6 +61,22 @@ export const UNANSWERED_FIELDS: { key: keyof UnansweredDays; label: string }[] =
 ];
 /** Where the days come from, in the change history. */
 export const DAYS_FROM_TYPED = 'HR types them';
+export type DaysFrom = 'TYPED' | 'ATTENDANCE';
+export const DAYS_CHOICES: Choice<DaysFrom>[] = [
+  { value: 'TYPED', title: DAYS_FROM_TYPED, body: 'What stands in Attendance changes no pay by itself.' },
+  { value: 'ATTENDANCE', title: 'From attendance', body: 'Each month has to be closed under Month close first. Nobody types days or hours any more.' },
+];
+export type OneDayPay = 'MONTH_DAYS' | 'WORKING_DAYS';
+export const ONE_DAY_CHOICES: Choice<OneDayPay>[] = [
+  { value: 'MONTH_DAYS', title: 'Divide by all days of the month', body: '₹18,000 in a month of 30 days: a day is ₹600.' },
+  { value: 'WORKING_DAYS', title: 'Divide by the days without weekly days off', body: '₹18,000 in a month with 25 such days: a day is ₹720.' },
+];
+/** A yes or no, as the choices have it. */
+export type YesNo = 'true' | 'false';
+export const LATE_CHOICES: Choice<YesNo>[] = [
+  { value: 'false', title: 'They are paid', body: 'Late and early minutes are only shown in Attendance.' },
+  { value: 'true', title: 'They are not paid', body: 'The minutes are taken off the pay of the day.' },
+];
 /** What accepting means, before somebody chooses it. */
 export const ACCEPT_WARNING = 'Whoever gets into the login on another phone signs the old phone out, and nobody checks it.';
 

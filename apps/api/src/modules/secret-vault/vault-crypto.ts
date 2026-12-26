@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 
 /**
  * Envelope encryption for the tenant secret vault (#195).
@@ -94,6 +94,22 @@ export function openSecret(keyring: Keyring, companyId: string, name: string, se
   } finally {
     dek.fill(0);
   }
+}
+
+const markWith = (kek: Buffer, companyId: string, name: string, value: string) =>
+  createHmac('sha256', createHmac('sha256', kek).update('softdigit-vault-mark-v1').digest()).update([companyId, name, value].join('|')).digest();
+
+/** By this a value can be known again later, and not be read: a keyed hash, with the id of its key. */
+export const markValue = (keyring: Keyring, companyId: string, name: string, value: string): string =>
+  `${keyring.activeId}.${markWith(keyring.keys.get(keyring.activeId)!, companyId, name, value).toString('base64url')}`;
+
+/** Whether the mark was made from this value. Null when its key is gone. */
+export function isMarkOf(keyring: Keyring, companyId: string, name: string, value: string, mark: string): boolean | null {
+  const [kekId, hash] = mark.split('.');
+  const kek = keyring.keys.get(kekId);
+  if (!kek || !hash) return null;
+  const [was, now] = [Buffer.from(hash, 'base64url'), markWith(kek, companyId, name, value)];
+  return was.length === now.length && timingSafeEqual(was, now);
 }
 
 /** Re-seal under the active master key (after a KEK rotation); the value itself is unchanged. */

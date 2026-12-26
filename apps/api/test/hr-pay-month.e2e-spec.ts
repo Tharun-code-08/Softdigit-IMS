@@ -16,11 +16,13 @@ import { PayInputsService } from '../src/modules/payroll/month/pay-inputs.servic
 import { isNumberKind } from '../src/modules/payroll/month/typed-inputs';
 import { formatDay, parseDay } from '../src/modules/payroll/pay-lines';
 import { monthStart } from '../src/modules/payroll/pay-months';
+import { payrollPortStub } from '../src/common/ledger-port/payroll-port.testing';
+import { PayrollBooks } from '../src/modules/payroll/books/payroll-books.service';
 import { PayrollService } from '../src/modules/payroll/payroll.service';
 import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
-import { decideCovers, payReady, startedFrom, stored } from './helpers/pay-ready';
+import { decideCovers, freeFromTax, payReady, setRunStatus, startedFrom, stored } from './helpers/pay-ready';
 
 const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpaid_days', '20270724042000_hr_payslip_hash', '20270724043000_hr_payslip_line_facts'];
 
@@ -108,8 +110,8 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
     // The switches are those of the database.
     flags = new FeatureFlagsService({ get: () => undefined } as never, prisma, { get: async () => null, set: async () => 'OK', del: async () => 1 } as never);
     const office = new HrOffice(flags);
-    payroll = new PayrollService(prisma, audit, office);
-    setup = new PaySetupService(prisma, audit, payroll);
+    payroll = new PayrollService(prisma, audit, office, new PayrollBooks(payrollPortStub()));
+    setup = new PaySetupService(prisma, audit, payroll, new PayrollBooks(payrollPortStub()));
     inputs = new PayInputsService(prisma, audit, office);
     hiddenPay = new HiddenPayService(prisma, payroll, office, audit);
     history = new HrHistoryService(prisma, office);
@@ -145,14 +147,15 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
       ['no extra hours', number, { kind: 'EXTRA_HOURS', number: 0 }],
       ['half a holiday', number, { kind: 'HOLIDAYS_WORKED', number: 1.5 }],
       ['a quarter of an unpaid day', number, { kind: 'UNPAID_DAYS', number: 0.75 }],
-      ['no unpaid day', number, { kind: 'UNPAID_DAYS', number: 0 }],
+      ['less than no unpaid day', number, { kind: 'UNPAID_DAYS', number: -0.5 }],
+      ['no free day', number, { kind: 'FREE_DAYS', number: 0 }],
       ['too many free days', number, { kind: 'FREE_DAYS', number: 31.5 }],
     ];
     for (const [what, rule, more] of bad) expect([what, await refusedBy(input(more))]).toEqual([what, rule]);
 
     const good: Input[] = [
       bonus, bonus, { kind: 'ARREARS_BY_HAND', amount: 0.01 }, { kind: 'HOURS', number: 0 }, { kind: 'EXTRA_HOURS', number: 0.01 }, { kind: 'HOLIDAYS_WORKED', number: 31 },
-      { kind: 'UNPAID_DAYS', number: 0.5 }, { kind: 'FREE_DAYS', number: 31 },
+      { kind: 'UNPAID_DAYS', number: 0.5 }, { kind: 'UNPAID_DAYS', number: 0, month: parseDay('2027-02-01') }, { kind: 'FREE_DAYS', number: 31 },
     ];
     for (const more of good) expect([more, await refusedBy(input(more))]).toEqual([more, 'written']);
   });
@@ -370,7 +373,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         const farida = await hire(own, 'Farida');
         const gopal = await paid(own, 'Gopal', 95, { payType: 'HOURLY' });
         const problems = [
-          { employeeId: asha, name: 'Asha', reason: 'INPUT_DOES_NOT_FIT', text: '2 unpaid days are typed. Type 0.5 to 1 day, whole or half. Asha works here on 1 day of November 2026.', link: `/hr/payroll/runs/2026-11?part=Inputs&open=${asha}` },
+          { employeeId: asha, name: 'Asha', reason: 'INPUT_DOES_NOT_FIT', text: '2 unpaid days are typed. Type 0 to 1 day, whole or half. Asha works here on 1 day of November 2026.', link: `/hr/payroll/runs/2026-11?part=Inputs&open=${asha}` },
           { employeeId: farida, name: 'Farida', reason: 'NO_PAY_LINES', text: 'No pay is set for November 2026.', link: `/hr/employees/${farida}?tab=salary` },
           { employeeId: gopal, name: 'Gopal', reason: 'HOURS_MISSING', text: 'Paid per hour, and no hours are typed. Type 0 when there were none.', link: `/hr/payroll/runs/2026-11?part=Inputs&open=${gopal}` },
         ];
@@ -434,7 +437,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
       for (const [which, firstMonth, method] of [['of the new payroll', NOVEMBER, 'FULL'], ['of the payroll of before', null, 'SIMPLE']] as const) {
         it(`two who calculate a run ${which} for the first time at once both get it, and each line is there once`, async () => {
           const own = await payCompany(firstMonth);
-          for (const name of ['Asha', 'Bala', 'Chitra']) await paid(own, name, 18_000);
+          for (const name of ['Asha', 'Bala', 'Chitra']) await freeFromTax(prisma, own.companyId, await paid(own, name, 18_000));
           const outcomes: string[] = [];
           // Each time with a run that has no payslip yet.
           for (const month of ['2026-11', '2026-12', '2027-01', '2027-02', '2027-03']) {
@@ -456,7 +459,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         await as(own, () => payroll.removeStructureLine(own.owner, lineId, '2026-11-01', 'Until then'));
         await setPay(own, starts, own.basic, 18_000, '2026-11-30');
         await paid(own, 'Joins on the 30th', 18_000, { joiningDate: parseDay('2026-11-30') });
-        await paid(own, 'Leaves on the 1st', 18_000, { status: 'EXITED', isActive: false, exitDate: parseDay('2026-11-01') });
+        await freeFromTax(prisma, own.companyId, await paid(own, 'Leaves on the 1st', 18_000, { status: 'EXITED', isActive: false, exitDate: parseDay('2026-11-01') }));
         await paid(own, 'Still here', 18_000, { exitDate: parseDay('2026-10-31') });
         const runId = await openRun(own);
         const { notCalculated } = await calculate(own, runId);
@@ -467,7 +470,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
 
       it('writes the month of the run on each payslip', async () => {
         const own = await payCompany();
-        await paid(own, 'Asha', 18_000);
+        await freeFromTax(prisma, own.companyId, await paid(own, 'Asha', 18_000));
         for (const [month, forYear, forMonth] of [[NOVEMBER, 2026, 11], [JANUARY, 2027, 1]] as const) {
           const runId = await openRun(own, month);
           await calculate(own, runId);
@@ -527,17 +530,17 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         expect(await refusal(as(own, () => payroll.createComponent(own.owner, { code: 'NEW', name: 'New', reducedForUnpaid: true })))).toBe('403 PAYROLL_OFF');
       });
 
-      it('past the draft it shows what is stored, and nothing is typed for its month', async () => {
+      it('past the draft it shows what is stored and says what has changed since, and nothing is typed for its month', async () => {
         const own = await payCompany();
         const { asha, days } = await five(own);
         const runId = await openRun(own);
         await calculate(own, runId);
-        await prisma.payrollRun.update({ where: { id: runId }, data: { status: 'REVIEW' } });
+        await setRunStatus(prisma, runId, 'REVIEW');
         const text = 'The run for November 2026 is no longer a draft, so nothing can be typed for it or taken out.';
         expect(await sentence(type(own, asha, 'UNPAID_DAYS', '3', { replaces: days }))).toBe(text);
         expect(await sentence(takeOut(own, days))).toBe(text);
         await setPay(own, asha, own.basic, 30_000, '2026-11-01');
-        expect(await read(own, runId)).toMatchObject({ status: 'REVIEW', actions: [], outOfDate: false, notCalculated: [], netTotal: '92596.67' });
+        expect(await read(own, runId)).toMatchObject({ status: 'REVIEW', actions: ['approve', 'return'], outOfDate: true, notCalculated: [], netTotal: '92596.67' });
         expect(await refusal(calculate(own, runId))).toBe('409 RUN_STATUS_CHANGED');
         // Another month is open.
         await type(own, asha, 'UNPAID_DAYS', '1', { month: '2026-12' });
@@ -656,7 +659,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         const own = await payCompany();
         const { asha, bala, devi, bonus, damage } = await five(own);
         const wrong = async (...sent: Parameters<typeof type> extends [Own, ...infer R] ? R : never) => sentence(type(own, ...sent));
-        expect(await wrong(bala, 'UNPAID_DAYS', '14')).toBe('Type 0.5 to 13 days, whole or half. Bala works here on 13 days of November 2026.');
+        expect(await wrong(bala, 'UNPAID_DAYS', '14')).toBe('Type 0 to 13 days, whole or half. Bala works here on 13 days of November 2026.');
         expect(await wrong(devi, 'UNPAID_DAYS', '1')).toBe('This does not count for Devi, who is paid per hour.');
         expect(await refusal(type(own, bala, 'FREE_DAYS', '1'))).toBe('400 kind');
         expect(await wrong(asha, 'EARNING', '5', { componentId: damage })).toBe('Choose an earning from the list.');
@@ -760,23 +763,24 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         expect(await read(own, runId)).toMatchObject({ ownerOnlyCount: 1, employeeCount: 4 });
         expect((await typedIn(own)).people.map(({ employee }) => employee.name)).not.toContain('Devi');
         expect(await refusal(type(own, devi, 'ARREARS_BY_HAND', '5', { user: own.hr }))).toBe('403 PAY_HIDDEN');
-        expect(await sentence(type(own, devi, 'ARREARS_BY_HAND', '5'))).toBe('The pay of Devi is hidden, so no run holds it.');
+        // The Owner types it for the own run.
+        const { id: arrears } = await type(own, devi, 'ARREARS_BY_HAND', '5');
         const { id } = await prisma.hrPayInput.findFirstOrThrow({ where: { employeeId: devi } });
         expect(await refusal(takeOut(own, id, own.hr))).toBe('403 PAY_HIDDEN');
-        expect(await refusal(takeOut(own, id))).toBe('409 NOT_IN_RUN');
-        expect((await story(own, own.hr)).length).toBe((await story(own)).length - 4);
+        expect(await refusal(takeOut(own, arrears))).toBe('done');
+        expect((await story(own, own.hr)).length).toBe((await story(own)).length - 6);
 
         // Shown again, what was typed counts again.
         await hide(own, devi, false);
         expect(await calculate(own, runId, own.hr)).toMatchObject({ created: 5, netTotal: '92596.67' });
 
         // Hidden after a run was paid: its totals would give the pay away.
-        await prisma.payrollRun.update({ where: { id: runId }, data: { status: 'PAID' } });
+        await setRunStatus(prisma, runId, 'PAID');
         await hide(own, asha);
         for (const user of [own.hr, own.accountant]) {
           const run = await read(own, runId, user);
-          expect(run).toMatchObject({ netTotal: '72063.34', employeeCount: 4, ownerOnlyCount: 0 });
-          expect(JSON.stringify(run)).not.toMatch(/Asha|20533|92596|93596/);
+          expect(run).toMatchObject({ grossTotal: null, deductionsTotal: null, netTotal: null, employer: null, employeeCount: 4, ownerOnlyCount: 0 });
+          expect(JSON.stringify(run)).not.toMatch(/Asha|20533|92596|93596|72063/);
         }
         expect(await read(own, runId)).toMatchObject({ netTotal: '92596.67', employeeCount: 5 });
       });
@@ -812,6 +816,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
     it('the start taken back takes the draft and everything typed along, and the payroll of before pays as before', async () => {
       const own = await payCompany(null);
       const asha = await paid(own, 'Asha', 18_000);
+      await freeFromTax(prisma, own.companyId, asha);
       await setPay(own, asha, own.pf, 1_800);
       const version = async () => (await prisma.hrPayroll.findUniqueOrThrow({ where: { companyId: own.companyId } })).version;
       const start = async () => {

@@ -14,6 +14,8 @@ import { greeting, missingText } from './home-text';
 import { OwnerBlocks } from './OwnerBlocks';
 import { Today } from './Today';
 
+const NONE = { total: 0, forOwner: 0 };
+
 /** `/hr`: Home, or a redirect to Payroll or Employees for somebody the server does not show it to. */
 export function HomePage() {
   const user = useAuthStore((s) => s.user);
@@ -25,7 +27,7 @@ export function HomePage() {
     <Loaded query={home}>
       {(data) => {
         if (data === 'OFF') return <Navigate to="/hr/employees" replace />;
-        if (data === 'READ_ONLY') return firstPage;
+        if (data === 'READ_ONLY' || !data.people) return firstPage;
         return <Home home={data} query={home} name={user?.name ?? ''} />;
       }}
     </Loaded>
@@ -44,7 +46,7 @@ function Home({ home, query, name }: { home: HrHome; query: ReturnType<typeof us
         actions={<ButtonLink icon="plus" to="/hr/employees/new" state={FROM_HR}>Add employee</ButtonLink>}
       />
       <NotUpToDate query={query.isRefetchError || !home.attendance ? query : today} />
-      {home.owner && <div className="hr-columns"><OwnerBlocks owner={home.owner} forOwner={home.attendance ? approvals.data?.forOwner : 0} /></div>}
+      {home.owner && <div className="hr-columns"><OwnerBlocks owner={home.owner} approvals={home.attendance ? approvals.data : NONE} /></div>}
       {home.attendance && today.isPending && <div role="status" aria-label="Loading the numbers of today" className="h-64 animate-pulse rounded-hr-card bg-hr-subtle" />}
       {home.attendance && today.data && <Today today={today.data} />}
       {home.attendance && today.isError && <LoadProblem what="numbers of today" error={today.error} onRetry={() => void today.refetch()} />}

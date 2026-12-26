@@ -24,7 +24,7 @@ const run = (more: Partial<FullRun> = {}): FullRun => ({ id: 'run-1', method: 'F
 const signIn = (permissions: string[]) => useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role: 'SALES', permissions } } as never);
 
 const show = (page: React.ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter>{page}</MemoryRouter></QueryClientProvider>);
-const showRun = (payslips: FullRun['payslips'], more: Partial<FullRun> = {}) => show(<ReleasePayslips run={run({ payslips, ...more })} payslips={payslips} onOpen={() => undefined} />);
+const showRun = (payslips: FullRun['payslips'], more: Partial<FullRun> = {}) => show(<ReleasePayslips run={run({ payslips, ...more })} payslips={payslips} amounts={[]} onOpen={() => undefined} />);
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 async function choose(menu: string | RegExp, item: string) {
   fireEvent.keyDown(screen.getByRole('button', { name: menu }), { key: 'Enter' });
@@ -58,12 +58,35 @@ describe('the payslips of an approved run', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-1/release', {}));
   });
 
+  it('opens the payslip that was pressed', () => {
+    const onOpen = vi.fn();
+    show(<ReleasePayslips run={run()} payslips={[slip('1', 'Asha', NOT)]} amounts={[]} onOpen={onOpen} />);
+    press('Asha');
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1', employeeId: '1' }));
+  });
+
   it('releases only the chosen people', async () => {
     showRun([slip('1', 'Asha', NOT), slip('2', 'Bala', NOT)]);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Bala' }));
     press('Release 1');
     press('Release');
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-1/release', { employeeIds: ['2'] }));
+  });
+
+  it('chooses all payslips of a person together, and names the month of each', async () => {
+    const [january, november] = ['2027-01', '2026-11'].map((month) => ({ ...slip('2', 'Bala', NOT), id: `p2-${month}`, month }));
+    const all = [slip('1', 'Asha', NOT), january, november];
+    show(<ReleasePayslips run={run({ payslips: all })} payslips={all} amounts={[]} monthText={({ month }) => month ?? ''} onOpen={() => undefined} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Bala, 2026-11' }));
+    expect((screen.getByRole('checkbox', { name: 'Select Bala, 2027-01' }) as HTMLInputElement).checked).toBe(true);
+    press('Release 2');
+    expect(screen.getByRole('dialog', { name: 'Release the payslips of 1 person?' })).toBeTruthy();
+    expect(screen.getByText(/also those for an earlier month/)).toBeTruthy();
+    press('Release');
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-1/release', { employeeIds: ['2'] }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Bala, 2027-01' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Bala, 2026-11' }));
+    expect(screen.getByRole('button', { name: 'Release all' })).toBeTruthy();
   });
 
   it('offers no release to somebody who only reads, and no file without the right to private data', () => {

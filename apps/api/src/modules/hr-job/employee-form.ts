@@ -3,6 +3,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { businessDate } from '../../common/utils/business-date';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { recordHrChange } from '../employees/hr-history';
+import { assertLastDayFree } from '../payroll/run/leaver-day';
 import { dropped } from './job-history';
 import { isSame, moved, RECORD_FIELDS } from './job-lines';
 import { managerLoop, managerLoopByLastDay } from './job-refusals';
@@ -33,6 +34,7 @@ export async function followForm(tx: Prisma.TransactionClient, db: PrismaService
     const [day] = [stored, next].map(({ person, lines }) => startOfChange(person, lines, today)).sort((a, b) => Number(a) - Number(b));
     await assertNoNewCircle(tx, before, stored.lines, next.lines, day, hasNewManager ? managerLoop : managerLoopByLastDay('exitDate'));
   }
+  if (!isSame(next.person.exitDate, before.exitDate)) await assertLastDayFree(tx, user, before);
   await saveState(tx, { ...stored, person: after }, next, by, ON_THE_OLD_FORM, before);
   for (const changes of gone) await recordHrChange(tx, user, { action: 'JOB_CHANGE_TAKEN_BACK', employeeId: before.id, changes });
   if (isStrict) await settleLogin(tx, db, next, clock, user);

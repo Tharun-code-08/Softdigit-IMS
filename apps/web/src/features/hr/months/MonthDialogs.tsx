@@ -158,7 +158,7 @@ export function PaidDayDialog({ month, day, onClose }: { month: string; day?: Da
   return (
     <Modal
       title="Change a paid day"
-      subtitle={`${formatMonth(month)} is paid, so the closed day itself stays. The difference is not paid by itself: type it on the next payslip.`}
+      subtitle={`${formatMonth(month)} is paid, so the closed day itself stays. A later payroll run pays or takes the difference where the days for the pay come from attendance. Where they are typed, put it right in the payroll.`}
       busy={busy}
       onClose={onClose}
       onSubmit={() => void submit()}

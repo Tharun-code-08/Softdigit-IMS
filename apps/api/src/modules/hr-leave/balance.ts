@@ -13,7 +13,7 @@ import { leaveYearOf, leaveYears, type LeaveYear } from './leave-year';
  */
 export type Entry = Omit<LineFacts, 'id' | 'enteredAt'> & { id: string | null; enteredAt: Date | null };
 /** What a balance looks at. */
-export type Days = Pick<Entry, 'day' | 'days'> & Partial<Pick<Entry, 'kind'>>;
+export type Days = Pick<Entry, 'day' | 'days'> & Partial<Pick<Entry, 'kind' | 'reason' | 'enteredAt'>>;
 
 export type Balance = {
   typeId: string;
@@ -63,10 +63,22 @@ export function confirmedAt(entries: readonly Days[], { to }: Pick<LeaveYear, 't
   return { carried: taken('CARRIED_OVER'), lapsed: taken('LAPSED') };
 }
 
-/** The most that goes into the next leave year. Where HR let some lapse, or let more come over than the rules do, it is what HR confirmed. */
+/**
+ * The most that goes into the next leave year. Where HR let some lapse, or let more come over than the rules do, it is what HR
+ * confirmed. That also holds after a later yes for which there were fewer days: only a number that HR typed, whose lines have a
+ * reason, takes the place of the one before.
+ */
 export function carryLimit(entries: readonly Days[], type: TypeFacts, year: LeaveYear): number {
-  const { carried, lapsed } = confirmedAt(entries, year);
-  return lapsed > 0 ? carried : Math.max(versionOn(type.versions, year.to)?.carryOver ?? Infinity, carried);
+  const byRules = versionOn(type.versions, year.to)?.carryOver ?? Infinity;
+  const lines = entries.filter((entry) => isOfYearEnd(entry) && entry.day.getTime() === year.to.getTime());
+  // The lines of one yes were entered at one moment. Those that are only tried out come last.
+  const timeOf = ({ enteredAt }: Days) => enteredAt?.getTime() ?? Infinity;
+  const yeses = [...new Set(lines.map(timeOf))].sort((a, b) => (a < b ? -1 : 1));
+  return yeses.reduce((limit, time) => {
+    const { carried, lapsed } = confirmedAt(lines.filter((line) => timeOf(line) <= time), year);
+    const isTyped = lines.some((line) => timeOf(line) === time && line.reason);
+    return lapsed > 0 ? carried : Math.max(isTyped ? byRules : limit, carried);
+  }, byRules);
 }
 
 /** What comes over into a leave year: up to the limit of the day before it, and all of what is below zero. */
@@ -105,7 +117,7 @@ export function balanceOf(person: LeavePerson, type: TypeFacts, start: LeaveStar
   const entries = entriesOf(person, type, start, year.to);
   const untilNow = entries.filter((entry) => isIn(entry, year.from, asOf));
   const given = (some: Entry[]) => sumOf(some.filter((entry) => ['OPENING', 'CREDIT', 'ADJUSTED'].includes(entry.kind)).map(({ days }) => days));
-  const taken = (some: Entry[]) => sumOf(some.filter((entry) => ['TAKEN', 'RETURNED'].includes(entry.kind)).map(({ days }) => -days));
+  const taken = (some: Entry[]) => sumOf(some.filter((entry) => ['TAKEN', 'RETURNED', 'PAID_OUT'].includes(entry.kind)).map(({ days }) => -days));
   return {
     ...about,
     left: lowestFrom(entries, type, start, asOf, year.to),

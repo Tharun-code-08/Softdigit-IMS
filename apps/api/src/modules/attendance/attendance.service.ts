@@ -90,7 +90,7 @@ export class AttendanceService {
     if (!employee || !theirs) throw new NotFoundException('Employee not found.');
     const day = theirs.days.find((one) => one.date === date)!;
     // What HR has seen is the day of now, and what they are shown is the closed one.
-    const [shown] = (await withCopies(this.prisma, companyId, new Map([[employeeId, { person: theirs.person, days: [day] }]]), parseDay(date), parseDay(date))).get(employeeId)!.days;
+    const [shown] = (await withCopies(this.prisma, companyId, new Map([[employeeId, { ...theirs, days: [day] }]]), parseDay(date), parseDay(date))).get(employeeId)!.days;
     const isOpen = date >= (view?.clock ?? (await openClock(this.prisma, companyId, now, timeZone))).firstDay;
     return {
       ...dayRow(employee, theirs.person, shown),

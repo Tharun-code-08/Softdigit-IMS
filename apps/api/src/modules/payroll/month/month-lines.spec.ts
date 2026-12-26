@@ -1,9 +1,11 @@
+import { Prisma } from '@prisma/client';
 import type { PricedEntry } from '../pay-amounts';
 import { entry } from '../pay-entries.testing';
 import { parseDay } from '../pay-lines';
 import { calcHash, type MonthLine, monthPay, partPays, type RunRules, typedLines } from './month-lines';
 import { amountOf, december, IN_BOTH, january, november, numberOf, PARTS, personWith, REGISTERED } from './month.testing';
 import { employedIn, personMonth, type PersonMonth } from './person-month';
+import { statutoryLines, statutoryOf } from './statutory';
 import { type MonthInput, typedDays } from './typed-inputs';
 
 type Here = { month?: typeof november; joins?: string; leaves?: string };
@@ -130,10 +132,16 @@ it('an income tax and a court order are deductions without a part', () => {
 it('typed amounts stand as they were typed, in that order', () => {
   const inputs = [amountOf('EARNING', 5_000, 'bonus'), amountOf('DEDUCTION', '1000.50', 'damage'), amountOf('ARREARS_BY_HAND', 750)];
   expect(typedLines([...inputs].reverse(), PARTS).map(({ amount, ...line }) => ({ ...line, amount: amount.toFixed(2) }))).toEqual([
-    { kind: 'BONUS', source: 'INPUT', componentId: 'bonus', inputId: inputs[0].id, owedId: null, name: 'Festival bonus', type: 'EARNING', wageGroup: 'ALLOWANCE', amount: '5000.00', detail: null },
-    { kind: 'DAMAGE', source: 'INPUT', componentId: 'damage', inputId: inputs[1].id, owedId: null, name: 'Damage', type: 'DEDUCTION', wageGroup: null, amount: '1000.50', detail: null },
-    { kind: 'ARREARS_BY_HAND', source: 'INPUT', componentId: null, inputId: inputs[2].id, owedId: null, name: 'Arrears', type: 'EARNING', wageGroup: 'FULL', amount: '750.00', detail: null },
+    { kind: 'BONUS', source: 'INPUT', componentId: 'bonus', inputId: inputs[0].id, owedId: null, name: 'Festival bonus', type: 'EARNING', wageGroup: 'ALLOWANCE', countsForPt: false, taxable: true, amount: '5000.00', detail: null },
+    { kind: 'DAMAGE', source: 'INPUT', componentId: 'damage', inputId: inputs[1].id, owedId: null, name: 'Damage', type: 'DEDUCTION', wageGroup: null, countsForPt: null, taxable: null, amount: '1000.50', detail: null },
+    { kind: 'ARREARS_BY_HAND', source: 'INPUT', componentId: null, inputId: inputs[2].id, owedId: null, name: 'Arrears', type: 'EARNING', wageGroup: 'FULL', countsForPt: true, taxable: true, amount: '750.00', detail: null },
   ]);
+});
+
+it('a salary that is held makes no line, so the payslip stays as it is', () => {
+  const held = { ...amountOf('ARREARS_BY_HAND', 1), kind: 'HOLD', amount: null } as const;
+  expect(typedLines([held], PARTS)).toEqual([]);
+  expect(typedLines([amountOf('EARNING', 500, 'bonus'), held], PARTS)).toHaveLength(1);
 });
 
 describe('a line says what it comes from', () => {
@@ -187,6 +195,12 @@ describe('the fingerprint of a payslip', () => {
     expect(calcHash(RULES, [...lines].reverse(), statutoryFor(REGISTERED))).toBe(before);
   });
 
+  it('is another one when a part counts in another way for the taxes, or the company pays more to the welfare fund', () => {
+    expect(calcHash(RULES, withFirst({ countsForPt: !lines[0].countsForPt }), statutory)).not.toBe(before);
+    const taxes = { ...statutory.taxes, welfareEmployer: statutory.taxes.welfareEmployer.plus(40) };
+    expect(calcHash(RULES, lines, { ...statutory, taxes })).not.toBe(before);
+  });
+
   it('is another one with another name, number, input or rule', () => {
     const typedAgain = lines.map((line) => (line.inputId ? { ...line, inputId: 'another' } : line));
     const others = [
@@ -207,5 +221,23 @@ describe('the fingerprint of a payslip', () => {
       { ...statutory, pf: { ...pf!, cover: { ...pf!.cover, employeeOn: 'FULL_PAY' as const } } }, { ...statutory, law: { ...law, PF_RATE: '2027-01-01' } },
     ];
     expect(new Set([before, ...others.map((other) => calcHash(RULES, lines, other))]).size).toBe(6);
+  });
+});
+
+describe('what is typed for a last pay', () => {
+  const lines = () => typedLines([amountOf('PAY_BEFORE', 54_000), amountOf('EARLIER_PAY', 18_000), amountOf('NOTICE_PAY', 18_000), amountOf('GRATUITY', 50_000)], PARTS);
+
+  it('is notice pay and gratuity, which count for no wages; a pay of before is only a number', () => {
+    expect(lines()).toMatchObject([
+      { kind: 'NOTICE_PAY', name: 'Notice pay', type: 'EARNING', wageGroup: 'NEVER', countsForPt: true, taxable: true, componentId: null },
+      { kind: 'GRATUITY', name: 'Gratuity', type: 'EARNING', wageGroup: 'NEVER', countsForPt: false, taxable: true, componentId: null },
+    ]);
+  });
+
+  it('is paid whole when a second run has nothing but the gratuity', () => {
+    const [gratuity] = lines().slice(1);
+    const [law, day] = [REGISTERED.law, december.end];
+    const statutory = statutoryOf([gratuity], new Prisma.Decimal(18_000), { pf: { cover: 'PF_AND_PENSION', employeeOn: 'CEILING', employerOn: 'CEILING' }, esi: true }, law, day);
+    expect([gratuity.amount.toFixed(2), statutory.wages.toNumber(), statutoryLines(statutory, law, day)]).toEqual(['50000.00', 0, []]);
   });
 });

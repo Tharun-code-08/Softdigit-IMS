@@ -1,4 +1,4 @@
-import { amountsOn, pricedLines, type PricedEntry } from './pay-amounts';
+import { amountsOn, knownAt, pricedLines, type PricedEntry } from './pay-amounts';
 import { entry, PARTS } from './pay-entries.testing';
 import { parseDay } from './pay-lines';
 
@@ -49,6 +49,14 @@ describe('what is paid on a day', () => {
     expect(['2026-12-31', '2027-01-01'].map((day) => paidOn(day, [basic, amount, percentage()])[1])).toEqual(['House rent 7200 MONTHLY', 'House rent 8000 MONTHLY']);
     expect(paidOn('2027-01-01', [basic, amount, percentage('2026-12-24')])).toEqual(['Basic pay 20000 MONTHLY', 'House rent 7200 MONTHLY']);
   });
+});
+
+it('the pay as it was known at a moment has nothing that was typed later on the same day', () => {
+  const [first, second] = [entry('basic', 18_000, '2026-01-01', { on: '2026-12-05' }), entry('basic', 20_000, '2026-01-01', { on: '2026-12-05' })];
+  const knownBy = (at: Date) => amountsOn(knownAt([first, second], at), PARTS, parseDay('2026-11-10')).map(({ amount }) => amount.toNumber());
+  expect([new Date(first.createdAt.getTime() - 1), first.createdAt, second.createdAt].map(knownBy)).toEqual([[], [18_000], [20_000]]);
+  const ended = entry('basic', 18_000, '2026-01-01', { ends: ['2026-10-31', '2026-12-10'] });
+  expect([parseDay('2026-12-10'), parseDay('2026-12-11')].map((at) => amountsOn(knownAt([ended], at), PARTS, parseDay('2026-11-10')).length)).toEqual([1, 0]);
 });
 
 describe('the pay as it was known on a day', () => {

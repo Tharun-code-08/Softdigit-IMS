@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { type HrPayroll, RoleName } from '@prisma/client';
+import { type HrPayroll, type Prisma, RoleName } from '@prisma/client';
 import { isPayHiddenFrom } from '../../../common/auth/hidden-pay';
 import { hrRefusal, isOwnerOrHr } from '../../../common/auth/hr-office.service';
 import type { RequestUser } from '../../../common/types/request-user';
@@ -11,10 +11,13 @@ import { bringCompanyAccounts } from '../../employees/account-store';
 import { changedFields } from '../../employees/hr-history';
 import { who } from '../../hr-setup-list/setup-lines';
 import { refused } from '../../hr-setup/refusals';
+import { finishedMonths } from '../finished-months';
 import { takeOutInputs } from '../month/pay-inputs.service';
-import { payMonth } from '../month-pay';
+import { PayrollBooks } from '../books/payroll-books.service';
+import { monthOf, payMonth } from '../month-pay';
 import { formatDay, parseDay } from '../pay-lines';
-import { checkedPayMonth, monthInWords, monthText, setupMonth } from '../pay-months';
+import { checkedPayMonth, firstOpenMonth, monthInWords, monthText, setupMonth } from '../pay-months';
+import { leftOf, OWED_ROW } from '../owed/advances.view';
 import { PayrollService } from '../payroll.service';
 import { loadWithoutTotals } from '../opening/totals.loader';
 import { loadUndecided } from '../statutory/cover-facts';
@@ -39,6 +42,7 @@ export class PaySetupService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly payroll: PayrollService,
+    private readonly books: PayrollBooks,
   ) {}
 
   /** `month`: what is missing for that one. After the start it is always about the months that the new payroll makes. */
@@ -49,7 +53,9 @@ export class PaySetupService {
     const facts = await loadSetupFacts(this.prisma, companyId, today);
     const { payroll } = facts;
     const firstMonth = payroll?.firstMonth ?? null;
-    const about = asked && !firstMonth ? asked : setupMonth(firstMonth, today);
+    // Nobody is asked again about a month whose run is finished.
+    const firstOpen = firstMonth && firstOpenMonth(firstMonth, await finishedMonths(this.prisma, companyId));
+    const about = asked && !firstMonth ? asked : setupMonth(firstOpen, today);
     const forReader = <P extends { payHiddenAt: Date | null }>(people: P[]) => (isOwnerOrHr(user) ? people.filter((person) => !isPayHiddenFrom(user, person)) : []);
     const undecided = forReader(await loadUndecided(this.prisma, companyId, about));
     // A later month than the first one has payslips of the new payroll before it, so nobody needs totals for it.
@@ -66,7 +72,7 @@ export class PaySetupService {
       esiCode: payroll?.esiCode ?? null,
       esiSince: payroll?.esiSince ? formatDay(payroll.esiSince) : null,
       endedPeople: await this.endedPeople(user, payroll),
-      missing: missingFor({ ...facts, undecided, withoutTotals }, about),
+      missing: missingFor({ ...facts, undecided, withoutTotals, withoutAccount: await this.withoutAccount(this.prisma, companyId, payroll, about) }, about),
       tellsCovers: await tellsEverybody(this.prisma, user, companyId),
       warnings: registrationWarnings(facts, today),
     };
@@ -107,9 +113,11 @@ export class PaySetupService {
       }
       const firstMonth = checkedPayMonth('firstMonth', dto.firstMonth, today);
       const agreed = (code: StartCode) => (code === 'OLD_DEDUCTIONS' && dto.endOldDeductions) || (code === 'DRAFT_EXISTS' && dto.deleteDrafts);
-      const open = startProblems(await loadStartFacts(tx, companyId, today, firstMonth), firstMonth).filter(({ code }) => !agreed(code));
+      const open = startProblems({ ...(await loadStartFacts(tx, companyId, today, firstMonth)), withoutAccount: await this.withoutAccount(tx, companyId, payroll, firstMonth) }, firstMonth).filter(({ code }) => !agreed(code));
       if (open.length) throw new ConflictException({ message: `The new payroll cannot start in ${monthInWords(firstMonth)} yet.`, code: 'NOT_READY', details: { open } });
 
+      // The accountant needs them for the opening balance, before the first entry.
+      await this.books.makeAccounts(tx, companyId, user.id);
       await this.payroll.deleteDrafts(tx, user, runsFrom(firstMonth));
       const endedLines = await endOldDeductions(tx, user, firstMonth);
       return { action: 'PAYROLL_STARTED', changes: [{ field: 'firstMonth', to: monthText(firstMonth) }], row: { firstMonth, endedLines } };
@@ -122,10 +130,10 @@ export class PaySetupService {
     return this.change(user, version, async (tx, { companyId, payroll }) => {
       if (!payroll?.firstMonth) throw new ConflictException({ message: 'The new payroll has not been started.', code: 'NOT_STARTED' });
       const { firstMonth } = payroll;
-      const run = await tx.payrollRun.findFirst({ where: { companyId, method: 'FULL', status: { not: 'DRAFT' } }, orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }] });
+      const run = await tx.payrollRun.findFirst({ where: { companyId, method: 'FULL', status: { not: 'DRAFT' } }, orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }, { ownerOnly: 'asc' }] });
       if (run) {
         const month = monthInWords(payMonth(run.periodYear, run.periodMonth).start);
-        throw new ConflictException({ message: `The run for ${month} is no longer a draft, so the start stays.`, code: 'RUN_NOT_DRAFT' });
+        throw new ConflictException({ message: `${run.ownerOnly ? 'Your own run' : 'The run'} for ${month} is no longer a draft, so the start stays. Send it back to draft first.`, code: 'RUN_NOT_DRAFT' });
       }
       const percentages = await tx.employeeSalaryStructureLine.findMany({ where: { companyId, ...PERCENTAGES }, select: { employee: { select: { id: true, name: true } } } });
       if (percentages.length) {
@@ -134,11 +142,18 @@ export class PaySetupService {
           message: `${who(people, 'has', 'have')} a percentage in their pay, and the payroll of before would pay it in rupees. Take these lines out first.`, code: 'PERCENT_LINES', details: { people },
         });
       }
+      await assertNoOpenAdvance(tx, companyId);
       await this.payroll.deleteDrafts(tx, user, { method: 'FULL' });
       await takeOutInputs(tx, user, companyId, firstMonth);
       if (withDeductions) await bringBack(tx, user, payroll, firstMonth);
       return { action: 'PAYROLL_START_TAKEN_BACK', changes: [{ field: 'firstMonth', from: monthText(firstMonth) }], row: { firstMonth: null, endedLines: [] } };
     });
+  }
+
+  /** Without the rows of PF or ESI for a company that is not registered. */
+  private withoutAccount(db: Prisma.TransactionClient, companyId: string, payroll: HrPayroll | null, month: Date): Promise<string[]> {
+    const lastDay = monthOf(month).end;
+    return this.books.withoutAccount(db, companyId, lastDay, [...(payroll?.pfRegistered ? [] : ['EMPLOYER_PF', 'PF'] as const), ...(payroll?.esiRegistered ? [] : ['EMPLOYER_ESI', 'ESI'] as const)]);
   }
 
   /** For the Owner alone. Whoever has left by the first month is not counted, because nothing is taken from them. */
@@ -154,6 +169,16 @@ export class PaySetupService {
     await changeSetup({ prisma: this.prisma, audit: this.audit }, user, version, work);
     return this.get(user);
   }
+}
+
+/** The payroll of before takes no advance that was entered here, and the next start would take what it took by a typed deduction once more. */
+async function assertNoOpenAdvance(tx: Prisma.TransactionClient, companyId: string): Promise<void> {
+  const advances = await tx.hrOwed.findMany({ where: { companyId, kind: 'ADVANCE' }, include: OWED_ROW });
+  const people = distinct(advances.filter((row) => leftOf(row).gt(0)).map(({ employee: { id, name } }) => ({ id, name })));
+  if (!people.length) return;
+  throw new ConflictException({
+    message: `${who(people, 'has', 'have')} an open advance here, and the payroll of before does not know it. Record what was paid back, or close it first.`, code: 'ADVANCES_OPEN', details: { people },
+  });
 }
 
 /** By the role alone: who starts it is the same with the switch of the HR role on or off. */

@@ -34,6 +34,12 @@ describe('PhoneSignInService in the HR app', () => {
     expect(unknown.otp.startChallenge).toHaveBeenCalledWith(expect.objectContaining({ userId: null, invited: false }));
   });
 
+  it.each(['hr-app', 'mobile-app'])('tells who asks for a code: the phone, the address and the app (%s)', async (client) => {
+    const { service, otp } = setup();
+    await service.start('9876543210', { deviceId: 'device-1', ip: '10.0.0.1' }, null, client);
+    expect(otp.startChallenge).toHaveBeenCalledWith(expect.objectContaining({ purpose: 'SIGN_IN', requester: { deviceId: 'device-1', ip: '10.0.0.1', client } }));
+  });
+
   it('the stock app does not know invited numbers, and cannot finish a sign-in the HR app started', async () => {
     const { service, otp, staffJoin } = setup({ knows: true });
     await service.start('9876543210', {}, null, 'mobile-app');

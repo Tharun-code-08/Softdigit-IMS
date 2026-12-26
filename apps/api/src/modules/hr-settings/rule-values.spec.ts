@@ -1,10 +1,11 @@
 import type { HttpException } from '@nestjs/common';
+import { PAY_LAW } from './law-rows.testing';
 import { RULE_FORMS } from './rule-values';
 
 /** A company in India without a time zone of its own. */
-const AT = { prisma: { tenantRegionalSettings: { findUnique: async () => null } } as never, companyId: 'c1' };
+const AT = { prisma: { tenantRegionalSettings: { findUnique: async () => null }, hrLawValue: { findMany: async () => PAY_LAW } } as never, companyId: 'c1', from: new Date('2027-01-01') };
 /** The value that is kept, or the status, the field and the sentence of the refusal. */
-const check = async (key: 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'CLOSE_FROM' | 'UNANSWERED' | 'PERMISSION_LIMITS' | 'PAYROLL_APPROVAL', value: unknown) => {
+const check = async (key: 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'CLOSE_FROM' | 'UNANSWERED' | 'PERMISSION_LIMITS' | 'DAYS_FROM' | 'ONE_DAY_PAY' | 'CUT_LATE' | 'PAY_DAY' | 'PAYROLL_APPROVAL', value: unknown) => {
   try {
     return await RULE_FORMS[key].check(value, AT);
   } catch (error) {
@@ -80,15 +81,57 @@ describe('the limits of permission', () => {
   });
 });
 
-describe('who confirms changes of pay and accounts', () => {
-  it('is one of two choices', async () => {
-    for (const value of ['OWNER', 'OWNER_ALL']) expect(await check('PAYROLL_APPROVAL', value)).toBe(value);
-    for (const value of ['HR', 'owner', '', null, undefined, true]) expect(await check('PAYROLL_APPROVAL', value)).toBe('400 value: Choose OWNER or OWNER_ALL.');
+describe('the day on which the pay is due', () => {
+  it('is a whole day up to the one that the law allows', async () => {
+    for (const day of [1, 3, 5]) expect(await check('PAY_DAY', day)).toBe(day);
+    for (const value of [0, 6, 4.5, -1, '5', null, undefined, true]) {
+      expect(await check('PAY_DAY', value)).toBe('400 value: Choose a day from 1 to 5. In Tamil Nadu the salary is due on the 5th at the latest.');
+    }
   });
 
-  it('reads as what happens with a change', () => {
-    expect((['OWNER', 'OWNER_ALL'] as const).map((value) => RULE_FORMS.PAYROLL_APPROVAL.text(value, new Map()))).toEqual([
-      'Changes of pay and accounts count at once, and the Owner is told', 'Changes of pay and accounts wait until the Owner says yes',
+  it('reads as a day of the next month', () => {
+    expect([1, 2, 3, 4, 5].map((day) => RULE_FORMS.PAY_DAY.text(day, new Map()))).toEqual(['1st', '2nd', '3rd', '4th', '5th'].map((day) => `The ${day} of the month after`));
+  });
+});
+
+describe('how the days of a month are paid', () => {
+  it('is one of the choices', async () => {
+    expect([await check('DAYS_FROM', 'TYPED'), await check('DAYS_FROM', 'ATTENDANCE'), await check('ONE_DAY_PAY', 'WORKING_DAYS'), await check('CUT_LATE', true)]).toEqual(['TYPED', 'ATTENDANCE', 'WORKING_DAYS', true]);
+    expect([await check('DAYS_FROM', 'typed'), await check('ONE_DAY_PAY', 30), await check('CUT_LATE', 'true')]).toEqual(['400 value: Choose TYPED or ATTENDANCE.', '400 value: Choose MONTH_DAYS or WORKING_DAYS.', '400 value: Say true or false.']);
+  });
+
+  it('needs month close only for attendance', () => {
+    expect([RULE_FORMS.DAYS_FROM.needs!('TYPED'), RULE_FORMS.DAYS_FROM.needs!('ATTENDANCE')]).toEqual([null, 'hr-month-close']);
+  });
+
+  it('needs closed months and a later pay day for attendance, from whichever side it is changed', async () => {
+    const line = (key: string, value: unknown, from: string) => ({ key, value, validFrom: new Date(`${from}T00:00:00Z`) });
+    const answer = async (...lines: ReturnType<typeof line>[]) => {
+      const tx = { hrCompanyRule: { findMany: async () => lines } } as never;
+      const error = await RULE_FORMS.PAY_DAY.assertMayChange!(tx, 'c1', new Date('2026-12-26')).then(() => null, (one: HttpException) => one);
+      return error && (error.getResponse() as { message: string }).message;
+    };
+    const attendance = line('DAYS_FROM', 'ATTENDANCE', '2027-01-01');
+    expect(await answer(line('DAYS_FROM', 'TYPED', '2027-01-01'), line('PAY_DAY', 1, '2027-01-01'))).toBeNull();
+    expect(await answer(attendance)).toMatch(/^Days come from attendance from 1 January 2027 on\. Months have to be closed/);
+    expect(await answer(attendance, line('CLOSE_FROM', '2027-02-01', '2026-12-20'))).toMatch(/^Days come from attendance/);
+    const closes = line('CLOSE_FROM', '2027-01-01', '2026-12-20');
+    expect(await answer(attendance, closes)).toBeNull();
+    expect(await answer(attendance, closes, line('PAY_DAY', 3, '2027-03-01'))).toMatch(/due on the 4th at the earliest\.$/);
+    expect(await answer(attendance, closes, line('PAY_DAY', 4, '2027-03-01'))).toBeNull();
+  });
+});
+
+describe('who approves payroll, and confirms changes of pay and accounts', () => {
+  it('is one of three choices', async () => {
+    for (const value of ['OWNER', 'HR', 'OWNER_ALL']) expect(await check('PAYROLL_APPROVAL', value)).toBe(value);
+    for (const value of ['hr', 'owner', '', null, undefined, true]) expect(await check('PAYROLL_APPROVAL', value)).toBe('400 value: Choose OWNER, HR or OWNER_ALL.');
+  });
+
+  it('reads as who says yes to a run, and what happens with a change', () => {
+    expect((['OWNER', 'HR', 'OWNER_ALL'] as const).map((value) => RULE_FORMS.PAYROLL_APPROVAL.text(value, new Map()))).toEqual([
+      'The Owner. Changes of pay and accounts count at once, and the Owner is told', 'The Owner or HR. Changes of pay and accounts count at once, and the Owner is told',
+      'The Owner. Changes of pay and accounts wait until the Owner says yes',
     ]);
   });
 });

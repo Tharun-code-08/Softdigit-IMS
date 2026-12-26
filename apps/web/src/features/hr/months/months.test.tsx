@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ClosedPerson, ClosingMonth, OpenLine, PayDay } from '@/hooks/use-hr-months';
 import { useAuthStore } from '@/store/authStore';
@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch
 vi.mock('@/api/client', () => ({ api }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }, Toaster: () => null }));
 
-const month = (patch: Partial<ClosingMonth> = {}): ClosingMonth => ({ month: '2026-12', status: 'OPEN', version: null, lockedAt: null, lockedBy: null, people: null, closedAlone: 0, run: null, whyNotLock: null, whyNotReopen: { code: 'NOT_LOCKED', text: 'It is open.' }, ...patch });
+const month = (patch: Partial<ClosingMonth> = {}): ClosingMonth => ({ month: '2026-12', status: 'OPEN', version: null, lockedAt: null, lockedBy: null, people: null, closedAlone: 0, run: null, whyNotLock: null, whyNotReopen: { code: 'NOT_LOCKED', text: 'It is open.' }, notClosed: null, ...patch });
 const CLOSED = { status: 'LOCKED' as const, version: 4, lockedAt: '2027-01-02T04:56:00Z', lockedBy: 'Meena', people: 14, whyNotLock: { code: 'ALREADY_LOCKED', text: 'It is closed.' }, whyNotReopen: null };
 const JANUARY = month({ month: '2027-01', whyNotLock: { code: 'TOO_EARLY', text: 'January is not over.' } });
 const person = { employeeId: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', designation: 'Cashier', shop: { id: 's1', name: 'T. Nagar' } };
@@ -65,7 +65,7 @@ describe('a month in words', () => {
   it('says who closed it, and what stands in it', () => {
     expect(closedText(month({ ...CLOSED, closedAlone: 1 }))).toBe('Closed by Meena, 2 Jan 2027, 10:26. 14 people. 1 person closed alone.');
     expect(daysOfText(closed())).toBe('20 present, 4.5 on leave, 1.5 on unpaid leave, 4 off, 1 on holidays');
-    expect(paidChangeText({ before: pay(0), after: pay(1) })).toBe('Until now fully paid, then 0.5 days unpaid. The difference is not paid by itself: type it on the next payslip.');
+    expect(paidChangeText({ before: pay(0), after: pay(1) })).toBe('Until now fully paid, then 0.5 days unpaid. A later payroll run pays or takes the difference where the days for the pay come from attendance. Where they are typed, put it right in the payroll.');
     expect(paidChangeText({ before: { ...pay(2), absentHalves: 2 }, after: pay(2) })).toMatch(/^Until now 1 day unpaid, all of it absent, then 1 day unpaid\./);
   });
 
@@ -93,6 +93,15 @@ describe('Month close', () => {
     answers['/hr-months'] = () => [];
     open();
     expect(await screen.findByText('No first month is set')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Close one person' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open one person again' })).toBeNull();
+  });
+
+  it('names who has days in a closed month that are not closed', async () => {
+    const text = 'Kavya (EMP-3) has days in December 2026 that are not closed. Close them with "Close one person".';
+    answers['/hr-months'] = () => [JANUARY, month({ ...CLOSED, notClosed: text })];
+    open('/hr/month-close?month=2026-12');
+    expect(await screen.findByText(text)).toBeTruthy();
   });
 
   it('starts with the oldest month that is open, and lists what has to be settled', async () => {
@@ -170,6 +179,27 @@ describe('Month close', () => {
     press(box, 'See what it changes');
     expect(await box.findByText(/Until now 0.5 days unpaid, then fully paid/)).toBeTruthy();
     expect(api.post.mock.calls[0]).toEqual(['/hr-months/paid-days', { employeeId: 'e1', date: '2026-12-01', second: 'PRESENT', preview: true }]);
+  });
+
+  it('a paid day also changes in a month that the payroll of a later one has paid', async () => {
+    answers['/hr-months'] = () => [JANUARY, month({ ...CLOSED, run: 'DRAFT', canChangePaidDays: true, whyNotReopen: { code: 'MONTH_PAID', text: 'Days of December 2026 are paid by the payroll for January 2027.' } })];
+    open('/hr/month-close?month=2026-12');
+    expect(await screen.findByRole('button', { name: 'Change a paid day' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open it again' })).toBeNull();
+    expect(await screen.findByRole('columnheader', { name: 'Changed since it was paid' })).toBeTruthy();
+  });
+
+  it('no paid day is offered where the server changes none, and what was changed can still be taken back', async () => {
+    const CHANGED = { id: 'pd1', date: '2026-12-16', first: 'PRESENT' as const, second: 'UNPAID_LEAVE' as const, reason: 'Was not here', at: '2027-01-04T05:00:00Z', by: 'Meena' };
+    answers['/hr-months'] = () => [JANUARY, month({ ...CLOSED, canChangePaidDays: false, whyNotReopen: { code: 'MONTH_PAID', text: 'Days of December 2026 are paid by your own run for January 2027.' } })];
+    open('/hr/month-close?month=2026-12');
+    expect(await screen.findByRole('table', { name: 'Closed days of December 2026' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Change a paid day' })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Changed since it was paid' })).toBeNull();
+    cleanup();
+    answers['/hr-months/2026-12/people'] = () => [closed({ paidDays: [CHANGED] })];
+    open('/hr/month-close?month=2026-12');
+    expect(await screen.findByRole('button', { name: /^Take back: Asha Rao/ })).toBeTruthy();
   });
 
   it('a month that is paid stays closed, and a change of a day in it can be taken back', async () => {

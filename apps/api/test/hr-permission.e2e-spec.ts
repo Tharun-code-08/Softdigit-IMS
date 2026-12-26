@@ -82,14 +82,19 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     return TenantContext.run({ companyId: of.companyId, inRLSTx: false, systemAccess: false }, async () => await fn());
   };
   /** 10 to 19 with a rest from 14 to 15 on every day but Sunday, and 4.5 days of casual leave. */
-  async function hire(of: Company, name: string, manager?: Person): Promise<Person> {
-    const userId = await login(name, of.companyId, RoleName.STAFF);
+  async function hire(of: Company, name: string, manager?: Person, { isOwner = false } = {}): Promise<Person> {
+    const userId = isOwner ? of.owner.id : await login(name, of.companyId, RoleName.STAFF);
     const { id } = await prisma.employee.create({ data: { companyId: of.companyId, employeeCode: `E-${++seq}`, name, shopId: of.shop, userId, joiningDate: parseDay('2020-01-01'), reportsToId: manager?.id } });
     await as(of, () => roster.giveUsual(of.owner, { employeeIds: [id], shiftId: of.shift, weeklyOffs: [0], from: '2026-11-01', reason: 'Start' } as never));
     await as(of, async () => opening.set(of.owner, id, { days: [{ typeId: await casual(of), days: 4.5, was: null }] } as never));
     const device = `pm-${tag}-${++seq}`;
     await prisma.session.create({ data: { userId, refreshHash: 'x', client: 'hr-app', deviceId: device, activeCompanyId: of.companyId, createdAt: new Date('2020-01-01'), expiresAt: new Date('2030-01-01') } });
-    return { of, id, name, device, user: { id: userId, email: 'x@e2e.local', role: RoleName.STAFF, shopId: null, companyId: of.companyId, tenantShopIds: [], permissions: [], appDeviceId: device } as unknown as RequestUser };
+    return { of, id, name, device, user: { id: userId, email: 'x@e2e.local', role: isOwner ? RoleName.OWNER : RoleName.STAFF, shopId: null, companyId: of.companyId, tenantShopIds: [], permissions: [], appDeviceId: device } as unknown as RequestUser };
+  }
+  /** Of one person alone, as if HR had closed the month of the day. */
+  async function close({ of, id }: Person, day: string) {
+    const { id: lockId } = await prisma.hrMonthLock.create({ data: { companyId: of.companyId, month: parseDay(`${day.slice(0, 7)}-01`), employeeId: id, key: randomUUID(), lockedAt: new Date(), lockedById: of.owner.id } });
+    await prisma.hrLockedDay.create({ data: { lockId, employeeId: id, date: parseDay(day), companyId: of.companyId, shopId: of.shop, day: {}, pay: {} } });
   }
   const casual = async (of: Company) => (await as(of, () => types.list(of.owner))).find(({ kind }) => kind === 'CASUAL')!.id;
   /** Arun reports to Ravi. */
@@ -169,6 +174,17 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await ask(arun, { date: '2026-12-16', from: '16:00', to: '17:00' });
     expect(await refusal(preview(arun, { date: '2026-12-16', from: '16:30', to: '18:00' }))).toBe('409 OVERLAPS');
     expect(await refusal(preview(arun, { date: '2026-12-16', from: '17:00', to: '18:00' }))).toBe('done');
+  });
+
+  it('says the first day that can be asked for: that one is taken, and the day before is not', async () => {
+    const { arun } = await office();
+    const answers = async (...dates: string[]) => { const all: string[] = []; for (const date of dates) all.push(await refusal(preview(arun, { date, from: '16:00', to: '17:00' }))); return all; };
+    // The same whatever month is shown.
+    expect([(await own(arun)).firstDay, (await own(arun, '2026-11')).firstDay]).toEqual(['2026-12-07', '2026-12-07']);
+    expect(await answers('2026-12-06', '2026-12-07')).toEqual(['409 TOO_FAR_BACK', 'done']);
+    await prisma.employee.update({ where: { id: arun.id }, data: { joiningDate: parseDay('2026-12-10') } });
+    expect((await own(arun)).firstDay).toBe('2026-12-10');
+    expect(await answers('2026-12-09', '2026-12-10')).toEqual(['409 NO_SHIFT_THEN', 'done']);
   });
 
   it('the manager approves what they have seen, and it fills the time that was missed', async () => {
@@ -297,6 +313,26 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     const { id } = await as(of, () => permissions.record(hr, { employeeId: meena.id, key: randomUUID(), reason: 'Bank', date: '2026-12-30', from: '15:30', to: '18:00', over: 'HALF_DAY_LEAVE' }));
     expect(await paidHalves(id!)).toBe(1);
     expect(await paidHalves(past)).toBe(1);
+  });
+
+  it('for a closed day an Owner gets none at once, and a request goes past the manager to who can open the month', async () => {
+    const { of, arun } = await office();
+    const owner = await hire(of, 'The Owner', undefined, { isOwner: true });
+    for (const who of [owner, arun]) await close(who, '2026-12-11');
+    const at = { from: '16:00', to: '17:00' };
+    expect(await refusal(ask(owner, { date: '2026-12-11', ...at }))).toBe('409 MONTH_LOCKED');
+    expect(await ask(owner, { date: '2026-12-10', ...at })).toMatchObject({ status: 'APPROVED', monthClosed: false });
+    expect(await ask(arun, { date: '2026-12-11', ...at })).toMatchObject({ status: 'WAITING', monthClosed: true, waitingFor: { as: 'OWNER' } });
+    expect(await ask(arun, { date: '2026-12-10', ...at })).toMatchObject({ status: 'WAITING', monthClosed: false, waitingFor: { as: 'MANAGER', name: 'Ravi' } });
+  });
+
+  it('the first day to ask for is an open one for an Owner, and the same as before for everybody else', async () => {
+    const { of, arun } = await office();
+    const owner = await hire(of, 'The Owner', undefined, { isOwner: true });
+    for (const who of [owner, arun]) for (const day of ['2026-12-07', '2026-12-08']) await close(who, day);
+    expect([(await own(owner)).firstDay, (await own(arun)).firstDay]).toEqual(['2026-12-09', '2026-12-07']);
+    const at = { from: '16:00', to: '17:00' };
+    expect([await refusal(ask(owner, { date: '2026-12-08', ...at })), await refusal(ask(owner, { date: '2026-12-09', ...at })), await refusal(ask(arun, { date: '2026-12-07', ...at }))]).toEqual(['409 MONTH_LOCKED', 'done', 'done']);
   });
 
   it('one from before the shift was changed still takes its time', async () => {

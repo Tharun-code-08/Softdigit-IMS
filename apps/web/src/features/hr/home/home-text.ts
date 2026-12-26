@@ -1,7 +1,8 @@
-import type { HomeRun, HrChanged, OwnerHome } from '@/hooks/use-hr-home';
+import type { HomeRun, HrChanged, NameList, OpenDebt, OwnerHome, RunSince } from '@/hooks/use-hr-home';
 import { stampText } from '../attendance/clock';
-import { formatMonth } from '../data/dates';
+import { formatDate, formatMonth, longDate } from '../data/dates';
 import { actionText, valueText } from '../history/history-text';
+import { owedName } from '../payroll/owed/owed-text';
 import { people, rupees } from '../payroll/payroll-format';
 
 /** "Good morning, Asha", by the clocks of the company. */
@@ -11,6 +12,12 @@ export function greeting(name: string, time: string) {
   const first = name.trim().split(/\s+/)[0];
   return first ? `${words}, ${first}` : words;
 }
+
+/** Why nobody takes it by itself, and how much it is. */
+export const debtText = ({ lastDay, left, ...debt }: OpenDebt): string =>
+  `${owedName(debt)}: ${rupees(left)} left. ${lastDay ? `Last working day ${longDate(lastDay)}.` : `No month that is still to be paid takes ${debt.kind === 'ADVANCE' ? 'a cut of ' : ''}it.`}`;
+/** "Asha Rao, Bala Kumar and 3 more" */
+export const namesText = ({ count, people }: NameList): string => `${people.map(({ name }) => name).join(', ')}${count > people.length ? ` and ${count - people.length} more` : ''}`;
 
 /** "24 people, ₹4,10,000 net. ₹12,000 more than November, 1 person more." */
 export function runText({ month, people: count, net, before }: HomeRun): string {
@@ -37,3 +44,10 @@ export function hrChangedText({ action, thing }: HrChanged): string {
 
 export const missingText = (count: number) => `${count} ${count === 1 ? 'thing is' : 'things are'} missing in the setup list`;
 export const notStartedText = (count: number) => (count === 1 ? '1 person works in a shop without attendance.' : `${count} people work in shops without attendance.`);
+
+/** Why an approved run stands under "Late". A run of the payroll of before is paid as a whole. */
+export function lateText({ since, due, open, held }: RunSince): string {
+  if (open === undefined) return since ? `Approved ${stampText(since)}, and not paid yet` : 'Approved, and not paid yet';
+  const waiting = [...(open ? [`${open} ${open === 1 ? 'person is' : 'people are'} not paid yet.`] : []), ...(held ? [`${held} ${held === 1 ? 'salary is' : 'salaries are'} held.`] : [])];
+  return [...(waiting.length ? waiting : ['Nobody can be paid by it yet.']), ...(due ? [`Due on ${formatDate(due)}.`] : [])].join(' ');
+}

@@ -2,11 +2,12 @@ import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { HrEsiCoverKind, HrPfBase, HrPfCoverKind, PayLineUnit, PayType, SalaryComponentType } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { IsCalendarDay } from '../../../common/dto/is-calendar-day.decorator';
 import { HrSetupAnswer, TidyText } from '../../hr-setup/hr-setup.dto';
 import { PayChangeDto } from '../changes/pay-changes.dto';
 import type { DecisionState } from './pay-view';
+import type { OpenTax } from './professional-tax';
 
 const VERSION = { message: 'Reload the page and try again.' };
 const MONTH = { message: 'Choose a month like 2027-01.' };
@@ -108,6 +109,44 @@ export class SetFactsDto extends WithVersion {
   ptFreeReason?: string | null;
 }
 
+const AMOUNT = { message: 'Choose an amount.' };
+export class SetMaternityDto extends WithVersion {
+  @ApiProperty({ enum: ['COMPANY', 'ESI'], description: 'ESI: the days are unpaid here, but nobody counts as absent' })
+  @IsIn(['COMPANY', 'ESI'], { message: 'Choose the company or ESI.' })
+  paidBy!: 'COMPANY' | 'ESI';
+}
+
+export class SetTaxDto extends WithVersion {
+  @ApiProperty({ format: 'date', description: 'The first day of the half-year: 1 April or 1 October', example: '2026-10-01' })
+  @IsCalendarDay({ message: 'Choose a half-year from the list.' })
+  halfYear!: string;
+
+  @ApiProperty({ type: 'integer', nullable: true, description: 'One of the amounts of the place, or 0; null: as the rule says. With notBefore null as well the choice goes' })
+  @OrNull()
+  @IsInt(AMOUNT)
+  @Min(0, AMOUNT)
+  amount!: number | null;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The first month in which it may be taken; null: when it is due', example: '2027-02' })
+  @OrNull()
+  @IsMonth()
+  notBefore!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, maxLength: 500, description: 'Needed, but for a yes to what is proposed and for taking a choice away' })
+  @ReasonOrNull()
+  reason!: string | null;
+
+  @ApiPropertyOptional({ description: 'True once the Owner has read that others can work out from a rest what the own run took. Needed only for such a rest' })
+  @IsOptional()
+  @IsBoolean({ message: 'Say whether you have read this.' })
+  confirmsRest?: boolean;
+
+  @ApiPropertyOptional({ description: 'While there is no start: the month that the page is about', example: '2027-01' })
+  @IsOptional()
+  @IsMonth()
+  month?: string;
+}
+
 class ShownPfDto {
   @ApiProperty({ example: '2027-01' })
   @IsMonth()
@@ -133,6 +172,21 @@ class ShownEsiDto {
   until!: string | null;
 }
 
+class ShownTaxDto {
+  @ApiProperty({ format: 'date', example: '2026-10-01' })
+  @IsCalendarDay(DAY)
+  halfYear!: string;
+
+  @ApiProperty({ type: 'integer', example: 930 })
+  @IsInt(AMOUNT)
+  amount!: number;
+
+  @ApiPropertyOptional({ description: 'While there is no start: the month that the list is about', example: '2027-01' })
+  @IsOptional()
+  @IsMonth()
+  month?: string;
+}
+
 class AcceptedPersonDto extends WithVersion {
   @ApiProperty({ format: 'uuid' })
   @IsUUID(undefined, PEOPLE)
@@ -149,6 +203,12 @@ class AcceptedPersonDto extends WithVersion {
   @ValidateNested()
   @Type(() => ShownEsiDto)
   esi!: ShownEsiDto | null;
+
+  @ApiPropertyOptional({ type: ShownTaxDto, nullable: true, description: 'An older page does not send it' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ShownTaxDto)
+  tax?: ShownTaxDto | null;
 }
 
 export class AcceptCoversDto {
@@ -330,6 +390,116 @@ class PersonFactsDto {
   ptFreeReason!: string | null;
 }
 
+class TaxBandDto {
+  @ApiProperty({ type: 'integer', nullable: true, description: 'Income of half a year up to which it holds; null: above the last limit', example: 60000 })
+  upTo!: number | null;
+
+  @ApiProperty({ type: 'integer', example: 690 })
+  amount!: number;
+}
+
+const OPEN_TAX: OpenTax[] = ['PLACE', 'JOINED_LATER', 'NO_INCOME', 'CONFIRM', 'NOT_SAID'];
+
+/** Professional tax of a person for a half-year. */
+class HalfYearTaxDto {
+  @ApiProperty({ format: 'date', example: '2026-10-01' })
+  halfYear!: string;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The month whose pay it is taken from, unless it is moved; null: none any more', example: '2027-01' })
+  dueWith!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The month whose pay takes the next of it, or would once it is decided; null: nothing more is taken', example: '2027-01' })
+  takenWith!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, example: 'Madurai' })
+  place!: string | null;
+
+  @ApiProperty({ type: 'integer', nullable: true, description: 'Of half of the tax year before; null: not known', example: 108000 })
+  income!: number | null;
+
+  @ApiProperty({ type: 'integer', nullable: true, description: 'Null: somebody has to say it', example: 1250 })
+  amount!: number | null;
+
+  @ApiProperty({ type: 'integer', nullable: true, description: 'What is proposed where HR has to confirm it' })
+  proposal!: number | null;
+
+  @ApiProperty({ description: 'Whether somebody picked the amount' })
+  chosen!: boolean;
+
+  @ApiProperty({ enum: OPEN_TAX, nullable: true, description: 'What somebody has to do first. PLACE: on Pay setup. NOT_SAID: say on the page of the opening totals what was taken. The others: choose or confirm the amount. Null: nothing' })
+  open!: OpenTax | null;
+
+  @ApiProperty({ description: 'Where the amount comes from, in a sentence' })
+  why!: string;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The page where something else than a choice is missing; null: none', example: '/hr/payroll/setup' })
+  link!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: 'So far; null: nobody has said, or it is not told', example: '0.00' })
+  taken!: string | null;
+
+  @ApiProperty({ type: [String], description: 'The months to which it can be moved', example: ['2027-02', '2027-03'] })
+  laterMonths!: string[];
+
+  @ApiProperty({ type: String, nullable: true, description: 'Moved: the first month in which it may be taken', example: '2027-02' })
+  notBefore!: string | null;
+
+  @ApiProperty({ description: 'Whether taking the choice back changes something' })
+  canTakeBack!: boolean;
+
+  @ApiProperty({ type: 'integer', nullable: true, description: 'An amount that somebody chose and that does not count any more, because another one is proposed now' })
+  outdated!: number | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  reason!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: 'Who decided; null: nobody' })
+  by!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  at!: string | null;
+
+  @ApiProperty({ type: [TaxBandDto], description: 'The amounts of the place. Empty while it has none' })
+  amounts!: TaxBandDto[];
+
+  @ApiPropertyOptional({ description: 'True only for the Owner, who alone decides about it: a rest is taken only for a choice of the Owner. Otherwise left out' })
+  settled?: boolean;
+
+  @ApiPropertyOptional({ type: String, description: 'Only for the Owner: what the own runs took', example: '690.00' })
+  ownTook?: string;
+}
+
+export class EmployeeTaxDto {
+  @ApiProperty({ description: 'Free from professional tax' })
+  free!: boolean;
+
+  @ApiProperty({ type: [HalfYearTaxDto], description: 'Newest first' })
+  halfYears!: HalfYearTaxDto[];
+}
+
+class CoverTaxDto {
+  @ApiProperty({ format: 'date', example: '2026-10-01' })
+  halfYear!: string;
+
+  @ApiProperty({ enum: OPEN_TAX, description: 'What somebody has to do, as on the page of a person' })
+  open!: OpenTax;
+
+  @ApiProperty({ type: 'integer', nullable: true, description: 'What can be accepted; null: nothing', example: 930 })
+  amount!: number | null;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The later month that HR has chosen, which stays when the amount is accepted', example: '2027-03' })
+  notBefore!: string | null;
+
+  @ApiProperty()
+  why!: string;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The page where it is put right; null: the page of the person', example: '/hr/payroll/setup' })
+  link!: string | null;
+
+  @ApiPropertyOptional({ description: 'True when only the Owner can choose the amount, and somebody else reads this. Otherwise left out' })
+  asksOwner?: boolean;
+}
+
 const NOT_REGISTERED = 'Null: the company is not registered for it';
 const ESI_NOT_TOLD = `${NOT_REGISTERED}, or tellsEsi is false`;
 const TELLS_ESI = 'Whether ESI is told: only to the Owner and HR';
@@ -364,6 +534,9 @@ export class EmployeePayDto {
 
   @ApiProperty({ description: TELLS_ESI })
   tellsEsi!: boolean;
+
+  @ApiProperty({ type: EmployeeTaxDto, nullable: true, description: 'Professional tax. Null for everybody but the Owner and HR' })
+  tax!: EmployeeTaxDto | null;
 
   @ApiProperty({ type: PersonFactsDto, nullable: true, description: 'Only for the Owner and HR' })
   facts!: PersonFactsDto | null;
@@ -437,6 +610,9 @@ class CoverPersonDto {
 
   @ApiProperty({ type: CoverEsiDto, nullable: true, description: ESI_NOT_TOLD })
   esi!: CoverEsiDto | null;
+
+  @ApiProperty({ type: CoverTaxDto, nullable: true, description: 'The first half-year whose professional tax somebody has to decide about. Null: none, and always for everybody but the Owner and HR' })
+  tax!: CoverTaxDto | null;
 }
 
 export class CoversDto {

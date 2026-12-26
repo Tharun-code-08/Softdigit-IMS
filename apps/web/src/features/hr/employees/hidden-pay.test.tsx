@@ -248,6 +248,16 @@ describe('the Owner', () => {
     expect(screen.getByRole('link', { name: 'Pay' })).toBeInTheDocument();
   });
 
+  it.each([true, false])('says that the books keep the pay only of somebody who is in them: %s', async (inBooks) => {
+    record = { ...hidden, ...pay, payHidden: false };
+    answers['/employees/e1/pay-hidden'] = { inBooks };
+    open('/hr/employees/e1?tab=bank');
+    const dialog = await ask('Hide this pay');
+    await waitFor(() => expect(api.get.mock.calls.some(([url]) => url === '/employees/e1/pay-hidden')).toBe(true));
+    if (inBooks) expect(await dialog.findByText(/^The books keep the entries of the runs that paid Asha Rao/)).toBeInTheDocument();
+    else expect(dialog.queryByText(/^The books keep/)).not.toBeInTheDocument();
+  });
+
   it('has the keyboard on the same button again after reading the result', async () => {
     record = { ...hidden, ...pay, payHidden: false };
     api.put.mockImplementation(async () => { record = { ...record, payHidden: true }; return ok({ payHidden: true, removedFromDrafts: [], invitationCancelled: true }); });
@@ -270,6 +280,78 @@ describe('the Owner', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Hide the pay' }));
     expect(await dialog.findByText('Asha Rao is in runs that are not finished')).toBeInTheDocument();
     expect(dialog.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['November 2026', '/hr/payroll/runs/2026-11'], ['December 2026', '/hr/payroll/runs/2026-12']]);
+  });
+
+  it.each([
+    ['a run of the new payroll only has to be approved', ['2027-01'], 'Send it back to draft, or approve it. Then hide the pay.'],
+    ['one of the payroll of before has to be paid', ['2026-12'], 'Send it back to draft, or finish the payment. Then hide the pay.'],
+    ['each of both kinds has its own way', ['2026-12', '2027-01'], 'Send them back to draft. Or approve January 2027, and finish the payment of December 2026. Then hide the pay.'],
+    ['any run can be sent back, while nobody knows which kind it is', ['2026-11'], 'Send it back to draft. Then hide the pay.'],
+  ])('is told that %s', async (_, periods, text) => {
+    record = { ...hidden, ...pay, payHidden: false };
+    answers['/payroll/runs'] = [{ id: 'r1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'REVIEW' }, { id: 'r0', periodYear: 2026, periodMonth: 12, status: 'APPROVED' }];
+    api.put.mockRejectedValue(refusal(409, { code: 'RUN_NOT_FINISHED', message: 'From the server', details: { periods } }));
+    open('/hr/employees/e1?tab=bank');
+    const dialog = await ask('Hide this pay');
+    fireEvent.click(dialog.getByRole('button', { name: 'Hide the pay' }));
+    expect(await dialog.findByText(text)).toBeInTheDocument();
+  });
+
+  it('is led to a leaver run by its id, and not to the monthly run of its month', async () => {
+    record = { ...hidden, ...pay, payHidden: false };
+    const runs = [{ id: 'l1', month: '2026-12', type: 'LEAVER' }, { id: 'm1', month: '2027-01', type: 'MONTHLY' }];
+    answers['/payroll/runs'] = [{ id: 'm1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'REVIEW' }];
+    api.put.mockRejectedValue(refusal(409, { code: 'RUN_NOT_FINISHED', message: 'From the server', details: { periods: ['2026-12', '2027-01'], runs } }));
+    open('/hr/employees/e1?tab=bank');
+    const dialog = await ask('Hide this pay');
+    fireEvent.click(dialog.getByRole('button', { name: 'Hide the pay' }));
+    expect(await dialog.findByText('Send them back to draft, or approve them. Then hide the pay.')).toBeInTheDocument();
+    expect(dialog.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['Leaver run of December 2026', '/hr/payroll/runs/l1'], ['January 2027', '/hr/payroll/runs/2027-01']]);
+  });
+
+  it('has the words of before until the first month of the new payroll has come', async () => {
+    answers['/payroll/setup'] = { firstMonth: '2099-01' };
+    record = { ...hidden, ...pay, payHidden: false };
+    open('/hr/employees/e1?tab=bank');
+    expect((await ask('Hide this pay')).getByText('No payroll run pays them any more')).toBeInTheDocument();
+  });
+
+  it('has the new words before that month too, once a run of it is there', async () => {
+    answers['/payroll/setup'] = { firstMonth: '2099-01' };
+    answers['/payroll/runs'] = [{ id: 'own-1', method: 'FULL', ownerOnly: true, periodYear: 2099, periodMonth: 1, status: 'DRAFT' }];
+    record = { ...hidden, ...pay };
+    open('/hr/employees/e1?tab=bank');
+    expect(await screen.findByText('Only you. You pay this person with your own run.')).toBeInTheDocument();
+  });
+
+  it('stays open with the sentence when the own run of a month is finished already', async () => {
+    const sentence = 'Your own run of January 2027 is finished, and the payroll of January is not. Hide this pay after that payroll is approved, or send your own run back first.';
+    record = { ...hidden, ...pay, payHidden: false };
+    api.put.mockRejectedValue(refusal(409, { code: 'OWNERS_RUN_FINISHED', message: sentence }));
+    open('/hr/employees/e1?tab=bank');
+    const dialog = await ask('Hide this pay');
+    fireEvent.click(dialog.getByRole('button', { name: 'Hide the pay' }));
+    expect(await dialog.findByText(sentence)).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Hide the pay' })).toBeEnabled();
+  });
+
+  it('has other words once the Owner pays these people with runs of their own', async () => {
+    answers['/payroll/setup'] = { firstMonth: '2026-10' };
+    record = { ...hidden, ...pay };
+    open('/hr/employees/e1?tab=bank');
+    expect(await screen.findByText('Only you. You pay this person with your own run.')).toBeInTheDocument();
+    const shown = await ask('Show it again');
+    expect(shown.getByText('Everybody who sees salaries sees the pay again, also the amounts of before. Your own runs stay yours.')).toBeInTheDocument();
+  });
+
+  it('says before hiding that the person goes into the own run', async () => {
+    answers['/payroll/setup'] = { firstMonth: '2026-10' };
+    record = { ...hidden, ...pay, payHidden: false };
+    open('/hr/employees/e1?tab=bank');
+    const asked = await ask('Hide this pay');
+    expect(await asked.findByText('They go into your own run, with what was typed for them')).toBeInTheDocument();
+    expect(asked.queryByText(/outside the website/)).not.toBeInTheDocument();
+    expect(asked.getByText('They are taken out of every draft of HR. What was typed for a month before October 2026 is lost.')).toBeInTheDocument();
   });
 
   it('shows the pay again, also after the HR role was switched off', async () => {

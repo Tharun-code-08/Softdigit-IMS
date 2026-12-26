@@ -18,7 +18,7 @@ const pageOf = (more: Partial<FrozenPayslip> = {}) => payslipHtml(toPrint(kept(m
 const frozen = (more: Partial<FrozenPayslip> = {}): FrozenPayslip => ({
   month: JANUARY, printed, gross: decimal(18_000), deductions: decimal(2_160), net: decimal(15_840),
   lines: [line('Basic', 'EARNING', 'BASIC', 18_000, { of: 'MONTH' }), line('PF', 'DEDUCTION', 'PF', 2_160, { of: 'PF' })],
-  statutory: [{ month: JANUARY, pfEmployer: decimal(661), pension: decimal(1_499), insurance: decimal(90), esiEmployer: null }], ...more,
+  statutory: [{ month: JANUARY, pfEmployer: decimal(661), pension: decimal(1_499), insurance: decimal(90), esiEmployer: null, welfareEmployer: decimal(0) }], ...more,
 });
 const issue = { type: 'MONTHLY', version: 2, day: '2027-02-05', companyLines: ['1, Sample Street'] } satisfies Parameters<typeof keptPayslip>[1];
 const kept = (more: Partial<FrozenPayslip> = {}) => keptPayslip(frozen(more), issue);
@@ -34,10 +34,11 @@ describe('what is kept of a payslip that is given out', () => {
   });
 
   it('has the part of the company apart, and names the month when it is for another one', () => {
-    const december = { month: parseDay('2026-12-01'), pfEmployer: decimal(37), pension: decimal(83), insurance: decimal(5), esiEmployer: decimal(0) };
+    const december = { month: parseDay('2026-12-01'), pfEmployer: decimal(37), pension: decimal(83), insurance: decimal(5), esiEmployer: decimal(0), welfareEmployer: decimal(40) };
     expect(kept({ statutory: [...frozen().statutory, december] }).paidByCompany).toEqual([
       { name: 'Provident fund', amount: '661.00' }, { name: 'Pension', amount: '1499.00' }, { name: 'Insurance', amount: '90.00' },
       { name: 'Provident fund', amount: '37.00', month: '2026-12' }, { name: 'Pension', amount: '83.00', month: '2026-12' }, { name: 'Insurance', amount: '5.00', month: '2026-12' },
+      { name: 'Welfare fund', amount: '40.00', month: '2026-12' },
     ]);
   });
 
@@ -78,6 +79,7 @@ describe('the words on paper', () => {
     ['Damage for December 2026 250.00', line('Damage', 'DEDUCTION', 'DAMAGE', 250, { of: 'OWED', month: '2026-12', open: '250.00', left: '0.00' })],
     ['Provident fund for November 2026 2,160.00', line('PF of November 2026', 'DEDUCTION', 'PF_MISSED', 2_160, { of: 'PF_MISSED', month: '2026-11', employee: '2160.00', employer: '661.00', pension: '1499.00', insurance: '90.00', paidBy: 'EMPLOYEE' })],
     ['Work on a holiday 2 days at ₹580.65 a day 1,161.30', line('Work on a holiday', 'EARNING', 'HOLIDAY_WORK', '1161.30', { of: 'HOLIDAY', dayPay: '580.65', days: '2' })],
+    ['Basic pay Weekly day off on 29 November 2026. 8 hours at ₹90.00 an hour 720.00', line('Basic pay', 'EARNING', 'BASIC', 720, { of: 'DAY_OFF', date: '2026-11-29', hours: '8', rate: '90.00' })],
     ['Extra time 2 hours at twice ₹86.54 an hour 346.15', line('Extra time', 'EARNING', 'EXTRA_TIME', '346.15', { of: 'EXTRA', pay: '18000.00', rate: '0.00', hours: '208', extraHours: '2' })],
     ['Arrears 400.00', line('Arrears', 'EARNING', 'ARREARS_BY_HAND', 400)],
   ])('are "%s"', (text, one) => row(text, one));
@@ -99,4 +101,26 @@ describe('the numbers on paper', () => {
     const html = payslipHtml(toPrint(kept(), { uan: '100000000001', esiNumber: null, logo: null }), { signatures: false });
     for (const text of ['100000000001', 'Ending in 0009', 'Asha Example', '15,840.00']) expect(html).toContain(text);
   });
+});
+
+it('what settles another month names the month once, and arrears and pay that was too much say how they are made up', () => {
+  const NOVEMBER = parseDay('2026-11-01');
+  const parts = [{ componentId: 'basic', kind: 'BASIC', name: 'Basic', amount: '700.00' }, { componentId: 'rent', kind: 'HOUSE_RENT', name: 'House rent', amount: '-100.00' }];
+  const lines = [
+    { ...line('Arrears for November 2026', 'EARNING', 'ARREARS', 600, { of: 'ARREARS', parts }), month: NOVEMBER }, { ...line('PF for November 2026', 'DEDUCTION', 'PF', 72, { of: 'PF' }), month: NOVEMBER },
+    { ...line('ESI for November 2026', 'DEDUCTION', 'ESI', 4, { of: 'ESI' }), month: NOVEMBER },
+    line('Advance of 2 December 2026', 'DEDUCTION', 'ADVANCE', 2_000, { of: 'ADVANCE' }), line('Overpaid in December 2026', 'DEDUCTION', 'OVERPAID', 300, { of: 'OVERPAID', month: '2026-12', parts }),
+  ];
+  const shown = [{ name: 'Basic', amount: '700.00' }, { name: 'House rent', amount: '-100.00' }];
+  const { earnings, deductions } = kept({ lines });
+  expect(earnings).toEqual([{ name: 'Arrears', amount: '600.00', month: '2026-11', parts: shown }]);
+  expect(deductions).toEqual([
+    { name: 'Provident fund', amount: '72.00', month: '2026-11' }, { name: 'ESI', amount: '4.00', month: '2026-11' }, { name: 'Advance of 2 December 2026', amount: '2000.00' },
+    { name: 'Overpaid', amount: '300.00', month: '2026-12', parts: shown },
+  ]);
+  expect(pageOf({ lines })).toContain('Arrears for November 2026');
+});
+
+it('a payslip with nothing but arrears counts no days', () => {
+  expect(kept({ printed: { ...printed, days: null, rates: [] } })).toMatchObject({ days: { worked: null, paid: null, unpaid: null }, rates: [] });
 });

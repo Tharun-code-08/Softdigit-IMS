@@ -12,7 +12,7 @@ type Tx = Prisma.TransactionClient;
 type Row = Omit<Prisma.HrPayrollUncheckedCreateInput, 'companyId' | 'version' | 'changedById' | 'changedAt'>;
 
 /** The names in a change that the audit log keeps. The rest is only in the history: people without access to pay read the log. */
-const LOGGED = ['place', 'kind', 'shop', 'state', 'defaultShop', 'from', 'firstMonth'];
+const LOGGED = ['place', 'kind', 'shop', 'state', 'defaultShop', 'from', 'firstMonth', 'line', 'account'];
 
 /** `payroll` is null until something is saved. */
 type SetupNow = { companyId: string; payroll: HrPayroll | null; today: Date };

@@ -22,8 +22,6 @@ const WRITERS: Record<string, string[]> = {
   'modules/employees/employees.service.ts': ['startJob(', 'followForm('],
   // Only new people, and they have no leave.
   'modules/employee-import/employee-import.service.ts': [],
-  // It reads the two dates and writes other fields of an employee.
-  'modules/payroll/payroll.service.ts': [],
 };
 
 const sourceFiles = (dir: string): string[] => readdirSync(dir).flatMap((name) => {

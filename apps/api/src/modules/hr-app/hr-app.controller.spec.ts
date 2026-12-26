@@ -10,6 +10,7 @@ import { AppVersionGuard } from '../../common/guards/app-version.guard';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StaffJoinService } from '../auth/staff-join.service';
+import { HrPushSwitch } from '../hr-messages/hr-push-switch.service';
 import { MyNoticeService } from '../hr-notice/my-notice.service';
 import { StaffPhonesService } from '../staff-logins/staff-phones.service';
 import { HrAppController } from './hr-app.controller';
@@ -59,6 +60,7 @@ describe('the start address over HTTP', () => {
         { provide: StaffPhonesService, useValue: phones },
         { provide: FeatureFlagsService, useValue: { isEnabled: async () => false } },
         { provide: MyNoticeService, useValue: { onStart: async () => null } },
+        { provide: HrPushSwitch, useValue: { isOnIn: async () => false } },
         // In the order of app.module.ts.
         { provide: APP_GUARD, useClass: AppVersionGuard },
         { provide: APP_GUARD, useClass: SignInGuard },

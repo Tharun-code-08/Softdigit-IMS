@@ -146,7 +146,7 @@ export class MonthDto {
   @ApiProperty({ example: '2027-01' })
   month!: string;
 
-  @ApiProperty({ enum: MONTH_STATES, description: 'PAID: closed, and its pay went out. A month that is not closed is OPEN, whatever its pay run says' })
+  @ApiProperty({ enum: MONTH_STATES, description: 'PAID: closed, and its own pay run has paid somebody. A month that is not closed is OPEN, whatever its pay run says' })
   status!: (typeof MONTH_STATES)[number];
 
   @ApiProperty({ type: 'integer', nullable: true, description: 'Send it back when the month is opened again' })
@@ -164,7 +164,7 @@ export class MonthDto {
   @ApiProperty({ type: 'integer', description: 'How many people were closed alone, such as somebody who left' })
   closedAlone!: number;
 
-  @ApiProperty({ type: String, enum: PayrollRunStatus, nullable: true, description: 'The pay run of the month' })
+  @ApiProperty({ type: String, enum: PayrollRunStatus, nullable: true, description: 'The pay run of the month. PAID as soon as somebody was paid from it' })
   run!: PayrollRunStatus | null;
 
   @ApiProperty({ type: WhyNotDto, nullable: true, description: 'Null: it can be closed once nothing is open in it' })
@@ -172,6 +172,12 @@ export class MonthDto {
 
   @ApiProperty({ type: WhyNotDto, nullable: true, description: 'Null: it can be opened again' })
   whyNotReopen!: WhyNotDto | null;
+
+  @ApiProperty({ description: 'Whether paid days of it can be changed: its own pay run or a later one has paid somebody for it, of which this reader may know, and not by an own run of the Owner' })
+  canChangePaidDays!: boolean;
+
+  @ApiProperty({ type: String, nullable: true, description: 'Of a closed month: who has days in it that are not closed, such as somebody who was added late' })
+  notClosed!: string | null;
 }
 
 export class OpenLineDto implements BlockingLine {

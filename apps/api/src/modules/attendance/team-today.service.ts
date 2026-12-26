@@ -6,7 +6,6 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
-import { workingPeriod } from '../hr-setup/roster-day';
 import { formatDay } from '../payroll/pay-lines';
 import { withCopies } from './locked-days';
 import { MeService, type Headers } from './me.service';
@@ -89,7 +88,7 @@ export class TeamTodayService {
 
   /** Whoever leads nobody gets empty lists. Without an employee record, as an Owner can be, there is no phone to look at. */
   private async open(user: RequestUser, headers: Headers): Promise<Caller> {
-    await this.me.find(user, headers);
+    await this.me.forTeam(user, headers);
     const companyId = requireCompanyId(user);
     if (!(await this.flags.isEnabled(companyId, 'hr-attendance'))) throw attendanceOff();
     const [now, timeZone] = [new Date(), await companyTimeZone(this.prisma, companyId)];
@@ -97,19 +96,9 @@ export class TeamTodayService {
   }
 
   /** Who works here today, by name. `only`: this one, if they are among them. */
-  private async peopleOf(caller: Caller, only?: string): Promise<Listed[]> {
-    const { companyId, isOwner, today } = caller;
-    const ids = isOwner ? (only === undefined ? undefined : [only]) : await this.idsLedBy(caller, only);
+  private async peopleOf({ companyId, userId, isOwner, today }: Caller, only?: string): Promise<Listed[]> {
+    const ids = isOwner ? (only === undefined ? undefined : [only]) : (await this.prisma.employee.findMany({ where: { companyId, id: only, reportsTo: { userId } }, select: { id: true } })).map((led) => led.id);
     return listPeople(this.prisma, companyId, { from: today, to: today, ids, shopDay: today });
-  }
-
-  /** Nobody, once the last working day of the caller is over. The server closes staff logins then, but not one with another role. */
-  private async idsLedBy({ companyId, userId, today }: Caller, only?: string): Promise<string[]> {
-    const led = await this.prisma.employee.findMany({
-      where: { companyId, id: only, reportsTo: { userId } },
-      select: { id: true, reportsTo: { select: { joiningDate: true, exitDate: true, status: true, isActive: true } } },
-    });
-    return led.filter(({ reportsTo }) => workingPeriod(reportsTo!, today, null)).map(({ id }) => id);
   }
 
   /** Leave and permission, each null while it is switched off. Permission needs leave, as on the first page of the app. */

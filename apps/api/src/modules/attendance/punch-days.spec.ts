@@ -1,12 +1,15 @@
 import type { RosterPerson } from '../hr-setup/roster-day';
 import { parseDay } from '../payroll/pay-lines';
-import { accepted, at, checkIn, checkOut, GENERAL, INDIA, leave, MAIN, NIGHT, rejected, SECOND, shift, workDay } from './attendance.testing';
+import { accepted, at, checkIn, checkOut, GENERAL, INDIA, leave, MAIN, NIGHT, rejected, SECOND, shift, typed, workDay } from './attendance.testing';
+import { basisOf, type Correction } from './corrections';
 import type { PunchFacts } from './punch';
 import { lastCheckOut, punchesByDay, shiftSpan, workDays, type WorkDay, type WorkDayFacts } from './punch-days';
 
 /** { 24: ["IN 24 08:58", ...] }, with "late" behind a check-out after its last time. */
-const where = (days: WorkDay[], ...punches: PunchFacts[]) =>
-  Object.fromEntries([...punchesByDay(days, punches, INDIA)].map(([date, list]) => [date.slice(8), list.map(({ id, afterTime }) => (afterTime ? `${id} late` : id))]));
+const where = (days: WorkDay[], ...punches: PunchFacts[]) => whereWith(days, {}, ...punches);
+/** The same with the times HR typed, by the day: { 24: typed("24 09:00", null) }. */
+const whereWith = (days: WorkDay[], times: Record<string, ReturnType<typeof typed>>, ...punches: PunchFacts[]) =>
+  Object.fromEntries([...punchesByDay(days, { punches, corrections: new Map(Object.entries(times).map(([day, one]) => [`2026-12-${day}`, [{ basis: basisOf(days[0]), ...one } as Correction]])) }, INDIA)].map(([date, list]) => [date.slice(8), list.map(({ id, afterTime }) => (afterTime ? `${id} late` : id))]));
 /** The day of one check-in. */
 const dayOfIn = (days: WorkDay[], time: string) => Object.keys(where(days, checkIn(time)))[0];
 
@@ -156,6 +159,46 @@ describe('the day of a check-out', () => {
   it('came at the end of the shift or later: 12 hours from then', () => {
     expect(where(general, checkIn('24 18:00'), checkOut('25 06:00'))).toEqual({ 24: ['IN 24 18:00', 'OUT 25 06:00'] });
     expect(where(general, checkIn('24 18:00'), checkOut('25 06:00:00.001'))).toEqual({ 24: ['IN 24 18:00', 'OUT 25 06:00:00.001 late'] });
+  });
+});
+
+describe('a check-in that HR typed', () => {
+  const general = [workDay('23', GENERAL), workDay('24', GENERAL), workDay('25', GENERAL)];
+  const free = [workDay('24', 'NO_SHIFT'), workDay('25', 'NO_SHIFT')];
+  const forgotten = checkIn('23 14:00');
+
+  it('takes the check-out after it, also when nobody checked out the day before', () => {
+    expect(where(general, forgotten, checkOut('24 13:05'))).toEqual({ 23: ['IN 23 14:00', 'OUT 24 13:05 late'] });
+    expect(whereWith(general, { 24: typed('24 09:00', null) }, forgotten, checkOut('24 13:05'))).toEqual({ 23: ['IN 23 14:00'], 24: ['OUT 24 13:05'] });
+    // A refused one at the door changes nothing.
+    expect(whereWith(general, { 24: typed('24 09:00', null) }, forgotten, checkIn('24 09:01', { refused: true }), checkOut('24 13:05'))).toEqual({ 23: ['IN 23 14:00'], 24: ['IN 24 09:01', 'OUT 24 13:05'] });
+  });
+
+  it('without a shift: over midnight, until 12 hours after it, then the check-out is late', () => {
+    const evening = { 24: typed('24 22:00', null) };
+    expect(whereWith(free, evening, checkOut('25 02:00'))).toEqual({ 24: ['OUT 25 02:00'] });
+    expect(whereWith(free, evening, checkOut('25 10:00'))).toEqual({ 24: ['OUT 25 10:00'] });
+    expect(whereWith(free, evening, checkOut('25 10:00:00.001'))).toEqual({ 24: ['OUT 25 10:00:00.001 late'] });
+  });
+
+  it('belongs to the day it was typed for, also after midnight', () => {
+    const days = [workDay('24', NIGHT), workDay('25', GENERAL)];
+    expect(where(days, checkOut('25 06:05'))).toEqual({ 25: ['OUT 25 06:05'] });
+    expect(whereWith(days, { 24: typed('25 00:30', null) }, checkOut('25 06:05'))).toEqual({ 24: ['OUT 25 06:05'] });
+  });
+
+  it('with a typed check-out it is closed: only what is in time for it still belongs to it', () => {
+    expect(whereWith(general, { 24: typed('24 09:00', null) }, checkOut('25 08:55'))).toEqual({ 24: ['OUT 25 08:55 late'] });
+    expect(whereWith(general, { 24: typed('24 09:00', '24 18:00') }, checkOut('24 18:10'), checkOut('25 08:55'))).toEqual({ 24: ['OUT 24 18:10'], 25: ['OUT 25 08:55'] });
+  });
+
+  it('does not take a check-out of the same minute, and none once it was undone', () => {
+    expect(whereWith(general, { 24: typed('24 09:00', null) }, forgotten, checkOut('24 09:00:40'))).toEqual({ 23: ['IN 23 14:00', 'OUT 24 09:00:40 late'] });
+    expect(whereWith(general, { 24: typed('24 09:00', null, '24 10:00', { undoneAt: at('24 11:00') }) }, forgotten, checkOut('24 13:05'))).toEqual({ 23: ['IN 23 14:00', 'OUT 24 13:05 late'] });
+  });
+
+  it('a later check-in of the phone goes before it', () => {
+    expect(whereWith(general, { 24: typed('24 14:00', null) }, checkIn('25 09:00'), checkOut('25 13:00'))).toEqual({ 25: ['IN 25 09:00', 'OUT 25 13:00'] });
   });
 });
 

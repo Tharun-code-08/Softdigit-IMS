@@ -85,7 +85,7 @@ export class PhoneSignInService {
     // for codes to this number cannot lock its owner out).
     const trusted = userId ? await this.devices.isTrusted(userId, requester.deviceId, deviceToken) : false;
     const invited = !userId && client === HR_APP_CLIENT && (await this.staffJoin.knowsNumber(phone));
-    const sent = await this.otp.startChallenge({ userId, phoneE164: phone, purpose: 'SIGN_IN', requester, trusted, invited });
+    const sent = await this.otp.startChallenge({ userId, phoneE164: phone, purpose: 'SIGN_IN', requester: { ...requester, client }, trusted, invited });
     return { ticket: sent.ticket, phoneMasked: maskPhone(phone), expiresAt: sent.expiresAt.toISOString(), testMode: this.otp.isTestMode() };
   }
 

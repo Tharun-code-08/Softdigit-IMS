@@ -27,13 +27,13 @@ import type { Clock } from './day-changes';
 import type { Day } from './day-result';
 import { loadDecided } from './decided';
 import { extraPeriod, latest, openClock, type ExtraView } from './extra-days';
-import { asLocked, asLockedForExtra, isAnotherDay, isCopyKept, loadCopies, mayHaveCopies, olderDaysToLookAt, seenNow, type Copy } from './locked-days';
+import { asLocked, asLockedForExtra, isToLookAt, loadCopies, mayHaveCopies, olderDaysToLookAt, type Copy } from './locked-days';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { timesOf } from './extra-time';
 import { extraViewOf, loadExtraFacts } from './extra.loader';
 import { holidayWorkOf } from './holiday-work';
 import { listPeople, openForHr, personOf, type Listed } from './people';
-import { loadDays, type PersonDays } from './person-days';
+import { loadDays, monthOf, type PersonDays } from './person-days';
 import { APPROVAL_KINDS, waitingDays, type ApprovalKind, type WaitingDay } from './waiting';
 
 const PAGE = 60;
@@ -207,7 +207,7 @@ export class ApprovalsService {
           const line = lineOf(listed.id, day);
           // Without leave managers have no inbox, and the job has not given it to HR yet.
           const now = copy && inPeriod.find(({ date }) => date === day.date);
-          add(copy ? { ...line, alone: 'MONTH_CLOSED', day: now ? asLocked(now, copy) : null } : line, day.request ? ofRequest : isOwn, isLeaveOn && day.request ? day.request : NOBODY);
+          add(copy ? { ...line, alone: 'MONTH_CLOSED', day: now ? asLocked(now, copy, theirs) : null } : line, day.request ? ofRequest : isOwn, isLeaveOn && day.request ? day.request : NOBODY);
         }
         for (const { id, kind, waitingSince, firstDay, ...turn } of leavesOf.get(listed.id) ?? []) {
           add({ ...OF_NO_DAY, id, kind, date: formatDay(firstDay), since: waitingSince!.toISOString() }, ofRequest, turn);
@@ -215,7 +215,7 @@ export class ApprovalsService {
         const facts = factsOf?.get(listed.id);
         if (facts) {
           // Nobody decides about their own here, also in a company without an HR role. The person is told that somebody else does, who need not be the Owner.
-          const open = extraLines(listed.id, extraViewOf(copies ? { ...theirs, days: theirs.days.map((day) => { const copy = copies.get(day.date); return copy ? asLockedForExtra(day, copy) : day; }) } : theirs, facts, asked)).filter(({ date }) => !copies?.has(date!));
+          const open = extraLines(listed.id, extraViewOf(copies ? { ...theirs, days: theirs.days.map((day) => { const copy = copies.get(day.date); return copy ? asLockedForExtra(day, copy, theirs) : day; }) } : theirs, facts, asked)).filter(({ date }) => !copies?.has(date!));
           for (const line of open) add(line, (rules) => rules.isTheirs(listed), NOBODY, office.isOwner ? deciders : []);
         }
         for (const { line, leftToOwner } of phonesOf.get(listed.id) ?? []) add(line, leftToOwner);
@@ -237,15 +237,22 @@ export class ApprovalsService {
     const others = found.map(({ employeeId }) => employeeId).filter((id) => !listedOf.has(id));
     for (const one of others.length ? await listPeople(this.prisma, companyId, { ids: others, shopId, shopDay }) : []) listedOf.set(one.id, one);
     const lines: Waiting[] = [];
-    for (const { employeeId, from, to } of found) {
-      const listed = listedOf.get(employeeId);
-      if (!listed) continue;
-      const [daysOf, copiesOf] = await Promise.all([loadDays(this.prisma, { ...asked, employeeIds: [employeeId], from, to }), loadCopies(this.prisma, companyId, [employeeId], from, to)]);
-      const [theirs, copies] = [daysOf.get(employeeId), copiesOf.get(employeeId)];
-      if (!theirs || !copies) continue;
-      const person = personOf(listed, theirs.person, shopDay);
-      const isOwn: LeftToOwner = (rules) => rules.isOwn(listed);
-      lines.push(...changedSince(employeeId, theirs, theirs.days, copies).map((line) => ({ line: { ...person, ...line, onlyOwner: isOwn(office) }, forOwner: deciders.length > 0 && deciders.every(isOwn), manager: null, isOwners: false, leftToOwner: isOwn })));
+    for (const [, ofMonth] of groupBy(found.filter(({ employeeId }) => listedOf.has(employeeId)), ({ month }) => formatDay(month))) {
+      const [from, to] = monthOf(ofMonth[0].month);
+      // Of a month that was closed early it can be nearly everybody.
+      for (let start = 0; start < ofMonth.length; start += PEOPLE_AT_ONCE) {
+        const employeeIds = ofMonth.slice(start, start + PEOPLE_AT_ONCE).map(({ employeeId }) => employeeId);
+        const [daysOf, copiesOf] = await Promise.all([loadDays(this.prisma, { ...asked, employeeIds, from, to }), loadCopies(this.prisma, companyId, employeeIds, from, to)]);
+        for (const employeeId of employeeIds) {
+          const [listed, theirs, copies] = [listedOf.get(employeeId)!, daysOf.get(employeeId), copiesOf.get(employeeId)];
+          if (!theirs || !copies) continue;
+          const person = personOf(listed, theirs.person, shopDay);
+          const isOwn: LeftToOwner = (rules) => rules.isOwn(listed);
+          // What is still open stands in the list already.
+          const older = theirs.days.filter(({ date }) => date < asked.firstDay);
+          lines.push(...changedSince(employeeId, theirs, older, copies).map((line) => ({ line: { ...person, ...line, onlyOwner: isOwn(office) }, forOwner: deciders.length > 0 && deciders.every(isOwn), manager: null, isOwners: false, leftToOwner: isOwn })));
+        }
+      }
     }
     return lines;
   }
@@ -298,9 +305,9 @@ export class ApprovalsService {
 function changedSince(employeeId: string, theirs: PersonDays, days: readonly Day[], copies: ReadonlyMap<string, Copy>): Phone['line'][] {
   return days.flatMap((day): Phone['line'][] => {
     const copy = copies.get(day.date);
-    if (!copy || !isAnotherDay(day, copy) || isCopyKept(theirs.facts.kept.get(day.date) ?? [], seenNow(theirs, day))) return [];
+    if (!copy || !isToLookAt(day, copy, theirs)) return [];
     const since = latest([...day.punches.map(({ receivedAt }) => receivedAt), day.corrected?.times?.at, day.corrected?.result?.at].filter((at) => at && new Date(at) > copy.lockedAt));
-    return [{ ...OF_NO_DAY, id: `${employeeId}:${day.date}:LOCKED`, kind: 'AFTER_LOCK', date: day.date, since: (since > copy.lockedAt ? since : copy.lockedAt).toISOString(), day: asLocked(day, copy) }];
+    return [{ ...OF_NO_DAY, id: `${employeeId}:${day.date}:LOCKED`, kind: 'AFTER_LOCK', date: day.date, since: (since > copy.lockedAt ? since : copy.lockedAt).toISOString(), day: asLocked(day, copy, theirs) }];
   });
 }
 

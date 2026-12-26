@@ -5,13 +5,13 @@ import type { RuleLine } from '../../hr-settings/company-rules';
 import { parseDay } from '../pay-lines';
 import { mustWait, waitsForOwner } from './pay-changes';
 
-const line = (value: 'OWNER' | 'OWNER_ALL', from: string): RuleLine => ({ key: 'PAYROLL_APPROVAL', value, validFrom: parseDay(from) });
+const line = (value: 'OWNER' | 'HR' | 'OWNER_ALL', from: string): RuleLine => ({ key: 'PAYROLL_APPROVAL', value, validFrom: parseDay(from) });
 const TODAY = parseDay('2026-12-26');
 
 describe('whether a change of pay or of an account waits', () => {
   it('is what the setting says today, and never for the Owner', () => {
     expect(mustWait([], TODAY, false)).toBe(false);
-    expect(mustWait([line('OWNER', '2026-12-01')], TODAY, false)).toBe(false);
+    for (const value of ['OWNER', 'HR'] as const) expect(mustWait([line(value, '2026-12-01')], TODAY, false)).toBe(false);
     expect(mustWait([line('OWNER_ALL', '2026-12-26')], TODAY, false)).toBe(true);
     expect(mustWait([line('OWNER_ALL', '2026-12-26')], TODAY, true)).toBe(false);
     expect(mustWait([line('OWNER_ALL', '2026-12-27')], TODAY, false)).toBe(false);

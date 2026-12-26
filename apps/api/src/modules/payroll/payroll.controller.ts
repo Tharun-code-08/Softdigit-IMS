@@ -1,12 +1,14 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiProduces, ApiPropertyOptional, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { PayrollRunStatus } from '@prisma/client';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { OneNameInUsage } from '../../common/decorators/one-name-in-usage.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
-import { IsEnum, IsOptional } from 'class-validator';
+import { IsEnum, IsIn, IsOptional } from 'class-validator';
 import type { RequestUser } from '../../common/types/request-user';
 import { PayrollService } from './payroll.service';
+import { PayrollSwitchGuard } from './setup/payroll-switch.guard';
 import { CreateSalaryComponentDto } from './dto/create-salary-component.dto';
 import { UpdateSalaryComponentDto } from './dto/update-salary-component.dto';
 import { CreateStructureLineDto } from './dto/create-structure-line.dto';
@@ -31,12 +33,19 @@ class ListRunsQuery {
   @IsOptional()
   @IsEnum(PayrollRunStatus)
   status?: PayrollRunStatus;
+
+  @ApiPropertyOptional({ enum: ['ALL'], description: "Runs of every kind, each with its kind, and for the Owner also the Owner's own ones. Without it each month has at most one run" })
+  @IsOptional()
+  @IsIn(['ALL'])
+  types?: 'ALL';
 }
 
 @ApiTags('payroll')
 @ApiBearerAuth()
 @RequiresModule('employees')
 @HrPages()
+// A step that is counted twice in a month would tell of a second run.
+@OneNameInUsage()
 @Controller('payroll')
 export class PayrollController {
   constructor(private readonly payroll: PayrollService) {}
@@ -130,9 +139,18 @@ export class PayrollController {
 
   @RequirePermission('payroll:manage')
   @Post('runs')
-  @ApiOperation({ summary: 'Open a run for a month (one run per month)' })
+  @ApiOperation({ summary: 'Open the run of a month (one per month), a leaver run for one person, or an extra run for some people' })
   createRun(@CurrentUser() user: RequestUser, @Body() dto: CreatePayrollRunDto) {
     return this.payroll.createRun(user, dto);
+  }
+
+  @RequirePermission('payroll:manage')
+  @UseGuards(PayrollSwitchGuard)
+  @Delete('runs/:id')
+  @ApiOperation({ summary: 'Delete the draft of a leaver or an extra run, with everything that was typed for it' })
+  @ApiResponse({ status: 409, description: 'MONTHLY_STAYS: a monthly run cannot be deleted. RUN_NOT_DRAFT. RUN_HAS_FILES: a bank file was made for it' })
+  deleteRun(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.payroll.deleteRun(user, id);
   }
 
   @RequirePermission('payroll:manage')
@@ -162,7 +180,7 @@ export class PayrollController {
 
   @RequirePermission('payroll:manage')
   @Post('runs/:id/review')
-  @ApiOperation({ summary: 'Send a draft run for review; the numbers freeze here' })
+  @ApiOperation({ summary: 'Send a draft run for review; the numbers freeze here. One of the new payroll with every point of its check confirmed' })
   review(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto?: ReviewRunDto) {
     return this.payroll.review(user, id, dto);
   }
@@ -170,7 +188,7 @@ export class PayrollController {
   @RequirePermission('payroll:manage')
   @RequireHrCode()
   @Post('runs/:id/approve')
-  @ApiOperation({ summary: 'Sign a reviewed run off, naming the net total that was shown' })
+  @ApiOperation({ summary: 'Sign a reviewed run off, naming the net total and the review that were shown' })
   approve(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: ApproveRunDto) {
     return this.payroll.approve(user, id, dto);
   }

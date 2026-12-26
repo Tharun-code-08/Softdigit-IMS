@@ -305,6 +305,15 @@ export type HidePayResult = {
   invitationCancelled: boolean;
 };
 
+/** Whether an entry in the books holds the pay of somebody. An older server cannot say it, and has none. */
+export function usePayInBooks(employeeId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['employees', employeeId, 'pay-in-books'],
+    queryFn: async () => (apiData(await api.get(`/employees/${employeeId}/pay-hidden`)) as { inBooks: boolean }).inBooks,
+    enabled, retry: false,
+  });
+}
+
 /** Hides somebody's pay from everybody but the Owner, or shows it again. */
 export function useSetPayHidden(employeeId: string) {
   const invalidate = useInvalidate();

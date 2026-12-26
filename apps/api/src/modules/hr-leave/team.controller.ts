@@ -21,7 +21,7 @@ import { TeamService } from './team.service';
 @AuthenticatedOnly('only requests that wait or waited for the caller, and the people who report to them')
 @ApiResponse({ status: 400, description: 'details.field names the field that is wrong. Without it: not called from the HR app.' })
 @ApiResponse({ status: 401, description: 'PHONE_SIGNED_OUT: this phone was signed out and has no newer sign-in.' })
-@ApiResponse({ status: 403, description: 'LEAVE_OFF.' })
+@ApiResponse({ status: 403, description: 'LEAVE_OFF, or NO_TEAM: the last working day of the caller is over.' })
 @Controller('hr/team')
 export class TeamController {
   constructor(private readonly team: TeamService) {}
