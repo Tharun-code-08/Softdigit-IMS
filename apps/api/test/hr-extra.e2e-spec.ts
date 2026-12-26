@@ -512,7 +512,7 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270727000000_hr_extra_
     expect(await cost()).toEqual(one);
     await add(140);
     expect(await cost()).toEqual(one);
-    // One of them, once for each page: which months are closed.
+    // One of them reads which months are closed.
     expect(one.month).toBeLessThan(36);
     expect(one.list).toBeLessThan(40);
 
