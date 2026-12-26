@@ -93,7 +93,7 @@ describe('the entry of a run', () => {
 
   it('arrears with a part below zero that has an account of its own', () => {
     const chosen = chose({ parts: { basic: part('EARNING'), travel: part('EARNING', 'travel') } });
-    const detail = { parts: [{ componentId: 'basic', amount: '1000.00' }, { componentId: 'travel', amount: '-300.00' }] };
+    const detail = { parts: [{ componentId: 'basic', kind: 'BASIC', amount: '1000.00' }, { componentId: 'travel', kind: 'TRAVEL', amount: '-300.00' }] };
     expect(entry(ofRun([slipOf('a', 700, [booked('ARREARS', 700, null, detail)])], 0, chosen, [...CHART, own('travel')]))).toEqual({ 5201: '1000.00', travel: '(300.00)', 2171: '(700.00)', debits: '1000.00', credits: '1000.00' });
   });
 
@@ -139,7 +139,7 @@ describe('2,000 made-up runs', () => {
           const amount = upTo(9) ? money(5_000_000) : D(0);
           if (kind === 'ARREARS' || kind === 'OVERPAID') {
             const less = money(100_000);
-            return booked(kind, amount, null, upTo(3) ? { parts: [{ componentId: 'p1', amount: amount.plus(less).toFixed(2) }, { componentId: one(['p2', null]), amount: less.negated().toFixed(2) }] } : null);
+            return booked(kind, amount, null, upTo(3) ? { parts: [{ componentId: 'p1', kind: 'BASIC', amount: amount.plus(less).toFixed(2) }, { componentId: one(['p2', null]), kind: 'OTHER', amount: less.negated().toFixed(2) }] } : null);
           }
           return booked(kind, amount, upTo(1) ? one((Object.keys(PARTS) as (keyof typeof PARTS)[]).filter((id) => PARTS[id] === type)) : null);
         });
