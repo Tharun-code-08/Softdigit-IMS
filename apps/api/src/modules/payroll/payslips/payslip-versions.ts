@@ -29,6 +29,9 @@ async function companyLinesOf(tx: Tx, companyId: string): Promise<string[]> {
  */
 export async function releasePayslips(tx: Tx, user: RequestUser, run: Run, employeeIds: readonly string[]): Promise<number> {
   const { id: runId, companyId } = run;
+  // A real change of the row, not a mere lock: somebody who sends the run back in this moment would go on with an older picture, in
+  // which these payslips are not there, and leave them given out.
+  await tx.$executeRaw`UPDATE payroll_runs SET updated_at = updated_at WHERE id = ${runId}::uuid AND company_id = ${companyId}::uuid`;
   const ofPeople = { companyId, runId, employeeId: { in: [...employeeIds] } };
   const payslips = await tx.payslip.findMany({
     where: { ...ofPeople, lines: { some: {} } },

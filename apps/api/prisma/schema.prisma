@@ -14047,6 +14047,8 @@ model PayslipVersion {
   /// How often its PDF was begun, and when it is tried again.
   fileTries     Int       @default(0) @map("file_tries")
   fileNextAt    DateTime? @map("file_next_at") @db.Timestamptz(6)
+  /// Where the last try puts the PDF, also when it breaks off.
+  fileKey       String?   @map("file_key")
 
   company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee Employee     @relation(fields: [employeeId], references: [id], onDelete: NoAction)

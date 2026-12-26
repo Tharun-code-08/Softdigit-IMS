@@ -1,17 +1,33 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { ConfigService } from '@nestjs/config';
 import { BillingCycle, type Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { BrandingResolverService } from '../src/common/branding/branding-resolver.service';
+import { TenantStorageService } from '../src/common/observability/tenant-storage.service';
+import { TenantUsageService } from '../src/common/observability/tenant-usage.service';
+import { closePdfBrowser } from '../src/common/pdf/html-to-pdf.service';
+import { LocalStorageProvider } from '../src/common/storage/local-storage.provider';
+import { StorageProviderFactory } from '../src/common/storage/storage-provider.factory';
+import { StorageService } from '../src/common/storage/storage.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
+import { runSerializableTxWithRetry } from '../src/common/utils/serializable-tx';
+import { AuditService } from '../src/modules/audit/audit.service';
+import { saveSecret } from '../src/modules/employees/employee-secrets';
 import { parseDay } from '../src/modules/payroll/pay-lines';
 import { MyPayslipsService } from '../src/modules/payroll/payslips/my-payslips.service';
 import type { KeptPayslip } from '../src/modules/payroll/payslips/kept-payslip';
+import { PayslipFilesProcessor } from '../src/modules/payroll/payslips/payslip-files.jobs';
+import { PayslipFilesService } from '../src/modules/payroll/payslips/payslip-files.service';
 import { takeBackPayslips } from '../src/modules/payroll/payslips/payslip-versions';
 import { PayslipsService } from '../src/modules/payroll/payslips/payslips.service';
 import type { Printed } from '../src/modules/payroll/run/printed';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 
-/** Payslips that are given out, against the database. The PDFs, the queue and the emails are made up here (no Redis, no HTTP). */
+/** Payslips that are given out, against the database. The queue, the emails and, but for the last tests, the PDFs are made up here (no Redis, no HTTP). */
 (process.env.DATABASE_URL ? describe : describe.skip)('Payslips of the new payroll (e2e)', () => {
   const tag = randomUUID().slice(0, 6).toUpperCase();
   let prisma: PrismaService;
@@ -152,6 +168,102 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await expect(mine.pdf(owner, {}, asha.id)).rejects.toMatchObject({ response: { code: 'PAYSLIP_TAKEN_BACK' } });
     await prisma.payslip.delete({ where: { id: asha.id } });
     await expect(mine.pdf(owner, {}, asha.id)).rejects.toMatchObject({ response: { code: 'PAYSLIP_NOT_FOUND' } });
+  });
+
+  describe('the PDFs', () => {
+    const uploads = mkdtempSync(join(tmpdir(), 'hr-payslips-'));
+    const saved = { keys: process.env.SECRET_VAULT_KEYS, active: process.env.SECRET_VAULT_ACTIVE_KEY };
+    let storage: StorageService;
+    const makerWith = (db: PrismaService = prisma) => new PayslipFilesService(db, storage, new BrandingResolverService(prisma, storage));
+    /** As the job runs it. */
+    const makeAll = (maker = makerWith()) => new PayslipFilesProcessor(maker).process();
+    const stored = (companyId: string) => {
+      const folder = join(uploads, `tenant-${companyId}`, 'payslips');
+      return existsSync(folder) ? readdirSync(folder) : [];
+    };
+
+    beforeAll(() => {
+      Object.assign(process.env, { SECRET_VAULT_KEYS: `slip:${Buffer.alloc(32, 7).toString('base64')}`, SECRET_VAULT_ACTIVE_KEY: 'slip' });
+      const config = { get: (key: string, otherwise?: string) => (key === 'UPLOAD_STORAGE_DIR' ? uploads : otherwise) } as unknown as ConfigService;
+      const log = new AuditService(prisma);
+      storage = new StorageService(new StorageProviderFactory(config, new LocalStorageProvider(config), {} as never, {} as never), new TenantStorageService(prisma, new TenantUsageService(prisma, config, log), log));
+    });
+    afterAll(async () => {
+      await closePdfBrowser();
+      rmSync(uploads, { recursive: true, force: true });
+      for (const [key, value] of [['SECRET_VAULT_KEYS', saved.keys], ['SECRET_VAULT_ACTIVE_KEY', saved.active]] as const) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    });
+
+    it('are made after the release, lie encrypted in the store, and then the payslip shows in the app', async () => {
+      const { companyId, run, asha, owner } = await approved();
+      await prisma.$transaction((tx) => saveSecret(tx, { companyId, employeeId: asha.employeeId }, 'UAN', '100000000001'));
+      await service().release(owner, run.id, [asha.employeeId]);
+      await makeAll();
+      const [version] = await versionsOf(run.id);
+      const { storageKey } = await prisma.payslipFile.findUniqueOrThrow({ where: { id: version.id } });
+      expect(storageKey.startsWith(`tenant-${companyId}/payslips/`)).toBe(true);
+      expect(readFileSync(join(uploads, storageKey)).includes('%PDF')).toBe(false);
+      const pdf = await makerWith().read(version);
+      expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+      // The whole number is nowhere but in the file.
+      expect(JSON.stringify(version.printed)).not.toContain('100000000001');
+      const mine = new MyPayslipsService(prisma, { isEnabled: async () => true } as never, { get: async () => ({ companyId, employeeId: asha.employeeId }) } as never, makerWith());
+      expect(await mine.list(owner, {})).toMatchObject([{ status: 'NEW' }]);
+      expect((await mine.pdf(owner, {}, asha.id)).equals(pdf)).toBe(true);
+      // Nothing is left to do.
+      await makeAll();
+      expect(stored(companyId)).toHaveLength(1);
+    }, 120_000);
+
+    it('are made again when a try broke off after the file was stored, and nothing of it stays behind', async () => {
+      const { companyId, run, asha, owner } = await approved();
+      await service().release(owner, run.id, [asha.employeeId]);
+      const [{ id }] = await versionsOf(run.id);
+      const real = prisma.$transaction.bind(prisma) as (...args: unknown[]) => Promise<unknown>;
+      let times = 0;
+      // The first one takes the place of the file, the second would write its row.
+      const breaking = new Proxy(prisma, { get: (target, name) => {
+        if (name === '$transaction') return (...args: unknown[]) => (++times === 2 ? Promise.reject(new Error('The server stopped')) : real(...args));
+        const value = Reflect.get(target, name);
+        return typeof value === 'function' ? value.bind(target) : value;
+      } });
+      await makeAll(makerWith(breaking));
+      expect([stored(companyId).length, await prisma.payslipFile.count({ where: { id } })]).toEqual([1, 0]);
+      const [first] = stored(companyId);
+      // Not at once again.
+      await makeAll();
+      expect(await prisma.payslipFile.count({ where: { id } })).toBe(0);
+      await prisma.payslipVersion.update({ where: { id }, data: { fileNextAt: new Date(0) } });
+      await makeAll();
+      expect(await prisma.payslipVersion.findUniqueOrThrow({ where: { id } })).toMatchObject({ fileTries: 2 });
+      expect((await makerWith().read({ id, companyId })).subarray(0, 5).toString()).toBe('%PDF-');
+      expect(stored(companyId)).toHaveLength(1);
+      expect(stored(companyId)).not.toEqual([first]);
+    }, 120_000);
+  });
+
+  it('somebody who sends the run back in the same moment takes back what was just given out', async () => {
+    const { run, owner } = await approved();
+    let read!: () => void;
+    let released!: () => void;
+    const [hasRead, isReleased] = [new Promise<void>((done) => { read = done; }), new Promise<void>((done) => { released = done; })];
+    let tries = 0;
+    const back = runSerializableTxWithRetry(prisma, async (tx) => {
+      tries += 1;
+      await tx.payrollRun.findUniqueOrThrow({ where: { id: run.id } });
+      read();
+      await isReleased;
+      await tx.payrollRun.update({ where: { id: run.id }, data: { status: 'DRAFT' } });
+      await takeBackPayslips(tx, owner, run);
+    });
+    await hasRead;
+    await service().release(owner, run.id);
+    released();
+    await back;
+    expect([tries, (await versionsOf(run.id)).map(({ takenBackAt }) => takenBackAt !== null)]).toEqual([2, [true, true]]);
   });
 
   it('another company reads and writes nothing of them', async () => {

@@ -891,7 +891,7 @@ export class PayrollService {
         returnReason: dto.reason,
       });
       // What was given out of it does not count any more.
-      await takeBackPayslips(tx, user, run);
+      if (run.method === 'FULL') await takeBackPayslips(tx, user, run);
       await recordHrChange(tx, user, { action: 'RUN_RETURNED', runId, changes: [...runChanges(run, run.netTotal), { field: 'status', from: run.status, to: 'DRAFT' }], reason: dto.reason });
       const updated = await tx.payrollRun.findUniqueOrThrow({
         where: { id: runId },
