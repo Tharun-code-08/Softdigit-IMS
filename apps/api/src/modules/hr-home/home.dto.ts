@@ -89,8 +89,8 @@ export class HomeRunSinceDto {
   since!: string | null;
   @ApiProperty({ enum: PayrollRunType })
   type!: PayrollRunType;
-  @ApiPropertyOptional({ type: [String], description: 'Whose last pay it is, in a run of somebody who leaves' })
-  people?: string[];
+  @ApiPropertyOptional({ type: [NamedDto], description: 'Who is in a leaver or an extra run' })
+  people?: NamedDto[];
 }
 export class HomeLateRunDto extends HomeRunSinceDto {
   @ApiPropertyOptional({ type: String, format: 'date', nullable: true, description: 'This and the next two only of the new payroll: when the pay was due. Null for a run without such a day' })
@@ -195,6 +195,19 @@ export class HomeOwnerDto {
   leaverLogins!: HomeLeaverLoginsDto | null;
 }
 
+export class HomeLastPayDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+  @ApiProperty()
+  name!: string;
+  @ApiProperty({ format: 'date' })
+  lastDay!: string;
+  @ApiProperty({ format: 'date', description: 'When the last pay is due' })
+  due!: string;
+  @ApiProperty({ description: 'Whether a month is not paid yet. Otherwise only unused leave, notice pay or a gratuity can be open' })
+  payOpen!: boolean;
+}
+
 export class HomeDto {
   @ApiProperty({ format: 'date', example: '2026-12-24' })
   date!: string;
@@ -206,8 +219,8 @@ export class HomeDto {
   attendance!: boolean;
   @ApiProperty({ type: HomeSetupDto, nullable: true, description: 'Null when nothing is missing' })
   setup!: HomeSetupDto | null;
-  @ApiProperty({ type: HomePeopleDto })
-  people!: HomePeopleDto;
+  @ApiProperty({ type: HomePeopleDto, nullable: true, description: 'Null for somebody who may not change staff records' })
+  people!: HomePeopleDto | null;
   @ApiProperty({ type: HomePhoneAppDto, nullable: true, description: HIDDEN_BLOCK })
   phoneApp!: HomePhoneAppDto | null;
   @ApiProperty({ type: HomeDocumentsDto, nullable: true, description: HIDDEN_BLOCK })
@@ -216,6 +229,8 @@ export class HomeDto {
   notice!: HomeNoticeDto | null;
   @ApiProperty({ type: HomeNotReadyDto, nullable: true, description: HIDDEN_BLOCK })
   notReady!: HomeNotReadyDto | null;
+  @ApiProperty({ type: [HomeLastPayDto], nullable: true, description: 'Whose last pay still needs somebody, the one that is due first at the top. Null without the right to see pay, or before the new payroll' })
+  lastPays!: HomeLastPayDto[] | null;
 }
 export class HomeAnswerDto extends HrSetupAnswer {
   @ApiProperty({ type: HomeDto })

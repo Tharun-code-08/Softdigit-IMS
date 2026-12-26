@@ -8,7 +8,7 @@ import { monthOfRun } from '../month/month-now';
 import { monthText } from '../pay-months';
 import { groupBy } from '../run-staff';
 import { money } from '../statutory/pay-view';
-import { areNamed, filesOf, type Hold, holdOf, MOVED, newLines, type PaidSlip, type PaidState, paidState, type RunOfPayments } from './payment-lines';
+import { areNamed, filesOf, type Hold, holdFor, holdOf, MOVED, newLines, type PaidSlip, type PaidState, paidState, type RunOfPayments } from './payment-lines';
 import { inAFile, paymentsChanged, paymentsStarted } from './refusals';
 
 type Tx = Prisma.TransactionClient;
@@ -51,9 +51,9 @@ const slipsOf = (tx: Tx, runId: string): Promise<PaidSlip[]> => tx.payslip.findM
 /** What still holds the salary of these people, by their id, that of the oldest month first. */
 export async function loadHolds(tx: Tx, companyId: string, employeeIds: string[]): Promise<Map<string, Hold[]>> {
   const rows = await tx.hrPayInput.findMany({
-    where: { companyId, employeeId: { in: employeeIds }, kind: 'HOLD', takenOutAt: null }, orderBy: [{ month: 'asc' }, { id: 'asc' }], select: { id: true, employeeId: true, month: true, reason: true },
+    where: { companyId, employeeId: { in: employeeIds }, kind: 'HOLD', takenOutAt: null }, orderBy: [{ month: 'asc' }, { id: 'asc' }], select: { id: true, employeeId: true, month: true, reason: true, runId: true },
   });
-  return new Map([...groupBy(rows, ({ employeeId }) => employeeId)].map(([id, holds]) => [id, holds.map(({ month, reason, id: holdId }) => ({ id: holdId, month, reason, runId: null }))]));
+  return new Map([...groupBy(rows, ({ employeeId }) => employeeId)].map(([id, holds]) => [id, holds.map(({ month, reason, runId, id: holdId }) => ({ id: holdId, month, reason, runId }))]));
 }
 
 type AboutPerson = { employeeId: string; isHidden: boolean; changes: HrChange[] };
@@ -112,9 +112,8 @@ export async function makePayments(tx: Tx, user: RequestUser, run: PayrollRun): 
 
 /**
  * Before an approved run goes back to draft, after the lock of the run and while its payslips still say which months they hold: its
- * payments go, unless money has moved. What was held stays held
- * for the next approval, and what was released stays released, for the months that these payslips hold: a hold of any other month belongs to
- * the run that has it. Answers what the history says of the files that people have left.
+ * payments go, unless money has moved. What was held stays held for the next approval, and what was released stays released, for this very run
+ * and for the months that these payslips hold: a hold of any other month belongs to the run that has it. Answers what the history says of the files that people have left.
  */
 export async function dropPayments(tx: Tx, user: RequestUser, run: PayrollRun, notPaidBy: readonly string[]): Promise<HrChange[]> {
   const { id: runId, companyId } = run;
@@ -126,22 +125,23 @@ export async function dropPayments(tx: Tx, user: RequestUser, run: PayrollRun, n
   const monthsOf = (employeeId: string) => (slips.get(employeeId) ?? []).flatMap(({ holdsMonth }) => holdsMonth ?? []);
   const holdsOf = ({ employeeId }: NamedLine) => (holds.get(employeeId) ?? []).filter((hold) => holdOf([hold], paid, monthsOf(employeeId)));
   const isHere = ({ employeeId }: NamedLine, month: Date) => monthsOf(employeeId).some((one) => one.getTime() === month.getTime());
-  const toHold = lines.filter((line) => line.state === 'HELD' && monthsOf(line.employeeId).length > 0 && !holdsOf(line).length);
-  const released = lines.filter(({ state }) => state === 'OPEN').flatMap((line) => holdsOf(line).filter(({ month }) => isHere(line, month)).map((hold) => ({ line, hold })));
+  const toHold = lines.filter((line) => line.state === 'HELD' && !holdsOf(line).length);
+  const released = lines.filter(({ state }) => state === 'OPEN').flatMap((line) => holdsOf(line).filter((hold) => hold.runId !== null || isHere(line, hold.month)).map((hold) => ({ line, hold })));
   await lockPeople(tx, companyId, [...toHold, ...released.map(({ line }) => line)].map(({ employeeId }) => employeeId));
 
   const now = new Date();
   const isOwners = ({ employee }: NamedLine) => run.ownerOnly || employee.payHiddenAt !== null;
+  const about = (line: NamedLine, forRun: string | null) => (forRun ? { runId: forRun, ownerOnly: isOwners(line) } : { ownerOnly: isOwners(line) });
   const changes = (month: Date, side: 'from' | 'to'): HrChange[] => [{ field: 'month', [side]: monthText(month) }, { field: 'hold', [side]: 'yes' }];
   for (const line of toHold) {
     const { employeeId, reason, changedById } = line;
-    const month = new Date(Math.max(...monthsOf(employeeId).map((day) => day.getTime())));
-    await tx.hrPayInput.create({ data: { companyId, employeeId, month, kind: 'HOLD', reason: reason!, key: randomUUID(), enteredById: changedById, enteredAt: now } });
-    await recordHrChange(tx, user, { action: 'PAY_INPUT_ADDED', employeeId, reason: reason!, ownerOnly: isOwners(line), changes: changes(month, 'to') });
+    const { month, runId: onlyRun } = holdFor(paid, monthsOf(employeeId));
+    await tx.hrPayInput.create({ data: { companyId, employeeId, month, runId: onlyRun, kind: 'HOLD', reason: reason!, key: randomUUID(), enteredById: changedById, enteredAt: now } });
+    await recordHrChange(tx, user, { action: 'PAY_INPUT_ADDED', employeeId, reason: reason!, ...about(line, onlyRun), changes: changes(month, 'to') });
   }
   await tx.hrPayInput.updateMany({ where: { id: { in: released.map(({ hold }) => hold.id) } }, data: { takenOutById: user.id, takenOutAt: now } });
   for (const { line, hold } of released) {
-    await recordHrChange(tx, user, { action: 'PAY_INPUT_TAKEN_OUT', employeeId: line.employeeId, ownerOnly: isOwners(line), changes: changes(hold.month, 'from') });
+    await recordHrChange(tx, user, { action: 'PAY_INPUT_TAKEN_OUT', employeeId: line.employeeId, ...about(line, hold.runId), changes: changes(hold.month, 'from') });
   }
   await tx.hrPayment.deleteMany({ where: { runId, state: { in: UNPAID } } });
   return fileChanges('notPaidBy', left);

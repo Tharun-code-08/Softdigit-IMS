@@ -79,12 +79,10 @@ export class OwnerHomeService {
     return this.named(all, rows);
   }
 
-  /** These rows with the kind of their run, and with the name of whoever a run is made for because they leave. */
-  private async named<Row extends { id: string }>(all: readonly OwnersRun[], rows: Row[]) {
-    const typeOf = new Map(all.map(({ id, type }) => [id, type]));
-    const leavers = rows.filter(({ id }) => typeOf.get(id) === 'LEAVER').map(({ id }) => id);
-    const slips = leavers.length ? await this.prisma.payslip.findMany({ where: { runId: { in: leavers } }, distinct: ['runId', 'employeeId'], orderBy: { id: 'asc' }, select: { runId: true, employee: { select: { name: true } } } }) : [];
-    return rows.map((row) => ({ ...row, type: typeOf.get(row.id)!, ...(leavers.includes(row.id) && { people: slips.filter(({ runId }) => runId === row.id).map(({ employee }) => employee.name) }) }));
+  /** These rows with the kind of their run, and with whoever is in a leaver or an extra one. */
+  private named<Row extends { id: string }>(all: readonly OwnersRun[], rows: Row[]) {
+    const byId = new Map(all.map((run) => [run.id, run]));
+    return rows.map((row) => { const { type, people } = byId.get(row.id)!; return { ...row, type: type!, ...(people && { people }) }; });
   }
 
   /** The people of these lines, each once, the newest change first. */

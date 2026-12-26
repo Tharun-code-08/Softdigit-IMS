@@ -262,7 +262,7 @@ function staysWithOwner(person: TaxPerson, company: TaxCompany, halfYear: Date):
 }
 
 /** The half-years that a month looks at, the oldest first: its own from the month of the cut on or with the last pay, and the one before while something of it can be open. */
-function lookedAt(person: TaxPerson, company: TaxCompany, month: PayMonth): Date[] {
+function lookedAt(person: TaxPerson, company: TaxCompany, month: PayMonth, isLast = isLastPay(person, month)): Date[] {
   const current = halfYearStart(month.start);
   const before = monthsLater(current, -HALF_YEAR);
   const to = choiceFor(person, before)?.notBefore;
@@ -270,20 +270,23 @@ function lookedAt(person: TaxPerson, company: TaxCompany, month: PayMonth): Date
   const then = isBeforeOwner(person, before, month.start) ? { ...person, finishedTax: person.finishedTax.filter(({ ofOwner }) => !ofOwner) } : person;
   // One that ended before the first month is no business of this payroll. Of the others: when nothing was taken for it, HR has moved the rest here, or it stays with the Owner.
   const isLeft = company.firstMonth < current && ((!!to && to >= current) || !takenFor(then, company, before)?.gt(0) || staysWithOwner(person, company, before));
-  return [...(isLeft ? [before] : []), ...(month.start >= cutOf(person, company, current) || isLastPay(person, month) ? [current] : [])];
+  return [...(isLeft ? [before] : []), ...(month.start >= cutOf(person, company, current) || isLast ? [current] : [])];
 }
 const looksAt = (person: TaxPerson, company: TaxCompany, month: Date, halfYear: Date) => lookedAt(person, company, monthOf(month)).some((one) => isSame(one, halfYear));
 
 /**
  * What a month takes, the oldest half-year first, or the first one that somebody has to decide about. Only half-years that are due:
- * from the month of the cut on, or with the last pay. For a month in which the person works here and has pay.
+ * from the month of the cut on, or with the last pay. For a month in which the person works here and has pay. `runEnd`: the
+ * last month of a leaver run that has pay (runEndOf). The run is the last pay as a whole, so each of its months is, and only that one says what
+ * is moved past it: a month without pay is not asked. What another run took for the same month counts then, because that one can hold it.
  */
-export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMonth): { open: HalfYearTax } | MonthTax {
+export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMonth, runEnd?: Date): { open: HalfYearTax } | MonthTax {
   // A finished payslip of this month itself has not taken anything from what this month takes.
-  const person = { ...someone, finishedTax: someone.finishedTax.filter((one) => one.ofOwner || !isSame(one.month, month.start)) };
-  const isLast = isLastPay(person, month);
+  const person = { ...someone, finishedTax: someone.finishedTax.filter((one) => one.ofOwner || !!runEnd || !isSame(one.month, month.start)) };
+  const last = runEnd ?? (isLastPay(someone, month) ? month.start : null);
+  const isLast = last !== null;
   const result: MonthTax = { takes: [], notTaken: [], moved: [], forOwner: [] };
-  for (const halfYear of lookedAt(person, company, month)) {
+  for (const halfYear of lookedAt(person, company, month, isLast)) {
     const tax = halfYearTax(person, company, halfYear);
     if (!tax) continue;
     // What HR's run of an earlier month took itself stays in it, whatever the Owner has chosen for the rest.
@@ -298,7 +301,7 @@ export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMo
     const to = isEarlier ? null : choiceFor(person, halfYear)?.notBefore;
     // With the last pay there is no later one that could ask.
     if (to && to > month.start && !(isLast && tax.open)) {
-      const [amount, isLost] = [amountDue(tax), isLast && amountDue(tax).gt(0)];
+      const [amount, isLost] = [amountDue(tax), !!last && isSame(month.start, last) && amountDue(tax).gt(0)];
       if (isLost && tax.settled) result.forOwner.push({ tax, about: 'MOVED', amount, to });
       else if (isLost) result.moved.push({ tax, amount, to });
       // Nothing is due by the move alone, and no later pay asks.

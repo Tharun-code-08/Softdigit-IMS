@@ -709,6 +709,30 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await change(hr, bala)).toMatchObject({ message: 'This month is not paid. Open it again, and change the day itself.' });
   });
 
+  it('a last pay that is paid closes the month for the person who left, and for nobody else', async () => {
+    const of = await company();
+    const [arun, bala] = [await hire(of, 'Arun'), await hire(of, 'Bala')];
+    const hr = await hrOf(of);
+    const { version } = await lock(of);
+    const { id: last } = await prisma.payrollRun.create({ data: { companyId: of.companyId, periodYear: 2026, periodMonth: 12, method: 'FULL', type: 'LEAVER', lastDay: parseDay('2026-12-31'), status: 'PAID' } });
+    await payIn(arun, last);
+    const closedFor = (whose: string[] | 'EVERYBODY') => as(of, () => closedMonth(prisma, of.companyId, whose, [{ from: parseDay('2026-12-16'), to: parseDay('2026-12-16') }]));
+    expect(await closedFor([arun.id])).toMatchObject({ isPaid: true, onlyOwnerKnows: false });
+    expect(await closedFor([bala.id])).toMatchObject({ isPaid: false, isPaidToOthers: false, isPaidToAnybody: false, isPaidByOwnRun: false });
+    expect(await closedFor('EVERYBODY')).toMatchObject({ isPaid: false });
+    const change = (user: RequestUser, { id: employeeId }: Person) => answerTo(as(of, () => days.changePaid(user, { employeeId, date: '2026-12-16', second: 'UNPAID_LEAVE', reason: 'Was not here', preview: true })));
+    for (const user of [hr, of.owner]) {
+      expect(await change(user, arun)).toBe('done');
+      expect(await change(user, bala)).toMatchObject({ code: 'MONTH_NOT_PAID', message: 'This month is not paid. Open it again, and change the day itself.' });
+      expect((await as(of, () => months.list(user))).find(({ month }) => month === '2026-12')).toMatchObject({ status: 'LOCKED', run: null, whyNotReopen: null });
+    }
+    // The last pay of somebody hidden is the Owner's to know.
+    await prisma.employee.update({ where: { id: arun.id }, data: { payHiddenAt: new Date() } });
+    expect(await closedFor([arun.id])).toMatchObject({ isPaid: true, onlyOwnerKnows: true });
+    expect([await change(hr, arun), await change(of.owner, arun)]).toEqual([ONLY_THE_OWNER, 'done']);
+    expect(await answerTo(as(of, () => months.reopen(hr, '2026-12', { version: version!, reason: 'One day of Bala was wrong' })))).toBe('done');
+  });
+
   it('one person stays closed only for a run with a payslip of theirs', async () => {
     const of = await company();
     const [bala, chitra] = [await hire(of, 'Bala'), await hire(of, 'Chitra')];

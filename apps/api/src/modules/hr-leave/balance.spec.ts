@@ -88,6 +88,13 @@ describe('what the page shows of a type', () => {
     expect(on('2027-03-10', person({ lines }), earned(), start)).toBe(20 + 13 - 2);
   });
 
+  it('counts days that are paid out with those that were taken, and gives them back when the run goes back', () => {
+    const paidOut = { ...line('2027-03-10', 'PAID_OUT', -5), typeId: 'earned' };
+    const back = { ...line('2027-03-10', 'PAID_OUT', 5), typeId: 'earned' };
+    const shownWith = (...more: (typeof lines)[number][]) => { const { takenThisYear, left } = balanceOf(person({ lines: [...lines, ...more] }), earned(), start, parseDay('2027-03-10')); return [takenThisYear, left]; };
+    expect([shownWith(paidOut), shownWith(paidOut, back)]).toEqual([[7, 23], [2, 28]]);
+  });
+
   it('has nothing from last year in the first leave year', () => {
     expect(balanceOf(person({ lines }), earned(), start, parseDay('2026-10-01'))).toMatchObject({ fromLastYear: null, creditedThisYear: 20, takenThisYear: 0, left: 20 });
     expect(fromLastYear([], earned(), start, leaveYearOf(parseDay('2025-06-01'), 1))).toBeNull();

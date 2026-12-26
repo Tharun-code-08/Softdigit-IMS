@@ -55,6 +55,10 @@ export type LawValues = {
   ADVANCE_LIMITS: { months: number; cuts: number; part: number };
   /** The pay of a month is due on this day of the next one at the latest. */
   PAY_DAY: { latest: number };
+  /** Whoever leaves has to be paid within so many working days. */
+  LEAVER_PAY: { workingDays: number };
+  /** A day of leave is worth the average of a day worked in so many months before the last one. */
+  LEAVE_DAY_PAY: { months: number };
   PT_TOWN: ProfessionalTax;
   PT_CHENNAI: ProfessionalTax;
   PT_VILLAGE: ProfessionalTax;

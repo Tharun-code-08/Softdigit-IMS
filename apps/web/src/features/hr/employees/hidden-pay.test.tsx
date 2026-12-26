@@ -287,6 +287,18 @@ describe('the Owner', () => {
     expect(await dialog.findByText(text)).toBeInTheDocument();
   });
 
+  it('is led to a leaver run by its id, and not to the monthly run of its month', async () => {
+    record = { ...hidden, ...pay, payHidden: false };
+    const runs = [{ id: 'l1', month: '2026-12', type: 'LEAVER' }, { id: 'm1', month: '2027-01', type: 'MONTHLY' }];
+    answers['/payroll/runs'] = [{ id: 'm1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'REVIEW' }];
+    api.put.mockRejectedValue(refusal(409, { code: 'RUN_NOT_FINISHED', message: 'From the server', details: { periods: ['2026-12', '2027-01'], runs } }));
+    open('/hr/employees/e1?tab=bank');
+    const dialog = await ask('Hide this pay');
+    fireEvent.click(dialog.getByRole('button', { name: 'Hide the pay' }));
+    expect(await dialog.findByText('Send them back to draft, or approve them. Then hide the pay.')).toBeInTheDocument();
+    expect(dialog.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['Leaver run of December 2026', '/hr/payroll/runs/l1'], ['January 2027', '/hr/payroll/runs/2027-01']]);
+  });
+
   it('has the words of before until the first month of the new payroll has come', async () => {
     answers['/payroll/setup'] = { firstMonth: '2099-01' };
     record = { ...hidden, ...pay, payHidden: false };

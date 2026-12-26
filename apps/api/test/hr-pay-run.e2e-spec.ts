@@ -261,7 +261,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
         company: expect.stringContaining('Run'), name: 'Asha', shop: 'Town', joined: '2024-03-04', lastDay: null, days: { month: 31, employed: 31, unpaid: '0', hours: null },
         rates: [{ name: 'Basic pay', amount: '18000.00', per: 'MONTH' }], account: { way: 'UPI', ending: null }, leave: null,
       });
-      expect([printed.Devi.account, printed.Esha.days.unpaid]).toEqual([null, '31']);
+      expect([printed.Devi.account, printed.Esha.days!.unpaid]).toEqual([null, '31']);
       expect(await prisma.hrOwed.findMany({ where: { companyId: own.companyId } })).toMatchObject([
         { employeeId: asha, kind: 'OTHER', month: monthStart(JANUARY), componentId: own.damage, amount: new Prisma.Decimal(545), runId: january },
       ]);
@@ -483,7 +483,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       const january = await runOf(own);
       const points = async (runId: string) => (await check(own, runId)).lookAt.filter(({ code }) => code === 'LEFT' || code === 'JOINED').map(({ code, name, text }) => [code, name, text]);
       expect(await points(january)).toEqual([
-        ['LEFT', 'Devi', 'Last working day: 20 December 2026, entered after the payroll of December 2026 was sent for review.'],
+        ['LEFT', 'Devi', 'Last working day: 20 December 2026, entered after the payroll of December 2026 was sent for review. Unused leave, notice pay and gratuity are not in this run: make a leaver run for them.'],
         ['JOINED', 'Farid', 'Works here since 4 March 2024, and was not in the payroll of December 2026.'],
       ]);
       await review(own, january);
@@ -491,7 +491,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       await leave(asha, '2027-01-28', '2027-02-05');
       at('2027-03-02');
       expect(await points(await runOf(own, FEBRUARY))).toEqual([
-        ['LEFT', 'Asha', 'Last working day: 28 January 2027, entered after the payroll of January 2027 was sent for review. That payslip counts 31 days.'],
+        ['LEFT', 'Asha', 'Last working day: 28 January 2027, entered after the payroll of January 2027 was sent for review. That payslip counts 31 days. Unused leave, notice pay and gratuity are not in this run: make a leaver run for them.'],
       ]);
     });
 

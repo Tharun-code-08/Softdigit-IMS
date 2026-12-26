@@ -38,25 +38,30 @@ const HAS_PAID = Prisma.sql`NOT r.owner_only AND ${PAID_OUT}`;
  * While it has not, a closed month can be opened again.
  */
 const isPaidFor = (whose: Prisma.Sql) => Prisma.sql`(
-  EXISTS (SELECT 1 FROM payroll_runs r WHERE r.company_id = l.company_id AND r.period_year = EXTRACT(YEAR FROM l.month) AND r.period_month = EXTRACT(MONTH FROM l.month) AND ${HAS_PAID})
+  EXISTS (SELECT 1 FROM payroll_runs r WHERE r.company_id = l.company_id AND r.period_year = EXTRACT(YEAR FROM l.month) AND r.period_month = EXTRACT(MONTH FROM l.month) AND r.type = 'MONTHLY' AND ${HAS_PAID})
   OR EXISTS (SELECT 1 FROM payslips p JOIN payroll_runs r ON r.id = p.run_id WHERE p.company_id = l.company_id AND p.holds_month = l.month AND ${whose} AND ${HAS_PAID})
 )`;
-const PAID_FOR_SOMEBODY = isPaidFor(Prisma.sql`true`);
+/** The last pay of one person closes the month in which they leave for nobody else. */
+const OF_THE_MONTH = Prisma.sql`(r.type = 'MONTHLY' OR make_date(r.period_year, r.period_month, 1) > l.month)`;
+const PAID_FOR_SOMEBODY = isPaidFor(OF_THE_MONTH);
 /** For the person of the closed day `k`. */
 const PAID_FOR_PERSON = isPaidFor(Prisma.sql`p.employee_id = k.employee_id`);
-/** A payslip that holds the month, of somebody whose pay is not hidden, has paid it. */
-const PAID_TO_SHOWN = Prisma.sql`EXISTS (
-  SELECT 1 FROM payslips p JOIN employees e ON e.id = p.employee_id AND e.pay_hidden_at IS NULL JOIN payroll_runs r ON r.id = p.run_id WHERE p.company_id = l.company_id AND p.holds_month = l.month AND ${HAS_PAID}
+/** One of `whose` payslips `p` that holds the month, of somebody whose pay is not hidden, has paid it. */
+const isPaidToShown = (whose: Prisma.Sql) => Prisma.sql`EXISTS (
+  SELECT 1 FROM payslips p JOIN employees e ON e.id = p.employee_id AND e.pay_hidden_at IS NULL JOIN payroll_runs r ON r.id = p.run_id WHERE p.company_id = l.company_id AND p.holds_month = l.month AND ${whose} AND ${HAS_PAID}
 )`;
 /** A later run has paid the month to others, so nobody can open it again, unless the person was closed alone. Hidden pay is left out: only the Owner knows of it. */
-const PAID_TO_OTHERS = Prisma.sql`(l.employee_id IS NULL AND ${PAID_TO_SHOWN})`;
+const PAID_TO_OTHERS = Prisma.sql`(l.employee_id IS NULL AND ${isPaidToShown(OF_THE_MONTH)})`;
 /** Where the month is paid: nobody but the Owner knows it, as runsNotThere in payroll/seen-pay.ts says it of a run of the new payroll. */
-const ONLY_OWNER_KNOWS = Prisma.sql`NOT (${PAID_TO_SHOWN} OR EXISTS (
-  SELECT 1 FROM payroll_runs r WHERE r.company_id = l.company_id AND r.period_year = EXTRACT(YEAR FROM l.month) AND r.period_month = EXTRACT(MONTH FROM l.month) AND ${HAS_PAID}
+const onlyOwnerKnows = (whose: Prisma.Sql) => Prisma.sql`NOT (${isPaidToShown(whose)} OR EXISTS (
+  SELECT 1 FROM payroll_runs r WHERE r.company_id = l.company_id AND r.period_year = EXTRACT(YEAR FROM l.month) AND r.period_month = EXTRACT(MONTH FROM l.month) AND r.type = 'MONTHLY' AND ${HAS_PAID}
     AND (r.method <> 'FULL' OR NOT EXISTS (SELECT 1 FROM payslips q WHERE q.run_id = r.id) OR EXISTS (SELECT 1 FROM payslips q JOIN employees e ON e.id = q.employee_id WHERE q.run_id = r.id AND e.pay_hidden_at IS NULL))
 ))`;
+const ONLY_OWNER_KNOWS = onlyOwnerKnows(OF_THE_MONTH);
+/** For the person of the closed day `k`, also by a last pay of their own. */
+const ONLY_OWNER_KNOWS_OF_PERSON = onlyOwnerKnows(Prisma.sql`(${OF_THE_MONTH} OR p.employee_id = k.employee_id)`);
 /** For the Owner alone: whoever was paid for the month, and by whichever run. */
-const PAID_TO_ANYBODY = Prisma.sql`(l.employee_id IS NULL AND EXISTS (SELECT 1 FROM payslips p JOIN payroll_runs r ON r.id = p.run_id WHERE p.company_id = l.company_id AND p.holds_month = l.month AND ${PAID_OUT}))`;
+const PAID_TO_ANYBODY = Prisma.sql`(l.employee_id IS NULL AND EXISTS (SELECT 1 FROM payslips p JOIN payroll_runs r ON r.id = p.run_id WHERE p.company_id = l.company_id AND p.holds_month = l.month AND ${OF_THE_MONTH} AND ${PAID_OUT}))`;
 const PAID_BY_OWN_RUN = Prisma.sql`EXISTS (SELECT 1 FROM payslips p JOIN payroll_runs r ON r.id = p.run_id WHERE p.employee_id = k.employee_id AND p.holds_month = l.month AND r.owner_only AND ${PAID_OUT})`;
 type Closing = { closeFrom: string | null; locked: string[] | null };
 
@@ -108,7 +113,7 @@ export async function closedMonth(db: Raw, companyId: string, employeeIds: strin
       FROM hr_month_locks l LEFT JOIN users u ON u.id = l.locked_by_id JOIN unnest(${froms}::date[], ${tos}::date[]) AS d(first, last) ON d.first < l.month + interval '1 month' AND d.last >= l.month
       WHERE l.company_id = ${companyId}::uuid AND l.employee_id IS NULL AND l.reopened_at IS NULL AND NOT (${isPaidFine} AND ${PAID_FOR_SOMEBODY}) ORDER BY l.month LIMIT 1`
     : await db.$queryRaw<ClosedMonth[]>`
-      SELECT to_char(l.month, 'YYYY-MM-DD') AS month, l.locked_at AS at, u.name AS by, ${PAID_FOR_PERSON} AS "isPaid", ${ONLY_OWNER_KNOWS} AS "onlyOwnerKnows",
+      SELECT to_char(l.month, 'YYYY-MM-DD') AS month, l.locked_at AS at, u.name AS by, ${PAID_FOR_PERSON} AS "isPaid", ${ONLY_OWNER_KNOWS_OF_PERSON} AS "onlyOwnerKnows",
         ${PAID_TO_OTHERS} AS "isPaidToOthers", ${PAID_TO_ANYBODY} AS "isPaidToAnybody", ${PAID_BY_OWN_RUN} AS "isPaidByOwnRun"
       FROM hr_locked_days k JOIN hr_month_locks l ON l.id = k.lock_id LEFT JOIN users u ON u.id = l.locked_by_id JOIN unnest(${froms}::date[], ${tos}::date[]) AS d(first, last) ON k.date BETWEEN d.first AND d.last
       WHERE k.company_id = ${companyId}::uuid AND k.employee_id = ANY(${employeeIds}::uuid[]) AND k.standing AND NOT (${isPaidFine} AND ${PAID_FOR_PERSON}) ORDER BY k.date LIMIT 1`;
@@ -142,7 +147,7 @@ export const isClosedFor = async (db: Raw, companyId: string, employeeId: string
 export async function closedDays(db: Raw, companyId: string, employeeId: string, dates: readonly string[]): Promise<ReadonlyMap<string, string>> {
   if (!dates.length) return new Map();
   const rows = await db.$queryRaw<({ date: string } & Pick<ClosedMonth, 'month' | 'isPaid' | 'isPaidToOthers' | 'onlyOwnerKnows'>)[]>`
-    SELECT to_char(k.date, 'YYYY-MM-DD') AS date, to_char(l.month, 'YYYY-MM-DD') AS month, ${PAID_FOR_PERSON} AS "isPaid", ${ONLY_OWNER_KNOWS} AS "onlyOwnerKnows", ${PAID_TO_OTHERS} AS "isPaidToOthers"
+    SELECT to_char(k.date, 'YYYY-MM-DD') AS date, to_char(l.month, 'YYYY-MM-DD') AS month, ${PAID_FOR_PERSON} AS "isPaid", ${ONLY_OWNER_KNOWS_OF_PERSON} AS "onlyOwnerKnows", ${PAID_TO_OTHERS} AS "isPaidToOthers"
     FROM hr_locked_days k JOIN hr_month_locks l ON l.id = k.lock_id
     WHERE k.company_id = ${companyId}::uuid AND k.employee_id = ${employeeId}::uuid AND k.standing AND k.date = ANY(${[...new Set(dates)].map(parseDay)}::date[])`;
   return new Map(rows.map(({ date, ...closed }) => [date, closedSentence(closed)]));

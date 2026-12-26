@@ -93,6 +93,14 @@ describe('the leave on a payslip', () => {
     expect(now).toEqual([{ name: 'Casual leave', taken: 0, left: 7.5 }, { name: 'Maternity leave', taken: 0, left: null }]);
   });
 
+  it('has no earned leave left that the same payslip pays', () => {
+    const earned = leaveType({ id: 'earned', kind: 'EARNED', name: 'Earned leave' }, byHand);
+    const theirs = { ...leave, person: leavePerson({ lines: [{ ...opening('2027-01-01', 5), typeId: 'earned' }] }), types: [earned] };
+    const paidOut = { ...earning(3_506.49), kind: 'LEAVE_PAID_OUT' as const, name: 'Unused leave', detail: { of: 'LEAVE' as const, days: '5', pay: '54000.00', worked: '77', from: '2026-10', to: '2026-12' } };
+    expect(printed({ leave: theirs }).leave).toEqual([{ name: 'Earned leave', taken: 0, left: 5 }]);
+    expect(printed({ leave: theirs }, [...UNTIL_20, paidOut]).leave).toEqual([{ name: 'Earned leave', taken: 0, left: 0 }]);
+  });
+
   it('is not there while leave has not begun', () => {
     expect(printed({ leave: { ...leave, start: leaveFrom('2027-02-01') } }).leave).toBeNull();
   });

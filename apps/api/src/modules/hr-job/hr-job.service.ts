@@ -15,6 +15,7 @@ import { BEHIND_AN_IMPORT } from '../hr-setup/hr-setup-changes';
 import { assertOpen as assertMonthsOpen, loadOpenDays } from '../hr-setup/month-lock';
 import { workingPeriod } from '../hr-setup/roster-day';
 import { dayAfter, parseDay } from '../payroll/pay-lines';
+import { assertLastDayFree } from '../payroll/run/leaver-day';
 import type { ChangeJobDto, ChangeJoiningDayDto, JobDto, SetLastDayDto, TakeBackJobChangeDto, TakeBackLastDayDto } from './job.dto';
 import { dropped, entered, takenBack } from './job-history';
 import { changeDays, isSame, moved, newIn, RECORD_FIELDS, withChange, withoutDay, type JobChange } from './job-lines';
@@ -189,6 +190,7 @@ export class HrJobService {
       const changed = await work({ tx, user, who, state: start, by, today, timeZone });
       if (!changed) return null;
       const next = settled({ ...changed.state, person: { ...changed.state.person, jobVersion: person.jobVersion + 1 } }, today);
+      if (!isSame(next.person.exitDate, person.exitDate)) await assertLastDayFree(tx, user, { ...person, companyId });
       // Nobody who works here has a department from the archive.
       if (!workingPeriod(person, today, null) && workingPeriod(next.person, today, null)) await assertDepartmentOpen(tx, companyId, next.person.departmentId, 'Their department is in the archive. Take it out of the archive first.');
       await saveState(tx, stored, next, by, changed.reason);

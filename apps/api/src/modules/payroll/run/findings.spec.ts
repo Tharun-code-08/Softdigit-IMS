@@ -6,6 +6,7 @@ import { entry } from '../pay-entries.testing';
 import { parseDay } from '../pay-lines';
 import { monthStart } from '../pay-months';
 import { type CheckedPerson, type Finding, findingsOf, heldArrears, leftAfterReview, notConfirmed, notesFor, type Reader } from './findings';
+import { NOT_IN_MONTHLY_RUN } from './other-runs';
 import { basic, HOURLY, JANUARY, januaryWith, OLD_DECEMBER, slipOf } from './slips.testing';
 
 const RECORD = '/hr/employees/asha';
@@ -82,15 +83,17 @@ describe('what somebody has to look at', () => {
   });
 
   it('is who leaves in the month', () => {
-    const point = (text: string) => [{ code: 'LEFT', text, link: `${RECORD}?tab=job` }];
+    const point = (text: string) => [{ code: 'LEFT', text: `${text} ${NOT_IN_MONTHLY_RUN}`, link: '/hr/payroll?leaver=asha' }];
     expect(lookAt({ exitDate: parseDay('2026-11-20') })).toEqual(point('Last working day: 20 November 2026.'));
     expect(lookAt({ exitDate: parseDay('2026-11-30') })).toEqual(point('Last working day: 30 November 2026.'));
     expect(lookAt({ exitDate: parseDay('2026-12-01') })).toEqual([]);
+    // A leaver run has them, and an extra run is not where they are looked for.
+    expect(lookAt({ exitDate: parseDay('2026-11-20'), isOtherRun: true })).toEqual([{ code: 'LEFT', text: 'Last working day: 20 November 2026.', link: `${RECORD}?tab=job` }]);
   });
 
   it('is who left before the month, when that was entered after a review', () => {
     const late = (day: string, days: number | null) => shown([leftAfterReview({ id: 'asha', name: 'Asha Rao' }, parseDay(day), { month: monthStart('2027-01'), days })]);
-    const point = (text: string) => [{ code: 'LEFT', text, link: `${RECORD}?tab=job` }];
+    const point = (text: string) => [{ code: 'LEFT', text: `${text} ${NOT_IN_MONTHLY_RUN}`, link: '/hr/payroll?leaver=asha' }];
     expect(late('2027-01-28', 31)).toEqual(point('Last working day: 28 January 2027, entered after the payroll of January 2027 was sent for review. That payslip counts 31 days.'));
     expect(late('2027-01-31', 1)).toEqual(point('Last working day: 31 January 2027, entered after the payroll of January 2027 was sent for review. That payslip counts 1 day.'));
     expect(late('2027-01-28', null)).toEqual(point('Last working day: 28 January 2027, entered after the payroll of January 2027 was sent for review.'));

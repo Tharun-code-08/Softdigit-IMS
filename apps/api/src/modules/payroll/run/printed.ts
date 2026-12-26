@@ -72,17 +72,17 @@ export function printedOf(person: PrintedPerson, company: { name: string; parts:
       .filter(({ part }) => part.type === 'EARNING')
       .map(({ part, amount, payType }) => ({ name: part.name, amount: money(amount), per: payType === 'HOURLY' ? 'HOUR' : 'MONTH' })),
     account: account ? { way: account.way, ending: account.sealed && account.sealed.hint } : null,
-    uanEnding, esiEnding, leave: person.leave && leaveOf(person.leave, month, last),
+    uanEnding, esiEnding, leave: person.leave && leaveOf(person.leave, month, last, Number(detailOf(lines, 'LEAVE')?.days ?? 0)),
   };
 }
 
-/** The types that the person has on the day. Null while the leave of the company has not begun. */
-function leaveOf({ person, types, start }: NonNullable<PrintedPerson['leave']>, month: PayMonth, day: Date): PrintedLeave[] | null {
+/** The types that the person has on the day. Null while the leave of the company has not begun. `paidOut`: the days of earned leave that this payslip pays, which leave the balance with the approval. */
+function leaveOf({ person, types, start }: NonNullable<PrintedPerson['leave']>, month: PayMonth, day: Date, paidOut: number): PrintedLeave[] | null {
   if (day < start.from) return null;
   return balancesOf(person, types, start, day).map(({ typeId, name, left }) => {
     const type = types.find(({ id }) => id === typeId)!;
     const entries = entriesOf(person, type, start, day);
     const taken = entries.filter((entry) => ['TAKEN', 'RETURNED'].includes(entry.kind) && entry.day >= month.start && entry.day <= day);
-    return { name, taken: sumOf(taken.map(({ days }) => -days)), left: left === null ? null : balanceOn(entries, type, start, day) };
+    return { name, taken: sumOf(taken.map(({ days }) => -days)), left: left === null ? null : sumOf([balanceOn(entries, type, start, day), type.kind === 'EARNED' ? -paidOut : 0]) };
   });
 }

@@ -9,6 +9,7 @@ import { calcHash, type MonthLine } from './month-lines';
 import { esiFrom, IN_BOTH, personWith, REGISTERED } from './month.testing';
 import type { StoredSlip } from './old-month';
 import { type MonthPerson, ptIncomeOf, taxableOf } from './person-month';
+import { type OtherFacts, otherRun } from './other-run';
 import { personRun, type RunCompany, type RunInput, type RunPerson, type Slip } from './person-run';
 import type { MonthInput } from './typed-inputs';
 import type { Away, FinishedRun } from './whose-months';
@@ -21,6 +22,8 @@ export type Told = {
   entries?: PricedEntry[]; more?: Partial<MonthPerson>; isHidden?: boolean; away?: Away[]; addedIn?: string;
   company?: Partial<RunCompany>;
 };
+
+type Other = Partial<Omit<OtherFacts, 'typed'>> & { type: 'LEAVER' | 'EXTRA'; lastDay?: string; ownerOnly?: boolean; typed?: MonthInput[] };
 
 let ids = 0;
 const newId = () => `id ${String((ids += 1)).padStart(6, '0')}`;
@@ -90,9 +93,23 @@ export class Runs {
     return personRun(this.person(month, id, at), this.company(id, at), { id, month: monthOf(monthStart(month)), ownerOnly }, tellsFacts);
   }
 
+  /** What a leaver or an extra run brings now. `typed`: for this run alone. */
+  calculateOther(month: string, { type, lastDay, ownerOnly = false, typed = [], ...facts }: Other) {
+    const told: OtherFacts = { isLeavePaid: false, leaveBefore: null, elsewhere: [], ...facts, typed: typed.map((input) => ({ ...input, month: monthStart(month), reason: 'As told' })) };
+    return otherRun(this.person(month, null), this.company(null), { id: 'other', month: { ...monthOf(monthStart(month)), ownRunId: 'other' }, ownerOnly, type, lastDay: lastDay ? parseDay(lastDay) : null }, told);
+  }
+  finishOther(month: string, reviewedOn: string, other: Other): Slip[] {
+    return this.store(this.calculateOther(month, other), { id: newId(), ownerOnly: other.ownerOnly ?? false, reviewedOn, approvedOn: reviewedOn });
+  }
+
   /** Sends a run for review and approves it. Without `approvedOn` it is only in review. Answers the payslips of the person. */
   finish(month: string, reviewedOn: string, { ownerOnly = false, approvedOn = reviewedOn, id = newId() }: { ownerOnly?: boolean; approvedOn?: string | null; id?: string } = {}): Slip[] {
-    const result = this.calculate(month, { ownerOnly });
+    const slips = this.store(this.calculate(month, { ownerOnly }), { id, ownerOnly, reviewedOn, approvedOn });
+    this.finished.push({ id, month: monthStart(month), ownerOnly });
+    return slips;
+  }
+
+  private store(result: ReturnType<typeof personRun>, { id, ownerOnly, reviewedOn, approvedOn }: { id: string; ownerOnly: boolean; reviewedOn: string; approvedOn: string | null }): Slip[] {
     if (result && 'problem' in result) throw new Error(result.problem.text);
     const slips = result?.slips ?? [];
     // After everything that was typed on the day.
@@ -112,7 +129,6 @@ export class Runs {
         return { ...line, owedId, month: line.month ?? null, detail: detail as unknown as Prisma.JsonValue };
       }),
     })));
-    this.finished.push({ id, month: monthStart(month), ownerOnly });
     return slips;
   }
   /** The newest run goes back to draft, with everything that it booked. */

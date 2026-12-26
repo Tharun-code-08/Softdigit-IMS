@@ -1,5 +1,5 @@
 import type { CountedWages, FullPayslipLine, LineDetail, LinePart, PayslipFacts, SalaryWageGroup } from '@/hooks/use-payroll';
-import { eachDay, formatDate, formatMonth } from '../../data/dates';
+import { eachDay, formatDate, formatMonth, monthsText } from '../../data/dates';
 import { halfYearText } from '../../salary/salary-text';
 import { rupees } from '../payroll-format';
 import { numberText } from './input-text';
@@ -35,6 +35,10 @@ function extraText({ pay, rate, hours, extraHours }: Extract<LineDetail, { of: '
 const shareText = ({ percent, wages }: { percent: number; wages: string | null }) => `${percent}% of ${wages === null ? 'the wages that count' : rupees(wages)}`;
 const PF_ON = { WAGES: '', CEILING: ', the most that counts', FULL_PAY: ', on full pay' };
 
+function leaveText({ days, pay, worked, from, to }: Extract<LineDetail, { of: 'LEAVE' }>): string {
+  return `${days} ${Number(days) === 1 ? 'day' : 'days'} of unused leave: ${rupees(pay)} of ${from && to ? monthsText(from, to) : 'the last month with work'} ÷ ${worked} days worked × ${days}`;
+}
+
 function missedText({ month, employee, paidBy, consent }: Extract<LineDetail, { of: 'PF_MISSED' }>): string {
   return `${rupees(employee)} for ${formatMonth(month)}, paid by the ${paidBy === 'COMPANY' ? 'company' : `employee with the consent ${consent}`}`;
 }
@@ -69,7 +73,8 @@ type Line = Pick<FullPayslipLine, 'source' | 'reason' | 'detail'> & Partial<Pick
 export function lineText({ kind, source, reason, detail, month, amount }: Line): string {
   const typed = source === 'INPUT' ? `Typed: ${reason ?? ''}` : '';
   switch (detail?.of) {
-    case 'CUT': return [`${rupees(detail.asked)} is due. ${rupees(detail.left)} did not fit into ${detail.percent}% of the pay and is still open.`, typed].filter(Boolean).join(' ');
+    case 'LEAVE': return [leaveText(detail), typed].filter(Boolean).join('. ');
+    case 'CUT': return [detail.percent === null ? `${rupees(detail.asked)} is due. This run does not take it, so it is still open.` : `${rupees(detail.asked)} is due. ${rupees(detail.left)} did not fit into ${detail.percent}% of the pay and is still open.`, typed].filter(Boolean).join(' ');
     case 'PF_MISSED': return [missedText(detail), typed].filter(Boolean).join('. ');
   }
   if (typed) return typed;

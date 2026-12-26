@@ -64,6 +64,16 @@ export function holdOf<H extends HeldBy>(holds: readonly H[], run: RunOfPayments
   return holds.find(({ runId }) => runId === run.id) ?? holds.find(({ runId, month }) => runId === null && months.has(month.getTime())) ?? null;
 }
 
+/**
+ * Where a hold belongs that somebody has entered at the payment, once the run goes back to draft. Like one that is typed it holds the newest month whose
+ * normal pay is in the run. Without such a month, and beside the monthly runs, it holds this run alone: the month can be paid by
+ * another run, of which the same people need not know.
+ */
+export function holdFor(run: RunOfPayments, heldMonths: readonly Date[]): Pick<Hold, 'month' | 'runId'> {
+  if (run.type !== 'MONTHLY' || !heldMonths.length) return { month: run.month, runId: run.id };
+  return { month: new Date(Math.max(...heldMonths.map((day) => day.getTime()))), runId: null };
+}
+
 /** One payslip of a run. `holdsMonth`: the month whose normal pay it has, if any. */
 export type PaidSlip = { employeeId: string; net: Prisma.Decimal; holdsMonth: Date | null };
 export type NewLine = { employeeId: string; amount: Prisma.Decimal; hold: Hold | null };

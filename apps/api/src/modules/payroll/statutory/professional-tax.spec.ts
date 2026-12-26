@@ -29,8 +29,8 @@ const choice = (amount: number | null, more: Partial<TaxChoice> = {}): TaxChoice
 const finished = (months: string[], income = 0, more: Partial<FinishedTax> = {}): FinishedTax[] => months.map((month) => ({ month: monthStart(month), ptIncome: D(income), taxablePay: D(income), tax: D(0), taxBefore: D(0), ...more }));
 
 /** What is taken for each half-year, or what has to be decided first. */
-function taken(who: TaxPerson, of: TaxCompany, month: string): string[] {
-  const tax = taxOfMonth(who, of, monthOf(monthStart(month)));
+function taken(who: TaxPerson, of: TaxCompany, month: string, runEnd?: string): string[] {
+  const tax = taxOfMonth(who, of, monthOf(monthStart(month)), runEnd ? monthStart(runEnd) : undefined);
   if ('open' in tax) return [`${tax.open.open} ${monthText(tax.open.halfYear)}`];
   return [
     ...tax.takes.map((take) => `${take.amount} for ${monthText(take.tax.halfYear)}`), ...tax.notTaken.map(({ amount, yearly }) => `${amount} above ${yearly}`), ...tax.moved.map(({ amount, to }) => `${amount} moved to ${monthText(to)}`),
@@ -363,6 +363,20 @@ describe('what a month takes', () => {
   it('is taken with the last pay, also before the month of the cut', () => {
     const leaves = person({ exitDate: parseDay('2026-12-11'), totals: totals('2026-12') });
     expect(taken(leaves, company('2026-12'), '2026-12')).toEqual(['1250 for 2026-10']);
+  });
+
+  it('each month of a leaver run is a last pay, and the oldest one takes the tax', () => {
+    const leaves = person({ exitDate: parseDay('2026-12-11'), totals: totals('2026-11') });
+    expect(taken(leaves, company('2026-11'), '2026-11', '2026-12')).toEqual(['1250 for 2026-10']);
+    expect(taken(leaves, company('2026-11'), '2026-11')).toEqual([]);
+    expect(taken({ ...leaves, finishedTax: finished(['2026-11'], 18_000, { tax: D(1_250) }) }, company('2026-11'), '2026-12')).toEqual([]);
+  });
+
+  it('a tax that was moved to a later month of the leaver run is taken there, and one past the run is told once', () => {
+    const movedTo = (month: string) => person({ exitDate: parseDay('2027-03-11'), finishedTax: finished(['2027-01']), choices: [choice(null, { notBefore: monthStart(month) })] });
+    const inRun = (month: string) => ['2027-02', '2027-03'].map((one) => taken(movedTo(month), company(), one, '2027-03'));
+    expect(inRun('2027-03')).toEqual([[], ['1250 for 2026-10']]);
+    expect(inRun('2027-04')).toEqual([[], ['1250 moved to 2027-04']]);
   });
 
   it('waits for the next pay, also into the next half-year, and no further back than one', () => {
