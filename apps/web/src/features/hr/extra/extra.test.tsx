@@ -76,14 +76,14 @@ describe('the two kinds in Approvals', () => {
     open();
     await screen.findByText('1 waiting');
     expect(chips()).toEqual(['All3', 'Corrections0', 'Check-ins0', 'Check-outs0', 'Days0', 'Extra time2', 'Work on holidays1', 'New phones0', 'Privacy notice0']);
-    expect(screen.getByText('To decide many at once, choose Corrections, Check-ins, Check-outs or Extra time.')).toBeInTheDocument();
+    expect(screen.getByText('To decide many at once, choose one kind, such as Corrections or Check-ins.')).toBeInTheDocument();
     cleanup();
     // A server from before, and an address from somebody else.
     answers['/hr-approvals/counts'] = () => ({ total: 1, kinds: { CORRECTION: 1 }, forOwner: 0 });
     open('/hr/approvals?kind=EXTRA_TIME');
     await waitFor(() => expect(chips()).toEqual(['All1', 'Corrections1', 'Check-ins', 'Check-outs', 'Days', 'New phones', 'Privacy notice']));
     await waitFor(() => expect(reads('/hr-approvals').at(-1)?.[1].params.kind).toBeUndefined());
-    expect(await screen.findByText('To decide many at once, choose Corrections, Check-ins or Check-outs.')).toBeInTheDocument();
+    expect(await screen.findByText('To decide many at once, choose one kind, such as Corrections or Check-ins.')).toBeInTheDocument();
   });
 
   it('are offered for what was decided too, with who decided what', async () => {

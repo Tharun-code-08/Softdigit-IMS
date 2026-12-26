@@ -26,6 +26,9 @@ const routes = controllers.flatMap((controller) =>
     .map(({ name, handler }) => ({ name, path: [controller, handler].map((of) => Reflect.getMetadata(PATH_METADATA, of) as string).join('/'), read: (key: string) => Reflect.getMetadata(key, handler) ?? Reflect.getMetadata(key, controller) })),
 );
 
+/** What the HR app calls about the person, and about the requests that wait for them: these pages refuse the app. */
+const isInApp = (path: string) => /^hr\/(me|team)(\/|$)/.test(path);
+
 /** A new HR address that forgets the mark would open without two-step and without the lock. */
 describe('the door of the HR pages', () => {
   it('stands before every address of the staff module, and every address that asks for a right to staff or pay', () => {
@@ -33,7 +36,7 @@ describe('the door of the HR pages', () => {
       const asked = [read(PERMISSIONS_KEY), read(PERMISSIONS_ANY_KEY)].flat().filter((permission): permission is string => typeof permission === 'string');
       return read(REQUIRES_MODULE_KEY) === 'employees' || asked.some((permission) => /^(employee|payroll):/.test(permission));
     };
-    const open = routes.filter(({ path, read }) => !path.startsWith('hr/me') && isHr(read) && read(HR_PAGES_KEY) !== true).map(({ name }) => name);
+    const open = routes.filter(({ path, read }) => !isInApp(path) && isHr(read) && read(HR_PAGES_KEY) !== true).map(({ name }) => name);
     expect(open).toEqual([]);
     expect(routes.filter(({ read }) => read(HR_PAGES_KEY) === true).length).toBeGreaterThan(30);
   });
@@ -65,7 +68,7 @@ describe('the door of the HR pages', () => {
   });
 
   it('never stands before a person and their own records in the HR app: the Owner and HR check in too', () => {
-    const own = routes.filter(({ path }) => path.startsWith('hr/me'));
+    const own = routes.filter(({ path }) => isInApp(path));
     expect(own.length).toBeGreaterThan(3);
     expect(own.filter(({ read }) => read(HR_PAGES_KEY)).map(({ name }) => name)).toEqual([]);
   });

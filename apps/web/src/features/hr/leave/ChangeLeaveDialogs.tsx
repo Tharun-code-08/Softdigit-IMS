@@ -59,7 +59,7 @@ export function NewDatesDialog({ leave: openedWith, read, onClose }: ChangeProps
       onSubmit={() => void submit()}
       footer={<><CancelButton busy={busy} onClick={onClose} /><Button type="submit" busy={busy && (count ? 'Saving' : 'Working it out')}>{count ? 'Save the new dates' : 'See what it takes'}</Button></>}
     >
-      <PeriodFields period={period} hasHalves={hasHalves} errors={errors} onChange={(patch) => { setTyped((now) => ({ ...now, ...patch })); clear(); }} />
+      <PeriodFields keepsLast period={period} hasHalves={hasHalves} errors={errors} onChange={(patch) => { setTyped((now) => ({ ...now, ...patch })); clear(); }} />
       <ReasonField value={reason} onChange={(next) => { setReason(next); clear(); }} error={errors.reason} />
       {count && <InView><Banner tone="info" title="What it takes" message={countText(count, { type: record.type.name, from: period.from, yearStart })} /></InView>}
       {banner}
