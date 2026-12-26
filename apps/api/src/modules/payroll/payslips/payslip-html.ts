@@ -122,7 +122,7 @@ function facts({ employee, month: salaryMonth, issue, days }: PrintedPayslip) {
     [
       ['Name', employee.name],
       ['Employee number', employee.code],
-      [fatherOrHusband ? FATHER_OR_HUSBAND[fatherOrHusband.is] : "Father's or husband's name", fatherOrHusband && fatherOrHusband.name],
+      [fatherOrHusband?.is ? FATHER_OR_HUSBAND[fatherOrHusband.is] : "Father's or husband's name", fatherOrHusband && fatherOrHusband.name],
       ['Designation', employee.designation],
       ['Department', employee.department],
       ['Shop', employee.shop],

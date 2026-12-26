@@ -8,6 +8,7 @@ export type HrAction =
   | 'PAY_SET' | 'PAY_ENDED' | 'PAY_TAKEN_OUT' | 'COMPONENT_CHANGED'
   | 'PAY_HIDDEN' | 'PAY_SHOWN'
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
+  | PayslipAction
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED' | 'RUN_DELETED'
   | PaySetupAction
   | PayInputAction
@@ -23,6 +24,9 @@ export type HrAction =
   | SetupAction
   | AttendanceAction
   | LeaveAction;
+
+/** What became of somebody's payslip of the new payroll. The changes name its month and its version. */
+export type PayslipAction = 'PAYSLIP_RELEASED' | 'PAYSLIP_TAKEN_BACK' | 'PAYSLIP_DOWNLOADED' | 'PAYSLIP_EMAILED';
 
 /** What was entered for the new payroll, a pay part that was added there, and the start and its end. Only whoever sees pay reads these. */
 export type PaySetupAction =
@@ -153,10 +157,10 @@ export async function recordHrChange(
 export async function recordHrChanges(
   tx: Prisma.TransactionClient,
   user: RequestUser,
-  { action, reason, people }: { action: HrAction; reason?: string; people: { employeeId: string; changes: HrChange[] }[] },
+  { action, reason, runId, people }: { action: HrAction; reason?: string; runId?: string; people: { employeeId: string; changes: HrChange[] }[] },
 ) {
   const companyId = requireCompanyId(user);
-  const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, companyId, actorId: user.id }));
+  const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, runId, companyId, actorId: user.id }));
   await tx.hrHistory.createMany({ data: lines });
   const alerts = lines.flatMap((line) => alertsOf(companyId, user, line).map((alert) => ({ ...alert, historyId: line.id })));
   if (alerts.length) await tx.hrOwnerAlert.createMany({ data: alerts });

@@ -14,6 +14,7 @@ import { StaffJoinService } from '../auth/staff-join.service';
 import { MyNoticeService } from '../hr-notice/my-notice.service';
 import { hrContact } from '../hr-settings/hr-contact';
 import { workingPeriod } from '../hr-setup/roster-day';
+import { firstPayMonth } from '../payroll/setup/setup.loader';
 import { StaffPhonesService } from '../staff-logins/staff-phones.service';
 import { deviceOf } from './hr-app-device';
 import type { HrAppStartDto } from './hr-app.dto';
@@ -70,6 +71,7 @@ export class HrAppService {
         ...PARTS,
         attendance: employee !== null && (await this.hasAttendance(companyId, employee, timeZone)),
         messages: employee !== null && (await this.flags.isEnabled(companyId, 'hr-messages')),
+        payslips: employee !== null && (await this.hasPayslips(companyId, timeZone)),
       },
       notice: employee && (await this.notice.onStart(companyId, employee.id, timeZone)),
     };
@@ -94,6 +96,13 @@ export class HrAppService {
     if (!(await this.flags.isEnabled(companyId, 'hr-attendance'))) return false;
     if (employee.shop) return Boolean(employee.shop.hrRules?.attendanceFrom);
     return (await this.prisma.hrShopRules.count({ where: { companyId, attendanceFrom: { not: null } } })) > 0;
+  }
+
+  /** From the first day of the first month of the new payroll on. */
+  private async hasPayslips(companyId: string, timeZone: string): Promise<boolean> {
+    if (!(await this.flags.isEnabled(companyId, 'hr-payroll'))) return false;
+    const firstMonth = await firstPayMonth(this.prisma, companyId);
+    return firstMonth !== null && firstMonth <= businessDate(new Date(), timeZone);
   }
 
   private async contactOf(companyId: string) {

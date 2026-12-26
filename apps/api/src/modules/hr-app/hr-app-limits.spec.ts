@@ -12,6 +12,7 @@ import { PunchesController } from '../attendance/punches.controller';
 import { AuthController } from '../auth/auth.controller';
 import { MyNoticesController } from '../hr-messages/my-notices.controller';
 import { MyNoticeController } from '../hr-notice/my-notice.controller';
+import { MyPayslipsController } from '../payroll/payslips/my-payslips.controller';
 import { HrAppController } from './hr-app.controller';
 
 /** Counts as the script in ThrottlerRedisStorage does: a counter for each key, and a block once it is above the limit. */
@@ -51,6 +52,8 @@ describe('how often one internet address may call the HR app', () => {
     answer: () => http().post('/hr/me/notice/answers').send({ key: KEY, noticeId: KEY, language: 'EN', answer: 'READ' }),
     messages: () => http().get('/hr/me/notices'),
     openMessage: () => http().post(`/hr/me/notices/${KEY}/opened`),
+    payslips: () => http().get('/hr/me/payslips'),
+    payslipPdf: () => http().get(`/hr/me/payslips/${KEY}/pdf`),
     renewal: () => http().post('/auth/mobile/refresh').send({ refreshToken: 'token' }),
     login: () => http().post('/auth/mobile/login').send({ email: 'person@example.com', password: 'x' }),
     me: () => http().get('/auth/me'),
@@ -69,7 +72,7 @@ describe('how often one internet address may call the HR app', () => {
     const module = await Test.createTestingModule({
       // The numbers of a server without settings of its own.
       imports: [ThrottlerModule.forRoot({ storage: new ThrottlerRedisStorage(redis as never), throttlers: namedThrottlers({ get: () => undefined }) })],
-      controllers: [HrAppController, PunchesController, MyAttendanceController, MyCorrectionsController, MyNoticeController, MyNoticesController, AuthController],
+      controllers: [HrAppController, PunchesController, MyAttendanceController, MyCorrectionsController, MyNoticeController, MyNoticesController, MyPayslipsController, AuthController],
       providers: [{ provide: APP_GUARD, useClass: SecurityThrottlerGuard }],
     })
       .useMocker(() => new Proxy({}, { get: (_, name) => (name === 'then' ? undefined : async () => ({ accessToken: 'a', refreshCookieValue: 'r', user: {} })) }))
@@ -87,7 +90,7 @@ describe('how often one internet address may call the HR app', () => {
   }, 60_000);
 
   it('and still a limit on each of them, counted alone', async () => {
-    const limits = { start: 600, attendance: 600, days: 600, checkIn: 600, photo: 600, corrections: 600, askCorrection: 600, cancelCorrection: 600, notice: 600, answer: 600, renewal: 300 } as const;
+    const limits = { start: 600, attendance: 600, days: 600, checkIn: 600, photo: 600, corrections: 600, askCorrection: 600, cancelCorrection: 600, notice: 600, answer: 600, payslips: 600, payslipPdf: 600, renewal: 300 } as const;
     for (const [name, limit] of Object.entries(limits)) expect([name, await refused(name as keyof typeof limits, limit), await refused(name as keyof typeof limits, 2)]).toEqual([name, 0, 2]);
   }, 120_000);
 

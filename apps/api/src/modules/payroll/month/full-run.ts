@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
-import { type HrPayInput, type PayrollRun, PayslipLineKind, type PayslipLineSource, Prisma, RoleName, type SalaryComponentType } from '@prisma/client';
+import { type HrPayInput, type Payslip, type PayrollRun, PayslipLineKind, type PayslipLineSource, Prisma, RoleName, type SalaryComponentType } from '@prisma/client';
 import { isPayHiddenFrom } from '../../../common/auth/hidden-pay';
 import { isOwnerOrHr } from '../../../common/auth/hr-office.service';
 import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
 import { payMonth, type PayMonth } from '../month-pay';
+import { releasesOf } from '../payslips/release-state';
 import type { PayGap } from '../run-staff';
 import { addUpHidden, withoutHidden } from '../run-totals';
 import { money } from '../statutory/pay-view';
@@ -128,16 +129,21 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, isOn: bo
   });
   const visible = payslips.filter(({ employee }) => !isPayHiddenFrom(user, employee));
   const totals = visible.length === payslips.length ? run : withoutHidden(run, addUpHidden(payslips));
-  const mayCalculate = isOn && run.status === 'DRAFT' && holdsPermission(user.permissions ?? [], 'payroll:manage') && !user.apiKeyId && !user.supportSessionId;
+  const mayManage = holdsPermission(user.permissions ?? [], 'payroll:manage') && !user.apiKeyId && !user.supportSessionId;
+  const mayCalculate = isOn && run.status === 'DRAFT' && mayManage;
+  const isApproved = run.status === 'APPROVED' || run.status === 'PAID';
+  const mayRelease = isOn && isApproved && mayManage;
+  const releases = releasesOf(isApproved ? await db.payslipVersion.findMany({ where: { companyId: run.companyId, runId }, include: { file: { select: { id: true } } } }) : []);
+  const releaseOf = ({ employeeId, forYear, forMonth }: Pick<Payslip, 'employeeId' | 'forYear' | 'forMonth'>) => releases({ employeeId, month: payMonth(forYear, forMonth).start });
   const { hasRules, ...points } = run.status === 'DRAFT' ? await openPoints(db, user, run, payslips) : { hasRules: true, notCalculated: [], payGaps: [], ownerOnlyCount: 0, outOfDate: false };
   return {
     ...run,
     method: 'FULL' as const,
     grossTotal: money(totals.grossTotal), deductionsTotal: money(totals.deductionsTotal), netTotal: money(totals.netTotal), employeeCount: totals.employeeCount,
     // Without a choice of where the days come from a calculation is always refused.
-    actions: mayCalculate && hasRules ? (['generate'] as const) : [],
-    payslips: visible.map(({ id, employeeId, employee: { payHiddenAt: _payHiddenAt, ...employee }, gross, deductions, net, lines }) => ({
-      id, employeeId, employee, gross: money(gross), deductions: money(deductions), net: money(net),
+    actions: [...(mayCalculate && hasRules ? (['generate'] as const) : []), ...(mayRelease && visible.some((payslip) => !releaseOf(payslip).released) ? (['release'] as const) : [])],
+    payslips: visible.map(({ id, employeeId, employee: { payHiddenAt: _payHiddenAt, ...employee }, gross, deductions, net, lines, forYear, forMonth }) => ({
+      id, employeeId, employee, release: isApproved ? releaseOf({ employeeId, forYear, forMonth }) : undefined, gross: money(gross), deductions: money(deductions), net: money(net),
       lines: lines.sort(inOrder).map(({ amount, detail, input, inputId: _inputId, ...line }) => ({
         ...line, amount: money(amount), isManual: false as const, reason: input?.reason ?? null, detail: detail as LineDetail | null,
       })),

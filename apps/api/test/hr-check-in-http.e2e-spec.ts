@@ -10,12 +10,17 @@ import * as bcrypt from 'bcrypt';
 import sharp from 'sharp';
 import request = require('supertest');
 import { ALLOW_STAFF_KEY } from '../src/common/decorators/allow-staff.decorator';
+import { sealFile } from '../src/common/private-files/private-file';
+import { StorageService } from '../src/common/storage/storage.service';
 import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import { AuthService } from '../src/modules/auth/auth.service';
+import { payslipKeyName } from '../src/modules/payroll/payslips/payslip-file-rotation';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { unwrap } from './helpers/e2e-http';
+import { openHr } from './helpers/open-hr';
+import { PAY_SWITCHES } from './helpers/pay-ready';
 
 const PASSWORD = 'Hr-Check-In-Pass-2026!';
 const DAY_MS = 24 * 3600_000;
@@ -168,6 +173,16 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     expect(data(await call('get', 'hr-app/start', undefined, staff).set(HR_APP).expect(200))).toMatchObject({ parts: { attendance: true } });
   });
 
+  /** A payslip that was given out to the person, with its file. The id of the payslip. */
+  async function payslipOf(): Promise<string> {
+    const [id, payslipId, storageKey] = [randomUUID(), randomUUID(), `tenant-${companyId}/payslips/${randomUUID()}`];
+    const { file, key } = sealFile({ companyId, name: payslipKeyName(id) }, Buffer.from('%PDF-1.4'));
+    await prisma.payslipVersion.create({ data: { id, companyId, employeeId, runId: randomUUID(), payslipId, month: new Date('2026-11-01'), version: 1, ownerOnly: false, printed: { type: 'MONTHLY' }, releasedById: randomUUID(), releasedAt: new Date() } });
+    await prisma.payslipFile.create({ data: { id, companyId, createdAt: new Date(), storageKey, ...key } });
+    await app.get(StorageService, { strict: false }).writeBuffer(storageKey, file, { companyId, contentType: 'application/octet-stream' });
+    return payslipId;
+  }
+
   /**
    * Every address under /hr/me is a person's own. A new one has to be written here with a call that is right, or this fails:
    * then the same questions are asked about it as about the others.
@@ -183,6 +198,12 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     // Their own request to correct a day; asked for once, taken back again and again.
     const asked = { key: randomUUID(), date: day(-1), checkIn: '09:00', checkOut: '18:00', reason: 'The phone was empty' };
     const { id: request0 } = data<{ id: string }>(await call('post', 'hr/me/corrections', asked, staff).set(HR_APP).expect(201));
+    expect(await refusal(call('get', 'hr/me/payslips', undefined, staff).set(HR_APP))).toBe('403 PAYROLL_OFF');
+    // The new payroll needs an HR role, and with that the Owner opens the HR pages with a code.
+    const switchPayroll = async (isOn: boolean) => { for (const feature of PAY_SWITCHES) await app.get(FeatureFlagsService).setEnabled(companyId, feature, isOn); };
+    await switchPayroll(true);
+    await openHr(prisma, (await prisma.user.findFirstOrThrow({ where: { email: `hci-owner-${tag}@e2e.local` } })).id);
+    const payslip = await payslipOf();
     type By = { token: string; headers: Record<string, string> };
     const calls: Record<string, (by: By) => request.Test> = {
       'GET hr/me/attendance': (by) => call('get', 'hr/me/attendance', undefined, by.token).set(by.headers),
@@ -190,6 +211,8 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
       'GET hr/me/days': (by) => call('get', `hr/me/days?from=${day(-3)}&to=${day(1)}`, undefined, by.token).set(by.headers),
       'GET hr/me/notice': (by) => call('get', 'hr/me/notice', undefined, by.token).set(by.headers),
       'GET hr/me/notices': (by) => call('get', 'hr/me/notices', undefined, by.token).set(by.headers),
+      'GET hr/me/payslips': (by) => call('get', 'hr/me/payslips', undefined, by.token).set(by.headers),
+      'GET hr/me/payslips/:id/pdf': (by) => call('get', `hr/me/payslips/${payslip}/pdf`, undefined, by.token).set(by.headers),
       'POST hr/me/corrections': (by) => call('post', 'hr/me/corrections', asked, by.token).set(by.headers),
       'POST hr/me/corrections/:id/cancel': (by) => call('post', `hr/me/corrections/${request0}/cancel`, undefined, by.token).set(by.headers),
       'POST hr/me/notice/answers': (by) => call('post', 'hr/me/notice/answers', { key: randomUUID(), noticeId, language: 'EN', answer: 'READ' }, by.token).set(by.headers),
@@ -198,7 +221,7 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
       'POST hr/me/punches/:id/photo': (by) => sendPhoto(mine, by.token, by.headers),
     };
     /** What somebody else hears who names a record of this person. The others name none. */
-    const NOT_THEIRS: Record<string, string> = { 'POST hr/me/punches/:id/photo': '404 PUNCH_NOT_FOUND', 'POST hr/me/corrections/:id/cancel': '404 REQUEST_NOT_FOUND' };
+    const NOT_THEIRS: Record<string, string> = { 'POST hr/me/punches/:id/photo': '404 PUNCH_NOT_FOUND', 'POST hr/me/corrections/:id/cancel': '404 REQUEST_NOT_FOUND', 'GET hr/me/payslips/:id/pdf': '404 PAYSLIP_NOT_FOUND' };
     const MAKES_ONE = ['POST hr/me/punches', 'POST hr/me/corrections'];
 
     const routes = [...app.get(ModulesContainer).values()].flatMap((module) => [...module.controllers.values()]).flatMap(({ metatype }) => {
@@ -237,12 +260,13 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
       const res = await sent(colleague);
       if (NOT_THEIRS[route]) expect([route, `${res.status} ${res.body.error?.code}`]).toEqual([route, NOT_THEIRS[route]]);
       else expect([route, res.status]).toEqual([route, MAKES_ONE.includes(route) ? 201 : 200]);
-      for (const id of [employeeId, staffId, request0, ...known]) expect(res.text).not.toContain(id);
+      for (const id of [employeeId, staffId, request0, payslip, ...known]) expect(res.text).not.toContain(id);
     }
     expect(await prisma.hrPunch.count({ where: { employeeId: theirEmployee } })).toBe(1);
     expect(await prisma.hrPunch.count({ where: { employeeId } })).toBe(known.length);
     expect(await ask({ token: staff, headers: HR_APP })).toEqual({ ...all('200 undefined'), ...Object.fromEntries(MAKES_ONE.map((route) => [route, '201 undefined'])) });
     expect(await prisma.hrCorrectionRequest.findMany({ where: { companyId }, select: { employeeId: true, status: true }, orderBy: { status: 'asc' } })).toEqual([{ employeeId: theirEmployee, status: 'WAITING' }, { employeeId, status: 'CANCELLED' }]);
+    await switchPayroll(false);
   });
 
   it('the migration gives the right to see photos and map points to the Owner alone', async () => {
