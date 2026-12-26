@@ -38,7 +38,7 @@ const WITH_ALL = {
 } satisfies Prisma.HrRequestInclude;
 type Row = Prisma.HrRequestGetPayload<{ include: typeof WITH_ALL }>;
 /** Whoever asks, as request-turn.ts knows them. */
-type Caller = { companyId: string; userId: string; isOwner: boolean };
+type Caller = { companyId: string; userId: string; isOwner: boolean; isHr: boolean };
 
 /** Whoever has this request now. */
 export const waitingFor = ({ userId, isOwner }: Omit<Caller, 'companyId'>): Prisma.HrRequestWhereInput => ({ status: 'WAITING', OR: [{ approverId: userId }, ...(isOwner ? [{ waitingAs: 'OWNER' as const }] : [])] });
@@ -122,7 +122,7 @@ export class TeamService {
     await this.me.find(user, headers);
     const companyId = requireCompanyId(user);
     if (!(await this.flags.isEnabled(companyId, 'hr-leave'))) throw leaveNotHere();
-    return { companyId, userId: user.id, isOwner: user.role === RoleName.OWNER };
+    return { companyId, userId: user.id, isOwner: user.role === RoleName.OWNER, isHr: !!user.isHr };
   }
 
   private async assertTheirs(caller: Caller, id: string): Promise<Row> {
@@ -212,8 +212,8 @@ export class TeamService {
   }
 }
 
-/** Their manager, the one above, or an Owner. */
-const leads = ({ userId, isOwner }: Caller, { employee: { reportsTo } }: Row): boolean => isOwner || reportsTo?.userId === userId || reportsTo?.reportsTo?.userId === userId;
+/** Their manager, the one above, HR or an Owner. */
+const leads = ({ userId, isOwner, isHr }: Caller, { employee: { reportsTo } }: Row): boolean => isOwner || isHr || reportsTo?.userId === userId || reportsTo?.reportsTo?.userId === userId;
 
 /** What happened as long as somebody had the request, with the step that ended it. */
 function untilItLeft({ userId }: Caller, steps: Row['steps']): Row['steps'] {

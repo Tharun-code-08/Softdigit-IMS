@@ -5,12 +5,13 @@
 
 SELECT set_config('app.allow_unscoped_access', 'true', false);
 
--- First the people, in their order. The older server locks a person before it changes one of their requests, and the insert below asks
--- for the person only after it has written the lines: without this the two could wait for each other.
+-- First the people whose lines are written or changed here, in their order. The older server locks a person before it changes their
+-- requests, and here the lines would come first: without this the two could wait for each other.
 SELECT count(*) FROM (
   SELECT e."id" FROM "employees" e
   WHERE EXISTS (SELECT 1 FROM "hr_correction_requests" c WHERE c."employee_id" = e."id" AND NOT EXISTS (SELECT 1 FROM "hr_requests" r WHERE r."id" = c."id"))
-  ORDER BY e."id" FOR KEY SHARE
+    OR EXISTS (SELECT 1 FROM "hr_requests" q WHERE q."employee_id" = e."id" AND q."path" IS NULL AND q."received_at" <> q."asked_at")
+  ORDER BY e."id" FOR NO KEY UPDATE
 ) AS locked;
 
 -- One that waits goes to HR, or to the Owner for somebody who works for HR, as it did until now.

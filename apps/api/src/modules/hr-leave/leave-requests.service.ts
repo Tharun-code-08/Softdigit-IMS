@@ -27,7 +27,7 @@ import type { CancelLeaveDto, ChangeLeaveDto, LeaveLineDto, LeaveRecordedDto, Re
 import { settle, type Settled, type StoredHalf } from './leave-settle';
 import { countChanges, datesChanged, isNothing, sameDates, saveSettled, type Counted, type StepBefore } from './leave-writes';
 import { leaveFactsOf, leaveOf, loadLeavePeople, loadOpenLeave, loadStoredHalves, lockLeave, readLeaveFacts, type ApprovedLeave, type LeaveFacts, type LeaveStaff } from './leave.loader';
-import { loadRequestPeople, type DeciderView, type RequestPeople } from './request-people';
+import { loadHrMarks, loadRequestPeople, type DeciderView, type RequestPeople } from './request-people';
 import { keptRules } from './request-store';
 import { whoHasIt, type WaitsFor } from './request-turn';
 
@@ -149,7 +149,7 @@ export class LeaveRequestsService {
     const sent = before.get(person.id);
     const requestId = sent?.id ?? randomUUID();
     const wanted = { requestId, typeId, ask };
-    const takes = whatItTakes(planning, person, wanted);
+    const takes = whatItTakes(planning, person, wanted, { isOwn: isOwnRecord(user, person) });
     const { type, settled, count, notCounted } = takes;
     if (sent) {
       if (!isSame(sent, { typeId, ask, reason })) return refuse(sentBefore());
@@ -196,8 +196,8 @@ export class LeaveRequestsService {
       const isCancelled = isCancelling(next.step);
       const { halves, notCounted } = await this.recounted(tx, companyId, person, leave, next.ask, id, isCancelled);
       const type = facts.types.find(({ id: typeId }) => typeId === leave.typeId)!;
-      // HR changes nothing about their own days until today, also not what is paid. What somebody cancels in the app pays for it as for everybody.
-      const changesOwn = isOwnRecord(user, person) && next.step !== 'CANCELLED';
+      // HR changes nothing about their own days until today, also not what is paid, on the website and in the app. For everybody else what they cancel pays for it.
+      const changesOwn = isOwnRecord(user, person) && (next.step !== 'CANCELLED' || (await loadHrMarks(tx, companyId))(person));
       const settled = settle(person, new Map(facts.types.map((one) => [one.id, one])), facts.start, {
         stored, counted: new Map([[id, { typeId: leave.typeId, halves }]]), payFrom: formatDay(changesOwn ? dayAfter(facts.today) : firstOpenDay(facts.today)),
       });
