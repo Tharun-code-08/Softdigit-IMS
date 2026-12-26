@@ -11,19 +11,21 @@ import { recordHrChange } from '../employees/hr-history';
 import { noEmployee } from '../hr-job/job-refusals';
 import { NO_LONGER_HERE } from '../hr-settings/rule-values';
 import { about, BEHIND_AN_IMPORT } from '../hr-setup/hr-setup-changes';
-import { firstOpenDay, inWords, refused } from '../hr-setup/refusals';
+import { assertOpen } from '../hr-setup/month-lock';
+import { inWords, refused } from '../hr-setup/refusals';
 import { NO_SHOP } from '../hr-setup/roster.dto';
 import { workingDays } from '../hr-setup/roster.loader';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { asOfDay, giveByOf, mostToTake } from './balance';
 import { isFor, type LeavePerson } from './credits';
 import type { BalanceRowDto, LeaveDaysDto, ListBalancesDto, PersonLeaveDto } from './leave-balances.dto';
-import { writeDueCredits } from './leave-credits';
+import { writeDueCredits } from './due-credits';
+import { payWhatFits } from './leave-recount';
 import { notStarted, ownRecord, sentBefore, tooManyTaken, typeNotPossible } from './leave-refusals';
 import { hasBalance, type LeaveStart, type TypeFacts } from './leave-rules';
 import { balanceRow, personYear, yearsOf } from './leave-view';
 import { leaveYearOf } from './leave-year';
-import { leaveFactsOf, loadLeavePeople, lockLeave, readLeaveFacts } from './leave.loader';
+import { leaveFactsOf, loadLeavePeople, lockLeave, readLeaveFacts, type LeaveFacts } from './leave.loader';
 
 type Tx = Prisma.TransactionClient;
 const PAGE = 50;
@@ -91,7 +93,8 @@ export class LeaveBalancesService {
         return { start, added: false };
       }
       if (today < start.from) throw notStarted(start.from);
-      assertOpen(day, start, today);
+      assertDay(day, facts);
+      await assertOpen(tx, companyId, [employeeId], [{ from: day, to: day }]);
       if (!type || type.archived || !hasBalance(type.kind) || !isFor(person, type, day)) throw typeNotPossible();
       if (sentGiveBy && !(isOwed && line.giveBy! >= day)) throw refused('giveBy', 'Only an added day off that is owed has such a day, on that day or later.');
       const now = new Date();
@@ -101,6 +104,7 @@ export class LeaveBalancesService {
         await writeDueCredits(tx, companyId, { ...facts, types: [type], people: [person] }, now);
       }
       await this.write(tx, user, { companyId, employeeId, name: type.name, line, now });
+      if (line.days > 0) await payWhatFits(tx, { companyId, employeeIds: [employeeId], by: user.id });
       return { start, added: true };
     }, BEHIND_AN_IMPORT);
     // Without the days and the reason: those are in the HR history only.
@@ -148,8 +152,7 @@ export class LeaveBalancesService {
   }
 }
 
-function assertOpen(day: Date, { from }: LeaveStart, today: Date) {
-  const open = firstOpenDay(today);
+function assertDay(day: Date, { start: { from }, today, open }: LeaveFacts) {
   const first = open < from ? from : open;
   if (day < first || day > today) throw refused('day', `Choose a day from ${inWords(first)} to ${inWords(today)}.`);
 }

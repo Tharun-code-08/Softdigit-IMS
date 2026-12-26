@@ -7,7 +7,7 @@ import { useAuthStore } from '@/store/authStore';
 import { useHrCan, useNeedsRolesPage } from '../door/use-hr-can';
 import { ButtonLink, Card, CardTitle } from '../ui/basics';
 import { Loaded, PageHeader } from '../ui/page';
-import { ContactDialog, CorrectionDaysDialog, ForgottenDialog, LeaveFromDialog, LeaveYearStartDialog, NewPhoneDialog, TakeBackSettingDialog, type SettingDialogProps } from './SettingDialogs';
+import { CloseFromDialog, ContactDialog, CorrectionDaysDialog, DecidesDialog, ForgottenDialog, LeaveFromDialog, LeaveYearStartDialog, NewPhoneDialog, NotEnoughLeaveDialog, PermissionLimitsDialog, TakeBackSettingDialog, UnansweredDialog, type SettingDialogProps } from './SettingDialogs';
 import { SettingCard } from './SettingCard';
 import { SETTINGS } from './settings-text';
 import { SettingsTabs } from './SettingsTabs';
@@ -18,7 +18,9 @@ const DIALOGS: Record<HrSettingKey, ComponentType<SettingDialogProps> | null> = 
   PAY_DAY: null,
   NEW_PHONE: NewPhoneDialog, HR_CONTACT: ContactDialog,
   FORGOTTEN_CHECK_OUT: ForgottenDialog, CORRECTION_DAYS: CorrectionDaysDialog,
-  LEAVE_YEAR_START: LeaveYearStartDialog, LEAVE_FROM: LeaveFromDialog, DAYS_FROM: null,
+  LEAVE_YEAR_START: LeaveYearStartDialog, LEAVE_FROM: LeaveFromDialog, NOT_ENOUGH_LEAVE: NotEnoughLeaveDialog,
+  DECIDES_LEAVE: DecidesDialog, DECIDES_CORRECTION: DecidesDialog, DECIDES_PERMISSION: DecidesDialog, PERMISSION_LIMITS: PermissionLimitsDialog, UNANSWERED: UnansweredDialog, CLOSE_FROM: CloseFromDialog,
+  DAYS_FROM: null, PAYROLL_APPROVAL: null,
 };
 
 /** The rules of the company for HR. */

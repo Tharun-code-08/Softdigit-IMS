@@ -12,6 +12,7 @@ import { hasPermission } from '@/lib/permissions';
 import { activeSupportSessionId } from '@/lib/support-session';
 import { useAuthStore } from '@/store/authStore';
 import { addMonths, daysInMonth, formatDate, formatMonth } from '../../data/dates';
+import { useIsOwnerOrHr } from '../../door/use-hr-can';
 import { salaryTabPath } from '../../employees/form-link';
 import { Badge, Banner, Button, ButtonLink, Card, DetailList, DetailRow, EmptyState, LoadProblem, Note, TextLink, Tile } from '../../ui/basics';
 import { Modal } from '../../ui/dialogs';
@@ -20,6 +21,7 @@ import { Loaded, PageHeader, Segmented } from '../../ui/page';
 import { DataTable, Pagination, PersonCell, usePages, type Column } from '../../ui/table';
 import { useParam } from '../../ui/use-param';
 import { useSearchBox } from '../../ui/use-search-box';
+import { ReleasePayslips } from '../../payslips/ReleasePayslips';
 import { OwnerOnlyNote } from '../OwnerOnlyNote';
 import { companyToday, kindInName, monthOf, noTotalText, people as peopleText, rupees } from '../payroll-format';
 import { PaymentsPart } from '../payments/PaymentsPart';
@@ -292,6 +294,16 @@ function Inputs({ run, inputs: { month, people }, read }: InputsProps) {
 
 type PayslipColumns = { onOpen: (employeeId: string) => void; notesOf: (payslip: FullPayslip) => PayslipNote[]; isCompared: boolean };
 
+const amountColumns = (isCompared: boolean): Column<FullPayslip>[] => [
+  { key: 'gross', header: 'Gross', width: 120, right: true, cell: ({ gross }) => rupees(gross) },
+  { key: 'deductions', header: 'Deductions', width: 120, right: true, cell: ({ deductions }) => rupees(deductions) },
+  { key: 'net', header: 'Net', width: 120, right: true, cell: ({ net }) => <span className="font-semibold">{rupees(net)}</span> },
+  ...(isCompared ? [
+    { key: 'before', header: 'Last month', width: 120, right: true, cell: ({ lastMonthNet }: FullPayslip) => rupees(lastMonthNet) },
+    { key: 'change', header: 'Change', width: 120, right: true, cell: ({ net, lastMonthNet }: FullPayslip) => netChangeText(net, lastMonthNet) },
+  ] : []),
+];
+
 const payslipColumns = ({ onOpen, notesOf, isCompared }: PayslipColumns): Column<FullPayslip>[] => [
   {
     key: 'name', header: 'Employee',
@@ -306,35 +318,32 @@ const payslipColumns = ({ onOpen, notesOf, isCompared }: PayslipColumns): Column
       </>
     ),
   },
-  { key: 'gross', header: 'Gross', width: 120, right: true, cell: ({ gross }) => rupees(gross) },
-  { key: 'deductions', header: 'Deductions', width: 120, right: true, cell: ({ deductions }) => rupees(deductions) },
-  { key: 'net', header: 'Net', width: 120, right: true, cell: ({ net }) => <span className="font-semibold">{rupees(net)}</span> },
-  ...(isCompared ? [
-    { key: 'before', header: 'Last month', width: 120, right: true, cell: ({ lastMonthNet }: FullPayslip) => rupees(lastMonthNet) },
-    { key: 'change', header: 'Change', width: 120, right: true, cell: ({ net, lastMonthNet }: FullPayslip) => netChangeText(net, lastMonthNet) },
-  ] : []),
+  ...amountColumns(isCompared),
 ];
 
 function Payslips({ run, label, isOff }: { run: FullRun; label: string; isOff: boolean }) {
-  const { payslips, payGaps = [], ownerOnlyCount = 0, outOfDate, actions, employer } = run;
+  const { payslips, payGaps = [], ownerOnlyCount = 0, outOfDate, actions, employer, status } = run;
   const notCalculated = run.notCalculated ?? [];
   /** The employee, because a point of the check leads here before anybody knows the payslip. */
   const [openId, setOpen] = useParam('open');
+  const isApproved = status === 'APPROVED' || status === 'PAID';
   const inOrder = [...payslips].sort((a, b) => a.employee.name.localeCompare(b.employee.name) || a.employee.employeeCode.localeCompare(b.employee.employeeCode));
   // They are of now, so they say nothing about payslips that are out of date.
   const notesOf = ({ notes = [] }: FullPayslip) => (outOfDate || isOff ? [] : notes);
   const withNotes = inOrder.filter((payslip) => notesOf(payslip).length > 0);
   const [wanted, setWanted] = useState<'all' | 'noted'>('all');
   const show = withNotes.length > 0 ? wanted : 'all';
-  const columns = payslipColumns({ onOpen: setOpen, notesOf, isCompared: payslips.some(({ lastMonthNet }) => lastMonthNet !== undefined) });
+  const isCompared = payslips.some(({ lastMonthNet }) => lastMonthNet !== undefined);
+  const columns = payslipColumns({ onOpen: setOpen, notesOf, isCompared });
   const pager = usePages(show === 'noted' ? withNotes : inOrder, columns, show, 25);
   const opened = payslips.find(({ employeeId }) => employeeId === openId);
+  const canDecideForAll = useIsOwnerOrHr() && notCalculated.filter(({ reason }) => reason === 'NOT_DECIDED' || reason === 'PT_NOT_DECIDED').length > 1;
   return (
     <>
       {!run.ownerOnly && <OwnerOnlyNote count={ownerOnlyCount} payslips={payslips} run={run} />}
       {/* While the new payroll is off the pages behind the names are closed. */}
       {notCalculated.length > 0 && !isOff && (
-        <NamedList title={`Not calculated: ${peopleText(notCalculated.length)}`} text="They get no payslip in this run. A name leads to where it is put right.">
+        <NamedList title={`Not calculated: ${peopleText(notCalculated.length)}`} text="They get no payslip in this run. A name leads to where it is put right." action={canDecideForAll && <ButtonLink look="secondary" size="small" to="/hr/payroll/covers?show=open">Decide for everybody</ButtonLink>}>
           {notCalculated.map(({ employeeId, name, employeeCode, text, link }) => <li key={employeeId}><TextLink to={link}>{name}</TextLink> <span className="text-hr-muted">({employeeCode}): {text}</span></li>)}
         </NamedList>
       )}
@@ -346,7 +355,7 @@ function Payslips({ run, label, isOff }: { run: FullRun; label: string; isOff: b
       )}
       {employer && <CompanyCard paid={employer} />}
       {withNotes.length > 0 && <FilterChips label="Which payslips" value={show} onChange={setWanted} options={[{ value: 'all', label: 'All payslips' }, { value: 'noted', label: 'To look at', count: withNotes.length }]} />}
-      {payslips.length > 0
+      {payslips.length > 0 && isApproved ? <ReleasePayslips run={run} payslips={inOrder} amounts={amountColumns(isCompared)} onOpen={setOpen} /> : payslips.length > 0
         ? <DataTable caption={`Payslips for ${label}`} columns={columns} rows={pager.rows} rowKey={({ id }) => id} onOpen={({ employeeId }) => setOpen(employeeId)}>{pager.total > 8 && <Pagination pager={pager} />}</DataTable>
         : <EmptyState icon="file" title="No payslips yet" body={actions?.includes('generate') ? 'Type what the month brought, then calculate.' : 'There is nothing to show for this month.'} />}
       {openId && !opened && <Banner tone="info" title={run.netTotal === null ? 'There is no payslip to show here.' : 'This person has no payslip in this run.'} />}
@@ -355,12 +364,13 @@ function Payslips({ run, label, isOff }: { run: FullRun; label: string; isOff: b
   );
 }
 
-function NamedList({ title, text, children }: { title: string; text: string; children: ReactNode }) {
+function NamedList({ title, text, action, children }: { title: string; text: string; action?: ReactNode; children: ReactNode }) {
   return (
     <Card aria-label={title} className="p-5">
       <h2 className="hr-headline">{title}</h2>
       <p className="hr-sub mb-3 mt-1 text-hr-muted">{text}</p>
       <ul className="hr-sub max-h-60 list-disc space-y-1 overflow-y-auto pl-5">{children}</ul>
+      {action && <div className="mt-3">{action}</div>}
     </Card>
   );
 }

@@ -57,7 +57,7 @@ const START = 'START';
 function AccountDialog({ row: { row, name, group, account, isStart }, accounts: { version, choices }, onClose }: { row: AccountRow; accounts: BookAccounts; onClose: () => void }) {
   const form = useSetupForm(useSetBookAccount(), onClose);
   // One that takes no entries any more is not in the list, so somebody has to choose.
-  const now = isStart ? START : choices[group].find(({ id }) => id === account?.id)?.id ?? '';
+  const now = isStart ? (account ? START : '') : choices[group].find(({ id }) => id === account?.id)?.id ?? '';
   const [chosen, setChosen] = useState(now);
   const options = [{ value: START, label: isStart && account ? `Start value: ${account.name}` : 'Start value' }, ...choices[group].map((one) => ({ value: one.id, label: one.name }))];
   return (
@@ -65,7 +65,7 @@ function AccountDialog({ row: { row, name, group, account, isStart }, accounts: 
       title={`Account of ${name}`}
       form={form}
       onClose={onClose}
-      onSubmit={() => void form.submit({ row, accountId: chosen === START ? null : chosen, version }, { done: 'Account saved', fields: ['accountId'], wrong: chosen ? {} : { accountId: 'Choose an account from the list.' } })}
+      onSubmit={() => void form.submit({ row, accountId: chosen === START ? null : chosen, version }, { done: 'Account saved', fields: ['accountId'], wrong: chosen && !(chosen === START && isStart && !account) ? {} : { accountId: 'Choose an account from the list.' } })}
     >
       <SelectField label="Account" helper="This counts from the next entry on. Entries that stand do not move." placeholder="Choose an account" value={chosen} onChange={setChosen} options={options} error={form.problem.fields.accountId} />
     </SetupWindow>

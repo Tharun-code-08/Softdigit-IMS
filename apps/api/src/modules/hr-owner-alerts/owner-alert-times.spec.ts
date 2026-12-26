@@ -28,6 +28,10 @@ describe('when a change is told', () => {
     expect(due('BANK', ['14:00'], '14:00')).toBe(true);
   });
 
+  it('is at once for pay that waits for the yes of the Owner', () => {
+    expect(isDue([{ kind: 'PAY', at: at('14:00'), asks: true }], at('14:00'), evening)).toBe(true);
+  });
+
   it('is after 10 quiet minutes for pay, or when the first change is an hour old', () => {
     expect(due('PAY', ['14:00', '14:05'], '14:14')).toBe(false);
     expect(due('PAY', ['14:00', '14:05'], '14:15')).toBe(true);

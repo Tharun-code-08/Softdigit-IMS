@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { PayrollRunStatus } from '@prisma/client';
+import { PayrollRunStatus, PayrollRunType } from '@prisma/client';
 import { IsUUID, ValidateIf } from 'class-validator';
 import { AttendanceShopDto } from '../attendance/punches.dto';
 import type { Counts } from '../attendance/today';
@@ -79,10 +79,26 @@ class HomeNotReadyDto {
 }
 
 export class HomeRunSinceDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+  @ApiProperty({ description: "The Owner's own run, for the people whose pay is hidden. It opens by its id, and the other one by its month" })
+  ownerOnly!: boolean;
   @ApiProperty({ example: '2026-12' })
   month!: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   since!: string | null;
+  @ApiProperty({ enum: PayrollRunType })
+  type!: PayrollRunType;
+  @ApiPropertyOptional({ type: [String], description: 'Whose last pay it is, in a run of somebody who leaves' })
+  people?: string[];
+}
+export class HomeLateRunDto extends HomeRunSinceDto {
+  @ApiPropertyOptional({ type: String, format: 'date', nullable: true, description: 'This and the next two only of the new payroll: when the pay was due. Null for a run without such a day' })
+  due?: string | null;
+  @ApiPropertyOptional({ type: 'integer', description: 'How many people are still to be paid. None, and nobody held: nobody can be paid by it before it is approved again' })
+  open?: number;
+  @ApiPropertyOptional({ type: 'integer', description: 'How many salaries are held' })
+  held?: number;
 }
 class HomeRunBeforeDto {
   @ApiProperty({ example: '2026-11' })
@@ -167,8 +183,8 @@ export class HomeOwnerDto {
   needsYou!: HomeRunSinceDto[];
   @ApiProperty({ type: HomeRunDto, nullable: true, description: 'The newest run; null when there is none' })
   run!: HomeRunDto | null;
-  @ApiProperty({ type: [HomeRunSinceDto], description: 'Payroll runs that are approved and not paid' })
-  late!: HomeRunSinceDto[];
+  @ApiProperty({ type: [HomeLateRunDto], description: 'Payroll runs that are approved and not paid. Those of the new payroll from the day after their pay was due, and on every day while a salary is held' })
+  late!: HomeLateRunDto[];
   @ApiProperty({ type: HomeSinceDto, description: 'The last approval of a run: `look` and `hrChanged` begin here' })
   since!: HomeSinceDto;
   @ApiProperty({ type: HomeLookDto, description: 'Never an amount, an account number or a mobile number' })

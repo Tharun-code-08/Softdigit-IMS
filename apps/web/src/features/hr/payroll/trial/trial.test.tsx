@@ -45,7 +45,7 @@ beforeEach(() => {
   signIn('OWNER');
   setup = { firstMonth: null };
   trial = {
-    month: '2026-11', notes: [], hasRun: true, ownerOnlyCount: 0, totals: { now: sums('18000.00', '2295.00', '15705.00'), before: sums('18000.00', '1800.00', '16200.00') },
+    month: '2026-11', notes: [], hasRun: true, totals: { now: sums('18000.00', '2295.00', '15705.00'), before: sums('18000.00', '1800.00', '16200.00') },
     employer: { pf: '661.00', pension: '1499.00', insurance: '90.00', esi: '585.00', missedPf: none, pfAdmin: '500.00', total: '3335.00' }, people: [asha, devi],
   };
   api.get.mockImplementation(async () => { if (!setup) throw refusal(403, 'PAYROLL_OFF', 'Off'); return ok(setup); });
@@ -150,13 +150,12 @@ describe('a month on trial', () => {
     expect(screen.queryByText('Difference', { selector: '.hr-sub-strong' })).not.toBeInTheDocument();
   });
 
-  it.each([['OWNER', false], ['STAFF', true]])('tells only others that somebody is left out: %s', async (role, isTold) => {
+  it.each([['OWNER', false], ['STAFF', true]])('tells only others, and always, who is left out: %s', async (role, isTold) => {
     signIn(role, ['payroll:read', 'payroll:manage']);
-    trial.ownerOnlyCount = 2;
     await open();
     await press('Work it out');
     await table();
-    expect(screen.queryByText('2 people are left out, because only the Owner sees their pay.') !== null).toBe(isTold);
+    expect(screen.queryByText('Whoever has pay that only the Owner sees is not in this list.') !== null).toBe(isTold);
   });
 
   it("shows the server's sentence when it is refused", async () => {

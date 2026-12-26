@@ -327,9 +327,21 @@ describe('making a bank file', () => {
     expect(screen.queryByText(/has to be uploaded once/)).not.toBeInTheDocument();
   });
 
+  it('also warns of a file with somebody hidden in it, when somebody else has left it', async () => {
+    payments.payments = [bala];
+    payments.files = [file(1, { people: null, total: null, gone: 1 })];
+    await open();
+    expect(await screen.findByText(/^1 of these people is not paid by this file any more/)).toBeInTheDocument();
+    await tick('Bala Kumar');
+    press('Make a bank file (1)');
+    makes(2);
+    click(await window_(), 'Make the file');
+    expect(await screen.findByText('Do not upload file 1 any more.')).toBeInTheDocument();
+  });
+
   it('says nothing about a file of which nobody says how many it pays', async () => {
     payments.payments = [bala];
-    payments.files = [file(1, { people: null, total: null, gone: null })];
+    payments.files = [file(1, { people: null, total: null })];
     await open();
     await tick('Bala Kumar');
     press('Make a bank file (1)');
@@ -436,7 +448,7 @@ describe('making a bank file', () => {
   });
 
   it('that pays somebody no more says so', async () => {
-    payments.files = [file(1, { gone: 1 }), file(2, { own: true, people: null, total: null, gone: null })];
+    payments.files = [file(1, { gone: 1 }), file(2, { own: true, people: null, total: null })];
     await open();
     expect(await screen.findByText('1 of these people is not paid by this file any more. If it was not uploaded yet, do not upload it.')).toBeInTheDocument();
     expect(screen.getByText('Your own file 2, Excel, made by Meena Iyer, 4 Feb 2027, 10:14.')).toBeInTheDocument();

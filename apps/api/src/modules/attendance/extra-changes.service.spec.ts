@@ -21,11 +21,18 @@ function setup(given: Record<string, Given>, { userOf = {}, rosterShift, line, a
   const steps: string[] = [];
   const write = (name: string) => jest.fn(async (_: unknown) => { steps.push(name); return {}; });
   const tx = {
-    $executeRaw: jest.fn(async (_: unknown, key: string) => { steps.push(`lock ${key.split(':')[1]}`); }),
-    $queryRaw: jest.fn(async (_: unknown, id: string) => { steps.push(`lock ${id === ASHA ? 'Asha' : 'Bala'}`); return id in given ? [{ id, name: id === ASHA ? 'Asha' : 'Bala', userId: userOf[id] ?? null }] : []; }),
+    // The lock of the months comes first each time, and is not told here.
+    $executeRaw: jest.fn(async (_: unknown, key: string) => { const what = key.split(':')[1]; if (what !== 'months') steps.push(`lock ${what}`); }),
+    $queryRaw: jest.fn(async (sql: TemplateStringsArray, id: string) => {
+      // No month is closed.
+      if (/hr_month_locks/.test(sql.join(''))) return [];
+      steps.push(`lock ${id === ASHA ? 'Asha' : 'Bala'}`);
+      return id in given ? [{ id, name: id === ASHA ? 'Asha' : 'Bala', userId: userOf[id] ?? null }] : [];
+    }),
     hrExtraTime: { createMany: write('confirmed') },
     hrHolidayWork: { create: write('chosen'), update: write('taken back'), findFirst: jest.fn(async () => line ?? null) },
     hrRosterDay: { findUnique: jest.fn(async () => (rosterShift === undefined ? null : { shiftId: rosterShift })), upsert: write('free day'), updateMany: write('shift again'), deleteMany: write('usual shift') },
+    hrLeaveRequest: { findMany: jest.fn(async () => []) },
     shift: { findFirst: jest.fn(async () => (archived ? null : { id: 's1' })) },
     hrHistory: { create: write('history'), findMany: jest.fn(async (_: unknown) => plannedSince.map((days) => ({ changes: [{ field: 'days', from: null, to: days }, { field: 'to', from: null, to: 'Day off' }] }))) },
     tenantRegionalSettings: { findUnique: jest.fn(async () => ({ timeZone: 'Asia/Kolkata' })) },

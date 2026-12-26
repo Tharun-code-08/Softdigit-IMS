@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import type { MonthRow } from '@/hooks/use-attendance';
 import { useAuthStore } from '@/store/authStore';
 import { choose } from '@/test/choose';
-import { asha, at, day, line, monthDay, monthRow, personDay, ravi, results } from './attendance-fixtures';
+import { asha, at, day, line, monthDay, monthRow, onLeave, personDay, ravi, results } from './attendance-fixtures';
 import { AttendanceMonthPage } from './AttendanceMonthPage';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() }));
@@ -16,6 +16,7 @@ const csv = vi.hoisted(() => ({ files: [] as { name: string; text: string }[] })
 vi.mock('@/lib/csv', async (real) => ({ ...(await real<object>()), downloadCsv: (name: string, text: string) => csv.files.push({ name, text }) }));
 
 type Params = Record<string, unknown> | undefined;
+let leave: { available: boolean; from: string | null } | null;
 let pages: (params: Params) => { rows: MonthRow[]; nextCursor: string | null };
 const ok = (data: unknown, meta: unknown = {}) => ({ data: { success: true, data, meta } });
 const refuse = (status: number, message: string) => ({ response: { status, data: { success: false, error: { message } } } });
@@ -57,9 +58,11 @@ beforeEach(() => {
   csv.files = [];
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T06:00:00Z') });
   useAuthStore.setState({ user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'A', role: 'INVENTORY_MANAGER', permissions: ['employee:read', 'employee:write'] } } as never);
+  leave = null;
   pages = () => ({ rows: [ashaRow, raviRow], nextCursor: null });
   api.get.mockImplementation(async (url: string, config?: { params?: Params }) => {
     if (url === '/hr-shops') return ok([{ id: 's1', name: 'Main shop' }]);
+    if (url === '/hr-leave/available' && leave) return ok({ ...leave, yearStart: 1 });
     if (url === '/attendance/month') { const { rows, nextCursor } = pages(config?.params); return ok(rows, { nextCursor }); }
     if (url.startsWith('/attendance/people/')) return ok(personDay(day({ date: url.slice(-10) })));
     throw new Error(`unexpected GET ${url}`);
@@ -98,6 +101,57 @@ describe('the month', () => {
     // Beside the cross at the top.
     fireEvent.click(panel.getAllByRole('button', { name: 'Close' })[1]);
     await waitFor(() => expect(address()).toHaveTextContent(/shop=s1$/));
+  });
+
+  describe('with leave', () => {
+    const half = { first: onLeave(), second: null };
+    const all = { first: onLeave(), second: onLeave() };
+    const rows = () => [{ ...monthRow(ravi, '2026-12', { 1: { state: 'NO_ATTENDANCE', ...open3, first: 'LEAVE', second: 'LEAVE', leave: all }, 2: { first: 'LEAVE', leave: half }, 28: { leave: all } }), leave: 2.5, unpaidLeave: 0 }];
+    beforeEach(() => { pages = () => ({ rows: rows(), nextCursor: null }); });
+
+    it('shows it also on a day to come and before attendance, and opens that day', async () => {
+      open();
+      expect(await cell('Ravi, Tue 1 Dec 2026: On leave')).toBeInTheDocument();
+      expect(await cell(/^Ravi, Wed 2 Dec 2026: First half on leave, second half present/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Ravi, Tue 29 Dec/ })).not.toBeInTheDocument();
+      fireEvent.click(await cell('Ravi, Mon 28 Dec 2026: On leave'));
+      await dialog('Asha Rao');
+      expect(api.get).toHaveBeenCalledWith('/attendance/people/e2/2026-12-28');
+    });
+
+    it('of the own days to come leads to the leave, where it can be changed', async () => {
+      leave = { available: true, from: '2026-01-01' };
+      const read = api.get.getMockImplementation()!;
+      api.get.mockImplementation(async (url: string, config?: { params?: Params }) =>
+        (url.startsWith('/attendance/people/') ? ok(personDay(day({ date: '2026-12-28', state: 'COMING', ...open3, punches: [], leave: all }), { canChange: false })) : read(url, config)));
+      open('/hr/attendance/month?open=e1&day=2026-12-28');
+      const panel = await dialog('Asha Rao');
+      expect(await panel.findByRole('link', { name: 'Open the leave' })).toHaveAttribute('href', '/hr/leave/requests?open=r1');
+      expect(panel.getByText(/^You can plan your own leave only from tomorrow on/)).toBeInTheDocument();
+      expect(panel.queryByText(/Only the Owner changes something/)).not.toBeInTheDocument();
+    });
+
+    it('leaves it out of all working days, and lets nobody choose a day without a result', async () => {
+      open();
+      await cell(/^Ravi, Thu 3 Dec/);
+      fireEvent.click(screen.getByRole('button', { name: 'Change many days' }));
+      expect(screen.queryByRole('button', { name: /^Ravi, (Tue 1|Mon 28) Dec/ })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Choose all working days of Ravi' }));
+      expect(await cell(/^Ravi, Wed 2 Dec/)).toHaveAttribute('aria-pressed', 'false');
+      expect(await cell(/^Ravi, Thu 3 Dec/)).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it.each([[true, ['Late', 'Absent', 'On leave', 'Unpaid leave', 'Waiting for HR']], [false, ['31', 'Late', 'Absent', 'Waiting for HR']]])('has its columns in the file only where leave is switched on: %s', async (available, last) => {
+      leave = { available, from: null };
+      open();
+      await cell(/^Ravi, Thu 3 Dec/);
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      await waitFor(() => expect(csv.files).toHaveLength(1));
+      const [head, line1] = csv.files[0].text.replace(/["\uFEFF]/g, '').split(/\r?\n/);
+      expect(head.split(',').slice(-last.length)).toEqual(last);
+      if (available) expect(line1.split(',').slice(-3)).toEqual(['2.5', '0', '0']);
+    });
   });
 
   it('goes to other months, never past this one', async () => {
@@ -164,6 +218,23 @@ describe('change many days', () => {
   const change = async () => fireEvent.click(await screen.findByRole('button', { name: 'Change many days' }));
   // The address on the page is an output, which has the same role.
   const status = () => screen.getAllByRole('status').find((one) => one.tagName === 'SPAN');
+
+  it('is there for a closed month only while somebody has days in it that are not closed', async () => {
+    const read = api.get.getMockImplementation()!;
+    let notClosed: string | null = null;
+    api.get.mockImplementation(async (url: string, config?: { params?: Params }) => {
+      if (url === '/hr-settings') return ok([{ key: 'CLOSE_FROM' }]);
+      return url === '/hr-months' ? ok([{ month: '2026-11', status: 'LOCKED', notClosed }]) : read(url, config);
+    });
+    open('/hr/attendance/month?month=2026-11');
+    const button = () => screen.queryByRole('button', { name: 'Change many days' });
+    await cell(/^Asha Rao, Wed 2 Dec/);
+    await waitFor(() => expect(button()).not.toBeInTheDocument());
+    // Added after the month was closed for everybody else.
+    notClosed = 'Kala (EMP-3) has days in November 2026 that are not closed.';
+    await client.invalidateQueries({ queryKey: ['hr-months'] });
+    await waitFor(() => expect(button()).toBeInTheDocument());
+  });
 
   it('chooses single days, a date for everybody, and all working days of a person', async () => {
     open();

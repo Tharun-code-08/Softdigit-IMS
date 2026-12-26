@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { EmployeeStatus, MembershipStatus, Prisma } from '@prisma/client';
+import { EmployeeStatus, MembershipStatus, Prisma, RoleName } from '@prisma/client';
 import { hrAppMinVersion } from '../../common/auth/app-version';
 import { maskPhone } from '../../common/otp/phone';
 import { TenantContext } from '../../common/tenant/tenant-context';
@@ -12,8 +12,12 @@ import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-fl
 import { PrismaService } from '../../prisma/prisma.service';
 import { StaffJoinService } from '../auth/staff-join.service';
 import { MyNoticeService } from '../hr-notice/my-notice.service';
+import { teamApprovals } from '../hr-leave/team-approvals';
+import { ruleOn } from '../hr-settings/company-rules';
+import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { hrContact } from '../hr-settings/hr-contact';
 import { workingPeriod } from '../hr-setup/roster-day';
+import { firstPayMonth } from '../payroll/setup/setup.loader';
 import { StaffPhonesService } from '../staff-logins/staff-phones.service';
 import { deviceOf } from './hr-app-device';
 import type { HrAppStartDto } from './hr-app.dto';
@@ -54,13 +58,15 @@ export class HrAppService {
       employee ? this.leadsOf(companyId, employee.id) : 0,
       this.contactOf(companyId),
     ]);
+    const access = accessOf(user);
+    const leave = await this.leaveOf(user, companyId, employee, leads, timeZone);
     const companies = person.memberships.map((m) => ({ id: m.companyId, name: m.company.companyName, active: m.companyId === companyId }));
     return {
       serverTime: new Date().toISOString(),
       app: { minVersion: hrAppMinVersion(this.config) },
       person: { id: user.id, name: person.name, phone: person.phoneE164 && shownNumber(person.phoneE164), role: user.role },
       company: { id: companyId, name: companies.find((c) => c.active)?.name ?? '', timeZone },
-      access: accessOf(user),
+      access,
       companies,
       invitations,
       employee: employee && employeeAnswer(employee, leads),
@@ -69,8 +75,13 @@ export class HrAppService {
       parts: {
         ...PARTS,
         attendance: employee !== null && (await this.hasAttendance(companyId, employee, timeZone)),
+        leave: leave.isOn,
+        permission: leave.hasPermission,
         messages: employee !== null && (await this.flags.isEnabled(companyId, 'hr-messages')),
+        // They close with the last working day, and their addresses answer nothing then.
+        payslips: employee !== null && access.state === 'OPEN' && (await this.hasPayslips(companyId, timeZone)),
       },
+      approvals: leave.approvals,
       notice: employee && (await this.notice.onStart(companyId, employee.id, timeZone)),
     };
   }
@@ -94,6 +105,24 @@ export class HrAppService {
     if (!(await this.flags.isEnabled(companyId, 'hr-attendance'))) return false;
     if (employee.shop) return Boolean(employee.shop.hrRules?.attendanceFrom);
     return (await this.prisma.hrShopRules.count({ where: { companyId, attendanceFrom: { not: null } } })) > 0;
+  }
+
+  /** From the first day of the first month of the new payroll on. */
+  private async hasPayslips(companyId: string, timeZone: string): Promise<boolean> {
+    if (!(await this.flags.isEnabled(companyId, 'hr-payroll'))) return false;
+    const firstMonth = await firstPayMonth(this.prisma, companyId);
+    return firstMonth !== null && firstMonth <= businessDate(new Date(), timeZone);
+  }
+
+  /** Leave and permission. The part of leave needs its first day, and both need somebody who works here today or later. What others ask for can wait for somebody before that day too. */
+  private async leaveOf(user: RequestUser, companyId: string, employee: EmployeeRow | null, leads: number, timeZone: string): Promise<{ isOn: boolean; hasPermission: boolean; approvals: HrAppStartDto['approvals'] }> {
+    if (!(await this.flags.isEnabled(companyId, 'hr-leave'))) return { isOn: false, hasPermission: false, approvals: null };
+    const [settings, today, hasPermission] = [await loadCompanyRules(this.prisma, companyId), businessDate(new Date(), timeZone), await this.flags.isEnabled(companyId, 'hr-permission')];
+    const worksHere = employee !== null && workingPeriod(employee, today, null) !== null;
+    return {
+      isOn: worksHere && ruleOn(settings, 'LEAVE_FROM', today) !== null, hasPermission: worksHere && hasPermission,
+      approvals: await teamApprovals(this.prisma, { companyId, userId: user.id, isOwner: user.role === RoleName.OWNER, leads, hasPermission }, settings, today),
+    };
   }
 
   private async contactOf(companyId: string) {

@@ -19,6 +19,8 @@ export const RETRY_POLICY: Readonly<Record<string, RetryPolicy>> = {
   'hr-document-cleanup': { retry: true, why: 'Deletes the files of deleted documents and of uploads that broke off. A second run finds only what is left.' },
   'hr-job-upkeep': { retry: true, why: 'Puts job lines and bank accounts whose day has come into the records of employees, and closes the logins of leavers. A second run finds nothing left.' },
   'hr-leave-credits': { retry: true, why: 'Writes the days of leave that are due. Each has a key, so a second run writes nothing twice.' },
+  'hr-payslip-files': { retry: false, why: 'Makes the PDFs of payslips that have none yet: the next run, a minute later, goes on.' },
+  'hr-request-upkeep': { retry: true, why: 'Notes on requests of staff that nobody has answered them, and gives them to somebody else. It sends nothing, and a second run finds nothing left.' },
   'hr-owner-alerts': { retry: false, why: 'Tells the Owner of changes to staff, pay and bank details every minute: the next run picks up whatever is still open.' },
   'hr-messages': { retry: false, why: 'Tells HR and the Owner what waits in Approvals: the next run, a minute later, looks again.' },
   notifications: { retry: false, why: 'Sends email or in-app messages: a repeat can reach people twice.' },

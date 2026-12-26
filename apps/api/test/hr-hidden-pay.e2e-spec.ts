@@ -91,8 +91,8 @@ describe('HR role: hidden pay (e2e)', () => {
     await asOwner('post', `${run}/review`, 201, {});
     await asOwner('post', `${run}/pay`, 201, { expectedNetTotal: await approve(run), paymentReference: 'UTR-1', paymentDate: '2026-12-01' });
   }
-  const history = async (token: string, query = '') => call(token, 'get', `/hr-history?take=100${query}`, 200) as Promise<Json[] & { data?: Json[] }>;
-  const lines = async (token: string, query = '') => { const answer = await history(token, query); return (Array.isArray(answer) ? answer : answer.data!) as Json[]; };
+  const history = async (token: string, query = '') => call(token, 'get', `/hr-history?take=100${query}`, 200) as Promise<Json[] | { data: Json[] }>;
+  const lines = async (token: string, query = '') => { const answer = await history(token, query); return Array.isArray(answer) ? answer : answer.data; };
   /** Nothing in an answer gives the pay away: not the parts, not the net, not a total with it inside. */
   const expectNoPay = (answer: unknown) => expect(JSON.stringify(answer, (key, value) => (/^(id|.*Id|at|.*At)$/.test(key) ? undefined : value))).not.toMatch(new RegExp([PAY, PF, NET, NET + 12_000, PAY + 12_000].join('|')));
 

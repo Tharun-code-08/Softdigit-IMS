@@ -11,12 +11,13 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { recordHrChange, recordLoginEvent } from '../employees/hr-history';
-import type { HidePayDto, HidePayResult } from './dto/hide-pay.dto';
+import type { HidePayDto, HidePayResult, PayInBooksDto } from './dto/hide-pay.dto';
 import { PayrollService } from './payroll.service';
+import { assertOwnersRunsTake, keepPlaces } from './run/owners-finished';
 
 /**
- * The Owner hides a person's pay and shows it again. A hidden person is in no run on the website until the Owner has a
- * run of their own, so the mark takes them out of drafts and waits for a run that is already past the draft.
+ * The Owner hides a person's pay and shows it again. A hidden person is in no run but the Owner's own, so the mark takes them out of
+ * the drafts of HR and waits for a run that is already past the draft.
  */
 @Injectable()
 export class HiddenPayService {
@@ -26,6 +27,14 @@ export class HiddenPayService {
     private readonly office: HrOffice,
     private readonly audit: AuditService,
   ) {}
+
+  /** Hiding the pay does not take it out of the entries that stand. */
+  async inBooks(user: RequestUser, employeeId: string): Promise<PayInBooksDto> {
+    if (user.role !== RoleName.OWNER) throw hrRefusal('OWNER_ONLY', "Only the Owner hides somebody's pay or shows it again.");
+    const companyId = requireCompanyId(user);
+    const payslip = await this.prisma.payslip.findFirst({ where: { companyId, employeeId, lines: { some: {} }, run: { bookedOn: { not: null } } }, select: { id: true } });
+    return { inBooks: payslip !== null };
+  }
 
   async set(user: RequestUser, employeeId: string, { hidden, reason }: HidePayDto): Promise<HidePayResult> {
     if (user.role !== RoleName.OWNER) throw hrRefusal('OWNER_ONLY', "Only the Owner hides somebody's pay or shows it again.");
@@ -55,6 +64,8 @@ export class HiddenPayService {
     // The first date stays: it says which totals still held this pay.
     if ((employee.payHiddenAt !== null) === hidden) return unchanged;
 
+    if (hidden) await assertOwnersRunsTake(tx, companyId, employeeId);
+    else await keepPlaces(tx, companyId, employeeId);
     const removedFromDrafts = hidden ? await this.payroll.takeOutOfDrafts(tx, companyId, employeeId) : [];
     await tx.employee.update({ where: { id: employeeId }, data: { payHiddenAt: hidden ? await this.payroll.hiddenSince(tx, companyId) : null, updatedById: user.id } });
     await recordHrChange(tx, user, { action: hidden ? 'PAY_HIDDEN' : 'PAY_SHOWN', employeeId, changes: [], reason });

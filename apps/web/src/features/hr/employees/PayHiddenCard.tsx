@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useSetPayHidden, type Employee, type HidePayResult } from '@/hooks/use-employees';
+import { usePayInBooks, useSetPayHidden, type Employee, type HidePayResult } from '@/hooks/use-employees';
 import { usePaySetup } from '@/hooks/use-pay-setup';
 import { useAllPayrollRuns, usePayrollRuns, type ListedRun } from '@/hooks/use-payroll';
 import { showActionSuccess } from '@/lib/action-feedback';
@@ -58,7 +58,7 @@ function PayHiddenDialog({ employeeId, name, wasHidden, ownRunsFrom, onClose }: 
   const [unfinished, setUnfinished] = useState<string[]>([]);
   const [result, setResult] = useState<HidePayResult | null>(null);
   const runs = usePayrollRuns(unfinished.length > 0).data;
-  const isBooked = useAllPayrollRuns(hide).data?.some(({ inBooks }) => inBooks);
+  const isBooked = usePayInBooks(employeeId, hide).data;
 
   async function submit() {
     setFailure('');
@@ -94,7 +94,7 @@ function PayHiddenDialog({ employeeId, name, wasHidden, ownRunsFrom, onClose }: 
               {ownRunsFrom
                 ? <Banner tone="info" title="They go into your own run, with what was typed for them" message={`They are taken out of every draft of HR. What was typed for a month before ${formatMonth(ownRunsFrom)} is lost.`} />
                 : <Banner tone="info" title="No payroll run pays them any more" message="They are taken out of every draft, with the lines typed for them. You pay them yourself, outside the website." />}
-              {isBooked && <p className="hr-body">The books keep the entries of the runs before. Whoever can open them can still work this pay out.</p>}
+              {isBooked && <p className="hr-body">The books keep the entries of the runs that paid {name}. Whoever can open them can still work this pay out.</p>}
             </>
           ) : (
             <p className="hr-body">

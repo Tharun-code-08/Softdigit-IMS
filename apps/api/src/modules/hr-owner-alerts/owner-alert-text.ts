@@ -3,6 +3,7 @@ import { hasRealEmail } from '../../common/auth/no-email';
 import type { NoticeEmail } from '../../common/mail/design/notice';
 import { businessDate } from '../../common/utils/business-date';
 import type { StaffStep } from '../employees/hr-history';
+import { PAYMENT_ALERT_TITLE, PAYMENT_ROW, paymentSentence, type PaymentStep } from '../payroll/payments/payment-alert-text';
 
 /** One change as the Owner is told of it: who made it, for whom, and when. What was changed stays in the history. */
 export type OwnerAlert = {
@@ -14,6 +15,10 @@ export type OwnerAlert = {
   component: string | null;
   /** Only of the kind STAFF: what was done about who works here. */
   steps?: StaffStep[];
+  /** Nothing has changed yet: it waits for the yes of the Owner. */
+  asks?: boolean;
+  /** Only of the kind PAY: the pay is as before, and this was done about the payment of a salary. */
+  payment?: PaymentStep;
 };
 
 const NAMES_IN_APP = 3;
@@ -56,6 +61,9 @@ function namesOf(alerts: OwnerAlert[]): string {
   return listed(more > 0 ? [...names.slice(0, NAMES_IN_APP), more === 1 ? '1 more person' : `${more} more people`] : names);
 }
 
+/** The page where the Owner says yes or no. */
+const DECIDE = '/hr/payroll/changes';
+
 /** The page that shows these changes: one person's history, or everybody's of those days. */
 function linkTo(alerts: OwnerAlert[], timeZone: string): string {
   const people = peopleOf(alerts);
@@ -78,10 +86,13 @@ const STAFF_ROW: Record<StaffStep, string> = {
 const STAFF_STEPS = Object.keys(STAFF_SENTENCE) as StaffStep[];
 const stepsOf = (alerts: OwnerAlert[]) => STAFF_STEPS.filter((step) => alerts.some(({ steps }) => steps?.includes(step)));
 
-/** What the Owner reads in the app about changes of one kind that one person made. */
+/** What the Owner reads in the app about changes of one kind that one person made, or asks for. */
 export function describeInApp(alerts: OwnerAlert[], timeZone: string): { title: string; message: string; link: string } {
-  const [{ kind, actor }] = alerts;
+  const [{ kind, actor, asks, payment }] = alerts;
+  if (asks && kind === 'BANK') return { title: 'A bank account waits for your yes', message: `${who(actor)} wants to change the bank details of ${namesOf(alerts)}. The old ones count until you say yes.`, link: DECIDE };
+  if (asks) return { title: 'A change of pay waits for your yes', message: `${who(actor)} wants to change the pay of ${namesOf(alerts)}. The old pay counts until you say yes.`, link: DECIDE };
   const link = linkTo(alerts, timeZone);
+  if (payment) return { title: PAYMENT_ALERT_TITLE, message: paymentSentence(payment, who(actor), namesOf(alerts)), link };
   if (kind === 'BANK') return { title: 'Bank details changed', message: `${who(actor)} changed the bank details of ${namesOf(alerts)}.`, link };
   if (kind === 'STAFF') {
     const done = stepsOf(alerts).map((step) => `${STAFF_SENTENCE[step]} ${namesOf(alerts.filter(({ steps }) => steps?.includes(step)))}`);
@@ -100,18 +111,20 @@ export function describeInApp(alerts: OwnerAlert[], timeZone: string): { title: 
 const when = (at: Date, timeZone: string) =>
   at.toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true, timeZone, timeZoneName: 'short' });
 
-/** One row for all that one person changed for one other. People come first, so that nothing else pushes them out. */
+/** One row for all that one person changed for one other, and one for all that waits. People come first, so that nothing else pushes them out. */
 function mailRows(alerts: OwnerAlert[], timeZone: string): string[] {
   const groups = new Map<string, OwnerAlert[]>();
   for (const alert of [...alerts.filter(({ employee }) => employee), ...alerts.filter(({ employee }) => !employee)]) {
-    const key = JSON.stringify([alert.actor.id, alert.employee?.id ?? null, alert.employee ? null : alert.component]);
+    const key = JSON.stringify([alert.actor.id, alert.employee?.id ?? null, alert.employee ? null : alert.component, !!alert.asks, alert.payment ?? null]);
     groups.set(key, [...(groups.get(key) ?? []), alert]);
   }
   return [...groups.values()].map((group) => {
     const { actor, at, component } = group[group.length - 1];
     const [person] = peopleOf(group);
     if (group[0].kind === 'STAFF') return `${whose({ ...person, isNew: false })}: ${listed(stepsOf(group).map((step) => STAFF_ROW[step]))} by ${who(actor)}, ${group.length > 1 ? 'last on ' : ''}${when(at, timeZone)}`;
-    const about = person ? `${whose(person)}: changed` : `Salary component ${quoted(component ?? '')}, for everybody: ended`;
+    const last = `${group.length > 1 ? 'last on ' : ''}${when(at, timeZone)}`;
+    if (group[0].asks) return `${whose(person)}: waits for your yes, asked ${group.length > 1 ? `${group.length} times ` : ''}by ${who(actor)}, ${last}`;
+    const about = person ? `${whose(person)}: ${group[0].payment ? PAYMENT_ROW[group[0].payment] : 'changed'}` : `Salary component ${quoted(component ?? '')}, for everybody: ended`;
     return group.length === 1
       ? `${about} by ${who(actor)}, ${when(at, timeZone)}`
       : `${about} ${group.length} times by ${who(actor)}, last on ${when(at, timeZone)}`;
@@ -136,9 +149,23 @@ const MAIL: Record<HrOwnerAlertKind, { title: string; paragraphs: string[] }> = 
   },
 };
 
+const ASKS: Record<'BANK' | 'PAY', { title: string; paragraphs: string[] }> = {
+  BANK: {
+    title: 'Bank details wait for your yes',
+    paragraphs: ['Somebody wants to change bank details that salaries are paid to. Nothing has changed yet.', 'To keep it private, this email has no account numbers. You see what waits on the website, and say yes or no there.'],
+  },
+  PAY: {
+    title: 'Changes of pay wait for your yes',
+    paragraphs: ['Somebody wants to change what staff are paid. Nothing has changed yet.', 'To keep it private, this email has no amounts. You see what waits on the website, and say yes or no there.'],
+  },
+};
+
 /** The email about changes of one kind, oldest first. No name in the subject, and no amount or number anywhere. */
 export function describeInMail(alerts: OwnerAlert[], { companyName, timeZone, origin }: { companyName: string; timeZone: string; origin: string }): NoticeEmail {
-  const { title, paragraphs } = MAIL[alerts[0].kind];
+  const [{ kind }] = alerts;
+  // Staff never waits for a yes.
+  const onlyAsks = kind !== 'STAFF' && alerts.every(({ asks }) => asks);
+  const { title, paragraphs } = onlyAsks ? ASKS[kind] : MAIL[kind];
   const company = quoted(companyName);
   const rows = mailRows(alerts, timeZone);
   const more = rows.length - ROWS_IN_MAIL;
@@ -148,11 +175,11 @@ export function describeInMail(alerts: OwnerAlert[], { companyName, timeZone, or
     title,
     subtitle: company,
     greetingName: null,
-    paragraphs,
-    list: more > 0 ? [...rows.slice(0, ROWS_IN_MAIL), `And ${more} more in the change history`] : rows,
+    paragraphs: !onlyAsks && alerts.some(({ asks }) => asks) ? [...paragraphs, 'What waits for your yes has changed nothing yet.'] : paragraphs,
+    list: more > 0 ? [...rows.slice(0, ROWS_IN_MAIL), `And ${more} more ${onlyAsks ? 'on the website' : 'in the change history'}`] : rows,
     // The link opens the company that is open on the website, and "nothing changed" there would look like an all-clear.
     note: `If you have several companies, switch to ${company} on the website first.`,
-    button: { label: 'Open the change history', url: `${origin}${linkTo(alerts, timeZone)}` },
-    callout: { tone: 'warning', text: 'If you did not expect this, ask before you pay.' },
+    button: onlyAsks ? { label: 'Open what waits', url: `${origin}${DECIDE}` } : { label: 'Open the change history', url: `${origin}${linkTo(alerts, timeZone)}` },
+    callout: { tone: 'warning', text: `If you did not expect this, ask before you ${onlyAsks ? 'say yes' : 'pay'}.` },
   };
 }

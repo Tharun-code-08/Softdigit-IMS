@@ -4,16 +4,27 @@ import { ruleOn, type RuleLine, type RuleValues } from '../hr-settings/company-r
 import { rosterDays, shopOn, type RosterDay, type RosterHoliday, type RosterPerson, type RosterShift } from '../hr-setup/roster-day';
 import { toMinutes, toTime, versionOn, type FromDay, type ShiftTimes } from '../hr-setup/shift-times';
 import { checkInRuleOn, type CheckInRule, type CheckInWay } from './check-in-rule';
+import { neverCut } from './corrections';
 import { counts, type PunchFacts, type ShopName } from './punch';
 
 /** What a person's days are for attendance, and which day each check-in belongs to. No database here. */
-const HOUR = 60 * 60_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 /** Before a shift starts and after it ends. */
 export const WINDOW = 4 * HOUR;
 /** For a check-out where no shift says when the work ends. */
 const WITHOUT_SHIFT = 12 * HOUR;
 
+/** The leave of half a day. `paid`: from the balance. `asked`: the times of a permission that became this half day. */
+export type DayLeave = { requestId: string; type: { id: string; name: string; shortName: string }; paid: boolean; asked?: ClockTimes };
+/** By the clocks of the company. A time before the start of the shift is on the next day. */
+export type ClockTimes = { from: string; to: string };
+/** Approved permission. `paidMinutes`: how many of its minutes are paid at most. */
+export type DayPermission = ClockTimes & { requestId: string; paidMinutes: number };
+/** `since`: when it was approved, or HR changed it last. */
+export type AgreedPermission = DayPermission & { since: Date };
+export type LeaveHalves = { first: DayLeave | null; second: DayLeave | null };
 export type WorkShift = RosterShift & { restFrom: string | null; restTo: string | null; graceMinutes: number };
 /** A day of the roster with what else decides about its result. */
 export type WorkDay = Pick<RosterDay, 'date' | 'kind' | 'holiday'> & {
@@ -25,6 +36,12 @@ export type WorkDay = Pick<RosterDay, 'date' | 'kind' | 'holiday'> & {
   way: CheckInWay;
   /** What happens when nobody checks out. */
   forgotten: RuleValues['FORGOTTEN_CHECK_OUT'];
+  /** Null without leave, and on a day that costs no leave. */
+  leave: LeaveHalves | null;
+  /** Left out without any, and on a day that costs none. */
+  permissions?: DayPermission[];
+  /** Only with permission: when the last of it was approved or changed. */
+  permissionSince?: Date;
 };
 
 export type AttendanceShop = ShopName & { attendanceFrom: Date | null };
@@ -39,13 +56,18 @@ export type WorkDayFacts = {
   dateOfBirth: Date | null;
   /** The settings of HR for the company. */
   settings: RuleLine[];
+  /** By the day: the halves that count as leave. */
+  leave: ReadonlyMap<string, LeaveHalves>;
+  /** By the day. */
+  permissions?: ReadonlyMap<string, AgreedPermission[]>;
 };
 
-export function workDays({ person, holidays, shifts, shops, rules, dateOfBirth, settings }: WorkDayFacts, from: Date, to: Date): WorkDay[] {
+export function workDays({ person, holidays, shifts, shops, rules, dateOfBirth, settings, leave, permissions }: WorkDayFacts, from: Date, to: Date): WorkDay[] {
   return rosterDays(person, holidays, from, to).map(({ date, kind, holiday, shift }) => {
     const day = parseDay(date);
     const shopId = shopOn(person, day);
     const shop = shops.find(({ id }) => id === shopId);
+    const allowed = shift && holiday === null ? permissions?.get(date) : undefined;
     return {
       date, kind, holiday,
       shift: shift && withRest(shift, versionOn(shifts.find(({ id }) => id === shift.id)!.versions, day)!),
@@ -53,6 +75,8 @@ export function workDays({ person, holidays, shifts, shops, rules, dateOfBirth, 
       attendance: hasBegun(shopId === null ? shops : shop ? [shop] : [], day),
       way: checkInRuleOn(rules, dateOfBirth, day).way,
       forgotten: ruleOn(settings, 'FORGOTTEN_CHECK_OUT', day),
+      leave: kind === 'NOT_WORKING' || neverCut({ kind, holiday }) ? null : (leave.get(date) ?? null),
+      ...(allowed && { permissions: allowed.map(({ since: _, ...one }) => one), permissionSince: new Date(Math.max(...allowed.map(({ since }) => since.getTime()))) }),
     };
   });
 }
@@ -83,19 +107,71 @@ export function shiftSpan({ date, shift }: { date: string; shift: Omit<WorkShift
 }
 
 function findSpan(date: string, shift: Omit<WorkShift, 'graceMinutes'>, timeZone: string): ShiftSpan {
-  const starts = toMinutes(shift.starts);
-  const nextDay = formatDay(dayAfter(parseDay(date)));
-  const at = (time: string) => instantIn(toMinutes(time) < starts ? nextDay : date, toMinutes(time), timeZone).getTime();
+  const at = (time: string) => instantOn(date, shift, time, timeZone);
   return { from: at(shift.starts), to: at(shift.ends), rest: shift.restFrom && shift.restTo ? { from: at(shift.restFrom), to: at(shift.restTo) } : null };
 }
 
+function instantOn(date: string, { starts }: Pick<RosterShift, 'starts'>, time: string, timeZone: string): number {
+  const isNextDay = toMinutes(time) < toMinutes(starts);
+  return instantIn(isNextDay ? formatDay(dayAfter(parseDay(date))) : date, toMinutes(time), timeZone).getTime();
+}
+
 /**
- * The last time for the check-out: 4 hours after the shift, or 12 hours after the last check-in on a day without one, or
- * when that check-in came at or after the end of the shift.
+ * Times that somebody asked for on the day of a shift, as instants. The shift can have changed since, and can start later than
+ * they do now. So only the end says on which day they are, and the start is the last one before it.
  */
-export function lastCheckOut(shift: Span | null, lastCheckIn: number | null): number | null {
-  if (shift && (lastCheckIn === null || lastCheckIn < shift.to)) return shift.to + WINDOW;
-  return lastCheckIn === null ? null : lastCheckIn + WITHOUT_SHIFT;
+export function askedSpan(date: string, shift: Pick<RosterShift, 'starts'>, { from, to }: ClockTimes, timeZone: string): Span {
+  const end = instantOn(date, shift, to, timeZone);
+  const isEndNextDay = toMinutes(to) < toMinutes(shift.starts);
+  const isStartNextDay = isEndNextDay && toMinutes(from) < toMinutes(to);
+  return { from: instantIn(isStartNextDay ? formatDay(dayAfter(parseDay(date))) : date, toMinutes(from), timeZone).getTime(), to: end };
+}
+
+/** The permissions of a day as instants: what lies inside the shift, which can have changed since, by their time. */
+export function permissionSpans({ date, shift, permissions = [] }: Pick<WorkDay, 'date' | 'permissions'> & { shift: Omit<WorkShift, 'graceMinutes'> | null }, timeZone: string): (DayPermission & { span: Span })[] {
+  const whole = shiftSpan({ date, shift }, timeZone);
+  if (!whole || !permissions.length) return [];
+  return permissions
+    .map((one) => {
+      const { from, to } = askedSpan(date, shift!, one, timeZone);
+      return { ...one, span: { from: Math.max(from, whole.from), to: Math.min(to, whole.to) } };
+    })
+    .filter(({ span }) => span.from < span.to)
+    .sort((a, b) => a.span.from - b.span.from);
+}
+
+/**
+ * Where the two halves meet: where the rest ends, or the middle of the working time. After a rest at the start or the end of the shift
+ * one half would hold no work. A whole minute, as every time that people type: otherwise no permission could cover exactly one half.
+ */
+export function middleOf({ from, to, rest }: ShiftSpan): number {
+  if (rest && rest.from > from && rest.to < to) return rest.to;
+  const [starts, ends] = [rest?.from === from ? rest.to : from, rest?.to === to ? rest.from : to];
+  return Math.floor((starts + ends) / 2 / MINUTE) * MINUTE;
+}
+
+export const isLeaveAllDay = (leave: LeaveHalves | null): boolean => !!leave?.first && !!leave.second;
+
+/**
+ * What is worked of a shift: all of it but the half on leave, and but permission at its start or its end. Null without a shift,
+ * and when the whole day is leave. `away`: of permissionSpans.
+ */
+export function workSpan(shift: ShiftSpan | null, leave: LeaveHalves | null, away: readonly { span: Span }[] = []): Span | null {
+  if (!shift || isLeaveAllDay(leave)) return null;
+  const whole = { from: leave?.first ? middleOf(shift) : shift.from, to: leave?.second ? middleOf(shift) : shift.to };
+  const from = away.reduce((starts, { span }) => (span.from <= starts ? Math.max(starts, span.to) : starts), whole.from);
+  const to = away.reduceRight((ends, { span }) => (span.to >= ends ? Math.min(ends, span.from) : ends), whole.to);
+  return from < to ? { from, to } : whole;
+}
+
+/**
+ * The last time for the check-out: 4 hours after the shift. When the last check-in came at or after the end of the work, or on
+ * a day without any, 12 hours after it if that is later. `work`: the shift without the half on leave.
+ */
+export function lastCheckOut(shift: Span | null, lastCheckIn: number | null, work: Span | null = shift): number | null {
+  const afterShift = shift && shift.to + WINDOW;
+  if (lastCheckIn === null) return work && afterShift;
+  return work && lastCheckIn < work.to ? afterShift : Math.max(lastCheckIn + WITHOUT_SHIFT, afterShift ?? 0);
 }
 
 /** By the time of the tap. The rest only makes the order the same every time. */

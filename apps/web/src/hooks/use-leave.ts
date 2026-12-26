@@ -55,6 +55,8 @@ export type LeaveBalance = {
   /** Null: days of this kind are not counted. */
   left: number | null;
   creditedThisYear: number;
+  /** Leave after today, which is taken off `left` already. An older server sends nothing. */
+  comingLeave?: number;
   /** Null in the first leave year. */
   fromLastYear: number | null;
 };
@@ -73,6 +75,8 @@ export type LeaveLine = {
   at: string | null;
   /** The balance of the type after this line. */
   after: number;
+  /** The leave behind TAKEN and RETURNED. */
+  requestId?: string | null;
 };
 export type PersonLeave = BalanceRow & {
   /** False for the own record of somebody who is not the Owner, and for support access. */
@@ -111,6 +115,12 @@ export function useLeaveAvailable(enabled: boolean) {
   return { ...query, isError: query.isLoadingError };
 }
 
+/** The first day of leave, for a page that has only a part about it. Null while leave is off or has no first day. */
+export function useLeaveFrom(enabled = true): string | null {
+  const leave = useLeaveAvailable(enabled).data;
+  return leave?.available ? leave.from : null;
+}
+
 export function useLeaveTypes() {
   const query = useQuery({ queryKey: [...ALL, 'types'], queryFn: async () => apiData(await api.get(`${PATH}/types`)) as LeaveType[] });
   return { ...query, isError: query.isLoadingError };
@@ -140,15 +150,18 @@ export function usePersonLeave(employeeId: string, year?: number) {
   return { ...query, isError: query.isLoadingError };
 }
 
-/** Reads again after a refusal too: it often means that somebody else changed something. The first balance closes two settings. */
-function useLeaveMutation<Input, Result>(mutationFn: (input: Input) => Promise<Result>) {
+/** Reads again after a refusal too: it often means that somebody else changed something. `changes`: false for a preview, which changes nothing. */
+export function useLeaveMutation<Input, Result>(mutationFn: (input: Input) => Promise<Result>, changes: (input: Input) => boolean = () => true) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn,
-    onSettled: () => { for (const root of RELOADED) void qc.invalidateQueries({ queryKey: [root] }); },
+    onSettled: (_answer, _error, input) => {
+      if (changes(input)) for (const root of RELOADED) void qc.invalidateQueries({ queryKey: [root] });
+    },
   });
 }
-const RELOADED = [...ALL, 'hr-history', 'hr-settings'];
+/** The first balance or leave closes two settings. Leave makes the result of a day, and new days can turn unpaid leave into paid leave. */
+const RELOADED = [...ALL, 'hr-permission', 'attendance', 'hr-history', 'hr-settings'];
 
 /** `key`: made once for each type that is added, so sending it twice adds it once. */
 export const useAddLeaveType = () =>

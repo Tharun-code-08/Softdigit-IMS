@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AlertType, type HrWaitingMessage, NotificationModule, NotificationPriority, RoleName, SubscriptionStatus } from '@prisma/client';
+import { AlertType, type HrWaitingMessage, NotificationModule, NotificationPriority, type Prisma, RoleName, SubscriptionStatus } from '@prisma/client';
 import { memberOf } from '../../common/auth/company-members';
 import { HrRules } from '../../common/auth/hr-office.service';
 import { hasRealEmail } from '../../common/auth/no-email';
@@ -12,15 +12,16 @@ import { companyTimeZone } from '../../common/utils/tenant-today';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ApprovalsService } from '../attendance/approvals.service';
-import type { ApprovalKind } from '../attendance/waiting';
 import { hrLogins } from '../hr-settings/hr-contact';
 import { countKinds, waitingInApp, waitingMail } from './waiting-text';
 import { isMailDue, LOOK_EVERY, OPENED_KEPT } from './waiting-times';
 
-type Line = { kind: ApprovalKind; since: Date };
+type Line = Awaited<ReturnType<ApprovalsService['waitingIn']>>[number];
 type Reader = { id: string; email: string; forOwner: boolean; lines: Line[] };
 
 const SHOWN_IN_APP = 30 * 24 * 60 * 60_000;
+/** Only the Owner can decide about it, or it waits for them. */
+const isOwners = (line: Line) => line.forOwner || line.isOwners;
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
@@ -69,12 +70,16 @@ export class HrWaitingService {
     const hasHr = found.some(({ rules }) => !rules.isOwner);
     for (const { id, email, rules, last } of readers) {
       const forOwner = rules.isOwner && hasHr;
-      const lines = waiting.filter((line) => (rules.isOwner ? !forOwner || line.forOwner : !line.leftToOwner(rules)));
-      const reader: Reader = { id, email, forOwner, lines };
+      // What a manager has is for them alone, also when they are the Owner or work for HR.
+      const isTheirs = (line: Line) => (line.manager ? rules.is(line.manager) : rules.isOwner ? !forOwner || isOwners(line) || line.isUnanswered : !line.leftToOwner(rules));
+      const lines = waiting.filter(isTheirs);
+      const reader: Reader = { id, email, forOwner: forOwner && lines.every((line) => line.forOwner), lines };
       const isNew = await this.tellInApp(companyId, reader, last?.toldUntil ?? null, now);
+      // Leave and permission, and what the Owner is told of because nobody answers, stand only behind the bell.
+      const mailed = lines.filter((line) => line.kind !== 'LEAVE' && line.kind !== 'PERMISSION' && (!forOwner || isOwners(line) || line.manager));
       // Somebody in HR asks about their own day: only the Owner can answer, and may seldom look here.
-      const asksNow = forOwner && isNew.some(({ kind }) => kind === 'CORRECTION');
-      if (lines.length && (asksNow || isMailDue(last?.mailedAt ?? null, now, timeZone))) await this.mail(companyId, companyName, reader, asksNow, now);
+      const asksNow = forOwner && isNew.some((line) => line.kind === 'CORRECTION' && line.forOwner && (!last?.toldUntil || line.since > last.toldUntil));
+      if (mailed.length && (asksNow || isMailDue(last?.mailedAt ?? null, now, timeZone))) await this.mail(companyId, companyName, { ...reader, forOwner: forOwner && mailed.every((line) => line.forOwner), lines: mailed }, asksNow, now);
     }
   }
 
@@ -83,7 +88,9 @@ export class HrWaitingService {
     if (!before.length) return true;
     const last = new Date(Math.max(...before.map(({ lookedAt }) => lookedAt.getTime())));
     if (now.getTime() - last.getTime() >= LOOK_EVERY) return true;
-    return (await this.prisma.hrCorrectionRequest.count({ where: { companyId, status: 'WAITING', askedAt: { gt: last } } })) > 0;
+    const since = { gt: last };
+    const isNews = { OR: [{ receivedAt: since }, { remindedAt: since }, { ownerToldAt: since }, { steps: { some: { at: since, waitsAs: { not: null } } } }] } satisfies Prisma.HrRequestWhereInput;
+    return (await this.prisma.hrRequest.count({ where: { companyId, status: 'WAITING', ...isNews } })) > 0;
   }
 
   private async readers(companyId: string): Promise<{ id: string; email: string; rules: HrRules }[]> {
@@ -91,9 +98,12 @@ export class HrWaitingService {
       this.prisma.user.findMany({ where: { isActive: true, deletedAt: null, ...memberOf(companyId, { roles: [RoleName.OWNER] }) }, select: { id: true, email: true } }),
       hrLogins(this.prisma, companyId),
     ]);
+    // Their own record can hang on another login, the one of the app.
+    const ownRecords = await this.prisma.companyMembership.findMany({ where: { companyId, userId: { in: owners.map(({ id }) => id) } }, select: { userId: true, ownEmployeeId: true } });
+    const ownOf = new Map(ownRecords.map(({ userId, ownEmployeeId }) => [userId, ownEmployeeId]));
     const emails = new Map((await this.prisma.user.findMany({ where: { id: { in: hr.map(({ id }) => id) }, deletedAt: null }, select: { id: true, email: true } })).map(({ id, email }) => [id, email]));
     return [
-      ...owners.map(({ id, email }) => ({ id, email, rules: new HrRules({ id, companyId, role: RoleName.OWNER }, true) })),
+      ...owners.map(({ id, email }) => ({ id, email, rules: new HrRules({ id, companyId, role: RoleName.OWNER, ownEmployeeId: ownOf.get(id) ?? undefined }, true) })),
       ...hr.flatMap((login) => (emails.has(login.id) ? [{ id: login.id, email: emails.get(login.id)!, rules: new HrRules(login, true) }] : [])),
     ];
   }
@@ -113,7 +123,7 @@ export class HrWaitingService {
 
   /** One unread notice for each person, with everything that waits for them. Answers what is new since the last one. */
   private async tellInApp(companyId: string, { id: userId, forOwner, lines }: Reader, toldUntil: Date | null, now: Date): Promise<Line[]> {
-    const isNew = lines.filter(({ since }) => !toldUntil || since > toldUntil);
+    const isNew = lines.filter(({ news }) => !toldUntil || news > toldUntil);
     const unread = { companyId, userId, type: AlertType.HR_WAITING, isRead: false };
     if (!lines.length) {
       await this.prisma.notification.deleteMany({ where: unread });
@@ -125,7 +135,7 @@ export class HrWaitingService {
       await this.prisma.notification.updateMany({ where: { ...unread, message: { not: message } }, data: { title, message, deepLink: link, actionUrl: link } });
       return [];
     }
-    const newest = new Date(Math.max(...isNew.map(({ since }) => since.getTime())));
+    const newest = new Date(Math.max(...isNew.map(({ news }) => news.getTime())));
     await this.prisma.$transaction([
       this.prisma.notification.deleteMany({ where: unread }),
       this.prisma.notification.create({

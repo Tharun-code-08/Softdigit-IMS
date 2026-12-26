@@ -24,6 +24,7 @@ import { NoticePeopleService } from '../src/modules/hr-notice/notice-people.serv
 import { HrShopsService } from '../src/modules/hr-setup/hr-shops.service';
 import { RosterService } from '../src/modules/hr-setup/roster.service';
 import { ShiftsService } from '../src/modules/hr-setup/shifts.service';
+import { parseDay } from '../src/modules/payroll/pay-lines';
 import { StaffPhonesService } from '../src/modules/staff-logins/staff-phones.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
@@ -96,7 +97,7 @@ const RIGHTS = ['employee:read', 'employee:write'];
     await prisma.session.create({ data: { userId, refreshHash: 'x', client: 'hr-app', deviceId: device, activeCompanyId: of.companyId, createdAt: new Date('2020-01-01'), expiresAt: new Date('2030-01-01') } });
     return { of, id, userId, device };
   }
-  const appOf = ({ of, userId, device }: Worker) => [{ ...of.owner, id: userId, role: RoleName.STAFF, permissions: [], appDeviceId: device }, { 'x-client': 'hr-app', 'x-device-id': device, 'x-device-name': 'Vivo Y18' }] as const;
+  const appOf = ({ of, userId, device }: Worker): [RequestUser, Record<string, string>] => [{ ...of.owner, id: userId, role: RoleName.STAFF, permissions: [], appDeviceId: device }, { 'x-client': 'hr-app', 'x-device-id': device, 'x-device-name': 'Vivo Y18' }];
   async function tap(who: Worker, time: string, more: Partial<PunchBodyDto> = {}): Promise<string> {
     clock(time);
     const body: PunchBodyDto = { key: randomUUID(), kind: 'IN', secondsAgo: 0, timeSure: true, phoneTime: '2026-12-24T08:58:03.120+05:30', location: AT_SHOP, noLocation: null, photo: true, ...more };
@@ -116,6 +117,10 @@ const RIGHTS = ['employee:read', 'employee:write'];
   const say = (of: Company, id: string, decision: 'APPROVED' | 'REJECTED', by?: Partial<RequestUser>) => as(of, (user) => changes.decideRequests(user, { ids: [id], decision, comment: 'Not on the list' }), by);
   const wrote = (who: Worker, action: HrAction, lines: HrChange[], actorId = who.of.owner.id) =>
     prisma.$transaction((tx) => recordHrChange(tx, { id: actorId, companyId: who.of.companyId }, { action, employeeId: who.id, changes: lines }));
+
+  /** Who stands for HR. Until somebody is named it is the Owner. */
+  const standsForHr = ({ of, userId }: Worker) =>
+    prisma.hrCompanyRule.create({ data: { companyId: of.companyId, key: 'HR_CONTACT', value: userId, validFrom: parseDay('2026-12-01'), reason: 'Named', setById: of.owner.id } });
 
   const run = async (time: string) => {
     clock(time);
@@ -181,6 +186,7 @@ const RIGHTS = ['employee:read', 'employee:write'];
     it('tells HR within a minute of a request, behind the bell once, and by email in the morning', async () => {
       const of = await company();
       const [meena, asha] = [await worker(of, 'Meena', { isHr: true, joiningDate: '2026-12-23' }), await worker(of, 'Asha', { joiningDate: '2026-12-22' })];
+      await standsForHr(meena);
       await works(asha, ['22']);
       await run('23 08:10');
       expect([await bell(meena.userId), await bell(of.owner.id), await mailed()]).toEqual([[], [], []]);
@@ -189,7 +195,7 @@ const RIGHTS = ['employee:read', 'employee:write'];
       await ask(asha, '22');
       await run('23 08:12');
       expect(await bell(meena.userId)).toEqual([['1 request for a correction.', '/hr/approvals', false]]);
-      // HR can decide it, so the Owner is not asked.
+      // It waits for HR, so the Owner is not asked.
       expect(await bell(of.owner.id)).toEqual([]);
       expect(await mailed()).toEqual([]);
 
@@ -200,9 +206,26 @@ const RIGHTS = ['employee:read', 'employee:write'];
       expect(await mailed()).toEqual([['Meena', 'This waits for you in HR']]);
     });
 
+    it('tells the Owner too while nobody is named for HR, because the request waits for them; without leave nobody has it alone', async () => {
+      const told = async ({ hasLeave }: { hasLeave: boolean }) => {
+        const of = await company();
+        if (!hasLeave) off.add(`${of.companyId} hr-leave`);
+        const meena = await worker(of, 'Meena', { isHr: true, joiningDate: '2026-12-23' });
+        const asha = await worker(of, 'Asha', { joiningDate: '2026-12-22' });
+        await works(asha, ['22']);
+        clock('23 08:30');
+        await ask(asha, '22');
+        await run('23 08:31');
+        off.add(`${of.companyId} hr-messages`);
+        return [(await bell(meena.userId)).length, (await bell(of.owner.id)).length];
+      };
+      expect(await told({ hasLeave: true })).toEqual([1, 1]);
+      expect(await told({ hasLeave: false })).toEqual([1, 0]);
+    });
+
     it('has no name in the email, and sends it as private mail', async () => {
       const of = await company();
-      await worker(of, 'Meena', { isHr: true, joiningDate: '2026-12-23' });
+      await standsForHr(await worker(of, 'Meena', { isHr: true, joiningDate: '2026-12-23' }));
       const asha = await worker(of, 'Asha', { joiningDate: '2026-12-22' });
       await works(asha, ['22']);
       clock('23 08:30');

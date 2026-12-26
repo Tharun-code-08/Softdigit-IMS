@@ -68,7 +68,11 @@ export type HiddenNumberField = (typeof HIDDEN_NUMBERS)[number];
 export type EmployeeRef = Pick<Employee, 'id' | 'name' | 'employeeCode'>;
 
 /** A saved employee, with the other people of the same name. Two may share a name; HR is only told. */
-export type SavedEmployee = Employee & { sameNameAs?: (EmployeeRef & { isActive: boolean })[] };
+export type SavedEmployee = Employee & {
+  sameNameAs?: (EmployeeRef & { isActive: boolean })[];
+  /** Everything else is saved, and the bank details wait for the Owner. */
+  bankWaits?: boolean;
+};
 
 /** The last three are missing from an older server. `people` work here today and have it. */
 export type Department = { id: string; name: string; isActive: boolean; code?: string | null; version?: number; people?: number };
@@ -300,6 +304,15 @@ export type HidePayResult = {
   removedFromDrafts: { runId: string; period: string; manualLines: number }[];
   invitationCancelled: boolean;
 };
+
+/** Whether an entry in the books holds the pay of somebody. An older server cannot say it, and has none. */
+export function usePayInBooks(employeeId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['employees', employeeId, 'pay-in-books'],
+    queryFn: async () => (apiData(await api.get(`/employees/${employeeId}/pay-hidden`)) as { inBooks: boolean }).inBooks,
+    enabled, retry: false,
+  });
+}
 
 /** Hides somebody's pay from everybody but the Owner, or shows it again. */
 export function useSetPayHidden(employeeId: string) {

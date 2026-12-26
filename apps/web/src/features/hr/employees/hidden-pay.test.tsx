@@ -248,6 +248,16 @@ describe('the Owner', () => {
     expect(screen.getByRole('link', { name: 'Pay' })).toBeInTheDocument();
   });
 
+  it.each([true, false])('says that the books keep the pay only of somebody who is in them: %s', async (inBooks) => {
+    record = { ...hidden, ...pay, payHidden: false };
+    answers['/employees/e1/pay-hidden'] = { inBooks };
+    open('/hr/employees/e1?tab=bank');
+    const dialog = await ask('Hide this pay');
+    await waitFor(() => expect(api.get.mock.calls.some(([url]) => url === '/employees/e1/pay-hidden')).toBe(true));
+    if (inBooks) expect(await dialog.findByText(/^The books keep the entries of the runs that paid Asha Rao/)).toBeInTheDocument();
+    else expect(dialog.queryByText(/^The books keep/)).not.toBeInTheDocument();
+  });
+
   it('has the keyboard on the same button again after reading the result', async () => {
     record = { ...hidden, ...pay, payHidden: false };
     api.put.mockImplementation(async () => { record = { ...record, payHidden: true }; return ok({ payHidden: true, removedFromDrafts: [], invitationCancelled: true }); });

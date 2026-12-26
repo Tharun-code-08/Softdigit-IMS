@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -203,6 +203,23 @@ describe('the page of a run', () => {
     api.post.mockRejectedValueOnce({ response: { status: 409, data: { success: false, error: { code: 'LATER_RUN_USES_IT', message: 'x', details: { run: { id: 'own-2', month: '2027-02' } } } } } });
     fireEvent.click(dialog.getByRole('button', { name: 'Send back to draft' }));
     expect(await dialog.findByRole('link', { name: 'Open your own run of February 2027' })).toHaveAttribute('href', '/hr/payroll/runs/own-2');
+  });
+
+  it('of the Owner says before it is sent for review or back that a payroll in review counts with it', async () => {
+    const warning = 'The payroll of February 2027 is in review and counts with what this run takes. It can be out of date when this run changes.';
+    const answer = api.get.getMockImplementation()!;
+    let status: Pick<FullRun, 'status' | 'actions' | 'reviewedAt'> = { status: 'DRAFT', actions: ['generate', 'review'], reviewedAt: null };
+    api.get.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => (
+      url.endsWith('/check') ? ok({ upToDate: true, mustFix: [], lookAt: [], since: null, salaryChanged: [], comparedWith: '2026-12', unread: 0, calculation: 'c1', reviewedAt: status.reviewedAt })
+        : url === '/payroll/runs/own-1' ? ok({ ...own, ...status, warning }) : answer(url, config)));
+    open('/hr/payroll/runs/own-1?part=Check');
+    expect(await screen.findByRole('button', { name: 'Send for review' })).toBeInTheDocument();
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    cleanup();
+    status = { status: 'APPROVED', actions: ['return'], reviewedAt: '2027-02-01T05:00:00.000Z' };
+    open('/hr/payroll/runs/own-1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Send back to draft' }));
+    expect(within(await screen.findByRole('dialog')).getByText(warning)).toBeInTheDocument();
   });
 
   it('of HR can be held by an own one of the Owner, which opens by its id', async () => {

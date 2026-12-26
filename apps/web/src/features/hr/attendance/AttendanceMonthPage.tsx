@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { fetchAttendanceMonth, useAttendanceMonth, type MonthRow } from '@/hooks/use-attendance';
+import { useClosesMonths, useClosingMonths } from '@/hooks/use-hr-months';
 import { useHrShops } from '@/hooks/use-hr-setup';
+import { useLeaveAvailable } from '@/hooks/use-leave';
 import type { CsvColumn } from '@/lib/csv';
 import { addDays, addMonths, daysInMonth, formatMonth } from '../data/dates';
 import { companyToday, people } from '../payroll/payroll-format';
@@ -9,7 +11,7 @@ import { Button, Card, EmptyState, LoadProblem } from '../ui/basics';
 import { DateField } from '../ui/fields';
 import { Loaded, PageHeader, Stepped } from '../ui/page';
 import { useParam } from '../ui/use-param';
-import { dayIn, monthIn } from './clock';
+import { anyDayIn, monthIn } from './clock';
 import { CorrectDialog, daysText } from './CorrectDialog';
 import { DayDrawer } from './DayDrawer';
 import { monthDayText } from './day-text';
@@ -20,7 +22,9 @@ import { useAttendanceExport } from './use-export';
 
 const NONE_CHOSEN: ReadonlyMap<string, ChosenDay> = new Map();
 
-const exportColumns = (month: string): CsvColumn<MonthRow>[] => [
+const LEAVE_COLUMNS: CsvColumn<MonthRow>[] = [{ header: 'On leave', value: (row) => row.leave }, { header: 'Unpaid leave', value: (row) => row.unpaidLeave }];
+
+const exportColumns = (month: string, hasLeave: boolean): CsvColumn<MonthRow>[] => [
   { header: 'Employee number', value: (row) => row.employeeCode },
   { header: 'Name', value: (row) => row.name },
   { header: 'Shop', value: (row) => row.shop?.name },
@@ -30,6 +34,7 @@ const exportColumns = (month: string): CsvColumn<MonthRow>[] => [
   })),
   { header: 'Late', value: (row) => row.late },
   { header: 'Absent', value: (row) => row.absent },
+  ...(hasLeave ? LEAVE_COLUMNS : []),
   { header: 'Waiting for HR', value: (row) => row.waiting },
 ];
 
@@ -55,9 +60,12 @@ export function AttendanceMonthPage() {
   const asked = { month, shopId: shopIdOf(shop) };
   const attendance = useAttendanceMonth(asked);
   const file = useAttendanceExport();
+  const hasLeave = useLeaveAvailable(true).data?.available === true;
   const title = formatMonth(month);
-  // The server takes changes back to the first day of last month.
-  const mayChoose = month >= addMonths(thisMonth, -1);
+  const closing = useClosingMonths(useClosesMonths()).data?.find((one) => one.month === month);
+  // The server takes changes back to the first day of last month, and where months are closed in every one that is still open. Somebody
+  // who was added late can have open days in a closed month too.
+  const mayChoose = closing?.status === 'OPEN' || ((!closing || !!closing.notClosed) && month >= addMonths(thisMonth, -1));
 
   function goTo(next: string) {
     // While a year is typed the box already gives months like 0002-01.
@@ -73,7 +81,7 @@ export function AttendanceMonthPage() {
   });
   const save = () => void file.save({
     name: `attendance-${month}`, from: `${month}-01`, to: addDays(`${addMonths(month, 1)}-01`, -1), shopId: asked.shopId,
-    rows: () => fetchAttendanceMonth(asked), columns: exportColumns(month),
+    rows: () => fetchAttendanceMonth(asked), columns: exportColumns(month, hasLeave),
   });
 
   return (
@@ -125,7 +133,7 @@ export function AttendanceMonthPage() {
           </>
         ))}
       </Loaded>
-      {open && day && <DayDrawer key={`${open} ${day}`} employeeId={open} date={dayIn(day, today)} onClose={() => openDay(null)} />}
+      {open && day && <DayDrawer key={`${open} ${day}`} employeeId={open} date={anyDayIn(day, today)} onClose={() => openDay(null)} />}
       {choice?.changing && (
         <CorrectDialog
           title="Change many days"

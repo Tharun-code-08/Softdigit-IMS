@@ -11,17 +11,19 @@ import { bringCompanyAccounts } from '../../employees/account-store';
 import { changedFields } from '../../employees/hr-history';
 import { who } from '../../hr-setup-list/setup-lines';
 import { refused } from '../../hr-setup/refusals';
+import { finishedMonths } from '../finished-months';
 import { takeOutInputs } from '../month/pay-inputs.service';
 import { PayrollBooks } from '../books/payroll-books.service';
 import { monthOf, payMonth } from '../month-pay';
 import { formatDay, parseDay } from '../pay-lines';
-import { checkedPayMonth, monthInWords, monthText, setupMonth } from '../pay-months';
+import { checkedPayMonth, firstOpenMonth, monthInWords, monthText, setupMonth } from '../pay-months';
 import { PayrollService } from '../payroll.service';
+import { loadWithoutTotals } from '../opening/totals.loader';
 import { loadUndecided } from '../statutory/cover-facts';
 import { changeSetup, type SetupWork } from './change-setup';
 import { bringBack, endOldDeductions, linesToBringBack } from './old-deductions';
 import type { PaySetupDto, SavePaySetupDto, StartPayrollDto } from './pay-setup.dto';
-import { loadSetupFacts, loadStartFacts, runsFrom } from './setup.loader';
+import { loadSetupFacts, loadStartFacts, runsFrom, tellsEverybody } from './setup.loader';
 import { PERCENTAGES } from './percent-parts';
 import { distinct, missingFor, registrationWarnings, startProblems, type StartCode } from './start-check';
 
@@ -50,8 +52,13 @@ export class PaySetupService {
     const facts = await loadSetupFacts(this.prisma, companyId, today);
     const { payroll } = facts;
     const firstMonth = payroll?.firstMonth ?? null;
-    const about = asked && !firstMonth ? asked : setupMonth(firstMonth, today);
-    const undecided = isOwnerOrHr(user) ? (await loadUndecided(this.prisma, companyId, about)).filter((person) => !isPayHiddenFrom(user, person)) : [];
+    // Nobody is asked again about a month whose run is finished.
+    const firstOpen = firstMonth && firstOpenMonth(firstMonth, await finishedMonths(this.prisma, companyId));
+    const about = asked && !firstMonth ? asked : setupMonth(firstOpen, today);
+    const forReader = <P extends { payHiddenAt: Date | null }>(people: P[]) => (isOwnerOrHr(user) ? people.filter((person) => !isPayHiddenFrom(user, person)) : []);
+    const undecided = forReader(await loadUndecided(this.prisma, companyId, about));
+    // A later month than the first one has payslips of the new payroll before it, so nobody needs totals for it.
+    const withoutTotals = firstMonth && about > firstMonth ? [] : forReader(await loadWithoutTotals(this.prisma, companyId, about));
     return {
       version: payroll?.version ?? 0,
       firstMonth: firstMonth && monthText(firstMonth),
@@ -64,8 +71,8 @@ export class PaySetupService {
       esiCode: payroll?.esiCode ?? null,
       esiSince: payroll?.esiSince ? formatDay(payroll.esiSince) : null,
       endedPeople: await this.endedPeople(user, payroll),
-      missing: missingFor({ ...facts, undecided, withoutAccount: await this.withoutAccount(this.prisma, companyId, payroll, about) }, about),
-      tellsCovers: await this.tellsCovers(user, companyId),
+      missing: missingFor({ ...facts, undecided, withoutTotals, withoutAccount: await this.withoutAccount(this.prisma, companyId, payroll, about) }, about),
+      tellsCovers: await tellsEverybody(this.prisma, user, companyId),
       warnings: registrationWarnings(facts, today),
     };
   }
@@ -122,10 +129,10 @@ export class PaySetupService {
     return this.change(user, version, async (tx, { companyId, payroll }) => {
       if (!payroll?.firstMonth) throw new ConflictException({ message: 'The new payroll has not been started.', code: 'NOT_STARTED' });
       const { firstMonth } = payroll;
-      const run = await tx.payrollRun.findFirst({ where: { companyId, method: 'FULL', status: { not: 'DRAFT' } }, orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }] });
+      const run = await tx.payrollRun.findFirst({ where: { companyId, method: 'FULL', status: { not: 'DRAFT' } }, orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }, { ownerOnly: 'asc' }] });
       if (run) {
         const month = monthInWords(payMonth(run.periodYear, run.periodMonth).start);
-        throw new ConflictException({ message: `The run for ${month} is no longer a draft, so the start stays.`, code: 'RUN_NOT_DRAFT' });
+        throw new ConflictException({ message: `${run.ownerOnly ? 'Your own run' : 'The run'} for ${month} is no longer a draft, so the start stays. Send it back to draft first.`, code: 'RUN_NOT_DRAFT' });
       }
       const percentages = await tx.employeeSalaryStructureLine.findMany({ where: { companyId, ...PERCENTAGES }, select: { employee: { select: { id: true, name: true } } } });
       if (percentages.length) {
@@ -145,12 +152,6 @@ export class PaySetupService {
   private withoutAccount(db: Prisma.TransactionClient, companyId: string, payroll: HrPayroll | null, month: Date): Promise<string[]> {
     const lastDay = monthOf(month).end;
     return this.books.withoutAccount(db, companyId, lastDay, [...(payroll?.pfRegistered ? [] : ['EMPLOYER_PF', 'PF'] as const), ...(payroll?.esiRegistered ? [] : ['EMPLOYER_ESI', 'ESI'] as const)]);
-  }
-
-  /** By who asks and whether some pay is hidden, and never by whether somebody is undecided. */
-  private async tellsCovers(user: RequestUser, companyId: string): Promise<boolean> {
-    if (user.role === RoleName.OWNER) return true;
-    return isOwnerOrHr(user) && !(await this.prisma.employee.count({ where: { companyId, payHiddenAt: { not: null } } }));
   }
 
   /** For the Owner alone. Whoever has left by the first month is not counted, because nothing is taken from them. */

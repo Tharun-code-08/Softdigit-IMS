@@ -68,5 +68,7 @@ export interface PayrollPort {
   onRunApproved(tx: Db, fact: RunApprovedFact): Promise<boolean>;
   onRunSentBack(tx: Db, ask: { companyId: string; userId: string; runId: string }): Promise<void>;
   onMoneyMoved(tx: Db, moves: MoneyMove[], chosen: Chosen): Promise<void>;
+  /** Whether an entry stands for this money. */
+  hasMoneyEntry(db: Db, ask: { companyId: string; source: MoneySource; id: string }): Promise<boolean>;
   onMoneyUndone(tx: Db, ask: { companyId: string; userId: string; source: MoneySource; id: string; day: Date }): Promise<void>;
 }

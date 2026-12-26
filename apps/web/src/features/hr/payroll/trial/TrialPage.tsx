@@ -90,7 +90,7 @@ function TrialOfMonth({ month }: { month: string }) {
         <>
           {result.notes.map((note) => <Banner key={note} tone="info" title={note} />)}
           {!result.hasRun && <Banner tone="info" title="There is no run of this month to compare with." />}
-          {!isOwner && result.ownerOnlyCount > 0 && <Note icon="lock">{peopleText(result.ownerOnlyCount)} {result.ownerOnlyCount === 1 ? 'is' : 'are'} left out, because only the Owner sees their pay.</Note>}
+          {!isOwner && <Note icon="lock">Whoever has pay that only the Owner sees is not in this list.</Note>}
           <div className="flex flex-wrap gap-4">
             {result.totals.before && <Tile title="Before" value={rupees(result.totals.before.net)} caption="net pay in the run of before" icon="file" />}
             <Tile title="New" value={rupees(result.totals.now.net)} caption="net pay in the new way" icon="check-circle" tone="violet" />

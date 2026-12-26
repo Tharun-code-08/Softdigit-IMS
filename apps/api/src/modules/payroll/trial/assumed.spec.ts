@@ -1,6 +1,8 @@
+import { Prisma } from '@prisma/client';
 import { entry } from '../pay-entries.testing';
 import { parseDay } from '../pay-lines';
-import { amountOf, COMPANY, IN_BOTH, november, numberOf, personWith, REGISTERED } from '../month/month.testing';
+import { monthStart } from '../pay-months';
+import { amountOf, CHENNAI, COMPANY, IN_BOTH, january, MADURAI, november, numberOf, personWith, REGISTERED, shopIn, shopsIn } from '../month/month.testing';
 import { type MonthPerson, type PersonMonth, personMonth } from '../month/person-month';
 import { esiProposal, pfProposal, type Proposal } from '../statutory/covers';
 import { assumed, companyNotes, type Propose } from './assumed';
@@ -11,9 +13,9 @@ const proposal = <K>(cover: K | null, until: string | null = null): Proposal<K> 
 const basic = entry('basic', 18_000, '2026-01-01');
 const [SALARY, PARTS_PAGE] = ['/hr/employees/asha?tab=salary', '/hr/payroll/components'];
 
-function tryOut(person: MonthPerson, company = COMPANY, proposed: Proposed | Propose = NOTHING, tellsFacts = true) {
-  const { said, ...rest } = assumed(person, company, november, typeof proposed === 'function' ? proposed : () => proposed, tellsFacts);
-  const result = personMonth(rest.person, rest.company, november);
+function tryOut(person: MonthPerson, company = COMPANY, proposed: Proposed | Propose = NOTHING, tellsFacts = true, month = november) {
+  const { said, ...rest } = assumed(person, company, month, typeof proposed === 'function' ? proposed : () => proposed, tellsFacts);
+  const result = personMonth(rest.person, rest.company, month);
   return { said, result, lines: result && 'lines' in result ? result.lines.map(({ name, amount }) => `${name} ${amount.toFixed(2)}`) : null };
 }
 
@@ -85,6 +87,36 @@ describe('what a month on trial does with what is still open', () => {
     const both = tryOut(personWith([basic]), REGISTERED, NOTHING, false).said;
     expect(both).toEqual([{ code: 'NOT_DECIDED', text: 'Something about Asha Rao is not decided yet. The Owner and HR see what it is.', link: SALARY }]);
     expect(tryOut(personWith([basic], [], { esiCovers: IN_BOTH.esiCovers }), REGISTERED, NOTHING, false).said).toEqual(both);
+  });
+
+  describe('with professional tax', () => {
+    /** Asha with 18,000, whose January is the first month. With `last`, what she was paid in the tax year before. */
+    const taxed = (place: typeof MADURAI | null, last: number | null, tellsFacts = true) => {
+      const amount = (value: number) => new Prisma.Decimal(value);
+      const totals = { firstMonth: monthStart('2027-01'), pay: amount(162_000), payWithoutBonus: amount(162_000), lastYearPay: last === null ? null : amount(last), ptFirstHalf: null, ptSecondHalf: null };
+      const shop = shopIn(place);
+      return tryOut(personWith([basic], [], { isFree: false, totals }), { ...COMPANY, firstMonth: january.start, defaultShopId: shop.id, shops: shopsIn(shop) }, NOTHING, tellsFacts, january);
+    };
+    const UNTOLD = { code: 'NOT_DECIDED', text: 'Something about Asha Rao is not decided yet. The Owner and HR see what it is.', link: SALARY };
+
+    it('it is taken by the rule, or as it is proposed', () => {
+      expect(taxed(MADURAI, 216_000)).toMatchObject({ said: [], lines: ['Basic pay 18000.00', 'Professional tax 1250.00'] });
+      // ₹57,000 in half a year.
+      expect(taxed(CHENNAI, 114_000)).toMatchObject({
+        said: [{ code: 'NOT_DECIDED', text: 'Not decided yet. Worked out with ₹930 of professional tax, as proposed.', link: SALARY }], lines: ['Basic pay 18000.00', 'Professional tax 930.00'],
+      });
+      expect(taxed(CHENNAI, 114_000, false)).toMatchObject({ said: [UNTOLD], lines: ['Basic pay 18000.00', 'Professional tax 930.00'] });
+    });
+
+    it('it is left out where nothing is proposed, with the reason', () => {
+      const without = ['Basic pay 18000.00'];
+      expect(taxed(MADURAI, null)).toMatchObject({
+        said: [{ code: 'PT_NOT_DECIDED', text: 'Nobody has chosen the professional tax for October 2026 to March 2027 yet. Worked out without professional tax.', link: SALARY }], lines: without,
+      });
+      expect(taxed(MADURAI, null, false)).toMatchObject({ said: [UNTOLD], lines: without });
+      const place = { code: 'PLACE_NOT_CONFIRMED', text: 'T. Nagar has no town or village yet. Worked out without professional tax.', link: '/hr/payroll/setup' };
+      for (const tellsFacts of [true, false]) expect(taxed(null, 216_000, tellsFacts)).toMatchObject({ said: [place], lines: without });
+    });
   });
 
   it('any other problem stays, and there is no result', () => {

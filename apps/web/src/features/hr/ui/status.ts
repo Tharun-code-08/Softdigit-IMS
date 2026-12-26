@@ -11,7 +11,7 @@ export const STATUS = status({
   absent: { label: 'Absent', icon: 'close', tone: 'danger' },
   leave: { label: 'On leave', icon: 'sun', tone: 'info' },
 
-  'unpaid-leave': { label: 'Unpaid leave', icon: 'sun', tone: 'danger' },
+  'unpaid-leave': { label: 'Unpaid leave', icon: 'sun-off', tone: 'danger' },
   'day-off': { label: 'Day off', icon: 'minus', tone: 'neutral' },
   holiday: { label: 'Holiday', icon: 'star', tone: 'accent' },
   in: { label: 'In', icon: 'check-circle', tone: 'success' },
@@ -24,6 +24,9 @@ export const STATUS = status({
   'no-attendance': { label: 'No attendance', icon: 'minus', tone: 'neutral' },
   'still-to-come': { label: 'Still to come', icon: 'minus', tone: 'neutral' },
   closed: { label: 'Closed automatically', icon: 'lock', tone: 'neutral' },
+  'month-open': { label: 'Open', icon: 'edit', tone: 'info' },
+  'month-closed': { label: 'Closed', icon: 'lock', tone: 'success' },
+  'month-paid': { label: 'Closed and paid', icon: 'lock', tone: 'neutral' },
   corrected: { label: 'Corrected by HR', icon: 'edit', tone: 'neutral' },
   kept: { label: 'Kept as it is', icon: 'check', tone: 'neutral' },
   'for-hr': { label: 'Waiting for HR', icon: 'eye', tone: 'warning' },

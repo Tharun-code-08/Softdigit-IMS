@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
 import { HrOffice, hrRefusal, type HrRules } from '../../common/auth/hr-office.service';
+import { lockPeople } from '../../common/auth/staff-phones';
 import type { RequestUser } from '../../common/types/request-user';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { requireCompanyId } from '../../common/utils/shop-scope';
@@ -8,8 +9,10 @@ import { companyToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { recordHrChange, recordHrChanges, type HrChange } from '../employees/hr-history';
+import { recountLeave } from '../hr-leave/leave-recount';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { lockHrSetup } from './hr-setup-changes';
+import { assertOpen, loadOpenDays, shareMonths } from './month-lock';
 import { assertOpenDay, period, refused, taken } from './refusals';
 import { rosterDays, shiftOn, shopOn, workingPeriod, type UsualLine } from './roster-day';
 import { NO_SHOP, type ChangeRosterDaysDto, type GiveUsualShiftDto, type ListRosterDto, type RosterRowDto, type RosterSavedDto, type RosterUsualShiftDto } from './roster.dto';
@@ -65,8 +68,8 @@ export class RosterService {
   async giveUsual(user: RequestUser, dto: GiveUsualShiftDto): Promise<RosterSavedDto> {
     const from = parseDay(dto.from);
     const weeklyOffs = [...dto.weeklyOffs].sort();
-    return this.save(user, 'USUAL_SHIFT_SET', dto, async (tx, companyId, today) => {
-      assertOpenDay('from', dto.from, today);
+    return this.save(user, 'USUAL_SHIFT_SET', dto, async (tx, companyId, today, open) => {
+      assertOpenDay('from', dto.from, today, open);
       assertReason(dto, today);
       const shift = await this.shiftToGive(tx, companyId, dto.shiftId);
       const { working, left } = await this.peopleOf(tx, companyId, dto.employeeIds, from, null);
@@ -91,10 +94,12 @@ export class RosterService {
       const line = await tx.hrUsualShift.findFirst({ where: { id, companyId }, include: { shift: { select: { name: true } } } });
       if (!line) throw new NotFoundException('This usual shift was not found. It may have been taken back already.');
       if (line.validFrom <= today) throw new ConflictException('This usual shift has started. Give another one from today or a later day instead.');
+      await lockPeople(tx, companyId, [line.employeeId]);
       await tx.hrUsualShift.delete({ where: { id } });
       const instead = (await this.usualUntil(tx, companyId, [line.employeeId], line.validFrom)).get(line.employeeId);
       const changes = [...usualChanges(line, instead), { field: 'from', from: formatDay(line.validFrom), to: null }];
       await recordHrChange(tx, user, { action: 'USUAL_SHIFT_TAKEN_BACK', employeeId: line.employeeId, changes });
+      await recountLeave(tx, { companyId, employeeIds: [line.employeeId], days: [{ from: line.validFrom, to: null }], by: user.id });
       return { employeeId: line.employeeId, changes };
     });
     await this.audit.logTenant(user, { action: AuditAction.DELETE, entityType: 'ROSTER', entityId: employeeId, newValues: { event: 'USUAL_SHIFT_TAKEN_BACK', changes } });
@@ -104,9 +109,9 @@ export class RosterService {
   async changeDays(user: RequestUser, dto: ChangeRosterDaysDto): Promise<RosterSavedDto> {
     const [from, to] = period(dto, MAX_CHANGED_DAYS);
     if (dto.change !== 'SHIFT' && dto.shiftId) throw refused('shiftId', 'Leave the shift empty for a day off or the usual shift.');
-    return this.save(user, 'ROSTER_DAYS_CHANGED', dto, async (tx, companyId, today) => {
-      assertOpenDay('from', dto.from, today);
-      assertOpenDay('to', dto.to, today);
+    return this.save(user, 'ROSTER_DAYS_CHANGED', dto, async (tx, companyId, today, open) => {
+      assertOpenDay('from', dto.from, today, open);
+      assertOpenDay('to', dto.to, today, open);
       assertReason(dto, today);
       const shift = dto.change === 'SHIFT' ? await this.shiftToGive(tx, companyId, dto.shiftId) : null;
       const { working, left } = await this.peopleOf(tx, companyId, dto.employeeIds, from, to);
@@ -151,14 +156,19 @@ export class RosterService {
   /** A change to many people: all of it or nothing, with a line in the history for everybody it changed something for. */
   private async save(
     user: RequestUser, action: 'USUAL_SHIFT_SET' | 'ROSTER_DAYS_CHANGED', dto: GiveUsualShiftDto | ChangeRosterDaysDto,
-    work: (tx: Tx, companyId: string, today: Date) => Promise<{ saved: RosterSavedDto; people: { employeeId: string; changes: HrChange[] }[] }>,
+    work: (tx: Tx, companyId: string, today: Date, open: Date) => Promise<{ saved: RosterSavedDto; people: { employeeId: string; changes: HrChange[] }[] }>,
   ): Promise<RosterSavedDto> {
     const reason = dto.reason || undefined;
     const office = await this.hrOffice.rulesFor(user);
-    const { saved, people } = await this.locked(user, async (tx, companyId, today) => {
+    const { saved, people } = await this.locked(user, async (tx, companyId, today, open) => {
       if (parseDay(dto.from) <= today) await this.assertNotOwn(tx, office, companyId, dto.employeeIds);
-      const done = await work(tx, companyId, today);
+      // Before the first of their days is written: only then it is certain who has leave.
+      await lockPeople(tx, companyId, dto.employeeIds);
+      const done = await work(tx, companyId, today, open);
+      const days = { from: parseDay(dto.from), to: 'to' in dto ? parseDay(dto.to) : null };
+      await assertOpen(tx, companyId, done.people.map(({ employeeId }) => employeeId), [days]);
       await recordHrChanges(tx, user, { action, reason, people: done.people });
+      await recountLeave(tx, { companyId, employeeIds: done.people.map(({ employeeId }) => employeeId), days: [days], by: user.id });
       return done;
     });
     if (people.length) {
@@ -175,11 +185,13 @@ export class RosterService {
   }
 
   /** One change at a time, and none while a shift is archived: nobody may get a shift that is on its way into the archive. */
-  private locked<T>(user: RequestUser, work: (tx: Tx, companyId: string, today: Date) => Promise<T>): Promise<T> {
+  private locked<T>(user: RequestUser, work: (tx: Tx, companyId: string, today: Date, open: Date) => Promise<T>): Promise<T> {
     const companyId = requireCompanyId(user);
     return this.prisma.$transaction(async (tx) => {
+      await shareMonths(tx, companyId);
       await lockHrSetup(tx, companyId, 'shifts');
-      return work(tx, companyId, await companyToday(tx, companyId));
+      const today = await companyToday(tx, companyId);
+      return work(tx, companyId, today, (await loadOpenDays(tx, companyId, today)).open);
       // Waiting for another change to 200 people counts too.
     }, { timeout: 20_000 });
   }

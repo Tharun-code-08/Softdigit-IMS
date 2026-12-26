@@ -27,7 +27,7 @@ export function SettingCard({ setting, mayChange, onChange, onTakeBack }: Settin
           <p className="hr-foot mt-1 text-hr-muted">{sinceText(now)}</p>
           {now.reason && <p className="mt-1 wrap-anywhere">Reason: {now.reason}</p>}
         </div>
-        {setting.whoMayChange === 'NOBODY' && <Note icon="lock">There are balances already, so this stays.</Note>}
+        {setting.whoMayChange === 'NOBODY' && <Note icon="lock">{setting.key === 'CLOSE_FROM' ? 'A month was closed already, so this stays.' : 'There are balances or leave already, so this stays.'}</Note>}
         {problem === 'CONTACT_NOT_VALID' && <Banner tone="warning" title={`${now.text} no longer works for HR`} message="The Owner gets the notices until you name somebody else." />}
         {coming.map((line) => (
           <div key={line.id} className="flex flex-wrap items-start justify-between gap-4">

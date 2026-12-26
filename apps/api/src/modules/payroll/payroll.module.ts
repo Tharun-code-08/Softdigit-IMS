@@ -7,23 +7,38 @@ import { BankAccountsService } from './accounts/bank-accounts.service';
 import { BookAccountsService } from './books/book-accounts.service';
 import { PayrollBooksController } from './books/books.controller';
 import { PayrollBooks } from './books/payroll-books.service';
+import { PayChangesController } from './changes/pay-changes.controller';
+import { PayChangesService } from './changes/pay-changes.service';
 import { HiddenPayController } from './hidden-pay.controller';
 import { HiddenPayService } from './hidden-pay.service';
 import { PayInputsController } from './month/pay-inputs.controller';
 import { PayInputsService } from './month/pay-inputs.service';
+import { RunPaymentsController } from './payments/run-payments.controller';
+import { RunPaymentsService } from './payments/run-payments.service';
 import { PayrollController } from './payroll.controller';
 import { PayrollService } from './payroll.service';
+import { OpeningTotalsController } from './opening/opening-totals.controller';
+import { OpeningTotalsService } from './opening/opening-totals.service';
+import { RunCheckController } from './run/run-check.controller';
 import { LocalBodiesService } from './setup/local-bodies.service';
 import { PaySetupController } from './setup/pay-setup.controller';
 import { PaySetupService } from './setup/pay-setup.service';
 import { CoversService } from './statutory/covers.service';
 import { EmployeePayController } from './statutory/employee-pay.controller';
 import { EmployeePayService } from './statutory/employee-pay.service';
+import { TrialController } from './trial/trial.controller';
+import { TrialService } from './trial/trial.service';
 
 @Module({
   imports: [HrOfficeModule, WorkflowEngineModule],
-  controllers: [PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController, PayInputsController, PayrollBooksController],
-  providers: [PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes, PayInputsService, PayrollBooks, BookAccountsService],
+  controllers: [
+    PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController, OpeningTotalsController, PayChangesController, PayInputsController,
+    RunCheckController, RunPaymentsController, TrialController, PayrollBooksController,
+  ],
+  providers: [
+    PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes, OpeningTotalsService, PayChangesService, PayInputsService,
+    RunPaymentsService, TrialService, PayrollBooks, BookAccountsService,
+  ],
   exports: [PayrollService],
 })
 export class PayrollModule {}

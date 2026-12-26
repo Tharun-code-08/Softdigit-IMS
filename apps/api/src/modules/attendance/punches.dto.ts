@@ -1,5 +1,5 @@
 import { type ArgumentMetadata, ValidationPipe } from '@nestjs/common';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsNumber, IsObject, IsString, IsUUID, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { HrSetupAnswer } from '../hr-setup/hr-setup.dto';
@@ -9,6 +9,7 @@ import { HAND_RESULTS, type HandResult, type LookAgain } from './corrections';
 import type { Answered, Corrected, Day, DayState, HalfResult } from './day-result';
 import { AskedTimesDto } from './my-corrections.dto';
 import { readPhoneTime, STORED_MARKS, type Place, type Punch, type PunchMark, type PunchState } from './punch';
+import type { ClockTimes, DayLeave, DayPermission, LeaveHalves } from './punch-days';
 import { badCheckIn } from './punch-refusals';
 
 const KINDS = ['IN', 'OUT'] as const;
@@ -222,11 +223,11 @@ export class CorrectedTimesDto extends CorrectionDto implements NonNullable<Corr
 }
 
 export class CorrectedResultDto extends CorrectionDto implements NonNullable<Corrected['result']> {
-  @ApiProperty({ enum: HAND_RESULTS })
-  first!: HandResult;
+  @ApiProperty({ type: String, enum: HAND_RESULTS, nullable: true, description: 'Null when this half was leave' })
+  first!: HandResult | null;
 
-  @ApiProperty({ enum: HAND_RESULTS })
-  second!: HandResult;
+  @ApiProperty({ type: String, enum: HAND_RESULTS, nullable: true, description: 'Null when this half was leave' })
+  second!: HandResult | null;
 }
 
 export class CorrectedDto implements Corrected {
@@ -238,6 +239,63 @@ export class CorrectedDto implements Corrected {
 
   @ApiProperty({ type: String, enum: LOOK_AGAIN, nullable: true, description: 'Why HR has to look at the day again: something came in or was accepted after the correction, the shift, day off or holiday is another one, or times that show work were typed after a result that takes the pay' })
   lookAgain!: LookAgain | null;
+}
+
+class DayLeaveTypeDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'Casual leave' })
+  name!: string;
+
+  @ApiProperty({ example: 'Casual' })
+  shortName!: string;
+}
+
+class ClockTimesDto implements ClockTimes {
+  @ApiProperty({ description: 'By the clocks of the company. A time before the start of the shift is on the next day', example: '16:00' })
+  from!: string;
+
+  @ApiProperty({ example: '18:00' })
+  to!: string;
+}
+
+class DayPermissionDto extends ClockTimesDto implements DayPermission {
+  @ApiProperty({ format: 'uuid' })
+  requestId!: string;
+
+  @ApiProperty({ type: 'integer', description: 'How many of its minutes are paid at most' })
+  paidMinutes!: number;
+}
+
+class DayLeaveDto implements DayLeave {
+  @ApiProperty({ format: 'uuid' })
+  requestId!: string;
+
+  @ApiProperty({ type: DayLeaveTypeDto })
+  type!: DayLeaveTypeDto;
+
+  @ApiProperty({ description: 'From the balance. False: this half is not paid' })
+  paid!: boolean;
+
+  @ApiPropertyOptional({ type: ClockTimesDto, description: 'Only of half a day that was asked for as permission: those times' })
+  asked?: ClockTimesDto;
+}
+
+export class LeaveHalvesDto implements LeaveHalves {
+  @ApiProperty({ type: DayLeaveDto, nullable: true })
+  first!: DayLeaveDto | null;
+
+  @ApiProperty({ type: DayLeaveDto, nullable: true })
+  second!: DayLeaveDto | null;
+}
+
+class LockedDto {
+  @ApiProperty({ example: '2026-12' })
+  month!: string;
+
+  @ApiProperty({ description: 'Something came or changed since. HR decides whether it still counts' })
+  changed!: boolean;
 }
 
 export class AttendanceDayDto implements Day {
@@ -261,6 +319,27 @@ export class AttendanceDayDto implements Day {
 
   @ApiProperty({ type: String, nullable: true, description: 'The name of the holiday', example: null })
   holiday!: string | null;
+
+  @ApiProperty({ type: LeaveHalvesDto, nullable: true, description: 'Approved leave of this day, also of one still to come; null without leave, on a day off and on a holiday' })
+  leave!: LeaveHalvesDto | null;
+
+  @ApiPropertyOptional({ type: [DayPermissionDto], description: 'Approved permission of this day, also of one still to come. Left out without any' })
+  permissions?: DayPermissionDto[];
+
+  @ApiPropertyOptional({ type: LockedDto, description: 'Its month is closed: the day is shown as it was then, with every check-in that came. Left out while the month is open' })
+  locked?: LockedDto;
+
+  @ApiPropertyOptional({ type: 'integer', description: 'Only with permission: minutes of it that the person was really away, as far as they are paid. They are in no other minutes' })
+  permissionMinutes?: number;
+
+  @ApiPropertyOptional({ type: 'integer', description: 'The other minutes of it that they were away: not paid, and neither late nor early' })
+  unpaidMinutes?: number;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'When the work starts: the shift without the half on leave. Null without a shift, and when the whole day is leave' })
+  workFrom!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'When the work ends' })
+  workTo!: string | null;
 
   @ApiProperty({ type: AttendanceShopDto, nullable: true, description: 'Where the person worked, else the home shop' })
   shop!: AttendanceShopDto | null;

@@ -53,8 +53,8 @@ export type PaymentFile = {
   /** Null when somebody stood in it whom this person may not see. */
   people: number | null;
   total: string | null;
-  /** How many of them it does not pay any more. */
-  gone: number | null;
+  /** How many of its people it does not pay any more, of those whom this person sees. */
+  gone: number;
   by: string;
   at: string;
 };

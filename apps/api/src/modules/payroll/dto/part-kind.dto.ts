@@ -28,4 +28,14 @@ export class PartKindDto {
   @IsOptional()
   @IsBoolean()
   reducedForUnpaid?: boolean;
+
+  @ApiPropertyOptional({ description: 'Whether an earning counts for professional tax. Another kind brings its own answer' })
+  @IsOptional()
+  @IsBoolean()
+  countsForPt?: boolean;
+
+  @ApiPropertyOptional({ description: 'Whether an earning is taxable pay. Another kind brings its own answer' })
+  @IsOptional()
+  @IsBoolean()
+  taxable?: boolean;
 }

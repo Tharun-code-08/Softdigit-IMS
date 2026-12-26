@@ -2,7 +2,6 @@ import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction
 import { useAllPayrollRuns, usePayrollRuns, useReadAgain, useReviewPayrollRun, useRunCheck, type Finding, type FullRun, type RunCheck } from '@/hooks/use-payroll';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
-import { formatRegionalDate } from '@/lib/format-money';
 import { hasPermission } from '@/lib/permissions';
 import { activeSupportSessionId } from '@/lib/support-session';
 import { useAuthStore } from '@/store/authStore';
@@ -35,6 +34,9 @@ export function CheckPart(props: CheckProps) {
   // The check is newer than the run: only the run says whether it has to be calculated again.
   const isBehind = !!check.data && check.data.upToDate === !!run.outOfDate && run.payslips.length > 0;
   useEffect(() => { if (isBehind) readRun(); }, [isBehind, check.dataUpdatedAt, readRun]);
+  // Somebody approved the run meanwhile, and there is no check for it any more.
+  const isOver = getApiErrorCode(check.error) === 'RUN_STATUS_CHANGED';
+  useEffect(() => { if (isOver) readRun(); }, [isOver, check.errorUpdatedAt, readRun]);
   // They are about other payslips or another review, because one of them is older. '' while they fit.
   const [ofRun, ofCheck] = [stateOf(run), check.data ? stateOf(check.data) : ''];
   const difference = check.data && ofRun !== ofCheck ? `${ofRun} ${ofCheck}` : '';
@@ -108,6 +110,7 @@ function DraftCheck({ run, check, isReady, ticks: { ticked, known }, onTicks }: 
       <LookAt check={check} known={known} tickOf={maySend ? ({ hash }) => <Checkbox showLabel label="Looked at" checked={isSent || ticked.has(hash)} onChange={(on) => tick(hash, on)} /> : undefined} />
       <NotTold />
       {problem && <Banner tone="danger" {...problem} />}
+      {maySend && run.warning && <Banner tone="warning" title={run.warning} />}
       {maySend && (
         <div className="flex flex-wrap items-center gap-3">
           <Button disabled={!isSent && (why !== '' || !isReady)} busy={(review.isPending || isSent) && 'Sending'} onClick={() => void send()}>Send for review</Button>
@@ -133,7 +136,7 @@ function ReviewCheck({ run, check }: { run: FullRun; check: RunCheck }) {
       {since && salaryChanged.length > 0 && (
         <Card aria-label="Pay changed" className="p-5">
           <p className="hr-body break-words">
-            Pay changed since {formatRegionalDate(since)}: {salaryChanged.map(({ id, name }, at) => <span key={id}>{at > 0 && ', '}<TextLink to={salaryTabPath(id)}>{name}</TextLink></span>)}
+            Pay changed since the last payroll: {salaryChanged.map(({ id, name }, at) => <span key={id}>{at > 0 && ', '}<TextLink to={salaryTabPath(id)}>{name}</TextLink></span>)}
           </p>
         </Card>
       )}
@@ -214,7 +217,7 @@ function MustFix({ points }: { points: Finding[] }) {
         <ul>
           {points.map((point) => {
             // A part without a kind or a shop without a place can be put right by HR, whoever has the point.
-            const isMine = isOwn({ id: point.employeeId ?? undefined }) && (!!point.link?.startsWith('/hr/employees/') || !!point.link?.includes('part=Inputs'));
+            const isMine = isOwn({ id: point.employeeId ?? undefined }) && ['/hr/employees/', '/hr/payroll/opening', 'part=Inputs'].some((page) => point.link?.includes(page));
             return <Point key={point.hash} point={point} isLinked={!isMine}>{isMine && <p className="hr-foot mt-1 text-hr-muted">Only the Owner can put this right.</p>}</Point>;
           })}
         </ul>

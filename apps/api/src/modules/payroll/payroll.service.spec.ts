@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, RoleName } from '@prisma/client';
+import { payrollPortStub } from '../../common/ledger-port/payroll-port.testing';
+import { PayrollBooks } from './books/payroll-books.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { parseDay } from './pay-lines';
@@ -44,6 +46,7 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
     $executeRaw: jest.fn().mockResolvedValue(1),
     hrHistory: { create: jest.fn() },
     hrPayroll: { findUnique: jest.fn().mockResolvedValue(null) },
+    hrPayChange: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]), create: jest.fn() },
     salaryComponent: {
       findUnique: jest.fn().mockResolvedValue({ id: 'c1', companyId: 'co-1', code: 'HRA', name: 'House allowance', type: 'EARNING', isActive: true }),
       update: jest.fn(async ({ data }) => ({ id: 'c1', name: 'House allowance', ...data })),
@@ -97,9 +100,10 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
     $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
     tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
     payrollRun: { findUnique: jest.fn() },
+    hrCompanyRule: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const audit = { logTenant: jest.fn(), logRequired: jest.fn() };
-  const svc = new PayrollService(prisma as never, audit as never, new HrOffice({ isEnabled: async () => hrIsOn } as never));
+  const svc = new PayrollService(prisma as never, audit as never, new HrOffice({ isEnabled: async () => hrIsOn } as never), new PayrollBooks(payrollPortStub()));
   const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: RoleName.OWNER, permissions } as RequestUser;
   return { svc, prisma, tx, audit, user, run };
 }
@@ -330,6 +334,22 @@ describe('setting pay', () => {
     tx.employeeSalaryStructureLine.findUniqueOrThrow.mockResolvedValue({ ...payLine('e1', 'c1', '120'), id: 'l1', component: { code: 'HRA' } });
     await svc.addStructureLine(user, 'e1', { componentId: 'c1', amount: 120 });
     expect(tx.employeeSalaryStructureLine.create.mock.calls[0][0].data).toMatchObject({ payType: 'HOURLY', createdAt: new Date(later.getTime() + 1) });
+  });
+});
+
+describe('a change of pay that waits for the Owner', () => {
+  it('is asked for again when somebody else asked for the same part at that moment', async () => {
+    const { svc, prisma, tx, user } = setup({ hrIsOn: true });
+    const hr = { ...user, role: RoleName.SALES, isHr: true };
+    prisma.hrCompanyRule.findMany.mockResolvedValue([{ key: 'PAYROLL_APPROVAL', value: 'OWNER_ALL', validFrom: parseDay('2026-01-01') }] as never);
+    tx.hrHistory.create.mockResolvedValue({ id: 'h1' });
+    tx.employeeSalaryStructureLine.findUnique.mockResolvedValue({ ...payLine('e1', 'c1', '120'), companyId: 'co-1', unit: 'AMOUNT', employee: SOMEBODY, component: { id: 'c1', code: 'HRA', name: 'House allowance', kind: 'HOUSE_RENT', percentOf: null } });
+    const taken = () => new Prisma.PrismaClientKnownRequestError('taken', { code: 'P2002', clientVersion: 'x' });
+    tx.hrPayChange.create.mockRejectedValueOnce(taken());
+    expect(await svc.addStructureLine(hr, 'e1', { componentId: 'c1', amount: 120, reason: 'Raise' })).toEqual({ waits: true });
+    tx.hrPayChange.create.mockRejectedValueOnce(taken());
+    expect(await svc.removeStructureLine(hr, 'l1', '2027-05-31', 'Leaves')).toEqual({ waits: true });
+    expect(tx.hrPayChange.create).toHaveBeenCalledTimes(4);
   });
 });
 

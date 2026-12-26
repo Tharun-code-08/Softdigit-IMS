@@ -27,6 +27,13 @@ describe('what the Owner is told of a line in the HR history', () => {
     expect(kinds(action, { field: 'component', to: 'BASIC' })).toEqual(['PAY']);
   });
 
+  it('tells of a change that waits for the yes of the Owner, and not of the no', () => {
+    expect(kinds('PAY_CHANGE_ASKED', { field: 'component', to: 'BASIC' })).toEqual(['PAY']);
+    expect(kinds('BANK_CHANGE_ASKED', { field: 'upiId', from: null, to: 'a@b' })).toEqual(['BANK']);
+    expect(kinds('PAY_CHANGE_REFUSED', { field: 'component', to: 'BASIC' })).toEqual([]);
+    expect(kinds('BANK_CHANGE_REFUSED', { field: 'upiId', from: null, to: 'a@b' })).toEqual([]);
+  });
+
   it('tells of the pay on the staff record, and of a new person only when there is an amount', () => {
     expect(kinds('EMPLOYEE_CHANGED', { field: 'basicSalary', from: '100', to: null })).toEqual(['PAY']);
     expect(kinds('EMPLOYEE_CHANGED', { field: 'payType', from: 'MONTHLY', to: 'DAILY' })).toEqual(['PAY']);
@@ -150,5 +157,14 @@ describe('recordHrChanges', () => {
     await recordHrChanges(tx, user, { action: 'ROSTER_DAYS_CHANGED', people });
     expect(lines).toHaveBeenCalledTimes(2);
     expect(alerts).toHaveBeenCalledTimes(1);
+  });
+
+  it('says of each person whether only the Owner reads the line, in one change about hidden and other pay', async () => {
+    const user = { id: 'u1', companyId: 'c1' };
+    const typed = (employeeId: string) => ({ employeeId, changes: [{ field: 'amount', from: '5000.00' }] });
+    await recordHrChanges(tx, user, { action: 'PAY_INPUT_TAKEN_OUT', people: [{ ...typed('e1'), ownerOnly: true }, { ...typed('e2'), ownerOnly: false }] });
+    expect((lines.mock.lastCall[0].data as { employeeId: string; ownerOnly: boolean }[]).map(({ employeeId, ownerOnly }) => [employeeId, ownerOnly])).toEqual([['e1', true], ['e2', false]]);
+    // @ts-expect-error What is typed for a month without a word about who reads it.
+    await recordHrChanges(tx, user, { action: 'PAY_INPUT_TAKEN_OUT', people: [typed('e1')] });
   });
 });

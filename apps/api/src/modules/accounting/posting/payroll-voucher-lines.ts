@@ -36,6 +36,22 @@ export function mayHold(group: RowGroup, account: ChartAccount, currency: string
   return !isGroup && isActive && !isFrozen && !mergedIntoId && (account.currency === null || account.currency === currency) && !isRequiredAccountKey(templateKey) && HOLDS[group](account);
 }
 
+/** Where an account went by merging, however often; the account itself when it did not. */
+function lastOf(byId: ReadonlyMap<string | null, ChartAccount>, account: ChartAccount | undefined): ChartAccount | undefined {
+  const seen = new Set<ChartAccount>();
+  let last = account;
+  while (last?.mergedIntoId && !seen.has(last)) {
+    seen.add(last);
+    last = byId.get(last.mergedIntoId);
+  }
+  return last;
+}
+/** The same by id. */
+export function mergedInto(accounts: readonly ChartAccount[], id: string): string {
+  const byId = new Map(accounts.map((account) => [account.id, account]));
+  return lastOf(byId, byId.get(id))?.id ?? id;
+}
+
 type Resolve = (row: PayrollLine | string) => ChartAccount | null;
 
 /** The account of each row, or null when there is none or it takes no entry. One that was chosen never gives way to the start account. */
@@ -43,15 +59,7 @@ export function resolveAccounts(accounts: readonly ChartAccount[], chosen: Chose
   const byId = new Map(accounts.map((account) => [account.id, account]));
   const byKey = new Map(accounts.map((account) => [account.templateKey, account]));
   /** Merging in Accounting does not know what HR has chosen. */
-  const merged = (account: ChartAccount | undefined): ChartAccount | undefined => {
-    const seen = new Set<ChartAccount>();
-    let last = account;
-    while (last?.mergedIntoId && !seen.has(last)) {
-      seen.add(last);
-      last = byId.get(last.mergedIntoId);
-    }
-    return last;
-  };
+  const merged = (account: ChartAccount | undefined) => lastOf(byId, account);
   const usable = (account: ChartAccount | undefined, group: RowGroup) => { const last = merged(account); return last && mayHold(group, last, currency) ? last : null; };
   const ofLine = (line: PayrollLine): ChartAccount | null => {
     const choice = chosen.lines[line];

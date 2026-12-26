@@ -138,7 +138,7 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
     if (!prisma) return;
     await prisma.hrPayment.deleteMany({ where: { companyId: { in: companies } } });
     await prisma.payrollRun.deleteMany({ where: { companyId: { in: companies } } });
-    await deleteTestCompanies(prisma, companies);
+    for (let i = 0; i < companies.length; i += 4) await deleteTestCompanies(prisma, companies.slice(i, i + 4));
     await prisma.$disconnect();
   });
 
@@ -197,6 +197,40 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
     // Each is an entry with one line for the bank, so that it is found on the statement.
     expect(await prisma.glEntry.count({ where: { companyId: own.companyId, accountId: own.bankId } })).toBe(4);
     await expect(own.pay(runId, payments)).rejects.toThrow('stands in the books already');
+  });
+
+  it('a salary that is held stays owed, until it is released and paid', async () => {
+    const own = await company();
+    const runId = await own.newRun(FIVE);
+    const [held, ...others] = await own.paymentsOf(runId);
+    await prisma.hrPayment.update({ where: { id: held.id }, data: { state: 'HELD', reason: 'Keys not returned' } });
+    await own.approve(runId);
+    expect(await own.balances('2171')).toEqual(['-39661.00']);
+    await own.pay(runId, others);
+    // That of 7,358.
+    expect(await own.balances('2171')).toEqual(['-7358.00']);
+    await prisma.hrPayment.update({ where: { id: held.id }, data: { state: 'OPEN', reason: null } });
+    await own.pay(runId, [held]);
+    expect([await own.owedAt('A'), await own.owedAt('B')]).toEqual(['0.00', '0.00']);
+  });
+
+  it('a payment can still come back after its account was merged into another one', async () => {
+    const own = await company();
+    const chart = await loadChart(prisma, own.companyId);
+    const { id: accountId } = await prisma.glAccount.create({ data: { companyId: own.companyId, code: '2199', name: 'Own', parentId: chart.find(({ code }) => code === '2100')!.id, rootType: 'LIABILITY' } });
+    await prisma.hrPayroll.update({ where: { companyId: own.companyId }, data: { lineAccounts: { NET_SALARY: accountId } } });
+    const runId = await own.newRun(FIVE);
+    await own.approve(runId);
+    const payments = await own.paymentsOf(runId);
+    await own.pay(runId, payments);
+    expect(await own.balances('2199', '2171')).toEqual(['0.00', '0.00']);
+    await prisma.glAccount.update({ where: { id: accountId }, data: { isFrozen: true, isActive: false, mergedIntoId: chart.find(({ code }) => code === '2171')!.id } });
+    await own.step(async (tx) => {
+      const payment = await tx.hrPayment.findUniqueOrThrow({ where: { id: payments[0].id } });
+      const run = await tx.payrollRun.findUniqueOrThrow({ where: { id: runId } });
+      await books.paymentUndone(tx, own.owner, run, { ...payment, how: 'UPI', paidOn: parseDay('2027-02-04') }, { as: 'CAME_BACK', undoneOn: parseDay('2027-02-09'), booksAccountId: null });
+    });
+    expect(await own.balances('2199', '2171', '1121')).toEqual(['0.00', '-7358.00', '-32303.00']);
   });
 
   it('a payment that came back is owed again from that day, and one by mistake never was', async () => {
@@ -309,6 +343,16 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
     expect(seen).toEqual(['6000.00', '0.00', '6000.00', '0.00']);
   });
 
+  it('an advance without an entry is taken back whatever month it was in', async () => {
+    const without = await company({ isActive: false });
+    const undo = (own: Awaited<ReturnType<typeof company>>, day: string) => refusal(own.step((tx) => books.owedUndone(tx, own.owner, { companyId: own.companyId, id: randomUUID(), day: parseDay(day) })));
+    expect(await undo(without, '2020-01-20')).toBe('done');
+    const own = await company();
+    await own.lock('2026-12', 'LOCKED');
+    expect(await undo(own, '2026-12-05')).toBe('done');
+    expect(await own.vouchers()).toEqual([]);
+  });
+
   describe('the accounts of the rows', () => {
     const rowOf = (list: Awaited<ReturnType<BookAccountsService['get']>>, row: string) => list.rows.find((one) => one.row === row)!;
 
@@ -325,6 +369,23 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
       expect(await refusal(own.as(() => accounts.set(hr, 'SALARIES', { accountId: own.bankId, version: after.version })))).toBe('accountId');
       const line = await prisma.hrHistory.findFirstOrThrow({ where: { companyId: own.companyId, action: 'PAY_ACCOUNT_SET' } });
       expect(line.changes).toEqual([{ field: 'line', to: 'Gratuity' }, { field: 'account', from: '5201 Salaries and Wages', to: '5223 Miscellaneous Expenses' }]);
+    });
+
+    it('of what is owed are for the Owner also after the start was taken back, once anything stands on them, with the same sentence', async () => {
+      const own = await company();
+      const hr = own.user(RoleName.STAFF);
+      const start = (firstMonth: Date | null) => prisma.hrPayroll.update({ where: { companyId: own.companyId }, data: { firstMonth } });
+      const answer = async () => {
+        const { version, rows } = await own.as(() => accounts.get(hr));
+        const sentence = await own.as(() => accounts.set(hr, 'PF', { accountId: null, version })).then(() => 'done', (error: HttpException) => (error.getResponse() as { message: string }).message);
+        return [rowOf({ rows } as never, 'PF').mayChange, sentence];
+      };
+      const started = await answer();
+      await start(null);
+      expect(await answer()).toEqual([true, 'done']);
+      await own.approve(await own.newRun([FIVE[0]], { ownerOnly: true, pfAdmin: 0 }));
+      expect(await answer()).toEqual(started);
+      expect(started[0]).toBe(false);
     });
 
     it('of what is owed stay while an entry stands on them', async () => {

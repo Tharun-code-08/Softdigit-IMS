@@ -7,7 +7,7 @@ import { accountsToMake, type ChartAccount, loadChart, makePayrollAccounts } fro
 import { LedgerPostingService, toLedgerHttpError } from '../ledger/ledger-posting.service';
 import { liveVoucher } from '../ledger/voucher-lookup';
 import { REPOST_PREFIX, type VoucherLine } from './document-voucher.service';
-import { moneyLines, resolveAccounts, rowsAndChoices, runLines } from './payroll-voucher-lines';
+import { mergedInto, moneyLines, resolveAccounts, rowsAndChoices, runLines } from './payroll-voucher-lines';
 
 type Tx = Prisma.TransactionClient;
 const RUN = 'PAYROLL_RUN';
@@ -94,6 +94,10 @@ export class PayrollLedgerAdapter implements PayrollPort {
     }
   }
 
+  async hasMoneyEntry(db: Tx, { companyId, source, id }: { companyId: string; source: MoneyMove['source']; id: string }): Promise<boolean> {
+    return (await liveVoucher(db, companyId, source, id)) !== null;
+  }
+
   onMoneyUndone(tx: Tx, { companyId, userId, source, id, day }: { companyId: string; userId: string; source: MoneyMove['source']; id: string; day: Date }): Promise<void> {
     return this.turnRound(tx, { companyId, userId, sourceType: source, sourceId: id, day });
   }
@@ -132,8 +136,10 @@ export class PayrollLedgerAdapter implements PayrollPort {
   private async turnRound(tx: Tx, { companyId, userId, sourceType, sourceId, day }: { companyId: string; userId: string; sourceType: string; sourceId: string; day?: Date }): Promise<void> {
     const live = await liveVoucher(tx, companyId, sourceType, sourceId);
     if (!live) return;
+    // An account that was merged since takes no entries: what stood on it stands on the one it went into.
+    const { chart } = await this.chart(tx, companyId);
     const { postingDate } = await tx.glVoucher.findUniqueOrThrow({ where: { id: live.id }, select: { postingDate: true } });
-    await this.asked(() => this.ledger.reverse(tx, { companyId, voucherId: live.id, postingDate: day ?? postingDate, createdById: userId }));
+    await this.asked(() => this.ledger.reverse(tx, { companyId, voucherId: live.id, postingDate: day ?? postingDate, createdById: userId, accountOf: (id) => mergedInto(chart, id) }));
   }
 
   private async asked<T>(work: () => Promise<T>): Promise<T> {

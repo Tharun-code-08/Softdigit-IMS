@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useHrSettings } from '@/hooks/use-hr-settings';
-import { lazyPage } from '@/lib/lazy-page';
 import { PermissionOnly, Protected } from '@/routes/guards';
 import { ApprovalsPage } from './approvals/ApprovalsPage';
 import { AttendanceMonthPage } from './attendance/AttendanceMonthPage';
@@ -15,12 +14,21 @@ import { HistoryPage } from './history/HistoryPage';
 import { HomePage } from './home/HomePage';
 import { HrLayout } from './HrLayout';
 import { ImportPage } from './import/ImportPage';
+import { AwayPage } from './leave/AwayPage';
 import { BalancesPage } from './leave/BalancesPage';
+import { LeaveCalendarPage } from './leave/LeaveCalendarPage';
 import { LeaveStarted, LeaveSwitch } from './leave/LeaveSwitch';
 import { LeaveTypesPage } from './leave/LeaveTypesPage';
 import { OpeningImportPage } from './leave/OpeningImportPage';
+import { RequestsPage } from './leave/RequestsPage';
+import { YearEndPage } from './leave/YearEndPage';
 import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
+import { MonthClosePage } from './months/MonthClosePage';
+import { PayChangesPage } from './payroll/changes/PayChangesPage';
+import { PermissionPage } from './permission/PermissionPage';
 import { ComponentsPage } from './payroll/ComponentsPage';
+import { OpeningTotalsImportPage } from './payroll/opening/OpeningTotalsImportPage';
+import { OpeningTotalsPage } from './payroll/opening/OpeningTotalsPage';
 import { RunPage } from './payroll/RunPage';
 import { RunsPage } from './payroll/RunsPage';
 import { PaySetupPage } from './payroll/setup/PaySetupPage';
@@ -42,9 +50,6 @@ import { SetupListPage } from './setup/SetupListPage';
 import { ButtonLink, EmptyState } from './ui/basics';
 import { Loaded } from './ui/page';
 import './hr.css';
-
-/** The designed pages that have no server yet. They run on made-up people, so a production build leaves them out. */
-const SampleApp = import.meta.env.DEV ? lazyPage(() => import('./SampleApp'), 'SampleApp') : null;
 
 const allowed = (permission: string, page: ReactNode) => <PermissionOnly permission={permission}>{page}</PermissionOnly>;
 
@@ -76,6 +81,9 @@ export function HrApp() {
         <Route path="payroll/covers" element={allowed('payroll:read', <CoversPage />)} />
         <Route path="payroll/trial" element={allowed('payroll:manage', <TrialPage />)} />
         <Route path="payroll/setup" element={allowed('payroll:read', <PaySetupPage />)} />
+        <Route path="payroll/changes" element={allowed('payroll:read', <PayChangesPage />)} />
+        <Route path="payroll/opening" element={allowed('payroll:read', <OpeningTotalsPage />)} />
+        <Route path="payroll/opening/import" element={allowed('payroll:manage', <OpeningTotalsImportPage />)} />
         <Route element={allowed('employee:write', <Attendance />)}>
           <Route path="attendance" element={<AttendancePage />} />
           <Route path="attendance/month" element={<AttendanceMonthPage />} />
@@ -84,6 +92,7 @@ export function HrApp() {
         <Route element={allowed('employee:write', <Approvals />)}>
           <Route path="approvals" element={<ApprovalsPage />} />
         </Route>
+        <Route path="month-close" element={allowed('employee:write', <MonthClose />)} />
         <Route path="reports/joiners-and-leavers" element={allowed('employee:write', <JoinersLeavers />)} />
         <Route element={allowed('employee:write', <Reports />)}>
           <Route path="reports" element={<ReportPage report="attendance" />} />
@@ -97,22 +106,27 @@ export function HrApp() {
           <Route path="roster/shops" element={<ShopRulesPage />} />
         </Route>
         <Route element={allowed('employee:write', <Leave />)}>
-          <Route path="leave" element={<Navigate to="/hr/leave/balances" replace />} />
+          <Route path="leave" element={<Navigate to="/hr/leave/requests" replace />} />
           <Route path="leave/types" element={<LeaveTypesPage />} />
+          <Route path="leave/permission" element={<PermissionPage />} />
           <Route element={<LeaveStarted />}>
+            <Route path="leave/requests" element={<RequestsPage />} />
+            <Route path="leave/calendar" element={<LeaveCalendarPage />} />
+            <Route path="leave/away" element={<AwayPage />} />
             <Route path="leave/balances" element={<BalancesPage />} />
+            <Route path="leave/year-end" element={<YearEndPage />} />
             <Route path="leave/balances/import" element={<OpeningImportPage />} />
           </Route>
         </Route>
-        {!SampleApp && <Route path="*" element={<PageNotFound to="/hr/employees" label="Open employees" />} />}
+        <Route path="*" element={<PageNotFound to="/hr/employees" label="Open employees" />} />
       </Route>
-      {SampleApp && <Route path="*" element={<SampleApp />} />}
     </Routes>
   );
 }
 
 /** In a company with an HR role an Admin may look at people, but not change them. */
 const PeopleForm = () => <ForPeople><EmployeeFormPage /></ForPeople>;
+const MonthClose = () => <ForPeople><MonthClosePage /></ForPeople>;
 const Import = () => <ForPeople><ImportSwitch /></ForPeople>;
 
 function ForPeople({ children }: { children: ReactNode }) {

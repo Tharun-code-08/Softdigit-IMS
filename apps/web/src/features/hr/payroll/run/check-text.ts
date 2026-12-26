@@ -10,7 +10,7 @@ const GROUPS: [title: string, codes: string[]][] = [
   ['People', ['JOINED', 'LEFT', 'NEVER_CHECKED_IN', 'SAME_PHONE', 'SAME_ID']],
   ['Bank accounts', ['NO_BANK', 'NEW_BANK', 'SAME_ACCOUNT']],
   ['Pay', ['NET_CHANGED', 'PAY_GAP', 'FEW_HOURS', 'ONLY_FREE_DAYS', 'OVER_HALF', 'HELD']],
-  ['PF, ESI and taxes', ['COVER_CHANGED', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT']],
+  ['PF, ESI and taxes', ['COVER_CHANGED', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT', 'PT_WITH_OWNER']],
 ];
 const OTHER = 'Other points';
 

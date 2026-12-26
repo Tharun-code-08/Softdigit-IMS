@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { EmployeePay, EsiDecision, PayLine, PfDecision } from '@/hooks/use-employee-pay';
+import type { PayChange } from '@/hooks/use-pay-changes';
 import type { SalaryComponent } from '@/hooks/use-payroll';
 import { useAuthStore } from '@/store/authStore';
 import { choose, optionsOf } from '@/test/choose';
@@ -42,6 +43,11 @@ const rentLine = line(rent, { unit: 'PERCENT', amount: '40', percentOf: 'Basic p
 const pfDecision = (more: Partial<PfDecision> = {}): PfDecision =>
   ({ month: '2027-01', state: 'CURRENT', cover: 'PF_AND_PENSION', employeeOn: 'CEILING', employerOn: 'CEILING', reason: null, by: 'Meena Iyer', at: '2026-12-20T06:00:00.000Z', ...more });
 const esiDecision = (more: Partial<EsiDecision> = {}): EsiDecision => ({ month: '2027-01', state: 'CURRENT', cover: 'IN', until: null, reason: null, by: 'Meena Iyer', at: '2026-12-20T06:00:00.000Z', ...more });
+
+const change = (more: Partial<PayChange> = {}): PayChange => ({
+  id: 'c1', kind: 'PAY_SET', employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', left: null }, until: null, others: [], seen: null, part: 'Basic pay', now: null, next: '₹20,000 a month', day: '2027-01-01', reason: 'Raise', by: 'Meena Iyer',
+  at: '2026-12-24T06:00:00.000Z', refused: null, ...more,
+});
 
 const READER = ['employee:read', 'payroll:read'];
 const HR = ['employee:read', 'employee:write', 'employee:private', 'payroll:read', 'payroll:manage'];
@@ -91,7 +97,7 @@ beforeEach(() => {
     wholeMonth: { day: '2026-12-25', pay: '22000.00', wages: '14000.00', hours: null }, withoutKind: [],
     pf: { covers: [], open: { month: '2027-01', cover: 'PF_AND_PENSION', until: null, why: '₹14,000 a month counts, at most ₹25,000.', asksBefore: false } },
     esi: { covers: [esiDecision()], open: null }, tellsEsi: true,
-    facts: { disabilityFrom: null, notPaidFrom: null, notPaidReason: null },
+    facts: { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, ptFreeReason: null }, waits: false, changes: [],
   };
   answers = {
     '/auth/hr-access': () => ({ state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, ...access }),
@@ -110,6 +116,7 @@ beforeEach(() => {
     '/payroll/components': () => [basic, rent, union, oldPf],
     '/payroll/employees/e1/pay': () => pay,
     '/payroll/employees/e1/structure': () => [],
+    '/payroll/employees/e1/bank-accounts': () => { throw refusal(404, 'NOT_FOUND', 'Cannot GET'); },
   };
   api.get.mockImplementation(async (url: string, config?: { params?: Record<string, string> }) => {
     if (url in answers) return ok(await answers[url](config?.params));
@@ -187,7 +194,7 @@ describe('the page of a person', () => {
   it('has a tab for the salary, and the bank details stay where they are', async () => {
     open('/hr/employees/e1?tab=bank');
     await screen.findByRole('tab', { name: 'Salary' });
-    expect(tabs()).toEqual(['Overview', 'Salary', 'Bank and pay', 'History']);
+    expect(tabs()).toEqual(['Overview', 'Salary', 'Payslips', 'Bank and pay', 'History']);
     expect(screen.queryByText('Basic pay, for your records')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Pay' })).not.toBeInTheDocument();
     expect(screen.getByText('HDFC0000123')).toBeInTheDocument();
@@ -198,7 +205,7 @@ describe('the page of a person', () => {
     record = withoutBank;
     open();
     await card('Pay');
-    expect(tabs()).toEqual(['Overview', 'Salary']);
+    expect(tabs()).toEqual(['Overview', 'Salary', 'Payslips']);
   });
 
   it('keeps the tab on which the Owner hides the pay, also without the bank details', async () => {
@@ -206,7 +213,7 @@ describe('the page of a person', () => {
     access = { applies: true, can: { changePeople: true } };
     open('/hr/employees/e1?tab=bank');
     expect(await screen.findByRole('button', { name: 'Hide this pay' })).toBeInTheDocument();
-    await waitFor(() => expect(tabs()).toEqual(['Overview', 'Salary', 'Pay', 'History']));
+    await waitFor(() => expect(tabs()).toEqual(['Overview', 'Salary', 'Payslips', 'Pay', 'History']));
   });
 
   it('has no salary of somebody whose pay is hidden, but for the Owner', async () => {
@@ -425,6 +432,102 @@ describe('the pay', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/structure/l-rent/end', { lastDay: '2027-03-31', reason: 'Moved' }));
     expect(api.delete).not.toHaveBeenCalled();
     await isClosed();
+  });
+
+  describe('while the changes of this person wait for the Owner', () => {
+    const NOTE = 'The Owner has to say yes. Until then the old amount counts.';
+    beforeEach(() => { pay.waits = true; api.post.mockResolvedValue(ok({ waits: true })); });
+
+    it('the window says so before, and after saving that it was sent', async () => {
+      open();
+      press(await card('Pay'), 'Set pay');
+      const dialog = await window_();
+      expect(dialog.getByText(NOTE)).toBeInTheDocument();
+      await choosePart(dialog.getByLabelText('Part'), /Basic pay/);
+      type(dialog, 'Amount per month', '21000');
+      type(dialog, 'Reason', 'Raise');
+      press(dialog, 'Save');
+      await isClosed();
+      expect(toast.success).toHaveBeenCalledWith('Sent to the Owner', expect.anything());
+    });
+
+    it('a last day is sent too, and is no failure', async () => {
+      open();
+      press(await card('Pay'), 'End House rent from 1 Jan 2027');
+      const dialog = await window_();
+      expect(dialog.getByText(NOTE)).toBeInTheDocument();
+      type(dialog, 'Last day it is paid', '2027-03-31');
+      type(dialog, 'Reason', 'Moved');
+      press(dialog, 'End');
+      await isClosed();
+      expect(toast.success).toHaveBeenCalledWith('Sent to the Owner', expect.anything());
+    });
+
+    it('nobody is told that it waits where it counts at once', async () => {
+      pay.waits = false;
+      open();
+      press(await card('Pay'), 'Set pay');
+      await window_();
+      expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('what waits for the Owner, and what the Owner refused', () => {
+    const lines = async () => within(await screen.findByRole('list', { name: 'Changes of pay' })).getAllByRole('listitem').map((item) => item.textContent);
+
+    it('stands under the pay with who asked and why', async () => {
+      pay.changes = [
+        change(),
+        change({ id: 'c2', kind: 'PAY_END', part: 'House rent', now: '40% of Basic pay', next: 'Ends', day: '2027-03-31', reason: null }),
+        change({ id: 'c3', kind: 'PAY_END', part: 'Union fee', now: '₹50 a month', next: 'Taken out as a mistake', day: '2026-01-01', reason: 'Typed twice' }),
+      ];
+      open();
+      expect(await lines()).toEqual([
+        'Waits for the Owner: Basic pay, ₹20,000 a month from 1 Jan 2027. Meena Iyer, 24 Dec 2026. Reason: Raise',
+        'Waits for the Owner: House rent, 40% of Basic pay, ends on 31 Mar 2027. Meena Iyer, 24 Dec 2026.',
+        'Waits for the Owner: Union fee, ₹50 a month from 1 Jan 2026, taken out as a mistake. Meena Iyer, 24 Dec 2026. Reason: Typed twice',
+      ]);
+    });
+
+    it('an end and a mistake name the pay that they are about, also once they are refused', async () => {
+      const mistake = change({ kind: 'PAY_END', now: '₹25,000 a month', next: 'Taken out as a mistake', day: '2027-02-01', reason: null });
+      pay.changes = [change({ id: 'c0', kind: 'PAY_END', now: '₹18,000 a month', next: 'Ends', day: '2027-03-31', reason: null }), mistake, { ...mistake, id: 'c2', refused: { by: 'Suganya', at: '2027-01-05T06:00:00.000Z', reason: 'No' } }];
+      open();
+      expect(await lines()).toEqual([
+        'Waits for the Owner: Basic pay, ₹18,000 a month, ends on 31 Mar 2027. Meena Iyer, 24 Dec 2026.',
+        'Waits for the Owner: Basic pay, ₹25,000 a month from 1 Feb 2027, taken out as a mistake. Meena Iyer, 24 Dec 2026.',
+        'The Owner said no on 5 Jan 2027. Reason: No. It was about: Basic pay, ₹25,000 a month from 1 Feb 2027, taken out as a mistake. Meena Iyer, 24 Dec 2026.',
+      ]);
+    });
+
+    it('a no says on which day and why, and what it was about', async () => {
+      pay.changes = [change({ refused: { by: 'Suganya', at: '2027-01-05T06:00:00.000Z', reason: 'Too early' } })];
+      open();
+      expect(await lines()).toEqual(['The Owner said no on 5 Jan 2027. Reason: Too early. It was about: Basic pay, ₹20,000 a month from 1 Jan 2027. Meena Iyer, 24 Dec 2026. Reason: Raise']);
+    });
+
+    it.each([['nothing waits', []], ['an older server says nothing', undefined]])('is not there when %s', async (_, changes) => {
+      pay.changes = changes;
+      open();
+      await card('Pay');
+      expect(screen.queryByRole('list', { name: 'Changes of pay' })).not.toBeInTheDocument();
+    });
+
+    it('goes with the pay when the person is hidden while the page is open', async () => {
+      pay.changes = [change()];
+      signInHr();
+      open();
+      await lines();
+      answers['/payroll/employees/e1/pay'] = () => { throw refusal(403, 'PAY_HIDDEN', 'x'); };
+      api.post.mockRejectedValueOnce(refusal(403, 'PAY_HIDDEN', 'x'));
+      press(await card('Pay'), 'Set pay');
+      const dialog = await window_();
+      await choosePart(dialog.getByLabelText('Part'), /Basic pay/);
+      type(dialog, 'Amount per month', '1');
+      type(dialog, 'Reason', 'x');
+      press(dialog, 'Save');
+      await waitFor(() => expect(screen.queryByText(/20,000/)).not.toBeInTheDocument());
+    });
   });
 
   it('that has ended has no button any more', async () => {
@@ -701,6 +804,50 @@ describe('the facts', () => {
     choose(dialog.getByLabelText('Not paid through payroll'), 'No, payroll pays this person');
     press(dialog, 'Save');
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/employees/e1/statutory', { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, version: 3 }));
+  });
+});
+
+describe('free from professional tax', () => {
+  it('is saved with its reason, and stands on the card', async () => {
+    open();
+    const facts = await card('Facts for PF, ESI and tax');
+    expect(facts.getByText('Free from professional tax').nextSibling).toHaveTextContent('No');
+    press(facts, 'Change the facts');
+    const dialog = await window_();
+    expect(dialog.queryByLabelText('Why free from professional tax')).not.toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'Free from professional tax' }));
+    press(dialog, 'Save');
+    expect(dialog.getByLabelText('Why free from professional tax')).toHaveAccessibleDescription('Write why this person is free from it.');
+    expect(api.post).not.toHaveBeenCalled();
+    type(dialog, 'Why free from professional tax', ' By the rule ');
+    press(dialog, 'Save');
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/employees/e1/statutory', { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, ptFreeReason: 'By the rule', version: 3 }));
+  });
+
+  it('is taken away with an empty reason, and left out when it stays as it was', async () => {
+    pay.facts = { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, ptFreeReason: 'By the rule' };
+    open();
+    const facts = await card('Facts for PF, ESI and tax');
+    expect(facts.getByText('Free from professional tax').nextSibling).toHaveTextContent('Yes');
+    expect(facts.getByText('Why free from professional tax: By the rule')).toBeInTheDocument();
+    press(facts, 'Change the facts');
+    press(await window_(), 'Save');
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/payroll/employees/e1/statutory', { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, version: 3 }));
+    await isClosed();
+    press(await card('Facts for PF, ESI and tax'), 'Change the facts');
+    const dialog = await window_();
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'Free from professional tax' }));
+    press(dialog, 'Save');
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/payroll/employees/e1/statutory', { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, ptFreeReason: null, version: 3 }));
+  });
+
+  it('is not there while an older server says nothing of it', async () => {
+    pay.facts = { disabilityFrom: null, notPaidFrom: null, notPaidReason: null };
+    open();
+    const facts = await card('Facts for PF, ESI and tax');
+    expect(facts.queryByText('Free from professional tax')).not.toBeInTheDocument();
+    press(facts, 'Change the facts');
+    expect((await window_()).queryByRole('checkbox')).not.toBeInTheDocument();
   });
 });
 

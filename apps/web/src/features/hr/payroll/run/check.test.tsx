@@ -370,10 +370,10 @@ describe('who sees what of the check', () => {
   it('nobody puts their own record right', async () => {
     signIn('STAFF', EVERYTHING);
     useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true, showCode: true, approvePhone: true, giveHr: false }, twoStep: null, ownEmployeeId: '2' } } as never);
-    check = { ...NOTHING, mustFix: [undecided] };
+    check = { ...NOTHING, mustFix: [undecided, point('PT_NOT_DECIDED', '2', 'Bala Kumar', 'Nobody has said what was taken for October 2026 to March 2027 before January 2027.', '/hr/payroll/opening?month=2027-01')] };
     await open();
-    const mustFix = await region('Must be put right (1)');
-    expect(mustFix.getByText('Only the Owner can put this right.')).toBeInTheDocument();
+    const mustFix = await region('Must be put right (2)');
+    expect(mustFix.getAllByText('Only the Owner can put this right.')).toHaveLength(2);
     expect(mustFix.queryByRole('link')).not.toBeInTheDocument();
   });
 
@@ -395,6 +395,29 @@ describe('who sees what of the check', () => {
     expect(askedCheck()).toBe(0);
   });
 
+  it('an approved run keeps the amounts of each person beside the release', async () => {
+    run = full({ status: 'APPROVED', actions: ['return', 'release'], notCalculated: null });
+    await open();
+    const table = await screen.findByRole('table');
+    const headers = within(table).getAllByRole('columnheader').map((header: HTMLElement) => header.textContent);
+    expect(headers).toEqual(expect.arrayContaining(['Employee', 'Gross', 'Deductions', 'Net', 'Last month', 'Change', 'Payslip']));
+  });
+
+  it('the run is read again when somebody has approved it meanwhile, because it has no check any more', async () => {
+    run = inReview();
+    let isApproved = false;
+    const answer = api.get.getMockImplementation()!;
+    api.get.mockImplementation(async (url: string) => {
+      if (url !== '/payroll/runs/run-1/check') return answer(url);
+      isApproved = true;
+      run = full({ status: 'APPROVED', actions: [], reviewedAt: '2027-02-01T05:00:00.000Z' });
+      throw refusal(409, 'RUN_STATUS_CHANGED', 'This run is approved.');
+    });
+    await open();
+    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Part of the run' })).getAllByRole('button').map((button: HTMLElement) => button.textContent)).toEqual(['Inputs', 'Payslips']));
+    expect(isApproved).toBe(true);
+  });
+
   it('there is no check once the run is approved', async () => {
     run = full({ status: 'APPROVED', actions: ['return'], notCalculated: null });
     await open();
@@ -414,7 +437,7 @@ describe('a run in review', () => {
     await open('/hr/payroll/runs/2027-01');
     expect(await screen.findByRole('heading', { name: 'Before you say yes' })).toBeInTheDocument();
     expect((await region('Look at (2)')).queryByRole('checkbox')).not.toBeInTheDocument();
-    expect((await screen.findByRole('region', { name: 'Pay changed' })).textContent).toMatch(/^Pay changed since .*2027.*: Asha Rao, Bala Kumar$/);
+    expect((await screen.findByRole('region', { name: 'Pay changed' })).textContent).toBe('Pay changed since the last payroll: Asha Rao, Bala Kumar');
     const row = (label: string) => screen.getAllByText(label, { selector: 'dt' })[0].nextElementSibling?.textContent;
     expect([row('People'), row('Net pay'), row('Paid by the company on top')]).toEqual(['5', '₹39,661', '₹9,000']);
     press('Approve');

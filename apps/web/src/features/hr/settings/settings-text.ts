@@ -1,9 +1,12 @@
-import type { HrContact, HrSettingKey, HrSettingLine } from '@/hooks/use-hr-settings';
+import type { HrContact, HrSettingKey, HrSettingLine, UnansweredDays } from '@/hooks/use-hr-settings';
 import type { Choice } from '../ui/fields';
-import { addMonths, formatDate, monthName } from '../data/dates';
+import { addMonths, formatDate, formatMonth, monthName } from '../data/dates';
 
 export type NewPhone = 'FLAG' | 'ACCEPT';
 export type ForgottenCheckOut = 'CLOSE' | 'LEAVE_OPEN';
+export type PayApproval = 'OWNER' | 'HR' | 'OWNER_ALL';
+export type NotEnoughLeave = 'UNPAID' | 'REFUSE';
+export type WhoDecides = 'MANAGER' | 'HR_ONLY' | 'MANAGER_THEN_HR';
 
 /** `group`: the page of the settings on which it stands. */
 export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE' | 'PAYROLL'; title: string; about: string; button: string }> = {
@@ -13,8 +16,16 @@ export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE' | 'PAYR
   CORRECTION_DAYS: { group: 'COMPANY', title: 'Days to ask for a correction', about: 'How many days back somebody can ask HR for a correction in the phone app. Days before last month cannot be asked about.', button: 'Change the number of days' },
   LEAVE_YEAR_START: { group: 'LEAVE', title: 'Start of the leave year', about: 'The days of a year are given for twelve months from this day on.', button: 'Choose the month' },
   LEAVE_FROM: { group: 'LEAVE', title: 'First day of leave', about: 'From this day on leave is kept here. What people have left from before goes into the opening balance.', button: 'Choose the first day' },
+  NOT_ENOUGH_LEAVE: { group: 'LEAVE', title: 'When leave is not enough', about: 'What happens when somebody takes more days than they have left.', button: 'Change what happens' },
+  DECIDES_LEAVE: { group: 'LEAVE', title: 'Who decides about leave', about: 'Who gets a request for leave. HR and the Owner can decide every request at any time.', button: 'Change who decides' },
+  DECIDES_CORRECTION: { group: 'LEAVE', title: 'Who decides about corrections', about: 'Who gets it when somebody asks for a correction of their check-in or check-out in the phone app.', button: 'Change who decides' },
+  DECIDES_PERMISSION: { group: 'LEAVE', title: 'Who decides about permission', about: 'Who gets it when somebody asks for time off inside a shift. HR and the Owner can decide every request at any time.', button: 'Change who decides' },
+  PERMISSION_LIMITS: { group: 'LEAVE', title: 'Limits of permission', about: 'How long one permission can be paid, and how many a month. Time above that is unpaid, or half a day of leave.', button: 'Change the limits' },
+  UNANSWERED: { group: 'LEAVE', title: 'When nobody answers', about: 'What happens to a request that waits. Nothing is approved or rejected by itself.', button: 'Change the days' },
   PAY_DAY: { group: 'PAYROLL', title: 'Pay day', about: 'The day of the month after on which salaries are due. A Sunday or a holiday of the default shop: the working day before.', button: 'Change the day' },
+  CLOSE_FROM: { group: 'COMPANY', title: 'First month that is closed', about: 'From this month on HR closes each month before pay. The days before it stay as they are.', button: 'Choose the month' },
   DAYS_FROM: { group: 'PAYROLL', title: 'Days of the month', about: 'Where the new payroll gets the unpaid days and hours of each person from.', button: 'Choose where they come from' },
+  PAYROLL_APPROVAL: { group: 'PAYROLL', title: 'Who approves payroll', about: 'Who says yes to a payroll run, and what happens when somebody other than the Owner changes the pay, the bank account or the UPI ID of a person.', button: 'Choose who approves' },
 };
 
 export const NEW_PHONE_CHOICES: Choice<NewPhone>[] = [
@@ -24,6 +35,27 @@ export const NEW_PHONE_CHOICES: Choice<NewPhone>[] = [
 export const FORGOTTEN_CHOICES: Choice<ForgottenCheckOut>[] = [
   { value: 'CLOSE', title: 'Close the day', body: 'It ends with the shift and gets a mark, and HR confirms the time.' },
   { value: 'LEAVE_OPEN', title: 'Leave the day open', body: 'The day is not complete, and counts neither as present nor as absent, until HR enters the time.' },
+];
+/** Only the Owner chooses. */
+export const APPROVAL_CHOICES: Choice<PayApproval>[] = [
+  { value: 'OWNER', title: 'The Owner', body: 'Changes of pay and accounts count at once, and I am told.' },
+  { value: 'HR', title: 'The Owner or HR', body: 'Changes count at once, and I am told. A run with the pay of somebody in HR is always yours.' },
+  { value: 'OWNER_ALL', title: 'The Owner, and changes wait until I say yes', body: 'Until then the old amount or account counts. What you change yourself counts at once.' },
+];
+
+export const NOT_ENOUGH_CHOICES: Choice<NotEnoughLeave>[] = [
+  { value: 'UNPAID', title: 'The missing days are unpaid', body: 'The leave is recorded. What the balance does not cover is not paid.' },
+  { value: 'REFUSE', title: 'The leave is refused', body: 'HR chooses fewer days, or leave without pay.' },
+];
+export const DECIDES_CHOICES: Choice<WhoDecides>[] = [
+  { value: 'MANAGER', title: 'The manager', body: 'The person they report to. If that person cannot, the manager above gets it, and then HR.' },
+  { value: 'HR_ONLY', title: 'Only HR', body: 'Managers are not asked.' },
+  { value: 'MANAGER_THEN_HR', title: 'The manager, and then HR', body: 'Both have to say yes. A no of the manager is enough.' },
+];
+export const MOST_PERMISSION = { longest: [15, 240], perMonth: [1, 31] } as const;
+export const MOST_UNANSWERED = 30;
+export const UNANSWERED_FIELDS: { key: keyof UnansweredDays; label: string }[] = [
+  { key: 'remind', label: 'Reminder after so many days' }, { key: 'toHr', label: 'HR gets it from the manager after so many days' }, { key: 'tellOwner', label: 'The Owner is told after so many days' },
 ];
 /** Where the days come from, in the change history. */
 export const DAYS_FROM_TYPED = 'HR types them';
@@ -38,6 +70,8 @@ export const contactOptions = (contacts: HrContact[]) => [
 ];
 
 export const LEAVE_YEAR_STARTS = Array.from({ length: 12 }, (_, at) => ({ value: String(at + 1), label: `1 ${monthName(at + 1)}` }));
+/** The same months, by their name. */
+export const closeFirstMonths = (today: string) => leaveFirstDays(today).map(({ value }) => ({ value, label: formatMonth(value.slice(0, 7)) }));
 /** The first of each month from last month to one year ahead: who starts with 1 January can still say so on 2 January. */
 export const leaveFirstDays = (today: string) => Array.from({ length: 14 }, (_, at) => `${addMonths(today.slice(0, 7), at - 1)}-01`).map((day) => ({ value: day, label: formatDate(day) }));
 

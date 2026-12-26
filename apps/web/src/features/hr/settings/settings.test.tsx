@@ -231,7 +231,7 @@ describe('the settings of leave', () => {
     open('/hr/settings/leave');
     fireEvent.click(await screen.findByRole('button', { name: 'Choose the first day' }));
     const dialog = await window_();
-    expect(dialog.getByText('This can no longer change once there is a balance')).toBeInTheDocument();
+    expect(dialog.getByText('This can no longer change once there is a balance or leave')).toBeInTheDocument();
     const field = dialog.getByRole('combobox', { name: /First day of leave/ });
     const days = optionsOf(field);
     expect(days).toHaveLength(14);
@@ -275,8 +275,30 @@ describe('the settings of leave', () => {
   it('cannot change once there is a balance, not even for the Owner', async () => {
     settingsAre(yearStart({ whoMayChange: 'NOBODY' }), firstDay({ whoMayChange: 'NOBODY', now: SET }));
     open('/hr/settings/leave');
-    expect(await screen.findAllByText('There are balances already, so this stays.')).toHaveLength(2);
+    expect(await screen.findAllByText('There are balances or leave already, so this stays.')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: /Choose the/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('when leave is not enough', () => {
+  const notEnough = (patch: Partial<HrSetting> = {}): HrSetting => ({ ...phone(), key: 'NOT_ENOUGH_LEAVE', now: { ...start, value: 'UNPAID', text: 'The missing days are unpaid' }, ...patch });
+
+  it('offers the other way, from a day on', async () => {
+    settingsAre(notEnough({ version: 4 }));
+    open('/hr/settings/leave');
+    expect(await screen.findByRole('heading', { name: 'When leave is not enough' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Change what happens' }));
+    const dialog = await window_();
+    expect(dialog.getByRole('radio', { name: /The leave is refused/ })).toBeChecked();
+    fireEvent.change(dialog.getByLabelText('From'), { target: { value: '2027-04-01' } });
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'New rule' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/NOT_ENOUGH_LEAVE', { value: 'REFUSE', from: '2027-04-01', reason: 'New rule', version: 4 }));
+  });
+
+  it('is called by its words in the change history', () => {
+    expect(changeText({ field: 'setting', from: null, to: 'NOT_ENOUGH_LEAVE' }, 'SETTING_SET')).toBe('Setting: When leave is not enough');
+    expect(changeText({ field: 'notEnoughLeave', from: 'UNPAID', to: 'REFUSE' }, 'SETTING_SET')).toBe('When leave is not enough: The missing days are unpaid → The leave is refused');
   });
 });
 
@@ -364,4 +386,37 @@ it('the change history says it in words', () => {
   expect(changeText({ field: 'userId', from: null, to: 'Meena' }, 'SETTING_SET')).toBe('Contact person: The Owner → Meena');
   expect(changeText({ field: 'value', from: 'ACCEPT', to: 'ACCEPT' }, 'SETTING_SET')).toBe('Value: Accept it at once');
   expect(changeText({ field: 'archived', from: 'false', to: 'true' }, 'DEPARTMENT_CHANGED')).toBe('Archived: No → Yes');
+});
+
+describe('who decides about requests', () => {
+  const decides = (patch: Partial<HrSetting> = {}): HrSetting => ({ ...phone(), key: 'DECIDES_LEAVE', now: { ...start, value: 'MANAGER', text: 'The manager' }, ...patch });
+  const unanswered = (): HrSetting => ({ ...phone(), key: 'UNANSWERED', version: 2, now: { ...start, value: { remind: 1, toHr: 2, tellOwner: 4 }, text: 'Reminder after 1 day, to HR after 2 days, the Owner is told after 4 days' } });
+
+  it('is one of three ways, for leave and for corrections', async () => {
+    settingsAre(decides(), decides({ key: 'DECIDES_CORRECTION' }));
+    open('/hr/settings/leave');
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Change who decides' }))[1]);
+    const box = await window_();
+    fireEvent.click(box.getByRole('radio', { name: /^The manager, and then HR/ }));
+    fireEvent.change(box.getByLabelText('Reason'), { target: { value: 'HR wants to see them' } });
+    fireEvent.click(box.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/DECIDES_CORRECTION', expect.objectContaining({ value: 'MANAGER_THEN_HR', reason: 'HR wants to see them' })));
+    expect(changeText({ field: 'decidesLeave', from: 'MANAGER', to: 'HR_ONLY' }, 'SETTING_SET')).toBe('Who decides about leave: The manager → Only HR');
+  });
+
+  it('has days without an answer, each number larger than the one before', async () => {
+    settingsAre(unanswered());
+    open('/hr/settings/leave');
+    fireEvent.click(await screen.findByRole('button', { name: 'Change the days' }));
+    const box = await window_();
+    const enter = (label: string, value: string) => fireEvent.change(box.getByLabelText(label), { target: { value } });
+    enter('HR gets it from the manager after so many days', '1');
+    enter('Reason', 'Slower');
+    fireEvent.click(box.getByRole('button', { name: 'Save' }));
+    expect(await box.findByText('Enter whole days from 1 to 30, each number larger than the one before.')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+    enter('HR gets it from the manager after so many days', '3');
+    fireEvent.click(box.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/UNANSWERED', expect.objectContaining({ value: { remind: 1, toHr: 3, tellOwner: 4 }, version: 2 })));
+  });
 });

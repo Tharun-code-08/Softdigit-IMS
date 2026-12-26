@@ -1,12 +1,13 @@
 import { AuditAction, type PrismaClient } from '@prisma/client';
 import { rewrapPhotoKeys } from '../attendance/punch-photo-rotation';
-import { rewrapBankAccounts } from '../employees/bank-accounts-rotation';
+import { rewrapBankAccounts, rewrapPayChanges } from '../employees/bank-accounts-rotation';
 import { rewrapEmployeeSecrets } from '../employees/employee-secrets-rotation';
 import { rewrapDocumentKeys } from '../hr-documents/document-file-rotation';
+import { rewrapPayslipKeys } from '../payroll/payslips/payslip-file-rotation';
 import { rewrapSecret, VaultUnavailableError, type Keyring } from './vault-crypto';
 
 /** What the rotation reads and writes: the CLI passes a bare PrismaClient, the service its PrismaService. */
-export type RotationDb = Pick<PrismaClient, 'tenantSecret' | 'auditLog'> & Partial<Pick<PrismaClient, 'webhookEndpoint' | 'employeeSecret' | 'hrBankAccount' | 'hrPunchPhoto' | 'hrDocumentFile'>>;
+export type RotationDb = Pick<PrismaClient, 'tenantSecret' | 'auditLog'> & Partial<Pick<PrismaClient, 'webhookEndpoint' | 'employeeSecret' | 'hrBankAccount' | 'hrPayChange' | 'hrPunchPhoto' | 'hrDocumentFile' | 'payslipFile'>>;
 
 export interface RewrapResult {
   /** Secrets now sealed under the active key. */
@@ -93,6 +94,12 @@ export async function rewrapStaleSecrets(db: RotationDb, keyring: Keyring, compa
     changedMeanwhile += accounts.changedMeanwhile;
     failed.push(...accounts.failed);
   }
+  if (db.hrPayChange) {
+    const changes = await rewrapPayChanges(db as RotationDb & Pick<PrismaClient, 'hrPayChange'>, keyring, companyId);
+    rewrapped += changes.rewrapped;
+    changedMeanwhile += changes.changedMeanwhile;
+    failed.push(...changes.failed);
+  }
   if (db.hrPunchPhoto) {
     const photos = await rewrapPhotoKeys(db as RotationDb & Pick<PrismaClient, 'hrPunchPhoto'>, keyring, companyId);
     rewrapped += photos.rewrapped;
@@ -104,6 +111,12 @@ export async function rewrapStaleSecrets(db: RotationDb, keyring: Keyring, compa
     rewrapped += documents.rewrapped;
     changedMeanwhile += documents.changedMeanwhile;
     failed.push(...documents.failed);
+  }
+  if (db.payslipFile) {
+    const payslips = await rewrapPayslipKeys(db as RotationDb & Pick<PrismaClient, 'payslipFile'>, keyring, companyId);
+    rewrapped += payslips.rewrapped;
+    changedMeanwhile += payslips.changedMeanwhile;
+    failed.push(...payslips.failed);
   }
   return { rewrapped, changedMeanwhile, failed };
 }
@@ -151,8 +164,8 @@ async function rewrapWebhookSecrets(db: Pick<PrismaClient, 'webhookEndpoint' | '
   return { rewrapped, changedMeanwhile, failed };
 }
 
-/** How many secrets each master key holds (vault secrets, webhook signing secrets, bank and ID numbers of staff, keys of check-in photos and of documents of staff): an old key can be removed once it holds none. */
-export async function secretsByKey(db: Pick<PrismaClient, 'tenantSecret'> & Partial<Pick<PrismaClient, 'webhookEndpoint' | 'employeeSecret' | 'hrBankAccount' | 'hrPunchPhoto' | 'hrDocumentFile'>>): Promise<Record<string, number>> {
+/** How many secrets each master key holds (vault secrets, webhook signing secrets, bank and ID numbers of staff, keys of check-in photos, of documents of staff and of payslips): an old key can be removed once it holds none. */
+export async function secretsByKey(db: Pick<PrismaClient, 'tenantSecret'> & Partial<Pick<PrismaClient, 'webhookEndpoint' | 'employeeSecret' | 'hrBankAccount' | 'hrPayChange' | 'hrPunchPhoto' | 'hrDocumentFile' | 'payslipFile'>>): Promise<Record<string, number>> {
   const groups = await db.tenantSecret.groupBy({ by: ['kekId'], _count: { _all: true }, orderBy: { kekId: 'asc' } });
   const counts: Record<string, number> = Object.fromEntries(groups.map((g) => [g.kekId, g._count._all]));
   if (db.webhookEndpoint) {
@@ -168,6 +181,10 @@ export async function secretsByKey(db: Pick<PrismaClient, 'tenantSecret'> & Part
     // A line without a number has no key.
     for (const g of accounts) if (g.kekId) counts[g.kekId] = (counts[g.kekId] ?? 0) + g._count._all;
   }
+  if (db.hrPayChange) {
+    const changes = await db.hrPayChange.groupBy({ by: ['kekId'], _count: { _all: true }, orderBy: { kekId: 'asc' } });
+    for (const g of changes) if (g.kekId) counts[g.kekId] = (counts[g.kekId] ?? 0) + g._count._all;
+  }
   if (db.hrPunchPhoto) {
     const photos = await db.hrPunchPhoto.groupBy({ by: ['kekId'], _count: { _all: true }, orderBy: { kekId: 'asc' } });
     for (const g of photos) counts[g.kekId] = (counts[g.kekId] ?? 0) + g._count._all;
@@ -175,6 +192,10 @@ export async function secretsByKey(db: Pick<PrismaClient, 'tenantSecret'> & Part
   if (db.hrDocumentFile) {
     const documents = await db.hrDocumentFile.groupBy({ by: ['kekId'], _count: { _all: true }, orderBy: { kekId: 'asc' } });
     for (const g of documents) counts[g.kekId] = (counts[g.kekId] ?? 0) + g._count._all;
+  }
+  if (db.payslipFile) {
+    const payslips = await db.payslipFile.groupBy({ by: ['kekId'], _count: { _all: true }, orderBy: { kekId: 'asc' } });
+    for (const g of payslips) counts[g.kekId] = (counts[g.kekId] ?? 0) + g._count._all;
   }
   return counts;
 }

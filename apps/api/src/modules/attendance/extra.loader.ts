@@ -5,23 +5,32 @@ import { rosterDays } from '../hr-setup/roster-day';
 import type { AttendanceDb, PersonFacts } from './attendance.loader';
 import type { Clock } from './day-changes';
 import { extraPeriod, latest, viewOf, type ExtraFacts, type ExtraView, type LoadedFacts } from './extra-days';
+import { asLockedForExtra, withCopies } from './locked-days';
 import { loadDays, type PersonDays } from './person-days';
 
-type Db = Pick<Prisma.TransactionClient, 'hrExtraTime' | 'hrHolidayWork' | 'hrJobLine' | 'hrCorrectionRequest'>;
+type Db = Pick<Prisma.TransactionClient, 'hrLockedDay' | 'hrPaidDayChange' | 'hrExtraTime' | 'hrHolidayWork' | 'hrJobLine' | 'hrCorrectionRequest'>;
 type AskedPeople = { companyId: string; employeeIds: string[]; from: Date; to: Date; clock: Clock };
 
-/** What the rules on extra time need for the days from `from` to `to` of these people, in a fixed number of queries. */
+/**
+ * What the rules on extra time need for the days from `from` to `to` of these people, in a fixed number of queries. In `view` a day
+ * whose month is closed is as it was then, also for its week; `theirs` has every day as it is now.
+ */
 export async function loadExtra(db: AttendanceDb & Db, { companyId, employeeIds, from, to, clock }: AskedPeople): Promise<Map<string, { theirs: PersonDays; view: ExtraView }>> {
   const [first, last] = extraPeriod(from, to);
   const [daysOf, factsOf] = await Promise.all([
     loadDays(db, { companyId, employeeIds, from: first, to: last, now: clock.now, timeZone: clock.timeZone }),
     loadExtraFacts(db, companyId, employeeIds, first, last),
   ]);
-  return new Map([...daysOf].map(([id, theirs]) => [id, { theirs, view: extraViewOf(theirs, factsOf.get(id)!, clock) }]));
+  const closed = await withCopies(db, companyId, daysOf, first, last, asLockedForExtra);
+  return new Map([...daysOf].map(([id, theirs]) => [id, { theirs, view: extraViewOf(closed.get(id)!, factsOf.get(id)!, clock) }]));
 }
 
-export const extraViewOf = ({ person, days }: PersonDays, facts: LoadedFacts, clock: Clock): ExtraView =>
-  viewOf(days, { ...facts, dateOfBirth: person.dateOfBirth, planned: plannedBy(person) }, clock);
+export function extraViewOf({ person, days }: PersonDays, facts: LoadedFacts, clock: Clock): ExtraView {
+  // The choice made a day off of the shift in the roster. Once that day is gone from it, the shift no longer counts either.
+  const inRoster = new Set(person.person.days.map(({ date }) => formatDay(date)));
+  const choices = facts.choices.map((one) => ({ ...one, hadShift: one.hadShift && one.otherDay !== null && inRoster.has(one.otherDay) }));
+  return viewOf(days, { ...facts, choices, dateOfBirth: person.dateOfBirth, planned: plannedBy(person) }, clock);
+}
 
 /** The day by the holidays, the usual shift and the weekly days off, as if nobody had changed it in the roster. */
 export function plannedBy({ person, holidays }: Pick<PersonFacts, 'person' | 'holidays'>): ExtraFacts['planned'] {

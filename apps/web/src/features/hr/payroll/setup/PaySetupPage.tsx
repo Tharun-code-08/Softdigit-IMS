@@ -1,16 +1,18 @@
 import { useState } from 'react';
-import { useHrSettings, type HrSettingLine } from '@/hooks/use-hr-settings';
+import { useHrSettings, type HrSetting, type HrSettingLine } from '@/hooks/use-hr-settings';
 import { useLocalBodies, usePaySetup, type PaySetup } from '@/hooks/use-pay-setup';
 import { useSalaryComponents } from '@/hooks/use-payroll';
 import { hasPermission } from '@/lib/permissions';
+import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
 import { inOneLine } from '../../job/job-text';
 import { SettingCard } from '../../settings/SettingCard';
-import { DaysDialog, TakeBackSettingDialog } from '../../settings/SettingDialogs';
+import { ApprovalDialog, DaysDialog, TakeBackSettingDialog } from '../../settings/SettingDialogs';
 import { ButtonLink, Card, CardTitle, EmptyState } from '../../ui/basics';
 import { Loaded, PageHeader } from '../../ui/page';
 import { useParam } from '../../ui/use-param';
 import { companyToday } from '../payroll-format';
+import { OpeningCard } from '../opening/OpeningCard';
 import { PayrollTabs } from '../PayrollTabs';
 import { AccountsCard } from './AccountsCard';
 import { NumbersCard } from './NumbersCard';
@@ -47,7 +49,8 @@ function Cards({ setup }: { setup: PaySetup }) {
       <StartCard firstMonth={setup.firstMonth} month={chosen || setup.month} asked={chosen} months={months} onMonth={setMonth} />
       <PayDayCard mayChange={mayChange} />
       <PartsCard />
-      <DaysCard mayChange={mayChange} />
+      <SettingsCards mayChange={mayChange} />
+      <OpeningCard asked={chosen} />
       <Loaded query={bodies}>
         {(data) => (
           <>
@@ -80,24 +83,30 @@ function PartsCard() {
   );
 }
 
-function DaysCard({ mayChange }: { mayChange: boolean }) {
+/** The settings of payroll. A server that does not know one of them does not send it. */
+function SettingsCards({ mayChange }: { mayChange: boolean }) {
   const settings = useHrSettings();
-  const [open, setOpen] = useState<{ takingBack?: HrSettingLine } | null>(null);
+  const isOwner = useAuthStore((s) => isOwnerUser(s.user));
+  const [open, setOpen] = useState<{ setting: HrSetting; takingBack?: HrSettingLine } | null>(null);
   const close = () => setOpen(null);
+  const ChangeDialog = open?.setting.key === 'PAYROLL_APPROVAL' ? ApprovalDialog : DaysDialog;
   return (
-    <Loaded query={settings}>
-      {(list) => {
-        const setting = list?.find(({ key }) => key === 'DAYS_FROM');
-        if (!setting) return null;
-        return (
-          <>
-            {/* There is only one way, so nothing is left to choose after it. */}
-            <SettingCard setting={setting} mayChange={mayChange} onChange={setting.now.value === null ? () => setOpen({}) : undefined} onTakeBack={(takingBack) => setOpen({ takingBack })} />
-            {open?.takingBack && <TakeBackSettingDialog setting={setting} line={open.takingBack} onClose={close} />}
-            {open && !open.takingBack && <DaysDialog setting={setting} onClose={close} />}
-          </>
-        );
-      }}
-    </Loaded>
+    <>
+      <Loaded query={settings}>
+        {(list) => (['DAYS_FROM', 'PAYROLL_APPROVAL'] as const).map((key) => {
+          const setting = list?.find((one) => one.key === key);
+          // There is only one way to get the days, so nothing is left to choose after it.
+          const isChosen = key === 'DAYS_FROM' && setting?.now.value !== null;
+          return setting && (
+            <SettingCard
+              key={key} setting={setting} mayChange={mayChange && (setting.whoMayChange === 'HR' || isOwner)}
+              onChange={isChosen ? undefined : () => setOpen({ setting })} onTakeBack={(takingBack) => setOpen({ setting, takingBack })}
+            />
+          );
+        })}
+      </Loaded>
+      {open?.takingBack && <TakeBackSettingDialog setting={open.setting} line={open.takingBack} onClose={close} />}
+      {open && !open.takingBack && <ChangeDialog setting={open.setting} onClose={close} />}
+    </>
   );
 }

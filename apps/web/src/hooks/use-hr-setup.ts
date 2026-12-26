@@ -88,6 +88,8 @@ function useSetupMutation<Input, Result>(mutationFn: (input: Input) => Promise<R
       void qc.invalidateQueries({ queryKey: ['roster'] });
       // Shifts, holidays and the first day of attendance make the result of a day.
       void qc.invalidateQueries({ queryKey: ['attendance'] });
+      // Leave is counted again: a holiday takes none.
+      void qc.invalidateQueries({ queryKey: ['hr-leave'] });
       void qc.invalidateQueries({ queryKey: ['hr-history'] });
     },
   });

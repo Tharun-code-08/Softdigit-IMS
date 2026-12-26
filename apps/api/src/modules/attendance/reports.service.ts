@@ -10,6 +10,7 @@ import { formatDay } from '../payroll/pay-lines';
 import { clockTime } from './day-changes';
 import type { Day } from './day-result';
 import { companyName, listPeople, openForHr, personOf, reportDays, shopName } from './people';
+import { withCopies } from './locked-days';
 import { loadDays } from './person-days';
 import type { PersonDto } from './attendance.dto';
 import { htmlOf, tableOf, TITLES, type Lines } from './report-file';
@@ -76,7 +77,8 @@ export class AttendanceReportsService {
     let [people, notStarted] = [0, 0];
     for (let start = 0; start < listed.length; start += AT_ONCE) {
       const some = listed.slice(start, start + AT_ONCE);
-      const found = await loadDays(this.prisma, { companyId, employeeIds: some.map(({ id }) => id), from: first, to: last, now, timeZone });
+      // Closed days as they were closed, as on every other page.
+      const found = await withCopies(this.prisma, companyId, await loadDays(this.prisma, { companyId, employeeIds: some.map(({ id }) => id), from: first, to: last, now, timeZone }), first, last);
       for (const one of some) {
         // Somebody can be deleted since the people were read.
         const theirs = found.get(one.id);

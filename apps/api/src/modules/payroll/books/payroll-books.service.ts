@@ -82,8 +82,8 @@ export class PayrollBooks {
       WHERE p.id = v.id AND p.run_id = ${run.id}::uuid`;
   }
 
-  /** For the approval, once the run is approved and its admin charge is known. The caller makes payments before. */
-  async book(tx: Tx, user: RequestUser, run: BooksRun, knowsBooks: boolean): Promise<void> {
+  /** For the approval, once the run is approved and its admin charge is known. The caller makes payments before. Answers the day of the entry, or null without one. */
+  async book(tx: Tx, user: RequestUser, run: BooksRun, knowsBooks: boolean): Promise<Date | null> {
     const { companyId, id: runId } = run;
     // Read committed: only an update makes a change of the accounts at the same moment start again.
     if (run.type === 'LEAVER') await tx.$executeRaw`UPDATE hr_payroll SET changed_at = changed_at WHERE company_id = ${companyId}::uuid`;
@@ -91,6 +91,7 @@ export class PayrollBooks {
     const booked = { ...run, adminShopId: defaultShopId };
     const isIn = await this.enter(tx, user, booked, knowsBooks);
     await tx.payrollRun.update({ where: { id: runId }, data: { adminShopId: defaultShopId, ...(isIn && { bookedOn: entryDay(run), bookedPfAdmin: run.pfAdmin }) }, select: { id: true } });
+    return isIn ? entryDay(run) : null;
   }
 
   private async enter(tx: Tx, user: RequestUser, run: BooksRun, knowsBooks: boolean): Promise<boolean> {
@@ -116,16 +117,16 @@ export class PayrollBooks {
     await this.port.onRunSentBack(tx, { companyId: run.companyId, userId: user.id, runId: run.id });
   }
 
-  /** Right after the lines of the payments are written. Each payment is an entry of its own, so that one can come back. */
-  async paid(tx: Tx, user: RequestUser, run: BooksRun, payments: readonly Pick<HrPayment, 'id' | 'employeeId' | 'amount'>[], { how, paidOn, reference, booksAccountId, unpaidInBooks }: PaidHow): Promise<void> {
+  /** Right after the lines of the payments are written. Each payment is an entry of its own, so that one can come back. Answers the name of the account, or null without an entry. */
+  async paid(tx: Tx, user: RequestUser, run: BooksRun, payments: readonly Pick<HrPayment, 'id' | 'employeeId' | 'amount'>[], { how, paidOn, reference, booksAccountId, unpaidInBooks }: PaidHow): Promise<string | null> {
     const books = await this.port.books(tx, run.companyId);
-    if (!books) return;
+    if (!books) return null;
     if (paidOn < books.startsOn) {
       if (run.bookedOn) throw refused('date', `This run stands in the books, and they start on ${inWords(books.startsOn)}. Choose that day or a later one.`);
-      return;
+      return null;
     }
     if (payments.length > MOST_AT_ONCE) throw refused('ids', `Record at most ${MOST_AT_ONCE} people at once.`);
-    const accountId = await this.moneyAccount(tx, run.companyId, how, booksAccountId, 'Choose the account that the money left.');
+    const { id: accountId, name } = await this.moneyAccount(tx, run.companyId, how, booksAccountId, 'Choose the account that the money left.');
     if (!run.bookedOn && !unpaidInBooks) throw noApprovalEntry(entryDay(run) < books.startsOn);
     const chosen = await loadChosen(tx, run.companyId);
     this.assertNone(await this.port.problems(tx, { companyId: run.companyId, day: paidOn, rows: ['NET_SALARY'], chosen }));
@@ -137,6 +138,7 @@ export class PayrollBooks {
     }));
     await this.port.onMoneyMoved(tx, moves, chosen);
     await tx.hrPayment.updateMany({ where: { id: { in: payments.map(({ id }) => id) }, companyId: run.companyId }, data: { booksAccountId: accountId } });
+    return name;
   }
 
   /** `payment`: as it was before. `undoneOn`: the day on which the money was back. */
@@ -150,7 +152,7 @@ export class PayrollBooks {
       return this.port.onMoneyUndone(tx, { companyId, userId: user.id, source: 'PAYROLL_PAYMENT', id: payment.id, day });
     }
     if (!cameBack || !(await this.isInBooks(tx, companyId, undoneOn))) return;
-    const accountId = await this.moneyAccount(tx, companyId, payment.how, booksAccountId, 'Choose the account that the money came to.');
+    const { id: accountId } = await this.moneyAccount(tx, companyId, payment.how, booksAccountId, 'Choose the account that the money came to.');
     const chosen = await loadChosen(tx, companyId);
     this.assertNone(await this.port.problems(tx, { companyId, day: undoneOn, rows: ['NET_SALARY'], chosen }));
     const reference = referenceOf(payment.id, payMonth(run.periodYear, run.periodMonth).start);
@@ -170,15 +172,16 @@ export class PayrollBooks {
   }): Promise<string | null> {
     const { booksAccountId, how, reference, ...money } = move;
     if (!(await this.isInBooks(tx, companyId, move.day))) return null;
-    const accountId = await this.moneyAccount(tx, companyId, how, booksAccountId, move.out ? 'Choose the account that the money left.' : 'Choose the account that the money came to.');
+    const { id: accountId } = await this.moneyAccount(tx, companyId, how, booksAccountId, move.out ? 'Choose the account that the money left.' : 'Choose the account that the money came to.');
     const chosen = await loadChosen(tx, companyId);
     this.assertNone(await this.port.problems(tx, { companyId, day: move.day, rows: rowsOf(move.amounts.map((amount) => ({ ...amount, of: 'DEDUCTION' as const })), chosen.parts), chosen }));
     await this.port.onMoneyMoved(tx, [{ ...money, companyId, userId: user.id, source: 'PAYROLL_ADVANCE', accountId, reference: reference ?? 'Advance' }], chosen);
     return accountId;
   }
 
-  /** `day`: that of the entry, because it is as if it had never been. */
+  /** `day`: that of the entry, because it is as if it had never been. Without an entry nothing, whatever month the day is in. */
   async owedUndone(tx: Tx, user: RequestUser, { companyId, id, day, source = 'PAYROLL_ADVANCE' }: { companyId: string; id: string; day: Date; source?: MoneySource }): Promise<void> {
+    if (!(await this.port.hasMoneyEntry(tx, { companyId, source, id }))) return;
     this.assertNone(await this.port.problems(tx, { companyId, day, rows: [], chosen: NO_CHOICE }));
     await this.port.onMoneyUndone(tx, { companyId, userId: user.id, source, id, day });
   }
@@ -210,12 +213,12 @@ export class PayrollBooks {
   }
 
   /** `how` null: any of them, for an advance that nobody has said it of. */
-  private async moneyAccount(db: Tx, companyId: string, how: HrPayment['how'] | null, accountId: string | null, whenMissing: string): Promise<string> {
+  private async moneyAccount(db: Tx, companyId: string, how: HrPayment['how'] | null, accountId: string | null, whenMissing: string): Promise<{ id: string; name: string }> {
     if (!accountId) throw refused('booksAccountId', whenMissing);
     const account = (await this.port.moneyAccounts(db, companyId)).accounts.find(({ id }) => id === accountId);
     if (!account) throw refused('booksAccountId', 'Choose an account from the list.');
     if (how && (how === 'CASH') !== (account.kind === 'CASH')) throw refused('booksAccountId', how === 'CASH' ? 'Choose a cash account.' : 'Choose a bank account.');
-    return account.id;
+    return account;
   }
 }
 

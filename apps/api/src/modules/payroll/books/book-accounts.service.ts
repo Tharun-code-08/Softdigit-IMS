@@ -36,7 +36,7 @@ export class BookAccountsService {
     if (!books) return { inUse: false, startsOn: null, version, rows: [], choices: EMPTY };
     const { rows, choices } = await this.port.accountRows(this.prisma, companyId, await loadChosen(this.prisma, companyId, { onlyInUse: true }));
     const canManage = holdsPermission(user.permissions ?? [], 'payroll:manage') && !user.supportSessionId;
-    const mayChangeKept = !payroll?.firstMonth || user.role === RoleName.OWNER;
+    const mayChangeKept = user.role === RoleName.OWNER || !(payroll?.firstMonth || (await this.isInUse(this.prisma, companyId)));
     return { inUse: true, startsOn: formatDay(books.startsOn), version, rows: rows.map((row) => ({ ...row, mayChange: canManage && (mayChangeKept || !KEPT.includes(row.group)) })), choices };
   }
 
@@ -48,12 +48,13 @@ export class BookAccountsService {
       const now = rows.find((one) => one.row === row);
       if (!now) throw new NotFoundException('This was not found. Load the page again.');
       const isKept = KEPT.includes(now.group);
-      // Before anything else, so that nobody is told whether something stands on the account.
-      if (isKept && payroll?.firstMonth && user.role !== RoleName.OWNER) throw hrRefusal('OWNER_ONLY', 'After the start only the Owner changes the accounts for what is owed.');
+      const inUse = isKept && (await this.isInUse(tx, companyId));
+      // Before anything else, and with one sentence for both: entries of people whose pay is hidden can stand after the start was taken back.
+      if (isKept && (payroll?.firstMonth || inUse) && user.role !== RoleName.OWNER) throw hrRefusal('OWNER_ONLY', 'Once payroll was started only the Owner changes the accounts for what is owed.');
       if (accountId && !choices[now.group].some(({ id }) => id === accountId)) throw refused('accountId', 'Choose an account from the list.');
       const [before, isLine] = [chosenFor(chosen, row), isPayrollLine(row)];
       if (before === accountId) return null;
-      if (isKept && now.canPost && (await this.isInUse(tx, companyId))) {
+      if (inUse && now.canPost) {
         throw new ConflictException({ message: 'Entries stand on this account, and payments must find them there. Your accountant can say what to do.', code: 'ACCOUNT_IN_USE' });
       }
       const { [row as PayrollLine]: _gone, ...others } = chosen.lines;
@@ -79,6 +80,7 @@ export class BookAccountsService {
     return { ...chosen, lines: accountId ? { ...lines, [row]: accountId } : lines };
   }
 
+  /** Whether anything that is paid later stands in the books, whoever it is about. */
   private async isInUse(tx: Tx, companyId: string): Promise<boolean> {
     const [run, payment, owed] = [
       await tx.payrollRun.findFirst({ where: { companyId, bookedOn: { not: null } }, select: { id: true } }),

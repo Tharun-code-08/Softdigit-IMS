@@ -7,7 +7,7 @@ import { RULE_KEYS, type RuleKey } from './company-rules';
 
 const WHY = { message: 'Write why.' };
 const VERSION = { message: 'Reload the page and try again.' };
-const VALUE = { oneOf: [{ type: 'string' }, { type: 'integer' }], nullable: true };
+const VALUE = { oneOf: [{ type: 'string' }, { type: 'integer' }, { type: 'object', properties: { remind: { type: 'integer' }, toHr: { type: 'integer' }, tellOwner: { type: 'integer' } } }], nullable: true };
 
 export class TakeBackHrSettingDto {
   @ApiPropertyOptional({ type: 'integer', minimum: 0, description: 'The version the page was opened with. Without it nobody checks whether somebody else changed the setting since' })
@@ -22,16 +22,16 @@ export class TakeBackHrSettingDto {
 export class SetHrSettingDto {
   @ApiProperty({
     ...VALUE, example: 'ACCEPT',
-    description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner. FORGOTTEN_CHECK_OUT: CLOSE or LEAVE_OPEN. CORRECTION_DAYS: a whole number from 1 to 31. LEAVE_YEAR_START: a month, 1 to 12. LEAVE_FROM: the first of a month, such as 2027-01-01, from last month to one year ahead. DAYS_FROM: TYPED',
+    description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner. FORGOTTEN_CHECK_OUT: CLOSE or LEAVE_OPEN. CORRECTION_DAYS: a whole number from 1 to 31. LEAVE_YEAR_START: a month, 1 to 12. LEAVE_FROM: the first of a month, such as 2027-01-01, from last month to one year ahead. NOT_ENOUGH_LEAVE: UNPAID or REFUSE. DECIDES_LEAVE, DECIDES_CORRECTION and DECIDES_PERMISSION: MANAGER, HR_ONLY or MANAGER_THEN_HR. PERMISSION_LIMITS: { longestMinutes, perMonth }, 15 to 240 and 1 to 31. UNANSWERED: { remind, toHr, tellOwner }, whole days up to 30, each larger than the one before. CLOSE_FROM: the first of a month, from last month to one year ahead. DAYS_FROM: TYPED. PAY_DAY: a whole number from 1 to 5. PAYROLL_APPROVAL: OWNER, HR or OWNER_ALL',
   })
   @Allow()
   value!: unknown;
 
   @ApiProperty({
     format: 'date', example: '2027-01-15',
-    description: 'The first day: today or up to one year ahead. HR_CONTACT, LEAVE_YEAR_START and LEAVE_FROM: always today. DAYS_FROM: the first of a month, from 2026-10-01 to 12 months ahead',
+    description: 'The first day: today or up to one year ahead. HR_CONTACT, LEAVE_YEAR_START, LEAVE_FROM, CLOSE_FROM and PAYROLL_APPROVAL: always today. DAYS_FROM and PAY_DAY: the first of a month, from 2026-10-01 to 12 months ahead; once a run of the new payroll is finished, not in the past and after its month',
   })
-  @IsCalendarDay({ message: 'Use a day like 2027-01-15.' })
+  @IsCalendarDay({ minYear: 2000, message: 'Use a day like 2027-01-15.' })
   from!: string;
 
   @ApiProperty({ maxLength: 500, example: 'Everybody gets a new phone' })
@@ -84,7 +84,7 @@ export class HrSettingDto {
   @ApiProperty({ type: [HrSettingLineDto], description: 'Before the one of today, newest first, at most 20' })
   earlier!: HrSettingLineDto[];
 
-  @ApiProperty({ enum: ['HR', 'OWNER', 'NOBODY'], description: 'NOBODY: it cannot change any more, because something hangs on it. LEAVE_YEAR_START and LEAVE_FROM once anybody has a balance' })
+  @ApiProperty({ enum: ['HR', 'OWNER', 'NOBODY'], description: 'NOBODY: it cannot change any more, because something hangs on it. LEAVE_YEAR_START and LEAVE_FROM once anybody has a balance, CLOSE_FROM once a month is closed' })
   whoMayChange!: 'HR' | 'OWNER' | 'NOBODY';
 
   @ApiProperty({ type: String, enum: ['CONTACT_NOT_VALID'], nullable: true, description: 'CONTACT_NOT_VALID: the named person no longer works for HR, and the Owner stands for them' })

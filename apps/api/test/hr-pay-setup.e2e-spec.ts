@@ -26,7 +26,7 @@ import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service'
 import { ShopsService } from '../src/modules/shops/shops.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
-import { decideCovers, PAY_SWITCHES, payReady } from './helpers/pay-ready';
+import { decideCovers, enterTotals, freeFromTax, stored, PAY_SWITCHES, payReady } from './helpers/pay-ready';
 
 const [SETUP, PAYSLIP_MONTHS] = ['20270724000000_hr_pay_setup', '20270724001000_hr_payslip_months'].map((name) => join(__dirname, '../prisma/migrations', name, 'migration.sql'));
 
@@ -113,7 +113,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
   /** From the day on; the line that was stored. */
   const setPay = async (of: Company, componentId: string, amount: number, effectiveFrom: string, employeeId = of.employeeId) => {
     const reason = await reasonIn(of);
-    return as(of, (owner) => payroll.addStructureLine(owner, employeeId, { componentId, amount, effectiveFrom, reason }));
+    return stored(await as(of, (owner) => payroll.addStructureLine(owner, employeeId, { componentId, amount, effectiveFrom, reason })));
   };
   /** Ends a line, or takes it out as a mistake with a day before its first one. */
   const endPay = async (of: Company, lineId: string, lastDay: string) => {
@@ -151,7 +151,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
     // The switches are those of the database.
     flags = new FeatureFlagsService({ get: () => undefined } as never, prisma, { get: async () => null, set: async () => 'OK', del: async () => 1 } as never);
     const office = new HrOffice(flags);
-    payroll = new PayrollService(prisma, audit, office);
+    payroll = new PayrollService(prisma, audit, office, new PayrollBooks(payrollPortStub()));
     setup = new PaySetupService(prisma, audit, payroll, new PayrollBooks(payrollPortStub()));
     places = new LocalBodiesService(prisma, audit);
     settings = new HrSettingsService(prisma, audit, office);
@@ -354,13 +354,15 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       const { id: simpleId } = await openRun(own, '2026-12');
       await as(own, (owner) => payroll.generate(owner, simpleId));
       const { runId } = await newRun(own);
+      await decideCovers(prisma, { companyId: own.companyId, userId: own.owner.id }, '2027-01');
+      await freeFromTax(prisma, own.companyId, own.employeeId);
       const [simple, full] = await as(own, (owner) => Promise.all([payroll.getRun(owner, simpleId), payroll.getRun(owner, runId)]));
       expect(simple).toMatchObject({ actions: ['generate', 'review'], outOfDate: false, payslips: [{ net: new Prisma.Decimal(18_000) }] });
       // Its payslips are not what building them the old way would give.
       expect(full).toMatchObject({ method: 'FULL', status: 'DRAFT', actions: ['generate'], notCalculated: [], payGaps: [], outOfDate: true, payslips: [{ lines: [{ name: 'Bonus' }] }] });
       for (const run of [simple, full]) {
-        for (const column of ['type', 'ownerOnly', 'rules', 'wageMethod', 'pfAdmin', 'entryNo', 'bookedOn', 'bookedPfAdmin', 'adminShopId']) expect(run).not.toHaveProperty(column);
-        for (const column of ['forYear', 'forMonth', 'calcHash', 'shopDays']) expect(run.payslips[0]).not.toHaveProperty(column);
+        for (const column of ['type', 'rules', 'wageMethod', 'pfAdmin', 'entryNo', 'bookedOn', 'bookedPfAdmin', 'adminShopId']) expect(run).not.toHaveProperty(column);
+        for (const column of ['forYear', 'forMonth', 'calcHash', 'printed', 'shopDays']) expect(run.payslips[0]).not.toHaveProperty(column);
       }
       // Every key, so that a column that is added to the tables cannot come along unseen.
       expect(Object.keys(simple).sort()).toEqual([
@@ -368,7 +370,8 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
         'paidAt', 'paidById', 'payGaps', 'paymentDate', 'paymentReference', 'payslips', 'periodMonth', 'periodYear', 'returnReason', 'returnedAt', 'returnedById', 'reviewedAt', 'reviewedById', 'status', 'updatedAt',
       ]);
       expect(Object.keys(simple.payslips[0]).sort()).toEqual(['companyId', 'deductions', 'employee', 'employeeId', 'gross', 'id', 'lines', 'net', 'runId']);
-      for (const column of ['method', 'calcHash']) expect(simple).not.toHaveProperty(column);
+      for (const column of ['method', 'calcHash', 'ownerOnly']) expect(simple).not.toHaveProperty(column);
+      expect(full).toHaveProperty('ownerOnly', false);
       for (const column of ['kind', 'source', 'inputId', 'detail']) expect(simple.payslips[0].lines[0]).not.toHaveProperty(column);
     });
 
@@ -376,11 +379,11 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       const own = await company();
       const { runId, payslipId, lineId } = await newRun(own, { status });
       const step = (work: (owner: RequestUser) => Promise<unknown>) => refusal(as(own, work));
-      const ready = '409 RUN_NOT_READY';
+      const paused = '409 PAYROLL_PAUSED';
       expect(await step((owner) => payroll.generate(owner, runId))).toBe(status === 'DRAFT' ? '409 PAYROLL_PAUSED' : '409 RUN_STATUS_CHANGED');
-      expect(await step((owner) => payroll.review(owner, runId))).toBe(ready);
-      expect(await step((owner) => payroll.approve(owner, runId, { expectedNetTotal: '0' }))).toBe(ready);
-      expect(await step((owner) => payroll.returnToDraft(owner, runId, { reason: 'Once more' }))).toBe(ready);
+      expect(await step((owner) => payroll.review(owner, runId))).toBe(paused);
+      expect(await step((owner) => payroll.approve(owner, runId, { expectedNetTotal: '0' }))).toBe(paused);
+      expect(await step((owner) => payroll.returnToDraft(owner, runId, { reason: 'Once more' }))).toBe(paused);
       expect(await step((owner) => payroll.pay(owner, runId, { expectedNetTotal: '0', paymentReference: 'B-1', paymentDate: '2026-12-28' }))).toBe('409 USE_PAYMENTS');
       expect(await step((owner) => payroll.addPayslipLine(owner, payslipId, { name: 'Gift', amount: 5 }))).toBe('409 USE_INPUTS');
       expect(await step((owner) => payroll.removePayslipLine(owner, lineId))).toBe('409 USE_INPUTS');
@@ -422,10 +425,10 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       await switchOn(own);
       expect(await setupOf(own)).toEqual({
         version: 0, firstMonth: null, month: '2027-01', defaultShopId: null, pfRegistered: null, pfCode: null, pfSince: null, esiRegistered: null, esiCode: null, esiSince: null,
-        endedPeople: null, missing: ['DAYS_FROM', 'PF_ESI', 'DEFAULT_SHOP', 'SHOP_PLACE'].map((code) => ({ code, text: expect.any(String), link: null })), tellsCovers: true, warnings: [],
+        endedPeople: null, missing: [...['DAYS_FROM', 'PF_ESI', 'DEFAULT_SHOP', 'SHOP_PLACE'].map((code) => ({ code, text: expect.any(String), link: null })), { code: 'OPENING_TOTALS', text: expect.any(String), link: '/hr/payroll/opening?month=2027-01&show=missing' }], tellsCovers: true, warnings: [],
       });
       const saved = await save(own, { ...REGISTERED, defaultShopId: own.shopId });
-      expect(saved).toMatchObject({ version: 1, ...REGISTERED, defaultShopId: own.shopId, missing: [{ code: 'DAYS_FROM' }, { code: 'SHOP_PLACE' }] });
+      expect(saved).toMatchObject({ version: 1, ...REGISTERED, defaultShopId: own.shopId, missing: [{ code: 'DAYS_FROM' }, { code: 'SHOP_PLACE' }, { code: 'OPENING_TOTALS' }] });
       // Saved as it is, it writes nothing. Without a registration there is no code and no day.
       expect(await save(own)).toEqual(saved);
       expect(await save(own, { pfRegistered: false })).toMatchObject({ version: 2, pfRegistered: false, pfCode: null, pfSince: null });
@@ -492,9 +495,10 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       const own = await company();
       await ready(own);
       await prisma.hrLocalBodyRate.updateMany({ where: { companyId: own.companyId }, data: { validFrom: parseDay('2027-04-01') } });
+      await enterTotals(prisma, { companyId: own.companyId, userId: own.owner.id }, '2027-04');
       expect(await setupOf(own)).toMatchObject({ month: '2027-04', missing: [] });
       expect(await setupOf(own, '2027-04')).toMatchObject({ month: '2027-04', missing: [] });
-      const march = { month: '2027-03', missing: [{ code: 'PLACE_OPEN', text: 'Nobody has confirmed the amounts of Chennai for the half-year from 1 October 2026.' }] };
+      const march = { month: '2027-03', missing: [{ code: 'PLACE_OPEN', text: 'Nobody has confirmed the amounts of Chennai for the half-year from 1 October 2026.' }, { code: 'OPENING_TOTALS' }] };
       expect(await setupOf(own, '2027-03')).toMatchObject(march);
       for (const month of ['2026-09', '2028-04', '2027', 'March']) expect(await refusal(setupOf(own, month))).toBe('400 month');
       expect(await openPoints(start(own, '2027-03'))).toEqual(['SETUP_OPEN']);
@@ -616,6 +620,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
     it('a shop that is switched off is there while its place is needed', async () => {
       const own = await company();
       await ready(own);
+      await enterTotals(prisma, { companyId: own.companyId, userId: own.owner.id }, '2027-01');
       const [closed, empty, long] = [await openShop(own.companyId, 'Closed'), await openShop(own.companyId, 'Empty'), await openShop(own.companyId, 'Long ago')];
       await prisma.shop.updateMany({ where: { id: { in: [closed, empty, long] } }, data: { isActive: false } });
       const line = (employeeId: string, shopId: string, validFrom: string | null) => prisma.hrHomeShop.create({ data: { companyId: own.companyId, employeeId, shopId, validFrom: validFrom ? parseDay(validFrom) : null } });
@@ -780,7 +785,10 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
 
     it('is done once when it is asked for twice in the same moment', async () => {
       const { own } = await paid();
-      const both = await Promise.all([start(own, '2027-01', ENDED), start(own, '2027-02', ENDED)].map(refusal));
+      await decideCovers(prisma, { companyId: own.companyId, userId: own.owner.id }, '2027-01');
+      const { version } = await setupOf(own);
+      const again = () => as(own, (owner) => setup.start(owner, { firstMonth: '2027-01', deleteDrafts: false, version, ...ENDED }));
+      const both = await Promise.all([again(), again()].map(refusal));
       expect(both.sort()).toEqual(['409 CHANGED_MEANWHILE', 'done']);
     });
 
@@ -1126,7 +1134,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
         const run = { companyId: own.companyId, periodYear: 2027, method: 'FULL' } as const;
         await prisma.payrollRun.create({ data: { ...run, periodMonth: 1 } });
         const { id } = await prisma.payrollRun.create({ data: { ...run, periodMonth: 2, status: 'REVIEW' } });
-        await expect(takeBack(own, true)).rejects.toMatchObject({ status: 409, response: { code: 'RUN_NOT_DRAFT', message: 'The run for February 2027 is no longer a draft, so the start stays.' } });
+        await expect(takeBack(own, true)).rejects.toMatchObject({ status: 409, response: { code: 'RUN_NOT_DRAFT', message: 'The run for February 2027 is no longer a draft, so the start stays. Send it back to draft first.' } });
         await prisma.payrollRun.update({ where: { id }, data: { status: 'DRAFT' } });
         await openRun(own, '2026-12');
         await takeBack(own, true);

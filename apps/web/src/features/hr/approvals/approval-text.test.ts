@@ -62,6 +62,7 @@ describe('the details of a line', () => {
   it('of a day, and of a request without a day', () => {
     expect(detailsOf(openDay({ day: day({ date: '2026-12-20', state: 'NO_SHIFT', first: null, second: null, shift: null, kind: 'NO_SHIFT', waitingForHr: true }) }))).toEqual(['No shift', 'There is no shift on this day. Change the result to settle it.']);
     expect(detailsOf(correction({ day: null }))[2]).toBe('This day is too old to change, so the request can only be rejected.');
+    expect(detailsOf(correction({ day: null, alone: 'MONTH_CLOSED' }))[2]).toMatch(/^The month of this day is closed\. Open it again/);
   });
 });
 
@@ -70,6 +71,10 @@ describe('what was decided', () => {
     expect(decidedDetails(decided({ comment: 'Fine' }))).toEqual(['Asked for: out 19:05', '“My phone was empty”', 'Answer: “Fine”']);
     expect(decidedDetails(decided({ kind: 'DAY', request: null, times: { checkIn: at('09:00', '2026-12-21'), checkOut: at('18:00', '2026-12-21') }, comment: 'By the camera' }))).toEqual(['Times entered: in 09:00, out 18:00', '“By the camera”']);
     expect(decidedDetails(decided({ kind: 'NEW_PHONE', date: null, request: null, phoneName: null }))).toEqual(['The name of the phone is not known']);
+  });
+
+  it('names only the half that HR set beside half a day of leave', () => {
+    expect(decidedDetails(decided({ kind: 'DAY', request: null, result: { first: null, second: 'PRESENT' }, comment: null }))).toEqual(['Result set to: Second half present']);
   });
 
   it('has the words of the person where HR kept the times they had asked for', () => {

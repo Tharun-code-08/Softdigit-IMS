@@ -1,5 +1,5 @@
 import { SalaryPartKind, SalaryWageGroup } from '@prisma/client';
-import { partSettings, reducedSetting, type PartFacts } from './pay-parts';
+import { changesPayOfAll, markSettings, partSettings, reducedSetting, type PartFacts, taxMarks } from './pay-parts';
 
 const part = (more: Partial<PartFacts> = {}): PartFacts => ({ name: 'HRA', type: 'EARNING', kind: null, wageGroup: null, ...more });
 const refusal = (field: string) => expect.objectContaining({ status: 400, response: { message: expect.stringMatching(/^[A-Z][^.]*\.$/), details: { field } } });
@@ -12,6 +12,36 @@ const PAY: [SalaryPartKind, SalaryWageGroup[]][] = [
   ['BILL_REFUND', ['NEVER']],
 ];
 const DEDUCTIONS: SalaryPartKind[] = ['DAMAGE', 'HOUSING', 'AMENITY', 'WELFARE_LOAN', 'COOPERATIVE', 'UNION', 'OLD_STATUTORY'];
+
+it('a mark is stored only where it is another one than the kind has, and goes with another kind', () => {
+  const travel = { type: 'EARNING', kind: 'TRAVEL', countsForPt: false, taxable: null } as const;
+  const none = { countsForPt: null, taxable: null };
+  expect(markSettings(travel, 'TRAVEL', {})).toEqual({ countsForPt: false, taxable: null });
+  expect(markSettings(travel, 'TRAVEL', { countsForPt: true, taxable: false })).toEqual({ countsForPt: null, taxable: false });
+  expect(markSettings(travel, 'BONUS', {})).toEqual(none);
+  expect(markSettings(travel, 'BONUS', { countsForPt: true })).toEqual({ countsForPt: true, taxable: null });
+  const refused = (field: string, message: string) => expect.objectContaining({ status: 400, response: { message, details: { field } } });
+  for (const field of ['countsForPt', 'taxable']) {
+    expect(() => markSettings({ ...none, type: 'EARNING', kind: null }, null, { [field]: false })).toThrow(refused(field, 'Choose the kind first.'));
+    expect(() => markSettings({ ...none, type: 'DEDUCTION', kind: 'DAMAGE' }, 'DAMAGE', { [field]: false })).toThrow(refused(field, 'Only an earning has this choice.'));
+  }
+});
+
+it('a part counts for professional tax and as taxable pay as its kind says, unless somebody chose otherwise', () => {
+  const marks = (kind: SalaryPartKind | null, countsForPt: boolean | null = null, taxable: boolean | null = null) => Object.values(taxMarks({ kind, countsForPt, taxable }));
+  for (const [kind] of PAY) expect([kind, marks(kind)]).toEqual([kind, kind === 'BONUS' ? [false, true] : kind === 'BILL_REFUND' ? [false, false] : [true, true]]);
+  for (const kind of [...DEDUCTIONS, null]) expect([kind, marks(kind)]).toEqual([kind, [null, null]]);
+  expect([marks('BONUS', true), marks('TRAVEL', false, false)]).toEqual([[true, true], [false, false]]);
+});
+
+it('another kind, group, way of typing or choice for unpaid days changes the pay of everybody who has a part, and the same again does not', () => {
+  const travel = { kind: 'TRAVEL', wageGroup: 'ALLOWANCE', calc: 'PERCENT', percentOfId: 'basic', reducedForUnpaid: true, countsForPt: null, taxable: null } as const;
+  expect(changesPayOfAll(travel, { ...travel })).toBe(false);
+  for (const other of [{ kind: 'BONUS' }, { wageGroup: 'FULL' }, { calc: 'FIXED' }, { percentOfId: 'special' }, { reducedForUnpaid: false }, { countsForPt: false }, { taxable: false }] as const) expect(changesPayOfAll(travel, { ...travel, ...other })).toBe(true);
+  expect(changesPayOfAll({ ...travel, kind: null }, travel)).toBe(true);
+  // As its kind says already.
+  expect(changesPayOfAll(travel, { ...travel, countsForPt: true, taxable: true })).toBe(false);
+});
 
 describe('the kind of a pay part', () => {
   it.each(PAY)('%s is pay and counts as %j', (kind, groups) => {

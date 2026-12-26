@@ -1,17 +1,21 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { lockEmployee } from '../../common/auth/staff-phones';
-import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { businessDate } from '../../common/utils/business-date';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { loadRequestPeople } from '../hr-leave/request-people';
+import { addRequests, cancelRequest, keptRules, lockRequest, waitsFor } from '../hr-leave/request-store';
+import { whoHasIt } from '../hr-leave/request-turn';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
-import { hrContact, possibleContacts, type HrContact } from '../hr-settings/hr-contact';
+import { contactsIn } from '../hr-settings/hr-contact';
+import { isClosedFor } from '../hr-setup/month-lock';
 import { refused } from '../hr-setup/refusals';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { alreadyAsked, alreadyDecided, requestKeyUsed, requestNotFound, tooFarBack } from './correction-refusals';
-import { firstDayToAsk, myCorrectionOf, SHOWN_MONTHS, WITH_ANSWER, type RequestRow } from './correction-requests';
+import { firstDayToAsk, myCorrectionOf, SHOWN_MONTHS, WITH_LINE, type RequestRow } from './correction-requests';
 import { clockTime } from './day-changes';
 import { MeService, type Headers, type Me } from './me.service';
 import type { AskCorrectionDto, MyCorrectionDto } from './my-corrections.dto';
@@ -41,7 +45,7 @@ export class MyCorrectionsService {
     const [settings, rows] = await Promise.all([
       loadCompanyRules(this.prisma, companyId),
       this.prisma.hrCorrectionRequest.findMany({
-        where: { companyId, employeeId, askedAt: { gte: since } }, orderBy: [{ askedAt: 'desc' }, { id: 'desc' }], include: WITH_ANSWER,
+        where: { companyId, employeeId, askedAt: { gte: since } }, orderBy: [{ askedAt: 'desc' }, { id: 'desc' }], include: WITH_LINE,
       }),
     ]);
     return { data: await this.tell(me, rows), meta: { firstDay: formatDay(firstDayToAsk(settings, businessDate(now, timeZone))) } };
@@ -52,18 +56,30 @@ export class MyCorrectionsService {
     if (body.checkIn === undefined && body.checkOut === undefined) throw refused('checkIn', 'Enter a check-in, a check-out or both.');
     const me = await this.open(user, headers);
     const { companyId, employeeId, userId, timeZone } = me;
+    const isLeaveOn = await this.flags.isEnabled(companyId, 'hr-leave');
     const row = await this.prisma.$transaction(async (tx) => {
       if ((await lockEmployee(tx, companyId, employeeId))?.userId !== userId) throw notAnEmployee();
-      const known = await tx.hrCorrectionRequest.findUnique({ where: { employeeId_key: { employeeId, key: body.key } }, include: WITH_ANSWER });
-      if (known && !isSame(known, body, timeZone)) throw requestKeyUsed();
-      if (known) return known;
+      // Of any kind: a key belongs to one request of a person.
+      if (await tx.hrRequest.findUnique({ where: { employeeId_key: { employeeId, key: body.key } }, select: { id: true } })) {
+        const known = await tx.hrCorrectionRequest.findUnique({ where: { employeeId_key: { employeeId, key: body.key } }, include: WITH_LINE });
+        if (!known || !isSame(known, body, timeZone)) throw requestKeyUsed();
+        return known;
+      }
 
       const date = parseDay(body.date);
       const waiting = await tx.hrCorrectionRequest.findFirst({ where: { employeeId, date, status: 'WAITING' }, select: { id: true } });
       if (waiting) throw alreadyAsked(waiting.id);
       const askedAt = new Date();
       const times = await this.timesOf(tx, me, body, askedAt);
-      return tx.hrCorrectionRequest.create({ data: { companyId, employeeId, date, key: body.key, reason: body.reason, askedAt, ...times }, include: WITH_ANSWER });
+      const [id, { key, reason }] = [randomUUID(), body];
+      const kept = keptRules(await loadCompanyRules(tx, companyId), 'CORRECTION', businessDate(askedAt, timeZone), isLeaveOn);
+      const people = await loadRequestPeople(tx, companyId, [employeeId]);
+      // An Owner corrects their day on the website. What they ask for here waits for an Owner too.
+      // In a closed month a manager could only be refused.
+      const isPastManagers = await isClosedFor(tx, companyId, employeeId, [body.date]);
+      const waits = whoHasIt({ path: kept.path, person: people.personOf(employeeId), filedBy: null, isPastManagers }, people.peopleOf(employeeId, null)) ?? { as: 'OWNER', userId: null };
+      await addRequests(tx, { companyId, kind: 'CORRECTION', kept, now: askedAt, filedBy: null, requests: [{ id, employeeId, key, reason, askedAt, waitsFor: waits }] });
+      return tx.hrCorrectionRequest.create({ data: { id, companyId, employeeId, date, key, reason, askedAt, ...times }, include: WITH_LINE });
     }, WAITS);
     return (await this.tell(me, [row]))[0];
   }
@@ -74,12 +90,15 @@ export class MyCorrectionsService {
     const { companyId, employeeId, userId } = me;
     const row = await this.prisma.$transaction(async (tx) => {
       if ((await lockEmployee(tx, companyId, employeeId))?.userId !== userId) throw notAnEmployee();
-      const found = await tx.hrCorrectionRequest.findFirst({ where: { id, companyId, employeeId }, include: WITH_ANSWER });
+      await lockRequest(tx, companyId, id);
+      const found = await tx.hrCorrectionRequest.findFirst({ where: { id, companyId, employeeId }, include: WITH_LINE });
       if (!found) throw requestNotFound();
       const { status, decidedAt, decidedBy } = found;
       if (status === 'CANCELLED') return found;
       if (status !== 'WAITING') throw alreadyDecided({ status, by: decidedBy?.name ?? null, at: decidedAt!.toISOString() });
-      return tx.hrCorrectionRequest.update({ where: { id }, data: { status: 'CANCELLED', decidedAt: new Date() }, include: WITH_ANSWER });
+      const now = new Date();
+      await cancelRequest(tx, { id, companyId }, { kind: 'CANCELLED', by: null, now });
+      return tx.hrCorrectionRequest.update({ where: { id }, data: { status: 'CANCELLED', decidedAt: now }, include: WITH_LINE });
     }, WAITS);
     return (await this.tell(me, [row]))[0];
   }
@@ -111,16 +130,13 @@ export class MyCorrectionsService {
 
   private async tell(me: Me, rows: RequestRow[]): Promise<MyCorrectionDto[]> {
     if (!rows.length) return [];
-    const [contacts, contact] = await Promise.all([possibleContacts(this.prisma, me.companyId), hrContact(this.prisma, me.companyId)]);
-    const waitsFor = contact && (await this.isThemself(me, contact)) ? (contacts.find(({ role }) => role === 'OWNER') ?? null) : contact;
-    return rows.map((row) => myCorrectionOf(row, contacts, waitsFor));
-  }
-
-  /** Whether the person stands for HR alone, so that the Owner decides for them. Their login for HR can be another one than that of the app. */
-  private async isThemself({ companyId, employeeId, userId }: Me, contact: HrContact): Promise<boolean> {
-    if (contact.userId === userId) return true;
-    const ofContact = { companyId, userId: contact.userId, ownEmployeeId: employeeId };
-    return (await TenantContext.runWithSystemAccess(() => this.prisma.companyMembership.count({ where: ofContact }))) > 0;
+    const { companyId, employeeId } = me;
+    const managers = rows.flatMap(({ line }) => line.steps.flatMap(({ byId, waitsAs }) => (waitsAs && byId) || []));
+    const [contacts, people, users] = await Promise.all([
+      contactsIn(this.prisma, companyId), loadRequestPeople(this.prisma, companyId, [employeeId]), this.prisma.user.findMany({ where: { id: { in: managers } }, select: { id: true, name: true } }),
+    ]);
+    const nameOf = (id: string) => users.find((user) => user.id === id)?.name ?? null;
+    return rows.map((row) => myCorrectionOf(row, contacts, row.line.waitingAs && people.viewOf(waitsFor(row.line)), nameOf));
   }
 }
 

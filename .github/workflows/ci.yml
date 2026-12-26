@@ -68,6 +68,9 @@ jobs:
         # nest build uses tsconfig.build.json which excludes **/*spec.ts.
         # This separate tsc pass catches type errors in test files that the
         # build step silently skips.
+        # With all test files it needs more than the 4 GB that Node takes by itself.
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npx tsc --noEmit -p apps/api/tsconfig.json
 
       - name: Run tests

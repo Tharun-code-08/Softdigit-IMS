@@ -2,11 +2,17 @@ import { type PayrollRun, Prisma } from '@prisma/client';
 import type { Chosen, PayrollLine } from '../../../common/ledger-port/payroll-port';
 import { dayBefore } from '../pay-lines';
 import { employedDays, payMonth } from '../month-pay';
-import { onTopOf } from './on-top';
+import { type CompanyPart, companyPart } from '../month/company-part';
 import type { BookedKind, BookedSlip } from './salary-amounts';
 import { type ShopDays, shopDaysOf } from './shop-days';
 
 type Tx = Prisma.TransactionClient;
+
+/** PF with everything that the company pays for earlier months. Null: a payslip without PF and ESI. */
+const onTop = (part: CompanyPart | null): BookedSlip['company'] => ({
+  pf: ['pf', 'pension', 'insurance', 'missedPf'].reduce((sum, key) => sum.plus(part?.[key as keyof CompanyPart] ?? 0), new Prisma.Decimal(0)),
+  esi: new Prisma.Decimal(part?.esi ?? 0), welfareFund: new Prisma.Decimal(part?.welfareFund ?? 0),
+});
 
 /** The payslips of a run as the books need them, of each person the newest month last. In a draft the shops are those of now. */
 export async function loadSlips(db: Tx, run: Pick<PayrollRun, 'id' | 'companyId'>, employeeIds?: string[]): Promise<(BookedSlip & { id: string })[]> {
@@ -15,8 +21,8 @@ export async function loadSlips(db: Tx, run: Pick<PayrollRun, 'id' | 'companyId'
     orderBy: [{ employeeId: 'asc' }, { forYear: 'asc' }, { forMonth: 'asc' }],
     select: {
       id: true, employeeId: true, forYear: true, forMonth: true, net: true, shopDays: true,
-      lines: { select: { kind: true, type: true, componentId: true, amount: true, detail: true } },
-      statutory: { select: { pension: true, pfEmployer: true, insurance: true, esiEmployer: true } },
+      lines: { select: { kind: true, type: true, componentId: true, amount: true, detail: true, wageGroup: true } },
+      statutory: { omit: { payslipId: true, companyId: true, month: true } },
       employee: { select: { joiningDate: true, exitDate: true, shopId: true, homeShops: { select: { validFrom: true, shopId: true } } } },
     },
   });
@@ -31,7 +37,7 @@ export async function loadSlips(db: Tx, run: Pick<PayrollRun, 'id' | 'companyId'
       const homeShops = employee.homeShops.length ? employee.homeShops : [{ validFrom: null, shopId: employee.shopId }];
       return shopDaysOf(homeShops, { employed: days && { first: days.from, last: days.to }, lastBefore: lastBefore ?? (days ? null : dayBefore(month.start)) }, payroll.defaultShopId);
     };
-    return { id, employeeId, net, lines: booked, company: onTopOf(statutory, booked), shopDays: (shopDays as ShopDays | null) ?? now() };
+    return { id, employeeId, net, lines: booked, company: onTop(companyPart(statutory, lines)), shopDays: (shopDays as ShopDays | null) ?? now() };
   });
 }
 

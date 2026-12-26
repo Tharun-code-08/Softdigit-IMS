@@ -1,6 +1,7 @@
 import type { HalfResult } from './day-result';
+import type { HrLeavePart } from '@prisma/client';
 import { madeToCountAfter, wholeMinute } from './punch';
-import type { PlacedPunch, WorkDay, WorkShift } from './punch-days';
+import type { LeaveHalves, PlacedPunch, WorkDay, WorkShift } from './punch-days';
 
 /** What HR corrected on a day, beside its check-ins, which stay as they came. No database here. */
 
@@ -9,7 +10,13 @@ export const HAND_RESULTS = ['PRESENT', 'ABSENT', 'UNPAID_LEAVE'] as const satis
 export type HandResult = (typeof HAND_RESULTS)[number];
 
 /** What the day was when HR corrected it. */
-export type Basis = Pick<WorkDay, 'kind' | 'holiday'> & { shift: Pick<WorkShift, (typeof SHIFT_BASIS)[number]> | null };
+export type Basis = Pick<WorkDay, 'kind' | 'holiday'> & {
+  shift: Pick<WorkShift, (typeof SHIFT_BASIS)[number]> | null;
+  /** Left out without leave. Whether it is paid is not in it: that can change without HR. */
+  leave?: HrLeavePart;
+  /** The times of approved permission. Left out without any. */
+  permission?: string;
+};
 const SHIFT_BASIS = ['id', 'starts', 'ends', 'restFrom', 'restTo'] as const;
 
 /** What the person asked for, null for a time they did not ask for, and the yes of HR to it. */
@@ -34,16 +41,23 @@ export type TimesCorrection = Line & {
   /** The request that led to it: then the reason is what the person wrote. `kept`: HR kept the correction later. */
   request?: (Origin & { kept: boolean }) | null;
 };
-export type ResultCorrection = Line & { kind: 'RESULT'; first: HandResult; second: HandResult };
+/** At least one of the two halves. Null for one that was leave: that one HR does not set. */
+export type ResultCorrection = Line & { kind: 'RESULT'; first: HandResult | null; second: HandResult | null };
 export type Correction = TimesCorrection | ResultCorrection;
 
 /** NEW_CHECK_IN: it came after the correction, or HR made it count then. TIMES_AFTER_RESULT: times that show work stand beside an older result that takes its pay. */
 export type LookAgain = 'NEW_CHECK_IN' | 'DAY_CHANGED' | 'TIMES_AFTER_RESULT';
 
-export function basisOf({ kind, holiday, shift }: Pick<WorkDay, 'kind' | 'holiday' | 'shift'>): Basis {
-  if (!shift) return { kind, holiday, shift: null };
+/** Which part of the day is leave; undefined when none is. */
+const leavePart = (leave: LeaveHalves | null): HrLeavePart | undefined => (leave?.first && leave.second ? 'WHOLE' : leave?.first ? 'FIRST' : leave?.second ? 'SECOND' : undefined);
+
+export function basisOf({ kind, holiday, shift, leave, permissions = [] }: Pick<WorkDay, 'kind' | 'holiday' | 'shift' | 'leave' | 'permissions'>): Basis {
+  const part = leavePart(leave);
+  const permission = permissions.map(({ from, to }) => `${from}-${to}`).sort().join(', ');
+  const about = { kind, holiday, ...(part && { leave: part }), ...(permission && { permission }) };
+  if (!shift) return { ...about, shift: null };
   const { id, starts, ends, restFrom, restTo } = shift;
-  return { kind, holiday, shift: { id, starts, ends, restFrom, restTo } };
+  return { ...about, shift: { id, starts, ends, restFrom, restTo } };
 }
 
 type Typed = Pick<TimesCorrection, 'at' | 'reason' | 'checkIn' | 'checkOut'>;
@@ -103,18 +117,21 @@ export const handedHalf = (half: HandResult, day: Pick<WorkDay, 'kind' | 'holida
 /** Why HR has to look at a corrected day again. Every correction, also "Keep it", settles what was there before it. */
 export function lookAgainAt({ at, basis }: Pick<Line, 'at' | 'basis'>, day: WorkDay, punches: PlacedPunch[]): LookAgain | null {
   if (punches.some((punch) => punch.receivedAt > at || madeToCountAfter(punch, at))) return 'NEW_CHECK_IN';
-  return isSame(basis, basisOf(day)) ? null : 'DAY_CHANGED';
+  const now = basisOf(day);
+  // An older server did not write down the permission. One that was there already when HR looked at the day has not changed it.
+  const isLeftOut = basis.permission === undefined && !!day.permissionSince && day.permissionSince <= at;
+  return isSame(isLeftOut ? { ...basis, permission: now.permission } : basis, now) ? null : 'DAY_CHANGED';
 }
 
 /**
  * The newest one while the day is the same. Null once something came in, the roster says something else, or a correction was
- * made or undone after it.
+ * made or undone after it. On a day of leave a result by hand after it changes nothing: it is about the other half.
  */
 export function keptOf(lines: readonly Kept[], day: WorkDay, punches: PlacedPunch[], corrections: Correction[]): Kept | null {
   if (!lines.length) return null;
   const newest = lines.reduce((latest, line) => (line.at > latest.at ? line : latest));
-  const isOver = corrections.some(({ at, undoneAt }) => at > newest.at || (undoneAt !== null && undoneAt > newest.at));
+  const isOver = corrections.some(({ kind, at, undoneAt }) => (kind === 'TIMES' || !day.leave) && (at > newest.at || (undoneAt !== null && undoneAt > newest.at)));
   return isOver || lookAgainAt(newest, day, punches) ? null : newest;
 }
 
-const isSame = (a: Basis, b: Basis): boolean => a.kind === b.kind && a.holiday === b.holiday && SHIFT_BASIS.every((field) => a.shift?.[field] === b.shift?.[field]);
+const isSame = (a: Basis, b: Basis): boolean => a.kind === b.kind && a.holiday === b.holiday && a.leave === b.leave && a.permission === b.permission && SHIFT_BASIS.every((field) => a.shift?.[field] === b.shift?.[field]);

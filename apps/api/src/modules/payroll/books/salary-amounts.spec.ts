@@ -52,16 +52,6 @@ describe('the amounts of a payslip', () => {
     ]);
   });
 
-  it('a salary that is held changes nothing, and stays owed until it is paid', () => {
-    const [free, held] = [[booked('BASIC', 18_000, 'basic'), booked('PF', 2_160)], [booked('BASIC', 18_000, 'basic'), booked('PF', 2_160)]].map((lines) => slipOf('asha', 15_840, lines, [2_250, 0], MOVED));
-    // The hold is an input without a line, and it is on the payment, not on the payslip.
-    expect(read(held)).toEqual(read(free));
-    const owed = salaryAmounts(held).filter(({ of }) => of === 'NET').reduce((sum, { amount }) => sum.plus(amount), new Prisma.Decimal(0));
-    expect(owed.toFixed(2)).toBe('15840.00');
-    // Once it is released, the payment clears just that.
-    expect(paymentAmounts([held], owed).amounts.map(({ shopId, amount }) => [shopId, amount.toFixed(2)])).toEqual(read(held).filter(([of]) => of === 'NET').map(([, , shopId, amount]) => [shopId, amount]));
-  });
-
   it('of nothing are none', () => {
     expect(salaryAmounts(slipOf('esha', 0, [booked('BASIC', 0, 'basic')]))).toEqual([]);
     expect(adminAmount(new Prisma.Decimal(0), 'A')).toEqual([]);

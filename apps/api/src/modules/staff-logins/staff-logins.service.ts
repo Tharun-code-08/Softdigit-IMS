@@ -22,6 +22,7 @@ import { StaffJoinService } from '../auth/staff-join.service';
 import { SubscriptionService } from '../billing/subscription.service';
 import { recordLoginEvent, type LoginAction } from '../employees/hr-history';
 import { unlinkLogin } from '../employees/link-login';
+import { pickAgain } from '../hr-leave/request-moves';
 import { numberProblem, numbersUsedTwice, type NumberProblem } from './phone-numbers';
 import type { ListStaffLoginsDto } from './staff-logins.dto';
 
@@ -292,6 +293,7 @@ export class StaffLoginsService {
     // The person's sessions in other companies go on; this company's end, and ones without a company too.
     if (removed.count) await endSessionsIn(tx, userId, companyId, true);
     await unlinkLogin(tx, { companyId, employeeId, userId });
+    await pickAgain(tx, companyId, { approverId: userId });
   }
 
   /**
@@ -399,7 +401,7 @@ export class StaffLoginsService {
       // What HR decides counts, and not when the person's work ended. The hourly job writes that again where it still holds.
       data: { status: to, workEndedAt: null, sendsUntil: null },
     });
-    if (changed.count) return;
+    if (changed.count) return to === MembershipStatus.SUSPENDED ? pickAgain(tx, companyId, { approverId: userId }) : undefined;
     const paid = await tx.companyMembership.findFirst({ where: { companyId, userId, role: { name: { not: RoleName.STAFF } } }, select: { id: true } });
     throw new ConflictException(paid ? PAID_LOGIN : otherwise);
   }

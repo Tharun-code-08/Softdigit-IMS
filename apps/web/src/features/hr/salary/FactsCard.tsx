@@ -4,22 +4,24 @@ import { formatDate, formatMonth } from '../data/dates';
 import { FIRST_EMPLOYEE_YEAR, unfinishedInputs, yearProblem } from '../employees/typed-inputs';
 import { SetupWindow, useSetupForm } from '../payroll/setup/setup-window';
 import { Button, Card, CardTitle, DetailRow, Note } from '../ui/basics';
-import { SelectField, TextArea, TextField, type Option } from '../ui/fields';
+import { Checkbox, SelectField, TextArea, TextField, type Option } from '../ui/fields';
 import type { CoverDialogProps } from './CoverDialogs';
 import { DISABILITY_HELP } from './salary-text';
 
 type Facts = NonNullable<EmployeePay['facts']>;
 
 /** Only for the Owner and HR: one of these facts is a disability. */
-export function FactsCard({ facts: { disabilityFrom, notPaidFrom, notPaidReason }, onChange }: { facts: Facts; onChange?: () => void }) {
+export function FactsCard({ facts: { disabilityFrom, notPaidFrom, notPaidReason, ptFreeReason }, onChange }: { facts: Facts; onChange?: () => void }) {
   return (
     <Card aria-label="Facts for PF, ESI and tax">
       <CardTitle action={onChange && <Button look="secondary" size="small" aria-label="Change the facts" onClick={onChange}>Change</Button>}>Facts for PF, ESI and tax</CardTitle>
       <dl className="border-t border-hr-pressed">
         <DetailRow label="Disability">{disabilityFrom ? `From ${formatDate(disabilityFrom)}` : 'None'}</DetailRow>
         <DetailRow label="Not paid through payroll">{notPaidFrom ? `From ${formatMonth(notPaidFrom)}` : 'No'}</DetailRow>
+        {ptFreeReason !== undefined && <DetailRow label="Free from professional tax">{ptFreeReason ? 'Yes' : 'No'}</DetailRow>}
       </dl>
       {notPaidReason && <p className="hr-sub border-t border-hr-pressed px-4 py-3 wrap-anywhere">Reason: {notPaidReason}</p>}
+      {ptFreeReason && <p className="hr-sub border-t border-hr-pressed px-4 py-3 wrap-anywhere">Why free from professional tax: {ptFreeReason}</p>}
     </Card>
   );
 }
@@ -38,17 +40,21 @@ export function FactsDialog({ employeeId, name, pay: openedWith, months, onClose
   const [disabilityFrom, setDisabilityFrom] = useState(facts!.disabilityFrom ?? '');
   const [notPaidFrom, setNotPaidFrom] = useState(facts!.notPaidFrom ?? PAID);
   const [reason, setReason] = useState(facts!.notPaidReason ?? '');
+  const savedFree = facts!.ptFreeReason;
+  const [isFree, setIsFree] = useState(!!savedFree);
+  const [freeReason, setFreeReason] = useState(savedFree ?? '');
   const dayBox = useRef<HTMLDivElement>(null);
   const isPaid = notPaidFrom === PAID;
 
   function submit() {
+    const free = isFree ? freeReason.trim() : null;
     const dayProblem = disabilityFrom && yearProblem(disabilityFrom, FIRST_EMPLOYEE_YEAR);
     return form.submit(
-      { disabilityFrom: disabilityFrom || null, notPaidFrom: isPaid ? null : notPaidFrom, notPaidReason: isPaid ? null : reason.trim(), version },
+      { disabilityFrom: disabilityFrom || null, notPaidFrom: isPaid ? null : notPaidFrom, notPaidReason: isPaid ? null : reason.trim(), ...(savedFree !== undefined && free !== savedFree && { ptFreeReason: free }), version },
       {
         done: 'Facts saved',
-        fields: ['disabilityFrom', 'notPaidFrom', ...(isPaid ? [] : ['notPaidReason'])],
-        wrong: { ...(dayProblem && { disabilityFrom: dayProblem }), ...(!isPaid && !reason.trim() && { notPaidReason: 'Write why this person is not paid through payroll.' }), ...unfinishedInputs(dayBox.current) },
+        fields: ['disabilityFrom', 'notPaidFrom', ...(isPaid ? [] : ['notPaidReason']), ...(isFree ? ['ptFreeReason'] : [])],
+        wrong: { ...(dayProblem && { disabilityFrom: dayProblem }), ...(!isPaid && !reason.trim() && { notPaidReason: 'Write why this person is not paid through payroll.' }), ...(free === '' && { ptFreeReason: 'Write why this person is free from it.' }), ...unfinishedInputs(dayBox.current) },
       },
     );
   }
@@ -63,6 +69,9 @@ export function FactsDialog({ employeeId, name, pay: openedWith, months, onClose
           <TextArea label="Reason" maxLength={500} value={reason} onChange={setReason} error={fields.notPaidReason} />
         </>
       )}
+      {/* An older server does not know it. */}
+      {savedFree !== undefined && <Checkbox showLabel label="Free from professional tax" checked={isFree} onChange={setIsFree} />}
+      {isFree && <TextArea label="Why free from professional tax" helper="Only the Owner and HR read it. Write nothing about the health itself." maxLength={500} value={freeReason} onChange={setFreeReason} error={fields.ptFreeReason} />}
     </SetupWindow>
   );
 }

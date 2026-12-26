@@ -4,6 +4,8 @@ import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { getApiErrorCode } from '@/lib/api-error';
 import { addIn, draftRow, useOptimisticMutation } from '@/lib/optimistic';
+import type { Waits } from './use-pay-changes';
+import type { PayslipRelease } from './use-payslips';
 
 /** What a pay part is, for the new payroll. */
 export type SalaryPartKind =
@@ -28,6 +30,11 @@ export type SalaryComponent = {
   percentOfId?: string | null;
   /** False: paid in full in a month with unpaid days. Always true for a deduction, which no day changes. */
   reducedForUnpaid?: boolean;
+  /** Whether it counts for professional tax, and whether it is taxable pay. Null for a deduction and without a kind; an older server leaves both out. */
+  countsForPt?: boolean | null;
+  taxable?: boolean | null;
+  /** Changes of pay wait and people have it: only the Owner can change its kind, how it is typed and how unpaid days count. */
+  onlyOwner?: boolean;
 };
 
 export type StructureLine = {
@@ -123,7 +130,7 @@ export type PayrollRun = {
   /** What this person may do with the run now. An older server leaves it out. */
   actions?: RunAction[];
 };
-export type RunAction = 'generate' | 'review' | 'approve' | 'return' | 'pay';
+export type RunAction = 'generate' | 'review' | 'approve' | 'return' | 'pay' | 'release';
 
 type AmountOfDays = { from: string; to: string; amount: string };
 /** The numbers that a line of the new payroll was worked out with, as they were then. Days are included on both sides. */
@@ -137,6 +144,8 @@ export type LineDetail =
   /** CEILING: only so much of the wages counts. FULL_PAY: the employee pays on more than that. */
   | { of: 'PF'; percent: number; wages: string; on: 'WAGES' | 'CEILING' | 'FULL_PAY' }
   | { of: 'ESI'; percent: number; wages: string }
+  /** `income`: of half of the tax year before; null: not known. `amount`: of the whole half-year. `taken`: before this month. Whole rupees but for `taken`. Without the last two the line says only what this month takes. */
+  | { of: 'PROFESSIONAL_TAX'; halfYear: string; place: { id: string; name: string }; income: number | null; amount: number | null; taken: string | null; chosen: boolean }
   /** The share of the employee for an earlier month, and what the company pays for it. */
   | { of: 'PF_MISSED'; month: string; wages: string; employee: string; pension: string; employer: string; insurance: string; paidBy: PfMissedPayer; consent: string | null }
   /** A deduction that did not fit whole into so many percent of the pay. */
@@ -148,7 +157,7 @@ export type PfMissedPayer = 'COMPANY' | 'EMPLOYEE';
 
 export type FullPayslipLine = PayslipLine & {
   isManual: false;
-  kind: Exclude<SalaryPartKind, 'OLD_STATUTORY'> | 'EXTRA_TIME' | 'HOLIDAY_WORK' | 'ARREARS_BY_HAND' | 'PF' | 'ESI' | 'INCOME_TAX' | 'COURT_ORDER' | 'PF_MISSED';
+  kind: Exclude<SalaryPartKind, 'OLD_STATUTORY'> | 'EXTRA_TIME' | 'HOLIDAY_WORK' | 'ARREARS_BY_HAND' | 'PF' | 'ESI' | 'INCOME_TAX' | 'COURT_ORDER' | 'PF_MISSED' | 'PROFESSIONAL_TAX' | 'WELFARE_FUND';
   /** From the pay, by a rule, typed for the month, or left over from an earlier one. */
   source: 'PAY' | 'RULE' | 'INPUT' | 'OWED';
   /** How an earning counted for PF and ESI. Null for a deduction; without PF and ESI the server leaves it out. */
@@ -161,11 +170,11 @@ export type FullPayslipLine = PayslipLine & {
 /** Somebody without a payslip: why, in a sentence, and the page where it is put right. */
 export type OpenPerson = { employeeId: string; name: string; employeeCode: string; reason: string; text: string; link: string };
 /** What the company pays on top of the pay. `missedPf`: for earlier months, with the share of the employee when the company pays it. */
-export type CompanyPart = { pf: string; pension: string; insurance: string; esi: string; missedPf: string; total: string };
+export type CompanyPart = { pf: string; pension: string; insurance: string; esi: string; /** An older server leaves it out. */ welfareFund?: string; missedPf: string; total: string };
 /** What counts for PF and ESI: `above` is the part of the allowances above `percent` of both. */
 export type CountedWages = { full: string; allowance: string; percent: number; above: string; counted: string };
 /** Something to look at on a payslip that can be calculated. */
-export type PayslipNote = { code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED'; text: string; link: string };
+export type PayslipNote = { code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED' | 'INCOME_TAX_LIKELY' | 'NO_PAN' | 'PT_MOVED' | 'PT_OVER_LIMIT' | 'PT_WITH_OWNER'; text: string; link: string };
 /** What stands on a payslip about the person and the month, as it was when the run was sent for review. */
 export type PayslipFacts = {
   designation: string | null;
@@ -186,6 +195,8 @@ export type FullPayslip = Omit<Payslip, 'lines'> & {
   causes?: string[];
   /** Null in a draft. */
   facts?: PayslipFacts | null;
+  /** How it was given out, once the run is approved. An older server leaves it out. */
+  release?: PayslipRelease;
 };
 /** Of a run that is approved: nobody, some or everybody. */
 export type PaidState = 'NONE' | 'PART' | 'ALL';
@@ -213,6 +224,8 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   type?: 'MONTHLY' | 'LEAVER' | 'EXTRA';
   /** An older server, which writes nothing into the books, leaves it out. */
   books?: RunBooks;
+  /** Only in the Owner's own run: what to know before it is sent for review or back. Null: nothing. */
+  warning?: string | null;
   /** In review: why this person may not approve it. Null: they may. */
   cannotApprove?: string | null;
   payslips: FullPayslip[];
@@ -220,7 +233,7 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   employer?: (CompanyPart & { pfAdmin: string }) | null;
 };
 /** A run in the list of runs, which has both payrolls. The new one also says when the salaries are due. */
-export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null; ownerOnly?: boolean; paid?: PaidState; /** It has an entry in the books. */ inBooks?: boolean };
+export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null; ownerOnly?: boolean; paid?: PaidState; };
 
 /** One point of the check of a run. The hash is another one as soon as anything about the point is. */
 export type Finding = { code: string; /** Null for a point about the company. */ employeeId: string | null; name: string | null; text: string; /** Null: there is no page of HR for it. */ link: string | null; hash: string };
@@ -281,7 +294,7 @@ export function useSalaryComponents() {
 export function useCreateSalaryComponent() {
   const invalidate = usePayrollInvalidate();
   return useOptimisticMutation({
-    mutationFn: async (payload: { code: string; name: string; type?: SalaryComponent['type']; isStatutory?: boolean; kind?: SalaryPartKind; calc?: SalaryPartCalc; percentOfId?: string; reducedForUnpaid?: boolean }) => {
+    mutationFn: async (payload: { code: string; name: string; type?: SalaryComponent['type']; isStatutory?: boolean; kind?: SalaryPartKind; calc?: SalaryPartCalc; percentOfId?: string; reducedForUnpaid?: boolean; countsForPt?: boolean; taxable?: boolean }) => {
       const res = await api.post('/payroll/components', payload);
       return apiData(res) as SalaryComponent;
     },
@@ -293,7 +306,7 @@ export function useCreateSalaryComponent() {
 export function useUpdateSalaryComponent() {
   const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async ({ id, payload }: { id: string; payload: { name?: string; kind?: SalaryPartKind; wageGroup?: SalaryWageGroup; calc?: SalaryPartCalc; percentOfId?: string; reducedForUnpaid?: boolean; isStatutory?: boolean; isActive?: boolean; lastDay?: string; confirmLaterLines?: true } }) => {
+    mutationFn: async ({ id, payload }: { id: string; payload: { name?: string; kind?: SalaryPartKind; wageGroup?: SalaryWageGroup; calc?: SalaryPartCalc; percentOfId?: string; reducedForUnpaid?: boolean; countsForPt?: boolean; taxable?: boolean; isStatutory?: boolean; isActive?: boolean; lastDay?: string; confirmLaterLines?: true } }) => {
       const res = await api.patch(`/payroll/components/${id}`, payload);
       return apiData(res) as SalaryComponent;
     },
@@ -330,7 +343,7 @@ export function useAddStructureLine(employeeId: string) {
     /** `unit` and `reason` go with the new payroll, which wants a reason for every change. Without it the server refuses them. */
     mutationFn: async (payload: { componentId: string; amount: number; effectiveFrom: string; unit?: StructureLine['unit']; reason?: string }) => {
       const res = await api.post(`/payroll/employees/${employeeId}/structure`, payload);
-      return apiData(res) as StructureLine;
+      return apiData(res) as StructureLine | Waits;
     },
     onSettled: invalidate,
   });
@@ -345,7 +358,7 @@ export function useRemoveStructureLine() {
   return useMutation({
     mutationFn: async ({ lineId, lastDay, reason }: { lineId: string; lastDay: string; reason?: string }) => {
       const res = reason ? await api.post(`/payroll/structure/${lineId}/end`, { lastDay, reason }) : await api.delete(`/payroll/structure/${lineId}`, { params: { lastDay } });
-      return apiData(res) as { endReason?: 'REPLACED' | 'REMOVED' | 'CORRECTED' | null };
+      return apiData(res) as { endReason?: 'REPLACED' | 'REMOVED' | 'CORRECTED' | null } | Waits;
     },
     onSettled: invalidate,
   });

@@ -339,6 +339,20 @@ const OWED = { ...BY_HAND, kind: 'DAY_OFF_OWED', name: 'Day off owed', shortName
       await as(of, () => prisma.hrLeaveTypeVersion.create({ data: { ...MONTHLY, forWhom: [], carryOver: 45, companyId: of.companyId, typeId: id, validFrom: parseDay('2029-01-01') } }));
       expect(await refusal(as(of, () => types.takeBack(of.owner, id, without.id)))).toBe('400 CREDIT_WITH_THE_YEAR validFrom');
     });
+
+    it('nor by taking coming rules away once somebody has the days of that year', async () => {
+      const of = await company();
+      const asha = await hire(of, 'Asha');
+      const { id } = await typeOf(of, 'CASUAL');
+      await as(of, () => prisma.hrLeaveTypeVersion.updateMany({ where: { typeId: id }, data: { ...MONTHLY, forWhom: [] } }));
+      on('2027-06-01');
+      const coming = (await setRules(of, id, '2028-01-01', YEARLY)).versions.find(({ validFrom }) => validFrom === '2028-01-01')!;
+      const back = () => refusal(as(of, () => types.takeBack(of.owner, id, coming.id)));
+      const day = parseDay('2028-01-01');
+      const written = await as(of, () => prisma.hrLeaveLine.create({ data: { companyId: of.companyId, employeeId: asha, typeId: id, kind: 'CREDIT', key: 'YEAR:2028', day, days: 12, enteredAt: new Date() } }));
+      expect(written.key).toBe('YEAR:2028');
+      expect(await back()).toBe('400 CREDIT_WITH_THE_YEAR validFrom');
+    });
   });
 
   describe('the days that the server gives', () => {
@@ -740,7 +754,10 @@ const OWED = { ...BY_HAND, kind: 'DAY_OFF_OWED', name: 'Day off owed', shortName
       const asha = await hire(of, 'Asha', { joiningDate: parseDay('2025-01-01') });
       const { id: earned } = await typeOf(of, 'EARNED');
       await setOpening(of, asha, [[earned, 10]]);
-      await as(of, () => prisma.hrLeaveLine.create({ data: { companyId: of.companyId, employeeId: asha, typeId: earned, day: parseDay('2027-01-04'), days: -10, kind: 'TAKEN', enteredAt: new Date() } }));
+      const now = new Date();
+      const leave = { companyId: of.companyId, employeeId: asha };
+      const { id: requestId } = await as(of, () => prisma.hrRequest.create({ data: { ...leave, kind: 'LEAVE', status: 'APPROVED', key: randomUUID(), reason: 'Family', askedAt: now, decidedAt: now } }));
+      await as(of, () => prisma.hrLeaveLine.create({ data: { ...leave, requestId, typeId: earned, day: parseDay('2027-01-04'), days: -10, kind: 'TAKEN', enteredAt: now } }));
       await setOpening(of, asha, [[earned, 0, 10]]);
       await as(of, () => jobs.changeJoiningDay(of.owner, asha, { day: '2026-11-15', reason: 'Typed wrongly' }));
       expect((await left(of, asha)).Earned).toBe(2);

@@ -75,6 +75,19 @@ it('sends the account that was chosen, and none for the start value', async () =
   await waitFor(() => expect(api.put).toHaveBeenLastCalledWith('/payroll/setup/accounts/part-1', { accountId: null, version: 7 }));
 });
 
+it('needs a real choice where the start value has no account', async () => {
+  accounts.rows[0] = row('Salaries and wages', 'COST', { account: null, canPost: false });
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Choose the account of Salaries and wages' }));
+  const dialog = await window_();
+  for (const start of [false, true]) {
+    if (start) choose(dialog.getByLabelText('Account'), 'Start value');
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText('Choose an account from the list.')).toBeInTheDocument();
+  }
+  expect(api.put).not.toHaveBeenCalled();
+});
+
 it('says why it was refused, and stays open', async () => {
   open();
   await screen.findByText('PF Payable');

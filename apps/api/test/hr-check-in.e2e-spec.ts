@@ -407,7 +407,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
       const { punch, day } = await send(who, sent);
       expect(punch).toEqual({ id: expect.any(String), kind: 'IN', time: TAPPED, receivedAt: MORNING, state: 'COUNTED', marks: [], shop: { id: own.main, name: 'Main' }, place: 'AT_SHOP', distance: null, photo: 'WAITING', reason: null });
       expect(day).toEqual({
-        date: '2026-12-24', state: 'WORKING', first: null, second: null, kind: 'SHIFT', holiday: null, way: 'PHONE', shop: { id: own.main, name: 'Main' },
+        date: '2026-12-24', state: 'WORKING', first: null, second: null, kind: 'SHIFT', holiday: null, leave: null, workFrom: '2026-12-24T03:30:00.000Z', workTo: '2026-12-24T12:30:00.000Z', way: 'PHONE', shop: { id: own.main, name: 'Main' },
         shift: { id: own.day, name: 'Day', starts: '09:00', ends: '18:00', restFrom: '13:00', restTo: '14:00' },
         checkIn: TAPPED, checkOut: null, checkOutUntil: '2026-12-24T16:30:00.000Z', closedAt: null, waitingForHr: false,
         workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, extraMinutes: 0, punches: [punch], corrected: null,
@@ -1081,7 +1081,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
         const broken = { deleteObject: (key: string) => (key === stuck.storageKey ? Promise.reject(new Error('no access')) : storage.deleteObject(key)) } as unknown as StorageService;
         // And the map points of the first company cannot be deleted at all.
         const noPoints = new Proxy(prisma, { get: (target, name) => (name === 'hrPunchPoint'
-          ? { ...Object.fromEntries((['groupBy', 'findMany'] as const).map((call) => [call, (args: never) => target.hrPunchPoint[call](args)])), deleteMany: (args: { where: { companyId: string } }) => (args.where.companyId === a.of.companyId ? Promise.reject(new Error('locked')) : target.hrPunchPoint.deleteMany(args)) }
+          ? { groupBy: (args: never) => target.hrPunchPoint.groupBy(args), findMany: (args: never) => target.hrPunchPoint.findMany(args), deleteMany: (args: { where: { companyId: string } }) => (args.where.companyId === a.of.companyId ? Promise.reject(new Error('locked')) : target.hrPunchPoint.deleteMany(args)) }
           : Reflect.get(target, name)) });
         expect((await run(new PunchCleanupService(noPoints, new PunchPhotosService(prisma, me, broken)))).failed).toBe(2);
         expect(await rowOf(ids[0])).toMatchObject({ photo: 'HERE', point: { punchId: ids[0] } });

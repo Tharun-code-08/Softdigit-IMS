@@ -3,11 +3,16 @@ import type { Prisma } from '@prisma/client';
 import { isCalendarDate } from '../../common/config/custom-fields';
 import { companyToday } from '../../common/utils/tenant-today';
 import type { PrismaService } from '../../prisma/prisma.service';
-import { assertStartMayChange, hasLeaveLines } from '../hr-leave/leave.loader';
+import { assertStartMayChange, leaveHasBegun } from '../hr-leave/leave.loader';
+import type { UnansweredDays } from '../hr-leave/request-clock';
+import { REQUEST_PATHS, type RequestPath } from '../hr-leave/request-turn';
+import type { PermissionLimits } from '../hr-permission/permission-count';
+import { closeMonths, hasClosedMonth, monthsHaveBegun } from '../hr-setup/month-lock';
 import { firstOpenDay, inWords, refused } from '../hr-setup/refusals';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import type { RuleKey, RuleValues } from './company-rules';
 import { possibleContacts } from './hr-contact';
+import { lawOn, loadLawValues, TAMIL_NADU } from './law-values';
 
 /** The names of the logins that a setting or its lines mention. */
 export type Names = Map<string, string>;
@@ -17,9 +22,11 @@ type Form<V> = {
   /** How the history calls the value. */
   field: string;
   /** The value that is kept, or a refusal that names the field. */
-  check: (value: unknown, at: { prisma: PrismaService; companyId: string }) => V | Promise<V>;
+  check: (value: unknown, at: { prisma: PrismaService; companyId: string; /** The first day of the change. */ from: Date }) => V | Promise<V>;
   /** The value in words. */
   text: (value: V, names: Names) => string;
+  /** The value as the history keeps it. Without it as it is; only for one of several numbers. */
+  kept?: (value: V) => string;
   /** Only of a setting that can close: whether it cannot change any more. */
   isClosed?: (db: Prisma.TransactionClient, companyId: string) => Promise<boolean>;
   /** Refuses a change of a closed one, or one that does not fit the rest. In the transaction of the change, once it is written. */
@@ -35,6 +42,46 @@ const FORGOTTEN_CHECK_OUT: Record<RuleValues['FORGOTTEN_CHECK_OUT'], string> = {
   CLOSE: 'The day ends with the shift, and HR confirms the time',
   LEAVE_OPEN: 'The day stays open until HR enters the time',
 };
+
+const PAYROLL_APPROVAL: Record<RuleValues['PAYROLL_APPROVAL'], string> = {
+  OWNER: 'The Owner. Changes of pay and accounts count at once, and the Owner is told',
+  HR: 'The Owner or HR. Changes of pay and accounts count at once, and the Owner is told',
+  OWNER_ALL: 'The Owner. Changes of pay and accounts wait until the Owner says yes',
+};
+/** 1st, 2nd, 3rd, 4th: for the first twenty days of a month. */
+const ordinal = (day: number): string => `${day}${['', 'st', 'nd', 'rd'][day] ?? 'th'}`;
+const NOT_ENOUGH_LEAVE: Record<RuleValues['NOT_ENOUGH_LEAVE'], string> = { UNPAID: 'The missing days are unpaid', REFUSE: 'The leave is refused' };
+
+const DECIDES: Record<RequestPath, string> = { MANAGER: 'The manager', HR_ONLY: 'Only HR', MANAGER_THEN_HR: 'The manager, and then HR' };
+const decides = (field: string): Form<RequestPath> => ({
+  field,
+  check: (value) => {
+    const path = REQUEST_PATHS.find((one) => one === value);
+    if (!path) throw refused('value', 'Choose MANAGER, HR_ONLY or MANAGER_THEN_HR.');
+    return path;
+  },
+  text: (value) => DECIDES[value],
+});
+
+const MOST_UNANSWERED = 30;
+const daysText = (days: number) => (days === 1 ? '1 day' : `${days} days`);
+function unanswered(value: unknown): UnansweredDays {
+  const { remind, toHr, tellOwner, ...rest } = (typeof value === 'object' && value !== null ? value : {}) as Partial<Record<keyof UnansweredDays, unknown>>;
+  const days = [remind, toHr, tellOwner];
+  const isGood = !Object.keys(rest).length && days.every((one, place) => Number.isInteger(one) && (one as number) > ((days[place - 1] as number) ?? 0));
+  if (!isGood || (tellOwner as number) > MOST_UNANSWERED) throw refused('value', `Enter whole days from 1 to ${MOST_UNANSWERED}, each number larger than the one before.`);
+  return { remind, toHr, tellOwner } as UnansweredDays;
+}
+
+const LIMITS = { longest: [15, 240], perMonth: [1, 31] } as const;
+function permissionLimits(value: unknown): PermissionLimits {
+  const { longestMinutes, perMonth, ...rest } = (typeof value === 'object' && value !== null ? value : {}) as Partial<Record<keyof PermissionLimits, unknown>>;
+  const isWithin = (one: unknown, [least, most]: readonly [number, number]) => Number.isInteger(one) && (one as number) >= least && (one as number) <= most;
+  if (Object.keys(rest).length || !isWithin(longestMinutes, LIMITS.longest) || !isWithin(perMonth, LIMITS.perMonth)) {
+    throw refused('value', `Enter ${LIMITS.longest.join(' to ')} minutes, and ${LIMITS.perMonth.join(' to ')} a month.`);
+  }
+  return { longestMinutes, perMonth } as PermissionLimits;
+}
 
 /** What each setting takes, and how its value reads. */
 export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
@@ -80,7 +127,7 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
       return value;
     },
     text: (month) => new Date(Date.UTC(2000, month - 1, 1)).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', timeZone: 'UTC' }),
-    isClosed: hasLeaveLines,
+    isClosed: leaveHasBegun,
     assertMayChange: assertStartMayChange,
   },
   LEAVE_FROM: {
@@ -93,8 +140,47 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
       return value;
     },
     text: (value) => (value === null ? 'Not set' : inWords(parseDay(value))),
-    isClosed: hasLeaveLines,
+    isClosed: leaveHasBegun,
     assertMayChange: assertStartMayChange,
+  },
+  NOT_ENOUGH_LEAVE: {
+    field: 'notEnoughLeave',
+    check: (value) => {
+      if (value !== 'UNPAID' && value !== 'REFUSE') throw refused('value', 'Choose UNPAID or REFUSE.');
+      return value;
+    },
+    text: (value) => NOT_ENOUGH_LEAVE[value],
+  },
+  DECIDES_LEAVE: decides('decidesLeave'),
+  DECIDES_CORRECTION: decides('decidesCorrection'),
+  DECIDES_PERMISSION: decides('decidesPermission'),
+  PERMISSION_LIMITS: {
+    field: 'permissionLimits',
+    check: permissionLimits,
+    text: ({ longestMinutes, perMonth }) => `At most ${longestMinutes} minutes each, ${perMonth} a month`,
+    kept: ({ longestMinutes, perMonth }) => `${longestMinutes}, ${perMonth}`,
+  },
+  UNANSWERED: {
+    field: 'unanswered',
+    check: unanswered,
+    text: ({ remind, toHr, tellOwner }) => `Reminder after ${daysText(remind)}, to HR after ${daysText(toHr)}, the Owner is told after ${daysText(tellOwner)}`,
+    kept: ({ remind, toHr, tellOwner }) => `${remind}, ${toHr}, ${tellOwner}`,
+  },
+  CLOSE_FROM: {
+    field: 'closeFrom',
+    check: async (value, { prisma, companyId }) => {
+      const today = await companyToday(prisma, companyId);
+      const [first, last] = [firstOpenDay(today), new Date(Date.UTC(today.getUTCFullYear() + 1, today.getUTCMonth(), 1))];
+      const isOpen = typeof value === 'string' && isCalendarDate(value) && value.endsWith('-01') && value >= formatDay(first) && value <= formatDay(last);
+      if (!isOpen) throw refused('value', `Choose the first day of a month, from ${inWords(first)} to ${inWords(last)}.`);
+      return value;
+    },
+    text: (value) => (value === null ? 'Not set' : inWords(parseDay(value))),
+    isClosed: hasClosedMonth,
+    assertMayChange: async (tx, companyId) => {
+      await closeMonths(tx, companyId);
+      if (await hasClosedMonth(tx, companyId)) throw monthsHaveBegun();
+    },
   },
   DAYS_FROM: {
     field: 'value',
@@ -103,5 +189,24 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
       return value;
     },
     text: (value) => (value === null ? 'Nobody has chosen yet' : 'HR types them'),
+  },
+  PAY_DAY: {
+    field: 'value',
+    check: async (value, { prisma, from }) => {
+      const { latest } = lawOn(await loadLawValues(prisma), 'PAY_DAY', TAMIL_NADU, from)!;
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > latest) {
+        throw refused('value', `Choose a day from 1 to ${latest}. In Tamil Nadu the salary is due on the ${ordinal(latest)} at the latest.`);
+      }
+      return value;
+    },
+    text: (value) => `The ${ordinal(value)} of the month after`,
+  },
+  PAYROLL_APPROVAL: {
+    field: 'value',
+    check: (value) => {
+      if (value !== 'OWNER' && value !== 'HR' && value !== 'OWNER_ALL') throw refused('value', 'Choose OWNER, HR or OWNER_ALL.');
+      return value;
+    },
+    text: (value) => PAYROLL_APPROVAL[value],
   },
 };
