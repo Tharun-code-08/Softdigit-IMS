@@ -41,22 +41,26 @@ export function keptMove(person: ViewedPerson, company: TaxCompany, halfYear: Da
   const choice = person.choices.find((one) => one.halfYear.getTime() === halfYear.getTime());
   if (!choice?.notBefore) return null;
   const { notBefore, reason } = choice;
-  return moveThatStays(person, company, halfYear, today) || laterMonths(person, company, halfYear, today).some((month) => month.getTime() === notBefore.getTime()) ? { notBefore, reason } : null;
+  if (laterMonths(person, company, halfYear, today).some((month) => month.getTime() === notBefore.getTime())) return { notBefore, reason };
+  const stays = moveThatStays(person, company, halfYear, today);
+  return stays && { notBefore: stays, reason };
 }
 
 export type ShownHalfYear = {
   halfYear: string; dueWith: string | null; takenWith: string | null; place: string | null; income: number | null; amount: number | null; proposal: number | null; chosen: boolean; open: OpenTax | null; why: string; link: string | null; taken: string | null;
-  laterMonths: string[]; notBefore: string | null; reason: string | null; by: string | null; at: string | null; amounts: { upTo: number | null; amount: number }[];
+  laterMonths: string[]; notBefore: string | null; canTakeBack: boolean; outdated: number | null; reason: string | null; by: string | null; at: string | null; amounts: { upTo: number | null; amount: number }[];
 };
 export function shownHalfYear(person: ViewedPerson, company: TaxCompany, tax: HalfYearTax, today: Date, nameOf: (id: string) => string): ShownHalfYear {
   const { halfYear, place, income, amount, proposal, chosen, open, why, taken } = tax;
   const choice = person.choices.find((one) => one.halfYear.getTime() === halfYear.getTime());
   const [due, next] = [dueWith(person, company, halfYear, today), takenNext(person, company, halfYear, today)];
+  const stays = moveThatStays(person, company, halfYear, today);
   const upTo = place ? lawOn(company.law, `PT_${place.kind}`, TAMIL_NADU, halfYear)!.upTo : [];
   return {
     halfYear: formatDay(halfYear), dueWith: due && monthText(due), takenWith: next && monthText(next), place: place?.name ?? null, income, amount, proposal, chosen, open, why, link: taxLink(tax, company), taken: taken && money(taken),
     laterMonths: laterMonths(person, company, halfYear, today).map(monthText),
-    notBefore: choice?.notBefore ? monthText(choice.notBefore) : null, reason: choice?.reason ?? null, by: choice ? nameOf(choice.enteredById) : null, at: choice?.enteredAt.toISOString() ?? null,
+    notBefore: choice?.notBefore ? monthText(choice.notBefore) : null, canTakeBack: !!choice && !(stays && stays.getTime() === choice.notBefore?.getTime()),
+    outdated: choice && choice.amount !== amount ? choice.amount : null, reason: choice?.reason ?? null, by: choice ? nameOf(choice.enteredById) : null, at: choice?.enteredAt.toISOString() ?? null,
     amounts: (place && versionOn(place.rates, halfYear)?.amounts.map((one, band) => ({ upTo: upTo[band] ?? null, amount: one }))) ?? [],
   };
 }

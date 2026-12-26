@@ -433,6 +433,12 @@ class HalfYearTaxDto {
   @ApiProperty({ type: String, nullable: true, description: 'Moved: the first month in which it may be taken', example: '2027-02' })
   notBefore!: string | null;
 
+  @ApiProperty({ description: 'Whether taking the choice back changes something' })
+  canTakeBack!: boolean;
+
+  @ApiProperty({ type: 'integer', nullable: true, description: 'An amount that somebody chose and that does not count any more, because another one is proposed now' })
+  outdated!: number | null;
+
   @ApiProperty({ type: String, nullable: true })
   reason!: string | null;
 

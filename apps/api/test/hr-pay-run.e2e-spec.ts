@@ -188,7 +188,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     const [devi, esha] = [await paid(own, 'Devi', 18_000, { upiId: null, isFree: false, more: { ...more, joiningDate: parseDay('2026-11-18') } }), await taxed(own, 'Esha', 18_000, { more })];
     await decideTax(own, chitra, { amount: 930, proposed: 930 });
     await decideTax(own, devi, { amount: 0, reason: 'Paid by the shop before' });
-    await payLine(own, asha, own.pf, 1_800, { endedOn: parseDay('2026-12-31'), endedAt: parseDay('2026-12-20'), effectiveTo: parseDay('2026-12-31'), endReason: 'REMOVED' });
+    await payLine(own, asha, own.pf, 1_800, { endedOn: parseDay('2026-12-31'), endedAt: parseDay('2026-12-20'), effectiveTo: parseDay('2026-12-31'), supersededAt: parseDay('2026-12-20'), endReason: 'REMOVED' });
     at('2027-01-03');
     const { id: december } = await as(own, () => payroll.createRun(own.hr, { periodYear: 2026, periodMonth: 12 }));
     await calculate(own, december);
@@ -368,7 +368,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       await review(own, await runOf(own));
       expect(await asked()).toEqual([FEBRUARY, FEBRUARY]);
 
-      await prisma.employeeSalaryStructureLine.updateMany({ where: { employeeId: bala }, data: { effectiveTo: parseDay('2027-01-31'), endReason: 'REPLACED' } });
+      await prisma.employeeSalaryStructureLine.updateMany({ where: { employeeId: bala }, data: { effectiveTo: parseDay('2027-01-31'), supersededAt: new Date(), endReason: 'REPLACED' } });
       await payLine(own, bala, own.basic, 22_000, { effectiveFrom: parseDay('2027-02-01'), typedOn: parseDay('2027-01-28'), createdAt: new Date() });
       const february = await runOf(own, FEBRUARY);
       const points = async (user = own.hr) => (await check(own, february, user)).mustFix.map(({ code, name, text }) => [code, name, text]);
@@ -846,9 +846,12 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       }
       return { counts, seconds };
     };
+    // The time zone of the company is kept for a while, so whoever reads first asks once more.
+    await measure();
     const few = await measure();
     await crowd(197);
     await calculate(own, runId);
+    await measure();
     const many = await measure();
     expect((await read(own, runId)).netTotal).toBe('3141000.00');
     expect(many.counts).toEqual(few.counts);

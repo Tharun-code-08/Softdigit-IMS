@@ -93,7 +93,9 @@ describe('professional tax over HTTP (e2e)', () => {
     const one = { employeeId: asha.id, version: 0, pf: null, esi: null };
     expect(await call(hr, 'post', '/payroll/covers/accept', 200, { people: [one] })).toEqual({ saved: 0, left: [] });
     expect(await call(hr, 'post', '/payroll/covers/accept', 200, { people: [{ ...one, tax: { halfYear, amount } }] })).toEqual({ saved: 1, left: [] });
-    expect(await open()).toBeUndefined();
+    // Of this half-year alone: in some months another one waits as well.
+    const { tax } = await call(hr, 'get', `/payroll/employees/${asha.id}/pay`, 200);
+    expect(tax.halfYears.find((one: Json) => one.halfYear === halfYear)).toMatchObject({ amount: 930, chosen: true });
   });
 
   it('others who see salaries are told nothing of it, and decide nothing', async () => {

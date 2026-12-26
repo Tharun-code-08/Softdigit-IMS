@@ -36,13 +36,6 @@ function titleOf({ halfYear, amount, proposal }: HalfYearTax): string {
 /** Whether the tax still waits for the later month that HR chose. */
 const isMoved = ({ notBefore, laterMonths }: HalfYearTax) => notBefore !== null && laterMonths.includes(notBefore);
 
-/** Whether a later month in the next half-year has come. It stays then, so there is nothing to take back. */
-function hasCome({ halfYear, notBefore, takenWith }: HalfYearTax): boolean {
-  const year = Number(halfYear.slice(0, 4));
-  const next = halfYear.slice(5, 7) === '04' ? `${year}-10` : `${year + 1}-04`;
-  return notBefore !== null && takenWith !== null && next <= notBefore && notBefore <= takenWith;
-}
-
 /** What was taken so far, and when the rest comes. The server says with which pay. */
 function takenText(of: HalfYearTax): string {
   const { amount, taken, takenWith, notBefore } = of;
@@ -66,7 +59,7 @@ function HalfYear({ of, employeeId, version, mayDecide, month, onOpen }: HalfYea
   const set = useSetTax(employeeId);
   /** Why it was not saved. It stays when the page behind it is loaded again. */
   const [problem, setProblem] = useState('');
-  const { halfYear, amount, proposal, open, why, link, takenWith, chosen, reason, by, at } = of;
+  const { halfYear, amount, proposal, open, why, link, takenWith, chosen, canTakeBack, outdated, reason, by, at } = of;
 
   /** `keeps`: the later month stays, with its reason. */
   async function save(sent: number | null, done: string, keeps = false) {
@@ -89,7 +82,7 @@ function HalfYear({ of, employeeId, version, mayDecide, month, onOpen }: HalfYea
         <p className="break-words font-semibold">{titleOf(of)}</p>
         <p className="mt-1 break-words">{why}</p>
         {status && <p className="mt-1">{status}</p>}
-        {by && at && <p className="hr-foot mt-1 text-hr-muted">{amount === null ? 'Decided before, for another amount, by' : 'Decided by'} {by} on {formatDate(dayOf(at))}</p>}
+        {by && at && <p className="hr-foot mt-1 text-hr-muted">{outdated !== null ? 'Decided before, for another amount, by' : 'Decided by'} {by} on {formatDate(dayOf(at))}</p>}
         {reason && <p className="mt-1 wrap-anywhere">Reason: {reason}</p>}
       </div>
       {problem && <Banner tone="danger" title={problem} />}
@@ -99,7 +92,7 @@ function HalfYear({ of, employeeId, version, mayDecide, month, onOpen }: HalfYea
           {open === 'CONFIRM' && proposal !== null && <Button size="small" busy={set.isPending && 'Saving'} onClick={(event) => { focusCard(event.currentTarget); void save(proposal, 'Professional tax confirmed', isMoved(of)); }}>Confirm {rupees(proposal)}</Button>}
           {canChoose && <Button look="secondary" size="small" disabled={set.isPending} onClick={openFor('amount')}>{amount === null && proposal === null ? 'Choose the amount' : 'Choose another amount'}</Button>}
           {canWait && <Button look="secondary" size="small" disabled={set.isPending} onClick={openFor('month')}>Take it later</Button>}
-          {by && (isMoved(of) || !hasCome(of)) && <Button look="tertiary" size="small" disabled={set.isPending} onClick={(event) => { focusCard(event.currentTarget); void save(null, 'The choice is taken back'); }}>Take the choice back</Button>}
+          {canTakeBack && <Button look="tertiary" size="small" disabled={set.isPending} onClick={(event) => { focusCard(event.currentTarget); void save(null, 'The choice is taken back'); }}>Take the choice back</Button>}
         </div>
       )}
     </div>

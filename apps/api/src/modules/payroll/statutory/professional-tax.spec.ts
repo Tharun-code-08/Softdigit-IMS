@@ -193,6 +193,31 @@ describe('what a month takes', () => {
     expect(taken({ ...chennai, finishedTax: [...chennai.finishedTax, ...finished(['2027-04'], 9_500, { taxBefore: D(100) })] }, company('2027-01', CHENNAI), '2027-05')).toEqual([]);
   });
 
+  it('after a start in February it can still be taken in April, with or without a move, and once', () => {
+    const of = company('2027-02');
+    const said = (second: number | null, more: Partial<TaxPerson> = {}) => person({ totals: totals('2027-02', { second }), finishedTax: finished(['2027-02', '2027-03']), ...more });
+    expect(taken(said(0), of, '2027-04')).toEqual(['1250 for 2026-10']);
+    expect(taken(said(0, { finishedTax: [...finished(['2027-02', '2027-03']), ...finished(['2027-04'], 18_000, { taxBefore: D(1_250) })] }), of, '2027-05')).toEqual([]);
+    expect(taken(said(0, { exitDate: parseDay('2027-06-20') }), of, '2027-06')).toEqual(['1250 for 2026-10']);
+    // It was taken in January, or nobody has said so.
+    expect(taken(said(1_250), of, '2027-04')).toEqual([]);
+    expect(taken(said(null), of, '2027-04')).toEqual(['NOT_SAID 2026-10']);
+    // Confirmed anew in Chennai, after no pay in March.
+    const chennai = person({ totals: totals('2027-02', { last: 114_000, second: 0 }), finishedTax: finished(['2027-02', '2027-03']), choices: [choice(930, { proposed: 930 })] });
+    expect(taken(chennai, company('2027-02', CHENNAI), '2027-04')).toEqual(['930 for 2026-10']);
+  });
+
+  it('a start in April never looks at the half-year before, also with a choice for it', () => {
+    for (const choices of [[], [choice(null, { notBefore: APRIL })]]) expect(taken(person({ totals: totals('2027-04', { second: 0 }), choices }), company('2027-04'), '2027-04')).toEqual([]);
+  });
+
+  it('what is above the most for the tax year is said once, also of a tax that was moved', () => {
+    const moved = person({ totals: totals('2027-01', { first: 1_310 }), choices: [choice(null, { notBefore: APRIL })], finishedTax: finished(['2027-01', '2027-02', '2027-03'], 18_000) });
+    expect(taken(moved, company(), '2027-04')).toEqual(['1190 for 2026-10', '60 above 2500']);
+    const later = [...finished(['2027-04'], 18_000, { taxBefore: D(1_190) }), ...finished(['2027-05', '2027-06', '2027-07'], 18_000)];
+    expect(taken({ ...moved, finishedTax: [...moved.finishedTax, ...later] }, company(), '2027-08')).toEqual(['1250 for 2027-04']);
+  });
+
   it('the last pay asks what is still open, also when it was moved', () => {
     const notBefore = monthStart('2027-03');
     const unsaid = person({ totals: totals('2027-02'), exitDate: parseDay('2027-02-20'), choices: [choice(null, { notBefore })] });
@@ -269,12 +294,28 @@ describe('a later month in the next half-year that has come', () => {
   });
   const today = parseDay('2027-04-05');
 
-  it('stays, because without it nothing more would be taken', () => {
+  it('stays while something was taken already, because only the move makes April look at the rest', () => {
     expect(moveThatStays(moved(), of, OCTOBER, today)).toEqual(APRIL);
     expect(moveThatStays({ ...moved(), finishedTax: finished(['2027-01'], 9_500) }, of, OCTOBER, parseDay('2027-02-05'))).toBeNull();
     expect(moveThatStays(moved(monthStart('2027-03')), of, OCTOBER, today)).toBeNull();
     const sent = { amount: 930, notBefore: APRIL, reason: 'Little pay' };
     expect(checkedTaxChoice(moved(), of, OCTOBER, sent, today)).toEqual({ amount: 930, proposed: 930, notBefore: APRIL });
+  });
+
+  it('comes with the next pay when it is taken back earlier', () => {
+    const toSeptember = { ...moved(monthStart('2027-09')), exitDate: parseDay('2027-06-20') };
+    const inJune = { ...toSeptember, finishedTax: [...toSeptember.finishedTax, ...finished(['2027-04', '2027-05'], 9_500)] };
+    const stays = moveThatStays(inJune, of, OCTOBER, parseDay('2027-06-05'));
+    expect(stays).toEqual(monthStart('2027-06'));
+    expect(taken({ ...inJune, choices: [choice(930, { proposed: 930, notBefore: stays })] }, of, '2027-06')).toEqual(['100 for 2026-10']);
+  });
+
+  it('an earlier month can be chosen again', () => {
+    const may = (who: TaxPerson, on: TaxCompany) => laterMonths(who, on, OCTOBER, parseDay('2027-05-05')).map(monthText);
+    const none = finished(['2027-02', '2027-03', '2027-04']);
+    expect(may(person({ totals: totals('2027-02', { second: 0 }), finishedTax: none, choices: [choice(null, { notBefore: monthStart('2027-09') })] }), company('2027-02'))[0]).toBe('2027-06');
+    const toSeptember = moved(monthStart('2027-09'));
+    expect(may({ ...toSeptember, finishedTax: [...toSeptember.finishedTax, ...finished(['2027-04'], 9_500)] }, of)).toEqual(['2027-06', '2027-07', '2027-08', '2027-09']);
   });
 
   it('can still be another later one', () => {
