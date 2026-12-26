@@ -69,8 +69,9 @@ export type HalfYearTax = {
   at: string | null;
   /** By the income of half a year. `upTo` null: above the last limit. */
   amounts: { upTo: number | null; amount: number }[];
-  /** Only for the Owner, who alone decides about it: a rest is taken only once the Owner chooses the amount. `ownTook`: what the own runs took. */
+  /** Only for the Owner, who alone decides about it: a rest is taken only once the Owner chooses the amount. */
   settled?: boolean;
+  /** Only for the Owner: what the own runs took, also while the pay is hidden. */
   ownTook?: string;
 };
 export type EmployeeTax = { free: boolean; halfYears: HalfYearTax[] };

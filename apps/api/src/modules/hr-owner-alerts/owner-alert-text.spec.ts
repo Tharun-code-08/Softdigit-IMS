@@ -132,6 +132,26 @@ describe('a change that waits for the yes of the Owner', () => {
   });
 });
 
+describe('professional tax that is left to the Owner', () => {
+  const left = (more: Partial<OwnerAlert> = {}) => pay({ taxLeft: true, ...more });
+  const place = { companyName: 'Example Traders', timeZone: ZONE, origin: 'https://app.example.com' };
+
+  it('leads to the salary of the person, in the app and by email, without an amount', () => {
+    expect(describeInApp([left()], ZONE)).toEqual({
+      title: 'Professional tax is left to you', message: `${MEENA} approved a payroll. Only you decide about the professional tax of "Person 1, EMP-1".`, link: '/hr/employees/e1?tab=salary',
+    });
+    expect(describeInMail([left()], place)).toMatchObject({
+      subject: 'Professional tax is left to you – "Example Traders"', list: [`"Person 1, EMP-1": professional tax is left to you, payroll approved by ${MEENA}, 24 Dec 2026, 5:14 pm IST`],
+      button: { label: 'Open the salary', url: 'https://app.example.com/hr/employees/e1?tab=salary' },
+    });
+  });
+
+  it('stands in a row of its own beside pay that has changed', () => {
+    const { subject, list, button } = describeInMail([pay(), left()], place);
+    expect([subject, list?.length, button?.url]).toEqual(['Pay of staff was changed – "Example Traders"', 2, 'https://app.example.com/hr/employees/e1?tab=history']);
+  });
+});
+
 describe('the email to the Owner', () => {
   const place = { companyName: 'Example Traders', timeZone: ZONE, origin: 'https://app.example.com' };
 

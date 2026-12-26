@@ -34,6 +34,8 @@ describe('what the Owner is told of a line in the HR history', () => {
     expect(kinds('BANK_CHANGE_REFUSED', { field: 'upiId', from: null, to: 'a@b' })).toEqual([]);
   });
 
+  it('tells of professional tax that is left to the Owner', () => expect(kinds('PAY_TAX_LEFT', { field: 'month', to: '2027-02' })).toEqual(['PAY']));
+
   it('tells of the pay on the staff record, and of a new person only when there is an amount', () => {
     expect(kinds('EMPLOYEE_CHANGED', { field: 'basicSalary', from: '100', to: null })).toEqual(['PAY']);
     expect(kinds('EMPLOYEE_CHANGED', { field: 'payType', from: 'MONTHLY', to: 'DAILY' })).toEqual(['PAY']);

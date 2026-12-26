@@ -15,6 +15,7 @@ export type HrAction =
   | 'PAY_OPENING_SET'
   | PayInputAction
   | CoverAction
+  | typeof TAX_LEFT
   | FactsAction
   | JobAction
   | AccountAction
@@ -43,6 +44,9 @@ export type PayInputAction = 'PAY_INPUT_ADDED' | 'PAY_INPUT_TAKEN_OUT';
 
 /** Whether somebody is in PF or in ESI from a month on. The changes begin with that month. */
 export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET' | 'PAY_TAX_SET';
+
+/** Somebody else approved a payroll of this month, and only the Owner decides about the professional tax of a person in it. Nobody else reads the line. */
+export const TAX_LEFT = 'PAY_TAX_LEFT';
 
 /** What PF, ESI and the runs ask about a person. One of the facts is a disability, so only the Owner and HR read these. */
 export type FactsAction = 'PERSON_FACTS_SET';
@@ -148,7 +152,7 @@ export function ownerAlertKinds({ action, changes }: { action: HrAction; changes
   const has = (...fields: string[]) => changes.some(({ field, from, to }) => fields.includes(field) && (from || to));
   const isBank = (['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED', ...ACCOUNT_ACTIONS, 'BANK_CHANGE_ASKED'] as HrAction[]).includes(action) && has(...BANK_FIELDS);
   const isPay =
-    action === 'PAY_SET' || action === 'PAY_ENDED' || action === 'PAY_TAKEN_OUT' || action === 'PAY_CHANGE_ASKED' ||
+    action === 'PAY_SET' || action === 'PAY_ENDED' || action === 'PAY_TAKEN_OUT' || action === 'PAY_CHANGE_ASKED' || action === TAX_LEFT ||
     // Everybody new has a pay type, also without pay.
     (action === 'EMPLOYEE_ADDED' && has('basicSalary')) ||
     (action === 'EMPLOYEE_CHANGED' && has('basicSalary', 'payType')) ||

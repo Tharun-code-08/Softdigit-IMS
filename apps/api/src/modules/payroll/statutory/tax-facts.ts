@@ -24,7 +24,11 @@ const finishedTaxes = (db: Pick<Tx, '$queryRaw'>, companyId: string, month: Date
   const from = formatDay(monthsLater(taxYearStart(monthsLater(halfYearStart(month), -6)), -12));
   return db.$queryRaw<(FinishedTax & { employeeId: string })[]>`
     SELECT p.employee_id AS "employeeId", make_date(p.for_year, p.for_month, 1) AS month,
-      COALESCE(sum(line.pt_income), 0) AS "ptIncome", COALESCE(sum(line.taxable), 0) AS "taxablePay", sum(own.tax) AS tax, sum(own.tax_before) AS "taxBefore", bool_or(r.owner_only) AS "ofOwner", r.status = 'DRAFT' AS "isDraft"
+      COALESCE(sum(line.pt_income), 0) AS "ptIncome", COALESCE(sum(line.taxable), 0) AS "taxablePay", sum(own.tax) AS tax, sum(own.tax_before) AS "taxBefore", bool_or(r.owner_only) AS "ofOwner", r.status = 'DRAFT' AS "isDraft",
+      EXISTS (
+        SELECT 1 FROM payroll_runs h
+        WHERE h.company_id = ${companyId}::uuid AND h.period_year = p.for_year AND h.period_month = p.for_month AND h.type = 'MONTHLY' AND h.method = 'FULL' AND NOT h.owner_only AND h.status <> 'DRAFT'
+      ) AS "isLastWay"
     FROM payslips p
     JOIN payroll_runs r ON r.id = p.run_id AND r.method = 'FULL' AND (r.status <> 'DRAFT' OR r.owner_only)
     JOIN (

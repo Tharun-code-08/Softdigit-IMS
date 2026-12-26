@@ -10,7 +10,7 @@ import { heldMonths } from '../run/held';
 import { isLastWay, isOwners, seesOwnersRuns } from '../run/whose-month';
 import { monthsInOwnersDrafts } from '../run/whose-month.loader';
 import { later, openCovers, type CoverCompany } from './covers';
-import type { TaxCompany } from './professional-tax';
+import { takenByOwner, type TaxCompany } from './professional-tax';
 import type { TaxFacts } from './tax-facts';
 
 type Tx = Prisma.TransactionClient;
@@ -96,4 +96,9 @@ export function monthAsked({ firstOpen }: Pick<PayCompany, 'firstOpen'>, asked: 
 
 /** The same person and company with what professional tax needs beside it. `month`: the one that a page is about, which is the first month while there is no start. */
 export const taxPersonOf = (person: PayPerson, taxes: TaxFacts) => ({ ...person, ...taxes.of(person, person.payHiddenAt !== null), isFree: !!person.statutory?.ptFreeReason });
+/** What the runs of the Owner's took of a half-year, also while the pay is hidden. Then a draft has taken nothing yet. */
+export const ownRunsTook = (person: PayPerson, taxes: TaxFacts, halfYear: Date) => {
+  const { finishedTax } = taxes.of(person, false);
+  return takenByOwner({ finishedTax: person.payHiddenAt ? finishedTax.filter(({ isDraft }) => !isDraft) : finishedTax }, halfYear);
+};
 export const taxCompanyOf = ({ law, defaultShopId, firstMonth }: PayCompany, { shops }: TaxFacts, month: Date): TaxCompany => ({ law, defaultShopId, shops, firstMonth: firstMonth ?? month });

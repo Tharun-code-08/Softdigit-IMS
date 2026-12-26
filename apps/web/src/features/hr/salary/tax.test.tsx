@@ -183,6 +183,13 @@ describe('the card of professional tax', () => {
     expect(buttons(unknown)).toEqual(['Choose the amount']);
   });
 
+  it('a proposal above what an own run took goes through the window, which has something to read first', async () => {
+    signIn('OWNER', HR);
+    expect(buttons(await show({ ...proposed, taken: '690.00', ownTook: '690.00' }))).toEqual(['Choose the amount']);
+    cleanup();
+    expect(buttons(await show({ ...proposed, taken: '930.00', ownTook: '930.00' }))).toEqual(['Confirm ₹930', 'Choose another amount']);
+  });
+
   it('of somebody who is free says only that, with the reason', async () => {
     pay = { ...pay, tax: { free: true, halfYears: [] }, facts: { ...pay.facts!, ptFreeReason: 'By the rule' } };
     open();

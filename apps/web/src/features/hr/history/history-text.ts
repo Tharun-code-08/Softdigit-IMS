@@ -62,6 +62,7 @@ const ACTIONS: Record<string, string> = {
   PAY_PF_SET: 'PF decided',
   PAY_ESI_SET: 'ESI decided',
   PAY_TAX_SET: 'Professional tax decided',
+  PAY_TAX_LEFT: 'Professional tax left to the Owner',
   PERSON_FACTS_SET: 'Facts for PF, ESI and tax changed',
   PAYROLL_STARTED: 'New payroll started',
   PAYROLL_START_TAKEN_BACK: 'Start of the new payroll taken back',

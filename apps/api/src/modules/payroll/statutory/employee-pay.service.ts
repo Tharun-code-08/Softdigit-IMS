@@ -18,7 +18,7 @@ import { monthsLater, monthStart, monthText } from '../pay-months';
 import { PayrollService } from '../payroll.service';
 import { seesOwnersRuns } from '../run/whose-month';
 import { changePerson, decideEsi, decidePf, decideTax, logDecided, mayDecide, personMonth, type PersonWork } from './change-person';
-import { loadCoverFacts, monthAsked, openFor, taxCompanyOf, taxPersonOf } from './cover-facts';
+import { loadCoverFacts, monthAsked, openFor, ownRunsTook, taxCompanyOf, taxPersonOf } from './cover-facts';
 import { coverSpan, later, openCovers } from './covers';
 import type { EmployeePayDto, EmployeeTaxDto, SetEsiDto, SetFactsDto, SetPfDto, SetTaxDto } from './employee-pay.dto';
 import { decisions, fullMonth, money, shownOpen } from './pay-view';
@@ -53,7 +53,7 @@ export class EmployeePayService {
     const open = seesAll ? openCovers(person, company, span.from, span.to) : { pf: null, esi: null };
 
     const taxes = seesAll ? await loadTaxFacts(this.prisma, companyId, monthsLater(today, -1), { employeeIds: [employeeId] }) : null;
-    const taxed = taxes && { person: taxPersonOf(person, taxes), company: taxCompanyOf(company, taxes, span.from) };
+    const taxed = taxes && { person: taxPersonOf(person, taxes), company: taxCompanyOf(company, taxes, span.from), taxes };
 
     const writers = [...person.entries.map(({ createdById }) => createdById), ...[...person.pf, ...person.esi, ...(taxed?.person.choices ?? [])].map(({ enteredById }) => enteredById)];
     const users = await this.prisma.user.findMany({ where: { id: { in: writers.filter((id) => id !== null) } }, select: { id: true, name: true } });
@@ -66,7 +66,7 @@ export class EmployeePayService {
     // That of HR has the month in its address, and one of the Owner's its id.
     const runOf: RunOfMonth = (one) => (person.isOwnersMonth(one) ? (ownRuns?.get(one.getTime()) ?? null) : monthText(one));
     /** Who is free says a lot about somebody, and so does an amount of 0, so others hear nothing at all. */
-    const tax: EmployeeTaxDto | null = taxed && { free: taxed.person.isFree, halfYears: decidableHalfYears(taxed.person, taxed.company, span, today, isOwner).map((one) => shownHalfYear(taxed.person, taxed.company, one, today, { isOwner, nameOf, runOf })) };
+    const tax: EmployeeTaxDto | null = taxed && { free: taxed.person.isFree, halfYears: decidableHalfYears(taxed.person, taxed.company, span, today, isOwner).map((one) => shownHalfYear(taxed.person, taxed.company, one, today, { isOwner, nameOf, runOf, ownTook: (halfYear) => ownRunsTook(person, taxed.taxes, halfYear) })) };
     const priced = pricedLines(person.entries);
     return {
       version: seesAll ? (person.statutory?.version ?? 0) : 0,

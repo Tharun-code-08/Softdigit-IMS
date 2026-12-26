@@ -1,7 +1,9 @@
 import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import type { RequestUser } from '../../../common/types/request-user';
+import { recordHrChange, TAX_LEFT } from '../../employees/hr-history';
 import { FINISHED, FOR_EARLIER_MONTHS } from '../month/finished';
-import { monthOfRun, type RunOf } from '../month/month-now';
+import { monthNow, monthOfRun, type RunOf } from '../month/month-now';
 import { loadMonth } from '../month/month.loader';
 import { personMonth } from '../month/person-month';
 import { monthInWords, monthText } from '../pay-months';
@@ -71,6 +73,18 @@ export async function warningBeforeStep(db: Pick<Tx, 'payrollRun'>, { id: runId,
   });
   if (!inReview.length) return null;
   return `The payroll of ${inReview.map((run) => monthInWords(monthOfRun(run).start)).join(' and ')} is in review and counts with what this run takes. It can be out of date when this run changes.`;
+}
+
+/**
+ * When somebody else approves a run of HR's. They are not told what only the Owner has to look at, and nothing stops them. The Owner
+ * gets a line for each person, and is told of it.
+ */
+export async function leaveToOwner(tx: Tx, user: RequestUser, run: RunOf): Promise<void> {
+  const { month, included } = await monthNow(tx, user, run);
+  for (const { person, notes } of included) {
+    if (!notes.some(({ onlyOwner }) => onlyOwner)) continue;
+    await recordHrChange(tx, user, { action: TAX_LEFT, employeeId: person.id, ownerOnly: true, changes: [{ field: 'month', to: monthText(month.start) }] });
+  }
 }
 
 /** Before a run of HR's goes back to draft, which gives up whoever was hidden since. */
