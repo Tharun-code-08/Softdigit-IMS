@@ -5,7 +5,6 @@ import { lockPeople } from '../../../common/auth/staff-phones';
 import type { RequestUser } from '../../../common/types/request-user';
 import { type HrChange, type PaymentAction, recordHrChange, recordHrChanges } from '../../employees/hr-history';
 import { monthOfRun } from '../month/month-now';
-import { payMonth } from '../month-pay';
 import { monthText } from '../pay-months';
 import { groupBy } from '../run-staff';
 import { money } from '../statutory/pay-view';
@@ -26,6 +25,9 @@ export const runOfPayments = (run: PayrollRun): RunOfPayments => ({ id: run.id, 
 /** Whether money went out by this run, also when it came back. */
 export const hasMoneyMoved = async (db: Pick<Tx, 'hrPayment'>, runId: string): Promise<boolean> =>
   (await db.hrPayment.findFirst({ where: { runId, state: { in: [...MOVED] } }, select: { id: true } })) !== null;
+export async function assertNobodyPaid(tx: Tx, runId: string): Promise<void> {
+  if (await hasMoneyMoved(tx, runId)) throw paymentsStarted();
+}
 
 /** How many payments of each run stand in which state. `ofHidden`: also those of people whose pay is hidden. */
 export async function statesOf(db: Pick<Tx, 'hrPayment'>, runIds: string[], ofHidden: boolean): Promise<Map<string, { state: HrPaymentState; count: number }[]>> {
@@ -43,14 +45,11 @@ export async function paidOfRuns(db: Pick<Tx, 'hrPayment'>, user: Pick<RequestUs
   return (runId) => paid.get(runId)!;
 }
 
-/** The payslips of a run, each with the month whose normal pay it has. A run beside the monthly one pays no month. */
-async function slipsOf(tx: Tx, { id: runId, type }: Pick<PayrollRun, 'id' | 'type'>): Promise<PaidSlip[]> {
-  const slips = await tx.payslip.findMany({ where: { runId }, orderBy: { id: 'asc' }, select: { employeeId: true, net: true, forYear: true, forMonth: true } });
-  return slips.map(({ employeeId, net, forYear, forMonth }) => ({ employeeId, net, holdsMonth: type === 'EXTRA' ? null : payMonth(forYear, forMonth).start }));
-}
+/** The payslips of a run that is past the draft, each with the month that it holds. Somebody can have several. */
+const slipsOf = (tx: Tx, runId: string): Promise<PaidSlip[]> => tx.payslip.findMany({ where: { runId }, orderBy: { id: 'asc' }, select: { employeeId: true, net: true, holdsMonth: true } });
 
-/** What still holds the salary of these people, by their id. */
-async function loadHolds(tx: Tx, companyId: string, employeeIds: string[]): Promise<Map<string, Hold[]>> {
+/** What still holds the salary of these people, by their id, that of the oldest month first. */
+export async function loadHolds(tx: Tx, companyId: string, employeeIds: string[]): Promise<Map<string, Hold[]>> {
   const rows = await tx.hrPayInput.findMany({
     where: { companyId, employeeId: { in: employeeIds }, kind: 'HOLD', takenOutAt: null }, orderBy: [{ month: 'asc' }, { id: 'asc' }], select: { id: true, employeeId: true, month: true, reason: true },
   });
@@ -93,7 +92,7 @@ export async function makePayments(tx: Tx, user: RequestUser, run: PayrollRun): 
   const { id: runId, companyId } = run;
   // A server from before there were payments leaves them when it sends a run back.
   await tx.hrPayment.deleteMany({ where: { runId, state: { in: UNPAID } } });
-  const slips = await slipsOf(tx, run);
+  const slips = await slipsOf(tx, runId);
   const lines = newLines(slips, run.netTotal, runOfPayments(run), await loadHolds(tx, companyId, slips.map(({ employeeId }) => employeeId)));
   if (!lines) {
     throw new ConflictException({ message: 'The payslips no longer add up to the total of this run. Send it back to draft and calculate it again.', code: 'RUN_TOTAL_CHANGED' });
@@ -112,16 +111,17 @@ export async function makePayments(tx: Tx, user: RequestUser, run: PayrollRun): 
 }
 
 /**
- * Before an approved run goes back to draft, after the lock of the run: its payments go, unless money has moved. What was held stays held
+ * Before an approved run goes back to draft, after the lock of the run and while its payslips still say which months they hold: its
+ * payments go, unless money has moved. What was held stays held
  * for the next approval, and what was released stays released. Answers what the history says of the files that people have left.
  */
 export async function dropPayments(tx: Tx, user: RequestUser, run: PayrollRun, notPaidBy: readonly string[]): Promise<HrChange[]> {
   const { id: runId, companyId } = run;
-  if (await hasMoneyMoved(tx, runId)) throw paymentsStarted();
+  await assertNobodyPaid(tx, runId);
   const lines = await tx.hrPayment.findMany({ where: { runId, state: { in: UNPAID } }, include: WITH_PERSON, orderBy: { id: 'asc' } });
   const left = assertNotInFile(lines, null, notPaidBy);
 
-  const [paid, slips, holds] = [runOfPayments(run), groupBy(await slipsOf(tx, run), ({ employeeId }) => employeeId), await loadHolds(tx, companyId, lines.map(({ employeeId }) => employeeId))];
+  const [paid, slips, holds] = [runOfPayments(run), groupBy(await slipsOf(tx, runId), ({ employeeId }) => employeeId), await loadHolds(tx, companyId, lines.map(({ employeeId }) => employeeId))];
   const monthsOf = (employeeId: string) => (slips.get(employeeId) ?? []).flatMap(({ holdsMonth }) => holdsMonth ?? []);
   const holdsOf = ({ employeeId }: NamedLine) => (holds.get(employeeId) ?? []).filter((hold) => holdOf([hold], paid, monthsOf(employeeId)));
   const toHold = lines.filter((line) => line.state === 'HELD' && !holdsOf(line).length);

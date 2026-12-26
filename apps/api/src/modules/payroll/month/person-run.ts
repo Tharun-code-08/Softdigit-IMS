@@ -46,8 +46,7 @@ export function personRun(person: RunPerson, company: RunCompany, run: RunScope,
   const { old, notPaid, isOwn } = monthsOf(person, company, run);
   if (!isOwn) return onlyArrears(person, company, run, old);
 
-  // The run opens by its own month, and an earlier month of the Owner's by the id of that run.
-  const pageOf = (month: Date): PayMonth => (isSame(month, start) ? run.month : { ...monthOf(month), ...(run.ownerOnly && { ownRunId: ownRunOf(company, month) }) });
+  const pageOf = (month: Date) => pageMonth(company, run, month);
   const [companyIn, personIn] = [(month: Date): MonthCompany => ({ ...company, mostPeople: company.mostPeople.get(month.getTime()) ?? 0 }), (month: Date): MonthPerson => ({ ...person, inputs: typedFor(person, month) })];
   const earn = (month: Date, finished = person.finished) => {
     const thatMonth = pageOf(month);
@@ -87,7 +86,9 @@ export function personRun(person: RunPerson, company: RunCompany, run: RunScope,
   return { slips, points: pointsOf(person, company, run, old, slips, months) };
 }
 
-const ownRunOf = ({ finishedRuns }: RunCompany, month: Date) => finishedRuns.find((run) => run.ownerOnly && isSame(run.month, month))?.id;
+/** For the page of a month that a run looks at. The run opens by its own month, and an earlier month of the Owner's by the id of that run. */
+export const pageMonth = ({ finishedRuns }: Pick<RunCompany, 'finishedRuns'>, { month: ofRun, ownerOnly }: Pick<RunScope, 'month' | 'ownerOnly'>, month: Date): PayMonth =>
+  (isSame(month, ofRun.start) ? ofRun : { ...monthOf(month), ...(ownerOnly && { ownRunId: finishedRuns.find((run) => run.ownerOnly && isSame(run.month, month))?.id }) });
 
 type Standing = Pick<MonthPerson, 'advances' | 'overpaid' | 'owed' | 'finishedTax' | 'finished'>;
 /** What is open once a payslip has taken its part, and what that one took of professional tax and of PF that was missed. */

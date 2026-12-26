@@ -83,7 +83,7 @@ export class OwnerHomeService {
   private async named<Row extends { id: string }>(all: readonly OwnersRun[], rows: Row[]) {
     const typeOf = new Map(all.map(({ id, type }) => [id, type]));
     const leavers = rows.filter(({ id }) => typeOf.get(id) === 'LEAVER').map(({ id }) => id);
-    const slips = leavers.length ? await this.prisma.payslip.findMany({ where: { runId: { in: leavers } }, orderBy: { id: 'asc' }, select: { runId: true, employee: { select: { name: true } } } }) : [];
+    const slips = leavers.length ? await this.prisma.payslip.findMany({ where: { runId: { in: leavers } }, distinct: ['runId', 'employeeId'], orderBy: { id: 'asc' }, select: { runId: true, employee: { select: { name: true } } } }) : [];
     return rows.map((row) => ({ ...row, type: typeOf.get(row.id)!, ...(leavers.includes(row.id) && { people: slips.filter(({ runId }) => runId === row.id).map(({ employee }) => employee.name) }) }));
   }
 

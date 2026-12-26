@@ -58,7 +58,7 @@ export async function monthNow(db: Prisma.TransactionClient, user: RequestUser, 
       if (daysWithoutPay && slip.month.getTime() === month.start.getTime()) payGaps.push({ employeeId: person.id, name: person.name, employeeCode: person.employeeCode, unpaidDays: daysWithoutPay });
     }
   }
-  return { month, rules, parts: company.parts, included, left, points, payGaps, elsewhere, ownerOnlyCount: seesOwnersRuns(user) && !run.ownerOnly ? owners : 0 };
+  return { month, rules, parts: company.parts, finishedRuns: company.finishedRuns, included, left, points, payGaps, elsewhere, ownerOnlyCount: seesOwnersRuns(user) && !run.ownerOnly ? owners : 0 };
 }
 
 type StoredHash = { employeeId: string; forYear: number; forMonth: number; calcHash: string | null };

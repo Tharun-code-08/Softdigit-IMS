@@ -22,6 +22,7 @@ import { formatDay, parseDay } from '../pay-lines';
 import { PayrollService, runChanges } from '../payroll.service';
 import { PayslipFilesQueue } from '../payslips/payslip-files.jobs';
 import { releasePayslips, withoutPayslip, withPrinted } from '../payslips/payslip-versions';
+import { seenPayslips } from '../seen-pay';
 import { accountsOn } from '../run/accounts';
 import { lockRun } from '../run/locks';
 import { dueOfRun, loadPayDays } from '../run/pay-day.loader';
@@ -32,7 +33,7 @@ import { fileNameOf, isMade, lastPayment, LIVE, paidState, referenceOf, sumOf } 
 import { assertNotInFile, fileChanges, type NamedLine, runOfPayments, tellOfPayments, WITH_PERSON } from './payment-store';
 import { goneFrom, isTheirs, isWithOwner, readerOf, shownPayment } from './payment-view';
 import {
-  accountChanged, accountMissing, fileNotReady, filesChanged, ownInFile, ownPayment, paymentNotFound, paymentsChanged, runMoved, runNotFull, totalChanged, withTheOwner,
+  accountChanged, accountMissing, fileNotReady, filesChanged, ownInFile, ownPayment, paymentNotFound, paymentsChanged, runMoved, runNotFound, runNotFull, totalChanged, withTheOwner,
 } from './refusals';
 import type { HoldPaymentDto, MakePaymentFileDto, RecordPaymentsDto, ReleasePaymentDto, RunPaymentsDto, UndoPaymentDto } from './run-payments.dto';
 
@@ -295,9 +296,11 @@ export class RunPaymentsService {
     return DONE;
   }
 
-  /** The run, once it is one of the new payroll that this person may know of. */
+  /** The run, once it is one of the new payroll that this person may know of. One in which every payslip is hidden from them is not there. */
   private async fullRunOf(tx: Tx, user: RequestUser, runId: string): Promise<PayrollRun> {
     const run = await this.payroll.requireRun(tx, user, runId);
+    const seen = await tx.payslip.findFirst({ where: { AND: [{ runId }, seenPayslips(user)] }, select: { id: true } });
+    if (!seen && (await tx.payslip.findFirst({ where: { runId }, select: { id: true } }))) throw runNotFound();
     if (run.method !== 'FULL') throw runNotFull();
     return run;
   }

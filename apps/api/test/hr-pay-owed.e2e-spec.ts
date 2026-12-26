@@ -18,6 +18,7 @@ import type { GiveAdvanceDto } from '../src/modules/payroll/owed/advances.dto';
 import { AdvancesService } from '../src/modules/payroll/owed/advances.service';
 import { parseDay } from '../src/modules/payroll/pay-lines';
 import { monthsLater, monthStart } from '../src/modules/payroll/pay-months';
+import { RunPaymentsService } from '../src/modules/payroll/payments/run-payments.service';
 import { PayrollService } from '../src/modules/payroll/payroll.service';
 import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service';
 import { CoversService } from '../src/modules/payroll/statutory/covers.service';
@@ -39,6 +40,7 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
   let hiddenPay: HiddenPayService;
   let history: HrHistoryService;
   let advances: AdvancesService;
+  let payments: RunPaymentsService;
   let setup: PaySetupService;
   let pay: EmployeePayService;
   let covers: CoversService;
@@ -73,6 +75,8 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
     hiddenPay = new HiddenPayService(prisma, payroll, office, audit);
     history = new HrHistoryService(prisma, office);
     advances = new AdvancesService(prisma, audit, office);
+    // The PDFs are not made here.
+    payments = new RunPaymentsService(prisma, audit, payroll, { begin: async () => undefined } as never);
     setup = new PaySetupService(prisma, audit, payroll);
     pay = new EmployeePayService(prisma, audit, office, payroll);
     covers = new CoversService(prisma, audit, office);
@@ -170,6 +174,21 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
     as(of, () => advances.payBack(more.user ?? of.hr, id, { amount, paidOn: more.paidOn ?? new Date(Date.now()).toISOString().slice(0, 10), how: 'CASH', reference: null, key: more.key ?? randomUUID() }));
   const close = (of: Own, id: string, how: 'GIVEN_UP' | 'MISTAKE', left?: string, user = of.hr) => as(of, () => advances.close(user, id, { as: how, left, reason: 'As agreed', key: randomUUID() }));
   const takeBack = (of: Own, id: string, paymentId: string, user = of.hr) => as(of, () => advances.takeBack(user, id, paymentId, 'Typed twice'));
+
+  const paymentsOf = (of: Own, runId: string, user = of.owner) => as(of, () => payments.of(user, runId));
+  /** "Asha 15705.00 OPEN" for each payment. */
+  const paidLines = async (of: Own, runId: string) => (await paymentsOf(of, runId)).payments.map(({ employee, amount, state }) => `${employee.name} ${amount} ${state}`);
+  const paymentOf = async (of: Own, runId: string, name: string) => (await paymentsOf(of, runId)).payments.find(({ employee, state }) => employee.name === name && ['OPEN', 'HELD', 'PAID'].includes(state))!;
+  /** Paid in cash today. */
+  const payOut = async (of: Own, runId: string, name: string, user = of.hr) => {
+    const { id, amount } = await paymentOf(of, runId, name);
+    return as(of, () => payments.record(user, runId, { ids: [id], how: 'CASH', date: new Date(Date.now()).toISOString().slice(0, 10), reference: null, fileId: null, notPaidBy: [], expectedTotal: amount }));
+  };
+  const undo = async (of: Own, runId: string, name: string) => {
+    const { id } = await paymentOf(of, runId, name);
+    return as(of, () => payments.undo(of.hr, id, { as: 'MISTAKE', date: new Date(Date.now()).toISOString().slice(0, 10), reason: 'Not paid' }));
+  };
+  const liveHolds = async (employeeId: string) => (await prisma.hrPayInput.findMany({ where: { employeeId, kind: 'HOLD', takenOutAt: null } })).map(({ month, reason }) => `${month.toISOString().slice(0, 7)} ${reason}`);
 
   const refusedWith = (work: Promise<unknown>) => work.then(() => { throw new Error('This was not refused'); }, (error: HttpException) => {
     if (!error.getStatus) throw error;
@@ -355,6 +374,118 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
     });
   });
 
+  describe('the payments of a run with several months', () => {
+    /** November is finished without Devi, who is left out of it. Then December has two payslips of Devi, and one of Asha. */
+    async function late() {
+      const own = await payCompany();
+      const [asha, devi] = [await paid(own, 'Asha'), await paid(own, 'Devi')];
+      await type(own, devi, 'LEAVE_OUT', null, NOVEMBER);
+      await finished(own, NOVEMBER);
+      at('2027-01-05');
+      return { own, asha, devi };
+    }
+
+    it('are one for each person over all payslips, and give out all of these payslips', async () => {
+      const { own, devi } = await late();
+      // It takes 4,000 of the pay of November.
+      await give(own, devi, { amount: '4000', monthlyCut: '4000', givenOn: '2027-01-05', firstCut: JANUARY });
+      await prisma.hrOwed.updateMany({ where: { employeeId: devi }, data: { givenOn: parseDay('2026-11-20'), firstCut: monthStart(NOVEMBER) } });
+      const december = await finished(own, DECEMBER);
+      expect(slipsOf(await read(own, december))).toEqual(['Asha 2026-12 15705.00', 'Devi 2026-11 11705.00', 'Devi 2026-12 15705.00']);
+      const list = await paymentsOf(own, december, own.hr);
+      expect(list).toMatchObject({ total: '43115.00', payslipsLeft: [], payments: [{ employee: { name: 'Asha' }, amount: '15705.00', givesPayslip: true }, { employee: { name: 'Devi' }, amount: '27410.00', givesPayslip: true }] });
+
+      expect(await payOut(own, december, 'Devi')).toEqual({ ok: true, released: 2 });
+      const givenOut = async () => (await prisma.payslipVersion.findMany({ where: { runId: december, takenBackAt: null }, orderBy: [{ month: 'asc' }, { employeeId: 'asc' }] })).map(({ employeeId, month }) => [employeeId === devi ? 'Devi' : 'Asha', month.toISOString().slice(0, 7)]);
+      expect(await givenOut()).toEqual([['Devi', NOVEMBER], ['Devi', DECEMBER]]);
+      // With one of the two missing again there is one to give out.
+      await undo(own, december, 'Devi');
+      expect(await paymentOf(own, december, 'Devi')).toMatchObject({ state: 'OPEN', amount: '27410.00', givesPayslip: false });
+      await prisma.payslipVersion.updateMany({ where: { runId: december, employeeId: devi, month: monthStart(NOVEMBER) }, data: { takenBackAt: new Date(), takenBackById: own.owner.id } });
+      expect(await paymentOf(own, december, 'Devi')).toMatchObject({ givesPayslip: true });
+      expect(await payOut(own, december, 'Devi')).toEqual({ ok: true, released: 1 });
+      expect(await payOut(own, december, 'Asha')).toEqual({ ok: true, released: 1 });
+      expect((await givenOut()).map((one) => one.join(' ')).sort()).toEqual([`Asha ${DECEMBER}`, `Devi ${NOVEMBER}`, `Devi ${DECEMBER}`]);
+
+      expect(await read(own, december)).toMatchObject({ status: 'PAID', paid: 'ALL', employeeCount: 2, netTotal: '43115.00' });
+      // 18,000 twice, less 6,295 and 2,295.
+      const rows = (await as(own, () => payroll.exportRun(own.hr, december))).content.toString('utf8').trim().split('\r\n');
+      expect(rows).toHaveLength(3);
+      expect(rows.find((row) => row.includes(',Devi,'))).toMatch(/,Devi,36000,8590,27410$/);
+    });
+
+    it('name a person once whose payslips are left', async () => {
+      const { own, devi } = await late();
+      const december = await finished(own, DECEMBER);
+      await prisma.hrPayment.deleteMany({ where: { runId: december, employeeId: devi } });
+      expect((await paymentsOf(own, december)).payslipsLeft).toEqual([{ id: devi, name: 'Devi', employeeCode: expect.any(String) }]);
+    });
+
+    it('are held as a whole by the hold of a month that is paid late, and it stands once after the run went back', async () => {
+      const { own, devi } = await late();
+      await type(own, devi, 'HOLD', null, NOVEMBER, { reason: 'Keys not returned' });
+      const december = await runOf(own, DECEMBER);
+      expect((await check(own, december)).lookAt.filter(({ code }) => code === 'HELD').map(({ name, text, link }) => [name, text, link])).toEqual([
+        ['Devi', 'The salary will be held with that of November 2026: nothing of it is paid until somebody releases it.', `/hr/payroll/runs/${NOVEMBER}?part=Inputs&open=${devi}`],
+      ]);
+      await finish(own, december);
+      expect(await paidLines(own, december)).toEqual(['Asha 15705.00 OPEN', 'Devi 31410.00 HELD']);
+      expect(await paymentOf(own, december, 'Devi')).toMatchObject({ reason: 'Keys not returned' });
+      await sendBack(own, december);
+      expect(await liveHolds(devi)).toEqual(['2026-11 Keys not returned']);
+
+      await finish(own, december);
+      await as(own, async () => payments.release(own.hr, (await paymentOf(own, december, 'Devi')).id, { reason: 'Keys are back' }));
+      await sendBack(own, december);
+      expect(await liveHolds(devi)).toEqual([]);
+
+      await finish(own, december);
+      await as(own, async () => payments.hold(own.hr, (await paymentOf(own, december, 'Devi')).id, { reason: 'Laptop is missing', notPaidBy: [] }));
+      await sendBack(own, december);
+      expect(await liveHolds(devi)).toEqual(['2026-12 Laptop is missing']);
+      await finish(own, december);
+      expect(await paidLines(own, december)).toEqual(['Asha 15705.00 OPEN', 'Devi 31410.00 HELD']);
+    });
+
+    it('are not held by a month that another run has paid', async () => {
+      const own = await payCompany();
+      const asha = await paid(own, 'Asha');
+      await type(own, asha, 'HOLD', null, NOVEMBER, { reason: 'Keys not returned' });
+      expect(await paidLines(own, await finished(own, NOVEMBER))).toEqual(['Asha 15705.00 HELD']);
+      at('2027-01-05');
+      const december = await runOf(own, DECEMBER);
+      expect((await check(own, december)).lookAt.filter(({ code }) => code === 'HELD')).toEqual([]);
+      await finish(own, december);
+      expect(await paidLines(own, december)).toEqual(['Asha 15705.00 OPEN']);
+    });
+
+    it('leave out whoever gets nothing, and the payslip of that person is still to be given out', async () => {
+      const own = await payCompany();
+      const [asha] = [await paid(own, 'Asha'), await paid(own, 'Bala')];
+      await type(own, asha, 'UNPAID_DAYS', '30', NOVEMBER);
+      const november = await finished(own, NOVEMBER);
+      expect(await paidLines(own, november)).toEqual(['Bala 15705.00 OPEN']);
+      expect((await paymentsOf(own, november)).payslipsLeft.map(({ name }) => name)).toEqual(['Asha']);
+    });
+
+    it('are not there for whoever may see nobody in the run', async () => {
+      const own = await payCompany();
+      const [asha, bala] = [await paid(own, 'Asha'), await paid(own, 'Bala')];
+      const november = await finished(own, NOVEMBER);
+      const { id } = await paymentOf(own, november, 'Asha');
+      await hide(own, asha);
+      expect((await paymentsOf(own, november, own.hr)).payments).toHaveLength(1);
+      await hide(own, bala);
+      const notThere = { status: 404, message: 'Payroll run not found' };
+      for (const user of [own.hr, own.accountant]) expect(await refusedWith(paymentsOf(own, november, user))).toMatchObject(notThere);
+      const asked = { ids: [id], how: 'CASH' as const, date: '2026-12-02', reference: null, fileId: null, notPaidBy: [], expectedTotal: '15705.00' };
+      expect(await refusedWith(as(own, () => payments.record(own.hr, november, asked)))).toMatchObject(notThere);
+      expect((await paymentsOf(own, november)).payments).toHaveLength(2);
+      // A run without any payslip hides nobody.
+      expect(await paymentsOf(own, (await create(own, DECEMBER)).id, own.hr)).toMatchObject({ payments: [], paid: 'NONE' });
+    });
+  });
+
   describe('a month that is paid already', () => {
     it('too little comes as arrears with the next run, and the raise costs PF', async () => {
       const own = await payCompany();
@@ -375,13 +506,15 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       const rows = await prisma.payslipStatutory.findMany({ where: { payslip: { runId: january } }, orderBy: { month: 'asc' } });
       expect(rows.map(({ month, pfEmployee, esiEmployee }) => [month.toISOString().slice(0, 7), Number(pfEmployee), Number(esiEmployee)])).toEqual([[NOVEMBER, 240, 0], [DECEMBER, 240, 0], [JANUARY, 2_400, 150]]);
       await finish(own, january);
+      expect(await paidLines(own, january)).toEqual(['Asha 20970.00 OPEN']);
       expect((await read(own, await runOf(own, FEBRUARY))).netTotal).toBe('17450.00');
     });
 
-    /** November and December are finished, and then one day of November turns out to be unpaid. In December a court order takes all the room. */
-    async function oneDay() {
+    /** November and December are finished, and then one day of November turns out to be unpaid. In December a court order takes all the room. `others`: who works here as well. */
+    async function oneDay(...others: string[]) {
       const own = await payCompany();
       const asha = await paid(own, 'Asha');
+      for (const name of others) await paid(own, name);
       const november = await finished(own, NOVEMBER);
       at('2027-01-05');
       await type(own, asha, 'COURT_ORDER', '9000', DECEMBER);
@@ -400,6 +533,7 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       at('2027-02-02');
       const january = await finished(own, JANUARY);
       expect(linesOf(await read(own, january), asha).at(-1)).toBe('Overpaid in November 2026 600.00');
+      expect(await paidLines(own, january)).toEqual(['Asha 15105.00 OPEN']);
       expect(await overpaidOf(own)).toHaveLength(1);
       expect((await read(own, await runOf(own, FEBRUARY))).netTotal).toBe('15705.00');
     });
@@ -416,6 +550,20 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       expect(await overpaidOf(own)).toEqual(booked);
       await sendBack(own, december);
       expect(await outcome(sendBack(own, november))).toBe('done');
+    });
+
+    it('does not go back once somebody was paid from it, and that is said before everything else', async () => {
+      const { own, november, december } = await oneDay('Bala');
+      await payOut(own, november, 'Asha');
+      expect(await refusedWith(sendBack(own, november))).toMatchObject({ status: 409, code: 'PAYMENTS_STARTED' });
+      await undo(own, november, 'Asha');
+      expect(await refusedWith(sendBack(own, november))).toMatchObject({ code: 'LATER_RUN_USES_IT', message: expect.stringMatching(/Send that run back first\.$/) });
+      await payOut(own, december, 'Asha');
+      expect(await refusedWith(sendBack(own, november))).toMatchObject({ code: 'LATER_RUN_USES_IT', message: expect.stringMatching(/Somebody was paid from that run, so neither of the two can go back\.$/) });
+      // Also before what was paid back outside payroll.
+      const [{ id }] = await owedBy(own);
+      await inCash(own, id, '200');
+      expect(await outcome(sendBack(own, december))).toBe('409 PAYMENTS_STARTED');
     });
 
     it('does not go back while something was paid back of what it found, until that is taken back', async () => {
@@ -487,6 +635,7 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       expect(await check(own, second)).toMatchObject({ mustFix: [], lookAt: [] });
       await finish(own, second);
       expect(await read(own, second)).toMatchObject({ status: 'APPROVED', payslips: [{ facts: null }] });
+      expect(await paidLines(own, second)).toEqual(['Farid 2000.00 OPEN']);
       await finish(own, ofHr);
       for (const user of [own.hr, own.accountant, own.admin]) {
         const told = [await as(own, () => payroll.listRuns(user, { types: 'ALL' })), await read(own, ofHr, user), await owedBy(own, user), await as(own, () => inputs.list(user, FEBRUARY)), await as(own, () => history.list(user, { take: 100 }))];
@@ -777,18 +926,21 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       expect(linesOf(await read(own, await runOf(own, JANUARY)), asha).at(-1)).toBe('Advance of 2 December 2026 1000.00');
     });
 
-    it('a closed advance opens again only within the limit, once another one was given in its place', async () => {
+    it('a closed advance opens again only within the limit, once another one was given or opened again since', async () => {
       const own = await payCompany();
       const asha = await paid(own, 'Asha');
       const most = { amount: '36000', monthlyCut: '3000' };
       const first = await give(own, asha, most);
       const [{ id: closing }] = (await close(own, first.id, 'MISTAKE')).moves;
       const second = await give(own, asha, most);
-      expect(await refusedWith(takeBack(own, first.id, closing!))).toMatchObject({
-        status: 409, code: 'OVER_THE_LIMIT', message: 'Asha was given another advance since. With this one open again it would be ₹72,000 together, and at most ₹36,000 may be open.',
-      });
-      await close(own, second.id, 'MISTAKE');
+      const tooMuch = {
+        status: 409, code: 'OVER_THE_LIMIT', message: 'Asha has another open advance since then. With this one open again it would be ₹72,000 together, and at most ₹36,000 may be open.',
+      };
+      expect(await refusedWith(takeBack(own, first.id, closing!))).toMatchObject(tooMuch);
+      const [{ id: later }] = (await close(own, second.id, 'MISTAKE')).moves;
       expect(await takeBack(own, first.id, closing!)).toMatchObject({ left: '36000.00' });
+      // The first one was made before the second was closed, and is open again only since.
+      expect(await refusedWith(takeBack(own, second.id, later!))).toMatchObject(tooMuch);
     });
 
     it('the rest is given up as it was shown, a mistake is one only while nothing was taken, and both come back', async () => {

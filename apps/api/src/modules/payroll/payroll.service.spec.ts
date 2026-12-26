@@ -461,4 +461,15 @@ describe('the export of a paid run', () => {
     // Others read the audit log too.
     expect(audit.logRequired.mock.calls.map(([line]) => line.action)).toEqual(facts.ownerOnly ? [] : ['EXPORT_REPORT']);
   });
+
+  it('has one row for each person, with all payslips of the run together', async () => {
+    const { svc, prisma, tx, user } = setup();
+    const slip = (id: string, gross: string, deductions: string, net: string) => ({ employee: { id, employeeCode: id, name: id }, gross, deductions, net });
+    jest.spyOn(svc, 'getRun').mockResolvedValue({ periodYear: 2027, periodMonth: 5, status: 'PAID', payslips: [slip('Asha', '1800.00', '230.00', '1570.00'), slip('Bala', '1.10', '0.00', '1.10'), slip('Asha', '18000.00', '2295.00', '15705.00')] } as never);
+    Object.assign(prisma.payrollRun, { findUniqueOrThrow: jest.fn().mockResolvedValue({ ownerOnly: false, type: 'MONTHLY' }) });
+    Object.assign(prisma, { payslip: { findFirst: jest.fn().mockResolvedValue(null) } });
+    const { content } = await svc.exportRun(user, 'run-9');
+    expect(content.toString('utf8').replace(/^\uFEFF/, '').trim().split('\r\n')).toEqual([HEAD, 'Asha,Asha,19800,2525,17275', 'Bala,Bala,1.1,0,1.1']);
+    expect(tx.hrHistory.create).toHaveBeenCalledWith({ data: expect.objectContaining({ changes: expect.arrayContaining([{ field: 'employeeCount', to: '2' }]) }) });
+  });
 });

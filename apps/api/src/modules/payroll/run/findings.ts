@@ -51,8 +51,8 @@ export type CheckedPerson = Named & Employment & {
   shared: Shared[];
   /** Has to check in by phone, in a shop that had attendance before this month, and has never done it. */
   neverCheckedIn: boolean;
-  /** The input that holds the salary. Null: nobody has held it. */
-  holdId: string | null;
+  /** What holds the salary: the input, the month for which it was typed, and the page of that month. Null: nobody has held it. */
+  hold: { id: string; month: Date; link: string } | null;
 };
 
 /** `values`: what the text leaves out of what the point is about. `ids`: whom or what it names. Never a bank, ID or phone number: it could be worked out from the hash. */
@@ -156,9 +156,15 @@ function onPayslip(person: CheckedPerson, lines: readonly SlipLine[], month: Pay
   }
   points.push(...fewHours(lines, days, month, inputs), ...onlyFreeDays(lines, days, person.holidays, inputs));
   // The reason is not for everybody who reads this. Another hold needs another yes.
-  if (person.holdId) points.push({ code: 'HELD', text: 'The salary will be held: it is not paid until somebody releases it.', link: inputs, ids: [person.holdId] });
+  if (person.hold) points.push(held(person.hold, month));
   if (person.neverCheckedIn && days >= FEW_DAYS) points.push({ code: 'NEVER_CHECKED_IN', text: 'Has never checked in by phone.', link: tabOf(person, 'login') });
   return points;
+}
+
+/** Somebody gets one payment from a run, so the hold of a month that is paid late stops all of it. */
+function held({ id, month: of, link }: NonNullable<CheckedPerson['hold']>, month: PayMonth): Point<'HELD'> {
+  const text = isIn(month, of) ? 'The salary will be held: it is not paid' : `The salary will be held with that of ${monthInWords(of)}: nothing of it is paid`;
+  return { code: 'HELD', text: `${text} until somebody releases it.`, link, ids: [id] };
 }
 
 /** Days in a row on which the person works here and nothing is paid. */

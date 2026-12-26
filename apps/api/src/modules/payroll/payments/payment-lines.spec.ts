@@ -107,10 +107,21 @@ describe('the payments that an approval makes', () => {
     expect(made([slip('asha', '1.00'), slip('bala', '2.00')], '3.00', holds)).toEqual([['asha', '1.00', null], ['bala', '2.00', 'h']]);
   });
 
-  it('are none when the payslips are not the approved total, or somebody gets less than nothing', () => {
+  it('start as held also by the month that is paid late, and not by one that another run has', () => {
+    const holds = { asha: [{ id: 'h', month: december, runId: null, reason: 'x' }] };
+    expect(made([slip('asha', '1570.00', december), slip('asha', '15705.00')], '17275.00', holds)).toEqual([['asha', '17275.00', 'h']]);
+    expect(made([slip('asha', '15705.00')], '15705.00', holds)).toEqual([['asha', '15705.00', null]]);
+    // Nothing but arrears: the payslip holds no month, but the run is that of January.
+    expect(made([slip('asha', '2000.00', null)], '2000.00', holds)).toEqual([['asha', '2000.00', null]]);
+    expect(made([slip('asha', '2000.00', null)], '2000.00', { asha: [{ ...holds.asha[0], month: january }] })).toEqual([['asha', '2000.00', 'h']]);
+  });
+
+  it('are none when the payslips are not the approved total, and nobody is paid 0 or less', () => {
     expect(made([slip('asha', '9000.00')], '9000.01')).toBeNull();
-    expect(made([slip('asha', '9000.00'), slip('bala', '-1.00')], '8999.00')).toBeNull();
     expect(made([slip('esha', '0.00')], '0.00')).toEqual([]);
+    expect(made([slip('asha', '9000.00'), slip('bala', '-1.00')], '8999.00')).toEqual([['asha', '9000.00', null]]);
+    // Both payslips of a person count, also one below 0.
+    expect(made([slip('asha', '-500.00', december), slip('asha', '9000.00')], '8500.00')).toEqual([['asha', '8500.00', null]]);
   });
 });
 

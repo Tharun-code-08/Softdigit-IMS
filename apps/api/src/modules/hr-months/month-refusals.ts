@@ -30,6 +30,9 @@ export const cannot = (code: WhyNot, month: string) => cannotBecause({ code, tex
 export const ownRunStands = (month: string): { code: WhyNot; text: string } => ({ code: 'RUN_NOT_DRAFT', text: `Your own run for ${name(month)} is in review or approved. Send it back first.` });
 /** The payroll of a later month pays this one for somebody whom its own run did not have. Both are months such as 2026-12. */
 export const laterRunStands = (run: string, month: string): { code: WhyNot; text: string } => ({ code: 'RUN_NOT_DRAFT', text: `The payroll of ${name(run)} pays days of ${name(month)}, and is in review or approved. Send it back first.` });
+/** The same once it is paid. Nobody can send it back any more. */
+export const laterRunPaid = (run: string, month: string, isOwn: boolean): { code: WhyNot; text: string } =>
+  ({ code: 'MONTH_PAID', text: `Days of ${name(month)} are paid by ${isOwn ? 'your own run' : 'the payroll'} for ${name(run)}, so ${name(month)} stays closed.` });
 /** What everybody else is told then. */
 export const onlyOwnerOpens = () => conflict('OWNER_DECIDES', 'Only the Owner can open this month again now.');
 

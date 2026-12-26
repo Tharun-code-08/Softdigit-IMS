@@ -12,11 +12,13 @@ import type { Named } from '../../hr-setup-list/setup-facts';
 import type { Note } from '../month/month-notes';
 import type { MonthNow, RunOf } from '../month/month-now';
 import type { LoadedPerson } from '../month/month.loader';
-import { employedIn } from '../month/person-month';
+import { employedIn, runPage } from '../month/person-month';
+import { pageMonth } from '../month/person-run';
 import { monthOf, payMonth } from '../month-pay';
 import { dayAfter, dayBefore, formatDay } from '../pay-lines';
-import { holdOf } from '../payments/payment-lines';
 import { monthText } from '../pay-months';
+import { holdOf } from '../payments/payment-lines';
+import { loadHolds } from '../payments/payment-store';
 import { RUN_OF_A_MONTH } from '../run-method';
 import { groupBy } from '../run-staff';
 import { runsFrom } from '../setup/setup.loader';
@@ -60,13 +62,13 @@ export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyI
   // Whoever has nothing but arrears in the run is looked at in the run that has the month.
   const inRun = [...groupBy(now.included, ({ person }) => person.id).values()].filter((slips) => slips.some(({ holdsMonth }) => holdsMonth));
   const inMonth = [
-    ...inRun.map((slips) => ({ person: slips[0].person, notes: [...slips.flatMap(({ notes }) => notes), ...(pointsOf.get(slips[0].person.id) ?? [])], problem: null })),
-    ...now.left.map(({ person, problem }) => ({ person, notes: [], problem })),
+    ...inRun.map((slips) => ({ person: slips[0].person, notes: [...slips.flatMap(({ notes }) => notes), ...(pointsOf.get(slips[0].person.id) ?? [])], problem: null, holdsMonths: slips.flatMap((slip) => (slip.holdsMonth ? [slip.month] : [])) })),
+    ...now.left.map(({ person, problem }) => ({ person, notes: [], problem, holdsMonths: [] })),
   ].filter(isShown);
   const leftOut = now.points.filter((one) => one.isLeftOut && isShown(one)).map(({ person, notes }) => ({ person: named(person), notes }));
   const ids = inMonth.map(({ person }) => person.id);
   const seesAll = seesOwnersRuns(user);
-  const [everybody, held, last, timeZone, covers, heldBefore] = await Promise.all([
+  const [everybody, held, last, timeZone, covers, heldBefore, holds] = await Promise.all([
     db.employee.findMany({
       where: { companyId },
       select: {
@@ -82,6 +84,7 @@ export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyI
     companyTimeZone(db, companyId),
     loadCoverFacts(db, companyId, ids),
     heldMonths(db, companyId, { employeeId: { in: ids }, runId: { not: runId }, ...forMonthOf(monthBefore.start) }),
+    loadHolds(db, companyId, ids),
   ]);
   const visible = everybody.filter((person) => !isPayHiddenFrom(user, person));
   const heldBy = ids.flatMap((id) => held.get(id) ?? []);
@@ -118,7 +121,12 @@ export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyI
     return [...(pf && person.pf.length ? (['PF'] as const) : []), ...(esi && person.esi.length ? (['ESI'] as const) : [])];
   };
 
-  const people = inMonth.map(({ person, notes, problem }): CheckedPerson => {
+  const holdFor = ({ id }: LoadedPerson, months: readonly Date[]): CheckedPerson['hold'] => {
+    const hold = holdOf(holds.get(id) ?? [], { id: runId, type: 'MONTHLY', month: month.start }, months);
+    return hold && { id: hold.id, month: hold.month, link: runPage({ id }, pageMonth(now, { month, ownerOnly }, hold.month), 'Inputs') };
+  };
+
+  const people = inMonth.map(({ person, notes, problem, holdsMonths }): CheckedPerson => {
     const { id, name, joiningDate, exitDate } = person;
     const { homeShops, shopId, dateOfBirth } = recordOf.get(id)!;
     // As loadRoster does it: without lines the shop of the record holds on every day.
@@ -129,8 +137,7 @@ export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyI
     return {
       id, name, joiningDate, exitDate, problem, notes, holidays, lines: slips.get(id) ?? null, openCovers: openCoversOf(id), before: beforeOf(person),
       hasAccount: !reader.numbers || accountsOn(accountsOf(id), accountDay).length > 0, newAccounts: newAccountsOf(id), shared: sharedBy.get(id) ?? [],
-      // What is typed for the month of a monthly run.
-      holdId: holdOf(person.inputs.filter(({ kind }) => kind === 'HOLD').map((input) => ({ id: input.id, month: month.start, runId: null })), { id: runId, type: 'MONTHLY', month: month.start }, [month.start])?.id ?? null,
+      hold: holdFor(person, holdsMonths),
       neverCheckedIn: !!employed && isNeverIn({ id, dateOfBirth, shop: shopOn(home, employed.last) }, employed.last, month.start),
     };
   });

@@ -176,7 +176,7 @@ export class AdvancesService {
     });
   }
 
-  /** Takes back a payment or a closing. Nothing is deleted. A closed advance opens again only within the limit when another one was given in its place. */
+  /** Takes back a payment or a closing. Nothing is deleted. A closed advance opens again only within the limit when another one was given or opened again since. */
   takeBack(user: RequestUser, id: string, paymentId: string, reason: string): Promise<OwedDto> {
     return this.write(user, id, async ({ tx, companyId, row, today }) => {
       const payment = row.payments.find((one) => one.id === paymentId);
@@ -261,15 +261,16 @@ async function payLimits(db: Tx, companyId: string, employeeId: string, today: D
   return { limits, firstMonth, person, fullMonth: fullMonth ?? new Prisma.Decimal(0) };
 }
 
-/** Without another advance since the closing everything is only as it was before, whatever the pay is now. */
+/** Unless another advance was given or opened again since the closing, everything is only as it was before, whatever the pay is now. */
 async function assertFitsAgain(tx: Tx, companyId: string, { employeeId, employee }: OwedRow, { amount, enteredAt }: HrOwedPayment, today: Date) {
   const advances = await tx.hrOwed.findMany({ where: { companyId, employeeId, kind: 'ADVANCE' }, include: OWED_ROW });
-  if (!advances.some((one) => one.madeAt > enteredAt && leftOf(one).gt(0))) return;
+  const isNewSince = ({ madeAt, payments }: OwedRow) => madeAt > enteredAt || payments.some(({ how, takenBackAt }) => isClosing(how) && !!takenBackAt && takenBackAt > enteredAt);
+  if (!advances.some((one) => leftOf(one).gt(0) && isNewSince(one))) return;
   const { fullMonth, limits } = await payLimits(tx, companyId, employeeId, today, true);
   const open = advances.reduce((sum, one) => sum.plus(leftOf(one)), amount);
   const most = mostAdvance(fullMonth, new Prisma.Decimal(0), limits);
   if (open.lte(most)) return;
-  throw conflict('OVER_THE_LIMIT', `${employee.name} was given another advance since. With this one open again it would be ${rupees(open)} together, and at most ${rupees(most)} may be open.`);
+  throw conflict('OVER_THE_LIMIT', `${employee.name} has another open advance since then. With this one open again it would be ${rupees(open)} together, and at most ${rupees(most)} may be open.`);
 }
 
 /** `firstCuts`: the first month that is not paid yet and not before the day, and the one after it. */
