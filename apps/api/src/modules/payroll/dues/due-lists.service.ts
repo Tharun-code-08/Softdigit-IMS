@@ -10,8 +10,10 @@ import { lawOn, loadLawValues, TAMIL_NADU } from '../../hr-settings/law-values';
 import { refused } from '../../hr-setup/refusals';
 import { shopOn } from '../../hr-setup/roster-day';
 import { versionOn } from '../../hr-setup/shift-times';
+import type { LineDetail } from '../month/month-lines';
 import { employedDays } from '../month-pay';
 import { monthInWords, monthText } from '../pay-months';
+import { groupBy } from '../run-staff';
 import { halfYearInWords } from '../statutory/professional-tax';
 import { named } from './due-kinds';
 import { noDue } from './due-refusals';
@@ -67,7 +69,7 @@ export class DueListsService {
       }
       case 'INCOME_TAX': {
         const payOf = await this.taxablePay(parts.income.map(({ payslipId }) => payslipId));
-        const rows = parts.income.map(({ employeeId, payslipId, month, tax }) => ({ employeeId, month: monthInWords(month), pay: payOf(payslipId), tax }));
+        const rows = [...parts.income].sort((a, b) => a.month.getTime() - b.month.getTime()).map(({ employeeId, payslipId, month, tax }) => ({ employeeId, month: monthInWords(month), pay: payOf(payslipId), tax }));
         return { name: 'income-tax', title: 'Income tax', table: incomeTaxTable(rows, await this.peopleOf(companyId, rows.map(({ employeeId }) => employeeId)), inOwnersRun) };
       }
       default:
@@ -85,9 +87,13 @@ export class DueListsService {
   }
 
   private async taxablePay(payslipIds: string[]): Promise<(payslipId: string) => Prisma.Decimal> {
-    const sums = await this.prisma.payslipLine.groupBy({ by: ['payslipId'], where: { payslipId: { in: payslipIds }, type: 'EARNING', taxable: true }, _sum: { amount: true } });
-    const payOf = new Map(sums.map(({ payslipId, _sum }) => [payslipId, _sum.amount]));
-    return (payslipId) => payOf.get(payslipId) ?? new Prisma.Decimal(0);
+    const lines = groupBy(await this.prisma.payslipLine.findMany({ where: { payslipId: { in: payslipIds }, type: 'EARNING', taxable: true }, select: { payslipId: true, amount: true, detail: true } }), ({ payslipId }) => payslipId);
+    // Arrears say themselves how much of them is taxable.
+    const taxableOf = ({ amount, detail: stored }: { amount: Prisma.Decimal; detail: Prisma.JsonValue }) => {
+      const detail = stored as LineDetail | null;
+      return detail?.of === 'ARREARS' ? detail.taxable : amount;
+    };
+    return (payslipId) => (lines.get(payslipId) ?? []).reduce((all, line) => all.plus(taxableOf(line)), new Prisma.Decimal(0));
   }
 
   /**

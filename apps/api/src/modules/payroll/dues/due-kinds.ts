@@ -18,7 +18,7 @@ const KINDS: Record<HrDueKind, { id: string; field: string; months: readonly num
   PROFESSIONAL_TAX: { id: 'PROFESSIONAL', field: 'dueHalfYear', months: [0, 1, 2, 3, 4, 5], begins: [4, 10] },
   // For a calendar year. The month is the one whose pay it is taken from.
   WELFARE_FUND: { id: 'WELFARE', field: 'dueYear', months: [0] },
-  // For what was paid in a month, which can be the pay of that month or of the one before.
+  // For what was paid in a month. It is usually by the run of that month or of the one before; pay that is recorded much later counts there too.
   INCOME_TAX: { id: 'INCOME', field: 'duePaidIn', months: [-1, 0] },
 };
 export const DUE_KINDS = Object.keys(KINDS) as HrDueKind[];
@@ -38,7 +38,7 @@ export function dueOfId(id: string): Due | null {
   return kind && (!begins || begins.includes(Number(month.slice(5)))) ? dueOf(kind, monthStart(month)) : null;
 }
 
-/** The salary months that can hold something of a due. */
+/** The salary months that can hold something of a due. Of income tax the months of the runs, as long as they were paid in time. */
 export const salaryMonthsOf = ({ kind, period }: Pick<Due, 'kind' | 'period'>): Date[] => KINDS[kind].months.map((count) => monthsLater(period, count));
 
 /** From the first to the last day on which somebody can work for what a due is about. The welfare fund is for a whole year. */

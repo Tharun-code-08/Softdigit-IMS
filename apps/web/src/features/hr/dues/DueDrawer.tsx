@@ -59,7 +59,7 @@ export function DueDrawer({ due, onClose }: { due: Due; onClose: () => void }) {
       </DetailList>
       {due.takenBefore && <Note icon="info">Tax that was taken before {formatMonth(due.takenBefore)} is not in this amount.</Note>}
       {due.kind === 'PROFESSIONAL_TAX' && <Note icon="info">The company pays its own professional tax for each shop as well. Its amount is not known here.</Note>}
-      {due.kind === 'INCOME_TAX' && <Note icon="info">Pay counts for the month in which it is due to be paid.</Note>}
+      {due.kind === 'INCOME_TAX' && <Note icon="info">Pay counts for the month in which it was paid. Until its payment is entered, it counts for the one in which it is due.</Note>}
       {canManage && (
         <div className="flex flex-wrap gap-3">
           {due.payments && !due.waits && <Button size="small" onClick={() => setOpen({ window: 'pay' })}>Enter a payment</Button>}

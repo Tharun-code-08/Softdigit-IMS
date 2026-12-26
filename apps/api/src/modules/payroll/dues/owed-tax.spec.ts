@@ -4,8 +4,8 @@ import { monthStart, monthText } from '../pay-months';
 import { dueCut, eachOnce } from './owed-tax';
 
 /** The tax of October 2026 to March 2027, which is taken from the pay of January. */
-const cutWith = (months: Record<string, boolean>, { joined = '2024-03-04', left, first = '2026-10' }: { joined?: string; left?: string; first?: string } = {}) => {
-  const paid = Object.entries(months).map(([month, hasPay]) => ({ month: monthStart(month), hasPay }));
+const cutWith = (months: Record<string, boolean>, { joined = '2024-03-04', left, first = '2026-10', by = {} }: { joined?: string; left?: string; first?: string; /** The run of a later month that pays one. */ by?: Record<string, string> } = {}) => {
+  const paid = Object.entries(months).map(([month, hasPay]) => ({ month: monthStart(month), run: monthStart(by[month] ?? month), hasPay }));
   const cut = dueCut({ joiningDate: parseDay(joined), exitDate: left ? parseDay(left) : null }, paid, monthStart('2027-01'), monthStart(first));
   return cut && [monthText(cut.month), cut.isLate];
 };
@@ -20,6 +20,12 @@ describe('the month whose pay the tax has to come from', () => {
     expect(cutWith({ '2026-12': true, '2027-01': false })).toBeNull();
     expect(cutWith({ '2026-12': true, '2027-01': false, '2027-03': true, '2027-02': false })).toEqual(['2027-03', true]);
     expect(cutWith({ '2027-02': true }, { joined: '2027-02-08' })).toEqual(['2027-02', true]);
+  });
+
+  it('came late when a later run paid the month of the cut', () => {
+    expect(cutWith({ '2026-12': true, '2027-01': true, '2027-02': true }, { by: { '2027-01': '2027-02' } })).toEqual(['2027-02', true]);
+    // December came late, January did not.
+    expect(cutWith({ '2026-12': true, '2027-01': true }, { by: { '2026-12': '2027-01' } })).toEqual(['2027-01', false]);
   });
 
   it('is the last pay of somebody who leaves before it', () => {

@@ -13,7 +13,8 @@ export type ListedPerson = {
 };
 type People = (employeeId: string) => ListedPerson;
 
-const byName = <T extends { person: ListedPerson }>(rows: T[]) => rows.sort((a, b) => a.person.name.localeCompare(b.person.name) || (a.person.employeeId < b.person.employeeId ? -1 : 1));
+/** The rows of one person stay in their order. */
+const byName = <T extends { person: ListedPerson }>(rows: T[]) => rows.sort((a, b) => a.person.name.localeCompare(b.person.name) || a.person.employeeId.localeCompare(b.person.employeeId));
 const text = (value: string | null) => value ?? '';
 /** Numbers, so that Excel can add them up. */
 const amount = (value: Prisma.Decimal) => value.toNumber();

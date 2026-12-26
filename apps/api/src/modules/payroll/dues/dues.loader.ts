@@ -5,6 +5,7 @@ import { addUp } from '../month/finished';
 import { payMonth } from '../month-pay';
 import { halfYearStart, monthsLater, monthText } from '../pay-months';
 import { loadPayDays } from '../run/pay-day.loader';
+import { runsOnlyOwnerSees } from '../seen-pay';
 import { isFundMonth } from '../statutory/welfare-fund';
 import { missedPfPart, pfPart } from './due-amounts';
 import { type Due, dueId, dueOf, salaryMonthsOf } from './due-kinds';
@@ -21,24 +22,24 @@ const MONTHS = 24;
 /** The runs whose amounts are owed. The older payroll keeps none. */
 export const APPROVED = { method: 'FULL', status: { in: ['APPROVED', 'PAID'] } } satisfies Prisma.PayrollRunWhereInput;
 
-/** Pay in the sense of the taxes: without it a run takes none. A refund alone is no pay. */
-const HAS_PAY = { type: 'EARNING', wageGroup: { not: 'NEVER' }, amount: { gt: 0 } } satisfies Prisma.PayslipLineWhereInput;
+/** Pay in the sense of the taxes: without it a run takes none. A refund alone is no pay. Arrears say themselves how much of them is pay. */
+const HAS_PAY = { type: 'EARNING', source: { not: 'ARREARS' }, wageGroup: { not: 'NEVER' }, amount: { gt: 0 } } satisfies Prisma.PayslipLineWhereInput;
 
 /** The dues of every month with an approved run of the new payroll, and those for which something was paid or filed, in one read. A month counts what every run holds of it, also one of a later month. */
 export async function loadDues(db: Tx, companyId: string, today: Date): Promise<LoadedDues> {
   const from = monthsLater(today, -MONTHS);
   const kept = { companyId, period: { gte: from } };
-  const [law, payroll, hidden, runs, payslips, payments, files, ofOwner, places, payDays] = await Promise.all([
+  const [law, payroll, hidden, runs, payslips, payments, files, ofOwner, places, payDays, onlyHidden, openSlips, salaries] = await Promise.all([
     loadLawValues(db),
     db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true, firstMonth: true } }),
     db.employee.findMany({ where: { companyId, payHiddenAt: { not: null } }, orderBy: { payHiddenAt: 'desc' }, select: { payHiddenAt: true, joiningDate: true, exitDate: true } }),
-    db.payrollRun.findMany({ where: { companyId, method: 'FULL' }, select: { periodYear: true, periodMonth: true, ownerOnly: true, status: true } }),
+    db.payrollRun.findMany({ where: { companyId, method: 'FULL' }, select: { id: true, periodYear: true, periodMonth: true, ownerOnly: true, status: true } }),
     db.payslip.findMany({
       where: { companyId, run: APPROVED, OR: [{ forYear: { gt: from.getUTCFullYear() } }, { forYear: from.getUTCFullYear(), forMonth: { gt: from.getUTCMonth() } }] },
       select: {
-        id: true, employeeId: true, forYear: true, forMonth: true, run: { select: { ownerOnly: true } }, employee: { select: { payHiddenAt: true } }, statutory: true,
+        id: true, employeeId: true, forYear: true, forMonth: true, runId: true, holdsMonth: true, run: { select: { ownerOnly: true, periodYear: true, periodMonth: true } }, employee: { select: { payHiddenAt: true } }, statutory: true,
         _count: { select: { lines: { where: HAS_PAY } } },
-        lines: { where: { kind: { in: ['PF_MISSED', 'PROFESSIONAL_TAX', 'INCOME_TAX'] } }, select: { kind: true, amount: true, detail: true } },
+        lines: { where: { kind: { in: ['PF_MISSED', 'PROFESSIONAL_TAX', 'INCOME_TAX', 'ARREARS'] } }, select: { kind: true, amount: true, detail: true } },
       },
     }),
     db.hrDuePayment.findMany({ where: kept, select: { kind: true, period: true, ownerOnly: true, enteredAt: true, takenBackAt: true } }),
@@ -46,11 +47,23 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     ownersMonths(db, companyId),
     db.hrLocalBody.findMany({ where: { companyId }, select: { id: true, kind: true } }),
     loadPayDays(db, companyId, from, monthsLater(today, 0)),
+    runsOnlyOwnerSees(db, { companyId }),
+    db.payslip.findMany({
+      where: { companyId, run: { method: 'FULL', status: { in: ['DRAFT', 'REVIEW'] } } },
+      select: { employeeId: true, forYear: true, forMonth: true, run: { select: { ownerOnly: true } }, employee: { select: { payHiddenAt: true } }, statutory: { select: { month: true } } },
+    }),
+    db.hrPayment.findMany({ where: { companyId, state: 'PAID', paidOn: { gte: from } }, select: { runId: true, employeeId: true, paidOn: true } }),
   ]);
   const hiddenSince = hidden[0]?.payHiddenAt ?? null;
   const dues = new Map<string, StoredDue & { owners: Set<string> }>();
-  // Until a run says when it was paid, its pay counts as paid on the day on which it is due.
+  /** The month in which the pay of a run is due. `month`: that of the run. */
   const paidIn = (month: Date) => monthsLater(payDays.dueOf(month), 0);
+  const paidOn = new Map(salaries.map(({ runId, employeeId, paidOn: day }) => [`${runId} ${employeeId}`, day!]));
+  /** The month in which somebody was paid by a run. Until then, also once the money came back, the one in which that pay is due. */
+  const incomeMonth = (runId: string, employeeId: string, month: Date) => {
+    const day = paidOn.get(`${runId} ${employeeId}`);
+    return day ? monthsLater(day, 0) : paidIn(month);
+  };
   const isBehind = ({ kind, period }: Due) => (month: Date) => ofOwner.has(monthText(month)) && (kind !== 'INCOME_TAX' || paidIn(month).getTime() === period.getTime());
   const at = (due: Due) => {
     const key = dueId(due);
@@ -59,9 +72,9 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     return facts;
   };
   const pfAndEsi = (month: Date): Due[] => [dueOf('PF', month), dueOf('ESI', month)];
-  /** All dues to which the pay of a month can bring something. */
+  /** The dues to which the pay of a month can bring something, whichever run pays it. Income tax goes by the payment. */
   const duesOf = (month: Date): Due[] => [
-    ...pfAndEsi(month), dueOf('PROFESSIONAL_TAX', halfYearStart(month)), dueOf('INCOME_TAX', paidIn(month)), ...(isFundMonth(law, payMonth(month.getUTCFullYear(), month.getUTCMonth() + 1)) ? [dueOf('WELFARE_FUND', month)] : []),
+    ...pfAndEsi(month), dueOf('PROFESSIONAL_TAX', halfYearStart(month)), ...(isFundMonth(law, payMonth(month.getUTCFullYear(), month.getUTCMonth() + 1)) ? [dueOf('WELFARE_FUND', month)] : []),
   ];
   const paid = new Map<string, PaidMonth[]>();
   /** A tax can be for an older half-year than the month that takes it, so it says itself who may hear of it. */
@@ -73,28 +86,42 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     else facts.isShown = true;
   };
   const [open, openMonths] = [new Map<string, Known>(), new Map<string, Known>()];
-  for (const { periodYear, periodMonth, ownerOnly, status } of runs) {
+  const setOpen = (map: Map<string, Known>, key: string, isOwners: boolean) => map.set(key, knownWith(map.get(key) ?? null, isOwners));
+  for (const { id, periodYear, periodMonth, ownerOnly, status } of runs) {
     const { start } = payMonth(periodYear, periodMonth);
     if (start < from) continue;
+    // One in which only somebody hidden is left is not there for others.
+    const isOwners = ownerOnly || onlyHidden.has(id);
     const isOpen = status === 'DRAFT' || status === 'REVIEW';
-    if (isOpen) openMonths.set(monthText(start), knownWith(openMonths.get(monthText(start)) ?? null, ownerOnly));
-    for (const due of duesOf(start)) {
+    if (isOpen) setOpen(openMonths, monthText(start), isOwners);
+    for (const due of [...duesOf(start), dueOf('INCOME_TAX', paidIn(start))]) {
       if (isOpen) {
-        open.set(dueId(due), knownWith(open.get(dueId(due)) ?? null, ownerOnly));
+        setOpen(open, dueId(due), isOwners);
         continue;
       }
       const facts = at(due);
-      facts.isShown ||= !ownerOnly;
-      facts.approved = knownWith(facts.approved, ownerOnly);
+      facts.isShown ||= !isOwners;
+      facts.approved = knownWith(facts.approved, isOwners);
     }
   }
+  // A run can also hold the pay of earlier months, and arrears for them.
+  for (const { employeeId, forYear, forMonth, run, employee, statutory } of openSlips) {
+    const isOwners = run.ownerOnly || employee.payHiddenAt !== null;
+    const month = payMonth(forYear, forMonth).start;
+    setOpen(openMonths, `${employeeId} ${monthText(month)}`, isOwners);
+    for (const due of [...duesOf(month), ...statutory.flatMap((row) => pfAndEsi(row.month))]) setOpen(open, dueId(due), isOwners);
+  }
   const takenTax: PtPart[] = [];
-  for (const { id: payslipId, employeeId, forYear, forMonth, run, employee, statutory, lines, _count } of payslips) {
+  for (const { id: payslipId, employeeId, forYear, forMonth, runId, run, holdsMonth, employee, statutory, lines, _count } of payslips) {
     const whose = { employeeId, isOwners: run.ownerOnly || employee.payHiddenAt !== null };
     const month = payMonth(forYear, forMonth).start;
-    const touched = duesOf(month);
+    const ofRun = payMonth(run.periodYear, run.periodMonth).start;
+    const incomeTax = dueOf('INCOME_TAX', incomeMonth(runId, employeeId, ofRun));
+    const touched = [...duesOf(month), incomeTax];
+    const countedArrears = addUp(lines.map(({ detail }) => (detail as LineDetail | null)?.of === 'ARREARS' ? (detail as Extract<LineDetail, { of: 'ARREARS' }>).counts : null));
     paid.set(employeeId, [...(paid.get(employeeId) ?? []), {
-      month, isOwners: whose.isOwners, hasPay: _count.lines > 0, tax: addUp(statutory.map(({ professionalTax }) => professionalTax)), taxBefore: addUp(statutory.map(({ professionalTaxBefore }) => professionalTaxBefore)),
+      // A payslip with nothing but arrears takes no tax.
+      month, run: ofRun, isOwners: whose.isOwners, hasPay: _count.lines > 0 || (holdsMonth !== null && countedArrears.gt(0)), tax: addUp(statutory.map(({ professionalTax }) => professionalTax)), taxBefore: addUp(statutory.map(({ professionalTaxBefore }) => professionalTaxBefore)),
     }]);
     for (const row of statutory) {
       touched.push(...pfAndEsi(row.month));
@@ -105,21 +132,24 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     }
     for (const { kind, amount, detail: stored } of lines) {
       const detail = stored as LineDetail | null;
-      if (kind === 'INCOME_TAX' && amount.gt(0)) at(dueOf('INCOME_TAX', paidIn(month))).parts.income.push({ ...whose, payslipId, month, tax: amount });
+      if (kind === 'INCOME_TAX' && amount.gt(0)) at(incomeTax).parts.income.push({ ...whose, payslipId, month, tax: amount });
       if (detail?.of === 'PROFESSIONAL_TAX') takenTax.push(ptPart(amount, detail, whose));
       if (detail?.of !== 'PF_MISSED') continue;
       const start = new Date(`${detail.month}-01`);
-      touched.push(...pfAndEsi(start));
-      at(dueOf('PF', start)).parts.pf.push(missedPfPart(detail, whose, law));
+      const missed = at(dueOf('PF', start));
+      missed.parts.pf.push(missedPfPart(detail, whose, law));
+      missed.approved = knownWith(missed.approved, whose.isOwners);
+      if (whose.isOwners) for (const due of pfAndEsi(start)) at(due).owners.add(employeeId);
     }
     for (const due of touched) {
       const facts = at(due);
-      facts.approved = knownWith(facts.approved, run.ownerOnly);
+      facts.approved = knownWith(facts.approved, whose.isOwners);
       if (whose.isOwners) facts.owners.add(employeeId);
+      else facts.isShown = true;
     }
   }
   const halfYears = [...dues.values()].filter(({ due: { kind, period } }) => kind === 'PROFESSIONAL_TAX' && period >= from).map(({ due }) => due.period).sort((a, b) => a.getTime() - b.getTime());
-  const isOpen = (month: Date, isOwners: boolean) => isKnown(isOwners, openMonths.get(monthText(month)) ?? null);
+  const isOpen = (employeeId: string, month: Date, isOwners: boolean) => [monthText(month), `${employeeId} ${monthText(month)}`].some((key) => isKnown(isOwners, openMonths.get(key) ?? null));
   for (const part of places.length ? await owedTax(db, companyId, halfYears, { from, paid, taken: takenTax, payDay: payDays.dueOf, isOpen }) : takenTax) addTax(part);
   // Others hear nothing of what the Owner has taken back.
   const told = payments.map(({ enteredAt, takenBackAt, ownerOnly, ...payment }) => ({ ...payment, ownerOnly: ownerOnly || (!!takenBackAt && isFromBefore(enteredAt, hiddenSince)) }));

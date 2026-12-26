@@ -134,8 +134,12 @@ export class DuesService {
     const { period } = due;
     const ofMonths = { companyId, run: APPROVED, OR: salaryMonthsOf(due).map((month) => ({ forYear: month.getUTCFullYear(), forMonth: month.getUTCMonth() + 1 })) };
     const others = { companyId, run: APPROVED, OR: [{ statutory: { some: { month: period } } }, { lines: { some: { kind: { in: ['PF_MISSED' as const, 'PROFESSIONAL_TAX' as const] } } } }] };
-    const people = await tx.payslip.findMany({ where: { OR: [ofMonths, others] }, select: { employeeId: true }, distinct: ['employeeId'] });
-    await lockPeople(tx, companyId, people.map(({ employeeId }) => employeeId));
+    // Income tax goes by the month of the payment, whichever months it pays.
+    const { start, end } = due.month;
+    const paid = due.kind === 'INCOME_TAX' ? await tx.hrPayment.findMany({ where: { companyId, state: 'PAID', paidOn: { gte: start, lte: end } }, select: { employeeId: true } }) : [];
+    const runs = { companyId, run: { ...APPROVED, OR: salaryMonthsOf(due).map((month) => ({ periodYear: month.getUTCFullYear(), periodMonth: month.getUTCMonth() + 1 })) } };
+    const people = [...paid, ...(await tx.payslip.findMany({ where: { OR: [ofMonths, others, ...(due.kind === 'INCOME_TAX' ? [runs] : [])] }, select: { employeeId: true }, distinct: ['employeeId'] }))];
+    await lockPeople(tx, companyId, [...new Set(people.map(({ employeeId }) => employeeId))]);
     const loaded = await loadDues(tx, companyId, today);
     const facts = factsFor(isOwner(user), loaded, dueId(due));
     if (!facts) throw noDue();

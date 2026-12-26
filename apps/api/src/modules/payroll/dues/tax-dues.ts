@@ -67,7 +67,7 @@ export function fundDueOn({ start, end }: PayMonth, law: readonly LawRow[]): Dat
   return dates && welfareFundDue(start.getUTCFullYear(), dates);
 }
 
-/** `month`: whose pay it is, not when it was paid. */
+/** `month`: whose pay it is, not when it was paid. Somebody can have several months in one run. */
 export type IncomeTaxPart = Whose & { payslipId: string; month: Date; tax: Prisma.Decimal };
 export const incomeTaxLines = (parts: readonly IncomeTaxPart[]): TaxLine[] => [{ name: 'Income tax', amount: sum(parts.map(({ tax }) => tax)) }];
 export function incomeTaxDueOn(paidIn: PayMonth, law: readonly LawRow[]): Date | null {

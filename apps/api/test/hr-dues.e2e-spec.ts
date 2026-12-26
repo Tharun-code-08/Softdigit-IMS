@@ -515,7 +515,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await prisma.payrollRun.delete({ where: { id: run.id } });
     const december = await inDecember(one, await person('BALA'), [{ month: '2026-11', pay: 18_000, rows: [{ month: '2026-11', pf: inPf }] }, { month: '2026-12', pay: 18_000, rows: [{ month: '2026-12', pf: inPf }] }]);
     // 4,410 and 500 in each month.
-    expect((await dues.list(hr)).filter(({ kind }) => kind === 'PF').map(({ month, amount }) => [month, amount])).toEqual([['2026-12', '4910.00'], ['2026-11', '4910.00']]);
+    expect((await dues.list(hr)).filter(({ kind }) => kind === 'PF').map(({ month, amount }) => [month, amount])).toEqual([['2026-11', '4910.00'], ['2026-12', '4910.00']]);
     await dues.pay(hr, PF, challan({ amount: '4910' }));
     await prisma.payrollRun.update({ where: { id: december.id }, data: { status: 'DRAFT' } });
     expect(await pfOf(hr)).toMatchObject({ waits: true, amount: '0.00', paid: '4910.00', state: null });
@@ -598,6 +598,56 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
       await prisma.payrollRun.update({ where: { id: run.id }, data: { status: 'DRAFT' } });
       expect(await dueOf(hr, HALF)).toMatchObject({ waits: true, amount: '0.00', state: null, payments: [{ takenBack: { reason: 'Wrong office' } }] });
       await expect(dues.pay(hr, HALF, challan())).rejects.toMatchObject({ response: { code: 'RUN_NOT_APPROVED' } });
+    });
+
+    it('income tax goes by the month in which somebody was paid, and by the day on which the pay is due until then', async () => {
+      const one = await company();
+      const { companyId, run, person, hr } = one;
+      const [asha, bala] = [await person('ASHA'), await person('BALA')];
+      await slip(one, run.id, asha, 11, [takenFrom('INCOME_TAX', 'Income tax', 1_000)]);
+      await slip(one, run.id, bala, 11, [takenFrom('INCOME_TAX', 'Income tax', 700)]);
+      const incomeTax = async () => (await dues.list(hr)).filter(({ kind }) => kind === 'INCOME_TAX').map(({ month, amount, dueOn }) => [month, amount, dueOn]);
+      // The pay of November is due on 5 December.
+      expect(await incomeTax()).toEqual([['2026-12', '1700.00', '2027-01-07']]);
+      const account = { companyId, runId: run.id, employeeId: asha, amount: 17_000, changedById: randomUUID(), changedAt: new Date(), createdAt: new Date() };
+      const { id } = await prisma.hrPayment.create({ data: { ...account, state: 'PAID', how: 'CASH', paidOn: parseDay('2026-11-30') } });
+      expect(await incomeTax()).toEqual([['2026-11', '1000.00', '2026-12-07'], ['2026-12', '700.00', '2027-01-07']]);
+      // The money came back, so she is not paid yet.
+      await prisma.hrPayment.update({ where: { id }, data: { state: 'CAME_BACK', undoneOn: parseDay('2026-12-02'), reason: 'Account closed' } });
+      await prisma.hrPayment.create({ data: { ...account, state: 'OPEN' } });
+      expect(await incomeTax()).toEqual([['2026-12', '1700.00', '2027-01-07']]);
+    });
+
+    it('a month that a later run pays: its income tax goes with that run, and the list has a row for each month', async () => {
+      const one = await company();
+      const { runOf, person, hr } = one;
+      const asha = await person('ASHA');
+      const december = await runOf({ periodMonth: 12 });
+      const arrears = (month: string): Line => ({
+        name: 'Arrears', type: 'EARNING', kind: 'ARREARS', source: 'ARREARS', amount: 2_000, wageGroup: 'FULL', taxable: true, month: parseDay(month),
+        detail: { of: 'ARREARS', should: '20000.00', paid: '18000.00', givenUp: '0.00', counts: '2000.00', forPt: '2000.00', taxable: '1500.00', parts: [], withOwners: false },
+      });
+      await slip(one, december.id, asha, 11, [takenFrom('INCOME_TAX', 'Income tax', 400)]);
+      await slip(one, december.id, asha, 12, [arrears('2026-10-01'), takenFrom('INCOME_TAX', 'Income tax', 600)]);
+      // The pay of December is due on 5 January.
+      expect((await dues.list(hr)).filter(({ kind }) => kind === 'INCOME_TAX')).toMatchObject([{ month: '2027-01', amount: '1000.00', dueOn: '2027-02-07' }]);
+      const rows = rowsOf(await lists.make(hr, 'INCOME-2027-01', { format: 'xlsx' })).slice(1).map((row) => row.slice(3));
+      // Of the arrears 1,500 are taxable.
+      expect(rows).toEqual([['November 2026', 18_000, 400], ['December 2026', 19_500, 600]]);
+    });
+
+    it('a due waits when the run that is sent back paid its month late, though the run of that month is approved', async () => {
+      const one = await company();
+      const { run, runOf, person, slipIn, hr } = one;
+      const [asha, bala] = [await person('ASHA'), await person('BALA')];
+      // Asha is not in ESI. Bala was left out of November, and comes with December.
+      await slipIn(run.id, asha);
+      const december = await runOf({ periodMonth: 12 });
+      await slip(one, december.id, bala, 11, [], { esiWages: 18_000, esiEmployee: 135, esiEmployer: 585 });
+      expect(await dueOf(hr, 'ESI-2026-11')).toMatchObject({ amount: '720.00', state: 'OPEN' });
+      await dues.pay(hr, 'ESI-2026-11', challan({ amount: '720' }));
+      await prisma.payrollRun.update({ where: { id: december.id }, data: { status: 'DRAFT' } });
+      expect(await dueOf(hr, 'ESI-2026-11')).toMatchObject({ waits: true, amount: '0.00', paid: '720.00', state: null });
     });
 
     it('that fall to 0 by a correction after they were paid are paid, and do not wait for a run', async () => {
