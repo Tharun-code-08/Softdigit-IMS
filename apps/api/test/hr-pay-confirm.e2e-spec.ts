@@ -730,6 +730,16 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       expect(await list()).toHaveLength(1);
     });
 
+    it('the list names the account that a yes would end, also one that has started since', async () => {
+      const { owner, enter, list } = await waiting();
+      await enter(NUMBER, '2026-12-26', owner);
+      await enter('700055556666', '2027-01-05', owner);
+      await enter(NEXT, '2027-01-01');
+      expect(await list()).toMatchObject([{ now: 'Asha Rao, •••• 2222, HDFC0000123' }]);
+      at('2027-01-10');
+      expect(await list()).toMatchObject([{ now: 'Asha Rao, •••• 6666, HDFC0000123', day: '2027-01-01' }]);
+    });
+
     it('of a hidden person HR sees nothing that waits', async () => {
       const { hr, employeeId, setPay, list, accounts, as } = await waiting();
       await setPay(20_000);

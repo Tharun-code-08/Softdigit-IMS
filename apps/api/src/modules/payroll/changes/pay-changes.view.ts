@@ -1,12 +1,13 @@
 import type { EmployeeSalaryStructureLine, HrPayChange, PayLineUnit, PayType, Prisma } from '@prisma/client';
+import { companyToday } from '../../../common/utils/tenant-today';
 import { loadLinesOf } from '../../employees/account-store';
 import { type AccountFacts, type AccountLine, accountOn } from '../../employees/bank-accounts';
 import { maskNumber } from '../../employees/employee-secrets';
 import { formatDay, NOT_CORRECTED, paidDays } from '../pay-lines';
-import { rupees } from '../statutory/covers';
+import { later, rupees } from '../statutory/covers';
 import type { PayChangeDto } from './pay-changes.dto';
 
-type Db = Pick<Prisma.TransactionClient, 'hrPayChange' | 'hrBankAccount' | 'employeeSalaryStructureLine' | 'user'>;
+type Db = Pick<Prisma.TransactionClient, 'hrPayChange' | 'hrBankAccount' | 'employeeSalaryStructureLine' | 'user' | 'tenantRegionalSettings'>;
 const SHOWN = {
   employee: { select: { id: true, name: true, employeeCode: true } },
   component: { select: { id: true, name: true, percentOf: { select: { name: true } } } },
@@ -37,20 +38,21 @@ function nextInWords({ kind, unit, amount, payType, component, line, day, isNone
 }
 
 /** What people have, for all changes that are shown at once. */
-type Held = { accounts: Map<string, AccountLine[]>; pay: EmployeeSalaryStructureLine[] };
+type Held = { today: Date; accounts: Map<string, AccountLine[]>; pay: EmployeeSalaryStructureLine[] };
 async function loadHeld(db: Db, companyId: string, rows: Row[]): Promise<Held> {
   const accountsOf = rows.filter(({ componentId }) => !componentId).map(({ employeeId }) => employeeId);
   const parts = rows.flatMap(({ employeeId, componentId }) => (componentId ? { employeeId, componentId } : []));
   const among = { employeeId: { in: parts.map(({ employeeId }) => employeeId) }, componentId: { in: [...new Set(parts.map(({ componentId }) => componentId))] } };
   return {
+    today: await companyToday(db, companyId),
     accounts: accountsOf.length ? await loadLinesOf(db, companyId, accountsOf) : new Map(),
     pay: parts.length ? await db.employeeSalaryStructureLine.findMany({ where: { companyId, ...among, ...NOT_CORRECTED } }) : [],
   };
 }
 
-/** What holds on the day without the change. */
-function nowInWords({ accounts, pay }: Held, { kind, employeeId, componentId, day, component }: Row): string {
-  if (kind === 'BANK' || kind === 'UPI') return accountInWords(kind, accountOn(accounts.get(employeeId) ?? [], kind, day));
+/** What holds on the day without the change. An account whose day has passed starts on the day of the yes, so then it is what holds today. */
+function nowInWords({ today, accounts, pay }: Held, { kind, employeeId, componentId, day, component }: Row): string {
+  if (kind === 'BANK' || kind === 'UPI') return accountInWords(kind, accountOn(accounts.get(employeeId) ?? [], kind, later(day, today)));
   const line = pay.find((one) => one.employeeId === employeeId && one.componentId === componentId && paidDays(one, { from: day, to: day }));
   return line ? payInWords(line, component!.percentOf) : 'None';
 }
