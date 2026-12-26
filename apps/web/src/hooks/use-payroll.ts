@@ -196,6 +196,8 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   payDue?: string;
   /** Another one after every calculation that changes a payslip. Null without payslips. */
   calculation?: string | null;
+  /** For the people whose pay is hidden. Nobody but the Owner is ever told that it exists. */
+  ownerOnly?: boolean;
   /** In review: why this person may not approve it. Null: they may. */
   cannotApprove?: string | null;
   payslips: FullPayslip[];
@@ -203,7 +205,7 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   employer?: (CompanyPart & { pfAdmin: string }) | null;
 };
 /** A run in the list of runs, which has both payrolls. The new one also says when the salaries are due. */
-export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null };
+export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null; ownerOnly?: boolean };
 
 /** One point of the check of a run. The hash is another one as soon as anything about the point is. */
 export type Finding = { code: string; /** Null for a point about the company. */ employeeId: string | null; name: string; text: string; link: string; hash: string };
@@ -235,6 +237,7 @@ const keys = {
   components: ['payroll', 'components'] as const,
   structures: (employeeId: string) => ['payroll', 'structure', employeeId] as const,
   runs: ['payroll', 'runs'] as const,
+  allRuns: ['payroll', 'runs', 'all'] as const,
   run: (id: string) => ['payroll', 'runs', id] as const,
   check: (id: string) => ['payroll', 'runs', id, 'check'] as const,
 };
@@ -335,6 +338,7 @@ export function useRemoveStructureLine() {
 
 // ── Runs ─────────────────────────────────────────────────────────────────────────
 
+/** Never has a run of the Owner's own: each month has at most one run here. */
 export function usePayrollRuns(enabled = true) {
   return useQuery({
     queryKey: keys.runs,
@@ -342,6 +346,15 @@ export function usePayrollRuns(enabled = true) {
       const res = await api.get('/payroll/runs');
       return (res.data.data ?? []) as ListedRun[];
     },
+    enabled,
+  });
+}
+
+/** The same with the runs for the people whose pay is hidden. Only for the Owner. */
+export function useAllPayrollRuns(enabled = true) {
+  return useQuery({
+    queryKey: keys.allRuns,
+    queryFn: async () => (apiData(await api.get('/payroll/runs', { params: { types: 'ALL' } })) ?? []) as ListedRun[],
     enabled,
   });
 }
@@ -380,13 +393,14 @@ export function useCreatePayrollRun() {
   const qc = useQueryClient();
   const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async (payload: { periodYear: number; periodMonth: number }) => {
+    /** `ownerOnly`: the Owner's own run, for the people whose pay is hidden. */
+    mutationFn: async (payload: { periodYear: number; periodMonth: number; ownerOnly?: true }) => {
       const res = await api.post('/payroll/runs', payload);
       return apiData(res) as PayrollRun;
     },
-    onSuccess: (run) => {
-      // In the list at once: the page of the run finds it there by its month.
-      qc.setQueryData<ListedRun[]>(keys.runs, (list) => list && [run, ...list.filter((other) => other.id !== run.id)]);
+    onSuccess: (run, { ownerOnly }) => {
+      // In the list at once: the page of the run finds it there by its month. One of the Owner's own opens by its id.
+      if (!ownerOnly) qc.setQueryData<ListedRun[]>(keys.runs, (list) => list && [run, ...list.filter((other) => other.id !== run.id)]);
       invalidate();
     },
   });

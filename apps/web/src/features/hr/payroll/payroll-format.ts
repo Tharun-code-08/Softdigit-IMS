@@ -93,4 +93,5 @@ export const percentText = (percent: string, of: string | null | undefined) => `
 export const monthOf = (run: Pick<PayrollRun, 'periodYear' | 'periodMonth'>) => `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}`;
 /** A month like "2026-12", as the server names the period of a run. */
 export const periodOf = (month: string) => ({ periodYear: Number(month.slice(0, 4)), periodMonth: Number(month.slice(5, 7)) });
-export const runPath = (run: Pick<PayrollRun, 'periodYear' | 'periodMonth'>) => `/hr/payroll/runs/${monthOf(run)}`;
+/** By its month, and one of the Owner's own by its id, because a month can have both. */
+export const runPath = (run: Pick<PayrollRun, 'periodYear' | 'periodMonth'> & { id?: string; ownerOnly?: boolean }) => `/hr/payroll/runs/${run.ownerOnly && run.id ? run.id : monthOf(run)}`;

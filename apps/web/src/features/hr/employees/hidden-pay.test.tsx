@@ -287,6 +287,24 @@ describe('the Owner', () => {
     expect(await dialog.findByText(text)).toBeInTheDocument();
   });
 
+  it('has other words once the Owner pays these people with runs of their own', async () => {
+    answers['/payroll/setup'] = { firstMonth: '2027-01' };
+    record = { ...hidden, ...pay };
+    open('/hr/employees/e1?tab=bank');
+    expect(await screen.findByText('Only you. You pay this person with your own run.')).toBeInTheDocument();
+    const shown = await ask('Show it again');
+    expect(shown.getByText('Everybody who sees salaries sees the pay again, also the amounts of before. Your own runs stay yours.')).toBeInTheDocument();
+  });
+
+  it('says before hiding that the person goes into the own run', async () => {
+    answers['/payroll/setup'] = { firstMonth: '2027-01' };
+    record = { ...hidden, ...pay, payHidden: false };
+    open('/hr/employees/e1?tab=bank');
+    const asked = await ask('Hide this pay');
+    expect(await asked.findByText('They go into your own run, with what was typed for them')).toBeInTheDocument();
+    expect(asked.queryByText(/outside the website/)).not.toBeInTheDocument();
+  });
+
   it('shows the pay again, also after the HR role was switched off', async () => {
     record = { ...hidden, ...pay };
     access = { ...access, applies: false };

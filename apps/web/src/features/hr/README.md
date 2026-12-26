@@ -44,6 +44,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/payroll/structures?employee=` | What one person is paid. With the new payroll it leads to the tab `salary` of the person, with its `month` | the same |
 | `/hr/payroll/covers?month=2027-01&show=open` | "PF and ESI": who is in, and what is proposed. `show=open` has only the people about whom somebody has to decide. `month` counts only before the start | the same, and the switch `hr-payroll`. Only the Owner and HR see proposals and decide |
 | `/hr/payroll/components` | Earnings and deductions. With the new payroll "Pay parts", each with its kind | the same |
+| `/hr/payroll/trial?month=2026-12` | "Try a month": a month before the start worked out in the new way, beside the present run. What is typed stays on the page, and nothing is saved | `payroll:manage`, and the switch `hr-payroll` |
 | `/hr/payroll/setup?month=2027-01` | What the new payroll needs before it can start, and its start. `month` is the one to start with; after the start nothing looks at it | the same, and the switch `hr-payroll`. Only the Owner starts it and takes the start back |
 | `/hr/roster?week=2026-12-21&shop=none` | Who works which shift in one week, usual shifts and single days. `shop` is the id of a shop, or `none` for people without one; without it all shops show. `?assign=yes` opens the window to assign shifts | `employee:read`, changes `employee:write`, and the switch. In a company with an HR role only the Owner and HR change something, and HR their own days only from tomorrow on |
 | `/hr/roster/shifts` | Shifts, and new times from a day on. `?archived=yes` shows the archived ones too | the same |
@@ -243,6 +244,10 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   `FINDINGS_CHANGED` the list of the refusal is shown and what is new has a mark. Approving names the total and the review that were
   shown, sending back the state. The run and its check are two requests: only with the same `calculation` and `reviewedAt` do they
   belong together, and until then there is no step but sending back. No page tells anybody to pay by such a run (`Pay nobody by this run`) until there are payments.
+- A run with `ownerOnly` is the Owner's own, for the people whose pay is hidden. Only the Owner ever gets one, and only from
+  `useAllPayrollRuns`: `usePayrollRuns` has at most one run for each month, the one of HR. So the address of such a run has its id and
+  not its month. For everybody else nothing on the page may tell that it exists.
+- `payroll/trial/` works out nothing itself: the server answers with both sides and the causes of each difference.
 - `payroll/setup/PayDayCard.tsx` is the setting "Pay day", which counts for the salary of whole months.
 - `approvals/` is one list of what waits for HR. The server puts it together from the days, the requests and the phones each
   time, so nothing has to be ticked off: what is decided is gone from it. Many lines go together only within one kind, and

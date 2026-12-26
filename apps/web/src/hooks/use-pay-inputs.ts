@@ -53,14 +53,14 @@ export type NewMissedPf = NewInput & { kind: 'PF_MISSED'; missedMonth: string; p
 
 const PATH = '/payroll/inputs';
 
-/** Null while the new payroll is not switched on for the company, or the server does not know it. */
-export function usePayInputs(month: string) {
+/** Null while the new payroll is not switched on for the company, or the server does not know it. `ownerOnly`: the people of the Owner's own run. */
+export function usePayInputs(month: string, ownerOnly = false) {
   const query = useQuery({
     // Under "payroll", so the lock of the HR pages takes it away too.
-    queryKey: ['payroll', 'inputs', month],
+    queryKey: ['payroll', 'inputs', month, ownerOnly],
     queryFn: async () => {
       try {
-        return apiData(await api.get(PATH, { params: { month } })) as PayInputs;
+        return apiData(await api.get(PATH, { params: { month, ...(ownerOnly && { ownerOnly: true }) } })) as PayInputs;
       } catch (error: unknown) {
         if (getApiErrorCode(error) === 'PAYROLL_OFF' || isOff(error)) return null;
         throw error;

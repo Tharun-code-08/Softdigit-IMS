@@ -41,7 +41,8 @@ export function MonthRun({ run }: { run: FullRun }) {
   const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
   const month = monthOf(run);
   const label = formatMonth(month);
-  const inputs = usePayInputs(month);
+  const title = run.ownerOnly ? `Your own run, ${label}` : label;
+  const inputs = usePayInputs(month, run.ownerOnly);
   const generate = useGeneratePayroll();
   const [params, setParams] = useSearchParams();
   const inAddress = params.get('part');
@@ -93,8 +94,8 @@ export function MonthRun({ run }: { run: FullRun }) {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Payroll', to: '/hr/payroll' }, { label }]}
-        title={label}
+        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Payroll', to: '/hr/payroll' }, { label: title }]}
+        title={title}
         badge={<Badge status={RUN_STATUS[run.status]} />}
         subtitle={run.payDue ? `Salaries are due on ${formatLongDay(run.payDue).replace(',', '')}` : undefined}
         actions={(
@@ -105,6 +106,7 @@ export function MonthRun({ run }: { run: FullRun }) {
           </>
         )}
       />
+      {run.ownerOnly && <Banner tone="neutral" icon="lock" title="Only you see this run. For everybody else it does not exist." />}
       {notice && <Banner tone="danger" title={notice} />}
       {isOff && <Banner tone="warning" title="The new payroll is switched off for your company at the moment, so this run waits." />}
       <Banner tone="info" title="Payments are not ready on the website yet. Pay nobody by this run." />
@@ -275,7 +277,7 @@ function Payslips({ run, label, isOff }: { run: FullRun; label: string; isOff: b
   const opened = payslips.find(({ employeeId }) => employeeId === openId);
   return (
     <>
-      <OwnerOnlyNote count={ownerOnlyCount} payslips={payslips} />
+      {!run.ownerOnly && <OwnerOnlyNote count={ownerOnlyCount} payslips={payslips} run={run} />}
       {/* While the new payroll is off the pages behind the names are closed. */}
       {notCalculated.length > 0 && !isOff && (
         <NamedList title={`Not calculated: ${peopleText(notCalculated.length)}`} text="They get no payslip in this run. A name leads to where it is put right.">

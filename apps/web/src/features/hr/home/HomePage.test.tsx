@@ -204,6 +204,17 @@ describe('what only the Owner sees', () => {
     expect(texts(screen.getAllByRole('heading', { level: 2 }))).toEqual(['Needs you', 'This payroll', 'Late', 'Look before you say yes', 'What HR changed', 'People']);
   });
 
+  it('tells the own payroll of the Owner from the one of HR for the same month, and opens it by its id', async () => {
+    const both = [{ month: '2027-01', since: null, id: 'run-1', ownerOnly: false }, { month: '2027-01', since: null, id: 'own-1', ownerOnly: true }];
+    answers['/hr-home'] = () => home({ owner: owner({ needsYou: both, late: [both[1]] }) });
+    open();
+    const waits = (await card('Needs you')).getAllByRole('link');
+    expect(waits.map((link: HTMLElement) => link.getAttribute('href'))).toEqual(['/hr/payroll/runs/2027-01', '/hr/payroll/runs/own-1']);
+    expect(waits[0]).toHaveTextContent(/^Payroll of January 2027/);
+    expect(waits[1]).toHaveTextContent(/^Your own payroll of January 2027/);
+    expect((await card('Late')).getByRole('link')).toHaveTextContent(/^Your own payroll of January 2027/);
+  });
+
   it('names who changed since the last approval, with the lines of the history behind it', async () => {
     const many = { count: 23, people: Array.from({ length: 20 }, (_, index) => ({ id: `n${index}`, name: `New ${index}` })) };
     answers['/hr-home'] = () => home({ owner: owner({ look: {
