@@ -82,6 +82,13 @@ describe('what is due', () => {
     expect(window.queryByRole('button', { name: 'Enter a payment' })).toBeNull();
   });
 
+  it('says that the payments are with the Owner, also when nobody of the month is in the run of the Owner', async () => {
+    dues = [pf({ paid: null, state: null, payments: null })];
+    const window = await open();
+    expect(window.getByText('What was paid for this is with the Owner, who also enters payments.')).toBeTruthy();
+    expect(window.queryByRole('button', { name: 'Enter a payment' })).toBeNull();
+  });
+
   it('changes nothing for somebody who only reads', async () => {
     signIn('ACCOUNTANT', ['payroll:read']);
     const window = await open();

@@ -27,7 +27,7 @@ export type Due = {
   inOwnersRun: number;
   amount: string;
   lines: { name: string; amount: string }[];
-  /** These three are null for others than the Owner while somebody is in the Owner's run. */
+  /** These three are null for others than the Owner while somebody is in the Owner's run, and for a payment from before a pay was hidden. */
   paid: string | null;
   state: DueState | null;
   payments: DuePayment[] | null;

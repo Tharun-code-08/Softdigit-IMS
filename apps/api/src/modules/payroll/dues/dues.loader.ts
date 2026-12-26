@@ -12,7 +12,12 @@ const MONTHS = 24;
 
 /** What the payslips of approved runs hold for a month. `owners`: people whose pay of it only the Owner sees. */
 export type MonthOfDues = { pf: PfPart[]; esi: EsiPart[]; owners: ReadonlySet<string>; /** A run that others see too pays this month. */ isShown: boolean };
-export type LoadedDues = { law: LawRow[]; pfSince: Date | null; esiSince: Date | null; months: ReadonlyMap<string, MonthOfDues> };
+export type LoadedDues = {
+  law: LawRow[]; pfSince: Date | null; esiSince: Date | null;
+  /** When the pay of somebody of the company was hidden last, of those who are hidden now. A payment from before can hold it. */
+  hiddenSince: Date | null;
+  months: ReadonlyMap<string, MonthOfDues>;
+};
 
 /** The runs whose amounts are owed. The older payroll keeps none. */
 export const APPROVED = { method: 'FULL', status: { in: ['APPROVED', 'PAID'] } } satisfies Prisma.PayrollRunWhereInput;
@@ -20,9 +25,10 @@ export const APPROVED = { method: 'FULL', status: { in: ['APPROVED', 'PAID'] } }
 /** Every month with an approved run of the new payroll, in one read. A month counts what every run holds of it, also one of a later month. */
 export async function loadDues(db: Tx, companyId: string, today: Date): Promise<LoadedDues> {
   const from = monthsLater(today, -MONTHS);
-  const [law, payroll, runs, payslips] = await Promise.all([
+  const [law, payroll, hidden, runs, payslips] = await Promise.all([
     loadLawValues(db),
     db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true } }),
+    db.employee.aggregate({ where: { companyId }, _max: { payHiddenAt: true } }),
     db.payrollRun.findMany({ where: { companyId, ...APPROVED }, select: { periodYear: true, periodMonth: true, ownerOnly: true } }),
     db.payslip.findMany({
       where: { companyId, run: APPROVED, OR: [{ forYear: { gt: from.getUTCFullYear() } }, { forYear: from.getUTCFullYear(), forMonth: { gt: from.getUTCMonth() } }] },
@@ -63,5 +69,5 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
     if (whose.isOwners) for (const start of touched) monthOf(start).owners.add(employeeId);
   }
   for (const key of months.keys()) if (key < monthText(from)) months.delete(key);
-  return { law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null, months };
+  return { law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null, hiddenSince: hidden._max.payHiddenAt, months };
 }

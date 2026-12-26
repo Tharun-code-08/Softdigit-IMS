@@ -45,6 +45,7 @@ export function DueDrawer({ due, onClose }: { due: Due; onClose: () => void }) {
   return (
     <Drawer title={dueName(due)} onClose={onClose} footer={<Button onClick={onClose}>Done</Button>}>
       {note && <Note icon="lock">{note}</Note>}
+      {!note && !due.payments && <Note icon="lock">What was paid for this is with the Owner, who also enters payments.</Note>}
       <DetailList>
         <DetailRow label="Last day to pay">{due.dueOn ? formatDate(due.dueOn) : 'Not known'}</DetailRow>
         {due.movedReason && <DetailRow label="Why it was changed">{due.movedReason}</DetailRow>}

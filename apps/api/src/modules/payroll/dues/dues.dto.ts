@@ -207,7 +207,7 @@ export class DueDto {
   @ApiProperty({ type: [DueLineDto] })
   lines!: DueLineDto[];
 
-  @ApiProperty({ type: String, nullable: true, description: "Without interest and fee. Null for others than the Owner while somebody is in the Owner's run" })
+  @ApiProperty({ type: String, nullable: true, description: "Without interest and fee. Null for others than the Owner while somebody is in the Owner's run, and when a payment is from before somebody was hidden" })
   paid!: string | null;
 
   @ApiProperty({ enum: ['OPEN', 'PART', 'PAID', 'LATE'], nullable: true, description: 'Null where `paid` is' })
