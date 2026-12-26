@@ -215,9 +215,9 @@ describe('who may change the HR settings and the departments', () => {
         return settings.list(actor({ permissions })).catch((error: { message: string; status: number }) => `${error.status} ${error.message}`);
       };
       const ABOUT_PEOPLE = ['NEW_PHONE', 'HR_CONTACT', 'FORGOTTEN_CHECK_OUT', 'CORRECTION_DAYS', 'LEAVE_YEAR_START', 'LEAVE_FROM', 'NOT_ENOUGH_LEAVE'];
-      expect(await listed(['payroll:read'])).toEqual(['DAYS_FROM']);
+      expect(await listed(['payroll:read'])).toEqual(['DAYS_FROM', 'PAYROLL_APPROVAL']);
       expect(await listed(['employee:write'])).toEqual(ABOUT_PEOPLE);
-      expect(await listed(['employee:write', 'payroll:read'])).toEqual([...ABOUT_PEOPLE, 'DAYS_FROM']);
+      expect(await listed(['employee:write', 'payroll:read'])).toEqual([...ABOUT_PEOPLE, 'DAYS_FROM', 'PAYROLL_APPROVAL']);
       expect(await listed(['employee:write', 'payroll:read'], false)).toEqual(['NEW_PHONE', 'HR_CONTACT']);
       expect(await listed(['payroll:read'], false)).toBe('403 Missing permission');
     });
@@ -225,6 +225,20 @@ describe('who may change the HR settings and the departments', () => {
     it.each([undefined, null, 'ATTENDANCE', 'typed', 1, {}, ['TYPED']])('cannot be %j', async (value) => {
       await expect(services(true).settings.set(actor({ role: RoleName.OWNER, permissions: ['payroll:manage'] }), 'DAYS_FROM', { ...TYPED, value })).rejects.toMatchObject({ status: 400, response: { details: { field: 'value' } } });
     });
+  });
+
+  it('who confirms changes of pay is for the Owner alone, with a fresh code; the other settings need none', async () => {
+    const ALL = { ...SET, value: 'OWNER_ALL' };
+    const answers = (more: Partial<RequestUser>, key = 'PAYROLL_APPROVAL', partIsOn = true) => {
+      const { settings } = services(true, partIsOn);
+      const user = actor({ role: RoleName.OWNER, permissions: ['payroll:manage'], ...more });
+      return Promise.all([settings.set(user, key, key === 'PAYROLL_APPROVAL' ? ALL : SET), settings.takeBack(user, key, ID)].map(outcome));
+    };
+    expect(await answers({})).toEqual(['allowed', 'allowed']);
+    expect(await answers({ hrCodeNeeded: true })).toEqual(['HR_CODE_REQUIRED', 'HR_CODE_REQUIRED']);
+    expect(await answers({ hrCodeNeeded: true, permissions: ['employee:write'] }, 'NEW_PHONE')).toEqual(['allowed', 'allowed']);
+    expect(await answers({ role: RoleName.SALES, isHr: true })).toEqual(['OWNER_ONLY', 'OWNER_ONLY']);
+    expect(await answers({}, 'PAYROLL_APPROVAL', false)).toEqual(['SETTING_UNKNOWN', 'SETTING_UNKNOWN']);
   });
 
   it('an unknown setting is not found, also by a name every object has', async () => {

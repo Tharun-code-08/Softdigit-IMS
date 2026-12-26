@@ -4,6 +4,7 @@ import { addMonths, formatDate, monthName } from '../data/dates';
 
 export type NewPhone = 'FLAG' | 'ACCEPT';
 export type ForgottenCheckOut = 'CLOSE' | 'LEAVE_OPEN';
+export type PayApproval = 'OWNER' | 'OWNER_ALL';
 export type NotEnoughLeave = 'UNPAID' | 'REFUSE';
 
 /** `group`: the page of the settings on which it stands. */
@@ -16,6 +17,7 @@ export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE' | 'PAYR
   LEAVE_FROM: { group: 'LEAVE', title: 'First day of leave', about: 'From this day on leave is kept here. What people have left from before goes into the opening balance.', button: 'Choose the first day' },
   NOT_ENOUGH_LEAVE: { group: 'LEAVE', title: 'When leave is not enough', about: 'What happens when somebody takes more days than they have left.', button: 'Change what happens' },
   DAYS_FROM: { group: 'PAYROLL', title: 'Days of the month', about: 'Where the new payroll gets the unpaid days and hours of each person from.', button: 'Choose where they come from' },
+  PAYROLL_APPROVAL: { group: 'PAYROLL', title: 'Changes of pay and accounts', about: 'What happens when somebody other than the Owner changes the pay, the bank account or the UPI ID of a person.', button: 'Choose what happens' },
 };
 
 export const NEW_PHONE_CHOICES: Choice<NewPhone>[] = [
@@ -26,6 +28,12 @@ export const FORGOTTEN_CHOICES: Choice<ForgottenCheckOut>[] = [
   { value: 'CLOSE', title: 'Close the day', body: 'It ends with the shift and gets a mark, and HR confirms the time.' },
   { value: 'LEAVE_OPEN', title: 'Leave the day open', body: 'The day is not complete, and counts neither as present nor as absent, until HR enters the time.' },
 ];
+/** Only the Owner chooses. */
+export const APPROVAL_CHOICES: Choice<PayApproval>[] = [
+  { value: 'OWNER', title: 'They count at once, and I am told', body: 'You get a notice of each change.' },
+  { value: 'OWNER_ALL', title: 'They wait until I say yes', body: 'Until then the old amount or account counts. What you change yourself counts at once.' },
+];
+
 export const NOT_ENOUGH_CHOICES: Choice<NotEnoughLeave>[] = [
   { value: 'UNPAID', title: 'The missing days are unpaid', body: 'The leave is recorded. What the balance does not cover is not paid.' },
   { value: 'REFUSE', title: 'The leave is refused', body: 'HR chooses fewer days, or leave without pay.' },

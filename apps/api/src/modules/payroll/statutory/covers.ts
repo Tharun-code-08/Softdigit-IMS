@@ -101,7 +101,7 @@ const typedDays = ({ entries }: CoverPerson): Date[] => inOrder(entries.flatMap(
 
 const MONEY = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** ₹18,000 and ₹25,000.50 */
-const rupees = (amount: Prisma.Decimal | number): string => `₹${MONEY.format(roundMoney(new Prisma.Decimal(amount)).toNumber()).replace('.00', '')}`;
+export const rupees = (amount: Prisma.Decimal | number): string => `₹${MONEY.format(roundMoney(new Prisma.Decimal(amount)).toNumber()).replace('.00', '')}`;
 /** For a day on which both are known: "₹18,000 a month counts, at most ₹21,000" */
 const counted = (day: PayDay): string => `${rupees(day.wages!)} a month counts, ${isWithin(day) ? 'at most' : 'more than'} ${rupees(day.limit!)}`;
 const countedForEsi = (person: CoverPerson, day: PayDay): string => `${counted(day)}${hasDisability(person, day.day) ? ', the limit with a disability' : ''}`;
