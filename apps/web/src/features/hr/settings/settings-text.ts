@@ -4,6 +4,7 @@ import { addMonths, formatDate, monthName } from '../data/dates';
 
 export type NewPhone = 'FLAG' | 'ACCEPT';
 export type ForgottenCheckOut = 'CLOSE' | 'LEAVE_OPEN';
+export type PayApproval = 'OWNER' | 'OWNER_ALL';
 
 /** `group`: the page of the settings on which it stands. */
 export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE' | 'PAYROLL'; title: string; about: string; button: string }> = {
@@ -14,6 +15,7 @@ export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE' | 'PAYR
   LEAVE_YEAR_START: { group: 'LEAVE', title: 'Start of the leave year', about: 'The days of a year are given for twelve months from this day on.', button: 'Choose the month' },
   LEAVE_FROM: { group: 'LEAVE', title: 'First day of leave', about: 'From this day on leave is kept here. What people have left from before goes into the opening balance.', button: 'Choose the first day' },
   DAYS_FROM: { group: 'PAYROLL', title: 'Days of the month', about: 'Where the new payroll gets the unpaid days and hours of each person from.', button: 'Choose where they come from' },
+  PAYROLL_APPROVAL: { group: 'PAYROLL', title: 'Changes of pay and accounts', about: 'What happens when somebody other than the Owner changes the pay, the bank account or the UPI ID of a person.', button: 'Choose what happens' },
 };
 
 export const NEW_PHONE_CHOICES: Choice<NewPhone>[] = [
@@ -23,6 +25,11 @@ export const NEW_PHONE_CHOICES: Choice<NewPhone>[] = [
 export const FORGOTTEN_CHOICES: Choice<ForgottenCheckOut>[] = [
   { value: 'CLOSE', title: 'Close the day', body: 'It ends with the shift and gets a mark, and HR confirms the time.' },
   { value: 'LEAVE_OPEN', title: 'Leave the day open', body: 'The day is not complete, and counts neither as present nor as absent, until HR enters the time.' },
+];
+/** Only the Owner chooses. */
+export const APPROVAL_CHOICES: Choice<PayApproval>[] = [
+  { value: 'OWNER', title: 'They count at once, and I am told', body: 'You get a notice of each change.' },
+  { value: 'OWNER_ALL', title: 'They wait until I say yes', body: 'Until then the old amount or account counts. What you change yourself counts at once.' },
 ];
 /** Where the days come from, in the change history. */
 export const DAYS_FROM_TYPED = 'HR types them';

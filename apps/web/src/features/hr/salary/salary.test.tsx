@@ -795,6 +795,50 @@ describe('the facts', () => {
   });
 });
 
+describe('free from professional tax', () => {
+  it('is saved with its reason, and stands on the card', async () => {
+    open();
+    const facts = await card('Facts for PF, ESI and tax');
+    expect(facts.getByText('Free from professional tax').nextSibling).toHaveTextContent('No');
+    press(facts, 'Change the facts');
+    const dialog = await window_();
+    expect(dialog.queryByLabelText('Why free from professional tax')).not.toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'Free from professional tax' }));
+    press(dialog, 'Save');
+    expect(dialog.getByLabelText('Why free from professional tax')).toHaveAccessibleDescription('Write why this person is free from it.');
+    expect(api.post).not.toHaveBeenCalled();
+    type(dialog, 'Why free from professional tax', ' By the rule ');
+    press(dialog, 'Save');
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/employees/e1/statutory', { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, ptFreeReason: 'By the rule', version: 3 }));
+  });
+
+  it('is taken away with an empty reason, and left out when it stays as it was', async () => {
+    pay.facts = { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, ptFreeReason: 'By the rule' };
+    open();
+    const facts = await card('Facts for PF, ESI and tax');
+    expect(facts.getByText('Free from professional tax').nextSibling).toHaveTextContent('Yes');
+    expect(facts.getByText('Why free from professional tax: By the rule')).toBeInTheDocument();
+    press(facts, 'Change the facts');
+    press(await window_(), 'Save');
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/payroll/employees/e1/statutory', { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, version: 3 }));
+    await isClosed();
+    press(await card('Facts for PF, ESI and tax'), 'Change the facts');
+    const dialog = await window_();
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'Free from professional tax' }));
+    press(dialog, 'Save');
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/payroll/employees/e1/statutory', { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, ptFreeReason: null, version: 3 }));
+  });
+
+  it('is not there while an older server says nothing of it', async () => {
+    pay.facts = { disabilityFrom: null, notPaidFrom: null, notPaidReason: null };
+    open();
+    const facts = await card('Facts for PF, ESI and tax');
+    expect(facts.queryByText('Free from professional tax')).not.toBeInTheDocument();
+    press(facts, 'Change the facts');
+    expect((await window_()).queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+});
+
 describe('who may do what', () => {
   /** As the server answers somebody who is neither the Owner nor HR. */
   const asOthersSeeIt = () => Object.assign(pay, {

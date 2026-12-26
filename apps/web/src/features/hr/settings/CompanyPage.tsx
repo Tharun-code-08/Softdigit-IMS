@@ -17,7 +17,7 @@ type Open = { setting: HrSetting; takingBack?: HrSettingLine };
 const DIALOGS: Record<HrSettingKey, ComponentType<SettingDialogProps> | null> = {
   NEW_PHONE: NewPhoneDialog, HR_CONTACT: ContactDialog,
   FORGOTTEN_CHECK_OUT: ForgottenDialog, CORRECTION_DAYS: CorrectionDaysDialog,
-  LEAVE_YEAR_START: LeaveYearStartDialog, LEAVE_FROM: LeaveFromDialog, DAYS_FROM: null,
+  LEAVE_YEAR_START: LeaveYearStartDialog, LEAVE_FROM: LeaveFromDialog, DAYS_FROM: null, PAYROLL_APPROVAL: null,
 };
 
 /** The rules of the company for HR. */

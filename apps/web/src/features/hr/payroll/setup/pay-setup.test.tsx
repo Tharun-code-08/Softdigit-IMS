@@ -847,6 +847,49 @@ describe('Pay setup', () => {
   });
 });
 
+describe('whether changes of pay wait for the Owner', () => {
+  const approval: HrSetting = { ...daysFrom, key: 'PAYROLL_APPROVAL', version: 2, whoMayChange: 'OWNER', now: { ...nothing, value: 'OWNER', text: 'Changes of pay and accounts count at once, and the Owner is told' } };
+  const card = async () => within((await screen.findByRole('heading', { name: 'Changes of pay and accounts' })).closest('section')!);
+  beforeEach(() => { answers['/hr-settings'] = () => [daysFrom, approval]; });
+
+  it('the Owner chooses the other way, from today and with a reason', async () => {
+    open('/hr/payroll/setup');
+    const shown = await card();
+    expect(shown.getByText(approval.now.text)).toBeInTheDocument();
+    fireEvent.click(shown.getByRole('button', { name: 'Choose what happens' }));
+    const dialog = await window_();
+    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).checked)).toEqual([false, true]);
+    expect(dialog.getByRole('radio', { name: /^They wait until I say yes/ })).toBeChecked();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(dialog.getByLabelText('Reason')).toHaveAccessibleDescription('Write why.');
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'I look at each one' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/PAYROLL_APPROVAL', { value: 'OWNER_ALL', from: '2026-12-25', reason: 'I look at each one', version: 2 }));
+  });
+
+  it('says that what waits goes on waiting when it is switched back', async () => {
+    answers['/hr-settings'] = () => [{ ...approval, now: { ...approval.now, value: 'OWNER_ALL' } }];
+    open('/hr/payroll/setup');
+    fireEvent.click((await card()).getByRole('button', { name: 'Choose what happens' }));
+    const dialog = await window_();
+    expect(dialog.getByRole('radio', { name: /^They count at once, and I am told/ })).toBeChecked();
+    expect(dialog.getByText('What waits already goes on waiting for you.')).toBeInTheDocument();
+  });
+
+  it('HR reads it and has no button', async () => {
+    signIn('STAFF', HR);
+    open('/hr/payroll/setup');
+    expect((await card()).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('is not on the page of the company settings', async () => {
+    open('/hr/settings/company');
+    await waitFor(() => expect(asked('/hr-settings')).toBeGreaterThan(0));
+    await screen.findByRole('heading', { name: 'Company settings' });
+    expect(screen.queryByRole('heading', { name: 'Changes of pay and accounts' })).not.toBeInTheDocument();
+  });
+});
+
 it('the change history says it in words', () => {
   const said = (action: string, ...changes: [field: string, from: string | null, to: string | null][]) => [actionText(action), ...changes.map(([field, from, to]) => changeText({ field, from, to }, action))];
   expect(said('PAY_SETUP_CHANGED', ['pfRegistered', null, 'true'], ['pfCode', null, 'TN1'], ['pfSince', null, '2024-04-01'], ['esiRegistered', 'true', 'false'], ['defaultShop', 'T. Nagar', 'Velachery']))
