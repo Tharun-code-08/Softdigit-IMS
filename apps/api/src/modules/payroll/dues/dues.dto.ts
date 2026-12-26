@@ -132,7 +132,10 @@ export class DueLineDto {
   @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'Of professional tax: each place is paid to its own office. Names it for the list' })
   placeId!: string | null;
 
-  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The last day of this place, by the law' })
+  @ApiProperty({ type: String, nullable: true, example: 'Madurai', description: 'The name of that place' })
+  place!: string | null;
+
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The last day of this line, by the law' })
   dueOn!: string | null;
 }
 

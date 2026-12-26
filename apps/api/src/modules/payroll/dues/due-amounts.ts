@@ -119,9 +119,16 @@ export function openForFile(people: Iterable<PfPart>, filed: readonly FiledPerso
 }
 
 export type DueState = 'OPEN' | 'PART' | 'PAID' | 'LATE';
-/** `paid`: without interest and fee. Late from the day after the last one on. */
-export function stateOf(amount: Prisma.Decimal, paid: Prisma.Decimal, dueOn: Date | null, today: Date): DueState {
-  if (paid.gte(amount)) return 'PAID';
-  if (dueOn && today > dueOn) return 'LATE';
+/** What is owed until when. The places of a professional tax can have different days; a payment does not say for which one it is, so it counts for the first ones. */
+export type ByDay = readonly { amount: Prisma.Decimal; day: Date | null }[];
+/** `paid`: without interest and fee. Late when less was paid than what had to be by yesterday. */
+export function stateOf(byDay: ByDay, paid: Prisma.Decimal, today: Date): DueState {
+  if (paid.gte(totalOf(byDay))) return 'PAID';
+  if (paid.lt(totalOf(byDay.filter(({ day }) => day && today > day)))) return 'LATE';
   return paid.isZero() ? 'OPEN' : 'PART';
+}
+/** The first day by which more has to be paid. With everything paid it is the last one. Null: nobody knows it. */
+export function openDay(byDay: ByDay, paid: Prisma.Decimal): Date | null {
+  const known = byDay.flatMap(({ day }) => day ?? []).sort((a, b) => a.getTime() - b.getTime());
+  return known.find((day) => paid.lt(totalOf(byDay.filter((one) => one.day && one.day <= day)))) ?? (paid.lt(totalOf(byDay)) ? null : (known.at(-1) ?? null));
 }

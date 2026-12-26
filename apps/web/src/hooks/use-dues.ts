@@ -31,8 +31,8 @@ export type Due = {
   /** People of the month in the Owner's run. For others than the Owner they are in no number here. */
   inOwnersRun: number;
   amount: string;
-  /** `placeId`, `dueOn`: only of professional tax, where each place is paid to its own office. */
-  lines: { name: string; amount: string; placeId?: string | null; dueOn?: string | null }[];
+  /** `placeId`, `place` and `dueOn`: only of professional tax, where each place is paid to its own office. */
+  lines: { name: string; amount: string; placeId?: string | null; place?: string | null; dueOn?: string | null }[];
   /** These three are null for others than the Owner while somebody is in the Owner's run, and for a payment from before a pay was hidden. */
   paid: string | null;
   /** Null too while the due waits. */

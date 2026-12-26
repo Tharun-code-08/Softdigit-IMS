@@ -58,6 +58,8 @@ export type LawValues = {
   PT_TOWN: ProfessionalTax;
   PT_CHENNAI: ProfessionalTax;
   PT_VILLAGE: ProfessionalTax;
+  /** In towns: when there was no pay in the month of the cut, it is paid so many days after the first pay that follows. */
+  PT_LATE_CUT: { days: number };
   /** The most that one person pays in a year. */
   PT_LIMIT: { yearly: number };
   /** The labour welfare fund, once a year. */

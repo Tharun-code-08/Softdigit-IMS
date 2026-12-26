@@ -141,8 +141,8 @@ describe('the taxes', () => {
   const tax = (more: Partial<Due> = {}) => pf({
     id: 'PROFESSIONAL-2026-10', kind: 'PROFESSIONAL_TAX', month: '2026-10', dueOn: '2027-02-15', amount: '2240.00', paid: '0.00', state: 'OPEN', payments: [], openFiles: [],
     lines: [
-      { name: 'Madurai', amount: '690.00', placeId: 'm', dueOn: '2027-03-31' }, { name: 'Madurai, not taken from the pay', amount: '1250.00', placeId: 'm', dueOn: '2027-03-31' },
-      { name: 'Melur', amount: '300.00', placeId: 'v', dueOn: '2027-02-15' },
+      { name: 'Madurai', amount: '690.00', placeId: 'm', place: 'Madurai', dueOn: '2027-03-31' }, { name: 'Madurai, not taken from the pay', amount: '1250.00', placeId: 'm', place: 'Madurai', dueOn: '2027-03-31' },
+      { name: 'Melur', amount: '300.00', placeId: 'v', place: 'Melur', dueOn: '2027-02-15' },
     ], ...more,
   });
   const show = (search = '') => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={[`/hr/statutory${search}`]}><DuesPage /></MemoryRouter></QueryClientProvider>);

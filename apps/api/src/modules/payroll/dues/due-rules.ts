@@ -1,10 +1,10 @@
-import type { HrDueKind } from '@prisma/client';
+import type { HrDueKind, Prisma } from '@prisma/client';
 import type { LawRow } from '../../hr-settings/law-values';
 import { employedDays, type Employment } from '../month-pay';
 import { monthsLater } from '../pay-months';
-import { dueByLaw, esiDue, type EsiPart, pfDue, type PfPart, totalOf } from './due-amounts';
-import { type Due, spanOf } from './due-kinds';
-import { firstDay, fundDueOn, fundLines, type FundPart, incomeTaxDueOn, incomeTaxLines, type IncomeTaxPart, type KindOfPlace, ptLines, type PtPart, type TaxLine } from './tax-dues';
+import { type ByDay, dueByLaw, type DueState, esiDue, type EsiPart, openDay, pfDue, type PfPart, totalOf } from './due-amounts';
+import { type Due, DUE_KINDS, spanOf } from './due-kinds';
+import { fundDueOn, fundLines, type FundPart, incomeTaxDueOn, incomeTaxLines, type IncomeTaxPart, type KindOfPlace, ptLines, type PtPart, type TaxLine } from './tax-dues';
 
 /** What each kind of due is made of, and who may hear of it. One rule about hidden pay for all of them. No database here. */
 
@@ -12,7 +12,13 @@ import { firstDay, fundDueOn, fundLines, type FundPart, incomeTaxDueOn, incomeTa
 export type DueParts = { pf: PfPart[]; esi: EsiPart[]; pt: PtPart[]; fund: FundPart[]; income: IncomeTaxPart[] };
 export const NO_PARTS = (): DueParts => ({ pf: [], esi: [], pt: [], fund: [], income: [] });
 
-export type DueFacts = {
+/** Who knows of something: everybody who may read dues, or the Owner alone. Null: there is nothing. */
+export type Known = 'ALL' | 'OWNER' | null;
+export const knownWith = (before: Known, ownerOnly: boolean): Known => (before === 'ALL' || !ownerOnly ? 'ALL' : 'OWNER');
+const isKnown = (isOwner: boolean, known: Known): boolean => known === 'ALL' || (isOwner && known !== null);
+
+/** As it is loaded. What of it a person may hear, and whether it waits for them, says factsFor. */
+export type StoredDue = {
   due: Due;
   parts: DueParts;
   /** People with pay in its months that only the Owner sees. */
@@ -21,11 +27,15 @@ export type DueFacts = {
   hasOwnersRun: boolean;
   /** A run that others see too pays one of its months. */
   isShown: boolean;
-  /** Its run was sent back: what was paid or filed is still there, and nothing is owed until it is approved again. */
-  waits: boolean;
-  /** Something was paid or filed for it: OWNER when only the Owner knows of that. */
-  kept: 'ALL' | 'OWNER' | null;
+  /** A run that pays its period is approved. */
+  approved: Known;
+  /** A run of one of its salary months is a draft or in review. */
+  open: Known;
+  /** Something was paid or filed for it. */
+  kept: Known;
 };
+/** `waits`: what was paid or filed is there, and its run was sent back, so nothing is owed until that is approved again. */
+export type DueFacts = StoredDue & { waits: boolean };
 export type LoadedDues = {
   law: LawRow[]; pfSince: Date | null; esiSince: Date | null;
   /** Of the new payroll. */
@@ -36,25 +46,50 @@ export type LoadedDues = {
   hidden: Employment[];
   kindOfPlace: KindOfPlace;
   /** By their id. */
-  dues: ReadonlyMap<string, DueFacts>;
+  dues: ReadonlyMap<string, StoredDue>;
 };
 
 type Rule = {
   /** Since when the company is registered for it, null while it is not. Without this it is owed as soon as there is an amount. */
   since?: (loaded: LoadedDues) => Date | null;
   lines: (parts: DueParts, due: Due, loaded: LoadedDues) => TaxLine[];
-  lastDay: (facts: DueFacts, loaded: LoadedDues) => Date | null;
+  /** Of a line that has none of its own. */
+  lastDay: (due: Due, loaded: LoadedDues) => Date | null;
 };
 const RULES: Record<HrDueKind, Rule> = {
-  PF: { since: ({ pfSince }) => pfSince, lines: ({ pf }, { month }, { law }) => pfDue(pf, law, month), lastDay: ({ due }, { law }) => dueByLaw('PF', due.month, law) },
-  ESI: { since: ({ esiSince }) => esiSince, lines: ({ esi }) => esiDue(esi), lastDay: ({ due }, { law }) => dueByLaw('ESI', due.month, law) },
-  PROFESSIONAL_TAX: { lines: ({ pt }, { period }, { law, kindOfPlace }) => ptLines(pt, period, law, kindOfPlace), lastDay: (facts, loaded) => firstDay(linesOf(facts, loaded)) },
-  WELFARE_FUND: { lines: ({ fund }) => fundLines(fund), lastDay: ({ due }, { law }) => fundDueOn(due.month, law) },
-  INCOME_TAX: { lines: ({ income }) => incomeTaxLines(income), lastDay: ({ due }, { law }) => incomeTaxDueOn(due.month, law) },
+  PF: { since: ({ pfSince }) => pfSince, lines: ({ pf }, { month }, { law }) => pfDue(pf, law, month), lastDay: ({ month }, { law }) => dueByLaw('PF', month, law) },
+  ESI: { since: ({ esiSince }) => esiSince, lines: ({ esi }) => esiDue(esi), lastDay: ({ month }, { law }) => dueByLaw('ESI', month, law) },
+  PROFESSIONAL_TAX: { lines: ({ pt }, { period }, { law, kindOfPlace }) => ptLines(pt, period, law, kindOfPlace), lastDay: () => null },
+  WELFARE_FUND: { lines: ({ fund }) => fundLines(fund), lastDay: ({ month }, { law }) => fundDueOn(month, law) },
+  INCOME_TAX: { lines: ({ income }) => incomeTaxLines(income), lastDay: ({ month }, { law }) => incomeTaxDueOn(month, law) },
 };
 
 export const linesOf = ({ due, parts, waits }: DueFacts, loaded: LoadedDues): TaxLine[] => (waits ? [] : RULES[due.kind].lines(parts, due, loaded));
-export const lastDayOf = (facts: DueFacts, loaded: LoadedDues): Date | null => RULES[facts.due.kind].lastDay(facts, loaded);
+export type LastDays = { byDay: ByDay; byLaw: Date | null; dueOn: Date | null };
+/**
+ * Until when a due has to be paid. By the law each line can have its own day, and the one of the due is the first that is still open. A
+ * day that somebody has moved is for the whole due, whatever the days of its lines are. `paid`: 0 for whoever may not know it.
+ */
+export function lastDaysOf(facts: DueFacts, loaded: LoadedDues, paid: Prisma.Decimal, moved: Date | null = null): LastDays {
+  const usual = RULES[facts.due.kind].lastDay(facts.due, loaded);
+  const lines = linesOf(facts, loaded).map(({ amount, dueOn }) => ({ amount, day: dueOn ?? usual }));
+  const byLaw = openDay(lines, paid) ?? usual;
+  return { byDay: moved ? lines.map(({ amount }) => ({ amount, day: moved })) : lines, byLaw, dueOn: moved ?? byLaw };
+}
+
+type Listed = { kind: HrDueKind; month: string; dueOn: string | null; state: DueState | null };
+/** As the page lists them: what is still to pay by its last day, without a known one last, and then what is paid, the newest first. */
+export function inOrder<T extends Listed>(dues: readonly T[]): T[] {
+  const byKind = (a: T, b: T) => DUE_KINDS.indexOf(a.kind) - DUE_KINDS.indexOf(b.kind);
+  const isPaid = ({ state }: T) => state === 'PAID';
+  // This sign comes after every digit.
+  const dayOf = ({ dueOn }: T) => dueOn ?? '~';
+  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  return [
+    ...dues.filter((due) => !isPaid(due)).sort((a, b) => compare(dayOf(a), dayOf(b)) || compare(a.month, b.month) || byKind(a, b)),
+    ...dues.filter(isPaid).sort((a, b) => compare(b.month, a.month) || byKind(a, b)),
+  ];
+}
 
 /** The first month of the new payroll, when it lies inside the half-year of a professional tax: what was taken before it is in no run, and so not in the due. */
 export function takenBefore({ kind, period }: Due, { firstMonth }: Pick<LoadedDues, 'firstMonth'>): Date | null {
@@ -63,22 +98,26 @@ export function takenBefore({ kind, period }: Due, { firstMonth }: Pick<LoadedDu
 
 const ofOthers = <T extends { isOwners: boolean }>(parts: readonly T[]): T[] => parts.filter(({ isOwners }) => !isOwners);
 /** Without the people whom only the Owner sees. */
-export const forOthers = ({ parts: { pf, esi, pt, fund, income }, ...facts }: DueFacts): DueFacts =>
+const forOthers = ({ parts: { pf, esi, pt, fund, income }, ...facts }: StoredDue): StoredDue =>
   ({ ...facts, parts: { pf: ofOthers(pf), esi: ofOthers(esi), pt: ofOthers(pt), fund: ofOthers(fund), income: ofOthers(income) } });
 
 /** What a person may hear of a due: nothing while only the Owner has it. */
 export function factsFor(isOwner: boolean, loaded: LoadedDues, id: string): DueFacts | null {
-  const facts = loaded.dues.get(id);
-  if (!facts || !(facts.isShown || isOwner)) return null;
-  const seen = isOwner ? facts : forOthers(facts);
-  const { since } = RULES[facts.due.kind];
+  const stored = loaded.dues.get(id);
+  if (!stored || !(stored.isShown || isOwner)) return null;
+  const seen = isOwner ? stored : forOthers(stored);
+  const { due, approved, open } = stored;
+  const { since, lines } = RULES[due.kind];
+  const isNothing = totalOf(lines(seen.parts, due, loaded)).isZero();
+  const isKept = isKnown(isOwner, stored.kept);
+  // With every run of its months approved, nothing is what is owed. While one is open, that is not said yet.
+  const facts = { ...seen, waits: isKept && (!isKnown(isOwner, approved) || (isNothing && isKnown(isOwner, open))) };
   if (since) {
     const registered = since(loaded);
-    return registered && registered <= facts.due.month.end ? seen : null;
+    return registered && registered <= due.month.end ? facts : null;
   }
   // That others owe nothing of it here says nothing to them about the people of the Owner.
-  const isKept = facts.kept === 'ALL' || (isOwner && facts.kept !== null);
-  return isKept || !totalOf(linesOf(seen, loaded)).isZero() ? seen : null;
+  return isKept || !isNothing ? facts : null;
 }
 
 /** What is paid for this due can hold pay that only the Owner knows. */

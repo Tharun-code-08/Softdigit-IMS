@@ -22,8 +22,8 @@ export type DueList = { name: string; placeId?: string };
 /** The lists to type from: of professional tax one for each place, because each has its own office. */
 export function listsOf({ kind, lines }: Pick<Due, 'kind' | 'lines'>): DueList[] {
   if (kind === 'WELFARE_FUND' || kind === 'INCOME_TAX') return [{ name: DUE_KINDS[kind] }];
-  // A place has a second line for what no pay took. The first one has its plain name when there are both.
-  return lines.flatMap(({ name, placeId }, index) => (placeId && lines.findIndex((line) => line.placeId === placeId) === index ? [{ name: name.replace(/, not taken from the pay$/, ''), placeId }] : []));
+  // A place can have several lines.
+  return [...new Map(lines.flatMap(({ place, placeId }) => (place && placeId ? [[placeId, { name: place, placeId }] as const] : []))).values()];
 }
 export function listFileName({ kind, month }: Pick<Due, 'kind' | 'month'>, { name, placeId }: DueList, format: ListAsked['format']): string {
   const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

@@ -2,7 +2,7 @@ import { type HrLocalBodyKind, Prisma } from '@prisma/client';
 import { PAY_LAW } from '../../hr-settings/law-rows.testing';
 import { payMonth } from '../month-pay';
 import { formatDay, parseDay } from '../pay-lines';
-import { firstDay, fundDueOn, fundLines, incomeTaxDueOn, ptLines, type PtPart, ptPart, untakenPart } from './tax-dues';
+import { fundDueOn, fundLines, incomeTaxDueOn, ptLines, type PtPart, ptPart, untakenPart } from './tax-dues';
 
 const decimal = (amount: number) => new Prisma.Decimal(amount);
 const OCTOBER = parseDay('2026-10-01');
@@ -10,23 +10,29 @@ const MADURAI = { id: 'm', name: 'Madurai' };
 const MELUR = { id: 'v', name: 'Melur' };
 const KINDS: Record<string, HrLocalBodyKind> = { m: 'TOWN', v: 'VILLAGE' };
 const kindOf = (id: string) => KINDS[id] ?? null;
-const part = (employeeId: string, tax: number, more: Partial<PtPart> = {}): PtPart => ({ employeeId, isOwners: false, halfYear: OCTOBER, place: MADURAI, income: 108_000, tax: decimal(tax), isTaken: true, ...more });
+const part = (employeeId: string, tax: number, more: Partial<PtPart> = {}): PtPart => ({ employeeId, isOwners: false, halfYear: OCTOBER, place: MADURAI, income: 108_000, tax: decimal(tax), isTaken: true, lateDay: null, ...more });
 const shown = (parts: PtPart[]) => ptLines(parts, OCTOBER, PAY_LAW, kindOf).map(({ name, amount, dueOn }) => [name, amount.toNumber(), dueOn && formatDay(dueOn)]);
 
 describe('professional tax of a half-year', () => {
-  it('has a line for each place with its own last day, and is due on the first of them', () => {
+  it('has a line for each place with its own last day', () => {
     const parts = [part('asha', 1_250), part('bala', 690), part('chitra', 300, { place: MELUR })];
     expect(shown(parts)).toEqual([['Madurai', 1_940, '2027-03-31'], ['Melur', 300, '2027-02-15']]);
-    expect(formatDay(firstDay(ptLines(parts, OCTOBER, PAY_LAW, kindOf))!)).toBe('2027-02-15');
   });
 
   it('names apart what no pay took, which the company owes all the same', () => {
     expect(shown([part('asha', 1_250), part('bala', 690, { isTaken: false })])).toEqual([['Madurai', 1_250, '2027-03-31'], ['Madurai, not taken from the pay', 690, '2027-03-31']]);
   });
 
+  it('has a line of its own for each last day of a late cut', () => {
+    const lateDay = parseDay('2027-03-20');
+    expect(shown([part('asha', 1_250), part('bala', 690, { lateDay }), part('chitra', 135, { lateDay, isTaken: false })])).toEqual([
+      ['Madurai', 1_250, '2027-03-31'], ['Madurai, taken with a later pay', 690, '2027-03-20'], ['Madurai, not taken from the pay', 135, '2027-03-20'],
+    ]);
+  });
+
   it('has no last day for a place that is not there any more, and nothing without an amount', () => {
     expect(shown([part('asha', 1_250, { place: { id: 'gone', name: 'Salem' } })])).toEqual([['Salem', 1_250, null]]);
-    expect([shown([]), firstDay([])]).toEqual([[], null]);
+    expect(shown([])).toEqual([]);
   });
 
   it('belongs to the half-year that the line names, not to that of its month', () => {

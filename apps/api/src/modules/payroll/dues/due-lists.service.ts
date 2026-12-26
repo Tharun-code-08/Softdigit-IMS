@@ -10,14 +10,16 @@ import { lawOn, loadLawValues, TAMIL_NADU } from '../../hr-settings/law-values';
 import { refused } from '../../hr-setup/refusals';
 import { shopOn } from '../../hr-setup/roster-day';
 import { versionOn } from '../../hr-setup/shift-times';
+import { employedDays } from '../month-pay';
 import { monthInWords, monthText } from '../pay-months';
 import { halfYearInWords } from '../statutory/professional-tax';
 import { named } from './due-kinds';
 import { noDue } from './due-refusals';
 import { type DueFacts, holdsOwnersPay, takenBefore } from './due-rules';
 import type { MakeDueListDto } from './dues.dto';
+import { APPROVED } from './dues.loader';
 import { DuesService } from './dues.service';
-import { fundTable, incomeTaxTable, type ListedPerson, placeTable } from './tax-lists';
+import { fundTable, incomeTaxTable, type ListedPerson, placeTable, type WithoutShare } from './tax-lists';
 import { type WelfareCounts, welfareFundCounts } from './welfare-fund';
 
 type About = { name: string; title: string; place?: string; table: Table };
@@ -59,8 +61,9 @@ export class DueListsService {
         return { name: ['professional-tax', slug].filter(Boolean).join('-'), title: 'Professional tax', place: place.name, table: placeTable(parts.pt, { ...place, kind: now?.kind ?? null }, halfYearInWords(due.period), people, inOwnersRun, before) };
       }
       case 'WELFARE_FUND': {
-        const counts = await this.fundCounts(companyId, facts, isOwner);
-        return { name: 'welfare-fund', title: 'Welfare fund', table: fundTable(counts, await this.peopleOf(companyId, counts.leftOutPeople.map(({ employeeId }) => employeeId)), inOwnersRun) };
+        const { counts, withoutShare } = await this.fundCounts(companyId, facts, isOwner);
+        const people = await this.peopleOf(companyId, [...counts.leftOutPeople, ...withoutShare].map(({ employeeId }) => employeeId));
+        return { name: 'welfare-fund', title: 'Welfare fund', table: fundTable(counts, withoutShare, people, inOwnersRun) };
       }
       case 'INCOME_TAX': {
         const payOf = await this.taxablePay(parts.income.map(({ payslipId }) => payslipId));
@@ -87,15 +90,20 @@ export class DueListsService {
     return (payslipId) => payOf.get(payslipId) ?? new Prisma.Decimal(0);
   }
 
-  /** By the records of now, for the people in Tamil Nadu. Whom the run has paid for is in the fund, whatever the pay of now says. */
-  private async fundCounts(companyId: string, { due, parts, owners }: DueFacts, isOwner: boolean): Promise<WelfareCounts> {
+  /**
+   * By the records of now, for the people in Tamil Nadu. Whom the run has paid for is in the fund, whatever the pay of now says. Whoever
+   * counts for it and has no share in the amount is named with the reason, so that the counts and the amount can be compared.
+   */
+  private async fundCounts(companyId: string, { due, parts, owners }: DueFacts, isOwner: boolean): Promise<{ counts: WelfareCounts; withoutShare: WithoutShare[] }> {
     const { month } = due;
-    const [law, payroll, shops, employees] = await Promise.all([
+    const [law, payroll, shops, payslips, employees] = await Promise.all([
       loadLawValues(this.prisma), this.prisma.hrPayroll.findUnique({ where: { companyId }, select: { defaultShopId: true } }),
       this.prisma.shop.findMany({ where: { companyId }, select: { id: true, hrRules: { select: { state: true } } } }),
+      this.prisma.payslip.findMany({ where: { companyId, run: APPROVED, forYear: month.start.getUTCFullYear(), forMonth: month.start.getUTCMonth() + 1 }, select: { employeeId: true } }),
       this.prisma.employee.findMany({
         where: { companyId },
         select: {
+          statutory: { select: { notPaidFrom: true } },
           id: true, joiningDate: true, exitDate: true, status: true, isActive: true, payHiddenAt: true, shopId: true, employmentType: true,
           jobLines: { select: { validFrom: true, legalGroup: true, employmentType: true, apprentice: true } }, homeShops: { select: { validFrom: true, shopId: true } },
         },
@@ -105,21 +113,29 @@ export class DueListsService {
     if (!who) throw noDue();
     const stateOf = new Map(shops.map(({ id, hrRules }) => [id, hrRules?.state ?? null]));
     const [inFund, taken] = [new Set(parts.fund.map(({ employeeId }) => employeeId)), new Set(parts.fund.filter(({ employee }) => employee.gt(0)).map(({ employeeId }) => employeeId))];
-    const counted = new Set<string>();
-    const people = employees.map(({ id: employeeId, payHiddenAt, shopId, jobLines, homeShops, employmentType, ...person }) => {
+    const [counted, isPaid] = [new Set<string>(), new Set(payslips.map(({ employeeId }) => employeeId))];
+    const people = employees.map(({ id: employeeId, payHiddenAt, shopId, jobLines, homeShops, employmentType, statutory: _statutory, ...person }) => {
       const isPaidFor = inFund.has(employeeId);
       const job = isPaidFor ? undefined : versionOn(jobLines, month.end);
       const state = stateOf.get(shopOn({ homeShops: homeShops.length ? homeShops : [{ validFrom: null, shopId }] }, month.end) ?? payroll?.defaultShopId ?? '');
       if ((!state || state === TAMIL_NADU) && (isOwner || !(payHiddenAt || owners.has(employeeId)))) counted.add(employeeId);
       return {
         ...person, employeeId, legalGroup: job?.legalGroup ?? null, employmentType: isPaidFor ? 'FULL_TIME' as const : (job?.employmentType ?? employmentType), apprentice: job?.apprentice ?? false, shareTaken: taken.has(employeeId),
-        // Only asked for a supervisor, and the run has paid nothing for this one.
-        fullMonthlyWages: new Prisma.Decimal(who.supervisorUpTo + 1),
+        // Only asked for a supervisor. An approved run that has paid nothing for one has found higher wages. Without such a run nobody knows.
+        fullMonthlyWages: new Prisma.Decimal(isPaid.has(employeeId) ? who.supervisorUpTo + 1 : 0),
       };
     });
-    const counts = welfareFundCounts(people, due.period.getUTCFullYear(), { ...who, month: month.start.getUTCMonth() + 1 }, ({ employeeId }) => counted.has(employeeId));
+    // Whether the company is in the fund the run has decided. A record that was corrected since then can say that there were fewer people.
+    const isInFund = parts.fund.length > 0;
+    const counts = welfareFundCounts(people, due.period.getUTCFullYear(), { ...who, month: month.start.getUTCMonth() + 1, ...(isInFund && { people: 0 }) }, ({ employeeId }) => counted.has(employeeId));
     if (!counts) throw noDue();
-    return counts;
+    const leftOut = new Set(counts.leftOutPeople.map(({ employeeId }) => employeeId));
+    const lastDay = { start: month.end, end: month.end, days: 1 };
+    const withoutShare = employees.filter((person) => counted.has(person.id) && !leftOut.has(person.id) && !inFund.has(person.id) && employedDays(person, lastDay)).map(({ id: employeeId, statutory }): WithoutShare => {
+      const isElsewhere = !!statutory?.notPaidFrom && statutory.notPaidFrom <= month.end;
+      return { employeeId, why: isElsewhere ? 'Not paid through payroll' : isPaid.has(employeeId) ? 'The run has no share for this person' : `No approved payslip for ${monthInWords(month.start)}` };
+    });
+    return { counts, withoutShare };
   }
 }
 

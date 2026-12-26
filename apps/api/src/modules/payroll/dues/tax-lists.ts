@@ -45,14 +45,17 @@ export function placeTable(parts: readonly PtPart[], place: Named & { kind: HrLo
 const REASONS: Record<LeftOutReason, string> = {
   MANAGER: 'Mainly in management', SUPERVISOR: 'Supervisor with higher wages', APPRENTICE: 'Apprentice', PART_TIME: 'Part-time', TOO_FEW_DAYS: 'Employed here for too few days',
 };
-/** The four head counts, and below them by name who is left out and why. */
-export function fundTable({ total, leftOut, notRecovered, recovered, leftOutPeople }: WelfareCounts, people: People, inOwnersRun: number): Table {
+/** Somebody who counts for the fund, and for whom nothing is in the amount of the due. */
+export type WithoutShare = { employeeId: string; why: string };
+/** The four head counts, and below them by name who is left out and why, and who is not in the amount. */
+export function fundTable({ total, leftOut, notRecovered, recovered, leftOutPeople }: WelfareCounts, withoutShare: readonly WithoutShare[], people: People, inOwnersRun: number): Table {
   const names = byName(leftOutPeople.map(({ employeeId, reason }) => ({ person: people(employeeId), reason })));
   return withNotes({
     columns: ['What', 'People', 'Employee number', 'Why'],
     rows: [
       ['Employees on the last day', total, '', ''], ['Left out of the fund', leftOut, '', ''], ['Share not taken from the pay', notRecovered, '', ''], ['Share taken from the pay', recovered, '', ''],
       ...names.map(({ person, reason }) => [`Left out: ${person.name}`, '', person.employeeCode, REASONS[reason]]),
+      ...byName(withoutShare.map(({ employeeId, why }) => ({ person: people(employeeId), why }))).map(({ person, why }) => [`Not in the amount: ${person.name}`, '', person.employeeCode, why]),
     ],
   }, leftOutNote(inOwnersRun));
 }

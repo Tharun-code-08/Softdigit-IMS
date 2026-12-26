@@ -13,15 +13,15 @@ const ZERO = new Prisma.Decimal(0);
 const sum = (amounts: Prisma.Decimal[]) => amounts.reduce((all, amount) => all.plus(amount), ZERO);
 /** `isOwners`: only the Owner sees it, because of the run or of the person. */
 type Whose = { employeeId: string; isOwners: boolean };
-/** `placeId`: only of professional tax, where each line is paid to its own office and has its own last day. */
-export type TaxLine = { name: string; amount: Prisma.Decimal; placeId?: string; dueOn?: Date | null };
+/** `place`: only of professional tax, where each line is paid to its own office and has its own last day. */
+export type TaxLine = { name: string; amount: Prisma.Decimal; place?: Named; dueOn?: Date | null };
 
-/** `income`: of half of the tax year before, null when nobody knows it. `isTaken`: from the pay. If not, the company owes it all the same. */
-export type PtPart = Whose & { halfYear: Date; place: Named; income: number | null; tax: Prisma.Decimal; isTaken: boolean };
+/** `income`: of half of the tax year before, null when nobody knows it. `isTaken`: from the pay. If not, the company owes it all the same. `lateDay`: a last day of its own, because there was no pay in the month of the cut. */
+export type PtPart = Whose & { halfYear: Date; place: Named; income: number | null; tax: Prisma.Decimal; isTaken: boolean; lateDay: Date | null };
 
 /** What a line of a payslip took. It can be for the half-year before that of its month. */
 export const ptPart = (amount: Prisma.Decimal, detail: Extract<LineDetail, { of: 'PROFESSIONAL_TAX' }>, whose: Whose): PtPart =>
-  ({ ...whose, halfYear: parseDay(detail.halfYear), place: detail.place, income: detail.income, tax: amount, isTaken: true });
+  ({ ...whose, halfYear: parseDay(detail.halfYear), place: detail.place, income: detail.income, tax: amount, isTaken: true, lateDay: null });
 
 /**
  * What no pay took, although the person was paid when it was due: somebody has moved it. Null: nothing, or somebody still has to decide
@@ -32,19 +32,24 @@ export function untakenPart(tax: Pick<HalfYearTax, 'halfYear' | 'place' | 'incom
   if (open || !place) return null;
   const rest = Prisma.Decimal.min(restOf(tax as HalfYearTax), room);
   // The numbers behind a settled half-year are for the Owner alone.
-  return rest.gt(0) ? { employeeId: whose.employeeId, isOwners: whose.isOwners || settled, halfYear, place: { id: place.id, name: place.name }, income, tax: rest, isTaken: false } : null;
+  return rest.gt(0) ? { employeeId: whose.employeeId, isOwners: whose.isOwners || settled, halfYear, place: { id: place.id, name: place.name }, income, tax: rest, isTaken: false, lateDay: null } : null;
 }
 
 export type KindOfPlace = (placeId: string) => HrLocalBodyKind | null;
-/** A line for each place, by name, and one more for what no pay took there. `kindOf`: null for a place that is not there any more. */
+/** The lines of each place, by name: what was taken, what no pay took, and both once more for each day of a late cut. `kindOf`: null for a place that is not there any more. */
 export function ptLines(parts: readonly PtPart[], halfYear: Date, law: readonly LawRow[], kindOf: KindOfPlace): TaxLine[] {
   const places = new Map(parts.map(({ place }) => [place.id, place]));
   return [...places.values()]
     .sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1))
     .flatMap(({ id: placeId, name }) => {
-      const amountOf = (isTaken: boolean) => sum(parts.filter((part) => part.place.id === placeId && part.isTaken === isTaken).map(({ tax }) => tax));
-      const dueOn = placeDueOn(kindOf(placeId), halfYear, law);
-      return [{ name, amount: amountOf(true) }, { name: `${name}, not taken from the pay`, amount: amountOf(false) }].filter(({ amount }) => amount.gt(0)).map((line) => ({ ...line, placeId, dueOn }));
+      const own = parts.filter((part) => part.place.id === placeId);
+      const late = [...new Set(own.flatMap(({ lateDay }) => lateDay?.getTime() ?? []))].sort((a, b) => a - b).map((time) => new Date(time));
+      return [null, ...late].flatMap((day) => {
+        const amountOf = (isTaken: boolean) => sum(own.filter((part) => part.isTaken === isTaken && (part.lateDay?.getTime() ?? null) === (day?.getTime() ?? null)).map(({ tax }) => tax));
+        const dueOn = day ?? placeDueOn(kindOf(placeId), halfYear, law);
+        return [{ name: day ? `${name}, taken with a later pay` : name, amount: amountOf(true) }, { name: `${name}, not taken from the pay`, amount: amountOf(false) }]
+          .filter(({ amount }) => amount.gt(0)).map((line) => ({ ...line, place: { id: placeId, name }, dueOn }));
+      });
     });
 }
 
@@ -52,9 +57,6 @@ function placeDueOn(kind: HrLocalBodyKind | null, halfYear: Date, law: readonly 
   const rule = kind && lawOn(law, `PT_${kind}`, TAMIL_NADU, halfYear);
   return rule ? professionalTaxDue(halfYear, rule) : null;
 }
-/** With several places the first of their days. */
-export const firstDay = (lines: readonly Pick<TaxLine, 'dueOn'>[]): Date | null =>
-  lines.reduce<Date | null>((first, { dueOn }) => (dueOn && (!first || dueOn < first) ? dueOn : first), null);
 
 export type FundPart = Whose & { employee: Prisma.Decimal; employer: Prisma.Decimal };
 export const fundLines = (parts: readonly FundPart[]): TaxLine[] =>

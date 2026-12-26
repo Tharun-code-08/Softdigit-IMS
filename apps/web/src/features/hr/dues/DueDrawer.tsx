@@ -52,7 +52,7 @@ export function DueDrawer({ due, onClose }: { due: Due; onClose: () => void }) {
       <DetailList>
         <DetailRow label="Last day to pay">{due.dueOn ? formatDate(due.dueOn) : 'Not known'}</DetailRow>
         {due.movedReason && <DetailRow label="Why it was changed">{due.movedReason}</DetailRow>}
-        {due.lines.map(({ name, amount, dueOn }) => <DetailRow key={name} label={dueOn ? `${name}, by ${formatDate(dueOn)}` : name}>{rupees(amount)}</DetailRow>)}
+        {due.lines.map(({ name, amount, dueOn }) => <DetailRow key={`${name} ${dueOn ?? ''}`} label={dueOn ? `${name}, by ${formatDate(dueOn)}` : name}>{rupees(amount)}</DetailRow>)}
         {!due.waits && <DetailRow label="To pay">{rupees(due.amount)}</DetailRow>}
         {due.paid !== null && <DetailRow label="Paid">{rupees(due.paid)}</DetailRow>}
         {due.state && <DetailRow label="State"><Badge status={DUE_STATUS[due.state]} /></DetailRow>}

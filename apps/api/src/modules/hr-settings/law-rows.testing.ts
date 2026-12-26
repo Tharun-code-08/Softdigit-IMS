@@ -27,6 +27,7 @@ export const PAY_LAW = [
   row('TN', 'PT_TOWN', '2018-04-01', { ...bands, amounts: [0, 135, 315, 690, 1025, 1250], payBy: ['09-30', '03-31'], notFor: ['Coimbatore', 'Salem'] }, 'Tamil Nadu Urban Local Bodies Rules 2023'),
   row('TN', 'PT_CHENNAI', '2024-10-01', { ...bands, amounts: [0, 180, 425, 930, 1025, 1250], payBy: ['09-30', '03-31'] }, 'Greater Chennai Corporation, notice of 30 December 2024'),
   row('TN', 'PT_VILLAGE', '1900-01-01', { ...bands, amounts: [0, 60, 150, 300, 450, 600], payBy: ['09-15', '02-15'] }, 'Tamil Nadu Panchayats Act 1994, ch. IX-A; G.O. (Ms) 8 of 2000'),
+  row('TN', 'PT_LATE_CUT', '2023-04-12', { days: 15 }, 'Tamil Nadu Urban Local Bodies Rules 2023'),
   row('', 'PT_LIMIT', '1900-01-01', { yearly: 2500 }, 'Constitution, as state laws restate it'),
   row('TN', 'LWF_AMOUNT', '2022-12-02', { employee: 20, employer: 40 }, 'Tamil Nadu Gazette Extraordinary 538 of 2022'),
   row('TN', 'LWF_WHO', '2018-03-14', { people: 5, days: 30, supervisorUpTo: 15_000 }, 'Tamil Nadu Labour Welfare Fund Act 1972'),

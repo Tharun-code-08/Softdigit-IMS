@@ -654,6 +654,32 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     });
   });
 
+  it('professional tax stays in the due while the run that takes it is in review, and waits for pay where there was none', async () => {
+    const own = await payCompany();
+    const more = { shopId: await townShop(own) };
+    const [asha, bala] = [await taxed(own, 'Asha', 18_000, { more }), await taxed(own, 'Bala', 9_500, { more })];
+    await decideTax(own, asha, { notBefore: monthStart(FEBRUARY), reason: 'Asked for it' });
+    await type(own, bala, 'UNPAID_DAYS', '31');
+    const dues = new DuesService(prisma);
+    const half = async () => (await as(own, () => dues.list(own.hr))).find(({ kind }) => kind === 'PROFESSIONAL_TAX');
+    const ofAsha = { name: 'Madurai, not taken from the pay', amount: '1250.00', dueOn: '2027-03-31' };
+    const january = await runOf(own);
+    await review(own, january);
+    await approve(own, january);
+    // Bala had a payslip of 0, so nothing is owed for him yet.
+    expect(await half()).toMatchObject({ amount: '1250.00', lines: [ofAsha] });
+
+    at('2027-03-02');
+    const february = await runOf(own, FEBRUARY);
+    await review(own, february);
+    expect(await half()).toMatchObject({ amount: '1250.00', lines: [ofAsha] });
+    await approve(own, february);
+    // The pay of February is due on 5 March, and 15 days later the 690.
+    expect(await half()).toMatchObject({
+      amount: '1940.00', dueOn: '2027-03-20', lines: [{ name: 'Madurai', amount: '1250.00', dueOn: '2027-03-31' }, { name: 'Madurai, taken with a later pay', amount: '690.00', dueOn: '2027-03-20' }],
+    });
+  });
+
   describe('hidden pay', () => {
     it('is not hidden while the run is in review; after the yes others see no total of it, also once the run was sent back and calculated again', async () => {
       const own = await payCompany();
