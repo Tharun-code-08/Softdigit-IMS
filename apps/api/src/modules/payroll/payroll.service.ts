@@ -35,6 +35,7 @@ import type { ReviewRunDto } from './dto/review-run.dto';
 import { calculateRun, countPeople, fullRun, KEEPS_PLACE, raiseOwnersPfAdmin, savePfAdmin } from './month/full-run';
 import { addUp } from './month/finished';
 import { type LoadedPerson, loadRun } from './month/month.loader';
+import type { LineDetail } from './month/month-lines';
 import { personRun } from './month/person-run';
 import { inputMonth } from './month/typed-inputs';
 import { payMonth, type PayMonth } from './month-pay';
@@ -49,7 +50,9 @@ import { FIRST_PAY_MONTH, methodOf, monthInWords, monthStart, monthText } from '
 import { maySendForReview } from './run/approval';
 import { whyNotApproveNow } from './run/approval.loader';
 import { assertNothingStandsOnIt, freezeRun, isHeldTwice, unfreezeRun } from './run/freeze';
+import { hiddenSince, hideOldTotals } from './run/hidden-totals';
 import { isThereFor, knownRun } from './run/known-run';
+import { assertSameLastDay } from './run/leaver-day';
 import { lockCharge, lockForReview, lockPeopleOf, lockRun } from './run/locks';
 import { makeOtherRun } from './run/make-run';
 import { aboutOther, deleteOtherDrafts } from './run/other-drafts';
@@ -830,7 +833,7 @@ export class PayrollService {
         assertStepOpen(user, hasNewPayroll);
         const { built, goneHidden } = await calculateRun(tx, user, run);
         // Nobody else ever saw a total of a run of the Owner's.
-        if (!run.ownerOnly) await this.hideOldTotals(tx, companyId, goneHidden);
+        if (!run.ownerOnly) await hideOldTotals(tx, companyId, goneHidden);
         return { ownerOnly: run.ownerOnly, ...built, ...inTexts(await this.recalculateTotals(tx, companyId, runId)) };
       }
       const { included, notCalculated, payGaps, ownerOnly } = await this.loadRunStaff(tx, companyId, run);
@@ -847,7 +850,7 @@ export class PayrollService {
       const includedIds = new Set(included.map(({ employee }) => employee.id));
       const gone = existing.filter((payslip) => !includedIds.has(payslip.employeeId));
       if (gone.length) await tx.payslip.deleteMany({ where: { id: { in: gone.map((payslip) => payslip.id) } } });
-      await this.hideOldTotals(tx, companyId, gone.filter(({ employee }) => employee.payHiddenAt));
+      await hideOldTotals(tx, companyId, gone.filter(({ employee }) => employee.payHiddenAt));
       await tx.payslipLine.deleteMany({ where: { payslip: { runId }, ...CALCULATED } });
 
       const payslipIds = new Map(existing.map((payslip) => [payslip.employeeId, payslip.id]));
@@ -1078,6 +1081,7 @@ export class PayrollService {
           details: { netTotal: netTotal.toFixed(2) },
         });
       }
+      if (run.type === 'LEAVER') await assertSameLastDay(tx, run);
       if (run.type === 'LEAVER' && hasLeave) await this.payOutLeaveOf(tx, user, run);
       if (isFull) {
         await lockCharge(tx, companyId);
@@ -1258,11 +1262,12 @@ export class PayrollService {
   /** With the approval of a leaver run its unused days go off the balance. They can have become less since the review. */
   private async payOutLeaveOf(tx: Tx, user: RequestUser, run: PayrollRun): Promise<void> {
     const { id: runId, companyId, ownerOnly } = run;
-    const typed = await tx.hrPayInput.findFirst({ where: { companyId, runId, kind: 'LEAVE_DAYS', takenOutAt: null, number: { gt: 0 } }, select: { employeeId: true, number: true } });
-    const who = typed && { companyId, employeeId: typed.employeeId, lastDay: run.lastDay! };
+    // By what the payslip pays, and not by what is typed.
+    const paid = await tx.payslipLine.findFirst({ where: { payslip: { companyId, runId }, kind: 'LEAVE_PAID_OUT' }, select: { detail: true, payslip: { select: { employeeId: true } } } });
+    const who = paid && { companyId, employeeId: paid.payslip.employeeId, lastDay: run.lastDay! };
     const earned = who && (await earnedLeft(tx, who));
     if (!who || !earned) return;
-    const days = typed.number!;
+    const days = new Prisma.Decimal((paid.detail as Extract<LineDetail, { of: 'LEAVE' }>).days);
     if (days.gt(earned.left)) throw refusalOf(leaveChanged(new Prisma.Decimal(earned.left), days));
     await payOutLeave(tx, user, { ...who, runId, ownerOnly }, earned, days.toNumber());
   }
@@ -1346,15 +1351,7 @@ export class PayrollService {
    * run of the Owner's, and the time of its lines would tell them of it.
    */
   async hiddenSince(tx: Tx, companyId: string): Promise<Date> {
-    const { _max } = await tx.hrHistory.aggregate({ where: { companyId, ownerOnly: false, OR: [{ runId: { not: null } }, { action: { startsWith: 'PAY_DUE_' } }] }, _max: { createdAt: true } });
-    return new Date(Math.max(Date.now(), (_max.createdAt?.getTime() ?? 0) + 1));
-  }
-
-  /** For payslips of hidden people that go, built in by an older server: then only the date says that the totals from before held them. */
-  private async hideOldTotals(tx: Tx, companyId: string, payslips: { employeeId: string }[]) {
-    if (!payslips.length) return;
-    const hidden = { in: payslips.map(({ employeeId }) => employeeId) };
-    await tx.employee.updateMany({ where: { companyId, id: hidden }, data: { payHiddenAt: await this.hiddenSince(tx, companyId) } });
+    return hiddenSince(tx, companyId);
   }
 
   /** Deletes drafts with everything typed into them, when the new payroll starts or its start is taken back. No other run goes. */
@@ -1369,7 +1366,7 @@ export class PayrollService {
     if (await tx.hrPaymentFile.findFirst({ where: { runId: { in: drafts.map(({ id }) => id) } }, select: { id: true } })) {
       throw new ConflictException({ message: 'A bank file was made for one of these runs, so they have to stay.', code: 'RUN_HAS_FILES' });
     }
-    await this.hideOldTotals(tx, companyId, drafts.filter(({ ownerOnly }) => !ownerOnly).flatMap(({ payslips }) => payslips));
+    await hideOldTotals(tx, companyId, drafts.filter(({ ownerOnly }) => !ownerOnly).flatMap(({ payslips }) => payslips));
     // The payslips first: a line keeps the input that it came from.
     await tx.payslip.deleteMany({ where: { runId: { in: drafts.map(({ id }) => id) } } });
     await tx.payrollRun.deleteMany({ where: { id: { in: drafts.map(({ id }) => id) } } });

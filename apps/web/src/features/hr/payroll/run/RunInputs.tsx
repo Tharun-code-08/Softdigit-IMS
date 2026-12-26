@@ -45,7 +45,7 @@ export function RunInputsCard({ run, typed: { takes, inputs, leave }, employee, 
       </CardTitle>
       {leave && (
         <dl className="border-t border-hr-pressed">
-          <DetailRow longLabel label="Unused days of earned leave">{days ?? 'Not typed yet'}</DetailRow>
+          <DetailRow longLabel label="Unused days of earned leave">{days ?? (leave.isAsked === false ? 'Asked in an earlier leaver run' : 'Not typed yet')}</DetailRow>
           {hasDays && furtherKinds(shownOf('DAYS_WORKED') ?? '', !!leave.before).map((kind) => <DetailRow key={kind} longLabel label={labelOf(kind, leave)}>{shownOf(kind) ?? 'Not typed yet'}</DetailRow>)}
         </dl>
       )}
