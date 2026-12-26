@@ -20,7 +20,7 @@ import { PayrollService } from '../src/modules/payroll/payroll.service';
 import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
-import { decideCovers, payReady, startedFrom, stored } from './helpers/pay-ready';
+import { decideCovers, freeFromTax, payReady, startedFrom, stored } from './helpers/pay-ready';
 
 const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpaid_days', '20270724042000_hr_payslip_hash', '20270724043000_hr_payslip_line_facts'];
 
@@ -434,7 +434,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
       for (const [which, firstMonth, method] of [['of the new payroll', NOVEMBER, 'FULL'], ['of the payroll of before', null, 'SIMPLE']] as const) {
         it(`two who calculate a run ${which} for the first time at once both get it, and each line is there once`, async () => {
           const own = await payCompany(firstMonth);
-          for (const name of ['Asha', 'Bala', 'Chitra']) await paid(own, name, 18_000);
+          for (const name of ['Asha', 'Bala', 'Chitra']) await freeFromTax(prisma, own.companyId, await paid(own, name, 18_000));
           const outcomes: string[] = [];
           // Each time with a run that has no payslip yet.
           for (const month of ['2026-11', '2026-12', '2027-01', '2027-02', '2027-03']) {
@@ -456,7 +456,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         await as(own, () => payroll.removeStructureLine(own.owner, lineId, '2026-11-01', 'Until then'));
         await setPay(own, starts, own.basic, 18_000, '2026-11-30');
         await paid(own, 'Joins on the 30th', 18_000, { joiningDate: parseDay('2026-11-30') });
-        await paid(own, 'Leaves on the 1st', 18_000, { status: 'EXITED', isActive: false, exitDate: parseDay('2026-11-01') });
+        await freeFromTax(prisma, own.companyId, await paid(own, 'Leaves on the 1st', 18_000, { status: 'EXITED', isActive: false, exitDate: parseDay('2026-11-01') }));
         await paid(own, 'Still here', 18_000, { exitDate: parseDay('2026-10-31') });
         const runId = await openRun(own);
         const { notCalculated } = await calculate(own, runId);
@@ -467,7 +467,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
 
       it('writes the month of the run on each payslip', async () => {
         const own = await payCompany();
-        await paid(own, 'Asha', 18_000);
+        await freeFromTax(prisma, own.companyId, await paid(own, 'Asha', 18_000));
         for (const [month, forYear, forMonth] of [[NOVEMBER, 2026, 11], [JANUARY, 2027, 1]] as const) {
           const runId = await openRun(own, month);
           await calculate(own, runId);
@@ -812,6 +812,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
     it('the start taken back takes the draft and everything typed along, and the payroll of before pays as before', async () => {
       const own = await payCompany(null);
       const asha = await paid(own, 'Asha', 18_000);
+      await freeFromTax(prisma, own.companyId, asha);
       await setPay(own, asha, own.pf, 1_800);
       const version = async () => (await prisma.hrPayroll.findUniqueOrThrow({ where: { companyId: own.companyId } })).version;
       const start = async () => {

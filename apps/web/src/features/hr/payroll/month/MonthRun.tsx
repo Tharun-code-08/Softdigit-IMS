@@ -9,6 +9,7 @@ import { hasPermission } from '@/lib/permissions';
 import { activeSupportSessionId } from '@/lib/support-session';
 import { useAuthStore } from '@/store/authStore';
 import { addMonths, daysInMonth, formatLongDay, formatMonth } from '../../data/dates';
+import { useIsOwnerOrHr } from '../../door/use-hr-can';
 import { salaryTabPath } from '../../employees/form-link';
 import { Badge, Banner, Button, ButtonLink, Card, DetailList, DetailRow, EmptyState, LoadProblem, Note, TextLink, Tile } from '../../ui/basics';
 import { Modal } from '../../ui/dialogs';
@@ -273,12 +274,13 @@ function Payslips({ run, label, isOff }: { run: FullRun; label: string; isOff: b
   const columns = payslipColumns({ onOpen: setOpen, notesOf, isCompared: payslips.some(({ lastMonthNet }) => lastMonthNet !== undefined) });
   const pager = usePages(show === 'noted' ? withNotes : inOrder, columns, show, 25);
   const opened = payslips.find(({ employeeId }) => employeeId === openId);
+  const canDecideForAll = useIsOwnerOrHr() && notCalculated.filter(({ reason }) => reason === 'NOT_DECIDED' || reason === 'PT_NOT_DECIDED').length > 1;
   return (
     <>
       <OwnerOnlyNote count={ownerOnlyCount} payslips={payslips} />
       {/* While the new payroll is off the pages behind the names are closed. */}
       {notCalculated.length > 0 && !isOff && (
-        <NamedList title={`Not calculated: ${peopleText(notCalculated.length)}`} text="They get no payslip in this run. A name leads to where it is put right.">
+        <NamedList title={`Not calculated: ${peopleText(notCalculated.length)}`} text="They get no payslip in this run. A name leads to where it is put right." action={canDecideForAll && <ButtonLink look="secondary" size="small" to="/hr/payroll/covers?show=open">Decide for everybody</ButtonLink>}>
           {notCalculated.map(({ employeeId, name, employeeCode, text, link }) => <li key={employeeId}><TextLink to={link}>{name}</TextLink> <span className="text-hr-muted">({employeeCode}): {text}</span></li>)}
         </NamedList>
       )}
@@ -299,12 +301,13 @@ function Payslips({ run, label, isOff }: { run: FullRun; label: string; isOff: b
   );
 }
 
-function NamedList({ title, text, children }: { title: string; text: string; children: ReactNode }) {
+function NamedList({ title, text, action, children }: { title: string; text: string; action?: ReactNode; children: ReactNode }) {
   return (
     <Card aria-label={title} className="p-5">
       <h2 className="hr-headline">{title}</h2>
       <p className="hr-sub mb-3 mt-1 text-hr-muted">{text}</p>
       <ul className="hr-sub max-h-60 list-disc space-y-1 overflow-y-auto pl-5">{children}</ul>
+      {action && <div className="mt-3">{action}</div>}
     </Card>
   );
 }

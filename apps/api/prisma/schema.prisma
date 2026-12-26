@@ -687,6 +687,7 @@ model Company {
   hrEsiCovers                 HrEsiCover[]
   hrPayChanges                HrPayChange[]
   hrOpeningTotals             HrOpeningTotals[]
+  hrPtChoices                 HrPtChoice[]
   hrPayInputs                 HrPayInput[]
   hrOwed                      HrOwed[]
   payslipStatutory            PayslipStatutory[]
@@ -12134,6 +12135,7 @@ model Employee {
   esiCovers     HrEsiCover[]
   payChanges    HrPayChange[]
   openingTotals HrOpeningTotals?
+  ptChoices     HrPtChoice[]
   payInputs     HrPayInput[]
   owed          HrOwed[]
   /// Their invitation to the HR app, and the login it became.
@@ -13747,6 +13749,10 @@ model SalaryComponent {
   percentOfId String?          @map("percent_of_id") @db.Uuid
   /// Whether unpaid days make it less. False only for an earning with a kind, by a check in the migration.
   reducedForUnpaid Boolean     @default(true) @map("reduced_for_unpaid")
+  /// Whether it counts for professional tax, and whether it is taxable pay. Empty: as its kind says. Only for an earning with a
+  /// kind, by a check in the migration.
+  countsForPt Boolean?         @map("counts_for_pt")
+  taxable   Boolean?
   isActive  Boolean            @default(true) @map("is_active")
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -14019,6 +14025,32 @@ model HrOpeningTotals {
   @@map("hr_opening_totals")
 }
 
+/// HR: what HR decided about the professional tax of a person for a half-year: the amount, a later month, or both.
+model HrPtChoice {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  employeeId  String    @map("employee_id") @db.Uuid
+  /// 1 April or 1 October, by a check in the migration.
+  halfYear    DateTime  @map("half_year") @db.Date
+  /// Empty: as the rule says.
+  amount      Int?
+  /// What was proposed when HR decided. Empty without a proposal.
+  proposed    Int?
+  /// The first month in which it may be taken. Empty: when it is due.
+  notBefore   DateTime? @map("not_before") @db.Date
+  reason      String?   @db.VarChar(500)
+  /// A plain id, so the row outlives the login.
+  enteredById String    @map("entered_by_id") @db.Uuid
+  enteredAt   DateTime  @map("entered_at") @db.Timestamptz(6)
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, halfYear])
+  @@index([companyId])
+  @@map("hr_pt_choices")
+}
+
 /// HR: what can be typed for a person and a month: numbers of days or hours, amounts, and PF that was missed in an earlier month.
 enum HrPayInputKind {
   EARNING
@@ -14105,6 +14137,8 @@ enum PayslipLineKind {
   INCOME_TAX
   COURT_ORDER
   PF_MISSED
+  PROFESSIONAL_TAX
+  WELFARE_FUND
 }
 
 /// Payroll: where such a line comes from: the pay of the person, something typed for the month, a rule, or what an earlier month
@@ -14257,6 +14291,11 @@ model PayslipStatutory {
   esiWages       Decimal?       @map("esi_wages") @db.Decimal(14, 2)
   esiEmployee    Decimal?       @map("esi_employee") @db.Decimal(14, 2)
   esiEmployer    Decimal?       @map("esi_employer") @db.Decimal(14, 2)
+  /// For the half-year of the month, and for the one before it.
+  professionalTax       Decimal @default(0) @map("professional_tax") @db.Decimal(8, 2)
+  professionalTaxBefore Decimal @default(0) @map("professional_tax_before") @db.Decimal(8, 2)
+  welfareEmployee       Decimal @default(0) @map("welfare_employee") @db.Decimal(8, 2)
+  welfareEmployer       Decimal @default(0) @map("welfare_employer") @db.Decimal(8, 2)
   /// The first day of each row of HrLawValue that was used, by its key.
   law            Json
 
@@ -14286,6 +14325,9 @@ model PayslipLine {
   owedId      String?            @map("owed_id") @db.Uuid
   /// How an earning counted for PF and ESI: the group of a part can change later.
   wageGroup   SalaryWageGroup?   @map("wage_group")
+  /// How an earning counted for professional tax and as taxable pay. Empty for a deduction and in a SIMPLE run.
+  countsForPt Boolean?           @map("counts_for_pt")
+  taxable     Boolean?
   /// The numbers behind the amount (LineDetail in modules/payroll/month/month-lines.ts).
   detail      Json?
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)

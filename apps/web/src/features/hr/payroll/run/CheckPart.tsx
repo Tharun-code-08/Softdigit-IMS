@@ -189,7 +189,7 @@ function MustFix({ points }: { points: Finding[] }) {
         <ul>
           {points.map((point) => {
             // A part without a kind or a shop without a place can be put right by HR, whoever has the point.
-            const isMine = isOwn({ id: point.employeeId ?? undefined }) && (point.link.startsWith('/hr/employees/') || point.link.includes('part=Inputs'));
+            const isMine = isOwn({ id: point.employeeId ?? undefined }) && ['/hr/employees/', '/hr/payroll/opening', 'part=Inputs'].some((page) => point.link.includes(page));
             return <Point key={point.hash} point={point} isLinked={!isMine}>{isMine && <p className="hr-foot mt-1 text-hr-muted">Only the Owner can put this right.</p>}</Point>;
           })}
         </ul>

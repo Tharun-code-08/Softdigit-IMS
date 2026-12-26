@@ -43,6 +43,10 @@ describe('what has to be put right', () => {
     expect(mustFix({ problem, lines: null })).toEqual([problem]);
     const { code, text, link } = note;
     expect(findingsOf(checked({ notes: [note] }), november, ALL)).toMatchObject({ mustFix: [{ code, text, link, employeeId: 'asha', name: 'Asha Rao' }], lookAt: [] });
+    // Only the Owner and HR can move the professional tax.
+    const canMove: Note = { ...note, text: `${text} Or take the professional tax in a later month.`, link: salary, others: { text, link } };
+    expect(mustFix({ notes: [canMove] })).toEqual([{ code, text: canMove.text, link: salary }]);
+    expect(mustFix({ notes: [canMove] }, { ...ALL, facts: false })).toEqual([{ code, text, link }]);
     // Nothing is compared with a payslip that is not there.
     expect(lookAt({ problem, lines: null })).toEqual([]);
   });
@@ -172,12 +176,12 @@ describe('what somebody has to look at', () => {
   });
 
   it('is what the calculation found, in the order of the page', () => {
-    const note = (code: CheckedPerson['notes'][number]['code'], onlyHr = false) => ({ code, text: `About ${code}.`, link: RECORD, onlyHr });
-    const notes = [note('OVER_HALF'), note('PT_OVER_LIMIT'), note('COVER_CHANGED'), note('COVER_CHANGED', true), note('NO_PAN')];
+    const note = (code: Note['code'], onlyHr = false) => ({ code, text: `About ${code}.`, link: RECORD, onlyHr });
+    const notes = [note('OVER_HALF'), note('PT_OVER_LIMIT'), note('COVER_CHANGED'), note('COVER_CHANGED', true), note('PT_MOVED', true), note('NO_PAN', true), note('INCOME_TAX_LIKELY')];
     const codes = (reader: Reader) => lookAt({ notes, hasAccount: false }, november, reader).map(({ code }) => code);
-    expect(codes(ALL)).toEqual(['NO_BANK', 'COVER_CHANGED', 'COVER_CHANGED', 'OVER_HALF', 'NO_PAN', 'PT_OVER_LIMIT']);
-    expect(codes({ ...ALL, facts: false })).toEqual(['NO_BANK', 'COVER_CHANGED', 'OVER_HALF', 'NO_PAN', 'PT_OVER_LIMIT']);
-    expect(codes({ ...ALL, numbers: false })).toEqual(['COVER_CHANGED', 'COVER_CHANGED', 'OVER_HALF', 'PT_OVER_LIMIT']);
+    expect(codes(ALL)).toEqual(['NO_BANK', 'COVER_CHANGED', 'COVER_CHANGED', 'OVER_HALF', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT']);
+    expect(codes({ ...ALL, facts: false })).toEqual(['NO_BANK', 'COVER_CHANGED', 'OVER_HALF', 'INCOME_TAX_LIKELY', 'PT_OVER_LIMIT']);
+    expect(codes({ ...ALL, numbers: false })).toEqual(['COVER_CHANGED', 'COVER_CHANGED', 'OVER_HALF', 'INCOME_TAX_LIKELY', 'PT_MOVED', 'PT_OVER_LIMIT']);
   });
 
   it('is nothing about bank accounts, ID numbers and check-ins for whoever may not know it', () => {

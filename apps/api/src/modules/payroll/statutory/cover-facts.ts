@@ -6,12 +6,14 @@ import { byName } from '../../hr-setup-list/setup-facts';
 import { finishedMonths } from '../finished-months';
 import { checkedPayMonth, firstOpenMonth, setupMonth } from '../pay-months';
 import { openCovers, type CoverCompany } from './covers';
+import type { TaxCompany } from './professional-tax';
+import type { TaxFacts } from './tax-facts';
 
 type Tx = Prisma.TransactionClient;
 
 const PERSON = {
   id: true, name: true, employeeCode: true, userId: true, payHiddenAt: true, payType: true,
-  status: true, isActive: true, joiningDate: true, exitDate: true, dateOfBirth: true,
+  status: true, isActive: true, joiningDate: true, exitDate: true, dateOfBirth: true, shopId: true,
   statutory: true, pfCovers: true, esiCovers: true,
   // All of them: a line that was taken out or replaced says what was known on an earlier day.
   salaryStructure: {
@@ -34,10 +36,10 @@ export async function loadCoverFacts(db: Tx, companyId: string, employeeIds?: st
   ]);
   const dayOf = (at: Date | null) => at && businessDate(at, timeZone);
   const company = {
-    parts: new Map(parts.map((part) => [part.id, part])), law, firstMonth: payroll?.firstMonth ?? null,
+    parts: new Map(parts.map((part) => [part.id, part])), law, firstMonth: payroll?.firstMonth ?? null, defaultShopId: payroll?.defaultShopId ?? null,
     firstOpen: payroll?.firstMonth ? firstOpenMonth(payroll.firstMonth, finished) : null,
     pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null,
-  } satisfies CoverCompany & { firstMonth: Date | null; firstOpen: Date | null };
+  } satisfies CoverCompany & { firstMonth: Date | null; firstOpen: Date | null; defaultShopId: string | null };
   const people = employees.map(({ salaryStructure, statutory, pfCovers, esiCovers, ...person }) => ({
     ...person, statutory, disabilityFrom: statutory?.disabilityFrom ?? null, notPaidFrom: statutory?.notPaidFrom ?? null, pf: pfCovers, esi: esiCovers,
     entries: salaryStructure.map((line) => ({ ...line, endTypedOn: dayOf(line.endedAt), voidedOn: dayOf(line.voidedAt) })),
@@ -62,3 +64,7 @@ export function monthAsked({ firstOpen }: PayCompany, asked: string | undefined,
   const month = asked === undefined ? null : checkedPayMonth('month', asked, today);
   return firstOpen ?? month ?? setupMonth(null, today);
 }
+
+/** The same person and company with what professional tax needs beside it. `month`: the one that a page is about, which is the first month while there is no start. */
+export const taxPersonOf = (person: PayPerson, taxes: TaxFacts) => ({ ...person, ...taxes.of(person), isFree: !!person.statutory?.ptFreeReason });
+export const taxCompanyOf = ({ law, defaultShopId, firstMonth }: PayCompany, { shops }: TaxFacts, month: Date): TaxCompany => ({ law, defaultShopId, shops, firstMonth: firstMonth ?? month });

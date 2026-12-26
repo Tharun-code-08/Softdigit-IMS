@@ -42,7 +42,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/payroll` | Runs | `payroll:read` |
 | `/hr/payroll/runs/2026-12?part=Check&open=` | One run: build, review, approve, send back, pay. `part` and `open` are for a run of the new payroll: `Inputs`, `Check` or `Payslips`, and the employee whose window is open | `payroll:read`, changes `payroll:manage` |
 | `/hr/payroll/structures?employee=` | What one person is paid. With the new payroll it leads to the tab `salary` of the person, with its `month` | the same |
-| `/hr/payroll/covers?month=2027-01&show=open` | "PF and ESI": who is in, and what is proposed. `show=open` has only the people about whom somebody has to decide. `month` counts only before the start | the same, and the switch `hr-payroll`. Only the Owner and HR see proposals and decide |
+| `/hr/payroll/covers?month=2027-01&show=open` | "PF, ESI and tax": who is in, whose professional tax has to be decided, and what is proposed. `show=open` has only the people about whom somebody has to decide. `month` counts only before the start | the same, and the switch `hr-payroll`. Only the Owner and HR see proposals and decide |
 | `/hr/payroll/components` | Earnings and deductions. With the new payroll "Pay parts", each with its kind | the same |
 | `/hr/payroll/setup?month=2027-01` | What the new payroll needs before it can start, and its start. `month` is the one to start with; after the start nothing looks at it | the same, and the switch `hr-payroll`. Only the Owner starts it, takes the start back, and chooses who approves payroll and whether changes of pay wait |
 | `/hr/payroll/changes` | "Waiting for you": the changes of pay and accounts that count only once the Owner has said yes | the same, and the switch `hr-payroll`. Only the Owner; everybody else reads that. In the tabs while changes wait or something is left |
@@ -237,13 +237,14 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   already takes back the one that waits. Who only reads pay is not sent what was asked for.
 - `payroll/opening/` has the opening totals. The server says which numbers the first month asks for, by the names they have
   in the file (`columns`). No page says that everybody has them to whoever does not see everybody (`tellsAll`).
-- `salary/` is the tab "Salary" and the page "PF and ESI". The server says what is proposed, for which month and why; nothing
+- `salary/` is the tab "Salary" and the page "PF, ESI and tax". The server says what is proposed, for which month and why; nothing
   of that is worked out here. Everything decided about one person has one version. The answer to a decision is not kept, because
   it is not about the month in the address: the page loads its own month again. Only the Owner and HR are told of
   proposals, reasons of a decision and a disability; for everybody else null means "not told" and never "nothing open".
   Nor is anybody else told anything about ESI of a person (`tellsEsi`), and Pay setup never says "Done" to whoever does not
-  see everybody who is undecided (`tellsCovers`).
-- `payroll/pay-part-text.ts` has the kinds of pay parts and how each can count for PF and ESI, by the same table as the
+  see everybody who is undecided (`tellsCovers`). The same holds for professional tax (`tax`): who is free from it or pays nothing
+  says a lot about somebody, so everybody else gets null and has neither the card nor the column. They see it on the payslips.
+- `payroll/pay-part-text.ts` has the kinds of pay parts and how each can count for PF, ESI and the taxes, by the same table as the
   server's `modules/payroll/setup/pay-parts.ts`. Change both together.
 - `payroll/month/` is what HR types for a person and a month of the new payroll, with `@/hooks/use-pay-inputs`. The server says which
   numbers count for whom (`takes`). The drawer sends one request for each number that differs, each with the id of the number

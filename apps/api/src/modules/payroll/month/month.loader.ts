@@ -6,6 +6,8 @@ import { monthOf } from '../month-pay';
 import { NOT_CORRECTED } from '../pay-lines';
 import { monthsLater } from '../pay-months';
 import { groupBy } from '../run-staff';
+import { loadTaxFacts } from '../statutory/tax-facts';
+import { isFundMonth, mostPeople, twelveMonthsTo } from '../statutory/welfare-fund';
 import { FINISHED, finishedPay, FOR_EARLIER_MONTHS, MONTHS_BACK, stillOwed } from './finished';
 import type { MonthPart, RunRules } from './month-lines';
 import type { MonthCompany, MonthPerson } from './person-month';
@@ -35,24 +37,24 @@ export async function loadMonth(db: Tx, companyId: string, start: Date, { runId,
       { OR: [{ exitDate: null }, { exitDate: { gte: month.start } }, { isActive: true, status: 'ACTIVE' }] },
     ],
   } satisfies Prisma.EmployeeWhereInput;
-  const [employees, lines, parts, inputs, jobLines, facts, rules, law, payroll, pfCovers, esiCovers, owed, payslips] = await Promise.all([
+  const [employees, lines, parts, inputs, jobLines, facts, rules, law, payroll, pfCovers, esiCovers, owed, payslips, taxes] = await Promise.all([
     db.employee.findMany({
       where: { companyId, ...(employeeId ? { id: employeeId } : { OR: [canBelong, { payInputs: { some: typed } }] }) },
       orderBy: [{ employeeCode: 'asc' }, { id: 'asc' }],
-      select: { id: true, name: true, employeeCode: true, userId: true, status: true, isActive: true, payType: true, joiningDate: true, exitDate: true, payHiddenAt: true },
+      select: { id: true, name: true, employeeCode: true, userId: true, status: true, isActive: true, payType: true, joiningDate: true, exitDate: true, payHiddenAt: true, shopId: true },
     }),
     db.employeeSalaryStructureLine.findMany({
       where: { ...ofPerson, effectiveFrom: { lte: month.end }, AND: [NOT_CORRECTED, { OR: [{ effectiveTo: null }, { effectiveTo: { gte: month.start } }] }] },
       orderBy: [{ componentId: 'asc' }, { effectiveFrom: 'asc' }],
       select: { employeeId: true, componentId: true, unit: true, amount: true, payType: true, effectiveFrom: true, effectiveTo: true, endReason: true, createdAt: true },
     }),
-    db.salaryComponent.findMany({ where: { companyId }, select: { id: true, code: true, name: true, type: true, kind: true, wageGroup: true, percentOfId: true, reducedForUnpaid: true, isActive: true } }),
+    db.salaryComponent.findMany({ where: { companyId }, select: { id: true, code: true, name: true, type: true, kind: true, wageGroup: true, percentOfId: true, reducedForUnpaid: true, countsForPt: true, taxable: true, isActive: true } }),
     db.hrPayInput.findMany({ where: { ...ofPerson, ...typed }, select: { employeeId: true, id: true, kind: true, componentId: true, amount: true, number: true, missedMonth: true, paidBy: true, consent: true, enteredAt: true } }),
-    db.hrJobLine.findMany({ where: ofPerson, select: { employeeId: true, validFrom: true, legalGroup: true } }),
-    db.hrPersonStatutory.findMany({ where: { ...ofPerson, notPaidFrom: { not: null } }, select: { employeeId: true, notPaidFrom: true } }),
+    db.hrJobLine.findMany({ where: ofPerson, select: { employeeId: true, validFrom: true, legalGroup: true, employmentType: true, apprentice: true } }),
+    db.hrPersonStatutory.findMany({ where: { ...ofPerson, OR: [{ notPaidFrom: { not: null } }, { ptFreeReason: { not: null } }] }, select: { employeeId: true, notPaidFrom: true, ptFreeReason: true } }),
     loadCompanyRules(db, companyId),
     loadLawValues(db),
-    db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true } }),
+    db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true, firstMonth: true, defaultShopId: true } }),
     db.hrPfCover.findMany({ where: ofPerson, select: { employeeId: true, month: true, cover: true, employeeOn: true, employerOn: true, proposed: true } }),
     db.hrEsiCover.findMany({ where: ofPerson, select: { employeeId: true, month: true, cover: true, until: true, proposed: true } }),
     db.hrOwed.findMany({ where: { ...ofPerson, kind: 'OTHER', month: { lt: start } }, select: { employeeId: true, id: true, month: true, componentId: true, amount: true } }),
@@ -65,7 +67,10 @@ export async function loadMonth(db: Tx, companyId: string, start: Date, { runId,
         lines: { where: FOR_EARLIER_MONTHS, select: { owedId: true, amount: true, detail: true } },
       },
     }),
+    loadTaxFacts(db, companyId, start, { runId, employeeIds: employeeId ? [employeeId] : null }),
   ]);
+  // Everybody who worked here, not only those of this month. In the other months nobody asks.
+  const everybody = isFundMonth(law, month) ? await db.employee.findMany({ where: { companyId }, select: { joiningDate: true, exitDate: true, status: true, isActive: true } }) : [];
   const byPerson = <T extends { employeeId: string }>(rows: T[]) => {
     const groups = groupBy(rows, (row) => row.employeeId);
     return (id: string) => groups.get(id) ?? [];
@@ -76,10 +81,12 @@ export async function loadMonth(db: Tx, companyId: string, start: Date, { runId,
   return {
     rules: daysFrom && { DAYS_FROM: daysFrom },
     parts: new Map(parts.map((part) => [part.id, part])),
-    law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null,
-    people: employees.map((person) => ({
+    law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null, firstMonth: payroll?.firstMonth ?? month.start, defaultShopId: payroll?.defaultShopId ?? null, shops: taxes.shops,
+    mostPeople: mostPeople(everybody, twelveMonthsTo(month), month.end),
+    people: employees.map(({ shopId, ...person }) => ({
       ...person, lines: linesOf(person.id), inputs: inputsOf(person.id), jobLines: jobsOf(person.id), notPaidFrom: factsOf(person.id)[0]?.notPaidFrom ?? null,
       pfCovers: pfOf(person.id), esiCovers: esiOf(person.id), owed: stillOwed(owedOf(person.id), payslipsOf(person.id)), finished: finishedPay(payslipsOf(person.id)),
+      ...taxes.of({ id: person.id, shopId }), isFree: !!factsOf(person.id)[0]?.ptFreeReason,
     })),
   };
 }

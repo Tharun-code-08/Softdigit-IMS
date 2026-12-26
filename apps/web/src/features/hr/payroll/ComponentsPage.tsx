@@ -14,7 +14,8 @@ import { DataTable, type Column } from '../ui/table';
 import { ArchiveComponentDialog } from './ArchiveComponentDialog';
 import { calcProblem, PartCalcFields, sentCalc, type PartCalc } from './PartCalcFields';
 import { PartKindDialog } from './PartKindDialog';
-import { kindOf, kindsOf, PART_CALCS, WAGE_GROUPS } from './pay-part-text';
+import { changedMarks, kindOf, kindsOf, PART_CALCS, type TaxMarks, WAGE_GROUPS } from './pay-part-text';
+import { TaxMarkFields } from './TaxMarkFields';
 import { employeeCountOf } from './payroll-format';
 import { PayrollTabs } from './PayrollTabs';
 import { RenameComponentDialog } from './RenameComponentDialog';
@@ -128,12 +129,16 @@ function AddComponentCard({ hasKinds, parts }: { hasKinds: boolean; parts: Salar
   const [chosenKind, setKind] = useState('');
   const [chosenCalc, setCalc] = useState(AN_AMOUNT);
   const [reducedForUnpaid, setReduced] = useState(true);
+  const [chosenMarks, setMarks] = useState<{ kind: string; marks: TaxMarks } | null>(null);
   const [errors, setErrors] = useState<{ code?: string; name?: string; kind?: string; calc?: string; percentOfId?: string }>({});
   // A kind belongs to one type, so it is gone with the other one.
   const kind = kindsOf(draft.type).find(({ value }) => value === chosenKind);
   // A deduction is always an amount, and no day changes it.
   const hasDays = hasKinds && draft.type === 'EARNING';
   const calc = hasDays ? chosenCalc : AN_AMOUNT;
+  // An older server knows no marks, and without any part nobody can tell. Another kind starts with its own.
+  const knowsMarks = parts.length === 0 || parts.some(({ countsForPt }) => countsForPt !== undefined);
+  const marks = !hasDays || !knowsMarks ? undefined : chosenMarks?.kind === kind?.value ? chosenMarks?.marks : kind?.marks;
   const set = (patch: Partial<typeof draft>) => setDraft((now) => ({ ...now, ...patch }));
 
   async function add() {
@@ -142,12 +147,13 @@ function AddComponentCard({ hasKinds, parts }: { hasKinds: boolean; parts: Salar
     setErrors(found);
     if (Object.keys(found).length > 0) return;
     try {
-      await create.mutateAsync(hasKinds ? { code, name, type: draft.type, kind: kind?.value, ...(calc.calc === 'PERCENT' && sentCalc(calc)), ...(hasDays && !reducedForUnpaid && { reducedForUnpaid }) } : { ...draft, code, name });
+      await create.mutateAsync(hasKinds ? { code, name, type: draft.type, kind: kind?.value, ...(calc.calc === 'PERCENT' && sentCalc(calc)), ...(hasDays && !reducedForUnpaid && { reducedForUnpaid }), ...(marks && changedMarks(marks, kind?.marks)) } : { ...draft, code, name });
       showActionSuccess({ message: hasKinds ? 'Pay part added' : 'Component added' });
       setDraft(BLANK);
       setKind('');
       setCalc(AN_AMOUNT);
       setReduced(true);
+      setMarks(null);
     } catch (err: unknown) {
       const { fields } = saveProblem(err, hasKinds ? ['kind', 'calc', 'percentOfId'] : []);
       if (Object.keys(fields).length > 0) return setErrors(fields);
@@ -168,6 +174,7 @@ function AddComponentCard({ hasKinds, parts }: { hasKinds: boolean; parts: Salar
           <Button type="submit" className="sm:mt-[25px]" busy={create.isPending && 'Adding'}>{hasKinds ? 'Add pay part' : 'Add component'}</Button>
         </div>
         {hasDays && <div className="mt-4"><Checkbox showLabel label="Reduced for unpaid days" checked={reducedForUnpaid} onChange={setReduced} /></div>}
+        {marks && kind && <div className="mt-4 flex flex-col gap-3"><TaxMarkFields value={marks} onChange={(next) => setMarks({ kind: kind.value, marks: next })} /></div>}
         {!hasKinds && <div className="mt-4"><Checkbox showLabel label="Statutory (PF, ESI, TDS…)" checked={draft.isStatutory} onChange={(isStatutory) => set({ isStatutory })} /></div>}
       </form>
     </Card>

@@ -151,7 +151,7 @@ describe('pay parts', () => {
       part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL' }), part('hra', 'House rent', { kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE' }),
       part('fuel', 'Fuel bills', { kind: 'BILL_REFUND', wageGroup: 'NEVER' }), part('union', 'Union fee', { type: 'DEDUCTION', kind: 'UNION' }), part('extra', 'Special pay'),
     );
-    expect(tabs()).toEqual(['Runs', 'PF and ESI', 'Pay parts', 'Pay setup']);
+    expect(tabs()).toEqual(['Runs', 'PF, ESI and tax', 'Pay parts', 'Pay setup']);
     expect(screen.getAllByRole('columnheader').map(({ textContent }) => textContent)).toEqual(['Code', 'Name', 'Type', 'Kind', 'Counts for PF and ESI', 'Typed as', 'Status', 'Actions']);
     const cells = (name: string) => within(screen.getAllByText(name)[0].closest('tr')!).getAllByRole('cell').slice(3, 5).map(({ textContent }) => textContent);
     expect(cells('Basic pay')).toEqual(['Basic pay', 'In full']);
@@ -282,7 +282,7 @@ describe('pay parts', () => {
   it('that only the Owner can change for everybody say so, and take nothing', async () => {
     await openParts(part('travel', 'Travel', { kind: 'TRAVEL', wageGroup: 'ALLOWANCE', onlyOwner: true }), part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL', onlyOwner: true }));
     const travel = await openMenu('Travel', 'Change the kind');
-    expect(travel.getByText(/So only the Owner can change its kind, how it is typed, whether unpaid days reduce it, and how it counts for PF and ESI\./)).toBeInTheDocument();
+    expect(travel.getByText(/So only the Owner can change its kind, how it is typed, whether unpaid days reduce it, and how it counts for PF, ESI and the taxes\./)).toBeInTheDocument();
     for (const label of ['Kind', 'Typed as', 'Reduced for unpaid days', 'Counts for PF and ESI']) expect(travel.queryByLabelText(label)).not.toBeInTheDocument();
     expect(travel.getByRole('button', { name: 'Save' })).toBeDisabled();
     fireEvent.click(travel.getByRole('button', { name: 'Cancel' }));
@@ -337,6 +337,47 @@ describe('pay parts', () => {
     await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/payroll/components/phone', { kind: 'OTHER', wageGroup: 'FULL', reducedForUnpaid: true }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect((await openMenu('Union fee', 'Change the kind')).queryByRole('checkbox', box)).not.toBeInTheDocument();
+  });
+
+  it('say how they count for the taxes: as the kind starts, and only another answer is sent', async () => {
+    await openParts(part('travel', 'Travel', { kind: 'TRAVEL', wageGroup: 'ALLOWANCE', countsForPt: false, taxable: true }), part('union', 'Union fee', { type: 'DEDUCTION', kind: 'UNION', countsForPt: null, taxable: null }));
+    const [pt, taxable] = [{ name: 'Counts for professional tax' }, { name: 'Counts as taxable pay' }];
+    const dialog = await openMenu('Travel', 'Change the kind');
+    expect([dialog.getByRole('checkbox', pt), dialog.getByRole('checkbox', taxable)].map((box) => (box as HTMLInputElement).checked)).toEqual([false, true]);
+    fireEvent.click(dialog.getByRole('checkbox', taxable));
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/payroll/components/travel', { kind: 'TRAVEL', wageGroup: 'ALLOWANCE', taxable: false }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    const again = await openMenu('Travel', 'Change the kind');
+    choose(again.getByLabelText('Kind'), 'Commission');
+    expect(again.getByRole('checkbox', pt)).toBeChecked();
+    choose(again.getByLabelText('Kind'), 'Bonus');
+    expect(again.getByRole('checkbox', pt)).not.toBeChecked();
+    fireEvent.click(again.getByRole('checkbox', pt));
+    fireEvent.click(again.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/payroll/components/travel', { kind: 'BONUS', wageGroup: 'ALLOWANCE', countsForPt: true }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect((await openMenu('Union fee', 'Change the kind')).queryByRole('checkbox', pt)).not.toBeInTheDocument();
+  });
+
+  it('say it already for the first part of a company', async () => {
+    answers['/payroll/components'] = () => [];
+    await openParts();
+    choose(screen.getByLabelText('Kind'), 'Travel');
+    expect(screen.getByRole('checkbox', { name: 'Counts for professional tax' })).toBeChecked();
+  });
+
+  it('are added with the answers of their kind about the taxes, or with others', async () => {
+    await openParts(part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL', countsForPt: true, taxable: true }));
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'BONUS' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Bonus' } });
+    expect(screen.queryByRole('checkbox', { name: 'Counts as taxable pay' })).not.toBeInTheDocument();
+    choose(screen.getByLabelText('Kind'), 'Bonus');
+    expect(screen.getByRole('checkbox', { name: 'Counts for professional tax' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Counts as taxable pay' }));
+    press('Add pay part');
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/components', { code: 'BONUS', name: 'Bonus', type: 'EARNING', kind: 'BONUS', taxable: false }));
   });
 
   it('are added so that unpaid days do not reduce them', async () => {

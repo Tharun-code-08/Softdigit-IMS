@@ -24,6 +24,6 @@ export const OLD_DECEMBER = [
 /** `tax`, `esi`: the two smallest of its deductions. */
 export const januaryWith = (tax: number, esi: number) => [
   ...slipOf(personWith([basic()]), january), deduction('PF', 2_160), deduction('ESI', esi),
-  deduction('OTHER', tax, { name: 'Professional tax' }), deduction('DAMAGE', 5_455, { componentId: 'damage', name: 'Damage' }),
+  deduction('PROFESSIONAL_TAX', tax, { name: 'Professional tax' }), deduction('DAMAGE', 5_455, { componentId: 'damage', name: 'Damage' }),
 ];
 export const JANUARY = januaryWith(1_250, 135);
