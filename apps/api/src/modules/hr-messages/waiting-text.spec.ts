@@ -11,6 +11,7 @@ describe('what HR reads about what waits', () => {
       title: 'Waiting for you in HR', message: '2 requests for a correction, 1 day that is not complete and 1 new phone to approve.', link: '/hr/approvals',
     });
     expect(waitingInApp(countKinds([{ kind: 'CHECK_OUT' }]), { forOwner: true })).toEqual({ title: 'Only you can decide this in HR', message: '1 automatic check-out to confirm.', link: '/hr/approvals?for=owner' });
+    expect(waitingInApp(countKinds([{ kind: 'HOLIDAY_WORK' }, { kind: 'EXTRA_TIME' }, { kind: 'EXTRA_TIME' }]), { forOwner: false }).message).toBe('2 entries of extra time to confirm and 1 choice for work on a holiday.');
   });
 
   it('has the same in the email, with a button and without a name', () => {

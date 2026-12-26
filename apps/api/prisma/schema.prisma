@@ -674,6 +674,8 @@ model Company {
   hrConfirmedEnds             HrConfirmedEnd[]
   hrDayCorrections            HrDayCorrection[]
   hrDaysKept                  HrDayKept[]
+  hrExtraTimes                HrExtraTime[]
+  hrHolidayWork               HrHolidayWork[]
   hrCorrectionRequests        HrCorrectionRequest[]
   hrCompanyRules              HrCompanyRule[]
   hrSettingVersions           HrSettingVersion[]
@@ -1832,6 +1834,9 @@ model User {
   hrDayCorrections         HrDayCorrection[]           @relation("HrDayCorrector")
   hrDayCorrectionsUndone   HrDayCorrection[]           @relation("HrDayCorrectionUndoer")
   hrDaysKept               HrDayKept[]
+  hrExtraTimesConfirmed    HrExtraTime[]
+  hrHolidayWorkEntered     HrHolidayWork[]             @relation("HrHolidayWorkEnterer")
+  hrHolidayWorkTakenBack   HrHolidayWork[]             @relation("HrHolidayWorkUndoer")
   hrCorrectionRequests     HrCorrectionRequest[]
   hrWaitingMessages        HrWaitingMessage[]
   hrNoticesPublished       HrNotice[]                  @relation("HrNoticePublisher")
@@ -12143,6 +12148,8 @@ model Employee {
   confirmedEnds HrConfirmedEnd[]
   corrections   HrDayCorrection[]
   keptDays      HrDayKept[]
+  extraTimes    HrExtraTime[]
+  holidayWork   HrHolidayWork[]
   correctionRequests HrCorrectionRequest[]
   openedNotices      HrOpenedNotice[]
   noticeAnswers HrNoticeAnswer[]
@@ -12539,6 +12546,8 @@ model Shift {
   versions    ShiftVersion[]
   usualShifts HrUsualShift[]
   rosterDays  HrRosterDay[]
+  /// Where a day off for work on a holiday took the place of this shift.
+  replacedBy  HrHolidayWork[]
 
   @@index([companyId])
   @@map("shifts")
@@ -13134,6 +13143,83 @@ model HrDayKept {
   @@index([companyId])
   @@index([keptById])
   @@map("hr_day_kept")
+}
+
+/// DAY: more than 8 hours on a day. WEEK: more than 48 hours from Sunday to Saturday, always on the Saturday.
+enum HrExtraPart {
+  DAY
+  WEEK
+}
+
+/// HR: how much of the extra time that was found HR confirmed. Lines are only added. The newest one of a day and a part
+/// counts, and only while the minutes found are still the same.
+model HrExtraTime {
+  id            String      @id @default(uuid()) @db.Uuid
+  companyId     String      @map("company_id") @db.Uuid
+  employeeId    String      @map("employee_id") @db.Uuid
+  date          DateTime    @db.Date
+  part          HrExtraPart
+  /// Minutes, both.
+  found         Int
+  confirmed     Int
+  /// Never empty when less was confirmed than found.
+  reason        String?     @db.VarChar(500)
+  confirmedAt   DateTime    @map("confirmed_at") @db.Timestamptz(6)
+  confirmedById String?     @map("confirmed_by_id") @db.Uuid
+
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  confirmedBy User?    @relation(fields: [confirmedById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, date])
+  @@index([companyId, confirmedAt])
+  @@index([confirmedById])
+  @@map("hr_extra_time")
+}
+
+enum HrHolidayChoice {
+  DOUBLE_PAY
+  OTHER_DAY
+}
+
+/// NONE_MADE: the person did not choose, so it is double pay.
+enum HrChoiceMadeBy {
+  PERSON
+  NONE_MADE
+}
+
+/// HR: what a person who worked on a paid holiday gets for it. Written once and later only marked as taken back. At most
+/// one that counts for a day, and for another day off, by partial unique indexes in the migration.
+model HrHolidayWork {
+  id            String          @id @default(uuid()) @db.Uuid
+  companyId     String          @map("company_id") @db.Uuid
+  employeeId    String          @map("employee_id") @db.Uuid
+  date          DateTime        @db.Date
+  choice        HrHolidayChoice
+  madeBy        HrChoiceMadeBy  @map("made_by")
+  /// Only with OTHER_DAY, at most three days away.
+  otherDay      DateTime?       @map("other_day") @db.Date
+  /// The shift that the roster gave the other day by itself. Empty: it was the usual shift.
+  shiftBeforeId String?         @map("shift_before_id") @db.Uuid
+  enteredAt     DateTime        @map("entered_at") @db.Timestamptz(6)
+  enteredById   String?         @map("entered_by_id") @db.Uuid
+  takenBackAt   DateTime?       @map("taken_back_at") @db.Timestamptz(6)
+  takenBackById String?         @map("taken_back_by_id") @db.Uuid
+  /// The choice was taken back, and the other day stayed free all the same.
+  dayOffKept    Boolean         @default(false) @map("day_off_kept")
+
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  shiftBefore Shift?   @relation(fields: [shiftBeforeId], references: [id], onDelete: SetNull)
+  enteredBy   User?    @relation("HrHolidayWorkEnterer", fields: [enteredById], references: [id], onDelete: SetNull)
+  takenBackBy User?    @relation("HrHolidayWorkUndoer", fields: [takenBackById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, date])
+  @@index([companyId, enteredAt])
+  @@index([shiftBeforeId])
+  @@index([enteredById])
+  @@index([takenBackById])
+  @@map("hr_holiday_work")
 }
 
 enum HrRequestStatus {
