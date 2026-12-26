@@ -1,0 +1,362 @@
+import { useState } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import { toast } from 'sonner';
+import { usePayInputs, type InputPerson, type NumberKind, type PayInput } from '@/hooks/use-pay-inputs';
+import type { SalaryComponent } from '@/hooks/use-payroll';
+import { useAuthStore } from '@/store/authStore';
+import { choose } from '@/test/choose';
+import { actionText, changeText } from '../../history/history-text';
+import { InputsDrawer } from './InputsDrawer';
+
+// The real hooks run against a fake API, so these tests see exactly what is sent.
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn(), defaults: { headers: { common: {} } } }));
+vi.mock('@/api/client', () => ({ api }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }, Toaster: () => null }));
+
+const ok = (data: unknown) => ({ data: { success: true, data, meta: {} } });
+const refusal = (status: number, code: string, message: string, details?: object) => ({ response: { status, data: { success: false, error: { code, message, details } } } });
+
+const input = (id: string, kind: PayInput['kind'], more: Partial<PayInput>): PayInput =>
+  ({ id, kind, component: null, amount: null, number: null, reason: 'From the register', by: 'Meena Iyer', at: '2027-01-30T06:00:00.000Z', ...more });
+const PER_MONTH: NumberKind[] = ['UNPAID_DAYS', 'HOURS', 'EXTRA_HOURS', 'HOLIDAYS_WORKED'];
+const person = (id: string, name: string, more: Partial<InputPerson> = {}): InputPerson =>
+  ({ employee: { id, name, employeeCode: `EMP-${id}` }, mayType: true, employedDays: 31, takes: PER_MONTH, withoutExtras: [], inputs: [], ...more });
+const part = (id: string, name: string, more: Partial<SalaryComponent> = {}): SalaryComponent =>
+  ({ id, code: id.toUpperCase(), name, type: 'EARNING', isStatutory: false, isActive: true, kind: 'OTHER', wageGroup: 'FULL', calc: 'FIXED', percentOfId: null, ...more });
+
+let people: InputPerson[];
+const signIn = (role: string, permissions: string[] = []) =>
+  useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role, permissions } } as never);
+
+function Page({ start }: { start: string }) {
+  const query = usePayInputs('2027-01');
+  useQuery({ queryKey: ['hr-history'], queryFn: () => api.get('/hr-history').then(() => null) });
+  const [openId, setOpenId] = useState<string | null>(start);
+  if (query.data === null) return <p>Switched off</p>;
+  return openId && query.data ? <InputsDrawer month="2027-01" people={query.data.people} openId={openId} read={query.refetch} onOpen={setOpenId} onClose={() => setOpenId(null)} /> : <p>Closed</p>;
+}
+async function open(start = '1') {
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><Page start={start} /></MemoryRouter></QueryClientProvider>);
+  return screen.findByRole('dialog', { name: people.find(({ employee }) => employee.id === start)!.employee.name });
+}
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const fields = () => screen.getAllByRole('textbox').map((field) => (field as HTMLInputElement).labels![0].textContent);
+const asked = (url: string) => api.get.mock.calls.filter(([called]) => called === url).length;
+const sent = (at: number) => api.post.mock.calls[at][1];
+const isClosed = () => screen.findByText('Closed');
+/** The parts can load after the window, so this waits for them in the open list. */
+async function partsOffered(field: HTMLElement) {
+  fireEvent.keyDown(field, { key: 'Enter' });
+  const names = (await screen.findAllByRole('option')).map((option) => option.textContent);
+  fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+  return names;
+}
+const ofKind = (kind: PayInput['kind']) => people[0].inputs.find((one) => one.kind === kind);
+
+/** Stores what is sent, as the server does. */
+function store(_: string, body: { employeeId: string; kind: PayInput['kind']; number?: string; amount?: string; reason: string }) {
+  const id = `new-${api.post.mock.calls.length}`;
+  const added = input(id, body.kind, { number: body.number ?? null, amount: body.amount ?? null, reason: body.reason });
+  people = people.map((one) => (one.employee.id === body.employeeId ? { ...one, inputs: [...one.inputs.filter(({ kind }) => !body.number || kind !== body.kind), added] } : one));
+  return Promise.resolve(ok(added));
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  signIn('OWNER');
+  people = [person('1', 'Asha Rao'), person('2', 'Bala Kumar', { mayType: false }), person('3', 'Devi Nair')];
+  api.get.mockImplementation(async (url: string) => {
+    if (url === '/payroll/inputs') return ok({ month: '2027-01', people });
+    if (url === '/payroll/components') {
+      return ok([
+        part('bonus', 'Festival bonus', { kind: 'BONUS' }), part('gone', 'Old allowance', { isActive: false }), part('open', 'Special pay', { kind: null }),
+        part('damage', 'Damage', { type: 'DEDUCTION', kind: 'DAMAGE' }), part('pf', 'Provident fund', { type: 'DEDUCTION', kind: 'OLD_STATUTORY' }),
+      ]);
+    }
+    return ok([]);
+  });
+  api.post.mockImplementation(store);
+  api.delete.mockImplementation(async (url: string) => {
+    people = people.map((one) => ({ ...one, inputs: one.inputs.filter(({ id }) => !url.endsWith(id)) }));
+    return ok({ ok: true });
+  });
+});
+
+describe('the numbers of a month', () => {
+  it('sends a new, a changed and an emptied number, and nothing for one that stays', async () => {
+    people[0].inputs = [input('i1', 'UNPAID_DAYS', { number: '2' }), input('i2', 'HOURS', { number: '208' }), input('i3', 'HOLIDAYS_WORKED', { number: '1' })];
+    await open();
+    expect(screen.getByLabelText('Unpaid days')).toHaveValue('2');
+    type('Unpaid days', '1.5');
+    type('Normal hours', ' 208.0 ');
+    type('Extra hours', '4');
+    type('Holidays worked', '');
+    type('Reason', ' From the register ');
+    const [inputs, history] = [asked('/payroll/inputs'), asked('/hr-history')];
+    press('Save');
+    await isClosed();
+    const key = expect.stringMatching(/\S{8,}/);
+    const same = { employeeId: '1', month: '2027-01', reason: 'From the register', key };
+    expect(api.post.mock.calls).toEqual([
+      ['/payroll/inputs', { ...same, kind: 'UNPAID_DAYS', number: '1.5', replaces: 'i1' }],
+      ['/payroll/inputs', { ...same, kind: 'EXTRA_HOURS', number: '4', replaces: null }],
+    ]);
+    expect(sent(0).key).not.toBe(sent(1).key);
+    expect(api.delete.mock.calls).toEqual([['/payroll/inputs/i3']]);
+    // Three requests, and everything loaded once.
+    expect([asked('/payroll/inputs') - inputs, asked('/hr-history') - history]).toEqual([1, 1]);
+    expect(toast.success).toHaveBeenCalledWith('Saved for Asha Rao', expect.anything());
+  });
+
+  it('wants no reason to take a number out, and one for a number', async () => {
+    people[0].inputs = [input('i1', 'UNPAID_DAYS', { number: '2' })];
+    await open();
+    type('Unpaid days', '3');
+    press('Save');
+    expect(await screen.findByText('Write why.')).toBeInTheDocument();
+    type('Unpaid days', '');
+    press('Save');
+    await isClosed();
+    expect([api.post.mock.calls.length, api.delete.mock.calls.length]).toEqual([0, 1]);
+  });
+
+  it.each(['1,5', 'two', '1.555', '-1'])('sends nothing for %s', async (number) => {
+    await open();
+    type('Extra hours', number);
+    type('Reason', 'Register');
+    press('Save');
+    expect(await screen.findByText('Type a number with at most two decimals, such as 1.5.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Extra hours')).toBeInvalid();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('closes without a request when nothing is changed', async () => {
+    await open();
+    press('Save');
+    await isClosed();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('stops at a refusal, which stands at its field, and does not send again what is saved', async () => {
+    await open();
+    type('Unpaid days', '2');
+    type('Normal hours', '900');
+    type('Extra hours', '4');
+    type('Reason', 'Register');
+    api.post.mockImplementationOnce(store).mockRejectedValueOnce(refusal(400, 'VALIDATION', 'Asha Rao can have 0 to 744 hours.', { field: 'number' }));
+    const inputs = asked('/payroll/inputs');
+    press('Save');
+    expect(await screen.findByText('Asha Rao can have 0 to 744 hours.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Normal hours')).toBeInvalid();
+    expect(screen.getByLabelText('Unpaid days')).toBeValid();
+    expect(api.post).toHaveBeenCalledTimes(2);
+    expect(asked('/payroll/inputs') - inputs).toBe(1);
+    expect([screen.getByLabelText('Extra hours'), screen.getByLabelText('Reason')].map((field) => (field as HTMLInputElement).value)).toEqual(['4', 'Register']);
+
+    type('Normal hours', '200');
+    press('Save');
+    await isClosed();
+    expect(api.post.mock.calls.slice(2).map(([, { kind, number }]) => [kind, number])).toEqual([['HOURS', '200'], ['EXTRA_HOURS', '4']]);
+  });
+
+  it('sends the same key again when no answer came', async () => {
+    await open();
+    type('Extra hours', '4');
+    type('Reason', 'Register');
+    api.post.mockRejectedValueOnce(new Error('Network Error'));
+    press('Save');
+    await screen.findByRole('alert');
+    press('Save');
+    await isClosed();
+    expect(sent(1)).toEqual(sent(0));
+  });
+
+  it('sends another key for the same number once it was saved and taken out', async () => {
+    await open();
+    const refuseNext = () => api.post.mockRejectedValueOnce(refusal(409, 'RUN_NOT_DRAFT', 'The run is no longer a draft.'));
+    type('Unpaid days', '2');
+    type('Extra hours', '4');
+    type('Reason', 'Register');
+    api.post.mockImplementationOnce(store);
+    refuseNext();
+    press('Save');
+    expect(await screen.findByText('The run is no longer a draft.')).toBeInTheDocument();
+    type('Unpaid days', '');
+    refuseNext();
+    press('Save');
+    await waitFor(() => expect(api.delete).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    type('Unpaid days', '2');
+    press('Save');
+    await isClosed();
+    const [first, second] = api.post.mock.calls.map(([, body]) => body).filter(({ kind }) => kind === 'UNPAID_DAYS');
+    expect(second).toEqual({ ...first, key: expect.any(String) });
+    expect(second.key).not.toBe(first.key);
+  });
+
+  it('does not write over what somebody else has typed since', async () => {
+    people[0].inputs = [input('i1', 'UNPAID_DAYS', { number: '2' })];
+    await open();
+    type('Unpaid days', '3');
+    type('Reason', 'Register');
+    const changed = refusal(409, 'CHANGED_MEANWHILE', 'x', { by: 'Meena Iyer' });
+    api.post.mockImplementationOnce(async () => { people[0] = { ...people[0], inputs: [input('i9', 'UNPAID_DAYS', { number: '5' })] }; throw changed; });
+    press('Save');
+    expect(await screen.findByText('Changed by Meena Iyer.')).toBeInTheDocument();
+    // Still the old one: nobody has looked at the new number yet.
+    api.post.mockRejectedValueOnce(changed);
+    press('Save');
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    expect(sent(1).replaces).toBe('i1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(screen.queryByText('Changed by Meena Iyer.')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Unpaid days')).toHaveValue('3');
+    press('Save');
+    await isClosed();
+    expect(sent(2).replaces).toBe('i9');
+  });
+
+  it('goes on with the next person who can be typed, with the same reason and no number', async () => {
+    await open();
+    type('Unpaid days', '2');
+    type('Reason', 'Register of January');
+    press('Save and next');
+    expect(await screen.findByRole('dialog', { name: 'Devi Nair' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Unpaid days')).toHaveValue('');
+    expect(screen.getByLabelText('Unpaid days')).toHaveFocus();
+    expect(screen.getByLabelText('Reason')).toHaveValue('Register of January');
+    // Nobody comes after the last one.
+    expect(screen.queryByRole('button', { name: 'Save and next' })).not.toBeInTheDocument();
+    type('Extra hours', '1');
+    press('Save');
+    await isClosed();
+    expect(api.post.mock.calls.map(([, { employeeId, kind }]) => [employeeId, kind])).toEqual([['1', 'UNPAID_DAYS'], ['3', 'EXTRA_HOURS']]);
+  });
+
+  it.each<[string, NumberKind[], string[]]>([
+    ['per month', PER_MONTH, ['Unpaid days', 'Normal hours', 'Extra hours', 'Holidays worked']],
+    ['per hour', ['HOURS', 'EXTRA_HOURS', 'HOLIDAYS_WORKED', 'FREE_DAYS'], ['Normal hours', 'Extra hours', 'Holidays worked', 'Paid free days']],
+    ['as a manager', ['UNPAID_DAYS'], ['Unpaid days']],
+  ])('has the fields of somebody who is paid %s', async (_, takes, labels) => {
+    people[0].takes = takes;
+    await open();
+    expect(fields()).toEqual([...labels, 'Reason']);
+  });
+
+  it('shows a number that does not count any more, to take it out', async () => {
+    people[0] = person('1', 'Asha Rao', { takes: ['UNPAID_DAYS'], inputs: [input('i1', 'EXTRA_HOURS', { number: '4' })] });
+    await open();
+    expect(fields()).toEqual(['Unpaid days', 'Extra hours', 'Reason']);
+    expect(screen.getByLabelText('Extra hours')).toHaveAccessibleDescription('This does not count for this person any more. Empty the field to take it out.');
+  });
+});
+
+describe('earnings, deductions and arrears', () => {
+  const openDialog = async () => { await open(); press('Add an earning or a deduction'); return within(await screen.findByRole('dialog', { name: 'Add an earning or a deduction' })); };
+
+  it('adds an earning, and the drawer stays with what is typed in it', async () => {
+    await open();
+    type('Unpaid days', '2');
+    press('Add an earning or a deduction');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add an earning or a deduction' }));
+    expect(await partsOffered(dialog.getByLabelText('Part'))).toEqual(['Festival bonus']);
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText('Choose a part.')).toBeInTheDocument();
+    expect(dialog.getByText('Type an amount above 0, such as 5000 or 5000.50.')).toBeInTheDocument();
+    expect(dialog.getByText('Write why.')).toBeInTheDocument();
+    choose(dialog.getByLabelText('Part'), 'Festival bonus');
+    fireEvent.change(dialog.getByLabelText('Amount'), { target: { value: '5000.50' } });
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Pongal' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add an earning or a deduction' })).not.toBeInTheDocument());
+    // Only this: the numbers of the drawer behind it are not sent with it.
+    expect(api.post.mock.calls).toEqual([['/payroll/inputs', { employeeId: '1', month: '2027-01', kind: 'EARNING', componentId: 'bonus', amount: '5000.50', reason: 'Pongal', key: expect.any(String) }]]);
+    expect(screen.getByLabelText('Unpaid days')).toHaveValue('2');
+    expect(await screen.findByText('₹5,000.50')).toBeInTheDocument();
+  });
+
+  it('asks for the story of a damage, and offers only deductions in use', async () => {
+    const dialog = await openDialog();
+    fireEvent.click(dialog.getByRole('radio', { name: 'Deduction' }));
+    expect(await partsOffered(dialog.getByLabelText('Part'))).toEqual(['Damage']);
+    choose(dialog.getByLabelText('Part'), 'Damage');
+    expect(dialog.getByLabelText('Reason')).toHaveAccessibleDescription('Write what was damaged, and what the person said about it.');
+  });
+
+  it('sends arrears without a part', async () => {
+    const dialog = await openDialog();
+    fireEvent.click(dialog.getByRole('radio', { name: 'Arrears of earlier months' }));
+    expect(dialog.queryByLabelText('Part')).not.toBeInTheDocument();
+    expect(dialog.getByLabelText('Reason')).toHaveAccessibleDescription('For months before January 2027. Say in the reason which ones.');
+    fireEvent.change(dialog.getByLabelText('Amount'), { target: { value: '700' } });
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'December' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(ofKind('ARREARS_BY_HAND')).toBeTruthy());
+    expect(sent(0)).toEqual({ employeeId: '1', month: '2027-01', kind: 'ARREARS_BY_HAND', amount: '700', reason: 'December', key: expect.any(String) });
+  });
+
+  it('takes one out after asking once', async () => {
+    people[0].inputs = [input('i5', 'EARNING', { component: { id: 'bonus', name: 'Festival bonus' }, amount: '5000.00', reason: 'Pongal' })];
+    await open();
+    press('Take out Festival bonus');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Take out Festival bonus?' }));
+    expect(api.delete).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: 'Take out' }));
+    await waitFor(() => expect(screen.queryByText('Festival bonus')).not.toBeInTheDocument());
+    expect(api.delete.mock.calls).toEqual([['/payroll/inputs/i5']]);
+    expect(screen.getByRole('dialog', { name: 'Asha Rao' })).toBeInTheDocument();
+  });
+});
+
+describe('who may type', () => {
+  const typed = [input('i1', 'UNPAID_DAYS', { number: '2' }), input('i5', 'DEDUCTION', { component: { id: 'damage', name: 'Damage' }, amount: '1000.00', reason: 'Broken glass' })];
+  const HR = ['payroll:read', 'payroll:manage'];
+
+  it.each<[string, string[], boolean]>([['who works for HR, in the own record', HR, true], ['who only reads', ['payroll:read'], false]])('shows everything and no button to somebody %s', async (_, permissions, isTold) => {
+    signIn('STAFF', permissions);
+    people[0] = person('1', 'Asha Rao', { mayType: false, inputs: typed });
+    const drawer = within(await open());
+    expect(drawer.getByText('2 unpaid days')).toBeInTheDocument();
+    expect(drawer.getByText('Damage')).toBeInTheDocument();
+    expect(drawer.getByText('Broken glass')).toBeInTheDocument();
+    expect(drawer.getAllByText('Meena Iyer, 30 Jan 2027, 11:30')).toHaveLength(2);
+    expect(drawer.queryAllByRole('textbox')).toEqual([]);
+    expect(drawer.getAllByRole('button').map((button) => button.textContent || button.getAttribute('aria-label'))).toEqual(['Close', 'Close']);
+    expect(!!drawer.queryByText('The Owner types this.')).toBe(isTold);
+  });
+
+  it('offers only taking out for somebody who is not in the month', async () => {
+    people[0] = person('1', 'Asha Rao', { employedDays: 0, takes: [], inputs: typed });
+    await open();
+    expect(screen.getByText('Asha Rao is not in the payroll of January 2027')).toBeInTheDocument();
+    expect(fields()).toEqual(['Unpaid days', 'Reason']);
+    expect(screen.getByRole('button', { name: 'Take out Damage' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add an earning or a deduction' })).not.toBeInTheDocument();
+  });
+
+  it('knows when the new payroll is switched off', async () => {
+    api.get.mockRejectedValue(refusal(403, 'PAYROLL_OFF', 'Off'));
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Page start="1" /></QueryClientProvider>);
+    expect(await screen.findByText('Switched off')).toBeInTheDocument();
+  });
+});
+
+describe('the change history', () => {
+  it('has words for what was typed and taken out', () => {
+    const change = (field: string, from: string | null, to: string | null) => ({ field, from, to });
+    expect([actionText('PAY_INPUT_ADDED'), actionText('PAY_INPUT_TAKEN_OUT')]).toEqual(['Typed for a month', 'Taken out of a month']);
+    expect(changeText(change('month', null, '2027-01'), 'PAY_INPUT_ADDED')).toBe('Month: January 2027');
+    expect(changeText(change('month', '2027-01', null), 'PAY_INPUT_TAKEN_OUT')).toBe('Month: January 2027');
+    expect(changeText(change('hours', '200', '208'), 'PAY_INPUT_ADDED')).toBe('Normal hours: 200 → 208');
+    expect(changeText(change('freeDays', '2', null), 'PAY_INPUT_TAKEN_OUT')).toBe('Paid free days: 2');
+    expect(['unpaidDays', 'extraHours', 'holidaysWorked'].map((field) => changeText(change(field, null, '1'), 'PAY_INPUT_ADDED'))).toEqual(['Unpaid days: 1', 'Extra hours: 1', 'Holidays worked: 1']);
+    expect(changeText(change('reducedForUnpaid', 'true', 'false'), 'COMPONENT_CHANGED')).toBe('Reduced for unpaid days: Yes → No');
+    // A month from which on something holds keeps its words.
+    expect(changeText(change('month', null, '2027-01'), 'PAY_PF_SET')).toBe('From which month: January 2027');
+  });
+});

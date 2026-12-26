@@ -33,6 +33,11 @@ export function useOpenedRecord<T>(openedWith: T, fields: readonly string[], rea
     errors: problem.fields,
     show,
     /** Somebody types on. That the record has changed since still holds. */
+    /** Goes on with another record: that of the next person, or the one with what was saved. */
+    restart(next: T) {
+      setRecord(next);
+      show(NO_PROBLEM);
+    },
     clear: () => setProblem(NO_PROBLEM),
     refused(err: unknown) {
       show(saveProblem(err, fields));

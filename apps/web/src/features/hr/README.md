@@ -211,6 +211,11 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   see everybody who is undecided (`tellsCovers`).
 - `payroll/pay-part-text.ts` has the kinds of pay parts and how each can count for PF and ESI, by the same table as the
   server's `modules/payroll/setup/pay-parts.ts`. Change both together.
+- `payroll/month/` is what HR types for a person and a month of the new payroll, with `@/hooks/use-pay-inputs`. The server says which
+  numbers count for whom (`takes`). The drawer sends one request for each number that differs, each with the id of the number
+  it showed, so nobody writes over what somebody else has typed; everything is loaded again once at the end.
+  `payroll/month/line-text.ts` says what a line of a payslip comes from, only from the `detail` that the server stored with it:
+  no page works out money again.
 - `approvals/` is one list of what waits for HR. The server puts it together from the days, the requests and the phones each
   time, so nothing has to be ticked off: what is decided is gone from it. Many lines go together only within one kind, and
   a line with `alone` never. `approvals/approval-text.ts` has its words. `approvals/AnswerDialog.tsx` is the one window for a

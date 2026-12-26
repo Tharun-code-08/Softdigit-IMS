@@ -24,6 +24,8 @@ export type SalaryComponent = {
   /** How it is typed for people from now on: an amount, or a percentage of another earning. */
   calc?: SalaryPartCalc;
   percentOfId?: string | null;
+  /** False: paid in full in a month with unpaid days. Always true for a deduction, which no day changes. */
+  reducedForUnpaid?: boolean;
 };
 
 export type StructureLine = {
@@ -117,6 +119,35 @@ export type PayrollRun = {
 };
 export type RunAction = 'generate' | 'review' | 'approve' | 'return' | 'pay';
 
+type AmountOfDays = { from: string; to: string; amount: string };
+/** The numbers that a line of the new payroll was worked out with, as they were then. Days are included on both sides. */
+export type LineDetail =
+  | { of: 'MONTH'; amounts: AmountOfDays[]; monthDays: number; employed: { from: string; to: string }; unpaidDays: string; reduced: boolean }
+  /** `rate`: the average an hour, for the hours and for the free days. `freeDayHours`: so many hours a free day counts. */
+  | { of: 'HOURS'; amounts: AmountOfDays[]; employed: { from: string; to: string }; hours: string; freeDays: string; freeDayHours: number; rate: string }
+  /** `pay`: the earnings per month. `rate`: those per hour. Extra time is paid at twice the two together. */
+  | { of: 'EXTRA'; pay: string; rate: string; hours: string; extraHours: string }
+  | { of: 'HOLIDAY'; dayPay: string; days: string };
+
+export type FullPayslipLine = PayslipLine & {
+  isManual: false;
+  kind: Exclude<SalaryPartKind, 'OLD_STATUTORY'> | 'EXTRA_TIME' | 'HOLIDAY_WORK' | 'ARREARS_BY_HAND';
+  /** From the pay, by a rule, or typed for the month. */
+  source: 'PAY' | 'RULE' | 'INPUT';
+  /** Why it was typed. */
+  reason: string | null;
+  /** Null for a deduction of the pay and for what was typed. */
+  detail: LineDetail | null;
+};
+/** Somebody without a payslip: why, in a sentence, and the page where it is put right. */
+export type OpenPerson = { employeeId: string; name: string; employeeCode: string; reason: string; text: string; link: string };
+/** A run of the new payroll. */
+export type FullRun = Omit<PayrollRun, 'notCalculated' | 'payslips'> & {
+  method: 'FULL';
+  notCalculated: OpenPerson[];
+  payslips: (Omit<Payslip, 'lines'> & { lines: FullPayslipLine[] })[];
+};
+
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const MONTH_NAMES = MONTHS;
 
@@ -152,7 +183,7 @@ export function useSalaryComponents() {
 export function useCreateSalaryComponent() {
   const invalidate = usePayrollInvalidate();
   return useOptimisticMutation({
-    mutationFn: async (payload: { code: string; name: string; type?: SalaryComponent['type']; isStatutory?: boolean; kind?: SalaryPartKind; calc?: SalaryPartCalc; percentOfId?: string }) => {
+    mutationFn: async (payload: { code: string; name: string; type?: SalaryComponent['type']; isStatutory?: boolean; kind?: SalaryPartKind; calc?: SalaryPartCalc; percentOfId?: string; reducedForUnpaid?: boolean }) => {
       const res = await api.post('/payroll/components', payload);
       return apiData(res) as SalaryComponent;
     },
@@ -164,7 +195,7 @@ export function useCreateSalaryComponent() {
 export function useUpdateSalaryComponent() {
   const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async ({ id, payload }: { id: string; payload: { name?: string; kind?: SalaryPartKind; wageGroup?: SalaryWageGroup; calc?: SalaryPartCalc; percentOfId?: string; isStatutory?: boolean; isActive?: boolean; lastDay?: string; confirmLaterLines?: true } }) => {
+    mutationFn: async ({ id, payload }: { id: string; payload: { name?: string; kind?: SalaryPartKind; wageGroup?: SalaryWageGroup; calc?: SalaryPartCalc; percentOfId?: string; reducedForUnpaid?: boolean; isStatutory?: boolean; isActive?: boolean; lastDay?: string; confirmLaterLines?: true } }) => {
       const res = await api.patch(`/payroll/components/${id}`, payload);
       return apiData(res) as SalaryComponent;
     },
