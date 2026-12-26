@@ -37,7 +37,7 @@ const finishedTaxes = (db: Pick<Tx, '$queryRaw'>, companyId: string, month: Date
     GROUP BY p.employee_id, p.for_year, p.for_month`;
 };
 
-/** In as many queries for 200 people as for one. `employeeIds`: only these people. */
+/** In as many queries for 200 people as for one. `month`: the first one that is looked at. `employeeIds`: only these people. */
 export async function loadTaxFacts(db: Tx, companyId: string, month: Date, { runId = null, employeeIds = null }: { runId?: string | null; employeeIds?: string[] | null } = {}): Promise<TaxFacts> {
   const theirs = { companyId, ...(employeeIds && { employeeId: { in: employeeIds } }) };
   const [shops, places, homeShops, totals, choices, finished, pans] = await Promise.all([

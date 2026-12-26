@@ -471,6 +471,10 @@ describe('professional tax and the welfare fund', () => {
     expect([deductionsOf(small()), netOf(small())]).toEqual([['PF 120.00', 'ESI 8.00', 'Professional tax 1250.00'], '-378.00']);
     expect(small().notes.map(({ code, link }) => `${code} ${link}`)).toEqual([`NEGATIVE_NET ${SALARY}`, `OVER_HALF ${INPUTS_OF_JANUARY}`]);
     expect(small().notes[0].text).toBe('₹378 more is taken than there is pay. Change what is typed for this month. Or take the professional tax in a later month.');
+    expect(small().notes[0].others).toEqual({ text: '₹378 more is taken than there is pay. Change what is typed for this month.', link: INPUTS_OF_JANUARY });
+    // With the last pay there is no later month.
+    const last = payslip(taxed([entry('basic', 15_500, start)], [numberOf('UNPAID_DAYS', 29)], { exitDate: parseDay('2027-01-31') }), january, JANUARY);
+    expect(last.notes[0]).toEqual({ code: 'NEGATIVE_NET', text: '₹378 more is taken than there is pay. Change what is typed for this month.', link: INPUTS_OF_JANUARY, onlyHr: false });
     const moved = small([{ halfYear: monthStart('2026-10'), amount: null, proposed: null, notBefore: monthStart('2027-02') }]);
     expect([netOf(moved), moved.notes]).toEqual(['872.00', []]);
   });
@@ -500,6 +504,8 @@ describe('professional tax and the welfare fund', () => {
     // The wages of a full month and the group on the last day decide.
     const supervisor = payslip(taxed([basic()], [], { totals: totals('2026-12'), jobLines: [jobFrom(null, 'WORKER'), jobFrom('2026-12-31', 'SUPERVISOR')] }), december, from('2026-12', { mostPeople: 5 }));
     expect(supervisor.statutory.taxes).toEqual(NO_TAXES);
+    const half = payslip(taxed([basic()], [numberOf('UNPAID_DAYS', 15)], { totals: totals('2026-12'), jobLines: [jobFrom(null, 'SUPERVISOR')] }), december, from('2026-12', { mostPeople: 5 }));
+    expect(half.statutory.taxes).toEqual(NO_TAXES);
     const unpaid = payslip(taxed([basic()], [numberOf('UNPAID_DAYS', 31)], { totals: totals('2026-12') }), december, from('2026-12', { mostPeople: 5 }));
     expect([deductionsOf(unpaid), unpaid.statutory.taxes]).toEqual([[], { ...NO_TAXES, welfareEmployer: D(40) }]);
     const hosur = shopIn(MADURAI, { state: 'KA' });
@@ -522,7 +528,7 @@ describe('professional tax and the welfare fund', () => {
   describe('what HR should look at', () => {
     const notes = (person: MonthPerson) => payslip(person, january, JANUARY).notes;
     const FORM = '/hr/employees/asha/edit';
-    const noPan = { code: 'NO_PAN', text: 'No PAN is saved. Without it more income tax has to be taken.', link: FORM, onlyHr: false };
+    const noPan = { code: 'NO_PAN', text: 'No PAN is saved. Without it more income tax has to be taken.', link: FORM, onlyHr: true };
 
     it('is an income tax that is likely, and a PAN that is missing then', () => {
       const paid = (amount: number | string, more: Partial<MonthPerson> = {}) =>
@@ -534,6 +540,8 @@ describe('professional tax and the welfare fund', () => {
       expect(paid(110_000, { hasPan: false })).toEqual([likely, noPan]);
       expect(paid(110_000, { exitDate: parseDay('2027-01-31') })).toEqual([]);
       expect([paid(106_250, { hasPan: false }), paid('106250.01').map(({ code }) => code)]).toEqual([[], ['INCOME_TAX_LIKELY']]);
+      // A refunded bill is no taxable pay.
+      expect(paid(106_250, { inputs: [amountOf('EARNING', 500, 'bills')] })).toEqual([]);
       expect(notes(inBoth([basic()], [amountOf('INCOME_TAX', 500)], { hasPan: false }))).toEqual([noPan]);
     });
 

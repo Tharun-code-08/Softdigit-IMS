@@ -243,8 +243,8 @@ it('leads to Pay setup while the company is registered for neither, whoever hear
 describe('professional tax', () => {
   const WHY = '₹57,000 in half of April 2025 to March 2026: ₹930 by the rule of the towns.';
   const decided = { pf: { now: 'PF_ONLY', open: null }, esi: { now: 'IN', until: null, open: null } } as const;
-  const low = person('e4', 'Bala Kumar', { ...decided, tax: { halfYear: '2026-10-01', amount: 930, why: WHY } });
-  const joined = person('e5', 'Devi Nair', { ...decided, tax: { halfYear: '2026-10-01', amount: null, why: 'Joined on 18 November 2026.' } });
+  const low = person('e4', 'Bala Kumar', { ...decided, tax: { halfYear: '2026-10-01', open: 'CONFIRM', amount: 930, notBefore: null, why: WHY, link: null } });
+  const joined = person('e5', 'Devi Nair', { ...decided, tax: { halfYear: '2026-10-01', open: 'JOINED_LATER', amount: null, notBefore: null, why: 'Joined on 18 November 2026.', link: null } });
   const free = person('e6', 'Esha Nair', { ...decided, tax: null });
 
   it('has a column with what is proposed, and leads to the person where somebody has to choose', async () => {
@@ -254,6 +254,15 @@ describe('professional tax', () => {
     expect((await cells('Devi Nair')).at(-1)).toBe('October 2026 to March 2027: please decideJoined on 18 November 2026.Decide');
     expect(screen.getByRole('link', { name: 'Decide about the professional tax of Devi Nair' })).toHaveAttribute('href', '/hr/employees/e5?tab=salary');
     expect((await cells('Esha Nair')).at(-1)).toBe('Nothing to decide');
+  });
+
+  it('offers nothing to accept while something is missing elsewhere, and leads there; a later month that stays is named', async () => {
+    const unsaid = { ...joined, tax: { ...joined.tax!, open: 'NOT_SAID' as const, why: 'Nobody has said what was taken.', link: '/hr/payroll/opening?month=2027-02' } };
+    people = [unsaid, { ...low, tax: { ...low.tax!, notBefore: '2027-03' } }];
+    open('/hr/payroll/covers');
+    expect((await cells('Bala Kumar')).at(-1)).toBe(`October 2026 to March 2027: ₹930${WHY} Moved to March 2027.`);
+    expect(screen.getByRole('link', { name: 'Decide about the professional tax of Devi Nair' })).toHaveAttribute('href', '/hr/payroll/opening?month=2027-02');
+    expect(screen.getByRole('button', { name: 'Accept the proposals for 1 person' })).toBeInTheDocument();
   });
 
   it('is accepted with the others, and counted in the question', async () => {

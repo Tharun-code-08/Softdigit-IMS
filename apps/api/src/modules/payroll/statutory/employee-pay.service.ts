@@ -50,7 +50,7 @@ export class EmployeePayService {
     const seesAll = isOwnerOrHr(user);
     const open = seesAll ? openCovers(person, company, span.from, span.to) : { pf: null, esi: null };
 
-    const taxes = seesAll ? await loadTaxFacts(this.prisma, companyId, span.to, { employeeIds: [employeeId] }) : null;
+    const taxes = seesAll ? await loadTaxFacts(this.prisma, companyId, monthsLater(today, -1), { employeeIds: [employeeId] }) : null;
     const taxed = taxes && { person: taxPersonOf(person, taxes), company: taxCompanyOf(company, taxes, span.from) };
 
     const writers = [...person.entries.map(({ createdById }) => createdById), ...[...person.pf, ...person.esi, ...(taxed?.person.choices ?? [])].map(({ enteredById }) => enteredById)];
@@ -60,7 +60,7 @@ export class EmployeePayService {
       ({ reason: seesAll ? reason : null, by: nameOf(enteredById), at: enteredAt.toISOString() });
 
     /** Who is free says a lot about somebody, and so does an amount of 0, so others hear nothing at all. */
-    const tax: EmployeeTaxDto | null = taxed && { free: taxed.person.isFree, halfYears: decidableHalfYears(taxed.person, taxed.company, span, today).map((one) => shownHalfYear(taxed.person, taxed.company, one, nameOf)) };
+    const tax: EmployeeTaxDto | null = taxed && { free: taxed.person.isFree, halfYears: decidableHalfYears(taxed.person, taxed.company, span, today).map((one) => shownHalfYear(taxed.person, taxed.company, one, today, nameOf)) };
     const priced = pricedLines(person.entries);
     return {
       version: seesAll ? (person.statutory?.version ?? 0) : 0,

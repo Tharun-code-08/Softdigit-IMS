@@ -17,9 +17,9 @@ import { formatDay, parseDay } from '../pay-lines';
 import { checkedPayMonth, monthsLater, monthStart, monthText } from '../pay-months';
 import { loadCoverFacts, monthAsked, type PayCompany, type PayPerson, taxCompanyOf, taxPersonOf } from './cover-facts';
 import { checkedEsi, checkedPf, coverSpan, esiIn, openCovers, pfIn, type SentEsi, type SentPf } from './covers';
-import { checkedTaxChoice, halfYearTax, type TaxChoice } from './professional-tax';
+import { checkedTaxChoice, halfYearTax, moveThatStays, type TaxChoice } from './professional-tax';
 import { loadTaxFacts } from './tax-facts';
-import { decidableHalfYears, type ViewedPerson } from './tax-view';
+import { decidableHalfYears, keptMove, type ViewedPerson } from './tax-view';
 
 type Tx = Prisma.TransactionClient;
 
@@ -108,7 +108,7 @@ export async function decideEsi(tx: Tx, user: RequestUser, now: PersonNow, { mon
 
 /** The professional tax of the person, as a page sees it that asks for a month, or for none. */
 async function taxNow(tx: Tx, user: RequestUser, { person, company, today }: PersonNow, month: Date) {
-  const taxes = await loadTaxFacts(tx, requireCompanyId(user), monthsLater(today, 1), { employeeIds: [person.id] });
+  const taxes = await loadTaxFacts(tx, requireCompanyId(user), monthsLater(today, -1), { employeeIds: [person.id] });
   return { person: taxPersonOf(person, taxes), company: taxCompanyOf(company, taxes, month) };
 }
 
@@ -119,8 +119,11 @@ export async function decideTax(tx: Tx, user: RequestUser, now: PersonNow, { hal
   const halfYear = parseDay(sentHalfYear);
   const isKnown = person.isFree || decidableHalfYears(person, company, coverSpan(from, now.today), now.today).some((one) => one.halfYear.getTime() === halfYear.getTime());
   if (!isKnown) throw refused('halfYear', 'Choose a half-year from the list.');
-  const chosen = checkedTaxChoice(person, company, halfYear, { amount, reason, notBefore: notBefore === null ? null : monthStart(notBefore) });
-  return storeTax(tx, user, person, halfYear, chosen, reason);
+  const stays = notBefore === null ? moveThatStays(person, company, halfYear, now.today) : null;
+  // A reason for the month that stays is there already.
+  const why = reason ?? (stays && keptMove(person, company, halfYear, now.today)!.reason);
+  const chosen = checkedTaxChoice(person, company, halfYear, { amount, reason: why, notBefore: notBefore === null ? stays : monthStart(notBefore) }, now.today);
+  return storeTax(tx, user, person, halfYear, chosen, why);
 }
 
 async function storeTax(tx: Tx, user: RequestUser, person: ViewedPerson, halfYear: Date, chosen: Omit<TaxChoice, 'halfYear'> | null, reason: string | null): Promise<Line | null> {
@@ -146,7 +149,8 @@ async function acceptTax(tx: Tx, user: RequestUser, now: PersonNow, { halfYear: 
   const { person, company } = await taxNow(tx, user, now, monthAsked(now.company, month, now.today));
   const tax = halfYearTax(person, company, halfYear);
   if (tax?.open !== 'CONFIRM' || tax.proposal !== amount) throw new ConflictException('The amount is another one now. Look again.');
-  return storeTax(tx, user, person, halfYear, checkedTaxChoice(person, company, halfYear, { amount, notBefore: null, reason: null }), null);
+  const { notBefore, reason } = keptMove(person, company, halfYear, now.today) ?? { notBefore: null, reason: null };
+  return storeTax(tx, user, person, halfYear, checkedTaxChoice(person, company, halfYear, { amount, notBefore, reason }, now.today), reason);
 }
 
 /** What was shown to HR as proposed. */

@@ -8,7 +8,7 @@ import type { Named } from '../../hr-setup-list/setup-facts';
 import { monthOf, type PayMonth } from '../month-pay';
 import { monthsInWords } from '../opening/totals-span';
 import { halfYearEnd, halfYearStart, monthInWords, monthsLater } from '../pay-months';
-import { rupees } from './covers';
+import { later, rupees } from './covers';
 import { cutMonth, taxYearStart } from './half-years';
 
 /** Professional tax of a person: what a half-year costs, what was taken, and what a month takes. No database here. */
@@ -46,6 +46,8 @@ export type HalfYearTax = {
   chosen: boolean;
   taken: Prisma.Decimal | null;
   open: OpenTax | null;
+  /** What would tell the income: the opening totals, or the payslip of this month. Null: nothing, or nothing is missing. */
+  missing: 'TOTALS' | Date | null;
   /** In a sentence. */
   why: string;
 };
@@ -71,20 +73,21 @@ const wasHereBefore = ({ joiningDate }: TaxPerson, firstMonth: Date): boolean =>
 /** The opening totals, when they are for this first month. */
 export const totalsOf = ({ totals }: TaxPerson, firstMonth: Date): TaxPerson['totals'] => (totals && isSame(totals.firstMonth, firstMonth) ? totals : null);
 
-/** What somebody was paid in the tax year before that of a half-year, or the month whose payslip is not finished. Null: nobody has entered it. */
-function lastYearPay(person: TaxPerson, { firstMonth }: TaxCompany, halfYear: Date): { pay: Prisma.Decimal } | { unfinished: Date } | null {
+type LastYearPay = { pay: Prisma.Decimal } | { unfinished: Date } | { untold: true } | null;
+/** What somebody was paid in the tax year before that of a half-year, or the month whose payslip is not finished. `untold`: the opening totals can say it. Null: nothing here can. */
+function lastYearPay(person: TaxPerson, { firstMonth }: TaxCompany, halfYear: Date): LastYearPay {
   const thisYear = taxYearStart(halfYear);
   const lastYear = monthsLater(thisYear, -12);
   if (person.joiningDate && person.joiningDate >= thisYear) return null;
   const totals = totalsOf(person, firstMonth);
   if (firstMonth >= thisYear) {
     // They speak of the tax year before that of the first month, and of no other.
-    const pay = isSame(taxYearStart(firstMonth), thisYear) ? totals?.lastYearPay : null;
-    return pay ? { pay } : null;
+    if (!isSame(taxYearStart(firstMonth), thisYear)) return null;
+    return totals?.lastYearPay ? { pay: totals.lastYearPay } : { untold: true };
   }
   let pay = ZERO;
   if (firstMonth > lastYear && wasHereBefore(person, firstMonth)) {
-    if (!totals) return null;
+    if (!totals) return { untold: true };
     pay = totals.payWithoutBonus;
   }
   for (let month = firstMonth > lastYear ? firstMonth : lastYear; month < thisYear; month = monthsLater(month, 1)) {
@@ -95,7 +98,7 @@ function lastYearPay(person: TaxPerson, { firstMonth }: TaxCompany, halfYear: Da
   }
   return { pay };
 }
-const halfOf = (known: ReturnType<typeof lastYearPay>): number | null => (known && 'pay' in known ? known.pay.div(2).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber() : null);
+const halfOf = (known: LastYearPay): number | null => (known && 'pay' in known ? known.pay.div(2).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber() : null);
 
 /** The income of half a year that decides the amount: half of what the person was paid in the tax year before. Null: not known. */
 export const lastYearIncome = (person: TaxPerson, company: TaxCompany, halfYear: Date): number | null => halfOf(lastYearPay(person, company, halfYear));
@@ -144,7 +147,7 @@ export function halfYearTax(person: TaxPerson, company: TaxCompany, halfYear: Da
   const place = shop?.place ?? null;
   const taken = takenFor(person, company, halfYear);
   const wrong = wrongPlace(shop, halfYear);
-  if (wrong !== null || !place) return { halfYear, place, income: null, amount: null, proposal: null, chosen: false, taken, open: 'PLACE', why: wrong ?? '' };
+  if (wrong !== null || !place) return { halfYear, place, income: null, amount: null, proposal: null, chosen: false, taken, open: 'PLACE', missing: null, why: wrong ?? '' };
 
   const known = lastYearPay(person, company, halfYear);
   const income = halfOf(known);
@@ -158,24 +161,40 @@ export function halfYearTax(person: TaxPerson, company: TaxCompany, halfYear: Da
   const isUnsaid = !!amount && taken === null;
   const undecided = joined ? 'JOINED_LATER' : byRule === null ? 'NO_INCOME' : 'CONFIRM';
 
+  const missing = known && 'unfinished' in known ? known.unfinished : known && 'untold' in known ? 'TOTALS' as const : null;
+
   const lastYear = monthsLater(taxYearStart(halfYear), -12);
   const lastYearInWords = monthsInWords(lastYear, monthsLater(lastYear, 11));
   const why = (): string => {
     if (isUnsaid) return `Nobody has said what was taken for ${halfYearInWords(halfYear)} before ${monthInWords(company.firstMonth)}.`;
     if (picked !== null && choice!.proposed === null) return `HR chose ${rupees(picked)}.${byRule !== null && byRule !== picked ? ` By last year's pay it is ${rupees(byRule)} now.` : ''}`;
     if (joined) return `Joined on ${inWords(joined)}. The tax is owed where somebody works on ${inWords(halfYear)}: say what this person pays here.`;
-    if (byRule === null) return known && 'unfinished' in known ? `The pay of ${monthInWords(known.unfinished)} is not finished yet.` : `The pay of ${lastYearInWords} is not known.`;
+    if (byRule === null) return missing instanceof Date ? `The pay of ${monthInWords(missing)} is not finished yet.` : `The pay of ${lastYearInWords} is not known.`;
     const rule = `${rupees(income!)} in half of ${lastYearInWords}: ${rupees(byRule)}`;
     if (!isOnlyProposed(place)) return `${rule} in ${place.name}.`;
     if (picked === null) return `${rule} by the rule of the towns. ${place.name} describes the income in another way, so somebody has to look at it.`;
     return `${rule} by the rule of the towns.${picked === byRule ? '' : ` HR chose ${rupees(picked)}.`}`;
   };
-  return { halfYear, place, income, amount, proposal, chosen: picked !== null, taken, open: amount === null ? undecided : isUnsaid ? 'NOT_SAID' : null, why: why() };
+  return { halfYear, place, income, amount, proposal, chosen: picked !== null, taken, open: amount === null ? undecided : isUnsaid ? 'NOT_SAID' : null, missing, why: why() };
 }
 
 export type TaxTake = { tax: HalfYearTax; amount: Prisma.Decimal };
-/** `notTaken`: what is above the most for a tax year. `moved`: what HR has moved past the last pay. */
-export type MonthTax = { takes: TaxTake[]; notTaken: Prisma.Decimal; moved: (TaxTake & { to: Date })[] };
+/** `notTaken`: what is above the most for a tax year, and that most. `moved`: what HR has moved past the last pay. */
+export type MonthTax = { takes: TaxTake[]; notTaken: { amount: Prisma.Decimal; yearly: number }[]; moved: (TaxTake & { to: Date })[] };
+
+const isLastPay = ({ exitDate }: TaxPerson, month: PayMonth): boolean => !!exitDate && exitDate <= month.end;
+const choiceFor = ({ choices }: TaxPerson, halfYear: Date) => choices.find((one) => isSame(one.halfYear, halfYear));
+
+/** The half-years that a month looks at, the oldest first: its own from the month of the cut on or with the last pay, and the one before while something of it can be open. */
+function lookedAt(person: TaxPerson, company: TaxCompany, month: PayMonth): Date[] {
+  const current = halfYearStart(month.start);
+  const before = monthsLater(current, -HALF_YEAR);
+  // Whoever had no pay from its month of the cut on, or whose tax HR has moved. Never what was to be taken before the first month.
+  const from = later(cutOf(person, company, before), choiceFor(person, before)?.notBefore ?? null);
+  const isLeft = from >= company.firstMonth && (from >= current || !takenFor(person, company, before)?.gt(0));
+  return [...(isLeft ? [before] : []), ...(month.start >= cutOf(person, company, current) || isLastPay(person, month) ? [current] : [])];
+}
+const looksAt = (person: TaxPerson, company: TaxCompany, month: Date, halfYear: Date) => lookedAt(person, company, monthOf(month)).some((one) => isSame(one, halfYear));
 
 /**
  * What a month takes, the oldest half-year first, or the first one that somebody has to decide about. Only half-years that are due:
@@ -184,77 +203,122 @@ export type MonthTax = { takes: TaxTake[]; notTaken: Prisma.Decimal; moved: (Tax
 export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMonth): { open: HalfYearTax } | MonthTax {
   // A finished payslip of this month itself has not taken anything from what this month takes.
   const person = { ...someone, finishedTax: someone.finishedTax.filter((one) => !isSame(one.month, month.start)) };
-  const current = halfYearStart(month.start);
-  const before = monthsLater(current, -HALF_YEAR);
-  const isLast = !!person.exitDate && person.exitDate <= month.end;
-  const cut = cutOf(person, company, current);
-  const due = [
-    // Whoever had no pay from its month of the cut on. Never one that was to be taken before the first month.
-    ...(cutOf(person, company, before) >= company.firstMonth && takenFor(person, company, before)?.isZero() ? [before] : []),
-    ...(month.start >= cut || isLast ? [current] : []),
-  ];
+  const isLast = isLastPay(person, month);
+  const cut = cutOf(person, company, halfYearStart(month.start));
 
-  const result: MonthTax = { takes: [], notTaken: ZERO, moved: [] };
-  for (const halfYear of due) {
+  const result: MonthTax = { takes: [], notTaken: [], moved: [] };
+  for (const halfYear of lookedAt(person, company, month)) {
     const tax = halfYearTax(person, company, halfYear);
     if (!tax) continue;
-    const to = person.choices.find((one) => isSame(one.halfYear, halfYear))?.notBefore;
-    if (to && to > month.start) {
-      if (isLast && !tax.open && amountDue(tax).gt(0)) result.moved.push({ tax, amount: amountDue(tax), to });
+    const to = choiceFor(person, halfYear)?.notBefore;
+    // With the last pay there is no later one that could ask.
+    if (to && to > month.start && !(isLast && tax.open)) {
+      if (isLast && amountDue(tax).gt(0)) result.moved.push({ tax, amount: amountDue(tax), to });
       continue;
     }
     if (tax.open) return { open: tax };
     const asked = amountDue(tax);
-    const amount = Prisma.Decimal.min(asked, roomOf(person, company, halfYear, result.takes));
+    const { room, yearly } = roomOf(person, company, halfYear, result.takes);
+    const amount = Prisma.Decimal.min(asked, room);
     if (amount.gt(0)) result.takes.push({ tax, amount });
     // Said once, and not again in every month after it.
-    if (amount.gt(0) || isSame(month.start, cut)) result.notTaken = result.notTaken.plus(asked.minus(amount));
+    if (asked.gt(amount) && (amount.gt(0) || isSame(month.start, cut))) result.notTaken.push({ amount: asked.minus(amount), yearly });
   }
   return result;
 }
 
-const amountDue = ({ amount, taken }: HalfYearTax): Prisma.Decimal => Prisma.Decimal.max(0, new Prisma.Decimal(amount ?? 0).minus(taken ?? 0));
+/** What is still to be taken. */
+export const amountDue = ({ amount, taken }: HalfYearTax): Prisma.Decimal => Prisma.Decimal.max(0, new Prisma.Decimal(amount ?? 0).minus(taken ?? 0));
 
 /** How much the law still allows for the tax year of a half-year. What nobody has said counts as 0. */
-function roomOf(person: TaxPerson, company: TaxCompany, halfYear: Date, takes: readonly TaxTake[]): Prisma.Decimal {
+function roomOf(person: TaxPerson, company: TaxCompany, halfYear: Date, takes: readonly TaxTake[]): { room: Prisma.Decimal; yearly: number } {
   const start = taxYearStart(halfYear);
   const { yearly } = lawOn(company.law, 'PT_LIMIT', TAMIL_NADU, start)!;
   const taken = [start, monthsLater(start, HALF_YEAR)].map((half) => takenFor(person, company, half) ?? ZERO);
   const now = takes.filter(({ tax }) => isSame(taxYearStart(tax.halfYear), start)).map(({ amount }) => amount);
-  return Prisma.Decimal.max(0, new Prisma.Decimal(yearly).minus(addUp([...taken, ...now])));
+  return { room: Prisma.Decimal.max(0, new Prisma.Decimal(yearly).minus(addUp([...taken, ...now]))), yearly };
 }
+
+function monthsFrom(from: Date, to: Date): Date[] {
+  const months: Date[] = [];
+  for (let month = from; month <= to; month = monthsLater(month, 1)) months.push(month);
+  return months;
+}
+/** The last month that looks at a half-year: the end of the next one. */
+const lastLook = (halfYear: Date): Date => monthsLater(halfYear, 2 * HALF_YEAR - 1);
+/** Whether a month still brings the person a payslip. A finished one asks nothing and takes nothing any more. */
+const isAhead = (person: TaxPerson, month: Date): boolean => isPaidIn(person, monthOf(month)) && !person.finishedTax.some((one) => isSame(one.month, month));
 
 /** The first half-year that a month of the span has to wait for. `from`, `to`: the first days of months. */
 export function openTax(person: TaxPerson, company: TaxCompany, from: Date, to: Date): HalfYearTax | null {
   for (let start = from; start <= to; start = monthsLater(start, 1)) {
-    const month = monthOf(start);
-    if (!isPaidIn(person, month)) continue;
-    const tax = taxOfMonth(person, company, month);
+    if (!isAhead(person, start)) continue;
+    const tax = taxOfMonth(person, company, monthOf(start));
     if ('open' in tax) return tax.open;
   }
   return null;
 }
 
-/** The months to which the tax of a half-year can be moved: after the one of its cut and before the next one. */
-export function laterMonths(person: TaxPerson, company: TaxCompany, halfYear: Date): Date[] {
-  const next = cutOf(person, company, monthsLater(halfYear, HALF_YEAR));
-  const months: Date[] = [];
-  for (let month = monthsLater(cutOf(person, company, halfYear), 1); month < next; month = monthsLater(month, 1)) months.push(month);
-  return months;
+/** Whether any month in which the payroll pays the person looks at a half-year. If not, nothing is ever taken for it, and nobody has to decide. */
+export const isEverLookedAt = (person: TaxPerson, company: TaxCompany, halfYear: Date): boolean =>
+  monthsFrom(later(company.firstMonth, halfYear), lastLook(halfYear)).some((month) => isPaidIn(person, monthOf(month)) && looksAt(person, company, month, halfYear));
+/** Whether a payslip that is not finished looks at a half-year, up to a month. Also an older one: its run asks for the decision as well. */
+export const isStillLookedAt = (person: TaxPerson, company: TaxCompany, halfYear: Date, to: Date): boolean =>
+  monthsFrom(later(company.firstMonth, halfYear), to).some((month) => isAhead(person, month) && looksAt(person, company, month, halfYear));
+
+/** The months whose payslips can still take a half-year. The run of the last month may still be a draft. */
+const aheadFor = (person: TaxPerson, { firstMonth }: TaxCompany, halfYear: Date, today: Date): Date[] =>
+  monthsFrom(later(later(firstMonth, halfYear), monthsLater(today, -1)), lastLook(halfYear)).filter((month) => isAhead(person, month));
+
+/** The month in which a half-year is due without the later month of HR, or from that one on once it has come. Null: in none any more. */
+export function dueWith(person: TaxPerson, company: TaxCompany, halfYear: Date, today: Date): Date | null {
+  const unmoved = { ...person, choices: person.choices.map((one) => (isSame(one.halfYear, halfYear) ? { ...one, notBefore: null } : one)) };
+  const to = choiceFor(person, halfYear)?.notBefore;
+  return aheadFor(person, company, halfYear, today).find((month) => looksAt(unmoved, company, month, halfYear) || (!!to && to <= month && looksAt(person, company, month, halfYear))) ?? null;
+}
+
+/** The month whose pay takes the next of a half-year, or would once somebody has decided. Null: nothing more is taken. */
+export function takenNext(person: TaxPerson, company: TaxCompany, halfYear: Date, today: Date): Date | null {
+  const to = choiceFor(person, halfYear)?.notBefore;
+  const takes = (month: Date) => {
+    if ((to && to > month) || !looksAt(person, company, month, halfYear)) return false;
+    const tax = taxOfMonth(person, company, monthOf(month));
+    return 'open' in tax || tax.takes.some((take) => isSame(take.tax.halfYear, halfYear));
+  };
+  return aheadFor(person, company, halfYear, today).find(takes) ?? null;
+}
+
+/** The months after one in which the tax of a half-year could still be taken. */
+export const monthsAfter = (person: TaxPerson, halfYear: Date, month: Date): Date[] => monthsFrom(monthsLater(month, 1), lastLook(halfYear)).filter((one) => isAhead(person, one));
+
+/** The months to which the tax of a half-year can be moved. */
+export function laterMonths(person: TaxPerson, company: TaxCompany, halfYear: Date, today: Date): Date[] {
+  const due = dueWith(person, company, halfYear, today);
+  return due ? monthsAfter(person, halfYear, due) : [];
+}
+
+/**
+ * The month in the next half-year to which HR has moved a tax, once it has come. It stays: without it nobody would look at the
+ * half-year any more, and what is open would never be taken.
+ */
+export function moveThatStays(person: TaxPerson, company: TaxCompany, halfYear: Date, today: Date): Date | null {
+  const to = choiceFor(person, halfYear)?.notBefore;
+  const due = dueWith(person, company, halfYear, today);
+  return to && due && to >= monthsLater(halfYear, HALF_YEAR) && to <= due ? to : null;
 }
 
 /** `notBefore`: the first of a month. */
 export type SentTax = { amount: number | null; notBefore: Date | null; reason: string | null };
 
 /** What HR sent for a half-year as it is stored, or a refusal. Null: the choice goes, and the rule counts again. */
-export function checkedTaxChoice(person: TaxPerson, company: TaxCompany, halfYear: Date, { amount, notBefore, reason }: SentTax): Omit<TaxChoice, 'halfYear'> | null {
+export function checkedTaxChoice(person: TaxPerson, company: TaxCompany, halfYear: Date, { amount, notBefore, reason }: SentTax, today: Date): Omit<TaxChoice, 'halfYear'> | null {
   if (person.isFree) throw new ConflictException({ message: `${person.name} is free from professional tax.`, code: 'TAX_FREE' });
   // As if nobody had decided anything: that is what the server says now.
   const tax = halfYearTax({ ...person, choices: [] }, company, halfYear);
   if (!tax) throw refused('halfYear', 'Choose a half-year from the list.');
   if (tax.open === 'PLACE') throw new ConflictException({ message: tax.why, code: 'PLACE_NOT_CONFIRMED' });
   const place = tax.place!;
-  const before = person.choices.find((one) => isSame(one.halfYear, halfYear));
+  const before = choiceFor(person, halfYear);
 
   if (amount === null && notBefore === null && before) return null;
   if (amount === null && tax.amount === null) throw refused('amount', 'Choose an amount.');
@@ -263,8 +327,10 @@ export function checkedTaxChoice(person: TaxPerson, company: TaxCompany, halfYea
     if (tax.amount !== null && (before?.amount ?? null) === null) throw refused('amount', `Last year's pay gives the amount: ${rupees(tax.amount)}. It can only be taken later.`);
     if (amount !== 0 && !versionOn(place.rates, halfYear)!.amounts.includes(amount)) throw refused('amount', `Choose one of the amounts of ${place.name}.`);
   }
-  if (notBefore) {
-    const months = laterMonths(person, company, halfYear);
+  const stays = moveThatStays(person, company, halfYear, today);
+  if (notBefore && !(stays && isSame(stays, notBefore))) {
+    const months = laterMonths(person, company, halfYear, today);
+    if (!months.length) throw refused('notBefore', 'No later month can take it any more.');
     if (!months.some((month) => isSame(month, notBefore))) throw refused('notBefore', `Choose a month from ${monthsInWords(months[0], months.at(-1)!)}.`);
   }
   const isProposal = amount !== null && amount === tax.proposal && notBefore === null;

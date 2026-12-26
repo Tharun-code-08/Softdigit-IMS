@@ -323,7 +323,7 @@ describe('PF and ESI', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Devi Nair' }));
     expect(dialog.getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual([
       'Professional tax for April to September 2026Madurai: ₹690 for April to September 2026, chosen by HR₹690',
-      'Professional tax₹1,08,000 in half of last year, Madurai: ₹1,250 for October 2026 to March 2027. ₹930 was taken before₹320',
+      'Professional tax₹1,08,000 in half of April 2025 to March 2026, Madurai: ₹1,250 for October 2026 to March 2027. ₹930 was taken before₹320',
       'Welfare fundOnce a year, with the pay of this month₹20',
     ]);
     expect(rowsOf(screen.getByRole('dialog', { name: 'Devi Nair' }))).toContain('Welfare fund: ₹40');

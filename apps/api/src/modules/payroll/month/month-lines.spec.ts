@@ -187,6 +187,12 @@ describe('the fingerprint of a payslip', () => {
     expect(calcHash(RULES, [...lines].reverse(), statutoryFor(REGISTERED))).toBe(before);
   });
 
+  it('is another one when a part counts in another way for the taxes, or the company pays more to the welfare fund', () => {
+    expect(calcHash(RULES, withFirst({ countsForPt: !lines[0].countsForPt }), statutory)).not.toBe(before);
+    const taxes = { ...statutory.taxes, welfareEmployer: statutory.taxes.welfareEmployer.plus(40) };
+    expect(calcHash(RULES, lines, { ...statutory, taxes })).not.toBe(before);
+  });
+
   it('is another one with another name, number, input or rule', () => {
     const typedAgain = lines.map((line) => (line.inputId ? { ...line, inputId: 'another' } : line));
     const others = [

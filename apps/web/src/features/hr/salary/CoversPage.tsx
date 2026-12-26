@@ -90,8 +90,8 @@ function PeopleTable({ covers: { people, tellsEsi }, setup, asked }: { covers: C
   const taxCell = ({ tax, employee, mayDecide }: CoverPerson) => (!tax ? 'Nothing to decide' : (
     <>
       <span className="block font-semibold">{halfYearText(tax.halfYear)}: {tax.amount === null ? 'please decide' : rupees(tax.amount)}</span>
-      <span className="hr-foot block text-hr-muted">{tax.why}</span>
-      {tax.amount === null && mayDecide && <TextLink to={salaryTabPath(employee.id, asked)} aria-label={`Decide about the professional tax of ${employee.name}`}>Decide</TextLink>}
+      <span className="hr-foot block text-hr-muted">{tax.why}{tax.notBefore && ` Moved to ${formatMonth(tax.notBefore)}.`}</span>
+      {tax.amount === null && mayDecide && <TextLink to={tax.link ?? salaryTabPath(employee.id, asked)} aria-label={`Decide about the professional tax of ${employee.name}`}>Decide</TextLink>}
     </>
   ));
   const columns: Column<CoverPerson>[] = [

@@ -42,7 +42,8 @@ function owedText({ month, open, left }: Extract<LineDetail, { of: 'OWED' }>): s
 }
 
 function taxText({ halfYear, place, income, amount, taken, chosen }: Extract<LineDetail, { of: 'PROFESSIONAL_TAX' }>): string {
-  const from = income === null ? place.name : `${rupees(income)} in half of last year, ${place.name}`;
+  const year = Number(halfYear.slice(0, 4));
+  const from = income === null ? place.name : `${rupees(income)} in half of April ${year - 1} to March ${year}, ${place.name}`;
   return `${from}: ${rupees(amount)} for ${halfYearText(halfYear)}${chosen ? ', chosen by HR' : ''}${isNone(taken) ? '' : `. ${rupees(taken)} was taken before`}`;
 }
 

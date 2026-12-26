@@ -79,11 +79,12 @@ describe('PF, ESI and the deductions of the new payroll over HTTP (e2e)', () => 
 
     const paidOnTop = { pf: '661.00', pension: '1499.00', insurance: '90.00', esi: '585.00', welfareFund: '0.00', missedPf: '0.00' };
     const ofRun = await call(hr, 'get', `/payroll/runs/${id}`, 200);
-    expect(ofRun).toMatchObject({ outOfDate: false, employer: { ...paidOnTop, pfAdmin: '500.00', total: '3335.00' }, payslips: [{ net: '13205.00', employer: { ...paidOnTop, total: '2835.00' }, notes: [] }] });
+    expect(ofRun).toMatchObject({ outOfDate: false, employer: { ...paidOnTop, pfAdmin: '500.00', total: '3335.00' }, payslips: [{ net: '13205.00', employer: { ...paidOnTop, total: '2835.00' }, notes: [{ code: 'NO_PAN', link: `/hr/employees/${asha.id}/edit` }] }] });
     expect(ofRun.payslips[0].lines.map(({ kind, amount }: Json) => `${kind} ${amount}`)).toEqual(['BASIC 18000.00', 'PF 2160.00', 'ESI 135.00', 'INCOME_TAX 500.00', 'COURT_ORDER 2000.00']);
     for (const token of [await login(RoleName.ACCOUNTANT), await login(RoleName.ADMIN, { seesPay: true })]) {
       const run = await call(token, 'get', `/payroll/runs/${id}`, 200);
-      expect(run).toEqual({ ...ofRun, actions: [] });
+      // Whether a private number is saved is told to nobody but the Owner and HR.
+      expect(run).toEqual({ ...ofRun, actions: [], payslips: [{ ...ofRun.payslips[0], notes: [] }] });
       await call(token, 'post', INPUTS, 403, typed('INCOME_TAX', { amount: '1' }));
       await call(token, 'delete', `${INPUTS}/${tax.id}`, 403);
     }

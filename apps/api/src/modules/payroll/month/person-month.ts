@@ -1,5 +1,5 @@
 import { type Employee, Prisma } from '@prisma/client';
-import { lawOn, type LawRow, TAMIL_NADU } from '../../hr-settings/law-values';
+import { lawOn, TAMIL_NADU } from '../../hr-settings/law-values';
 import { hasLeft } from '../../employees/leaving';
 import { shopOn, workingPeriod } from '../../hr-setup/roster-day';
 import { type FromDay, versionOn } from '../../hr-setup/shift-times';
@@ -12,7 +12,7 @@ import type { Pf, PfCover } from '../statutory/contributions';
 import { esiIn, type EsiLine, pfIn, type PfLine } from '../statutory/covers';
 import { type FinishedPay, missedPf } from '../statutory/missed-pf';
 import { money } from '../statutory/pay-view';
-import { type HalfYearTax, halfYearInWords, type MonthTax, type TaxCompany, taxOfMonth, type TaxPerson } from '../statutory/professional-tax';
+import { type HalfYearTax, halfYearInWords, monthsAfter, type MonthTax, type TaxCompany, taxOfMonth, type TaxPerson } from '../statutory/professional-tax';
 import { expectedYearPay, fullTaxablePay } from '../statutory/tax-year-pay';
 import { wholeMonth } from '../statutory/wages';
 import { type JobFacts, welfareFund } from '../statutory/welfare-fund';
@@ -116,7 +116,7 @@ const NUMBERS: Record<NumberKind, [one: string, many: string]> = {
   HOLIDAYS_WORKED: ['holiday worked is', 'holidays worked are'], FREE_DAYS: ['free day is', 'free days are'],
 };
 
-const NO_TAX: MonthTax = { takes: [], notTaken: new Prisma.Decimal(0), moved: [] };
+const NO_TAX: MonthTax = { takes: [], notTaken: [], moved: [] };
 const OUT: PfCover = { cover: 'OUT', employeeOn: 'CEILING', employerOn: 'CEILING' };
 /** What holds in a month, null where nobody has decided. A company that is registered by the last day of the person counts as registered for the whole month. */
 function coversIn({ pfCovers, esiCovers }: MonthPerson, { pfSince, esiSince }: MonthCompany, { start }: PayMonth, lastDay: Date): { [K in keyof Covers]: Covers[K] | null } {
@@ -177,8 +177,9 @@ function payslipOf(person: MonthPerson, company: MonthCompany, month: PayMonth, 
   const expected = expectedYearPay(person, company.firstMonth, month, taxable, fullTaxablePay(person.lines, parts, lastPaid));
   const hasTyped = inFull.some(({ kind }) => kind === 'INCOME_TAX');
   const [typed, salary] = [inputsPage(person, month), salaryTab(person)];
+  const canMove = tax.takes.some((take) => monthsAfter(person, take.tax.halfYear, month.start).length > 0);
   const notes = [
-    ...deductionNotes(earnings, taken, inFull, limit, percent, typed, salary),
+    ...deductionNotes(earnings, taken, inFull, limit, percent, typed, canMove ? salary : null),
     ...taxNotes(tax, { expected, hasTyped, hasPan: person.hasPan }, law, month, { typed, salary, form: `/hr/employees/${person.id}/edit` }),
   ];
   return { lines: [...earnings, ...taken], statutory, notes };

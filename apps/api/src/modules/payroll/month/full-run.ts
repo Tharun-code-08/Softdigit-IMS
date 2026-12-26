@@ -26,7 +26,7 @@ type Tx = Prisma.TransactionClient;
 export type OpenPerson = { employeeId: string; name: string; employeeCode: string; reason: ProblemCode; text: string; link: string };
 
 /** What this person may read of it. */
-export type ShownNote = Omit<Note, 'onlyHr'>;
+export type ShownNote = Omit<Note, 'onlyHr' | 'others'>;
 
 /** Who gets a payslip for the month and who does not. Of hidden people only the Owner hears, and only how many there are. */
 function staffOf({ rules, people, ...company }: LoadedMonth, month: PayMonth, user: RequestUser) {
@@ -49,7 +49,7 @@ function staffOf({ rules, people, ...company }: LoadedMonth, month: PayMonth, us
       continue;
     }
     const { lines, statutory, daysWithoutPay } = result;
-    const notes = result.notes.filter(({ onlyHr }) => tellsFacts || !onlyHr).map(({ onlyHr: _onlyHr, ...note }) => note);
+    const notes = result.notes.filter(({ onlyHr }) => tellsFacts || !onlyHr).map(({ onlyHr: _onlyHr, others, ...note }) => ({ ...note, ...(!tellsFacts && others) }));
     included.push({ person, lines, statutory, hash: rules && calcHash(rules, lines, statutory), notes });
     if (daysWithoutPay) payGaps.push({ ...named, unpaidDays: daysWithoutPay });
   }

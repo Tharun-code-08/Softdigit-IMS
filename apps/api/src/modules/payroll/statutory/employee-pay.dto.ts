@@ -394,8 +394,11 @@ class HalfYearTaxDto {
   @ApiProperty({ format: 'date', example: '2026-10-01' })
   halfYear!: string;
 
-  @ApiProperty({ description: 'The month whose pay it is taken from, unless it was moved', example: '2027-01' })
-  takenWith!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'The month whose pay it is taken from, unless it is moved; null: none any more', example: '2027-01' })
+  dueWith!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The month whose pay takes the next of it, or would once it is decided; null: nothing more is taken', example: '2027-01' })
+  takenWith!: string | null;
 
   @ApiProperty({ type: String, nullable: true, example: 'Madurai' })
   place!: string | null;
@@ -417,6 +420,9 @@ class HalfYearTaxDto {
 
   @ApiProperty({ description: 'Where the amount comes from, in a sentence' })
   why!: string;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The page where something else than a choice is missing; null: none', example: '/hr/payroll/setup' })
+  link!: string | null;
 
   @ApiProperty({ type: String, nullable: true, description: 'So far; null: nobody has said', example: '0.00' })
   taken!: string | null;
@@ -452,11 +458,20 @@ class CoverTaxDto {
   @ApiProperty({ format: 'date', example: '2026-10-01' })
   halfYear!: string;
 
-  @ApiProperty({ type: 'integer', nullable: true, description: 'What can be accepted; null: somebody has to choose', example: 930 })
+  @ApiProperty({ enum: OPEN_TAX, description: 'What somebody has to do, as on the page of a person' })
+  open!: OpenTax;
+
+  @ApiProperty({ type: 'integer', nullable: true, description: 'What can be accepted; null: nothing', example: 930 })
   amount!: number | null;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The later month that HR has chosen, which stays when the amount is accepted', example: '2027-03' })
+  notBefore!: string | null;
 
   @ApiProperty()
   why!: string;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The page where it is put right; null: the page of the person', example: '/hr/payroll/setup' })
+  link!: string | null;
 }
 
 const NOT_REGISTERED = 'Null: the company is not registered for it';

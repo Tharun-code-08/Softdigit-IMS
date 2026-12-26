@@ -136,8 +136,8 @@ function AddComponentCard({ hasKinds, parts }: { hasKinds: boolean; parts: Salar
   // A deduction is always an amount, and no day changes it.
   const hasDays = hasKinds && draft.type === 'EARNING';
   const calc = hasDays ? chosenCalc : AN_AMOUNT;
-  // An older server knows no marks. Another kind starts with its own.
-  const knowsMarks = parts.some(({ countsForPt }) => countsForPt !== undefined);
+  // An older server knows no marks, and without any part nobody can tell. Another kind starts with its own.
+  const knowsMarks = parts.length === 0 || parts.some(({ countsForPt }) => countsForPt !== undefined);
   const marks = !hasDays || !knowsMarks ? undefined : chosenMarks?.kind === kind?.value ? chosenMarks?.marks : kind?.marks;
   const set = (patch: Partial<typeof draft>) => setDraft((now) => ({ ...now, ...patch }));
 

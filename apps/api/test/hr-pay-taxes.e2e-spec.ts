@@ -223,7 +223,7 @@ const MIGRATIONS = ['20270724060000_hr_tax_kinds', '20270724061000_hr_taxes', '2
     };
     const read = async (of: Own, runId: string, user = of.owner) => (await as(of, () => payroll.getRun(user, runId))) as FullRun;
     /** "Asha: 9000.00, Professional tax 1250.00" for each payslip, with the lines of the taxes. */
-    const taxesOf = ({ payslips }: FullRun) => payslips.map(({ employee, net, lines }) => [`${employee.name}: ${net}`, ...lines.filter(({ kind }) => kind === 'PROFESSIONAL_TAX' || kind === 'WELFARE_FUND').map(({ name, amount }) => `${name} ${amount}`)].join(', '));
+    const taxesOf = ({ payslips }: FullRun) => payslips.map(({ employee, net, lines }) => [`${employee.name}: ${net}`, ...lines.filter(({ kind }) => kind === 'PROFESSIONAL_TAX' || kind === 'WELFARE_FUND').map(({ name, amount }) => `${name} ${amount}`)].join(', ')).sort();
     const setStatus = (id: string, status: 'DRAFT' | 'REVIEW') => prisma.payrollRun.update({ where: { id }, data: { status } });
     const page = (of: Own, employeeId: string, user = of.owner, month?: string) => as(of, () => pay.of(user, employeeId, month));
     const decide = async (of: Own, employeeId: string, sent: Partial<SetTaxDto>, user = of.owner) => {
@@ -336,7 +336,7 @@ const MIGRATIONS = ['20270724060000_hr_tax_kinds', '20270724061000_hr_taxes', '2
       // For another first month nobody has entered what was paid before.
       expect((await list(own, { month: FEBRUARY })).people).toMatchObject([{ tax: { amount: null } }]);
       expect((await page(own, chitra, own.hr, JANUARY)).tax).toEqual({ free: false, halfYears: [{
-        halfYear: OCTOBER_1, takenWith: JANUARY, place: 'Chennai', income: 57_000, amount: null, proposal: 930, chosen: false, open: 'CONFIRM', why: expect.any(String), taken: '0.00', laterMonths: ['2027-02', '2027-03', '2027-04', '2027-05', '2027-06', '2027-07'], notBefore: null, reason: null, by: null, at: null,
+        halfYear: OCTOBER_1, dueWith: JANUARY, takenWith: JANUARY, link: null, place: 'Chennai', income: 57_000, amount: null, proposal: 930, chosen: false, open: 'CONFIRM', why: expect.any(String), taken: '0.00', laterMonths: ['2027-02', '2027-03', '2027-04', '2027-05', '2027-06', '2027-07', '2027-08', '2027-09'], notBefore: null, reason: null, by: null, at: null,
         amounts: [[21_000, 0], [30_000, 180], [45_000, 425], [60_000, 930], [75_000, 1_025], [null, 1_250]].map(([upTo, amount]) => ({ upTo, amount })),
       }] });
       expect(await accept(own, proposed(open))).toEqual({ saved: 1, left: [] });
@@ -356,7 +356,7 @@ const MIGRATIONS = ['20270724060000_hr_tax_kinds', '20270724061000_hr_taxes', '2
       const own = await payCompany();
       const asha = await paid(own, 'Asha', 18_000);
       expect(await refusal(decide(own, asha, { amount: 690 }))).toBe('400 amount');
-      expect(await refusal(decide(own, asha, { notBefore: '2027-08' }))).toBe('400 notBefore');
+      expect(await refusal(decide(own, asha, { notBefore: '2027-10' }))).toBe('400 notBefore');
       expect(await refusal(decide(own, asha, { halfYear: '2025-10-01', amount: 0 }))).toBe('400 halfYear');
       const moved = await decide(own, asha, { notBefore: FEBRUARY }, own.hr);
       expect(moved.tax?.halfYears).toMatchObject([{ amount: 1_250, notBefore: FEBRUARY, by: 'Meena', reason: 'As told' }]);
@@ -369,6 +369,71 @@ const MIGRATIONS = ['20270724060000_hr_tax_kinds', '20270724061000_hr_taxes', '2
       await prisma.hrPersonStatutory.update({ where: { employeeId: asha }, data: { ptFreeReason: 'By the rule' } });
       expect(await refusal(decide(own, asha, { amount: 0 }))).toBe('409 TAX_FREE');
       expect((await page(own, asha)).tax).toEqual({ free: true, halfYears: [] });
+    });
+
+    it('what a run and the list ask for in April can be decided on the page of the person', async () => {
+      const MARCH = '2027-03';
+      const own = await payCompany(MARCH);
+      const devi = await paid(own, 'Devi', 18_000, { first: MARCH, joiningDate: parseDay('2026-11-18'), totals: { ptSecondHalf: 0 } });
+      at('2027-04-05');
+      const march = await runOf(own, MARCH);
+      expect((await read(own, march)).notCalculated).toMatchObject([{ reason: 'PT_NOT_DECIDED' }]);
+      expect((await list(own, { show: 'open' })).people).toMatchObject([{ tax: { halfYear: OCTOBER_1, open: 'JOINED_LATER', amount: null, link: null } }]);
+      expect((await page(own, devi)).tax?.halfYears.map(({ halfYear }) => halfYear)).toContain(OCTOBER_1);
+      await decide(own, devi, { amount: 690 });
+      await calculate(own, march);
+      expect(taxesOf(await read(own, march))).toEqual(['Devi: 15015.00, Professional tax 690.00']);
+    });
+
+    it('in September 2028 the pay of all the months that count is still known', async () => {
+      const own = await payCompany();
+      const asha = await paid(own, 'Asha', 18_000);
+      for (const month of [JANUARY, FEBRUARY, '2027-03']) await setStatus(await runOf(own, month), 'REVIEW');
+      at('2028-09-05');
+      const { tax } = await page(own, asha);
+      expect(tax?.halfYears.find(({ halfYear }) => halfYear === '2027-10-01')).toMatchObject({ income: 108_000, amount: 1_250, open: null });
+      // The months since are not finished, so only the newer half-year is open.
+      expect((await list(own, { show: 'open' })).people).toMatchObject([{ tax: { halfYear: '2028-04-01', open: 'NO_INCOME' } }]);
+      expect((await decide(own, asha, { halfYear: '2027-10-01', notBefore: '2028-09' })).tax?.halfYears.find(({ halfYear }) => halfYear === '2027-10-01')).toMatchObject({ notBefore: '2028-09' });
+    });
+
+    it('while nobody has said what was taken nothing can be accepted, and the list leads to where it is said', async () => {
+      const own = await payCompany(FEBRUARY);
+      const chitra = await paid(own, 'Chitra', 9_500, { first: FEBRUARY, shopId: own.chennai });
+      expect(await accept(own, proposed(await list(own, { show: 'open' })))).toEqual({ saved: 1, left: [] });
+      expect((await list(own, { show: 'open' })).people).toMatchObject([{ tax: { open: 'NOT_SAID', amount: null, link: '/hr/payroll/opening?month=2027-02' } }]);
+      expect((await page(own, chitra)).tax?.halfYears[0]).toMatchObject({ amount: 930, open: 'NOT_SAID', taken: null });
+    });
+
+    it('a yes to another amount keeps the later month and its reason, and somebody whom the payroll does not pay has nothing to decide', async () => {
+      const own = await payCompany();
+      const chitra = await paid(own, 'Chitra', 9_500, { shopId: own.chennai });
+      await decide(own, chitra, { amount: 930, notBefore: FEBRUARY, reason: 'Little pay' });
+      await amountsAre(own, 'Chennai', [0, 180, 425, 1_000, 1_025, 1_250]);
+      const open = await list(own, { show: 'open' });
+      expect(open.people).toMatchObject([{ tax: { amount: 1_000, notBefore: FEBRUARY } }]);
+      expect(await accept(own, proposed(open))).toEqual({ saved: 1, left: [] });
+      expect((await page(own, chitra)).tax?.halfYears).toMatchObject([{ amount: 1_000, dueWith: JANUARY, takenWith: FEBRUARY, notBefore: FEBRUARY, reason: 'Little pay', open: null }]);
+      await prisma.hrPersonStatutory.update({ where: { employeeId: chitra }, data: { notPaidFrom: monthStart('2026-12'), notPaidReason: 'Partner' } });
+      expect((await page(own, chitra)).tax).toEqual({ free: false, halfYears: [] });
+    });
+
+    it('a tax that was moved to April is taken there, also when the choice is taken back or confirmed anew in April', async () => {
+      const own = await payCompany(FEBRUARY);
+      const asha = await paid(own, 'Asha', 18_000, { first: FEBRUARY, totals: { ptSecondHalf: 0 } });
+      const chitra = await paid(own, 'Chitra', 9_500, { first: FEBRUARY, shopId: own.chennai, totals: { ptSecondHalf: 0 } });
+      await decide(own, asha, { notBefore: '2027-04' });
+      await decide(own, chitra, { amount: 930, notBefore: '2027-04' });
+      for (const month of [FEBRUARY, '2027-03']) {
+        const run = await runOf(own, month);
+        expect(taxesOf(await read(own, run))).toEqual(['Asha: 15705.00', 'Chitra: 8288.00']);
+        await setStatus(run, 'REVIEW');
+      }
+      at('2027-04-28');
+      await decide(own, asha, { reason: null });
+      await amountsAre(own, 'Chennai', [0, 180, 425, 1_000, 1_025, 1_250]);
+      expect(await accept(own, proposed(await list(own, { show: 'open' })))).toEqual({ saved: 1, left: [] });
+      expect(taxesOf(await read(own, await runOf(own, '2027-04')))).toEqual(['Asha: 14455.00, Professional tax for October 2026 to March 2027 1250.00', 'Chitra: 7288.00, Professional tax for October 2026 to March 2027 1000.00']);
     });
 
     it('many proposals are saved one by one: what changed meanwhile, the own record and another amount stay', async () => {

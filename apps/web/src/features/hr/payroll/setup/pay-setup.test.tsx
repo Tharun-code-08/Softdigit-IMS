@@ -361,6 +361,13 @@ describe('pay parts', () => {
     expect((await openMenu('Union fee', 'Change the kind')).queryByRole('checkbox', pt)).not.toBeInTheDocument();
   });
 
+  it('say it already for the first part of a company', async () => {
+    answers['/payroll/components'] = () => [];
+    await openParts();
+    choose(screen.getByLabelText('Kind'), 'Travel');
+    expect(screen.getByRole('checkbox', { name: 'Counts for professional tax' })).toBeChecked();
+  });
+
   it('are added with the answers of their kind about the taxes, or with others', async () => {
     await openParts(part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL', countsForPt: true, taxable: true }));
     fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'BONUS' } });

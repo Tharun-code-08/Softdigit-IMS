@@ -87,11 +87,11 @@ describe('professional tax over HTTP (e2e)', () => {
 
   it('HR accepts it from the list, and an older page that sends no tax is not refused', async () => {
     if (!E2E_DB_ENABLED) return;
-    const list = await call(hr, 'get', '/payroll/covers?show=open', 200);
-    expect(list.people).toMatchObject([{ employee: { id: asha.id }, tax: { amount: 930 } }]);
+    // The list names it only from the month before the one that takes it on, so the half-year is that of the page.
+    const { halfYear, proposal: amount } = await open();
+    expect((await call(hr, 'get', '/payroll/covers', 200)).people).toMatchObject([{ employee: { id: asha.id }, version: 0 }]);
     const one = { employeeId: asha.id, version: 0, pf: null, esi: null };
     expect(await call(hr, 'post', '/payroll/covers/accept', 200, { people: [one] })).toEqual({ saved: 0, left: [] });
-    const { halfYear, amount } = list.people[0].tax;
     expect(await call(hr, 'post', '/payroll/covers/accept', 200, { people: [{ ...one, tax: { halfYear, amount } }] })).toEqual({ saved: 1, left: [] });
     expect(await open()).toBeUndefined();
   });

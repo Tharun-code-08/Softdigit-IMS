@@ -16,7 +16,7 @@ import { coverSpan, esiIn, later, openCovers, pfIn } from './covers';
 import type { AcceptCoversDto, CoversAcceptedDto, CoversDto, CoversQuery } from './employee-pay.dto';
 import { fullMonth, shownOpen } from './pay-view';
 import { loadTaxFacts } from './tax-facts';
-import { openTaxIn } from './tax-view';
+import { keptMove, openTaxIn, taxLink } from './tax-view';
 
 /** Who is in PF and in ESI, and whose professional tax waits for a decision, for the whole company. */
 @Injectable()
@@ -39,14 +39,16 @@ export class CoversService {
     const now = later(from, monthsLater(today, 0));
     const seesAll = isOwnerOrHr(user);
     // Who is free from it or pays nothing is told to nobody else, not even by an empty answer.
-    const taxes = seesAll ? await loadTaxFacts(this.prisma, companyId, to) : null;
+    const taxes = seesAll ? await loadTaxFacts(this.prisma, companyId, monthsLater(today, -1)) : null;
     const taxCompany = taxes && taxCompanyOf(company, taxes, from);
 
     const all = people.filter((person) => !isPayHiddenFrom(user, person) && workingPeriod(person, from, null)).map((person) => {
       const { wholeMonth } = fullMonth(person, company, later(from, today));
       const open = seesAll ? openCovers(person, company, from, to) : { pf: null, esi: null };
       const esi = esiIn(person.esi, now);
-      const tax = taxes && openTaxIn(taxPersonOf(person, taxes), taxCompany!, { from, to }, today);
+      const taxed = taxes && taxPersonOf(person, taxes);
+      const tax = taxed && openTaxIn(taxed, taxCompany!, { from, to }, today);
+      const move = tax && keptMove(taxed, taxCompany!, tax.halfYear, today);
       return {
         employee: { id: person.id, name: person.name, employeeCode: person.employeeCode },
         version: seesAll ? (person.statutory?.version ?? 0) : 0,
@@ -57,7 +59,11 @@ export class CoversService {
         pf: company.pfSince && { now: pfIn(person.pf, now)?.cover ?? null, open: shownOpen(open.pf) },
         // Only the Owner and HR are told about ESI, as on the page of the person.
         esi: seesAll && company.esiSince ? { now: esi?.cover ?? null, until: esi?.until ? formatDay(esi.until) : null, open: shownOpen(open.esi) } : null,
-        tax: tax && { halfYear: formatDay(tax.halfYear), amount: tax.proposal, why: tax.why },
+        tax: tax && {
+          halfYear: formatDay(tax.halfYear), open: tax.open!, amount: tax.open === 'CONFIRM' ? tax.proposal : null, notBefore: move && monthText(move.notBefore), why: tax.why,
+          // The pay of the year before is entered or replaced by a choice on the tab of the person.
+          link: tax.open === 'NO_INCOME' ? null : taxLink(tax, taxCompany!),
+        },
       };
     });
     const undecided = all.filter(({ pf, esi, tax }) => pf?.open || esi?.open || tax);

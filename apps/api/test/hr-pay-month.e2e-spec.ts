@@ -434,7 +434,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
       for (const [which, firstMonth, method] of [['of the new payroll', NOVEMBER, 'FULL'], ['of the payroll of before', null, 'SIMPLE']] as const) {
         it(`two who calculate a run ${which} for the first time at once both get it, and each line is there once`, async () => {
           const own = await payCompany(firstMonth);
-          for (const name of ['Asha', 'Bala', 'Chitra']) await paid(own, name, 18_000);
+          for (const name of ['Asha', 'Bala', 'Chitra']) await freeFromTax(prisma, own.companyId, await paid(own, name, 18_000));
           const outcomes: string[] = [];
           // Each time with a run that has no payslip yet.
           for (const month of ['2026-11', '2026-12', '2027-01', '2027-02', '2027-03']) {

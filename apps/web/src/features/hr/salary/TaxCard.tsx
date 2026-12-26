@@ -3,8 +3,7 @@ import { useSetTax, type EmployeeTax, type HalfYearTax } from '@/hooks/use-emplo
 import { showActionSuccess } from '@/lib/action-feedback';
 import { formatDate, formatMonth } from '../data/dates';
 import { dayOf } from '../job/job-text';
-import { openingPath } from '../payroll/opening/totals-form';
-import { rupees } from '../payroll/payroll-format';
+import { companyToday, rupees } from '../payroll/payroll-format';
 import { saveProblem } from '../roster/save-problem';
 import { Banner, Button, Card, CardTitle, TextLink } from '../ui/basics';
 import { focusCard } from '../ui/dialogs';
@@ -34,13 +33,32 @@ function titleOf({ halfYear, amount, proposal }: HalfYearTax): string {
   return `${halfYearText(halfYear)}: ${proposal === null ? 'please decide' : `${rupees(proposal)} is proposed`}`;
 }
 
-/** What was taken so far, and when the rest comes. */
-function takenText({ amount, taken, takenWith, notBefore }: HalfYearTax): string {
-  if (!amount || taken === null) return '';
-  const rest = amount - Number(taken) > 0;
-  const comes = notBefore ? `Moved to ${formatMonth(notBefore)}.` : `It comes with the pay of ${formatMonth(takenWith)}.`;
-  return `Taken: ${rupees(taken)}.${rest ? ` ${comes}` : ''}`;
+/** Whether the tax still waits for the later month that HR chose. */
+const isMoved = ({ notBefore, laterMonths }: HalfYearTax) => notBefore !== null && laterMonths.includes(notBefore);
+
+/** Whether a later month in the next half-year has come. It stays then, so there is nothing to take back. */
+function hasCome({ halfYear, notBefore, takenWith }: HalfYearTax): boolean {
+  const year = Number(halfYear.slice(0, 4));
+  const next = halfYear.slice(5, 7) === '04' ? `${year}-10` : `${year + 1}-04`;
+  return notBefore !== null && takenWith !== null && next <= notBefore && notBefore <= takenWith;
 }
+
+/** What was taken so far, and when the rest comes. The server says with which pay. */
+function takenText(of: HalfYearTax): string {
+  const { amount, taken, takenWith, notBefore } = of;
+  const moved = isMoved(of) ? `Moved to ${formatMonth(notBefore!)}.` : '';
+  if (amount === null || taken === null) return moved;
+  const rest = () => {
+    if (amount - Number(taken) <= 0) return '';
+    if (moved) return moved;
+    if (takenWith) return `It comes with the pay of ${formatMonth(takenWith)}.`;
+    return notBefore && notBefore > companyToday().slice(0, 7) ? `Moved to ${formatMonth(notBefore)}, after the last pay.` : 'Nothing more is taken.';
+  };
+  return amount === 0 ? '' : [`Taken: ${rupees(taken)}.`, rest()].filter(Boolean).join(' ');
+}
+
+/** Of a page where something is missing first. */
+const linkText = (link: string) => (link.startsWith('/hr/payroll/setup') ? 'Open Pay setup' : link.startsWith('/hr/payroll/runs') ? 'Open the run' : 'Open opening totals');
 
 type HalfYearProps = Pick<TaxCardProps, 'employeeId' | 'version' | 'mayDecide' | 'month' | 'onOpen'> & { of: HalfYearTax };
 
@@ -48,12 +66,13 @@ function HalfYear({ of, employeeId, version, mayDecide, month, onOpen }: HalfYea
   const set = useSetTax(employeeId);
   /** Why it was not saved. It stays when the page behind it is loaded again. */
   const [problem, setProblem] = useState('');
-  const { halfYear, amount, proposal, open, why, taken, chosen, reason, by, at } = of;
+  const { halfYear, amount, proposal, open, why, link, takenWith, chosen, reason, by, at } = of;
 
-  async function save(sent: number | null, done: string) {
+  /** `keeps`: the later month stays, with its reason. */
+  async function save(sent: number | null, done: string, keeps = false) {
     setProblem('');
     try {
-      await set.mutateAsync({ halfYear, amount: sent, notBefore: null, reason: null, version, ...(month && { month }) });
+      await set.mutateAsync({ halfYear, amount: sent, notBefore: keeps ? of.notBefore : null, reason: keeps ? reason : null, version, ...(month && { month }) });
       showActionSuccess({ message: done });
     } catch (err: unknown) {
       setProblem(saveProblem(err, []).window);
@@ -62,7 +81,7 @@ function HalfYear({ of, employeeId, version, mayDecide, month, onOpen }: HalfYea
   const openFor = (what: TaxOpen['for']) => (event: { currentTarget: HTMLElement }) => { focusCard(event.currentTarget); setProblem(''); onOpen({ halfYear, for: what }); };
   // In a town the rule gives the amount, and nobody chooses one.
   const canChoose = open === 'CONFIRM' || open === 'JOINED_LATER' || open === 'NO_INCOME' || chosen || proposal !== null;
-  const canWait = amount !== null && amount > Number(taken ?? 0) && of.laterMonths.length > 0;
+  const canWait = amount !== null && takenWith !== null && of.laterMonths.length > 0;
   const status = takenText(of);
   return (
     <div className={open ? 'flex flex-col gap-3 rounded-hr-control bg-hr-subtle px-4 py-3' : 'flex flex-col gap-3'}>
@@ -70,18 +89,17 @@ function HalfYear({ of, employeeId, version, mayDecide, month, onOpen }: HalfYea
         <p className="break-words font-semibold">{titleOf(of)}</p>
         <p className="mt-1 break-words">{why}</p>
         {status && <p className="mt-1">{status}</p>}
-        {by && at && <p className="hr-foot mt-1 text-hr-muted">Decided by {by} on {formatDate(dayOf(at))}</p>}
+        {by && at && <p className="hr-foot mt-1 text-hr-muted">{amount === null ? 'Decided before, for another amount, by' : 'Decided by'} {by} on {formatDate(dayOf(at))}</p>}
         {reason && <p className="mt-1 wrap-anywhere">Reason: {reason}</p>}
       </div>
       {problem && <Banner tone="danger" title={problem} />}
-      {open === 'PLACE' && <div><TextLink to="/hr/payroll/setup">Open Pay setup</TextLink></div>}
-      {(open === 'NOT_SAID' || open === 'NO_INCOME') && <div><TextLink to={openingPath(month)}>Open opening totals</TextLink></div>}
+      {link && <div><TextLink to={link}>{linkText(link)}</TextLink></div>}
       {mayDecide && open !== 'PLACE' && (
         <div className="flex flex-wrap gap-3">
-          {open === 'CONFIRM' && proposal !== null && <Button size="small" busy={set.isPending && 'Saving'} onClick={(event) => { focusCard(event.currentTarget); void save(proposal, 'Professional tax confirmed'); }}>Confirm {rupees(proposal)}</Button>}
+          {open === 'CONFIRM' && proposal !== null && <Button size="small" busy={set.isPending && 'Saving'} onClick={(event) => { focusCard(event.currentTarget); void save(proposal, 'Professional tax confirmed', isMoved(of)); }}>Confirm {rupees(proposal)}</Button>}
           {canChoose && <Button look="secondary" size="small" disabled={set.isPending} onClick={openFor('amount')}>{amount === null && proposal === null ? 'Choose the amount' : 'Choose another amount'}</Button>}
           {canWait && <Button look="secondary" size="small" disabled={set.isPending} onClick={openFor('month')}>Take it later</Button>}
-          {by && <Button look="tertiary" size="small" disabled={set.isPending} onClick={(event) => { focusCard(event.currentTarget); void save(null, 'The choice is taken back'); }}>Take the choice back</Button>}
+          {by && (isMoved(of) || !hasCome(of)) && <Button look="tertiary" size="small" disabled={set.isPending} onClick={(event) => { focusCard(event.currentTarget); void save(null, 'The choice is taken back'); }}>Take the choice back</Button>}
         </div>
       )}
     </div>

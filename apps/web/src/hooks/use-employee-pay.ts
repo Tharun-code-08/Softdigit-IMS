@@ -39,8 +39,10 @@ export type OpenTax = 'PLACE' | 'JOINED_LATER' | 'NO_INCOME' | 'CONFIRM' | 'NOT_
 /** `halfYear`: its first day, 1 April or 1 October. Amounts are whole rupees, `taken` is text. */
 export type HalfYearTax = {
   halfYear: string;
-  /** The month whose pay it is taken from, unless it was moved to `notBefore`. */
-  takenWith: string;
+  /** The month whose pay it is taken from, unless it was moved to `notBefore`. Null: none any more. */
+  dueWith: string | null;
+  /** The month whose pay takes the next of it, or would once it is decided. Null: nothing more is taken. */
+  takenWith: string | null;
   place: string | null;
   income: number | null;
   /** Null: somebody has to say it. */
@@ -51,6 +53,8 @@ export type HalfYearTax = {
   chosen: boolean;
   open: OpenTax | null;
   why: string;
+  /** The page where something else than a choice is missing. */
+  link: string | null;
   /** Null: nobody has said. */
   taken: string | null;
   laterMonths: string[];
@@ -102,8 +106,11 @@ export type CoverPerson = {
   hours: number | null;
   pf: { now: PfKind | null; open: OpenCover<PfKind> | null } | null;
   esi: { now: EsiKind | null; until: string | null; open: OpenCover<EsiKind> | null } | null;
-  /** The half-year whose professional tax somebody has to decide about. `amount`: what can be accepted; null: it has to be chosen. An older server leaves it out. */
-  tax?: { halfYear: string; amount: number | null; why: string } | null;
+  /**
+   * The half-year whose professional tax somebody has to decide about. `amount`: what can be accepted; null: nothing. `notBefore`: a
+   * later month that stays then. `link`: where it is put right; null: on the tab Salary. An older server leaves it out.
+   */
+  tax?: { halfYear: string; open: OpenTax; amount: number | null; notBefore: string | null; why: string; link: string | null } | null;
 };
 /** `open`: how many people wait for a decision; 0 also for whoever is not told about them. `tellsEsi`: as on the page of a person. */
 export type Covers = { month: string; people: CoverPerson[]; open: number; tellsEsi: boolean };

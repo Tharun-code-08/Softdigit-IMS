@@ -4,7 +4,7 @@ import { CHENNAI, MADURAI, shopIn, shopsIn, taxPlace, VILLAGE } from '../month/m
 import { monthOf } from '../month-pay';
 import { formatDay, parseDay } from '../pay-lines';
 import { monthStart, monthText } from '../pay-months';
-import { bandAmount, checkedTaxChoice, type FinishedTax, halfYearTax, lastYearIncome, openTax, type SentTax, type TaxChoice, type TaxCompany, taxOfMonth, type TaxPerson, type TaxPlace, type TaxShop } from './professional-tax';
+import { bandAmount, checkedTaxChoice, dueWith, type FinishedTax, halfYearTax, isEverLookedAt, lastYearIncome, laterMonths, moveThatStays, openTax, type SentTax, takenNext, type TaxChoice, type TaxCompany, taxOfMonth, type TaxPerson, type TaxPlace, type TaxShop } from './professional-tax';
 
 const D = (amount: number) => new Prisma.Decimal(amount);
 const [OCTOBER, APRIL] = [parseDay('2026-10-01'), parseDay('2027-04-01')];
@@ -33,7 +33,7 @@ function taken(who: TaxPerson, of: TaxCompany, month: string): string[] {
   const tax = taxOfMonth(who, of, monthOf(monthStart(month)));
   if ('open' in tax) return [`${tax.open.open} ${monthText(tax.open.halfYear)}`];
   return [
-    ...tax.takes.map((take) => `${take.amount} for ${monthText(take.tax.halfYear)}`), ...(tax.notTaken.isZero() ? [] : [`${tax.notTaken} not taken`]), ...tax.moved.map(({ amount, to }) => `${amount} moved to ${monthText(to)}`),
+    ...tax.takes.map((take) => `${take.amount} for ${monthText(take.tax.halfYear)}`), ...tax.notTaken.map(({ amount, yearly }) => `${amount} above ${yearly}`), ...tax.moved.map(({ amount, to }) => `${amount} moved to ${monthText(to)}`),
   ];
 }
 
@@ -94,6 +94,8 @@ describe('what a half-year costs', () => {
     expect(why({ ...company(), defaultShopId: 'hosur', shops: shopsIn(hosur) })).toEqual(['PLACE', 'Hosur Road is outside Tamil Nadu, and only its rules are known here.']);
     expect(why({ ...company(), defaultShopId: null })).toEqual(['PLACE', 'Nobody has chosen the shop of people without one yet.']);
     expect(why(company('2027-01', taxPlace('Chennai', 'CHENNAI', CHENNAI.rates[0].amounts, '2027-04-01')))).toEqual(['PLACE', 'Nobody has confirmed the amounts of Chennai for the half-year from 1 October 2026.']);
+    // Nobody has said the state: as in Tamil Nadu.
+    expect(halfYearTax(person(), { ...company(), shops: shopsIn(shopIn(MADURAI, { state: null })) }, OCTOBER)).toMatchObject({ amount: 1_250, open: null });
     // Amounts hold until others are confirmed.
     expect(halfYearTax(person({ finishedTax: finished(['2027-01', '2027-02', '2027-03'], 18_000) }), company(), APRIL)).toMatchObject({ amount: 1_250, open: null });
   });
@@ -178,14 +180,39 @@ describe('what a month takes', () => {
     expect(taken({ ...moved, exitDate: parseDay('2027-01-31') }, company(), '2027-01')).toEqual(['1250 moved to 2027-02']);
   });
 
+  it('moved into the next half-year it is taken there, once', () => {
+    const toApril = { notBefore: APRIL };
+    const town = person({ totals: totals('2027-02', { second: 0 }), choices: [choice(null, toApril)] });
+    const months = ['2027-02', '2027-03', '2027-04'];
+    expect(months.map((month) => taken({ ...town, finishedTax: finished(months.filter((one) => one < month)) }, company('2027-02'), month))).toEqual([[], [], ['1250 for 2026-10']]);
+    const after = [...finished(['2027-02', '2027-03'], 18_000), ...finished(['2027-04'], 18_000, { taxBefore: D(1_250) })];
+    expect(taken({ ...town, finishedTax: after }, company('2027-02'), '2027-05')).toEqual([]);
+
+    const chennai = person({ totals: totals('2027-01', { last: 114_000 }), choices: [choice(930, { proposed: 930, ...toApril })], finishedTax: finished(['2027-01'], 9_500, { tax: D(830) }) });
+    expect(['2027-02', '2027-04'].map((month) => taken(chennai, company('2027-01', CHENNAI), month))).toEqual([[], ['100 for 2026-10']]);
+    expect(taken({ ...chennai, finishedTax: [...chennai.finishedTax, ...finished(['2027-04'], 9_500, { taxBefore: D(100) })] }, company('2027-01', CHENNAI), '2027-05')).toEqual([]);
+  });
+
+  it('the last pay asks what is still open, also when it was moved', () => {
+    const notBefore = monthStart('2027-03');
+    const unsaid = person({ totals: totals('2027-02'), exitDate: parseDay('2027-02-20'), choices: [choice(null, { notBefore })] });
+    expect(taken(unsaid, company('2027-02'), '2027-02')).toEqual(['NOT_SAID 2026-10']);
+    const again = person({ totals: totals('2027-01', { last: 114_000 }), exitDate: parseDay('2027-01-31'), choices: [choice(830, { proposed: 830, notBefore })] });
+    expect(taken(again, company('2027-01', CHENNAI), '2027-01')).toEqual(['CONFIRM 2026-10']);
+  });
+
   it('is never more than the law allows for a tax year', () => {
     const before = person({ totals: totals('2027-01', { first: 1_310 }) });
-    expect(taken(before, company(), '2027-01')).toEqual(['1190 for 2026-10', '60 not taken']);
+    expect(taken(before, company(), '2027-01')).toEqual(['1190 for 2026-10', '60 above 2500']);
+    // The limit of the year in which the half-year lies, as it was on its 1 April.
+    const higher = (from: Date) => ({ ...company(), law: [...PAY_LAW, { state: '', key: 'PT_LIMIT', validFrom: from, value: { yearly: 3_000 } }] });
+    expect(taken(before, higher(OCTOBER), '2027-01')).toEqual(['1190 for 2026-10', '60 above 2500']);
+    expect(taken({ ...before, finishedTax: finished(['2027-01', '2027-02', '2027-03']) }, higher(APRIL), '2027-04')).toEqual(['1190 for 2026-10', '60 above 2500']);
     // Said once.
     expect(taken({ ...before, finishedTax: finished(['2027-01'], 18_000, { tax: D(1_190) }) }, company(), '2027-02')).toEqual([]);
     // Both half-years of one tax year in one month.
     const lower = { ...company('2027-04'), law: [...PAY_LAW, { state: '', key: 'PT_LIMIT', validFrom: APRIL, value: { yearly: 2_000 } }] };
-    expect(taken(person({ totals: totals('2027-04') }), lower, '2028-01')).toEqual(['1250 for 2027-04', '750 for 2027-10', '500 not taken']);
+    expect(taken(person({ totals: totals('2027-04') }), lower, '2028-01')).toEqual(['1250 for 2027-04', '750 for 2027-10', '500 above 2000']);
   });
 
   it('is nothing for somebody who is free', () => expect(taken(person({ isFree: true }), company(), '2027-01')).toEqual([]));
@@ -197,11 +224,77 @@ it('the first half-year that a month of a span has to wait for', () => {
   expect([open(asha, '2026-12', '2026-12'), open(asha, '2026-12', '2027-02')]).toEqual([null, 'CONFIRM 2026-10-01']);
   expect(open({ ...asha, exitDate: parseDay('2026-12-20') }, '2026-12', '2027-02')).toBe('CONFIRM 2026-10-01');
   expect(open({ ...asha, notPaidFrom: monthStart('2027-01') }, '2026-12', '2027-02')).toBeNull();
+  // A finished payslip asks nothing any more.
+  expect(open({ ...asha, finishedTax: finished(['2027-01']) }, '2027-01', '2027-01')).toBeNull();
+});
+
+describe('the month in which a half-year is really taken', () => {
+  const months = (who: TaxPerson, of: TaxCompany, today: string) => [dueWith(who, of, OCTOBER, parseDay(today)), takenNext(who, of, OCTOBER, parseDay(today))].map((month) => month && monthText(month));
+
+  it('is that of the cut, or the next pay after it', () => {
+    expect(months(person({ totals: totals('2026-12') }), company('2026-12'), '2026-12-28')).toEqual(['2027-01', '2027-01']);
+    expect(months(person({ totals: totals('2027-02', { second: 0 }) }), company('2027-02'), '2027-02-05')).toEqual(['2027-02', '2027-02']);
+    expect(months(person({ finishedTax: finished(['2027-01']) }), company(), '2027-02-05')).toEqual(['2027-02', '2027-02']);
+    expect(months(person({ joiningDate: parseDay('2027-02-10'), choices: [choice(690)] }), company(), '2027-02-12')).toEqual(['2027-02', '2027-02']);
+    expect(months(person({ totals: totals('2026-12'), exitDate: parseDay('2026-12-11') }), company('2026-12'), '2026-12-05')).toEqual(['2026-12', '2026-12']);
+  });
+
+  it('is the later one to which HR has moved it, and none when nothing more is taken', () => {
+    const moved = (more: Partial<TaxPerson> = {}) => person({ choices: [choice(null, { notBefore: monthStart('2027-03') })], ...more });
+    expect(months(moved(), company(), '2027-01-20')).toEqual(['2027-01', '2027-03']);
+    expect(months(moved({ exitDate: parseDay('2027-01-31') }), company(), '2027-01-20')).toEqual(['2027-01', null]);
+    // The rest is above the most for the tax year.
+    expect(months(person({ totals: totals('2027-01', { first: 1_310 }), finishedTax: finished(['2027-01'], 18_000, { tax: D(1_190) }) }), company(), '2027-02-05')[1]).toBeNull();
+    expect(months(person({ notPaidFrom: monthStart('2026-12') }), company(), '2027-01-20')).toEqual([null, null]);
+  });
+
+  it('nobody has to decide a half-year at which no pay looks', () => {
+    expect([{}, { notPaidFrom: monthStart('2026-12') }, { notPaidFrom: monthStart('2027-02') }].map((more) => isEverLookedAt(person(more), company('2026-11'), OCTOBER))).toEqual([true, false, true]);
+  });
+
+  it('later ones are those that can still take it, to the end of the next half-year', () => {
+    const later = (who: TaxPerson, today: string) => laterMonths(who, company(), OCTOBER, parseDay(today)).map(monthText);
+    const none = finished(['2027-01', '2027-02']);
+    expect([later(person(), '2027-01-20')[0], later(person(), '2027-01-20').at(-1)]).toEqual(['2027-02', '2027-09']);
+    expect(later(person({ finishedTax: none, exitDate: parseDay('2027-05-31') }), '2027-03-20')).toEqual(['2027-04', '2027-05']);
+    expect(later(person({ exitDate: parseDay('2027-01-31') }), '2027-01-20')).toEqual([]);
+  });
+});
+
+describe('a later month in the next half-year that has come', () => {
+  const of = company('2027-01', CHENNAI);
+  /** 830 was taken in January, 100 is moved to April. */
+  const moved = (notBefore = APRIL) => person({
+    totals: totals('2027-01', { last: 114_000 }), finishedTax: [...finished(['2027-01'], 9_500, { tax: D(830) }), ...finished(['2027-02', '2027-03'], 9_500)], choices: [choice(930, { proposed: 930, notBefore })],
+  });
+  const today = parseDay('2027-04-05');
+
+  it('stays, because without it nothing more would be taken', () => {
+    expect(moveThatStays(moved(), of, OCTOBER, today)).toEqual(APRIL);
+    expect(moveThatStays({ ...moved(), finishedTax: finished(['2027-01'], 9_500) }, of, OCTOBER, parseDay('2027-02-05'))).toBeNull();
+    expect(moveThatStays(moved(monthStart('2027-03')), of, OCTOBER, today)).toBeNull();
+    const sent = { amount: 930, notBefore: APRIL, reason: 'Little pay' };
+    expect(checkedTaxChoice(moved(), of, OCTOBER, sent, today)).toEqual({ amount: 930, proposed: 930, notBefore: APRIL });
+  });
+
+  it('can still be another later one', () => {
+    expect(laterMonths(moved(), of, OCTOBER, today).map(monthText)).toEqual(['2027-05', '2027-06', '2027-07', '2027-08', '2027-09']);
+  });
+});
+
+describe('what would tell the income', () => {
+  const missing = (more: Partial<TaxPerson>, of = company(), halfYear = OCTOBER) => halfYearTax(person(more), of, halfYear)?.missing;
+  it('is the opening totals, a payslip, or nothing', () => {
+    expect(missing({ totals: null })).toBe('TOTALS');
+    expect(missing({ totals: null, joiningDate: parseDay('2026-06-01') })).toBeNull();
+    expect(missing({ finishedTax: finished(['2027-01', '2027-02'], 18_000) }, company(), APRIL)).toEqual(monthStart('2027-03'));
+    expect(missing({})).toBeNull();
+  });
 });
 
 describe('what HR sends for a half-year', () => {
   const sent = (more: Partial<SentTax>): SentTax => ({ amount: null, notBefore: null, reason: 'As told', ...more });
-  const check = (who: TaxPerson, place: TaxPlace | null, more: Partial<SentTax>, halfYear = OCTOBER) => checkedTaxChoice(who, company('2027-01', place), halfYear, sent(more));
+  const check = (who: TaxPerson, place: TaxPlace | null, more: Partial<SentTax>, halfYear = OCTOBER) => checkedTaxChoice(who, company('2027-01', place), halfYear, sent(more), parseDay('2027-01-20'));
   const refusal = (field: string, message: string) => expect.objectContaining({ status: 400, response: { message, details: { field } } });
   const conflict = (code: string, message: string) => expect.objectContaining({ status: 409, response: expect.objectContaining({ code, message }) });
   const low = person({ totals: totals('2027-01', { last: 114_000 }) });
@@ -227,8 +320,8 @@ describe('what HR sends for a half-year', () => {
     expect(check(person({ choices: [choice(690)] }), MADURAI, { amount: 1_025 })).toMatchObject({ amount: 1_025 });
   });
 
-  it('can be moved to a month after the one of the cut and before the next one', () => {
-    for (const month of ['2027-01', '2027-08']) expect(() => check(low, MADURAI, { notBefore: monthStart(month) })).toThrow(refusal('notBefore', 'Choose a month from February to July 2027.'));
+  it('can be moved to a month that can still take it', () => {
+    for (const month of ['2027-01', '2027-10']) expect(() => check(low, MADURAI, { notBefore: monthStart(month) })).toThrow(refusal('notBefore', 'Choose a month from February to September 2027.'));
   });
 
   it('is only for a half-year in which the person works here, and never for somebody who is free', () => {

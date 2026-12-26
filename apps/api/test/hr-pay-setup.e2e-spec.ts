@@ -24,7 +24,7 @@ import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service'
 import { ShopsService } from '../src/modules/shops/shops.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
-import { decideCovers, enterTotals, stored, PAY_SWITCHES, payReady } from './helpers/pay-ready';
+import { decideCovers, enterTotals, freeFromTax, stored, PAY_SWITCHES, payReady } from './helpers/pay-ready';
 
 const [SETUP, PAYSLIP_MONTHS] = ['20270724000000_hr_pay_setup', '20270724001000_hr_payslip_months'].map((name) => join(__dirname, '../prisma/migrations', name, 'migration.sql'));
 
@@ -353,6 +353,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       await as(own, (owner) => payroll.generate(owner, simpleId));
       const { runId } = await newRun(own);
       await decideCovers(prisma, { companyId: own.companyId, userId: own.owner.id }, '2027-01');
+      await freeFromTax(prisma, own.companyId, own.employeeId);
       const [simple, full] = await as(own, (owner) => Promise.all([payroll.getRun(owner, simpleId), payroll.getRun(owner, runId)]));
       expect(simple).toMatchObject({ actions: ['generate', 'review'], outOfDate: false, payslips: [{ net: new Prisma.Decimal(18_000) }] });
       // Its payslips are not what building them the old way would give.

@@ -22,7 +22,7 @@ const NOT_SWITCHED_ON = refusal(403, 'NOT_SWITCHED_ON', 'x');
 const TOWN = '₹1,08,000 in half of April 2025 to March 2026: ₹1,250 in Madurai.';
 const BANDS: HalfYearTax['amounts'] = [{ upTo: 21_000, amount: 0 }, { upTo: 30_000, amount: 180 }, { upTo: 45_000, amount: 425 }, { upTo: 60_000, amount: 930 }, { upTo: 75_000, amount: 1_250 }, { upTo: null, amount: 1_250 }];
 const half = (more: Partial<HalfYearTax> = {}): HalfYearTax => ({
-  halfYear: '2026-10-01', takenWith: '2027-01', place: 'Madurai', income: 108_000, amount: 1_250, proposal: null, chosen: false, open: null, why: TOWN, taken: '0.00', laterMonths: ['2027-02', '2027-03'],
+  halfYear: '2026-10-01', dueWith: '2027-01', takenWith: '2027-01', link: null, place: 'Madurai', income: 108_000, amount: 1_250, proposal: null, chosen: false, open: null, why: TOWN, taken: '0.00', laterMonths: ['2027-02', '2027-03'],
   notBefore: null, reason: null, by: null, at: null, amounts: BANDS, ...more,
 });
 const proposed = half({ place: 'Chennai', income: 57_000, amount: null, proposal: 930, open: 'CONFIRM', why: 'Somebody has to look at it.' });
@@ -87,19 +87,41 @@ describe('the card of professional tax', () => {
     // In a town the rule gives the amount.
     expect(buttons(shown)).toEqual(['Take it later']);
     cleanup();
-    const taken = await show(half({ taken: '1250.00' }));
+    const taken = await show(half({ taken: '1250.00', takenWith: null }));
     expect(taken.getByText('Taken: ₹1,250.')).toBeInTheDocument();
     expect(buttons(taken)).toEqual([]);
   });
 
   it('says to which month it was moved, by whom and why, and takes that back', async () => {
-    const shown = await show(half({ notBefore: '2027-02', by: 'Meena Iyer', at: '2027-01-20T06:00:00.000Z', reason: 'Little pay' }));
+    const shown = await show(half({ notBefore: '2027-02', takenWith: '2027-02', by: 'Meena Iyer', at: '2027-01-20T06:00:00.000Z', reason: 'Little pay' }));
     expect(shown.getByText('Taken: ₹0. Moved to February 2027.')).toBeInTheDocument();
     expect(shown.getByText('Decided by Meena Iyer on 20 Jan 2027')).toBeInTheDocument();
     expect(shown.getByText('Reason: Little pay')).toBeInTheDocument();
     press(shown, 'Take the choice back');
     await waitFor(() => expect(sent()).toEqual(['/payroll/employees/e1/pt', { halfYear: '2026-10-01', amount: null, notBefore: null, reason: null, version: 3 }]));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('The choice is taken back', expect.anything()));
+  });
+
+  it('says when nothing more is taken, and offers no later month then', async () => {
+    const above = await show(half({ taken: '1190.00', takenWith: null }));
+    expect(above.getByText('Taken: ₹1,190. Nothing more is taken.')).toBeInTheDocument();
+    expect(buttons(above)).toEqual([]);
+    cleanup();
+    expect((await show(half({ notBefore: '2027-03', takenWith: null, laterMonths: [] }))).getByText('Taken: ₹0. Moved to March 2027, after the last pay.')).toBeInTheDocument();
+  });
+
+  it('takes back no month of the next half-year that has come', async () => {
+    const shown = await show(half({ notBefore: '2027-04', dueWith: '2027-04', takenWith: '2027-04', laterMonths: ['2027-05'], by: 'Meena Iyer', at: '2027-01-20T06:00:00.000Z' }));
+    expect(shown.getByText('Taken: ₹0. It comes with the pay of April 2027.')).toBeInTheDocument();
+    expect(buttons(shown)).toEqual(['Take it later']);
+  });
+
+  it('confirming another amount keeps the later month, which it shows, and its reason', async () => {
+    const shown = await show({ ...proposed, notBefore: '2027-03', takenWith: '2027-03', by: 'Meena Iyer', at: '2027-01-20T06:00:00.000Z', reason: 'Little pay' });
+    expect(shown.getByText('Moved to March 2027.')).toBeInTheDocument();
+    expect(shown.getByText('Decided before, for another amount, by Meena Iyer on 20 Jan 2027')).toBeInTheDocument();
+    press(shown, 'Confirm ₹930');
+    await waitFor(() => expect(sent()?.[1]).toEqual({ halfYear: '2026-10-01', amount: 930, notBefore: '2027-03', reason: 'Little pay', version: 3 }));
   });
 
   it('confirms what is proposed with one button, and says why that was refused', async () => {
@@ -116,9 +138,11 @@ describe('the card of professional tax', () => {
 
   it.each<[HalfYearTax['open'], Partial<HalfYearTax>, string[], string | null, string | null]>([
     ['JOINED_LATER', { amount: null }, ['Choose the amount'], null, null],
-    ['NO_INCOME', { amount: null }, ['Choose the amount'], 'Open opening totals', '/hr/payroll/opening'],
-    ['NOT_SAID', { taken: null }, ['Take it later'], 'Open opening totals', '/hr/payroll/opening'],
-    ['PLACE', { amount: null, place: null, amounts: [], taken: '0.00' }, [], 'Open Pay setup', '/hr/payroll/setup'],
+    ['NO_INCOME', { amount: null, link: '/hr/payroll/opening?month=2027-01' }, ['Choose the amount'], 'Open opening totals', '/hr/payroll/opening?month=2027-01'],
+    ['NO_INCOME', { amount: null, link: '/hr/payroll/runs/2027-03' }, ['Choose the amount'], 'Open the run', '/hr/payroll/runs/2027-03'],
+    ['NO_INCOME', { amount: null }, ['Choose the amount'], null, null],
+    ['NOT_SAID', { taken: null, link: '/hr/payroll/opening?month=2027-01' }, ['Take it later'], 'Open opening totals', '/hr/payroll/opening?month=2027-01'],
+    ['PLACE', { amount: null, place: null, amounts: [], link: '/hr/payroll/setup' }, [], 'Open Pay setup', '/hr/payroll/setup'],
   ])('leads to where something has to be done first: %s', async (what, more, names, link, to) => {
     const shown = await show(half({ open: what, ...more }));
     expect(buttons(shown)).toEqual(names);
@@ -164,6 +188,14 @@ describe('the window', () => {
     press(dialog, 'Save');
     await isClosed();
     expect(sent()).toEqual(['/payroll/employees/e1/pt', { halfYear: '2026-10-01', amount: 425, notBefore: null, reason: 'Paid elsewhere', version: 3 }]);
+  });
+
+  it('names an amount of several bands by all of them', async () => {
+    press(await show(proposed), 'Choose another amount');
+    const field = (await window_()).getByLabelText('Amount');
+    expect(field).toHaveTextContent('Up to ₹60,000 in half a year: ₹930');
+    choose(field, 'More than ₹60,000 in half a year: ₹1,250');
+    expect(field).toHaveTextContent('More than ₹60,000 in half a year: ₹1,250');
   });
 
   it('moves the tax without naming an amount that the rule gives, and says what the company still has to do', async () => {
