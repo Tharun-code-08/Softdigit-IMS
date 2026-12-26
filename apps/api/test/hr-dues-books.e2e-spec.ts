@@ -9,6 +9,7 @@ import { INDIA_STANDARD_CHART } from '../src/modules/accounting/chart/templates/
 import { LedgerPostingService } from '../src/modules/accounting/ledger/ledger-posting.service';
 import { PayrollLedgerAdapter } from '../src/modules/accounting/posting/payroll-ledger.adapter';
 import { AuditService } from '../src/modules/audit/audit.service';
+import { BookAccountsService } from '../src/modules/payroll/books/book-accounts.service';
 import { PayrollBooks } from '../src/modules/payroll/books/payroll-books.service';
 import { DueBooks } from '../src/modules/payroll/dues/due-books';
 import { isInPaidDue } from '../src/modules/payroll/dues/due-stands';
@@ -25,6 +26,7 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
   const PF = 'PF-2027-01';
   let prisma: PrismaService;
   let books: PayrollBooks;
+  let accounts: BookAccountsService;
   let dues: DuesService;
   const companies: string[] = [];
   let seq = 0;
@@ -45,6 +47,7 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
     await prisma.$transaction((tx) => makePayrollAccounts(tx, companyId, userId));
     const chart = await loadChart(prisma, companyId);
     const bankId = (await prisma.glAccount.create({ data: { companyId, code: '1121', name: 'Bank', parentId: chart.find(({ code }) => code === '1120')!.id, rootType: 'ASSET', accountType: 'BANK' } })).id;
+    const otherId = (await prisma.glAccount.create({ data: { companyId, code: '2199', name: 'Own PF', parentId: chart.find(({ code }) => code === '2100')!.id, rootType: 'LIABILITY' } })).id;
     const { id: fiscalYearId } = await prisma.fiscalYear.create({ data: { companyId, label: '2026-27', startDate: parseDay('2026-04-01'), endDate: parseDay('2027-03-31') } });
     await prisma.accountingPeriod.createMany({
       data: Array.from({ length: 12 }, (_, i) => ({ companyId, fiscalYearId, periodNumber: i + 1, name: `P${i + 1}`, startDate: new Date(Date.UTC(2026, 3 + i, 1)), endDate: new Date(Date.UTC(2026, 4 + i, 0)) })),
@@ -122,7 +125,7 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
       return as(() => dues.takeBack(hr, PF, paymentId, 'Wrong month'));
     };
     const entries = () => prisma.glVoucher.findMany({ where: { companyId, sourceType: 'PAYROLL_DUES' }, orderBy: { createdAt: 'asc' }, select: { sourceEvent: true, postingDate: true, reference: true, description: true, totalDebit: true, totalCredit: true } });
-    return { companyId, shops, runId, bankId, owner, hr, as, approveAgain, missedInFebruary, balances, pay, dueOf, takeBack, entries };
+    return { companyId, shops, runId, bankId, otherId, owner, hr, as, approveAgain, missedInFebruary, balances, pay, dueOf, takeBack, entries };
   }
   const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: HttpException) => { const answer = error.getResponse?.() as { code?: string; details?: { field?: string } } | undefined; return answer?.details?.field ?? answer?.code ?? error; });
 
@@ -132,6 +135,7 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
     await prisma.$connect();
     const port = new PayrollLedgerAdapter(new LedgerPostingService());
     books = new PayrollBooks(port);
+    accounts = new BookAccountsService(prisma, new AuditService(prisma), port);
     dues = new DuesService(prisma, new DueBooks(books, port));
   });
   afterAll(async () => {
@@ -217,6 +221,16 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
     // The 1,000 stand at B alone, and nobody has to say anything.
     await own.pay({ amount: '1000' });
     expect([await own.balances(['2172'], 'A'), await own.balances(['2172'], 'B')]).toEqual([['0.00'], ['0.00']]);
+  });
+
+  it('an account is free again once the only payment on it was taken back', async () => {
+    const own = await company({ startsOn: '2027-02-05' });
+    const { version } = await own.as(() => accounts.get(own.owner));
+    const choose = () => own.as(() => accounts.set(own.owner, 'PF', { accountId: own.otherId, version }));
+    const { payments } = await own.pay({ unpaidInBooks: true });
+    expect(await refusal(choose())).toBe('ACCOUNT_IN_USE');
+    await own.takeBack(payments![0].id);
+    expect((await choose()).rows.find(({ row }) => row === 'PF')).toMatchObject({ account: { id: own.otherId }, isStart: false });
   });
 
   it('of two payments in the books the newer one is taken back first', async () => {

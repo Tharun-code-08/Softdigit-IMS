@@ -86,7 +86,7 @@ export class BookAccountsService {
       await tx.payrollRun.findFirst({ where: { companyId, bookedOn: { not: null } }, select: { id: true } }),
       await tx.hrPayment.findFirst({ where: { companyId, booksAccountId: { not: null } }, select: { id: true } }),
       await tx.hrOwed.findFirst({ where: { companyId, booksAccountId: { not: null } }, select: { id: true } }),
-      await tx.hrDuePayment.findFirst({ where: { companyId, booksAccountId: { not: null } }, select: { id: true } }),
+      await tx.hrDuePayment.findFirst({ where: { companyId, booksAccountId: { not: null }, takenBackAt: null }, select: { id: true } }),
     ];
     return !!(run ?? payment ?? owed ?? due);
   }
