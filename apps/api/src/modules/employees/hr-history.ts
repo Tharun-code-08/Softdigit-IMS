@@ -8,6 +8,7 @@ export type HrAction =
   | 'PAY_SET' | 'PAY_ENDED' | 'PAY_TAKEN_OUT' | 'COMPONENT_CHANGED'
   | 'PAY_HIDDEN' | 'PAY_SHOWN'
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
+  | PayslipAction
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED' | 'RUN_DELETED'
   | PaySetupAction
   | PayRequestAction
@@ -28,6 +29,9 @@ export type HrAction =
   | LeaveAction
   | PermissionAction
   | MonthAction;
+
+/** What became of somebody's payslip of the new payroll. The changes name its month and its version. */
+export type PayslipAction = 'PAYSLIP_RELEASED' | 'PAYSLIP_TAKEN_BACK' | 'PAYSLIP_DOWNLOADED' | 'PAYSLIP_EMAILED';
 
 /** What was entered for the new payroll, a pay part that was added there, and the start and its end. Only whoever sees pay reads these. */
 export type PaySetupAction =
@@ -182,15 +186,16 @@ export async function recordHrChange(
 }
 
 type OfPerson = { employeeId: string; changes: HrChange[] };
-/** What was typed for a month says of each person whether nobody but the Owner reads it: one change can be about people of both kinds. */
+/** What was typed for a month, and what became of a payslip, says of each person whether nobody but the Owner reads it: one change of inputs can be about people of both kinds. */
 type ManyChanges = { reason?: string } & (
-  | { action: PayInputAction; people: (OfPerson & { ownerOnly: boolean })[] }
-  | { action: Exclude<HrAction, PayInputAction>; people: (OfPerson & { ownerOnly?: undefined })[] });
+  | { action: PayInputAction; runId?: undefined; people: (OfPerson & { ownerOnly: boolean })[] }
+  | { action: PayslipAction; runId: string; people: (OfPerson & { ownerOnly: boolean })[] }
+  | { action: Exclude<HrAction, PayInputAction | PayslipAction>; runId?: undefined; people: (OfPerson & { ownerOnly?: undefined })[] });
 
 /** The same for one change to many employees, in few statements: a line for each of them, and what the Owner has to be told of it. */
-export async function recordHrChanges(tx: Prisma.TransactionClient, user: HrActor, { action, reason, people }: ManyChanges) {
+export async function recordHrChanges(tx: Prisma.TransactionClient, user: HrActor, { action, reason, runId, people }: ManyChanges) {
   const companyId = requireCompanyId(user as RequestUser);
-  const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, companyId, actorId: user.id }));
+  const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, runId, companyId, actorId: user.id }));
   await tx.hrHistory.createMany({ data: lines });
   const alerts = lines.flatMap((line) => alertsOf(companyId, user, line).map((alert) => ({ ...alert, historyId: line.id })));
   if (alerts.length) await tx.hrOwnerAlert.createMany({ data: alerts });

@@ -5,6 +5,7 @@ import { apiData } from '@/lib/api-data';
 import { getApiErrorCode } from '@/lib/api-error';
 import { addIn, draftRow, useOptimisticMutation } from '@/lib/optimistic';
 import type { Waits } from './use-pay-changes';
+import type { PayslipRelease } from './use-payslips';
 
 /** What a pay part is, for the new payroll. */
 export type SalaryPartKind =
@@ -129,7 +130,7 @@ export type PayrollRun = {
   /** What this person may do with the run now. An older server leaves it out. */
   actions?: RunAction[];
 };
-export type RunAction = 'generate' | 'review' | 'approve' | 'return' | 'pay';
+export type RunAction = 'generate' | 'review' | 'approve' | 'return' | 'pay' | 'release';
 
 type AmountOfDays = { from: string; to: string; amount: string };
 /** The numbers that a line of the new payroll was worked out with, as they were then. Days are included on both sides. */
@@ -194,6 +195,8 @@ export type FullPayslip = Omit<Payslip, 'lines'> & {
   causes?: string[];
   /** Null in a draft. */
   facts?: PayslipFacts | null;
+  /** How it was given out, once the run is approved. An older server leaves it out. */
+  release?: PayslipRelease;
 };
 /** A sum of a run of the new payroll. Null: the run holds pay that is hidden from this person. */
 type RunSum = string | null;
