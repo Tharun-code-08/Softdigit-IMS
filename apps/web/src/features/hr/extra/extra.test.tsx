@@ -304,6 +304,11 @@ describe('work on a holiday', () => {
     expect(await screen.findByRole('button', { name: /^Take back/ })).toBeInTheDocument();
     expect(screen.getByText('The other day was worked, or is no day off for this holiday any more. Take the choice back, then choose again.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^(Keep the free day|Double pay|Other day off)/ })).not.toBeInTheDocument();
+    // The day can be a holiday or a weekly day off by now, so nobody is promised a shift.
+    await press(`Take back: ${ABOUT}`);
+    const window = await dialog('Take this choice back?');
+    expect(window.getByText('Fri 15 Jan 2027 becomes what the roster has without this choice: a shift, a holiday or a weekly day off. If somebody has changed that day since, it stays as it is.')).toBeInTheDocument();
+    expect(window.queryByText(/gets its shift back/)).not.toBeInTheDocument();
   });
 });
 
