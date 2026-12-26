@@ -352,6 +352,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       const { id: simpleId } = await openRun(own, '2026-12');
       await as(own, (owner) => payroll.generate(owner, simpleId));
       const { runId } = await newRun(own);
+      await decideCovers(prisma, { companyId: own.companyId, userId: own.owner.id }, '2027-01');
       const [simple, full] = await as(own, (owner) => Promise.all([payroll.getRun(owner, simpleId), payroll.getRun(owner, runId)]));
       expect(simple).toMatchObject({ actions: ['generate', 'review'], outOfDate: false, payslips: [{ net: new Prisma.Decimal(18_000) }] });
       // Its payslips are not what building them the old way would give.

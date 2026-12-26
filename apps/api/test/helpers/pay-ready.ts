@@ -1,4 +1,5 @@
 import type { FeatureFlagsService } from '../../src/common/workflow-engine/ops/feature-flags.service';
+import type { HrEsiCoverKind, HrPfCoverKind } from '@prisma/client';
 import { parseDay } from '../../src/modules/payroll/pay-lines';
 import { monthStart } from '../../src/modules/payroll/pay-months';
 import { loadCoverFacts } from '../../src/modules/payroll/statutory/cover-facts';
@@ -10,9 +11,12 @@ export const PAY_SWITCHES = ['hr-office', 'hr-people', 'hr-payroll'] as const;
 
 /**
  * Enters everything that a company needs before it can start the new payroll from October 2026 on, with its switches on.
- * Answers two of its pay parts: basic pay, and a PF deduction that people type.
+ * Answers two of its pay parts: basic pay, and a PF deduction that people type. The company is registered for PF and ESI, so
+ * nobody gets a payslip before it is decided whether they are in them.
  */
-export async function payReady(prisma: PrismaService, flags: Pick<FeatureFlagsService, 'setEnabled'>, { companyId, shopId, userId }: { companyId: string; shopId: string; userId: string }) {
+export async function payReady(
+  prisma: PrismaService, flags: Pick<FeatureFlagsService, 'setEnabled'>, { companyId, shopId, userId }: { companyId: string; shopId: string; userId: string }, { registered = true }: { registered?: boolean } = {},
+) {
   for (const feature of PAY_SWITCHES) await flags.setEnabled(companyId, feature, true);
   const [from, now] = [parseDay('2026-10-01'), new Date()];
   const place = await prisma.hrLocalBody.create({ data: { companyId, name: 'Chennai', kind: 'CHENNAI' } });
@@ -21,8 +25,8 @@ export async function payReady(prisma: PrismaService, flags: Pick<FeatureFlagsSe
   });
   await prisma.hrShopRules.create({ data: { companyId, shopId, state: 'TN', localBodyId: place.id } });
   await prisma.hrCompanyRule.create({ data: { companyId, key: 'DAYS_FROM', value: 'TYPED', validFrom: from, reason: 'Typed by HR', setById: userId } });
-  const registered = { pfRegistered: true, pfCode: 'TNMAS0012345000', pfSince: from, esiRegistered: true, esiCode: '51000123450000999', esiSince: from };
-  await prisma.hrPayroll.create({ data: { companyId, defaultShopId: shopId, ...registered, version: 1, changedById: userId, changedAt: now } });
+  const registration = registered ? { pfRegistered: true, pfCode: 'TNMAS0012345000', pfSince: from, esiRegistered: true, esiCode: '51000123450000999', esiSince: from } : { pfRegistered: false, esiRegistered: false };
+  await prisma.hrPayroll.create({ data: { companyId, defaultShopId: shopId, ...registration, version: 1, changedById: userId, changedAt: now } });
   return {
     basic: await prisma.salaryComponent.create({ data: { companyId, code: 'BASIC', name: 'Basic pay', kind: 'BASIC', wageGroup: 'FULL' } }),
     pf: await prisma.salaryComponent.create({ data: { companyId, code: 'PF', name: 'PF', type: 'DEDUCTION', kind: 'OLD_STATUTORY' } }),
@@ -45,4 +49,11 @@ export async function decideCovers(prisma: PrismaService, { companyId, userId }:
     if (pf) await prisma.hrPfCover.create({ data: { ...row, cover: pf.cover ?? 'OUT', proposed: pf.cover, employeeOn: 'CEILING', employerOn: 'CEILING' } });
     if (esi) await prisma.hrEsiCover.create({ data: { ...row, cover: esi.cover ?? 'OUT', proposed: esi.cover, until: esi.until } });
   }
+}
+
+/** Decides about one person from a month such as '2026-10' on. Straight into the tables, as above. */
+export async function setCovers(prisma: PrismaService, { companyId, userId, employeeId }: { companyId: string; userId: string; employeeId: string }, month: string, { pf, esi }: { pf: HrPfCoverKind; esi: HrEsiCoverKind }) {
+  const row = { companyId, employeeId, month: monthStart(month), enteredById: userId, enteredAt: new Date() };
+  await prisma.hrPfCover.create({ data: { ...row, cover: pf, employeeOn: 'CEILING', employerOn: 'CEILING' } });
+  await prisma.hrEsiCover.create({ data: { ...row, cover: esi } });
 }

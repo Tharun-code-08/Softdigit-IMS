@@ -601,8 +601,12 @@ import { decideCovers, payReady } from './helpers/pay-ready';
         expect(await missingFor(accountant)).toEqual([]);
         await expect(startNow(own, '2027-01')).rejects.toMatchObject({ response: { code: 'NOT_READY', details: { open: [{ code: 'SETUP_OPEN', text: openPoint('Asha and Director')[0].text, link: openPoint('')[0].link }] } } });
 
-        expect((await list(own, own.hr)).people.map(({ employee }) => employee.name)).toEqual(['Asha', 'Without pay']);
+        const forHr = await list(own, own.hr);
+        expect(forHr.people.map(({ employee }) => employee.name)).toEqual(['Asha', 'Without pay']);
+        expect(JSON.stringify(forHr)).not.toContain('isPayHidden');
         const open = await list(own, own.owner, { show: 'open' });
+        // The page of a run, which hidden people are not in, leaves them out by it.
+        expect(open.people.map(({ isPayHidden }) => isPayHidden)).toEqual([undefined, true]);
         expect(open).toMatchObject({ month: '2027-01', open: 2, people: [{ employee: { name: 'Asha' }, pay: '18000.00', wages: '18000.00', mayDecide: true }, { employee: { name: 'Director' }, pay: '90000.00' }] });
         // About the director the server can only ask, so there is nothing to accept.
         expect(await accept(own, proposed(open))).toEqual({ saved: 1, left: [] });

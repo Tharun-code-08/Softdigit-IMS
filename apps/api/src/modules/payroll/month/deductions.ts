@@ -16,8 +16,8 @@ export const payOf = (earnings: readonly MonthLine[]): Prisma.Decimal => sum(ear
 /** So many percent of the pay, cut down to the paisa. */
 export const limitOf = (pay: Prisma.Decimal, percent: number): Prisma.Decimal => pay.times(percent).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_DOWN);
 
-const IN_FULL: PayslipLineKind[] = ['PF', 'PF_MISSED', 'ESI', 'INCOME_TAX', 'COURT_ORDER'];
 /** Those that are taken in full whatever the limit is, in the order in which they are taken. */
+export const IN_FULL: readonly PayslipLineKind[] = ['PF', 'PF_MISSED', 'ESI', 'INCOME_TAX', 'COURT_ORDER'];
 export const inFullOf = (deductions: readonly MonthLine[]): MonthLine[] => IN_FULL.flatMap((kind) => deductions.filter((line) => line.kind === kind));
 
 /** The oldest month first. Each asks for all that is open. */

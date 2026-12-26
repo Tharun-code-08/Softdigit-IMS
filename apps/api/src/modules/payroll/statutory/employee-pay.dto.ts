@@ -405,6 +405,9 @@ class CoverPersonDto {
   @ApiProperty({ description: 'False for the own record: only the Owner decides about that one' })
   mayDecide!: boolean;
 
+  @ApiPropertyOptional({ description: 'True when only the Owner sees the pay of this person, who is in no run then. Otherwise left out: others do not get such a person at all' })
+  isPayHidden?: boolean;
+
   @ApiProperty({ type: String, nullable: true, description: 'The pay of a whole month; null without pay, and while a part has no kind', example: '40000.00' })
   pay!: string | null;
 
@@ -425,7 +428,7 @@ export class CoversDto {
   @ApiProperty({ description: 'The month from which on HR is asked', example: '2027-01' })
   month!: string;
 
-  @ApiProperty({ type: [CoverPersonDto], description: 'By name: everybody who works here from that month on, without people whose pay only the Owner sees' })
+  @ApiProperty({ type: [CoverPersonDto], description: 'By name: everybody who works here from that month on. People whose pay only the Owner sees are there only for the Owner' })
   people!: CoverPersonDto[];
 
   @ApiProperty({ type: 'integer', description: 'About how many people HR has to decide; 0 for everybody but the Owner and HR' })
