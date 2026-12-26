@@ -794,6 +794,9 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
     submitMode !== null || createGR.isPending || updateGR.isPending || postGR.isPending;
 
   const closeEditor = () => {
+    // The list and the new receipt are one page to React, so the key would outlive this receipt: an equal
+    // one entered later is a second delivery, and must not replay the first.
+    createKeyRef.current = null;
     draft.clear();
     form.reset();
     if (createOnly) {
@@ -825,7 +828,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
           >
             <div className={inPage ? 'px-4 py-5 max-md:p-0 sm:px-6' : 'min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8'} data-testid="goods-receipt-editor-body">
             <div className="mx-auto w-full max-w-7xl space-y-6">
-            {inPage && <DraftNotice draft={draft} />}
+            {inPage && <DraftNotice draft={draft} onDiscard={() => { createKeyRef.current = null; draft.discard(); }} />}
             <p className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-300">
               Draft receipts do not update warehouse stock. Use <strong>Save &amp; Post</strong> to
               increase on-hand quantity at the receiving plant.
