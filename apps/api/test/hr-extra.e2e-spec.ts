@@ -89,9 +89,10 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270727000000_hr_extra_
   const worker = async (of: Company) => (await crowd(of, 1))[0];
 
   type Stay = [day: string, from: string, to: string];
+  /** With their photos: a check-in without one waits for HR, and then the day is not settled. */
   const punchesOf = ({ of, id }: Worker, stays: Stay[]): Prisma.HrPunchCreateManyInput[] => stays.flatMap(([day, from, to]) => ([['IN', from], ['OUT', to]] as const).map(([kind, time]) => {
     const moment = india(`${day} ${time}`);
-    return { companyId: of.companyId, employeeId: id, key: randomUUID(), kind, secondsAgo: 0, timeSure: true, phoneTime: 'x', deviceId: 'x', time: moment, receivedAt: moment, refused: false, marks: [], place: 'AT_SHOP' as const, photo: 'NONE' as const };
+    return { companyId: of.companyId, employeeId: id, key: randomUUID(), kind, secondsAgo: 0, timeSure: true, phoneTime: 'x', deviceId: 'x', time: moment, receivedAt: moment, refused: false, marks: [], place: 'AT_SHOP' as const, photo: 'HERE' as const };
   }));
   const works = async (who: Worker, ...stays: Stay[]) => { await prisma.hrPunch.createMany({ data: punchesOf(who, stays) }); };
   /** 2 hours more on the 11th, 4 hours on the holiday, and 8 on the other days that have a shift. */
@@ -221,8 +222,8 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270727000000_hr_extra_
       const who = await worker(await company());
       await works(who, ...BUSY);
       await confirm(who);
-      // A later check-out came without internet.
-      await prisma.hrPunch.createMany({ data: punchesOf(who, [['11', '09:00', '20:30']]).slice(1) });
+      // They came back in the evening.
+      await works(who, ['11', '20:05', '20:35']);
       expect(problems(await confirm(who))).toEqual(['The extra time is 2 h 30 min now. Load the page again.']);
       expect((await lineOf(who))[0].extra).toMatchObject({ found: 150, confirmed: null, waits: true });
     });
@@ -246,7 +247,7 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270727000000_hr_extra_
         await lockEmployee(tx, who.of.companyId, who.id);
         isLocked();
         await released;
-        await tx.hrPunch.createMany({ data: punchesOf(who, [['11', '09:00', '20:15']]).slice(1) });
+        await tx.hrPunch.createMany({ data: punchesOf(who, [['11', '20:05', '20:20']]) });
       }, { timeout: 30_000 }));
       await locked;
       const sent = confirm(who);
