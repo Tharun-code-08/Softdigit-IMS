@@ -36,6 +36,10 @@ export function AccountDialog({ employeeId, name, accounts: openedWith, way, onC
   // "None" also takes back what waits.
   const hasOne = isEntered || waitingOf(way, changes).length > 0;
 
+  // Where there is none on that day, "none" only takes something back, and that needs no yes.
+  const holds = ofWay.find((line) => !line.from || line.from <= from);
+  const needsYes = !ends || (!!holds && !isNone(holds));
+
   function doneText({ version: newVersion, changes: now, takenBack }: BankAccounts): string {
     // Also one that this page did not know of.
     if (takenBack) return CHANGE_WORDS.takenBack;
@@ -70,8 +74,7 @@ export function AccountDialog({ employeeId, name, accounts: openedWith, way, onC
   const field = (key: keyof typeof typed) => ({ value: typed[key], onChange: (value: string) => setTyped({ ...typed, [key]: value }), error: form.problem.fields[key], autoComplete: 'off' });
   return (
     <SetupWindow title={canOnlyEnd ? `${none} from a day` : enter} subtitle={name} form={form} onClose={onClose} onSubmit={() => void submit()}>
-      {/* Without an account "none" only takes something back, and that needs no yes. */}
-      {waits && (isEntered || !ends) && <WaitsNote what="account" />}
+      {waits && needsYes && <WaitsNote what="account" />}
       <div ref={dayBox}><TextField label="From" name="from" type="date" helper={dayHelp()} value={from} onChange={setFrom} error={form.problem.fields.from} /></div>
       {hasOne && !canOnlyEnd && <Checkbox showLabel label={`${none} from this day`} checked={ends} onChange={setEnds} />}
       {!ends && way === 'BANK' && (

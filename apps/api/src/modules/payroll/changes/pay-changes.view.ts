@@ -1,17 +1,22 @@
 import type { EmployeeSalaryStructureLine, HrPayChange, PayLineUnit, PayType, Prisma } from '@prisma/client';
+import { idempotencyFingerprint } from '../../../common/utils/idempotency';
 import { companyToday } from '../../../common/utils/tenant-today';
 import { loadLinesOf, opener } from '../../employees/account-store';
 import { type AccountFacts, type AccountLine, accountOn, isSameNumber } from '../../employees/bank-accounts';
 import { maskNumber } from '../../employees/employee-secrets';
-import { formatDay, NOT_CORRECTED, paidDays } from '../pay-lines';
+import { hasLeft } from '../../employees/leaving';
+import { formatDay, paidDays } from '../pay-lines';
+import { lastDayOfOldPart } from '../setup/old-deductions';
+import { firstPayMonth } from '../setup/setup.loader';
 import { later, rupees } from '../statutory/covers';
 import { factsOf } from './pay-changes';
 import type { PayChangeDto } from './pay-changes.dto';
+import { effectsOfYes } from './pay-effects';
 
-type Db = Pick<Prisma.TransactionClient, 'hrPayChange' | 'hrBankAccount' | 'employeeSalaryStructureLine' | 'user' | 'tenantRegionalSettings'>;
+type Db = Pick<Prisma.TransactionClient, 'hrPayChange' | 'hrBankAccount' | 'employeeSalaryStructureLine' | 'hrPayroll' | 'user' | 'tenantRegionalSettings'>;
 const SHOWN = {
-  employee: { select: { id: true, name: true, employeeCode: true } },
-  component: { select: { id: true, name: true, percentOf: { select: { name: true } } } },
+  employee: { select: { id: true, name: true, employeeCode: true, status: true, isActive: true, exitDate: true } },
+  component: { select: { id: true, name: true, type: true, kind: true, wageGroup: true, percentOf: { select: { name: true } } } },
   line: { select: { effectiveFrom: true, unit: true, amount: true, payType: true } },
 } satisfies Prisma.HrPayChangeInclude;
 type Row = Prisma.HrPayChangeGetPayload<{ include: typeof SHOWN }>;
@@ -44,8 +49,8 @@ function nextInWords(held: Held, row: Row): string {
   return [holder, hint && `${maskNumber(hint)}${endsAsBefore(held, row) ? ' (another number)' : ''}`, ifsc, upiId].filter(Boolean).join(', ') || 'Another account';
 }
 
-/** What people have, for all changes that are shown at once. */
-type Held = { today: Date; accounts: Map<string, AccountLine[]>; pay: EmployeeSalaryStructureLine[] };
+/** What people have, for all changes that are shown at once. `pay`: also the lines that do not count. */
+type Held = { today: Date; accounts: Map<string, AccountLine[]>; pay: EmployeeSalaryStructureLine[]; firstMonth: Date | null };
 async function loadHeld(db: Db, companyId: string, rows: Row[]): Promise<Held> {
   const accountsOf = rows.filter(({ componentId }) => !componentId).map(({ employeeId }) => employeeId);
   const parts = rows.flatMap(({ employeeId, componentId }) => (componentId ? { employeeId, componentId } : []));
@@ -53,7 +58,8 @@ async function loadHeld(db: Db, companyId: string, rows: Row[]): Promise<Held> {
   return {
     today: await companyToday(db, companyId),
     accounts: accountsOf.length ? await loadLinesOf(db, companyId, accountsOf) : new Map(),
-    pay: parts.length ? await db.employeeSalaryStructureLine.findMany({ where: { companyId, ...among, ...NOT_CORRECTED } }) : [],
+    pay: parts.length ? await db.employeeSalaryStructureLine.findMany({ where: { companyId, ...among } }) : [],
+    firstMonth: parts.length ? await firstPayMonth(db, companyId) : null,
   };
 }
 
@@ -68,15 +74,35 @@ function endsAsBefore(held: Held, row: Row): boolean {
   return !!before && !!sealed && before.hint === sealed.hint && isSameNumber(sealed, before, opener({ companyId, employeeId })) !== true;
 }
 
+const linesOf = ({ pay }: Held, { employeeId, componentId }: Row) => pay.filter((line) => line.employeeId === employeeId && line.componentId === componentId);
+
 /** What holds on the day without the change. */
 function nowInWords(held: Held, row: Row): string {
-  const { kind, employeeId, componentId, day, component, line: ending } = row;
+  const { kind, day, component, line: ending } = row;
   if (kind === 'BANK' || kind === 'UPI') return accountInWords(kind, accountBefore(held, kind, row));
   // The one that ends, and not what would count on that day.
   if (ending) return payInWords(ending, baseOf(row));
-  const { pay } = held;
-  const line = pay.find((one) => one.employeeId === employeeId && one.componentId === componentId && paidDays(one, { from: day, to: day }));
+  const line = linesOf(held, row).find((one) => paidDays(one, { from: day, to: day }));
   return line ? payInWords(line, component!.percentOf) : 'None';
+}
+
+/** What a yes today does beside what was asked for. `seen` is another one as soon as something of it is. */
+function yesToday(held: Held, row: Row, now: string | null): Pick<PayChangeDto, 'until' | 'others' | 'seen'> {
+  const { state, component, lineId, day } = row;
+  if (state !== 'WAITING' || !component) return { until: null, others: [], seen: null };
+  const { today, firstMonth } = held;
+  // From the first month on such a part is refused at the yes.
+  const lastDay = !lineId && firstMonth && day < firstMonth ? lastDayOfOldPart(component, day, firstMonth) : null;
+  const yes = effectsOfYes(linesOf(held, row), { lineId, day, lastDay }, new Date(), today);
+  const until = yes.until && formatDay(yes.until);
+  const others = yes.others.map(({ line, effect, until: last }) => ({ pay: payInWords(line, component.percentOf), from: formatDay(line.effectiveFrom), until: last && formatDay(last), effect }));
+  return { until, others, seen: idempotencyFingerprint({ now, until, others }) };
+}
+
+/** Null for somebody who works here, also when a last day is known already. */
+function leftOn({ exitDate, ...person }: Row['employee'], today: Date): PayChangeDto['employee']['left'] {
+  if (exitDate ? exitDate < today : hasLeft(person)) return { on: exitDate && formatDay(exitDate) };
+  return null;
 }
 
 async function shown(db: Db, companyId: string, rows: Row[]): Promise<PayChangeDto[]> {
@@ -87,16 +113,18 @@ async function shown(db: Db, companyId: string, rows: Row[]): Promise<PayChangeD
   return rows.map((row) => {
     const { id, kind, employee, component, line, reason, state, askedById, askedAt, decidedById, decidedAt, decisionReason } = row;
     const isRefused = state === 'REFUSED';
+    const now = isRefused && !line ? null : nowInWords(held, row);
     return {
-      id, kind, employee, part: component?.name ?? null, now: isRefused && !line ? null : nowInWords(held, row), next: nextInWords(held, row), day: formatDay(isMistake(row) ? line!.effectiveFrom : row.day), reason, by: nameOf(askedById), at: askedAt.toISOString(),
+      id, kind, employee: { id: employee.id, name: employee.name, employeeCode: employee.employeeCode, left: leftOn(employee, held.today) }, part: component?.name ?? null, now, next: nextInWords(held, row), day: formatDay(isMistake(row) ? line!.effectiveFrom : row.day), reason, by: nameOf(askedById), at: askedAt.toISOString(),
+      ...yesToday(held, row, now),
       refused: isRefused ? { by: nameOf(decidedById!), at: decidedAt!.toISOString(), reason: decisionReason! } : null,
     };
   });
 }
 
-/** Everything that waits in the company, oldest first. */
-export const waitingChanges = async (db: Db, companyId: string): Promise<PayChangeDto[]> =>
-  shown(db, companyId, await db.hrPayChange.findMany({ where: { companyId, state: 'WAITING' }, include: SHOWN, orderBy: [{ askedAt: 'asc' }, { id: 'asc' }] }));
+/** Everything that waits in the company, oldest first. With an id: only that one. */
+export const waitingChanges = async (db: Db, companyId: string, id?: string): Promise<PayChangeDto[]> =>
+  shown(db, companyId, await db.hrPayChange.findMany({ where: { id, companyId, state: 'WAITING' }, include: SHOWN, orderBy: [{ askedAt: 'asc' }, { id: 'asc' }] }));
 
 /** What waits for one person, and what was refused lately, newest first. */
 export async function changesOf(db: Db, companyId: string, employeeId: string, kinds: HrPayChange['kind'][]): Promise<PayChangeDto[]> {

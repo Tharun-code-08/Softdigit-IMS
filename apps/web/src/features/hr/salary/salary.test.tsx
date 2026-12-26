@@ -45,7 +45,7 @@ const pfDecision = (more: Partial<PfDecision> = {}): PfDecision =>
 const esiDecision = (more: Partial<EsiDecision> = {}): EsiDecision => ({ month: '2027-01', state: 'CURRENT', cover: 'IN', until: null, reason: null, by: 'Meena Iyer', at: '2026-12-20T06:00:00.000Z', ...more });
 
 const change = (more: Partial<PayChange> = {}): PayChange => ({
-  id: 'c1', kind: 'PAY_SET', employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1' }, part: 'Basic pay', now: null, next: '₹20,000 a month', day: '2027-01-01', reason: 'Raise', by: 'Meena Iyer',
+  id: 'c1', kind: 'PAY_SET', employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', left: null }, until: null, others: [], seen: null, part: 'Basic pay', now: null, next: '₹20,000 a month', day: '2027-01-01', reason: 'Raise', by: 'Meena Iyer',
   at: '2026-12-24T06:00:00.000Z', refused: null, ...more,
 });
 

@@ -39,10 +39,10 @@ describe('changes that wait for the Owner', () => {
     await waitFor(() => expect(list.current.isError).toBe(true));
   });
 
-  it('the yes has no body, the no has its reason, and what depends on them is read again', async () => {
+  it('the yes has what the Owner saw, the no has its reason, and what depends on them is read again', async () => {
     api.post.mockResolvedValue(ok({ waiting: [] }));
-    await use(() => useConfirmPayChange()).current.mutateAsync({ id: 'c1' });
-    expect(api.post).toHaveBeenLastCalledWith('/payroll/changes/c1/confirm');
+    await use(() => useConfirmPayChange()).current.mutateAsync({ id: 'c1', seen: 's1' });
+    expect(api.post).toHaveBeenLastCalledWith('/payroll/changes/c1/confirm', { seen: 's1' });
     expect(readAgain()).toEqual(['employees', 'hr-history', 'hr-home', 'payroll']);
     await use(() => useRefusePayChange()).current.mutateAsync({ id: 'c1', reason: 'Too early' });
     expect(api.post).toHaveBeenLastCalledWith('/payroll/changes/c1/refuse', { reason: 'Too early' });
@@ -50,7 +50,7 @@ describe('changes that wait for the Owner', () => {
 
   it('the list is read again after a refusal too, because somebody else may have decided', async () => {
     api.post.mockRejectedValue(refusal(409, 'CHANGE_DECIDED'));
-    await expect(use(() => useConfirmPayChange()).current.mutateAsync({ id: 'c1' })).rejects.toBeTruthy();
+    await expect(use(() => useConfirmPayChange()).current.mutateAsync({ id: 'c1', seen: null })).rejects.toBeTruthy();
     expect(readAgain()).toContain('payroll');
   });
 });

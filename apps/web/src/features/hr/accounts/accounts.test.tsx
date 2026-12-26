@@ -30,7 +30,7 @@ const upi = line({ id: 'u1', way: 'UPI', from: '2026-10-01', holder: null, accou
 const none = { holder: null, account: null, ifsc: null };
 
 const change = (more: Partial<PayChange> = {}): PayChange => ({
-  id: 'c1', kind: 'BANK', employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1' }, part: null, now: null, next: 'Asha Raman, •••• 4444, ICIC0000456', day: '2027-01-01', reason: null, by: 'Meena Iyer',
+  id: 'c1', kind: 'BANK', employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', left: null }, until: null, others: [], seen: null, part: null, now: null, next: 'Asha Raman, •••• 4444, ICIC0000456', day: '2027-01-01', reason: null, by: 'Meena Iyer',
   at: '2026-12-24T06:00:00.000Z', refused: null, ...more,
 });
 
@@ -393,7 +393,7 @@ describe('entering an account', () => {
   });
 
   it('says that it was sent when it waits for the Owner, and that nothing was changed when nothing waits', async () => {
-    const waiting = { id: 'c1', kind: 'BANK' as const, employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1' }, part: null, now: 'Asha Rao, •••• 2222, HDFC0000123', next: 'Asha Rao, •••• 6789, HDFC0000123', day: '2026-12-25', reason: null, by: 'Meena Iyer', at: '2026-12-25T06:00:00.000Z', refused: null };
+    const waiting = { id: 'c1', kind: 'BANK' as const, employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', left: null }, until: null, others: [], seen: null, part: null, now: 'Asha Rao, •••• 2222, HDFC0000123', next: 'Asha Rao, •••• 6789, HDFC0000123', day: '2026-12-25', reason: null, by: 'Meena Iyer', at: '2026-12-25T06:00:00.000Z', refused: null };
     const refused = { ...waiting, id: 'c2', refused: { by: 'Suganya', at: '2026-12-25T06:00:00.000Z', reason: 'No' } };
     accounts = { ...accounts, waits: true };
     for (const [changes, message] of [[[waiting], 'Sent to the Owner'], [[refused, { ...waiting, kind: 'UPI' as const }], 'Nothing was changed. The same is saved for 25 Dec 2026 already.']] as const) {
@@ -433,6 +433,13 @@ describe('entering an account', () => {
     const other = await enter();
     fireEvent.click(other.getByRole('checkbox', { name: 'No account from this day' }));
     expect(other.getByText(NOTE)).toBeInTheDocument();
+    cleanup();
+    accounts = { ...accounts, lines: [coming] };
+    const later = await enter();
+    fireEvent.click(later.getByRole('checkbox', { name: 'No account from this day' }));
+    expect(later.queryByText(NOTE)).not.toBeInTheDocument();
+    type(later, 'From', '2027-02-01');
+    expect(later.getByText(NOTE)).toBeInTheDocument();
   });
 
   it('nothing was taken back when the Owner refused it meanwhile', async () => {
