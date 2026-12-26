@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import type { PayslipVersion, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { BrandingResolverService } from '../../../common/branding/branding-resolver.service';
@@ -15,6 +15,7 @@ import { type KeptPayslip, toPrint } from './kept-payslip';
 import { payslipKeyName } from './payslip-file-rotation';
 import { payslipHtml } from './payslip-html';
 import { pdfNotRead, pdfNotReady } from './payslip-refusals';
+import { fileProblemOf } from './release-state';
 
 type Version = Pick<PayslipVersion, 'id' | 'companyId' | 'employeeId' | 'printed'>;
 const VERSION = { id: true, companyId: true, employeeId: true, printed: true } satisfies Prisma.PayslipVersionSelect;
@@ -43,10 +44,16 @@ export class PayslipFilesService {
       await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => {
         const due = await this.prisma.payslipVersion.findMany({ where: { companyId, ...isDue }, orderBy: [{ fileTries: 'asc' }, { releasedAt: 'asc' }, { id: 'asc' }], select: VERSION });
         for (const version of due) {
-          if (await this.claim(version.id, new Date())) await this.make(version).catch((error: unknown) => this.logger.error(`The PDF of the payslip ${version.id} was not made. It is tried again: ${reasonOf(error)}`));
+          if (await this.claim(version.id, new Date())) await this.make(version).catch((error: unknown) => this.failed(version, error));
         }
       }).catch((error: unknown) => this.logger.error(`The payslips of company ${companyId} were not made: ${reasonOf(error)}`));
     }
+  }
+
+  /** It is tried again. When somebody in the company can put it right, the pages say so. */
+  private async failed({ id }: Version, error: unknown): Promise<void> {
+    this.logger.error(`The PDF of the payslip ${id} was not made. It is tried again: ${reasonOf(error)}`);
+    await this.prisma.payslipVersion.update({ where: { id }, data: { fileProblem: fileProblemOf(error instanceof HttpException ? error.getStatus() : undefined) }, select: { id: true } });
   }
 
   /** The PDF that was made when the payslip was given out. */

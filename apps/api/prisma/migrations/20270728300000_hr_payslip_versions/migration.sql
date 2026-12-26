@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS "payslip_versions" (
     "file_tries" INTEGER NOT NULL DEFAULT 0,
     "file_next_at" TIMESTAMPTZ(6),
     "file_key" TEXT,
+    "file_problem" VARCHAR(20),
     CONSTRAINT "payslip_versions_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "payslip_versions_month_check" CHECK (EXTRACT(DAY FROM "month") = 1),
     CONSTRAINT "payslip_versions_version_check" CHECK ("version" > 0),

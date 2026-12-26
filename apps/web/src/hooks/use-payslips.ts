@@ -5,8 +5,8 @@ import { apiData } from '@/lib/api-data';
 
 /** Payslips of the new payroll that were given out. */
 
-/** The PDF. LATE: it was tried several times, and the server goes on trying. */
-export type PayslipFile = 'READY' | 'MAKING' | 'LATE';
+/** The PDF. LATE: it was tried several times, and the server goes on trying. The last two say what has to be put right first. */
+export type PayslipFile = 'READY' | 'MAKING' | 'LATE' | 'STORAGE_FULL' | 'NO_SUBSCRIPTION';
 /** How a payslip of a run stands. `released`: null when it is not given out, or was taken back. `version`: 0 when it never was. */
 export type PayslipRelease = { released: string | null; version: number; file: PayslipFile | null; opened: string | null };
 

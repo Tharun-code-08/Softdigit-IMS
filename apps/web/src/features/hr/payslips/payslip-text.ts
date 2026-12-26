@@ -1,7 +1,10 @@
 import type { EmployeePayslip, PayslipFile, PayslipRelease } from '@/hooks/use-payslips';
 import { formatRegionalDate } from '@/lib/format-money';
 
-const FILE: Record<PayslipFile, string | null> = { READY: null, MAKING: 'The PDF is being made', LATE: 'The PDF could not be made yet. It is tried again by itself.' };
+const FILE: Record<PayslipFile, string | null> = {
+  READY: null, MAKING: 'The PDF is being made', LATE: 'The PDF could not be made yet. It is tried again by itself.',
+  STORAGE_FULL: 'No PDF: the storage of the company is full. It is made once there is space again.', NO_SUBSCRIPTION: 'No PDF: the subscription of the company has ended. It is made once it runs again.',
+};
 export const fileText = (file: PayslipFile) => FILE[file];
 
 export const TYPES: Record<EmployeePayslip['type'], string | null> = { MONTHLY: null, LEAVER: 'Final pay', EXTRA: 'Extra pay' };

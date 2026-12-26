@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { HttpException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { BillingCycle, type Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import { BrandingResolverService } from '../src/common/branding/branding-resolver.service';
@@ -139,6 +140,19 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(audit.logRequired).toHaveBeenCalledWith(expect.objectContaining({ entityType: 'PAYSLIP' }));
   });
 
+  it('of a run go out as one file, without one whose PDF does not come', async () => {
+    const { companyId, run, asha, bala, owner } = await approved();
+    await service().release(owner, run.id);
+    const idOf = async (employeeId: string) => (await versionsOf(run.id)).find((version) => version.employeeId === employeeId)!.id;
+    await fileFor(await idOf(asha.employeeId), companyId);
+    await expect(service().all(owner, run.id)).rejects.toMatchObject({ response: { code: 'PDF_NOT_READY' } });
+    await prisma.payslipVersion.update({ where: { id: await idOf(bala.employeeId) }, data: { fileProblem: 'STORAGE_FULL' } });
+    const { name, content } = await service().all(owner, run.id);
+    expect([name, content.toString('latin1').split('PK\x01\x02').length - 1]).toEqual(['payslips-2027-01.zip', 1]);
+    const downloaded = await prisma.hrHistory.findMany({ where: { companyId, action: 'PAYSLIP_DOWNLOADED' } });
+    expect(downloaded.map(({ employeeId }) => employeeId)).toEqual([asha.employeeId]);
+  });
+
   it('go by email only to the address that was confirmed, and the text has no amount', async () => {
     const { companyId, run, asha, bala, owner } = await approved();
     await service().release(owner, run.id);
@@ -215,6 +229,19 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
       expect((await mine.pdf(owner, {}, asha.id)).equals(pdf)).toBe(true);
       // Nothing is left to do.
       await makeAll();
+      expect(stored(companyId)).toHaveLength(1);
+    }, 120_000);
+
+    it('say what the company has to put right when its storage is full, and come once it is', async () => {
+      const { companyId, run, asha, owner } = await approved();
+      await service().release(owner, run.id, [asha.employeeId]);
+      const [{ id }] = await versionsOf(run.id);
+      const full = { ...storage, writeBuffer: async () => { throw new HttpException({ code: 'TENANT_QUOTA_EXCEEDED' }, 429); } } as unknown as StorageService;
+      await makeAll(new PayslipFilesService(prisma, full, new BrandingResolverService(prisma, storage)));
+      expect(await service().ofEmployee(owner, asha.employeeId)).toMatchObject({ payslips: [{ versions: [{ file: 'STORAGE_FULL' }] }] });
+      await prisma.payslipVersion.update({ where: { id }, data: { fileNextAt: new Date(0) } });
+      await makeAll();
+      expect(await service().ofEmployee(owner, asha.employeeId)).toMatchObject({ payslips: [{ versions: [{ file: 'READY' }] }] });
       expect(stored(companyId)).toHaveLength(1);
     }, 120_000);
 
