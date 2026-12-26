@@ -61,6 +61,7 @@ const ACTIONS: Record<string, string> = {
   PAY_SHOP_PLACE_SET: 'Place of a shop set',
   PAY_PF_SET: 'PF decided',
   PAY_ESI_SET: 'ESI decided',
+  PAY_TAX_SET: 'Professional tax decided',
   PERSON_FACTS_SET: 'Facts for PF, ESI and tax changed',
   PAYROLL_STARTED: 'New payroll started',
   PAYROLL_START_TAKEN_BACK: 'Start of the new payroll taken back',
@@ -164,6 +165,7 @@ const FIELDS: Record<string, string> = {
   pay: 'Salary from April to the month before', payWithoutBonus: 'Of it without bonus and gratuity', incomeTax: 'Income tax taken from it', lastYearPay: 'Salary of the tax year before',
   ptFirstHalf: 'Professional tax, April to September', ptSecondHalf: 'Professional tax, October to March',
   hours: 'Normal hours', freeDays: 'Paid free days', reducedForUnpaid: 'Reduced for unpaid days',
+  halfYear: 'Half-year from', professionalTax: 'Professional tax', notBefore: 'Not taken before', countsForPt: 'Counts for professional tax', taxable: 'Counts as taxable pay',
   missedMonth: 'PF of', paidBy: 'Who pays the share of the employee', consent: 'Consent of the inspector',
 };
 
@@ -193,6 +195,8 @@ const VALUES: Record<string, Record<string, string>> = {
   pfRegistered: YES_OR_NO,
   esiRegistered: YES_OR_NO,
   reducedForUnpaid: YES_OR_NO,
+  countsForPt: YES_OR_NO,
+  taxable: YES_OR_NO,
   paidBy: { COMPANY: 'The company', EMPLOYEE: 'The employee' },
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
@@ -225,9 +229,9 @@ const VALUES: Record<string, Record<string, string>> = {
   notEnoughLeave: titles(NOT_ENOUGH_CHOICES),
   leavePart: words(PARTS),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'halfYear']);
 /** As in 2027-01. */
-const MONTHS = new Set(['firstMonth', 'month', 'missedMonth', 'notPaidFrom']);
+const MONTHS = new Set(['firstMonth', 'month', 'missedMonth', 'notPaidFrom', 'notBefore']);
 const LENGTHS = new Set(['found', 'minutes']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);

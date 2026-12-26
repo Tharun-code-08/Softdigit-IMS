@@ -74,7 +74,7 @@ export function MonthRun({ run }: { run: FullRun }) {
           <Banner
             tone="info"
             title="This is a draft for comparing with your present payroll. It cannot be sent for review yet, so pay nobody by it."
-            message={`${takenText(run)}Professional tax and the welfare fund are still missing.`}
+            message={takenText(run) || undefined}
           />
         )}
       {!!inputs.data && run.status === 'DRAFT' && <OpenCovers month={month} />}
@@ -110,11 +110,11 @@ export function MonthRun({ run }: { run: FullRun }) {
   );
 }
 
-/** "PF is taken. ": only what somebody is in here. A company can be registered for one of them or for none, and an old draft has neither. */
+/** "PF is taken.": only what somebody is in here. A company can be registered for one of them or for none, and an old draft has neither. */
 function takenText({ payslips, employer }: FullRun): string {
   const isTaken = (kind: 'PF' | 'ESI', paid: string | undefined) => Number(paid ?? 0) > 0 || payslips.some(({ lines }) => lines.some((line) => line.kind === kind));
   const taken = [...(isTaken('PF', employer?.pf) ? ['PF'] : []), ...(isTaken('ESI', employer?.esi) ? ['ESI'] : [])];
-  return taken.length ? `${taken.join(' and ')} ${taken.length === 1 ? 'is' : 'are'} taken. ` : '';
+  return taken.length ? `${taken.join(' and ')} ${taken.length === 1 ? 'is' : 'are'} taken.` : '';
 }
 
 /** For whoever may decide: people of this month whose PF or ESI is decided, and for whom another answer is proposed that counts in it. */
@@ -236,12 +236,13 @@ function Payslips({ run: { payslips, notCalculated, payGaps = [], ownerOnlyCount
   const columns = payslipColumns(setOpenId, notesOf);
   const pager = usePages(show === 'noted' ? withNotes : inOrder, columns, show, 25);
   const opened = payslips.find(({ id }) => id === openId);
+  const canDecideForAll = useIsOwnerOrHr() && notCalculated.filter(({ reason }) => reason === 'NOT_DECIDED' || reason === 'PT_NOT_DECIDED').length > 1;
   return (
     <>
       <OwnerOnlyNote count={ownerOnlyCount} payslips={payslips} />
       {/* While the new payroll is off the pages behind the names are closed. */}
       {notCalculated.length > 0 && !isOff && (
-        <NamedList title={`Not calculated: ${peopleText(notCalculated.length)}`} text="They get no payslip in this run. A name leads to where it is put right.">
+        <NamedList title={`Not calculated: ${peopleText(notCalculated.length)}`} text="They get no payslip in this run. A name leads to where it is put right." action={canDecideForAll && <ButtonLink look="secondary" size="small" to="/hr/payroll/covers?show=open">Decide for everybody</ButtonLink>}>
           {notCalculated.map(({ employeeId, name, employeeCode, text, link }) => <li key={employeeId}><TextLink to={link}>{name}</TextLink> <span className="text-hr-muted">({employeeCode}): {text}</span></li>)}
         </NamedList>
       )}
@@ -261,12 +262,13 @@ function Payslips({ run: { payslips, notCalculated, payGaps = [], ownerOnlyCount
   );
 }
 
-function NamedList({ title, text, children }: { title: string; text: string; children: ReactNode }) {
+function NamedList({ title, text, action, children }: { title: string; text: string; action?: ReactNode; children: ReactNode }) {
   return (
     <Card aria-label={title} className="p-5">
       <h2 className="hr-headline">{title}</h2>
       <p className="hr-sub mb-3 mt-1 text-hr-muted">{text}</p>
       <ul className="hr-sub max-h-60 list-disc space-y-1 overflow-y-auto pl-5">{children}</ul>
+      {action && <div className="mt-3">{action}</div>}
     </Card>
   );
 }

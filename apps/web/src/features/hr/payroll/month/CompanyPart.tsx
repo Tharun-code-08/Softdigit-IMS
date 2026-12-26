@@ -4,7 +4,7 @@ import { rupees } from '../payroll-format';
 
 type Paid = CompanyPart & { pfAdmin?: string | null };
 const ROWS: [keyof Paid, string][] = [
-  ['pf', 'PF'], ['pension', 'Pension'], ['insurance', 'Insurance'], ['pfAdmin', 'Admin charge'], ['esi', 'ESI'], ['missedPf', 'PF of earlier months'],
+  ['pf', 'PF'], ['pension', 'Pension'], ['insurance', 'Insurance'], ['pfAdmin', 'Admin charge'], ['esi', 'ESI'], ['welfareFund', 'Welfare fund'], ['missedPf', 'PF of earlier months'],
 ];
 const rowsOf = (paid: Paid) => ROWS.filter(([key]) => Number(paid[key] ?? 0) !== 0);
 
