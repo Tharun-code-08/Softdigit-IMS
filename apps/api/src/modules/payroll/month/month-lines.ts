@@ -42,8 +42,8 @@ export type LineDetail =
   | { of: 'PROFESSIONAL_TAX'; halfYear: string; place: { id: string; name: string }; income: number | null; amount: number; taken: string | null; chosen: boolean; law: { [key: string]: string } }
   /** What is missing of PF of an earlier month: the share of the employee, and what the company pays in each case. */
   | { of: 'PF_MISSED'; month: string; wages: string; employee: string; pension: string; employer: string; insurance: string; paidBy: HrPfMissedPayer; consent: string | null }
-  /** Unused leave: the pay of the months from `from` to `to`, by the days worked in them. */
-  | { of: 'LEAVE'; days: string; pay: string; worked: string; from: string; to: string }
+  /** Unused leave: the pay of the months from `from` to `to`, by the days worked in them. Null: of the last month before them with work. */
+  | { of: 'LEAVE'; days: string; pay: string; worked: string; from: string | null; to: string | null }
   /** A deduction that did not fit whole into so many percent of the pay. Null: this run takes no such deduction. */
   | { of: 'CUT'; asked: string; left: string; percent: number | null }
   /** What an earlier month left over: so much was open, and so much still is. */
@@ -156,8 +156,8 @@ const WITHOUT_PART: Partial<Record<HrPayInputKind, Pick<MonthLine, 'name' | 'typ
 export function typedLines(inputs: readonly MonthInput[], parts: ReadonlyMap<string, MonthPart>): MonthLine[] {
   const inOrder = [...inputs].sort((a, b) => a.enteredAt.getTime() - b.enteredAt.getTime() || (a.id < b.id ? -1 : 1));
   return inOrder.flatMap(({ id: inputId, kind, componentId, amount }): MonthLine[] => {
-    // The pay of before is only a number for the unused leave.
-    if (!amount || kind === 'PAY_BEFORE') return [];
+    // These two are only numbers for the unused leave.
+    if (!amount || kind === 'PAY_BEFORE' || kind === 'EARLIER_PAY') return [];
     const typed = { source: 'INPUT', inputId, componentId, owedId: null, amount, detail: null } as const;
     const withoutPart = WITHOUT_PART[kind];
     if (withoutPart) return [{ ...typed, ...withoutPart, kind: kind as PayslipLineKind }];

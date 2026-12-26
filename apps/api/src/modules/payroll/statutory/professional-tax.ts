@@ -209,12 +209,13 @@ const looksAt = (person: TaxPerson, company: TaxCompany, month: Date, halfYear: 
 
 /**
  * What a month takes, the oldest half-year first, or the first one that somebody has to decide about. Only half-years that are due:
- * from the month of the cut on, or with the last pay. For a month in which the person works here and has pay. `isLast`: a leaver run is
- * the last pay as a whole, so each of its months is.
+ * from the month of the cut on, or with the last pay. For a month in which the person works here and has pay. `runEnd`: the
+ * last month of a leaver run. The run is the last pay as a whole, so each of its months is, and only the last one says what is moved past it.
  */
-export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMonth, isLast = isLastPay(someone, month)): { open: HalfYearTax } | MonthTax {
+export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMonth, runEnd = isLastPay(someone, month) ? month.start : null): { open: HalfYearTax } | MonthTax {
   // A finished payslip of this month itself has not taken anything from what this month takes.
   const person = { ...someone, finishedTax: someone.finishedTax.filter((one) => !isSame(one.month, month.start)) };
+  const isLast = runEnd !== null;
   const result: MonthTax = { takes: [], notTaken: [], moved: [] };
   for (const halfYear of lookedAt(person, company, month, isLast)) {
     const tax = halfYearTax(person, company, halfYear);
@@ -222,7 +223,7 @@ export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMo
     const to = choiceFor(person, halfYear)?.notBefore;
     // With the last pay there is no later one that could ask.
     if (to && to > month.start && !(isLast && tax.open)) {
-      if (isLast && amountDue(tax).gt(0)) result.moved.push({ tax, amount: amountDue(tax), to });
+      if (runEnd && isSame(month.start, runEnd) && amountDue(tax).gt(0)) result.moved.push({ tax, amount: amountDue(tax), to });
       continue;
     }
     if (tax.open) return { open: tax };

@@ -14147,10 +14147,12 @@ enum HrPayInputKind {
   INCOME_TAX
   COURT_ORDER
   PF_MISSED
-  /// These five only for a leaver run, by a check in the migration.
+  /// These are typed for a leaver run. A check in the migration says that they belong to a run and never to a month.
   LEAVE_DAYS
   DAYS_WORKED
   PAY_BEFORE
+  EARLIER_DAYS
+  EARLIER_PAY
   NOTICE_PAY
   GRATUITY
 }

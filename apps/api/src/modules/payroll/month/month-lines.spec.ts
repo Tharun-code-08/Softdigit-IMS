@@ -1,9 +1,11 @@
+import { Prisma } from '@prisma/client';
 import type { PricedEntry } from '../pay-amounts';
 import { entry } from '../pay-entries.testing';
 import { parseDay } from '../pay-lines';
 import { calcHash, type MonthLine, monthPay, partPays, type RunRules, typedLines } from './month-lines';
 import { amountOf, december, IN_BOTH, january, november, numberOf, PARTS, personWith, REGISTERED } from './month.testing';
 import { employedIn, personMonth, type PersonMonth } from './person-month';
+import { statutoryLines, statutoryOf } from './statutory';
 import { type MonthInput, typedDays } from './typed-inputs';
 
 type Here = { month?: typeof november; joins?: string; leaves?: string };
@@ -213,5 +215,23 @@ describe('the fingerprint of a payslip', () => {
       { ...statutory, pf: { ...pf!, cover: { ...pf!.cover, employeeOn: 'FULL_PAY' as const } } }, { ...statutory, law: { ...law, PF_RATE: '2027-01-01' } },
     ];
     expect(new Set([before, ...others.map((other) => calcHash(RULES, lines, other))]).size).toBe(6);
+  });
+});
+
+describe('what is typed for a last pay', () => {
+  const lines = () => typedLines([amountOf('PAY_BEFORE', 54_000), amountOf('EARLIER_PAY', 18_000), amountOf('NOTICE_PAY', 18_000), amountOf('GRATUITY', 50_000)], PARTS);
+
+  it('is notice pay and gratuity, which count for no wages; a pay of before is only a number', () => {
+    expect(lines()).toMatchObject([
+      { kind: 'NOTICE_PAY', name: 'Notice pay', type: 'EARNING', wageGroup: 'NEVER', countsForPt: true, taxable: true, componentId: null },
+      { kind: 'GRATUITY', name: 'Gratuity', type: 'EARNING', wageGroup: 'NEVER', countsForPt: false, taxable: true, componentId: null },
+    ]);
+  });
+
+  it('is paid whole when a second run has nothing but the gratuity', () => {
+    const [gratuity] = lines().slice(1);
+    const [law, day] = [REGISTERED.law, december.end];
+    const statutory = statutoryOf([gratuity], new Prisma.Decimal(18_000), { pf: { cover: 'PF_AND_PENSION', employeeOn: 'CEILING', employerOn: 'CEILING' }, esi: true }, law, day);
+    expect([gratuity.amount.toFixed(2), statutory.wages.toNumber(), statutoryLines(statutory, law, day)]).toEqual(['50000.00', 0, []]);
   });
 });

@@ -5,7 +5,7 @@ import { deduction, earning } from '../month/month.testing';
 import { formatDay, parseDay } from '../pay-lines';
 import { monthStart, monthText } from '../pay-months';
 import { netOf } from './compare';
-import { leaveLine, type LeaveMonth, leaveMonths, leavePay, type LeavePay, leaveQuestion, type LeaveTyped, leaveWages, leaverDue } from './leaver';
+import { leaveLine, type LeaveMonth, leaveMonths, leavePay, type LeavePay, leaveQuestion, type LeaveTyped, leaveWages, type LeaveWorth, leaverDue } from './leaver';
 
 const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
 
@@ -51,9 +51,9 @@ it('the pay that counts is without extra time, refunded bills and deductions', (
 describe('unused leave', () => {
   const before = (...months: string[]): LeaveMonth[] => months.map((month) => ({ month: monthStart(month), pay: null }));
   const known = (month: string, pay: number): LeaveMonth => ({ month: monthStart(month), pay: D(pay) });
-  const typed = (leaveDays: number | null, daysWorked: number | null = 77, payBefore: number | null = 54_000): LeaveTyped => {
+  const typed = (leaveDays: number | null, daysWorked: number | null = 77, payBefore: number | null = 54_000, earlierDays: number | null = null, earlierPay: number | null = null): LeaveTyped => {
     const number = (value: number | null) => (value === null ? null : D(value));
-    return { leaveDays: number(leaveDays), daysWorked: number(daysWorked), payBefore: number(payBefore) };
+    return { leaveDays: number(leaveDays), daysWorked: number(daysWorked), payBefore: number(payBefore), earlierDays: number(earlierDays), earlierPay: number(earlierPay) };
   };
   const amount = (pay: LeavePay | null) => (pay && 'amount' in pay ? pay.amount.toFixed(2) : pay);
   const THREE = before('2026-09', '2026-10', '2026-11');
@@ -84,8 +84,19 @@ describe('unused leave', () => {
     expect(question(typed(5, 77, 0))).toBeNull();
   });
 
+  it('goes by the last month with work for somebody who worked on no day of them', () => {
+    // 18,000 x 5 / 24, whatever was paid in the months on leave.
+    expect(leavePay(typed(5, 0, 54_000, 24, 18_000), THREE)).toMatchObject({ pay: D(18_000), worked: D(24), amount: D(3_750), isEarlier: true });
+    // They do not count for anybody who worked.
+    expect(amount(leavePay(typed(5, 77, 54_000, 24, 18_000), THREE))).toBe('3506.49');
+    expect(leaveQuestion({ name: 'Asha Rao' }, { missing: 'EARLIER_DAYS' }, THREE)).toBe('Asha Rao worked on no day from September to November 2026. Type on how many days in the last month before that with work.');
+    expect([leavePay(typed(5, 0, null), THREE), leavePay(typed(5, 0, null, 24), THREE)]).toEqual([{ missing: 'EARLIER_DAYS' }, { missing: 'EARLIER_PAY' }]);
+    const line = leaveLine('input', leavePay(typed(5, 0, null, 24, 18_000), THREE) as LeaveWorth, THREE);
+    expect(line.detail).toEqual({ of: 'LEAVE', days: '5', pay: '18000.00', worked: '24', from: null, to: null });
+  });
+
   it('is an earning that counts for no wages and does not raise the limit of the deductions', () => {
-    const line = leaveLine('input', leavePay(typed(5), THREE) as Exclude<LeavePay, { missing: string }>, THREE);
+    const line = leaveLine('input', leavePay(typed(5), THREE) as LeaveWorth, THREE);
     expect(line).toMatchObject({
       kind: 'LEAVE_PAID_OUT', source: 'INPUT', inputId: 'input', name: 'Unused leave', type: 'EARNING', wageGroup: 'NEVER', countsForPt: true, taxable: true,
       detail: { of: 'LEAVE', days: '5', pay: '54000.00', worked: '77', from: '2026-09', to: '2026-11' },

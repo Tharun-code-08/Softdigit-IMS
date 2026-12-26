@@ -12,7 +12,7 @@ CREATE INDEX IF NOT EXISTS "hr_pay_inputs_run_id_idx" ON "hr_pay_inputs"("run_id
 ALTER TABLE "hr_pay_inputs" DROP CONSTRAINT IF EXISTS "hr_pay_inputs_value_check";
 -- COALESCE, because a check that gives NULL lets the row in. PAY_BEFORE can be 0: somebody without pay in those months.
 ALTER TABLE "hr_pay_inputs" ADD CONSTRAINT "hr_pay_inputs_value_check" CHECK (
-    CASE WHEN "kind" IN ('EARNING', 'DEDUCTION', 'ARREARS_BY_HAND', 'INCOME_TAX', 'COURT_ORDER', 'NOTICE_PAY', 'GRATUITY') THEN COALESCE("amount", 0) > 0 AND "number" IS NULL
+    CASE WHEN "kind" IN ('EARNING', 'DEDUCTION', 'ARREARS_BY_HAND', 'INCOME_TAX', 'COURT_ORDER', 'NOTICE_PAY', 'GRATUITY', 'EARLIER_PAY') THEN COALESCE("amount", 0) > 0 AND "number" IS NULL
         WHEN "kind" = 'PAY_BEFORE' THEN COALESCE("amount", -1) >= 0 AND "number" IS NULL
         WHEN "kind" IN ('PF_MISSED', 'LEAVE_OUT') THEN "amount" IS NULL AND "number" IS NULL
         ELSE "amount" IS NULL AND "number" IS NOT NULL
@@ -22,19 +22,20 @@ ALTER TABLE "hr_pay_inputs" DROP CONSTRAINT IF EXISTS "hr_pay_inputs_run_number_
 ALTER TABLE "hr_pay_inputs" ADD CONSTRAINT "hr_pay_inputs_run_number_check" CHECK (
     CASE "kind"
         WHEN 'LEAVE_DAYS' THEN "number" BETWEEN 0 AND 365
-        WHEN 'DAYS_WORKED' THEN "number" BETWEEN 0.5 AND 92 AND "number" * 2 = trunc("number" * 2)
+        WHEN 'DAYS_WORKED' THEN "number" BETWEEN 0 AND 92 AND "number" * 2 = trunc("number" * 2)
+        WHEN 'EARLIER_DAYS' THEN "number" BETWEEN 0.5 AND 31 AND "number" * 2 = trunc("number" * 2)
         ELSE true
     END
 );
--- These five are about a last pay, and the four after them can be typed for a month or for a run. Everything else belongs to a month.
+-- The first seven are about a last pay, and the four after them can be typed for a month or for a run. Everything else belongs to a month.
 ALTER TABLE "hr_pay_inputs" DROP CONSTRAINT IF EXISTS "hr_pay_inputs_run_check";
 ALTER TABLE "hr_pay_inputs" ADD CONSTRAINT "hr_pay_inputs_run_check" CHECK (
-    CASE WHEN "kind" IN ('LEAVE_DAYS', 'DAYS_WORKED', 'PAY_BEFORE', 'NOTICE_PAY', 'GRATUITY') THEN "run_id" IS NOT NULL
+    CASE WHEN "kind" IN ('LEAVE_DAYS', 'DAYS_WORKED', 'PAY_BEFORE', 'EARLIER_DAYS', 'EARLIER_PAY', 'NOTICE_PAY', 'GRATUITY') THEN "run_id" IS NOT NULL
         ELSE "run_id" IS NULL OR "kind" IN ('EARNING', 'ARREARS_BY_HAND', 'INCOME_TAX', 'COURT_ORDER')
     END
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "hr_pay_inputs_one_run_number_key" ON "hr_pay_inputs"("run_id", "employee_id", "kind")
-    WHERE "taken_out_at" IS NULL AND "kind" IN ('LEAVE_DAYS', 'DAYS_WORKED', 'PAY_BEFORE');
+    WHERE "taken_out_at" IS NULL AND "kind" IN ('LEAVE_DAYS', 'DAYS_WORKED', 'PAY_BEFORE', 'EARLIER_DAYS', 'EARLIER_PAY');
 
 -- Last, so that changes to runs wait as short as possible.
 DO $$ BEGIN

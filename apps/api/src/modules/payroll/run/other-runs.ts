@@ -41,15 +41,15 @@ export const takesProfessionalTax = (type: PayrollRunType): boolean => type !== 
 /** For the plan of an advance in a last pay: no later one comes, so neither the first month nor a skipped one counts. The cut of a month still does. */
 export const planForLastPay = <P extends { firstCut: Date; skipped: readonly Date[] }>(plan: P, month: Date): P => ({ ...plan, firstCut: month, skipped: [] });
 
-/** Whatever else is asked of an extra run waits for the next monthly one. The welfare fund is only on the payslip of a December that nobody else pays. */
+/** Whatever else is asked of an extra run waits for the next monthly one. What is owed already is no line here: its row waits, and a rest would be owed twice. The welfare fund is only on the payslip of a December that nobody else pays. */
 export function takeInExtra(deductions: readonly MonthLine[]): MonthLine[] {
   const inFull = inFullOf(deductions).filter(({ kind }) => kind !== 'PROFESSIONAL_TAX');
-  const waits = deductions.filter((line) => !inFull.includes(line) && line.kind !== 'PROFESSIONAL_TAX');
+  const waits = deductions.filter((line) => !inFull.includes(line) && line.kind !== 'PROFESSIONAL_TAX' && !line.owedId);
   return [...inFull, ...waits.map((line): MonthLine => ({ ...line, amount: new Prisma.Decimal(0), detail: { of: 'CUT', asked: money(line.amount), left: money(line.amount), percent: null } }))];
 }
 
-/** Three numbers for the unused leave, and amounts. */
-export const LEAVE_NUMBERS = ['LEAVE_DAYS', 'DAYS_WORKED', 'PAY_BEFORE'] as const satisfies readonly HrPayInputKind[];
+/** Numbers for the unused leave. The last two only when no day was worked in the months that count. */
+export const LEAVE_NUMBERS = ['LEAVE_DAYS', 'DAYS_WORKED', 'PAY_BEFORE', 'EARLIER_DAYS', 'EARLIER_PAY'] as const satisfies readonly HrPayInputKind[];
 const FOR_ANY_RUN = ['EARNING', 'ARREARS_BY_HAND', 'INCOME_TAX', 'COURT_ORDER'] as const satisfies readonly HrPayInputKind[];
 export type RunInputKind = (typeof LEAVE_NUMBERS)[number] | (typeof FOR_ANY_RUN)[number] | 'NOTICE_PAY' | 'GRATUITY';
 
@@ -59,9 +59,14 @@ export function takesOf(type: OtherType, { isLeavePaid }: { isLeavePaid: boolean
   return [...(isLeavePaid ? [] : LEAVE_NUMBERS), 'NOTICE_PAY', 'GRATUITY', ...FOR_ANY_RUN];
 }
 
+/** The most days that somebody can have worked in one month. */
+const DAYS_OF_A_MONTH = 31;
 /** What is wrong with a number of the unused leave, or null. `most`: the days of the months that count. `left`: by the leave here, null while it is not in use. */
-export function wrongLeaveNumber(kind: 'LEAVE_DAYS' | 'DAYS_WORKED', number: Prisma.Decimal, { most, left }: { most: number; left: Prisma.Decimal | null }): string | null {
-  if (kind === 'DAYS_WORKED') return number.gte(0.5) && number.lte(most) && number.times(2).isInteger() ? null : `Type 0.5 to ${counted(most, 'day', 'days')}, whole or half.`;
+export function wrongLeaveNumber(kind: 'LEAVE_DAYS' | 'DAYS_WORKED' | 'EARLIER_DAYS', number: Prisma.Decimal, { most, left }: { most: number; left: Prisma.Decimal | null }): string | null {
+  if (kind !== 'LEAVE_DAYS') {
+    const [least, highest] = kind === 'DAYS_WORKED' ? [0, most] : [0.5, DAYS_OF_A_MONTH];
+    return number.gte(least) && number.lte(highest) && number.times(2).isInteger() ? null : `Type ${least} to ${counted(highest, 'day', 'days')}, whole or half.`;
+  }
   if (left && number.gt(left)) return `At most ${counted(left.toNumber(), 'day', 'days')} of earned leave ${left.eq(1) ? 'is' : 'are'} left.`;
   return number.gte(0) && number.lte(365) ? null : 'Type 0 to 365 days.';
 }
@@ -82,17 +87,17 @@ export function whyNoLeaverRun({ name, lastDay }: Leaving, firstMonth: Date, tod
 export function whyNoExtraRun(month: Date, firstMonth: Date, today: Date): Refusal | null {
   const last = monthsLater(today, 0);
   if (month >= firstMonth && month <= last) return null;
+  if (last < firstMonth) return { status: 400, field: 'month', text: `The new payroll begins in ${monthInWords(firstMonth)}. There is no extra run before that.` };
   const span = firstMonth < last ? `${monthInWords(firstMonth)} to ${monthInWords(last)}` : monthInWords(firstMonth);
   return { status: 400, field: 'month', text: `Choose ${firstMonth < last ? 'a month from ' : ''}${span}.` };
 }
 
-export type Person = { id: string; isHidden: boolean; /** The months that a last pay goes by and a run of the Owner has. */ isWithOwner: boolean };
+export type Person = { id: string; name: string; isHidden: boolean; /** A run of the Owner has a month that the last pay goes by, or the month of the extra run. */ isWithOwner: boolean };
 /**
  * Whose the run is. A last pay that rests on a month of the Owner's is the Owner's, also of somebody who is shown again: from it others
- * could work out the pay of that month. `asked`: whether the Owner wants one for the people whose pay is hidden. Only with EXTRA.
+ * could work out the pay of that month; from an extra run for such a month they could do it by its PF. `asked`: whether the Owner wants one for the people whose pay is hidden. Only with EXTRA.
  */
-export function ownerOf(type: OtherType, people: readonly Person[], reader: { isOwner: boolean; asked: boolean }): { ownerOnly: boolean } | Refusal {
-  const { isOwner, asked } = reader;
+export function ownerOf(type: OtherType, people: readonly Person[], { isOwner, asked, month }: { isOwner: boolean; asked: boolean; month: Date }): { ownerOnly: boolean } | Refusal {
   if (asked && !isOwner) return { status: 403, code: 'OWNER_ONLY', text: 'Only the Owner makes a run for people whose pay is hidden.' };
   const hidden = people.some(({ isHidden }) => isHidden);
   if (hidden && !isOwner) return { status: 403, code: 'PAY_HIDDEN', text: 'Only the Owner sees this pay.' };
@@ -102,7 +107,11 @@ export function ownerOf(type: OtherType, people: readonly Person[], reader: { is
   }
   // Shown again, somebody can still be in one of the Owner's: for a month that a run of the Owner has.
   if (asked) return people.every(({ isHidden, isWithOwner }) => isHidden || isWithOwner) ? { ownerOnly: true } : MIXED;
-  return hidden ? MIXED : { ownerOnly: false };
+  if (hidden) return MIXED;
+  const withOwner = people.find(({ isWithOwner }) => isWithOwner);
+  if (!withOwner) return { ownerOnly: false };
+  // The first sentence is the one of what is typed for such a month.
+  return { status: 409, code: 'NOT_IN_RUN', text: `The Owner has ${monthInWords(month)} of ${withOwner.name}.${isOwner ? ' Make this run for people whose pay is hidden.' : ''}` };
 }
 const MIXED: Refusal = { status: 409, code: 'MIXED_PAY', text: 'People whose pay is hidden need an extra run of their own.' };
 
@@ -135,8 +144,8 @@ export type OtherPoint = { code: 'LEFT_OWED' | 'PAID_ELSEWHERE' | 'LEAVE_PAID_BE
 export const leftOwed = (what: string, left: Prisma.Decimal): OtherPoint =>
   ({ code: 'LEFT_OWED', text: `${rupees(left)} of ${what} is left. It is not taken from this pay: collect it, and record it on the page Advances.`, link: '/hr/advances' });
 /** Never about a run that the reader may not know of. */
-export const paidElsewhere = ({ id, type, month, reviewedOn }: { id: string; type: PayrollRunType; month: Date; reviewedOn: Date }): OtherPoint =>
-  ({ code: 'PAID_ELSEWHERE', text: `Is also in the ${runInWords({ type, month })} that was sent for review on ${inWords(reviewedOn)}.`, link: type === 'MONTHLY' ? `/hr/payroll/runs/${monthText(month)}` : `/hr/payroll/runs/${id}` });
+export const paidElsewhere = ({ id, type, ownerOnly, month, reviewedOn }: { id: string; type: PayrollRunType; ownerOnly: boolean; month: Date; reviewedOn: Date }): OtherPoint =>
+  ({ code: 'PAID_ELSEWHERE', text: `Is also in the ${runInWords({ type, month })} that was sent for review on ${inWords(reviewedOn)}.`, link: type === 'MONTHLY' && !ownerOnly ? `/hr/payroll/runs/${monthText(month)}` : `/hr/payroll/runs/${id}` });
 export const leavePaidBefore = ({ id, month, days }: { id: string; month: Date; days: Prisma.Decimal }): OtherPoint =>
   ({ code: 'LEAVE_PAID_BEFORE', text: `${counted(days.toNumber(), 'day', 'days')} of leave ${days.eq(1) ? 'was' : 'were'} already paid with the leaver run of ${monthInWords(month)}.`, link: `/hr/payroll/runs/${id}` });
 
