@@ -84,13 +84,14 @@ describe('the list of runs', () => {
     expect(screen.queryByRole('button', { name: 'Start your own run' })).not.toBeInTheDocument();
   });
 
-  it('asks for HR as before, and tells nothing of them', async () => {
+  it('tells HR nothing of them', async () => {
     signInHr();
     open('/hr/payroll');
     const table = within(await screen.findByRole('table', { name: 'Payroll runs' }));
     expect(table.getAllByRole('link')).toHaveLength(1);
     expect(screen.queryByText(/own run/i)).not.toBeInTheDocument();
-    expect(asked('/payroll/runs')).toEqual([undefined]);
+    // Leaver and extra runs are asked for as well, and the server leaves out what is not for HR.
+    await waitFor(() => expect(asked('/payroll/runs')).toEqual([undefined, { types: 'ALL' }]));
   });
 
   it('starts one for the chosen month and opens it, and still offers the run of HR', async () => {

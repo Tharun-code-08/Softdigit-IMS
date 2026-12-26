@@ -86,6 +86,14 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(menu()).not.toContain('Home');
   });
 
+  it('leads somebody whose Home has only the last pays to payroll', async () => {
+    refusals = {};
+    Object.assign(answers, { '/hr-home': { ...HOME, people: null, lastPays: [] }, '/hr-settings': [], '/payroll/runs': [] });
+    await openHr('/hr', { role: 'INVENTORY_MANAGER', permissions: ['employee:read', 'payroll:read'] });
+    await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent('/hr/payroll'), { timeout: 30_000 });
+    expect(menu()).not.toContain('Home');
+  });
+
   it('does not ask for Home when somebody may not see staff', async () => {
     answers['/payroll/runs'] = [];
     await openHr('/hr', { role: 'INVENTORY_MANAGER', permissions: ['payroll:read'] });

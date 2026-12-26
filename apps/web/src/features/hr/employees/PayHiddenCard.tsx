@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { useSetPayHidden, type Employee, type HidePayResult } from '@/hooks/use-employees';
 import { usePaySetup } from '@/hooks/use-pay-setup';
-import { useAllPayrollRuns, usePayrollRuns, type ListedRun } from '@/hooks/use-payroll';
+import { useAllPayrollRuns, usePayrollRuns, type ListedRun, type RunType } from '@/hooks/use-payroll';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { formatMonth } from '../data/dates';
 import { inOneLine } from '../job/job-text';
-import { companyToday, monthOf, periodLabel, periodOf, runPath } from '../payroll/payroll-format';
+import { companyToday, isOtherRun, monthOf, periodLabel, periodOf, runPath } from '../payroll/payroll-format';
 import { Banner, Button, Card, CardTitle, TextLink } from '../ui/basics';
 import { CancelButton, Modal } from '../ui/dialogs';
 import { TextArea } from '../ui/fields';
@@ -29,23 +29,29 @@ export function PayHiddenCard({ employee }: { employee: Employee }) {
   );
 }
 
-/** The months of the runs that must be finished first, or null for any other refusal. */
-function unfinishedRuns(err: unknown): string[] | null {
+/** An older server names only the month. */
+type Unfinished = { id?: string; month: string; type?: RunType };
+const nameOf = ({ month, type }: Unfinished) => `${type === 'LEAVER' ? 'Leaver run of ' : type === 'EXTRA' ? 'Extra run of ' : ''}${periodLabel(periodOf(month))}`;
+
+/** The runs that must be finished first, or null for any other refusal. */
+function unfinishedRuns(err: unknown): Unfinished[] | null {
   if (getApiErrorCode(err) !== 'RUN_NOT_FINISHED') return null;
-  const periods = (err as { response?: { data?: { error?: { details?: { periods?: unknown } } } } }).response?.data?.error?.details?.periods;
-  return Array.isArray(periods) && periods.length > 0 ? periods.map(String) : null;
+  const { runs, periods } = (err as { response?: { data?: { error?: { details?: { runs?: unknown; periods?: unknown } } } } }).response?.data?.error?.details ?? {};
+  if (Array.isArray(runs) && runs.length > 0) return runs as Unfinished[];
+  return Array.isArray(periods) && periods.length > 0 ? periods.map((month) => ({ month: String(month) })) : null;
 }
 
 /** A run of the new payroll holds nobody back once it is approved, one of the payroll of before only once it is paid. */
-function whatToFinish(months: string[], runs: ListedRun[] | undefined): string {
-  const them = months.length === 1 ? 'it' : 'them';
-  const found = months.map((month) => runs?.find((run) => monthOf(run) === month));
+function whatToFinish(waiting: Unfinished[], runs: ListedRun[] | undefined): string {
+  const them = waiting.length === 1 ? 'it' : 'them';
+  // Leaver and extra runs are there only in the new payroll.
+  const found = waiting.map((one) => (isOtherRun(one) ? { method: 'FULL' as const } : runs?.find((run) => monthOf(run) === one.month)));
   // Right for both, while nobody knows which one it is.
   if (found.includes(undefined)) return `Send ${them} back to draft.`;
-  const [toApprove, toPay] = [true, false].map((isNew) => months.filter((_, at) => (found[at]?.method === 'FULL') === isNew));
+  const [toApprove, toPay] = [true, false].map((isNew) => waiting.filter((_, at) => (found[at]?.method === 'FULL') === isNew));
   if (!toPay.length) return `Send ${them} back to draft, or approve ${them}.`;
   if (!toApprove.length) return `Send ${them} back to draft, or finish the payment.`;
-  const named = (some: string[]) => inOneLine(some.map((month) => periodLabel(periodOf(month))));
+  const named = (some: Unfinished[]) => inOneLine(some.map(nameOf));
   return `Send them back to draft. Or approve ${named(toApprove)}, and finish the payment of ${named(toPay)}.`;
 }
 
@@ -55,7 +61,7 @@ function PayHiddenDialog({ employeeId, name, wasHidden, ownRunsFrom, onClose }: 
   const [hide] = useState(!wasHidden);
   const [reason, setReason] = useState('');
   const [failure, setFailure] = useState('');
-  const [unfinished, setUnfinished] = useState<string[]>([]);
+  const [unfinished, setUnfinished] = useState<Unfinished[]>([]);
   const [result, setResult] = useState<HidePayResult | null>(null);
   const runs = usePayrollRuns(unfinished.length > 0).data;
 
@@ -68,8 +74,8 @@ function PayHiddenDialog({ employeeId, name, wasHidden, ownRunsFrom, onClose }: 
       if (saved.removedFromDrafts.length > 0 || saved.invitationCancelled) setResult(saved);
       else onClose();
     } catch (err: unknown) {
-      const months = unfinishedRuns(err);
-      if (months) setUnfinished(months);
+      const waiting = unfinishedRuns(err);
+      if (waiting) setUnfinished(waiting);
       else setFailure(getApiErrorMessage(err, hide ? 'Could not hide the pay' : 'Could not show the pay'));
     }
   }
@@ -108,7 +114,7 @@ function PayHiddenDialog({ employeeId, name, wasHidden, ownRunsFrom, onClose }: 
               title={`${name} is in ${unfinished.length === 1 ? 'a run that is' : 'runs that are'} not finished`}
               message={(
                 <>
-                  {unfinished.map((month) => <TextLink key={month} to={runPath(periodOf(month))} className="mr-3">{periodLabel(periodOf(month))}</TextLink>)}
+                  {unfinished.map((run) => <TextLink key={run.id ?? run.month} to={runPath({ ...periodOf(run.month), id: run.id, type: run.type })} className="mr-3">{nameOf(run)}</TextLink>)}
                   <span className="block">{whatToFinish(unfinished, runs)} Then hide the pay.</span>
                 </>
               )}

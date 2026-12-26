@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { ApprovalCounts } from '@/hooks/use-hr-approvals';
 import type { HrHome, HrToday, NameList, OwnerHome, TodayCounts } from '@/hooks/use-hr-home';
+import { useHrDoor } from '@/lib/hr-door';
 import { useAuthStore } from '@/store/authStore';
 import { HomePage } from './HomePage';
 
@@ -65,6 +66,39 @@ describe('Home', () => {
     expect(texts(screen.getAllByRole('heading', { level: 2 }))).toEqual(['People']);
     expect(screen.queryByText(/setup list/)).not.toBeInTheDocument();
     expect(asked('/hr-home/today')).toBe(0);
+  });
+
+  it('names whose last pay is open, with its day, and leads to the leaver run', async () => {
+    answers['/hr-home'] = () => home({ lastPays: [{ id: 'e1', name: 'Asha Rao', lastDay: '2026-12-11', due: '2026-12-13', payOpen: true }, { id: 'e2', name: 'Bala Kumar', lastDay: '2026-12-01', due: '2026-12-03', payOpen: false }] });
+    const { unmount } = open();
+    const link = (await card('Last pay due')).getByRole('link');
+    expect(link).toHaveTextContent('Asha RaoLast working day 11 December 2026. Due on Sunday 13 December 2026.');
+    expect(link).toHaveAttribute('href', '/hr/payroll?leaver=e1');
+    unmount();
+    answers['/hr-home'] = () => home({ lastPays: [] });
+    open();
+    await card('People');
+    expect(screen.queryByRole('region', { name: 'Last pay due' })).not.toBeInTheDocument();
+  });
+
+  it('leads nobody to the run for their own last pay', async () => {
+    useHrDoor.setState({ access: { state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, applies: true, can: { changePeople: true }, ownEmployeeId: 'e1' } } as never);
+    answers['/hr-home'] = () => home({ lastPays: [{ id: 'e1', name: 'Asha Rao', lastDay: '2026-12-11', due: '2026-12-13', payOpen: true }] });
+    open();
+    act(() => useAuthStore.setState({ user: { id: 'u1', companyId: 'co-1', email: 'a@x.test', name: 'Asha Rao', role: 'STAFF', isHr: true, permissions: ['employee:read', 'employee:write', 'payroll:read', 'payroll:manage'] } } as never));
+    const due = await card('Last pay due');
+    expect(due.getByText(/Only the Owner can start this run\.$/)).toBeInTheDocument();
+    expect(due.queryByRole('link')).not.toBeInTheDocument();
+    act(() => useHrDoor.setState({ access: null } as never));
+  });
+
+  it('names a leaver run that waits for the Owner by its person, and opens it by its id', async () => {
+    const since = '2026-12-20T05:00:00Z';
+    answers['/hr-home'] = () => home({ owner: owner({ needsYou: [{ month: '2026-12', since, id: 'm1', type: 'MONTHLY' }, { month: '2026-12', since, id: 'l1', type: 'LEAVER', people: [{ id: 'e1', name: 'Asha Rao' }] }] }) });
+    open();
+    const links = (await card('Needs you')).getAllByRole('link');
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/hr/payroll/runs/2026-12', '/hr/payroll/runs/l1']);
+    expect(links[1]).toHaveTextContent(/^Leaver run: Asha Rao/);
   });
 
   it('leads from each number and name of HR to where one does something about it', async () => {
@@ -236,7 +270,7 @@ describe('what only the Owner sees', () => {
   it('says how many of a run are still to be paid, and names whose last pay it is', async () => {
     const late = [
       { month: '2027-01', since: null, id: 'r1', type: 'MONTHLY' as const, due: '2027-02-05', open: 2, held: 0 },
-      { month: '2026-12', since: null, id: 'r2', type: 'LEAVER' as const, people: ['Asha Rao'], due: '2026-12-13', open: 0, held: 1 },
+      { month: '2026-12', since: null, id: 'r2', type: 'LEAVER' as const, people: [{ id: 'e1', name: 'Asha Rao' }], due: '2026-12-13', open: 0, held: 1 },
       { month: '2027-01', since: null, id: 'r3', type: 'EXTRA' as const, due: null, open: 1, held: 0 },
     ];
     answers['/hr-home'] = () => home({ owner: owner({ late }) });
@@ -244,8 +278,8 @@ describe('what only the Owner sees', () => {
     const rows = (await card('Late')).getAllByRole('link');
     expect(rows.map((link: HTMLElement) => link.getAttribute('href'))).toEqual(['/hr/payroll/runs/2027-01', '/hr/payroll/runs/r2', '/hr/payroll/runs/r3']);
     expect(rows[0]).toHaveTextContent('Payroll of January 20272 people are not paid yet. Due on 5 Feb 2027.');
-    expect(rows[1]).toHaveTextContent('Leaver run of Asha Rao1 salary is held. Due on 13 Dec 2026.');
-    expect(rows[2]).toHaveTextContent('Extra run of January 20271 person is not paid yet.');
+    expect(rows[1]).toHaveTextContent('Leaver run: Asha Rao1 salary is held. Due on 13 Dec 2026.');
+    expect(rows[2]).toHaveTextContent('Extra run, January 20271 person is not paid yet.');
   });
 
   it('names who changed since the last approval, with the lines of the history behind it', async () => {

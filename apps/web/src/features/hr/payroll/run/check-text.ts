@@ -4,7 +4,7 @@ import type { Finding } from '@/hooks/use-payroll';
 const GROUPS: [title: string, codes: string[]][] = [
   ['People', ['JOINED', 'LEFT', 'LEFT_OUT', 'NEVER_CHECKED_IN', 'SAME_PHONE', 'SAME_ID']],
   ['Bank accounts', ['NO_BANK', 'NEW_BANK', 'SAME_ACCOUNT']],
-  ['Pay', ['NET_CHANGED', 'MISSED_MONTH', 'EMPLOYED_CHANGED', 'ARREARS_TWICE', 'TOO_FAR_BACK', 'PAY_GAP', 'FEW_HOURS', 'ONLY_FREE_DAYS', 'OVER_HALF', 'HELD']],
+  ['Pay', ['NET_CHANGED', 'MISSED_MONTH', 'EMPLOYED_CHANGED', 'ARREARS_TWICE', 'TOO_FAR_BACK', 'LEFT_OWED', 'PAID_ELSEWHERE', 'LEAVE_PAID_BEFORE', 'PAY_GAP', 'FEW_HOURS', 'ONLY_FREE_DAYS', 'OVER_HALF', 'HELD']],
   ['PF, ESI and taxes', ['COVER_CHANGED', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT', 'PT_WITH_OWNER']],
 ];
 const OTHER = 'Other points';
