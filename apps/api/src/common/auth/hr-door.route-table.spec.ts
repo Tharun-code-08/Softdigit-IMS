@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from 'fs';
+import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { REQUIRES_MODULE_KEY } from '../config/requires-module.decorator';
@@ -71,6 +71,12 @@ describe('the door of the HR pages', () => {
     const own = routes.filter(({ path }) => isInApp(path));
     expect(own.length).toBeGreaterThan(3);
     expect(own.filter(({ read }) => read(HR_PAGES_KEY)).map(({ name }) => name)).toEqual([]);
+  });
+
+  it('is known to the website for every address, which then forgets what it has loaded when HR is locked', () => {
+    const file = readFileSync(join(__dirname, '..', '..', '..', '..', 'web', 'src', 'lib', 'hr-door.ts'), 'utf8');
+    const known = new RegExp(/HR_ADDRESS = \/(.+)\/;/.exec(file)![1]);
+    expect(routes.filter(({ path, read }) => read(HR_PAGES_KEY) === true && !known.test(`/${path}`)).map(({ name }) => name)).toEqual([]);
   });
 
   it('never stands before the addresses that open it', () => {

@@ -10,12 +10,13 @@ import { AuditService } from '../audit/audit.service';
 import { recordHrChange, type AttendanceAction, type HrChange } from '../employees/hr-history';
 import { recountLeave } from '../hr-leave/leave-recount';
 import { lockHrSetup } from '../hr-setup/hr-setup-changes';
+import { assertOpen, closedDays, shareMonths } from '../hr-setup/month-lock';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
 import { NO_PERSON, NOT_SAVED, OWN, TOO_OLD, WAITS } from './attendance-changes.service';
 import { isOpen, type Clock } from './day-changes';
 import { changedDay, choiceChanges, choiceProblem, confirmedEntries, confirmProblem, takenBackChanges, type ChoiceItem, type ConfirmItem } from './extra-changes';
-import { clockFor, type ExtraView } from './extra-days';
+import { openClock, type ExtraView } from './extra-days';
 import { newestOf } from './extra-time';
 import type { ConfirmExtraDto, ExtraResultsDto, SetHolidayWorkDto } from './extra.dto';
 import { loadExtra } from './extra.loader';
@@ -101,6 +102,7 @@ export class ExtraChangesService {
       const line = await tx.hrHolidayWork.findFirst({ where: standing });
       if (!line) throw noChoice();
       const [day, otherDay] = [formatDay(line.date), line.otherDay && formatDay(line.otherDay)];
+      await assertOpen(tx, companyId, [employeeId], [day, ...(otherDay ? [otherDay] : [])].map((one) => ({ from: parseDay(one), to: parseDay(one) })));
       const keepsDayOff = keepDayOff && otherDay !== null;
       if (day < clock.firstDay) throw new ConflictException(TOO_OLD);
       if (otherDay && !keepsDayOff && otherDay < clock.firstDay) throw new ConflictException(OTHER_DAY_TOO_OLD);
@@ -140,7 +142,12 @@ export class ExtraChangesService {
           refused = !employee ? NO_PERSON : office.isTheirs(employee) ? OWN : null;
         });
         if (refused !== null) return items.map(() => refused);
-        const { problems, entries } = await work({ ...who, tx, clock }, items);
+        // A closed month changes nothing any more: neither the day itself nor the free one.
+        const closed = await closedDays(tx, who.companyId, who.employeeId, items.flatMap(({ date, otherDay }) => [date, ...(otherDay ? [otherDay] : [])]));
+        const whyClosed = ({ date, otherDay }: T) => closed.get(date) ?? (otherDay && closed.get(otherDay)) ?? null;
+        const open = items.filter((item) => !whyClosed(item));
+        const { problems: ofOpen, entries } = open.length ? await work({ ...who, tx, clock }, open) : { problems: [], entries: [] };
+        const problems = items.map((item) => whyClosed(item) ?? ofOpen[open.indexOf(item)]);
         for (const entry of entries) await recordHrChange(tx, user, { ...entry, action, employeeId: who.employeeId });
         return problems;
       }, WAITS);
@@ -156,14 +163,14 @@ export class ExtraChangesService {
    * holidays have to stay as they are. Nobody who has locked an employee may ask for these two afterwards.
    */
   private async locked(tx: Tx, { companyId, employeeId }: Who, changesRoster: boolean, check: (employee: Awaited<ReturnType<typeof lockEmployee>>) => void): Promise<Clock> {
-    // The one place to ask whether the month is still open, before every other lock.
+    await shareMonths(tx, companyId);
     if (changesRoster) {
       await lockHrSetup(tx, companyId, 'shifts');
       await lockHrSetup(tx, companyId, 'holidays');
     }
     check(await lockEmployee(tx, companyId, employeeId));
     const timeZone = await companyTimeZone(tx, companyId);
-    return clockFor(new Date(), timeZone);
+    return openClock(tx, companyId, new Date(), timeZone);
   }
 
   private async open(user: RequestUser): Promise<{ companyId: string; office: HrRules }> {

@@ -29,7 +29,7 @@ export type AskCount = LeaveCount & {
 const wantedOf = ({ id: requestId, employeeId, leave }: Row) => ({ requestId, employeeId, typeId: leave!.typeId, ask: leaveOf(leave!, employeeId) });
 
 /** What one that is over took or asked for: the last thing that was written down about its days. */
-async function lastCounts(db: Pick<Tx, 'hrRequestStep'>, requestIds: string[]): Promise<Map<string, Counted>> {
+export async function lastCounts(db: Pick<Tx, 'hrRequestStep'>, requestIds: string[]): Promise<Map<string, Counted>> {
   if (!requestIds.length) return new Map();
   const steps = await db.hrRequestStep.findMany({ where: { requestId: { in: requestIds } }, orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { requestId: true, before: true } });
   return new Map(steps.flatMap(({ requestId, before }) => (before ? [[requestId, before as StepBefore] as const] : [])));
