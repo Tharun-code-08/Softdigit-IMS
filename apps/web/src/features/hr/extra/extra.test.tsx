@@ -284,7 +284,9 @@ describe('work on a holiday', () => {
     open();
     await press(`Take back: ${ABOUT}`);
     const window = await dialog('Take this choice back?');
-    expect(window.getByText(/^Fri 15 Jan 2027 gets its shift back in the roster\./)).toBeInTheDocument();
+    // Work that no longer counts says nothing about the other day, which can be a holiday by now.
+    expect(window.getByText(/^Fri 15 Jan 2027 becomes what the roster has without this choice: a shift, a holiday or a weekly day off\./)).toBeInTheDocument();
+    expect(window.queryByText(/gets its shift back/)).not.toBeInTheDocument();
     api.delete.mockRejectedValueOnce(refuse(409, 'This day is too old to change.'));
     click(window, 'Take back');
     expect(await window.findByText('This day is too old to change.')).toBeInTheDocument();

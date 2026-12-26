@@ -29,8 +29,7 @@ export function TakeBackDialog({ keepDayOff, line: { about, work }, onClose }: {
   }
 
   const day = otherDay && formatDay(otherDay);
-  // With this problem the day can be a holiday or a weekly day off by now.
-  const becomes = work.problem === 'OTHER_DAY' ? 'becomes what the roster has without this choice: a shift, a holiday or a weekly day off.' : 'gets its shift back in the roster.';
+  // Nobody is promised a shift: the day can be a holiday or a weekly day off by now, and the line does not always say so.
   return (
     <Confirm
       title={keepDayOff ? 'Keep the free day?' : 'Take this choice back?'}
@@ -50,7 +49,7 @@ export function TakeBackDialog({ keepDayOff, line: { about, work }, onClose }: {
         <p className="hr-body">
           {isTooOld
             ? `${day} is too old to change, so it stays as it is in the roster.`
-            : keepDayOff ? `${day} stays a day off in the roster.` : `${day} ${becomes} If somebody has changed that day since, it stays as it is.`}
+            : keepDayOff ? `${day} stays a day off in the roster.` : `${day} becomes what the roster has without this choice: a shift, a holiday or a weekly day off. If somebody has changed that day since, it stays as it is.`}
         </p>
       )}
       {problem && <Banner tone="danger" title={problem} />}
