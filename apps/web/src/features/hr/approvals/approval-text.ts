@@ -1,8 +1,9 @@
 import type { AskedCorrection, Day } from '@/hooks/use-attendance';
-import type { Approval, ApprovalKind, Decided } from '@/hooks/use-hr-approvals';
+import type { Approval, ApprovalKind, AskedPermission, Decided } from '@/hooks/use-hr-approvals';
 import { stampText, timeOn } from '../attendance/clock';
 import { handText, MARK, placeText, punchName, REASON, reasonsOf, resultText, shiftText } from '../attendance/day-text';
 import { formatDay, monthName } from '../data/dates';
+import { minutesText } from '../permission/permission-text';
 import { extraDecided, extraDetails, partText } from '../extra/extra-text';
 import { noticeText, periodText, takenText } from '../leave/leave-text';
 import { STATUS, type StatusName } from '../ui/status';
@@ -17,6 +18,7 @@ export const KIND: Record<ApprovalKind, { many: string; one: string }> = {
   EXTRA_TIME: { many: 'Extra time', one: 'Extra time' },
   HOLIDAY_WORK: { many: 'Work on holidays', one: 'Work on a holiday' },
   LEAVE: { many: 'Leave', one: 'Leave' },
+  PERMISSION: { many: 'Permission', one: 'Permission' },
   NEW_PHONE: { many: 'New phones', one: 'New phone' },
   NOTICE: { many: 'Privacy notice', one: 'Privacy notice' },
 };
@@ -66,7 +68,7 @@ const phoneName = (phone: { name: string | null }) => phone.name || 'Phone witho
 export function detailsOf(line: Approval): string[] {
   const told = extraDetails(line);
   if (told) return told;
-  const { kind, date, day, request, leave, phone, alone, forgotten } = line;
+  const { kind, date, day, request, leave, permission, phone, alone, forgotten } = line;
   if (phone) {
     return [`New: ${phoneName(phone)}, first used ${stampText(phone.firstSeenAt)}`, phone.old ? `Old: ${phoneName(phone.old)}` : 'No other phone in use'];
   }
@@ -79,6 +81,10 @@ export function detailsOf(line: Approval): string[] {
       ...(noticeUntil ? [noticeText(noticeUntil)] : []),
       `“${leave.reason}”`,
     ];
+  }
+  if (permission) {
+    const { used, perMonth, noticeUntil } = permission;
+    return [awayText(permission), `Used this month: ${used} of ${perMonth}`, ...(noticeUntil ? [noticeText(noticeUntil)] : []), `“${permission.reason}”`];
   }
   if (!date) return [];
   if (request) {
@@ -113,14 +119,18 @@ export function detailsOf(line: Approval): string[] {
   return [[...new Set([resultText(day), shiftText(day)])].join('. '), ...(reason ? [REASON[reason]] : [])];
 }
 
+/** "16:00 to 18:30: 2 h 30 min, 30 min unpaid" */
+const awayText = ({ from, to, minutes, unpaidMinutes }: AskedPermission) => `${from} to ${to}: ${minutesText(minutes, unpaidMinutes)}`;
+
 /** What was decided, in up to three short lines. */
 export function decidedDetails(line: Decided): string[] {
   const told = extraDecided(line);
   if (told) return told;
-  const { kind, date, request, leave, punch, times, result, phoneName: name, comment } = line;
-  const said = comment ? [kind === 'CORRECTION' || kind === 'LEAVE' ? `Answer: “${comment}”` : `“${comment}”`] : [];
+  const { kind, date, request, leave, permission, punch, times, result, phoneName: name, comment } = line;
+  const said = comment ? [kind === 'CORRECTION' || kind === 'LEAVE' || kind === 'PERMISSION' ? `Answer: “${comment}”` : `“${comment}”`] : [];
   if (kind === 'NEW_PHONE') return [name ?? 'The name of the phone is not known', ...said];
   if (leave) return [`${leave.type.name}, ${periodText(leave)}: ${takenText(leave)}`, `“${leave.reason}”`, ...said];
+  if (permission) return [awayText(permission), `“${permission.reason}”`, ...said];
   if (!date) return said;
   if (request) return [...(times ? [`Times kept: ${timesText(date, times)}`] : []), `Asked for: ${askedText(date, request)}`, `“${request.reason}”`, ...said];
   if (punch) return [`${first(punchName(punch))} ${timeOn(date, punch.time)}`, ...said];

@@ -3,7 +3,7 @@ import { formatDay } from '../payroll/pay-lines';
 import type { Source } from './decided';
 
 /** What HR confirmed of the extra time and entered for work on holidays, for the list of what was decided. */
-const NOTHING = { comment: null, request: null, leave: null, punch: null, times: null, result: null, phoneName: null, extra: null, holidayWork: null };
+const NOTHING = { comment: null, request: null, leave: null, permission: null, punch: null, times: null, result: null, phoneName: null, extra: null, holidayWork: null };
 const WITH_NAME = { select: { name: true } } satisfies Prisma.UserDefaultArgs;
 
 export const EXTRA_SOURCES: Source[] = [

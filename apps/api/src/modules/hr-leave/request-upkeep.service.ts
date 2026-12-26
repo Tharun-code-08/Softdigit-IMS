@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { HrRequestKind, Prisma } from '@prisma/client';
 import { lockPeople } from '../../common/auth/staff-phones';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
@@ -38,9 +38,10 @@ export class RequestUpkeepService {
     };
     for (const { companyId } of await this.prisma.hrRequest.groupBy({ by: ['companyId'], where: { status: 'WAITING' }, orderBy: { companyId: 'asc' } })) {
       const ofCompany = async () => {
-        const isLeaveOn = await this.flags.isEnabled(companyId, 'hr-leave');
-        // While leave is off its requests wait, and nobody can open them.
-        const requests = await this.prisma.hrRequest.findMany({ where: { companyId, status: 'WAITING', ...(!isLeaveOn && { kind: { not: 'LEAVE' } }) }, include: WITH_FILER });
+        const [isLeaveOn, isPermissionOn] = [await this.flags.isEnabled(companyId, 'hr-leave'), await this.flags.isEnabled(companyId, 'hr-permission')];
+        // While a part is off its requests wait, and nobody can open them.
+        const off: HrRequestKind[] = [...(isLeaveOn ? [] : ['LEAVE' as const]), ...(isPermissionOn ? [] : ['PERMISSION' as const])];
+        const requests = await this.prisma.hrRequest.findMany({ where: { companyId, status: 'WAITING', kind: { notIn: off } }, include: WITH_FILER });
         const people = await loadRequestPeople(this.prisma, companyId, [...new Set(requests.map(({ employeeId }) => employeeId))]);
         for (const request of requests.filter((one) => isDue(whatIsDue(one, people, isLeaveOn, now)))) {
           await attempt(`Request ${request.id}`, async () => { if (await this.look(request, isLeaveOn, now)) total.changed += 1; });

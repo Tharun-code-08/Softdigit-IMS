@@ -6,6 +6,7 @@ import { loadRoster } from '../hr-setup/roster.loader';
 import { versionOn } from '../hr-setup/shift-times';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
+import { permissionHalves } from '../hr-permission/permission.loader';
 import { isFor } from './credits';
 import { leaveCount, type LeaveCount } from './leave-count';
 import { countHalves, sharedHalf, type LeaveAsk, type NotCounted } from './leave-halves';
@@ -21,14 +22,24 @@ export type Planning = {
   facts: LeaveFacts;
   people: ReadonlyMap<string, LeaveStaff>;
   roster: { people: Map<string, RosterPerson>; holidays: RosterHoliday[] };
-  others: ReadonlyMap<string, OpenLeave[]>;
+  /** Leave and permission that nobody can have twice. */
+  others: ReadonlyMap<string, Other[]>;
   stored: ReadonlyMap<string, StoredHalf[]>;
 };
+
+export type Other = Omit<OpenLeave, 'typeId'> & { isPermission?: true };
+/** What these people have approved or asked for from the first to the last day, also permission, by the halves it touches. */
+export async function loadOthers(db: Tx, companyId: string, employeeIds: string[], from: Date, to: Date): Promise<Other[]> {
+  const [leave, permissions] = await Promise.all([
+    loadOpenLeave(db, companyId, { firstDay: { lte: to }, lastDay: { gte: from }, request: { employeeId: { in: employeeIds } } }), permissionHalves(db, companyId, employeeIds, from, to),
+  ]);
+  return [...leave, ...permissions.map(({ date, ...one }): Other => ({ ...one, from: date, to: date, takenOut: [], isPermission: true }))];
+}
 
 export async function loadPlanning(db: Tx, companyId: string, facts: LeaveFacts, employeeIds: string[], { from, to }: Pick<LeaveAsk, 'from' | 'to'>): Promise<Planning> {
   const [people, roster, others, stored] = await Promise.all([
     loadLeavePeople(db, companyId, employeeIds), loadRoster(db, companyId, employeeIds, from, to),
-    loadOpenLeave(db, companyId, { firstDay: { lte: to }, lastDay: { gte: from }, request: { employeeId: { in: employeeIds } } }), loadStoredHalves(db, companyId, employeeIds, []),
+    loadOthers(db, companyId, employeeIds, from, to), loadStoredHalves(db, companyId, employeeIds, []),
   ]);
   return { facts, people: new Map(people.map((person) => [person.id, person])), roster, others: groupBy(others, ({ employeeId }) => employeeId), stored };
 }
@@ -53,7 +64,7 @@ export function whyNotPossible({ others }: Planning, person: LeaveStaff, { reque
   if (notWorking) return words.notWorkingThen(parseDay(notWorking));
   const theirs = (others.get(person.id) ?? []).filter((other) => other.requestId !== requestId);
   const shared = sharedHalf(ask, theirs);
-  if (shared) return words.overlaps(parseDay(shared.date), shared, theirs.find((other) => other.requestId === shared.requestId)!.isWaiting);
+  if (shared) return words.overlaps(parseDay(shared.date), shared, theirs.find((other) => other.requestId === shared.requestId)!);
   return count.days ? null : nothingToCount();
 }
 

@@ -30,9 +30,9 @@ type Asking =
   | { what: 'TIMES'; line: Approval }
   | { what: 'EXTRA'; ask: ExtraAsk };
 
-const TOGETHER: Partial<Record<ApprovalKind, AnswerKind | 'EXTRA_TIME'>> = { CORRECTION: 'CORRECTION', LEAVE: 'LEAVE', CHECK_IN: 'CHECK_IN', CHECK_OUT: 'CHECK_OUT', EXTRA_TIME: 'EXTRA_TIME' };
-/** Of leave nobody says yes before they see what it takes. */
-const canGoTogether = ({ kind, alone, onlyOwner, leave }: Approval) => alone === null && !onlyOwner && (kind !== 'LEAVE' || leave !== null);
+const TOGETHER: Partial<Record<ApprovalKind, AnswerKind | 'EXTRA_TIME'>> = { CORRECTION: 'CORRECTION', LEAVE: 'LEAVE', PERMISSION: 'PERMISSION', CHECK_IN: 'CHECK_IN', CHECK_OUT: 'CHECK_OUT', EXTRA_TIME: 'EXTRA_TIME' };
+/** Of leave and permission nobody says yes before they see what it takes. */
+const canGoTogether = ({ kind, alone, onlyOwner, leave, permission }: Approval) => alone === null && !onlyOwner && (kind !== 'LEAVE' || leave !== null) && (kind !== 'PERMISSION' || !!permission);
 
 /** Of extra time and work on a holiday only the own lines are left to others, and anybody else who decides here can take them. */
 const isOwnTime = ({ kind, onlyOwner }: Approval) => onlyOwner && (kind === 'EXTRA_TIME' || kind === 'HOLIDAY_WORK');
@@ -92,7 +92,7 @@ export function WaitingList({ tab, asked, onOpen, onShowAll, hasExtra }: Waiting
         </>
       );
     }
-    if (kind === 'CORRECTION' || kind === 'LEAVE') {
+    if (kind === 'CORRECTION' || kind === 'LEAVE' || kind === 'PERMISSION') {
       return (
         <>
           <Button look="secondary" size="small" aria-label={`Reject: ${about}`} onClick={() => answer(kind, false)}>Reject</Button>
@@ -154,7 +154,7 @@ export function WaitingList({ tab, asked, onOpen, onShowAll, hasExtra }: Waiting
             <>
               <div className="flex flex-wrap items-center gap-3">
                 <p className="hr-foot min-w-0 flex-1 text-hr-muted">
-                  {together ? 'Choose lines to decide many at once. A line without a check box is decided by itself.' : asked.kind ? 'These are decided one by one.' : isOfManagers ? 'To decide many at once, choose Corrections or Leave.' : 'To decide many at once, choose one kind, such as Corrections or Check-ins.'}
+                  {together ? 'Choose lines to decide many at once. A line without a check box is decided by itself.' : asked.kind ? 'These are decided one by one.' : isOfManagers ? 'To decide many at once, choose one kind, such as Corrections or Leave.' : 'To decide many at once, choose one kind, such as Corrections or Check-ins.'}
                 </p>
                 <ExportButton
                   file={{

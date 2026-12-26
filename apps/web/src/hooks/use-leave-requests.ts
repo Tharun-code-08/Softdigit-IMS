@@ -143,8 +143,8 @@ export const useTakeDayBack = () =>
 export const useCancelLeave = () =>
   useLeaveMutation(async ({ id, ...rest }: Opened & { reason: string }) => apiData(await api.post(`${PATH}/${id}/cancel`, rest)) as { ok: true });
 
-/** `seen`: what the page showed that it takes. A yes needs it: when it is another number by now, nothing is decided. */
-export type DecideLeaveInput = { requests: { id: string; seen?: Taken }[]; decision: 'APPROVED' | 'REJECTED'; comment?: string };
+/** Leave and permission. `seen`: what the page showed that it takes, days or minutes. A yes needs it: when it is another number by now, nothing is decided. */
+export type DecideLeaveInput = { requests: { id: string; seen?: Taken | { minutes: number; unpaidMinutes: number } }[]; decision: 'APPROVED' | 'REJECTED'; comment?: string };
 /** One line for each request, in the order they were sent: done, or why not. */
 export type DecidedLeave = { done: number; results: { id: string; name: string; ok: boolean; code: string | null; problem: string | null }[] };
 export const useDecideLeave = () =>

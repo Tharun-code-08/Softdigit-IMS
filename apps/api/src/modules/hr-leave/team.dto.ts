@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { HrLeavePart, HrRequestKind, HrRequestStatus, HrRequestTurn } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsIn, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { IsCalendarDay } from '../../common/dto/is-calendar-day.decorator';
 import { PersonDto } from '../attendance/attendance.dto';
 import { AskedCorrectionDto } from '../attendance/my-corrections.dto';
@@ -9,6 +9,7 @@ import type { DayState } from '../attendance/day-result';
 import type { PunchMark } from '../attendance/punch';
 import { DAY_STATES } from '../attendance/punches.dto';
 import { HrSetupAnswer, TidyText } from '../hr-setup/hr-setup.dto';
+import { PermissionCountDto } from '../hr-permission/permission.dto';
 import { DAY, LOAD_AGAIN, sent } from './leave-fields';
 import { LeaveTypeNameDto } from './leave-requests.dto';
 import { AskCountDto, RequestStepDto } from './my-leave.dto';
@@ -31,18 +32,35 @@ export class ListTeamRequestsDto {
   cursor?: string;
 }
 
+/** Of leave its days, of permission its minutes. */
 export class SeenDaysDto {
-  @ApiProperty({ description: 'count.days of the request as it was shown', example: 2 })
+  @ApiPropertyOptional({ description: 'LEAVE: count.days of the request as it was shown', example: 2 })
+  @ValidateIf(sent)
   @IsNumber({ maxDecimalPlaces: 1 }, SEEN)
   @Min(0, SEEN)
   @Max(366, SEEN)
-  days!: number;
+  days?: number;
 
-  @ApiProperty({ example: 0 })
+  @ApiPropertyOptional({ example: 0 })
+  @ValidateIf(sent)
   @IsNumber({ maxDecimalPlaces: 1 }, SEEN)
   @Min(0, SEEN)
   @Max(366, SEEN)
-  unpaidDays!: number;
+  unpaidDays?: number;
+
+  @ApiPropertyOptional({ type: 'integer', description: 'PERMISSION: permissionCount.minutes of the request as it was shown', example: 120 })
+  @ValidateIf(sent)
+  @IsInt(SEEN)
+  @Min(0, SEEN)
+  @Max(1440, SEEN)
+  minutes?: number;
+
+  @ApiPropertyOptional({ type: 'integer', description: 'PERMISSION: the minutes of permissionCount.over, 0 without it', example: 0 })
+  @ValidateIf(sent)
+  @IsInt(SEEN)
+  @Min(0, SEEN)
+  @Max(1440, SEEN)
+  unpaidMinutes?: number;
 }
 
 export class DecideTeamRequestDto {
@@ -57,7 +75,7 @@ export class DecideTeamRequestDto {
   @MaxLength(500, COMMENT)
   comment?: string;
 
-  @ApiPropertyOptional({ type: SeenDaysDto, description: 'Needed to approve leave' })
+  @ApiPropertyOptional({ type: SeenDaysDto, description: 'Needed to approve leave and permission' })
   @ValidateIf(sent)
   @Type(() => SeenDaysDto)
   @ValidateNested()
@@ -99,6 +117,23 @@ class TeamLeaveDto {
 
   @ApiProperty({ example: 0 })
   unpaidDays!: number;
+}
+
+class TeamPermissionDto {
+  @ApiProperty({ format: 'date' })
+  date!: string;
+
+  @ApiProperty({ description: 'By the clocks of the company', example: '16:00' })
+  from!: string;
+
+  @ApiProperty({ example: '18:00' })
+  to!: string;
+
+  @ApiProperty({ type: 'integer' })
+  minutes!: number;
+
+  @ApiProperty({ type: 'integer' })
+  unpaidMinutes!: number;
 }
 
 export class TeamCorrectionDto extends AskedCorrectionDto {
@@ -159,6 +194,9 @@ export class TeamRequestDto extends PersonDto {
 
   @ApiProperty({ type: TeamCorrectionDto, nullable: true, description: 'For CORRECTION' })
   correction!: TeamCorrectionDto | null;
+
+  @ApiProperty({ type: TeamPermissionDto, nullable: true, description: 'For PERMISSION' })
+  permission!: TeamPermissionDto | null;
 }
 
 class AwayPersonDto {
@@ -221,7 +259,10 @@ export class TeamRequestDetailDto extends TeamRequestDto {
   @ApiProperty({ type: AskCountDto, nullable: true, description: 'For LEAVE. Send its days and unpaidDays as `seen`' })
   count!: AskCountDto | null;
 
-  @ApiProperty({ description: 'The leave takes another number of days than when it was sent' })
+  @ApiProperty({ type: PermissionCountDto, nullable: true, description: 'For PERMISSION. Send its minutes, and the minutes of `over`, as `seen`' })
+  permissionCount!: PermissionCountDto | null;
+
+  @ApiProperty({ description: 'It takes another number of days or minutes than when it was sent' })
   changedSinceSent!: boolean;
 
   @ApiProperty({ type: [AwayOnDayDto], description: 'Who else of the same home shop is on leave, only days with somebody' })

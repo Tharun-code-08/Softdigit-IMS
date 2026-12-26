@@ -4,6 +4,7 @@ import { hasLeft } from '../employees/leaving';
 import { cancelRequest, askedAgain, lockRequest, moveRequest, waitsFor } from './request-store';
 import { loadRequestPeople, type RequestPeople } from './request-people';
 import { staysWith, whoHasIt, type RequestPath, type WaitsFor } from './request-turn';
+import { permissionChanges, type PermissionBefore } from '../hr-permission/permission-writes';
 import { datesChanged, type StepBefore } from './leave-writes';
 import { leaveOf } from './leave.loader';
 
@@ -39,17 +40,21 @@ export async function pickAgain(tx: Tx, companyId: string, { approverId, employe
   }
 }
 
-const NOT_HERE_THEN = 'Cancelled by the system: the last working day is before this leave';
-/** Leave that somebody asked for and that begins after their last day. With the person locked. `by`: whose name stands in the history. */
+const NOT_HERE_THEN = { LEAVE: 'Cancelled by the system: the last working day is before this leave', PERMISSION: 'Cancelled by the system: the last working day is before this permission' };
+/** Leave and permission that somebody asked for and that begin after their last day. With the person locked. `by`: whose name stands in the history. */
 export async function cancelAfterLastDay(tx: Tx, companyId: string, person: { id: string; status: 'ACTIVE' | 'ON_NOTICE' | 'EXITED'; isActive: boolean; exitDate: Date | null }, by: () => Promise<string | null>, now = new Date()): Promise<void> {
   const { id: employeeId, exitDate } = person;
   if (!exitDate && !hasLeft(person)) return;
-  const requests = await tx.hrRequest.findMany({ where: { companyId, employeeId, kind: 'LEAVE', status: 'WAITING', ...(exitDate && { leave: { firstDay: { gt: exitDate } } }) }, include: { ...WITH_FILER, leave: { include: { type: { select: { name: true } } } } } });
-  for (const { id, leave, steps } of requests) {
+  const requests = await tx.hrRequest.findMany({ where: { companyId, employeeId, kind: { not: 'CORRECTION' }, status: 'WAITING', ...(exitDate && { OR: [{ leave: { firstDay: { gt: exitDate } } }, { permission: { date: { gt: exitDate } } }] }) }, include: { ...WITH_FILER, leave: { include: { type: { select: { name: true } } } } } });
+  for (const { id, kind, leave, steps } of requests) {
+    const comment = NOT_HERE_THEN[kind === 'LEAVE' ? 'LEAVE' : 'PERMISSION'];
+    const before = steps[0]?.before as StepBefore | PermissionBefore | undefined;
     await lockRequest(tx, companyId, id);
     if (!(await tx.hrRequest.count({ where: { id, status: 'WAITING' } }))) continue;
     const actorId = await by();
-    await cancelRequest(tx, { id, companyId }, { kind: 'CANCELLED_BY', by: actorId, comment: NOT_HERE_THEN, now, before: steps[0]?.before as StepBefore | undefined });
-    if (actorId) await recordHrChange(tx, { id: actorId, companyId }, { action: 'LEAVE_CANCELLED', employeeId, reason: NOT_HERE_THEN, changes: datesChanged(leave!.type.name, null, leaveOf(leave!, employeeId)) });
+    await cancelRequest(tx, { id, companyId }, { kind: 'CANCELLED_BY', by: actorId, comment, now, before });
+    if (!actorId) continue;
+    const line = leave ? { action: 'LEAVE_CANCELLED' as const, changes: datesChanged(leave.type.name, null, leaveOf(leave, employeeId)) } : { action: 'PERMISSION_CANCELLED' as const, changes: before ? permissionChanges(null, before as PermissionBefore) : [] };
+    await recordHrChange(tx, { id: actorId, companyId }, { ...line, employeeId, reason: comment });
   }
 }

@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { HrRequestStatus } from '@prisma/client';
 import { hrRefusal } from '../../common/auth/hr-office.service';
 import { inWords } from '../hr-setup/refusals';
@@ -17,6 +17,7 @@ export type Decision = { status: Exclude<HrRequestStatus, 'WAITING'>; by: string
 const WHAT: Record<Decision['status'], string> = { APPROVED: 'approved', REJECTED: 'rejected', CANCELLED: 'cancelled' };
 export const decidedAlready = (details: Decision) => conflict('ALREADY_DECIDED', `This request is ${WHAT[details.status]} already${details.by ? `, by ${details.by}` : ''}.`, details);
 export const movedOn = (decides: DeciderView) => conflict('MOVED_ON', `${decides.name ?? 'Somebody else'} has this request now.`, { decides });
+export const seenNothing = () => new BadRequestException({ message: 'Send what you have seen of the request.', details: { field: 'seen' } });
 export const countChanged = (count: LeaveCount) => conflict('COUNT_CHANGED', 'What this leave takes has changed since you opened it. Look at it again.', { count });
 export const onlyReject = (first: Date) => conflict('HAS_CLOSED_DAYS', `This leave has days before ${inWords(first)}, which can no longer change. It can only be rejected.`);
 export const notPossible = (problem: string) => conflict('NOT_POSSIBLE', problem);

@@ -121,6 +121,13 @@ const ACTIONS: Record<string, string> = {
   LEAVE_CHANGED: 'Leave changed',
   LEAVE_CANCELLED: 'Leave cancelled',
   LEAVE_COUNTED_AGAIN: 'Leave counted again',
+  PERMISSION_FILED: 'Request for permission sent for the person',
+  PERMISSION_APPROVED: 'Permission approved',
+  PERMISSION_REJECTED: 'Permission rejected',
+  PERMISSION_RECORDED: 'Permission recorded',
+  PERMISSION_CHANGED: 'Permission changed',
+  PERMISSION_CANCELLED: 'Permission cancelled',
+  PERMISSION_COUNTED_AGAIN: 'Permission counted again',
 };
 
 /** Who works for HR and sees salaries. Their one change names the person; the two about an invitation name its email. */
@@ -148,7 +155,8 @@ const FIELDS: Record<string, string> = {
   leaveType: 'Leave type', leaveKind: 'Kind', shortName: 'Short name', credit: 'How the days are given', daysAYear: 'Days a year', afterMonths: 'Waiting time in months', joining: 'Who joins during the year gets',
   carryOver: 'Carried over, at most', halfDays: 'Half days', forWhom: 'For whom', onlyHr: 'Only HR records it', leaveDays: 'Days of leave', day: 'Day', giveBy: 'To be given by',
   leaveYearStart: 'The leave year starts on', leaveFrom: 'First day of leave', notEnoughLeave: 'When leave is not enough',
-  decidesLeave: 'Who decides about leave', decidesCorrection: 'Who decides about corrections', unanswered: 'Days until a reminder, until HR gets it, until the Owner is told',
+  decidesLeave: 'Who decides about leave', decidesCorrection: 'Who decides about corrections', decidesPermission: 'Who decides about permission', permissionLimits: 'Longest time in minutes, and how many a month',
+  permissionFrom: 'From', permissionTo: 'To', unpaidMinutes: 'Unpaid', unanswered: 'Days until a reminder, until HR gets it, until the Owner is told',
   firstDay: 'First day', lastDay: 'Last day', leavePart: 'Part of the day', unpaidDays: 'Unpaid days', takenOut: 'Days taken out',
   pfRegistered: 'Registered for PF', pfCode: 'PF code', pfSince: 'Registered for PF since', defaultShop: 'Default shop',
   esiRegistered: 'Registered for ESI', esiCode: 'ESI code', esiSince: 'Registered for ESI since',
@@ -214,12 +222,13 @@ const VALUES: Record<string, Record<string, string>> = {
   notEnoughLeave: titles(NOT_ENOUGH_CHOICES),
   decidesLeave: titles(DECIDES_CHOICES),
   decidesCorrection: titles(DECIDES_CHOICES),
+  decidesPermission: titles(DECIDES_CHOICES),
   leavePart: words(PARTS),
 };
 const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
 /** As in 2027-01. */
 const MONTHS = new Set(['firstMonth', 'month', 'notPaidFrom']);
-const LENGTHS = new Set(['found', 'minutes']);
+const LENGTHS = new Set(['found', 'minutes', 'unpaidMinutes']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);
 

@@ -23,7 +23,7 @@ import { answerRequest, lockRequest, nextAfter, waitsFor } from './request-store
 import { whyNotTheirs } from './request-turn';
 
 type Tx = Prisma.TransactionClient;
-export type Deciding = { decision: 'APPROVED' | 'REJECTED'; comment?: string; /** What the person who decides has seen; needed for a yes. */ seen?: Counted };
+export type Deciding = { decision: 'APPROVED' | 'REJECTED'; comment?: string; /** What the person who decides has seen; needed for a yes. */ seen?: Partial<Counted> };
 /** `isFinal`: false when HR decides after this yes. */
 export type LeaveDecided = { employeeId: string; name: string; isFinal: boolean; count: LeaveCount };
 
@@ -39,7 +39,7 @@ export class LeaveDecisionsService {
   /** `isInApp`: only while the request waits for the caller. On the website HR and the Owner decide at any time. */
   async decide(user: RequestUser, id: string, { decision, comment, seen }: Deciding, { isInApp = false } = {}): Promise<LeaveDecided> {
     if (decision === 'REJECTED' && !comment) throw refused('comment', 'Write why. The person reads it.');
-    if (decision === 'APPROVED' && !seen) throw refused('seen', 'Send the days that you have seen.');
+    if (decision === 'APPROVED' && (seen?.days === undefined || seen.unpaidDays === undefined)) throw refused('seen', 'Send the days that you have seen.');
     const companyId = requireCompanyId(user);
     const rules = await this.hrOffice.rulesFor(user);
     const found = await this.prisma.hrRequest.findFirst({ where: { id, companyId, kind: 'LEAVE' }, select: { employeeId: true } });

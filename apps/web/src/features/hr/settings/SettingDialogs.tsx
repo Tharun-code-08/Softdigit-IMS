@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { refusalCode, useHrContacts, useSetHrSetting, useTakeBackHrSetting, type HrSetting, type HrSettingLine, type HrSettingValue, type UnansweredDays } from '@/hooks/use-hr-settings';
+import { refusalCode, useHrContacts, useSetHrSetting, useTakeBackHrSetting, type HrSetting, type HrSettingLine, type HrSettingValue, type PermissionLimits, type UnansweredDays } from '@/hooks/use-hr-settings';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { formatDate } from '../data/dates';
 import { unfinishedInputs } from '../employees/typed-inputs';
@@ -10,7 +10,7 @@ import { Banner, Button } from '../ui/basics';
 import { CancelButton, Confirm, Modal } from '../ui/dialogs';
 import { ChoiceCards, SelectField, TextArea, TextField, type Option } from '../ui/fields';
 import { Loaded } from '../ui/page';
-import { ACCEPT_WARNING, contactOptions, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, leaveFirstDays, MOST_UNANSWERED, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS, THE_OWNER, UNANSWERED_FIELDS, type ForgottenCheckOut, type NewPhone, type NotEnoughLeave, type WhoDecides } from './settings-text';
+import { ACCEPT_WARNING, contactOptions, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, leaveFirstDays, MOST_PERMISSION, MOST_UNANSWERED, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS, THE_OWNER, UNANSWERED_FIELDS, type ForgottenCheckOut, type NewPhone, type NotEnoughLeave, type WhoDecides } from './settings-text';
 
 export type SettingDialogProps = { setting: HrSetting; onClose: () => void };
 
@@ -116,6 +116,24 @@ export function DecidesDialog({ setting, onClose }: SettingDialogProps) {
   return (
     <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value, from: day.from }, day.wrong(), ['from'])}>
       <ChoiceCards legend={SETTINGS[setting.key].title} quietLegend value={value} onChange={setValue} choices={DECIDES_CHOICES} />
+      <FromField day={day} helper={COUNTS_FOR_NEW} error={form.problem.fields.from} />
+    </SettingWindow>
+  );
+}
+
+export function PermissionLimitsDialog({ setting, onClose }: SettingDialogProps) {
+  const form = useSettingForm(setting, onClose);
+  const now = setting.now.value as PermissionLimits;
+  const [typed, setTyped] = useState({ longest: String(now.longestMinutes), perMonth: String(now.perMonth) });
+  const day = useFrom();
+  const [longestMinutes, perMonth] = [typed.longest, typed.perMonth].map((text) => (/^\d{1,3}$/.test(text.trim()) ? Number(text) : 0));
+  const { longest, perMonth: number } = MOST_PERMISSION;
+  const isGood = longestMinutes >= longest[0] && longestMinutes <= longest[1] && perMonth >= number[0] && perMonth <= number[1];
+  const wrong: Record<string, string> = isGood ? {} : { value: `Enter ${longest.join(' to ')} minutes, and ${number.join(' to ')} a month.` };
+  return (
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value: { longestMinutes, perMonth }, from: day.from }, { ...wrong, ...day.wrong() }, ['value', 'from'])}>
+      <TextField label="Longest time that is paid, in minutes" inputMode="numeric" autoComplete="off" value={typed.longest} onChange={(next) => setTyped((all) => ({ ...all, longest: next }))} />
+      <TextField label="How many a month" inputMode="numeric" autoComplete="off" value={typed.perMonth} onChange={(next) => setTyped((all) => ({ ...all, perMonth: next }))} error={form.problem.fields.value} />
       <FromField day={day} helper={COUNTS_FOR_NEW} error={form.problem.fields.from} />
     </SettingWindow>
   );

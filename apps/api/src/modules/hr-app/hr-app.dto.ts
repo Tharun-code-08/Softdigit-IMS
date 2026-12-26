@@ -142,8 +142,8 @@ class StartPartsDto {
 }
 
 class StartApprovalsDto {
-  @ApiProperty({ enum: ['LEAVE', 'CORRECTION'], isArray: true, description: 'Without the kinds that managers do not decide in this company' })
-  kinds!: ('LEAVE' | 'CORRECTION')[];
+  @ApiProperty({ enum: ['LEAVE', 'PERMISSION', 'CORRECTION'], isArray: true, description: 'Without the kinds that managers do not decide in this company' })
+  kinds!: ('LEAVE' | 'PERMISSION' | 'CORRECTION')[];
 
   @ApiProperty({ type: 'integer', description: 'How many requests wait for this person' })
   waiting!: number;

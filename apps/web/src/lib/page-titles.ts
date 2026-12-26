@@ -134,6 +134,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/hr/leave/balances': { page: 'Leave balances', module: 'HR' },
   '/hr/leave/balances/import': { page: 'Import opening balances', module: 'HR' },
   '/hr/leave/types': { page: 'Leave types', module: 'HR' },
+  '/hr/leave/permission': { page: 'Permission', module: 'HR' },
   '/hr/settings/leave': { page: 'Leave settings', module: 'HR' },
   '/hr/settings/company': { page: 'Company settings', module: 'HR' },
   '/hr/settings/departments': { page: 'Departments', module: 'HR' },

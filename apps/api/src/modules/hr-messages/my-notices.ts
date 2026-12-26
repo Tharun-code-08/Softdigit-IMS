@@ -13,13 +13,13 @@ import { formatDay, parseDay } from '../payroll/pay-lines';
 export const NOTICE_KINDS = [
   'APPROVED', 'REJECTED', 'DAY_CHANGED', 'CHECK_IN_REJECTED', 'CHECK_IN_ACCEPTED',
   'DAY_CLOSED', 'DAY_NOT_COMPLETE', 'MARKED_ABSENT', 'CHECKED_IN_LATE',
-  'LEAVE_APPROVED', 'LEAVE_REJECTED', 'LEAVE_BY_HR', 'LEAVE_COUNTED_AGAIN', 'LEAVE_BALANCE', 'REQUEST_MOVED', 'TEAM_REQUEST', 'TEAM_REMINDER', 'TEAM_DECIDED',
+  'LEAVE_APPROVED', 'LEAVE_REJECTED', 'LEAVE_BY_HR', 'LEAVE_COUNTED_AGAIN', 'LEAVE_BALANCE', 'PERMISSION_APPROVED', 'PERMISSION_REJECTED', 'PERMISSION_BY_HR', 'PERMISSION_COUNTED_AGAIN', 'REQUEST_MOVED', 'TEAM_REQUEST', 'TEAM_REMINDER', 'TEAM_DECIDED',
   'SHIFT_CHANGED', 'CHECK_IN_RULE', 'WORK', 'LAST_DAY', 'BANK_ACCOUNT', 'NEW_NUMBER', 'SIGN_IN_CODE', 'NEW_PHONE', 'PHONE_APPROVED',
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
-/** Where a notice leads. The id of a CORRECTION, a LEAVE and a TEAM_REQUEST is that of the request, and a LEAVE without one is the list; of ATTENDANCE_DAY and NEW_CORRECTION it is the day. */
-export const NOTICE_PLACES = ['CORRECTION', 'NEW_CORRECTION', 'LEAVE', 'TEAM_REQUEST', 'ATTENDANCE_DAY', 'ATTENDANCE', 'PROFILE'] as const;
+/** Where a notice leads. The id of a CORRECTION, a LEAVE, a PERMISSION and a TEAM_REQUEST is that of the request, and a LEAVE without one is the list; of ATTENDANCE_DAY and NEW_CORRECTION it is the day. */
+export const NOTICE_PLACES = ['CORRECTION', 'NEW_CORRECTION', 'LEAVE', 'PERMISSION', 'TEAM_REQUEST', 'ATTENDANCE_DAY', 'ATTENDANCE', 'PROFILE'] as const;
 type Place = (typeof NOTICE_PLACES)[number];
 
 export type Notice = { id: string; kind: NoticeKind; title: string; about: string | null; at: Date; target: { place: Place; id: string | null } };
@@ -147,20 +147,33 @@ export function fromRequest({ id, status, date, decidedAt }: Pick<HrCorrectionRe
   return [{ id: `${id}:${status}`, kind: status, title, about: short(formatDay(date)), at: decidedAt, target: to('CORRECTION', id) }];
 }
 
-type StepOf = Pick<HrRequestStep, 'id' | 'kind' | 'at' | 'byId' | 'waitsAs'> & { request: Pick<HrRequest, 'id' | 'kind'> & { leave: { firstDay: Date; lastDay: Date } | null } };
+type StepOf = Pick<HrRequestStep, 'id' | 'kind' | 'at' | 'byId' | 'waitsAs'> & { request: Pick<HrRequest, 'id' | 'kind'> & { leave: { firstDay: Date; lastDay: Date } | null; permission?: { date: Date } | null } };
 
 /** What happened to a request of the person. The words name no type of leave, no reason and no number of days. Nobody is told of what they did themself. */
 export function fromStep({ id, kind, at, byId, waitsAs, request }: StepOf, userId: string): Notice[] {
   if (byId === userId) return [];
-  const { leave } = request;
+  const { leave, permission } = request;
   const tell = (of: NoticeKind, title: string, then = ''): Notice[] => {
-    const days = leave && [...new Set([leave.firstDay, leave.lastDay].map((day) => short(formatDay(day))))].join(' to ');
-    return [{ id: `${id}:${of}`, kind: of, title, about: days ? `${days}${then}` : null, at, target: to(leave ? 'LEAVE' : 'CORRECTION', request.id) }];
+    const dates = leave ? [leave.firstDay, leave.lastDay] : permission ? [permission.date] : [];
+    const days = [...new Set(dates.map((day) => short(formatDay(day))))].join(' to ');
+    return [{ id: `${id}:${of}`, kind: of, title, about: days ? `${days}${then}` : null, at, target: to(leave ? 'LEAVE' : permission ? 'PERMISSION' : 'CORRECTION', request.id) }];
   };
-  const what = leave ? 'leave' : 'correction';
+  const what = leave ? 'leave' : permission ? 'permission' : 'correction';
   if (kind === 'MOVED' || (kind === 'APPROVED' && waitsAs)) return tell('REQUEST_MOVED', `Somebody else decides about your ${what} now`);
   // The answer to a correction is told from the request itself.
-  if (!leave) return [];
+  if (!leave && !permission) return [];
+  if (permission) {
+    switch (kind) {
+      case 'APPROVED': return tell('PERMISSION_APPROVED', 'Your permission was approved');
+      case 'REJECTED': return tell('PERMISSION_REJECTED', 'Your permission was rejected', '. Open it to see why');
+      case 'FILED': return tell('PERMISSION_BY_HR', 'HR asked for permission for you');
+      case 'RECORDED': return tell('PERMISSION_BY_HR', 'HR entered permission for you');
+      case 'CHANGED': return tell('PERMISSION_BY_HR', 'Your permission was changed');
+      case 'CANCELLED_BY': return tell('PERMISSION_BY_HR', 'Your permission was cancelled');
+      case 'RECOUNTED': return tell('PERMISSION_COUNTED_AGAIN', 'Your permission is paid now', '. Another one of the month was cancelled');
+      default: return [];
+    }
+  }
   switch (kind) {
     case 'APPROVED': return tell('LEAVE_APPROVED', 'Your leave was approved');
     case 'REJECTED': return tell('LEAVE_REJECTED', 'Your leave was rejected', '. Open it to see why');

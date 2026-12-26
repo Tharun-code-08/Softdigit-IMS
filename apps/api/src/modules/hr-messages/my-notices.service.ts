@@ -97,7 +97,7 @@ export class MyNoticesService {
   private async ofRequests({ companyId, employeeId, userId }: Me, since: Date): Promise<Notice[]> {
     const about = { select: { id: true, kind: true, employee: { select: { name: true } } } } as const;
     const [steps, waiting, inPlace] = await Promise.all([
-      this.prisma.hrRequestStep.findMany({ where: { companyId, at: { gte: since }, request: { employeeId } }, orderBy: { at: 'desc' }, take: LINES_AT_MOST, include: { request: { select: { id: true, kind: true, leave: { select: { firstDay: true, lastDay: true } } } } } }),
+      this.prisma.hrRequestStep.findMany({ where: { companyId, at: { gte: since }, request: { employeeId } }, orderBy: { at: 'desc' }, take: LINES_AT_MOST, include: { request: { select: { id: true, kind: true, leave: { select: { firstDay: true, lastDay: true } }, permission: { select: { date: true } } } } } }),
       this.prisma.hrRequest.findMany({
         where: { companyId, status: 'WAITING', waitingAs: 'MANAGER', approverId: userId },
         select: { id: true, kind: true, waitingSince: true, remindedAt: true, employee: { select: { name: true } }, steps: { where: { waitsForId: userId }, orderBy: { at: 'desc' }, take: 1, select: { at: true } } },

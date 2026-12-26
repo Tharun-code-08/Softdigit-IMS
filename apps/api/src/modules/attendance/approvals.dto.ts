@@ -152,6 +152,37 @@ export class ApprovalLeaveDto extends AskedLeaveDto {
   noticeUntil!: string | null;
 }
 
+class AskedPermissionDto {
+  @ApiProperty({ format: 'date' })
+  date!: string;
+
+  @ApiProperty({ description: 'By the clocks of the company. A time before the start of the shift is on the next day', example: '16:00' })
+  from!: string;
+
+  @ApiProperty({ example: '18:00' })
+  to!: string;
+
+  @ApiProperty({ type: 'integer', description: 'Without the rest. What it takes now, or what was decided about', example: 120 })
+  minutes!: number;
+
+  @ApiProperty({ type: 'integer', description: 'How many of them are above the limits, and so unpaid', example: 0 })
+  unpaidMinutes!: number;
+
+  @ApiProperty({ description: 'What the person wrote, or whoever sent it for them' })
+  reason!: string;
+}
+
+export class ApprovalPermissionDto extends AskedPermissionDto {
+  @ApiProperty({ type: 'integer', description: 'How many of the month there are already', example: 1 })
+  used!: number;
+
+  @ApiProperty({ type: 'integer', example: 2 })
+  perMonth!: number;
+
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The last working day, while the person is in their notice period' })
+  noticeUntil!: string | null;
+}
+
 export class ApprovalDto extends PersonDto {
   @ApiProperty({ description: 'Stays the same while the line waits' })
   id!: string;
@@ -186,7 +217,10 @@ export class ApprovalDto extends PersonDto {
   @ApiProperty({ type: ApprovalLeaveDto, nullable: true, description: 'LEAVE: the page of one leave has who else is away and what was asked for before. Its days are what `seen` needs' })
   leave!: ApprovalLeaveDto | null;
 
-  @ApiProperty({ type: RequestDeciderDto, nullable: true, description: 'CORRECTION and LEAVE: who has it' })
+  @ApiProperty({ type: ApprovalPermissionDto, nullable: true, description: 'PERMISSION. Its two numbers of minutes are what `seen` needs' })
+  permission!: ApprovalPermissionDto | null;
+
+  @ApiProperty({ type: RequestDeciderDto, nullable: true, description: 'CORRECTION, LEAVE and PERMISSION: who has it' })
   waitingFor!: RequestDeciderDto | null;
 
   @ApiProperty({ type: WaitingPhoneDto, nullable: true })
@@ -252,7 +286,7 @@ export class DecidedDto extends PersonDto {
   @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Null for a phone. LEAVE: the first day', example: '2026-12-24' })
   date!: string | null;
 
-  @ApiProperty({ enum: DECISIONS, description: 'CORRECTION and LEAVE: APPROVED, REJECTED. CHECK_IN: ACCEPTED, REJECTED. CHECK_OUT: CONFIRMED. DAY: CORRECTED, KEPT. NEW_PHONE: APPROVED, SIGNED_OUT. EXTRA_TIME: CONFIRMED. HOLIDAY_WORK: DOUBLE_PAY, OTHER_DAY' })
+  @ApiProperty({ enum: DECISIONS, description: 'CORRECTION, LEAVE and PERMISSION: APPROVED, REJECTED. CHECK_IN: ACCEPTED, REJECTED. CHECK_OUT: CONFIRMED. DAY: CORRECTED, KEPT. NEW_PHONE: APPROVED, SIGNED_OUT. EXTRA_TIME: CONFIRMED. HOLIDAY_WORK: DOUBLE_PAY, OTHER_DAY' })
   decision!: Decision;
 
   @ApiProperty({ format: 'date-time' })
@@ -269,6 +303,9 @@ export class DecidedDto extends PersonDto {
 
   @ApiProperty({ type: AskedLeaveDto, nullable: true, description: 'LEAVE' })
   leave!: AskedLeaveDto | null;
+
+  @ApiProperty({ type: AskedPermissionDto, nullable: true })
+  permission!: AskedPermissionDto | null;
 
   @ApiProperty({ type: DecidedPunchDto, nullable: true })
   punch!: DecidedPunchDto | null;
@@ -304,7 +341,7 @@ export class ApprovalCountsDto {
   @ApiProperty({ type: 'integer', description: 'The number at "Approvals" in the menu' })
   total!: number;
 
-  @ApiProperty({ type: 'object', additionalProperties: { type: 'integer' }, description: 'How many of each kind', example: { CORRECTION: 2, CHECK_IN: 1, CHECK_OUT: 4, DAY: 3, EXTRA_TIME: 2, HOLIDAY_WORK: 0, LEAVE: 1, NEW_PHONE: 1, NOTICE: 0 } })
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'integer' }, description: 'How many of each kind', example: { CORRECTION: 2, CHECK_IN: 1, CHECK_OUT: 4, DAY: 3, EXTRA_TIME: 2, HOLIDAY_WORK: 0, LEAVE: 1, PERMISSION: 0, NEW_PHONE: 1, NOTICE: 0 } })
   kinds!: Record<ApprovalKind, number>;
 
   @ApiProperty({ type: 'integer', description: 'How many of the total only the Owner can decide. For the Owner: what nobody who works for HR can, and 0 while nobody does' })

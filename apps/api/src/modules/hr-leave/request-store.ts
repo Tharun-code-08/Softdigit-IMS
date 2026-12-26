@@ -1,5 +1,6 @@
 import { type HrRequest, type HrRequestKind, Prisma } from '@prisma/client';
 import { ruleOn, type RuleLine } from '../hr-settings/company-rules';
+import type { PermissionBefore } from '../hr-permission/permission-writes';
 import type { StepBefore } from './leave-writes';
 import type { UnansweredDays } from './request-clock';
 import { inPlaceOf, isFinal, whoHasIt, type Asked, type Decider, type People, type RequestPath, type WaitsFor } from './request-turn';
@@ -9,10 +10,13 @@ type Tx = Prisma.TransactionClient;
 /** What a request keeps of the settings of the day on which the server has it. */
 export type KeptRules = { path: RequestPath; unanswered: UnansweredDays | null };
 
+const DECIDES = { LEAVE: 'DECIDES_LEAVE', CORRECTION: 'DECIDES_CORRECTION', PERMISSION: 'DECIDES_PERMISSION' } as const;
+export const pathOn = (lines: readonly RuleLine[], kind: HrRequestKind, today: Date): RequestPath => ruleOn(lines, DECIDES[kind], today);
+
 /** Without leave managers have no inbox: a correction goes to HR, and nobody is reminded. */
-export function keptRules(lines: readonly RuleLine[], kind: 'LEAVE' | 'CORRECTION', today: Date, isLeaveOn: boolean): KeptRules {
+export function keptRules(lines: readonly RuleLine[], kind: HrRequestKind, today: Date, isLeaveOn: boolean): KeptRules {
   if (!isLeaveOn) return { path: 'HR_ONLY', unanswered: null };
-  return { path: ruleOn(lines, kind === 'LEAVE' ? 'DECIDES_LEAVE' : 'DECIDES_CORRECTION', today), unanswered: ruleOn(lines, 'UNANSWERED', today) };
+  return { path: pathOn(lines, kind, today), unanswered: ruleOn(lines, 'UNANSWERED', today) };
 }
 
 export type NewRequest = {
@@ -20,8 +24,8 @@ export type NewRequest = {
   /** When the person asked, by their phone. */
   askedAt: Date;
   waitsFor: WaitsFor;
-  /** Of leave: the days that were asked for, and what they took then. */
-  asked?: StepBefore;
+  /** Of leave and permission: what was asked for, and what it took then. */
+  asked?: StepBefore | PermissionBefore;
 };
 /** The lines of requests that somebody has to decide about, each with its first step. `filedBy`: who sent them for the people. */
 export async function addRequests(tx: Tx, { companyId, kind, kept, now, filedBy, requests }: { companyId: string; kind: HrRequestKind; kept: KeptRules; now: Date; filedBy: { id: string; isOwner: boolean } | null; requests: NewRequest[] }): Promise<void> {
@@ -63,7 +67,7 @@ export async function moveRequest(tx: Tx, request: Moving, to: WaitsFor, { now, 
   return true;
 }
 
-export type Answer = { decision: 'APPROVED' | 'REJECTED'; comment: string | null; now: Date; /** Of leave: what was decided about. */ before?: StepBefore };
+export type Answer = { decision: 'APPROVED' | 'REJECTED'; comment: string | null; now: Date; /** Of leave and permission: what was decided about. */ before?: StepBefore | PermissionBefore };
 /** Who gets a request after this answer; null when nobody is asked any more. */
 export function nextAfter(request: Turn & Pick<HrRequest, 'path'>, by: Decider, decision: Answer['decision'], { person, people, filedBy }: { person: Asked['person']; people: People; filedBy: string | null }): WaitsFor | null {
   if (isFinal({ waitsFor: waitsFor(request), path: request.path! }, by, decision)) return null;
@@ -87,7 +91,7 @@ export async function answerRequest(tx: Tx, request: Moving, by: Decider, { deci
 }
 
 /** `by`: null for the person themself, and for the server. */
-export async function cancelRequest(tx: Tx, { id, companyId }: Pick<HrRequest, 'id' | 'companyId'>, { kind, by, comment, now, before }: { kind: 'CANCELLED' | 'CANCELLED_BY'; by: string | null; comment?: string; now: Date; before?: StepBefore }): Promise<void> {
+export async function cancelRequest(tx: Tx, { id, companyId }: Pick<HrRequest, 'id' | 'companyId'>, { kind, by, comment, now, before }: { kind: 'CANCELLED' | 'CANCELLED_BY'; by: string | null; comment?: string; now: Date; before?: StepBefore | PermissionBefore }): Promise<void> {
   await tx.hrRequest.update({ where: { id }, data: { ...NOBODY, status: 'CANCELLED', decidedAt: now, decidedById: by, version: { increment: 1 }, changedById: by, changedAt: now } });
   await tx.hrRequestStep.create({ data: { companyId, requestId: id, kind, at: now, byId: by, comment, before } });
 }

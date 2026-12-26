@@ -74,6 +74,7 @@ export class HrAppService {
         ...PARTS,
         attendance: employee !== null && (await this.hasAttendance(companyId, employee, timeZone)),
         leave: leave.isOn,
+        permission: leave.hasPermission,
         messages: employee !== null && (await this.flags.isEnabled(companyId, 'hr-messages')),
       },
       approvals: leave.approvals,
@@ -102,13 +103,14 @@ export class HrAppService {
     return (await this.prisma.hrShopRules.count({ where: { companyId, attendanceFrom: { not: null } } })) > 0;
   }
 
-  /** The part of leave needs its first day, and somebody who works here today or later. What others ask for can wait for somebody before that day too. */
-  private async leaveOf(user: RequestUser, companyId: string, employee: EmployeeRow | null, leads: number, timeZone: string): Promise<{ isOn: boolean; approvals: HrAppStartDto['approvals'] }> {
-    if (!(await this.flags.isEnabled(companyId, 'hr-leave'))) return { isOn: false, approvals: null };
-    const [settings, today] = [await loadCompanyRules(this.prisma, companyId), businessDate(new Date(), timeZone)];
+  /** Leave and permission. The part of leave needs its first day, and both need somebody who works here today or later. What others ask for can wait for somebody before that day too. */
+  private async leaveOf(user: RequestUser, companyId: string, employee: EmployeeRow | null, leads: number, timeZone: string): Promise<{ isOn: boolean; hasPermission: boolean; approvals: HrAppStartDto['approvals'] }> {
+    if (!(await this.flags.isEnabled(companyId, 'hr-leave'))) return { isOn: false, hasPermission: false, approvals: null };
+    const [settings, today, hasPermission] = [await loadCompanyRules(this.prisma, companyId), businessDate(new Date(), timeZone), await this.flags.isEnabled(companyId, 'hr-permission')];
+    const worksHere = employee !== null && workingPeriod(employee, today, null) !== null;
     return {
-      isOn: employee !== null && ruleOn(settings, 'LEAVE_FROM', today) !== null && workingPeriod(employee, today, null) !== null,
-      approvals: await teamApprovals(this.prisma, { companyId, userId: user.id, isOwner: user.role === RoleName.OWNER, leads }, settings, today),
+      isOn: worksHere && ruleOn(settings, 'LEAVE_FROM', today) !== null, hasPermission: worksHere && hasPermission,
+      approvals: await teamApprovals(this.prisma, { companyId, userId: user.id, isOwner: user.role === RoleName.OWNER, leads, hasPermission }, settings, today),
     };
   }
 

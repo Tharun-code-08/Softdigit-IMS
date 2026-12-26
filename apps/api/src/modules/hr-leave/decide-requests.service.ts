@@ -5,6 +5,8 @@ import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-fl
 import { PrismaService } from '../../prisma/prisma.service';
 import { AttendanceChangesService } from '../attendance/attendance-changes.service';
 import { refused } from '../hr-setup/refusals';
+import { PermissionDecisionsService } from '../hr-permission/permission-decisions.service';
+import { permissionNotHere } from '../hr-permission/permission-refusals';
 import type { DecidedLineDto, DecidedManyDto, DecideManyDto } from './decide-requests.dto';
 import { LeaveDecisionsService } from './leave-decisions.service';
 import { leaveOff } from './leave-refusals';
@@ -19,6 +21,7 @@ export class DecideRequestsService {
     private readonly prisma: PrismaService,
     private readonly flags: FeatureFlagsService,
     private readonly leave: LeaveDecisionsService,
+    private readonly permission: PermissionDecisionsService,
     private readonly changes: AttendanceChangesService,
   ) {}
 
@@ -26,8 +29,9 @@ export class DecideRequestsService {
     if (decision === 'REJECTED' && !comment) throw refused('comment', 'Write why. The person reads it.');
     const companyId = requireCompanyId(user);
     const asked = requests.map(({ id, seen }) => ({ id: id.toLowerCase(), seen }));
-    const [rows, isLeaveOn] = await Promise.all([
-      this.prisma.hrRequest.findMany({ where: { companyId, id: { in: asked.map(({ id }) => id) } }, select: { id: true, kind: true, employeeId: true, employee: { select: { name: true } } } }), this.flags.isEnabled(companyId, 'hr-leave'),
+    const [rows, isLeaveOn, isPermissionOn] = await Promise.all([
+     
+      this.prisma.hrRequest.findMany({ where: { companyId, id: { in: asked.map(({ id }) => id) } }, select: { id: true, kind: true, employeeId: true, employee: { select: { name: true } } } }), this.flags.isEnabled(companyId, 'hr-leave'), this.flags.isEnabled(companyId, 'hr-permission'),
     ]);
     const rowOf = new Map(rows.map((row) => [row.id, row]));
     const corrections = asked.filter(({ id }) => rowOf.get(id)?.kind === 'CORRECTION').map(({ id }) => id);
@@ -38,9 +42,12 @@ export class DecideRequestsService {
     }
     for (const { id, seen } of asked.filter((one) => !answers.has(one.id))) {
       answers.set(id, await this.answerOf(async () => {
-        if (rowOf.get(id)?.kind !== 'LEAVE') throw noSuchRequest();
-        if (!isLeaveOn) throw leaveOff();
-        await this.leave.decide(user, id, { decision, comment, seen });
+        const kind = rowOf.get(id)?.kind;
+        if (kind === 'LEAVE' && !isLeaveOn) throw leaveOff();
+        if (kind === 'PERMISSION' && !isPermissionOn) throw permissionNotHere();
+        if (kind === 'LEAVE') await this.leave.decide(user, id, { decision, comment, seen });
+        else if (kind === 'PERMISSION') await this.permission.decide(user, id, { decision, comment, seen });
+        else throw noSuchRequest();
       }));
     }
     const results = asked.map(({ id }): DecidedLineDto => {
@@ -60,7 +67,7 @@ export class DecideRequestsService {
         return { ok: false, code: code ?? null, problem: message, details: details ?? null };
       }
       // The ones before this one are saved, so the answer has to say what was done.
-      this.logger.error('A decision about leave was not saved', error instanceof Error ? error.stack : String(error));
+      this.logger.error('A decision about a request was not saved', error instanceof Error ? error.stack : String(error));
       return { ok: false, code: null, problem: 'This was not saved. Try it again.', details: null };
     }
   }

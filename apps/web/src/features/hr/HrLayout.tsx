@@ -32,17 +32,12 @@ import { Avatar, IconButton, IconLink } from './ui/basics';
 import { ActionMenu } from './ui/dialogs';
 import { BrandMark, HrIcon, type HrIconName } from './ui/icons';
 
-/** Who and what the made-up pages are about. The real pages take it from the session. */
-type Sample = { company: string; name: string };
-
 type NavItem = {
   label: string;
   to: string;
   icon: HrIconName;
   /** The permission the page needs. */
   needs?: string;
-  /** Has no server yet, so it is in development only. */
-  sample?: true;
   /** Needs attendance switched on for the company. */
   attendance?: true;
   /** Stands in for the entry of the same name that needs attendance. */
@@ -67,8 +62,7 @@ const NAV: NavItem[] = [
   { label: 'Employees', to: '/hr/employees', icon: 'people' },
   { label: 'Attendance', to: '/hr/attendance', icon: 'clock', needs: 'employee:write', attendance: true, hr: true },
   { label: 'Shifts and roster', to: '/hr/roster', icon: 'calendar', needs: 'employee:read', attendance: true },
-  { label: 'Leave', to: '/hr/leave', icon: 'sun', needs: 'employee:write', leave: true, hr: true, except: ['/hr/leave/permission'] },
-  { label: 'Permission', to: '/hr/leave/permission', icon: 'clock', sample: true },
+  { label: 'Leave', to: '/hr/leave', icon: 'sun', needs: 'employee:write', leave: true, hr: true },
   { label: 'Approvals', to: APPROVALS, icon: 'check-circle', needs: 'employee:write', attendance: true, hr: true },
   { label: 'Payroll', to: '/hr/payroll', icon: 'file', needs: 'payroll:read' },
   { label: 'Reports', to: '/hr/reports', icon: 'chart', needs: 'employee:write', attendance: true, hr: true },
@@ -100,7 +94,6 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const waiting = isClosed ? 0 : counts.data?.total ?? 0;
   const { pathname } = useLocation();
   const items = NAV.filter((item) => {
-    if (item.sample) return import.meta.env.DEV;
     if (item.owner) return needsRolesPage;
     return (!item.hr || changePeople) && (!item.attendance || attendanceOn) && (!item.withoutAttendance || (attendance.data === false && !attendanceOn)) && (!item.leave || leaveOn) && (!item.notice || noticeOn) && (!item.settings || settingsOn) && (!item.needs || hasPermission(user, item.needs));
   });
@@ -137,7 +130,7 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-/** Opens the switcher of the site: Inventory, Accounting, Compliance, HRMS, Reports. The made-up pages have no sign-in and so none. */
+/** Opens the switcher of the site: Inventory, Accounting, Compliance, HRMS, Reports. */
 function SwitchApp({ name, className, onPress, children }: { name?: string; className: string; onPress?: () => void; children: ReactNode }) {
   const user = useAuthStore((s) => s.user);
   const setOpen = useLauncherStore((s) => s.setOpen);
@@ -233,8 +226,8 @@ function PeopleSearch() {
   );
 }
 
-/** The frame of every HR page. `sample` is for the made-up pages, which open without a sign-in. */
-export function HrLayout({ sample, children }: { sample?: Sample; children?: ReactNode }) {
+/** The frame of every HR page. */
+export function HrLayout({ children }: { children?: ReactNode }) {
   const user = useAuthStore((s) => s.user);
   /** Whether this person may open more than HR and their own account. */
   const hasOtherApps = Boolean(user) && !worksOnlyForHr(user);
@@ -246,8 +239,8 @@ export function HrLayout({ sample, children }: { sample?: Sample; children?: Rea
   // The page scrolls inside the frame, so the browser does not go back to the top by itself.
   const page = useRef<HTMLElement>(null);
   useEffect(() => { page.current?.scrollTo?.(0, 0); }, [pathname]);
-  const name = sample?.name || user?.name || 'Account';
-  const company = sample?.company || activeWorkspace(user?.workspaces)?.companyName || 'HR';
+  const name = user?.name || 'Account';
+  const company = activeWorkspace(user?.workspaces)?.companyName || 'HR';
   const content = children ?? <Outlet />;
   return (
     <div className="hr-root flex h-dvh bg-hr-canvas print:h-auto">
@@ -256,16 +249,16 @@ export function HrLayout({ sample, children }: { sample?: Sample; children?: Rea
         <header className="flex h-16 shrink-0 items-center gap-2 border-b border-hr-line bg-hr-surface px-4 sm:gap-4 lg:px-8 print:hidden">
           <IconButton icon="menu" label="Open the HR menu" className="lg:hidden" onClick={() => setMenuOpen(true)} />
           {hasOtherApps && <ApplicationLauncher />}
-          <div className="min-w-0 flex-1">{sample ? <span className="hr-sub-strong block truncate">{company}</span> : <CompanyMenu company={company} />}</div>
+          <div className="min-w-0 flex-1"><CompanyMenu company={company} /></div>
           <PeopleSearch />
-          {!sample && <LockButton />}
+          <LockButton />
           <IconLink to="/notifications" icon="bell" label={unread ? `Notifications, ${unread} unread` : 'Notifications'} dot={unread > 0} />
           <AccountMenu name={name} />
         </header>
         <main ref={page} id={PAGE_ID} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 outline-none lg:px-8 lg:py-6">
           {/* The notices follow the site's dark theme, the HR pages are always light: so they bring their own background. */}
           {user && <div className="rounded-lg dark:bg-background"><ShellNotices /></div>}
-          <div className="mt-2 flex flex-col gap-5">{sample ? content : <HrDoor>{content}</HrDoor>}</div>
+          <div className="mt-2 flex flex-col gap-5"><HrDoor>{content}</HrDoor></div>
         </main>
       </div>
       {menuOpen && <MenuDrawer onClose={() => setMenuOpen(false)} />}

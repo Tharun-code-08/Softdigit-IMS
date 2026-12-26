@@ -7,7 +7,7 @@ import { useAuthStore } from '@/store/authStore';
 import { useHrCan, useNeedsRolesPage } from '../door/use-hr-can';
 import { ButtonLink, Card, CardTitle } from '../ui/basics';
 import { Loaded, PageHeader } from '../ui/page';
-import { ContactDialog, CorrectionDaysDialog, DecidesDialog, ForgottenDialog, LeaveFromDialog, LeaveYearStartDialog, NewPhoneDialog, NotEnoughLeaveDialog, TakeBackSettingDialog, UnansweredDialog, type SettingDialogProps } from './SettingDialogs';
+import { ContactDialog, CorrectionDaysDialog, DecidesDialog, ForgottenDialog, LeaveFromDialog, LeaveYearStartDialog, NewPhoneDialog, NotEnoughLeaveDialog, PermissionLimitsDialog, TakeBackSettingDialog, UnansweredDialog, type SettingDialogProps } from './SettingDialogs';
 import { SettingCard } from './SettingCard';
 import { SETTINGS } from './settings-text';
 import { SettingsTabs } from './SettingsTabs';
@@ -18,7 +18,7 @@ const DIALOGS: Record<HrSettingKey, ComponentType<SettingDialogProps> | null> = 
   NEW_PHONE: NewPhoneDialog, HR_CONTACT: ContactDialog,
   FORGOTTEN_CHECK_OUT: ForgottenDialog, CORRECTION_DAYS: CorrectionDaysDialog,
   LEAVE_YEAR_START: LeaveYearStartDialog, LEAVE_FROM: LeaveFromDialog, NOT_ENOUGH_LEAVE: NotEnoughLeaveDialog,
-  DECIDES_LEAVE: DecidesDialog, DECIDES_CORRECTION: DecidesDialog, UNANSWERED: UnansweredDialog,
+  DECIDES_LEAVE: DecidesDialog, DECIDES_CORRECTION: DecidesDialog, DECIDES_PERMISSION: DecidesDialog, PERMISSION_LIMITS: PermissionLimitsDialog, UNANSWERED: UnansweredDialog,
   DAYS_FROM: null,
 };
 

@@ -3,6 +3,11 @@ import { Module } from '@nestjs/common';
 import { HrOfficeModule } from '../../common/auth/hr-office.module';
 import { WorkflowEngineModule } from '../../common/workflow-engine/workflow-engine.module';
 import { AttendanceModule } from '../attendance/attendance.module';
+import { MyPermissionController } from '../hr-permission/my-permission.controller';
+import { MyPermissionService } from '../hr-permission/my-permission.service';
+import { PermissionDecisionsService } from '../hr-permission/permission-decisions.service';
+import { PermissionsController } from '../hr-permission/permissions.controller';
+import { PermissionsService } from '../hr-permission/permissions.service';
 import { DecideRequestsController } from './decide-requests.controller';
 import { DecideRequestsService } from './decide-requests.service';
 import { HrLeaveController } from './hr-leave.controller';
@@ -25,10 +30,10 @@ import { RequestUpkeepService } from './request-upkeep.service';
 import { TeamController } from './team.controller';
 import { TeamService } from './team.service';
 
-/** Leave types with their rules by date, how many days of leave everybody has, the leave that is recorded or asked for, and who decides about a request of any kind. */
+/** Leave types with their rules by date, how many days of leave everybody has, the leave and the permission that is recorded or asked for, and who decides about a request of any kind. */
 @Module({
   imports: [HrOfficeModule, WorkflowEngineModule, AttendanceModule, BullModule.registerQueue({ name: LEAVE_CREDITS_QUEUE }, { name: REQUEST_UPKEEP_QUEUE })],
-  controllers: [HrLeaveController, LeaveTypesController, LeaveBalancesController, LeaveOpeningController, LeaveRequestsController, DecideRequestsController, MyLeaveController, TeamController],
-  providers: [LeaveTypesService, LeaveBalancesService, LeaveOpeningService, LeaveRequestsService, LeaveListsService, LeaveDecisionsService, DecideRequestsService, MyLeaveService, TeamService, LeaveCreditsService, LeaveCreditsScheduler, LeaveCreditsProcessor, RequestUpkeepService, RequestUpkeepScheduler, RequestUpkeepProcessor],
+  controllers: [HrLeaveController, LeaveTypesController, LeaveBalancesController, LeaveOpeningController, LeaveRequestsController, DecideRequestsController, MyLeaveController, TeamController, PermissionsController, MyPermissionController],
+  providers: [LeaveTypesService, LeaveBalancesService, LeaveOpeningService, LeaveRequestsService, LeaveListsService, LeaveDecisionsService, DecideRequestsService, MyLeaveService, TeamService, PermissionsService, PermissionDecisionsService, MyPermissionService, LeaveCreditsService, LeaveCreditsScheduler, LeaveCreditsProcessor, RequestUpkeepService, RequestUpkeepScheduler, RequestUpkeepProcessor],
 })
 export class HrLeaveModule {}

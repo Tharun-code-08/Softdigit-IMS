@@ -14,7 +14,7 @@ class RequestToDecideDto {
   @IsUUID(undefined, REQUESTS)
   id!: string;
 
-  @ApiPropertyOptional({ type: SeenDaysDto, description: 'Needed to approve leave: what the page showed' })
+  @ApiPropertyOptional({ type: SeenDaysDto, description: 'Needed to approve leave and permission: what the page showed' })
   @ValidateIf(sent)
   @Type(() => SeenDaysDto)
   @ValidateNested()
@@ -59,7 +59,7 @@ export class DecidedLineDto {
   @ApiProperty()
   ok!: boolean;
 
-  @ApiProperty({ type: String, nullable: true, description: 'For leave: REQUEST_NOT_FOUND, OWN_RECORD, OWNER_ONLY, ALREADY_DECIDED, COUNT_CHANGED, NOT_ENOUGH_LEAVE, NOT_WORKING_THEN, OVERLAPS, NOTHING_TO_COUNT, HAS_CLOSED_DAYS. For a correction null' })
+  @ApiProperty({ type: String, nullable: true, description: 'For leave and permission: REQUEST_NOT_FOUND, OWN_RECORD, OWNER_ONLY, ALREADY_DECIDED, COUNT_CHANGED, NOT_ENOUGH_LEAVE, NOT_WORKING_THEN, OVERLAPS, NOTHING_TO_COUNT, HAS_CLOSED_DAYS, NO_SHIFT_THEN, OUTSIDE_SHIFT. For a correction null' })
   code!: string | null;
 
   @ApiProperty({ type: String, nullable: true, description: 'Why not, as a sentence' })

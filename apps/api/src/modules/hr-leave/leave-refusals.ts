@@ -52,16 +52,17 @@ export const typeNotOffered = () => conflict('TYPE_NOT_OFFERED', 'This leave typ
 
 type Shared = { requestId: string; date: string };
 /** The same refusals, about somebody else and to the person themself. */
-export type Words = { typeNotTheirs: () => ConflictException; notWorkingThen: (day: Date) => ConflictException; overlaps: (day: Date, shared: Shared, isWaiting: boolean) => ConflictException };
+export type Words = { typeNotTheirs: () => ConflictException; notWorkingThen: (day: Date) => ConflictException; overlaps: (day: Date, shared: Shared, other: { isWaiting: boolean; isPermission?: boolean }) => ConflictException };
+const whatOf = ({ isPermission }: { isPermission?: boolean }) => (isPermission ? 'permission' : 'leave');
 export const ABOUT_THEM: Words = {
   typeNotTheirs: () => conflict('TYPE_NOT_OFFERED', 'This leave type is not for them. Choose another one.'),
   notWorkingThen: (day) => conflict('NOT_WORKING_THEN', `They do not work here on ${inWords(day)}.`),
-  overlaps: (day, shared, isWaiting) => conflict('OVERLAPS', isWaiting ? `They have asked for leave on ${inWords(day)} already. Decide that request first.` : `They have leave on ${inWords(day)} already.`, shared),
+  overlaps: (day, shared, other) => conflict('OVERLAPS', other.isWaiting ? `They have asked for ${whatOf(other)} on ${inWords(day)} already. Decide that request first.` : `They have ${whatOf(other)} on ${inWords(day)} already.`, shared),
 };
 export const TO_THEM: Words = {
   typeNotTheirs: () => conflict('TYPE_NOT_OFFERED', 'This leave type is not offered to you. Choose another one.'),
   notWorkingThen: (day) => conflict('NOT_WORKING_THEN', `You do not work here on ${inWords(day)}.`),
-  overlaps: (day, shared, isWaiting) => conflict('OVERLAPS', isWaiting ? `You have already asked for leave on ${inWords(day)}.` : `You have leave on ${inWords(day)} already.`, shared),
+  overlaps: (day, shared, other) => conflict('OVERLAPS', other.isWaiting ? `You have already asked for ${whatOf(other)} on ${inWords(day)}.` : `You have ${whatOf(other)} on ${inWords(day)} already.`, shared),
 };
 export const nothingToCount = () => conflict('NOTHING_TO_COUNT', 'These are all days off or holidays, so no leave is needed.');
 export const notEnoughLeave = (paid: number, all: number) => conflict('NOT_ENOUGH_LEAVE', `Only ${paid} of these ${inDays(all)} can be paid. Choose fewer days, or leave without pay.`);

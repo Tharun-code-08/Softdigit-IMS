@@ -18,7 +18,7 @@ import { formatDay, parseDay } from '../payroll/pay-lines';
 import { leaveCount, type LeaveCount } from './leave-count';
 import { addAskedLeave, notEnoughOn, saveRecorded } from './leave-asked';
 import { countHalves, sharedHalf, type LeaveAsk, type NotCounted } from './leave-halves';
-import { assertPart, isTooMuch, loadPlanning, tooMuch, whatItTakes, whyNotPossible, type Planning } from './leave-plan';
+import { assertPart, isTooMuch, loadOthers, loadPlanning, tooMuch, whatItTakes, whyNotPossible, type Planning } from './leave-plan';
 import { hasBalance, type TypeFacts } from './leave-rules';
 import {
   ABOUT_THEM, alreadyCancelled, askHr, hasClosedDays, noSuchLeave, noSuchPerson, notEnoughLeave, nothingToCount, ownDaysUntilToday, sentBefore, stillWaits, typeNotOffered, wasRejected,
@@ -26,7 +26,7 @@ import {
 import type { CancelLeaveDto, ChangeLeaveDto, LeaveLineDto, LeaveRecordedDto, RecordLeaveDto, TakeOutDaysDto } from './leave-requests.dto';
 import { settle, type Settled, type StoredHalf } from './leave-settle';
 import { countChanges, datesChanged, isNothing, sameDates, saveSettled, type Counted, type StepBefore } from './leave-writes';
-import { leaveFactsOf, leaveOf, loadLeavePeople, loadOpenLeave, loadStoredHalves, lockLeave, readLeaveFacts, type ApprovedLeave, type LeaveFacts, type LeaveStaff } from './leave.loader';
+import { leaveFactsOf, leaveOf, loadLeavePeople, loadStoredHalves, lockLeave, readLeaveFacts, type ApprovedLeave, type LeaveFacts, type LeaveStaff } from './leave.loader';
 import { loadRequestPeople, type DeciderView, type RequestPeople } from './request-people';
 import { keptRules } from './request-store';
 import { whoHasIt, type WaitsFor } from './request-turn';
@@ -230,9 +230,9 @@ export class LeaveRequestsService {
     const { halves, notCounted, notWorking } = countHalves(ask, rosterDays(roster.people.get(person.id)!, roster.holidays, ask.from, ask.to));
     if (sameDates({ ...leave, takenOut: ask.takenOut }, ask)) return { halves, notCounted };
     if (notWorking) throw ABOUT_THEM.notWorkingThen(parseDay(notWorking));
-    const others = await loadOpenLeave(tx, companyId, { requestId: { not: id }, firstDay: { lte: ask.to }, lastDay: { gte: ask.from }, request: { employeeId: person.id } });
+    const others = (await loadOthers(tx, companyId, [person.id], ask.from, ask.to)).filter(({ requestId }) => requestId !== id);
     const shared = sharedHalf(ask, others);
-    if (shared) throw ABOUT_THEM.overlaps(parseDay(shared.date), shared, others.find(({ requestId }) => requestId === shared.requestId)!.isWaiting);
+    if (shared) throw ABOUT_THEM.overlaps(parseDay(shared.date), shared, others.find(({ requestId }) => requestId === shared.requestId)!);
     if (!halves.length) throw nothingToCount();
     return { halves, notCounted };
   }

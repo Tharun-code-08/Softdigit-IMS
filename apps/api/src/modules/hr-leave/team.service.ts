@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { type HrLeavePart, type Prisma, RoleName } from '@prisma/client';
+import { type HrLeavePart, type HrRequestKind, type Prisma, RoleName } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { buildMeta } from '../../common/utils/pagination';
 import { requireCompanyId } from '../../common/utils/shop-scope';
@@ -16,6 +16,10 @@ import { period } from '../hr-setup/refusals';
 import { rosterDays } from '../hr-setup/roster-day';
 import { formatDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
+import { PermissionDecisionsService } from '../hr-permission/permission-decisions.service';
+import { clockTimesOf } from '../hr-permission/permission.loader';
+import { permissionCounts } from '../hr-permission/permission-view';
+import type { PermissionBefore } from '../hr-permission/permission-writes';
 import { decisionOf, isWith, LeaveDecisionsService } from './leave-decisions.service';
 import { leaveNotHere } from './leave-refusals';
 import type { StepBefore } from './leave-writes';
@@ -33,15 +37,15 @@ const SHOWN_PAST = 5;
 const MOST_DAYS = 62;
 const CALENDAR_PAGE = 60;
 const WITH_ALL = {
-  leave: { include: { type: { select: { id: true, name: true, shortName: true } } } }, correction: true, steps: { orderBy: OLDEST_FIRST },
+  leave: { include: { type: { select: { id: true, name: true, shortName: true } } } }, correction: true, permission: true, steps: { orderBy: OLDEST_FIRST },
   employee: { select: { name: true, employeeCode: true, designation: true, status: true, exitDate: true, shopId: true, shop: { select: { id: true, shopName: true } } } },
 } satisfies Prisma.HrRequestInclude;
 type Row = Prisma.HrRequestGetPayload<{ include: typeof WITH_ALL }>;
 /** Whoever asks, as request-turn.ts knows them. */
-type Caller = { companyId: string; userId: string; isOwner: boolean };
+type Caller = { companyId: string; userId: string; isOwner: boolean; /** What the company has. */ kinds: HrRequestKind[] };
 
 /** Whoever has this request now. */
-export const waitingFor = ({ userId, isOwner }: Omit<Caller, 'companyId'>): Prisma.HrRequestWhereInput => ({ status: 'WAITING', OR: [{ approverId: userId }, ...(isOwner ? [{ waitingAs: 'OWNER' as const }] : [])] });
+export const waitingFor = ({ userId, isOwner }: Pick<Caller, 'userId' | 'isOwner'>): Prisma.HrRequestWhereInput => ({ status: 'WAITING', OR: [{ approverId: userId }, ...(isOwner ? [{ waitingAs: 'OWNER' as const }] : [])] });
 /** The others: somebody else has it, or it is decided. Not as NOT, which leaves out a request without an approver. */
 const notWaitingFor = ({ userId, isOwner }: Caller): Prisma.HrRequestWhereInput => ({
   OR: [{ status: { not: 'WAITING' } }, { AND: [{ OR: [{ approverId: null }, { approverId: { not: userId } }] }, ...(isOwner ? [{ waitingAs: { not: 'OWNER' as const } }] : [])] }],
@@ -59,18 +63,20 @@ export class TeamService {
     private readonly flags: FeatureFlagsService,
     private readonly me: MeService,
     private readonly decisions: LeaveDecisionsService,
+    private readonly permissions: PermissionDecisionsService,
     private readonly changes: AttendanceChangesService,
   ) {}
 
   async list(user: RequestUser, headers: Headers, { tab = 'waiting', cursor }: ListTeamRequestsDto): Promise<{ data: TeamRequestDto[]; meta: { nextCursor: string | null; limit: number; hasMore: boolean } }> {
     const caller = await this.open(user, headers);
-    const { companyId } = caller;
+    const { companyId, kinds } = caller;
+    const ofKind = { kind: { in: kinds } };
     const page = { take: PAGE + 1, ...(cursor && { cursor: { id: cursor }, skip: 1 }), include: WITH_ALL };
     const since = addDays(new Date(), -SHOWN_DAYS);
     const rows = tab === 'waiting'
-      ? await this.prisma.hrRequest.findMany({ where: { companyId, ...waitingFor(caller) }, orderBy: [{ waitingSince: 'asc' }, { id: 'asc' }], ...page })
+      ? await this.prisma.hrRequest.findMany({ where: { companyId, ...ofKind, ...waitingFor(caller) }, orderBy: [{ waitingSince: 'asc' }, { id: 'asc' }], ...page })
       : await this.prisma.hrRequest.findMany({
-        where: { companyId, AND: [everWaitedFor(caller), notWaitingFor(caller), { OR: [{ decidedAt: { gte: since } }, { status: 'WAITING', steps: { some: { kind: { in: ['MOVED', 'APPROVED'] }, at: { gte: since } } } }] }] },
+        where: { companyId, ...ofKind, AND: [everWaitedFor(caller), notWaitingFor(caller), { OR: [{ decidedAt: { gte: since } }, { status: 'WAITING', steps: { some: { kind: { in: ['MOVED', 'APPROVED'] }, at: { gte: since } } } }] }] },
         orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }], ...page,
       });
     const { items, meta } = buildMeta(rows, PAGE);
@@ -85,6 +91,7 @@ export class TeamService {
     const caller = await this.open(user, headers);
     const { kind } = await this.assertTheirs(caller, id);
     if (kind === 'LEAVE') await this.decisions.decide(user, id, { decision, comment, seen }, { isInApp: true });
+    else if (kind === 'PERMISSION') await this.permissions.decide(user, id, { decision, comment, seen }, { isInApp: true });
     else {
       const { results: [{ problem }] } = await this.changes.decideRequests(user, { ids: [id], decision, comment }, { isInApp: true });
       if (problem) {
@@ -122,7 +129,8 @@ export class TeamService {
     await this.me.find(user, headers);
     const companyId = requireCompanyId(user);
     if (!(await this.flags.isEnabled(companyId, 'hr-leave'))) throw leaveNotHere();
-    return { companyId, userId: user.id, isOwner: user.role === RoleName.OWNER };
+    const hasPermission = await this.flags.isEnabled(companyId, 'hr-permission');
+    return { companyId, userId: user.id, isOwner: user.role === RoleName.OWNER, kinds: ['LEAVE', 'CORRECTION', ...(hasPermission ? ['PERMISSION' as const] : [])] };
   }
 
   private async assertTheirs(caller: Caller, id: string): Promise<Row> {
@@ -134,7 +142,7 @@ export class TeamService {
   }
 
   private async rowOf(caller: Caller, id: string): Promise<Row> {
-    const row = await this.prisma.hrRequest.findFirst({ where: { id, companyId: caller.companyId, ...everWaitedFor(caller) }, include: WITH_ALL });
+    const row = await this.prisma.hrRequest.findFirst({ where: { id, companyId: caller.companyId, kind: { in: caller.kinds }, ...everWaitedFor(caller) }, include: WITH_ALL });
     if (!row) throw noSuchRequest();
     return row;
   }
@@ -142,12 +150,13 @@ export class TeamService {
   private async detail(caller: Caller, id: string): Promise<TeamRequestDetailDto> {
     const { companyId } = caller;
     const row = await this.rowOf(caller, id);
-    const { employeeId, employee, leave, correction, steps } = row;
+    const { employeeId, employee, leave, correction, permission, steps } = row;
     const [[shown], nameOf, timeZone] = await Promise.all([this.tell(caller, [row]), loginNames(this.prisma, loginsIn(steps)), companyTimeZone(this.prisma, companyId)]);
-    const asked = steps.find(({ kind }) => kind === 'SENT' || kind === 'FILED')?.before as StepBefore | null | undefined;
+    const sentWith = steps.find(({ kind }) => kind === 'SENT' || kind === 'FILED')?.before;
+    const asked = sentWith as StepBefore | null | undefined;
     const base = {
       ...shown, reason: row.reason, noticeUntil: employee.status === 'ON_NOTICE' && employee.exitDate ? formatDay(employee.exitDate) : null,
-      count: null, changedSinceSent: false, away: [], past: [], day: null, steps: stepViews(row, steps, nameOf),
+      count: null, permissionCount: null, changedSinceSent: false, away: [], past: [], day: null, steps: stepViews(row, steps, nameOf),
     };
     if (correction) {
       const days = await loadDays(this.prisma, { companyId, employeeIds: [employeeId], from: correction.date, to: correction.date, now: new Date(), timeZone });
@@ -155,6 +164,13 @@ export class TeamService {
       if (!day) return base;
       const { state, checkIn, checkOut, closedAt, punches } = day;
       return { ...base, day: { state, checkIn, checkOut, closedAt, marks: [...new Set(punches.flatMap(({ marks }) => marks))] } };
+    }
+    if (permission) {
+      const permissionCount = (await permissionCounts(this.prisma, companyId, [row], { decidesOf: () => shown.waitingFor })).get(id)!;
+      const was = sentWith as PermissionBefore | null | undefined;
+      const isAnother = !!was && (was.minutes !== permissionCount.minutes || was.unpaidMinutes !== (permissionCount.over?.minutes ?? 0));
+      // What a permission was before a change is in other fields than the dates of leave.
+      return { ...base, permissionCount, changedSinceSent: row.status === 'WAITING' && isAnother, steps: base.steps.map((step) => ({ ...step, before: null })) };
     }
     const facts = await leaveFactsOf(this.prisma, companyId, leaveNotHere);
     const [counts, away, past] = await Promise.all([
@@ -167,12 +183,14 @@ export class TeamService {
   private async tell(caller: Caller, rows: Row[]): Promise<TeamRequestDto[]> {
     if (!rows.length) return [];
     const { companyId, userId } = caller;
-    const [people, nameOf, { days }] = await Promise.all([
+    const [people, nameOf, { days }, minutes] = await Promise.all([
+     
       loadRequestPeople(this.prisma, companyId, [...new Set(rows.map(({ employeeId }) => employeeId))]), loginNames(this.prisma, rows.flatMap(({ decidedById }) => decidedById ?? [])),
       daysOfLeave(this.prisma, companyId, () => leaveFactsOf(this.prisma, companyId, leaveNotHere), rows.filter(({ leave }) => leave)),
+      permissionCounts(this.prisma, companyId, rows.filter(({ permission }) => permission)),
     ]);
     return rows.map((row): TeamRequestDto => {
-      const { id, kind, status, employeeId, employee, askedAt, waitingSince, leave, correction, steps } = row;
+      const { id, kind, status, employeeId, employee, askedAt, waitingSince, leave, correction, permission, steps } = row;
       const answer = steps.filter(({ byId, kind: of }) => byId === userId && (of === 'APPROVED' || of === 'REJECTED')).at(-1);
       return {
         id, kind, status, employeeId, name: employee.name, employeeCode: employee.employeeCode, designation: employee.designation, shop: employee.shop && { id: employee.shop.id, name: employee.shop.shopName },
@@ -180,6 +198,7 @@ export class TeamService {
         yourAnswer: answer ? (answer.kind as 'APPROVED' | 'REJECTED') : null, decided: decidedOf(caller, row, nameOf),
         leave: leave && { type: leave.type, from: formatDay(leave.firstDay), to: formatDay(leave.lastDay), part: leave.part, ...pick(days.get(id)!) },
         correction: correction && { ...askedOf(correction), date: formatDay(correction.date) },
+        permission: permission && { date: formatDay(permission.date), ...clockTimesOf(permission), minutes: minutes.get(id)!.minutes, unpaidMinutes: minutes.get(id)!.over?.minutes ?? 0 },
       };
     });
   }

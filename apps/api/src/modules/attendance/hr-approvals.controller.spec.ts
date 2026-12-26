@@ -119,7 +119,7 @@ describe('the addresses of approvals over HTTP', () => {
     }
     const cursor = (text: string) => `?cursor=${encodeURIComponent(text)}`;
     const badQueries: [string, string][] = [
-      ['?tab=ALL', 'tab'], ['?kind=PERMISSION', 'kind'], ['?shopId=x', 'shopId'], ['?forOwner=yes', 'forOwner'], ['/counts?forOwner=1', 'forOwner'], ['?take=0', 'take'], ['?take=101', 'take'], ['?take=many', 'take'], ['?search=a', 'search'], ['/counts?shopId=x', 'shopId'], ['/counts?kind=DAY', 'kind'],
+      ['?tab=ALL', 'tab'], ['?kind=HOLIDAY', 'kind'], ['?shopId=x', 'shopId'], ['?forOwner=yes', 'forOwner'], ['/counts?forOwner=1', 'forOwner'], ['?take=0', 'take'], ['?take=101', 'take'], ['?take=many', 'take'], ['?search=a', 'search'], ['/counts?shopId=x', 'shopId'], ['/counts?kind=DAY', 'kind'],
       [cursor('x'), 'cursor'], [cursor(`2026-13-24T14:30:00.000Z|DAY|${ID}`), 'cursor'], [cursor('2026-12-24T14:30:00.000Z|DAY|1'), 'cursor'], [cursor(`2026-12-24T14:30:00.000Z|DAY|${ID}:2026-12-24|x`), 'cursor'], [cursor(`2026-12-24T14:30:00.000Z|EXTRA_TIME|${ID}:2026-12-24:NIGHT`), 'cursor'], [cursor(`2026-12-24T14:30:00.000Z|EXTRA_TIME|${ID}:WEEK`), 'cursor'],
     ];
     for (const [path, field] of badQueries) {

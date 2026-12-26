@@ -1,10 +1,12 @@
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { APPROVAL_KINDS, useApprovalCounts, useListAsCounted, type ApprovalKind } from '@/hooks/use-hr-approvals';
+import { useHasPermission } from '@/hooks/use-hr-permission';
 import { useHrShops } from '@/hooks/use-hr-setup';
 import { useLeaveAvailable } from '@/hooks/use-leave';
 import { dayIn } from '../attendance/clock';
 import { DayDrawer } from '../attendance/DayDrawer';
 import { ALL_SHOPS, ShopField, shopIdOf } from '../attendance/ShopField';
+import { PermissionDrawer } from '../permission/PermissionDrawer';
 import { LeaveDrawer } from '../leave/LeaveDrawer';
 import { companyToday } from '../payroll/payroll-format';
 import { Button, LoadProblem } from '../ui/basics';
@@ -19,7 +21,7 @@ type Tab = 'WAITING' | 'MANAGERS' | 'DECIDED';
 const TABS: Record<Tab, string> = { WAITING: 'Waiting', MANAGERS: 'With managers', DECIDED: 'Decided' };
 const KINDS: Record<Tab, readonly ApprovalKind[]> = {
   WAITING: APPROVAL_KINDS,
-  MANAGERS: ['CORRECTION', 'LEAVE'],
+  MANAGERS: ['CORRECTION', 'LEAVE', 'PERMISSION'],
   // Another way of checking in settles it, and that is no decision of this page.
   DECIDED: APPROVAL_KINDS.filter((kind) => kind !== 'NOTICE'),
 };
@@ -39,6 +41,8 @@ export function ApprovalsPage() {
   /** A person and a day. */
   const [open, setOpen] = useParam('open');
   const [leave, setLeave] = useParam('leave');
+  const [permission, setPermission] = useParam('permission');
+  const hasPermission = useHasPermission();
   const shops = useHrShops();
   // Without leave managers decide nothing.
   const hasLeave = useLeaveAvailable(true).data?.available === true;
@@ -48,7 +52,7 @@ export function ApprovalsPage() {
   // The number in the menu has read this already. Until it is here, a link to one of these kinds counts.
   const { data: everywhere } = useApprovalCounts();
   const hasExtra = everywhere ? everywhere.extra === true : isOfExtra(inAddress);
-  const kinds = KINDS[tab].filter((one) => (hasLeave || one !== 'LEAVE') && (hasExtra || !isOfExtra(one)));
+  const kinds = KINDS[tab].filter((one) => (hasLeave || one !== 'LEAVE') && (hasPermission || one !== 'PERMISSION') && (hasExtra || !isOfExtra(one)));
   const kind = kinds.find((one) => one === inAddress);
   const forOwner = forWhom === 'owner' && tab === 'WAITING';
   const asked = { kind, shopId: shopIdOf(shop), forOwner };
@@ -59,6 +63,7 @@ export function ApprovalsPage() {
 
   function openLine({ id, kind: ofLine, employeeId, date }: { id: string; kind: ApprovalKind; employeeId: string; date: string | null }) {
     if (ofLine === 'LEAVE') return setLeave(id);
+    if (ofLine === 'PERMISSION') return setPermission(id);
     if (date) return setOpen(`${employeeId}:${date}`);
     navigate(`/hr/employees/${employeeId}?tab=login`);
   }
@@ -74,7 +79,7 @@ export function ApprovalsPage() {
         crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Approvals' }]}
         title="Approvals"
         subtitle={{
-          WAITING: `What waits for HR about attendance and phones, since the first day of last month${hasLeave ? ', and every request for leave' : ''}. Who waits longest comes first.`,
+          WAITING: `What waits for HR about attendance and phones, since the first day of last month${hasLeave ? `, and every request for leave${hasPermission ? ' and permission' : ''}` : ''}. Who waits longest comes first.`,
           MANAGERS: 'Requests that a manager has to answer. You can decide in their place, and they are told.',
           DECIDED: `What ${hasLeave ? 'was decided about leave,' : 'HR decided about'} attendance and phones in the last ${SHOWN_DAYS} days, the newest first.`,
         }[tab]}
@@ -102,6 +107,7 @@ export function ApprovalsPage() {
       {isDecided ? <DecidedList key={which} {...list} /> : <WaitingList key={`${tab} ${which}`} tab={tab} {...list} hasExtra={hasExtra} />}
       {openPerson && openDate && <DayDrawer key={open} employeeId={openPerson} date={dayIn(openDate, today)} onClose={() => setOpen(null)} />}
       {leave && <LeaveDrawer key={leave} id={leave} onClose={() => setLeave(null)} />}
+      {permission && <PermissionDrawer key={permission} id={permission} onClose={() => setPermission(null)} />}
     </>
   );
 }

@@ -18,6 +18,8 @@ export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE' | 'PAYR
   NOT_ENOUGH_LEAVE: { group: 'LEAVE', title: 'When leave is not enough', about: 'What happens when somebody takes more days than they have left.', button: 'Change what happens' },
   DECIDES_LEAVE: { group: 'LEAVE', title: 'Who decides about leave', about: 'Who gets a request for leave. HR and the Owner can decide every request at any time.', button: 'Change who decides' },
   DECIDES_CORRECTION: { group: 'LEAVE', title: 'Who decides about corrections', about: 'Who gets it when somebody asks for a correction of their check-in or check-out in the phone app.', button: 'Change who decides' },
+  DECIDES_PERMISSION: { group: 'LEAVE', title: 'Who decides about permission', about: 'Who gets it when somebody asks for time off inside a shift. HR and the Owner can decide every request at any time.', button: 'Change who decides' },
+  PERMISSION_LIMITS: { group: 'LEAVE', title: 'Limits of permission', about: 'How long one permission can be paid, and how many a month. Time above that is unpaid, or half a day of leave.', button: 'Change the limits' },
   UNANSWERED: { group: 'LEAVE', title: 'When nobody answers', about: 'What happens to a request that waits. Nothing is approved or rejected by itself.', button: 'Change the days' },
   DAYS_FROM: { group: 'PAYROLL', title: 'Days of the month', about: 'Where the new payroll gets the unpaid days and hours of each person from.', button: 'Choose where they come from' },
 };
@@ -39,6 +41,7 @@ export const DECIDES_CHOICES: Choice<WhoDecides>[] = [
   { value: 'HR_ONLY', title: 'Only HR', body: 'Managers are not asked.' },
   { value: 'MANAGER_THEN_HR', title: 'The manager, and then HR', body: 'Both have to say yes. A no of the manager is enough.' },
 ];
+export const MOST_PERMISSION = { longest: [15, 240], perMonth: [1, 31] } as const;
 export const MOST_UNANSWERED = 30;
 export const UNANSWERED_FIELDS: { key: keyof UnansweredDays; label: string }[] = [
   { key: 'remind', label: 'Reminder after so many days' }, { key: 'toHr', label: 'HR gets it from the manager after so many days' }, { key: 'tellOwner', label: 'The Owner is told after so many days' },
