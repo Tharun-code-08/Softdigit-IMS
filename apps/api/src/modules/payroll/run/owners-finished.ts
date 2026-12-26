@@ -55,6 +55,8 @@ export async function keepPlaces(tx: Tx, companyId: string, employeeId: string):
     const month = monthOfRun(run);
     const { people: [person], ...company } = await loadMonth(tx, companyId, month.start, { employeeId });
     if (person.whose.taken || !personMonth(person, company, month)) continue;
+    // A real change of the row, not a mere lock: whoever waits for it to calculate the run then looks again, and sees this payslip.
+    await tx.$executeRaw`UPDATE payroll_runs SET updated_at = updated_at WHERE id = ${run.id}::uuid AND company_id = ${companyId}::uuid`;
     await tx.payslip.createMany({ data: [{ runId: run.id, companyId, employeeId, forYear: run.periodYear, forMonth: run.periodMonth }], skipDuplicates: true });
   }
 }
