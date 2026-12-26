@@ -1,0 +1,74 @@
+import { useRef, useState } from 'react';
+import { useRecordPayments, type PaymentFile, type PaymentHow, type RunPayment } from '@/hooks/use-run-payments';
+import { showActionSuccess } from '@/lib/action-feedback';
+import { unfinishedInputs } from '../../employees/typed-inputs';
+import { NO_PROBLEM, saveProblem } from '../../roster/save-problem';
+import { Banner, Button, DetailList, DetailRow } from '../../ui/basics';
+import { CancelButton, Modal } from '../../ui/dialogs';
+import { ChoiceCards, TextField, type Choice } from '../../ui/fields';
+import { companyToday, people, rupees } from '../payroll-format';
+import { isSaid, NotPaidTicks, SAY_FIRST } from './NotPaidTicks';
+import { fileText, refusalOf, sumOf } from './payment-text';
+
+type Way = PaymentHow | 'FILE';
+const BY_HAND: Choice<Way>[] = [{ value: 'BANK', title: 'Bank transfer by hand' }, { value: 'UPI', title: 'UPI' }, { value: 'CHEQUE', title: 'Cheque' }, { value: 'CASH', title: 'Cash' }];
+const REFERENCES: Record<Exclude<Way, 'CASH'>, string> = { FILE: 'The number that the bank gave the whole file.', BANK: 'The number from the bank.', UPI: 'The number from the UPI app.', CHEQUE: 'The number of the cheque.' };
+
+type RecordProps = { runId: string; payments: RunPayment[]; files: PaymentFile[]; onClose: () => void; /** The list was another one. */ onOld: (sentence: string) => void };
+
+/** Says how these people were paid. `payments`, `files`: as they were when the window opened, because that was compared with the bank. */
+export function RecordDialog({ runId, payments, files, onClose, onOld }: RecordProps) {
+  const record = useRecordPayments(runId);
+  const [today] = useState(companyToday);
+  // Only when everybody stands in the same one.
+  const [{ fileId: first }] = payments;
+  const oneFile = first && payments.every(({ fileId }) => fileId === first) ? first : null;
+  const [way, setWay] = useState<Way | ''>(oneFile ? 'FILE' : '');
+  const [date, setDate] = useState(today);
+  const [reference, setReference] = useState('');
+  const [said, setSaid] = useState<ReadonlySet<string>>(new Set());
+  const [problem, setProblem] = useState(NO_PROBLEM);
+  const dayBox = useRef<HTMLDivElement>(null);
+  const paidBy = way === 'FILE' ? oneFile : null;
+  const [total, hasSaid] = [sumOf(payments), isSaid(payments, said, paidBy)];
+  const choices: Choice<Way>[] = [...(oneFile ? [{ value: 'FILE' as const, title: `By ${fileText(files, oneFile)}`, body: 'The bank has paid what stands in it.' }] : []), ...BY_HAND];
+
+  async function submit() {
+    const wrong = {
+      ...(!way && { how: 'Choose how it was paid.' }), ...(!date && { date: 'Choose a day.' }), ...(date > today && { date: 'The day cannot be after today.' }),
+      ...(way !== 'CASH' && !reference.trim() && { reference: 'Type the reference.' }), ...unfinishedInputs(dayBox.current),
+    };
+    setProblem({ fields: wrong, window: '' });
+    if (!way || Object.keys(wrong).length > 0) return;
+    try {
+      await record.mutateAsync({
+        ids: payments.map(({ id }) => id), how: way === 'FILE' ? 'BANK' : way, date, reference: way === 'CASH' ? null : reference.trim(), fileId: paidBy,
+        notPaidBy: [...said].filter((id) => id !== paidBy), expectedTotal: total,
+      });
+      showActionSuccess({ message: `Recorded for ${people(payments.length)}` });
+      onClose();
+    } catch (error: unknown) {
+      const { text, isOld } = refusalOf(error, 'No answer came. Look at the list whether the payment is recorded, before you record it again.');
+      if (isOld) { onOld(text); onClose(); } else setProblem(saveProblem(error, ['how', 'date', 'reference']));
+    }
+  }
+  return (
+    <Modal
+      title={`Record the payment of ${people(payments.length)}`}
+      subtitle="This records the payment. It does not move money."
+      busy={record.isPending}
+      onClose={onClose}
+      onSubmit={() => void submit()}
+      footer={<><CancelButton busy={record.isPending} onClick={onClose} /><Button type="submit" disabled={way !== '' && !hasSaid} busy={record.isPending && 'Saving'}>Record payment</Button></>}
+    >
+      <DetailList><DetailRow label="Together">{rupees(total)}</DetailRow></DetailList>
+      <ChoiceCards legend="How they were paid" quietLegend value={way} onChange={setWay} choices={choices} error={problem.fields.how} />
+      {way && <NotPaidTicks payments={payments} files={files} paidBy={paidBy} said={said} onSay={setSaid} />}
+      {way && !hasSaid && <p className="hr-foot text-hr-muted">{SAY_FIRST}</p>}
+      {way === 'CASH' && <Banner tone="info" title="A shop that opens on all 365 days with the state's permission has to pay wages into a bank account." />}
+      <div ref={dayBox}><TextField label="Day of the payment" name="date" type="date" max={today} value={date} onChange={setDate} error={problem.fields.date} /></div>
+      {way && way !== 'CASH' && <TextField label="Reference" autoComplete="off" maxLength={100} helper={REFERENCES[way]} value={reference} onChange={setReference} error={problem.fields.reference} />}
+      {problem.window && <Banner tone="danger" title={problem.window} />}
+    </Modal>
+  );
+}

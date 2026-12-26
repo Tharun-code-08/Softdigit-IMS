@@ -488,7 +488,6 @@ describe('Pay setup', () => {
       Object.assign(setup, { firstMonth: '2027-01', endedPeople: 12, missing: [{ code: 'SHOP_PLACE', text: 'Velachery has no town or village yet.', link: null }] });
       await openSetup('?month=2027-03');
       expect(await screen.findByText('The new payroll makes the runs from January 2027 on. Months before it stay as they are.')).toBeInTheDocument();
-      expect(screen.getByText('Payments are not ready yet.')).toBeInTheDocument();
       expect(screen.getByText('Still missing for January 2027:')).toBeInTheDocument();
       expect(screen.queryByLabelText('First month')).not.toBeInTheDocument();
       expect(api.get.mock.calls.filter(([url]) => url === '/payroll/setup').every(([, config]) => !config?.params)).toBe(true);

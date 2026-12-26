@@ -11,6 +11,7 @@ import { CREDITS, forWhomText, JOINING, LEAVE_KINDS } from '../leave/leave-text'
 import { PART_CALCS, PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
 import { capital, ESI_WORDS, PF_BASES, PF_WORDS } from '../salary/salary-text';
+import { HOW } from '../payroll/payments/payment-text';
 import { DAYS_FROM_TYPED, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
@@ -60,6 +61,12 @@ const ACTIONS: Record<string, string> = {
   PAYROLL_START_TAKEN_BACK: 'Start of the new payroll taken back',
   PAY_INPUT_ADDED: 'Typed for a month',
   PAY_INPUT_TAKEN_OUT: 'Taken out of a month',
+  PAYMENT_PAID: 'Salary paid',
+  PAYMENT_HELD: 'Salary held',
+  PAYMENT_RELEASED: 'Held salary released',
+  PAYMENT_CAME_BACK: 'Payment of a salary came back',
+  PAYMENT_MISTAKE: 'Payment of a salary recorded by mistake',
+  PAYMENT_FILE_MADE: 'Bank file made',
   PAYSLIP_LINE_ADDED: 'Line added to a payslip',
   PAYSLIP_LINE_REMOVED: 'Line removed from a payslip',
   RUN_REVIEW: 'Payroll run sent for review',
@@ -138,6 +145,7 @@ const FIELDS: Record<string, string> = {
   part: 'Extra time', found: 'Found', minutes: 'Confirmed', choice: 'Choice', madeBy: 'Who chose', otherDay: 'Other day off', dayOff: 'The free day',
   newPhone: 'New phone',
   pointsConfirmed: 'Points confirmed',
+  how: 'How it was paid', paidOn: 'Paid on', undoneOn: 'Came back, or noticed, on', file: 'Bank file', format: 'Format', notPaidBy: 'Not paid by the bank from file', hold: 'Salary held',
   setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
   version: 'Version', signedOn: 'Signed on',
   legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends', document: 'Kind',
@@ -164,6 +172,9 @@ const VALUES: Record<string, Record<string, string>> = {
   isActive: { true: 'Active', false: 'Archived' },
   status: { ACTIVE: 'Active', ON_NOTICE: 'On notice', EXITED: 'Exited' },
   payType: { MONTHLY: 'Per month', HOURLY: 'Per hour' },
+  how: HOW,
+  hold: { yes: 'Yes' },
+  format: { xlsx: 'Excel', csv: 'CSV' },
   // Of a shop, and of one person.
   outside: { FLAG: 'Allow and flag', REFUSE: 'Refuse', true: 'Allowed', false: 'The rule of the home shop decides' },
   noLocation: { FLAG: 'Allow and flag', REFUSE: 'Refuse' },
@@ -210,7 +221,7 @@ const VALUES: Record<string, Record<string, string>> = {
   onlyHr: { true: 'Yes', false: 'No' },
   leaveYearStart: words(LEAVE_YEAR_STARTS),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay', 'paidOn', 'undoneOn']);
 /** As in 2027-01. */
 const MONTHS = new Set(['firstMonth', 'month', 'missedMonth', 'notPaidFrom']);
 const LENGTHS = new Set(['found', 'minutes']);

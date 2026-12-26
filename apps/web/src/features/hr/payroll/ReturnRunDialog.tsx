@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { useReturnPayrollRun, type FullRun, type PayrollRun } from '@/hooks/use-payroll';
+import { useRunPayments } from '@/hooks/use-run-payments';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
-import { Banner, Button, TextLink } from '../ui/basics';
+import { Banner, Button, LoadProblem, TextLink } from '../ui/basics';
 import { CancelButton, Modal } from '../ui/dialogs';
 import { TextArea } from '../ui/fields';
+import { isSaid, NotPaidTicks, SAY_FIRST } from './payments/NotPaidTicks';
+import { filesOf } from './payments/payment-text';
 import { monthInAddress, periodLabel, periodOf, runPath } from './payroll-format';
 
 const MIN_REASON = 3;
@@ -21,6 +24,12 @@ function laterRunOf(err: unknown, isOwn: boolean): (ReturnType<typeof periodOf> 
 /** Sends a reviewed or approved run back to draft, with the reason for whoever corrects it. */
 export function ReturnRunDialog({ run, onClose, onRunMoved }: { run: PayrollRun | FullRun; onClose: () => void; onRunMoved: (message: string) => void }) {
   const sendBack = useReturnPayrollRun();
+  // People of an approved run can stand in a bank file, which can still be uploaded after the run has gone back.
+  const hasPayments = run.method === 'FULL' && run.status === 'APPROVED' && run.paid !== undefined;
+  const paid = useRunPayments(run.id, hasPayments);
+  const [payments, files] = [paid.data?.payments ?? [], paid.data?.files ?? []];
+  const [said, setSaid] = useState<ReadonlySet<string>>(new Set());
+  const isReady = !hasPayments || (paid.isSuccess && isSaid(payments, said));
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [failure, setFailure] = useState('');
@@ -36,7 +45,7 @@ export function ReturnRunDialog({ run, onClose, onRunMoved }: { run: PayrollRun 
     setLaterRun(null);
     if (problem) return;
     try {
-      await sendBack.mutateAsync({ runId: run.id, reason: trimmed, ...(run.method === 'FULL' && { status }) });
+      await sendBack.mutateAsync({ runId: run.id, reason: trimmed, ...(run.method === 'FULL' && { status }), ...(hasPayments && { notPaidBy: filesOf(payments).map(({ id }) => id) }) });
       showActionSuccess({ message: 'Run sent back to draft' });
       onClose();
     } catch (err: unknown) {
@@ -61,9 +70,12 @@ export function ReturnRunDialog({ run, onClose, onRunMoved }: { run: PayrollRun 
       busy={sendBack.isPending}
       onClose={onClose}
       onSubmit={() => void submit()}
-      footer={<><CancelButton busy={sendBack.isPending} onClick={onClose} /><Button type="submit" busy={sendBack.isPending && 'Sending'}>Send back to draft</Button></>}
+      footer={<><CancelButton busy={sendBack.isPending} onClick={onClose} /><Button type="submit" disabled={!isReady} busy={sendBack.isPending && 'Sending'}>Send back to draft</Button></>}
     >
       <TextArea label="Reason" helper="It is shown on the run." required maxLength={MAX_REASON} placeholder="What needs to be corrected" value={reason} onChange={setReason} error={error} />
+      {hasPayments && paid.isError && <LoadProblem what="list of payments" error={paid.error} onRetry={() => void paid.refetch()} />}
+      {hasPayments && <NotPaidTicks payments={payments} files={files} said={said} onSay={setSaid} />}
+      {hasPayments && paid.isSuccess && !isReady && <p className="hr-foot text-hr-muted">{SAY_FIRST}</p>}
       {failure && <Banner tone="danger" title={failure} message={laterRun && <TextLink to={runPath(laterRun)}>Open {laterRun.ownerOnly ? 'your own run of ' : ''}{periodLabel(laterRun)}</TextLink>} />}
     </Modal>
   );
