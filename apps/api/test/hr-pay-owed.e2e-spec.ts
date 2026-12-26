@@ -20,6 +20,7 @@ import { parseDay } from '../src/modules/payroll/pay-lines';
 import { monthsLater, monthStart } from '../src/modules/payroll/pay-months';
 import { RunPaymentsService } from '../src/modules/payroll/payments/run-payments.service';
 import { PayrollService } from '../src/modules/payroll/payroll.service';
+import { PayslipsService } from '../src/modules/payroll/payslips/payslips.service';
 import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service';
 import { CoversService } from '../src/modules/payroll/statutory/covers.service';
 import { EmployeePayService } from '../src/modules/payroll/statutory/employee-pay.service';
@@ -41,6 +42,7 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
   let history: HrHistoryService;
   let advances: AdvancesService;
   let payments: RunPaymentsService;
+  let payslips: PayslipsService;
   let setup: PaySetupService;
   let pay: EmployeePayService;
   let covers: CoversService;
@@ -76,7 +78,9 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
     history = new HrHistoryService(prisma, office);
     advances = new AdvancesService(prisma, audit, office);
     // The PDFs are not made here.
-    payments = new RunPaymentsService(prisma, audit, payroll, { begin: async () => undefined } as never);
+    const queue = { begin: async () => undefined } as never;
+    payments = new RunPaymentsService(prisma, audit, payroll, queue);
+    payslips = new PayslipsService(prisma, audit, {} as never, queue, {} as never);
     setup = new PaySetupService(prisma, audit, payroll);
     pay = new EmployeePayService(prisma, audit, office, payroll);
     covers = new CoversService(prisma, audit, office);
@@ -481,8 +485,25 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       const asked = { ids: [id], how: 'CASH' as const, date: '2026-12-02', reference: null, fileId: null, notPaidBy: [], expectedTotal: '15705.00' };
       expect(await refusedWith(as(own, () => payments.record(own.hr, november, asked)))).toMatchObject(notThere);
       expect((await paymentsOf(own, november)).payments).toHaveLength(2);
+      // Nor is the run itself, at any address, in the list and in the history.
+      const listed = async (user: RequestUser) => (await as(own, () => payroll.listRuns(user, { types: 'ALL' }))).map((run) => run.id);
+      const told = async (user: RequestUser) => (await as(own, () => history.list(user, { take: 100 }))).data.filter(({ runId }) => runId === november).length;
+      for (const user of [own.hr, own.accountant]) {
+        expect(await refusedWith(read(own, november, user))).toMatchObject(notThere);
+        expect([await listed(user), await told(user)]).toEqual([[], 0]);
+      }
+      expect(await refusedWith(sendBack(own, november, own.hr))).toMatchObject(notThere);
+      expect(await refusedWith(as(own, () => payslips.release(own.hr, november)))).toMatchObject(notThere);
+      const again = await refusedWith(create(own, NOVEMBER));
+      expect(again).toMatchObject({ status: 403, code: 'OWNER_ONLY', message: 'Only the Owner goes on with the payroll of November 2026.' });
+      expect(JSON.stringify(again)).not.toContain(november);
+      expect([await listed(own.owner), (await read(own, november)).id, (await told(own.owner)) > 0]).toEqual([[november], november, true]);
       // A run without any payslip hides nobody.
-      expect(await paymentsOf(own, (await create(own, DECEMBER)).id, own.hr)).toMatchObject({ payments: [], paid: 'NONE' });
+      const { id: december } = await create(own, DECEMBER);
+      expect(await paymentsOf(own, december, own.hr)).toMatchObject({ payments: [], paid: 'NONE' });
+      expect(await listed(own.hr)).toEqual([december]);
+      await hide(own, asha, false);
+      expect([await listed(own.hr), (await read(own, november, own.hr)).payslips.length, (await told(own.hr)) > 0]).toEqual([[december, november], 1, true]);
     });
   });
 

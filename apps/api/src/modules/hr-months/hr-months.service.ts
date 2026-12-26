@@ -22,6 +22,7 @@ import { assertUnchanged } from '../hr-setup/changed-meanwhile';
 import { closeMonths, monthKey, monthStart, nextMonth } from '../hr-setup/month-lock';
 import { workingPeriod } from '../hr-setup/roster-day';
 import { formatDay, parseDay } from '../payroll/pay-lines';
+import { MOVED } from '../payroll/payments/payment-lines';
 import { type HeldBy, heldMonths } from '../payroll/run/held';
 import { seesOwnersRuns } from '../payroll/run/whose-month';
 import { BLOCKERS, type Blocker } from './blockers';
@@ -40,11 +41,12 @@ const NAME = { select: { name: true } } as const;
 type Standing = Prisma.HrMonthLockGetPayload<{ include: { lockedBy: typeof NAME } }>;
 type RunOf = ReadonlyMap<string, PayrollRunStatus>;
 /**
- * What is known of the months of a company. `runs`: by the month, the pay run of HR that pays it. `ownRuns`: the Owner's own one, of
+ * What is known of the months of a company. A run from which somebody was paid counts as PAID here, because it does not go back any more:
+ * `hasPaid` has their ids. `runs`: by the month, the pay run of HR that pays it. `ownRuns`: the Owner's own one, of
  * which nobody else is told. `seesOwn`: whoever asks may know of it.
  */
 /** `laterRuns`: finished runs of later months that hold the newest closed month for somebody. */
-type Months = { closeFrom: Date | null; locks: Standing[]; runs: RunOf; ownRuns: RunOf; laterRuns: HeldBy[]; seesOwn: boolean; clock: Clock };
+type Months = { closeFrom: Date | null; locks: Standing[]; runs: RunOf; ownRuns: RunOf; laterRuns: HeldBy[]; hasPaid: ReadonlySet<string>; seesOwn: boolean; clock: Clock };
 type OpenDays = { name: string; employeeCode: string; month: string };
 
 /** Closes a month: nothing about its days changes any more, and payroll reads the copy. */
@@ -179,7 +181,7 @@ export class HrMonthsService {
       // Of a month that is paid the copy stays.
       const open = locks.filter(({ month }) => shownRun(months, month) !== 'PAID');
       // Only a run with a payslip of this person uses these days.
-      const using = ((await heldMonths(tx, companyId, { employeeId })).get(employeeId) ?? []).filter((held) => open.some(({ month }) => month.getTime() === held.month.getTime()));
+      const using = ((await heldMonths(tx, companyId, { employeeId })).get(employeeId) ?? []).filter((held) => open.some(({ month }) => month.getTime() === held.month.getTime())).map((held) => orPaid(held, months.hasPaid));
       const ofHr = furthestHeld(using, false);
       if (ofHr) throw cannotBecause(runStands(ofHr));
       if (using.length) throw months.seesOwn ? cannotBecause(runStands(furthestHeld(using, true)!)) : onlyOwnerOpens();
@@ -244,19 +246,20 @@ export class HrMonthsService {
     const [timeZone, settings, locks, runs] = await Promise.all([
       companyTimeZone(db, companyId), loadCompanyRules(db, companyId),
       db.hrMonthLock.findMany({ where: { companyId, employeeId: null, reopenedAt: null }, orderBy: { month: 'asc' }, include: { lockedBy: NAME } }),
-      db.payrollRun.findMany({ where: { companyId }, select: { periodYear: true, periodMonth: true, status: true, ownerOnly: true } }),
+      db.payrollRun.findMany({ where: { companyId }, select: { id: true, periodYear: true, periodMonth: true, status: true, ownerOnly: true, payments: { where: { state: { in: [...MOVED] } }, take: 1, select: { id: true } } } }),
     ]);
+    const hasPaid = new Set(runs.filter(({ status, payments }) => status === 'APPROVED' && payments.length > 0).map(({ id }) => id));
     // Only the newest closed month can be opened again.
     const newest = locks[locks.length - 1]?.month;
-    const held = newest ? [...(await heldMonths(db, companyId, { holdsMonth: newest })).values()].flat() : [];
+    const held = newest ? [...(await heldMonths(db, companyId, { holdsMonth: newest })).values()].flat().map((one) => orPaid(one, hasPaid)) : [];
     const clock = await openClock(db, companyId, new Date(), timeZone);
     const from = ruleOn(settings, 'CLOSE_FROM', parseDay(clock.today));
     const [ofHr, own] = [new Map<string, PayrollRunStatus>(), new Map<string, PayrollRunStatus>()];
-    for (const { periodYear, periodMonth, status, ownerOnly } of runs) {
+    for (const { id, periodYear, periodMonth, status, ownerOnly } of runs) {
       const [runOf, key] = [ownerOnly ? own : ofHr, `${periodYear}-${String(periodMonth).padStart(2, '0')}`];
-      runOf.set(key, furthest(runOf.get(key), status)!);
+      runOf.set(key, furthest(runOf.get(key), hasPaid.has(id) ? 'PAID' : status)!);
     }
-    return { closeFrom: from ? parseDay(from) : null, locks, runs: ofHr, ownRuns: own, laterRuns: held.filter(({ month, runMonth }) => runMonth > month), seesOwn: seesOwnersRuns(user), clock };
+    return { closeFrom: from ? parseDay(from) : null, locks, runs: ofHr, ownRuns: own, laterRuns: held.filter(({ month, runMonth }) => runMonth > month), hasPaid, seesOwn: seesOwnersRuns(user), clock };
   }
 
   private async whyNotLock(db: Tx, companyId: string, months: Months, month: Date): Promise<{ code: WhyNot; text: string } | null> {
@@ -330,6 +333,7 @@ const shownRun = ({ runs, ownRuns, seesOwn }: Pick<Months, 'runs' | 'ownRuns' | 
 /** From review on a run stands on the days as they were closed. */
 const isFinished = (run: PayrollRunStatus | null | undefined): boolean => !!run && run !== 'DRAFT';
 
+const orPaid = (held: HeldBy, hasPaid: ReadonlySet<string>): HeldBy => (hasPaid.has(held.runId) ? { ...held, status: 'PAID' } : held);
 /** Of the runs of HR, or of the Owner's, one that is paid, because that one can never go back. Otherwise the first. */
 const furthestHeld = (held: readonly HeldBy[], ownerOnly: boolean): HeldBy | undefined => {
   const theirs = held.filter((one) => one.ownerOnly === ownerOnly);

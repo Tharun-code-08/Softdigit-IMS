@@ -181,6 +181,13 @@ describe('Month close', () => {
     expect(api.post.mock.calls[0]).toEqual(['/hr-months/paid-days', { employeeId: 'e1', date: '2026-12-01', second: 'PRESENT', preview: true }]);
   });
 
+  it('a paid day also changes in a month that the payroll of a later one has paid', async () => {
+    answers['/hr-months'] = () => [JANUARY, month({ ...CLOSED, run: 'DRAFT', whyNotReopen: { code: 'MONTH_PAID', text: 'Days of December 2026 are paid by the payroll for January 2027.' } })];
+    open('/hr/month-close?month=2026-12');
+    expect(await screen.findByRole('button', { name: 'Change a paid day' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open it again' })).toBeNull();
+  });
+
   it('a month that is paid stays closed, and a change of a day in it can be taken back', async () => {
     const PAID = { id: 'pd1', date: '2026-12-16', first: 'PRESENT' as const, second: 'UNPAID_LEAVE' as const, reason: 'Was not here', at: '2027-01-04T05:00:00Z', by: 'Meena' };
     answers['/hr-months'] = () => [JANUARY, month({ ...CLOSED, status: 'PAID', whyNotReopen: { code: 'MONTH_PAID', text: 'December 2026 is paid.' } })];

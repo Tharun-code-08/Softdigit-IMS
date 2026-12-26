@@ -108,6 +108,9 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     const { method } = await prisma.payrollRun.findUniqueOrThrow({ where: { id: runId }, select: { method: true } });
     return prisma.payslip.create({ data: { runId, companyId: of.companyId, employeeId: id, forYear: 2026, forMonth: 12, ...(method === 'FULL' && { holdsMonth: new Date('2026-12-01') }) } });
   };
+  /** A payment in cash from a run. */
+  const payOut = ({ of, id }: Person, runId: string) =>
+    prisma.hrPayment.create({ data: { companyId: of.companyId, runId, employeeId: id, amount: 1, state: 'PAID', how: 'CASH', paidOn: parseDay('2027-01-05'), changedById: of.owner.id, changedAt: new Date(), createdAt: new Date() } });
   /** Somebody who works for HR. */
   const hrOf = async (of: Company): Promise<RequestUser> => ({ ...of.owner, id: await login('Meena', of.companyId, RoleName.STAFF), email: 'meena@e2e.local', role: RoleName.STAFF, isHr: true });
   const answerTo = (work: Promise<unknown>) => work.then(() => 'done', (error: HttpException) => {
@@ -502,7 +505,7 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
 
   it('a month stays closed while the run of a later one pays it for somebody, and the refusal names that run', async () => {
     const of = await company();
-    const [arun, bala] = [await hire(of, 'Arun'), await hire(of, 'Bala')];
+    const [arun, bala, chitra] = [await hire(of, 'Arun'), await hire(of, 'Bala'), await hire(of, 'Chitra')];
     const hr = await hrOf(of);
     await prisma.employee.update({ where: { id: bala.id }, data: { exitDate: parseDay('2026-12-10') } });
     await as(of, () => months.lockPerson(of.owner, bala.id, { key: randomUUID() }));
@@ -528,20 +531,51 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
       expect(await step(of.owner)).toMatchObject({ status: 409, message: own });
     }
     // A run that is paid never goes back, so nobody is told to send it back.
-    const paidBy = (run: string) => ({ code: 'MONTH_PAID', text: `Days of December 2026 are paid by ${run} for January 2027, so December 2026 stays closed.` });
+    const paidBy = (run: string) => ({ code: 'MONTH_PAID', text: `Days of December 2026 are paid by ${run} for January 2027, so December 2026 stays closed.${run === 'the payroll' ? ' Change single days of the people it paid instead.' : ''}` });
+    // Closed with the others, and in no run.
+    const change = (user: RequestUser, { id: employeeId }: Person) => refusal(as(of, () => days.changePaid(user, { employeeId, date: '2026-12-09', second: 'UNPAID_LEAVE', reason: 'Was not here', preview: true })));
     await prisma.payrollRun.update({ where: { id: january }, data: { status: 'PAID' } });
     expect([(await seenBy(hr)).whyNotReopen, (await seenBy(of.owner)).whyNotReopen]).toEqual([null, paidBy('your own run')]);
     for (const step of [reopen, reopenBala]) {
       expect(await step(hr)).toEqual(ONLY_THE_OWNER);
       expect(await step(of.owner)).toMatchObject({ status: 409, code: 'MONTH_PAID', message: paidBy('your own run').text });
     }
+    expect([await change(hr, arun), await change(of.owner, arun)]).toEqual(['409 MONTH_NOT_PAID', '409 MONTH_NOT_PAID']);
     await prisma.payrollRun.update({ where: { id: january }, data: { ownerOnly: false } });
     for (const user of [hr, of.owner]) {
       expect(await seenBy(user)).toMatchObject({ run: 'DRAFT', status: 'LOCKED', whyNotReopen: paidBy('the payroll') });
       for (const step of [reopen, reopenBala]) expect(await step(user)).toMatchObject({ status: 409, code: 'MONTH_PAID', message: paidBy('the payroll').text });
     }
+    expect([await change(hr, arun), await change(hr, bala), await change(hr, chitra)]).toEqual(['done', 'done', '409 MONTH_NOT_PAID']);
+    const closedFor = async (whose: string[] | 'EVERYBODY') => (await as(of, () => closedMonth(prisma, of.companyId, whose, [{ from: parseDay('2026-12-09'), to: parseDay('2026-12-09') }])))?.isPaid;
+    expect([await closedFor([arun.id]), await closedFor([chitra.id]), await closedFor('EVERYBODY')]).toEqual([true, false, true]);
+    // Approved, it counts as soon as somebody was paid from it.
+    await prisma.payrollRun.update({ where: { id: january }, data: { status: 'APPROVED' } });
+    expect([(await seenBy(hr)).whyNotReopen, await change(hr, arun)]).toEqual([{ code: 'RUN_NOT_DRAFT', text }, '409 MONTH_NOT_PAID']);
+    await payOut(bala, january);
+    expect([(await seenBy(hr)).whyNotReopen, await change(hr, arun)]).toEqual([paidBy('the payroll'), 'done']);
     await prisma.payrollRun.update({ where: { id: january }, data: { status: 'DRAFT' } });
     expect(await reopen(hr)).toBe('done');
+  });
+
+  it('a month stays closed as paid once its approved run has paid somebody, until that was a mistake', async () => {
+    const of = await company();
+    const arun = await hire(of, 'Arun');
+    const hr = await hrOf(of);
+    const { version } = await lock(of);
+    const seen = async () => (await as(of, () => months.list(hr))).find(({ month }) => month === '2026-12')!;
+    const reopen = () => answerTo(as(of, () => months.reopen(hr, '2026-12', { version: version!, reason: 'One day was wrong' })));
+    const change = () => refusal(as(of, () => days.changePaid(hr, { employeeId: arun.id, date: '2026-12-16', second: 'UNPAID_LEAVE', reason: 'Was not here', preview: true })));
+    const { id } = await prisma.payrollRun.create({ data: { companyId: of.companyId, periodYear: 2026, periodMonth: 12, method: 'FULL', status: 'APPROVED' } });
+    await payIn(arun, id);
+    const approved = { status: 'LOCKED', run: 'APPROVED', whyNotReopen: { code: 'RUN_NOT_DRAFT', text: 'The payroll of this month is in review or approved. Send it back first.' } };
+    expect([await seen(), await change()]).toMatchObject([approved, '409 MONTH_NOT_PAID']);
+    const { id: paymentId } = await payOut(arun, id);
+    const paid = { code: 'MONTH_PAID', text: 'This month is paid, so it stays closed. Change single days of it instead.' };
+    expect([await seen(), await change()]).toMatchObject([{ status: 'PAID', run: 'PAID', whyNotReopen: paid }, 'done']);
+    expect(await reopen()).toMatchObject({ status: 409, code: 'MONTH_PAID', message: paid.text });
+    await prisma.hrPayment.update({ where: { id: paymentId }, data: { state: 'MISTAKE', undoneOn: parseDay('2027-01-05'), reason: 'Not paid' } });
+    expect([await seen(), await change()]).toMatchObject([approved, '409 MONTH_NOT_PAID']);
   });
 
   it('one person stays closed only for a run with a payslip of theirs', async () => {

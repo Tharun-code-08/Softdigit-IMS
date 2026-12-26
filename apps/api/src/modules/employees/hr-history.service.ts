@@ -10,6 +10,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LINE_FIELDS } from '../hr-job/job-lines';
+import { runsNotThere } from '../payroll/seen-pay';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
 import { ACCOUNT_ACTIONS, ACCOUNT_REQUESTS, DOCUMENT_ACTIONS, JOB_ACTIONS, OWNERS_FILES, PAY_REQUESTS, PAYMENT_STEPS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type MonthAction, type NoticeAction, type PermissionAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
@@ -126,12 +127,14 @@ export class HrHistoryService {
     const allowed = query.kind ? kinds[query.kind] : Object.values(kinds).flat();
     if (!allowed.length) return { data: [], meta: { nextCursor: null, limit: take, hasMore: false } };
 
+    const notThere = hidden.ids.length ? await runsNotThere(this.prisma, user, { companyId }) : new Set<string>();
     const zone = query.from || query.to ? await companyTimeZone(this.prisma, companyId) : undefined;
     const rows = await this.prisma.hrHistory.findMany({
       where: {
         companyId,
         // In the query and not afterwards, so that no page has a gap that tells of such a line.
         ...(user.role === RoleName.OWNER ? {} : { ownerOnly: false }),
+        ...(notThere.size ? { OR: [{ runId: null }, { runId: { notIn: [...notThere] } }] } : {}),
         ...(query.employeeId ? { employeeId: query.employeeId } : {}),
         ...(zone ? { createdAt: { ...(query.from ? { gte: startOfDayIn(query.from, zone) } : {}), ...(query.to ? { lt: startOfDayIn(nextDay(query.to), zone) } : {}) } } : {}),
         AND: [{ OR: allowed }],
