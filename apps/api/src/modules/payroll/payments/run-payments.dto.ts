@@ -176,6 +176,8 @@ export class RunPaymentDto {
   problem!: string | null;
   @ApiProperty({ type: String, nullable: true, description: 'What is another one about the account than somebody may think, or that the Owner goes on with this payment' })
   other!: string | null;
+  @ApiProperty({ description: 'It is open, and recording it gives out a payslip of the person' })
+  givesPayslip!: boolean;
 }
 export class PaymentFileDto {
   @ApiProperty({ format: 'uuid' })
@@ -216,6 +218,8 @@ export class RunPaymentsDto {
   seesAccounts!: boolean;
   @ApiProperty({ type: [RunPaymentDto], description: 'By name, and those of one person the oldest first' })
   payments!: RunPaymentDto[];
+  @ApiProperty({ type: [PaidEmployeeDto], description: 'Whose payslips have still to be given out although no payment does it any more: they are paid, or get no money from this run. By name, and only whom the reader sees' })
+  payslipsLeft!: PaidEmployeeDto[];
   @ApiProperty({ type: [PaymentFileDto], description: 'The newest first' })
   files!: PaymentFileDto[];
 }

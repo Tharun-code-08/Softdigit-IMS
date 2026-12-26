@@ -44,11 +44,9 @@ const approved = (more: Partial<FullRun> = {}): FullRun => ({
   grossTotal: '72000.00', deductionsTotal: '32339.00', netTotal: '39661.00', employeeCount: 5, notCalculated: null, payGaps: [], ownerOnlyCount: 0, outOfDate: false, payslips: [], ...more,
 });
 
-/** The payslip of one of these people. `facts`: what the review kept of it. */
-const slipOf = ({ employee, amount }: RunPayment, isOut: boolean, more: Partial<FullPayslip> = {}): FullPayslip => ({
-  id: `p-${employee.id}`, employeeId: employee.id, employee, gross: amount, deductions: '0.00', net: amount, lines: [], facts: { designation: null, department: null, shop: null, days: { month: 31, employed: 31, unpaid: '0', hours: null } },
-  release: { released: isOut ? '2027-02-04T06:00:00.000Z' : null, version: isOut ? 1 : 0, file: isOut ? 'READY' : null, opened: null }, ...more,
-});
+/** The payslip of one of these people, not given out yet. */
+const slipOf = ({ employee, amount }: RunPayment): FullPayslip =>
+  ({ id: `p-${employee.id}`, employeeId: employee.id, employee, gross: amount, deductions: '0.00', net: amount, lines: [], release: { released: null, version: 0, file: null, opened: null } });
 const paidOf = (payment: RunPayment): RunPayment => ({ ...payment, state: 'PAID', how: 'CASH', paidOn: '2027-02-04' });
 
 async function open(path = '/hr/payroll/runs/2027-01') {
@@ -246,7 +244,7 @@ describe('the payslips of the people who are paid', () => {
   }
 
   it.each([[2, '2 payslips'], [1, '1 payslip']] as const)('are given out with the payment, and the page says so before and after: %i', async (released, text) => {
-    run = approved({ actions: ['return', 'release'], payslips: [slipOf(asha, released === 1), slipOf(bala, false)] });
+    payments.payments = [{ ...asha, givesPayslip: released === 2 }, { ...bala, givesPayslip: true }];
     await open();
     const dialog = await recordCash('Asha Rao', 'Bala Kumar');
     expect(dialog.getByText(GIVES)).toBeInTheDocument();
@@ -255,10 +253,8 @@ describe('the payslips of the people who are paid', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith(`Recorded for 2 people, ${text} given out`, expect.anything()));
   });
 
-  it.each([
-    ['they have them already', slipOf(asha, true)], ['what is printed on them was not kept', slipOf(asha, false, { facts: null })], ['the server is an older one', slipOf(asha, false, { release: undefined })],
-  ] as [string, FullPayslip][])('are not promised when %s', async (_, payslip) => {
-    run = approved({ payslips: [payslip] });
+  it.each([['the payment gives none out', { ...asha, givesPayslip: false }], ['the server is an older one', asha]] as [string, RunPayment][])('are not promised when %s', async (_, payment) => {
+    payments.payments = [payment];
     await open();
     const dialog = await recordCash('Asha Rao');
     expect(dialog.queryByText(GIVES)).not.toBeInTheDocument();
@@ -267,36 +263,36 @@ describe('the payslips of the people who are paid', () => {
   });
 
   it('are named when no payment gives them out any more, with the way to them', async () => {
-    payments.payments = [paidOf(asha), paidOf(bala), chitra, { ...devi, state: 'HELD' }];
-    run = approved({ paid: 'PART', actions: ['release'], payslips: [slipOf(asha, false), slipOf(bala, true), slipOf(chitra, false), slipOf(devi, false), slipOf(pay('6', 'Farah', '0.00'), false)] });
+    const farah = pay('6', 'Farah', '0.00');
+    Object.assign(payments, { payments: [paidOf(asha), chitra], payslipsLeft: [asha.employee, farah.employee] });
+    run = approved({ paid: 'PART', actions: ['release'], payslips: [asha, chitra, farah].map(slipOf) });
     await open();
     expect(await screen.findByText('Payslips that have still to be given out: Asha Rao and Farah')).toBeInTheDocument();
     press('Open the payslips');
-    expect(await screen.findByText('1 of 5 payslips are released')).toBeInTheDocument();
+    expect(await screen.findByText('0 of 3 payslips are released')).toBeInTheDocument();
   });
 
   it('are named without a button for whoever cannot give them out', async () => {
-    payments.payments = [paidOf(asha)];
-    run = approved({ paid: 'ALL', actions: [], payslips: [slipOf(asha, false)] });
+    Object.assign(payments, { payments: [paidOf(asha)], payslipsLeft: [asha.employee] });
+    run = approved({ paid: 'ALL', actions: [] });
     await open();
     expect(await screen.findByText(LEFT)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open the payslips' })).not.toBeInTheDocument();
   });
 
-  it('are not named when everybody has theirs', async () => {
-    payments.payments = [paidOf(asha)];
-    run = approved({ payslips: [slipOf(asha, true)] });
+  it('are not named by a run that is older than the list of payments', async () => {
+    Object.assign(payments, { payments: [paidOf(asha)], payslipsLeft: [] });
+    run = approved({ actions: ['release'], payslips: [slipOf(asha)] });
     await open();
     await recorded();
     expect(screen.queryByText(LEFT)).not.toBeInTheDocument();
   });
 
-  it('are not named in a run that was approved before there were payments', async () => {
-    Object.assign(payments, { made: false, payments: [] });
-    run = approved({ payslips: [slipOf(asha, false)] });
+  it('are named for each person, with the employee number where somebody else on the page has the same name', async () => {
+    const [second, third] = [pay('7', 'Asha Rao', '100.00'), pay('8', 'Bala Kumar', '100.00')];
+    Object.assign(payments, { payments: [paidOf(asha), paidOf(second), bala, paidOf(third), paidOf(chitra)], payslipsLeft: [asha, second, third, chitra].map(({ employee }) => employee) });
     await open();
-    expect(await screen.findByText('This run was approved before payments were recorded here.')).toBeInTheDocument();
-    expect(screen.queryByText(LEFT)).not.toBeInTheDocument();
+    expect(await screen.findByText('Payslips that have still to be given out: Asha Rao (EMP-1), Asha Rao (EMP-7), Bala Kumar (EMP-8) and Chitra')).toBeInTheDocument();
   });
 });
 

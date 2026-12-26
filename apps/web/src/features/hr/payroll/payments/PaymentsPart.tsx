@@ -10,7 +10,7 @@ import { DataTable, Pagination, PersonCell, usePages, type Column } from '../../
 import { people, periodLabel, rupees } from '../payroll-format';
 import { ChangePaymentDialog, type PaymentStep } from './ChangePaymentDialog';
 import { FileDialog } from './FileDialog';
-import { accountText, capital, fileText, HOW, named, STATE, sumOf } from './payment-text';
+import { accountText, capital, fileText, HOW, named, namesApart, STATE, sumOf } from './payment-text';
 import { RecordDialog } from './RecordDialog';
 
 /** `onNotice`: what stopped a step. It stands above this part, which goes away when the run went back to draft meanwhile. */
@@ -34,7 +34,7 @@ const amount: Column<RunPayment> = { key: 'amount', header: 'Amount', width: 120
 type Open = { window: 'record' | 'file'; payments: RunPayment[] } | { window: PaymentStep; payment: RunPayment } | null;
 
 function Lists({ run, onNotice, onPayslips, data }: PartProps & { data: RunPayments }) {
-  const { payments, files, mayRecord, mayMakeFile, seesAccounts, made, withOwner, paid } = data;
+  const { payments, payslipsLeft = [], files, mayRecord, mayMakeFile, seesAccounts, made, withOwner, paid } = data;
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   /** With the files as they were when the window opened. */
   const [open, setOpen] = useState<(Open & { files: RunPayments['files'] }) | null>(null);
@@ -43,12 +43,6 @@ function Lists({ run, onNotice, onPayslips, data }: PartProps & { data: RunPayme
   const chosen = toPay.filter(({ id }) => ticked.has(id));
   const [toRecord, toFile] = [chosen.filter(({ mayChange }) => mayChange), chosen.filter(({ mayPutInFile }) => mayPutInFile)];
   const canTick = (payment: RunPayment) => (mayRecord && payment.mayChange) || (mayMakeFile && payment.mayPutInFile);
-  // Before the approval and with an older server a payslip does not say whether it is given out.
-  const notOut = run.payslips.filter(({ release }) => release && !release.released);
-  const unpaid = new Set(payments.filter(({ state }) => state === 'OPEN' || state === 'HELD').map(({ employee }) => employee.id));
-  const left = made ? notOut.filter(({ employeeId }) => !unpaid.has(employeeId)) : [];
-  /** Without the facts that the review keeps a payslip cannot be given out. */
-  const givesPayslips = (chosenOnes: RunPayment[]) => notOut.some(({ employeeId, facts }) => facts && chosenOnes.some(({ employee }) => employee.id === employeeId));
   const ofState = (state: RunPayment['state']) => payments.filter((payment) => payment.state === state);
   function show(next: NonNullable<Open>) {
     onNotice('');
@@ -108,10 +102,10 @@ function Lists({ run, onNotice, onPayslips, data }: PartProps & { data: RunPayme
           {paid === 'ALL' ? 'Everybody is paid. ' : `To pay: ${people(toPay.length)}, ${rupees(sumOf(toPay))}. `}Paid: {people(ofState('PAID').length)}, {rupees(sumOf(ofState('PAID')))}. Held: {ofState('HELD').length}.
         </p>
       )}
-      {left.length > 0 && (
+      {payslipsLeft.length > 0 && (
         <Banner
           tone="info"
-          title={`Payslips that have still to be given out: ${named([...new Set(left.map(({ employee }) => employee.name))])}`}
+          title={`Payslips that have still to be given out: ${named(namesApart(payslipsLeft, payments.map(({ employee }) => employee)))}`}
           message="No payment gives them out: these people are paid already, or get no money from this run."
           action={run.actions?.includes('release') && <Button look="secondary" size="small" onClick={onPayslips}>Open the payslips</Button>}
         />
@@ -143,7 +137,7 @@ function Lists({ run, onNotice, onPayslips, data }: PartProps & { data: RunPayme
         </DataTable>
       )}
       {files.length > 0 && <Files files={files} />}
-      {open?.window === 'record' && <RecordDialog runId={run.id} payments={open.payments} files={open.files} givesPayslips={givesPayslips(open.payments)} onClose={close} onOld={startAgain} />}
+      {open?.window === 'record' && <RecordDialog runId={run.id} payments={open.payments} files={open.files} givesPayslips={open.payments.some(({ givesPayslip }) => givesPayslip)} onClose={close} onOld={startAgain} />}
       {open?.window === 'file' && <FileDialog run={run} payments={open.payments} files={open.files} filesNow={files} onMade={() => setTicked(new Set())} onClose={close} onOld={startAgain} />}
       {open && 'payment' in open && <ChangePaymentDialog payment={open.payment} step={open.window} files={open.files} onClose={close} onOld={startAgain} />}
     </>

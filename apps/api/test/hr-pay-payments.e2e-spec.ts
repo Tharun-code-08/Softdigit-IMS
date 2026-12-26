@@ -205,6 +205,11 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
   const givenOut = async (runId: string) =>
     (await prisma.payslipVersion.findMany({ where: { runId }, orderBy: [{ employee: { name: 'asc' } }, { version: 'asc' }], select: { version: true, takenBackAt: true, employee: { select: { name: true } } } }))
       .map(({ employee, version, takenBackAt }) => [employee.name, version, takenBackAt ? 'taken back' : 'out']);
+  /** What the list of payments says of payslips: who gets one with the payment, and who is left. */
+  const saidOfPayslips = async (of: Own, runId: string, user = of.owner) => {
+    const { payments: lines, payslipsLeft } = await list(of, runId, user);
+    return { gives: lines.filter(({ givesPayslip }) => givesPayslip).map(({ employee }) => employee.name), left: payslipsLeft.map(({ name }) => name) };
+  };
   const story = async (of: Own, user: RequestUser, query: object = {}) => (await as(of, () => history.list(user, { take: 100, ...query }))).data;
   const typeHold = (of: Own, employeeId: string, user = of.hr) => as(of, () => inputs.add(user, { employeeId, month: JANUARY, kind: 'HOLD', key: randomUUID(), reason: 'Advance is open' }));
   const liveHolds = (employeeId: string) => prisma.hrPayInput.findMany({ where: { employeeId, kind: 'HOLD', takenOutAt: null }, select: { month: true, reason: true, enteredById: true } });
@@ -397,8 +402,10 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       const { own, runId, chitra } = await three();
       expect(await as(own, () => payslips.release(own.hr, runId, [chitra]))).toEqual({ released: 1 });
       payslipFiles.begin.mockClear();
+      expect(await saidOfPayslips(own, runId, own.hr)).toEqual({ gives: ['Asha', 'Bala'], left: [] });
       expect(await record(own, runId, ['Asha', 'Bala'])).toEqual({ ok: true, released: 2 });
       expect(payslipFiles.begin).toHaveBeenCalledTimes(1);
+      expect(await saidOfPayslips(own, runId, own.hr)).toEqual({ gives: [], left: [] });
       expect(await record(own, runId, ['Chitra'])).toEqual({ ok: true, released: 0 });
       expect(payslipFiles.begin).toHaveBeenCalledTimes(1);
       expect(await givenOut(runId)).toEqual([['Asha', 1, 'out'], ['Bala', 1, 'out'], ['Chitra', 1, 'out']]);
@@ -436,7 +443,9 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
 
       await sendBack(own, runId);
       expect(await givenOut(runId)).toEqual([['Asha', 1, 'taken back']]);
+      expect(await saidOfPayslips(own, runId)).toEqual({ gives: [], left: [] });
       await approve(own, runId);
+      expect(await saidOfPayslips(own, runId)).toEqual({ gives: ['Asha', 'Bala', 'Chitra'], left: [] });
       expect(await record(own, runId, ['Asha'])).toEqual({ ok: true, released: 1 });
       await undo(own, (await one(own, runId, 'Asha', 'PAID')).id, 'CAME_BACK');
       expect(await givenOut(runId)).toEqual([['Asha', 1, 'taken back'], ['Asha', 2, 'out']]);
@@ -447,14 +456,20 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       await prisma.hrPayment.deleteMany({ where: { runId, employeeId: chitra } });
       expect(await record(own, runId, ['Asha', 'Bala'])).toEqual({ ok: true, released: 2 });
       expect(await read(own, runId)).toMatchObject({ status: 'PAID', paid: 'ALL', actions: ['release'] });
-      expect(await as(own, () => payslips.release(own.hr, runId))).toEqual({ released: 1 });
+      expect((await list(own, runId, own.hr)).payslipsLeft).toEqual([{ id: chitra, name: 'Chitra', employeeCode: expect.any(String) }]);
+      await hide(own, chitra);
+      expect([await saidOfPayslips(own, runId, own.hr), await saidOfPayslips(own, runId)]).toEqual([{ gives: [], left: [] }, { gives: [], left: ['Chitra'] }]);
+      expect(await as(own, () => payslips.release(own.owner, runId))).toEqual({ released: 1 });
       expect((await read(own, runId)).actions).toEqual([]);
+      expect(await saidOfPayslips(own, runId)).toEqual({ gives: [], left: [] });
     });
 
     it('and a payslip without what is printed on it keeps nobody from being paid', async () => {
       const { own, runId, asha } = await three();
       await prisma.$executeRaw`UPDATE payslips SET printed = NULL WHERE run_id = ${runId}::uuid AND employee_id = ${asha}::uuid`;
+      expect(await saidOfPayslips(own, runId)).toEqual({ gives: ['Bala', 'Chitra'], left: [] });
       expect(await record(own, runId, ['Asha', 'Bala'])).toEqual({ ok: true, released: 1 });
+      expect(await saidOfPayslips(own, runId)).toEqual({ gives: ['Chitra'], left: ['Asha'] });
       expect((await list(own, runId)).payments.map(({ state }) => state)).toEqual(['PAID', 'PAID', 'OPEN']);
       expect(await givenOut(runId)).toEqual([['Bala', 1, 'out']]);
       expect((await read(own, runId)).actions).toEqual(['release']);

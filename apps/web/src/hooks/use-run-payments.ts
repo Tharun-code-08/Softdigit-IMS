@@ -9,9 +9,10 @@ export type PaymentState = 'OPEN' | 'HELD' | 'PAID' | 'CAME_BACK' | 'MISTAKE';
 export type PaymentHow = 'BANK' | 'UPI' | 'CHEQUE' | 'CASH';
 /** `ending`: the last digits. Null without the right to see them. */
 export type PaymentAccount = { id: string; holder: string | null; ending: string | null; ifsc: string | null };
+export type PaidEmployee = { id: string; name: string; employeeCode: string };
 export type RunPayment = {
   id: string;
-  employee: { id: string; name: string; employeeCode: string };
+  employee: PaidEmployee;
   amount: string;
   state: PaymentState;
   /** Whether whoever is signed in may record, hold or undo it. */
@@ -20,6 +21,8 @@ export type RunPayment = {
   mayPutInFile: boolean;
   /** The payment of whoever is signed in. */
   isOwn: boolean;
+  /** Recording it gives out a payslip of the person. An older server leaves it out. */
+  givesPayslip?: boolean;
   /** The pay of the person is hidden. Only the Owner is told. */
   isHidden: boolean;
   how: PaymentHow | null;
@@ -68,6 +71,8 @@ export type RunPayments = {
   mayMakeFile: boolean;
   seesAccounts: boolean;
   payments: RunPayment[];
+  /** Whose payslips have still to be given out although no payment does it any more. An older server leaves it out. */
+  payslipsLeft?: PaidEmployee[];
   /** Newest first. */
   files: PaymentFile[];
 };

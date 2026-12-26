@@ -21,7 +21,7 @@ import { byName, type Named } from '../../hr-setup-list/setup-facts';
 import { formatDay, parseDay } from '../pay-lines';
 import { PayrollService, runChanges } from '../payroll.service';
 import { PayslipFilesQueue } from '../payslips/payslip-files.jobs';
-import { releasePayslips, withPrinted } from '../payslips/payslip-versions';
+import { releasePayslips, withoutPayslip, withPrinted } from '../payslips/payslip-versions';
 import { accountsOn } from '../run/accounts';
 import { lockRun } from '../run/locks';
 import { dueOfRun, loadPayDays } from '../run/pay-day.loader';
@@ -77,6 +77,11 @@ export class RunPaymentsService {
       // By the payslip and not by the payment, because somebody can have one that pays nothing.
       const withOwner = hidden.length > 0 && (await tx.payslip.findFirst({ where: { runId, employeeId: { in: hidden } }, select: { id: true } })) !== null;
 
+      const made = isMade(run, all);
+      const waiting = made && (run.status === 'APPROVED' || run.status === 'PAID') ? await withoutPayslip(tx, user, run) : [];
+      const canGet = new Set(await withPrinted(tx, run, waiting.map(({ id }) => id)));
+      const unpaid = new Set(all.filter(({ state }) => state === 'OPEN' || state === 'HELD').map(({ employeeId }) => employeeId));
+
       const month = runOfPayments(run).month;
       const [payDays, timeZone, accounts, makers] = await Promise.all([
         loadPayDays(tx, companyId, month, month), companyTimeZone(tx, companyId),
@@ -92,10 +97,11 @@ export class RunPaymentsService {
         cameBackFrom: all.filter(({ employeeId, state }) => employeeId === line.employeeId && state === 'CAME_BACK').at(-1)?.bankAccountId ?? null,
       });
       return {
-        made: isMade(run, all), withOwner, payDue: due && formatDay(due), paid: paidState(run, all, shown), total: withOwner ? null : money(sumOf(all.filter(({ state }) => LIVE.includes(state)))),
+        made, withOwner, payDue: due && formatDay(due), paid: paidState(run, all, shown), total: withOwner ? null : money(sumOf(all.filter(({ state }) => LIVE.includes(state)))),
         mayRecord: reader.mayRecord, mayMakeFile: reader.mayMakeFile, seesAccounts: reader.seesAccounts,
         // The sorting keeps the order of those of one person.
-        payments: [...shown].sort((a, b) => byName(a.employee, b.employee)).map((line) => shownPayment(line, reader, files, accountsAbout(line))),
+        payments: [...shown].sort((a, b) => byName(a.employee, b.employee)).map((line) => ({ ...shownPayment(line, reader, files, accountsAbout(line)), givesPayslip: line.state === 'OPEN' && canGet.has(line.employeeId) })),
+        payslipsLeft: waiting.filter(({ id }) => !unpaid.has(id)).sort(byName),
         files: files.map((file) => {
           const { id, no, ownerOnly, format, employeeIds, total, madeById, madeAt } = file;
           const seen = employeeIds.filter((employeeId) => !hidden.includes(employeeId));

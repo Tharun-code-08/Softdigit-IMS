@@ -97,7 +97,7 @@ describe('The payments of a run of the new payroll over HTTP (e2e)', () => {
     const { payments, ...rest } = unwrap<Json>(res.body);
     expect(rest).toMatchObject({ made: true, withOwner: false, paid: 'NONE', total: '38000.00', mayRecord: true, mayMakeFile: true, seesAccounts: true, files: [] });
     expect(Object.keys(payments[0]).sort()).toEqual([
-      'account', 'accountNow', 'amount', 'employee', 'fileId', 'how', 'id', 'inFiles', 'isHidden', 'isOwn', 'mayChange', 'mayPutInFile', 'other', 'paidOn', 'problem', 'reason', 'reference', 'state', 'undoneOn', 'upi',
+      'account', 'accountNow', 'amount', 'employee', 'fileId', 'givesPayslip', 'how', 'id', 'inFiles', 'isHidden', 'isOwn', 'mayChange', 'mayPutInFile', 'other', 'paidOn', 'problem', 'reason', 'reference', 'state', 'undoneOn', 'upi',
     ]);
     const [asha, bala] = payments;
 
