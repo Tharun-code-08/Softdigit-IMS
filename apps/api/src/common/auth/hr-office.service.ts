@@ -71,6 +71,11 @@ export class HrRules {
     }
   }
 
+  /** Whether the record is that of whoever asks, also of an Owner. */
+  is({ id, userId }: OwnedRecord): boolean {
+    return userId === this.user.id || (!!id && id === this.user.ownEmployeeId);
+  }
+
   /** Whether this is the person's own record, which only the Owner may change where it touches pay or the job. */
   isOwn(employee: OwnedRecord): boolean {
     return this.isOn && this.isTheirs(employee);
@@ -78,6 +83,11 @@ export class HrRules {
 
   /** The same also while the company has no HR role: for what nobody but the Owner decides about themselves. */
   isTheirs(employee: OwnedRecord): boolean {
+    return isOwnRecord(this.user, employee);
+  }
+
+  /** The same whether the company has an HR role or not: nobody decides about what they ask for themself. */
+  owns(employee: OwnedRecord): boolean {
     return isOwnRecord(this.user, employee);
   }
 

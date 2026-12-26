@@ -8,7 +8,7 @@ export const askedFor = (patch: Partial<AskedCorrection> = {}): AskedCorrection 
   id: 'r1', asked: { checkIn: null, checkOut: at('19:05', '2026-12-21') }, recorded: { checkIn: at('08:58', '2026-12-21'), checkOut: null, closedAt: at('18:00', '2026-12-21') },
   reason: 'My phone was empty', askedAt: at('09:10', '2026-12-22'), ...patch,
 });
-const base = { ...asha, date: '2026-12-21', onlyOwner: false, alone: null, forgotten: 0, day: null, punchId: null, request: null, phone: null } satisfies Partial<Approval>;
+const base = { ...asha, date: '2026-12-21', onlyOwner: false, alone: null, forgotten: 0, day: null, punchId: null, request: null, leave: null, waitingFor: null, phone: null } satisfies Partial<Approval>;
 
 export const correction = (patch: Partial<Approval> = {}): Approval => ({
   ...base, id: 'r1', kind: 'CORRECTION', since: at('09:10', '2026-12-22'), request: askedFor(), day: closed({ date: '2026-12-21', checkIn: at('08:58', '2026-12-21'), closedAt: at('18:00', '2026-12-21') }), ...patch,
@@ -26,8 +26,14 @@ export const newPhone = (patch: Partial<Approval> = {}): Approval => ({
   ...base, id: 'ph1', kind: 'NEW_PHONE', date: null, since: at('08:50'), phone: { id: 'ph1', name: 'Vivo Y18', firstSeenAt: at('08:50'), old: { name: 'Redmi 9' } }, ...patch,
 });
 export const notice = (patch: Partial<Approval> = {}): Approval => ({ ...base, ...ravi, id: 'e2', kind: 'NOTICE', date: null, since: at('09:00', '2026-12-22'), ...patch });
+export const askedLeave = (patch: Partial<NonNullable<Approval['leave']>> = {}): NonNullable<Approval['leave']> => ({
+  type: { id: 'casual', name: 'Casual leave', shortName: 'Casual' }, from: '2026-12-28', to: '2026-12-30', part: 'WHOLE', days: 3, unpaidDays: 1, reason: 'Family visit', balance: { now: 2, after: 0 }, noticeUntil: null, ...patch,
+});
+export const leave = (patch: Partial<Approval> = {}): Approval => ({
+  ...base, id: 'l1', kind: 'LEAVE', date: '2026-12-28', since: at('10:00', '2026-12-22'), leave: askedLeave(), waitingFor: { as: 'HR', name: 'Meena', designation: null }, ...patch,
+});
 export const decided = (patch: Partial<Decided> = {}): Decided => ({
-  ...asha, id: 'r1', kind: 'CORRECTION', date: '2026-12-21', decision: 'APPROVED', at: at('10:00', '2026-12-22'), by: 'Meena', comment: null, request: askedFor(), punch: null, times: null, result: null, phoneName: null, ...patch,
+  ...asha, id: 'r1', kind: 'CORRECTION', date: '2026-12-21', decision: 'APPROVED', at: at('10:00', '2026-12-22'), by: 'Meena', comment: null, request: askedFor(), leave: null, punch: null, times: null, result: null, phoneName: null, ...patch,
 });
 /** Of Saturday, 16 January 2027. */
 export const extraLine = (patch: Partial<Approval> = {}, extra = extraTime()): Approval => ({

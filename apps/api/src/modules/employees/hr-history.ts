@@ -26,7 +26,8 @@ export type HrAction =
   | NoticeAction
   | SetupAction
   | AttendanceAction
-  | LeaveAction;
+  | LeaveAction
+  | PermissionAction;
 
 /** What became of somebody's payslip of the new payroll. The changes name its month and its version. */
 export type PayslipAction = 'PAYSLIP_RELEASED' | 'PAYSLIP_TAKEN_BACK' | 'PAYSLIP_DOWNLOADED' | 'PAYSLIP_EMAILED';
@@ -105,7 +106,10 @@ export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DA
 
 /** What HR changed about leave. In a line about a leave type the first change names it; the others are about the days of an employee. */
 export type LeaveAction = 'LEAVE_TYPE_ADDED' | 'LEAVE_TYPE_CHANGED' | 'LEAVE_TYPE_ARCHIVED' | 'LEAVE_OPENING_SET' | 'LEAVE_DAYS_ADJUSTED'
-  | 'LEAVE_RECORDED' | 'LEAVE_CHANGED' | 'LEAVE_CANCELLED' | 'LEAVE_COUNTED_AGAIN';
+  | 'LEAVE_FILED' | 'LEAVE_APPROVED' | 'LEAVE_REJECTED' | 'LEAVE_RECORDED' | 'LEAVE_CHANGED' | 'LEAVE_CANCELLED' | 'LEAVE_COUNTED_AGAIN';
+
+/** What became of a permission of an employee. */
+export type PermissionAction = 'PERMISSION_FILED' | 'PERMISSION_APPROVED' | 'PERMISSION_REJECTED' | 'PERMISSION_RECORDED' | 'PERMISSION_CHANGED' | 'PERMISSION_CANCELLED' | 'PERMISSION_COUNTED_AGAIN';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 

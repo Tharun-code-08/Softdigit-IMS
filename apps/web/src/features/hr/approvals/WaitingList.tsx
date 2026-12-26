@@ -13,12 +13,14 @@ import { NOT_DONE } from '../attendance/ResultLines';
 import { addMonths, formatDay, formatDayShort } from '../data/dates';
 import { PhoneConfirm } from '../employees/PhoneConfirm';
 import { ExtraWindow, HolidayButtons, type ExtraAsk, type ExtraLine } from '../extra/ExtraWindow';
+import { deciderText } from '../leave/leave-text';
 import { companyToday } from '../payroll/payroll-format';
 import { Button, EmptyState } from '../ui/basics';
 import { Loaded } from '../ui/page';
 import { DataTable, PersonCell, type Column } from '../ui/table';
 import { AnswerDialog, MOST_LINES, YES, type AnswerKind } from './AnswerDialog';
 import { detailsOf, KIND, lineName, punchOf } from './approval-text';
+import { LeaveAnswerDialog } from './LeaveAnswerDialog';
 import { ExportButton, ListFoot, TextLines } from './list-parts';
 
 /** The window over the list. It keeps the lines it was opened with, also when the list is read again meanwhile. */
@@ -28,8 +30,9 @@ type Asking =
   | { what: 'TIMES'; line: Approval }
   | { what: 'EXTRA'; ask: ExtraAsk };
 
-const TOGETHER: Partial<Record<ApprovalKind, AnswerKind | 'EXTRA_TIME'>> = { CORRECTION: 'CORRECTION', CHECK_IN: 'CHECK_IN', CHECK_OUT: 'CHECK_OUT', EXTRA_TIME: 'EXTRA_TIME' };
-const canGoTogether = ({ alone, onlyOwner }: Approval) => alone === null && !onlyOwner;
+const TOGETHER: Partial<Record<ApprovalKind, AnswerKind | 'EXTRA_TIME'>> = { CORRECTION: 'CORRECTION', LEAVE: 'LEAVE', PERMISSION: 'PERMISSION', CHECK_IN: 'CHECK_IN', CHECK_OUT: 'CHECK_OUT', EXTRA_TIME: 'EXTRA_TIME' };
+/** Of leave and permission nobody says yes before they see what it takes. */
+const canGoTogether = ({ kind, alone, onlyOwner, leave, permission }: Approval) => alone === null && !onlyOwner && (kind !== 'LEAVE' || leave !== null) && (kind !== 'PERMISSION' || !!permission);
 
 /** Of extra time and work on a holiday only the own lines are left to others, and anybody else who decides here can take them. */
 const isOwnTime = ({ kind, onlyOwner }: Approval) => onlyOwner && (kind === 'EXTRA_TIME' || kind === 'HOLIDAY_WORK');
@@ -45,15 +48,17 @@ const EXPORT: CsvColumn<Approval>[] = [
   { header: 'Day', value: (line) => line.date && formatDay(line.date) },
   { header: 'Details', value: (line) => detailsOf(line).join('\n') },
   { header: 'Waiting since', value: (line) => stampText(line.since) },
+  { header: 'Waits for', value: ({ waitingFor }) => waitingFor && deciderText(waitingFor) },
   { header: 'Only the Owner can decide', value: (line) => (line.onlyOwner && !isOwnTime(line) ? 'Yes' : 'No') },
 ];
 const EXTRA_EXPORT: CsvColumn<Approval>[] = [...EXPORT, { header: 'Extra time in minutes', value: (line) => line.extra?.found }];
 
-type WaitingListProps = { asked: ApprovalsAsked; onOpen: (line: Approval) => void; onShowAll: () => void; /** The company has extra time and work on holidays here. */ hasExtra: boolean };
+type WaitingListProps = { /** MANAGERS: what a manager has to answer, and HR can decide too. */ tab: 'WAITING' | 'MANAGERS'; asked: ApprovalsAsked; onOpen: (line: Approval) => void; onShowAll: () => void; /** The company has extra time and work on holidays here. */ hasExtra: boolean };
 
-export function WaitingList({ asked, onOpen, onShowAll, hasExtra }: WaitingListProps) {
+export function WaitingList({ tab, asked, onOpen, onShowAll, hasExtra }: WaitingListProps) {
   const today = companyToday();
-  const list = useApprovals('WAITING', asked);
+  const isOfManagers = tab === 'MANAGERS';
+  const list = useApprovals(tab, asked);
   useCountsAsListed(list);
   const punches = useDecidePunches();
   const ends = useConfirmEnds();
@@ -87,7 +92,7 @@ export function WaitingList({ asked, onOpen, onShowAll, hasExtra }: WaitingListP
         </>
       );
     }
-    if (kind === 'CORRECTION') {
+    if (kind === 'CORRECTION' || kind === 'LEAVE' || kind === 'PERMISSION') {
       return (
         <>
           <Button look="secondary" size="small" aria-label={`Reject: ${about}`} onClick={() => answer(kind, false)}>Reject</Button>
@@ -125,7 +130,10 @@ export function WaitingList({ asked, onOpen, onShowAll, hasExtra }: WaitingListP
     { key: 'name', header: 'Name', width: 190, cell: (line) => <PersonCell name={line.name} sub={line.shop?.name ?? 'No shop'} onOpen={() => onOpen(line)} /> },
     { key: 'what', header: 'What', width: 110, cell: ({ kind, date }) => <TextLines strong lines={[KIND[kind].one, date ? formatDayShort(date) : '']} /> },
     { key: 'details', header: 'Details', cell: (line) => <TextLines lines={detailsOf(line)} /> },
-    { key: 'since', header: 'Waiting since', width: 100, cell: ({ since }) => <span className="text-hr-muted">{timeOn(today, since)}</span> },
+    // In one column, or the buttons go out of sight on a laptop.
+    isOfManagers
+      ? { key: 'since', header: 'Waits for', width: 130, cell: ({ waitingFor, since }) => <TextLines strong lines={[waitingFor?.name ?? 'A former user', `since ${timeOn(today, since)}`]} /> }
+      : { key: 'since', header: 'Waiting since', width: 100, cell: ({ since }) => <span className="text-hr-muted">{timeOn(today, since)}</span> },
     { key: 'actions', header: 'Decide', width: 264, cell: (line) => <span className="flex flex-wrap gap-2">{actionsOf(line)}</span> },
   ];
 
@@ -138,18 +146,20 @@ export function WaitingList({ asked, onOpen, onShowAll, hasExtra }: WaitingListP
           if (lines.length === 0) {
             return asked.kind || asked.shopId || asked.forOwner
               ? <EmptyState icon="filter" title="Nothing of this waits" body="Choose another kind or another shop, or show everything." action={<Button look="secondary" size="small" onClick={onShowAll}>Show everything</Button>} />
-              : <EmptyState icon="check-circle" title="Nothing waits for you" body="New requests and to-dos appear here." />;
+              : isOfManagers
+                ? <EmptyState icon="check-circle" title="No manager has a request" body="What nobody answers in time goes on to HR, and then stands under Waiting." />
+                : <EmptyState icon="check-circle" title="Nothing waits for you" body="New requests and to-dos appear here." />;
           }
           return (
             <>
               <div className="flex flex-wrap items-center gap-3">
                 <p className="hr-foot min-w-0 flex-1 text-hr-muted">
-                  {together ? 'Choose lines to decide many at once. A line without a check box is decided by itself.' : asked.kind ? 'These are decided one by one.' : `To decide many at once, choose Corrections, Check-ins${hasExtra ? ', Check-outs or Extra time' : ' or Check-outs'}.`}
+                  {together ? 'Choose lines to decide many at once. A line without a check box is decided by itself.' : asked.kind ? 'These are decided one by one.' : isOfManagers ? 'To decide many at once, choose one kind, such as Corrections or Leave.' : 'To decide many at once, choose one kind, such as Corrections or Check-ins.'}
                 </p>
                 <ExportButton
                   file={{
-                    name: `approvals-${today}`, from: `${addMonths(today.slice(0, 7), -1)}-01`, to: today, shopId: asked.shopId,
-                    rows: () => fetchApprovals('WAITING', asked), columns: hasExtra ? EXTRA_EXPORT : EXPORT,
+                    name: `approvals-${isOfManagers ? 'managers-' : ''}${today}`, from: `${addMonths(today.slice(0, 7), -1)}-01`, to: today, shopId: asked.shopId,
+                    rows: () => fetchApprovals(tab, asked), columns: hasExtra ? EXTRA_EXPORT : EXPORT,
                   }}
                 />
               </div>
@@ -162,7 +172,7 @@ export function WaitingList({ asked, onOpen, onShowAll, hasExtra }: WaitingListP
                 </div>
               )}
               <DataTable
-                caption="What waits for HR"
+                caption={isOfManagers ? 'What waits for managers' : 'What waits for HR'}
                 columns={columns}
                 rows={lines}
                 rowKey={(line) => line.id}
@@ -181,7 +191,9 @@ export function WaitingList({ asked, onOpen, onShowAll, hasExtra }: WaitingListP
           );
         }}
       </Loaded>
-      {asking?.what === 'ANSWER' && <AnswerDialog kind={asking.kind} yes={asking.yes} lines={asking.lines} onClose={() => setAsking(null)} />}
+      {asking?.what === 'ANSWER' && (asking.kind === 'LEAVE' && asking.lines.length === 1
+        ? <LeaveAnswerDialog id={asking.lines[0].id} name={asking.lines[0].name} yes={asking.yes} onClose={() => setAsking(null)} />
+        : <AnswerDialog kind={asking.kind} yes={asking.yes} lines={asking.lines} onClose={() => setAsking(null)} />)}
       {asking?.what === 'EXTRA' && <ExtraWindow ask={asking.ask} onClose={() => setAsking(null)} />}
       {asking?.what === 'PHONE' && asking.line.phone && (
         <PhoneConfirm employeeId={asking.line.employeeId} name={asking.line.name} step={asking.step} phone={asking.line.phone} oldPhone={asking.line.phone.old} onClose={() => setAsking(null)} />

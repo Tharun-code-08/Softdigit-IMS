@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { AuditAction, Prisma, type HrCorrectionRequest, type HrRequestStatus } from '@prisma/client';
+import { AuditAction, Prisma, type HrRequestStatus } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { HrOffice, type HrRules } from '../../common/auth/hr-office.service';
 import { lockEmployee } from '../../common/auth/staff-phones';
@@ -10,6 +10,10 @@ import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { recordHrChange, type AttendanceAction, type HrChange } from '../employees/hr-history';
+import { deciderOf } from '../hr-leave/request-decider';
+import { loadRequestPeople } from '../hr-leave/request-people';
+import { answerRequest, lockRequest, nextAfter, waitsFor } from '../hr-leave/request-store';
+import { whyNotTheirs } from '../hr-leave/request-turn';
 import { firstOpenDay, refused } from '../hr-setup/refusals';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
@@ -30,12 +34,14 @@ type Entry = { action: AttendanceAction; changes: HrChange[]; reason?: string };
 /** A day or a check-in that HR asked to change. */
 type Item = { employeeId: string; date: string };
 /** What the history says about a change to many people. */
-type Step = { action: AttendanceAction; reason?: string; notFound?: string };
+type Step = { action: AttendanceAction; reason?: string; notFound?: string; /** Each item is refused by itself where it is not theirs to decide. */ isInApp?: boolean };
 /** What was changed is one line of the history, or the lines of `entries` where each item has one of its own. */
 type Done = { answers: Answer[] } & ({ changes: HrChange[] } | { entries: Entry[] });
 type Work<T extends Item> = (locked: Locked, items: T[]) => Promise<Done>;
 /** One request; without `entry` it was not decided. */
 type DecidedItem = { answer: Answer; entry?: Entry; correctionId?: string };
+const WITH_LINE = { line: { include: { steps: { where: { kind: 'FILED' }, select: { byId: true } } } } } satisfies Prisma.HrCorrectionRequestInclude;
+type Asked = Prisma.HrCorrectionRequestGetPayload<{ include: typeof WITH_LINE }>;
 
 export type Result = { employeeId: string; name: string; date: string; ok: boolean; problem: string | null; before: MonthDay | null; after: MonthDay | null; seen?: string };
 /** With a line for each day or check-in, in the order they were sent. */
@@ -45,6 +51,7 @@ export const NO_PERSON = 'This person was not found. Load the page again.';
 const NO_CHECK_IN = 'This check-in was not found. Load the page again.';
 const NO_REQUEST = 'This request was not found. Load the page again.';
 export const OWN = 'This is your own record. Only the Owner can change it.';
+const NOT_THEIRS = { OWN_RECORD: OWN, OWNER_ONLY: 'This person works for HR. Only the Owner can decide about it.', NOT_THEIRS: 'Somebody else has this request now.' } as const;
 export const NOT_SAVED = 'This was not saved. Try it again.';
 const ALREADY_DECIDED = 'Already decided by someone else.';
 /** Why nobody decides about a request any more. */
@@ -144,8 +151,11 @@ export class AttendanceChangesService {
     });
   }
 
-  /** Says yes or no to requests for a correction. A yes corrects the day as it is now, with the reason of the person. */
-  async decideRequests(user: RequestUser, { ids, decision, comment: written }: DecideRequestsDto): Promise<Results> {
+  /**
+   * Says yes or no to requests for a correction. A yes corrects the day as it is now, with the reason of the person; that of a
+   * manager after whom HR decides only hands the request on. `isInApp`: a manager decides, so the pages of HR stay closed.
+   */
+  async decideRequests(user: RequestUser, { ids, decision, comment: written }: DecideRequestsDto, { isInApp = false } = {}): Promise<Results> {
     const comment = written || null;
     if (decision === 'REJECTED' && !comment) throw refused('comment', 'Write why. The person reads it.');
     const companyId = requireCompanyId(user);
@@ -155,24 +165,39 @@ export class AttendanceChangesService {
     const items = asked.map((id) => found.get(id) ?? { id, employeeId: '', date: '' });
 
     const action = decision === 'APPROVED' ? 'REQUEST_APPROVED' : 'REQUEST_REJECTED';
-    return this.save(user, items, { action, notFound: NO_REQUEST }, async (locked, theirItems) => {
+    const rules = await this.hrOffice.rulesFor(user);
+    return this.save(user, items, { action, notFound: NO_REQUEST, isInApp }, async (locked, theirItems) => {
       const { tx, employeeId, now } = locked;
-      const theirRequests = await tx.hrCorrectionRequest.findMany({ where: { companyId, employeeId, id: { in: theirItems.map(({ id }) => id) } } });
+      for (const id of theirItems.map((item) => item.id).sort()) await lockRequest(tx, companyId, id);
+      const theirRequests = await tx.hrCorrectionRequest.findMany({ where: { companyId, employeeId, id: { in: theirItems.map(({ id }) => id) } }, include: WITH_LINE });
+      const people = await loadRequestPeople(tx, companyId, [employeeId]);
+      const person = people.personOf(employeeId);
+      const by = deciderOf(user, rules, { id: employeeId, userId: person.userId });
       const requests = new Map(theirRequests.map((request) => [request.id, request]));
       const theirs = decision === 'APPROVED' ? await this.openDaysOf(locked, theirItems) : undefined;
       const answers: Answer[] = [];
       const entries: Entry[] = [];
       for (const { id, date } of theirItems) {
         const request = requests.get(id);
-        const problem = request ? NOT_WAITING[request.status] : NO_REQUEST;
+        const line = request?.line;
+        const refusal = line && line.status === 'WAITING' ? whyNotTheirs({ waitsFor: waitsFor(line), path: line.path!, person }, by) : null;
+        const problem = line ? (NOT_WAITING[line.status] ?? (refusal && NOT_THEIRS[refusal])) : NO_REQUEST;
         if (!request || problem) {
           answers.push({ date, problem: problem ?? NO_REQUEST });
+          continue;
+        }
+        const filedBy = request.line.steps[0]?.byId ?? null;
+        const next = nextAfter(request.line, by, decision, { person, people: people.peopleOf(employeeId, filedBy), filedBy });
+        if (next) {
+          await answerRequest(tx, request.line, by, { decision, comment, now }, next);
+          answers.push({ date });
           continue;
         }
         const { answer, entry, correctionId } = decision === 'APPROVED' ? await this.correctAsAsked(user, locked, theirs, request, comment) : rejected(request, comment!, locked);
         answers.push(answer);
         if (!entry) continue;
         entries.push(entry);
+        await answerRequest(tx, request.line, by, { decision, comment, now }, next);
         await tx.hrCorrectionRequest.update({ where: { id }, data: { status: decision, decidedAt: now, decidedById: user.id, comment, correctionId } });
       }
       return { answers, entries };
@@ -180,7 +205,7 @@ export class AttendanceChangesService {
   }
 
   /** The correction that a person asked for. */
-  private async correctAsAsked(user: RequestUser, locked: Locked, theirs: PersonDays | undefined, request: HrCorrectionRequest, comment: string | null): Promise<DecidedItem> {
+  private async correctAsAsked(user: RequestUser, locked: Locked, theirs: PersonDays | undefined, request: Asked, comment: string | null): Promise<DecidedItem> {
     const { tx, companyId, employeeId, timeZone } = locked;
     const { answer, line } = asAsked(theirs, request, locked);
     if (!line) return { answer };
@@ -289,7 +314,7 @@ export class AttendanceChangesService {
    * answers for each item of the person, in their order.
    */
   private async save<T extends Item>(user: RequestUser, items: T[], step: Step, work: Work<T>): Promise<Results> {
-    const { companyId, office } = await this.open(user);
+    const { companyId, office } = await this.open(user, step.isInApp);
     const people = await this.peopleOf(companyId, items);
     const itemsOf = groupBy(items, ({ employeeId }) => employeeId);
     const answers = new Map<Item, Answer>();
@@ -321,10 +346,10 @@ export class AttendanceChangesService {
     }
   }
 
-  private async open(user: RequestUser): Promise<{ companyId: string; office: HrRules }> {
+  private async open(user: RequestUser, isInApp = false): Promise<{ companyId: string; office: HrRules }> {
     const companyId = requireCompanyId(user);
     const office = await this.hrOffice.rulesFor(user);
-    office.assertMayChangePeople();
+    if (!isInApp) office.assertMayChangePeople();
     return { companyId, office };
   }
 
@@ -374,7 +399,7 @@ async function clockOf(db: Pick<Tx, 'tenantRegionalSettings'>, companyId: string
 }
 
 /** The correction for a request. A time means the hour that the person asked for, also when the shift is another one by now. */
-function asAsked(theirs: PersonDays | undefined, { date, checkIn, checkOut, reason }: HrCorrectionRequest, clock: Clock): { answer: Answer; line?: Correction } {
+function asAsked(theirs: PersonDays | undefined, { date, checkIn, checkOut, reason }: Asked, clock: Clock): { answer: Answer; line?: Correction } {
   const day = formatDay(date);
   const typed = (time: Date | null) => clockTime(time, clock.timeZone)?.slice(-5);
   const { answers: [answer], lines } = correctDays(theirs, [day], { kind: 'TIMES', checkIn: typed(checkIn), checkOut: typed(checkOut) }, reason, clock);
@@ -384,7 +409,7 @@ function asAsked(theirs: PersonDays | undefined, { date, checkIn, checkOut, reas
   return isAnother(checkIn, line.checkIn) || isAnother(checkOut, line.checkOut) ? { answer: { date: day, problem: OTHER_HOURS } } : { answer, line };
 }
 
-function rejected({ date, checkIn, checkOut }: HrCorrectionRequest, comment: string, { timeZone }: Clock): DecidedItem {
+function rejected({ date, checkIn, checkOut }: Asked, comment: string, { timeZone }: Clock): DecidedItem {
   const asked = [['askedCheckIn', checkIn], ['askedCheckOut', checkOut]] as const;
   const changes = asked.flatMap(([field, time]): HrChange[] => (time ? [{ field, from: null, to: clockTime(time, timeZone) }] : []));
   return { answer: { date: formatDay(date) }, entry: { action: 'REQUEST_REJECTED', changes: [dated(formatDay(date)), ...changes], reason: comment } };

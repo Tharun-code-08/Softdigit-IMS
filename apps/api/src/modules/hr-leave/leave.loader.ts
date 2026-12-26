@@ -1,4 +1,4 @@
-import type { Employee, HrLeaveKind, HrLeaveType, Prisma } from '@prisma/client';
+import type { Employee, HrLeaveKind, HrLeaveRequest, HrLeaveType, HrRequestStatus, Prisma } from '@prisma/client';
 import { companyToday } from '../../common/utils/tenant-today';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { ruleOn } from '../hr-settings/company-rules';
@@ -11,7 +11,7 @@ import { openingOf } from './balance';
 import { lockPeople } from '../../common/auth/staff-phones';
 import { isFor, type LeavePerson, type LineFacts, type Worker } from './credits';
 import type { LeaveAsk } from './leave-halves';
-import { leaveOff, startIsClosed, switchInsideAYear } from './leave-refusals';
+import { leaveAskedFor, leaveOff, startIsClosed, switchInsideAYear } from './leave-refusals';
 import { startTypes, wrongSwitch, type LeaveStart, type TypeFacts } from './leave-rules';
 import type { StoredHalf } from './leave-settle';
 import { openingTypes } from './opening-check';
@@ -73,19 +73,19 @@ export async function leaveTypesOf(prisma: PrismaService, companyId: string): Pr
 
 export type LeaveFacts = { types: readonly StoredType[]; start: LeaveStart; today: Date };
 
-/** What every page about days of leave needs. Refuses while leave has no first day. */
-export async function leaveFactsOf(prisma: PrismaService, companyId: string): Promise<LeaveFacts> {
+/** What every page about days of leave needs. Refuses while leave has no first day; `refusal`: in the words of the app. */
+export async function leaveFactsOf(prisma: PrismaService, companyId: string, refusal = leaveOff): Promise<LeaveFacts> {
   const today = await companyToday(prisma, companyId);
   const start = await leaveStartOf(prisma, companyId, today);
-  if (!start) throw leaveOff();
+  if (!start) throw refusal();
   return { types: await leaveTypesOf(prisma, companyId), start, today };
 }
 
 /** The same in a change, once it has its locks. */
-export async function readLeaveFacts(tx: Tx, companyId: string): Promise<LeaveFacts> {
+export async function readLeaveFacts(tx: Tx, companyId: string, refusal = leaveOff): Promise<LeaveFacts> {
   const today = await companyToday(tx, companyId);
   const start = await leaveStartOf(tx, companyId, today);
-  if (!start) throw leaveOff();
+  if (!start) throw refusal();
   return { types: await readTypes(tx, companyId), start, today };
 }
 
@@ -124,10 +124,22 @@ export async function peopleWithoutOpening(prisma: PrismaService, companyId: str
 
 export type ApprovedLeave = LeaveAsk & { requestId: string; employeeId: string; typeId: string };
 
+type Which = Omit<Prisma.HrLeaveRequestWhereInput, 'request'> & { request?: Omit<Prisma.HrRequestWhereInput, 'status'> };
 /** `where`: which ones; those that are approved are asked for here. */
-export async function loadApprovedLeave(db: Pick<Tx, 'hrLeaveRequest'>, companyId: string, { request, ...where }: Omit<Prisma.HrLeaveRequestWhereInput, 'request'> & { request?: Prisma.HrRequestWhereInput }): Promise<ApprovedLeave[]> {
-  const rows = await db.hrLeaveRequest.findMany({ where: { ...where, companyId, request: { ...request, status: 'APPROVED' } }, include: { request: { select: { employeeId: true } } } });
-  return rows.map(({ requestId, typeId, firstDay, lastDay, part, takenOut, request: { employeeId } }) => ({ requestId, employeeId, typeId, from: firstDay, to: lastDay, part, takenOut: takenOut.map(formatDay) }));
+export const loadApprovedLeave = (db: Pick<Tx, 'hrLeaveRequest'>, companyId: string, where: Which): Promise<ApprovedLeave[]> => loadLeave(db, companyId, ['APPROVED'], where);
+
+/** Leave that nobody can have twice: what is approved, and what still waits. */
+export type OpenLeave = ApprovedLeave & { isWaiting: boolean };
+export const loadOpenLeave = (db: Pick<Tx, 'hrLeaveRequest'>, companyId: string, where: Which): Promise<OpenLeave[]> => loadLeave(db, companyId, ['APPROVED', 'WAITING'], where);
+
+async function loadLeave(db: Pick<Tx, 'hrLeaveRequest'>, companyId: string, statuses: HrRequestStatus[], { request, ...where }: Which): Promise<OpenLeave[]> {
+  const rows = await db.hrLeaveRequest.findMany({ where: { ...where, companyId, request: { ...request, status: { in: statuses } } }, include: { request: { select: { employeeId: true, status: true } } } });
+  return rows.map(({ request: { employeeId, status }, ...leave }) => ({ ...leaveOf(leave, employeeId), isWaiting: status === 'WAITING' }));
+}
+
+/** As it is stored. */
+export function leaveOf({ requestId, typeId, firstDay, lastDay, part, takenOut }: Omit<HrLeaveRequest, 'companyId' | 'notEnough'>, employeeId: string): ApprovedLeave {
+  return { requestId, employeeId, typeId, from: firstDay, to: lastDay, part, takenOut: takenOut.map(formatDay) };
 }
 
 /** By the person: the halves of these requests, and every unpaid half. */
@@ -139,16 +151,18 @@ export async function loadStoredHalves(db: Pick<Tx, 'hrLeaveDay'>, companyId: st
   return new Map([...groupBy(rows, ({ employeeId }) => employeeId)].map(([id, halves]) => [id, halves.map(({ employeeId: _, date, ...half }) => ({ ...half, date: formatDay(date) }))]));
 }
 
-/** Whether anybody has a line in the ledger or leave. From then on the first day of leave and the start of the leave year stay as they are: unpaid leave has no line. */
+/** Whether anybody has a line in the ledger or had leave. From then on the first day of leave and the start of the leave year stay as they are: unpaid leave has no line. What was only asked for is no leave. */
 export async function leaveHasBegun(db: Pick<Tx, 'hrLeaveLine' | 'hrLeaveRequest'>, companyId: string): Promise<boolean> {
   const line = await db.hrLeaveLine.findFirst({ where: { companyId }, select: { id: true } });
-  return line !== null || (await db.hrLeaveRequest.findFirst({ where: { companyId }, select: { requestId: true } })) !== null;
+  const wasApproved: Prisma.HrRequestWhereInput = { OR: [{ status: 'APPROVED' }, { steps: { some: { kind: { in: ['RECORDED', 'APPROVED'] }, waitsAs: null } } }] };
+  return line !== null || (await db.hrLeaveRequest.findFirst({ where: { companyId, request: wasApproved }, select: { requestId: true } })) !== null;
 }
 
 /** For a change of one of the two settings, once it is written in its transaction. Whoever writes a line has the same lock. */
 export async function assertStartMayChange(tx: Tx, companyId: string, today: Date): Promise<void> {
   await lockHrSetup(tx, companyId, 'leave');
   if (await leaveHasBegun(tx, companyId)) throw startIsClosed();
+  if (await tx.hrLeaveRequest.findFirst({ where: { companyId, request: { status: 'WAITING' } }, select: { requestId: true } })) throw leaveAskedFor();
   const start = await leaveStartOf(tx, companyId, today);
   for (const type of await readTypes(tx, companyId)) {
     const wrong = wrongSwitch(type, start);

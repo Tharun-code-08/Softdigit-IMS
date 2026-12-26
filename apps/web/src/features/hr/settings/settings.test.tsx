@@ -387,3 +387,36 @@ it('the change history says it in words', () => {
   expect(changeText({ field: 'value', from: 'ACCEPT', to: 'ACCEPT' }, 'SETTING_SET')).toBe('Value: Accept it at once');
   expect(changeText({ field: 'archived', from: 'false', to: 'true' }, 'DEPARTMENT_CHANGED')).toBe('Archived: No → Yes');
 });
+
+describe('who decides about requests', () => {
+  const decides = (patch: Partial<HrSetting> = {}): HrSetting => ({ ...phone(), key: 'DECIDES_LEAVE', now: { ...start, value: 'MANAGER', text: 'The manager' }, ...patch });
+  const unanswered = (): HrSetting => ({ ...phone(), key: 'UNANSWERED', version: 2, now: { ...start, value: { remind: 1, toHr: 2, tellOwner: 4 }, text: 'Reminder after 1 day, to HR after 2 days, the Owner is told after 4 days' } });
+
+  it('is one of three ways, for leave and for corrections', async () => {
+    settingsAre(decides(), decides({ key: 'DECIDES_CORRECTION' }));
+    open('/hr/settings/leave');
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Change who decides' }))[1]);
+    const box = await window_();
+    fireEvent.click(box.getByRole('radio', { name: /^The manager, and then HR/ }));
+    fireEvent.change(box.getByLabelText('Reason'), { target: { value: 'HR wants to see them' } });
+    fireEvent.click(box.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/DECIDES_CORRECTION', expect.objectContaining({ value: 'MANAGER_THEN_HR', reason: 'HR wants to see them' })));
+    expect(changeText({ field: 'decidesLeave', from: 'MANAGER', to: 'HR_ONLY' }, 'SETTING_SET')).toBe('Who decides about leave: The manager → Only HR');
+  });
+
+  it('has days without an answer, each number larger than the one before', async () => {
+    settingsAre(unanswered());
+    open('/hr/settings/leave');
+    fireEvent.click(await screen.findByRole('button', { name: 'Change the days' }));
+    const box = await window_();
+    const enter = (label: string, value: string) => fireEvent.change(box.getByLabelText(label), { target: { value } });
+    enter('HR gets it from the manager after so many days', '1');
+    enter('Reason', 'Slower');
+    fireEvent.click(box.getByRole('button', { name: 'Save' }));
+    expect(await box.findByText('Enter whole days from 1 to 30, each number larger than the one before.')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+    enter('HR gets it from the manager after so many days', '3');
+    fireEvent.click(box.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/UNANSWERED', expect.objectContaining({ value: { remind: 1, toHr: 3, tellOwner: 4 }, version: 2 })));
+  });
+});

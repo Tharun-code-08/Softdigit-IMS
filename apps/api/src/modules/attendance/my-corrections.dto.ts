@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { HrRequestStatus } from '@prisma/client';
+import { HrRequestStatus, HrRequestTurn } from '@prisma/client';
 import { IsNotEmpty, IsString, IsUUID, Matches, MaxLength, ValidateIf } from 'class-validator';
 import { IsCalendarDay } from '../../common/dto/is-calendar-day.decorator';
 import { HrSetupAnswer, TidyText } from '../hr-setup/hr-setup.dto';
@@ -76,16 +76,16 @@ export class AskedCorrectionDto {
 }
 
 class DeciderDto {
-  @ApiProperty({ enum: ['HR', 'OWNER'] })
-  as!: 'HR' | 'OWNER';
+  @ApiProperty({ enum: HrRequestTurn, description: 'MANAGER only while leave is switched on for the company' })
+  as!: HrRequestTurn;
 
-  @ApiProperty({ example: 'Meena Iyer' })
+  @ApiProperty({ example: 'Meena Iyer', description: 'Empty when the login is gone' })
   name!: string;
 }
 
 export class MyCorrectionStepDto {
-  @ApiProperty({ enum: ['SENT', 'APPROVED', 'REJECTED', 'CANCELLED', 'UNDONE'], description: 'CANCELLED: the person took it back. UNDONE: HR undid the correction later, so the times of before count again' })
-  kind!: 'SENT' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'UNDONE';
+  @ApiProperty({ enum: ['SENT', 'MOVED', 'APPROVED', 'REJECTED', 'CANCELLED', 'UNDONE'], description: 'MOVED: somebody else has it from then on, see as. APPROVED before the last step: the yes of a manager, after which HR decides. CANCELLED: the person took it back. UNDONE: HR undid the correction later, so the times of before count again' })
+  kind!: 'SENT' | 'MOVED' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'UNDONE';
 
   @ApiProperty({ format: 'date-time' })
   at!: string;
@@ -93,8 +93,8 @@ export class MyCorrectionStepDto {
   @ApiProperty({ type: String, nullable: true, description: 'Who did it; null for a step of the person, and for somebody who is gone' })
   by!: string | null;
 
-  @ApiProperty({ type: String, enum: ['HR', 'OWNER'], nullable: true })
-  as!: 'HR' | 'OWNER' | null;
+  @ApiProperty({ type: String, enum: HrRequestTurn, nullable: true, description: 'As what they did it; of MOVED: who has it now' })
+  as!: HrRequestTurn | null;
 
   @ApiProperty({ type: String, nullable: true, description: 'What the person who decided wrote. A rejection always has it' })
   comment!: string | null;

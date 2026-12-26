@@ -2,9 +2,9 @@ import type { LeaveRow, LeaveStatus, useLeaveRequests } from '@/hooks/use-leave-
 import { Badge, Button, LoadProblem } from '../ui/basics';
 import type { StatusName } from '../ui/status';
 import { DataTable, PersonCell, type Column } from '../ui/table';
-import { periodText, takenText } from './leave-text';
+import { deciderText, periodText, takenText } from './leave-text';
 
-export const LEAVE_STATUS: Record<LeaveStatus, StatusName> = { APPROVED: 'approved', CANCELLED: 'cancelled' };
+export const LEAVE_STATUS: Record<LeaveStatus, StatusName> = { WAITING: 'waiting', APPROVED: 'approved', REJECTED: 'rejected', CANCELLED: 'cancelled' };
 
 type LeaveTableProps = {
   list: ReturnType<typeof useLeaveRequests>;
@@ -25,7 +25,7 @@ export function LeaveTable({ list, rows, ofOnePerson, onOpen }: LeaveTableProps)
     { key: 'type', header: 'Type', width: 130, cell: ({ type }) => type.name },
     { key: 'days', header: 'Days', width: 140, cell: (row) => (row.status === 'CANCELLED' ? '—' : takenText(row)) },
     { key: 'status', header: 'Status', width: 110, cell: ({ status }) => <Badge status={LEAVE_STATUS[status]} /> },
-    { key: 'by', header: 'By', ...(!ofOnePerson && { width: 150 }), cell: ({ by }) => <span className="text-hr-muted">{by ?? 'A former user'}</span> },
+    { key: 'by', header: 'By', ...(!ofOnePerson && { width: 170 }), cell: ({ by, waitingFor }) => <span className="text-hr-muted">{waitingFor ? `Waits for ${deciderText(waitingFor)}` : by ?? 'A former user'}</span> },
   ];
   return (
     <DataTable caption="Leave" columns={columns} rows={rows} rowKey={({ id }) => id} onOpen={({ id }) => onOpen(id)}>
