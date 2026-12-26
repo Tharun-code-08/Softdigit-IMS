@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { fetchAttendanceMonth, useAttendanceMonth, type MonthRow } from '@/hooks/use-attendance';
+import { useClosesMonths, useClosingMonths } from '@/hooks/use-hr-months';
 import { useHrShops } from '@/hooks/use-hr-setup';
 import { useLeaveAvailable } from '@/hooks/use-leave';
 import type { CsvColumn } from '@/lib/csv';
@@ -61,8 +62,9 @@ export function AttendanceMonthPage() {
   const file = useAttendanceExport();
   const hasLeave = useLeaveAvailable(true).data?.available === true;
   const title = formatMonth(month);
-  // The server takes changes back to the first day of last month.
-  const mayChoose = month >= addMonths(thisMonth, -1);
+  const closing = useClosingMonths(useClosesMonths()).data?.find((one) => one.month === month);
+  // The server takes changes back to the first day of last month, and where months are closed in every one that is still open.
+  const mayChoose = closing ? closing.status === 'OPEN' : month >= addMonths(thisMonth, -1);
 
   function goTo(next: string) {
     // While a year is typed the box already gives months like 0002-01.

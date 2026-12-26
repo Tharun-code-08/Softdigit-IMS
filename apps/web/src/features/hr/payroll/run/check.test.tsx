@@ -395,6 +395,14 @@ describe('who sees what of the check', () => {
     expect(askedCheck()).toBe(0);
   });
 
+  it('an approved run keeps the amounts of each person beside the release', async () => {
+    run = full({ status: 'APPROVED', actions: ['return', 'release'], notCalculated: null });
+    await open();
+    const table = await screen.findByRole('table');
+    const headers = within(table).getAllByRole('columnheader').map((header: HTMLElement) => header.textContent);
+    expect(headers).toEqual(expect.arrayContaining(['Employee', 'Gross', 'Deductions', 'Net', 'Last month', 'Change', 'Payslip']));
+  });
+
   it('the run is read again when somebody has approved it meanwhile, because it has no check any more', async () => {
     run = inReview();
     let isApproved = false;

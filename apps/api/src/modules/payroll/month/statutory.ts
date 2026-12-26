@@ -69,12 +69,13 @@ export function withTaxes(statutory: Statutory, takes: readonly TaxTake[], fund:
 export function taxLines(takes: readonly TaxTake[], fund: FundShares | null, law: readonly LawRow[], month: PayMonth): MonthLine[] {
   const line = { source: 'RULE', componentId: null, inputId: null, owedId: null, type: 'DEDUCTION', wageGroup: null, ...NO_MARKS } as const;
   const lines = takes.map((take): MonthLine => {
-    const { halfYear, place, income, amount, takenTold, chosen } = take.tax;
+    const { halfYear, place, income, amount, taken, chosen } = take.tax;
     const { id, name, kind } = place!;
     return {
       ...line, kind: 'PROFESSIONAL_TAX', amount: take.amount, name: isOfThisHalf(take, month) ? 'Professional tax' : `Professional tax for ${halfYearInWords(halfYear)}`,
       detail: {
-        of: 'PROFESSIONAL_TAX', halfYear: formatDay(halfYear), place: { id, name }, income, amount: amount!, taken: takenTold && money(takenTold), chosen,
+        of: 'PROFESSIONAL_TAX', halfYear: formatDay(halfYear), place: { id, name },
+        ...(take.untold ? { income: null, amount: null, taken: null, chosen: false } : { income, amount, taken: taken && money(taken), chosen }),
         law: { ...lawSince(law, [`PT_${kind}`], TAMIL_NADU, halfYear), ...lawSince(law, ['PT_LIMIT'], TAMIL_NADU, taxYearStart(halfYear)) },
       },
     };

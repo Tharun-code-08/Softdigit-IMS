@@ -2,7 +2,7 @@ import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { HrEsiCoverKind, HrPfBase, HrPfCoverKind, PayLineUnit, PayType, SalaryComponentType } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { IsCalendarDay } from '../../../common/dto/is-calendar-day.decorator';
 import { HrSetupAnswer, TidyText } from '../../hr-setup/hr-setup.dto';
 import { PayChangeDto } from '../changes/pay-changes.dto';
@@ -129,6 +129,11 @@ export class SetTaxDto extends WithVersion {
   @ApiProperty({ type: String, nullable: true, maxLength: 500, description: 'Needed, but for a yes to what is proposed and for taking a choice away' })
   @ReasonOrNull()
   reason!: string | null;
+
+  @ApiPropertyOptional({ description: 'True once the Owner has read that others can work out from a rest what the own run took. Needed only for such a rest' })
+  @IsOptional()
+  @IsBoolean({ message: 'Say whether you have read this.' })
+  confirmsRest?: boolean;
 
   @ApiPropertyOptional({ description: 'While there is no start: the month that the page is about', example: '2027-01' })
   @IsOptional()
@@ -424,7 +429,7 @@ class HalfYearTaxDto {
   @ApiProperty({ type: String, nullable: true, description: 'The page where something else than a choice is missing; null: none', example: '/hr/payroll/setup' })
   link!: string | null;
 
-  @ApiProperty({ type: String, nullable: true, description: 'So far; null: nobody has said', example: '0.00' })
+  @ApiProperty({ type: String, nullable: true, description: 'So far; null: nobody has said, or it is not told', example: '0.00' })
   taken!: string | null;
 
   @ApiProperty({ type: [String], description: 'The months to which it can be moved', example: ['2027-02', '2027-03'] })
@@ -450,6 +455,12 @@ class HalfYearTaxDto {
 
   @ApiProperty({ type: [TaxBandDto], description: 'The amounts of the place. Empty while it has none' })
   amounts!: TaxBandDto[];
+
+  @ApiPropertyOptional({ description: 'True only for the Owner, who alone decides about it: a rest is taken only for a choice of the Owner. Otherwise left out' })
+  settled?: boolean;
+
+  @ApiPropertyOptional({ type: String, description: 'With settled: what the own runs of the Owner took', example: '690.00' })
+  ownTook?: string;
 }
 
 export class EmployeeTaxDto {

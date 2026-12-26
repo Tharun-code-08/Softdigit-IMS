@@ -4,7 +4,7 @@ import { formatMonth } from '../data/dates';
 import { rupees } from '../payroll/payroll-format';
 import { SetupWindow, useSetupForm } from '../payroll/setup/setup-window';
 import { Note } from '../ui/basics';
-import { SelectField, TextArea, type Option } from '../ui/fields';
+import { Checkbox, SelectField, TextArea, type Option } from '../ui/fields';
 import { halfYearText } from './salary-text';
 import type { TaxOpen } from './TaxCard';
 
@@ -27,7 +27,7 @@ export function TaxDialog({ employeeId, name, version: openedWith, halfYears, op
   const form = useSetupForm(useSetTax(employeeId), onClose);
   // As it was when the window opened: a refusal loads the page again behind it.
   const [{ version, of }] = useState(() => ({ version: openedWith, of: halfYears.find(({ halfYear }) => halfYear === open.halfYear)! }));
-  const { halfYear, dueWith, laterMonths, amounts, amount: before, proposal, chosen, notBefore, why } = of;
+  const { halfYear, dueWith, laterMonths, amounts, amount: before, proposal, chosen, notBefore, why, settled, taken, ownTook } = of;
   // One that is over moves nothing any more.
   const movedTo = notBefore !== null && laterMonths.includes(notBefore) ? notBefore : null;
   const choosesAmount = open.for === 'amount';
@@ -36,15 +36,18 @@ export function TaxDialog({ employeeId, name, version: openedWith, halfYears, op
   const [later, setLater] = useState(movedTo ?? (choosesAmount ? WHEN_DUE : (laterMonths[0] ?? WHEN_DUE)));
   const [reason, setReason] = useState('');
   const isLater = later !== WHEN_DUE;
+  const [hasRead, setHasRead] = useState(false);
+  // Everybody who reads pay knows the amounts of the place, and a rest is one of them less what was taken.
+  const isRest = Number(ownTook ?? 0) > 0 && Number(amount) > Number(taken ?? 0);
   const isProposal = proposal !== null && amount === String(proposal) && !isLater;
 
   function submit() {
     return form.submit(
-      { halfYear, amount: amount === '' ? null : Number(amount), notBefore: isLater ? later : null, reason: reason.trim() || null, version, ...(month && { month }) },
+      { halfYear, amount: amount === '' ? null : Number(amount), notBefore: isLater ? later : null, reason: reason.trim() || null, version, ...(isRest && { confirmsRest: true }), ...(month && { month }) },
       {
         done: 'Professional tax decided',
-        fields: [...(choosesAmount ? ['amount'] : []), 'notBefore', 'reason'],
-        wrong: { ...(choosesAmount && amount === '' && { amount: 'Choose an amount.' }), ...(!isProposal && !reason.trim() && { reason: 'Write why.' }) },
+        fields: [...(choosesAmount ? ['amount'] : []), 'notBefore', 'reason', ...(isRest ? ['confirmsRest'] : [])],
+        wrong: { ...(choosesAmount && amount === '' && { amount: 'Choose an amount.' }), ...(!isProposal && !reason.trim() && { reason: 'Write why.' }), ...(isRest && !hasRead && { confirmsRest: 'Set the tick first.' }) },
       },
     );
   }
@@ -55,7 +58,9 @@ export function TaxDialog({ employeeId, name, version: openedWith, halfYears, op
       {choosesAmount && <SelectField label="Amount" placeholder="Choose an amount" value={amount} onChange={setAmount} options={amountOptions(amounts)} error={fields.amount} />}
       <SelectField label="Not before" value={later} onChange={setLater} options={[{ value: WHEN_DUE, label: dueWith ? `When it is due: ${formatMonth(dueWith)}` : 'When it is due' }, ...laterMonths.map((value) => ({ value, label: formatMonth(value) }))]} error={fields.notBefore} />
       {isLater && <Note icon="info">The company has to pay the place on time, also when it has not taken the tax yet.</Note>}
-      <TextArea label="Reason" helper={`${proposal !== null && choosesAmount ? 'Not needed for what is proposed. ' : ''}Only the Owner and HR can read it.`} maxLength={500} value={reason} onChange={setReason} error={fields.reason} />
+      <TextArea label="Reason" helper={`${proposal !== null && choosesAmount ? 'Not needed for what is proposed. ' : ''}${settled ? 'Only the Owner' : 'Only the Owner and HR'} can read it.`} maxLength={500} value={reason} onChange={setReason} error={fields.reason} />
+      {isRest && <Checkbox showLabel label="HR and the Accountant can work out from the rest what your own run took." checked={hasRead} onChange={setHasRead} />}
+      {isRest && fields.confirmsRest && <p role="alert" className="hr-foot text-hr-danger">{fields.confirmsRest}</p>}
     </SetupWindow>
   );
 }

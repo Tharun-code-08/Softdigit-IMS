@@ -72,6 +72,7 @@ export function ReturnRunDialog({ run, onClose, onRunMoved }: { run: PayrollRun 
       onSubmit={() => void submit()}
       footer={<><CancelButton busy={sendBack.isPending} onClick={onClose} /><Button type="submit" disabled={!isReady} busy={sendBack.isPending && 'Sending'}>Send back to draft</Button></>}
     >
+      {'warning' in run && run.warning && <Banner tone="warning" title={run.warning} />}
       <TextArea label="Reason" helper="It is shown on the run." required maxLength={MAX_REASON} placeholder="What needs to be corrected" value={reason} onChange={setReason} error={error} />
       {hasPayments && paid.isError && <LoadProblem what="list of payments" error={paid.error} onRetry={() => void paid.refetch()} />}
       {hasPayments && <NotPaidTicks payments={payments} files={files} said={said} onSay={setSaid} />}

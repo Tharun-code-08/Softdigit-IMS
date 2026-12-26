@@ -312,7 +312,7 @@ describe('PF and ESI', () => {
       lines: [
         line('t1', 'Professional tax for April to September 2026', { amount: '690.00', type: 'DEDUCTION', kind: 'PROFESSIONAL_TAX', source: 'RULE', detail: { ...tax, halfYear: '2026-04-01', income: null, amount: 690, chosen: true } }),
         line('t2', 'Professional tax', { amount: '320.00', type: 'DEDUCTION', kind: 'PROFESSIONAL_TAX', source: 'RULE', detail: { ...tax, taken: '930.00' } }),
-        line('t4', 'Professional tax', { amount: '150.00', type: 'DEDUCTION', kind: 'PROFESSIONAL_TAX', source: 'RULE', detail: { ...tax, taken: null } }),
+        line('t4', 'Professional tax', { amount: '150.00', type: 'DEDUCTION', kind: 'PROFESSIONAL_TAX', source: 'RULE', detail: { ...tax, income: null, amount: null, taken: null } }),
         line('t3', 'Welfare fund', { amount: '20.00', type: 'DEDUCTION', kind: 'WELFARE_FUND', source: 'RULE' }),
       ],
     }] });
@@ -322,7 +322,7 @@ describe('PF and ESI', () => {
     expect(dialog.getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual([
       'Professional tax for April to September 2026Madurai: ₹690 for April to September 2026, chosen by HR₹690',
       'Professional tax₹1,08,000 in half of April 2025 to March 2026, Madurai: ₹1,250 for October 2026 to March 2027. ₹930 was taken before₹320',
-      'Professional tax₹1,08,000 in half of April 2025 to March 2026, Madurai: ₹1,250 for October 2026 to March 2027. Part of it was taken before₹150',
+      'Professional taxOctober 2026 to March 2027, Madurai₹150',
       'Welfare fundOnce a year, with the pay of this month₹20',
     ]);
     expect(rowsOf(screen.getByRole('dialog', { name: 'Devi Nair' }))).toContain('Welfare fund: ₹40');

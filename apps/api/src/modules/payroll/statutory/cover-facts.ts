@@ -50,20 +50,21 @@ export async function loadCoverFacts(db: Tx, companyId: string, employeeIds?: st
     firstOpen: firstMonth && firstOpenMonth(firstMonth, finished),
     pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null,
   } satisfies CoverCompany & { firstMonth: Date | null; firstOpen: Date | null; defaultShopId: string | null };
-  /** The months that are finished for a person: by the run of HR or by that of the Owner's, whichever the month belongs to. */
-  const finishedFor = ({ id, payHiddenAt }: { id: string; payHiddenAt: Date | null }) => {
-    const isIn = (months: readonly Date[], month: Date) => months.some((one) => one.getTime() === month.getTime());
+  const isIn = (months: readonly Date[], month: Date) => months.some((one) => one.getTime() === month.getTime());
+  /** Whether a month of a person is in the hands of the Owner. */
+  const isOwnersMonth = ({ id, payHiddenAt }: { id: string; payHiddenAt: Date | null }) => (month: Date) => {
     const isHidden = payHiddenAt !== null;
-    return [...finished, ...finishedByOwner].filter((month) => {
-      const isHrFinished = isIn(finished, month);
-      const isOwn = isOwners({ isHidden, taken: undefined, isLastWay: isLastWay({ isHidden, inOwnersDraft: isIn(drafted.get(id) ?? [], month), isHrFinished }) });
-      return isOwn ? isIn(finishedByOwner, month) : isHrFinished;
-    });
+    const taken = held.get(id)?.find((one) => one.month.getTime() === month.getTime());
+    return isOwners({ isHidden, taken, isLastWay: isLastWay({ isHidden, inOwnersDraft: isIn(drafted.get(id) ?? [], month), isHrFinished: isIn(finished, month) }) });
   };
+  /** The months that are finished for a person: by the run of HR or by that of the Owner's, whichever the month belongs to. */
+  const finishedFor = (person: { id: string; payHiddenAt: Date | null }) =>
+    [...finished, ...finishedByOwner].filter((month) => isIn(isOwnersMonth(person)(month) ? finishedByOwner : finished, month));
   const people = employees.map(({ salaryStructure, statutory, pfCovers, esiCovers, ...person }) => ({
     ...person,
     /** From which month on HR is asked about this person: the first one that no finished run holds for them, and whose run of their kind is not finished. */
     firstOpen: firstMonth && firstOpenMonth(firstMonth, [...finishedFor(person), ...(held.get(person.id) ?? []).map(({ month }) => month)]),
+    isOwnersMonth: isOwnersMonth(person),
     statutory, disabilityFrom: statutory?.disabilityFrom ?? null, notPaidFrom: statutory?.notPaidFrom ?? null, pf: pfCovers, esi: esiCovers,
     entries: salaryStructure.map((line) => ({ ...line, endTypedOn: dayOf(line.endedAt), voidedOn: dayOf(line.voidedAt) })),
   })).sort(byName);

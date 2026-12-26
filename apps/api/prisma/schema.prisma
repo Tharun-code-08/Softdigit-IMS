@@ -693,6 +693,8 @@ model Company {
   hrPaymentFiles              HrPaymentFile[]
   hrPayments                  HrPayment[]
   payslipStatutory            PayslipStatutory[]
+  payslipVersions             PayslipVersion[]
+  payslipFiles                PayslipFile[]
   hrNotices                   HrNotice[]
   hrNoticeAnswers             HrNoticeAnswer[]
   hrLeaveTypes                HrLeaveType[]
@@ -703,6 +705,11 @@ model Company {
   hrRequestSteps              HrRequestStep[]
   hrLeaveRequests             HrLeaveRequest[]
   hrPermissionRequests        HrPermissionRequest[]
+  hrMonthLocks                HrMonthLock[]
+  hrLeaveYears                HrLeaveYear[]
+  hrLockedDays                HrLockedDay[]
+  hrLockedPeople              HrLockedPerson[]
+  hrPaidDayChanges            HrPaidDayChange[]
   hrLeaveDays                 HrLeaveDay[]
   partyAddresses              PartyAddress[]
   partyContacts               PartyContact[]
@@ -1847,6 +1854,11 @@ model User {
   hrDayCorrectionsUndone   HrDayCorrection[]           @relation("HrDayCorrectionUndoer")
   hrDaysKept               HrDayKept[]
   hrExtraTimesConfirmed    HrExtraTime[]
+  hrMonthsLocked           HrMonthLock[]               @relation("HrMonthLocker")
+  hrLeaveYearsConfirmed    HrLeaveYear[]
+  hrMonthsReopened         HrMonthLock[]               @relation("HrMonthReopener")
+  hrPaidDaysChanged        HrPaidDayChange[]           @relation("HrPaidDayChanger")
+  hrPaidDaysTakenBack      HrPaidDayChange[]           @relation("HrPaidDayUndoer")
   hrHolidayWorkEntered     HrHolidayWork[]             @relation("HrHolidayWorkEnterer")
   hrHolidayWorkTakenBack   HrHolidayWork[]             @relation("HrHolidayWorkUndoer")
   hrCorrectionRequests     HrCorrectionRequest[]
@@ -12142,6 +12154,7 @@ model Employee {
   payInputs     HrPayInput[]
   owed          HrOwed[]
   payments      HrPayment[]
+  payslipVersions PayslipVersion[]
   /// Their invitation to the HR app, and the login it became.
   staffLogin    StaffLogin?
   /// The phones they used the HR app on.
@@ -12167,6 +12180,10 @@ model Employee {
   corrections   HrDayCorrection[]
   keptDays      HrDayKept[]
   extraTimes    HrExtraTime[]
+  monthLocks    HrMonthLock[]
+  lockedDays    HrLockedDay[]
+  lockedMonths  HrLockedPerson[]
+  paidDayChanges HrPaidDayChange[]
   holidayWork   HrHolidayWork[]
   correctionRequests HrCorrectionRequest[]
   openedNotices      HrOpenedNotice[]
@@ -13519,6 +13536,29 @@ model HrLeaveImport {
   @@map("hr_leave_imports")
 }
 
+/// HR: a yes to the end of a leave year. What came over and what lapsed are lines of the ledger.
+model HrLeaveYear {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyId     String   @map("company_id") @db.Uuid
+  /// The one in which the leave year begins.
+  year          Int      @db.SmallInt
+  /// 1 for the first yes, and one more each time that something had changed since.
+  nr            Int      @db.SmallInt
+  /// Made once by the page, so one that is sent twice is written once.
+  key           String   @db.Uuid
+  people        Int
+  confirmedAt   DateTime @map("confirmed_at") @db.Timestamptz(6)
+  confirmedById String?  @map("confirmed_by_id") @db.Uuid
+
+  company     Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  confirmedBy User?   @relation(fields: [confirmedById], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, year, nr])
+  @@unique([companyId, key])
+  @@index([confirmedById])
+  @@map("hr_leave_years")
+}
+
 enum HrRequestKind {
   LEAVE
   PERMISSION
@@ -13564,6 +13604,7 @@ model HrRequest {
   steps      HrRequestStep[]
   leave      HrLeaveRequest?
   permission HrPermissionRequest?
+  paidDays   HrPaidDayChange[]
   correction HrCorrectionRequest?
   leaveDays HrLeaveDay[]
   lines     HrLeaveLine[]
@@ -13669,6 +13710,114 @@ model HrLeaveRequest {
   @@index([typeId])
   @@index([companyId, firstDay])
   @@map("hr_leave_requests")
+}
+
+/// HR: a month that is closed, for everybody or for one person. Reopened it stays here, and the next lock is a line of its own.
+model HrMonthLock {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @map("company_id") @db.Uuid
+  /// Its first day.
+  month        DateTime  @db.Date
+  /// Empty: everybody.
+  employeeId   String?   @map("employee_id") @db.Uuid
+  /// Made once by the page, so one that is sent twice closes once.
+  key          String    @db.Uuid
+  version      Int       @default(1)
+  lockedAt     DateTime  @map("locked_at") @db.Timestamptz(6)
+  lockedById   String?   @map("locked_by_id") @db.Uuid
+  reopenedAt   DateTime? @map("reopened_at") @db.Timestamptz(6)
+  reopenedById String?   @map("reopened_by_id") @db.Uuid
+  reopenReason String?   @map("reopen_reason") @db.VarChar(500)
+
+  company    Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee   Employee?        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  lockedBy   User?            @relation("HrMonthLocker", fields: [lockedById], references: [id], onDelete: SetNull)
+  reopenedBy User?            @relation("HrMonthReopener", fields: [reopenedById], references: [id], onDelete: SetNull)
+  days       HrLockedDay[]
+  people     HrLockedPerson[]
+
+  @@index([companyId, month])
+  @@index([employeeId])
+  @@index([lockedById])
+  @@index([reopenedById])
+  @@map("hr_month_locks")
+}
+
+/// HR: a day of a person as it was when its month was closed. Never changed but for `standing`, and never deleted.
+model HrLockedDay {
+  lockId     String   @map("lock_id") @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  date       DateTime @db.Date
+  companyId  String   @map("company_id") @db.Uuid
+  /// The home shop of the day. A plain id.
+  shopId     String?  @map("shop_id") @db.Uuid
+  /// The form of the two below.
+  format     Int      @default(1) @db.SmallInt
+  /// LockedDay in hr-months/locked-day.ts.
+  day        Json
+  /// PayDay in attendance/pay-day.ts.
+  pay        Json
+  /// False once the lock was reopened. One copy of a day of a person stands, by a partial unique index in the migration.
+  standing   Boolean  @default(true)
+
+  lock     HrMonthLock @relation(fields: [lockId], references: [id], onDelete: Cascade)
+  company  Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@id([lockId, employeeId, date])
+  @@index([companyId, date])
+  @@map("hr_locked_days")
+}
+
+/// HR: the sums of a person in a month that is closed, and their leave on its last day.
+model HrLockedPerson {
+  lockId     String @map("lock_id") @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  companyId  String @map("company_id") @db.Uuid
+  /// MonthSums and LeaveLeft[] in hr-months/locked-day.ts.
+  sums       Json
+  leave      Json
+
+  lock     HrMonthLock @relation(fields: [lockId], references: [id], onDelete: Cascade)
+  company  Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@id([lockId, employeeId])
+  @@index([employeeId])
+  @@index([companyId])
+  @@map("hr_locked_people")
+}
+
+/// HR: what HR changed about a day after its month was paid. The copy of the day stays; the newest line that was not taken back counts for the difference in pay.
+model HrPaidDayChange {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @map("company_id") @db.Uuid
+  employeeId    String    @map("employee_id") @db.Uuid
+  date          DateTime  @db.Date
+  /// HalfResult in attendance/day-result.ts.
+  first         String    @db.VarChar(20)
+  second        String    @db.VarChar(20)
+  /// PayDay, as it is from then on.
+  pay           Json
+  requestId     String?   @map("request_id") @db.Uuid
+  reason        String    @db.VarChar(500)
+  enteredAt     DateTime  @map("entered_at") @db.Timestamptz(6)
+  enteredById   String?   @map("entered_by_id") @db.Uuid
+  takenBackAt   DateTime? @map("taken_back_at") @db.Timestamptz(6)
+  takenBackById String?   @map("taken_back_by_id") @db.Uuid
+
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee    Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  request     HrRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  enteredBy   User?      @relation("HrPaidDayChanger", fields: [enteredById], references: [id], onDelete: SetNull)
+  takenBackBy User?      @relation("HrPaidDayUndoer", fields: [takenBackById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, date])
+  @@index([companyId, date])
+  @@index([requestId])
+  @@index([enteredById])
+  @@index([takenBackById])
+  @@map("hr_paid_day_changes")
 }
 
 /// HR: permission to be away for some of a shift.
@@ -14127,6 +14276,8 @@ model HrPtChoice {
   /// A plain id, so the row outlives the login.
   enteredById String    @map("entered_by_id") @db.Uuid
   enteredAt   DateTime  @map("entered_at") @db.Timestamptz(6)
+  /// The Owner made it while the pay was hidden, or about what a run of the Owner's took. Nobody else reads or changes it.
+  byOwner     Boolean   @default(false) @map("by_owner")
 
   company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
@@ -14477,6 +14628,63 @@ model PayslipStatutory {
   @@id([payslipId, month])
   @@index([companyId, month])
   @@map("payslip_statutory")
+}
+
+/// Payroll: a payslip that was given out. It stays when the run is sent back, and the next one has a higher number. At most one
+/// for a run, person and month is not taken back, by partial index payslip_versions_one_released_key (Prisma cannot express it).
+model PayslipVersion {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @map("company_id") @db.Uuid
+  employeeId    String    @map("employee_id") @db.Uuid
+  /// Plain ids, so it outlives the run and the payslip.
+  runId         String    @map("run_id") @db.Uuid
+  payslipId     String    @map("payslip_id") @db.Uuid
+  /// The first day of the salary month, by a check in the migration.
+  month         DateTime  @db.Date
+  version       Int
+  /// Of a run that only the Owner sees.
+  ownerOnly     Boolean   @map("owner_only")
+  /// All that is on it (KeptPayslip in modules/payroll/payslips/kept-payslip.ts).
+  printed       Json
+  releasedById  String    @map("released_by_id") @db.Uuid
+  releasedAt    DateTime  @map("released_at") @db.Timestamptz(6)
+  /// When the person opened it first, in the HR app.
+  openedAt      DateTime? @map("opened_at") @db.Timestamptz(6)
+  takenBackById String?   @map("taken_back_by_id") @db.Uuid
+  takenBackAt   DateTime? @map("taken_back_at") @db.Timestamptz(6)
+  /// How often its PDF was begun, and when it is tried again.
+  fileTries     Int       @default(0) @map("file_tries")
+  fileNextAt    DateTime? @map("file_next_at") @db.Timestamptz(6)
+  /// Where the last try puts the PDF, also when it breaks off.
+  fileKey       String?   @map("file_key")
+  /// Why the last try failed, when somebody in the company can put it right (FileProblem in modules/payroll/payslips/release-state.ts).
+  fileProblem   String?   @map("file_problem") @db.VarChar(20)
+
+  company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee     @relation(fields: [employeeId], references: [id], onDelete: NoAction)
+  file     PayslipFile?
+
+  @@unique([runId, employeeId, month, version])
+  @@index([companyId, employeeId])
+  @@map("payslip_versions")
+}
+
+/// Payroll: the encrypted PDF of such a payslip. It has the id of the version.
+model PayslipFile {
+  id         String   @id @db.Uuid
+  companyId  String   @map("company_id") @db.Uuid
+  createdAt  DateTime @map("created_at") @db.Timestamptz(6)
+  storageKey String   @map("storage_key")
+  /// The key of the file, sealed with the vault: see secret-vault/vault-crypto.ts.
+  kekId      String   @map("kek_id") @db.VarChar(32)
+  wrappedKey String   @map("wrapped_key")
+  ciphertext String
+
+  version PayslipVersion @relation(fields: [id], references: [id], onDelete: Cascade)
+  company Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("payslip_files")
 }
 
 model PayslipLine {

@@ -26,7 +26,7 @@ let client: QueryClient;
 let answers: Record<string, (params: Params) => unknown>;
 const ok = (data: unknown, meta = {}) => ({ data: { success: true, data, meta } });
 const refuse = (status: number, message: string, field?: string) => ({ response: { status, data: { success: false, error: { message, ...(field && { details: { field } }) } } } });
-const KINDS = { CORRECTION: 1, CHECK_IN: 1, CHECK_OUT: 1, DAY: 1, EXTRA_TIME: 0, HOLIDAY_WORK: 0, LEAVE: 0, PERMISSION: 0, NEW_PHONE: 1, NOTICE: 0 };
+const KINDS = { CORRECTION: 1, CHECK_IN: 1, CHECK_OUT: 1, DAY: 1, EXTRA_TIME: 0, HOLIDAY_WORK: 0, LEAVE: 0, PERMISSION: 0, AFTER_LOCK: 0, NEW_PHONE: 1, NOTICE: 0 };
 
 const Address = () => { const { pathname, search } = useLocation(); return <output data-testid="address">{pathname + search}</output>; };
 const address = () => screen.getByTestId('address').textContent;

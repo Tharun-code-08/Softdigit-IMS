@@ -9,6 +9,7 @@ import { changedFields, recordHrChange } from '../employees/hr-history';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { about, lockHrSetup } from './hr-setup-changes';
 import type { HrShopDto, SaveHrShopDto } from './hr-shops.dto';
+import { assertOpen, loadOpenDays, shareMonths } from './month-lock';
 import { assertOpenDay, refused } from './refusals';
 
 type Rules = Pick<SaveHrShopDto, 'latitude' | 'longitude' | 'radius' | 'outside' | 'noLocation' | 'attendanceFrom'>;
@@ -39,11 +40,18 @@ export class HrShopsService {
     const companyId = requireCompanyId(user);
     assertLocation(dto);
     const { shop, changes } = await this.prisma.$transaction(async (tx) => {
+      await shareMonths(tx, companyId);
       await lockHrSetup(tx, companyId, 'shops');
       const shop = await tx.shop.findFirst({ where: { id: shopId, companyId, isActive: true }, select: SHOP });
       if (!shop) throw new NotFoundException('Shop not found.');
       const before = rulesOf(shop.hrRules);
-      if (dto.attendanceFrom !== null && dto.attendanceFrom !== before.attendanceFrom) assertOpenDay('attendanceFrom', dto.attendanceFrom, await companyToday(tx, companyId));
+      if (dto.attendanceFrom !== before.attendanceFrom) {
+        const today = await companyToday(tx, companyId);
+        if (dto.attendanceFrom !== null) assertOpenDay('attendanceFrom', dto.attendanceFrom, today, (await loadOpenDays(tx, companyId, today)).open);
+        // The days between the two first days are others now.
+        const [from, to] = [dto.attendanceFrom, before.attendanceFrom].filter((day) => day !== null).sort();
+        await assertOpen(tx, companyId, 'EVERYBODY', [{ from: parseDay(from), to: to ? parseDay(to) : null }]);
+      }
       const changes = changedFields<Rules>(before, dto, RULES);
       if (changes.length) {
         const { latitude, longitude, radius, outside, noLocation } = dto;

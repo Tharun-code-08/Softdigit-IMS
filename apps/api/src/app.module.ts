@@ -72,6 +72,7 @@ import { HrDocumentsModule } from './modules/hr-documents/hr-documents.module';
 import { HrHomeModule } from './modules/hr-home/home.module';
 import { HrJobModule } from './modules/hr-job/hr-job.module';
 import { HrLeaveModule } from './modules/hr-leave/hr-leave.module';
+import { HrMonthsModule } from './modules/hr-months/hr-months.module';
 import { HrNoticeModule } from './modules/hr-notice/hr-notice.module';
 import { HrMessagesModule } from './modules/hr-messages/hr-messages.module';
 import { HrOwnerAlertsModule } from './modules/hr-owner-alerts/hr-owner-alerts.module';
@@ -80,6 +81,7 @@ import { HrSetupModule } from './modules/hr-setup/hr-setup.module';
 import { HrSettingsModule } from './modules/hr-settings/hr-settings.module';
 import { SetupListModule } from './modules/hr-setup-list/setup-list.module';
 import { PayrollModule } from './modules/payroll/payroll.module';
+import { PayslipsModule } from './modules/payroll/payslips/payslips.module';
 import { SalesOrdersModule } from './modules/sales-orders/sales-orders.module';
 import { SalesQuotationsModule } from './modules/sales-quotations/sales-quotations.module';
 import { InvoicesModule } from './modules/invoices/invoices.module';
@@ -271,6 +273,7 @@ const envFileCandidates = resolveEnvFilePaths(__dirname);
     HrDocumentsModule,
     HrJobModule,
     HrLeaveModule,
+    HrMonthsModule,
     StaffLoginsModule,
     HrAppModule,
     HrRolesModule,
@@ -283,6 +286,7 @@ const envFileCandidates = resolveEnvFilePaths(__dirname);
     HrOwnerAlertsModule,
     HrMessagesModule,
     PayrollModule,
+    PayslipsModule,
     SalesOrdersModule,
     SalesQuotationsModule,
     InvoicesModule,

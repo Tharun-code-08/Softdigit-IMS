@@ -8,6 +8,7 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | Pay setup, the kinds of pay parts, the salary of an employee, and who is in PF and ESI | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
 | The job history of an employee, with the joining day and the last day | **Connected** to the API. Part of every build, for companies with it switched on |
 | The documents of an employee, and PAN, PF, ESI and ID numbers | **Connected** to the API. Part of every build, for companies with the job history switched on |
+| Payslips of the new payroll: giving them out, the PDFs, emails, and the tab of an employee | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
 | The bank accounts of an employee, each from its own day | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
 | The lock of the HR pages, and who works for HR and sees salaries | **Connected** to the API. Part of every build, for companies with an HR role |
 | The privacy notice, and who has read it | **Connected** to the API. Part of every build, for companies with the notice switched on |
@@ -19,6 +20,7 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | Extra time, and the choice after work on a paid holiday: in Approvals and in the panel of a day | **Connected** to the API. Part of every build, for companies with it switched on |
 | Messages: the list behind the bell, and emails to HR and the Owner | **Connected** to the API. Part of every build, for companies with it switched on |
 | Reports: attendance, late, absent, as Excel, CSV or PDF too | **Connected** to the API. Part of every build, for companies with attendance switched on |
+| Month close: what is open in a month, closing it, opening it again, and changes to a day that is paid | **Connected** to the API. Part of every build, for companies with it switched on |
 | Permission: a month with what everybody used, one request, recording and changing it | **Connected** to the API. Part of every build, for companies with it switched on |
 
 ## See it
@@ -34,10 +36,11 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr` | Home: what is to do, how many people there are, and who is in today. Loads again every minute. Without `employee:write` or the switch it leads to the first page somebody may open | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR. The cards on top: the Owner |
 | `/hr/employees` | List, search, export, inviting to the phone app | the employees module |
 | `/hr/employees/new`, `/hr/employees/:id/edit` | The employee form | `employee:write` |
-| `/hr/employees/:id` | One employee. `?tab=job`, `leave`, `salary`, `bank`, `documents`, `login` or `history`. The tab `login` also has the card "How this person checks in" | the employees module; each tab its own right. The tab `job`: `employee:write` and its own switch. The tab `leave`: as the pages of leave. The tab `documents`: `employee:private` and the same switch, changes also `employee:write`. The tab `salary`: `payroll:read` and the switch `hr-payroll`; `&month=2027-01` is the month it is about, as on Pay setup, and the one a first amount starts with. The card: `employee:read`, changes `employee:write`, and the switch |
+| `/hr/employees/:id` | One employee. `?tab=job`, `leave`, `salary`, `payslips`, `bank`, `documents`, `login` or `history`. The tab `login` also has the card "How this person checks in" | the employees module; each tab its own right. The tab `job`: `employee:write` and its own switch. The tab `leave`: as the pages of leave. The tab `documents`: `employee:private` and the same switch, changes also `employee:write`. The tab `salary`: `payroll:read` and the switch `hr-payroll`; `&month=2027-01` is the month it is about, as on Pay setup, and the one a first amount starts with. The card: `employee:read`, changes `employee:write`, and the switch |
 | `/hr/history` | Every change in HR | `employee:write` |
 | `/hr/payroll` | Runs | `payroll:read` |
 | `/hr/payroll/runs/2026-12?part=Check&open=` | One run: build, review, approve, send back, pay. `part` and `open` are for a run of the new payroll: `Inputs`, `Check`, `Payslips` or `Payments`, and the employee whose window is open | `payroll:read`, changes `payroll:manage` |
+| `/hr/payroll/runs/2026-12?part=Payslips` | An approved run of the new payroll: which payslips the people have, giving out the others, download and email. A PDF is made after the release, one at a time, and the page looks again until it is there | `payroll:read`; giving out `payroll:manage`; the files also `employee:private`, because they have the whole PF and ESI number |
 | `/hr/payroll/structures?employee=` | What one person is paid. With the new payroll it leads to the tab `salary` of the person, with its `month` | the same |
 | `/hr/payroll/covers?month=2027-01&show=open` | "PF, ESI and tax": who is in, whose professional tax has to be decided, and what is proposed. `show=open` has only the people about whom somebody has to decide. `month` counts only before the start | the same, and the switch `hr-payroll`. Only the Owner and HR see proposals and decide |
 | `/hr/payroll/components` | Earnings and deductions. With the new payroll "Pay parts", each with its kind | the same |
@@ -58,9 +61,11 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/leave/away?date=2026-12-28&shop=none` | Who does not work on one day, to print. It never says which leave it is | the same |
 | `/hr/leave/balances?search=&shop=none` | What everybody has left, one column for each leave type. `open` is the id of an employee whose lines are open, `year` their leave year | the same |
 | `/hr/leave/balances/import` | Opening balances from an Excel file: template, check, save | the same |
+| `/hr/month-close?month=2027-01&kind=DAY&shop=none` | Month close: what still has to be settled in a month, or the sums of everybody once it is closed | `employee:write`, and the switch `hr-month-close`. In a company with an HR role only the Owner and HR |
 | `/hr/leave/permission?month=2027-01&shop=none` | Permission: how many everybody has used and has left in a month, and what they asked for. `open` is the one that is open | the same, and the switch `hr-permission` |
+| `/hr/leave/year-end?year=2026&type=` | The end of a leave year: what everybody had left, what comes over and what lapses, and the yes of HR | the same |
 | `/hr/leave/types` | Leave types and their rules from a day on. `?archived=yes` shows the archived ones too | the same |
-| `/hr/approvals?tab=decided&kind=CORRECTION&shop=none` | What waits, the longest first, with `tab=managers` what a manager has to answer (only with leave), and what was decided in the last 30 days. `leave` is the request for leave whose panel is open, `permission` that for permission. `kind` is `CORRECTION`, `CHECK_IN`, `CHECK_OUT`, `DAY`, `EXTRA_TIME`, `HOLIDAY_WORK`, `LEAVE`, `PERMISSION`, `NEW_PHONE` or `NOTICE` (only what waits), `for=owner` leaves what the Owner alone can decide, `open` a person and a day (`id:2026-12-23`) | `employee:write`, and the switch. In a company with an HR role only the Owner and HR |
+| `/hr/approvals?tab=decided&kind=CORRECTION&shop=none` | What waits, the longest first, with `tab=managers` what a manager has to answer (only with leave), and what was decided in the last 30 days. `leave` is the request for leave whose panel is open, `permission` that for permission. `kind` is `CORRECTION`, `CHECK_IN`, `CHECK_OUT`, `DAY`, `EXTRA_TIME`, `HOLIDAY_WORK`, `LEAVE`, `PERMISSION`, `AFTER_LOCK`, `NEW_PHONE` or `NOTICE` (only what waits), `for=owner` leaves what the Owner alone can decide, `open` a person and a day (`id:2026-12-23`) | `employee:write`, and the switch. In a company with an HR role only the Owner and HR |
 | `/hr/reports?from=2026-12-01&to=2026-12-25&shop=none&search=` | How many days everybody was present, absent, late or off, for at most 92 days. Without a period: this month up to today | the same |
 | `/hr/reports/late`, `/hr/reports/absent` | Every late or absent day. `open` is a person and a day (`id:2026-12-23`), the rest as above | the same |
 | `/hr/reports/joiners-and-leavers` | Who joined and who left, with the job of that day. The period, the shop and the search as above. No pay is in it, so it also has people whose pay is hidden. Unlike the reports above, its file needs a fresh code, and each one stands in the change history | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
@@ -211,7 +216,8 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   must not use `useLeaveStart`.
   `leave/leave-form.ts` says which fields a kind of leave has, and sends for the others what the kind fixes: change it
   together with the server's `modules/hr-leave/leave-rules.ts`. An opening balance goes back with the number the window
-  showed, so nobody writes over what somebody else has entered.
+  showed, so nobody writes over what somebody else has entered. The page of year end (`@/hooks/use-leave-years`) sends `checked`
+  back with the yes, so nobody confirms numbers that they did not see.
 - `import/` adds new people from Excel. The server reads and checks the file, and says every problem of every row. Nothing is
   kept between the check and the save, so the file is sent twice; the key that goes with it adds nobody twice.
   `import/use-file-import.ts` has these steps and `import/Problems.tsx` the table of problems, for the opening balances too.
@@ -295,6 +301,9 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
 - `theme.css` has the colours and corners as Tailwind tokens (`bg-hr-accent`). `hr.css` has the text styles
   (`hr-title-1`) and the frames of the fields (`hr-field`), and loads only with the HR pages: the site's main stylesheet
   has a size limit. Anything long that only HR uses belongs there too.
+- `months/` closes a month. The server makes the list of what is open with the functions of Approvals, so both agree, and keeps a copy
+  of each day. A day whose month is closed comes with `locked` and shows as it was then. The page asks the settings whether the
+  company closes its months: `CLOSE_FROM` is there only then.
 - `permission/` is time off inside a shift. It stands with the tabs of leave, and asks no address of its own whether it is switched
   on: the server sends the setting `PERMISSION_LIMITS` only then. The server counts what a permission takes, and the page shows it
   before anything is saved.

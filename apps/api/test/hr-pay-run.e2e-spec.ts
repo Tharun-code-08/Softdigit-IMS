@@ -17,6 +17,7 @@ import { PayInputsService } from '../src/modules/payroll/month/pay-inputs.servic
 import { isNumberKind } from '../src/modules/payroll/month/typed-inputs';
 import { parseDay } from '../src/modules/payroll/pay-lines';
 import { monthStart } from '../src/modules/payroll/pay-months';
+import { PayslipsService } from '../src/modules/payroll/payslips/payslips.service';
 import { PayrollService } from '../src/modules/payroll/payroll.service';
 import type { Printed } from '../src/modules/payroll/run/printed';
 import type { RunCheckDto } from '../src/modules/payroll/run/run-check.dto';
@@ -272,7 +273,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       expect(byOwner).toMatchObject({ actions: ['approve', 'return'], cannotApprove: null });
       expect(byOwner.employer!.pfAdmin).toBe('500.00');
       await approve(own, january);
-      expect(await read(own, january)).toMatchObject({ status: 'APPROVED', outOfDate: false, actions: ['return'], employer: byOwner.employer, notCalculated: [], payGaps: [] });
+      expect(await read(own, january)).toMatchObject({ status: 'APPROVED', outOfDate: false, actions: ['return', 'release'], employer: byOwner.employer, notCalculated: [], payGaps: [] });
       expect(await refusedWith(check(own, january))).toMatchObject({ status: 409, code: 'RUN_STATUS_CHANGED', message: 'This run is approved, so there is nothing to check any more.' });
 
       const story = (await as(own, () => history.list(own.hr, { kind: 'run', take: 100 }))).data.filter(({ runId }) => runId === january).reverse();
@@ -603,7 +604,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       await prisma.companyMembership.update({ where: { userId_companyId: { userId: ravi.id, companyId } }, data: { status: 'SUSPENDED' } });
       expect(await read(own, runId, own.hr)).toMatchObject({ cannotApprove: null, actions: ['approve', 'return'] });
       await approve(own, runId, own.hr);
-      expect(await read(own, runId, own.hr)).toMatchObject({ status: 'APPROVED', actions: [], cannotApprove: null });
+      expect(await read(own, runId, own.hr)).toMatchObject({ status: 'APPROVED', actions: ['release'], cannotApprove: null });
       expect(await outcome(sendBack(own, runId, 'APPROVED', own.hr))).toBe('403 OWNER_ONLY');
     });
 
@@ -659,7 +660,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
           answers.push(JSON.stringify([run, list, await as(own, () => history.list(user, { kind: 'run', take: 100 }))]));
           if (run.status === 'APPROVED') {
             const none = { grossTotal: null, deductionsTotal: null, netTotal: null, employeeCount: 1, hiddenSinceCount: 1 };
-            expect(run).toMatchObject({ ...none, employer: null, ownerOnlyCount: 0, actions: [], payslips: [{ employee: { name: 'Asha' }, net: '15705.00' }] });
+            expect(run).toMatchObject({ ...none, employer: null, ownerOnlyCount: 0, actions: user === own.hr ? ['release'] : [], payslips: [{ employee: { name: 'Asha' }, net: '15705.00' }] });
             expect(list).toMatchObject([{ ...none, method: 'FULL', payDue: '2027-02-05' }]);
           }
         }
@@ -674,6 +675,36 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       expect(await told()).not.toMatch(pay);
       expect(await read(own, runId, own.hr)).toMatchObject({ netTotal: '15705.00', ownerOnlyCount: 0, outOfDate: false });
       expect((await read(own, runId)).ownerOnlyCount).toBe(1);
+    });
+
+    it('HR gives out the payslips it sees, as the review froze them, and a corrected one is the second', async () => {
+      const own = await payCompany();
+      const asha = await paid(own, 'Asha', 18_000);
+      const boss = await paid(own, 'Boss', 20_000);
+      const payslips = new PayslipsService(prisma, new AuditService(prisma), {} as never, { begin: async () => undefined } as never, {} as never);
+      const runId = await runOf(own);
+      await review(own, runId);
+      await approve(own, runId);
+      await hide(own, boss);
+      const release = (user = own.hr) => as(own, () => payslips.release(user, runId));
+      const versions = () => prisma.payslipVersion.findMany({ where: { runId }, orderBy: [{ version: 'asc' }, { employee: { name: 'asc' } }], select: { employeeId: true, version: true, takenBackAt: true, printed: true } });
+
+      expect(await release()).toEqual({ released: 1 });
+      expect([(await read(own, runId, own.hr)).actions, (await read(own, runId)).actions]).toEqual([[], ['return', 'release']]);
+      expect(await versions()).toMatchObject([{ employeeId: asha, version: 1, takenBackAt: null, printed: { month: JANUARY, employee: { name: 'Asha' }, days: { paid: 31, unpaid: 0 }, rates: [{ name: 'Basic pay', amount: '18000.00' }], net: '15705.00' } }]);
+      expect(await release(own.owner)).toEqual({ released: 1 });
+      expect((await read(own, runId)).actions).toEqual(['return']);
+
+      await sendBack(own, runId);
+      await type(own, asha, 'UNPAID_DAYS', '1');
+      await calculate(own, runId);
+      await review(own, runId);
+      await approve(own, runId);
+      expect(await release()).toEqual({ released: 1 });
+      const [first, ofBoss, second, ...more] = await versions();
+      expect([first.takenBackAt, ofBoss.takenBackAt]).toEqual([expect.any(Date), expect.any(Date)]);
+      expect(second).toMatchObject({ employeeId: asha, version: 2, takenBackAt: null, printed: { issue: { version: 2 }, days: { paid: 30, unpaid: 1 } } });
+      expect(more).toEqual([]);
     });
 
     it('a number that somebody shares with a hidden person is named to the Owner alone', async () => {

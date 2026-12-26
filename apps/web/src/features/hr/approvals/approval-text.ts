@@ -19,6 +19,7 @@ export const KIND: Record<ApprovalKind, { many: string; one: string }> = {
   HOLIDAY_WORK: { many: 'Work on holidays', one: 'Work on a holiday' },
   LEAVE: { many: 'Leave', one: 'Leave' },
   PERMISSION: { many: 'Permission', one: 'Permission' },
+  AFTER_LOCK: { many: 'After closing', one: 'After closing' },
   NEW_PHONE: { many: 'New phones', one: 'New phone' },
   NOTICE: { many: 'Privacy notice', one: 'Privacy notice' },
 };
@@ -93,11 +94,12 @@ export function detailsOf(line: Approval): string[] {
       `Asks for: ${askedText(date, request)}`,
       `${now ? 'Recorded when they asked' : 'Recorded'}: ${recordedText(date, request.recorded)}`,
       ...(now ? [now] : []),
-      ...(day ? [`Shift: ${shiftText(day)}`] : ['This day is too old to change, so the request can only be rejected.']),
+      ...(alone === 'MONTH_CLOSED' ? ['The month of this day is closed. Open it again to approve this, or change the paid day where it is paid. Or reject it.'] : day ? [`Shift: ${shiftText(day)}`] : ['This day is too old to change, so the request can only be rejected.']),
       `“${request.reason}”`,
     ];
   }
   if (!day) return [];
+  if (kind === 'AFTER_LOCK') return ['Something came or changed after the month was closed', `Closed as: ${resultText(day)}`];
   if (kind === 'CHECK_IN') {
     const punch = punchOf(line);
     if (!punch) return [];
