@@ -15,7 +15,10 @@ export type HrAction =
   | PayRequestAction
   | 'PAY_OPENING_SET'
   | PayInputAction
+  | OwedAction
+  | PaymentAction
   | CoverAction
+  | typeof TAX_LEFT
   | FactsAction
   | JobAction
   | AccountAction
@@ -45,8 +48,20 @@ export type PaySetupAction =
 /** What was typed for a person and a month of the new payroll. The changes begin with that month. */
 export type PayInputAction = 'PAY_INPUT_ADDED' | 'PAY_INPUT_TAKEN_OUT';
 
+/** What somebody owes: an advance with its plan, and what came back of a debt outside payroll or was given up. */
+export type OwedAction = 'PAY_ADVANCE_GIVEN' | 'PAY_ADVANCE_CHANGED' | 'PAY_OWED_PAID_BACK' | 'PAY_OWED_CLOSED' | 'PAY_OWED_TAKEN_BACK';
+
+/** What was done about the payment of a person from a run, and a bank file of the run. Never the account, and of a file no total. */
+export const PAYMENT_STEPS = ['PAYMENT_HELD', 'PAYMENT_RELEASED', 'PAYMENT_CAME_BACK', 'PAYMENT_MISTAKE'] as const;
+export type PaymentAction = (typeof PAYMENT_STEPS)[number] | 'PAYMENT_PAID' | 'PAYMENT_FILE_MADE';
+/** The number of a bank file that only the Owner knows of, also in a line that others read. */
+export const OWNERS_FILES: readonly string[] = ['fileOwn', 'notPaidByOwn'];
+
 /** Whether somebody is in PF or in ESI from a month on. The changes begin with that month. */
 export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET' | 'PAY_TAX_SET';
+
+/** Somebody else approved a payroll of this month, and only the Owner decides about the professional tax of a person in it. Nobody else reads the line. */
+export const TAX_LEFT = 'PAY_TAX_LEFT';
 
 /** What PF, ESI and the runs ask about a person. One of the facts is a disability, so only the Owner and HR read these. */
 export type FactsAction = 'PERSON_FACTS_SET';
@@ -69,6 +84,9 @@ export type AccountRequestAction = (typeof ACCOUNT_REQUESTS)[number];
 
 /** The lines that ask the Owner for a yes, and change nothing. */
 export const ASKS_OWNER = ['PAY_CHANGE_ASKED', 'BANK_CHANGE_ASKED'] as const satisfies readonly HrAction[];
+
+/** The line of money that somebody was given and has not earned yet. */
+export const GIVES_ADVANCE = 'PAY_ADVANCE_GIVEN' satisfies HrAction;
 
 export const DOCUMENT_ACTIONS = ['DOCUMENT_ADDED', 'DOCUMENT_OPENED', 'DOCUMENT_DELETED'] as const;
 export type DocumentAction = (typeof DOCUMENT_ACTIONS)[number];
@@ -144,7 +162,7 @@ export function staffSteps({ action, changes }: { action: string; changes: HrCha
 }
 
 /**
- * What the Owner is told of a line: other bank details, other pay, one of them that waits for a yes, or who works here and from when to when. What is typed
+ * What the Owner is told of a line: other bank details, other pay, an advance, one of the first two that waits for a yes, or who works here and from when to when. What is typed
  * into the payslips of one month is not here, because the Owner sees it before approving the run.
  */
 export function ownerAlertKinds({ action, changes }: { action: HrAction; changes: HrChange[] }): HrOwnerAlertKind[] {
@@ -152,7 +170,8 @@ export function ownerAlertKinds({ action, changes }: { action: HrAction; changes
   const has = (...fields: string[]) => changes.some(({ field, from, to }) => fields.includes(field) && (from || to));
   const isBank = (['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED', ...ACCOUNT_ACTIONS, 'BANK_CHANGE_ASKED'] as HrAction[]).includes(action) && has(...BANK_FIELDS);
   const isPay =
-    action === 'PAY_SET' || action === 'PAY_ENDED' || action === 'PAY_TAKEN_OUT' || action === 'PAY_CHANGE_ASKED' ||
+    (PAYMENT_STEPS as readonly HrAction[]).includes(action) ||
+    action === 'PAY_SET' || action === 'PAY_ENDED' || action === 'PAY_TAKEN_OUT' || action === 'PAY_CHANGE_ASKED' || action === GIVES_ADVANCE || action === TAX_LEFT ||
     // Everybody new has a pay type, also without pay.
     (action === 'EMPLOYEE_ADDED' && has('basicSalary')) ||
     (action === 'EMPLOYEE_CHANGED' && has('basicSalary', 'payType')) ||
@@ -192,14 +211,14 @@ export async function recordHrChange(
 type OfPerson = { employeeId: string; changes: HrChange[] };
 /** What was typed for a month, what became of a payslip and who is in a file for PF says of each person whether nobody but the Owner reads it: one change of inputs can be about people of both kinds. */
 type ManyChanges = { reason?: string } & (
-  | { action: PayInputAction | PayDueAction; runId?: undefined; people: (OfPerson & { ownerOnly: boolean })[] }
-  | { action: PayslipAction; runId: string; people: (OfPerson & { ownerOnly: boolean })[] }
-  | { action: Exclude<HrAction, PayInputAction | PayDueAction | PayslipAction>; runId?: undefined; people: (OfPerson & { ownerOnly?: undefined })[] });
+  | { action: PayInputAction | PayDueAction; runId?: undefined; ownerOnly?: undefined; people: (OfPerson & { ownerOnly: boolean })[] }
+  | { action: PayslipAction; runId: string; ownerOnly?: undefined; people: (OfPerson & { ownerOnly: boolean })[] }
+  | ({ action: Exclude<HrAction, PayInputAction | PayDueAction | PayslipAction>; people: (OfPerson & { ownerOnly?: undefined })[] } & AboutRun));
 
 /** The same for one change to many employees, in few statements: a line for each of them, and what the Owner has to be told of it. */
-export async function recordHrChanges(tx: Prisma.TransactionClient, user: HrActor, { action, reason, runId, people }: ManyChanges) {
+export async function recordHrChanges(tx: Prisma.TransactionClient, user: HrActor, { action, reason, runId, ownerOnly, people }: ManyChanges) {
   const companyId = requireCompanyId(user as RequestUser);
-  const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, runId, companyId, actorId: user.id }));
+  const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, runId, ownerOnly: person.ownerOnly ?? ownerOnly, companyId, actorId: user.id }));
   await tx.hrHistory.createMany({ data: lines });
   const alerts = lines.flatMap((line) => alertsOf(companyId, user, line).map((alert) => ({ ...alert, historyId: line.id })));
   if (alerts.length) await tx.hrOwnerAlert.createMany({ data: alerts });

@@ -74,6 +74,6 @@ export const jobFrom = (day: string | null, legalGroup: HrLegalGroup | null, mor
 /** Asha, who has worked here for years, with this pay and these inputs. She is free from professional tax, unless a test says otherwise. */
 export const personWith = (entries: PricedEntry[], inputs: MonthInput[] = [], more: Partial<MonthPerson> = {}): MonthPerson => ({
   id: 'asha', name: 'Asha Rao', employeeCode: 'E-1', payType: 'MONTHLY', status: 'ACTIVE', isActive: true, joiningDate: parseDay('2024-03-04'), exitDate: null,
-  notPaidFrom: null, jobLines: [jobFrom(null, null)], lines: pricedLines(entries), inputs, pfCovers: [], esiCovers: [], owed: [], finished: [],
+  notPaidFrom: null, jobLines: [jobFrom(null, null)], lines: pricedLines(entries), inputs, pfCovers: [], esiCovers: [], owed: [], advances: [], overpaid: [], finished: [],
   homeShops: [], isFree: true, choices: [], totals: null, finishedTax: [], hasPan: true, ...more,
 });

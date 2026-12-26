@@ -14,7 +14,7 @@ import { type PayslipAction, recordHrChanges } from '../../employees/hr-history'
 import { assertSignedIn } from '../../hr-setup/hr-attendance.guard';
 import { monthInWords, monthText } from '../pay-months';
 import { groupBy } from '../run-staff';
-import { seenPayslips, seenVersions } from '../seen-pay';
+import { runsNotThere, runsOnlyOwnerSees, seenPayslips, seenVersions } from '../seen-pay';
 import type { KeptPayslip } from './kept-payslip';
 import { PayslipFilesQueue } from './payslip-files.jobs';
 import { PayslipFilesService } from './payslip-files.service';
@@ -165,7 +165,8 @@ export class PayslipsService {
   private async record(user: RequestUser, action: PayslipAction, versions: Pick<PayslipVersion, 'id' | 'companyId' | 'runId' | 'employeeId' | 'month' | 'version' | 'ownerOnly'>[]): Promise<void> {
     const [{ companyId, runId, ownerOnly }] = versions;
     await this.prisma.$transaction((tx) => recordHrChanges(tx, user, { action, runId, people: versions.map(({ employeeId, month, version }) => ({ employeeId, ownerOnly, changes: changesOf(month, version) })) }));
-    if (ownerOnly) return;
+    // Others read the audit log, and for them there is no such run.
+    if (ownerOnly || (await runsOnlyOwnerSees(this.prisma, { id: runId })).size) return;
     const what = versions.length === 1 ? { entityType: 'PAYSLIP', entityId: versions[0].id } : { entityType: 'PAYROLL_RUN', entityId: runId };
     await this.audit.logRequired({ companyId, userId: user.id, action: AuditAction.EXPORT_REPORT, ...what, newValues: { change: action, payslips: versions.length } });
   }
@@ -175,6 +176,6 @@ export class PayslipsService {
 async function lockRun(tx: Tx, user: RequestUser, companyId: string, runId: string) {
   await tx.$queryRaw`SELECT id FROM payroll_runs WHERE id = ${runId}::uuid AND company_id = ${companyId}::uuid FOR UPDATE`;
   const run = await tx.payrollRun.findFirst({ where: { id: runId, companyId } });
-  if (!run || (run.ownerOnly && user.role !== 'OWNER')) throw noRun();
+  if (!run || (run.ownerOnly && user.role !== 'OWNER') || (await runsNotThere(tx, user, { id: runId })).size) throw noRun();
   return run;
 }

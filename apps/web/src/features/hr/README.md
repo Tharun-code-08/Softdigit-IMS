@@ -40,8 +40,9 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/employees/:id` | One employee. `?tab=job`, `leave`, `salary`, `payslips`, `bank`, `documents`, `login` or `history`. The tab `login` also has the card "How this person checks in" | the employees module; each tab its own right. The tab `job`: `employee:write` and its own switch. The tab `leave`: as the pages of leave. The tab `documents`: `employee:private` and the same switch, changes also `employee:write`. The tab `salary`: `payroll:read` and the switch `hr-payroll`; `&month=2027-01` is the month it is about, as on Pay setup, and the one a first amount starts with. The card: `employee:read`, changes `employee:write`, and the switch |
 | `/hr/history` | Every change in HR | `employee:write` |
 | `/hr/payroll` | Runs | `payroll:read` |
-| `/hr/payroll/runs/2026-12?part=Check&open=` | One run: build, review, approve, send back, pay. `part` and `open` are for a run of the new payroll: `Inputs`, `Check` or `Payslips`, and the employee whose window is open | `payroll:read`, changes `payroll:manage` |
+| `/hr/payroll/runs/2026-12?part=Check&open=` | One run: build, review, approve, send back, pay. `part` and `open` are for a run of the new payroll: `Inputs`, `Check`, `Payslips` or `Payments`, and the employee whose window is open | `payroll:read`, changes `payroll:manage` |
 | `/hr/payroll/runs/2026-12?part=Payslips` | An approved run of the new payroll: which payslips the people have, giving out the others, download and email. A PDF is made after the release, one at a time, and the page looks again until it is there | `payroll:read`; giving out `payroll:manage`; the files also `employee:private`, because they have the whole PF and ESI number |
+| `/hr/advances?show=all&open=` | "Advances": advances, pay that was too much, and deductions that did not fit. `show=all` also has the closed ones, `open` is the one whose panel is open | the same, and the switch `hr-payroll`. Somebody whose pay is hidden stands there only for the Owner |
 | `/hr/payroll/structures?employee=` | What one person is paid. With the new payroll it leads to the tab `salary` of the person, with its `month` | the same |
 | `/hr/payroll/covers?month=2027-01&show=open` | "PF, ESI and tax": who is in, whose professional tax has to be decided, and what is proposed. `show=open` has only the people about whom somebody has to decide. `month` counts only before the start | the same, and the switch `hr-payroll`. Only the Owner and HR see proposals and decide |
 | `/hr/statutory?open=PF-2027-01` | "Registers and dues": what is due for PF and ESI of each month with an approved run, the challans, and the files for the PF portal. `open` is the due whose panel is open. A month whose run was sent back stays while it has payments or files. While somebody of the month is in the Owner's run, only the Owner sees and enters payments | `payroll:read`, changes `payroll:manage`, the files also `employee:private`; and the switch `hr-payroll` |
@@ -267,17 +268,30 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   `CompanyPart.tsx` is what the company pays on top, for a run and for one payslip. A draft that was calculated before there were PF
   and ESI has no `employer` and no `wages`, and shows neither. The notes of a payslip are of now, so they are hidden while the run is
   out of date.
+- `payroll/owed/` is the page "Advances", with `@/hooks/use-advances`. What is left, the limits and the next planned cut are the
+  server's. A run takes only what fits into the pay, so no page says that a rest will be taken, only that it is still open. The page
+  adds nothing up: a total could tell of somebody who is not shown. Giving, paying back and closing go with a key made once.
+- `payroll/month/`: what can be typed for a person depends on how far the month of this person is (`state`), not on the run:
+  `mayTypeNow` in `input-text.ts`. A person can have more than one payslip in a run, each with its `month`.
 - `payroll/run/` has the steps of a run of the new payroll. `CheckPart.tsx` shows what must be put right and what to look at. The
   server leaves out what somebody may not know, so the page filters nothing and only says that such points are for the Owner and HR.
   Each point is ticked alone and named by its `hash`, which is another one as soon as anything about the point is. The hashes of the
   ticks stay in the browser tab until the run goes for review (`use-ticks.ts`). After
   `FINDINGS_CHANGED` the list of the refusal is shown and what is new has a mark. Approving names the total and the review that were
   shown, sending back the state. The run and its check are two requests: only with the same `calculation` and `reviewedAt` do they
-  belong together, and until then there is no step but sending back. No page tells anybody to pay by such a run (`Pay nobody by this run`) until there are payments.
+  belong together, and until then there is no step but sending back. A server without `paid` in the run has no payments: then the page says `Pay nobody by this run`.
 - A run with `ownerOnly` is the Owner's own, for the people whose pay is hidden. Only the Owner ever gets one, and only from
   `useAllPayrollRuns`: `usePayrollRuns` has at most one run for each month, the one of HR. So the address of such a run has its id and
   not its month. For everybody else nothing on the page may tell that it exists.
 - `payroll/trial/` works out nothing itself: the server answers with both sides and the causes of each difference.
+- `payroll/payments/` is who was paid from an approved run, with `@/hooks/use-run-payments`. Nothing there moves money. Somebody who stands
+  in a bank file leaves it only after a tick of `NotPaidTicks`, for a second file, a payment by hand, a hold and when the run goes
+  back: without it the file can still be uploaded, and the person is paid twice. The windows keep the list with which they were
+  opened, and close when the server says that it is another one now. While the new payroll is switched off this part goes on working.
+  What stopped a step is said above the parts of the run (`onNotice`), because this part goes away when the run went back to draft.
+  A person has one payment for a run, over all payslips in it, also those for earlier months. So the hold of a month that is paid late
+  stops the whole payment, and the point `HELD` under Check says which month it is.
+  Recording a payment gives out all payslips of these people too. This part names whoever is left, each once: paid by an older server, or without money from the run.
 - `payroll/setup/PayDayCard.tsx` is the setting "Pay day", which counts for the salary of whole months.
 - `approvals/` is one list of what waits for HR. The server puts it together from the days, the requests and the phones each
   time, so nothing has to be ticked off: what is decided is gone from it. Many lines go together only within one kind, and

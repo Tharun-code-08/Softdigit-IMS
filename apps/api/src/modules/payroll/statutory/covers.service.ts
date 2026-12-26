@@ -8,6 +8,7 @@ import { companyToday } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { workingPeriod } from '../../hr-setup/roster-day';
+import { seesOwnersRuns } from '../run/whose-month';
 import { formatDay } from '../pay-lines';
 import { monthsLater, monthText } from '../pay-months';
 import { acceptProposals, assertMayDecide, changePerson, logDecided, mayDecide } from './change-person';
@@ -40,7 +41,7 @@ export class CoversService {
     const taxes = seesAll ? await loadTaxFacts(this.prisma, companyId, monthsLater(today, -1)) : null;
 
     const all = people.filter((person) => !isPayHiddenFrom(user, person)).flatMap((person) => {
-      const { from, to } = coverSpan(monthAsked(openFor(user, company, person), month, today), today);
+      const { from, to } = coverSpan(monthAsked(openFor(user, person), month, today), today);
       if (!workingPeriod(person, from, null)) return [];
       const now = later(from, monthsLater(today, 0));
       const { wholeMonth } = fullMonth(person, company, later(from, today));
@@ -48,7 +49,10 @@ export class CoversService {
       const esi = esiIn(person.esi, now);
       const taxed = taxes && { person: taxPersonOf(person, taxes), company: taxCompanyOf(company, taxes, from) };
       const tax = taxed && openTaxIn(taxed.person, taxed.company, { from, to }, today);
-      const move = tax && keptMove(taxed.person, taxed.company, tax.halfYear, today);
+      // Only the Owner chooses this one, so nobody else is told more of it. What a place misses anybody can put right.
+      const isLeftToOwner = !!tax?.settled && tax.open === 'NO_INCOME';
+      const asksOwner = isLeftToOwner && !seesOwnersRuns(user);
+      const move = tax && !asksOwner ? keptMove(taxed.person, taxed.company, tax.halfYear, today) : null;
       return [{
         employee: { id: person.id, name: person.name, employeeCode: person.employeeCode },
         version: seesAll ? (person.statutory?.version ?? 0) : 0,
@@ -60,9 +64,9 @@ export class CoversService {
         // Only the Owner and HR are told about ESI, as on the page of the person.
         esi: seesAll && company.esiSince ? { now: esi?.cover ?? null, until: esi?.until ? formatDay(esi.until) : null, open: shownOpen(open.esi) } : null,
         tax: tax && {
-          halfYear: formatDay(tax.halfYear), open: tax.open!, amount: tax.open === 'CONFIRM' ? tax.proposal : null, notBefore: move && monthText(move.notBefore), why: tax.why,
+          halfYear: formatDay(tax.halfYear), open: tax.open!, amount: tax.open === 'CONFIRM' ? tax.proposal : null, notBefore: move && monthText(move.notBefore), why: isLeftToOwner && !asksOwner ? 'Your own run of a later month took a part of it.' : tax.why,
           // The pay of the year before is entered or replaced by a choice on the tab of the person.
-          link: tax.open === 'NO_INCOME' ? null : taxLink(tax, taxed.company, () => null),
+          link: tax.open === 'NO_INCOME' ? null : taxLink(tax, taxed.company, () => null), ...(asksOwner && { asksOwner }),
         },
       }];
     });

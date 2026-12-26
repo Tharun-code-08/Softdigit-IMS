@@ -203,6 +203,12 @@ describe('HR role: hidden pay (e2e)', () => {
     expectNoPay(file.text);
     expect((await get(owner.token).expect(200)).text).toContain(`,${PAY},${PF},${NET}`);
 
+    // The day and the reference of the last payment can be those of the hidden person.
+    const paidFields = async (token: string) => (await lines(token, '&kind=run')).find((line) => line.action === 'RUN_PAID')!.changes.map((change: Json) => change.field);
+    const ofTheRun = ['netTotal', 'paymentReference', 'paymentDate'];
+    expect(await paidFields(owner.token)).toEqual(expect.arrayContaining(ofTheRun));
+    expect((await paidFields(hr)).filter((field: string) => ofTheRun.includes(field))).toEqual([]);
+
     // Who, when and how many, without a total.
     const exported = (await lines(hr, '&kind=run')).filter((line) => line.action === 'RUN_EXPORTED');
     expect(exported.map(({ changes }) => changes.map((change: Json) => [change.field, change.to]))).toEqual([[['period', '2026-10'], ['employeeCount', '2']], [['period', '2026-10'], ['employeeCount', '1']]]);

@@ -26,11 +26,14 @@ export const fill = <T>(lines: T[], columns: Columns<T>): Table => ({ columns: c
 /** With the mark that tells Excel the letters are UTF-8. */
 export const csvOf = ({ columns, rows }: Table): Buffer => Buffer.from(`\uFEFF${[columns, ...rows].map((row) => row.map(reportCsvCell).join(',')).join('\r\n')}\r\n`);
 
-/** Words are text cells, so nothing in them can be a formula, and numbers can be added up. */
-export function xlsxOf({ columns, rows }: Table, title: string): Buffer {
+/**
+ * Words are text cells, so nothing in them can be a formula, and numbers can be added up. `staysText`: also when somebody edits a cell in
+ * Excel, which else makes a number of an account number and loses its zeros.
+ */
+export function xlsxOf({ columns, rows }: Table, title: string, { staysText = false } = {}): Buffer {
   const all = [columns, ...rows];
   const sheet: XLSX.WorkSheet = { '!ref': XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: all.length - 1, c: columns.length - 1 } }) };
-  all.forEach((row, r) => row.forEach((value, c) => { sheet[XLSX.utils.encode_cell({ r, c })] = typeof value === 'number' ? { t: 'n', v: value } : { t: 's', v: value }; }));
+  all.forEach((row, r) => row.forEach((value, c) => { sheet[XLSX.utils.encode_cell({ r, c })] = typeof value === 'number' ? { t: 'n', v: value } : { t: 's', v: value, ...(staysText && { z: '@' }) }; }));
   sheet['!cols'] = columns.map((_, c) => ({ wch: Math.min(50, all.reduce((most, row) => Math.max(most, String(row[c]).length), 0) + 2) }));
   const book = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book, sheet, title);
