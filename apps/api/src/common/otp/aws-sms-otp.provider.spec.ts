@@ -107,12 +107,17 @@ describe('AwsSmsOtpProvider (mobile A7)', () => {
 });
 
 describe('OtpService with the AWS provider (mobile A7)', () => {
-  const prisma = () => ({
-    phoneVerification: {
-      findFirst: jest.fn().mockResolvedValue(null), count: jest.fn().mockResolvedValue(0),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }), create: jest.fn(), update: jest.fn(), findUnique: jest.fn(),
-    },
-  });
+  const prisma = () => {
+    const db = {
+      phoneVerification: {
+        findFirst: jest.fn().mockResolvedValue(null), count: jest.fn().mockResolvedValue(0), deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }), create: jest.fn().mockResolvedValue({ id: 'new' }), update: jest.fn(), findUnique: jest.fn(),
+      },
+      $executeRaw: jest.fn(),
+      $transaction: jest.fn((work: (tx: unknown) => Promise<unknown>): Promise<unknown> => work(db)),
+    };
+    return db;
+  };
 
   it('is on with a complete set, and off (not crashing) when settings are missing outside production', () => {
     const on = new OtpService(prisma() as never, new ConfigService({ OTP_PROVIDER: 'aws-sms', NODE_ENV: 'development', JWT_SECRET: 's', ...full }));
@@ -123,7 +128,7 @@ describe('OtpService with the AWS provider (mobile A7)', () => {
     expect(off.available()).toBe(false);
   });
 
-  it('a send AWS refuses becomes a plain "try again", and no code is stored', async () => {
+  it('a send AWS refuses becomes a plain "try again", and no code stays stored', async () => {
     const db = prisma();
     const service = new OtpService(db as never, new ConfigService({ OTP_PROVIDER: 'aws-sms', NODE_ENV: 'development', JWT_SECRET: 's', ...full }));
     (service as unknown as { provider: AwsSmsOtpProvider }).provider = new AwsSmsOtpProvider(config(), 's', fakeClient(() => { throw new Error('down'); }));
@@ -131,7 +136,8 @@ describe('OtpService with the AWS provider (mobile A7)', () => {
       message: expect.stringContaining('couldn’t send the code'), response: { statusCode: 503, code: 'CODE_NOT_SENT' },
     });
     await expect(service.sendVerification('u1', PHONE, 'TRIAL')).rejects.toThrow('couldn’t send the code');
-    expect(db.phoneVerification.create).not.toHaveBeenCalled();
+    expect(db.phoneVerification.deleteMany.mock.calls).toEqual([[{ where: { id: 'new' } }], [{ where: { id: 'new' } }]]);
+    expect(db.phoneVerification.update).not.toHaveBeenCalled();
   });
 });
 

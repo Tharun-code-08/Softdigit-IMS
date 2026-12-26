@@ -25,7 +25,7 @@ export class TenantStorageService {
     if (context?.companyId && context.companyId !== companyId && !context.systemAccess) throw new ForbiddenException('Storage tenant does not match authenticated scope');
     return createHash('sha256').update(`${kind}:${key}`).digest('hex');
   }
-  async store(companyId: string, kind: StorageKind, key: string, buffer: Buffer, write: () => Promise<unknown>, cleanupDefiniteFailure?: () => Promise<unknown>) {
+  async store(companyId: string, kind: StorageKind, key: string, buffer: Buffer, write: () => Promise<unknown>, cleanupDefiniteFailure?: () => Promise<unknown>, afterPlanEnded = false) {
     const keyHash = this.scope(companyId, kind, key);
     const checksum = createHash('sha256').update(buffer).digest('hex');
     const operationId = randomUUID();
@@ -45,7 +45,7 @@ export class TenantStorageService {
           const { policies, active } = await this.usage.effectivePolicies(companyId, tx);
           const policy = policies.storage_bytes;
           if (policy && policy.period !== 'lifetime') throw new BadRequestException('Storage capacity requires a lifetime gauge policy');
-          if (policy && !active) throw new ForbiddenException('Active subscription required for storage consumption');
+          if (policy && !active && !afterPlanEnded) throw new ForbiddenException('Active subscription required for storage consumption');
           if (policy?.mode === 'hard' && policy.limit !== null) {
             const baseline = await tx.companySetting.findUnique({ where: { companyId_key: { companyId, key: 'storage-ledger-backfill-v1' } } });
             let initialized = false;

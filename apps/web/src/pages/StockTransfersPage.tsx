@@ -257,7 +257,8 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
               Back
             </Button>
           </PageHeader>
-          <DraftNotice draft={draft} />
+          {/* What is entered after this is another transfer. After Back it is still the same one. */}
+          <DraftNotice draft={draft} onDiscard={() => { createKeyRef.current = null; draft.discard(); }} />
 
           <Card>
             <CardHeader>
