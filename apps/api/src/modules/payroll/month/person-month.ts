@@ -47,7 +47,8 @@ export type ProblemCode =
 /** `link`: the page where it is put right. */
 export type Problem = { code: ProblemCode; text: string; link: string };
 
-const inputsPage = ({ id }: MonthPerson, month: PayMonth) => `/hr/payroll/runs/${monthText(month.start)}?part=Inputs&open=${id}`;
+/** The page of a run with this person open. */
+export const runPage = ({ id }: Pick<Named, 'id'>, month: PayMonth, part: 'Inputs' | 'Payslips') => `/hr/payroll/runs/${monthText(month.start)}?part=${part}&open=${id}`;
 
 const isPaid = ({ notPaidFrom }: MonthPerson, month: PayMonth) => !notPaidFrom || notPaidFrom > month.end;
 
@@ -153,7 +154,7 @@ function payslipOf(person: MonthPerson, { parts, law }: MonthCompany, month: Pay
   const { percent } = lawOn(law, 'DEDUCTIONS_LIMIT', TAMIL_NADU, month.end)!;
   const limit = limitOf(payOf(earnings), percent);
   const taken = takeDeductions(limit, percent, inFull, ifRoom);
-  return { lines: [...earnings, ...taken], statutory, notes: deductionNotes(earnings, taken, inFull, limit, percent, inputsPage(person, month)) };
+  return { lines: [...earnings, ...taken], statutory, notes: deductionNotes(earnings, taken, inFull, limit, percent, runPage(person, month, 'Inputs')) };
 }
 
 /** Null: not in this run. `daysWithoutPay`: days on which the person works here and has no earning. `tellsFacts`: as in whyNotIn. */
@@ -161,7 +162,7 @@ export function personMonth(person: MonthPerson, company: MonthCompany, month: P
   const { id, name, inputs } = person;
   const { parts } = company;
   const [job, salary] = ['job', 'salary'].map((tab) => `/hr/employees/${id}?tab=${tab}`);
-  const typed = inputsPage(person, month);
+  const typed = runPage(person, month, 'Inputs');
   const inThisMonth = monthInWords(month.start);
   const problem = (code: ProblemCode, text: string, link: string) => ({ problem: { code, text, link } });
 

@@ -358,7 +358,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       expect(full).toMatchObject({ method: 'FULL', status: 'DRAFT', actions: ['generate'], notCalculated: [], payGaps: [], outOfDate: true, payslips: [{ lines: [{ name: 'Bonus' }] }] });
       for (const run of [simple, full]) {
         for (const column of ['type', 'ownerOnly', 'rules', 'wageMethod', 'pfAdmin', 'entryNo']) expect(run).not.toHaveProperty(column);
-        for (const column of ['forYear', 'forMonth', 'calcHash']) expect(run.payslips[0]).not.toHaveProperty(column);
+        for (const column of ['forYear', 'forMonth', 'calcHash', 'printed']) expect(run.payslips[0]).not.toHaveProperty(column);
       }
       for (const column of ['method', 'calcHash']) expect(simple).not.toHaveProperty(column);
       for (const column of ['kind', 'source', 'inputId', 'detail']) expect(simple.payslips[0].lines[0]).not.toHaveProperty(column);
