@@ -15,6 +15,9 @@ export function useHrCan(): Required<HrCan> {
   };
 }
 
+/** The Owner and whoever works for HR, by who they are: only they are told what is proposed about PF and ESI, and of a disability. */
+export const useIsOwnerOrHr = () => useAuthStore((s) => isOwnerUser(s.user) || s.user?.isHr === true);
+
 /** Whether the company has an HR role. Somebody who may not change people is told so only then. */
 export const useHasHrRole = () => useHrDoor(({ access }) => !!access && (access.applies || access.can?.changePeople === false));
 

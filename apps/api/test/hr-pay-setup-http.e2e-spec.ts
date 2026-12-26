@@ -8,7 +8,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { todayDateString, unwrap } from './helpers/e2e-http';
 import { openHr } from './helpers/open-hr';
-import { PAY_SWITCHES, payReady } from './helpers/pay-ready';
+import { decideCovers, PAY_SWITCHES, payReady } from './helpers/pay-ready';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 type Json = Record<string, any>;
@@ -74,8 +74,12 @@ describe('Pay setup over HTTP (e2e)', () => {
   const asOwner = (method: Method, path: string, status: number, body?: Json) => call(owner.token, method, path, status, body);
   const setup = () => asOwner('get', '/payroll/setup', 200);
   const ready = () => payReady(prisma, flags, { ...owner, userId: owner.user.id });
-  const pay = (person: Json, part: Json, amount: number, token = owner.token) => call(token, 'post', `/payroll/employees/${person.id}/structure`, 201, { componentId: part.id, amount, effectiveFrom: '2026-01-01' });
-  const start = async (more: Json = {}) => ({ firstMonth: month(1), endOldDeductions: true, deleteDrafts: false, version: (await setup()).version, ...more });
+  const pay = (person: Json, part: Json, amount: number, token = owner.token) => call(token, 'post', `/payroll/employees/${person.id}/structure`, 201, { componentId: part.id, amount, effectiveFrom: '2026-01-01', reason: 'As agreed' });
+  /** What the start is sent, once it is decided who is in PF and in ESI. */
+  const start = async (more: Json = {}) => {
+    await decideCovers(prisma, { companyId: owner.companyId, userId: owner.user.id }, month(1));
+    return { firstMonth: month(1), endOldDeductions: true, deleteDrafts: false, version: (await setup()).version, ...more };
+  };
 
   it('is closed until the new payroll is switched on, and then HR enters what it needs', async () => {
     if (!E2E_DB_ENABLED) return;

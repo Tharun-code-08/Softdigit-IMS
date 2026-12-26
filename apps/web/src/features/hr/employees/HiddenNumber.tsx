@@ -5,8 +5,18 @@ import { showActionError } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { Button } from '../ui/basics';
 
-/** A masked number, with the full one on request. It is gone again when the page closes. `what`: where a card has more than one. */
-export function HiddenNumber({ employeeId, field, masked, what }: { employeeId: string; field: HiddenNumberField; masked?: string | null; what?: string }) {
+type HiddenNumberProps = {
+  employeeId: string;
+  field: HiddenNumberField;
+  masked?: string | null;
+  /** Where a card has more than one. */
+  what?: string;
+  /** Whether the number of the record is the one that is masked here, where that is not certain. When it throws, nothing is shown. */
+  isRight?: (full: string) => boolean | Promise<boolean>;
+};
+
+/** A masked number, with the full one on request. It is gone again when the page closes. */
+export function HiddenNumber({ employeeId, field, masked, what, isRight = () => true }: HiddenNumberProps) {
   const queryClient = useQueryClient();
   const [full, setFull] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -15,8 +25,11 @@ export function HiddenNumber({ employeeId, field, masked, what }: { employeeId: 
   async function show() {
     setLoading(true);
     try {
-      setFull(await revealEmployeeNumber(employeeId, field));
+      const number = await revealEmployeeNumber(employeeId, field);
       void queryClient.invalidateQueries({ queryKey: ['hr-history'] });
+      if (await isRight(number)) return setFull(number);
+      showActionError({ message: 'The account has just changed. Look at it again first.' });
+      for (const root of ['employees', 'payroll']) void queryClient.invalidateQueries({ queryKey: [root] });
     } catch (err: unknown) {
       showActionError({ message: getApiErrorMessage(err, 'Could not show the number') });
       // The pay may have been hidden meanwhile, which the record says.

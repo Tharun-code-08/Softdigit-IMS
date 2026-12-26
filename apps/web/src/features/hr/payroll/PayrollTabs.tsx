@@ -1,13 +1,36 @@
+import { useCovers } from '@/hooks/use-employee-pay';
 import { usePaySetup } from '@/hooks/use-pay-setup';
+import { useIsOwnerOrHr } from '../door/use-hr-can';
 import { TabLinks } from '../ui/page';
+import { useAskedMonth } from './use-asked-month';
 
-const FIRST = [
-  { label: 'Runs', to: '/hr/payroll' },
-  { label: 'Pay structures', to: '/hr/payroll/structures' },
-];
+const RUNS = { label: 'Runs', to: '/hr/payroll' };
 const COMPONENTS = '/hr/payroll/components';
-const TABS = [...FIRST, { label: 'Components', to: COMPONENTS }];
-/** For a company with the new payroll. */
-const NEW_TABS = [...FIRST, { label: 'Pay parts', to: COMPONENTS }, { label: 'Pay setup', to: '/hr/payroll/setup' }];
+const TABS = [RUNS, { label: 'Pay structures', to: '/hr/payroll/structures' }, { label: 'Components', to: COMPONENTS }];
 
-export const PayrollTabs = () => <TabLinks label="Payroll" tabs={usePaySetup().data ? NEW_TABS : TABS} />;
+export function PayrollTabs() {
+  const setup = usePaySetup().data;
+  return setup ? <NewTabs firstMonth={setup.firstMonth} /> : <TabLinks label="Payroll" tabs={TABS} />;
+}
+
+/** For a company with the new payroll. The Owner and HR see how many people wait for a decision about PF or ESI. */
+function NewTabs({ firstMonth }: { firstMonth: string | null }) {
+  const { asked: month } = useAskedMonth(firstMonth);
+  const open = useCovers({ month, onlyOpen: true }, useIsOwnerOrHr()).data?.open;
+  return (
+    <TabLinks
+      label="Payroll"
+      tabs={[
+        RUNS,
+        { label: open ? `PF and ESI (${open})` : 'PF and ESI', to: coversPath(month, !!open) },
+        { label: 'Pay parts', to: COMPONENTS },
+        { label: 'Pay setup', to: '/hr/payroll/setup' },
+      ]}
+    />
+  );
+}
+
+function coversPath(month: string, onlyOpen: boolean): string {
+  const query = new URLSearchParams({ ...(month && { month }), ...(onlyOpen && { show: 'open' }) }).toString();
+  return `/hr/payroll/covers${query && `?${query}`}`;
+}

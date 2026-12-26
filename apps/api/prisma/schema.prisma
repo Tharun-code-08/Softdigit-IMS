@@ -647,6 +647,7 @@ model Company {
   salaryStructureLines        EmployeeSalaryStructureLine[]
   payrollRuns                 PayrollRun[]
   employeeSecrets             EmployeeSecret[]
+  hrBankAccounts              HrBankAccount[]
   hrHistory                   HrHistory[]
   hrOwnerAlerts               HrOwnerAlert[]
   hrWaitingMessages           HrWaitingMessage[]
@@ -679,6 +680,9 @@ model Company {
   hrPayroll                   HrPayroll?
   hrLocalBodies               HrLocalBody[]
   hrLocalBodyRates            HrLocalBodyRate[]
+  hrPersonStatutory           HrPersonStatutory[]
+  hrPfCovers                  HrPfCover[]
+  hrEsiCovers                 HrEsiCover[]
   hrNotices                   HrNotice[]
   hrNoticeAnswers             HrNoticeAnswer[]
   hrLeaveTypes                HrLeaveType[]
@@ -12115,11 +12119,16 @@ model Employee {
   /// The pay components set for this employee and the payslips issued to them.
   salaryStructure EmployeeSalaryStructureLine[]
   payslips      Payslip[]
+  statutory     HrPersonStatutory?
+  pfCovers      HrPfCover[]
+  esiCovers     HrEsiCover[]
   /// Their invitation to the HR app, and the login it became.
   staffLogin    StaffLogin?
   /// The phones they used the HR app on.
   staffPhones   StaffPhone[]
   secrets       EmployeeSecret[]
+  /// By date; the bank fields above are a copy of what holds today.
+  bankAccounts  HrBankAccount[]
   usualShifts   HrUsualShift[]
   rosterDays    HrRosterDay[]
   /// Where they worked from which day on; shopId is the shop of today.
@@ -12266,6 +12275,46 @@ model EmployeeSecret {
   @@index([companyId])
   @@index([kekId])
   @@map("employee_secrets")
+}
+
+/// HR: BANK: name, IFSC code and account number. UPI: a UPI ID.
+enum HrAccountWay {
+  BANK
+  UPI
+}
+
+/// HR: where the salary of a person can go, from a day on until the next line of the same way. Without anything: none from
+/// that day. What has started never changes, so a line always means the same account; another one from the same day is
+/// another line, and accountOn (modules/employees/bank-accounts.ts) finds the one that counts. The employee's record has a
+/// copy of it for today.
+model HrBankAccount {
+  id          String       @id @default(uuid()) @db.Uuid
+  companyId   String       @map("company_id") @db.Uuid
+  employeeId  String       @map("employee_id") @db.Uuid
+  way         HrAccountWay
+  /// Empty: from any day.
+  validFrom   DateTime?    @map("valid_from") @db.Date
+  holder      String?
+  ifsc        String?
+  /// The account number, sealed as in EmployeeSecret and bound to the same name: these four are copied without opening it.
+  hint        String?      @db.VarChar(4)
+  kekId       String?      @map("kek_id") @db.VarChar(32)
+  wrappedKey  String?      @map("wrapped_key")
+  ciphertext  String?
+  upiId       String?      @map("upi_id")
+  /// It has reached the employee's record.
+  applied     Boolean
+  /// Empty when the server took it over from the record.
+  enteredById String?      @map("entered_by_id") @db.Uuid
+  enteredAt   DateTime     @map("entered_at") @db.Timestamptz(6)
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, way, validFrom])
+  @@index([companyId])
+  @@index([kekId])
+  @@map("hr_bank_accounts")
 }
 
 /// HR and payroll: every change to staff and pay, with old and new value. Append-only by trigger. Holds salary amounts;
@@ -13576,6 +13625,12 @@ model HrPayroll {
   @@map("hr_payroll")
 }
 
+/// Payroll: how a pay part is typed from now on.
+enum SalaryPartCalc {
+  FIXED
+  PERCENT
+}
+
 /// Payroll: the company's catalogue of earnings and deductions payslips are built from.
 model SalaryComponent {
   id        String             @id @default(uuid()) @db.Uuid
@@ -13589,11 +13644,17 @@ model SalaryComponent {
   /// Empty until HR has said it. It fits the type, and an earning with a kind has a group too, by checks in the migration.
   kind      SalaryPartKind?
   wageGroup SalaryWageGroup?   @map("wage_group")
+  /// PERCENT only for an earning with a kind, and only with the other part, by a check in the migration.
+  calc      SalaryPartCalc     @default(FIXED)
+  /// The earning it is a percentage of; that one is always FIXED (assertPercentage in modules/payroll/setup/percent-parts.ts).
+  percentOfId String?          @map("percent_of_id") @db.Uuid
   isActive  Boolean            @default(true) @map("is_active")
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById String?          @map("created_by_id") @db.Uuid
   company   Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  percentOf SalaryComponent?   @relation("PercentOfPart", fields: [percentOfId], references: [id], onDelete: NoAction)
+  percentages SalaryComponent[] @relation("PercentOfPart")
   structureLines EmployeeSalaryStructureLine[]
   payslipLines PayslipLine[]
 
@@ -13601,6 +13662,7 @@ model SalaryComponent {
   @@index([companyId, isActive])
   @@index([companyId, type])
   @@index([companyId, name])
+  @@index([percentOfId])
 
   @@map("salary_components")
 }
@@ -13614,6 +13676,13 @@ enum PayLineEndReason {
   REMOVED
 }
 
+/// Payroll: what the number of a pay line is.
+enum PayLineUnit {
+  AMOUNT
+  /// A percentage of what SalaryComponent.percentOf is on the same day.
+  PERCENT
+}
+
 /// Payroll: one component of one employee's pay, from effective_from to effective_to (both inclusive).
 /// Each row is what somebody typed: the amount and its first day (created_at), a last day (ended_on, ended_at), or that
 /// it was a mistake (voided_at). effective_to, end_reason and superseded_at follow from all rows of the employee and
@@ -13625,10 +13694,12 @@ model EmployeeSalaryStructureLine {
   companyId    String          @map("company_id") @db.Uuid
   employeeId   String          @map("employee_id") @db.Uuid
   componentId  String          @map("component_id") @db.Uuid
-  /// A flat amount in the accounting currency; percentages can be added when the need arises.
+  /// By unit: money in the accounting currency, or a percentage above 0 and at most 1,000, by a check in the migration.
   amount       Decimal         @db.Decimal(14, 2)
+  unit         PayLineUnit     @default(AMOUNT)
   effectiveFrom DateTime        @map("effective_from") @db.Date
-  /// Whether the amount is per month or per hour: the employee's pay type when the line was typed.
+  /// Whether the amount is per month or per hour: the employee's pay type when the line was typed. Says nothing about a
+  /// percentage, which is paid like the other part.
   payType      PayType          @map("pay_type")
   /// The company's calendar day the line was typed on: decides which later lines were planned.
   typedOn      DateTime         @map("typed_on") @db.Date
@@ -13642,6 +13713,8 @@ model EmployeeSalaryStructureLine {
   /// When the end was recorded (not the day the pay ends).
   supersededAt DateTime?        @map("superseded_at") @db.Timestamptz(6)
   endReason    PayLineEndReason? @map("end_reason")
+  /// Why the pay changed. Empty where nobody was asked for it.
+  reason       String?         @db.VarChar(500)
   createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   createdById  String?         @map("created_by_id") @db.Uuid
   company      Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -13650,6 +13723,97 @@ model EmployeeSalaryStructureLine {
 
   @@index([companyId, employeeId, supersededAt])
   @@map("employee_salary_structure_lines")
+}
+
+/// HR: the facts about a person that PF, ESI and the runs ask for. Made by the first cover or fact.
+model HrPersonStatutory {
+  employeeId     String    @id @map("employee_id") @db.Uuid
+  companyId      String    @map("company_id") @db.Uuid
+  /// From this day on the ESI limit for people with a disability counts. Nothing about the disability itself is kept.
+  disabilityFrom DateTime? @map("disability_from") @db.Date
+  /// The first of the month from which on the new payroll does not pay this person, and why: both or neither, by a check in
+  /// the migration.
+  notPaidFrom    DateTime? @map("not_paid_from") @db.Date
+  notPaidReason  String?   @map("not_paid_reason") @db.VarChar(500)
+  /// Goes up with every fact and every cover of the person; a page that was opened with an older one is refused.
+  version        Int
+  /// A plain id, so the row outlives the login.
+  changedById    String    @map("changed_by_id") @db.Uuid
+  changedAt      DateTime  @map("changed_at") @db.Timestamptz(6)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("hr_person_statutory")
+}
+
+enum HrPfCoverKind {
+  PF_AND_PENSION
+  PF_ONLY
+  OUT
+}
+
+/// HR: what a side pays PF on: wages up to the ceiling of the law, or all of them.
+enum HrPfBase {
+  CEILING
+  FULL_PAY
+}
+
+/// HR: whether a person is in PF, from a month on until the next line. The first line holds for every month before it too.
+/// Read only through pfIn (modules/payroll/statutory/covers.ts).
+model HrPfCover {
+  id          String         @id @default(uuid()) @db.Uuid
+  companyId   String         @map("company_id") @db.Uuid
+  employeeId  String         @map("employee_id") @db.Uuid
+  /// The first of the month it was decided for, by a check in the migration.
+  month       DateTime       @db.Date
+  cover       HrPfCoverKind
+  /// The company is on full pay only when the employee is, and nobody who is out, by checks in the migration.
+  employeeOn  HrPfBase       @map("employee_on")
+  employerOn  HrPfBase       @map("employer_on")
+  /// What the server proposed then. Empty: it could only ask.
+  proposed    HrPfCoverKind?
+  reason      String?        @db.VarChar(500)
+  /// A plain id, so the line outlives the login.
+  enteredById String         @map("entered_by_id") @db.Uuid
+  enteredAt   DateTime       @map("entered_at") @db.Timestamptz(6)
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, month])
+  @@index([companyId])
+  @@map("hr_pf_covers")
+}
+
+/// HR: UNTIL_PERIOD_END is for somebody whose wages went above the limit: in until the end of the half-year, then out.
+enum HrEsiCoverKind {
+  IN
+  UNTIL_PERIOD_END
+  OUT
+}
+
+/// HR: whether a person is in ESI, by month like HrPfCover. Read only through esiIn in the same file.
+model HrEsiCover {
+  id          String          @id @default(uuid()) @db.Uuid
+  companyId   String          @map("company_id") @db.Uuid
+  employeeId  String          @map("employee_id") @db.Uuid
+  month       DateTime        @db.Date
+  cover       HrEsiCoverKind
+  /// A 31 March or 30 September, exactly with UNTIL_PERIOD_END, by a check in the migration.
+  until       DateTime?       @db.Date
+  proposed    HrEsiCoverKind?
+  reason      String?         @db.VarChar(500)
+  enteredById String          @map("entered_by_id") @db.Uuid
+  enteredAt   DateTime        @map("entered_at") @db.Timestamptz(6)
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, month])
+  @@index([companyId])
+  @@map("hr_esi_covers")
 }
 
 /// Payroll: a month's run for the company, from draft to paid. A month has one MONTHLY run that is not the Owner's and one

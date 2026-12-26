@@ -48,7 +48,7 @@ async function endForGood(tx: Tx, user: RequestUser, componentId: string, firstM
   const last = dayBefore(firstMonth);
   const lines = await tx.employeeSalaryStructureLine.findMany({
     where: { ...only, companyId, componentId, voidedAt: null, OR: [{ effectiveFrom: { gt: last } }, { endedOn: null }, { endedOn: { gt: last } }] },
-    select: { id: true, employeeId: true, amount: true, effectiveFrom: true, effectiveTo: true, endReason: true, endedOn: true, component: { select: { code: true } } },
+    select: { id: true, employeeId: true, unit: true, amount: true, effectiveFrom: true, effectiveTo: true, endReason: true, endedOn: true, component: { select: { code: true, percentOf: { select: { code: true } } } } },
   });
   if (!lines.length) return [];
   const at = (await endComponent(tx, companyId, componentId, last, only)).toISOString();
@@ -117,8 +117,8 @@ export async function linesToBringBack(db: Pick<Tx, 'employeeSalaryStructureLine
   const lines = await db.employeeSalaryStructureLine.findMany({
     where: { companyId, component: { type: 'DEDUCTION' } },
     select: {
-      id: true, employeeId: true, amount: true, payType: true, effectiveFrom: true, createdAt: true, typedOn: true, endedOn: true, endedAt: true, voidedAt: true,
-      component: { select: { id: true, code: true, name: true, isActive: true } }, employee: { select: { exitDate: true } },
+      id: true, employeeId: true, unit: true, amount: true, payType: true, effectiveFrom: true, createdAt: true, typedOn: true, endedOn: true, endedAt: true, voidedAt: true,
+      component: { select: { id: true, code: true, name: true, isActive: true, percentOf: { select: { code: true } } } }, employee: { select: { exitDate: true } },
     },
   });
   const held = lines.flatMap((line) => {
@@ -153,7 +153,7 @@ export async function bringBack(tx: Tx, user: RequestUser, payroll: HrPayroll, f
   await recordHrChanges(tx, user, {
     action: 'PAY_SET', reason: 'The start of the new payroll was taken back',
     people: back.map(({ employeeId, component, effectiveFrom, endedOn, ...line }) => ({
-      employeeId, changes: paySetChanges(component.code, { ...line, effectiveFrom: effectiveFrom > firstMonth ? effectiveFrom : firstMonth, lastDay: endedOn }),
+      employeeId, changes: paySetChanges(component, { ...line, effectiveFrom: effectiveFrom > firstMonth ? effectiveFrom : firstMonth, lastDay: endedOn }),
     })),
   });
 }

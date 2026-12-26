@@ -4,6 +4,7 @@ import { loadLawValues } from '../../hr-settings/law-values';
 import { versionOn } from '../../hr-setup/shift-times';
 import { payMonth } from '../month-pay';
 import { NOT_CORRECTED } from '../pay-lines';
+import { loadUndecided } from '../statutory/cover-facts';
 import type { SetupFacts, StartFacts } from './start-check';
 
 type Tx = Prisma.TransactionClient;
@@ -48,9 +49,10 @@ export function runsFrom(month: Date) {
   return { OR: [{ periodYear: { gt: year } }, { periodYear: year, periodMonth: { gte: first } }] } satisfies Prisma.PayrollRunWhereInput;
 }
 
-/** With the runs and the pay lines from the first day on. */
+/** With the runs and the pay lines from the first day on, and everybody whose PF or ESI is open then. */
 export async function loadStartFacts(db: Tx, companyId: string, today: Date, firstDay: Date): Promise<StartFacts> {
   const facts = await loadSetupFacts(db, companyId, today);
+  const undecided = await loadUndecided(db, companyId, firstDay);
   const runs = await db.payrollRun.findMany({ where: { companyId, ...runsFrom(firstDay) }, select: { periodYear: true, periodMonth: true, status: true } });
   const lines = await db.employeeSalaryStructureLine.findMany({
     where: { companyId, AND: [NOT_CORRECTED, { OR: [{ effectiveTo: null }, { effectiveTo: { gte: firstDay } }] }] },
@@ -61,7 +63,7 @@ export async function loadStartFacts(db: Tx, companyId: string, today: Date, fir
     },
   });
   return {
-    ...facts,
+    ...facts, undecided,
     runs: runs.map(({ periodYear, periodMonth, status }) => ({ month: payMonth(periodYear, periodMonth).start, status })),
     lines: lines.map(({ employee, component, ...line }) => ({ ...line, person: employee, part: component })),
   };

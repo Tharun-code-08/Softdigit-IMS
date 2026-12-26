@@ -79,7 +79,7 @@ export class PayrollController {
 
   @RequirePermission('payroll:manage')
   @Post('employees/:employeeId/structure')
-  @ApiOperation({ summary: 'Set the amount of a component on an employee pay from a day on' })
+  @ApiOperation({ summary: 'Set the amount of a component on an employee pay from a day on, or its percentage of another one' })
   addStructureLine(
     @CurrentUser() user: RequestUser,
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,
@@ -90,7 +90,7 @@ export class PayrollController {
 
   @RequirePermission('payroll:manage')
   @Delete('structure/:lineId')
-  @ApiOperation({ summary: 'Take a component off an employee pay after a last day' })
+  @ApiOperation({ summary: 'Take a component off an employee pay after a last day. Not with the new payroll, which needs a reason' })
   removeStructureLine(
     @CurrentUser() user: RequestUser,
     @Param('lineId', new ParseUUIDPipe()) lineId: string,

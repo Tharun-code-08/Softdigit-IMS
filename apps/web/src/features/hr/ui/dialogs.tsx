@@ -21,6 +21,9 @@ type PanelProps = {
 
 type FrameProps = PanelProps & { className: string; body: string; drawer?: boolean; plain?: boolean };
 
+/** For a button that goes with what it changes: its window, or the button itself, gives the keyboard back to the card. */
+export const focusCard = (button: HTMLElement) => button.closest('section')?.focus();
+
 /** What has the focus. An entry of a menu is gone when the window closes, so for it the button of its menu. */
 function focusedNow() {
   const menu = document.activeElement?.closest('[role="menu"]');

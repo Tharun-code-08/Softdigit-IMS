@@ -3,8 +3,12 @@ import { fetchAllEmployees } from '@/hooks/use-employees';
 import type { Payslip } from '@/hooks/use-payroll';
 import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
-import { Banner, Card, LoadProblem, TextLink } from '../ui/basics';
+import { PAY_HIDDEN_NOTE } from '../employees/form-link';
+import { Banner, Card, EmptyState, LoadProblem, TextLink } from '../ui/basics';
 import { people } from './payroll-format';
+
+/** In place of the pay of one person that the Owner has hidden. */
+export const PayIsHidden = () => <EmptyState icon="lock" title="Pay is hidden" body={PAY_HIDDEN_NOTE} />;
 
 /** The people of the month whose pay only the Owner sees: how many for everybody else, and who for the Owner. */
 export function OwnerOnlyNote({ count, payslips }: { count: number; payslips: Payslip[] }) {

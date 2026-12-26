@@ -30,6 +30,9 @@ const NUMBERS: Record<SecretField, { label: string; form?: RegExp; say?: string 
   aadhaarLast4: { label: 'Aadhaar number', form: /^\d{4}$/, say: 'Type only the last four digits.' },
 };
 export const numberLabel = (field: SecretField) => NUMBERS[field].label;
+/** A number without a usual form, and what to say about another one. */
+export const ANY_NUMBER = /^[A-Za-z0-9/-]{4,30}$/;
+export const anyNumberText = (field: SecretField) => `${numberLabel(field)}: type the full number, 4 to 30 letters and digits. A hidden number cannot be saved.`;
 
 type Tx = Prisma.TransactionClient;
 
@@ -54,13 +57,15 @@ export const isFullAadhaar = (value: string) => /^\d{12}$/.test(value.replace(/[
 /** Part of what the seal is bound to, so a sealed number copied to another person or field does not open. */
 const secretName = (employeeId: string, kind: EmployeeSecretKind) => `employee:${employeeId}:${kind}`;
 
+export const noVaultKey = () => new ServiceUnavailableException('Bank and ID numbers cannot be saved or shown: encryption is not set up on the server.');
+
 /** A key problem must not look like a mistake of the person who types, and must not stop the rest of the API. */
 function withKeys<T>(work: () => T): T {
   try {
     return work();
   } catch (error) {
     if (!(error instanceof VaultUnavailableError)) throw error;
-    throw new ServiceUnavailableException('Bank and ID numbers cannot be saved or shown: encryption is not set up on the server.');
+    throw noVaultKey();
   }
 }
 
@@ -71,15 +76,13 @@ function withKeys<T>(work: () => T): T {
 export function typedNumber(field: SecretField, value: string | null): string | null {
   const typed = value?.replace(/\s/g, '') ?? '';
   if (!typed) return null;
-  const { label, form, say } = NUMBERS[field];
+  const { form, say } = NUMBERS[field];
   if (form && say) {
     const number = typed.toUpperCase();
     if (!form.test(number)) throw refused(field, say);
     return number;
   }
-  if (!/^[A-Za-z0-9/-]{4,30}$/.test(typed)) {
-    throw new BadRequestException(`${label}: type the full number, 4 to 30 letters and digits. A hidden number cannot be saved.`);
-  }
+  if (!ANY_NUMBER.test(typed)) throw new BadRequestException(anyNumberText(field));
   return typed;
 }
 
@@ -95,14 +98,20 @@ export async function saveSecret(
   kind: EmployeeSecretKind,
   value: string | null,
 ): Promise<string | null> {
-  const key = { employeeId_kind: { employeeId: owner.employeeId, kind } };
-  if (value === null) {
-    await tx.employeeSecret.deleteMany({ where: { employeeId: owner.employeeId, kind } });
-    return null;
+  const row = value === null ? null : sealedNumber(owner, kind, value);
+  await saveSealed(tx, owner, kind, row);
+  return row && row.hint;
+}
+
+/** Stores a number that is sealed already for this person and kind, or clears it. */
+export async function saveSealed(tx: Tx, owner: { companyId: string; employeeId: string }, kind: EmployeeSecretKind, sealed: (SealedSecret & { hint: string }) | null): Promise<void> {
+  const { employeeId } = owner;
+  if (!sealed) {
+    await tx.employeeSecret.deleteMany({ where: { employeeId, kind } });
+    return;
   }
-  const row = sealedNumber(owner, kind, value);
-  await tx.employeeSecret.upsert({ where: key, create: row, update: row });
-  return row.hint;
+  const row = { ...sealed, ...owner, kind };
+  await tx.employeeSecret.upsert({ where: { employeeId_kind: { employeeId, kind } }, create: row, update: row });
 }
 
 export const openEmployeeSecret = (row: SealedSecret & { companyId: string; employeeId: string; kind: EmployeeSecretKind }) =>

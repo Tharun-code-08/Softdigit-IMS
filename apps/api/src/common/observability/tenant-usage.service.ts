@@ -293,7 +293,7 @@ export class TenantUsageService implements OnModuleInit {
    * queue rather than abort each other (as serializable they exhausted the retries and were refused with 503). The
    * quota stays exact because its budget row is locked before it is read and changed.
    */
-  async admitRequest(user: RequestUser, key: string, endpoint: string, method: 'GET', correlationId?: string) {
+  async admitRequest(user: RequestUser, key: string, endpoint: string, method: 'GET' | undefined, correlationId?: string) {
     const companyId = requireCompanyId(user);
     const event: UsageInput = { companyId, eventKey: key, category: 'api', metric: 'requests', dimensions: { endpoint, method }, actorId: user.id, correlationId: correlationId ?? null };
     // No API quota for this company: nothing to reserve or lock, only the durable record.

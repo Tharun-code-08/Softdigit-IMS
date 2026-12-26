@@ -149,7 +149,8 @@ export class NoticePeopleService {
     return this.prisma.$queryRaw<PersonRow[]>`
       SELECT e.id, e.name, s.shop_name AS shop, last.current_reply::text AS answer, last.version, last.day, last.answered_at AS "answeredAt", last.way::text AS how, substr(bank.reply::text, 6) AS bank, e.pay_hidden_at AS "payHiddenAt",
         (COALESCE(e.bank_account_name, '') || COALESCE(e.bank_account_number, '') || COALESCE(e.bank_ifsc, '') || COALESCE(e.upi_id, '') <> ''
-          OR EXISTS (SELECT 1 FROM employee_secrets x WHERE x.employee_id = e.id AND x.company_id = e.company_id AND x.kind::text = ${SECRET_FIELDS.bankAccountNumber})) AS "hasAccount"
+          OR EXISTS (SELECT 1 FROM employee_secrets x WHERE x.employee_id = e.id AND x.company_id = e.company_id AND x.kind::text = ${SECRET_FIELDS.bankAccountNumber})
+          OR EXISTS (SELECT 1 FROM hr_bank_accounts b WHERE b.employee_id = e.id AND b.company_id = e.company_id AND NOT b.applied AND COALESCE(b.holder, b.ifsc, b.ciphertext, b.upi_id) IS NOT NULL)) AS "hasAccount"
       FROM employees e
       LEFT JOIN shops s ON s.id = e.shop_id
       LEFT JOIN LATERAL (

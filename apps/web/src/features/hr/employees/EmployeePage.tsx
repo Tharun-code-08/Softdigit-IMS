@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import * as Tabs from '@radix-ui/react-tabs';
 import { formatDate } from '@/pages/accounting/format-date';
@@ -9,12 +9,14 @@ import { useHrSettings } from '@/hooks/use-hr-settings';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
 import { useHrNoticeAvailable } from '@/hooks/use-hr-notice';
 import { useLeaveFrom } from '@/hooks/use-leave';
+import { usePaySetup } from '@/hooks/use-pay-setup';
 import { useStaffLogin, useStaffLoginsAvailable, useStaffPhones, type StaffLoginState } from '@/hooks/use-staff-logins';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
+import { BankCard } from '../accounts/BankCard';
 import { useHasHrRole, useHrCan, useIsOwnRecord, useIsPayHiddenFromMe } from '../door/use-hr-can';
 import { DocumentsTab } from '../documents/DocumentsTab';
 import { HistoryLines } from '../history/HistoryLines';
@@ -24,6 +26,7 @@ import { JobHistoryTab } from '../job/JobHistoryTab';
 import { TakeBackLastDayDialog } from '../job/LastDayDialogs';
 import { LeaveTab } from '../leave/LeaveTab';
 import { companyToday, rupees } from '../payroll/payroll-format';
+import { SalaryTab } from '../salary/SalaryTab';
 import { Badge, Button, ButtonLink, Card, CardTitle, LoadProblem, Note } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
 import { Loaded, PageHeader } from '../ui/page';
@@ -32,13 +35,12 @@ import { Details, type Row } from './Details';
 import { PRIVATE_FIELDS, wasShown } from './employee-form';
 import { EMPLOYEE_STATUS, EMPLOYMENT_TYPES, PAY_TYPES, RELATIVES } from './employee-status';
 import { FROM_HR, ownRecordNote } from './form-link';
-import { HiddenNumber } from './HiddenNumber';
 import { IdNumbersCard } from './IdNumbersCard';
 import { LoginPanel } from './LoginPanel';
 import { NoticeCard } from './NoticeCard';
 import { PayHiddenCard } from './PayHiddenCard';
 
-/** One employee: details, job history, bank, the phone app login and what was changed. Each tab has its own address. */
+/** One employee: details, job history, salary, bank, the phone app login and what was changed. Each tab has its own address. */
 export function EmployeePage() {
   const { id = '' } = useParams();
   const employee = useEmployee(id);
@@ -47,7 +49,7 @@ export function EmployeePage() {
 
 const day = (value?: string | null) => (value ? formatDate(value) : undefined);
 
-const TAB = 'hr-sub flex outline-offset-[-3px] h-11 w-[190px] shrink-0 items-center justify-center whitespace-nowrap border-b border-hr-line text-hr-muted hover:text-hr-ink data-[state=active]:border-b-2 data-[state=active]:border-hr-accent data-[state=active]:font-semibold data-[state=active]:text-hr-ink';
+const TAB = 'hr-sub flex outline-offset-[-3px] h-11 min-w-fit max-w-[190px] flex-1 items-center px-3 justify-center whitespace-nowrap border-b border-hr-line text-hr-muted hover:text-hr-ink data-[state=active]:border-b-2 data-[state=active]:border-hr-accent data-[state=active]:font-semibold data-[state=active]:text-hr-ink';
 
 function EmployeeDetails({ employee }: { employee: Employee }) {
   const user = useAuthStore((s) => s.user);
@@ -59,6 +61,8 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   const canSeePay = hasPermission(user, 'payroll:read') && !isPayHidden;
   // A field the server left out is not an empty one: the card would say “None”.
   const canSeeBank = hasPermission(user, 'employee:private') && !isPayHidden && wasShown(employee, PRIVATE_FIELDS);
+  // In a company with the new payroll the pay has a tab of its own.
+  const hasSalaryTab = !!usePaySetup('', canSeePay).data && canSeePay;
   const hasHrRole = useHasHrRole();
   // What is hidden can be shown again also after the HR role was switched off.
   const canHidePay = isOwnerUser(user) && (hasHrRole || employee.payHidden === true);
@@ -87,13 +91,18 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
     { value: 'overview', label: 'Overview', show: true },
     { value: 'job', label: 'Job history', show: canChange && (!!job.data || jobFailed) },
     { value: 'leave', label: 'Leave', show: hasLeave },
-    { value: 'bank', label: canSeeBank ? 'Bank and pay' : 'Pay', show: canSeeBank || canSeePay },
+    { value: 'salary', label: 'Salary', show: hasSalaryTab },
+    // With that tab only the bank details and who sees the pay are left here.
+    { value: 'bank', label: canSeeBank ? 'Bank and pay' : 'Pay', show: canSeeBank || (hasSalaryTab ? canHidePay : canSeePay) },
     { value: 'documents', label: 'Documents', show: canSeeBank && (!!documents.data || documentsFailed) },
     { value: 'login', label: 'Login and phones', show: showLogin || attendance.data === true || attendanceFailed || hasNotice },
     { value: 'history', label: 'History', show: canChange },
   ].filter((tab) => tab.show);
   const [params, setParams] = useSearchParams();
   const tab = tabs.find((t) => t.value === params.get('tab'))?.value ?? 'overview';
+  const tabList = useRef<HTMLDivElement>(null);
+  // On a narrow window an address can open a tab that is out of sight.
+  useEffect(() => { void tabList.current?.querySelector('[data-state="active"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [tab]);
   const panels = 'grid items-start gap-5 outline-none lg:grid-cols-2';
 
   return (
@@ -105,13 +114,13 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
         badge={<><Badge status={EMPLOYEE_STATUS[employee.status ?? 'ACTIVE']} />{!employee.isActive && <Badge status="archived" />}{employee.payHidden && <Badge status="pay-hidden" />}</>}
         actions={(
           <>
-            {canSeePay && <ButtonLink look="secondary" icon="file" to={`/hr/payroll/structures?employee=${encodeURIComponent(employee.id)}`}>Pay</ButtonLink>}
+            {canSeePay && !hasSalaryTab && <ButtonLink look="secondary" icon="file" to={`/hr/payroll/structures?employee=${encodeURIComponent(employee.id)}`}>Pay</ButtonLink>}
             {canEdit && <ButtonLink icon="edit" to={`/hr/employees/${encodeURIComponent(employee.id)}/edit`} state={FROM_HR}>Edit</ButtonLink>}
           </>
         )}
       />
       <Tabs.Root value={tab} onValueChange={(next) => setParams(next === 'overview' ? {} : { tab: next }, { replace: true })} className="flex flex-col gap-5">
-        <Tabs.List aria-label={employee.name} className="flex overflow-x-auto">{tabs.map((t) => <Tabs.Trigger key={t.value} value={t.value} className={TAB}>{t.label}</Tabs.Trigger>)}</Tabs.List>
+        <Tabs.List ref={tabList} aria-label={employee.name} className="flex overflow-x-auto">{tabs.map((t) => <Tabs.Trigger key={t.value} value={t.value} className={TAB}>{t.label}</Tabs.Trigger>)}</Tabs.List>
         <Tabs.Content value="overview" className={panels}>
           <Details title="Personal details" rows={[
             ['Email', employee.email], ['Phone', employee.phone],
@@ -136,14 +145,12 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
         </Tabs.Content>
         <Tabs.Content value="job" className="outline-none"><JobHistoryTab employee={employee} isOwn={isOwn} /></Tabs.Content>
         {hasLeave && <Tabs.Content value="leave" className="flex flex-col gap-5 outline-none"><LeaveTab person={{ id: employee.id, name: employee.name, employeeCode: employee.employeeCode }} /></Tabs.Content>}
+        {hasSalaryTab && <Tabs.Content value="salary" className="outline-none"><SalaryTab employee={employee} isOwn={isOwn} /></Tabs.Content>}
         <Tabs.Content value="bank" className={panels}>
           {canSeeBank && (
-            <Details title="Bank" rows={[
-              ['Account number', <HiddenNumber employeeId={employee.id} field="bankAccountNumber" masked={employee.bankAccountNumber} />],
-              ['Account holder', employee.bankAccountName], ['IFSC code', employee.bankIfsc], ['UPI id', employee.upiId],
-            ]} />
+            <BankCard employee={employee} />
           )}
-          {canSeePay && <Details title="Pay" rows={[['Pay basis', PAY_TYPES.find((t) => t.value === employee.payType)?.label], ['Basic pay, for your records', employee.basicSalary ? rupees(employee.basicSalary) : undefined]]} />}
+          {canSeePay && !hasSalaryTab && <Details title="Pay" rows={[['Pay basis', PAY_TYPES.find((t) => t.value === employee.payType)?.label], ['Basic pay, for your records', employee.basicSalary ? rupees(employee.basicSalary) : undefined]]} />}
           {canHidePay && <PayHiddenCard employee={employee} />}
         </Tabs.Content>
         <Tabs.Content value="documents" className="outline-none">
