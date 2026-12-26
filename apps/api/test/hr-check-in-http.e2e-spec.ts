@@ -428,5 +428,9 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     for (const whole of ['ABCDE1234F', '123456789036', '98400', 'asha@example.com']) expect(res.text).not.toContain(whole);
     await prisma.employee.update({ where: { id: employeeId }, data: { payHiddenAt: new Date() } });
     expect(data(await profile())).toEqual(shown);
+    // Another account from today on, before the hourly job has brought it into the record.
+    const { id: _, ...line } = await prisma.hrBankAccount.findFirstOrThrow({ where: { employeeId, way: 'BANK' } });
+    await prisma.hrBankAccount.create({ data: { ...line, hint: '7777', validFrom: new Date(day(0)), enteredAt: new Date(), applied: false } });
+    expect(data(await profile())).toEqual({ ...shown, bankAccount: '•••• 7777' });
   });
 });
