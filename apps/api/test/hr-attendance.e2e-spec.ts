@@ -560,7 +560,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
         const who = await worker(of, { reportsToId: lead.id });
         await correct(who, '23', { kind: 'RESULT', first: 'UNPAID_LEAVE', second: 'UNPAID_LEAVE' });
         const answer = await memberOf(lead, who.id);
-        expect(answer.days[22]).toMatchObject({ date: '2026-12-23', first: 'LEAVE', second: 'LEAVE', leave: null });
+        expect(answer.days[22]).toMatchObject({ date: '2026-12-23', first: 'LEAVE', second: 'LEAVE', leave: null, workFrom: null, workTo: null });
         expect(JSON.stringify(answer)).not.toMatch(/unpaid|Phone was empty/i);
       });
     });

@@ -19,8 +19,11 @@ const told = (half: HalfResult | null): ToldResult | null => (half === 'UNPAID_L
 export function memberDay(day: Day): MemberDay {
   const { date, state, first, second, kind, holiday, checkIn, checkOut, workFrom, workTo, lateMinutes, closedAt, locked } = day;
   const isOpen = first === null && second === null;
+  // Leave shortens the times of the shift, and a result that HR set by hand does not: beside it they would say that it is unpaid.
+  const hasLeaveResult = told(first) === 'LEAVE' || told(second) === 'LEAVE';
   return {
-    date, state, first: told(first), second: told(second), kind, holiday, checkIn, checkOut, workFrom, workTo,
+    date, state, first: told(first), second: told(second), kind, holiday, checkIn, checkOut,
+    workFrom: hasLeaveResult ? null : workFrom, workTo: hasLeaveResult ? null : workTo,
     // As the list of today says it.
     late: placeOf(day) === 'IN' && lateMinutes > 0,
     // Only without a result: beside one, a result that HR set by hand would look different from leave, and so say that it is unpaid.

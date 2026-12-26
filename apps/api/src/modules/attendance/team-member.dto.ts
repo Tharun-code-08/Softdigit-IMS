@@ -56,7 +56,7 @@ class TeamMemberDayDto implements MemberDay {
   @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'The last check-out that counts' })
   checkOut!: string | null;
 
-  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'What is worked of the shift, without the half on leave. Null without a shift, and when the whole day is leave' })
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'What is worked of the shift, without the half on leave. Null without a shift, when the whole day is leave, and once the result of a half is leave' })
   workFrom!: string | null;
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })

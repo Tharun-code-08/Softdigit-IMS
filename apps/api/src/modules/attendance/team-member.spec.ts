@@ -28,6 +28,16 @@ describe('a day of somebody as their manager sees it', () => {
     expect(told(on([], { more: { leave: leave('PAID', 'PAID') } }))).toEqual(['LEAVE', 'LEAVE', null]);
   });
 
+  it('the times of the shift do not say which leave HR set by hand as unpaid', () => {
+    const times = (day: Day) => { const { first, second, workFrom, workTo } = memberDay(day); return { first, second, workFrom, workTo }; };
+    const whole = times(on([], { more: { leave: leave('PAID', 'PAID') } }));
+    expect(whole).toEqual({ first: 'LEAVE', second: 'LEAVE', workFrom: null, workTo: null });
+    expect(times(on([], { corrections: [byHand('UNPAID_LEAVE')] }))).toEqual(whole);
+    const half = times(on(FULL, { more: { leave: leave('PAID', null) } }));
+    expect(half).toMatchObject({ first: 'LEAVE', second: 'PRESENT' });
+    expect(times(on(FULL, { corrections: [byHand('UNPAID_LEAVE', 'PRESENT')] }))).toEqual(half);
+  });
+
   it('a day without a result says how much of it is leave', () => {
     const coming = (first: 'PAID' | 'UNPAID' | null, second: 'PAID' | 'UNPAID' | null) => memberDay(on([], { now: '22 12:00', more: { leave: leave(first, second) } }));
     expect(coming('UNPAID', 'UNPAID')).toMatchObject({ state: 'COMING', first: null, second: null, leave: 'WHOLE' });
