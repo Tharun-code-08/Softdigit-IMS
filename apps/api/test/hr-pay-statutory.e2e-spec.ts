@@ -327,10 +327,10 @@ const MIGRATIONS = ['20270724050000_hr_statutory_kinds', '20270724051000_hr_stat
         Devi: ['9000.00', 'PF 2160.00', 'ESI 135.00', 'Damage 6705.00'],
         Esha: ['13205.00', 'PF 2160.00', 'ESI 135.00', 'Income tax 500.00', 'Court order 2000.00'],
       });
-      expect(first.employer).toEqual({ pf: '4958.00', pension: '6349.00', insurance: '471.00', esi: '2251.00', missedPf: '0.00', pfAdmin: '500.00', total: '14529.00' });
+      expect(first.employer).toEqual({ pf: '4958.00', pension: '6349.00', insurance: '471.00', esi: '2251.00', welfareFund: '0.00', missedPf: '0.00', pfAdmin: '500.00', total: '14529.00' });
       const ofAsha = first.payslips.find(({ employeeId }) => employeeId === asha)!;
       expect(ofAsha).toMatchObject({
-        employer: { pf: '480.00', pension: '1088.00', insurance: '65.00', esi: '425.00', missedPf: '0.00', total: '2058.00' },
+        employer: { pf: '480.00', pension: '1088.00', insurance: '65.00', esi: '425.00', welfareFund: '0.00', missedPf: '0.00', total: '2058.00' },
         wages: { full: '13066.67', allowance: '7466.67', percent: 50, above: '0.00', counted: '13066.67' }, notes: [],
       });
       expect(ofAsha.lines.map(({ wageGroup }) => wageGroup)).toEqual(['FULL', 'ALLOWANCE', 'ALLOWANCE', null, null]);
@@ -518,7 +518,7 @@ const MIGRATIONS = ['20270724050000_hr_statutory_kinds', '20270724051000_hr_stat
         const own = await payCompany(NOVEMBER);
         const asha = await paid(own, 'Asha', 4_576);
         const runId = await runOf(own);
-        const paidOnTop = { pf: '168.00', pension: '381.00', insurance: '23.00', esi: '149.00', missedPf: '0.00' };
+        const paidOnTop = { pf: '168.00', pension: '381.00', insurance: '23.00', esi: '149.00', welfareFund: '0.00', missedPf: '0.00' };
         for (const user of [own.owner, own.hr, own.accountant, own.admin]) {
           const run = await read(own, runId, user);
           expect([run.employer, run.payslips[0].employer]).toEqual([{ ...paidOnTop, pfAdmin: '500.00', total: '1221.00' }, { ...paidOnTop, total: '721.00' }]);
@@ -547,11 +547,11 @@ const MIGRATIONS = ['20270724050000_hr_statutory_kinds', '20270724051000_hr_stat
         await paid(own, 'Asha', 18_000);
         const runId = await runOf(own);
         // 0.5% of 168,000.
-        const all = { pf: '16578.00', pension: '3582.00', insurance: '215.00', esi: '585.00', missedPf: '0.00', pfAdmin: '840.00', total: '21800.00' };
+        const all = { pf: '16578.00', pension: '3582.00', insurance: '215.00', esi: '585.00', welfareFund: '0.00', missedPf: '0.00', pfAdmin: '840.00', total: '21800.00' };
         expect((await read(own, runId, own.hr)).employer).toEqual(all);
         await setStatus(runId, 'PAID');
         await hide(own, boss);
-        const visible = { pf: '661.00', pension: '1499.00', insurance: '90.00', esi: '585.00', missedPf: '0.00', pfAdmin: '500.00', total: '3335.00' };
+        const visible = { pf: '661.00', pension: '1499.00', insurance: '90.00', esi: '585.00', welfareFund: '0.00', missedPf: '0.00', pfAdmin: '500.00', total: '3335.00' };
         for (const user of [own.hr, own.accountant, own.admin]) {
           const run = await read(own, runId, user);
           expect(run.employer).toEqual(visible);

@@ -2,7 +2,7 @@ import { type PayslipLineKind, Prisma } from '@prisma/client';
 import { paidDays } from '../pay-lines';
 import { monthText } from '../pay-months';
 import { money } from '../statutory/pay-view';
-import { type LineDetail, type MonthLine, type MonthPart, type Span, sum } from './month-lines';
+import { type LineDetail, type MonthLine, NO_MARKS, type MonthPart, type Span, sum } from './month-lines';
 import type { MonthPerson } from './person-month';
 
 /** Which deductions a month takes, and in which order. No database here. */
@@ -17,7 +17,7 @@ export const payOf = (earnings: readonly MonthLine[]): Prisma.Decimal => sum(ear
 export const limitOf = (pay: Prisma.Decimal, percent: number): Prisma.Decimal => pay.times(percent).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_DOWN);
 
 /** Those that are taken in full whatever the limit is, in the order in which they are taken. */
-export const IN_FULL: readonly PayslipLineKind[] = ['PF', 'PF_MISSED', 'ESI', 'INCOME_TAX', 'COURT_ORDER'];
+export const IN_FULL: readonly PayslipLineKind[] = ['PF', 'PF_MISSED', 'ESI', 'PROFESSIONAL_TAX', 'WELFARE_FUND', 'INCOME_TAX', 'COURT_ORDER'];
 export const inFullOf = (deductions: readonly MonthLine[]): MonthLine[] => IN_FULL.flatMap((kind) => deductions.filter((line) => line.kind === kind));
 
 /** The oldest month first. Each asks for all that is open. */
@@ -26,7 +26,7 @@ export function owedLines(owed: readonly Owed[], parts: ReadonlyMap<string, Mont
   return oldestFirst.map(({ id: owedId, month, componentId, open }) => {
     const { name, kind } = parts.get(componentId)!;
     return {
-      kind: kind as PayslipLineKind, source: 'OWED', componentId, inputId: null, owedId, name, type: 'DEDUCTION', wageGroup: null, amount: open,
+      kind: kind as PayslipLineKind, source: 'OWED', componentId, inputId: null, owedId, name, type: 'DEDUCTION', wageGroup: null, ...NO_MARKS, amount: open,
       detail: { of: 'OWED', month: monthText(month), open: money(open), left: money(open) },
     };
   });
