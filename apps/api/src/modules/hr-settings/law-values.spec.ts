@@ -1,5 +1,5 @@
 import { PAY_LAW } from './law-rows.testing';
-import { lawOn, type LawRow } from './law-values';
+import { lawOn, type LawRow, lawSince } from './law-values';
 
 const day = (text: string) => new Date(`${text}T00:00:00.000Z`);
 const rows: LawRow[] = [
@@ -31,5 +31,13 @@ describe('what the law says on a day', () => {
   it('says nothing before the first day, or for a state without rows', () => {
     expect(lawOn(rows, 'LEAVE_WORKED', 'TN', day('2025-11-20'))).toBeNull();
     expect(lawOn(rows, 'LEAVE_EARNED_LIMIT', 'KA', day('2026-12-25'))).toBeNull();
+  });
+
+  it('tells since when a value holds, and leaves out a key without one', () => {
+    const own: LawRow = { state: 'TN', key: 'LEAVE_WORKED', validFrom: day('2026-01-01'), value: { every: 15, everyUnder18: 15, after: 180 } };
+    const keys = ['LEAVE_EARNED_LIMIT', 'LEAVE_WORKED', 'PF_RATE'] as const;
+    expect(lawSince([...rows, own], keys, 'TN', day('2026-12-25'))).toEqual({ LEAVE_EARNED_LIMIT: '2018-11-14', LEAVE_WORKED: '2026-01-01' });
+    expect(lawSince([...rows, own], keys, 'TN', day('2018-11-13'))).toEqual({ LEAVE_EARNED_LIMIT: '1900-01-01' });
+    expect(lawSince([...rows, own], keys, 'KA', day('2026-12-25'))).toEqual({ LEAVE_WORKED: '2025-11-21' });
   });
 });

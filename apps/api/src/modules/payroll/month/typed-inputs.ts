@@ -11,7 +11,7 @@ export type NumberKind = (typeof NUMBER_KINDS)[number];
 export const isNumberKind = (kind: HrPayInput['kind']): kind is NumberKind => (NUMBER_KINDS as readonly string[]).includes(kind);
 
 /** Only what still counts: nothing that was taken out. */
-export type MonthInput = Pick<HrPayInput, 'id' | 'kind' | 'componentId' | 'amount' | 'number' | 'enteredAt'>;
+export type MonthInput = Pick<HrPayInput, 'id' | 'kind' | 'componentId' | 'amount' | 'number' | 'missedMonth' | 'paidBy' | 'consent' | 'enteredAt'>;
 
 /** How somebody works and is paid in a month. */
 export type Works = {
