@@ -15,16 +15,18 @@ import { assertUnchanged } from '../../hr-setup/changed-meanwhile';
 import { refused } from '../../hr-setup/refusals';
 import { formatDay, parseDay } from '../pay-lines';
 import { checkedPayMonth, monthsLater, monthStart, monthText } from '../pay-months';
-import { loadCoverFacts, monthAsked, type PayCompany, type PayPerson, taxCompanyOf, taxPersonOf } from './cover-facts';
+import { seesOwnersRuns } from '../run/whose-month';
+import { loadCoverFacts, monthAsked, openFor, type PayCompany, type PayPerson, taxCompanyOf, taxPersonOf } from './cover-facts';
 import { checkedEsi, checkedPf, coverSpan, esiIn, openCovers, pfIn, type SentEsi, type SentPf } from './covers';
-import { checkedTaxChoice, halfYearTax, moveThatStays, type TaxChoice } from './professional-tax';
+import { checkedTaxChoice, halfYearTax, isSettled, moveThatStays, takenByOwner, takenFor, type TaxChoice } from './professional-tax';
 import { loadTaxFacts } from './tax-facts';
 import { decidableHalfYears, keptMove, type ViewedPerson } from './tax-view';
 
 type Tx = Prisma.TransactionClient;
 
 type PersonNow = { person: PayPerson; company: PayCompany; today: Date };
-type Line = { action: CoverAction | FactsAction; changes: HrChange[]; reason?: string };
+/** `ownerOnly`: nobody but the Owner ever reads it. */
+type Line = { action: CoverAction | FactsAction; changes: HrChange[]; reason?: string; ownerOnly?: boolean };
 type PersonChange = { lines: Line[]; facts?: Pick<HrPersonStatutory, 'disabilityFrom' | 'notPaidFrom' | 'notPaidReason' | 'ptFreeReason'> };
 /** Changes something about one person and says what. Null: nothing, and then nothing is written. */
 export type PersonWork = (tx: Tx, now: PersonNow) => Promise<PersonChange | null>;
@@ -112,42 +114,54 @@ async function taxNow(tx: Tx, user: RequestUser, { person, company, today }: Per
   return { person: taxPersonOf(person, taxes), company: taxCompanyOf(company, taxes, month) };
 }
 
-/** Stores what HR decided about professional tax for a half-year, or takes it away. Null: nothing is different. `month`: the first one, while there is no start. */
-export async function decideTax(tx: Tx, user: RequestUser, now: PersonNow, { halfYear: sentHalfYear, month, notBefore, reason, amount }: { halfYear: string; month?: string; amount: number | null; notBefore: string | null; reason: string | null }): Promise<Line | null> {
-  const from = monthAsked(now.company, month, now.today);
+/** Of a half-year that is in the hands of the Owner. Before anything else is said of it. */
+function assertMayChoose(user: RequestUser, person: ViewedPerson, halfYear: Date): void {
+  if (isSettled(person, halfYear) && !seesOwnersRuns(user)) throw new ConflictException({ message: 'Ask the Owner.', code: 'OWNER_DECIDES' });
+}
+
+/** Stores what was decided about professional tax for a half-year, or takes it away. Null: nothing is different. `month`: the first one, while there is no start. */
+export async function decideTax(tx: Tx, user: RequestUser, now: PersonNow, { halfYear: sentHalfYear, month, notBefore, reason, amount, confirmsRest }: { halfYear: string; month?: string; amount: number | null; notBefore: string | null; reason: string | null; confirmsRest?: boolean }): Promise<Line | null> {
+  const from = monthAsked(openFor(user, now.company, now.person), month, now.today);
   const { person, company } = await taxNow(tx, user, now, from);
   const halfYear = parseDay(sentHalfYear);
-  const isKnown = person.isFree || decidableHalfYears(person, company, coverSpan(from, now.today), now.today).some((one) => one.halfYear.getTime() === halfYear.getTime());
+  assertMayChoose(user, person, halfYear);
+  const isKnown = person.isFree || decidableHalfYears(person, company, coverSpan(from, now.today), now.today, seesOwnersRuns(user)).some((one) => one.halfYear.getTime() === halfYear.getTime());
   if (!isKnown) throw refused('halfYear', 'Choose a half-year from the list.');
   const stays = notBefore === null ? moveThatStays(person, company, halfYear, now.today) : null;
   // Only the move is taken back then, and nobody has to give the amount and the reason again.
   const before = stays && person.choices.find((one) => one.halfYear.getTime() === halfYear.getTime());
   const why = reason ?? (before ? before.reason : null);
   const chosen = checkedTaxChoice(person, company, halfYear, { amount: amount ?? (before ? before.amount : null), reason: why, notBefore: notBefore === null ? stays : monthStart(notBefore) }, now.today);
+  // A rest is one of the amounts of the place less what was taken, and everybody who reads pay knows these amounts.
+  const isRest = takenByOwner(person, halfYear).gt(0) && !!takenFor(person, company, halfYear)?.lt(chosen?.amount ?? 0);
+  if (isRest && !confirmsRest) throw refused('confirmsRest', 'HR and the Accountant can work out from the rest what your own run took. Confirm that you have read this.');
   return storeTax(tx, user, person, halfYear, chosen, why);
 }
 
-async function storeTax(tx: Tx, user: RequestUser, person: ViewedPerson, halfYear: Date, chosen: Omit<TaxChoice, 'halfYear'> | null, reason: string | null): Promise<Line | null> {
+async function storeTax(tx: Tx, user: RequestUser, person: ViewedPerson & Pick<PayPerson, 'payHiddenAt'>, halfYear: Date, chosen: Omit<TaxChoice, 'halfYear'> | null, reason: string | null): Promise<Line | null> {
   const before = person.choices.find((one) => one.halfYear.getTime() === halfYear.getTime());
-  const isSame = !!chosen && !!before && chosen.amount === before.amount && chosen.proposed === before.proposed && chosen.notBefore?.getTime() === before.notBefore?.getTime() && reason === before.reason;
+  // What the Owner decides for an own run, or about what one took, stays with the Owner, also once the pay is shown again.
+  const byOwner = seesOwnersRuns(user) && (person.payHiddenAt !== null || isSettled(person, halfYear));
+  const isSame = !!chosen && !!before && before.byOwner === byOwner && chosen.amount === before.amount && chosen.proposed === before.proposed && chosen.notBefore?.getTime() === before.notBefore?.getTime() && reason === before.reason;
   if (isSame) return null;
   const where = { employeeId_halfYear: { employeeId: person.id, halfYear } };
   if (!chosen) {
     if (!before) return null;
     await tx.hrPtChoice.delete({ where });
   } else {
-    const row = { ...chosen, reason, ...byNow(user) };
+    const row = { ...chosen, reason, byOwner, ...byNow(user) };
     await tx.hrPtChoice.upsert({ where, create: { ...row, companyId: requireCompanyId(user), employeeId: person.id, halfYear }, update: row });
   }
   const factsOf = (choice: Omit<TaxChoice, 'halfYear'> | null | undefined) => ({ professionalTax: choice?.amount, notBefore: choice?.notBefore && monthText(choice.notBefore) });
   const changes = changedFields(factsOf(before), factsOf(chosen), ['professionalTax', 'notBefore']);
-  return { action: 'PAY_TAX_SET', reason: reason ?? undefined, changes: [{ field: 'halfYear', to: formatDay(halfYear) }, ...changes] };
+  return { action: 'PAY_TAX_SET', reason: reason ?? undefined, ownerOnly: byOwner, changes: [{ field: 'halfYear', to: formatDay(halfYear) }, ...changes] };
 }
 
 /** The amount has to be the one that was shown, and still the one that waits for a yes. */
 async function acceptTax(tx: Tx, user: RequestUser, now: PersonNow, { halfYear: shown, amount, month }: NonNullable<Accepted['tax']>): Promise<Line | null> {
   const halfYear = parseDay(shown);
-  const { person, company } = await taxNow(tx, user, now, monthAsked(now.company, month, now.today));
+  const { person, company } = await taxNow(tx, user, now, monthAsked(openFor(user, now.company, now.person), month, now.today));
+  assertMayChoose(user, person, halfYear);
   const tax = halfYearTax(person, company, halfYear);
   if (tax?.open !== 'CONFIRM' || tax.proposal !== amount) throw new ConflictException('The amount is another one now. Look again.');
   const { notBefore, reason } = keptMove(person, company, halfYear, now.today) ?? { notBefore: null, reason: null };

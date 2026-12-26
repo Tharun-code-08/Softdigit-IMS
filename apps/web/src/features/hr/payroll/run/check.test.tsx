@@ -530,7 +530,7 @@ describe('a run in review', () => {
   });
 
   it('approves nothing without a total', async () => {
-    run = inReview({ netTotal: null, grossTotal: null, deductionsTotal: null, employer: null, ownerOnlyCount: 1 });
+    run = inReview({ netTotal: null, grossTotal: null, deductionsTotal: null, employer: null, hiddenSinceCount: 1 });
     await open();
     expect(await screen.findByRole('button', { name: 'Approve' })).toBeDisabled();
     expect(screen.getAllByText('No total, because the pay of 1 person is with the Owner.')).toHaveLength(2);
@@ -599,7 +599,7 @@ describe('the payslips beside the month before', () => {
 describe('the list of runs', () => {
   it('has the day on which salaries are due as soon as one run has it, and says why a total is missing', async () => {
     runs = [
-      { id: 'run-1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'APPROVED', payDue: '2027-02-05', netTotal: null, grossTotal: null, ownerOnlyCount: 1 },
+      { id: 'run-1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'APPROVED', payDue: '2027-02-05', netTotal: null, grossTotal: null, hiddenSinceCount: 1 },
       { id: 'run-0', method: 'SIMPLE', periodYear: 2026, periodMonth: 12, status: 'PAID', netTotal: '100.00', grossTotal: '100.00' },
     ];
     await open('/hr/payroll');

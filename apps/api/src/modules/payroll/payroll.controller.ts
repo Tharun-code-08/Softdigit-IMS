@@ -1,10 +1,11 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiProduces, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { PayrollRunStatus } from '@prisma/client';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { OneNameInUsage } from '../../common/decorators/one-name-in-usage.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
-import { IsEnum, IsOptional } from 'class-validator';
+import { IsEnum, IsIn, IsOptional } from 'class-validator';
 import type { RequestUser } from '../../common/types/request-user';
 import { PayrollService } from './payroll.service';
 import { CreateSalaryComponentDto } from './dto/create-salary-component.dto';
@@ -31,12 +32,19 @@ class ListRunsQuery {
   @IsOptional()
   @IsEnum(PayrollRunStatus)
   status?: PayrollRunStatus;
+
+  @ApiPropertyOptional({ enum: ['ALL'], description: "Runs of every kind, each with its kind, and for the Owner also the Owner's own ones. Without it each month has at most one run" })
+  @IsOptional()
+  @IsIn(['ALL'])
+  types?: 'ALL';
 }
 
 @ApiTags('payroll')
 @ApiBearerAuth()
 @RequiresModule('employees')
 @HrPages()
+// A step that is counted twice in a month would tell of a second run.
+@OneNameInUsage()
 @Controller('payroll')
 export class PayrollController {
   constructor(private readonly payroll: PayrollService) {}

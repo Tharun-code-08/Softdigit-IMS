@@ -55,7 +55,7 @@ export type HalfYearTax = {
   why: string;
   /** The page where something else than a choice is missing. */
   link: string | null;
-  /** Null: nobody has said. */
+  /** Null: nobody has said, or it is not told. */
   taken: string | null;
   laterMonths: string[];
   notBefore: string | null;
@@ -69,6 +69,9 @@ export type HalfYearTax = {
   at: string | null;
   /** By the income of half a year. `upTo` null: above the last limit. */
   amounts: { upTo: number | null; amount: number }[];
+  /** Only for the Owner, who alone decides about it: a rest is taken only once the Owner chooses the amount. `ownTook`: what the own runs took. */
+  settled?: boolean;
+  ownTook?: string;
 };
 export type EmployeeTax = { free: boolean; halfYears: HalfYearTax[] };
 
@@ -167,7 +170,7 @@ export const useSetEsi = (employeeId: string) =>
 
 /** `month`: the one that the page is about, only before the start. With neither an amount nor a month the choice goes. */
 export const useSetTax = (employeeId: string) =>
-  usePayMutation((choice: WithVersion<{ halfYear: string; amount: number | null; notBefore: string | null; reason: string | null; month?: string }>) => api.post(`/payroll/employees/${employeeId}/pt`, choice));
+  usePayMutation((choice: WithVersion<{ halfYear: string; amount: number | null; notBefore: string | null; reason: string | null; confirmsRest?: true; month?: string }>) => api.post(`/payroll/employees/${employeeId}/pt`, choice));
 
 export const useSetPayFacts = (employeeId: string) =>
   usePayMutation((facts: WithVersion<NonNullable<EmployeePay['facts']>>) => api.post(`/payroll/employees/${employeeId}/statutory`, facts));

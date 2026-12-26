@@ -23,9 +23,10 @@ import { later, openCovers } from '../statutory/covers';
 import { accountsOn, newAccounts } from './accounts';
 import type { SlipLine } from './compare';
 import type { CheckedPerson, leftAfterReview, Reader } from './findings';
-import { type Held, linesOfMonthBefore, newestHeld } from './held';
+import { forMonthOf, type Held, heldMonths, linesOfMonthBefore, newestHeld } from './held';
 import { loadPayDays } from './pay-day.loader';
 import { type Numbers, sharedNumbers } from './shared-numbers';
+import { seesOwnersRuns } from './whose-month';
 
 type Tx = Prisma.TransactionClient;
 
@@ -47,11 +48,14 @@ const ID_NUMBERS = { pan: 'PAN', idNumber: 'ID_PROOF', uan: 'UAN', esiNumber: 'E
  * lines of the stored payslips. People whose pay is hidden from the reader are taken out first, so that nothing here is about them,
  * and what the reader may not know is not even read.
  */
-export async function loadCheck(db: Tx, user: RequestUser, { companyId }: RunOf, now: MonthNow, slips: ReadonlyMap<string, SlipLine[]>, reader: Reader, hasAttendance: boolean): Promise<CheckFacts> {
+export async function loadCheck(db: Tx, user: RequestUser, { companyId, ownerOnly }: RunOf, now: MonthNow, slips: ReadonlyMap<string, SlipLine[]>, reader: Reader, hasAttendance: boolean): Promise<CheckFacts> {
   const { month } = now;
-  const inMonth = [...now.included.map(({ person, notes }) => ({ person, notes, problem: null })), ...now.left.map(({ person, problem }) => ({ person, notes: [], problem }))];
+  const monthBefore = monthOf(dayBefore(month.start));
+  const inMonth = [...now.included.map(({ person, notes }) => ({ person, notes, problem: null })), ...now.left.map(({ person, problem }) => ({ person, notes: [], problem }))]
+    .filter(({ person }) => !isPayHiddenFrom(user, person));
   const ids = inMonth.map(({ person }) => person.id);
-  const [everybody, held, last, timeZone, covers] = await Promise.all([
+  const seesAll = seesOwnersRuns(user);
+  const [everybody, held, last, timeZone, covers, heldBefore] = await Promise.all([
     db.employee.findMany({
       where: { companyId },
       select: {
@@ -59,13 +63,14 @@ export async function loadCheck(db: Tx, user: RequestUser, { companyId }: RunOf,
         homeShops: { select: { validFrom: true, shopId: true } }, lastDays: { where: { takenBackAt: null }, select: { enteredAt: true } },
       },
     }),
-    newestHeld(db, companyId, month.start),
+    newestHeld(db, companyId, month.start, seesAll),
     db.payrollRun.findFirst({
-      where: { companyId, ...RUN_OF_A_MONTH, status: { not: 'DRAFT' }, NOT: runsFrom(month.start) }, orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }],
+      where: { companyId, ...RUN_OF_A_MONTH, ownerOnly, status: { not: 'DRAFT' }, NOT: runsFrom(month.start) }, orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }],
       select: { id: true, periodYear: true, periodMonth: true, reviewedAt: true },
     }),
     companyTimeZone(db, companyId),
     loadCoverFacts(db, companyId, ids),
+    heldMonths(db, companyId, { employeeId: { in: ids }, ...forMonthOf(monthBefore.start) }),
   ]);
   const visible = everybody.filter((person) => !isPayHiddenFrom(user, person));
   const heldBy = ids.flatMap((id) => held.get(id) ?? []);
@@ -81,12 +86,14 @@ export async function loadCheck(db: Tx, user: RequestUser, { companyId }: RunOf,
 
   const recordOf = new Map(visible.map((person) => [person.id, person]));
   const coversOf = new Map(covers.people.map((person) => [person.id, person]));
-  const monthBefore = monthOf(dayBefore(month.start));
   const comparedWith = last && payMonth(last.periodYear, last.periodMonth).start.getTime() === monthBefore.start.getTime() ? monthText(monthBefore.start) : null;
 
+  // Somebody who was hidden or shown since then is compared with the payslip of the other run.
   const beforeOf = (person: LoadedPerson): CheckedPerson['before'] => {
-    if (!comparedWith) return null;
-    return linesBefore.get(person.id) ?? (employedIn(person, monthBefore) ? 'MISSING' : null);
+    const lines = linesBefore.get(person.id);
+    if (lines) return lines;
+    // To others that month is the Owner's, and nothing is said of it.
+    return comparedWith && !heldBefore.has(person.id) && employedIn(person, monthBefore) ? 'MISSING' : null;
   };
   const newAccountsOf = (id: string): CheckedPerson['newAccounts'] => {
     const one = held.get(id);

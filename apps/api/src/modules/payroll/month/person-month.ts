@@ -54,7 +54,7 @@ export type ProblemCode =
 export type Problem = { code: ProblemCode; text: string; link: string };
 
 /** The page of a run with this person open. */
-export const runPage = ({ id }: Pick<Named, 'id'>, month: PayMonth, part: 'Inputs' | 'Payslips') => `/hr/payroll/runs/${monthText(month.start)}?part=${part}&open=${id}`;
+export const runPage = ({ id }: Pick<Named, 'id'>, month: PayMonth, part: 'Inputs' | 'Payslips') => `/hr/payroll/runs/${month.ownRunId ?? monthText(month.start)}?part=${part}&open=${id}`;
 
 const salaryTab = ({ id }: MonthPerson) => `/hr/employees/${id}?tab=salary`;
 
@@ -118,10 +118,10 @@ const NUMBERS: Record<NumberKind, [one: string, many: string]> = {
   HOLIDAYS_WORKED: ['holiday worked is', 'holidays worked are'], FREE_DAYS: ['free day is', 'free days are'],
 };
 
-const NO_TAX: MonthTax = { takes: [], notTaken: [], moved: [] };
+const NO_TAX: MonthTax = { takes: [], notTaken: [], moved: [], forOwner: [] };
 const OUT: PfCover = { cover: 'OUT', employeeOn: 'CEILING', employerOn: 'CEILING' };
 /** What holds in a month, null where nobody has decided. A company that is registered by the last day of the person counts as registered for the whole month. */
-function coversIn({ pfCovers, esiCovers }: MonthPerson, { pfSince, esiSince }: MonthCompany, { start }: PayMonth, lastDay: Date): { [K in keyof Covers]: Covers[K] | null } {
+export function coversIn({ pfCovers, esiCovers }: MonthPerson, { pfSince, esiSince }: MonthCompany, { start }: PayMonth, lastDay: Date): { [K in keyof Covers]: Covers[K] | null } {
   const isRegistered = (since: Date | null) => !!since && since <= lastDay;
   return { pf: isRegistered(pfSince) ? pfIn(pfCovers, start) : OUT, esi: isRegistered(esiSince) ? (esiIn(esiCovers, start)?.cover ?? null) : 'OUT' };
 }
@@ -179,7 +179,8 @@ function payslipOf(person: MonthPerson, company: MonthCompany, month: PayMonth, 
   const expected = expectedYearPay(person, company.firstMonth, month, taxable, fullTaxablePay(person.lines, parts, lastPaid));
   const hasTyped = inFull.some(({ kind }) => kind === 'INCOME_TAX');
   const [typed, salary] = [runPage(person, month, 'Inputs'), salaryTab(person)];
-  const canMove = tax.takes.some((take) => monthsAfter(person, take.tax.halfYear, month.start).length > 0);
+  // A rest that the Owner chose is moved by nobody else.
+  const canMove = tax.takes.some((take) => !take.tax.settled && monthsAfter(person, take.tax.halfYear, month.start).length > 0);
   const notes = [
     ...deductionNotes(earnings, taken, inFull, limit, percent, typed, canMove ? salary : null),
     ...taxNotes(tax, { expected, hasTyped, hasPan: person.hasPan }, law, month, { typed, salary, form: `/hr/employees/${person.id}/edit` }),
@@ -194,7 +195,7 @@ const isTooMuch = (lines: readonly MonthLine[]): boolean =>
   (['EARNING', 'DEDUCTION'] as const).some((type) => sum(lines.filter((line) => line.type === type).map(({ amount }) => amount)).gt(MOST));
 
 /** What somebody has to do about professional tax before a month can be calculated. */
-function openTaxProblem({ open, halfYear, why }: HalfYearTax, salary: string, firstMonth: Date): Problem {
+export function openTaxProblem({ open, halfYear, why }: HalfYearTax, salary: string, firstMonth: Date): Problem {
   if (open === 'PLACE') return { code: 'PLACE_NOT_CONFIRMED', text: why, link: '/hr/payroll/setup' };
   if (open === 'NOT_SAID') return { code: 'PT_NOT_DECIDED', text: why, link: `/hr/payroll/opening?month=${monthText(firstMonth)}` };
   return { code: 'PT_NOT_DECIDED', text: `Nobody has ${open === 'CONFIRM' ? 'confirmed' : 'chosen'} the professional tax for ${halfYearInWords(halfYear)} yet.`, link: salary };
