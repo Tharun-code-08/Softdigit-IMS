@@ -157,12 +157,14 @@ function arrearsSlip(run: RunScope, { lines, statutory }: AllSettled): ReturnTyp
 }
 
 /**
- * In the first month in which somebody is not paid through payroll any more: a day off that waited for the end of its week comes with this
- * run, because no other one has the person. Only somebody paid by the hour, by closed days, can have one.
+ * For somebody who is not paid through payroll any more: a day off that waited for the end of its week comes with this run, because no other
+ * one has the person. Also in a later month, when the mark was set after the run of its first month: once it is paid, nothing differs any
+ * more. Only somebody paid by the hour, by closed days, can have one.
  */
 function lastWeek(person: RunPerson, company: RunCompany, run: RunScope, old: readonly HeldMonth[]): ReturnType<typeof personRun> {
-  if (!person.notPaidFrom || !isSame(person.notPaidFrom, run.month.start)) return null;
-  const before = old.filter(({ month }) => isSame(month, monthsLater(run.month.start, -1)));
+  const { notPaidFrom } = person;
+  if (!notPaidFrom || notPaidFrom > run.month.start) return null;
+  const before = old.filter(({ month }) => isSame(month, monthsLater(notPaidFrom, -1)));
   const isByHour = person.slips.some((slip) => slip.holdsMonth && before.some(({ month }) => isSame(slip.month, month)) && isFromClosed(slip) && slip.lines.some(({ detail }) => (detail as LineDetail | null)?.of === 'HOURS'));
   if (!isByHour) return null;
   const settled = settleAll(person, company, run, before);

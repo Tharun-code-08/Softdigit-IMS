@@ -107,6 +107,31 @@ describe('the last week of a paid month', () => {
     expect(runs.calculate('2027-01')).toBeNull();
   });
 
+  it('comes with a later run when the payroll of the first month is finished without the person', () => {
+    const runs = paidByHour();
+    runs.finish('2026-11', '2026-12-03');
+    runs.finished.push({ id: 'december', month: monthStart('2026-12'), ownerOnly: false });
+    runs.more = perHour({ notPaidFrom: parseDay('2026-12-01') });
+    expect(linesOf(runs.finish('2027-01', '2027-02-02'))).toEqual(['Arrears for November 2026 720.00']);
+    expect(runs.calculate('2027-02')).toBeNull();
+  });
+
+  it('is not paid again when the month after has paid it already, whatever ends then', () => {
+    const paidTwice = () => {
+      const runs = paidByHour();
+      runs.finish('2026-11', '2026-12-03');
+      // 27 days of work with three Sundays, and the Sunday of 29 November.
+      expect(linesOf(runs.finish('2026-12', '2027-01-03'))).toEqual(['Basic pay 21600.00', 'Basic pay 720.00']);
+      return runs;
+    };
+    const marked = paidTwice();
+    marked.more = perHour({ notPaidFrom: parseDay('2026-12-01') });
+    expect(marked.calculate('2027-01')).toBeNull();
+    const left = paidTwice();
+    left.more = perHour({ exitDate: parseDay(LAST) });
+    expect(left.calculateOther('2026-11', lastPay(LAST))).toMatchObject({ slips: [] });
+  });
+
   it('counts with its end, when an unpaid day in it is put right', () => {
     const exitDate = parseDay(LAST);
     const runs = paidByHour({ exitDate, closedDays: closedDays('2026-11-01', LAST, [LAST]) });
