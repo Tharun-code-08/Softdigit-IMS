@@ -191,7 +191,7 @@ export function halfYearTax(person: TaxPerson, company: TaxCompany, halfYear: Da
 
 export type TaxTake = { tax: HalfYearTax; amount: Prisma.Decimal };
 /** `notTaken`: what is above the most for a tax year, and that most. `moved`: what HR has moved past the last pay. */
-export type MonthTax = { takes: TaxTake[]; notTaken: { amount: Prisma.Decimal; yearly: number }[]; moved: (TaxTake & { to: Date })[] };
+export type MonthTax = { takes: TaxTake[]; notTaken: (TaxTake & { yearly: number })[]; moved: (TaxTake & { to: Date })[] };
 
 const isLastPay = ({ exitDate }: TaxPerson, month: PayMonth): boolean => !!exitDate && exitDate <= month.end;
 const choiceFor = ({ choices }: TaxPerson, halfYear: Date) => choices.find((one) => isSame(one.halfYear, halfYear));
@@ -231,7 +231,7 @@ export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMo
     const amount = Prisma.Decimal.min(asked, room);
     if (amount.gt(0)) result.takes.push({ tax, amount });
     // Said once, and not again in every month after it.
-    if (asked.gt(amount) && (amount.gt(0) || isSame(month.start, cutOf(person, company, halfYear)))) result.notTaken.push({ amount: asked.minus(amount), yearly });
+    if (asked.gt(amount) && (amount.gt(0) || isSame(month.start, cutOf(person, company, halfYear)))) result.notTaken.push({ tax, amount: asked.minus(amount), yearly });
   }
   return result;
 }

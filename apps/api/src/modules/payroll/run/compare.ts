@@ -23,7 +23,9 @@ export const isBigChange = (before: Prisma.Decimal, now: Prisma.Decimal): boolea
 
 /** Every part whose amount is another one, the biggest difference first. `then`: "in December 2026". */
 export function causesOf(before: readonly SlipLine[], now: readonly SlipLine[], then: string): string[] {
-  const keyOf = ({ componentId, kind, name }: SlipLine) => (componentId ? `part ${componentId}` : kind ? `kind ${kind}` : `name ${name}`);
+  // One month can take professional tax for two half-years, and each is a part of its own.
+  const keyOf = ({ componentId, kind, name, detail }: SlipLine) =>
+    (componentId ? `part ${componentId}` : detail?.of === 'PROFESSIONAL_TAX' ? `tax ${detail.halfYear}` : kind ? `kind ${kind}` : `name ${name}`);
   const [old, own] = [before, now].map((lines) => groupBy([...lines], keyOf));
   const causes = [...new Set([...own.keys(), ...old.keys()])].map((key) => {
     const [was, is] = [old.get(key) ?? [], own.get(key) ?? []];

@@ -554,11 +554,20 @@ describe('professional tax and the welfare fund', () => {
     it('is professional tax that is not taken', () => {
       const notBefore = monthStart('2027-03');
       expect(notes(taxed([basic()], [], { exitDate: parseDay('2027-01-31'), choices: [{ halfYear: monthStart('2026-10'), amount: null, proposed: null, notBefore }] }))).toEqual([
-        { code: 'PT_MOVED', text: '₹1,250 of professional tax was moved to March 2027, and this is the last pay. Take the choice back to take it now.', link: SALARY, onlyHr: true },
+        { code: 'PT_MOVED', text: '₹1,250 of professional tax for October 2026 to March 2027 was moved to March 2027, and this is the last pay. Take the choice back to take it now.', link: SALARY, onlyHr: true },
       ]);
       expect(notes(taxed([basic()], [], { totals: totals('2027-01', { ptFirstHalf: D(1_310) }) }))).toEqual([
-        { code: 'PT_OVER_LIMIT', text: '₹60 of professional tax is above the most for one tax year (₹2,500) and is not taken.', link: SALARY, onlyHr: false },
+        { code: 'PT_OVER_LIMIT', text: '₹60 of professional tax for October 2026 to March 2027 is above the most for one tax year (₹2,500) and is not taken.', link: SALARY, onlyHr: false },
       ]);
+    });
+
+    it('is a point for each half-year whose tax was moved past the last pay', () => {
+      const notBefore = monthStart('2027-09');
+      const choices = ['2026-10', '2027-04'].map((halfYear) => ({ halfYear: monthStart(halfYear), amount: null, proposed: null, notBefore }));
+      const finishedTax = ['2027-01', '2027-02', '2027-03'].map((month) => ({ month: monthStart(month), ptIncome: D(18_000), taxablePay: D(18_000), tax: D(0), taxBefore: D(0) }));
+      const { notes: found } = payslip(taxed([basic()], [], { exitDate: parseDay('2027-06-30'), choices, finishedTax }), payMonth(2027, 6), JANUARY);
+      expect(found.map(({ code, text }) => [code, text])).toEqual(['October 2026 to March 2027', 'April to September 2027'].map((halfYear) => (
+        ['PT_MOVED', `₹1,250 of professional tax for ${halfYear} was moved to September 2027, and this is the last pay. Take the choice back to take it now.`])));
     });
   });
 });
