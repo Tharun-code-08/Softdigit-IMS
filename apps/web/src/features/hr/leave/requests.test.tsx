@@ -399,6 +399,9 @@ describe('the calendar', () => {
       'Asha Rao, Mon 4 Jan 2027: Casual leave', 'Asha Rao, Tue 5 Jan 2027: Casual leave, unpaid, first half',
       'Asha Rao, Wed 6 Jan 2027: Casual leave, first half', 'Asha Rao, Wed 6 Jan 2027: Casual leave, second half',
     ]);
+    // Unpaid leave has a sign of its own, not only another colour.
+    const sign = (name: RegExp) => table.getAllByRole('button', { name })[0].querySelector('path')!.getAttribute('d');
+    expect(sign(/5 Jan/)).not.toBe(sign(/4 Jan/));
     for (const text of ['Fri 1 Jan 2027: New Year', 'Sun 3 Jan 2027: Day off', 'Sun 31 Jan 2027: Does not work here']) expect(table.getByText(text)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Who is away' })).toHaveAttribute('href', '/hr/leave/away?shop=s1');
     fireEvent.click(table.getByRole('button', { name: /4 Jan/ }));

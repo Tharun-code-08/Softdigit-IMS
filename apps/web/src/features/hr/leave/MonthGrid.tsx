@@ -10,7 +10,7 @@ import { withPart } from './leave-text';
 
 const MARKS = {
   leave: { label: 'Leave', icon: 'sun', ink: 'text-hr-info' },
-  unpaid: { label: 'Unpaid leave', icon: 'sun', ink: 'text-hr-danger' },
+  unpaid: { label: 'Unpaid leave', icon: 'sun-off', ink: 'text-hr-danger' },
   holiday: { label: 'Holiday', icon: 'star', ink: 'text-hr-accent' },
   off: { label: 'Day off', icon: 'minus', ink: 'text-hr-muted' },
 } satisfies Record<string, { label: string; icon: HrIconName; ink: string }>;

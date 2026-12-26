@@ -11,7 +11,7 @@ export const STATUS = status({
   absent: { label: 'Absent', icon: 'close', tone: 'danger' },
   leave: { label: 'On leave', icon: 'sun', tone: 'info' },
 
-  'unpaid-leave': { label: 'Unpaid leave', icon: 'sun', tone: 'danger' },
+  'unpaid-leave': { label: 'Unpaid leave', icon: 'sun-off', tone: 'danger' },
   'day-off': { label: 'Day off', icon: 'minus', tone: 'neutral' },
   holiday: { label: 'Holiday', icon: 'star', tone: 'accent' },
   in: { label: 'In', icon: 'check-circle', tone: 'success' },

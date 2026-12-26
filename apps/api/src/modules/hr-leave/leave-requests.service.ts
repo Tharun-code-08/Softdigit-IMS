@@ -188,7 +188,8 @@ export class LeaveRequestsService {
     if (!found) throw noSuchLeave();
     const { employeeId } = found;
     const { count, action } = await this.prisma.$transaction(async (tx) => {
-      await lockLeave(tx, companyId, [employeeId]);
+      // A preview writes nothing, so nobody has to wait for it.
+      if (!isPreview) await lockLeave(tx, companyId, [employeeId]);
       const facts = await readLeaveFacts(tx, companyId);
       const request = await tx.hrRequest.findFirst({ where: { id, companyId, kind: 'LEAVE' }, include: { leave: true } });
       const [person] = await loadLeavePeople(tx, companyId, [employeeId]);
@@ -209,6 +210,7 @@ export class LeaveRequestsService {
       const moved = [...settled.gone, ...settled.added].map(({ date }) => date).sort();
       if (moved[0] < formatDay(firstOpenDay(facts.today))) throw next.closed(moved[0]);
       if (isOwnRecord(user, person) && touchesPast(settled, facts.today)) throw ownDaysUntilToday();
+      if (type.archived && settled.added.length) throw typeNotOffered();
       if (settled.added.some(({ paid }) => !paid) && hasBalance(type.kind) && ruleOn(await loadCompanyRules(tx, companyId), 'NOT_ENOUGH_LEAVE', facts.today) === 'REFUSE') {
         const added = settled.added.length / 2;
         throw notEnoughLeave(added - settled.added.filter(({ paid }) => !paid).length / 2, added);
@@ -309,11 +311,12 @@ function assertAsk({ typeId, ask }: Entry, { types, start, today }: LeaveFacts):
   assertPart(ask, type);
 }
 
-/** What the history says about the dates: all of them when it is new, and later only what differs. */
+/** What the history says about the dates: always the first and the last day, which say which leave it is, and what else is new. */
 function datesChanged(typeName: string, before: LeaveAsk | null, after: LeaveAsk): HrChange[] {
   const [was, is] = [before && datesOf(before), datesOf(after)];
-  const fields = (['firstDay', 'lastDay', 'leavePart', 'takenOut'] as const).filter((field) => (was ? was[field] !== is[field] : is[field] !== null && is[field] !== 'WHOLE'));
-  return [about('leaveType', typeName), ...fields.map((field) => ({ field, from: was?.[field] ?? null, to: is[field] }))];
+  const days = (['firstDay', 'lastDay'] as const).map((field): HrChange => ({ field, from: was && was[field] !== is[field] ? was[field] : null, to: is[field] }));
+  const others = (['leavePart', 'takenOut'] as const).filter((field) => (was ? was[field] !== is[field] : is[field] !== null && is[field] !== 'WHOLE'));
+  return [about('leaveType', typeName), ...days, ...others.map((field) => ({ field, from: was?.[field] ?? null, to: is[field] }))];
 }
 
 function answered(planned: ReadonlyMap<string, Planned | Refusal>, { isSaved }: { isSaved: boolean }): LeaveRecordedDto {
