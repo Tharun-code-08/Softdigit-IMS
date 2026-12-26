@@ -46,9 +46,9 @@ export function useClosesMonths(enabled = true): boolean {
   return useHrSettings(enabled).data?.some(({ key }) => key === 'CLOSE_FROM') ?? false;
 }
 
-export function useClosingMonths() {
+export function useClosingMonths(enabled = true) {
   // Whatever is settled on another page changes these answers, so they are read anew each time the page is opened. The same below.
-  const query = useQuery({ refetchOnMount: 'always', queryKey: [...ALL, 'list'], queryFn: async () => apiData(await api.get(PATH)) as ClosingMonth[] });
+  const query = useQuery({ enabled, refetchOnMount: 'always', queryKey: [...ALL, 'list'], queryFn: async () => apiData(await api.get(PATH)) as ClosingMonth[] });
   // A failed refresh keeps the page, with the window that is open on it. The same below.
   return { ...query, isError: query.isLoadingError };
 }
@@ -86,7 +86,8 @@ function useMonthMutation<Input, Result>(mutationFn: (input: Input) => Promise<R
 /** `key`: made once for each press, so sending it twice closes once. */
 export const useLockMonth = () => useMonthMutation(async ({ month, key }: { month: string; key: string }) => apiData(await api.post(`${PATH}/${month}/lock`, { key })) as ClosingMonth);
 export const useReopenMonth = () => useMonthMutation(async ({ month, ...rest }: { month: string; version: number; reason: string }) => apiData(await api.post(`${PATH}/${month}/reopen`, rest)) as ClosingMonth);
-export const useLockPerson = () => useMonthMutation(async ({ employeeId, key }: { employeeId: string; key: string }) => apiData(await api.post(`${PATH}/people/${employeeId}/lock`, { key })) as { months: string[] });
+/** `unsettled`: how the days count that nobody settled. The server asks for it with DAYS_NOT_SETTLED. */
+export const useLockPerson = () => useMonthMutation(async ({ employeeId, ...rest }: { employeeId: string; key: string; unsettled?: HandResult }) => apiData(await api.post(`${PATH}/people/${employeeId}/lock`, rest)) as { months: string[] });
 export const useReopenPerson = () => useMonthMutation(async ({ employeeId, reason }: { employeeId: string; reason: string }) => apiData(await api.post(`${PATH}/people/${employeeId}/reopen`, { reason })) as { ok: true });
 
 export const useKeepLockedDay = () => useMonthMutation(async (day: DayRef & { reason: string }) => apiData(await api.post(`${PATH}/days/keep`, day)) as { ok: true });

@@ -9,7 +9,7 @@ import { HrExtraGuard } from '../attendance/extra.guard';
 import { IdPipe } from '../hr-leave/leave-fields';
 import { NamedFields, type Checked } from '../hr-setup/refusals';
 import {
-  ChangePaidDayDto, ClosedPeopleAnswerDto, ClosedPeopleQueryDto, KeepLockedDayDto, ListOpenDto, LockMonthDto, MonthAnswerDto, MonthParamDto, MonthsAnswerDto, OpenLinesAnswerDto, ReopenMonthDto, TakeBackPaidDayDto,
+  ChangePaidDayDto, ClosedPeopleAnswerDto, ClosedPeopleQueryDto, KeepLockedDayDto, ListOpenDto, LockMonthDto, LockPersonDto, MonthAnswerDto, MonthParamDto, MonthsAnswerDto, OpenLinesAnswerDto, ReopenMonthDto, TakeBackPaidDayDto,
   type ClosedPersonDto, type MonthDto, type OpenLinesDto,
 } from './hr-months.dto';
 import { HrMonthsService } from './hr-months.service';
@@ -79,10 +79,10 @@ export class HrMonthsController {
   @Post('people/:employeeId/lock')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Closes the days of one person up to their last working day, or those of somebody who was added late' })
-  @ApiBody({ type: LockMonthDto })
+  @ApiBody({ type: LockPersonDto })
   @ApiResponse({ status: 201, description: '{ months: ["2027-01"] }' })
   @ApiResponse({ status: 409, description: 'MONTH_NOT_READY (details.counts), NO_FIRST_MONTH, NO_LAST_DAY, TOO_EARLY, NO_OPEN_DAYS.' })
-  lockPerson(@CurrentUser() user: RequestUser, @Param('employeeId', new IdPipe()) id: string, @Body(new NamedFields(LockMonthDto)) body: Checked<LockMonthDto>): Promise<{ months: string[] }> {
+  lockPerson(@CurrentUser() user: RequestUser, @Param('employeeId', new IdPipe()) id: string, @Body(new NamedFields(LockPersonDto)) body: Checked<LockPersonDto>): Promise<{ months: string[] }> {
     return this.months.lockPerson(user, id, body);
   }
 
@@ -108,7 +108,7 @@ export class HrMonthsController {
 
   @Post('paid-days')
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Changes the halves of a day whose month is paid. With `preview` nothing is saved. The copy stays, and the difference comes with a later pay' })
+  @ApiOperation({ summary: 'Changes the halves of a day whose month is paid. With `preview` nothing is saved. The copy stays, and HR types the difference on the next payslip' })
   @ApiBody({ type: ChangePaidDayDto })
   @ApiResponse({ status: 201, description: '{ before, after }: the day for the pay' })
   @ApiResponse(WRONG_FIELD)

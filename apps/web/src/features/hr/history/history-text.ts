@@ -169,7 +169,7 @@ const FIELDS: Record<string, string> = {
   carryOver: 'Carried over, at most', halfDays: 'Half days', forWhom: 'For whom', onlyHr: 'Only HR records it', leaveDays: 'Days of leave', day: 'Day', giveBy: 'To be given by',
   leaveYearStart: 'The leave year starts on', leaveFrom: 'First day of leave', notEnoughLeave: 'When leave is not enough',
   decidesLeave: 'Who decides about leave', decidesCorrection: 'Who decides about corrections', decidesPermission: 'Who decides about permission', permissionLimits: 'Longest time in minutes, and how many a month',
-  closeFrom: 'First month that is closed', months: 'Months', people: 'People', permissionFrom: 'From', permissionTo: 'To', unpaidMinutes: 'Unpaid', unanswered: 'Days until a reminder, until HR gets it, until the Owner is told',
+  countedAs: 'Days that nobody settled', closeFrom: 'First month that is closed', months: 'Months', people: 'People', permissionFrom: 'From', permissionTo: 'To', unpaidMinutes: 'Unpaid', unanswered: 'Days until a reminder, until HR gets it, until the Owner is told',
   firstDay: 'First day', lastDay: 'Last day', leavePart: 'Part of the day', unpaidDays: 'Unpaid days', takenOut: 'Days taken out',
   pfRegistered: 'Registered for PF', pfCode: 'PF code', pfSince: 'Registered for PF since', defaultShop: 'Default shop',
   esiRegistered: 'Registered for ESI', esiCode: 'ESI code', esiSince: 'Registered for ESI since',
@@ -287,10 +287,12 @@ export function changeText({ field, from, to }: HrHistoryLine['changes'][number]
     return before === after ? `${label}: ${after}` : `${label}: ${before} → ${after}`;
   }
   // The month that something was typed for. Elsewhere it is the one from which on something holds.
-  if (field === 'month' && action?.startsWith('PAY_INPUT_')) return `Month: ${valueText(field, to ?? from)}`;
+  if (field === 'month' && (action?.startsWith('PAY_INPUT_') || action?.startsWith('MONTH_'))) return `Month: ${valueText(field, to ?? from)}`;
   // Of one month. Elsewhere it is what was taken before the first month of the new payroll.
   if (field === 'incomeTax' && action?.startsWith('PAY_INPUT_')) return `Income tax: ${to ?? from}`;
   if (action === 'PAY_INPUT_TAKEN_OUT') return `${fieldText(field)}: ${valueText(field, from)}`;
+  // How many days nobody had settled, and what HR said of them.
+  if (field === 'countedAs') return `${from} ${from === '1' ? 'day' : 'days'} that nobody settled: ${to && HALVES[to as keyof typeof HALVES]}`;
   if (from === null && to === null) return fieldText(field);
   if (from === null) return `${fieldText(field)}: ${valueText(field, to)}`;
   // Only the first day or the reason of a setting changed.

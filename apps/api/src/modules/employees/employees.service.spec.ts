@@ -58,6 +58,7 @@ function setup({ hrIsOn = false, peopleIsOn = false } = {}) {
     hrPayChange: { findMany: jest.fn().mockResolvedValue([]) },
     hrLeaveRequest: { findMany: jest.fn().mockResolvedValue([]) },
     hrLeaveLine: { findMany: jest.fn().mockResolvedValue([]) },
+    hrLeaveType: { findMany: jest.fn().mockResolvedValue([]) },
     hrRequest: { findMany: jest.fn().mockResolvedValue([]) },
     // No department is found by it.
     $queryRaw: jest.fn().mockResolvedValue([]),

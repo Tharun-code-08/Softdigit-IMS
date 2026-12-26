@@ -1,4 +1,4 @@
-import { byHand, checkIn, checkOut, INDIA, leave, MAIN, shift } from './attendance.testing';
+import { byHand, checkIn, checkOut, INDIA, leave, MAIN, shift, workDay } from './attendance.testing';
 import { choice, confirmation, full, holiday, on, usual, view, worked, type Given } from './extra.testing';
 import { changedPayDay, payDayOf, shiftMinutes, type PayDay } from './pay-day';
 
@@ -114,7 +114,47 @@ describe('no minute is cut or paid twice', () => {
   });
 });
 
+describe('a day without a shift', () => {
+  const none = { days: { 12: workDay(full('12'), 'NO_SHIFT') } };
+  const byHr = (first: 'PRESENT' | 'ABSENT' | 'UNPAID_LEAVE', second: 'PRESENT' | 'ABSENT' | 'UNPAID_LEAVE') => ({ corrections: { 12: [byHand(first, second, '25 10:00') as never] } });
+  const without = (more: Given) => payOf('12', { ...none, ...more }, null);
+
+  it('is cut where HR says absent, and pays its minutes where HR says present', () => {
+    expect(without(byHr('ABSENT', 'ABSENT'))).toMatchObject({ kind: 'SHIFT', unpaidHalves: 2, unpaidHalfMinutes: 480, dueMinutes: 480, normalMinutes: 0 });
+    expect(without(byHr('UNPAID_LEAVE', 'UNPAID_LEAVE'))).toMatchObject({ absentHalves: 0, unpaidHalfMinutes: 480 });
+    expect(without(byHr('PRESENT', 'PRESENT'))).toMatchObject({ unpaidHalfMinutes: 0, normalMinutes: 480 });
+    expect(without(byHr('PRESENT', 'ABSENT'))).toMatchObject({ unpaidHalfMinutes: 240, normalMinutes: 240 });
+  });
+
+  it('has the work of its check-ins in the halves that are not taken', () => {
+    const day = without({ punches: between('12', '10:00', '18:00'), ...byHr('PRESENT', 'PRESENT') });
+    expect(day).toMatchObject({ unpaidHalfMinutes: 0, normalMinutes: 480 });
+    expect(changedPayDay(day, ['PRESENT', 'PRESENT'], ['PRESENT', 'ABSENT'])).toMatchObject({ unpaidHalfMinutes: 240, normalMinutes: 240 });
+    expect(without({ punches: between('12', '10:00', '18:00'), ...byHr('ABSENT', 'PRESENT') })).toMatchObject({ unpaidHalfMinutes: 240, normalMinutes: 240 });
+  });
+
+  it('a holiday worked for another day off is not paid beside its halves once more', () => {
+    const given: Given = { days: { 14: holiday('14'), 15: usual('15', { kind: 'OFF', shift: null }) }, punches: worked('14', 4), facts: { choices: [choice('14', '15')] } };
+    expect(changedPayDay(payOf('14', given), ['HOLIDAY', 'HOLIDAY'], ['PRESENT', 'PRESENT'])).toMatchObject({ normalMinutes: 480 });
+  });
+});
+
+it('a paid holiday counts with the usual shift, also with a short one in the roster', () => {
+  const short = usual('14', { shift: shift('10:00', '14:00', null, null), holiday: 'Pongal' });
+  expect(payOf('14', { days: { 14: short } })).toMatchObject({ kind: 'HOLIDAY', dueMinutes: 480 });
+});
+
 describe('a change after the month was paid', () => {
+  it('starts from the copy each time, so a half that goes back has its own numbers again', () => {
+    const day = payOf('12', { punches: worked('12', 10), facts: { confirmations: [confirmation('12', 'DAY', 120, 120)] } });
+    expect(changedPayDay(day, ['PRESENT', 'PRESENT'], ['PRESENT', 'PRESENT'])).toEqual(day);
+  });
+
+  it('takes back everything that was worked, also on a Saturday that has the minutes of the week', () => {
+    const saturday = { ...payOf('16', { punches: worked('16', 8) }), extraMinutes: 240, weekMinutes: 240, normalMinutes: 240 };
+    expect(changedPayDay(saturday, ['PRESENT', 'PRESENT'], ['ABSENT', 'ABSENT'])).toMatchObject({ extraMinutes: 240, normalMinutes: -240, unpaidHalfMinutes: 480 });
+  });
+
   it('gives the halves, and what hangs on them', () => {
     const absent = payOf('12', {});
     expect(changedPayDay(absent, ['ABSENT', 'ABSENT'], ['PRESENT', 'PRESENT'])).toMatchObject({ unpaidHalves: 0, absentHalves: 0, unpaidHalfMinutes: 0, normalMinutes: 480 });

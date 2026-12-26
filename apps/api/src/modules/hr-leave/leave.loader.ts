@@ -146,12 +146,15 @@ export function leaveOf({ requestId, typeId, firstDay, lastDay, part, takenOut }
 }
 
 /** By the person: the halves of these requests, and every unpaid half. */
-export async function loadStoredHalves(db: Pick<Tx, 'hrLeaveDay'>, companyId: string, employeeIds: string[], requestIds: string[]): Promise<Map<string, StoredHalf[]>> {
+export async function loadStoredHalves(db: Pick<Tx, 'hrLeaveDay' | 'hrLockedDay'>, companyId: string, employeeIds: string[], requestIds: string[]): Promise<Map<string, StoredHalf[]>> {
   const rows = await db.hrLeaveDay.findMany({
     where: { companyId, employeeId: { in: employeeIds }, OR: [{ requestId: { in: requestIds } }, { paid: false }] },
     select: { employeeId: true, date: true, half: true, requestId: true, typeId: true, paid: true },
   });
-  return new Map([...groupBy(rows, ({ employeeId }) => employeeId)].map(([id, halves]) => [id, halves.map(({ employeeId: _, date, ...half }) => ({ ...half, date: formatDay(date) }))]));
+  const unpaid = rows.filter(({ paid }) => !paid);
+  const closed = unpaid.length ? await db.hrLockedDay.findMany({ where: { companyId, employeeId: { in: employeeIds }, standing: true, date: { in: unpaid.map(({ date }) => date) } }, select: { employeeId: true, date: true } }) : [];
+  const isClosed = new Set(closed.map(({ employeeId, date }) => `${employeeId} ${formatDay(date)}`));
+  return new Map([...groupBy(rows, ({ employeeId }) => employeeId)].map(([id, halves]) => [id, halves.map(({ employeeId: _, date, ...half }) => ({ ...half, date: formatDay(date), ...(!half.paid && isClosed.has(`${id} ${formatDay(date)}`) && { isClosed: true }) }))]));
 }
 
 /** Whether anybody has a line in the ledger or had leave. From then on the first day of leave and the start of the leave year stay as they are: unpaid leave has no line. What was only asked for is no leave. */

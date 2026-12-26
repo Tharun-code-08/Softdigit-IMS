@@ -21,7 +21,7 @@ import { closedMonth, shareMonths } from '../hr-setup/month-lock';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import type { ChangePaidDayDto, ClosedPeopleQueryDto, ClosedPersonDto, KeepLockedDayDto, PaidDayDto, TakeBackPaidDayDto } from './hr-months.dto';
 import type { LeaveLeft, MonthSums } from './locked-day';
-import { leaveStays, noChange, nothingToKeep, noSuchDay, notPaid, onlyWorkingDays, tooLongAgo } from './month-refusals';
+import { bothHalves, leaveStays, noChange, nothingToKeep, noSuchDay, notPaid, onlyWorkingDays, tooLongAgo } from './month-refusals';
 
 type Tx = Prisma.TransactionClient;
 /** So many months back a paid day can still change. */
@@ -90,8 +90,11 @@ export class LockedDaysService {
       // A half that is left out stays as it is.
       const next = { first: asked.first ?? now.first, second: asked.second ?? now.second };
       if (now.first === next.first && now.second === next.second) throw noChange();
+      const missing = (['first', 'second'] as const).find((half) => next[half] === null);
+      if (missing) throw bothHalves(missing);
       for (const half of ['first', 'second'] as const) if (next[half] !== now[half] && now[half] === 'LEAVE') throw leaveStays(half);
-      const after = changedPayDay(before, [now.first, now.second], [next.first, next.second]);
+      // From the copy, not from the change before.
+      const after = changedPayDay(copy.pay, [copy.day.first, copy.day.second], [next.first, next.second]);
       answer = { before, after };
       if (preview) return [];
       await tx.hrPaidDayChange.create({ data: { id: randomUUID(), companyId, employeeId, date: parseDay(date), first: next.first!, second: next.second!, pay: after as unknown as Prisma.InputJsonObject, reason, enteredAt: new Date(), enteredById: user.id } });

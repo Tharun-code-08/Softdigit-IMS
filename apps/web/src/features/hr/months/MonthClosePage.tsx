@@ -8,6 +8,7 @@ import { NotUpToDate } from '../attendance/NotUpToDate';
 import { ALL_SHOPS, ShopField, shopIdOf } from '../attendance/ShopField';
 import { useAttendanceExport } from '../attendance/use-export';
 import { daysInMonth, formatDay, formatDayShort, formatMonth } from '../data/dates';
+import { companyToday } from '../payroll/payroll-format';
 import { Badge, Banner, Button, ButtonLink, Card, CardTitle, EmptyState, LoadProblem, Note, TextLink } from '../ui/basics';
 import { FilterChips, SelectField } from '../ui/fields';
 import { Loaded, PageHeader } from '../ui/page';
@@ -118,7 +119,7 @@ function OpenLines({ month, shopId }: { month: string; shopId?: string }) {
       <Loaded query={list}>
         {({ counts, lines }) => {
           const total = Object.values(counts).reduce((sum, one) => sum + one, 0);
-          if (total === 0) return <Banner tone="success" title="Nothing is open" message={shopId ? 'In this shop. Look at all shops before you close the month.' : 'Every day of the month is settled.'} />;
+          if (total === 0) return <Banner tone="success" title="Nothing is open" message={shopId ? 'In this shop. Look at all shops before you close the month.' : month >= companyToday().slice(0, 7) ? 'Of the days until today. The rest of the month is still to come.' : 'Every day of the month is settled.'} />;
           return (
             <>
               <FilterChips<OpenKind | 'all'>

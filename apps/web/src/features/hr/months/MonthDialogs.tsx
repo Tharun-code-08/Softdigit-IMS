@@ -3,6 +3,7 @@ import type { DayRef, HandResult } from '@/hooks/use-attendance';
 import type { EmployeeRef } from '@/hooks/use-employees';
 import { useChangePaidDay, useKeepLockedDay, useLockMonth, useLockPerson, useReopenMonth, useReopenPerson, useTakeBackPaidDay, type ClosingMonth, type PaidDay, type PayDay } from '@/hooks/use-hr-months';
 import { showActionSuccess } from '@/lib/action-feedback';
+import { getApiErrorCode } from '@/lib/api-error';
 import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 import { daysInMonth, formatDay, formatMonth } from '../data/dates';
 import { PeopleField } from '../employees/PeopleField';
@@ -76,14 +77,23 @@ export function PersonDialog({ reopens, onClose }: { reopens: boolean; onClose: 
   const sent = useRef<RequestKey | null>(null);
   const [people, setPeople] = useState<EmployeeRef[]>([]);
   const [problem, setProblem] = useState('');
+  /** The person whose unsettled days the server asked about, and what HR says of them. */
+  const [askedFor, setAskedFor] = useState<string | null>(null);
+  const [unsettled, setUnsettled] = useState<HandResult | ''>('');
   const save = async (reason: string) => {
     const [person] = people;
     const wrong = people.length === 1 ? '' : 'Choose one person.';
     setProblem(wrong);
     if (wrong) throw new Error(wrong);
     if (reopens) return reopen.mutateAsync({ employeeId: person.id, reason });
-    sent.current = requestKeyFor(sent.current, { id: person.id });
-    return lock.mutateAsync({ employeeId: person.id, key: sent.current.key });
+    const said = askedFor === person.id && unsettled ? { unsettled } : {};
+    sent.current = requestKeyFor(sent.current, { id: person.id, ...said });
+    try {
+      return await lock.mutateAsync({ employeeId: person.id, key: sent.current.key, ...said });
+    } catch (error) {
+      if (getApiErrorCode(error) === 'DAYS_NOT_SETTLED') setAskedFor(person.id);
+      throw error;
+    }
   };
   return (
     <ReasonWindow
@@ -95,9 +105,12 @@ export function PersonDialog({ reopens, onClose }: { reopens: boolean; onClose: 
       onClose={onClose}
     >
       <p className="hr-body">
-        {reopens ? 'Everything that was closed for this person alone, as long as it is not paid. Such as when the last working day was a wrong one.' : 'For somebody who leaves: all open days up to the last working day. Also for somebody who was added late, whose months are closed for everybody else: days that can no longer change are closed as they are.'}
+        {reopens ? 'Everything that was closed for this person alone, as long as it is not paid. Such as when the last working day was a wrong one.' : 'For somebody who leaves: all open days up to the last working day. Also for somebody who was added late, whose months are closed for everybody else. A day without a check-in counts as absent, where one was needed. When nobody can say what a day was, you are asked how it counts.'}
       </p>
       <PeopleField people={people} onChange={setPeople} state="all" error={problem} />
+      {!reopens && askedFor !== null && askedFor === people[0]?.id && (
+        <SelectField label="How the days count that nobody settled" value={unsettled} onChange={(next) => setUnsettled(next as HandResult)} options={RESULTS.filter(({ value }) => value !== 'SAME')} placeholder="Choose" helper="For the pay of all these days. A single day can be changed later, once its month is paid." />
+      )}
     </ReasonWindow>
   );
 }

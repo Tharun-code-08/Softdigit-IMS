@@ -190,7 +190,7 @@ function Panel({ person, onAsk }: { person: PersonDay; onAsk: (asking: Asking) =
           tone="warning"
           title="Something came after this day was closed"
           message={<>It changes nothing by itself. Under <TextLink to={`/hr/month-close?month=${day.locked.month}`}>Month close</TextLink> you open the month again, or change the paid day where it is paid. Or keep the day as it was closed.</>}
-          action={<Button look="secondary" size="small" onClick={() => onAsk({ what: 'KEEP_LOCKED' })}>Keep the day</Button>}
+          action={!person.isOwn && <Button look="secondary" size="small" onClick={() => onAsk({ what: 'KEEP_LOCKED' })}>Keep the day</Button>}
         />
       )}
       {!canChange && <Note icon="lock">{day.locked ? `${formatMonth(day.locked.month)} is closed. This is the day as it was then.` : isOwnToCome ? OWN_LEAVE : whyFixed(day.date)}</Note>}

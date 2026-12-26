@@ -31,7 +31,7 @@ const MAX_EXPORTED_DAYS = 400;
 
 export type DayRow = PersonDto & { day: Day; waiting: boolean };
 export type MonthRow = PersonDto & { waiting: number; late: number; absent: number; days: MonthDay[] };
-export type PersonDay = DayRow & { request: AskedCorrectionDto | null; forgottenThisMonth: number; canChange: boolean; mayOpenPhotos: boolean; seen: string; extra: DayExtra | null };
+export type PersonDay = DayRow & { request: AskedCorrectionDto | null; forgottenThisMonth: number; canChange: boolean; isOwn: boolean; mayOpenPhotos: boolean; seen: string; extra: DayExtra | null };
 
 /** What HR sees of everybody's attendance. */
 @Injectable()
@@ -97,6 +97,7 @@ export class AttendanceService {
       request: request && askedOf(request),
       forgottenThisMonth: theirs.days.filter((one) => one.date.startsWith(date.slice(0, 7)) && forgotCheckOut(one, { now, timeZone })).length,
       canChange: isOpen && !shown.locked && !office.isOwn(employee),
+      isOwn: office.isTheirs(employee),
       mayOpenPhotos: holdsPermission(user.permissions ?? [], 'attendance:private'),
       seen: seenOf(theirs, day),
       extra: view ? dayExtra(view, date, office.isTheirs(employee)) : null,

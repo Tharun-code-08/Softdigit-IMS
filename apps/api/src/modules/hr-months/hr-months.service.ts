@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { AuditAction, type PayrollRunStatus, Prisma } from '@prisma/client';
-import { HrOffice, type HrRules } from '../../common/auth/hr-office.service';
+import { HrOffice, hrRefusal, type HrRules } from '../../common/auth/hr-office.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
+import { OWN } from '../attendance/attendance-changes.service';
+import type { HandResult } from '../attendance/corrections';
 import type { Clock } from '../attendance/day-changes';
 import { openClock } from '../attendance/extra-days';
 import { listPeople, type Listed } from '../attendance/people';
@@ -21,10 +23,10 @@ import { closeMonths, monthKey, monthStart, nextMonth } from '../hr-setup/month-
 import { workingPeriod } from '../hr-setup/roster-day';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { BLOCKERS, type Blocker } from './blockers';
-import type { ListOpenDto, LockMonthDto, MonthDto, OpenLineDto, OpenLinesDto, ReopenMonthDto } from './hr-months.dto';
+import type { ListOpenDto, LockMonthDto, LockPersonDto, MonthDto, OpenLineDto, OpenLinesDto, ReopenMonthDto } from './hr-months.dto';
 import { sumsOf, type LeaveLeft, type MonthSums } from './locked-day';
-import { copyOf, loadKinds, loadLeaveLeft, loadMonth, type CopiedDay } from './month-data';
-import { cannot, cannotBecause, lastDayToCome, noLastDay, noOpenDays, notReady, personHasOpenDays, whyNotText, type WhyNot } from './month-refusals';
+import { copyOf, loadKinds, loadLeaveLeft, loadMonth, settledAs, unsettledBefore, type CopiedDay, type SaidOfDays } from './month-data';
+import { cannot, cannotBecause, daysNotSettled, lastDayToCome, noLastDay, noOpenDays, notReady, personHasOpenDays, whyNotText, type WhyNot } from './month-refusals';
 
 type Tx = Prisma.TransactionClient;
 const PAGE = 100;
@@ -117,10 +119,11 @@ export class HrMonthsService {
 
   /**
    * One person: all open days up to the last working day, one lock for each month, without waiting for the month. Also somebody
-   * who was added late, whose days lie in months that are closed for everybody else.
+   * who was added late, whose days lie in months that are closed for everybody else. Nobody can settle those days any more, so HR
+   * says how they count: a day without a word would be paid in full.
    */
-  async lockPerson(user: RequestUser, employeeId: string, { key }: LockMonthDto): Promise<{ months: string[] }> {
-    const { companyId } = await this.open(user);
+  async lockPerson(user: RequestUser, employeeId: string, { key, unsettled }: LockPersonDto): Promise<{ months: string[] }> {
+    const { companyId, office } = await this.open(user);
     const done = await this.prisma.$transaction(async (tx) => {
       await closeMonths(tx, companyId);
       const known = await tx.hrMonthLock.findMany({ where: { companyId, employeeId, key }, select: { month: true } });
@@ -135,16 +138,19 @@ export class HrMonthsService {
       const last = exitDate ?? lastLocked(months);
       if (!last) throw employee.exitDate ? lastDayToCome() : noLastDay();
       const listed: Listed[] = [employee];
-      const [closed, saved]: [string[], { people: number; days: number }] = [[], { people: 1, days: 0 }];
+      const [closed, saved, open]: [string[], { people: number; days: number }, string[]] = [[], { people: 1, days: 0 }, []];
       for (let month = monthStart(period?.first ?? months.closeFrom); period && month <= last; month = nextMonth(month)) {
         // Somebody who stays is closed alone only where everybody else is.
         if (!exitDate && !lockOf(months, month)) continue;
-        const { days } = await this.close(tx, user, { companyId, people: listed, month, clock: months.clock, key, employeeId });
+        const { days, notSettled } = await this.close(tx, user, { companyId, people: listed, month, clock: months.clock, key, employeeId, unsettled });
+        open.push(...notSettled);
         if (days) closed.push(monthKey(month));
         saved.days += days;
       }
       if (!closed.length) throw noOpenDays();
-      await recordHrChange(tx, user, { action: 'MONTH_LOCKED', employeeId, changes: [{ field: 'months', from: null, to: closed.join(', ') }, { field: 'days', from: null, to: String(saved.days) }] });
+      if (open.length && !unsettled) throw daysNotSettled(open);
+      if (open.length && office.isTheirs(employee)) throw hrRefusal('OWN_RECORD', OWN);
+      await recordHrChange(tx, user, { action: 'MONTH_LOCKED', employeeId, changes: [{ field: 'months', from: null, to: closed.join(', ') }, { field: 'days', from: null, to: String(saved.days) }, ...(open.length ? [{ field: 'countedAs', from: String(open.length), to: unsettled! }] : [])] });
       return { months: closed, saved };
     }, CLOSING);
     if (done.saved) await this.log(user, 'MONTH_LOCKED', { employeeId, months: done.months, days: done.saved.days });
@@ -178,25 +184,27 @@ export class HrMonthsService {
   }
 
   /** With the lock of the months. Refuses while something is open, counts leave a last time, and writes the copies. */
-  private async close(tx: Tx, user: RequestUser, { companyId, people, month, clock, key, employeeId }: { companyId: string; people: Listed[]; month: Date; clock: Clock; key: string; employeeId: string | null }): Promise<{ people: number; days: number }> {
+  private async close(tx: Tx, user: RequestUser, { companyId, people, month, clock, key, employeeId, unsettled }: { companyId: string; people: Listed[]; month: Date; clock: Clock; key: string; employeeId: string | null; unsettled?: HandResult }): Promise<{ people: number; days: number; /** Days that nobody settled and that can no longer change. */ notSettled: string[] }> {
     const ids = people.map(({ id }) => id).sort();
     const [first, last] = monthOf(month);
     await lockLeave(tx, companyId, ids);
     await recountLeave(tx, { companyId, employeeIds: ids, days: [{ from: first, to: last }], by: user.id });
     const found = await loadMonth(tx, companyId, ids, month, clock, await this.kindsOf(companyId));
-    // Days that can no longer change can no longer be settled either: for somebody who was added late they are closed as they are.
+    // Days that can no longer change can no longer be settled either: for somebody who was added late HR says how they count.
     const blocking = [...found.values()].flatMap((one) => one.blocking).filter(({ date }) => !employeeId || date >= clock.firstDay);
     if (blocking.length) throw notReady(countsOf(blocking), employeeId ? blocking.map(({ date }) => date).sort()[0] : undefined);
 
     const [kinds, leaveLeft] = [await loadKinds(tx, companyId, month), await loadLeaveLeft(tx, companyId, ids, month, parseDay(clock.today))];
+    const notSettled = employeeId && found.has(employeeId) ? unsettledBefore(found.get(employeeId)!, month, clock.firstDay) : [];
+    const said: SaidOfDays | null = unsettled && notSettled.length ? { dates: new Set(notSettled), result: unsettled, by: (await tx.user.findUnique({ where: { id: user.id }, ...NAME }))?.name ?? null, at: clock.now } : null;
     const copies = ids.flatMap((id): { id: string; days: CopiedDay[] }[] => {
-      const theirs = found.get(id);
+      const theirs = said ? settledAs(found.get(id)!, said) : found.get(id);
       const days = theirs ? copyOf(theirs, month, clock.timeZone, kinds) : [];
       return days.length ? [{ id, days }] : [];
     });
     const rows = copies.flatMap(({ id, days }) => days.map((one) => ({ id, ...one })));
     // Of one person without open days there is nothing to close. A month without anybody is closed all the same: they go in order.
-    if (employeeId && !rows.length) return { people: 0, days: 0 };
+    if (employeeId && !rows.length) return { people: 0, days: 0, notSettled };
     const { id: lockId } = await tx.hrMonthLock.create({ data: { companyId, month, employeeId, key, lockedAt: clock.now, lockedById: user.id } });
     for (let start = 0; start < rows.length; start += ROWS_AT_ONCE) {
       await tx.hrLockedDay.createMany({
@@ -206,7 +214,7 @@ export class HrMonthsService {
     await tx.hrLockedPerson.createMany({
       data: copies.map(({ id, days }) => ({ lockId, employeeId: id, companyId, sums: sumsOf(days) as unknown as Prisma.InputJsonObject, leave: (leaveLeft.get(id) ?? []) as unknown as Prisma.InputJsonArray })),
     });
-    return { people: copies.length, days: rows.length };
+    return { people: copies.length, days: rows.length, notSettled };
   }
 
   private async kindsOf(companyId: string): Promise<{ hasPermission: boolean }> {
@@ -242,7 +250,7 @@ export class HrMonthsService {
     if (code) return told(code, monthKey(month));
     const last = new Date(month.getTime() - 24 * 3600_000);
     const [first, ...others] = months.closeFrom! <= last ? await this.openDaysOf(db, companyId, months.closeFrom!, last) : [];
-    return first ? { code: 'EARLIER_MONTH', text: personHasOpenDays(first, new Set(others.map(({ name }) => name).filter((name) => name !== first.name)).size) } : null;
+    return first ? { code: 'EARLIER_MONTH', text: personHasOpenDays(first, new Set(others.map(({ employeeCode }) => employeeCode).filter((code) => code !== first.employeeCode)).size) } : null;
   }
 
   private whyStaysOpen(months: Months, month: Date): WhyNot | null {
@@ -256,14 +264,14 @@ export class HrMonthsService {
   }
 
   /** Who has days in these closed months that are in no copy: HR added them late, or another joining day or last day made more days. */
-  private openDaysOf(db: Pick<Tx, '$queryRaw'>, companyId: string, first: Date, last: Date): Promise<{ name: string; month: string }[]> {
-    return db.$queryRaw<{ name: string; month: string }[]>`
-      SELECT e.name, to_char(m.month, 'YYYY-MM') AS month
+  private openDaysOf(db: Pick<Tx, '$queryRaw'>, companyId: string, first: Date, last: Date): Promise<{ name: string; employeeCode: string; month: string }[]> {
+    return db.$queryRaw<{ name: string; employeeCode: string; month: string }[]>`
+      SELECT e.name, e.employee_code AS "employeeCode", to_char(m.month, 'YYYY-MM') AS month
       FROM employees e CROSS JOIN generate_series(${first}::date, ${last}::date, interval '1 month') AS m(month)
       CROSS JOIN LATERAL (SELECT GREATEST(COALESCE(e.joining_date, m.month::date), m.month::date) AS first, LEAST(COALESCE(e.exit_date, 'infinity'::date), (m.month + interval '1 month - 1 day')::date) AS last) AS d
       WHERE e.company_id = ${companyId}::uuid AND (e.exit_date IS NOT NULL OR (e.status <> 'EXITED' AND e.is_active)) AND d.first <= d.last
         AND (SELECT count(*) FROM hr_locked_days k WHERE k.employee_id = e.id AND k.standing AND k.date BETWEEN d.first AND d.last) < d.last - d.first + 1
-      ORDER BY m.month, e.name`;
+      ORDER BY m.month, e.name, e.employee_code`;
   }
 
   private peopleOf(db: Pick<Tx, '$queryRaw'>, companyId: string, month: Date, shopId?: string): Promise<Listed[]> {

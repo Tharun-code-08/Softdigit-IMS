@@ -57,24 +57,24 @@ export async function loadOpenDays(db: Raw, companyId: string, today: Date): Pro
 export type Days = { from: Date; to: Date | null };
 type ClosedMonth = { month: string; at: Date; by: string | null; isPaid: boolean };
 
-/** `employeeIds`: whose days change; a day is closed when a copy of it stands. EVERYBODY: only a lock for everybody counts, and who was closed alone keeps the copy. */
-export async function closedMonth(db: Raw, companyId: string, employeeIds: string[] | 'EVERYBODY', days: readonly Days[]): Promise<ClosedMonth | null> {
+/** `employeeIds`: whose days change; a day is closed when a copy of it stands. EVERYBODY: only a lock for everybody counts, and who was closed alone keeps the copy. `isPaidFine`: only a month counts that can be opened again. */
+export async function closedMonth(db: Raw, companyId: string, employeeIds: string[] | 'EVERYBODY', days: readonly Days[], { isPaidFine = false } = {}): Promise<ClosedMonth | null> {
   if (!days.length || !employeeIds.length) return null;
   const [froms, tos] = [days.map(({ from }) => from), days.map(({ to }) => to ?? new Date('9999-12-31'))];
   const rows = employeeIds === 'EVERYBODY'
     ? await db.$queryRaw<ClosedMonth[]>`
       SELECT to_char(l.month, 'YYYY-MM-DD') AS month, l.locked_at AS at, u.name AS by, ${IS_PAID} AS "isPaid"
       FROM hr_month_locks l LEFT JOIN users u ON u.id = l.locked_by_id JOIN unnest(${froms}::date[], ${tos}::date[]) AS d(first, last) ON d.first < l.month + interval '1 month' AND d.last >= l.month
-      WHERE l.company_id = ${companyId}::uuid AND l.employee_id IS NULL AND l.reopened_at IS NULL ORDER BY l.month LIMIT 1`
+      WHERE l.company_id = ${companyId}::uuid AND l.employee_id IS NULL AND l.reopened_at IS NULL AND NOT (${isPaidFine} AND ${IS_PAID}) ORDER BY l.month LIMIT 1`
     : await db.$queryRaw<ClosedMonth[]>`
       SELECT to_char(l.month, 'YYYY-MM-DD') AS month, l.locked_at AS at, u.name AS by, ${IS_PAID} AS "isPaid"
       FROM hr_locked_days k JOIN hr_month_locks l ON l.id = k.lock_id LEFT JOIN users u ON u.id = l.locked_by_id JOIN unnest(${froms}::date[], ${tos}::date[]) AS d(first, last) ON k.date BETWEEN d.first AND d.last
-      WHERE k.company_id = ${companyId}::uuid AND k.employee_id = ANY(${employeeIds}::uuid[]) AND k.standing ORDER BY k.date LIMIT 1`;
+      WHERE k.company_id = ${companyId}::uuid AND k.employee_id = ANY(${employeeIds}::uuid[]) AND k.standing AND NOT (${isPaidFine} AND ${IS_PAID}) ORDER BY k.date LIMIT 1`;
   return rows[0] ?? null;
 }
 
-export async function assertOpen(db: Raw, companyId: string, employeeIds: string[] | 'EVERYBODY', days: readonly Days[]): Promise<void> {
-  const closed = await closedMonth(db, companyId, employeeIds, days);
+export async function assertOpen(db: Raw, companyId: string, employeeIds: string[] | 'EVERYBODY', days: readonly Days[], options: { isPaidFine?: boolean } = {}): Promise<void> {
+  const closed = await closedMonth(db, companyId, employeeIds, days, options);
   if (closed) throw monthIsClosed(closed);
 }
 
