@@ -79,12 +79,13 @@ export function viewOf(days: Day[], facts: ExtraFacts, clock: Clock): ExtraView 
     const { worked, extraMinutes } = countedMinutes(day);
     const holiday = day.holiday ?? (day.kind === 'OFF' ? facts.planned(day.date).holiday : null);
     const isExempt = isExemptOn(facts, day.date);
-    const isSettled = day.date < clock.firstDay || (SETTLED.has(day.state) && !isWaiting(day) && !facts.asked.has(day.date));
+    // A closed day is as it was, whatever is asked for or comes since.
+    const isSettled = !!day.locked || day.date < clock.firstDay || (SETTLED.has(day.state) && !isWaiting(day) && !facts.asked.has(day.date));
     const countsAsHoliday = !isExempt && holiday !== null && worked > 0 && day.date >= EXTRA_FROM;
     return {
       day, holiday, worked, extraMinutes, isExempt, isSettled, countsAsHoliday,
       timed: !day.shift || day.way === 'PHONE' || day.corrected?.times ? worked : 0,
-      heard: latest([lastHeard(day), facts.answered.get(day.date)]), isOpen: isOpen(day, clock), isHolidayWork: isSettled && countsAsHoliday,
+      heard: latest([lastHeard(day), facts.answered.get(day.date)]), isOpen: !day.locked && isOpen(day, clock), isHolidayWork: isSettled && countsAsHoliday,
     };
   };
   return { days: new Map(days.map((day) => [day.date, seen(day)])), choices: new Map(facts.choices.map((one) => [one.date, one])), facts, clock };
