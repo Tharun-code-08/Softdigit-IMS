@@ -1,4 +1,4 @@
-import type { CountedWages, FullPayslipLine, LineDetail, SalaryWageGroup } from '@/hooks/use-payroll';
+import type { CountedWages, FullPayslipLine, LineDetail, PayslipFacts, SalaryWageGroup } from '@/hooks/use-payroll';
 import { eachDay, formatMonth } from '../../data/dates';
 import { rupees } from '../payroll-format';
 import { numberText } from './input-text';
@@ -68,4 +68,17 @@ export function countedText({ full, allowance, percent, above, counted }: Counte
   return isNone(above)
     ? `${both} That is not more than ${percent}% of both, so ${rupees(counted)} count.`
     : `${both} ${rupees(above)} of these are above ${percent}% of both, so ${rupees(counted)} count.`;
+}
+
+/** How much more or less the net pay is than in the month before. */
+export function netChangeText(now: string, before: string | null | undefined): string {
+  if (before === null || before === undefined) return '—';
+  // Whole paise, so that no part of one is left over.
+  const more = Math.round(Number(now) * 100) - Math.round(Number(before) * 100);
+  return more === 0 ? 'None' : `${rupees(Math.abs(more) / 100)} ${more > 0 ? 'more' : 'less'}`;
+}
+
+/** "31 of 31 days, 2 unpaid days", and for somebody paid by the hour the hours too. */
+export function daysText({ month, employed, unpaid, hours }: PayslipFacts['days']): string {
+  return [`${employed} of ${month} days`, ...(isNone(unpaid) ? [] : [numberText('UNPAID_DAYS', unpaid)]), ...(hours === null ? [] : [numberText('HOURS', hours)])].join(', ');
 }

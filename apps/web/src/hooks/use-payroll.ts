@@ -1,6 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useIsFetching, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { getApiErrorCode } from '@/lib/api-error';
 import { addIn, draftRow, useOptimisticMutation } from '@/lib/optimistic';
 import type { Waits } from './use-pay-changes';
 
@@ -163,22 +165,68 @@ export type CompanyPart = { pf: string; pension: string; insurance: string; esi:
 export type CountedWages = { full: string; allowance: string; percent: number; above: string; counted: string };
 /** Something to look at on a payslip that can be calculated. */
 export type PayslipNote = { code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED'; text: string; link: string };
+/** What stands on a payslip about the person and the month, as it was when the run was sent for review. */
+export type PayslipFacts = {
+  designation: string | null;
+  department: string | null;
+  shop: string | null;
+  days: { month: number; employed: number; unpaid: string; /** Null for somebody who is paid per month only. */ hours: string | null };
+};
 export type FullPayslip = Omit<Payslip, 'lines'> & {
   lines: FullPayslipLine[];
   /** Both null or left out for a draft that was calculated before there were PF and ESI. */
   employer?: CompanyPart | null;
   wages?: CountedWages | null;
-  /** Of now, and only in a draft. */
+  /** Of now, and only in a draft and in review. */
   notes?: PayslipNote[];
+  /** Null: there is no payslip of the month before, or its run is not finished. An older server leaves out this and the next two. */
+  lastMonthNet?: string | null;
+  /** Why the net pay is another one, in words, the biggest difference first. */
+  causes?: string[];
+  /** Null in a draft. */
+  facts?: PayslipFacts | null;
 };
+/** A sum of a run of the new payroll. Null: the run holds pay that is hidden from this person. */
+type RunSum = string | null;
+type RunSums = { grossTotal?: RunSum; deductionsTotal?: RunSum; netTotal?: RunSum };
 /** A run of the new payroll. */
-export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips'> & {
+export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' | keyof RunSums> & RunSums & {
   method: 'FULL';
-  notCalculated: OpenPerson[];
+  notCalculated: OpenPerson[] | null;
+  /** The day on which the salaries of the month are due (YYYY-MM-DD). An older server leaves it out. */
+  payDue?: string;
+  /** Another one after every calculation that changes a payslip. Null without payslips. */
+  calculation?: string | null;
+  /** In review: why this person may not approve it. Null: they may. */
+  cannotApprove?: string | null;
   payslips: FullPayslip[];
   /** All payslips together. `pfAdmin` null: the run holds pay that is hidden from this person, and `total` is without the charge. */
   employer?: (CompanyPart & { pfAdmin: string | null }) | null;
 };
+/** A run in the list of runs, which has both payrolls. The new one also says when the salaries are due. */
+export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null };
+
+/** One point of the check of a run. The hash is another one as soon as anything about the point is. */
+export type Finding = { code: string; /** Null for a point about the company. */ employeeId: string | null; name: string; text: string; link: string; hash: string };
+/** What has to be put right before a run is sent for review, and what somebody has to look at. Only what this person may know. */
+export type RunCheck = {
+  /** Of the run that this check is about, as in FullRun. */
+  calculation: string | null;
+  reviewedAt: string | null;
+  /** Whether calculating now would give the same payslips. */
+  upToDate: boolean;
+  mustFix: Finding[];
+  lookAt: Finding[];
+  /** The review of the payroll before this one. */
+  since: string | null;
+  /** Whose pay was changed after `since`. */
+  salaryChanged: { id: string; name: string }[];
+  /** The month (YYYY-MM) with whose payslips these were compared. Null: it has no finished run. */
+  comparedWith: string | null;
+  /** How many people have a bank or ID number that could not be read, and so was not compared. */
+  unread: number;
+};
+export type ConfirmedPoint = Pick<Finding, 'code' | 'employeeId' | 'hash'>;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const MONTH_NAMES = MONTHS;
@@ -189,6 +237,7 @@ const keys = {
   structures: (employeeId: string) => ['payroll', 'structure', employeeId] as const,
   runs: ['payroll', 'runs'] as const,
   run: (id: string) => ['payroll', 'runs', id] as const,
+  check: (id: string) => ['payroll', 'runs', id, 'check'] as const,
 };
 
 /** Pay lines, components and runs all feed each other (a run names the people without pay), so a change reloads them all. */
@@ -292,7 +341,7 @@ export function usePayrollRuns(enabled = true) {
     queryKey: keys.runs,
     queryFn: async () => {
       const res = await api.get('/payroll/runs');
-      return (res.data.data ?? []) as PayrollRun[];
+      return (res.data.data ?? []) as ListedRun[];
     },
     enabled,
   });
@@ -309,6 +358,25 @@ export function usePayrollRun(id: string, enabled = true) {
   });
 }
 
+/** The two lists of a run of the new payroll in draft or in review. They are of now, so an older answer is only shown until the next one. */
+export function useRunCheck(id: string, enabled = true) {
+  const query = useQuery({
+    queryKey: keys.check(id),
+    queryFn: async () => apiData(await api.get(`/payroll/runs/${id}/check`)) as RunCheck,
+    enabled: enabled && !!id,
+    staleTime: 0,
+  });
+  return { ...query, isError: query.isLoadingError };
+}
+
+/** The run and its check are two requests. `run` reads the run alone again, `both` its check too. */
+export function useReadAgain(id: string) {
+  const qc = useQueryClient();
+  const run = useCallback(() => void qc.invalidateQueries({ queryKey: keys.run(id), exact: true }), [qc, id]);
+  const both = useCallback(() => void qc.invalidateQueries({ queryKey: keys.run(id) }), [qc, id]);
+  return { run, both, isReading: useIsFetching({ queryKey: keys.run(id) }) > 0 };
+}
+
 export function useCreatePayrollRun() {
   const qc = useQueryClient();
   const invalidate = usePayrollInvalidate();
@@ -319,7 +387,7 @@ export function useCreatePayrollRun() {
     },
     onSuccess: (run) => {
       // In the list at once: the page of the run finds it there by its month.
-      qc.setQueryData<PayrollRun[]>(keys.runs, (list) => list && [run, ...list.filter((other) => other.id !== run.id)]);
+      qc.setQueryData<ListedRun[]>(keys.runs, (list) => list && [run, ...list.filter((other) => other.id !== run.id)]);
       invalidate();
     },
   });
@@ -341,13 +409,28 @@ export function useGeneratePayroll() {
   });
 }
 
+/** The newest check, which comes with the refusal when a point has changed since it was confirmed. */
+function checkOf(error: unknown): RunCheck | null {
+  if (getApiErrorCode(error) !== 'FINDINGS_CHANGED') return null;
+  const check = (error as { response?: { data?: { error?: { details?: { check?: Partial<RunCheck> | null } | null } } } }).response?.data?.error?.details?.check;
+  return Array.isArray(check?.lookAt) && Array.isArray(check.mustFix) ? (check as RunCheck) : null;
+}
+
 export function useReviewPayrollRun() {
+  const qc = useQueryClient();
   const invalidate = usePayrollInvalidate();
   return useMutation({
-    /** `confirmedEmployeeIds`: exactly the people the user was shown as not calculated. */
-    mutationFn: async ({ runId, confirmedEmployeeIds }: { runId: string; confirmedEmployeeIds: string[] }) => {
-      const res = await api.post(`/payroll/runs/${runId}/review`, { confirmedEmployeeIds });
+    /**
+     * `confirmedEmployeeIds`: exactly the people the user was shown as not calculated. `confirmed`: the points that were
+     * ticked, for a run of the new payroll, and `calculation` the payslips that they are about.
+     */
+    mutationFn: async ({ runId, ...shown }: { runId: string } & ({ confirmedEmployeeIds: string[] } | { calculation: string | null; confirmed: ConfirmedPoint[] })) => {
+      const res = await api.post(`/payroll/runs/${runId}/review`, shown);
       return apiData(res) as PayrollRun;
+    },
+    onError: (error, { runId }) => {
+      const check = checkOf(error);
+      if (check) qc.setQueryData(keys.check(runId), check);
     },
     onSettled: invalidate,
   });
@@ -367,8 +450,9 @@ export function useApprovePayrollRun() {
 export function useReturnPayrollRun() {
   const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async ({ runId, reason }: { runId: string; reason: string }) => {
-      const res = await api.post(`/payroll/runs/${runId}/return`, { reason });
+    /** `status`: the state that was on the page, for a run of the new payroll. The server refuses when the run has another one now. */
+    mutationFn: async ({ runId, ...asked }: { runId: string; reason: string; status?: PayrollRun['status'] }) => {
+      const res = await api.post(`/payroll/runs/${runId}/return`, asked);
       return apiData(res) as PayrollRun;
     },
     onSettled: invalidate,
