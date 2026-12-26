@@ -308,7 +308,7 @@ describe("a half-year of which a run of the Owner's took something", () => {
   it('a month before it that a later run of HR pays goes by the choice of the Owner, as every month after it', () => {
     const late = (more: Partial<TaxPerson> = {}) => person({ finishedTax: owners(690, '2027-02'), isLate: true, ...more });
     const january = (who: TaxPerson) => [taken(who, company(), '2027-01'), told(who, company(), '2027-01')];
-    expect(january(late())).toEqual([[], []]);
+    expect(january(late())).toEqual([[], ['REST 560']]);
     const chosen = ofOwner(1_250, { notBefore: monthStart('2027-04') });
     expect(january(late({ choices: [chosen] }))).toEqual([[], []]);
     expect(taken(late({ choices: [chosen], isLate: false }), company(), '2027-04')).toEqual(['560 for 2026-10']);
