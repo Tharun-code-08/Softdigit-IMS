@@ -10,10 +10,30 @@ const ALL = [
   controllers.PurchaseOrderCommentsController,
   controllers.GoodsReceiptCommentsController,
   controllers.ProductCommentsController,
+  controllers.GoodsIssueCommentsController,
+  controllers.SupplierReturnCommentsController,
+  controllers.StockTransferCommentsController,
+  controllers.StocktakeCommentsController,
+  controllers.SalesQuotationCommentsController,
+  controllers.SalesOrderCommentsController,
+  controllers.DeliveryNoteCommentsController,
 ];
 
 describe('record comment routes', () => {
   it('guards each record’s comments with that record’s permission and module', () => {
+    const controllerNames = [
+      'MaterialRequest',
+      'PurchaseOrder',
+      'GoodsReceipt',
+      'Product',
+      'GoodsIssue',
+      'SupplierReturn',
+      'StockTransfer',
+      'Stocktake',
+      'SalesQuotation',
+      'SalesOrder',
+      'DeliveryNote',
+    ];
     const declared = ALL.map((cls) => ({
       name: cls.name,
       path: Reflect.getMetadata(PATH_METADATA, cls),
@@ -22,7 +42,7 @@ describe('record comment routes', () => {
     }));
     expect(declared).toEqual(
       (Object.keys(RECORD_KINDS) as RecordKind[]).map((kind, index) => ({
-        name: ['MaterialRequest', 'PurchaseOrder', 'GoodsReceipt', 'Product'][index] + 'CommentsController',
+        name: controllerNames[index] + 'CommentsController',
         path: `${kind}/:recordId/comments`,
         permission: [RECORD_KINDS[kind].permission],
         module: RECORD_KINDS[kind].module,

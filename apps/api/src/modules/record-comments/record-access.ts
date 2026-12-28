@@ -3,11 +3,18 @@ import type { CommentedRecordType } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
+import { SubscriptionService } from '../billing/subscription.service';
+
+/** How one record is looked up and who may open it. Throws what opening the record would. */
+type Check = (user: RequestUser, companyId: string, id: string) => Promise<void>;
 
 /** Whoever may open a record may read and add its comments. */
 @Injectable()
 export class RecordAccess {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly subscriptions: SubscriptionService,
+  ) {}
 
   async require(user: RequestUser, type: CommentedRecordType, recordId: string): Promise<{ companyId: string }> {
     // "Anyone who can open it" means a person signed in, not another system.
@@ -15,9 +22,15 @@ export class RecordAccess {
     // Support looks at product data; what a team says to each other is theirs.
     if (user.supportSessionId) throw new ForbiddenException('Comments are not available during support access');
     const companyId = requireCompanyId(user);
-    if (type === 'PRODUCT') {
+    await this.checks[type](user, companyId, recordId);
+    return { companyId };
+  }
+
+  /** One entry for every kind of record: a kind without one does not compile. */
+  private readonly checks: Record<CommentedRecordType, Check> = {
+    PRODUCT: async (user, companyId, id) => {
       const product = await this.prisma.product.findFirst({
-        where: { id: recordId, companyId },
+        where: { id, companyId },
         select: { plants: { select: { shopId: true } } },
       });
       // The same limit as opening the product: it must be stocked in one of the person's stores.
@@ -25,11 +38,10 @@ export class RecordAccess {
       if (!product || (shops && !product.plants.some((plant) => shops.includes(plant.shopId)))) {
         throw new NotFoundException('Product not found');
       }
-      return { companyId };
-    }
-    if (type === 'MATERIAL_REQUEST') {
+    },
+    MATERIAL_REQUEST: async (user, companyId, id) => {
       const request = await this.prisma.materialRequest.findFirst({
-        where: { id: recordId, companyId },
+        where: { id, companyId },
         select: { shopId: true, approvalId: true },
       });
       if (!request) throw new NotFoundException('Material request not found');
@@ -41,15 +53,65 @@ export class RecordAccess {
           select: { id: true },
         }));
       if (!assigned) assertShopScope(user, request.shopId);
-      return { companyId };
-    }
-    const where = { id: recordId, shop: { companyId } };
-    const document =
-      type === 'PURCHASE_ORDER'
-        ? await this.prisma.purchaseOrderHeader.findFirst({ where, select: { shopId: true } })
-        : await this.prisma.goodsReceiptHeader.findFirst({ where, select: { shopId: true } });
-    if (!document) throw new NotFoundException(type === 'PURCHASE_ORDER' ? 'Purchase order not found' : 'Goods receipt not found');
-    assertShopScope(user, document.shopId);
-    return { companyId };
+    },
+    PURCHASE_ORDER: async (user, companyId, id) => {
+      const where = { id, shop: { companyId } };
+      this.inStore(user, await this.prisma.purchaseOrderHeader.findFirst({ where, select: { shopId: true } }), 'Purchase order');
+    },
+    GOODS_RECEIPT: async (user, companyId, id) => {
+      const where = { id, shop: { companyId } };
+      this.inStore(user, await this.prisma.goodsReceiptHeader.findFirst({ where, select: { shopId: true } }), 'Goods receipt');
+    },
+    GOODS_ISSUE: async (user, companyId, id) => {
+      const where = { id, shop: { companyId } };
+      this.inStore(user, await this.prisma.goodsIssueHeader.findFirst({ where, select: { shopId: true } }), 'Goods issue');
+    },
+    SUPPLIER_RETURN: async (user, companyId, id) => {
+      const where = { id, shop: { companyId } };
+      this.inStore(user, await this.prisma.supplierReturn.findFirst({ where, select: { shopId: true } }), 'Return');
+    },
+    STOCK_TRANSFER: async (user, companyId, id) => {
+      const transfer = await this.prisma.stockTransferHeader.findFirst({
+        where: { id, fromShop: { companyId } },
+        select: { fromShopId: true, toShopId: true },
+      });
+      if (!transfer) throw new NotFoundException('Stock transfer not found');
+      // Either end reads a transfer: the store that sends and the store that receives.
+      if (!mayUse(user, transfer.fromShopId)) assertShopScope(user, transfer.toShopId);
+    },
+    STOCKTAKE: async (user, companyId, id) => {
+      const where = { id, companyId };
+      this.inStore(user, await this.prisma.stockCountSession.findFirst({ where, select: { shopId: true } }), 'Stocktake');
+    },
+    SALES_QUOTATION: async (user, companyId, id) => {
+      const where = { id, shop: { companyId } };
+      const quote = await this.prisma.salesQuotationHeader.findFirst({ where, select: { shopId: true } });
+      await this.subscriptions.assertFeatureForShop(this.inStore(user, quote, 'Sales quotation'), 'sales_quotations');
+    },
+    SALES_ORDER: async (user, companyId, id) => {
+      const where = { id, shop: { companyId } };
+      const order = await this.prisma.salesOrderHeader.findFirst({ where, select: { shopId: true } });
+      await this.subscriptions.assertFeatureForShop(this.inStore(user, order, 'Sales order'), 'sales_orders');
+    },
+    DELIVERY_NOTE: async (user, companyId, id) => {
+      const where = { id, companyId };
+      this.inStore(user, await this.prisma.deliveryNote.findFirst({ where, select: { shopId: true } }), 'Delivery note');
+    },
+  };
+
+  /** A record of one store: it has to be there, and the store one of the person's. */
+  private inStore(user: RequestUser, record: { shopId: string } | null, name: string): string {
+    if (!record) throw new NotFoundException(`${name} not found`);
+    assertShopScope(user, record.shopId);
+    return record.shopId;
+  }
+}
+
+function mayUse(user: RequestUser, shopId: string): boolean {
+  try {
+    assertShopScope(user, shopId);
+    return true;
+  } catch {
+    return false;
   }
 }
