@@ -114,6 +114,13 @@ describe('comments on the other documents', () => {
     expect(screen.queryByText('Notes')).not.toBeInTheDocument();
   });
 
+  it('do not call a converted order’s own line a printed note', async () => {
+    server.answers['/sales-orders/so1'] = { id: 'so1', soNumber: 'SO-1', orderDate: day, shopId: 's1', shop, customerId: 'cu1', customer: { id: 'cu1', customerName: 'Meena Stores' }, status: 'CLOSED', remarks: null, salesQuotation: { id: 'q1', quoteNumber: 'QT-1' }, items: [], customFields: {} };
+    open(<SalesOrderDetailPage />, '/sales/so1', '/sales/:id');
+    expect(await screen.findByText('Converted from Quotation QT-1')).toBeInTheDocument();
+    expect(screen.queryByText('Note on printed document')).not.toBeInTheDocument();
+  });
+
   it('are on a delivery note that is open', async () => {
     server.answers['/delivery-notes/dn1'] = { id: 'dn1', dnNumber: 'DN-1', dnDate: '2027-01-17', status: 'CANCELLED', notes: null, shopId: 's1', salesOrderId: 'so1', shop, customer: { id: 'cu1', customerName: 'Meena Stores' }, salesOrder: { id: 'so1', soNumber: 'SO-1' }, items: [] };
     open(<DeliveryNotesPage />, '/delivery-notes?record=dn1');

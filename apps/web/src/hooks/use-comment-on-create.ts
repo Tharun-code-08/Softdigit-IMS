@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   emptyDraft,
@@ -22,9 +22,13 @@ const NOT_YET_MADE = 'new';
 export function useCommentOnCreate(kind: RecordKind, open = true, keep = false) {
   const kept = () => (keep && open ? keptDraft(kind, NOT_YET_MADE) : undefined);
   const [draft, setState] = useState(() => kept() ?? emptyDraft());
+  // The page calls the `send` it had when Save was pressed; what was typed since then goes with it.
+  const latest = useRef(draft);
+  latest.current = draft;
   const [sending, setSending] = useState(false);
   const [progress, setProgress] = useState('');
   const setDraft = (next: CommentDraftValue) => {
+    latest.current = next;
     setState(next);
     if (keep) keepDraft(kind, NOT_YET_MADE, next);
   };
@@ -42,13 +46,15 @@ export function useCommentOnCreate(kind: RecordKind, open = true, keep = false) 
 
   /** Never throws: the record is saved whether or not its comment arrives. */
   const send = async (recordId: string) => {
-    if (isEmptyDraft(draft)) return;
+    const written = latest.current;
+    if (isEmptyDraft(written)) return;
     setSending(true);
     // It belongs to this record now. One that does not arrive is kept under the record's own id.
     if (keep) keepDraft(kind, NOT_YET_MADE, emptyDraft());
-    const result = await postComment(kind, recordId, draft, (position, total) => setProgress(uploadingLabel(position, total)));
+    const result = await postComment(kind, recordId, written, (position, total) => setProgress(uploadingLabel(position, total)));
     setProgress('');
-    setState(emptyDraft());
+    latest.current = emptyDraft();
+    setState(latest.current);
     setSending(false);
     if (!result.sent) toast.warning('Saved. Your comment was not posted; open the record to try again.');
     else if (result.failed) toast.warning('Saved. Some files were not uploaded; open the record to try again.');

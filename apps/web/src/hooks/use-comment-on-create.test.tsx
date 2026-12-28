@@ -7,6 +7,7 @@ vi.mock('@/lib/comment-outbox', async (original) => ({ ...(await original<typeof
 vi.mock('sonner', () => ({ toast: { warning } }));
 
 import { clearOutbox } from '@/lib/comment-outbox';
+import { useAuthStore } from '@/store/authStore';
 import { useCommentOnCreate } from './use-comment-on-create';
 
 const render = () => renderHook(({ open }) => useCommentOnCreate('goods-receipts', open), { initialProps: { open: true } });
@@ -112,6 +113,28 @@ describe('useCommentOnCreate', () => {
 
     it('does not on a form that starts empty', () => {
       expect(leaveAndReturn(false).current.written).toBe(false);
+    });
+
+    it('does not bring it into another workspace of the same person', () => {
+      const inWorkspace = (companyId: string) => useAuthStore.setState({ user: { id: 'u1', companyId } as never });
+      inWorkspace('c1');
+      const first = renderKept(true);
+      act(() => first.result.current.setDraft({ ...first.result.current.draft, body: 'Challan attached' }));
+      first.unmount();
+      inWorkspace('c2');
+      expect(renderKept(true).result.current.written).toBe(false);
+      useAuthStore.setState({ user: null });
+    });
+
+    it('sends what was typed while the record was being made, and keeps none of it for the next', async () => {
+      const first = renderKept(true);
+      // The page calls the send it had when Save was pressed.
+      const pressed = first.result.current.send;
+      act(() => first.result.current.setDraft({ ...first.result.current.draft, body: 'Typed while saving' }));
+      await act(() => pressed('gi1'));
+      expect(post).toHaveBeenCalledWith('goods-issues', 'gi1', expect.objectContaining({ body: 'Typed while saving' }), expect.any(Function));
+      first.unmount();
+      expect(renderKept(true).result.current.written).toBe(false);
     });
 
     it('forgets it when the draft is discarded', () => {
