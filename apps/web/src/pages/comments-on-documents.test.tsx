@@ -106,6 +106,13 @@ describe('comments on the other documents', () => {
     expect(await panel()).toHaveTextContent('sales-orders:so1');
   });
 
+  it('sit apart from the customer order’s printed note', async () => {
+    server.answers['/sales-orders/so1'] = { id: 'so1', soNumber: 'SO-1', orderDate: day, shopId: 's1', shop, customerId: 'cu1', customer: { id: 'cu1', customerName: 'Meena Stores' }, status: 'CLOSED', remarks: 'Leave at the gate', items: [], customFields: {} };
+    open(<SalesOrderDetailPage />, '/sales/so1', '/sales/:id');
+    expect(await screen.findByText('Note on printed document')).toBeInTheDocument();
+    expect(screen.queryByText('Notes')).not.toBeInTheDocument();
+  });
+
   it('are on a delivery note that is open', async () => {
     server.answers['/delivery-notes/dn1'] = { id: 'dn1', dnNumber: 'DN-1', dnDate: '2027-01-17', status: 'CANCELLED', notes: null, shopId: 's1', salesOrderId: 'so1', shop, customer: { id: 'cu1', customerName: 'Meena Stores' }, salesOrder: { id: 'so1', soNumber: 'SO-1' }, items: [] };
     open(<DeliveryNotesPage />, '/delivery-notes?record=dn1');
@@ -191,6 +198,12 @@ describe('a comment written while the record is made', () => {
     open(<ReturnsPage createOnly />, '/returns/new');
     expect(await screen.findByLabelText('Note on printed document')).not.toHaveAttribute('placeholder', expect.stringContaining('Internal'));
     expect(screen.queryByText('Remarks')).not.toBeInTheDocument();
+  });
+
+  it('calls the customer order’s printed box what it is', async () => {
+    open(<SalesPage createOnly />, '/sales/new');
+    expect(await screen.findByLabelText('Note on printed document')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument();
   });
 
   it('goes with a new supplier return', async () => {

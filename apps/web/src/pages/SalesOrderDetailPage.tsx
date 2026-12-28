@@ -514,7 +514,7 @@ export function SalesOrderDetailPage() {
         {notesDisplay ? (
           <Card className="border-border/90 shadow-xs">
             <CardHeader className="pb-2">
-              <CardTitle className="text-base">Notes</CardTitle>
+              <CardTitle className="text-base">Note on printed document</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="whitespace-pre-wrap text-sm text-foreground">{notesDisplay}</p>

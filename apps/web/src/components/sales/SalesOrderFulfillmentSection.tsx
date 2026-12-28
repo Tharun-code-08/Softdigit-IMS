@@ -68,7 +68,7 @@ export function SalesOrderFulfillmentSection({
           ) : null}
         </div>
         <div className="fr-lg">
-          <Label htmlFor="so-notes">Notes</Label>
+          <Label htmlFor="so-notes">Note on printed document</Label>
           <Input
             id="so-notes"
             className={inputClassName}

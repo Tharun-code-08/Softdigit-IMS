@@ -796,8 +796,9 @@ export function GoodsIssueCreatePage() {
           </CardContent>
         </Card>
 
+        <CommentOnCreate comment={comment} />
+
         <div className="flex flex-col-reverse gap-2 max-md:contents sm:flex-row sm:items-center sm:justify-between">
-          <CommentOnCreate comment={comment} />
           <p className="text-sm text-muted-foreground max-md:mt-4">
             {!isSubmitting && !canSubmit
               ? 'Choose a plant and add at least one item to save this goods issue.'
