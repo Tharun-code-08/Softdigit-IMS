@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
 import { SerialPicker } from '@/components/serials/SerialPicker';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -233,6 +234,7 @@ function NoteDetail({ id, canEdit, onClose }: { id: string; canEdit: boolean; on
             </Button>
           </div>
         ) : null}
+        <CommentsPanel kind="delivery-notes" recordId={note.id} />
       </CardContent>
     </Card>
   );

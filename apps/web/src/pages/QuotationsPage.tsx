@@ -19,6 +19,7 @@ import {
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -1347,6 +1348,9 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                     </>
                   )}
                 </div>
+              </div>
+              <div className="mt-6">
+                <CommentsPanel kind="sales-quotations" recordId={viewQuote.id} />
               </div>
               {viewQuote.status !== 'DRAFT' && <DocumentWhatsAppPanel kind="sales-quotation" id={viewQuote.id} className="mt-6" />}
             </>

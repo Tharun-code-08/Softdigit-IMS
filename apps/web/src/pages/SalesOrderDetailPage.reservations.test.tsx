@@ -22,6 +22,7 @@ const base = {
   stockReservations: [{ salesOrderItemId: 'i1', quantity: '6', reservedQuantity: '6', status: 'OPEN', releaseReason: null }],
 } as unknown as SalesOrder;
 
+vi.mock('@/components/comments/CommentsPanel', () => ({ CommentsPanel: () => null }));
 vi.mock('@/hooks/use-sales-orders', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/use-sales-orders')>()),
   useSalesOrder: () => ({ data: state.order, isLoading: false, isError: false }),

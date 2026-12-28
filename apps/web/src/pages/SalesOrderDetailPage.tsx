@@ -13,6 +13,7 @@ import { AppLayout } from '@/components/AppLayout';
 import { LinkedDocuments } from '@/components/documents/LinkedDocuments';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { useQueryClient } from '@tanstack/react-query';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { CustomFieldValuesList } from '@/components/shared/custom-fields-section';
@@ -520,6 +521,8 @@ export function SalesOrderDetailPage() {
             </CardContent>
           </Card>
         ) : null}
+
+        <CommentsPanel kind="sales-orders" recordId={order.id} />
       </div>
     </AppLayout>
   );

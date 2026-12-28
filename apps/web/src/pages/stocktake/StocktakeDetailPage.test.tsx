@@ -16,6 +16,7 @@ const line = (over: Partial<CountLine> = {}): CountLine => ({ id: 'i2', productI
 /** A serial-numbered line, counted: the server shows its system figure so the serials can be asked for. */
 const phone = (over: Partial<CountLine> = {}) => line({ id: 'i1', productId: 'p1', countedQty: 3, expectedQty: 4, serialTracked: 4, product: { productCode: 'PHONE', description: 'Phone', isSerialised: true }, ...over });
 
+vi.mock('@/components/comments/CommentsPanel', () => ({ CommentsPanel: () => null }));
 vi.mock('@/api/client', () => ({
   api: {
     get: vi.fn(async () => ({ data: { success: true, data: { id: 'st-1', sessionNumber: 'STK-1', countType: 'FULL', shopId: 's1', status: state.status, approvalAssigneeId: 'boss', startedById: 'me', items: state.items, clashes: [], history: [], people: [], shop: null, createdAt: '2026-12-17' } } })),

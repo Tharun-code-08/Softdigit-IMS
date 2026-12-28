@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { CreatePageLayout, PageHeader } from '@/components/shared';
 import { DocumentDetailActions } from '@/components/shared/DocumentDetailActions';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -913,6 +914,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                     </>
                   ) : null}
                 </div>
+                <CommentsPanel kind="returns/supplier" recordId={detailReturn.id} />
               </div>
             ) : (
               <p className="py-8 text-center text-muted-foreground">Return order not found.</p>

@@ -15,6 +15,7 @@ import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
 import { ConfirmDialog } from '@/components/shared/confirm-dialog';
 import { DocumentDetailActions } from '@/components/shared/DocumentDetailActions';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { CustomFieldFilters } from '@/components/shared/custom-field-filters';
@@ -606,6 +607,7 @@ export function GoodsIssuePage() {
                   ))}
                 </TableBody>
               </Table>
+              <CommentsPanel kind="goods-issues" recordId={detailGI.id} />
               {detailGI.status === 'DRAFT' && (
                 <div className="flex flex-wrap gap-2 border-t border-border pt-4">
                   <Button
