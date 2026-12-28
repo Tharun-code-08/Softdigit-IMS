@@ -14,11 +14,12 @@ export const MAX_FILE_BYTES = 15 * 1024 * 1024;
 export const MAX_FILES = 10;
 /** The server refuses these too; here the person hears it before sending. */
 const REFUSED = new Set(
-  ('exe msi bat cmd com scr ps1 vbs js mjs jse wsf sh jar apk app dmg deb rpm dll sys lnk reg hta msc cpl ' +
-    'html htm xhtml svg php py rb pl').split(' '),
+  ('exe msi msp bat cmd com scr pif scf ps1 psm1 vbs vbe js mjs jse wsf wsh wsc jnlp sh jar apk app dmg deb rpm dll sys lnk reg hta msc cpl ' +
+    'html htm xhtml xht shtml mht mhtml svg svgz php py rb pl').split(' '),
 );
 
 export const newKey = () => crypto.randomUUID();
+export const uploadingLabel = (position: number, total: number) => `Uploading ${position} of ${total}…`;
 export const emptyDraft = (): CommentDraftValue => ({ key: newKey(), body: '', files: [] });
 export const isEmptyDraft = (draft: CommentDraftValue) => !draft.body.trim() && !draft.files.length;
 
@@ -83,6 +84,8 @@ export async function postComment(
   kind: RecordKind,
   recordId: string,
   draft: CommentDraftValue,
+  /** Told before each file goes, so the person sees how far it is. */
+  onFile?: (position: number, total: number) => void,
 ): Promise<{ sent: boolean; failed: number; error?: string }> {
   if (isEmptyDraft(draft)) return { sent: false, failed: 0 };
   let comment: RecordComment;
@@ -102,7 +105,8 @@ export async function postComment(
   // All of them are on their way, also those still waiting their turn.
   for (const { id } of files) if (id) sending.add(id);
   let notSent = 0;
-  for (const { id, file } of files) {
+  for (const [index, { id, file }] of files.entries()) {
+    onFile?.(index + 1, files.length);
     if (!id || !(await uploadCommentFile(kind, recordId, comment.id, id, file))) notSent += 1;
   }
   return { sent: true, failed: notSent };

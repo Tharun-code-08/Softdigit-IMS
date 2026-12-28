@@ -411,6 +411,6 @@ describe('a new product', () => {
     choose('Category *', 'Pump');
     choose('Plant *', 'Main Plant (P1)');
     fireEvent.submit(screen.getByLabelText('Product Name *').closest('form')!);
-    await waitFor(() => expect(postComment).toHaveBeenCalledWith('products', legacyProduct().id, expect.objectContaining({ body: 'Sample in rack A' })));
+    await waitFor(() => expect(postComment).toHaveBeenCalledWith('products', legacyProduct().id, expect.objectContaining({ body: 'Sample in rack A' }), expect.any(Function)));
   });
 });

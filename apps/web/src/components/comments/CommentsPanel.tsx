@@ -93,7 +93,7 @@ function Panel({ kind, recordId, hideApproval }: Props) {
         </p>
       )}
       <Button type="button" size="sm" onClick={send} disabled={isEmptyDraft(draft) || actions.post.isPending}>
-        {actions.post.isPending ? 'Posting…' : 'Post comment'}
+        {actions.post.isPending ? actions.progress || 'Posting…' : 'Post comment'}
       </Button>
       <ConfirmDialog
         open={toDelete !== null}
@@ -157,7 +157,7 @@ function Comment({
                       onDelete={row.canDelete ? () => onDelete(file) : undefined}
                     />
                   ) : (
-                    <PendingFile file={file} own={own} onRetry={onRetry} />
+                    <PendingFile file={file} own={own} onRetry={onRetry} onDelete={row.canDelete ? () => onDelete(file) : undefined} />
                   )}
                 </li>
               ))}
@@ -248,7 +248,17 @@ function ReadyFile({
 }
 
 /** A file the comment names but the server does not have yet. */
-function PendingFile({ file, own, onRetry }: { file: CommentFile; own: boolean; onRetry: (fileId: string, content: File) => void }) {
+function PendingFile({
+  file,
+  own,
+  onRetry,
+  onDelete,
+}: {
+  file: CommentFile;
+  own: boolean;
+  onRetry: (fileId: string, content: File) => void;
+  onDelete?: () => void;
+}) {
   const [refused, setRefused] = useState('');
   const kept = failedFile(file.id);
 
@@ -283,6 +293,11 @@ function PendingFile({ file, own, onRetry }: { file: CommentFile; own: boolean; 
             </span>
           )}
         </>
+      )}
+      {onDelete && !isSending(file.id) && (
+        <Button type="button" variant="ghost" size="sm" aria-label={`Delete ${file.name}`} onClick={onDelete}>
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+        </Button>
       )}
     </div>
   );

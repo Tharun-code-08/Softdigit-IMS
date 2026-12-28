@@ -414,7 +414,7 @@ describe('Receive stock: comments on a new receipt', () => {
     postComment.mockReturnValue(new Promise((resolve) => (finish = resolve)));
     await fill('Two boxes wet');
     await click('Save as Draft');
-    await waitFor(() => expect(postComment).toHaveBeenCalledWith('goods-receipts', 'gr9', expect.objectContaining({ body: 'Two boxes wet' })));
+    await waitFor(() => expect(postComment).toHaveBeenCalledWith('goods-receipts', 'gr9', expect.objectContaining({ body: 'Two boxes wet' }), expect.any(Function)));
     expect(screen.getByTestId('where')).toHaveTextContent('/goods-receipts/new');
     await act(async () => finish({ sent: true, failed: 0 }));
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/goods-receipts$/));

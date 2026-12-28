@@ -92,7 +92,7 @@ describe('MaterialRequestsPage (B3.3a)', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     const [, done] = create.mock.calls[0] as [unknown, { onSuccess: (r: unknown) => Promise<void> }];
     await act(() => done.onSuccess({ ...base, id: 'mr-9', requestNumber: 'MR00009' }));
-    expect(postComment).toHaveBeenCalledWith('material-requests', 'mr-9', expect.objectContaining({ body: 'For the weekend' }));
+    expect(postComment).toHaveBeenCalledWith('material-requests', 'mr-9', expect.objectContaining({ body: 'For the weekend' }), expect.any(Function));
     expect(screen.queryByTestId('material-request-form')).not.toBeInTheDocument();
   });
 

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const post = vi.fn();
 vi.mock('@/api/client', () => ({ api: { post: (...args: unknown[]) => post(...args), get: vi.fn(), delete: vi.fn() } }));
 
-import { clearOutbox, emptyDraft, failedFile, keptDraft, postComment, uploading } from './comment-outbox';
+import { clearOutbox, emptyDraft, failedFile, fileProblem, keptDraft, postComment, uploading } from './comment-outbox';
 
 const file = (name: string) => new File(['x'], name);
 const draft = (names: string[], body = 'Quote attached') => ({
@@ -88,4 +88,13 @@ describe('postComment', () => {
     window.dispatchEvent(later);
     expect(later.defaultPrevented).toBe(false);
   });
+});
+
+describe('fileProblem', () => {
+  it.each(['run.pif', 'run.vbe', 'run.wsh', 'run.wsc', 'run.scf', 'patch.msp', 'app.jnlp', 'tool.psm1', 'logo.svgz', 'page.shtml', 'page.mht', 'page.mhtml', 'page.xht'])(
+    'refuses %s',
+    (name) => {
+      expect(fileProblem(file(name))).toBe(`${name} is a program or script and cannot be attached.`);
+    },
+  );
 });

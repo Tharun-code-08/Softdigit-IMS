@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { recordCommentsApi, type RecordKind } from '@/api/record-comments';
-import { isSending, postComment, uploadCommentFile, type CommentDraftValue } from '@/lib/comment-outbox';
+import { isSending, postComment, uploadCommentFile, uploadingLabel, type CommentDraftValue } from '@/lib/comment-outbox';
 
 export const recordCommentsKey = (kind: RecordKind, recordId: string) => ['record-comments', kind, recordId] as const;
 
@@ -16,7 +17,15 @@ export function useRecordComments(kind: RecordKind, recordId: string) {
 export function useRecordCommentActions(kind: RecordKind, recordId: string) {
   const client = useQueryClient();
   const onSettled = () => client.invalidateQueries({ queryKey: recordCommentsKey(kind, recordId) });
-  const post = useMutation({ mutationFn: (draft: CommentDraftValue) => postComment(kind, recordId, draft), onSettled });
+  const [progress, setProgress] = useState('');
+  const post = useMutation({
+    mutationFn: (draft: CommentDraftValue) =>
+      postComment(kind, recordId, draft, (position, total) => setProgress(uploadingLabel(position, total))),
+    onSettled: () => {
+      setProgress('');
+      return onSettled();
+    },
+  });
   const retry = useMutation({
     mutationFn: ({ commentId, fileId, file }: { commentId: string; fileId: string; file: File }) =>
       uploadCommentFile(kind, recordId, commentId, fileId, file),
@@ -27,5 +36,5 @@ export function useRecordCommentActions(kind: RecordKind, recordId: string) {
       fileId ? recordCommentsApi.removeFile(kind, recordId, commentId, fileId) : recordCommentsApi.remove(kind, recordId, commentId),
     onSettled,
   });
-  return { post, retry, remove };
+  return { post, retry, remove, progress };
 }

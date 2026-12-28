@@ -168,6 +168,45 @@ describe('CommentsPanel', () => {
     expect(screen.queryByLabelText('Choose photo.jpg again')).not.toBeInTheDocument();
   });
 
+  it('lets whoever may delete remove a file that never arrived', async () => {
+    listed(comment({ canDelete: true, files: [file({ state: 'PENDING', preview: null })] }));
+    del.mockResolvedValue({ data: {} });
+    show();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete photo.jpg' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(del).toHaveBeenCalledWith('/goods-receipts/gr1/comments/c1/files/f1'));
+  });
+
+  it('offers no delete for a missing file to someone who may not', async () => {
+    listed(comment({ files: [file({ state: 'PENDING', preview: null })] }));
+    show();
+    expect(await screen.findByText('Not uploaded, choose the file again')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete photo.jpg' })).not.toBeInTheDocument();
+  });
+
+  it('says which file is uploading while a comment is being posted', async () => {
+    listed();
+    let finish: () => void = () => undefined;
+    post.mockImplementationOnce(async (_url: string, body: { files: { key: string }[] }) => ({
+      data: { data: { id: 'c1', files: body.files.map((row, i) => ({ id: `f${i + 1}`, key: row.key })) } },
+    }));
+    post.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)));
+    show();
+
+    fireEvent.change(await screen.findByLabelText('Attach files'), {
+      target: { files: [new File(['x'], 'a.pdf'), new File(['x'], 'b.pdf')] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Post comment' }));
+
+    expect(await screen.findByRole('button', { name: 'Uploading 1 of 2…' })).toBeDisabled();
+    finish();
+    expect(await screen.findByRole('button', { name: 'Uploading 2 of 2…' })).toBeDisabled();
+    finish();
+    expect(await screen.findByRole('button', { name: 'Post comment' })).toBeInTheDocument();
+  });
+
   it('says when comments cannot be loaded', async () => {
     get.mockRejectedValue(new Error('Network Error'));
     show();

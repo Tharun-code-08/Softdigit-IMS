@@ -73,6 +73,6 @@ describe('PurchaseOrdersPage, a new order', () => {
     await act(async () => {
       fireEvent.click(screen.getAllByRole('button', { name: 'Save as Draft' })[0]);
     });
-    await waitFor(() => expect(server.postComment).toHaveBeenCalledWith('purchase-orders', 'po9', expect.objectContaining({ body: 'Ask for the new batch' })));
+    await waitFor(() => expect(server.postComment).toHaveBeenCalledWith('purchase-orders', 'po9', expect.objectContaining({ body: 'Ask for the new batch' }), expect.any(Function)));
   });
 });

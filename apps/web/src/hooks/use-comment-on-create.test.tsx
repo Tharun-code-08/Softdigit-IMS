@@ -29,7 +29,7 @@ describe('useCommentOnCreate', () => {
     const { result } = render();
     write(result, 'Two boxes wet');
     await act(() => result.current.send('gr1'));
-    expect(post).toHaveBeenCalledWith('goods-receipts', 'gr1', expect.objectContaining({ body: 'Two boxes wet' }));
+    expect(post).toHaveBeenCalledWith('goods-receipts', 'gr1', expect.objectContaining({ body: 'Two boxes wet' }), expect.any(Function));
     await act(() => result.current.send('gr1'));
     expect(post).toHaveBeenCalledTimes(1);
     expect(warning).not.toHaveBeenCalled();
@@ -61,6 +61,26 @@ describe('useCommentOnCreate', () => {
       await sending;
     });
     expect(result.current.sending).toBe(false);
+  });
+
+  it('says which file is uploading', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    post.mockImplementation((_kind, _id, _draft, onFile: (n: number, total: number) => void) => {
+      onFile(2, 3);
+      return new Promise((resolve) => (finish = resolve));
+    });
+    const { result } = render();
+    write(result, 'Two boxes wet');
+    let sending: Promise<void>;
+    act(() => {
+      sending = result.current.send('gr1');
+    });
+    expect(result.current.progress).toBe('Uploading 2 of 3…');
+    await act(async () => {
+      finish({ sent: true, failed: 0 });
+      await sending;
+    });
+    expect(result.current.progress).toBe('');
   });
 
   it('forgets what was written when the form is closed', () => {

@@ -8,6 +8,11 @@ export function CommentOnCreate({ comment }: { comment: ReturnType<typeof useCom
       <h3 className="text-sm font-semibold">Comments and files</h3>
       <p className="text-xs text-muted-foreground">Only your team sees these. They are not printed.</p>
       <CommentDraft value={comment.draft} onChange={comment.setDraft} disabled={comment.sending} />
+      {comment.progress && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {comment.progress}
+        </p>
+      )}
     </section>
   );
 }
