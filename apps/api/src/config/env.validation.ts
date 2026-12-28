@@ -159,6 +159,11 @@ export const envValidationSchema = Joi.object({
   REDIS_PASSWORD: Joi.string().empty('').optional(),
   EXPORT_STORAGE_DIR: Joi.string().default('./storage/exports'),
   UPLOAD_STORAGE_DIR: Joi.string().default('./storage/uploads'),
+  // Files attached to comments. Unset in production: they cannot be uploaded (text comments still work).
+  ATTACHMENTS_STORAGE: Joi.string().valid('local', 's3').empty('').optional(),
+  ATTACHMENTS_DIR: Joi.string().default('./storage/attachments'),
+  ATTACHMENTS_S3_BUCKET: Joi.string().trim().empty('').when('ATTACHMENTS_STORAGE', { is: 's3', then: Joi.required() }),
+  ATTACHMENTS_S3_REGION: Joi.string().trim().empty('').optional(),
 
   // Optional: webhook URL for outbound alert deliveries; when unset the
   // notifications worker still drains queue jobs but does not POST anywhere.

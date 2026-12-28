@@ -9,6 +9,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../tenant/tenant-context';
 import { StorageProviderFactory } from '../storage/storage-provider.factory';
 import { LocalStorageProvider } from '../storage/local-storage.provider';
+import { AttachmentStorage } from '../storage/attachment-storage';
 import { TenantStorageService, type StorageKind } from './tenant-storage.service';
 
 type Candidate = { key: string; kind: StorageKind; root: string; unsafe?: boolean; remote?: boolean };
@@ -38,8 +39,9 @@ export class StorageInventoryService {
     const backups = path.resolve(this.config.get<string>('BACKUP_STORAGE_DIR', './storage/backups'));
     const factory = this.modules.get(StorageProviderFactory, { strict: false });
     const local = this.config.get<string>('STORAGE_TYPE', 'local') === 'local';
-    return { uploads, exports, backups, local, assets: factory.accountingKind() };
+    return { uploads, exports, backups, local, assets: factory.accountingKind(), attachments: this.attachments().kind() };
   }
+  private attachments() { return this.modules.get(AttachmentStorage, { strict: false }); }
   private async *inventory(roots: ReturnType<StorageInventoryService['roots']>) {
     yield* this.walk(roots.uploads, TenantStorageService.localKind('uploads', roots.uploads));
     if (roots.exports !== roots.uploads) yield* this.walk(roots.exports, TenantStorageService.localKind('exports', roots.exports));
@@ -55,6 +57,12 @@ export class StorageInventoryService {
       } while (cursor);
       this.remote = false;
     }
+    let page: string | undefined;
+    do {
+      const listed = await this.attachments().list(page);
+      for (const key of listed.keys) yield { key, kind: roots.attachments, root: 'attachments' };
+      page = listed.nextCursor;
+    } while (page);
   }
   private async owner(key: string) {
     const [kind, owner] = key.split('/'); const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -101,9 +109,13 @@ export class StorageInventoryService {
           // Preserve that backing identity instead of allocating the same file twice.
           const validKinds = file.root === roots.uploads && roots.local ? [kind, roots.assets, TenantStorageService.localKind('uploads', roots.uploads)] : [kind];
           if (await this.prisma.tenantStorageObject.findFirst({ where: { companyId, objectKey: file.key, storageKind: { in: validKinds } }, select: { id: true } })) return;
-          const provider = file.remote ? this.modules.get(StorageProviderFactory, { strict: false }).getProvider() : new LocalStorageProvider(new ConfigService({ UPLOAD_STORAGE_DIR: file.root }));
-          if (!provider.inspectObject) throw new Error('Storage integrity inspection unavailable');
-          const actual = await provider.inspectObject(file.key);
+          let actual: { bytes: number; checksum: string } | null;
+          if (file.root === 'attachments') actual = await this.attachments().inspect(file.key);
+          else {
+            const provider = file.remote ? this.modules.get(StorageProviderFactory, { strict: false }).getProvider() : new LocalStorageProvider(new ConfigService({ UPLOAD_STORAGE_DIR: file.root }));
+            if (!provider.inspectObject) throw new Error('Storage integrity inspection unavailable');
+            actual = await provider.inspectObject(file.key);
+          }
           if (actual) await this.accounting.adoptVerified(companyId, kind, file.key, actual);
         });
       } catch { this.unknown++; this.logger.warn('Historical storage inspection failed; baseline remains incomplete'); }

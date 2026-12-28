@@ -7,6 +7,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { TenantStorageService } from './tenant-storage.service';
 import { StorageProviderFactory } from '../storage/storage-provider.factory';
 import { LocalStorageProvider } from '../storage/local-storage.provider';
+import { AttachmentStorage } from '../storage/attachment-storage';
 import type { StorageProvider } from '../storage/storage-provider';
 import { TenantContext } from '../tenant/tenant-context';
 import { OperationalAlertsService } from './operational-alerts.service';
@@ -16,9 +17,11 @@ import { runSerializableTxWithRetry } from '../utils/serializable-tx';
 export class StorageReconciliationService {
   private readonly logger = new Logger(StorageReconciliationService.name);
   constructor(private readonly prisma: PrismaService, private readonly storage: TenantStorageService, private readonly config: ConfigService, private readonly modules: ModuleRef, private readonly alerts: OperationalAlertsService) {}
-  private provider(kind: string, key: string): StorageProvider {
+  private provider(kind: string, key: string): Pick<StorageProvider, 'inspectObject' | 'deleteObject'> {
     if (key.includes('\\') || path.isAbsolute(key) || key.split('/').some((part) => !part || part === '.' || part === '..')) throw new Error('Invalid persisted storage key');
     if (kind.startsWith('assets_')) {
+      const attachments = this.modules.get(AttachmentStorage, { strict: false });
+      if (attachments.kind() === kind) return { inspectObject: (k: string) => attachments.inspect(k), deleteObject: (k: string) => attachments.remove(k) };
       const factory = this.modules.get(StorageProviderFactory, { strict: false });
       if (factory.accountingKind() !== kind) throw new Error('Storage backing configuration changed; old source must be restored for reconciliation');
       return factory.getProvider();

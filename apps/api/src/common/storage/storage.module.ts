@@ -5,6 +5,7 @@ import { CloudflareR2Provider } from './cloudflare-r2.provider';
 import { S3Provider } from './s3.provider';
 import { StorageProviderFactory } from './storage-provider.factory';
 import { StorageService } from './storage.service';
+import { AttachmentStorage } from './attachment-storage';
 
 @Module({
   imports: [ConfigModule],
@@ -20,7 +21,8 @@ import { StorageService } from './storage.service';
     },
     StorageProviderFactory,
     StorageService,
+    AttachmentStorage,
   ],
-  exports: [StorageService, StorageProviderFactory],
+  exports: [StorageService, StorageProviderFactory, AttachmentStorage],
 })
 export class StorageModule {}
