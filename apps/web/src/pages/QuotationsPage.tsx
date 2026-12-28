@@ -20,6 +20,8 @@ import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
 import { CommentsPanel } from '@/components/comments/CommentsPanel';
+import { CommentOnCreate } from '@/components/comments/CommentOnCreate';
+import { useCommentOnCreate } from '@/hooks/use-comment-on-create';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -243,6 +245,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
   });
   const [items, setItems] = useState<QuoteLine[]>([emptyQuoteLine()]);
   const [submitMode, setSubmitMode] = useState<'draft' | 'send' | null>(null);
+  const comment = useCommentOnCreate('sales-quotations', createOnly);
   const isSubmitting = submitMode !== null;
 
   const resolvedShopId = resolvePreferredOrgId(
@@ -440,7 +443,8 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
 
     setSubmitMode('draft');
     try {
-      await createQuote.mutateAsync(payload);
+      const created = await createQuote.mutateAsync(payload);
+      await comment.send(created.id);
       toast.success('Quotation saved as draft');
       finishCreateFlow();
     } catch (err: unknown) {
@@ -457,6 +461,8 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
     setSubmitMode('send');
     try {
       const created = await createQuote.mutateAsync(payload);
+      // Before sending: a send that fails leaves a draft, and the comment belongs on it.
+      await comment.send(created.id);
       let sent;
       try {
         sent = await sendQuote.mutateAsync(created.id);
@@ -803,6 +809,8 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
           {formatAmount(createGrandTotal)}
         </span>
       </div>
+
+      <CommentOnCreate comment={comment} />
 
       <div className="m-sticky-actions flex flex-col gap-2 pt-1 max-md:flex-row sm:flex-row">
         <Button

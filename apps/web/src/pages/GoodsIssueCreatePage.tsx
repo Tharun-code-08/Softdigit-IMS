@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
 import { FormRows } from '@/components/shared/form-section';
+import { CommentOnCreate } from '@/components/comments/CommentOnCreate';
+import { useCommentOnCreate } from '@/hooks/use-comment-on-create';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { CustomFieldsSection } from '@/components/shared/custom-fields-section';
@@ -156,7 +158,8 @@ export function GoodsIssueCreatePage() {
   }, [products, shopId]);
   const createGi = useCreateGoodsIssue();
   const postGi = usePostGoodsIssue();
-  const isSubmitting = createGi.isPending || postGi.isPending;
+  const comment = useCommentOnCreate('goods-issues');
+  const isSubmitting = createGi.isPending || postGi.isPending || comment.sending;
 
   useEffect(() => {
     if (lockedShopId) setShopId(lockedShopId);
@@ -395,6 +398,8 @@ export function GoodsIssueCreatePage() {
     try {
       const created = await createGi.mutateAsync(request);
       createKeyRef.current = null;
+      // Before posting: a post that fails leaves a draft, and the comment belongs on it.
+      await comment.send(created.id);
 
       if (mode === 'post') {
         try {
@@ -514,7 +519,7 @@ export function GoodsIssueCreatePage() {
             </div>
 
             <div className="fr-xl">
-              <Label htmlFor="gi-notes">Notes</Label>
+              <Label htmlFor="gi-notes">Note on printed document</Label>
               <Textarea
                 id="gi-notes"
                 rows={3}
@@ -792,6 +797,7 @@ export function GoodsIssueCreatePage() {
         </Card>
 
         <div className="flex flex-col-reverse gap-2 max-md:contents sm:flex-row sm:items-center sm:justify-between">
+          <CommentOnCreate comment={comment} />
           <p className="text-sm text-muted-foreground max-md:mt-4">
             {!isSubmitting && !canSubmit
               ? 'Choose a plant and add at least one item to save this goods issue.'
@@ -803,7 +809,7 @@ export function GoodsIssueCreatePage() {
               type="button"
               onClick={() => {
                 // The Usage reason is auto-filled, so it alone doesn't count as entered data.
-                const hasData = lines.some((l) => l.productId || Number(l.issueQty) > 0) || notes.trim() || (issueType === 'Others' && otherReason.trim());
+                const hasData = lines.some((l) => l.productId || Number(l.issueQty) > 0) || notes.trim() || (issueType === 'Others' && otherReason.trim()) || comment.written;
                 if (hasData) {
                   setCancelConfirmOpen(true);
                 } else {

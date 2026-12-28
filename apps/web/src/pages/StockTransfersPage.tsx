@@ -12,6 +12,8 @@ import { DraftNotice } from '@/components/shared/draft-notice';
 import { useFormDraft } from '@/hooks/use-form-draft';
 import { StatusBadge } from '@/components/StatusBadge';
 import { CommentsPanel } from '@/components/comments/CommentsPanel';
+import { CommentOnCreate } from '@/components/comments/CommentOnCreate';
+import { useCommentOnCreate } from '@/hooks/use-comment-on-create';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -65,6 +67,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
   const navigate = useNavigate();
   const { data: transfers = [], refetch } = useStockTransfers();
   const [viewing, setViewing] = useState<StockTransfer | null>(null);
+  const comment = useCommentOnCreate('stock-transfers', createOnly);
   const createTransfer = useCreateStockTransfer();
   const postTransfer = usePostStockTransfer();
   const { data: shops = [] } = useShops();
@@ -190,8 +193,9 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
     };
     createKeyRef.current = requestKeyFor(createKeyRef.current, payload);
     try {
-      await createTransfer.mutateAsync({ ...payload, idempotencyKey: createKeyRef.current.key });
+      const created = await createTransfer.mutateAsync({ ...payload, idempotencyKey: createKeyRef.current.key });
       createKeyRef.current = null;
+      await comment.send(created.id);
       toast.success('Stock transfer created');
       draft.clear();
       navigate('/stock-transfers');
@@ -512,8 +516,10 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                 )}
               </div>
 
+              <CommentOnCreate comment={comment} />
+
               <div className="m-sticky-actions">
-                <Button onClick={onCreate} disabled={createTransfer.isPending}>
+                <Button onClick={onCreate} disabled={createTransfer.isPending || comment.sending}>
                   Save draft transfer
                 </Button>
               </div>

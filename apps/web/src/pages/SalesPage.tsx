@@ -17,6 +17,8 @@ import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
 import { EmptyState, LoadingSkeleton, SearchInput, CreatePageLayout, FormRows } from '@/components/shared';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { CommentOnCreate } from '@/components/comments/CommentOnCreate';
+import { useCommentOnCreate } from '@/hooks/use-comment-on-create';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { CustomFieldFilters } from '@/components/shared/custom-field-filters';
@@ -302,6 +304,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
   const [customerFilter, setCustomerFilter] = useState('all');
   const [createOpen, setCreateOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const comment = useCommentOnCreate('sales-orders', createOnly);
   const [deleteTarget, setDeleteTarget] = useState<SalesOrder | null>(null);
   const [form, setForm] = useState(emptyForm());
   const fields = useModuleFields('sales');
@@ -607,7 +610,8 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
         setEditingId(null);
         resetForm();
       } else {
-        await createOrder.mutateAsync(payload);
+        const created = await createOrder.mutateAsync(payload);
+        await comment.send(created.id);
         toast.success('Sales order created');
         draft.clear();
         if (createOnly) {
@@ -792,10 +796,11 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
         </div>
       </div>
 
+      {!editingId ? <CommentOnCreate comment={comment} /> : null}
       <CustomFieldsSection form={customFieldForm} />
       <div className="m-sticky-actions sticky bottom-0 z-10 flex justify-end border-t border-border bg-card/95 py-3 backdrop-blur">
         <Button
-          disabled={createOrder.isPending || updateOrder.isPending}
+          disabled={createOrder.isPending || updateOrder.isPending || comment.sending}
           onClick={onSave}
         >
           {createOrder.isPending ? 'Creating…' : 'Create Sales Order'}
@@ -1158,7 +1163,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
               </Button>
               <Button
                 className="flex-1"
-                disabled={createOrder.isPending || updateOrder.isPending}
+                disabled={createOrder.isPending || updateOrder.isPending || comment.sending}
                 onClick={onSave}
               >
                 {updateOrder.isPending ? 'Updating…' : 'Update SO'}

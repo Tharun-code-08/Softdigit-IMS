@@ -582,7 +582,7 @@ export function GoodsIssuePage() {
               <CustomFieldValuesList fields={customFieldFilters.fields} values={detailGI.customFields} />
               {detailGI.remarks && (
                 <div>
-                  <p className="text-xs text-muted-foreground">Notes</p>
+                  <p className="text-xs text-muted-foreground">Note on printed document</p>
                   <p className="whitespace-pre-wrap text-sm text-foreground">{detailGI.remarks}</p>
                 </div>
               )}
