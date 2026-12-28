@@ -62,6 +62,9 @@ vi.mock('@/components/comments/CommentsPanel', () => ({
   CommentsPanel: ({ kind, recordId }: { kind: string; recordId: string }) => <div data-testid="comments-panel">{kind}:{recordId}</div>,
 }));
 
+const postComment = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/comment-outbox', async (original) => ({ ...(await original<typeof import('@/lib/comment-outbox')>()), postComment }));
+
 function Where() {
   const location = useLocation();
   return <output data-testid="where">{location.pathname}{location.search}</output>;
@@ -382,3 +385,58 @@ describe('Receive stock: viewing a posted receipt', () => {
 function setReceipts(items: unknown[]) {
   mocks.receiptPage = { items, meta: { total: items.length, page: 1, limit: 10, totalPages: 1 } };
 }
+
+describe('Receive stock: comments on a new receipt', () => {
+  const po = {
+    id: 'po9', poNumber: 'PO-0009', supplier: 'Acme Foods', shopId: 's1', status: 'CONFIRMED', lifecycleStatus: 'CONFIRMED',
+    items: [{ productId: 'p1', orderQty: 12, rate: 495 }], receiptProgress: [{ productId: 'p1', remainingQty: 12 }],
+  };
+  const fill = async (note: string) => {
+    mocks.po = po;
+    mocks.poList = [po];
+    renderAt('/goods-receipts/new?fromPo=po9');
+    await waitFor(() => expect(screen.getByLabelText('Supplier Name *')).toHaveValue('Acme Foods'));
+    fireEvent.change(screen.getByLabelText('Comment'), { target: { value: note } });
+  };
+  const click = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setReceipts([]);
+    mocks.detail = undefined;
+    mocks.create.mockResolvedValue({ ...draft, id: 'gr9' });
+    mocks.update.mockResolvedValue({ ...draft, id: 'gr9' });
+    postComment.mockResolvedValue({ sent: true, failed: 0 });
+  });
+
+  it('sends the comment with the new receipt before leaving the page', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    postComment.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await fill('Two boxes wet');
+    await click('Save as Draft');
+    await waitFor(() => expect(postComment).toHaveBeenCalledWith('goods-receipts', 'gr9', expect.objectContaining({ body: 'Two boxes wet' })));
+    expect(screen.getByTestId('where')).toHaveTextContent('/goods-receipts/new');
+    await act(async () => finish({ sent: true, failed: 0 }));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/goods-receipts$/));
+  });
+
+  it('sends it once when posting fails and is tried again', async () => {
+    mocks.post.mockRejectedValueOnce(new Error('No open period'));
+    mocks.post.mockResolvedValueOnce({ ...draft, id: 'gr9', status: 'POSTED' });
+    await fill('Two boxes wet');
+    await click('Save & Post');
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    expect(screen.queryByLabelText('Comment')).not.toBeInTheDocument();
+    await click('Save & Post');
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(2));
+    expect(postComment).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no comment box when editing a saved receipt', () => {
+    setReceipts([draft]);
+    renderAt('/goods-receipts');
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    expect(screen.getByTestId('goods-receipt-editor')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Comment')).not.toBeInTheDocument();
+  });
+});

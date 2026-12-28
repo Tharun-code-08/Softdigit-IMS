@@ -29,6 +29,8 @@ import {
 import { cn } from '@/lib/cn';
 import { ProductImageUpload } from '@/components/products/ProductImageUpload';
 import { CommentsPanel } from '@/components/comments/CommentsPanel';
+import { CommentOnCreate } from '@/components/comments/CommentOnCreate';
+import { useCommentOnCreate } from '@/hooks/use-comment-on-create';
 import {
   EXPIRY_TRACKING_OPTIONS,
   emptyPlant,
@@ -779,6 +781,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   };
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  const comment = useCommentOnCreate('products', createOnly || sheetOpen);
   const [gstDialogOpen, setGstDialogOpen] = useState(false);
   // Set once the user types a GST % themselves; until then it follows the category suggestion.
   const [gstManual, setGstManual] = useState(false);
@@ -1316,6 +1319,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           setListShopFilter('all');
         }
         productDraft.clear();
+        await comment.send(created.id);
         if (createOnly) {
           navigate('/products');
         } else {
@@ -2211,6 +2215,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   </section>
 
   <CustomFieldsSection form={customFieldForm} />
+
+  {!editingProduct && <CommentOnCreate comment={comment} />}
 
   <div className="m-sticky-actions sticky bottom-0 z-10 -mx-1 flex justify-end gap-2 border-t border-border bg-card/95 px-1 py-3 backdrop-blur">
     <Button

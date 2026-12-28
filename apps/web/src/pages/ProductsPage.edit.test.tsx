@@ -8,6 +8,8 @@ import { normalizeProduct, type Product } from '@/hooks/use-products';
 import { ProductsPage } from './ProductsPage';
 
 const updateMutateAsync = vi.fn();
+const createMutateAsync = vi.fn();
+const postComment = vi.hoisted(() => vi.fn());
 const modulesOn = { serials: false };
 let listedProducts: Product[] = [];
 let linkedProduct: Product | undefined;
@@ -41,6 +43,7 @@ vi.mock('@/components/comments/CommentsPanel', () => ({
 }));
 vi.mock('@/components/products/ProductUnitsPanel', () => ({ ProductUnitsPanel: () => null }));
 vi.mock('@/components/products/ProductVariantsPanel', () => ({ ProductVariantsPanel: () => null }));
+vi.mock('@/lib/comment-outbox', async (original) => ({ ...(await original<typeof import('@/lib/comment-outbox')>()), postComment }));
 vi.mock('@/hooks/use-business-template', () => ({ useIsGuestHouse: () => false }));
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
@@ -56,7 +59,7 @@ vi.mock('@/hooks/use-products', async (importOriginal) => {
     }),
     useProduct: () => ({ data: linkedProduct, isError: false }),
     useProductDeletionImpact: () => ({ data: undefined, isLoading: false }),
-    useCreateProduct: idle,
+    useCreateProduct: () => ({ mutateAsync: createMutateAsync, isPending: false }),
     useUpdateProduct: () => ({ mutateAsync: updateMutateAsync, isPending: false }),
     useDeleteProduct: idle,
     useBulkProductImport: idle,
@@ -381,5 +384,33 @@ describe('a product that is open', () => {
     );
     expect(await screen.findByTestId('comments-panel')).toHaveTextContent('products:p9');
     linkedProduct = undefined;
+  });
+});
+
+describe('a new product', () => {
+  it('sends the comment with it once it is made', async () => {
+    useAuthStore.setState({ user: { id: 'u1', role: 'OWNER', permissions: [], companyId: 'c1', shopId: 'shop-1' } as never });
+    createMutateAsync.mockResolvedValue(legacyProduct());
+    postComment.mockResolvedValue({ sent: true, failed: 0 });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/products/new']}>
+          <ProductsPage createOnly />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.change(screen.getByLabelText('Product Name *'), { target: { value: 'Gasket' } });
+    fireEvent.change(screen.getByLabelText('Selling Price *'), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText('Cost Price *'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Comment'), { target: { value: 'Sample in rack A' } });
+    // The styled dropdowns open from the keyboard in jsdom.
+    const choose = (label: string, option: string) => {
+      fireEvent.keyDown(screen.getByLabelText(label), { key: 'Enter' });
+      fireEvent.click(screen.getByRole('option', { name: option }));
+    };
+    choose('Category *', 'Pump');
+    choose('Plant *', 'Main Plant (P1)');
+    fireEvent.submit(screen.getByLabelText('Product Name *').closest('form')!);
+    await waitFor(() => expect(postComment).toHaveBeenCalledWith('products', legacyProduct().id, expect.objectContaining({ body: 'Sample in rack A' })));
   });
 });

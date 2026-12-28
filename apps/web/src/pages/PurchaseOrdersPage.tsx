@@ -114,6 +114,8 @@ import { mapPoFormToCreatePayload } from '@/lib/payload-mappers';
 import { hasAnyPermission, hasPermission } from '@/lib/permissions';
 import { parsePoRemarks } from '@/lib/po-document';
 import { CommentsPanel } from '@/components/comments/CommentsPanel';
+import { CommentOnCreate } from '@/components/comments/CommentOnCreate';
+import { useCommentOnCreate } from '@/hooks/use-comment-on-create';
 import { isPoServiceLine, isServiceLinePlaceholder, poLineDisplay } from '@/lib/po-service-line';
 import { resolvePoDeliveryAddress } from '@/lib/po-document-defaults';
 import { downloadDocumentPdf } from '@/lib/document-pdf';
@@ -447,6 +449,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
 
   // ---- UI state ----
   const [sheetOpen, setSheetOpen] = useState(false);
+  const comment = useCommentOnCreate('purchase-orders', createOnly || sheetOpen);
   const [editingPO, setEditingPO] = useState<PurchaseOrder | null>(null);
   // MRP pricing: a PO keeps the basis it was made on; a new one takes the company's.
   const companyPricesIncludeTax = usePricesIncludeTax();
@@ -1302,6 +1305,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       } else {
         toast.success(`Purchase order ${result.poNumber} saved as draft`);
       }
+      if (!editingPO) await comment.send(result.id);
       if (createOnly) {
         // The PO may have been saved under a delivery plant other than the list's
         // default filter (resolvePreferredOrgId falls back to the cookie/first shop on
@@ -1482,7 +1486,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         variant="outline"
         {...(createOnly ? { form: 'po-form' } : {})}
         onClick={() => {
-          if (form.formState.isDirty) {
+          if (form.formState.isDirty || (!editingPO && comment.written)) {
             setFormCancelConfirmOpen(true);
           } else {
             draft.clear();
@@ -1500,7 +1504,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         type="submit"
         variant="outline"
         {...(createOnly ? { form: 'po-form' } : {})}
-        disabled={createMut.isPending || sendMut.isPending || !canMutatePo}
+        disabled={createMut.isPending || sendMut.isPending || comment.sending || !canMutatePo}
       >
         <ShoppingCart className="h-4 w-4" />
         {createMut.isPending ? 'Saving...' : 'Save as Draft'}
@@ -1508,7 +1512,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       <Button
         type="button"
         onClick={submitSend}
-        disabled={createMut.isPending || sendMut.isPending || !canMutatePo || !canApprovePo}
+        disabled={createMut.isPending || sendMut.isPending || comment.sending || !canMutatePo || !canApprovePo}
         title={canApprovePo ? undefined : 'Sending confirms the PO, which needs approval permission'}
       >
         <Send className="h-4 w-4" />
@@ -2360,6 +2364,8 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       </FormSection>
 
       <CustomFieldsSection form={customFieldForm} />
+
+      {!editingPO && <CommentOnCreate comment={comment} />}
 
       {!createOnly && (
         <div className="m-sticky-actions sticky bottom-0 -mx-6 -mb-6 flex items-center justify-end gap-3 border-t border-border bg-background px-6 py-3">
