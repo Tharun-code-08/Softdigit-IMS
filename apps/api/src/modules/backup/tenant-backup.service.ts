@@ -234,14 +234,21 @@ export class TenantBackupService {
   ) {
     const shops = await tx.shop.findMany({ where: { companyId }, select: { id: true } });
     const shopIds = shops.map((s) => s.id);
-    // Orders and receipts are made again with new ids, so a backup's ids stop matching after one restore. Their
-    // numbers do not change (unique within a store): remember which id each number has now, for their comments.
+    // Orders, receipts, goods issues and sales orders are made again with new ids, so a backup's ids stop matching
+    // after one restore. Their numbers do not change (unique within a store): remember which id each number has now,
+    // for their comments.
     const poNow = await tx.purchaseOrderHeader.findMany({ where: { shopId: { in: shopIds } }, select: { id: true, shopId: true, poNumber: true } });
     const grNow = await tx.goodsReceiptHeader.findMany({ where: { shopId: { in: shopIds } }, select: { id: true, shopId: true, grNumber: true } });
     const poIdsNow = new Map(poNow.map((row) => [`${row.shopId}|${row.poNumber}`, row.id]));
     const grIdsNow = new Map(grNow.map((row) => [`${row.shopId}|${row.grNumber}`, row.id]));
+    const giNow = await tx.goodsIssueHeader.findMany({ where: { shopId: { in: shopIds } }, select: { id: true, shopId: true, giNumber: true } });
+    const soNow = await tx.salesOrderHeader.findMany({ where: { shopId: { in: shopIds } }, select: { id: true, shopId: true, soNumber: true } });
+    const giIdsNow = new Map(giNow.map((row) => [`${row.shopId}|${row.giNumber}`, row.id]));
+    const soIdsNow = new Map(soNow.map((row) => [`${row.shopId}|${row.soNumber}`, row.id]));
     const poComments = new Map<string, string>();
     const grComments = new Map<string, string>();
+    const giComments = new Map<string, string>();
+    const soComments = new Map<string, string>();
     // Product codes are unique per company (#241). Note which products this
     // company owns before its plant links are cleared, so the restore only
     // overwrites those.
@@ -575,8 +582,6 @@ export class TenantBackupService {
       const grBefore = grIdsNow.get(`${shopId}|${row.grNumber}`);
       if (grBefore) grComments.set(grBefore, saved.id);
     }
-    // Products are matched by code and keep their ids, unless one had to be made again.
-    await repointComments(tx, companyId, { PURCHASE_ORDER: poComments, GOODS_RECEIPT: grComments, PRODUCT: productIdMap });
     for (const row of payload.goodsReceiptItems ?? []) {
       const grHeaderId = grIdMap.get(String(row.grHeaderId));
       const productId = productIdMap.get(String(row.productId));
@@ -615,6 +620,9 @@ export class TenantBackupService {
         },
       });
       giIdMap.set(String(row.id), saved.id);
+      giComments.set(String(row.id), saved.id);
+      const giBefore = giIdsNow.get(`${shopId}|${row.giNumber}`);
+      if (giBefore) giComments.set(giBefore, saved.id);
     }
     for (const row of payload.goodsIssueItems ?? []) {
       const giHeaderId = giIdMap.get(String(row.giHeaderId));
@@ -660,7 +668,18 @@ export class TenantBackupService {
         },
       });
       soIdMap.set(String(row.id), saved.id);
+      soComments.set(String(row.id), saved.id);
+      const soBefore = soIdsNow.get(`${shopId}|${row.soNumber}`);
+      if (soBefore) soComments.set(soBefore, saved.id);
     }
+    // Products are matched by code and keep their ids, unless one had to be made again.
+    await repointComments(tx, companyId, {
+      PURCHASE_ORDER: poComments,
+      GOODS_RECEIPT: grComments,
+      GOODS_ISSUE: giComments,
+      SALES_ORDER: soComments,
+      PRODUCT: productIdMap,
+    });
     for (const row of payload.salesOrderItems ?? []) {
       const soHeaderId = soIdMap.get(String(row.soHeaderId));
       const productId = productIdMap.get(String(row.productId));
