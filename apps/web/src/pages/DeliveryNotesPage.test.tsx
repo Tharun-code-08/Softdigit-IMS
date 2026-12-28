@@ -24,6 +24,7 @@ const draft: DeliveryNote = {
   items: [{ id: 'l1', salesOrderItemId: 'i1', productId: 'p1', quantity: '6', uom: 'PCS', product: { id: 'p1', productCode: 'TEE-S', description: 'Tee', uom: 'PCS' }, salesOrderItem: { id: 'i1', quantity: '6', shippedQty: '0' } }],
 };
 
+vi.mock('@/components/comments/CommentsPanel', () => ({ CommentsPanel: () => null }));
 vi.mock('@/hooks/use-delivery-notes', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/use-delivery-notes')>()),
   useDeliveryNotes: () => ({ data: state.list, isLoading: false }),

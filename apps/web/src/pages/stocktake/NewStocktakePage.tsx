@@ -4,6 +4,8 @@ import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
 import { SearchInput } from '@/components/shared/search-input';
+import { CommentOnCreate } from '@/components/comments/CommentOnCreate';
+import { useCommentOnCreate } from '@/hooks/use-comment-on-create';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -33,6 +35,7 @@ export function NewStocktakePage() {
   const shops = useShops();
   const users = useUsers();
   const create = useCreateStocktake();
+  const comment = useCommentOnCreate('stocktakes');
   const { categoryNames } = useProductCategories();
   const [name, setName] = useState('');
   const [shopId, setShopId] = useState(user?.shopId ?? '');
@@ -70,7 +73,10 @@ export function NewStocktakePage() {
         ...(remarks.trim() ? { remarks: remarks.trim() } : {}),
       },
       {
-        onSuccess: (count) => navigate(`/stocktakes/${count.id}`),
+        onSuccess: async (count) => {
+          await comment.send(count.id);
+          navigate(`/stocktakes/${count.id}`);
+        },
         onError: (error) => toast.error(getApiErrorMessage(error, 'Could not create the count')),
       },
     );
@@ -168,8 +174,9 @@ export function NewStocktakePage() {
               <Field id="count-remarks" label="Remarks (optional)">
                 <Textarea id="count-remarks" maxLength={1000} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
               </Field>
+              <CommentOnCreate comment={comment} />
               <div className="m-sticky-actions">
-                <Button type="submit" className="w-full" disabled={create.isPending}>Create count</Button>
+                <Button type="submit" className="w-full" disabled={create.isPending || comment.sending}>Create count</Button>
               </div>
             </form>
           </CardContent>

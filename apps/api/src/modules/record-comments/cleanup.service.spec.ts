@@ -1,3 +1,4 @@
+import { CommentedRecordType } from '@prisma/client';
 import { RecordCommentCleanupService } from './cleanup.service';
 
 const NOW = new Date('2027-03-01T04:10:00Z');
@@ -40,6 +41,21 @@ const attachment = (over: Row) => ({ id: 'a1', companyId: 'co1', commentId: 'c1'
 const comment = (over: Row) => ({ id: 'c1', companyId: 'co1', recordType: 'PRODUCT', recordId: 'p1', orphanedAt: null, ...over });
 const stored = (over: Row) => ({ id: 's1', companyId: 'co1', storageKind: 'assets_x', objectKey: 'k1', status: 'ACTIVE', createdAt: daysAgo(3), ...over });
 
+/** Where each kind of record is kept. A new kind has to be named here and looked up by the clean-up. */
+const TABLES: Record<CommentedRecordType, string> = {
+  PRODUCT: 'product',
+  MATERIAL_REQUEST: 'materialRequest',
+  PURCHASE_ORDER: 'purchaseOrderHeader',
+  GOODS_RECEIPT: 'goodsReceiptHeader',
+  GOODS_ISSUE: 'goodsIssueHeader',
+  SUPPLIER_RETURN: 'supplierReturn',
+  STOCK_TRANSFER: 'stockTransferHeader',
+  STOCKTAKE: 'stockCountSession',
+  SALES_QUOTATION: 'salesQuotationHeader',
+  SALES_ORDER: 'salesOrderHeader',
+  DELIVERY_NOTE: 'deliveryNote',
+};
+
 function setup(seed: { comments?: Row[]; files?: Row[]; objects?: Row[]; products?: Row[]; orders?: Row[] } = {}) {
   const prisma = {
     recordComment: table(seed.comments ?? []),
@@ -49,6 +65,13 @@ function setup(seed: { comments?: Row[]; files?: Row[]; objects?: Row[]; product
     materialRequest: table([]),
     purchaseOrderHeader: table(seed.orders ?? []),
     goodsReceiptHeader: table([]),
+    goodsIssueHeader: table([]),
+    supplierReturn: table([]),
+    stockTransferHeader: table([]),
+    stockCountSession: table([]),
+    salesQuotationHeader: table([]),
+    salesOrderHeader: table([]),
+    deliveryNote: table([]),
   };
   const storage = { kind: () => 'assets_x', remove: jest.fn().mockResolvedValue(undefined) };
   const accounting = { remove: jest.fn(async (_company: string, _kind: string, _key: string, remove: () => Promise<unknown>) => remove()) };
@@ -84,6 +107,20 @@ describe('RecordCommentCleanupService', () => {
     expect(await service.run(new Date(NOW.getTime() + 30 * 24 * 3600_000))).toMatchObject({ comments: 1 });
     expect(removedKeys()).toEqual(['k1']);
     expect(prisma.recordComment.rows).toHaveLength(0);
+  });
+
+  it.each(Object.values(CommentedRecordType))('keeps a comment on a %s that is there, and marks one whose record is gone', async (type) => {
+    const { prisma, service } = setup({
+      comments: [comment({ id: 'kept', recordType: type, recordId: 'r1' }), comment({ id: 'lost', recordType: type, recordId: 'gone' })],
+    });
+    (prisma as unknown as Record<string, { rows: Row[] }>)[TABLES[type]].rows.push({ id: 'r1', companyId: 'co1' });
+
+    await service.run(NOW);
+
+    expect(prisma.recordComment.rows.map((row) => [row.id, row.orphanedAt])).toEqual([
+      ['kept', null],
+      ['lost', NOW],
+    ]);
   });
 
   it('unmarks a comment whose record is there again', async () => {

@@ -2,7 +2,7 @@ import { SerialPicker } from '@/components/serials/SerialPicker';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeftRight, Plus, Send, Trash2 } from '@/components/ui/icons';
+import { ArrowLeftRight, Eye, Plus, Send, Trash2 } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { formatRegionalDate } from '@/lib/format-money';
 import { AppLayout } from '@/components/AppLayout';
@@ -11,8 +11,12 @@ import { FormRows } from '@/components/shared/form-section';
 import { DraftNotice } from '@/components/shared/draft-notice';
 import { useFormDraft } from '@/hooks/use-form-draft';
 import { StatusBadge } from '@/components/StatusBadge';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
+import { CommentOnCreate } from '@/components/comments/CommentOnCreate';
+import { useCommentOnCreate } from '@/hooks/use-comment-on-create';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -27,6 +31,7 @@ import {
   useCreateStockTransfer,
   usePostStockTransfer,
   useStockTransfers,
+  type StockTransfer,
   type StockTransferLine,
 } from '@/hooks/use-stock-transfers';
 import { useProducts, type Product } from '@/hooks/use-products';
@@ -61,6 +66,8 @@ function extractProducts(raw: unknown): Product[] {
 export function StockTransfersPage({ createOnly = false }: { createOnly?: boolean }) {
   const navigate = useNavigate();
   const { data: transfers = [], refetch } = useStockTransfers();
+  const [viewing, setViewing] = useState<StockTransfer | null>(null);
+  const comment = useCommentOnCreate('stock-transfers', createOnly, true);
   const createTransfer = useCreateStockTransfer();
   const postTransfer = usePostStockTransfer();
   const { data: shops = [] } = useShops();
@@ -186,8 +193,9 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
     };
     createKeyRef.current = requestKeyFor(createKeyRef.current, payload);
     try {
-      await createTransfer.mutateAsync({ ...payload, idempotencyKey: createKeyRef.current.key });
+      const created = await createTransfer.mutateAsync({ ...payload, idempotencyKey: createKeyRef.current.key });
       createKeyRef.current = null;
+      await comment.send(created.id);
       toast.success('Stock transfer created');
       draft.clear();
       navigate('/stock-transfers');
@@ -258,7 +266,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
             </Button>
           </PageHeader>
           {/* What is entered after this is another transfer. After Back it is still the same one. */}
-          <DraftNotice draft={draft} onDiscard={() => { createKeyRef.current = null; draft.discard(); }} />
+          <DraftNotice draft={draft} onDiscard={() => { createKeyRef.current = null; draft.discard(); comment.clear(); }} />
 
           <Card>
             <CardHeader>
@@ -508,8 +516,10 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                 )}
               </div>
 
+              <CommentOnCreate comment={comment} />
+
               <div className="m-sticky-actions">
-                <Button onClick={onCreate} disabled={createTransfer.isPending}>
+                <Button onClick={onCreate} disabled={createTransfer.isPending || comment.sending}>
                   Save draft transfer
                 </Button>
               </div>
@@ -602,7 +612,15 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                       <TableCell>
                         <StatusBadge status={transfer.status} />
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`View ${transfer.transferNumber}`}
+                          onClick={() => setViewing(transfer)}
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                        </Button>
                         {transfer.status === 'DRAFT' ? (
                           <Button
                             size="sm"
@@ -623,6 +641,27 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
           </CardContent>
         </Card>
       </div>
+
+      <Dialog open={!!viewing} onOpenChange={(open) => !open && setViewing(null)}>
+        <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
+          {viewing ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>{viewing.transferNumber}</DialogTitle>
+                <DialogDescription>
+                  {formatRegionalDate(viewing.transferDate)} · {viewing.fromShop?.shopName ?? viewing.fromShopId} to{' '}
+                  {viewing.toShop?.shopName ?? viewing.toShopId}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="min-w-0 space-y-4">
+                <StatusBadge status={viewing.status} />
+                {viewing.notes ? <p className="whitespace-pre-wrap text-sm text-foreground">{viewing.notes}</p> : null}
+                <CommentsPanel kind="stock-transfers" recordId={viewing.id} />
+              </div>
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </AppLayout>
   );
 }

@@ -8,6 +8,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 const DAY_MS = 24 * 3600_000;
 const KEPT_MS = 30 * DAY_MS;
 const AT_ONCE = 100;
+const ID = { id: true } as const;
 
 export type CleanedUp = { files: number; comments: number; failed: number };
 
@@ -136,20 +137,30 @@ export class RecordCommentCleanupService {
     total.comments += 1;
   }
 
+  /**
+   * How each kind of record is found. One entry for every kind: a kind that was left out would have its comments
+   * taken for those of deleted records and removed after 30 days.
+   */
+  private readonly find: Record<CommentedRecordType, (ids: string[], companyId: string) => Promise<{ id: string }[]>> = {
+    PRODUCT: (ids, companyId) => this.prisma.product.findMany({ where: { id: { in: ids }, companyId }, select: ID }),
+    MATERIAL_REQUEST: (ids, companyId) => this.prisma.materialRequest.findMany({ where: { id: { in: ids }, companyId }, select: ID }),
+    PURCHASE_ORDER: (ids, companyId) => this.prisma.purchaseOrderHeader.findMany({ where: { id: { in: ids }, shop: { companyId } }, select: ID }),
+    GOODS_RECEIPT: (ids, companyId) => this.prisma.goodsReceiptHeader.findMany({ where: { id: { in: ids }, shop: { companyId } }, select: ID }),
+    GOODS_ISSUE: (ids, companyId) => this.prisma.goodsIssueHeader.findMany({ where: { id: { in: ids }, shop: { companyId } }, select: ID }),
+    SUPPLIER_RETURN: (ids, companyId) => this.prisma.supplierReturn.findMany({ where: { id: { in: ids }, shop: { companyId } }, select: ID }),
+    STOCK_TRANSFER: (ids, companyId) => this.prisma.stockTransferHeader.findMany({ where: { id: { in: ids }, fromShop: { companyId } }, select: ID }),
+    STOCKTAKE: (ids, companyId) => this.prisma.stockCountSession.findMany({ where: { id: { in: ids }, companyId }, select: ID }),
+    SALES_QUOTATION: (ids, companyId) => this.prisma.salesQuotationHeader.findMany({ where: { id: { in: ids }, shop: { companyId } }, select: ID }),
+    SALES_ORDER: (ids, companyId) => this.prisma.salesOrderHeader.findMany({ where: { id: { in: ids }, shop: { companyId } }, select: ID }),
+    DELIVERY_NOTE: (ids, companyId) => this.prisma.deliveryNote.findMany({ where: { id: { in: ids }, companyId }, select: ID }),
+  };
+
   /** The ids among these comments' records that still exist. */
   private async existing(companyId: string, comments: CommentRef[]): Promise<Set<string>> {
-    const ids = (type: CommentedRecordType) => comments.filter((c) => c.recordType === type).map((c) => c.recordId);
-    const lookups: Promise<{ id: string }[]>[] = [];
-    const select = { id: true };
-    const products = ids('PRODUCT');
-    const requests = ids('MATERIAL_REQUEST');
-    const orders = ids('PURCHASE_ORDER');
-    const receipts = ids('GOODS_RECEIPT');
-    if (products.length) lookups.push(this.prisma.product.findMany({ where: { id: { in: products }, companyId }, select }));
-    if (requests.length) lookups.push(this.prisma.materialRequest.findMany({ where: { id: { in: requests }, companyId }, select }));
-    if (orders.length) lookups.push(this.prisma.purchaseOrderHeader.findMany({ where: { id: { in: orders }, shop: { companyId } }, select }));
-    if (receipts.length) lookups.push(this.prisma.goodsReceiptHeader.findMany({ where: { id: { in: receipts }, shop: { companyId } }, select }));
-    return new Set((await Promise.all(lookups)).flat().map((row) => row.id));
+    const ids = new Map<CommentedRecordType, string[]>();
+    for (const { recordType, recordId } of comments) ids.set(recordType, [...(ids.get(recordType) ?? []), recordId]);
+    const found = await Promise.all([...ids].map(([type, of]) => this.find[type](of, companyId)));
+    return new Set(found.flat().map((row) => row.id));
   }
 
   private async unusedObjects(companyId: string, now: Date, total: CleanedUp): Promise<void> {

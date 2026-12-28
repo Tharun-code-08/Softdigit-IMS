@@ -2,25 +2,40 @@ import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ClamavScannerService } from '../../common/scanning/clamav-scanner.service';
 import { StorageModule } from '../../common/storage/storage.module';
+import { BillingModule } from '../billing/billing.module';
 import { COMMENT_CLEANUP_QUEUE, RecordCommentCleanupProcessor, RecordCommentCleanupScheduler } from './cleanup.jobs';
 import { RecordCommentCleanupService } from './cleanup.service';
 import { RecordAccess } from './record-access';
 import {
+  DeliveryNoteCommentsController,
+  GoodsIssueCommentsController,
   GoodsReceiptCommentsController,
   MaterialRequestCommentsController,
   ProductCommentsController,
   PurchaseOrderCommentsController,
+  SalesOrderCommentsController,
+  SalesQuotationCommentsController,
+  StockTransferCommentsController,
+  StocktakeCommentsController,
+  SupplierReturnCommentsController,
 } from './record-comments.controller';
 import { RecordCommentsService } from './record-comments.service';
 
 /** Internal comments and files on records. */
 @Module({
-  imports: [StorageModule, BullModule.registerQueue({ name: COMMENT_CLEANUP_QUEUE })],
+  imports: [BillingModule, StorageModule, BullModule.registerQueue({ name: COMMENT_CLEANUP_QUEUE })],
   controllers: [
     MaterialRequestCommentsController,
     PurchaseOrderCommentsController,
     GoodsReceiptCommentsController,
     ProductCommentsController,
+    GoodsIssueCommentsController,
+    SupplierReturnCommentsController,
+    StockTransferCommentsController,
+    StocktakeCommentsController,
+    SalesQuotationCommentsController,
+    SalesOrderCommentsController,
+    DeliveryNoteCommentsController,
   ],
   providers: [
     RecordCommentsService,

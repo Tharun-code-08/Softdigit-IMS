@@ -8,6 +8,7 @@ import { QueryState } from '@/components/shared/query-state';
 import { CountStatusBadge } from '@/components/stocktake/CountBadges';
 import { CountingPanel } from '@/components/stocktake/CountingPanel';
 import { ReviewPanel } from '@/components/stocktake/ReviewPanel';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useCountAction, useStocktake } from '@/hooks/use-stocktakes';
@@ -77,6 +78,8 @@ function Count({ count }: { count: CountDetail }) {
       ) : (
         <ReviewPanel count={count} canDecide={canWrite && isApprover && count.status === 'PENDING_APPROVAL'} canPost={canWrite} />
       )}
+
+      <CommentsPanel kind="stocktakes" recordId={count.id} />
 
       <ConfirmDialog
         open={cancelling}

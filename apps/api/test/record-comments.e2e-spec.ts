@@ -4,7 +4,10 @@ import { BillingCycle, RoleName, SubscriptionPlan, SubscriptionStatus } from '@p
 import * as bcrypt from 'bcrypt';
 import request = require('supertest');
 import { TenantContext } from '../src/common/tenant/tenant-context';
+import { RecordCommentCleanupService } from '../src/modules/record-comments/cleanup.service';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { ConfigPublishService } from '../src/common/config/config-publish.service';
+import { ConfigDraftService } from '../src/common/config/config-draft.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 import { authed, login, todayDateString, unwrap } from './helpers/e2e-http';
@@ -247,6 +250,85 @@ describe('Record comments (e2e)', () => {
       await far.get(base).expect(404);
       await far.get(productFile).expect(404);
       await far.post(base).send({ key: randomUUID(), body: 'x' }).expect(404);
+    });
+
+    it('gives each other stock, return and sales document the access of the document itself', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const companyId = owner.companyId;
+      const tag = randomUUID().slice(0, 8).toUpperCase();
+      const shop = (n: number) =>
+        asCompany(companyId, () =>
+          prisma.shop.create({ data: { shopNumber: `S${n}-${tag}`, shopName: `Store ${n} ${tag}`, address: '3 Road', contactPerson: 'Lead', mobile: '+94771234560', email: `s${n}-${tag}@e2e.local`, companyId, isActive: true } }),
+        );
+      const second = await shop(2);
+      const third = await shop(3);
+      const role = await prisma.role.findFirstOrThrow({ where: { name: RoleName.VIEWER } });
+      const viewer = async (shopId: string) => {
+        const email = `v-${randomUUID().slice(0, 8)}@e2e.local`;
+        await prisma.user.create({ data: { name: 'Viewer', email, passwordHash: await bcrypt.hash('Viewer@123', 4), roleId: role.id, shopId, isActive: true } });
+        return authed(app, (await login(app, email, 'Viewer@123')).accessToken);
+      };
+      // Delivery notes belong to a module that is off until a company turns it on.
+      await app.get(ConfigDraftService).create({ companyId, moduleKey: 'dispatch', enabled: true, actorId: owner.user.id });
+      await app.get(ConfigPublishService).publish({ companyId, expectedBaseVersion: 0, actorId: owner.user.id });
+      const here = await viewer(owner.shopId);
+      const there = await viewer(second.id);
+      const elsewhere = await viewer(third.id);
+
+      const date = new Date(todayDateString());
+      const shopId = owner.shopId;
+      const records = await asCompany(companyId, async () => {
+        const customer = await prisma.customer.create({ data: { customerCode: `C-${tag}`, customerName: 'Meena Stores', shopId } });
+        const order = await prisma.salesOrderHeader.create({ data: { soNumber: `SO-${tag}`, orderDate: date, customerId: customer.id, shopId } });
+        return [
+          ['goods-issues', (await prisma.goodsIssueHeader.create({ data: { giNumber: `GI-${tag}`, giDate: date, shopId, issueReason: 'Usage', issueType: 'Usage' } })).id],
+          ['returns/supplier', (await prisma.supplierReturn.create({ data: { returnNumber: `RET-${tag}`, returnDate: date, shopId, supplierName: 'Ravi Traders' } })).id],
+          ['stock-transfers', (await prisma.stockTransferHeader.create({ data: { transferNumber: `ST-${tag}`, transferDate: date, fromShopId: shopId, toShopId: second.id } })).id],
+          ['stocktakes', (await prisma.stockCountSession.create({ data: { sessionNumber: `SC-${tag}`, companyId, shopId, startedById: randomUUID() } })).id],
+          ['sales-quotations', (await prisma.salesQuotationHeader.create({ data: { quoteNumber: `QT-${tag}`, quoteDate: date, customerId: customer.id, shopId } })).id],
+          ['sales-orders', order.id],
+          ['delivery-notes', (await prisma.deliveryNote.create({ data: { companyId, shopId, salesOrderId: order.id, customerId: customer.id, dnNumber: `DN-${tag}`, dnDate: date } })).id],
+        ] as const;
+      });
+
+      const opened: string[] = [];
+      for (const [kind, id] of records) {
+        const record = `/api/v1/${kind}/${id}`;
+        const address = `${record}/comments`;
+        const sent = { key: randomUUID(), body: 'Store one', files: [{ key: randomUUID(), name: 'quote.pdf', size: PDF.length }] };
+        // The record itself opens for this person, so its comments must too.
+        await here.get(record).expect(200);
+        const added = unwrap<{ id: string; files: { id: string }[] }>((await here.post(address).send(sent).expect(201)).body);
+        const fileUrl = `${address}/${added.id}/files/${added.files[0].id}`;
+        await here.post(fileUrl).attach('file', PDF, 'quote.pdf').expect(201);
+        await here.get(fileUrl).expect(200);
+        // The receiving store of a transfer reads and writes it too; nothing else crosses stores.
+        const transfer = kind === 'stock-transfers';
+        await there.get(fileUrl).expect(transfer ? 200 : 403);
+        await there.post(address).send({ key: randomUUID(), body: 'From store two' }).expect(transfer ? 201 : 403);
+        await elsewhere.get(address).expect(403);
+        await elsewhere.get(fileUrl).expect(403);
+        await elsewhere.post(address).send({ key: randomUUID(), body: 'x' }).expect(403);
+        // Another company: the record is not there. (Dispatch is off for that company, which refuses earlier.)
+        await authed(app, stranger.token).get(address).expect(kind === 'delivery-notes' ? 403 : 404);
+        opened.push(kind);
+      }
+      expect(opened).toHaveLength(7);
+
+      // The daily clean-up, against the real tables with row security on, finds all seven records:
+      // one it missed would be marked here and its comments removed a month later.
+      // A record that does not exist, to show this run really looked at this company.
+      const lost = await asCompany(companyId, () =>
+        prisma.recordComment.create({ data: { companyId, recordType: 'STOCKTAKE', recordId: randomUUID(), authorId: owner.user.id, body: 'Lost', key: randomUUID() } }),
+      );
+      // As the daily job calls it.
+      await TenantContext.runWithSystemAccess(() => app.get(RecordCommentCleanupService).run());
+      expect((await asCompany(companyId, () => prisma.recordComment.findUniqueOrThrow({ where: { id: lost.id } }))).orphanedAt).not.toBeNull();
+      const comments = await asCompany(companyId, () =>
+        prisma.recordComment.findMany({ where: { recordId: { in: records.map(([, id]) => id) } }, select: { recordType: true, orphanedAt: true } }),
+      );
+      expect(new Set(comments.map((comment) => comment.recordType)).size).toBe(7);
+      expect(comments.filter((comment) => comment.orphanedAt)).toEqual([]);
     });
   });
 });

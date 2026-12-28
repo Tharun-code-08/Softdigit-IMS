@@ -38,8 +38,12 @@ const sending = new Set<string>();
 const drafts = new Map<string, CommentDraftValue>();
 let active = 0;
 
-// Under the person's id, so that someone else signing in on the same page does not see it.
-const draftKey = (kind: RecordKind, recordId: string) => `${useAuthStore.getState().user?.id ?? ''}:${kind}:${recordId}`;
+// Under the person and workspace, so that someone else signing in on the same page, or the same person in another
+// workspace, does not see it.
+const draftKey = (kind: RecordKind, recordId: string) => {
+  const user = useAuthStore.getState().user;
+  return `${user?.companyId ?? ''}:${user?.id ?? ''}:${kind}:${recordId}`;
+};
 
 export const failedFile = (fileId: string) => failed.get(fileId)?.file;
 export const failedReason = (fileId: string) => failed.get(fileId)?.reason;

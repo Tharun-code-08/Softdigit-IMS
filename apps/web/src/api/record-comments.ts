@@ -1,7 +1,18 @@
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 
-export type RecordKind = 'material-requests' | 'purchase-orders' | 'goods-receipts' | 'products';
+export type RecordKind =
+  | 'material-requests'
+  | 'purchase-orders'
+  | 'goods-receipts'
+  | 'products'
+  | 'goods-issues'
+  | 'returns/supplier'
+  | 'stock-transfers'
+  | 'stocktakes'
+  | 'sales-quotations'
+  | 'sales-orders'
+  | 'delivery-notes';
 
 export type CommentFile = {
   id: string;

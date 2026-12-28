@@ -13,6 +13,7 @@ import { AppLayout } from '@/components/AppLayout';
 import { LinkedDocuments } from '@/components/documents/LinkedDocuments';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { useQueryClient } from '@tanstack/react-query';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { CustomFieldValuesList } from '@/components/shared/custom-fields-section';
@@ -513,13 +514,15 @@ export function SalesOrderDetailPage() {
         {notesDisplay ? (
           <Card className="border-border/90 shadow-xs">
             <CardHeader className="pb-2">
-              <CardTitle className="text-base">Notes</CardTitle>
+              <CardTitle className="text-base">{remarks.notes ? 'Note on printed document' : 'Notes'}</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="whitespace-pre-wrap text-sm text-foreground">{notesDisplay}</p>
             </CardContent>
           </Card>
         ) : null}
+
+        <CommentsPanel kind="sales-orders" recordId={order.id} />
       </div>
     </AppLayout>
   );

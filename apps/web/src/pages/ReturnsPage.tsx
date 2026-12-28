@@ -5,6 +5,9 @@ import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { CreatePageLayout, PageHeader } from '@/components/shared';
 import { DocumentDetailActions } from '@/components/shared/DocumentDetailActions';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
+import { CommentOnCreate } from '@/components/comments/CommentOnCreate';
+import { useCommentOnCreate } from '@/hooks/use-comment-on-create';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -224,6 +227,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
   const submitReturn = useSubmitSupplierReturn();
   const acknowledgeReturn = useAcknowledgeSupplierReturn();
   const cancelReturn = useCancelSupplierReturn();
+  const comment = useCommentOnCreate('returns/supplier', createOnly);
 
   useEffect(() => {
     const qsGrId = searchParams.get('grId');
@@ -344,6 +348,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
       const ret = editingReturn
         ? await updateReturn.mutateAsync({ id: editingReturn.id, payload })
         : await createReturn.mutateAsync(payload);
+      if (!editingReturn) await comment.send(ret.id);
       toast.success(editingReturn ? 'Return draft updated' : 'Return draft created');
       if (createOnly && !editingReturn) {
         navigate('/returns');
@@ -470,7 +475,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="return-remarks">Remarks</Label>
+        <Label htmlFor="return-remarks">Note on printed document</Label>
         <Textarea
           id="return-remarks"
           rows={2}
@@ -478,7 +483,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
           onChange={(event) =>
             setForm((prev) => ({ ...prev, remarks: event.target.value }))
           }
-          placeholder="Internal notes or supplier context"
+          placeholder="The supplier sees this on the return"
         />
       </div>
 
@@ -599,12 +604,14 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
         )}
       </div>
 
+      {createOnly && !editingReturn ? <CommentOnCreate comment={comment} /> : null}
+
       <div className="m-sticky-actions flex justify-end gap-2">
         <Button variant="outline" onClick={onCancel}>
           {createOnly ? 'Cancel' : 'Close'}
         </Button>
         <Button
-          disabled={createReturn.isPending || updateReturn.isPending}
+          disabled={createReturn.isPending || updateReturn.isPending || comment.sending}
           onClick={saveDraft}
         >
           {editingReturn ? 'Update Draft' : 'Save Draft'}
@@ -913,6 +920,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                     </>
                   ) : null}
                 </div>
+                <CommentsPanel kind="returns/supplier" recordId={detailReturn.id} />
               </div>
             ) : (
               <p className="py-8 text-center text-muted-foreground">Return order not found.</p>

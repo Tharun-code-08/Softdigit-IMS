@@ -34,7 +34,10 @@ vi.mock('@/hooks/use-serial-numbers', async (importOriginal) => ({
 }));
 vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => (key: string) => (key === 'serials' ? modules.serials : true), useCustomModuleLabel: () => () => null }));
 vi.mock('@/hooks/use-business-template', () => ({ useBusinessTemplate: () => ({ template: null, isLoading: false }), GUEST_HOUSE_TEMPLATE: 'guest-house', useIsGuestHouse: () => false }));
-vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'me', shopId: 's1', companyId: 'c1' } }) }));
+vi.mock('@/store/authStore', () => {
+  const state = { user: { id: 'me', shopId: 's1', companyId: 'c1' } };
+  return { useAuthStore: Object.assign((pick: (s: unknown) => unknown) => pick(state), { getState: () => state }) };
+});
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
