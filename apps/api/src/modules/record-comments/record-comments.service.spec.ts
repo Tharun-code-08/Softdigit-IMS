@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { RecordCommentsService } from './record-comments.service';
 import { person } from './testing';
@@ -24,14 +24,34 @@ function setup() {
     recordAttachment: {
       deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findFirst: jest.fn().mockResolvedValue(null),
     },
     approvalRequest: { findMany: jest.fn().mockResolvedValue([]) },
     approvalComment: { findMany: jest.fn().mockResolvedValue([]) },
     user: { findMany: jest.fn().mockResolvedValue([{ id: 'u1', name: 'Asha' }, { id: 'u2', name: 'Ravi' }]) },
   };
   const access = { require: jest.fn().mockResolvedValue({ companyId: 'co1' }) };
-  const service = new RecordCommentsService(prisma as never, access as never);
-  return { prisma, access, service };
+  const storage = {
+    configured: jest.fn().mockReturnValue(true),
+    kind: jest.fn().mockReturnValue('assets_x'),
+    put: jest.fn().mockResolvedValue(undefined),
+    read: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.7')),
+    remove: jest.fn().mockResolvedValue(undefined),
+  };
+  const accounting = {
+    store: jest.fn(async (_company, _kind, _key, _content, write: () => Promise<unknown>, cleanup: () => Promise<unknown>) => {
+      try {
+        await write();
+      } catch (error) {
+        await cleanup();
+        throw error;
+      }
+    }),
+    remove: jest.fn(async (_company, _kind, _key, remove: () => Promise<unknown>) => remove()),
+  };
+  const scanner = { scan: jest.fn().mockResolvedValue(undefined) };
+  const service = new RecordCommentsService(prisma as never, access as never, storage as never, accounting as never, scanner as never);
+  return { prisma, access, service, storage, accounting, scanner };
 }
 
 const codeOf = async (run: Promise<unknown>) =>
@@ -187,5 +207,128 @@ describe('RecordCommentsService', () => {
     const { prisma, service } = setup();
     await service.list(person(), 'PURCHASE_ORDER', 'r1');
     expect(prisma.approvalRequest.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('RecordCommentsService files', () => {
+  const PDF = { buffer: Buffer.from('%PDF-1.7 hello') } as Express.Multer.File;
+  const pending = (over: object = {}) => file({ state: 'PENDING', storageKey: null, contentType: null, ...over });
+  const withFile = (over: object = {}, own: object = {}) => {
+    const made = setup();
+    made.prisma.recordComment.findFirst.mockResolvedValue(comment({ attachments: [pending(own)], ...over }));
+    return made;
+  };
+  const upload = (service: RecordCommentsService, who = person(), upload_ = PDF) =>
+    service.upload(who, 'PRODUCT', 'r1', 'c1', 'f1', upload_);
+
+  it('stores the bytes under a new key and marks the file ready', async () => {
+    const { prisma, storage, accounting, service } = withFile();
+    const saved = await upload(service);
+    const [company, kind, key, content] = accounting.store.mock.calls[0];
+    expect([company, kind]).toEqual(['co1', 'assets_x']);
+    expect(key).toMatch(/^tenant-co1\/attachments\/f1\/[0-9a-f-]{36}$/);
+    expect(content).toBe(PDF.buffer);
+    expect(storage.put).toHaveBeenCalledWith(key, PDF.buffer, 'application/pdf');
+    expect(prisma.recordAttachment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'f1', companyId: 'co1', state: 'PENDING', deletedAt: null },
+      data: { state: 'READY', storageKey: key, contentType: 'application/pdf', sizeBytes: PDF.buffer.length },
+    });
+    expect(saved).toMatchObject({ id: 'f1', state: 'READY', preview: 'pdf', size: PDF.buffer.length });
+  });
+
+  it('lets only the author upload', async () => {
+    const { accounting, service } = withFile();
+    await expect(upload(service, person({ id: 'u9' }))).rejects.toBeInstanceOf(ForbiddenException);
+    expect(accounting.store).not.toHaveBeenCalled();
+  });
+
+  it('answers a file already stored without storing it again', async () => {
+    const { accounting, service } = withFile({}, { state: 'READY', storageKey: 'k', contentType: 'application/pdf' });
+    expect((await upload(service)).state).toBe('READY');
+    expect(accounting.store).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an unknown file', {}, {}, 'f9'],
+    ['a removed file', {}, { deletedAt: at(2) }, 'f1'],
+    ['a deleted comment', { deletedAt: at(2) }, {}, 'f1'],
+  ])('answers not found for %s', async (_what, over, own, fileId) => {
+    const { accounting, service } = withFile(over, own);
+    await expect(service.upload(person(), 'PRODUCT', 'r1', 'c1', fileId, PDF)).rejects.toBeInstanceOf(NotFoundException);
+    expect(accounting.store).not.toHaveBeenCalled();
+  });
+
+  it('refuses a blocked file, going by the name the comment was sent with', async () => {
+    const { accounting, service } = withFile({}, { fileName: 'quote.pdf' });
+    await expect(upload(service, person(), { buffer: Buffer.from('MZ....') } as Express.Multer.File)).rejects.toBeInstanceOf(BadRequestException);
+    expect(accounting.store).not.toHaveBeenCalled();
+  });
+
+  it('refuses an upload with no file in it', async () => {
+    const { service } = withFile();
+    await expect(service.upload(person(), 'PRODUCT', 'r1', 'c1', 'f1', undefined)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('stores nothing the virus scanner stops', async () => {
+    const { accounting, scanner, service } = withFile();
+    scanner.scan.mockRejectedValue(new BadRequestException({ code: 'FILE_BLOCKED' }));
+    await expect(upload(service)).rejects.toBeInstanceOf(BadRequestException);
+    expect(accounting.store).not.toHaveBeenCalled();
+  });
+
+  it('leaves the file waiting when the write fails, and uses another key next time', async () => {
+    const { prisma, storage, accounting, service } = withFile();
+    storage.put.mockRejectedValueOnce(new Error('disk full'));
+    await expect(upload(service)).rejects.toThrow('disk full');
+    expect(prisma.recordAttachment.updateMany).not.toHaveBeenCalled();
+    expect(storage.remove).toHaveBeenCalledTimes(1);
+    await upload(service);
+    expect(accounting.store.mock.calls[0][2]).not.toBe(accounting.store.mock.calls[1][2]);
+  });
+
+  it('removes what it just wrote when the file was deleted meanwhile', async () => {
+    const { prisma, storage, accounting, service } = withFile();
+    prisma.recordAttachment.updateMany.mockResolvedValue({ count: 0 });
+    await expect(upload(service)).rejects.toBeInstanceOf(NotFoundException);
+    const key = accounting.store.mock.calls[0][2];
+    expect(accounting.remove.mock.calls[0].slice(0, 3)).toEqual(['co1', 'assets_x', key]);
+    expect(storage.remove).toHaveBeenCalledWith(key);
+  });
+
+  it('keeps one object when the same file is sent twice at once', async () => {
+    const { prisma, storage, service } = withFile();
+    prisma.recordAttachment.updateMany.mockResolvedValue({ count: 0 });
+    prisma.recordAttachment.findFirst.mockResolvedValue(file({ state: 'READY', storageKey: 'other' }));
+    expect((await upload(service)).state).toBe('READY');
+    expect(storage.remove).toHaveBeenCalledTimes(1);
+    expect(storage.remove).not.toHaveBeenCalledWith('other');
+  });
+
+  it('writes nothing while attachment storage is not set up', async () => {
+    const { storage, accounting, service } = withFile();
+    storage.configured.mockReturnValue(false);
+    await expect(upload(service)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(accounting.store).not.toHaveBeenCalled();
+  });
+
+  it('opens a stored file of this comment', async () => {
+    const { storage, service } = withFile({}, { state: 'READY', storageKey: 'k1', contentType: 'application/pdf' });
+    expect(await service.open(person(), 'PRODUCT', 'r1', 'c1', 'f1')).toEqual({
+      name: 'quote.pdf',
+      contentType: 'application/pdf',
+      content: Buffer.from('%PDF-1.7'),
+    });
+    expect(storage.read).toHaveBeenCalledWith('k1');
+  });
+
+  it.each([
+    ['another record’s file', {}, { state: 'READY', storageKey: 'k1' }, 'f9'],
+    ['a file still waiting', {}, {}, 'f1'],
+    ['a removed file', {}, { state: 'READY', storageKey: 'k1', deletedAt: at(2) }, 'f1'],
+    ['a deleted comment’s file', { deletedAt: at(2) }, { state: 'READY', storageKey: 'k1' }, 'f1'],
+  ])('does not open %s', async (_what, over, own, fileId) => {
+    const { storage, service } = withFile(over, own);
+    await expect(service.open(person(), 'PRODUCT', 'r1', 'c1', fileId)).rejects.toBeInstanceOf(NotFoundException);
+    expect(storage.read).not.toHaveBeenCalled();
   });
 });

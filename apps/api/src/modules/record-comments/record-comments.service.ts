@@ -1,6 +1,17 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { CommentedRecordType, Prisma, RoleName, type RecordAttachment, type RecordComment } from '@prisma/client';
-import { MAX_FILE_BYTES, MAX_FILES, refusedName, refusedType, safeFileName } from '../../common/record-comments/file-rules';
+import { randomUUID } from 'node:crypto';
+import { TenantStorageService } from '../../common/observability/tenant-storage.service';
+import { classifyFile, MAX_FILE_BYTES, MAX_FILES, refusedName, refusedType, safeFileName } from '../../common/record-comments/file-rules';
+import { ClamavScannerService } from '../../common/scanning/clamav-scanner.service';
+import { AttachmentStorage } from '../../common/storage/attachment-storage';
 import type { RequestUser } from '../../common/types/request-user';
 import { isShopScopedRole } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -38,6 +49,9 @@ export class RecordCommentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: RecordAccess,
+    private readonly storage: AttachmentStorage,
+    private readonly accounting: TenantStorageService,
+    private readonly scanner: ClamavScannerService,
   ) {}
 
   async list(user: RequestUser, type: CommentedRecordType, recordId: string): Promise<CommentDto[]> {
@@ -144,6 +158,75 @@ export class RecordCommentsService {
     if (!row.body && !left.some((item) => !item.deletedAt)) return this.markDeleted(user, row);
     const kept = removed.count ? left : [...left, { ...file, deletedAt: at, deletedById: user.id }];
     return this.dto(user, { ...row, attachments: kept }, await this.names([row.authorId]));
+  }
+
+  /** The bytes of one file of a comment, sent by the person who wrote it. */
+  async upload(
+    user: RequestUser,
+    type: CommentedRecordType,
+    recordId: string,
+    commentId: string,
+    fileId: string,
+    upload: Express.Multer.File | undefined,
+  ): Promise<FileDto> {
+    const row = await this.find(user, type, recordId, commentId);
+    if (!this.storage.configured()) {
+      throw new ServiceUnavailableException({
+        code: 'ATTACHMENTS_NOT_SET_UP',
+        message: 'Files cannot be attached yet. Your comment can still be sent.',
+      });
+    }
+    if (row.authorId !== user.id) throw new ForbiddenException('Only its author can add files to a comment');
+    const file = row.attachments.find((item) => item.id === fileId && !item.deletedAt);
+    if (!file || row.deletedAt) throw new NotFoundException('File not found');
+    if (file.state === 'READY') return fileDto(file);
+    if (!upload) refuse('NO_FILE', 'Choose a file to upload.');
+
+    // The name the comment was sent with: an upload's own name arrives garbled outside plain English.
+    const { contentType } = classifyFile(upload.buffer, file.fileName);
+    await this.scanner.scan(upload.buffer, `comment file ${file.id}`);
+    const { companyId } = row;
+    // A new key each time: the accounting refuses to write an unfinished key again.
+    const storageKey = `tenant-${companyId}/attachments/${file.id}/${randomUUID()}`;
+    const kind = this.storage.kind();
+    const removeObject = () => this.storage.remove(storageKey);
+    await this.accounting.store(
+      companyId,
+      kind,
+      storageKey,
+      upload.buffer,
+      () => this.storage.put(storageKey, upload.buffer, contentType),
+      removeObject,
+    );
+    const data = { state: 'READY' as const, storageKey, contentType, sizeBytes: upload.buffer.length };
+    const marked = await this.prisma.recordAttachment.updateMany({
+      where: { id: file.id, companyId, state: 'PENDING', deletedAt: null },
+      data,
+    });
+    if (marked.count) return fileDto({ ...file, ...data });
+
+    // Deleted while it was on its way, or another send of the same file got there first.
+    await this.accounting.remove(companyId, kind, storageKey, removeObject);
+    const other = await this.prisma.recordAttachment.findFirst({ where: { id: file.id, companyId, deletedAt: null } });
+    if (other?.state === 'READY') return fileDto(other);
+    throw new NotFoundException('This file was removed');
+  }
+
+  async open(
+    user: RequestUser,
+    type: CommentedRecordType,
+    recordId: string,
+    commentId: string,
+    fileId: string,
+  ): Promise<{ name: string; contentType: string; content: Buffer }> {
+    const row = await this.find(user, type, recordId, commentId);
+    const file = row.attachments.find((item) => item.id === fileId && !item.deletedAt);
+    if (row.deletedAt || file?.state !== 'READY' || !file.storageKey) throw new NotFoundException('File not found');
+    return {
+      name: file.fileName,
+      contentType: file.contentType ?? 'application/octet-stream',
+      content: await this.storage.read(file.storageKey),
+    };
   }
 
   /** The comment on this record, for someone who may open the record. */

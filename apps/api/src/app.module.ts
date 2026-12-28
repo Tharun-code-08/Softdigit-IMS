@@ -149,6 +149,7 @@ import { PosModule } from './modules/pos/pos.module';
 import { UnitsModule } from './modules/units/units.module';
 import { VariantsModule } from './modules/variants/variants.module';
 import { MaterialRequestsModule } from './modules/material-requests/material-requests.module';
+import { RecordCommentsModule } from './modules/record-comments/record-comments.module';
 import { LandedCostModule } from './modules/landed-cost/landed-cost.module';
 import { DispatchModule } from './modules/dispatch/dispatch.module';
 import { SerialsModule } from './modules/serials/serials.module';
@@ -334,6 +335,7 @@ const envFileCandidates = resolveEnvFilePaths(__dirname);
     UnitsModule,
     VariantsModule,
     MaterialRequestsModule,
+    RecordCommentsModule,
     LandedCostModule,
     DispatchModule,
     SerialsModule,
