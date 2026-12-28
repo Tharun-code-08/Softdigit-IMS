@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { repointComments } from '../../common/record-comments/repoint';
 import { Prisma } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import { gunzipSync, gzipSync } from 'zlib';
@@ -233,6 +234,14 @@ export class TenantBackupService {
   ) {
     const shops = await tx.shop.findMany({ where: { companyId }, select: { id: true } });
     const shopIds = shops.map((s) => s.id);
+    // Orders and receipts are made again with new ids, so a backup's ids stop matching after one restore. Their
+    // numbers do not change (unique within a store): remember which id each number has now, for their comments.
+    const poNow = await tx.purchaseOrderHeader.findMany({ where: { shopId: { in: shopIds } }, select: { id: true, shopId: true, poNumber: true } });
+    const grNow = await tx.goodsReceiptHeader.findMany({ where: { shopId: { in: shopIds } }, select: { id: true, shopId: true, grNumber: true } });
+    const poIdsNow = new Map(poNow.map((row) => [`${row.shopId}|${row.poNumber}`, row.id]));
+    const grIdsNow = new Map(grNow.map((row) => [`${row.shopId}|${row.grNumber}`, row.id]));
+    const poComments = new Map<string, string>();
+    const grComments = new Map<string, string>();
     // Product codes are unique per company (#241). Note which products this
     // company owns before its plant links are cleared, so the restore only
     // overwrites those.
@@ -462,6 +471,9 @@ export class TenantBackupService {
         },
       });
       poIdMap.set(String(row.id), saved.id);
+      poComments.set(String(row.id), saved.id);
+      const poBefore = poIdsNow.get(`${shopId}|${row.poNumber}`);
+      if (poBefore) poComments.set(poBefore, saved.id);
     }
     for (const row of payload.purchaseOrderItems ?? []) {
       const poHeaderId = poIdMap.get(String(row.poHeaderId));
@@ -559,7 +571,12 @@ export class TenantBackupService {
         },
       });
       grIdMap.set(String(row.id), saved.id);
+      grComments.set(String(row.id), saved.id);
+      const grBefore = grIdsNow.get(`${shopId}|${row.grNumber}`);
+      if (grBefore) grComments.set(grBefore, saved.id);
     }
+    // Products are matched by code and keep their ids, unless one had to be made again.
+    await repointComments(tx, companyId, { PURCHASE_ORDER: poComments, GOODS_RECEIPT: grComments, PRODUCT: productIdMap });
     for (const row of payload.goodsReceiptItems ?? []) {
       const grHeaderId = grIdMap.get(String(row.grHeaderId));
       const productId = productIdMap.get(String(row.productId));

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApprovalBoard, ApprovalCalendar } from '@/components/approvals/ApprovalViews';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
 import { ApprovalActivity } from '@/components/approvals/ApprovalActivity';
 import { DataTablePagination } from '@/components/shared/data-table-pagination';
 import { Input } from '@/components/ui/input';
@@ -349,6 +350,9 @@ export function ApprovalsPage() {
                 </div>
               )}
               <ApprovalActivity key={active.id} record={active} />
+              {active.approvalType === 'MATERIAL_REQUEST' && active.referenceId ? (
+                <CommentsPanel kind="material-requests" recordId={active.referenceId} hideApproval />
+              ) : null}
             </div>
           )}
         </SheetContent>

@@ -113,6 +113,9 @@ import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { mapPoFormToCreatePayload } from '@/lib/payload-mappers';
 import { hasAnyPermission, hasPermission } from '@/lib/permissions';
 import { parsePoRemarks } from '@/lib/po-document';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
+import { CommentOnCreate } from '@/components/comments/CommentOnCreate';
+import { useCommentOnCreate } from '@/hooks/use-comment-on-create';
 import { isPoServiceLine, isServiceLinePlaceholder, poLineDisplay } from '@/lib/po-service-line';
 import { resolvePoDeliveryAddress } from '@/lib/po-document-defaults';
 import { downloadDocumentPdf } from '@/lib/document-pdf';
@@ -137,7 +140,7 @@ import { ColumnPicker } from '@/components/shared/column-picker';
 import type { TableColumn } from '@/lib/table-columns';
 
 const PO_FIELD_LABELS: Record<string, string> = {
-  remarks: 'Remarks',
+  remarks: 'Note on printed document',
   contractId: 'Contract',
   rfqId: 'RFQ',
   lineDescription: 'Line description',
@@ -446,6 +449,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
 
   // ---- UI state ----
   const [sheetOpen, setSheetOpen] = useState(false);
+  const comment = useCommentOnCreate('purchase-orders', createOnly || sheetOpen);
   const [editingPO, setEditingPO] = useState<PurchaseOrder | null>(null);
   // MRP pricing: a PO keeps the basis it was made on; a new one takes the company's.
   const companyPricesIncludeTax = usePricesIncludeTax();
@@ -1301,6 +1305,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       } else {
         toast.success(`Purchase order ${result.poNumber} saved as draft`);
       }
+      if (!editingPO) await comment.send(result.id);
       if (createOnly) {
         // The PO may have been saved under a delivery plant other than the list's
         // default filter (resolvePreferredOrgId falls back to the cookie/first shop on
@@ -1481,7 +1486,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         variant="outline"
         {...(createOnly ? { form: 'po-form' } : {})}
         onClick={() => {
-          if (form.formState.isDirty) {
+          if (form.formState.isDirty || (!editingPO && comment.written)) {
             setFormCancelConfirmOpen(true);
           } else {
             draft.clear();
@@ -1499,7 +1504,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         type="submit"
         variant="outline"
         {...(createOnly ? { form: 'po-form' } : {})}
-        disabled={createMut.isPending || sendMut.isPending || !canMutatePo}
+        disabled={createMut.isPending || sendMut.isPending || comment.sending || !canMutatePo}
       >
         <ShoppingCart className="h-4 w-4" />
         {createMut.isPending ? 'Saving...' : 'Save as Draft'}
@@ -1507,7 +1512,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       <Button
         type="button"
         onClick={submitSend}
-        disabled={createMut.isPending || sendMut.isPending || !canMutatePo || !canApprovePo}
+        disabled={createMut.isPending || sendMut.isPending || comment.sending || !canMutatePo || !canApprovePo}
         title={canApprovePo ? undefined : 'Sending confirms the PO, which needs approval permission'}
       >
         <Send className="h-4 w-4" />
@@ -1982,10 +1987,10 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       <PoLogisticsTaxFields form={form} />
 
       {!poFields.isHidden('remarks') && (
-        <FormSection title={poFields.isRequired('remarks') ? 'Remarks *' : 'Remarks'} className="border-t-0 pt-0">
+        <FormSection title={poFields.isRequired('remarks') ? 'Note on printed document *' : 'Note on printed document'} className="border-t-0 pt-0">
           <Textarea
             id="remarks"
-            aria-label="Remarks"
+            aria-label="Note on printed document"
             rows={2}
             className="max-w-[640px] min-h-[80px]"
             required={poFields.isRequired('remarks')}
@@ -2359,6 +2364,8 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       </FormSection>
 
       <CustomFieldsSection form={customFieldForm} />
+
+      {!editingPO && <CommentOnCreate comment={comment} />}
 
       {!createOnly && (
         <div className="m-sticky-actions sticky bottom-0 -mx-6 -mb-6 flex items-center justify-end gap-3 border-t border-border bg-background px-6 py-3">
@@ -2878,7 +2885,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
 
               {detailRemarks && !poFields.isHidden('remarks') && (
                 <div>
-                  <p className="text-xs text-muted-foreground">Remarks</p>
+                  <p className="text-xs text-muted-foreground">Note on printed document</p>
                   <p className="text-sm">{detailRemarks}</p>
                 </div>
               )}
@@ -3070,6 +3077,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               })()}
             </div>
           ) : null}
+          {detailPO ? <CommentsPanel kind="purchase-orders" recordId={detailPO.id} /> : null}
         </DialogContent>
       </Dialog>
 

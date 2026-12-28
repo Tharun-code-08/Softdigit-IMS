@@ -164,6 +164,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'WorkflowGraph', 'WorkflowVersion', 'WorkflowNode', 'WorkflowDecisionLog',
     'FollowupThread', 'RecipientEngagement', 'DispatchBatchItem', 'CustomerActivity',
     'AiMemory', 'AssistantAction', 'ConnectorExecution',
+    'RecordComment', 'RecordAttachment',
   ],
 };
 
@@ -206,6 +207,8 @@ export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
     'common/observability', 'common/security',
   ],
   shared: [
+    'common/record-comments',
+    'modules/record-comments',
     'modules/approvals', 'modules/documents', 'modules/health', 'modules/notifications', 'modules/postal-codes',
     'common/event-platform', 'common/pdf', 'common/private-files', 'common/queue', 'common/queues', 'common/retention', 'common/utils',
     'common/workflow-engine',

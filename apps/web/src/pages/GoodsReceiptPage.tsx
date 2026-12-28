@@ -54,6 +54,9 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
+import { CommentOnCreate } from '@/components/comments/CommentOnCreate';
+import { useCommentOnCreate } from '@/hooks/use-comment-on-create';
 import {
   Select,
   SelectContent,
@@ -236,6 +239,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
   const [statusFilter, setStatusFilter] = useState<string>('all');
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  const comment = useCommentOnCreate('goods-receipts', createOnly || sheetOpen);
   const [editingGR, setEditingGR] = useState<GoodsReceipt | null>(null);
   const [viewingGR, setViewingGR] = useState<GoodsReceipt | null>(null);
   const linkedReceipt = useGoodsReceipt(createOnly ? '' : searchParams.get('record') ?? '');
@@ -734,6 +738,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
         // retry posts this draft instead of creating a duplicate receipt.
         setEditingGR(created);
         draft.clear();
+        await comment.send(created.id);
       }
 
       if (postAfter && receiptId) {
@@ -808,7 +813,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
   };
 
   // Read during render so react-hook-form tracks it (formState is a subscription proxy).
-  const editorDirty = form.formState.isDirty;
+  const editorDirty = form.formState.isDirty || (!editingGR && comment.written);
 
   /** Cancel, the close button and Escape all come here: unsaved changes are confirmed first. */
   const requestCloseEditor = () => {
@@ -978,7 +983,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                 ) : null}
               </div>
               <div className="fr-xl">
-                <Label htmlFor="remarks">Remarks</Label>
+                <Label htmlFor="remarks">Note on printed document</Label>
                 <Textarea
                   id="remarks"
                   {...form.register('remarks')}
@@ -1193,6 +1198,8 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
               </div>
 
             </div>
+
+            {!editingGR && <CommentOnCreate comment={comment} />}
 
             </div>
             </div>
@@ -1589,7 +1596,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                 </div>
                 {viewingGR.remarks && (
                   <div className="max-md:col-span-2 sm:col-span-2">
-                    <span className="text-muted-foreground">Remarks</span>
+                    <span className="text-muted-foreground">Note on printed document</span>
                     <p className="font-medium">{viewingGR.remarks}</p>
                   </div>
                 )}
@@ -1648,6 +1655,8 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                   </TableBody>
                 </Table>
               </div>
+
+              <CommentsPanel kind="goods-receipts" recordId={viewingGR.id} />
 
               <div className="flex flex-wrap justify-end gap-2 pt-2">
                 {viewingGR.status === 'POSTED' ? (

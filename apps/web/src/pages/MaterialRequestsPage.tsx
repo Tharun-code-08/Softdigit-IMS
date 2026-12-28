@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
+import { CommentOnCreate } from '@/components/comments/CommentOnCreate';
+import { useCommentOnCreate } from '@/hooks/use-comment-on-create';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -63,7 +66,8 @@ function RequestForm({ initial, onDone }: { initial?: MaterialRequest; onDone: (
   const products = (useProducts({ isActive: true, limit: 500, shopId: draft.shopId || undefined }).data?.items ?? []).filter((p) => !p.isTemplate);
   const create = useCreateMaterialRequest();
   const update = useUpdateMaterialRequest();
-  const busy = create.isPending || update.isPending;
+  const comment = useCommentOnCreate('material-requests');
+  const busy = create.isPending || update.isPending || comment.sending;
   const setLine = (index: number, patch: Partial<Draft['items'][number]>) => setDraft((d) => ({ ...d, items: d.items.map((l, i) => (i === index ? { ...l, ...patch } : l)) }));
   const lines = draft.items.filter((l) => l.productId);
   const save = () => {
@@ -77,7 +81,7 @@ function RequestForm({ initial, onDone }: { initial?: MaterialRequest; onDone: (
       notes: draft.notes || undefined,
       items: lines.map((l) => ({ productId: l.productId, quantity: Number(l.quantity), notes: l.notes || undefined })),
     };
-    const done = { onSuccess: (r: MaterialRequest) => { toast.success(`Saved ${r.requestNumber}`); onDone(r.id); }, onError: (e: unknown) => toast.error(getApiErrorMessage(e, 'Could not save the request')) };
+    const done = { onSuccess: async (r: MaterialRequest) => { toast.success(`Saved ${r.requestNumber}`); await comment.send(r.id); onDone(r.id); }, onError: (e: unknown) => toast.error(getApiErrorMessage(e, 'Could not save the request')) };
     if (initial) update.mutate({ id: initial.id, input }, done);
     else create.mutate(input, done);
   };
@@ -146,6 +150,7 @@ function RequestForm({ initial, onDone }: { initial?: MaterialRequest; onDone: (
           <Label htmlFor="mr-notes">Notes</Label>
           <Input id="mr-notes" value={draft.notes} maxLength={1000} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} />
         </div>
+        {!initial && <CommentOnCreate comment={comment} />}
         <div className="m-sticky-actions flex gap-2">
           <Button onClick={save} disabled={busy}>
             {busy ? 'Saving…' : 'Save'}
@@ -282,6 +287,7 @@ function RequestDetail({ id, canEdit, onEdit, onClose }: { id: string; canEdit: 
             Cancel request
           </Button>
         ) : null}
+        <CommentsPanel kind="material-requests" recordId={request.id} />
       </CardContent>
     </Card>
   );

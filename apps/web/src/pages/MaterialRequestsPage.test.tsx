@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { MaterialRequestsPage } from './MaterialRequestsPage';
 import type { MaterialRequest } from '@/hooks/use-material-requests';
@@ -56,6 +56,13 @@ vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => 
 const toastSuccess = vi.fn();
 vi.mock('sonner', () => ({ toast: { success: (...a: unknown[]) => toastSuccess(...a), error: vi.fn() } }));
 
+vi.mock('@/components/comments/CommentsPanel', () => ({
+  CommentsPanel: ({ kind, recordId }: { kind: string; recordId: string }) => <div data-testid="comments-panel">{kind}:{recordId}</div>,
+}));
+
+const postComment = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/comment-outbox', async (original) => ({ ...(await original<typeof import('@/lib/comment-outbox')>()), postComment }));
+
 const renderAt = (url = '/material-requests') =>
   render(
     <MemoryRouter initialEntries={[url]}>
@@ -68,6 +75,31 @@ describe('MaterialRequestsPage (B3.3a)', () => {
     vi.clearAllMocks();
     state.list = [base];
     state.one = base;
+  });
+
+  it('shows the comments of the request that is open', () => {
+    renderAt('/material-requests?record=mr-1');
+    expect(screen.getByTestId('comments-panel')).toHaveTextContent('material-requests:mr-1');
+  });
+
+  it('sends the comment with a new request, then shows it', async () => {
+    postComment.mockReset().mockResolvedValue({ sent: true, failed: 0 });
+    renderAt();
+    fireEvent.click(screen.getByRole('button', { name: 'New request' }));
+    const form = screen.getByTestId('material-request-form');
+    pickProduct(within(form).getByLabelText('Line 1 product'), 'TEE-S');
+    fireEvent.change(within(form).getByLabelText('Comment'), { target: { value: 'For the weekend' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    const [, done] = create.mock.calls[0] as [unknown, { onSuccess: (r: unknown) => Promise<void> }];
+    await act(() => done.onSuccess({ ...base, id: 'mr-9', requestNumber: 'MR00009' }));
+    expect(postComment).toHaveBeenCalledWith('material-requests', 'mr-9', expect.objectContaining({ body: 'For the weekend' }), expect.any(Function));
+    expect(screen.queryByTestId('material-request-form')).not.toBeInTheDocument();
+  });
+
+  it('shows no comment box when changing a saved request', () => {
+    renderAt('/material-requests?record=mr-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    expect(within(screen.getByTestId('material-request-form')).queryByLabelText('Comment')).not.toBeInTheDocument();
   });
 
   it('lists requests and raises a new one for the shop, without templates to pick', () => {
