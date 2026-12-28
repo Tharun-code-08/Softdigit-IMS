@@ -806,6 +806,9 @@ model Company {
   @@index([subscriptionEndsAt])
   @@index([createdAt])
 
+  recordComments    RecordComment[]
+  recordAttachments RecordAttachment[]
+
   @@map("companies")
 }
 
@@ -16268,4 +16271,65 @@ model ProductPriceUpdate {
   @@index([productId])
   @@index([shopId])
   @@map("product_price_updates")
+}
+
+/// The records a comment can sit on.
+enum CommentedRecordType {
+  MATERIAL_REQUEST
+  PURCHASE_ORDER
+  GOODS_RECEIPT
+  PRODUCT
+}
+
+enum RecordAttachmentState {
+  PENDING
+  READY
+}
+
+/// An internal note on a record, with files. Never printed or sent to anyone outside the company.
+model RecordComment {
+  id          String              @id @default(uuid()) @db.Uuid
+  companyId   String              @map("company_id") @db.Uuid
+  recordType  CommentedRecordType @map("record_type")
+  recordId    String              @map("record_id") @db.Uuid
+  authorId    String              @map("author_id") @db.Uuid
+  body        String?             @db.VarChar(2000)
+  /// Made by the page, so a double send is kept once.
+  key         String              @db.Uuid
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt   DateTime?           @map("deleted_at") @db.Timestamptz(6)
+  deletedById String?             @map("deleted_by_id") @db.Uuid
+  /// When the record was first found to be gone.
+  orphanedAt  DateTime?           @map("orphaned_at") @db.Timestamptz(6)
+
+  attachments RecordAttachment[]
+  company     Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, key])
+  @@index([companyId, recordType, recordId, createdAt])
+  @@map("record_comments")
+}
+
+/// One file of a comment. PENDING until its bytes are stored.
+model RecordAttachment {
+  id            String                @id @default(uuid()) @db.Uuid
+  companyId     String                @map("company_id") @db.Uuid
+  commentId     String                @map("comment_id") @db.Uuid
+  key           String                @db.Uuid
+  fileName      String                @map("file_name") @db.VarChar(200)
+  contentType   String?               @map("content_type") @db.VarChar(100)
+  sizeBytes     Int?                  @map("size_bytes")
+  storageKey    String?               @map("storage_key")
+  state         RecordAttachmentState @default(PENDING)
+  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt     DateTime?             @map("deleted_at") @db.Timestamptz(6)
+  deletedById   String?               @map("deleted_by_id") @db.Uuid
+  fileRemovedAt DateTime?             @map("file_removed_at") @db.Timestamptz(6)
+
+  comment RecordComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  company Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, key])
+  @@index([companyId, deletedAt])
+  @@map("record_attachments")
 }

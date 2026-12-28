@@ -164,6 +164,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'WorkflowGraph', 'WorkflowVersion', 'WorkflowNode', 'WorkflowDecisionLog',
     'FollowupThread', 'RecipientEngagement', 'DispatchBatchItem', 'CustomerActivity',
     'AiMemory', 'AssistantAction', 'ConnectorExecution',
+    'RecordComment', 'RecordAttachment',
   ],
 };
 
