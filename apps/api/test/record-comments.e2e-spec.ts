@@ -154,6 +154,47 @@ describe('Record comments (e2e)', () => {
       await api.get(fileUrl).expect(404);
     });
 
+    it('lets anyone who can open a record add a comment with a file', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const api = authed(app, owner.token);
+      const order = unwrap<{ id: string }>(
+        (
+          await api
+            .post('/api/v1/purchase-orders')
+            .send({ poDate: todayDateString(), shopId: owner.shopId, supplier: 'One Time Supplier', oneTimeSupplierName: 'Ravi Traders', oneTimeSupplierPhone: '98765 43210', items: [{ productId: owner.productId, orderQty: 1, rate: 5 }] })
+            .expect(201)
+        ).body,
+      );
+      const opened: string[] = [];
+      for (const name of [RoleName.VIEWER, RoleName.EMPLOYEE, RoleName.SALES, RoleName.ACCOUNTANT]) {
+        const role = await prisma.role.findFirstOrThrow({ where: { name } });
+        const email = `add-${randomUUID().slice(0, 8)}@e2e.local`;
+        await prisma.user.create({
+          data: { name, email, passwordHash: await bcrypt.hash('Person@123', 4), roleId: role.id, shopId: owner.shopId, isActive: true },
+        });
+        const person = authed(app, (await login(app, email, 'Person@123')).accessToken);
+        const records = [
+          { kind: 'product', open: `/api/v1/products/${owner.productId}` },
+          { kind: 'purchase order', open: `/api/v1/purchase-orders/${order.id}` },
+        ];
+        for (const record of records) {
+          const address = `${record.open}/comments`;
+          const sent = { key: randomUUID(), body: `From ${name}`, files: [{ key: randomUUID(), name: 'quote.pdf', size: PDF.length }] };
+          if ((await person.get(record.open)).status !== 200) {
+            await person.post(address).send(sent).expect(403);
+            continue;
+          }
+          opened.push(`${name} ${record.kind}`);
+          const added = unwrap<{ id: string; files: { id: string }[] }>((await person.post(address).send(sent).expect(201)).body);
+          const fileUrl = `${address}/${added.id}/files/${added.files[0].id}`;
+          await person.post(fileUrl).attach('file', PDF, 'quote.pdf').expect(201);
+          await person.get(fileUrl).expect(200);
+        }
+      }
+      expect(opened).toEqual(expect.arrayContaining(['VIEWER product', 'EMPLOYEE product', 'SALES product', 'ACCOUNTANT product']));
+      console.log(`added a comment and a file: ${opened.join(', ')}`);
+    });
+
     it('refuses someone who may not open the record, and a program', async () => {
       if (!E2E_DB_ENABLED) return;
       const po = `/api/v1/purchase-orders/${randomUUID()}/comments`;
