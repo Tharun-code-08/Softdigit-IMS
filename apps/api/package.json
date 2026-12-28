@@ -75,7 +75,7 @@
     "ioredis": "^6.2.0",
     "joi": "^18.3.2",
     "mailparser": "^3.15.5",
-    "nodemailer": "^10.6.0",
+    "nodemailer": "^11.1.0",
     "ogg-opus-decoder": "1.7.5",
     "otplib": "^13.6.0",
     "passport": "^0.7.0",
