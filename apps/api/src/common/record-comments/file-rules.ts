@@ -29,6 +29,7 @@ export function safeFileName(name: string): string {
     .split(/[\\/]/)
     .pop()!
     // Control characters, quotes and the marks that reverse the reading order.
+    // eslint-disable-next-line no-control-regex -- control characters are exactly what is removed here
     .replace(/[\u0000-\u001f\u007f"\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .trim();
   if (!base.replace(/[.\s]/g, '')) return 'file';
