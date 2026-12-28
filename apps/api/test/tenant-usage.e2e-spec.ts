@@ -19,6 +19,7 @@ import { SourceSnapshotService } from '../src/common/observability/source-snapsh
 import { StorageInventoryService } from '../src/common/observability/storage-inventory.service';
 import { StorageProviderFactory } from '../src/common/storage/storage-provider.factory';
 import { LocalStorageProvider } from '../src/common/storage/local-storage.provider';
+import { AttachmentStorage } from '../src/common/storage/attachment-storage';
 
 describe('tenant usage PostgreSQL concurrency', () => {
   let db: PrismaService;
@@ -61,9 +62,10 @@ describe('tenant usage PostgreSQL concurrency', () => {
     const a = await fixture(); const b = await fixture(); const storage = new TenantStorageService(db, usage, new AuditService(db));
     await db.companySetting.deleteMany({ where: { companyId: { in: [a.companyId, b.companyId] }, key: 'storage-ledger-backfill-v1' } });
     const root = await fs.mkdtemp(join(tmpdir(), 'ims-e20-inventory-'));
-    const config = new ConfigService({ UPLOAD_STORAGE_DIR: root, EXPORT_STORAGE_DIR: join(root, 'no-exports'), BACKUP_STORAGE_DIR: join(root, 'no-backups'), STORAGE_TYPE: 'local' });
+    const config = new ConfigService({ UPLOAD_STORAGE_DIR: root, EXPORT_STORAGE_DIR: join(root, 'no-exports'), BACKUP_STORAGE_DIR: join(root, 'no-backups'), ATTACHMENTS_DIR: join(root, 'no-attachments'), STORAGE_TYPE: 'local' });
     const factory = new StorageProviderFactory(config, new LocalStorageProvider(config), {} as never, {} as never);
-    const scanner = new StorageInventoryService(db, storage, config, { get: () => factory } as never);
+    const attachments = new AttachmentStorage(config);
+    const scanner = new StorageInventoryService(db, storage, config, { get: (token: unknown) => (token === AttachmentStorage ? attachments : factory) } as never);
     for (const [companyId, bytes] of [[a.companyId, '12345'], [b.companyId, '1234567']]) { await fs.mkdir(join(root, `tenant-${companyId}`)); await fs.writeFile(join(root, `tenant-${companyId}`, 'legacy.bin'), bytes); }
     await fs.writeFile(join(root, 'unattributed.bin'), 'unassigned');
     const first = await scanner.scanBatch(); expect(first).toMatchObject({ done: true, unattributed: 1, state: 'BLOCKED' });
