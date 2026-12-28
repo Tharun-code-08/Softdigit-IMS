@@ -26,6 +26,11 @@ describe('file rules', () => {
     (name) => expect(refusedName(name)).toBe(true),
   );
 
+  it.each(['run.pif', 'run.vbe', 'run.wsh', 'run.wsc', 'run.scf', 'patch.msp', 'app.jnlp', 'tool.psm1', 'logo.svgz', 'page.shtml', 'page.mht', 'page.mhtml', 'page.xht'])(
+    'also refuses the name %s',
+    (name) => expect(refusedName(name)).toBe(true),
+  );
+
   it.each(['quote.pdf', 'sheet.xlsx', 'video.mp4', 'archive.zip', 'README', 'site.html.txt'])('allows the name %s', (name) =>
     expect(refusedName(name)).toBe(false),
   );

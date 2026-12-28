@@ -7,7 +7,7 @@ import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
-import { authed, login, unwrap } from './helpers/e2e-http';
+import { authed, login, todayDateString, unwrap } from './helpers/e2e-http';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 /**
@@ -164,6 +164,48 @@ describe('Record comments (e2e)', () => {
         .post(base)
         .send({ key: randomUUID(), files: [{ key: randomUUID(), name: 'run.exe', size: 4 }] })
         .expect(400);
+    });
+
+    it('keeps one store’s comments and files away from a person of another store', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const api = authed(app, owner.token);
+      const order = unwrap<{ id: string }>(
+        (
+          await api
+            .post('/api/v1/purchase-orders')
+            .send({ poDate: todayDateString(), shopId: owner.shopId, supplier: 'One Time Supplier', oneTimeSupplierName: 'Ravi Traders', oneTimeSupplierPhone: '98765 43210', items: [{ productId: owner.productId, orderQty: 3, rate: 5 }] })
+            .expect(201)
+        ).body,
+      );
+      const po = `/api/v1/purchase-orders/${order.id}/comments`;
+      const made = async (address: string) => {
+        const added = unwrap<{ id: string; files: { id: string }[] }>(
+          (await api.post(address).send({ key: randomUUID(), body: 'Store one only', files: [{ key: randomUUID(), name: 'quote.pdf', size: PDF.length }] }).expect(201)).body,
+        );
+        const fileUrl = `${address}/${added.id}/files/${added.files[0].id}`;
+        await api.post(fileUrl).attach('file', PDF, 'quote.pdf').expect(201);
+        return fileUrl;
+      };
+      const poFile = await made(po);
+      const productFile = await made(base);
+
+      const second = await asCompany(owner.companyId, () =>
+        prisma.shop.create({ data: { shopNumber: `S2-${randomUUID().slice(0, 8)}`, shopName: 'Second store', address: '3 Road', contactPerson: 'Lead', mobile: '+94771234560', email: `s2-${randomUUID().slice(0, 8)}@e2e.local`, companyId: owner.companyId, isActive: true } }),
+      );
+      const role = await prisma.role.findFirstOrThrow({ where: { name: RoleName.VIEWER } });
+      const email = `far-${randomUUID().slice(0, 8)}@e2e.local`;
+      await prisma.user.create({
+        data: { name: 'Far viewer', email, passwordHash: await bcrypt.hash('Viewer@123', 4), roleId: role.id, shopId: second.id, isActive: true },
+      });
+      const far = authed(app, (await login(app, email, 'Viewer@123')).accessToken);
+
+      await far.get(po).expect(403);
+      await far.get(poFile).expect(403);
+      // The product is stocked only in the first store, so for this person it does not exist.
+      await far.get(`/api/v1/products/${owner.productId}`).expect(404);
+      await far.get(base).expect(404);
+      await far.get(productFile).expect(404);
+      await far.post(base).send({ key: randomUUID(), body: 'x' }).expect(404);
     });
   });
 });

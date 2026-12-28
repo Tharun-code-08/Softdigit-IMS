@@ -1,7 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CommentedRecordType } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
-import { assertShopScope, requireCompanyId } from '../../common/utils/shop-scope';
+import { assertShopScope, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 
 /** Whoever may open a record may read and add its comments. */
@@ -12,10 +12,19 @@ export class RecordAccess {
   async require(user: RequestUser, type: CommentedRecordType, recordId: string): Promise<{ companyId: string }> {
     // "Anyone who can open it" means a person signed in, not another system.
     if (user.apiKeyId) throw new ForbiddenException('API keys cannot read or add comments');
+    // Support looks at product data; what a team says to each other is theirs.
+    if (user.supportSessionId) throw new ForbiddenException('Comments are not available during support access');
     const companyId = requireCompanyId(user);
     if (type === 'PRODUCT') {
-      const product = await this.prisma.product.findFirst({ where: { id: recordId, companyId }, select: { id: true } });
-      if (!product) throw new NotFoundException('Product not found');
+      const product = await this.prisma.product.findFirst({
+        where: { id: recordId, companyId },
+        select: { plants: { select: { shopId: true } } },
+      });
+      // The same limit as opening the product: it must be stocked in one of the person's stores.
+      const shops = shopIdsForUser(user);
+      if (!product || (shops && !product.plants.some((plant) => shops.includes(plant.shopId)))) {
+        throw new NotFoundException('Product not found');
+      }
       return { companyId };
     }
     if (type === 'MATERIAL_REQUEST') {

@@ -5,8 +5,8 @@ export const MAX_FILES = 10;
 const MAX_NAME = 200;
 
 const REFUSED_ENDINGS = new Set(
-  ('exe msi bat cmd com scr ps1 vbs js mjs jse wsf sh jar apk app dmg deb rpm dll sys lnk reg hta msc cpl ' +
-    'html htm xhtml svg php py rb pl').split(' '),
+  ('exe msi msp bat cmd com scr pif scf ps1 psm1 vbs vbe js mjs jse wsf wsh wsc jnlp sh jar apk app dmg deb rpm dll sys lnk reg hta msc cpl ' +
+    'html htm xhtml xht shtml mht mhtml svg svgz php py rb pl').split(' '),
 );
 
 /** First bytes of programs and scripts, whatever the file is called. */

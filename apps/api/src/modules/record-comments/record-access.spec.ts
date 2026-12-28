@@ -24,7 +24,7 @@ describe('RecordAccess', () => {
   );
 
   it('looks every record up inside the person’s company', async () => {
-    const { prisma, access } = setup({ material: { shopId: 's1' }, order: { shopId: 's1' }, product: { id: 'r1' } });
+    const { prisma, access } = setup({ material: { shopId: 's1' }, order: { shopId: 's1' }, product: { id: 'r1', plants: [{ shopId: 's1' }] } });
     for (const type of ['MATERIAL_REQUEST', 'PURCHASE_ORDER', 'GOODS_RECEIPT', 'PRODUCT'] as const) {
       expect(await access.require(person(), type, 'r1')).toEqual({ companyId: 'co1' });
     }
@@ -48,9 +48,22 @@ describe('RecordAccess', () => {
     await expect(setup({ material }).access.require(employee(), 'MATERIAL_REQUEST', 'r1')).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('lets anyone who may see products see every product', async () => {
-    const { access } = setup({ product: { id: 'r1' } });
-    await expect(access.require(employee(), 'PRODUCT', 'r1')).resolves.toEqual({ companyId: 'co1' });
+  it('opens a product to whoever has one of its stores, and to nobody of another store', async () => {
+    const stocked = { id: 'r1', plants: [{ shopId: 's1' }, { shopId: 's3' }] };
+    await expect(setup({ product: stocked }).access.require(employee(), 'PRODUCT', 'r1')).resolves.toEqual({ companyId: 'co1' });
+    await expect(setup({ product: { id: 'r1', plants: [{ shopId: 's2' }] } }).access.require(employee(), 'PRODUCT', 'r1')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('opens every product to an owner', async () => {
+    const { access } = setup({ product: { id: 'r1', plants: [{ shopId: 's2' }] } });
+    await expect(access.require(person(), 'PRODUCT', 'r1')).resolves.toEqual({ companyId: 'co1' });
+  });
+
+  it('refuses a support session, which is there to look at product data only', async () => {
+    const { access } = setup({ product: { id: 'r1', plants: [{ shopId: 's1' }] } });
+    await expect(access.require(person({ supportSessionId: 'sup1' }), 'PRODUCT', 'r1')).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('refuses an API key', async () => {
