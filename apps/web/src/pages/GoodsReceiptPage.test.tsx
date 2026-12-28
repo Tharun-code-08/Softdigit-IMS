@@ -58,6 +58,10 @@ vi.mock('@/store/authStore', () => ({
 vi.mock('@/hooks/use-suppliers', () => ({ useSuppliers: () => ({ data: [] }) }));
 vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
 
+vi.mock('@/components/comments/CommentsPanel', () => ({
+  CommentsPanel: ({ kind, recordId }: { kind: string; recordId: string }) => <div data-testid="comments-panel">{kind}:{recordId}</div>,
+}));
+
 function Where() {
   const location = useLocation();
   return <output data-testid="where">{location.pathname}{location.search}</output>;
@@ -81,7 +85,7 @@ const draft = {
 };
 
 describe('Receive stock: list buttons', () => {
-  beforeEach(() => { vi.clearAllMocks(); setReceipts([]); mocks.po = undefined; mocks.poList = []; });
+  beforeEach(() => { vi.clearAllMocks(); setReceipts([]); mocks.po = undefined; mocks.poList = []; mocks.detail = undefined; });
 
   it('the empty-state button opens /goods-receipts/new', () => {
     renderAt('/goods-receipts');
@@ -97,6 +101,12 @@ describe('Receive stock: list buttons', () => {
     expect(screen.getByRole('heading', { name: 'New goods receipt' })).toBeInTheDocument();
   });
 
+  it('shows the comments of the receipt it opens', async () => {
+    mocks.detail = draft;
+    renderAt('/goods-receipts?record=gr1');
+    expect(await screen.findByTestId('comments-panel')).toHaveTextContent('goods-receipts:gr1');
+  });
+
   it('does not open a side panel from the empty state', () => {
     renderAt('/goods-receipts');
     fireEvent.click(screen.getByTestId('gr-empty-new-receipt'));
@@ -105,7 +115,7 @@ describe('Receive stock: list buttons', () => {
 });
 
 describe('Receive stock: receipt editor', () => {
-  beforeEach(() => { vi.clearAllMocks(); setReceipts([]); mocks.po = undefined; mocks.poList = []; });
+  beforeEach(() => { vi.clearAllMocks(); setReceipts([]); mocks.po = undefined; mocks.poList = []; mocks.detail = undefined; });
 
   it('opens a new receipt in the page itself, not over it', () => {
     renderAt('/goods-receipts/new');
@@ -121,7 +131,7 @@ describe('Receive stock: receipt editor', () => {
   it('keeps every header and line field', () => {
     renderAt('/goods-receipts/new');
     const editor = within(screen.getByTestId('goods-receipt-editor'));
-    for (const label of ['Receiving plant *', 'Purchase Order', 'Supplier Name *', 'GR Date *', 'Receipt Type *', 'Supplier reference', 'Remarks']) {
+    for (const label of ['Receiving plant *', 'Purchase Order', 'Supplier Name *', 'GR Date *', 'Receipt Type *', 'Supplier reference', 'Note on printed document']) {
       expect(editor.getByText(label)).toBeInTheDocument();
     }
     for (const column of ['Product', 'Received quantity', 'UOM', 'Expiry date', 'Storage location', 'Batch number', 'Serial number', 'Purchase rate', 'Total value']) {
@@ -188,7 +198,7 @@ describe('Receive stock: receipt editor', () => {
     expect(quantity).toHaveValue(12);
     expect(uom).toHaveValue('unit');
     expect(screen.getByLabelText('Purchase rate, line 1')).toHaveValue(495);
-    expect(screen.getByLabelText('Remarks')).toHaveValue('Auto-created from PO PO-0009');
+    expect(screen.getByLabelText('Note on printed document')).toHaveValue('Auto-created from PO PO-0009');
   });
 
   it("fills a PO from another plant even though the receipt's PO list holds a different plant", async () => {
@@ -230,7 +240,7 @@ describe('Receive stock: receipt editor', () => {
 });
 
 describe('Receive stock: validation and saving', () => {
-  beforeEach(() => { vi.clearAllMocks(); setReceipts([]); mocks.po = undefined; mocks.poList = []; });
+  beforeEach(() => { vi.clearAllMocks(); setReceipts([]); mocks.po = undefined; mocks.poList = []; mocks.detail = undefined; });
 
   it('blocks saving without a supplier or product and calls no API', async () => {
     renderAt('/goods-receipts/new');

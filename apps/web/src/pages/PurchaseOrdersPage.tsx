@@ -113,6 +113,7 @@ import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { mapPoFormToCreatePayload } from '@/lib/payload-mappers';
 import { hasAnyPermission, hasPermission } from '@/lib/permissions';
 import { parsePoRemarks } from '@/lib/po-document';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
 import { isPoServiceLine, isServiceLinePlaceholder, poLineDisplay } from '@/lib/po-service-line';
 import { resolvePoDeliveryAddress } from '@/lib/po-document-defaults';
 import { downloadDocumentPdf } from '@/lib/document-pdf';
@@ -137,7 +138,7 @@ import { ColumnPicker } from '@/components/shared/column-picker';
 import type { TableColumn } from '@/lib/table-columns';
 
 const PO_FIELD_LABELS: Record<string, string> = {
-  remarks: 'Remarks',
+  remarks: 'Note on printed document',
   contractId: 'Contract',
   rfqId: 'RFQ',
   lineDescription: 'Line description',
@@ -1982,10 +1983,10 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       <PoLogisticsTaxFields form={form} />
 
       {!poFields.isHidden('remarks') && (
-        <FormSection title={poFields.isRequired('remarks') ? 'Remarks *' : 'Remarks'} className="border-t-0 pt-0">
+        <FormSection title={poFields.isRequired('remarks') ? 'Note on printed document *' : 'Note on printed document'} className="border-t-0 pt-0">
           <Textarea
             id="remarks"
-            aria-label="Remarks"
+            aria-label="Note on printed document"
             rows={2}
             className="max-w-[640px] min-h-[80px]"
             required={poFields.isRequired('remarks')}
@@ -2878,7 +2879,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
 
               {detailRemarks && !poFields.isHidden('remarks') && (
                 <div>
-                  <p className="text-xs text-muted-foreground">Remarks</p>
+                  <p className="text-xs text-muted-foreground">Note on printed document</p>
                   <p className="text-sm">{detailRemarks}</p>
                 </div>
               )}
@@ -3070,6 +3071,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               })()}
             </div>
           ) : null}
+          {detailPO ? <CommentsPanel kind="purchase-orders" recordId={detailPO.id} /> : null}
         </DialogContent>
       </Dialog>
 

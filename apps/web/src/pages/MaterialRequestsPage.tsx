@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -282,6 +283,7 @@ function RequestDetail({ id, canEdit, onEdit, onClose }: { id: string; canEdit: 
             Cancel request
           </Button>
         ) : null}
+        <CommentsPanel kind="material-requests" recordId={request.id} />
       </CardContent>
     </Card>
   );

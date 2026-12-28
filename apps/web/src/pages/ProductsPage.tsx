@@ -28,6 +28,7 @@ import {
 
 import { cn } from '@/lib/cn';
 import { ProductImageUpload } from '@/components/products/ProductImageUpload';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
 import {
   EXPIRY_TRACKING_OPTIONS,
   emptyPlant,
@@ -2975,6 +2976,11 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           {viewingProduct && (
             <div className="mt-6 empty:hidden">
               <CustomFieldValuesList fields={customFields} values={viewingProduct.customFields} />
+            </div>
+          )}
+          {viewingProduct && (
+            <div className="mt-6 border-t border-border pt-4">
+              <CommentsPanel kind="products" recordId={viewingProduct.id} />
             </div>
           )}
           {viewingProduct && (

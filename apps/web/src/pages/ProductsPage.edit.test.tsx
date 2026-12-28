@@ -10,6 +10,7 @@ import { ProductsPage } from './ProductsPage';
 const updateMutateAsync = vi.fn();
 const modulesOn = { serials: false };
 let listedProducts: Product[] = [];
+let linkedProduct: Product | undefined;
 
 // Query hooks return the same data object between renders, as react-query does;
 // a fresh array per render would re-run effects keyed on it forever.
@@ -35,6 +36,11 @@ class ResizeObserverStub {
 }
 globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
 
+vi.mock('@/components/comments/CommentsPanel', () => ({
+  CommentsPanel: ({ kind, recordId }: { kind: string; recordId: string }) => <div data-testid="comments-panel">{kind}:{recordId}</div>,
+}));
+vi.mock('@/components/products/ProductUnitsPanel', () => ({ ProductUnitsPanel: () => null }));
+vi.mock('@/components/products/ProductVariantsPanel', () => ({ ProductVariantsPanel: () => null }));
 vi.mock('@/hooks/use-business-template', () => ({ useIsGuestHouse: () => false }));
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
@@ -48,7 +54,7 @@ vi.mock('@/hooks/use-products', async (importOriginal) => {
       isLoading: false,
       isError: false,
     }),
-    useProduct: () => ({ data: undefined, isError: false }),
+    useProduct: () => ({ data: linkedProduct, isError: false }),
     useProductDeletionImpact: () => ({ data: undefined, isLoading: false }),
     useCreateProduct: idle,
     useUpdateProduct: () => ({ mutateAsync: updateMutateAsync, isPending: false }),
@@ -359,5 +365,21 @@ describe('ProductsPage edit product', () => {
     expect(within(sheet).getByText('Expiry is required: this product’s expiry dates are required')).toBeInTheDocument();
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Some fields need attention'));
     expect(updateMutateAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe('a product that is open', () => {
+  it('shows its comments', async () => {
+    useAuthStore.setState({ user: { id: 'u1', role: 'OWNER', permissions: [], companyId: 'c1' } as never });
+    linkedProduct = normalizeProduct({ id: 'p9', productCode: 'PUM-1', description: 'Widget', category: 'PUM', uom: 'PCS', isActive: true, plants: [] } as never);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/products?record=p9']}>
+          <ProductsPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByTestId('comments-panel')).toHaveTextContent('products:p9');
+    linkedProduct = undefined;
   });
 });

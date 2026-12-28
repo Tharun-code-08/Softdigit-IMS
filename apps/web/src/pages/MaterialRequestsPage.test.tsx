@@ -56,6 +56,10 @@ vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => 
 const toastSuccess = vi.fn();
 vi.mock('sonner', () => ({ toast: { success: (...a: unknown[]) => toastSuccess(...a), error: vi.fn() } }));
 
+vi.mock('@/components/comments/CommentsPanel', () => ({
+  CommentsPanel: ({ kind, recordId }: { kind: string; recordId: string }) => <div data-testid="comments-panel">{kind}:{recordId}</div>,
+}));
+
 const renderAt = (url = '/material-requests') =>
   render(
     <MemoryRouter initialEntries={[url]}>
@@ -68,6 +72,11 @@ describe('MaterialRequestsPage (B3.3a)', () => {
     vi.clearAllMocks();
     state.list = [base];
     state.one = base;
+  });
+
+  it('shows the comments of the request that is open', () => {
+    renderAt('/material-requests?record=mr-1');
+    expect(screen.getByTestId('comments-panel')).toHaveTextContent('material-requests:mr-1');
   });
 
   it('lists requests and raises a new one for the shop, without templates to pick', () => {
