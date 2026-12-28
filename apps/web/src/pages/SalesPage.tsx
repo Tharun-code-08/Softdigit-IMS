@@ -304,7 +304,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
   const [customerFilter, setCustomerFilter] = useState('all');
   const [createOpen, setCreateOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const comment = useCommentOnCreate('sales-orders', createOnly);
+  const comment = useCommentOnCreate('sales-orders', createOnly, true);
   const [deleteTarget, setDeleteTarget] = useState<SalesOrder | null>(null);
   const [form, setForm] = useState(emptyForm());
   const fields = useModuleFields('sales');
@@ -683,7 +683,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
 
   const salesOrderForm = (
     <div className="space-y-6" {...draft.bind}>
-      <DraftNotice draft={draft} />
+      <DraftNotice draft={draft} onDiscard={() => { draft.discard(); comment.clear(); }} />
       <section className="space-y-4 rounded-xl border border-border bg-card p-4">
         <h3 className="text-sm font-semibold text-foreground">Order Details</h3>
         <FormRows>

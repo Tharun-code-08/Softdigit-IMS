@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { productKeys } from '@/hooks/use-products';
+import { clearOutbox } from '@/lib/comment-outbox';
 import { useAuthStore } from '@/store/authStore';
 import { DeliveryNotesPage } from './DeliveryNotesPage';
 import { GoodsIssueCreatePage } from './GoodsIssueCreatePage';
@@ -134,6 +135,7 @@ const product = { id: 'p1', productCode: 'OIL-01', description: 'Coconut Oil 1L'
 describe('a comment written while the record is made', () => {
   beforeEach(() => {
     localStorage.clear();
+    clearOutbox();
     server.post.mockReset();
     server.postComment.mockReset();
     server.post.mockResolvedValue({ data: { success: true, data: { id: 'new1', giNumber: 'GI-9', quoteNumber: 'QT-9', soNumber: 'SO-9', transferNumber: 'ST-9', returnNumber: 'RET-9', sessionNumber: 'SC-9' } } });
@@ -204,6 +206,29 @@ describe('a comment written while the record is made', () => {
     open(<SalesPage createOnly />, '/sales/new');
     expect(await screen.findByLabelText('Note on printed document')).toBeInTheDocument();
     expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument();
+  });
+
+  it('is still there after leaving the form and coming back, until the draft is discarded', async () => {
+    const box = () => screen.findByLabelText('Comment');
+    open(<GoodsIssueCreatePage />, '/goods-issues/new');
+    fireEvent.change(await box(), { target: { value: 'Count the back room too' } });
+    cleanup();
+    filledIn('goods-issue', issue);
+    open(<GoodsIssueCreatePage />, '/goods-issues/new');
+    expect(await box()).toHaveValue('Count the back room too');
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard draft' }));
+    expect(await box()).toHaveValue('');
+  });
+
+  it('is thrown away with the rest when the person cancels and discards', async () => {
+    const box = () => screen.findByLabelText('Comment');
+    open(<GoodsIssueCreatePage />, '/goods-issues/new');
+    fireEvent.change(await box(), { target: { value: 'Count the back room too' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, discard' }));
+    cleanup();
+    open(<GoodsIssueCreatePage />, '/goods-issues/new');
+    expect(await box()).toHaveValue('');
   });
 
   it('goes with a new supplier return', async () => {

@@ -158,7 +158,7 @@ export function GoodsIssueCreatePage() {
   }, [products, shopId]);
   const createGi = useCreateGoodsIssue();
   const postGi = usePostGoodsIssue();
-  const comment = useCommentOnCreate('goods-issues');
+  const comment = useCommentOnCreate('goods-issues', true, true);
   const isSubmitting = createGi.isPending || postGi.isPending || comment.sending;
 
   useEffect(() => {
@@ -451,7 +451,7 @@ export function GoodsIssueCreatePage() {
           </Button>
         </PageHeader>
         {/* What is entered after this is another issue. */}
-        <DraftNotice draft={draft} onDiscard={() => { createKeyRef.current = null; draft.discard(); }} />
+        <DraftNotice draft={draft} onDiscard={() => { createKeyRef.current = null; draft.discard(); comment.clear(); }} />
 
         <Card className="border-border/90 shadow-xs">
           <CardHeader className="pb-2">
@@ -865,6 +865,7 @@ export function GoodsIssueCreatePage() {
               onClick={() => {
                 setCancelConfirmOpen(false);
                 draft.clear();
+                comment.clear();
                 navigate('/goods-issues');
               }}
             >

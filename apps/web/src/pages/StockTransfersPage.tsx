@@ -67,7 +67,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
   const navigate = useNavigate();
   const { data: transfers = [], refetch } = useStockTransfers();
   const [viewing, setViewing] = useState<StockTransfer | null>(null);
-  const comment = useCommentOnCreate('stock-transfers', createOnly);
+  const comment = useCommentOnCreate('stock-transfers', createOnly, true);
   const createTransfer = useCreateStockTransfer();
   const postTransfer = usePostStockTransfer();
   const { data: shops = [] } = useShops();
@@ -266,7 +266,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
             </Button>
           </PageHeader>
           {/* What is entered after this is another transfer. After Back it is still the same one. */}
-          <DraftNotice draft={draft} onDiscard={() => { createKeyRef.current = null; draft.discard(); }} />
+          <DraftNotice draft={draft} onDiscard={() => { createKeyRef.current = null; draft.discard(); comment.clear(); }} />
 
           <Card>
             <CardHeader>

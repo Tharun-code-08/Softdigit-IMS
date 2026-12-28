@@ -245,7 +245,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
   });
   const [items, setItems] = useState<QuoteLine[]>([emptyQuoteLine()]);
   const [submitMode, setSubmitMode] = useState<'draft' | 'send' | null>(null);
-  const comment = useCommentOnCreate('sales-quotations', createOnly);
+  const comment = useCommentOnCreate('sales-quotations', createOnly, true);
   const isSubmitting = submitMode !== null;
 
   const resolvedShopId = resolvePreferredOrgId(
@@ -622,7 +622,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
 
   const quoteCreateForm = (
     <div className="space-y-4 max-md:rounded-2xl max-md:border max-md:bg-card max-md:p-4 max-md:pb-0" {...draft.bind}>
-      <DraftNotice draft={draft} />
+      <DraftNotice draft={draft} onDiscard={() => { draft.discard(); comment.clear(); }} />
       <FormRows>
         <div className="fr-lg">
           <Label htmlFor="quote-customer" className="text-xs">Customer *</Label>

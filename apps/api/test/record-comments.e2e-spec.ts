@@ -4,6 +4,7 @@ import { BillingCycle, RoleName, SubscriptionPlan, SubscriptionStatus } from '@p
 import * as bcrypt from 'bcrypt';
 import request = require('supertest');
 import { TenantContext } from '../src/common/tenant/tenant-context';
+import { RecordCommentCleanupService } from '../src/modules/record-comments/cleanup.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { ConfigPublishService } from '../src/common/config/config-publish.service';
 import { ConfigDraftService } from '../src/common/config/config-draft.service';
@@ -313,6 +314,21 @@ describe('Record comments (e2e)', () => {
         opened.push(kind);
       }
       expect(opened).toHaveLength(7);
+
+      // The daily clean-up, against the real tables with row security on, finds all seven records:
+      // one it missed would be marked here and its comments removed a month later.
+      // A record that does not exist, to show this run really looked at this company.
+      const lost = await asCompany(companyId, () =>
+        prisma.recordComment.create({ data: { companyId, recordType: 'STOCKTAKE', recordId: randomUUID(), authorId: owner.user.id, body: 'Lost', key: randomUUID() } }),
+      );
+      // As the daily job calls it.
+      await TenantContext.runWithSystemAccess(() => app.get(RecordCommentCleanupService).run());
+      expect((await asCompany(companyId, () => prisma.recordComment.findUniqueOrThrow({ where: { id: lost.id } }))).orphanedAt).not.toBeNull();
+      const comments = await asCompany(companyId, () =>
+        prisma.recordComment.findMany({ where: { recordId: { in: records.map(([, id]) => id) } }, select: { recordType: true, orphanedAt: true } }),
+      );
+      expect(new Set(comments.map((comment) => comment.recordType)).size).toBe(7);
+      expect(comments.filter((comment) => comment.orphanedAt)).toEqual([]);
     });
   });
 });

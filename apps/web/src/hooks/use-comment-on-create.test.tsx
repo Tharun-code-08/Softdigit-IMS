@@ -1,11 +1,12 @@
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const post = vi.hoisted(() => vi.fn());
 const warning = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/comment-outbox', async (original) => ({ ...(await original<typeof import('@/lib/comment-outbox')>()), postComment: post }));
 vi.mock('sonner', () => ({ toast: { warning } }));
 
+import { clearOutbox } from '@/lib/comment-outbox';
 import { useCommentOnCreate } from './use-comment-on-create';
 
 const render = () => renderHook(({ open }) => useCommentOnCreate('goods-receipts', open), { initialProps: { open: true } });
@@ -89,5 +90,41 @@ describe('useCommentOnCreate', () => {
     rerender({ open: false });
     rerender({ open: true });
     expect(result.current.draft.body).toBe('');
+  });
+
+  describe('on a form that keeps its entries when the person leaves it', () => {
+    const leaveAndReturn = (keep: boolean, meanwhile?: (result: ReturnType<typeof renderKept>['result']) => void) => {
+      const first = renderKept(keep);
+      act(() => first.result.current.setDraft({ ...first.result.current.draft, body: 'Challan attached', files: [{ key: 'f1', file: new File(['x'], 'challan.jpg') }] }));
+      meanwhile?.(first.result);
+      first.unmount();
+      return renderKept(keep).result;
+    };
+    const renderKept = (keep: boolean) => renderHook(() => useCommentOnCreate('goods-issues', true, keep));
+
+    afterEach(() => clearOutbox());
+
+    it('brings back the comment and its files', () => {
+      const result = leaveAndReturn(true);
+      expect(result.current.draft.body).toBe('Challan attached');
+      expect(result.current.draft.files.map((f) => f.file.name)).toEqual(['challan.jpg']);
+    });
+
+    it('does not on a form that starts empty', () => {
+      expect(leaveAndReturn(false).current.written).toBe(false);
+    });
+
+    it('forgets it when the draft is discarded', () => {
+      const result = leaveAndReturn(true, (first) => act(() => first.current.clear()));
+      expect(result.current.written).toBe(false);
+    });
+
+    it('forgets it once it is sent', async () => {
+      const first = renderKept(true);
+      act(() => first.result.current.setDraft({ ...first.result.current.draft, body: 'Challan attached' }));
+      await act(() => first.result.current.send('gi1'));
+      first.unmount();
+      expect(renderKept(true).result.current.written).toBe(false);
+    });
   });
 });
