@@ -89,7 +89,6 @@ const OPEN_TO_HR_ALONE = [
   'EmailChangeController.start',
   'EmailChangeController.verify',
   'HrAccessController.confirm',
-  'HrAccessController.lock',
   'HrAccessController.sendCode',
   'HrAccessController.status',
   'MeConfigController.config',

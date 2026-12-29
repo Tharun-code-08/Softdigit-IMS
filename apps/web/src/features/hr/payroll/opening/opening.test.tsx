@@ -57,7 +57,7 @@ beforeEach(() => {
   setup = { version: 4, month: '2027-01', missing: [], warnings: [] };
   totals = { firstMonth: '2027-01', until: '2026-12-31', columns: COLUMNS, missing: 1, tellsAll: true, people: [person('1', 'Asha Rao', { version: 2, totals: saved }), person('2', 'Bala Kumar')] };
   answers = {
-    '/auth/hr-access': () => ({ applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true }, twoStep: null }),
+    '/auth/hr-access': () => ({ applies: false, state: 'OPEN', codeUntil: null, can: { changePeople: true }, twoStep: null }),
     '/payroll/setup': () => ({ ...setup, firstMonth }),
     '/payroll/covers': () => ({ month: '2027-01', people: [], open: 0, tellsEsi: true }),
     '/payroll/opening-totals': (params) => (params?.show ? { ...totals, people: totals.people.filter((one) => !one.totals) } : totals),

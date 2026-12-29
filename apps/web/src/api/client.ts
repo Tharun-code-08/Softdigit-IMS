@@ -3,7 +3,7 @@ import axios from 'axios';
 import { readBrowserCookie } from '@/lib/browser-cookies';
 import { CSRF_COOKIE_NAME } from '@/lib/cookie-consent';
 import { installDesktopAuth, isDesktopApp } from '@/platform/desktop';
-import { doorCodeOf, tellsIdleTime, timesOpened, waitAtDoor } from '@/lib/hr-door';
+import { doorCodeOf, isHrAddress, timesOpened, waitAtDoor } from '@/lib/hr-door';
 import { idleMs } from '@/lib/idle-time';
 import { onboardingPath } from '@/lib/onboarding-route';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
@@ -79,10 +79,7 @@ api.interceptors.request.use((config) => {
   if (csrfToken) {
     config.headers.set(CSRF_HEADER_NAME, csrfToken);
   }
-  if (tellsIdleTime(config.url)) {
-    config.headers.set('x-idle-ms', String(idleMs()));
-    (config as HrRequest).__hrSentAt = timesOpened();
-  }
+  if (isHrAddress(config.url)) (config as HrRequest).__hrSentAt = timesOpened();
   return config;
 });
 
@@ -201,7 +198,7 @@ api.interceptors.response.use(
     }
     const original = error.config as InternalAxiosRequestConfig & { __isRetry?: boolean };
     // The door below has to read its code, and the page its sentence, also when a file was asked for.
-    if (tellsIdleTime(original?.url) && error.response?.data instanceof Blob) error.response.data = await readRefusal(error.response.data);
+    if (isHrAddress(original?.url) && error.response?.data instanceof Blob) error.response.data = await readRefusal(error.response.data);
 
     // The API refuses everything but the onboarding routes until a user finishes
     // onboarding (about you, plan, or required two-step setup): send them there.
@@ -227,7 +224,7 @@ api.interceptors.response.use(
     const doorCode = doorCodeOf(error);
     if (doorCode && original) {
       const request = original as HrRequest;
-      const mayGo = waitAtDoor(doorCode, { url: request.url, method: request.method, sentAt: request.__hrSentAt, isRepeat: request.__hrRepeat });
+      const mayGo = waitAtDoor(doorCode, { url: request.url, sentAt: request.__hrSentAt, isRepeat: request.__hrRepeat });
       if (mayGo) {
         try {
           await mayGo;

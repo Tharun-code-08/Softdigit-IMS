@@ -461,7 +461,7 @@ describe('the own payslip of somebody who works for HR', () => {
 
   it('has no way to type a line or take one out, and says why', async () => {
     signIn('STAFF', ['payroll:read', 'payroll:manage']);
-    useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true }, twoStep: null, ownEmployeeId: 'e1' } });
+    useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, can: { changePeople: true }, twoStep: null, ownEmployeeId: 'e1' } });
     const own = draftRun.payslips![0];
     run = { ...draftRun, payslips: [own, { ...own, id: 'ps-2', employeeId: 'e2', employee: { id: 'e2', name: 'Ravi Iyer', employeeCode: 'EMP-00002' } }] };
     const detail = await openRun();

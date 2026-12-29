@@ -57,7 +57,7 @@ beforeEach(() => {
     ],
   };
   api.get.mockImplementation(async (url: string) => {
-    if (url === '/auth/hr-access') return ok({ ...access, state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null });
+    if (url === '/auth/hr-access') return ok({ ...access, state: 'OPEN', codeUntil: null, twoStep: null });
     if (url in answers) return ok(answers[url]());
     throw new Error(`no answer for ${url}`);
   });

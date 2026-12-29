@@ -10,7 +10,7 @@ import { useSignOut } from '@/hooks/use-sign-out';
 import { useAuthStore } from '@/store/authStore';
 
 /**
- * The frame of the account pages for somebody who works only for HR. It stands outside the lock of the HR pages, because
+ * The frame of the account pages for somebody who works only for HR. It stands outside the door of the HR pages, because
  * two-step verification, which opens them, is set up here.
  */
 export function HrAccountLayout({ children }: { children: ReactNode }) {

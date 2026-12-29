@@ -170,9 +170,6 @@ describe('Leave over HTTP (e2e)', () => {
     expect(await answers(hr.token, hrRecord)).toEqual(own);
     expect(await read(`/hr-leave/balances/${hrRecord}`, hr.token)).toMatchObject({ canChange: false });
     expect((await read<Json[]>('/hr-history?kind=leave', hr.token)).length).toBeGreaterThan(3);
-    // Without a code of today it is closed for them too, like every page of HR.
-    await prisma.session.updateMany({ where: { userId: hr.id }, data: { hrUsedAt: null, hrCodeAt: null } });
-    expect(await answers(hr.token)).toEqual(closed('403 HR_LOCKED'));
     expect((await request(app.getHttpServer()).get('/api/v1/hr-leave/types')).status).toBe(401);
   });
 

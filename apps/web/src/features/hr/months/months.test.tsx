@@ -54,7 +54,7 @@ beforeEach(() => {
     '/hr-months/2026-12/people': () => [closed()],
   };
   api.get.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
-    if (url === '/auth/hr-access') return ok({ applies: true, can: { changePeople: true }, state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null });
+    if (url === '/auth/hr-access') return ok({ applies: true, can: { changePeople: true }, state: 'OPEN', codeUntil: null, twoStep: null });
     if (!(url in answers)) throw refusal(404, 'NOT_FOUND', 'No answer here.');
     return ok(answers[url](config?.params ?? {}));
   });

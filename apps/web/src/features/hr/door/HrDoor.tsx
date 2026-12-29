@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router-dom';
-import { giveUpCodeSteps, giveUpLoading, useHrClosed, useHrDoor } from '@/lib/hr-door';
+import { giveUpCodeSteps, useHrClosed, useHrDoor } from '@/lib/hr-door';
 import { Modal } from '../ui/dialogs';
 import { CodeForm } from './CodeForm';
 import { forgetHrData, reloadHrData } from './hr-access';
@@ -12,8 +12,8 @@ import { useDoorWatch } from './use-door-watch';
 const isWindowOpen = () => document.querySelector('.hr-root[role="dialog"]:not([data-hr-door])') !== null;
 
 /**
- * The page, and in front of it the lock or the question for a code. The page is there from the start: it waits for
- * nothing where the door does not apply, and where it does the server refuses its requests until the code is typed.
+ * The page, and in front of it what has to be set up first, or the question for a code. The page is there from the start:
+ * it waits for nothing, and the server refuses what it must.
  */
 export function HrDoor({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
@@ -21,7 +21,7 @@ export function HrDoor({ children }: { children: ReactNode }) {
   const closed = useHrClosed();
   const needsCode = useHrDoor((s) => s.needsCode);
   const isClosed = closed !== null;
-  /** `kept`: out of sight behind the lock, because something in it would be lost. */
+  /** `kept`: out of sight behind the closed door, because something in it would be lost. */
   const [page, setPage] = useState<'shown' | 'kept' | 'gone'>('shown');
   const wasClosed = useRef(false);
   useDoorWatch();
@@ -29,7 +29,7 @@ export function HrDoor({ children }: { children: ReactNode }) {
 
   useLayoutEffect(() => {
     if (!isClosed) setPage('shown');
-    else setPage(hasTyped() || useHrDoor.getState().stepWaits || isWindowOpen() ? 'kept' : 'gone');
+    else setPage(hasTyped() || useHrDoor.getState().needsCode || isWindowOpen() ? 'kept' : 'gone');
   }, [isClosed]);
   useEffect(() => {
     if (page === 'shown') {
@@ -38,7 +38,6 @@ export function HrDoor({ children }: { children: ReactNode }) {
       return;
     }
     wasClosed.current = true;
-    if (page === 'gone') giveUpLoading();
     // A page that is kept still needs its own data: without it the form would close, and what was typed with it.
     forgetHrData(queryClient, { keepPage: page === 'kept' });
   }, [page, queryClient]);

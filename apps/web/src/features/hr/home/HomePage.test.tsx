@@ -115,7 +115,7 @@ describe('Home', () => {
   });
 
   it('leads nobody to the run for their own last pay', async () => {
-    useHrDoor.setState({ access: { state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, applies: true, can: { changePeople: true }, ownEmployeeId: 'e1' } } as never);
+    useHrDoor.setState({ access: { state: 'OPEN', codeUntil: null, twoStep: null, applies: true, can: { changePeople: true }, ownEmployeeId: 'e1' } } as never);
     answers['/hr-home'] = () => home({ lastPays: [{ id: 'e1', name: 'Asha Rao', lastDay: '2026-12-11', due: '2026-12-13', payOpen: true }] });
     open();
     act(() => useAuthStore.setState({ user: { id: 'u1', companyId: 'co-1', email: 'a@x.test', name: 'Asha Rao', role: 'STAFF', isHr: true, permissions: ['employee:read', 'employee:write', 'payroll:read', 'payroll:manage'] } } as never));

@@ -64,7 +64,7 @@ beforeEach(() => {
   setup = { version: 4, firstMonth: '2027-01', month: '2027-01', missing: [], warnings: [], pfRegistered: true, esiRegistered: true };
   access = { applies: false, can: { changePeople: true } };
   api.get.mockImplementation(async (url: string, config?: { params?: Record<string, string> }) => {
-    if (url === '/auth/hr-access') return ok({ state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, ...access });
+    if (url === '/auth/hr-access') return ok({ state: 'OPEN', codeUntil: null, twoStep: null, ...access });
     if (url === '/payroll/setup') return ok(setup);
     if (url === '/payroll/covers') return ok({ month: config?.params?.month ?? '2027-01', people: config?.params?.show ? people.filter(isOpen) : people, open: people.filter(isOpen).length, tellsEsi });
     throw new Error(`no answer for ${url}`);

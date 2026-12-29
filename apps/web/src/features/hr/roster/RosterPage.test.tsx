@@ -295,7 +295,7 @@ describe('somebody who may only look', () => {
 
   it('so does an Admin once the company has an HR role, who is told why', async () => {
     signIn(['employee:read', 'employee:write']);
-    useHrDoor.setState({ access: { applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: false }, twoStep: null } });
+    useHrDoor.setState({ access: { applies: false, state: 'OPEN', codeUntil: null, can: { changePeople: false }, twoStep: null } });
     open('/hr/roster?assign=yes');
     await row(/Asha Rao/);
     expect(screen.getByText('Only the Owner and HR can change this.')).toBeInTheDocument();

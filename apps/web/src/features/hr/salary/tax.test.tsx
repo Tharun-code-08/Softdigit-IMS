@@ -60,7 +60,7 @@ beforeEach(() => {
     facts: { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, ptFreeReason: null }, tax: null, waits: false, changes: [],
   };
   answers = {
-    '/auth/hr-access': () => ({ state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, applies: true, can: { changePeople: true } }),
+    '/auth/hr-access': () => ({ state: 'OPEN', codeUntil: null, twoStep: null, applies: true, can: { changePeople: true } }),
     '/employees/e1': () => ({ id: 'e1', employeeCode: 'EMP-1', name: 'Asha Rao', status: 'ACTIVE', isActive: true, joiningDate: '2024-01-05', payType: 'MONTHLY' }),
     '/payroll/setup': () => ({ version: 4, firstMonth, month: '2027-01', missing: [], warnings: [], pfRegistered: true, esiRegistered: true }),
     '/payroll/covers': () => ({ month: '2027-01', people: [], open: 0, tellsEsi: true }),
@@ -221,7 +221,7 @@ describe('the card of professional tax', () => {
   });
 
   it('on the own record HR reads who decides', async () => {
-    answers['/auth/hr-access'] = () => ({ state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, applies: true, can: { changePeople: true }, ownEmployeeId: 'e1' });
+    answers['/auth/hr-access'] = () => ({ state: 'OPEN', codeUntil: null, twoStep: null, applies: true, can: { changePeople: true }, ownEmployeeId: 'e1' });
     pay.canChange = false;
     const shown = await show(proposed);
     expect(await shown.findByText('Only the Owner decides this.')).toBeInTheDocument();

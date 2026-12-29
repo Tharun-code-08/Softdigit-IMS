@@ -369,7 +369,7 @@ describe('who sees what of the check', () => {
 
   it('nobody puts their own record right', async () => {
     signIn('STAFF', EVERYTHING);
-    useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true, showCode: true, approvePhone: true, giveHr: false }, twoStep: null, ownEmployeeId: '2' } } as never);
+    useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, can: { changePeople: true, showCode: true, approvePhone: true, giveHr: false }, twoStep: null, ownEmployeeId: '2' } } as never);
     check = { ...NOTHING, mustFix: [undecided, point('PT_NOT_DECIDED', '2', 'Bala Kumar', 'Nobody has said what was taken for October 2026 to March 2027 before January 2027.', '/hr/payroll/opening?month=2027-01')] };
     await open();
     const mustFix = await region('Must be put right (2)');
@@ -379,7 +379,7 @@ describe('who sees what of the check', () => {
 
   it('but HR puts right what is about the company, also when it stands under their own name', async () => {
     signIn('STAFF', EVERYTHING, true);
-    useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true }, twoStep: null, ownEmployeeId: '2' } } as never);
+    useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, can: { changePeople: true }, twoStep: null, ownEmployeeId: '2' } } as never);
     check = { ...NOTHING, mustFix: [point('PART_NOT_SET', '2', 'Bala Kumar', '"Phone" has no kind yet.', '/hr/payroll/components')] };
     await open();
     const mustFix = await region('Must be put right (1)');

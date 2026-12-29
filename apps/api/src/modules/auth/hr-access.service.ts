@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { AuditAction, AuthChallengePurpose, type Prisma } from '@prisma/client';
-import { HR_CODE_MINUTES, HR_LOCK_MINUTES, HrDoor, hrDoorRefusal } from '../../common/auth/hr-door.service';
+import { HR_CODE_MINUTES, HrDoor, hrDoorRefusal } from '../../common/auth/hr-door.service';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { refusal, type SignInRefusal } from '../../common/auth/sign-in-refusals';
 import type { OtpChannel } from '../../common/otp/otp.service';
@@ -19,9 +19,9 @@ const TRIES_MS = 30 * 60_000;
 const reasonOf = (error: BadRequestException) => (error.getResponse() as { code?: SignInRefusal }).code ?? 'CODE_WRONG';
 
 /**
- * Opens the HR pages with a code (common/auth/hr-door.service.ts). Tries are counted per person and apart from the ones
- * at sign-in, and a right code clears them: HR types many right codes a day. Too many wrong ones lock the login like
- * there, and close HR.
+ * Takes the code for HR steps that need a fresh one (common/auth/hr-door.service.ts). Tries are counted per person and
+ * apart from the ones at sign-in, and a right code clears them: HR types many right codes a day. Too many wrong ones lock
+ * the login like there, and the last code no longer counts.
  */
 @Injectable()
 export class HrAccessService {
@@ -34,12 +34,12 @@ export class HrAccessService {
     private readonly audit: AuditService,
   ) {}
 
-  async status(user: RequestUser, idleMs?: number) {
+  async status(user: RequestUser) {
     const [applies, rules, ownEmployeeId] = await Promise.all([this.door.appliesTo(user), this.office.rulesFor(user), this.ownRecordOf(user)]);
     const can = { changePeople: rules.mayChangePeople, showCode: rules.mayLetIn, approvePhone: rules.mayLetIn, giveHr: rules.isOwner };
-    const always = { lockMinutes: HR_LOCK_MINUTES, codeMinutes: HR_CODE_MINUTES, can, ownEmployeeId };
-    if (!applies) return { applies, state: 'OPEN' as const, openUntil: null, codeUntil: null, ...always, twoStep: null };
-    return { applies, ...(await this.door.look(user, idleMs)), ...always, twoStep: await this.mfa.getStatus(user.id) };
+    const always = { codeMinutes: HR_CODE_MINUTES, can, ownEmployeeId };
+    if (!applies) return { applies, state: 'OPEN' as const, codeUntil: null, ...always, twoStep: null };
+    return { applies, ...(await this.door.look(user)), ...always, twoStep: await this.mfa.getStatus(user.id) };
   }
 
   /** The record the Owner named in the invitation, else the one of this login. So a list can leave out what the server would refuse. */
@@ -80,15 +80,10 @@ export class HrAccessService {
     return view;
   }
 
-  async lock(user: RequestUser) {
-    await this.door.close(user);
-    return { ok: true as const };
-  }
-
-  /** A code opens nothing for a sign-in that is refused for another reason, nor for a login that is locked. */
+  /** A code counts for nothing for a sign-in that is refused for another reason, nor for a login that is locked. */
   private async assertMayType(user: RequestUser): Promise<void> {
     const { state } = await this.door.look(user);
-    if (state !== 'OPEN' && state !== 'LOCKED') throw hrDoorRefusal(state);
+    if (state !== 'OPEN') throw hrDoorRefusal(state);
     await TenantContext.runWithSystemAccess(() => this.assertNotLocked(this.prisma, user.id));
   }
 
@@ -106,7 +101,7 @@ export class HrAccessService {
     await this.record(user, 'WRONG_CODE');
     if (left <= 0) {
       const until = await TenantContext.runWithSystemAccess(() => this.auth.lockAccountForMfa(user.id));
-      await this.door.close(user);
+      await this.door.forgetCode(user);
       await this.forgetTries(user.id);
       throw this.loginLocked(until);
     }
