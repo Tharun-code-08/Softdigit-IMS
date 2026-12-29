@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/components/shared/page-header';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { formatAmount, useJournalEntriesPage, type JournalEntryStatus } from '@/hooks/accounting/use-journal-entries';
 import { DataTablePagination } from '@/components/shared/data-table-pagination';
-import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/shared/search-input';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
@@ -24,6 +26,8 @@ export const ENTRY_STATUS_CLASS: Record<JournalEntryStatus, string> = {
   POSTED: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
   CANCELLED: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300',
 };
+
+const ENTRY_STATUS_VARIANT = { DRAFT: 'warning', PENDING_APPROVAL: 'warning', POSTED: 'success', CANCELLED: 'destructive' } as const;
 
 const FILTERS: { value: JournalEntryStatus | undefined; label: string }[] = [
   { value: undefined, label: 'All' },
@@ -62,38 +66,36 @@ export function JournalEntriesPage() {
         </div>
       </PageHeader>
 
-      <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
-        <div className="m-chip-row max-md:w-screen md:contents">
-        {FILTERS.map((filter) => (
-          <button
-            key={filter.label}
-            type="button"
-            aria-pressed={status === filter.value}
-            onClick={() => {
-              setStatus(filter.value);
-              setPage(1);
-            }}
-            className={cn(
-              'rounded-full border px-3 py-1 text-sm transition-colors',
-              status === filter.value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card hover:bg-accent',
-            )}
-          >
-            {filter.label}
-          </button>
-        ))}
+      <Card className="m-flat surface-1 mb-3 p-3 max-md:p-0">
+        <div className="m-chip-row mb-2 flex flex-wrap gap-1.5 max-md:mb-2.5! max-md:flex-nowrap max-md:px-4!" role="group" aria-label="Filter by status">
+          {FILTERS.map((filter) => (
+            <Button
+              key={filter.label}
+              type="button"
+              size="sm"
+              variant={status === filter.value ? 'default' : 'outline'}
+              className="h-7 px-2.5 text-xs max-md:rounded-full max-md:px-3.5"
+              aria-pressed={status === filter.value}
+              onClick={() => {
+                setStatus(filter.value);
+                setPage(1);
+              }}
+            >
+              {filter.label}
+            </Button>
+          ))}
         </div>
-        <Input
-          type="search"
-          className="h-8 w-full sm:ml-auto sm:w-64"
+        <SearchInput
+          className="w-full sm:w-80"
           placeholder="Search number, remarks or reference"
-          aria-label="Search journal entries"
+          ariaLabel="Search journal entries"
           value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
+          onChange={(value) => {
+            setSearch(value);
             setPage(1);
           }}
         />
-      </div>
+      </Card>
 
       {isError ? (
         <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
@@ -132,7 +134,7 @@ export function JournalEntriesPage() {
                   <td className="whitespace-nowrap px-4 py-2">{formatDate(entry.postingDate)}</td>
                   <td className="max-w-md truncate px-4 py-2 text-muted-foreground">{entry.remarks || entry.reference || '—'}</td>
                   <td className="px-4 py-2">
-                    <span className={cn('rounded px-2 py-0.5 text-xs font-medium', ENTRY_STATUS_CLASS[entry.status])}>{ENTRY_STATUS_LABEL[entry.status]}</span>
+                    <Badge variant={ENTRY_STATUS_VARIANT[entry.status]} className="whitespace-nowrap">{ENTRY_STATUS_LABEL[entry.status]}</Badge>
                   </td>
                   <td className="px-4 py-2 text-right tabular-nums">{formatAmount(entry.totalDebit)}</td>
                 </tr>
