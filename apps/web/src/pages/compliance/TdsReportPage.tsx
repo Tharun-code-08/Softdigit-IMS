@@ -1,7 +1,7 @@
 import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { Fragment, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { downloadTdsReportCsv, type TdsPanKind, useTdsOverview, useTdsReport } from '@/hooks/compliance/use-tds';
 import { useSuppliers } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { rowOpenProps } from '@/lib/row-open';
 import { formatDate } from '../accounting/format-date';
 import { StatementFilterBar, StatementState } from '../accounting/StatementTable';
 
@@ -22,6 +23,7 @@ const PAN_KIND: Record<TdsPanKind, string> = { INDIVIDUAL: 'Individual/HUF', OTH
  * TDS Payable account, to see what is still to be paid over to the government.
  */
 export function TdsReportPage() {
+  const navigate = useNavigate();
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [sectionId, setSectionId] = useState('');
@@ -165,7 +167,7 @@ export function TdsReportPage() {
                     </thead>
                     <tbody>
                       {data.rows.map((row) => (
-                        <tr key={`${row.documentType}:${row.documentId}`} className="border-b border-border/60 last:border-0">
+                        <tr key={`${row.documentType}:${row.documentId}`} className="border-b border-border/60 last:border-0" {...rowOpenProps(row.documentType === 'ADVANCE' && (() => navigate(`/accounting/payment-entries/${row.documentId}`)))}>
                           <td className="px-3 py-1.5">{formatDate(row.date)}</td>
                           <td className="px-3 py-1.5">
                             {row.documentType === 'ADVANCE' ? (

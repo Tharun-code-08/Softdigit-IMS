@@ -451,7 +451,7 @@ export function GoodsIssuePage() {
                 </TableHeader>
                 <TableBody>
                   {pageRows.map((gi) => (
-                    <TableRow key={gi.id}>
+                    <TableRow key={gi.id} onOpen={() => setDetailId(gi.id)}>
                       <TableCell>
                         <button
                           type="button"

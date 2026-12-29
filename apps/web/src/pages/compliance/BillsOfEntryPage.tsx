@@ -26,6 +26,7 @@ import { useShops } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { rowOpenProps } from '@/lib/row-open';
 import { formatDate } from '../accounting/format-date';
 
 /**
@@ -423,7 +424,7 @@ function BillsOfEntryTable({ rows, onOpen }: { rows: BillOfEntry[]; onOpen: (id:
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.id} className="border-b border-border/60 last:border-0">
+            <tr key={r.id} className="border-b border-border/60 last:border-0" {...rowOpenProps(() => onOpen(r.id))}>
               <td className="px-3 py-2">
                 <button type="button" className="font-medium text-primary hover:underline" onClick={() => onOpen(r.id)}>
                   {r.number}

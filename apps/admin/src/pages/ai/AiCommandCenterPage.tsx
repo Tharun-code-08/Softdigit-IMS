@@ -2,7 +2,7 @@ import { BarChart } from '@/components/ui/BarChart';
 import { formatDate, formatDateTime, formatDay, formatMonth } from '@/lib/format';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { AiBudgetsDialog, EmergencyStopDialog } from '@/components/AiControlsDialogs';
 import { FreeAnswersCard } from '@/components/FreeAnswersCard';
 import { buttonClass } from '@/components/ui/button';
@@ -16,6 +16,7 @@ import { usd } from '@/lib/overview-api';
 import { Select } from '@/components/ui/Select';
 import { Table } from '@/components/OpsBits';
 import { Section } from '@/components/ui/Section';
+import { rowOpenProps } from '@/lib/row-open';
 
 const PURPOSE_COLOUR: Record<AiPurpose, string> = { ASSISTANT: 'bg-chart-1', WHATSAPP: 'bg-chart-2', SUPPORT: 'bg-chart-3' };
 const PURPOSES: AiPurpose[] = ['ASSISTANT', 'WHATSAPP', 'SUPPORT'];
@@ -127,6 +128,7 @@ function ControlsBanner({ view, onResume }: { view: ControlsView; onResume: () =
  * because none is sent to this page. Costs are estimates from the pricing table, not provider invoices.
  */
 export function AiCommandCenterPage() {
+  const navigate = useNavigate();
   const [days, setDays] = useState<AiRange>(30);
   const [dialog, setDialog] = useState<'budgets' | 'stop' | null>(null);
   const report = useQuery({ queryKey: ['ai-report', days], queryFn: () => aiApi.report(days), refetchInterval: 60_000 });
@@ -194,7 +196,7 @@ export function AiCommandCenterPage() {
                 }
               >
                 {r.budgets.tenants.map((t) => (
-                  <tr key={t.companyId} className="border-t border-slate-100">
+                  <tr key={t.companyId} className="border-t border-slate-100" {...rowOpenProps(() => navigate(`/tenants/${t.companyId}/ai-allowance`))}>
                     <th scope="row" className={`${td} font-normal`}>
                       <Link to={`/tenants/${t.companyId}/ai-allowance`} className="font-medium text-slate-900 hover:underline">
                         {t.companyName}
@@ -320,7 +322,7 @@ export function AiCommandCenterPage() {
               >
                 {r.topCompanies.length === 0 && <Empty cols={4}>No AI use in this range.</Empty>}
                 {r.topCompanies.map((c) => (
-                  <tr key={c.companyId} className="border-t border-slate-100">
+                  <tr key={c.companyId} className="border-t border-slate-100" {...rowOpenProps(() => navigate(`/tenants/${c.companyId}/ai-allowance`))}>
                     <th scope="row" className={`${td} font-normal`}>
                       <Link to={`/tenants/${c.companyId}/ai-allowance`} className="font-medium text-slate-900 hover:underline">
                         {c.companyName ?? c.companyId}
@@ -451,7 +453,7 @@ export function AiCommandCenterPage() {
             >
               {v.tenants.length === 0 && <Empty cols={4}>Every tenant runs normally, with no platform cap.</Empty>}
               {v.tenants.map((t) => (
-                <tr key={t.companyId} className="border-t border-slate-100">
+                <tr key={t.companyId} className="border-t border-slate-100" {...rowOpenProps(() => navigate(`/tenants/${t.companyId}/ai-allowance`))}>
                   <th scope="row" className={`${td} font-normal`}>
                     <Link to={`/tenants/${t.companyId}/ai-allowance`} className="font-medium text-slate-900 hover:underline">
                       {t.companyName ?? t.companyId}

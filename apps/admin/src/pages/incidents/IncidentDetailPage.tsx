@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { Field, field, ScopePicker, scopeBody, scopeValid, serviceNames, type ScopeDraft } from '@/components/IncidentBits';
 import { EmptyRow, Section, Table, td, th } from '@/components/OpsBits';
 import { buttonClass } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
 import { fmt, incidentsApi, INCIDENT_STATUSES, SEVERITIES, SEVERITY_HELP, SEVERITY_TONE, STATUS_TONE, type Incident, type IncidentStatus, type Severity } from '@/lib/incidents-api';
 import { Select } from '@/components/ui/Select';
+import { rowOpenProps } from '@/lib/row-open';
 
 /** Runs a change with one request id until it succeeds, then starts a new one (inline forms and dialogs). */
 function useChange() {
@@ -362,6 +363,7 @@ function timelineDetail(kind: string, data: Record<string, unknown> | null): Rea
 
 /** One incident (Control Center release 8). */
 export function IncidentDetailPage() {
+  const navigate = useNavigate();
   const { incidentId = '' } = useParams();
   const client = useQueryClient();
   const toast = useToast();
@@ -481,7 +483,7 @@ export function IncidentDetailPage() {
             </li>
           ))}
           {i.conversations.map((c) => (
-            <li key={c.id}>
+            <li key={c.id} {...rowOpenProps(() => navigate(`/support/${c.id}`))}>
               <Link to={`/support/${c.id}`} className="text-sky-800 hover:underline">
                 Support conversation
               </Link>{' '}

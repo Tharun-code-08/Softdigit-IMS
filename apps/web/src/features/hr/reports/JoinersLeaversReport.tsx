@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { useJoinersLeavers, type JoinerLeaverLine, type JoinersLeaversAbout } from '@/hooks/use-joiners-leavers';
 import type { ReportAsked } from '@/hooks/use-attendance-reports';
 import { NotUpToDate } from '../attendance/NotUpToDate';
@@ -39,6 +40,7 @@ function Notes({ about: { noJoiningDay, noLastDay } }: { about: JoinersLeaversAb
 
 /** Who joined and who left, the oldest day first. */
 export function JoinersLeaversReport({ asked, search, onClearSearch }: { asked: ReportAsked; search: string; onClearSearch: () => void }) {
+  const navigate = useNavigate();
   const report = useJoinersLeavers(asked);
   const shown = (report.data?.lines ?? []).filter((line) => isSearched(line, search));
   const { rows, sorting, ...pager } = usePages(shown, COLUMNS, `${asked.from} ${asked.to} ${asked.shopId} ${search}`, 25);
@@ -49,7 +51,7 @@ export function JoinersLeaversReport({ asked, search, onClearSearch }: { asked: 
         {({ lines, about }) => (
           <>
             {lines.length === 0 ? <EmptyState icon="people" title="Nobody joined or left" body="Choose another period or another shop." /> : shown.length === 0 ? <NobodyFound search={search} onClear={onClearSearch} /> : (
-              <DataTable caption="Who joined and who left in this period" columns={COLUMNS} rows={rows} rowKey={(line) => `${line.employeeId}:${line.step}`} sorting={sorting}><Pagination pager={pager} /></DataTable>
+              <DataTable caption="Who joined and who left in this period" columns={COLUMNS} rows={rows} rowKey={(line) => `${line.employeeId}:${line.step}`} sorting={sorting} onOpen={(line) => navigate(`/hr/employees/${line.employeeId}?tab=job`)}><Pagination pager={pager} /></DataTable>
             )}
             <Notes about={about} />
           </>

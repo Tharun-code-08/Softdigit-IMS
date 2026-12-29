@@ -1,8 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { TrialBalancePage } from './TrialBalancePage';
 import { drCr } from './GeneralLedgerPage';
+
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
 
 const tbResult = vi.fn();
 vi.mock('@/hooks/accounting/use-dimensions', async (importActual) => ({
@@ -43,6 +48,18 @@ describe('TrialBalancePage', () => {
     expect(screen.getByRole('link', { name: /Office Rent/ })).toHaveAttribute('href', expect.stringMatching(/^\/accounting\/reports\/general-ledger\?accountId=a-rent&from=.+&to=.+$/));
     expect(screen.getByTestId('trial-balance-totals')).toHaveTextContent('6,000.00');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('opens the ledger of an account whose row is clicked', () => {
+    tbResult.mockReturnValue({ isLoading: false, isError: false, data: tb(true) });
+    render(
+      <MemoryRouter>
+        <TrialBalancePage />
+        <Where />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('link', { name: /Office Rent/ }).closest('tr')!.lastElementChild!);
+    expect(screen.getByTestId('where').textContent).toBe('/accounting/reports/general-ledger?accountId=a-rent&from=2026-04-01&to=2026-11-14');
   });
 
   it('warns loudly when debits and credits disagree', () => {

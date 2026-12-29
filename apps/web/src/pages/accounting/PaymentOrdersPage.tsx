@@ -26,6 +26,7 @@ import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { rowOpenProps } from '@/lib/row-open';
 import { formatDate } from './format-date';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -63,7 +64,7 @@ export function PaymentOrdersPage() {
               </thead>
               <tbody>
                 {orders.map((o) => (
-                  <tr key={o.id} className="border-b border-border/60 last:border-0">
+                  <tr key={o.id} className="border-b border-border/60 last:border-0" {...rowOpenProps(() => setSelected(selected === o.id ? null : o.id))}>
                     <td className="whitespace-nowrap py-1.5 pr-3 font-mono text-xs">{o.orderNumber}</td>
                     <td className="py-1.5 pr-3">{formatDate(o.postingDate)}</td>
                     <td className="py-1.5 pr-3">{o.method}</td>

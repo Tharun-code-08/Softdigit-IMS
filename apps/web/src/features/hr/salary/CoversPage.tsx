@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { useAcceptCovers, useCovers, type AcceptedPerson, type CoverPerson, type Covers, type CoversAccepted, type OpenCover } from '@/hooks/use-employee-pay';
 import { usePaySetup, type PaySetup } from '@/hooks/use-pay-setup';
@@ -72,6 +73,7 @@ function List({ setup }: { setup: PaySetup }) {
 }
 
 function PeopleTable({ covers: { people, tellsEsi }, setup, asked }: { covers: Covers; setup: PaySetup; asked: string }) {
+  const navigate = useNavigate();
   const isOwn = useOwnRecord();
   // Proposals are told to the same people as ESI: for them there is nothing to decide without one.
   const undecided = (open: unknown) => (tellsEsi && !open ? 'Nothing to decide' : 'Not decided yet');
@@ -112,7 +114,7 @@ function PeopleTable({ covers: { people, tellsEsi }, setup, asked }: { covers: C
   ];
   const { rows, sorting, ...pager } = usePages(people, columns, '', 25);
   return (
-    <DataTable caption="PF, ESI and professional tax of each person" columns={columns} rows={rows} sorting={sorting} rowKey={({ employee }) => employee.id}>
+    <DataTable caption="PF, ESI and professional tax of each person" columns={columns} rows={rows} sorting={sorting} rowKey={({ employee }) => employee.id} onOpen={({ employee }) => navigate(salaryTabPath(employee.id, asked))}>
       <Pagination pager={pager} />
     </DataTable>
   );

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { Costs, PayReport, Register, RegisterRow } from '@/hooks/use-pay-reports';
 import { useAuthStore } from '@/store/authStore';
 import { PayReportPage } from './PayReportPage';
@@ -26,8 +26,9 @@ let hasPayroll: boolean;
 let inOwnersRun: number;
 let shownCosts: Costs;
 
+const Address = () => { const { pathname, search } = useLocation(); return <output data-testid="address">{pathname + search}</output>; };
 const show = (report: PayReport, search = '?from=2027-01&to=2027-01') =>
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={[`/hr/reports/${report}${search}`]}><PayReportPage report={report} /></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={[`/hr/reports/${report}${search}`]}><PayReportPage report={report} /><Address /></MemoryRouter></QueryClientProvider>);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -54,6 +55,13 @@ describe('the salary register', () => {
     // The run can be approved and not paid yet.
     expect(screen.getByText('after deductions')).toBeTruthy();
     expect(api.get).toHaveBeenCalledWith('/payroll/reports/salary-register', { params: { from: '2027-01', to: '2027-01' } });
+  });
+
+  it('leads from anywhere on a line to the payslips of that person', async () => {
+    show('salary-register');
+    const table = within(await screen.findByRole('table', { name: 'Salary register' }));
+    fireEvent.click(within(table.getByRole('row', { name: /Asha/ })).getAllByRole('cell')[1]);
+    expect(screen.getByTestId('address')).toHaveTextContent('/hr/employees/1?tab=payslips');
   });
 
   it("says who is left out because of the Owner's run", async () => {

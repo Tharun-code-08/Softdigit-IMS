@@ -23,6 +23,7 @@ import {
   type DeliveryNoteStatus,
 } from '@/hooks/use-delivery-notes';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { rowOpenProps } from '@/lib/row-open';
 import { useCreateInvoice } from '@/hooks/use-invoices';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { hasPermission } from '@/lib/permissions';
@@ -301,7 +302,7 @@ export function DeliveryNotesPage() {
                   </thead>
                   <tbody>
                     {(list.data ?? []).map((n: DeliveryNote) => (
-                      <tr key={n.id} className="border-t">
+                      <tr key={n.id} className="border-t" {...rowOpenProps(() => open(n.id))}>
                         <td className="py-2">
                           {n.status !== 'CANCELLED' ? (
                             <input

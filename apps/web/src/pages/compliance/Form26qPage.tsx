@@ -1,7 +1,7 @@
 import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import { downloadForm26qCsv, fiscalYearOf, QUARTER_LABEL, quarterOf, useForm26q,
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { rowOpenProps } from '@/lib/row-open';
 import { formatDate } from '../accounting/format-date';
 
 /**
@@ -90,6 +91,7 @@ function Form16aRecord({ row, fiscalYear, quarter, onDone }: { row: Form16aRow; 
 }
 
 export function Form26qPage() {
+  const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const canAct = hasPermission(user, 'compliance:write');
   // The TAN is one of the books' settings, which those who may close the books change.
@@ -184,7 +186,7 @@ export function Form26qPage() {
                   </thead>
                   <tbody>
                     {data.challans.map((c) => (
-                      <tr key={c.id} className="border-b border-border/60 last:border-0">
+                      <tr key={c.id} className="border-b border-border/60 last:border-0" {...rowOpenProps(() => navigate(`/compliance/tds/challans?challan=${c.id}`))}>
                         <td className="px-3 py-2">
                           <Link to={`/compliance/tds/challans?challan=${c.id}`} className="font-medium text-primary hover:underline">
                             {c.bsrCode} / {c.challanSerial}

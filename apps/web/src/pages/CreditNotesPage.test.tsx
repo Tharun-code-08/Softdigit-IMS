@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { changeField } from '@/test/choose';
 import { CreditNotesPage } from './CreditNotesPage';
 
@@ -46,15 +46,27 @@ vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], 
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
+
 const renderPage = () =>
   render(
     <MemoryRouter>
       <CreditNotesPage />
+      <Where />
     </MemoryRouter>,
   );
 
 describe('CreditNotesPage', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it('opens a credit note from anywhere on its row', () => {
+    renderPage();
+    fireEvent.click(screen.getByText('Goodwill'));
+    expect(screen.getByTestId('where')).toHaveTextContent('/credit-notes/cn-1');
+  });
 
   it('makes a credit note against an invoice with a reason and lines', () => {
     renderPage();

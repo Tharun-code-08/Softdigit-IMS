@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '@/store/authStore';
@@ -74,5 +75,37 @@ describe('PurchaseOrdersPage, a new order', () => {
       fireEvent.click(screen.getAllByRole('button', { name: 'Save as Draft' })[0]);
     });
     await waitFor(() => expect(server.postComment).toHaveBeenCalledWith('purchase-orders', 'po9', expect.objectContaining({ body: 'Ask for the new batch' }), expect.any(Function)));
+  });
+});
+
+describe('PurchaseOrdersPage, a row of the list', () => {
+  const show = () => {
+    server.answers = { '/purchase-orders': [ORDER] };
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/purchase-orders']}>
+          <PurchaseOrdersPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    return screen.findByRole('row', { name: /PO-0001/ });
+  };
+  const opened = async () => expect(await within(await screen.findByRole('dialog')).findByTestId('comments-panel')).toHaveTextContent('purchase-orders:po1');
+
+  it('opens the order when a plain cell is clicked', async () => {
+    const row = await show();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(within(row).getByText('Acme Foods'));
+    await opened();
+  });
+
+  it('opens the same view from View Details, and not from the menu button alone', async () => {
+    const user = userEvent.setup();
+    const row = await show();
+    await user.click(within(row).getByRole('button', { name: 'Actions for PO-0001' }));
+    const view = await screen.findByRole('menuitem', { name: 'View Details' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(view);
+    await opened();
   });
 });

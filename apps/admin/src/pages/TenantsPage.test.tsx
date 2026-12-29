@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { platformApi } from '@/lib/platform-api';
 import { TenantsPage } from './TenantsPage';
@@ -19,12 +19,17 @@ const tenant = {
   healthStage: 'AT_RISK',
 };
 
+function Where() {
+  return <output data-testid="where">{useLocation().pathname}</output>;
+}
+
 const show = (path = '/tenants') => {
   const list = vi.spyOn(platformApi, 'listTenants').mockResolvedValue({ items: [tenant], meta: { nextCursor: null, limit: 25, hasMore: false } } as never);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[path]}>
         <TenantsPage />
+        <Where />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -63,6 +68,13 @@ describe('Tenants list', () => {
     expect(within(list).getByRole('link', { name: 'Acme Traders' })).toHaveAttribute('href', '/tenants/t1');
     expect(within(list).getByText(/Trial ends 28 Dec 2026/)).toBeTruthy();
     expect(within(list).getByText(/at risk/)).toBeTruthy();
+  });
+
+  it('opens the tenant from a plain cell of its row, as its name link does', async () => {
+    show();
+    const link = await screen.findByRole('link', { name: 'Acme Traders' });
+    fireEvent.click(screen.getByText('Defaults'));
+    expect(screen.getByTestId('where').textContent).toBe(link.getAttribute('href'));
   });
 
   it('keeps the table on a wider screen', async () => {

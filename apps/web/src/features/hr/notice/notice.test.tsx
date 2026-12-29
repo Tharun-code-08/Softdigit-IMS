@@ -147,6 +147,12 @@ describe('versions', () => {
     expect(row.getByText(/27/)).toBeInTheDocument();
   });
 
+  it('opens a version from anywhere on its row', async () => {
+    open();
+    fireEvent.click(within(await screen.findByRole('row', { name: /Version 2/ })).getByText(/27/));
+    expect(await screen.findByRole('dialog', { name: 'Version 2' })).toBeInTheDocument();
+  });
+
   it('publishing says that everybody reads it again, and that the yes for the account stays', async () => {
     state.draft = draft;
     api.post.mockResolvedValue(ok({ ...current, version: 3 }));

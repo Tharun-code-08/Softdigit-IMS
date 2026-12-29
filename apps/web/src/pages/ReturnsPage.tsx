@@ -697,7 +697,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                   </TableRow>
                 ) : (
                   returns.map((ret) => (
-                    <TableRow key={ret.id}>
+                    <TableRow key={ret.id} onOpen={() => setSelectedReturnId(ret.id)}>
                       <TableCell className="whitespace-nowrap font-medium">{ret.returnNumber}</TableCell>
                       <TableCell className="whitespace-nowrap">{ret.goodsReceipt?.grNumber ?? '—'}</TableCell>
                       <TableCell>{ret.supplier?.supplierName ?? ret.supplierName}</TableCell>

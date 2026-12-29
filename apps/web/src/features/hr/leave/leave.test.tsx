@@ -488,6 +488,15 @@ describe('one person', () => {
     await waitFor(() => expect(address()).toBe('/hr/leave/balances'));
   });
 
+  it('leads from anywhere on a line of a leave to that leave, and nowhere from other lines', async () => {
+    answers['/hr-leave/balances/e1'] = () => person({ lines: [line({ kind: 'TAKEN', days: -1, after: 9, requestId: 'r7' }), line({ id: 'l2' })] });
+    const drawer = await openPerson();
+    const [, taken, given] = within(drawer.getByRole('table', { name: 'Lines of the leave year' })).getAllByRole('row');
+    expect(given).not.toHaveAttribute('tabindex');
+    fireEvent.click(within(taken).getAllByRole('cell')[0]);
+    await waitFor(() => expect(address()).toBe('/hr/leave/requests?open=r7'));
+  });
+
   it('says how much leave lies ahead, and leads from a line to its leave', async () => {
     answers['/hr-leave/balances'] = () => [row('e1', 'Asha Rao', { balances: [balance(CASUAL, { left: 9, comingLeave: 3 })] })];
     answers['/hr-leave/balances/e1'] = () => person({ balances: [balance(CASUAL, { left: 9, comingLeave: 3 })], lines: [line({ kind: 'TAKEN', days: -1, after: 9, requestId: 'r7' }), line({ id: 'l2' })] });

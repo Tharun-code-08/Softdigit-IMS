@@ -1,7 +1,7 @@
 import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { PageHeader } from '@/components/shared/page-header';
@@ -32,6 +32,7 @@ import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { rowOpenProps } from '@/lib/row-open';
 import { day } from './banking-format';
 import { ENTRY_TYPES, JournalLinesEditor, lineDraftsFrom, linesProblem, toLineInputs } from './JournalLinesEditor';
 
@@ -217,6 +218,7 @@ function RecurringRow({ row: r, canPost, showing, onShow, onEdit }: { row: Recur
 
 /** What each date made: the journal, or why it failed (with a retry). */
 function RunHistory({ id, canPost }: { id: string; canPost: boolean }) {
+  const navigate = useNavigate();
   const { data, isLoading, isError, error, refetch } = useRecurringJournal(id);
   const retry = useRetryRecurringRun();
   if (isError) return <QueryErrorLine error={error} what="history" onRetry={() => void refetch()} />;
@@ -238,7 +240,7 @@ function RunHistory({ id, canPost }: { id: string; canPost: boolean }) {
           </thead>
           <tbody>
             {data.runs.map((run) => (
-              <tr key={run.id} className="border-t border-border/60 align-top">
+              <tr key={run.id} className="border-t border-border/60 align-top" {...rowOpenProps(Boolean(run.journalEntryId && run.journal) && (() => navigate(`/accounting/journals/${run.journalEntryId}`)))}>
                 <td className={cn(td, 'whitespace-nowrap')}>{day(run.date)}</td>
                 <td className={td}>
                   <span className={RUN_CLASS[run.status]}>{RUN_STATUS_LABEL[run.status]}</span>

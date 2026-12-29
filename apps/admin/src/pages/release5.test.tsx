@@ -110,6 +110,16 @@ describe('user directory', () => {
     await waitFor(() => expect(screen.getByTestId('where').textContent).toContain('q=priya'));
   });
 
+  it('opens a person from a plain cell of their row, as their name link does', async () => {
+    vi.spyOn(usersApi, 'list').mockResolvedValue(
+      page([{ id: U, name: 'Priya Shah', email: 'priya@example.com', isActive: true, deletedAt: null, locked: false, lockedUntil: null, mfaEnabled: false, lastLoginAt: null, createdAt: '2026-01-01T00:00:00Z', isPlatformAdmin: false, companies: [], companyCount: 0 }]),
+    );
+    wrap(<Routes><Route path="/users" element={<UsersPage />} /></Routes>, '/users');
+    const href = (await screen.findByRole('link', { name: 'Priya Shah' })).getAttribute('href');
+    fireEvent.click(screen.getByText('two-step off'));
+    expect(screen.getByTestId('where').textContent).toBe(href);
+  });
+
   it('inside a tenant lists only its people', async () => {
     const list = vi.spyOn(usersApi, 'list').mockResolvedValue(page([]));
     wrap(<Routes><Route path="/tenants/:companyId/people" element={<UsersPage />} /></Routes>, `/tenants/${CO}/people`);
@@ -130,6 +140,15 @@ describe('user detail and actions', () => {
     expect(screen.getByText(/Signing in is locked/)).toBeInTheDocument();
     const actions = screen.getByRole('group', { name: 'Account actions' });
     expect(within(actions).getAllByRole('button').map((b) => b.textContent)).toEqual(['Unlock sign-in…', 'Reset two-step…', 'End all sessions…']);
+  });
+
+  it('opens a workspace from a plain cell of its row, as its name link does', async () => {
+    vi.spyOn(usersApi, 'detail').mockResolvedValue(detail());
+    wrap(<Routes><Route path="/users/:userId" element={<UserDetailPage />} /></Routes>, `/users/${U}`);
+    const workspaces = await screen.findByRole('table', { name: 'Workspaces and roles' });
+    const href = within(workspaces).getByRole('link', { name: 'Acme Traders' }).getAttribute('href');
+    fireEvent.click(within(workspaces).getByText('owner'));
+    expect(screen.getByTestId('where').textContent).toBe(href);
   });
 
   it('offers no actions on your own account', async () => {
@@ -174,6 +193,14 @@ describe('support access', () => {
     expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'active' }));
     fireEvent.click(screen.getByRole('button', { name: 'Waiting for approval' }));
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'pending' })));
+  });
+
+  it('opens a session from a plain cell of its row, as its purpose link does', async () => {
+    vi.spyOn(supportAccessApi, 'list').mockResolvedValue(page([session()]));
+    wrap(<Routes><Route path="/support-access" element={<SupportAccessPage />} /></Routes>, '/support-access');
+    const href = (await screen.findByRole('link', { name: 'Check stock counts' })).getAttribute('href');
+    fireEvent.click(screen.getByRole('cell', { name: 'You' }));
+    expect(screen.getByTestId('where').textContent).toBe(href);
   });
 
   it('requests access from a tenant with a purpose, a short duration and a justification', async () => {

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '@/components/ui/Toast';
 import { draftOf, fieldsOf, marketingApi, paragraphsToText, textToParagraphs, validateFields, type CampaignDetail, type CampaignRow, type DraftFields, type Readiness } from '@/lib/marketing-api';
@@ -33,6 +33,10 @@ function campaign(over: Partial<CampaignDetail> = {}): CampaignDetail {
   };
 }
 
+function Where() {
+  return <output data-testid="where">{useLocation().pathname}</output>;
+}
+
 function wrap(ui: React.ReactNode, path = '/', route = '*') {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
@@ -42,6 +46,7 @@ function wrap(ui: React.ReactNode, path = '/', route = '*') {
             <Route path={route} element={ui} />
             <Route path="/communications/campaigns/:id" element={<p>campaign page</p>} />
           </Routes>
+          <Where />
         </MemoryRouter>
       </ToastProvider>
     </QueryClientProvider>,
@@ -103,6 +108,15 @@ describe('Campaigns list', () => {
     expect(await screen.findByText(/not set up yet/)).toBeTruthy();
     expect(screen.getByText(/MARKETING_POSTAL_ADDRESS is not set/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'New campaign' }).getAttribute('href')).toBe('/communications/campaigns/new');
+  });
+
+  it('opens a campaign from a plain cell of its row, as its name link does', async () => {
+    vi.spyOn(marketingApi, 'list').mockResolvedValue([{ ...campaign(), counts }]);
+    wrap(<CampaignsPage />);
+    const href = (await screen.findByRole('link', { name: 'Serial numbers launch' })).getAttribute('href');
+    fireEvent.click(screen.getByText('not yet'));
+    expect(screen.getByText('campaign page')).toBeTruthy();
+    expect(screen.getByTestId('where').textContent).toBe(href);
   });
 
   it('explains the kill switch when only it is off', async () => {

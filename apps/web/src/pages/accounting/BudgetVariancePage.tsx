@@ -8,6 +8,7 @@ import { useFiscalYears } from '@/hooks/accounting/use-accounting-status';
 import { BUDGET_ACTION_LABEL, type BudgetVariance, dimensionValueLabel, downloadBudgetVarianceCsv, useBudgetVariance, useCostCenters } from '@/hooks/accounting/use-budgets';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { rowOpenProps } from '@/lib/row-open';
 import { money } from './banking-format';
 import { BudgetDimensionValueSelect } from './BudgetDimensionValueSelect';
 import { BooksNotSetUp, booksNotSetUp } from './StatementTable';
@@ -154,8 +155,8 @@ function BudgetVarianceTable({ report, budget }: { report: BudgetVariance; budge
               return (
                 <Fragment key={key}>
                   <tr
-                    className={cn('cursor-pointer border-b border-border/60 hover:bg-accent/40', over(line.variance) && 'text-destructive')}
-                    onClick={() => setOpen(open === key ? null : key)}
+                    className={cn('border-b border-border/60 hover:bg-accent/40', over(line.variance) && 'text-destructive')}
+                    {...rowOpenProps(() => setOpen(open === key ? null : key))}
                     aria-expanded={open === key}
                     data-testid={`variance-line-${line.account.code}`}
                   >

@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import { EmptyRow, Section, Table, td, tdNum, th, thNum } from '@/components/OpsBits';
 import { buttonClass } from '@/components/ui/button';
 import { Pager } from '@/components/ui/DataTable';
@@ -11,6 +11,7 @@ import { useCursorPages } from '@/components/ui/useCursorPages';
 import { commsApi, when, type MailPerson, type MailPersonSource, type NoReplySource } from '@/lib/ops-api';
 import { MailDetailDialog, NoReplyMailTable, SearchForm, StorageNote } from './shared';
 import { Select } from '@/components/ui/Select';
+import { rowOpenProps } from '@/lib/row-open';
 
 export const PERSON_SOURCES: MailPersonSource[] = ['user', 'billing', 'customer', 'supplier', 'suppressed', 'recipient'];
 export const PERSON_SOURCE_LABEL: Record<MailPersonSource, string> = {
@@ -43,6 +44,7 @@ function Sources({ sources }: { sources: MailPersonSource[] }) {
  * listed here only; they are never part of a marketing audience.
  */
 export function PeoplePage() {
+  const navigate = useNavigate();
   const [params] = useSearchParams();
   const [q, setQ] = useState('');
   const [source, setSource] = useState('');
@@ -128,7 +130,7 @@ export function PeoplePage() {
           {list.isPending && <EmptyRow cols={9}>Loading…</EmptyRow>}
           {d?.items.length === 0 && <EmptyRow cols={9}>No one matches.</EmptyRow>}
           {d?.items.map((p) => (
-            <tr key={p.email.toLowerCase()}>
+            <tr key={p.email.toLowerCase()} {...rowOpenProps(() => navigate(personPath(p.email)))}>
               <td className={`${td} font-mono text-xs`}>
                 <Link className="underline" to={personPath(p.email)}>
                   {p.email}

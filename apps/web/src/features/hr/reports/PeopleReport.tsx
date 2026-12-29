@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { useAttendanceReport, type PersonLine, type Report, type ReportAsked } from '@/hooks/use-attendance-reports';
 import { lengthText } from '../attendance/day-text';
 import { NotUpToDate } from '../attendance/NotUpToDate';
@@ -40,6 +41,7 @@ function columnsFor(lines: PersonLine[], daysOf: DaysOf): Column<PersonLine>[] {
 }
 
 export function PeopleReport({ asked, search, onClearSearch, daysOf }: { asked: ReportAsked; search: string; onClearSearch: () => void; daysOf: DaysOf }) {
+  const navigate = useNavigate();
   const report = useAttendanceReport(asked);
   const shown = (report.data?.lines ?? []).filter((line) => isSearched(line, search));
   const columns = columnsFor(shown, daysOf);
@@ -51,7 +53,7 @@ export function PeopleReport({ asked, search, onClearSearch, daysOf }: { asked: 
         {({ about }) => nobodyIn(about) ?? (
           <>
             {shown.length === 0 ? <NobodyFound search={search} onClear={onClearSearch} /> : (
-              <DataTable caption="Attendance of everybody in this period" columns={columns} rows={rows} rowKey={(line) => line.employeeId} sorting={sorting}><Pagination pager={pager} /></DataTable>
+              <DataTable caption="Attendance of everybody in this period" columns={columns} rows={rows} rowKey={(line) => line.employeeId} sorting={sorting} onOpen={(line) => navigate(`/hr/employees/${line.employeeId}`)}><Pagination pager={pager} /></DataTable>
             )}
             <ReportNotes about={about}>The numbers are days, and half a day is 0.5. A day without a check-in counts as absent only from the end of the next day. Until then it has no result yet.</ReportNotes>
           </>

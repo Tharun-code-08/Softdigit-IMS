@@ -114,7 +114,7 @@ function TextAndVersions({ state, versions, today, mayChange, onEdit }: TextAndV
         )}
       </Card>
       {versions.length > 0
-        ? <DataTable caption="Versions of the privacy notice" columns={columns} rows={versions} rowKey={(row) => row.id} />
+        ? <DataTable caption="Versions of the privacy notice" columns={columns} rows={versions} rowKey={(row) => row.id} onOpen={(row) => setOpen({ window: 'view', notice: row })} />
         : <EmptyState icon="shield" title="No version yet" body="Every version you publish stays in this list." />}
       {open?.window === 'preview' && draft && <NoticePreview title="Draft" subtitle="As people read it on the phone" notice={draft} onClose={close} />}
       {open?.window === 'publish' && draft && <PublishDialog draft={draft} before={versions[0] ?? null} today={today} onClose={close} />}

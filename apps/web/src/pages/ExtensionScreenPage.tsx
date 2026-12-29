@@ -125,15 +125,7 @@ function ListScreen({ def }: { def: Def }) {
               return (
                 <TableRow
                   key={record.id}
-                  className={open ? 'cursor-pointer' : undefined}
-                  tabIndex={open ? 0 : undefined}
-                  onClick={open}
-                  onKeyDown={(e) => {
-                    if (open && (e.key === 'Enter' || e.key === ' ')) {
-                      e.preventDefault();
-                      open();
-                    }
-                  }}
+                  onOpen={open}
                 >
                   {columns.map((field) => (
                     <TableCell key={field.fieldKey} className="text-sm">

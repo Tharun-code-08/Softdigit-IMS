@@ -90,6 +90,12 @@ describe('the attendance report', () => {
     expect(screen.getByRole('button', { name: 'This month' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('leads from anywhere on a line to that person', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('cell', { name: '13.5' }));
+    expect(address().pathname).toBe('/hr/employees/e1');
+  });
+
   it('has columns for leave only when somebody has some', async () => {
     lines.attendance = [{ ...ashaTotals, unpaidLeave: 0.5 }, raviTotals];
     open();

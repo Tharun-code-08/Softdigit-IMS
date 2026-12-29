@@ -74,6 +74,12 @@ describe('SerialNumbersPage (B3.7a)', () => {
     expect(update).toHaveBeenCalledWith({ id: 'sn-1', warrantyEnd: '2027-11-25' }, expect.anything());
   });
 
+  it('opens a serial from anywhere on its row', () => {
+    renderAt();
+    fireEvent.click(within(screen.getByTestId('serial-list')).getByText('Main street'));
+    expect(screen.getByTestId('serial-detail')).toBeInTheDocument();
+  });
+
   it('is read-only without shop:write', () => {
     perms.write = false;
     renderAt('/serial-numbers?record=sn-1');

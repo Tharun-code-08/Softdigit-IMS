@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { DataTable, Pager, type Column } from '@/components/ui/DataTable';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { FilterChips } from '@/components/ui/FilterChips';
@@ -182,6 +182,7 @@ function Filter({ label, value, onChange, options }: { label: string; value: str
 }
 
 export function TenantsPage() {
+  const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const term = useDebouncedValue(search.trim(), 300);
   // Filters live in the address, so a filtered list can be bookmarked or shared.
@@ -241,6 +242,7 @@ export function TenantsPage() {
         rows={query.data?.items}
         rowKey={(tenant) => tenant.id}
         card={TenantCard}
+        onOpen={(tenant) => navigate(`/tenants/${tenant.id}`)}
         loading={query.isPending}
         error={query.error}
         onRetry={() => query.refetch()}

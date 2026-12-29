@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { EmptyRow, Section, Table, td, tdNum, th, thNum } from '@/components/OpsBits';
 import { buttonClass } from '@/components/ui/button';
 import { InlineError } from '@/components/ui/InlineError';
@@ -12,6 +12,7 @@ import { useToast } from '@/components/ui/Toast';
 import { bytes, opsApi, STATUS_LABEL, STATUS_TONE, type ComponentStatus, type HealthPoint } from '@/lib/ops-api';
 import { Select } from '@/components/ui/Select';
 import { formatDateTime, formatTime } from '@/lib/format';
+import { rowOpenProps } from '@/lib/row-open';
 
 const DOT: Record<string, string> = { ok: 'bg-emerald-500', degraded: 'bg-amber-400', down: 'bg-red-600', not_configured: 'bg-slate-300' };
 const HOURS = [24, 72, 168] as const;
@@ -37,6 +38,7 @@ function summary(points: HealthPoint[]) {
 
 /** System Operations: live dependency checks, their recent history and resource use (Control Center release 7). */
 export function SystemHealthPage() {
+  const navigate = useNavigate();
   const client = useQueryClient();
   const toast = useToast();
   const [hours, setHours] = useState<(typeof HOURS)[number]>(24);
@@ -196,7 +198,7 @@ export function SystemHealthPage() {
             }
           >
             {r.rateLimits.topTenants.map((t) => (
-              <tr key={t.companyId ?? 'none'}>
+              <tr key={t.companyId ?? 'none'} {...rowOpenProps(!!t.companyId && (() => navigate(`/tenants/${t.companyId}/usage`)))}>
                 <td className={td}>{t.companyId ? <Link className="underline" to={`/tenants/${t.companyId}/usage`}>{t.name ?? t.companyId}</Link> : 'Unknown'}</td>
                 <td className={tdNum}>{t.refused}</td>
               </tr>

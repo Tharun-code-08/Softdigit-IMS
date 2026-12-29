@@ -82,6 +82,12 @@ describe('the page of the opening totals', () => {
     expect(screen.getByText('The salaries of April to December 2026, also when December is paid in January. Also those that were paid by the payroll here.')).toBeInTheDocument();
   });
 
+  it('leads from anywhere on a row to the salary of that person', async () => {
+    open();
+    fireEvent.click(within(await row('Asha Rao')).getByRole('cell', { name: '₹1,50,000' }));
+    expect(screen.getByTestId('address')).toHaveTextContent('/hr/employees/1?tab=salary');
+  });
+
   it('nobody has said the professional tax', async () => {
     totals.people = [person('1', 'Asha Rao', { totals: { ...saved, ptFirstHalf: null } })];
     open();

@@ -1,12 +1,14 @@
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { DocumentLink } from '@/components/documents/DocumentLink';
+import { documentPath } from '@/lib/apps/document-links';
 import { PageHeader } from '@/components/shared/page-header';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { SOURCE_LABEL, usePartyLedger } from '@/hooks/accounting/use-party-reports';
 import { useCustomers } from '@/hooks/use-customers';
 import { useSuppliers } from '@/hooks/use-suppliers';
+import { rowOpenProps } from '@/lib/row-open';
 import { formatDate } from './format-date';
 import { drCr } from './GeneralLedgerPage';
 import { StatementFilterBar, StatementState } from './StatementTable';
@@ -15,6 +17,12 @@ const cell = 'px-3 py-1.5 text-right tabular-nums';
 
 /** One customer's or supplier's ledger: every invoice, bill, payment, note and journal on their account, with a running balance. */
 export function PartyLedgerPage() {
+  const navigate = useNavigate();
+  /** Where the line's reference link goes; a line without one has nothing to open. */
+  const openDocument = (line: { reference?: string | null; sourceType?: string | null; sourceId?: string | null }) => {
+    const to = line.reference ? documentPath(line.sourceType, line.sourceId) : null;
+    return to ? () => navigate(to) : undefined;
+  };
   const [params, setParams] = useSearchParams();
   const partyType = params.get('partyType') === 'SUPPLIER' ? 'SUPPLIER' : 'CUSTOMER';
   const partyId = params.get('partyId') ?? '';
@@ -78,7 +86,7 @@ export function PartyLedgerPage() {
                 <td className={cell}>{drCr(ledger.openingBalance)}</td>
               </tr>
               {ledger.lines.map((line) => (
-                <tr key={line.entryId} className="border-b border-border/60 last:border-0">
+                <tr key={line.entryId} className="border-b border-border/60 last:border-0" {...rowOpenProps(openDocument(line))}>
                   <td className="px-3 py-1.5">{formatDate(line.postingDate)}</td>
                   <td className="px-3 py-1.5">
                     <span className="text-xs text-muted-foreground">{SOURCE_LABEL[line.sourceType] ?? line.sourceType}</span> {line.reference ? <DocumentLink sourceType={line.sourceType} sourceId={line.sourceId} className="font-mono text-xs">{line.reference}</DocumentLink> : null}

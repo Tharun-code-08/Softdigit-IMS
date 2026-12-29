@@ -1,16 +1,18 @@
 import { EmptyState } from '@/components/shared/empty-state';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { type AgingSide, usePartySummary } from '@/hooks/accounting/use-party-reports';
+import { rowOpenProps } from '@/lib/row-open';
 import { StatementFilterBar, StatementState } from './StatementTable';
 
 const cell = 'px-3 py-1.5 text-right tabular-nums';
 
 /** Customer or supplier balances from the ledger: opening, charged, settled and closing, per party. */
 export function PartyBalancesPage() {
+  const navigate = useNavigate();
   const [side, setSide] = useState<AgingSide>('RECEIVABLE');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -47,7 +49,7 @@ export function PartyBalancesPage() {
             </thead>
             <tbody>
               {data.rows.map((row) => (
-                <tr key={row.partyId} className="border-b border-border/60 last:border-0">
+                <tr key={row.partyId} className="border-b border-border/60 last:border-0" {...rowOpenProps(() => navigate(`/accounting/reports/party-ledger?partyType=${receivable ? 'CUSTOMER' : 'SUPPLIER'}&partyId=${row.partyId}&from=${data.from}&to=${data.to}`))}>
                   <td className="px-3 py-1.5">
                     <Link to={`/accounting/reports/party-ledger?partyType=${receivable ? 'CUSTOMER' : 'SUPPLIER'}&partyId=${row.partyId}&from=${data.from}&to=${data.to}`} className="hover:underline">
                       {row.partyName}

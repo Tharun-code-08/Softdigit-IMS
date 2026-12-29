@@ -408,6 +408,7 @@ export function LeadsPage() {
             loading={query.isPending}
             error={query.error}
             onRetry={() => void query.refetch()}
+            onOpen={(l) => setSelected(l.id)}
             empty={status || q || ownerFilter ? 'No leads match these filters.' : 'No leads yet.'}
           />
           {query.data && (

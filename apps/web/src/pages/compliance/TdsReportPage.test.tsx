@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { changeField } from '@/test/choose';
 import type { TdsReport } from '@/hooks/compliance/use-tds';
 import { TdsReportPage } from './TdsReportPage';
@@ -32,6 +32,11 @@ const report: TdsReport = {
 
 const reportArgs = vi.fn();
 const download = vi.fn((_filters: unknown) => Promise.resolve());
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
+
 vi.mock('@/hooks/compliance/use-tds', () => ({
   useTdsReport: (filters: unknown) => {
     reportArgs(filters);
@@ -79,5 +84,19 @@ describe('TdsReportPage', () => {
     expect(reportArgs).toHaveBeenLastCalledWith({ from: '', to: '', sectionId: 's-c', supplierId: 'v-1' });
     fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
     expect(download).toHaveBeenCalledWith({ from: '', to: '', sectionId: 's-c', supplierId: 'v-1' });
+  });
+
+  it('opens an advance when its row is clicked, and nothing for a bill', () => {
+    render(
+      <MemoryRouter>
+        <TdsReportPage />
+        <Where />
+      </MemoryRouter>,
+    );
+    const rows = within(screen.getByTestId('tds-report-rows'));
+    fireEvent.click(rows.getByText('Mason'));
+    expect(screen.getByTestId('where').textContent).toBe('/');
+    fireEvent.click(rows.getByText('60,000.00', { selector: 'td:nth-child(5)' }));
+    expect(screen.getByTestId('where').textContent).toBe('/accounting/payment-entries/pe-1');
   });
 });

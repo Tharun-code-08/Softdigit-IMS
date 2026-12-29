@@ -1,7 +1,7 @@
 import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -32,6 +32,7 @@ import { useShops } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { rowOpenProps } from '@/lib/row-open';
 import { formatDate } from '../accounting/format-date';
 
 /**
@@ -348,6 +349,7 @@ function ChallanForm({ onDone, onCancel }: { onDone: (id: string) => void; onCan
 }
 
 function ChallanSheet({ id, canAct, onClose }: { id: string | null; canAct: boolean; onClose: () => void }) {
+  const navigate = useNavigate();
   const { data: challan, isLoading, error } = useTdsChallan(id);
   const voidIt = useVoidTdsChallan();
   const allocate = useAllocateTdsChallan();
@@ -432,7 +434,7 @@ function ChallanSheet({ id, canAct, onClose }: { id: string | null; canAct: bool
                     </thead>
                     <tbody>
                       {challan.allocations.map((a) => (
-                        <tr key={a.id} className="border-b border-border/60 last:border-0">
+                        <tr key={a.id} className="border-b border-border/60 last:border-0" {...rowOpenProps(a.documentType === 'BILL' && (() => navigate(`/supplier-bills/${a.documentId}`)))}>
                           <td className="px-2 py-1.5 whitespace-nowrap">
                             {formatDate(a.date)}
                             {a.late ? <span className="block text-xs text-amber-700 dark:text-amber-300">paid late (due {formatDate(a.dueDate)})</span> : null}
@@ -545,7 +547,7 @@ function ChallansTable({ rows, onOpen }: { rows: TdsChallan[]; onOpen: (id: stri
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.id} className="border-b border-border/60 last:border-0">
+            <tr key={r.id} className="border-b border-border/60 last:border-0" {...rowOpenProps(() => onOpen(r.id))}>
               <td className="px-3 py-2">
                 <button type="button" className="font-medium text-primary hover:underline max-md:text-left" onClick={() => onOpen(r.id)}>
                   {r.bsrCode} / {r.challanSerial}

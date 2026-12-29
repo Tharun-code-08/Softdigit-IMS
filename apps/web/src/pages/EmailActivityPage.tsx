@@ -24,6 +24,7 @@ import {
   type ActivityStatus,
 } from '@/hooks/use-email-activity';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { rowOpenProps } from '@/lib/row-open';
 import { documentPath } from '@/lib/apps/document-links';
 
 /** Communication -> Email activity: every email the workspace sent to customers and suppliers, with what was in it and what went wrong. */
@@ -397,7 +398,7 @@ export function EmailActivityPage() {
                     <tr><td colSpan={5} className="px-3 py-4 text-muted-foreground">No emails for this filter.</td></tr>
                   ) : (
                     rows.map((r) => (
-                      <tr key={r.id} className="cursor-pointer border-b align-top last:border-0 hover:bg-muted/30" onClick={() => setOpenId(r.id)}>
+                      <tr key={r.id} className="border-b align-top last:border-0 hover:bg-muted/30" {...rowOpenProps(() => setOpenId(r.id))}>
                         <td className="whitespace-nowrap px-3 py-2 max-md:whitespace-nowrap!">{when(r.createdAt)}</td>
                         <td className="px-3 py-2">
                           <button type="button" className="text-left font-medium hover:underline" onClick={(e) => { e.stopPropagation(); setOpenId(r.id); }}>

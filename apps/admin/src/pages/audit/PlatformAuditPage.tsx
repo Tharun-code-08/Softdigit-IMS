@@ -187,6 +187,7 @@ export function PlatformAuditPage() {
         loading={list.isPending}
         error={list.error}
         onRetry={() => void list.refetch()}
+        onOpen={setOpen}
         empty={<p className="py-6 text-center text-sm text-slate-500">No entries match these filters.</p>}
       />
       <Pager hasPrevious={pages.hasPrevious} hasNext={Boolean(list.data?.nextCursor)} onPrevious={pages.previous} onNext={() => pages.next(list.data?.nextCursor)} busy={list.isFetching} />

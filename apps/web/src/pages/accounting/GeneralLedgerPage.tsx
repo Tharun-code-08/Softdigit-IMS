@@ -1,12 +1,14 @@
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { DocumentLink } from '@/components/documents/DocumentLink';
+import { documentPath } from '@/lib/apps/document-links';
 import { PageHeader } from '@/components/shared/page-header';
 import { Input } from '@/components/ui/input';
 import { useGlAccounts } from '@/hooks/accounting/use-accounting-status';
 import { NO_DIMENSION_FILTER } from '@/hooks/accounting/use-dimensions';
 import { formatAmount, useGeneralLedger } from '@/hooks/accounting/use-journal-entries';
+import { rowOpenProps } from '@/lib/row-open';
 import { DimensionFilterFields, DimensionFilterNote } from './DimensionFilterFields';
 import { formatDate } from './format-date';
 import { StatementState } from './StatementTable';
@@ -20,6 +22,12 @@ export function drCr(balance: string): string {
 
 /** One account's postings in date order, with opening, running and closing balances. */
 export function GeneralLedgerPage() {
+  const navigate = useNavigate();
+  /** Where the line's reference link goes; a line without one has nothing to open. */
+  const openDocument = (line: { reference?: string | null; sourceType?: string | null; sourceId?: string | null }) => {
+    const to = line.reference ? documentPath(line.sourceType, line.sourceId) : null;
+    return to ? () => navigate(to) : undefined;
+  };
   const [params, setParams] = useSearchParams();
   const accountId = params.get('accountId') ?? '';
   // A statement links here with its own dates.
@@ -92,7 +100,7 @@ export function GeneralLedgerPage() {
                   </td>
                 </tr>
                 {ledger.lines.map((line) => (
-                  <tr key={line.entryId} className="border-b border-border/60">
+                  <tr key={line.entryId} className="border-b border-border/60" {...rowOpenProps(openDocument(line))}>
                     <td className="whitespace-nowrap px-3 py-1.5">{formatDate(line.postingDate)}</td>
                     <td className="px-3 py-1.5 font-mono text-xs">{line.reference ? <DocumentLink sourceType={line.sourceType} sourceId={line.sourceId}>{line.reference}</DocumentLink> : ''}</td>
                     <td className="px-3 py-1.5 text-muted-foreground">

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { buttonClass } from './button';
 import { InlineError } from './InlineError';
 import { Skeleton } from './Skeleton';
+import { rowOpenProps } from '@/lib/row-open';
 import { useIsPhone } from '@/lib/use-is-phone';
 
 export type Column<T> = {
@@ -27,11 +28,13 @@ type DataTableProps<T> = {
   empty: ReactNode;
   /** On a phone, show each record as this card instead of a table row. */
   card?: (row: T) => ReactNode;
+  /** Opens the record from anywhere on its row, the same way its name link or Details button does. */
+  onOpen?: (row: T) => void;
 };
 
 /** A list of records: a captioned table with loading, error and empty states. Scrolls sideways on small screens
  * unless the list gives a card for phones. */
-export function DataTable<T>({ caption, showCaption = false, columns, rows, rowKey, loading, error, onRetry, empty, card }: DataTableProps<T>) {
+export function DataTable<T>({ caption, showCaption = false, columns, rows, rowKey, loading, error, onRetry, empty, card, onOpen }: DataTableProps<T>) {
   const phone = useIsPhone();
   if (error) return <InlineError error={error} onRetry={onRetry} />;
   if (card && phone) {
@@ -48,7 +51,7 @@ export function DataTable<T>({ caption, showCaption = false, columns, rows, rowK
     return (
       <ul aria-label={caption} className="space-y-2">
         {rows?.map((row) => (
-          <li key={rowKey(row)} className="card p-3 text-sm">
+          <li key={rowKey(row)} className="card p-3 text-sm" {...rowOpenProps(onOpen && (() => onOpen(row)))}>
             {card(row)}
           </li>
         ))}
@@ -93,7 +96,7 @@ export function DataTable<T>({ caption, showCaption = false, columns, rows, rowK
             </tr>
           )}
           {rows?.map((row) => (
-            <tr key={rowKey(row)} className="hover:bg-slate-50">
+            <tr key={rowKey(row)} className="hover:bg-slate-50" {...rowOpenProps(onOpen && (() => onOpen(row)))}>
               {columns.map((column) => (
                 <td key={column.key} className={clsx('px-4 py-3', column.numeric && 'text-right tabular-nums', column.className)}>
                   {column.cell(row)}

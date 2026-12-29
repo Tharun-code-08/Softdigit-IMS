@@ -1,4 +1,4 @@
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { AppLayout } from '@/components/AppLayout';
 import { DocumentDetailLayout } from '@/components/documents/DocumentDetailLayout';
 import { Field, day, money, num } from '@/components/documents/detail-fields';
@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useSupplierBillDetail, type SupplierBillDetail } from '@/hooks/use-document-detail';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { rowOpenProps } from '@/lib/row-open';
 
 /** A supplier bill's page (apps plan S11b) at /supplier-bills/:id: details, ledger, payments and emails. */
 
@@ -30,6 +31,7 @@ export function billOpenAmount(bill: Pick<SupplierBillDetail, 'totalValue' | 'pa
  * page: someone who cannot use GST & TDS sees the list without the links.
  */
 function BillsOfEntry({ bill }: { bill: SupplierBillDetail }) {
+  const navigate = useNavigate();
   const recorded = (bill.billsOfEntry ?? []).filter((b) => b.status === 'POSTED');
   const canOpen = useModuleUsable()('compliance');
   return (
@@ -47,7 +49,7 @@ function BillsOfEntry({ bill }: { bill: SupplierBillDetail }) {
         {recorded.length ? (
           <ul className="divide-y divide-border rounded-md border border-border">
             {recorded.map((b) => (
-              <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+              <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2" {...rowOpenProps(canOpen && (() => navigate(`/compliance/gst/bills-of-entry?record=${b.id}`)))}>
                 {canOpen ? (
                   <Link to={`/compliance/gst/bills-of-entry?record=${b.id}`} className="font-medium hover:underline">
                     {b.number} · {day(b.date)} · {b.portCode}
@@ -151,6 +153,7 @@ function Details({ bill }: { bill: SupplierBillDetail }) {
 }
 
 function Payments({ bill }: { bill: SupplierBillDetail }) {
+  const navigate = useNavigate();
   return (
     <Card>
       <CardContent className="relative overflow-x-auto p-0">
@@ -163,7 +166,7 @@ function Payments({ bill }: { bill: SupplierBillDetail }) {
             </thead>
             <tbody>
               {bill.payments.map((p) => (
-                <tr key={p.id} className="border-b last:border-0">
+                <tr key={p.id} className="border-b last:border-0" {...rowOpenProps(() => navigate(`/supplier-payments/${p.id}`))}>
                   <td className="px-3 py-2"><Link to={`/supplier-payments/${p.id}`} className="text-primary hover:underline">{p.paymentNumber}</Link></td>
                   <td className="px-3 py-2">{day(p.paymentDate)}</td>
                   <td className="px-3 py-2">{p.method ?? '—'}</td>

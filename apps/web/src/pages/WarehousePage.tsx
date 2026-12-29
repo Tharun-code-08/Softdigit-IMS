@@ -45,6 +45,8 @@ import {
 } from '@/hooks/use-products';
 import { useGoodsReceipts } from '@/hooks/use-goods-receipts';
 import { useShops } from '@/hooks/use-shops';
+import { useModuleUsable } from '@/hooks/use-module-config';
+import { hasPermission } from '@/lib/permissions';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { buildWarehouseExpiryMap, useWarehouseInventory } from '@/hooks/use-warehouse-inventory';
 import { downloadCsv, parseCsv, toCsv, type CsvColumn } from '@/lib/csv';
@@ -52,6 +54,7 @@ import { isAdminUser, isShopOnlyUser, productListShopId } from '@/lib/shop-scope
 import { useAuthStore } from '@/store/authStore';
 import { useIsPhoneScreen } from '@/hooks/use-is-phone-screen';
 import { checkExportAllowed } from '@/lib/export-gate';
+import { rowOpenProps } from '@/lib/row-open';
 
 
 
@@ -616,6 +619,13 @@ function StockTableSection({
   hasDefaultLocationRows: boolean;
 }) {
   const [uploadOpen, setUploadOpen] = useState(false);
+  const navigate = useNavigate();
+  const user = useAuthStore((s) => s.user);
+  const moduleUsable = useModuleUsable();
+  // Stock can be seen without access to Products; then there is nothing to open.
+  const canViewProduct = hasPermission(user, 'product:read') && moduleUsable('products');
+  /** A stock line is a product in one place: clicking it shows that product, on its own page. */
+  const viewProduct = (productId: string) => navigate(`/products?record=${encodeURIComponent(productId)}`);
   // Stock overview shows 10 rows a page; a new search or filter starts again at page 1.
   const [page, setPage] = useState(1);
   const isPhoneScreen = useIsPhoneScreen();
@@ -731,7 +741,7 @@ function StockTableSection({
                   ? expiryByProductShopLocation.get(inventoryKey)
                   : undefined;
                 return (
-                  <TableRow key={row.key}>
+                  <TableRow key={row.key} onOpen={canViewProduct ? () => viewProduct(row.productId) : undefined}>
                     <TableCell className="whitespace-nowrap font-medium text-primary">{row.sku}</TableCell>
                     <TableCell className="min-w-[160px]">{row.productName}</TableCell>
                     <TableCell>{row.plant}</TableCell>
@@ -780,7 +790,7 @@ function StockTableSection({
               ? expiryByProductShopLocation.get(inventoryKey)
               : undefined;
             return (
-              <li key={row.key} className="space-y-1.5 px-3 py-3 max-md:px-0">
+              <li key={row.key} className="space-y-1.5 px-3 py-3 max-md:px-0" {...rowOpenProps(canViewProduct && (() => viewProduct(row.productId)))}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate font-medium leading-snug text-foreground max-md:whitespace-normal max-md:wrap-anywhere" title={row.productName}>{row.productName}</p>

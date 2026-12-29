@@ -65,6 +65,17 @@ describe('DeliveryNotesPage (B3.5b)', () => {
     state.list = [draft];
   });
 
+  it('opens a note from anywhere on its row, but not from the pick box cell', () => {
+    state.list = [{ ...draft, status: 'POSTED' }];
+    state.one = { ...draft, status: 'POSTED' };
+    renderAt();
+    const list = screen.getByTestId('delivery-note-list');
+    fireEvent.click(within(list).getByRole('checkbox', { name: 'Pick DLV00001' }).closest('td')!);
+    expect(screen.queryByTestId('delivery-note-detail')).not.toBeInTheDocument();
+    fireEvent.click(within(list).getByText('Asha'));
+    expect(screen.getByTestId('delivery-note-detail')).toBeInTheDocument();
+  });
+
   it('lists notes with their order and customer', () => {
     renderAt();
     expect(screen.getByTestId('delivery-note-list')).toHaveTextContent('DLV00001SO-1Asha');

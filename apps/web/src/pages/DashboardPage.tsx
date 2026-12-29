@@ -402,11 +402,7 @@ const isPhoneScreen = useIsPhoneScreen();
                   </TableHeader>
                   <TableBody>
                     {dashboard.recentSales.slice(0, DASHBOARD_LIST_ROWS).map((sale) => (
-                      <TableRow
-                        key={sale.id}
-                        className="cursor-pointer hover:bg-muted/50"
-                        onClick={() => navigate(`/invoices/${sale.id}`)}
-                      >
+                      <TableRow key={sale.id} className="hover:bg-muted/50" onOpen={() => navigate(`/invoices/${sale.id}`)}>
                         <TableCell className="font-medium">{sale.invoiceNumber}</TableCell>
                         <TableCell>{formatRegionalDate(sale.invoiceDate)}</TableCell>
                         <TableCell className="max-w-[160px] truncate">{sale.customer}</TableCell>

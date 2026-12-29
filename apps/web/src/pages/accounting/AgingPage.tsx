@@ -2,7 +2,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { DocumentLink } from '@/components/documents/DocumentLink';
 import { Fragment, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,6 +11,7 @@ import { type AgingBasis, type AgingSide, useAging } from '@/hooks/accounting/us
 import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { rowOpenProps } from '@/lib/row-open';
 import { formatDate } from './format-date';
 import { BooksNotSetUp, booksNotSetUp } from './StatementTable';
 
@@ -18,6 +19,7 @@ const cell = 'px-3 py-1.5 text-right tabular-nums';
 
 /** Receivable or payable aging: what each party owes (or is owed) now, by how overdue it is. */
 export function AgingPage() {
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const side: AgingSide = params.get('side') === 'PAYABLE' ? 'PAYABLE' : 'RECEIVABLE';
   const setSide = (next: AgingSide) =>
@@ -108,7 +110,7 @@ export function AgingPage() {
             <tbody>
               {aging.rows.map((row) => (
                 <Fragment key={row.partyId}>
-                  <tr className="border-b border-border/60">
+                  <tr className="border-b border-border/60" {...rowOpenProps(() => navigate(`/accounting/reports/party-ledger?partyType=${partyType}&partyId=${row.partyId}`))}>
                     <td className="px-3 py-1.5">
                       <button
                         type="button"

@@ -235,7 +235,7 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
               </TableHeader>
               <TableBody>
                 {bills.map((b) => (
-                  <TableRow key={b.id} className="cursor-pointer" onClick={() => setActive(b)}>
+                  <TableRow key={b.id} onOpen={() => setActive(b)}>
                     <TableCell>
                       <div className="font-medium">{b.status === 'DRAFT' ? 'Draft' : b.ewayBillNumber}</div>
                       <div className="text-xs text-muted-foreground">{b.documentNumber}</div>

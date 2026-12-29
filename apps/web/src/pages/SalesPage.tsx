@@ -1018,7 +1018,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
                     </TableHeader>
                     <TableBody>
                       {filtered.map((so) => (
-                        <TableRow key={so.id} className="hover:bg-muted/50">
+                        <TableRow key={so.id} className="hover:bg-muted/50" onOpen={() => openView(so)}>
                           {columns.visible.map((c) => (
                             <TableCell key={c.key} className={c.cellClassName}>
                               {c.cell(so)}

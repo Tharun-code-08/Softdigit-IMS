@@ -42,6 +42,7 @@ import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { rowOpenProps } from '@/lib/row-open';
 import { day, money } from './banking-format';
 import { BooksNotSetUp, booksNotSetUp } from './StatementTable';
 
@@ -214,7 +215,7 @@ function AssetRow({ asset: a, canPost, showing, onShow, onEdit }: { asset: Fixed
   const inUse = a.status === 'ACTIVE' || a.status === 'FULLY_DEPRECIATED';
   return (
     <>
-    <tr className={cn('border-b border-border/60 align-top last:border-0', (a.status === 'CANCELLED' || a.status === 'DISPOSED') && 'text-muted-foreground')}>
+    <tr className={cn('border-b border-border/60 align-top last:border-0', (a.status === 'CANCELLED' || a.status === 'DISPOSED') && 'text-muted-foreground')} {...rowOpenProps(onShow)}>
       <td className={td}>
         <span className="font-medium">
           {a.assetNumber} {a.name}
@@ -248,7 +249,7 @@ function AssetRow({ asset: a, canPost, showing, onShow, onEdit }: { asset: Fixed
         )}
       </td>
       <td className={td}>{ASSET_STATUS_LABEL[a.status]}</td>
-      <td className={cn(td, 'text-right')}>
+      <td className={cn(td, 'text-right')} data-row-ignore>
         <div className="flex flex-wrap justify-end gap-1">
           <Button size="sm" variant="ghost" onClick={onShow}>
             {showing ? 'Hide months' : 'Months'}

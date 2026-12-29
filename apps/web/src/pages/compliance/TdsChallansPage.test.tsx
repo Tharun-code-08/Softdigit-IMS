@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { changeField, optionsOf } from '@/test/choose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TdsChallan, TdsChallanDetail, TdsDeduction } from '@/hooks/compliance/use-tds-challans';
@@ -14,6 +14,11 @@ const allocateMutate = vi.fn();
 const state: { list: TdsChallan[]; detail?: TdsChallanDetail; unpaid: TdsDeduction[] } = { list: [], unpaid: [] };
 // What the deductions to pay were last asked for: the section, up to the challan's date, in its assessment year.
 const unpaidAsked: { sectionId: string | null; to?: string; assessmentYear?: string }[] = [];
+
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
 
 vi.mock('@/hooks/compliance/use-tds-challans', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/compliance/use-tds-challans')>()),
@@ -221,5 +226,27 @@ describe('TDS challans', () => {
     const row = within(screen.getByTestId('challan-list')).getByRole('row', { name: /0510032 \/ 00123/ });
     expect(row).toHaveTextContent('194C');
     expect(row).toHaveTextContent('800.00');
+  });
+
+  it('opens a challan from its row, and the bill a challan paid from that row', () => {
+    state.list = [
+      { id: 'ch-1', shopId: 's-1', sectionId: 'sec-194c', minorHead: '200', assessmentYear: '2027-28', bsrCode: '0510032', challanSerial: '00123', depositDate: '2026-12-05', tds: '2100', surcharge: '0', cess: '0', interest: '0', fee: '0', other: '0', total: '2100', status: 'POSTED', voidReason: null, remarks: null, section: { id: 'sec-194c', code: '194C', name: 'Payment to contractors' }, allocated: '2100.00', unallocated: '0.00' },
+    ];
+    state.detail = {
+      ...state.list[0], interestDue: '0.00',
+      bankAccount: { id: 'acc-bank', code: '1121', name: 'HDFC Current' }, payableAccount: { id: 'acc-tds', code: '2138', name: 'TDS Payable' }, expenseAccount: null,
+      allocations: [{ ...deduction({ documentId: 'bill-1', documentNumber: 'SBILL-00007', tds: '2100.00' }), id: 'al-1', late: false }],
+      vouchers: [],
+    };
+    render(
+      <MemoryRouter initialEntries={['/compliance/tds/challans']}>
+        <TdsChallansPage />
+        <Where />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId('challan-detail')).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId('challan-list')).getByText('194C'));
+    fireEvent.click(within(screen.getByTestId('challan-allocations')).getByText('Tumkur Traders'));
+    expect(screen.getByTestId('where').textContent).toBe('/supplier-bills/bill-1');
   });
 });

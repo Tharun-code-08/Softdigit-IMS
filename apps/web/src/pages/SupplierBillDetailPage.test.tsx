@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { PaymentDetailPage } from './PaymentDetailPage';
@@ -43,6 +43,11 @@ const supplierPayment = {
   reversedAt: '2026-11-06', reversalReason: 'Bounced', supplierBill: { id: 'b1', billNumber: 'BILL-9', supplier: { id: 'sup1', supplierName: 'Kaveri Mills' } },
 };
 
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
+
 function show(path: string, route: string, element: React.ReactNode) {
   vi.mocked(api.get).mockImplementation(async (url: string) => {
     if (url === '/supplier-bills/b1') return { data: { data: bill } };
@@ -52,7 +57,7 @@ function show(path: string, route: string, element: React.ReactNode) {
     if (url === '/accounting/vouchers') return { data: { data: { live: null, vouchers: [] } } };
     return { data: { data: { history: [], summary: null } } };
   });
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={[path]}><Routes><Route path={route} element={element} /></Routes></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={[path]}><Routes><Route path={route} element={element} /><Route path="*" element={<Where />} /></Routes></MemoryRouter></QueryClientProvider>);
   return userEvent.setup();
 }
 
@@ -71,6 +76,30 @@ describe('Supplier bill page', () => {
     expect(within(screen.getByTestId('bill-payments')).getByRole('link', { name: 'SPAY-2' })).toHaveAttribute('href', '/supplier-payments/sp1');
     await user.click(screen.getByRole('tab', { name: 'Ledger' }));
     expect(api.get).toHaveBeenCalledWith('/accounting/vouchers', { params: { sourceType: 'SUPPLIER_BILL', sourceId: 'b1' } });
+  });
+
+  it('opens a payment from anywhere on its row', async () => {
+    modules = ['supplier-bills'];
+    const user = show('/supplier-bills/b1', '/supplier-bills/:id', <SupplierBillDetailPage />);
+    await screen.findByRole('heading', { name: 'BILL-9' });
+    await user.click(screen.getByRole('tab', { name: 'Payments' }));
+    await user.click(within(screen.getByTestId('bill-payments')).getByText('NEFT'));
+    expect(screen.getByTestId('where')).toHaveTextContent('/supplier-payments/sp1');
+  });
+
+  it('opens a bill of entry from anywhere on its row, only with Compliance', async () => {
+    modules = ['supplier-bills'];
+    const without = show('/supplier-bills/b2', '/supplier-bills/:id', <SupplierBillDetailPage />);
+    const plain = (await screen.findByText(/4567890/)).closest('li')!;
+    expect(plain).not.toHaveAttribute('tabindex');
+    await without.click(within(plain).getByText(/^Duty/));
+    expect(screen.queryByTestId('where')).not.toBeInTheDocument();
+    cleanup();
+
+    modules = ['supplier-bills', 'compliance'];
+    const user = show('/supplier-bills/b2', '/supplier-bills/:id', <SupplierBillDetailPage />);
+    await user.click(await screen.findByText(/^Duty/));
+    expect(screen.getByTestId('where')).toHaveTextContent('/compliance/gst/bills-of-entry?record=boe1');
   });
 
   it('never shows a negative open amount', () => {

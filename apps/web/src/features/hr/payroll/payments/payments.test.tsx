@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { FullPayslip, FullRun, ListedRun } from '@/hooks/use-payroll';
 import type { PaymentFile, RunPayment, RunPayments } from '@/hooks/use-run-payments';
@@ -49,10 +49,11 @@ const slipOf = ({ employee, amount }: RunPayment): FullPayslip =>
   ({ id: `p-${employee.id}`, employeeId: employee.id, employee, gross: amount, deductions: '0.00', net: amount, lines: [], release: { released: null, version: 0, file: null, opened: null } });
 const paidOf = (payment: RunPayment): RunPayment => ({ ...payment, state: 'PAID', how: 'CASH', paidOn: '2027-02-04' });
 
+const Address = () => { const { pathname, search } = useLocation(); return <output data-testid="address">{pathname + search}</output>; };
 async function open(path = '/hr/payroll/runs/2027-01') {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={[path]}><Routes><Route path="/hr/payroll" element={<RunsPage />} /><Route path="/hr/payroll/runs/:month" element={<RunPage />} /><Route path="*" element={null} /></Routes></MemoryRouter>
+      <MemoryRouter initialEntries={[path]}><Routes><Route path="/hr/payroll" element={<RunsPage />} /><Route path="/hr/payroll/runs/:month" element={<RunPage />} /><Route path="*" element={<Address />} /></Routes></MemoryRouter>
     </QueryClientProvider>,
   );
   await screen.findByRole('heading', { level: 1 });
@@ -705,5 +706,24 @@ describe('the list of runs and the history', () => {
       'Salary paid', 'Salary held', 'Held salary released', 'Payment of a salary came back', 'Payment of a salary recorded by mistake', 'Bank file made',
     ]);
     expect([said('how', 'CHEQUE'), said('paidOn', '2027-02-04'), said('notPaidBy', '1, 2'), said('file', '1')]).toEqual(['How it was paid: Cheque', 'Paid on: 4 Feb 2027', 'Not paid by the bank from file: 1, 2', 'Bank file: 1']);
+  });
+});
+
+describe('a row of the payments', () => {
+  it('leads from anywhere on it to that person, while a tick box stays a tick box', async () => {
+    await open();
+    const table = await toPay();
+    const line = table.getByRole('row', { name: /Asha/ });
+    fireEvent.click(within(line).getByRole('checkbox', { name: 'Select Asha Rao' }));
+    expect(screen.queryByTestId('address')).not.toBeInTheDocument();
+    fireEvent.click(within(line).getByText('₹9,000'));
+    expect(screen.getByTestId('address')).toHaveTextContent('/hr/employees/e-1');
+  });
+
+  it('does the same in the list of what was paid, held and undone', async () => {
+    Object.assign(payments, { payments: [paidOf(asha), bala] });
+    await open();
+    fireEvent.click(within((await recorded()).getByRole('row', { name: /Asha/ })).getByText('₹9,000'));
+    expect(screen.getByTestId('address')).toHaveTextContent('/hr/employees/e-1');
   });
 });

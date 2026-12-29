@@ -873,7 +873,7 @@ function SuppliersListView() {
                 </TableHeader>
                 <TableBody>
                   {filteredSuppliers.map((s) => (
-                      <TableRow key={s.id} className="hover:bg-muted/50">
+                      <TableRow key={s.id} className="hover:bg-muted/50" onOpen={() => openView(s)}>
                         <TableCell className="min-w-[12rem]">
                           <div className="flex items-center gap-3">
                             <div

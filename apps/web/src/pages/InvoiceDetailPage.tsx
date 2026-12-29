@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { DocumentDetailLayout } from '@/components/documents/DocumentDetailLayout';
@@ -18,6 +18,7 @@ import { useAuthStore } from '@/store/authStore';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useInvoiceDetail, type InvoiceDetail } from '@/hooks/use-document-detail';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { rowOpenProps } from '@/lib/row-open';
 
 /** An invoice's page (apps plan S11a) at /invoices/:id: details, ledger, receipts and emails, with its related documents. */
 
@@ -216,6 +217,7 @@ function ExportCard({ inv }: { inv: InvoiceDetail }) {
 }
 
 function Payments({ inv }: { inv: InvoiceDetail }) {
+  const navigate = useNavigate();
   return (
     <Card>
       <CardContent className="overflow-x-auto p-0">
@@ -228,7 +230,7 @@ function Payments({ inv }: { inv: InvoiceDetail }) {
             </thead>
             <tbody>
               {inv.payments.map((p) => (
-                <tr key={p.id} className="border-b last:border-0">
+                <tr key={p.id} className="border-b last:border-0" {...rowOpenProps(() => navigate(`/payments/${p.id}`))}>
                   <td className="whitespace-nowrap px-3 py-2"><Link to={`/payments/${p.id}`} className="hover:underline">{p.receiptNumber}</Link></td>
                   <td className="whitespace-nowrap px-3 py-2">{day(p.receiptDate)}</td>
                   <td className="px-3 py-2">{p.method ?? '—'}</td>

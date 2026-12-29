@@ -440,3 +440,27 @@ describe('Receive stock: comments on a new receipt', () => {
     expect(screen.queryByLabelText('Comment')).not.toBeInTheDocument();
   });
 });
+
+describe('Receive stock: a row of the list', () => {
+  beforeEach(() => { vi.clearAllMocks(); setReceipts([draft]); mocks.po = undefined; mocks.poList = []; mocks.detail = undefined; });
+  afterEach(() => { mocks.detail = undefined; });
+
+  const row = () => within(screen.getByRole('row', { name: /GR-0001/ }));
+
+  it.each([
+    ['a plain cell of the row', () => row().getByText('Acme Foods')],
+    ['the View button', () => row().getByRole('button', { name: 'View GR-0001' })],
+  ])('opens the receipt from %s', async (_, find) => {
+    renderAt('/goods-receipts');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(find());
+    expect(within(await screen.findByRole('dialog')).getByTestId('comments-panel')).toHaveTextContent('goods-receipts:gr1');
+  });
+
+  it('leaves the Delete button to its own job', async () => {
+    renderAt('/goods-receipts');
+    fireEvent.click(row().getByRole('button', { name: 'Delete GR-0001' }));
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(screen.queryByTestId('comments-panel')).toBeNull();
+  });
+});

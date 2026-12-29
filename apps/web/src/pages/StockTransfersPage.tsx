@@ -601,7 +601,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                   </TableRow>
                 ) : (
                   transfers.map((transfer) => (
-                    <TableRow key={transfer.id}>
+                    <TableRow key={transfer.id} onOpen={() => setViewing(transfer)}>
                       <TableCell className="whitespace-nowrap font-medium">{transfer.transferNumber}</TableCell>
                       <TableCell className="whitespace-nowrap">
                         {formatRegionalDate(transfer.transferDate)}

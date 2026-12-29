@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { useOpeningTotals, type OpeningTotals, type PersonTotals } from '@/hooks/use-opening-totals';
 import { usePaySetup, type PaySetup } from '@/hooks/use-pay-setup';
@@ -70,6 +71,7 @@ function List({ setup: { firstMonth, month: suggested } }: { setup: PaySetup }) 
 }
 
 function TotalsTable({ totals, mayChange, onOpen }: { totals: OpeningTotals; mayChange: boolean; onOpen: (person: PersonTotals) => void }) {
+  const navigate = useNavigate();
   const columns: Column<PersonTotals>[] = [
     { key: 'name', header: 'Name', width: 200, cell: ({ employee }) => <PersonCell name={employee.name} sub={employee.employeeCode} to={salaryTabPath(employee.id, '')} /> },
     ...totals.columns.map(({ field, name }, at): Column<PersonTotals> => ({
@@ -93,6 +95,6 @@ function TotalsTable({ totals, mayChange, onOpen }: { totals: OpeningTotals; may
   ];
   const { rows, sorting, ...pager } = usePages(totals.people, columns, '', 25);
   return (
-    <DataTable caption="Opening totals of each person" columns={columns} rows={rows} sorting={sorting} rowKey={({ employee }) => employee.id}><Pagination pager={pager} /></DataTable>
+    <DataTable caption="Opening totals of each person" columns={columns} rows={rows} sorting={sorting} rowKey={({ employee }) => employee.id} onOpen={({ employee }) => navigate(salaryTabPath(employee.id, ''))}><Pagination pager={pager} /></DataTable>
   );
 }

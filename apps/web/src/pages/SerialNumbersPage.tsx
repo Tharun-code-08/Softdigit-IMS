@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SERIAL_EVENT_LABEL, SERIAL_STATUS_LABEL, type SerialStatus, useSerialNumber, useSerialNumbers, useUpdateSerialNumber } from '@/hooks/use-serial-numbers';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { rowOpenProps } from '@/lib/row-open';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 
@@ -160,7 +161,7 @@ export function SerialNumbersPage() {
                 </thead>
                 <tbody>
                   {(list.data ?? []).map((s) => (
-                    <tr key={s.id} className="border-t">
+                    <tr key={s.id} className="border-t" {...rowOpenProps(() => open(s.id))}>
                       <td className="py-2">
                         <button type="button" className="font-mono text-primary underline" onClick={() => open(s.id)}>
                           {s.serial}

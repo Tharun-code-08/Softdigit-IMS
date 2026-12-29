@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { AgingPage } from './AgingPage';
 import { PartyBalancesPage } from './PartyBalancesPage';
 import { PartyLedgerPage } from './PartyLedgerPage';
+
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
 
 const agingArgs = vi.fn();
 vi.mock('@/hooks/accounting/use-party-reports', async (importActual) => ({
@@ -118,5 +123,25 @@ describe('PartyLedgerPage', () => {
     expect(within(table).getByRole('link', { name: 'INV-1' })).toHaveAttribute('href', '/invoices/i-1');
     expect(within(table).getByRole('link', { name: 'CN-1' })).toHaveAttribute('href', '/credit-notes/cn-1');
     expect(screen.getByTestId('party-ledger-totals')).toHaveTextContent('350.00 Dr');
+  });
+});
+
+describe('a row of a party report', () => {
+  const show = (ui: React.ReactNode, path = '/') => renderAt(<>{ui}<Where /></>, path);
+  const rowOf = (name: string) => within(screen.getByRole('link', { name }).closest('tr')!);
+
+  it.each([
+    ['aging', <AgingPage />, '/accounting/reports/party-ledger?partyType=CUSTOMER&partyId=c-1'],
+    ['balances', <PartyBalancesPage />, '/accounting/reports/party-ledger?partyType=CUSTOMER&partyId=c-1&from=2026-04-01&to=2026-11-15'],
+  ])('opens the party’s ledger from the %s report', (_, page, to) => {
+    show(page);
+    fireEvent.click(rowOf('Ravi Stores').getByText('400.00'));
+    expect(screen.getByTestId('where').textContent).toBe(to);
+  });
+
+  it('opens the document of a ledger line', () => {
+    show(<PartyLedgerPage />, '/accounting/reports/party-ledger?partyType=CUSTOMER&partyId=c-1');
+    fireEvent.click(screen.getByText('Credit note'));
+    expect(screen.getByTestId('where').textContent).toBe('/credit-notes/cn-1');
   });
 });

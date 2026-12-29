@@ -10,10 +10,11 @@ import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
 import { planLabel } from '@/lib/enterprise-api';
 import { lifecycleApi, paise, type RevenueMonth } from '@/lib/lifecycle-api';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { inr, overviewApi, type SubscriptionDashboard } from '@/lib/overview-api';
 import { Select } from '@/components/ui/Select';
 import { formatDate, formatDateTime, formatShortMonth } from '@/lib/format';
+import { rowOpenProps } from '@/lib/row-open';
 
 const RANGES = [6, 12, 24] as const;
 const monthLabel = (m: string) => formatShortMonth(`${m}-01T00:00:00Z`);
@@ -166,6 +167,7 @@ export function RevenuePage() {
 
 /** Renewals, failed payments and lifecycle emails: moved here from the web app's old platform page. */
 function MovedPanels({ query }: { query: UseQueryResult<SubscriptionDashboard> }) {
+  const navigate = useNavigate();
   if (query.isError) return <InlineError error={query.error} onRetry={() => void query.refetch()} />;
   const d = query.data;
   if (!d) return <Skeleton className="h-32 w-full" />;
@@ -178,7 +180,7 @@ function MovedPanels({ query }: { query: UseQueryResult<SubscriptionDashboard> }
         ) : (
           <ul className="space-y-1 text-sm">
             {d.upcomingRenewals.map((r) => (
-              <li key={r.companyId} className="flex justify-between gap-2">
+              <li key={r.companyId} className="flex justify-between gap-2" {...rowOpenProps(() => navigate(`/tenants/${r.companyId}/billing`))}>
                 <Link className="truncate underline-offset-2 hover:underline" to={`/tenants/${r.companyId}/billing`}>{r.companyName}</Link>
                 <span className="shrink-0 text-slate-500">{planLabel(r.plan)} · {r.renewsAt ? formatDate(r.renewsAt) : '–'}</span>
               </li>

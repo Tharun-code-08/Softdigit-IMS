@@ -1,11 +1,12 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { InlineError } from '@/components/ui/InlineError';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ago, overviewApi, type HealthFilter, type SignupFunnel } from '@/lib/overview-api';
+import { rowOpenProps } from '@/lib/row-open';
 
 const TABS: { key: HealthFilter; label: string }[] = [
   { key: 'at_risk', label: 'At risk' },
@@ -18,6 +19,7 @@ const TABS: { key: HealthFilter; label: string }[] = [
  * trial, each with its reason, and where new sign-ups stop. Read-only.
  */
 export function HealthPage() {
+  const navigate = useNavigate();
   const [filter, setFilter] = useState<HealthFilter>('at_risk');
   const list = useQuery({ queryKey: ['health', filter], queryFn: () => overviewApi.shopHealth(filter) });
   const funnel = useQuery({ queryKey: ['health', 'funnel'], queryFn: () => overviewApi.funnel(8) });
@@ -73,7 +75,7 @@ export function HealthPage() {
                 </thead>
                 <tbody>
                   {d.rows.map((r) => (
-                    <tr key={r.companyId} className="border-t border-slate-100">
+                    <tr key={r.companyId} className="border-t border-slate-100" {...rowOpenProps(() => navigate(`/tenants/${r.companyId}`))}>
                       <th scope="row" className="px-3 py-1.5 font-normal">
                         <Link className="font-medium text-slate-900 underline-offset-2 hover:underline" to={`/tenants/${r.companyId}`}>
                           {r.companyName}

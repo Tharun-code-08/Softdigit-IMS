@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NAV_GROUPS, TENANT_GROUPS } from '@/lib/navigation';
 import { commsApi, configCenterApi, opsApi, type FlagRegistry, type HealthNow, type QueueRow, type RulesView, type TenantLimits } from '@/lib/ops-api';
@@ -20,6 +20,10 @@ import { choose } from '@/test/choose';
 const CO = '5d1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
 const REQ = '0b5a3c2e-1111-4111-8111-111111111111';
 
+function Where() {
+  return <output data-testid="where">{useLocation().pathname}</output>;
+}
+
 function wrap(ui: React.ReactNode, path = '/', route = '*') {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
@@ -27,6 +31,7 @@ function wrap(ui: React.ReactNode, path = '/', route = '*') {
         <Routes>
           <Route path={route} element={ui} />
         </Routes>
+        <Where />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -96,6 +101,24 @@ describe('System health', () => {
     // One failing source does not blank the page.
     expect(await screen.findByText('Resources unavailable')).toBeTruthy();
   });
+
+  it('opens a refused tenant from a plain cell of its row, and leaves an unknown one alone', async () => {
+    vi.spyOn(opsApi, 'health').mockResolvedValue(health());
+    vi.spyOn(opsApi, 'history').mockResolvedValue({ hours: 24, since: '', keptDays: 14, components: {} });
+    vi.spyOn(opsApi, 'resources').mockResolvedValue({
+      api: { scope: '', uptimeSeconds: 1, requests: 0, serverErrors: 0, errorRatePct: null, averageMs: null, p50Ms: null, p95Ms: null },
+      database: { sizeBytes: 1, limitBytes: 10, usagePct: 10, connections: null, longRunningQueries: null, queries: 0, slowQueries: null, slowQueryScope: 'This server' },
+      storage: { disk: [], tenantFilesBytes: null, failedUploads: null, failedUploadsNote: '' },
+      rateLimits: { scope: '', refused: 12, topTenants: [{ companyId: CO, name: 'Acme Traders', refused: 9 }, { companyId: null, name: null, refused: 3 }] },
+      email: { scope: '', deliveries: [], suppressions: [] },
+    });
+    wrap(<SystemHealthPage />);
+    const table = await screen.findByRole('table', { name: 'Tenants refused most by rate limits' });
+    expect(within(table).getByRole('row', { name: /Unknown/ })).not.toHaveAttribute('tabindex');
+    const href = within(table).getByRole('link', { name: 'Acme Traders' }).getAttribute('href');
+    fireEvent.click(within(table).getByRole('cell', { name: '9' }));
+    expect(screen.getByTestId('where').textContent).toBe(href);
+  });
 });
 
 describe('Queues and jobs', () => {
@@ -140,6 +163,29 @@ describe('Queues and jobs', () => {
     fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Storage back' } });
     fireEvent.click(screen.getByRole('button', { name: 'Run again' }));
     await waitFor(() => expect(retry).toHaveBeenCalledWith('exports', '7', expect.objectContaining({ reason: 'Storage back' })));
+  });
+
+  it('shows the failed jobs of a queue from a plain cell of its row, as its button does', async () => {
+    vi.spyOn(opsApi, 'queues').mockResolvedValue({ at: '', queues: [queue()] });
+    vi.spyOn(opsApi, 'jobFailures').mockResolvedValue({ since: '', byQueue: [], failures: [], nextCursor: null });
+    const failed = vi.spyOn(opsApi, 'failed').mockResolvedValue({ queue: 'exports', retry: { allowed: true, why: 'ok' }, jobs: [] });
+    wrap(<QueuesPage />, '/operations/queues');
+    fireEvent.click(await screen.findByText('Allowed'));
+    expect(await screen.findByRole('table', { name: 'Failed jobs in exports' })).toBeTruthy();
+    expect(failed).toHaveBeenCalledWith('exports');
+    expect(screen.getByRole('button', { name: 'Failed jobs' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('opens a recorded failure from a plain cell of its row, as its Details button does', async () => {
+    const failure = { id: 'f1', queue: 'exports', jobName: 'build', jobId: '7', errorName: null, errorMsg: 'disk full', attempts: 3, failedAt: '2026-12-05T10:00:00Z', companyId: null, correlationId: null };
+    vi.spyOn(opsApi, 'queues').mockResolvedValue({ at: '', queues: [] });
+    vi.spyOn(opsApi, 'jobFailures').mockResolvedValue({ since: '', byQueue: [], failures: [{ ...failure, canRetry: false }], nextCursor: null });
+    const open = vi.spyOn(opsApi, 'jobFailure').mockResolvedValue({ ...failure, stack: null, retry: { allowed: false, why: 'Sends messages.' } });
+    wrap(<QueuesPage />, '/operations/queues');
+    fireEvent.click(await screen.findByText('disk full'));
+    expect(screen.getByRole('dialog', { name: 'Failed job' })).toBeTruthy();
+    await waitFor(() => expect(open).toHaveBeenCalledWith('f1'));
+    expect(await screen.findByText('Sends messages.')).toBeTruthy();
   });
 
   it('finds a request by id and says logs are not stored', async () => {
@@ -278,6 +324,16 @@ describe('Communications', () => {
     await waitFor(() => expect(resume).toHaveBeenCalledWith(CO, expect.objectContaining({ reason: 'Owner cleaned the list' })));
   });
 
+  it('opens a workspace from a plain cell of its mail row, as its name link does', async () => {
+    vi.spyOn(commsApi, 'workspaceMail').mockResolvedValue([
+      { id: 'w1', name: 'acme', email: 'acme@mail.example', displayName: 'Acme', status: 'ACTIVE', useForSending: true, suspendedReason: null, createdAt: '', companyId: CO, companyName: 'Acme Traders', companyCode: 'ACME', plan: 'PRO', last7Days: { sent: 400, delivered: 300, bounced: 90, complained: 4 } },
+    ]);
+    wrap(<WorkspaceMailPage />);
+    const href = (await screen.findByRole('link', { name: 'Acme Traders' })).getAttribute('href');
+    fireEvent.click(screen.getByRole('cell', { name: '400' }));
+    expect(screen.getByTestId('where').textContent).toBe(href);
+  });
+
   it('lists deliveries with masked recipients and redacted provider errors, and filters by status', async () => {
     const list = vi.spyOn(commsApi, 'deliveries').mockResolvedValue({
       scope: 'business', days: 7, since: '', byStatus: { DELIVERED: 8, BOUNCED: 2 },
@@ -355,6 +411,16 @@ describe('Tenant limits and workflow versions', () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith(CO, { value: { user_seats: { limit: 5, period: 'lifetime', mode: 'hard', warningPercent: 80 } }, reason: 'Shop shrank', requestId: expect.any(String), expectedVersion: '2027-06-01T00:00:00.000Z' }),
     );
+  });
+
+  it('shows the versions of a workflow from a plain cell of its row, as its button does', async () => {
+    vi.spyOn(configCenterApi, 'workflows').mockResolvedValue([{ id: 'g1', key: 'dunning', name: 'Dunning', enabled: true, isSystem: false, latestVersion: 3 }]);
+    const versions = vi.spyOn(configCenterApi, 'workflowVersions').mockResolvedValue({ id: 'g1', key: 'dunning', latestVersion: 3, enabled: true, versions: [] });
+    wrap(<TenantWorkflowsPage />, `/tenants/${CO}/workflows`, '/tenants/:companyId/workflows');
+    fireEvent.click(await screen.findByText('enabled'));
+    expect(await screen.findByRole('table', { name: 'Workflow versions' })).toBeTruthy();
+    expect(versions).toHaveBeenCalledWith(CO, 'g1');
+    expect(screen.getByRole('button', { name: 'Versions' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('restores an older workflow version against the version on screen', async () => {

@@ -77,6 +77,13 @@ describe('MaterialRequestsPage (B3.3a)', () => {
     state.one = base;
   });
 
+  it('opens a request from anywhere on its row', () => {
+    renderAt();
+    expect(screen.queryByTestId('comments-panel')).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId('material-request-list')).getByText('Main street'));
+    expect(screen.getByTestId('comments-panel')).toHaveTextContent('material-requests:mr-1');
+  });
+
   it('shows the comments of the request that is open', () => {
     renderAt('/material-requests?record=mr-1');
     expect(screen.getByTestId('comments-panel')).toHaveTextContent('material-requests:mr-1');

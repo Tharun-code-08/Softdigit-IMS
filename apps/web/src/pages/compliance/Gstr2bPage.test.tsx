@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { changeField } from '@/test/choose';
 import type { BookDocument, Gstr2bCandidate, Gstr2bDocument, Gstr2bImport, Gstr2bReconciliation } from '@/hooks/compliance/use-gstr2b';
 import { Gstr2bPage } from './Gstr2bPage';
@@ -20,6 +20,11 @@ const perms = { tax: true };
 let imports: Gstr2bImport[] = [];
 let reconciliation: Gstr2bReconciliation | undefined;
 let candidates: Gstr2bCandidate[] = [];
+
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
 
 vi.mock('@/hooks/compliance/use-gstr2b', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/compliance/use-gstr2b')>()),
@@ -200,5 +205,17 @@ describe('Gstr2bPage', () => {
     expect(screen.queryByText('Upload a GSTR-2B')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download CSV' })).toBeInTheDocument();
+  });
+
+  it('opens a bill not in the 2B when its row is clicked', () => {
+    rtlRender(
+      <MemoryRouter>
+        <Gstr2bPage />
+        <Where />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Bills not in GSTR-2B (1)' }));
+    fireEvent.click(within(screen.getByTestId('gstr2b-missing')).getByText('Mysore Mills'));
+    expect(screen.getByTestId('where').textContent).toBe('/supplier-bills/bill-4');
   });
 });

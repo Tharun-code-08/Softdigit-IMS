@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import { RequestSupportDialog } from '@/components/SupportAccessDialogs';
 import { buttonClass } from '@/components/ui/button';
 import { DataTable, Pager, type Column } from '@/components/ui/DataTable';
@@ -34,6 +34,7 @@ const FILTERS: { value: SupportFilter; label: string }[] = [
  * workspace, why, until when, and how many reads were recorded. Access is requested from a tenant's page.
  */
 export function SupportAccessPage() {
+  const navigate = useNavigate();
   const { companyId } = useParams();
   const [params, setParams] = useSearchParams();
   const filter = (params.get('show') as SupportFilter | null) ?? (companyId ? 'recent' : 'active');
@@ -120,6 +121,7 @@ export function SupportAccessPage() {
         loading={query.isPending}
         error={query.error}
         onRetry={() => query.refetch()}
+        onOpen={(s) => navigate(`/support-access/${s.id}`)}
         empty={filter === 'active' ? 'No one has support access open right now.' : filter === 'pending' ? 'No requests are waiting.' : 'No support access yet.'}
       />
       <Pager hasPrevious={pages.hasPrevious} hasNext={Boolean(query.data?.meta.hasMore)} onPrevious={pages.previous} onNext={() => pages.next(query.data?.meta.nextCursor)} busy={query.isFetching} />

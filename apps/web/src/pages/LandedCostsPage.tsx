@@ -23,6 +23,7 @@ import {
 } from '@/hooks/use-landed-costs';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasAnyPermission } from '@/lib/permissions';
+import { rowOpenProps } from '@/lib/row-open';
 import { useAuthStore } from '@/store/authStore';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 
@@ -325,7 +326,7 @@ export function LandedCostsPage() {
                 </thead>
                 <tbody>
                   {(list.data ?? []).map((v) => (
-                    <tr key={v.id} className="border-t">
+                    <tr key={v.id} className="border-t" {...rowOpenProps(() => open(v.id))}>
                       <td className="py-2">
                         <button type="button" className="font-mono text-primary underline" onClick={() => open(v.id)}>
                           {v.voucherNumber}

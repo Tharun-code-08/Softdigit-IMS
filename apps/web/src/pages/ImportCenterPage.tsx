@@ -25,6 +25,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ImportStatusBadge, ProgressBar, formatBytes, formatDateTime } from '@/features/onboarding/shared';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { rowOpenProps } from '@/lib/row-open';
 import { formatRegionalDate } from '@/lib/format-money';
 import { useAuthStore } from '@/store/authStore';
 
@@ -288,7 +289,7 @@ export function ImportCenterPage() {
                 </thead>
                 <tbody>
                   {history.data.items.map((j) => (
-                    <tr key={j.id} className="border-t">
+                    <tr key={j.id} className="border-t" {...rowOpenProps(() => navigate(`/imports/${j.id}`))}>
                       <td className="max-w-[220px] truncate p-2 max-md:max-w-none max-md:whitespace-normal max-md:wrap-anywhere" title={j.fileName}>{j.fileName}</td>
                       <td className="p-2">{DOMAIN_LABELS[j.domain]}</td>
                       <td className="p-2"><ImportStatusBadge status={j.status} /></td>

@@ -69,6 +69,12 @@ describe('the report of joiners and leavers', () => {
     expect(screen.getByRole('table', { name: 'Who joined and who left in this period' })).toBeInTheDocument();
   });
 
+  it('leads from anywhere on a line to the job of that person', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('cell', { name: 'Cashier' }));
+    expect(address().pathname + address().search).toBe('/hr/employees/e1?tab=job');
+  });
+
   it('has somebody who joined and left in the period twice', async () => {
     lines = [asha, { ...asha, step: 'LEFT', day: '2026-12-20', leaving: 'RESIGNED' }];
     open();

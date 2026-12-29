@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { ClosedPerson, ClosingMonth, OpenLine, PayDay } from '@/hooks/use-hr-months';
 import { useAuthStore } from '@/store/authStore';
 import { choose } from '@/test/choose';
@@ -29,10 +29,11 @@ const CLOSE_FROM = { key: 'CLOSE_FROM', version: 1, now: { id: null, value: '202
 const ok = (data: unknown) => ({ data: { success: true, data, meta: {} } });
 const refusal = (status: number, code: string, message: string) => ({ response: { status, data: { success: false, error: { code, message } } } });
 let answers: Record<string, (params: Record<string, unknown>) => unknown>;
+const Address = () => { const { pathname, search } = useLocation(); return <output data-testid="address">{pathname + search}</output>; };
 function open(path = '/hr/month-close') {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={[path]}><Routes><Route path="/hr/*" element={<HrApp />} /></Routes></MemoryRouter>
+      <MemoryRouter initialEntries={[path]}><Routes><Route path="/hr/*" element={<HrApp />} /></Routes><Address /></MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -115,6 +116,13 @@ describe('Month close', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Days/ }));
     await waitFor(() => expect(screen.queryByText('A request for leave waits')).toBeNull());
     expect(api.get).toHaveBeenCalledWith('/hr-months/2026-12/open', { params: { kind: 'DAY', shopId: undefined, cursor: undefined } });
+  });
+
+  it('leads from anywhere on an open line to where it is settled', async () => {
+    answers['/hr-months/2026-12/open'] = () => ({ counts: { DAY: 1 }, lines: [line()], nextCursor: null });
+    open();
+    fireEvent.click(await screen.findByText('The day is not settled'));
+    expect(screen.getByTestId('address')).toHaveTextContent('/hr/attendance/month?month=2026-12&open=e1&day=2026-12-16');
   });
 
   it('closes a month in which nothing is open, once for each press', async () => {

@@ -106,4 +106,11 @@ describe('PaymentOrdersPage', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
     await waitFor(() => expect(cancelMutate).toHaveBeenCalledWith('o1', expect.anything()));
   });
+
+  it('opens an order when its row is clicked', () => {
+    renderPage();
+    expect(screen.queryByTestId('payment-order-detail')).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId('payment-orders')).getByText('Bank transfer'));
+    expect(screen.getByTestId('payment-order-detail')).toHaveTextContent('State Bank');
+  });
 });

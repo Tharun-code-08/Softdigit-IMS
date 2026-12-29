@@ -102,6 +102,13 @@ describe('Email activity', () => {
     expect(api.post).toHaveBeenCalledWith('/email-activity/m1/retry');
   });
 
+  it('opens an email from anywhere on its row', async () => {
+    respond({ '/email-activity': page([row]), '/email-activity/m1': { data: { data: detail } } });
+    const user = setup();
+    await user.click(await screen.findByText('buyer@x.in'));
+    expect(await screen.findByTitle('Email content')).toBeInTheDocument();
+  });
+
   it('says so when the text of an old email is no longer kept, and offers no retry', async () => {
     respond({ '/email-activity': page([okRow]), '/email-activity/m2': { data: { data: { ...detail, id: 'm2', status: 'DELIVERED', html: null, text: null, contentCleared: true, canRetry: false } } } });
     const user = setup();

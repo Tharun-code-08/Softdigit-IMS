@@ -1,12 +1,13 @@
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import type { CSSProperties, ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Amount } from '@/components/shared/amount';
 import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { Input } from '@/components/ui/input';
 import { PERIODICITY_LABELS, type Periodicity, type ReportColumn, type StatementSection } from '@/hooks/accounting/use-financial-statements';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { rowOpenProps } from '@/lib/row-open';
 import { formatDate } from './format-date';
 
 const cell = 'px-3 py-1.5 text-right tabular-nums';
@@ -91,6 +92,7 @@ export function StatementTable({
   /** Link each account to its general ledger; off where rows are not this company's accounts (group reports). */
   linkAccounts?: boolean;
 }) {
+  const navigate = useNavigate();
   const last = columns[columns.length - 1];
   return (
     <div className="overflow-x-auto rounded-xl border border-border bg-card" data-testid={testId}>
@@ -115,7 +117,7 @@ export function StatementTable({
             </tr>
           ) : (
             section.rows.map((row) => (
-              <tr key={row.accountId} className={cn('border-b border-border/60 last:border-0', row.isGroup && 'font-medium')}>
+              <tr key={row.accountId} className={cn('border-b border-border/60 last:border-0', row.isGroup && 'font-medium')} {...rowOpenProps(!row.isGroup && linkAccounts && (() => navigate(`/accounting/reports/general-ledger?accountId=${row.accountId}&from=${columns[0].from}&to=${last.to}`)))}>
                 <td className="py-1.5 pr-3 pl-[calc(0.75rem+var(--depth)*1.25rem)]! max-md:pl-[calc(0.625rem+var(--depth)*0.625rem)]!" style={{ '--depth': row.depth } as CSSProperties}>
                   {row.isGroup || !linkAccounts ? (
                     row.name

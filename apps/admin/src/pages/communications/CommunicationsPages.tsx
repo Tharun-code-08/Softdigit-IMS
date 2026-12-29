@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { EmptyRow, ReasonedAction, Table, td, tdNum, th, thNum } from '@/components/OpsBits';
 import { buttonClass } from '@/components/ui/button';
 import { Pager } from '@/components/ui/DataTable';
@@ -13,6 +13,7 @@ import { planLabel } from '@/lib/enterprise-api';
 import { commsApi, when, type Deliveries, type Delivery, type Suppression, type SystemDeliveries, type SystemDelivery, type WorkspaceAddress } from '@/lib/ops-api';
 import { DELIVERY_TONE, FailureNote, SearchForm, SENT_VIA } from './shared';
 import { Select } from '@/components/ui/Select';
+import { rowOpenProps } from '@/lib/row-open';
 
 const STATUSES = ['PENDING_PDF', 'PENDING_SEND', 'SENT', 'DELIVERED', 'FAILED', 'BOUNCED', 'COMPLAINED'];
 const SYSTEM_STATUSES = ['QUEUED', 'SENT', 'DELIVERED', 'FAILED', 'BOUNCED', 'COMPLAINED', 'SUPPRESSED'];
@@ -277,6 +278,7 @@ export function SuppressionsPage() {
 
 /** Each workspace's sending address. Pausing stops its mail; the owner sees the reason (never who paused it). */
 export function WorkspaceMailPage() {
+  const navigate = useNavigate();
   const client = useQueryClient();
   const toast = useToast();
   const [target, setTarget] = useState<WorkspaceAddress | null>(null);
@@ -307,7 +309,7 @@ export function WorkspaceMailPage() {
           {list.isPending && <EmptyRow cols={7}>Loading…</EmptyRow>}
           {list.data?.length === 0 && <EmptyRow cols={7}>No workspace has an address, and none is paused.</EmptyRow>}
           {list.data?.map((w) => (
-            <tr key={w.id}>
+            <tr key={w.id} {...rowOpenProps(() => navigate(`/tenants/${w.companyId}`))}>
               <td className={td}>
                 <Link className="underline" to={`/tenants/${w.companyId}`}>
                   {w.companyName ?? 'Tenant'}
