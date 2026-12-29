@@ -22,11 +22,11 @@ import {
   type OpeningSectionKey,
 } from '@/hooks/accounting/use-opening-balances';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './format-date';
-import { ENTRY_STATUS_CLASS, ENTRY_STATUS_LABEL } from './JournalEntriesPage';
+import { ENTRY_STATUS_LABEL, ENTRY_STATUS_TONE } from './JournalEntriesPage';
+import { StatusPill } from './StatusPill';
 
 function UnvaluedStock({ rows, canClose }: { rows: OpeningProposal['unvaluedStock']; canClose: boolean }) {
   const confirm = useConfirmUnitCost();
@@ -127,7 +127,7 @@ function SectionCard({ section, checked, onToggle, canPost, unattributed }: { se
                 <li key={entry.id}>
                   <Link to={`/accounting/journals/${entry.id}`} className="inline-flex items-center gap-1 hover:underline">
                     <span className="font-mono">{entry.entryNumber}</span>
-                    <span className={cn('rounded px-1.5 py-0.5 font-medium', ENTRY_STATUS_CLASS[entry.status])}>{ENTRY_STATUS_LABEL[entry.status]}</span>
+                    <StatusPill tone={ENTRY_STATUS_TONE[entry.status]}>{ENTRY_STATUS_LABEL[entry.status]}</StatusPill>
                   </Link>
                 </li>
               ))}

@@ -34,6 +34,7 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { rowOpenProps } from '@/lib/row-open';
 import { day } from './banking-format';
+import { StatusPill } from './StatusPill';
 import { ENTRY_TYPES, JournalLinesEditor, lineDraftsFrom, linesProblem, toLineInputs } from './JournalLinesEditor';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
@@ -42,7 +43,7 @@ const th = 'py-2 pr-3 font-medium';
 const td = 'py-1.5 pr-3';
 const FREQUENCIES = Object.keys(FREQUENCY_LABEL) as RecurringFrequency[];
 const MONTH_BASED: RecurringFrequency[] = ['MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY'];
-const RUN_CLASS = { POSTED: 'text-emerald-700 dark:text-emerald-300', PENDING_APPROVAL: 'text-amber-700 dark:text-amber-300', DRAFT: 'text-muted-foreground', FAILED: 'text-destructive' } as const;
+const RUN_TONE = { POSTED: 'success', PENDING_APPROVAL: 'warning', DRAFT: 'warning', FAILED: 'danger' } as const;
 
 /** "Every month, on the last day" */
 const describeSchedule = (r: Pick<RecurringJournal, 'frequency' | 'repeatOnLastDay'>) => `${FREQUENCY_LABEL[r.frequency]}${r.repeatOnLastDay && MONTH_BASED.includes(r.frequency) ? ', on the last day' : ''}`;
@@ -169,7 +170,7 @@ function RecurringRow({ row: r, canPost, showing, onShow, onEdit }: { row: Recur
       <td className={cn(td, 'text-xs')}>
         {r.lastRun ? (
           <>
-            <span className={RUN_CLASS[r.lastRun.status]}>{RUN_STATUS_LABEL[r.lastRun.status]}</span> on {day(r.lastRun.date)}
+            <StatusPill tone={RUN_TONE[r.lastRun.status]}>{RUN_STATUS_LABEL[r.lastRun.status]}</StatusPill> on {day(r.lastRun.date)}
             {r.lastRun.note ? <p className="text-muted-foreground">{r.lastRun.note}</p> : null}
           </>
         ) : (
@@ -243,7 +244,7 @@ function RunHistory({ id, canPost }: { id: string; canPost: boolean }) {
               <tr key={run.id} className="border-t border-border/60 align-top" {...rowOpenProps(Boolean(run.journalEntryId && run.journal) && (() => navigate(`/accounting/journals/${run.journalEntryId}`)))}>
                 <td className={cn(td, 'whitespace-nowrap')}>{day(run.date)}</td>
                 <td className={td}>
-                  <span className={RUN_CLASS[run.status]}>{RUN_STATUS_LABEL[run.status]}</span>
+                  <StatusPill tone={RUN_TONE[run.status]}>{RUN_STATUS_LABEL[run.status]}</StatusPill>
                   {run.note ? <p className="text-muted-foreground">{run.note}</p> : null}
                 </td>
                 <td className={td}>

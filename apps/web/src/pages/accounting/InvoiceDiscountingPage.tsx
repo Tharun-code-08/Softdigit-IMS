@@ -26,13 +26,14 @@ import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { day } from './banking-format';
+import { StatusPill } from './StatusPill';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const caption = 'block text-xs font-medium text-muted-foreground';
 const th = 'py-2 pr-3 font-medium';
 const td = 'py-1.5 pr-3';
 const failed = (fallback: string) => (e: unknown) => toast.error(getApiErrorMessage(e, fallback));
-const STATUS_CLASS = { DRAFT: 'text-muted-foreground', DISBURSED: 'text-amber-700 dark:text-amber-300', SETTLED: 'text-emerald-700 dark:text-emerald-300', CANCELLED: 'text-muted-foreground' } as const;
+const STATUS_TONE = { DRAFT: 'warning', DISBURSED: 'info', SETTLED: 'success', CANCELLED: 'neutral' } as const;
 const postable = (a: GlAccount) => !a.isGroup && a.isActive;
 /** The seeded accounts an advance may be owed on (as the API allows). */
 const LOAN_TEMPLATE_KEYS = ['secured_loans', 'unsecured_loans', 'bank_overdraft'];
@@ -127,7 +128,7 @@ function DiscountingCard({ row: r, canChange, onEdit }: { row: InvoiceDiscountin
           </p>
         </div>
         <p className="text-sm">
-          <span className={STATUS_CLASS[r.status]}>{DISCOUNTING_STATUS_LABEL[r.status]}</span>
+          <StatusPill tone={STATUS_TONE[r.status]}>{DISCOUNTING_STATUS_LABEL[r.status]}</StatusPill>
           {r.overdue ? <span className="ml-2 text-destructive">Past its repayment date</span> : null}
         </p>
       </div>

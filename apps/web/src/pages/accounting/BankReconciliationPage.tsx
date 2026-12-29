@@ -295,7 +295,7 @@ function Lines({ account, canEdit }: { account: BankAccount; canEdit: boolean })
             <Button
               key={f.value}
               size="sm"
-              variant={filter === f.value ? 'default' : 'ghost'}
+              variant={filter === f.value ? 'default' : 'outline'}
               aria-pressed={filter === f.value}
               onClick={() => {
                 setFilter(f.value);
