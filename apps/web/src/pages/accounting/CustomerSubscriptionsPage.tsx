@@ -33,6 +33,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
+import { rowOpenProps } from '@/lib/row-open';
 import { useAuthStore } from '@/store/authStore';
 import { day } from './banking-format';
 
@@ -158,7 +159,7 @@ function SubscriptionRow({ row: r, canPost, showing, onShow, onEdit }: { row: Cu
       },
     );
   return (
-    <tr className={cn('border-b border-border/60 align-top last:border-0', !live && 'text-muted-foreground')}>
+    <tr className={cn('border-b border-border/60 align-top last:border-0', !live && 'text-muted-foreground')} {...rowOpenProps(onShow)}>
       <td className={cn(td, 'font-medium')}>
         {r.subscriptionNumber}
         <p className="text-xs font-normal text-muted-foreground">

@@ -86,6 +86,15 @@ describe('Customer aging report', () => {
     expect(screen.getByText('Last transaction 2 Nov 2026')).toBeInTheDocument();
   });
 
+  it('opens and closes the details when the customer’s row is clicked', () => {
+    report();
+    const row = screen.getByRole('row', { name: /Ravi Stores/ });
+    fireEvent.click(within(row).getByText('Ravi Stores'));
+    expect(screen.getByText('Call for payment')).toBeInTheDocument();
+    fireEvent.click(within(row).getByText('Ravi Stores'));
+    expect(screen.queryByText('Call for payment')).toBeNull();
+  });
+
   it('says nobody owes anything, or nobody is overdue when only overdue is shown', async () => {
     reportHooks.useCustomerAging.mockImplementation(() => loadedQuery(EMPTY));
     report();

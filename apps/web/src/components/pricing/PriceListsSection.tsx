@@ -21,6 +21,7 @@ import { cn } from '@/lib/cn';
 import { listScope, price, validity } from '@/lib/pricing-format';
 import { caption, fail, section, selectClass, td, th } from './pricing-ui';
 import { ProductPicker } from '@/components/products/ProductPicker';
+import { rowOpenProps } from '@/lib/row-open';
 
 type Scope = 'DEFAULT' | 'SHOP' | 'CUSTOMER' | 'GROUP' | 'NONE';
 type ListDraft = { name: string; kind: PriceListKind; scope: Scope; shopId: string; customerId: string; customerGroupId: string; isActive: boolean };
@@ -92,7 +93,7 @@ export function PriceListsSection({
               </thead>
               <tbody>
                 {lists.map((l) => (
-                  <tr key={l.id} className={cn('border-b border-border/60 last:border-0', !l.isActive && 'text-muted-foreground')} data-testid={`price-list-${l.id}`}>
+                  <tr key={l.id} className={cn('border-b border-border/60 last:border-0', !l.isActive && 'text-muted-foreground')} data-testid={`price-list-${l.id}`} {...rowOpenProps(() => setOpenId(openId === l.id ? null : l.id))}>
                     <td className={cn(td, 'font-medium')}>
                       {l.name}
                       {!l.isActive ? <span className="ml-2 text-xs font-normal">(off)</span> : null}

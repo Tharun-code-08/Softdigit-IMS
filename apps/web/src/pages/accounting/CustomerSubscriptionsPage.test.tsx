@@ -217,7 +217,13 @@ describe('CustomerSubscriptionsPage', () => {
       ],
     };
     render();
-    fireEvent.click(within(within(screen.getByTestId('subscriptions-table')).getAllByRole('row')[2]).getByRole('button', { name: 'History' }));
+    const row = within(screen.getByTestId('subscriptions-table')).getAllByRole('row')[2];
+    // Clicking the row opens its history, and clicking it again closes it, as the button does.
+    fireEvent.click(within(row).getByText('CSUB-00002'));
+    expect(screen.getByTestId('subscription-history')).toBeInTheDocument();
+    fireEvent.click(within(row).getByText('CSUB-00002'));
+    expect(screen.queryByTestId('subscription-history')).not.toBeInTheDocument();
+    fireEvent.click(within(row).getByRole('button', { name: 'History' }));
     const history = screen.getByTestId('subscription-history');
     expect(history).toHaveTextContent('CSUB-00002, Kaveri Mills: next invoiced on 16 Dec 2026');
     const [live, voided, failed] = within(history).getAllByRole('row').slice(1);

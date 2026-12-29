@@ -150,7 +150,7 @@ export default function ReorderIntelligenceReport({ shopId, dateFrom, dateTo }: 
                       const detailsId = `reorder-calc-${index}`;
                       return (
                         <Fragment key={`${item.productId}-${index}`}>
-                          <TableRow>
+                          <TableRow onOpen={() => setExpanded(open ? null : item.productId)}>
                             <TableCell>
                               <div className="font-medium">{item.productCode}</div>
                               <div className="text-xs text-muted-foreground">{item.name}</div>

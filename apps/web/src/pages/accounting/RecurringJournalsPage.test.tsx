@@ -167,6 +167,11 @@ describe('RecurringJournalsPage', () => {
     };
     render();
     const cleaning = within(screen.getByTestId('recurring-table')).getAllByRole('row')[2];
+    // Clicking the row opens its history, and clicking it again closes it, as the button does.
+    fireEvent.click(within(cleaning).getByText('Cleaning'));
+    expect(screen.getByTestId('recurring-history')).toBeInTheDocument();
+    fireEvent.click(within(cleaning).getByText('Cleaning'));
+    expect(screen.queryByTestId('recurring-history')).not.toBeInTheDocument();
     fireEvent.click(within(cleaning).getByRole('button', { name: 'History' }));
     const history = screen.getByTestId('recurring-history');
     expect(history).toHaveTextContent('Cleaning: next 31 Dec 2026, 31 Jan 2027, 28 Feb 2027');

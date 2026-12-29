@@ -114,7 +114,7 @@ export default function CustomerAgingReport({ shopId }: Props) {
                       const detailsId = `customer-aging-details-${index}`;
                       return (
                         <Fragment key={item.customerId}>
-                          <TableRow>
+                          <TableRow onOpen={() => setExpanded(open ? null : item.customerId)}>
                             <TableCell className="font-medium">{item.customerName}</TableCell>
                             <TableCell className="text-right"><Amount value={item.agingBuckets.current_0_30} /></TableCell>
                             <TableCell className="text-right"><Amount value={item.agingBuckets.watch_31_60} /></TableCell>
