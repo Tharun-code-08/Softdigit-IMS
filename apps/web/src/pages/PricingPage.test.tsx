@@ -119,6 +119,15 @@ describe('PricingPage', () => {
     expect(mutates.createItem).toHaveBeenCalledWith({ listId: 'l-retail', productId: 'p-oil', uom: null, rate: 140, validFrom: null, validUpto: null }, expect.anything());
   });
 
+  it('opens a list’s prices when its row is clicked, and closes them on the next click', () => {
+    render();
+    const row = screen.getByTestId('price-list-l-retail');
+    fireEvent.click(within(row).getByText('Company default'));
+    expect(screen.getByTestId('item-prices')).toBeInTheDocument();
+    fireEvent.click(within(row).getByText('Company default'));
+    expect(screen.queryByTestId('item-prices')).toBeNull();
+  });
+
   it('adds a shop price list, and needs the shop first', () => {
     render();
     const form = screen.getByTestId('price-list-form');

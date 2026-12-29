@@ -152,7 +152,7 @@ function RecurringRow({ row: r, canPost, showing, onShow, onEdit }: { row: Recur
   };
   const doAction = (action: 'pause' | 'resume' | 'end', message: string) => act.mutate({ id: r.id, action }, { onSuccess: () => toast.success(message), onError: failed(`Could not ${action} it`) });
   return (
-    <tr className={cn('border-b border-border/60 align-top last:border-0', r.status === 'ENDED' && 'text-muted-foreground')}>
+    <tr className={cn('border-b border-border/60 align-top last:border-0', r.status === 'ENDED' && 'text-muted-foreground')} {...rowOpenProps(onShow)}>
       <td className={cn(td, 'font-medium')}>
         {r.name}
         <p className="text-xs font-normal text-muted-foreground">{r.postAutomatically ? 'Posted automatically' : 'Made as drafts'}</p>

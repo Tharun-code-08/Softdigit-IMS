@@ -78,6 +78,14 @@ describe('Reorder intelligence report', () => {
     expect(screen.getByRole('button', { name: 'Hide how the order quantity for SUGAR-1 is worked out' })).toHaveAttribute('aria-expanded', 'true');
   });
 
+  it('shows the working when the product’s row is clicked, and the chevron still toggles once', () => {
+    page();
+    fireEvent.click(within(screen.getByRole('row', { name: /SUGAR-1/ })).getByText('Sugar 1kg'));
+    const toggle = screen.getByRole('button', { name: 'Hide how the order quantity for SUGAR-1 is worked out' });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('labels the sales window with the picked period', () => {
     reportHooks.useReorderIntelligence.mockImplementation(() => loadedQuery({
       ...REORDER,

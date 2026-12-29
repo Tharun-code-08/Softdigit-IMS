@@ -134,7 +134,7 @@ function ResponseRow({
 
   return (
     <>
-      <TableRow className="hover:bg-muted/60">
+      <TableRow className="hover:bg-muted/60" onOpen={onToggle}>
         <TableCell className="w-10">
           <button
             type="button"
