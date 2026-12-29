@@ -851,7 +851,7 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
                           const supplierCount = r.suppliers?.length ?? 0;
                           const fulfillment = r.fulfillment;
                           return (
-                            <TableRow key={r.id} className="hover:bg-muted/50">
+                            <TableRow key={r.id} className="hover:bg-muted/50" onOpen={() => navigate(`/rfqs/${r.id}`)}>
                               <TableCell>
                                 <button
                                   type="button"

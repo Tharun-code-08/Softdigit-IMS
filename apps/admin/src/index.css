@@ -102,3 +102,12 @@ body {
   input:not([class]):not([type='checkbox']):not([type='radio']), select:not([class]) { border: 1px solid var(--color-slate-300); border-radius: 0.375rem; padding: 0.375rem 0.5rem; background: white; }
   :focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }
 }
+
+/* A list row that opens its record (see lib/row-open.ts). */
+[data-row-open] {
+  cursor: pointer;
+}
+[data-row-open]:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: -2px;
+}

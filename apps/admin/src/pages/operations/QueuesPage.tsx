@@ -10,6 +10,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/Toast';
 import { opsApi, when, type FailedJob, type QueueRow } from '@/lib/ops-api';
 import { Select } from '@/components/ui/Select';
+import { rowOpenProps } from '@/lib/row-open';
 
 const n = (v: number | null) => (v === null ? '–' : v);
 
@@ -127,7 +128,7 @@ export function QueuesPage() {
           >
             {queues.isPending && <EmptyRow cols={9}>Loading…</EmptyRow>}
             {queues.data?.queues.map((q: QueueRow) => (
-              <tr key={q.name} className={q.name === selected ? 'bg-sky-50' : undefined}>
+              <tr key={q.name} className={q.name === selected ? 'bg-sky-50' : undefined} {...rowOpenProps(() => select(q.name === selected ? null : q.name))}>
                 <td className={td}>
                   <span className="font-mono text-xs">{q.name}</span> {q.paused && <StatusBadge status="PAUSED" tone="warning" label="paused" />}
                   {q.error && <span className="block text-xs text-red-700">{q.error}</span>}
@@ -249,7 +250,7 @@ export function QueuesPage() {
             {failures.isPending && <EmptyRow cols={5}>Loading…</EmptyRow>}
             {failures.data?.failures.length === 0 && <EmptyRow cols={5}>No recorded failures in the last 7 days.</EmptyRow>}
             {failures.data?.failures.map((f) => (
-              <tr key={f.id}>
+              <tr key={f.id} {...rowOpenProps(() => setDetail(f.id))}>
                 <td className={`${td} whitespace-nowrap`}>{when(f.failedAt)}</td>
                 <td className={td}>
                   <span className="font-mono text-xs">{f.queue}</span> · {f.jobName}

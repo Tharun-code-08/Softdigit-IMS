@@ -11,6 +11,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { errorMessage } from '@/lib/api';
 import { fmt, incidentsApi, SEVERITIES, SEVERITY_HELP, SEVERITY_TONE, STATUS_TONE, type Severity } from '@/lib/incidents-api';
 import { Select } from '@/components/ui/Select';
+import { rowOpenProps } from '@/lib/row-open';
 
 type Tab = 'active' | 'resolved' | 'all';
 
@@ -126,7 +127,7 @@ export function IncidentsPage() {
         {list.isPending && <EmptyRow cols={7}>Loading…</EmptyRow>}
         {list.data && list.data.items.length === 0 && <EmptyRow cols={7}>{tab === 'active' ? 'No active incidents.' : 'No incidents.'}</EmptyRow>}
         {list.data?.items.map((i) => (
-          <tr key={i.id}>
+          <tr key={i.id} {...rowOpenProps(() => navigate(`/incidents/${i.id}`))}>
             <td className={td}>
               <Link to={`/incidents/${i.id}`} className="font-medium text-sky-800 hover:underline">
                 #{i.number} {i.title}

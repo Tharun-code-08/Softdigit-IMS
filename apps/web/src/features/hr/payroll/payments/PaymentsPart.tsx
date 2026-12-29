@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { useRunPayments, type RunPayment, type RunPayments } from '@/hooks/use-run-payments';
 import type { FullRun } from '@/hooks/use-payroll';
@@ -34,6 +35,7 @@ const amount: Column<RunPayment> = { key: 'amount', header: 'Amount', width: 120
 type Open = { window: 'record' | 'file'; payments: RunPayment[] } | { window: PaymentStep; payment: RunPayment } | null;
 
 function Lists({ run, onNotice, onPayslips, data }: PartProps & { data: RunPayments }) {
+  const navigate = useNavigate();
   const { payments, payslipsLeft = [], files, mayRecord, mayMakeFile, seesAccounts, made, withOwner, paid } = data;
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   /** With the files as they were when the window opened. */
@@ -123,6 +125,7 @@ function Lists({ run, onNotice, onPayslips, data }: PartProps & { data: RunPayme
           )}
           <DataTable
             caption={`Still to pay for ${periodLabel(run)}`} columns={waiting} rows={ofWaiting.rows} rowKey={({ id }) => id} sorting={ofWaiting.sorting}
+            onOpen={({ employee }) => navigate(`/hr/employees/${employee.id}`)}
             selection={mayRecord || mayMakeFile ? {
               keys: ticked, onChange: setTicked, labelOf: (id) => toPay.find((one) => one.id === id)?.employee.name ?? '', canSelect: (id) => toPay.some((one) => one.id === id && canTick(one)),
             } : undefined}
@@ -132,7 +135,7 @@ function Lists({ run, onNotice, onPayslips, data }: PartProps & { data: RunPayme
         </>
       )}
       {others.length > 0 && (
-        <DataTable caption={`Paid, held and undone for ${periodLabel(run)}`} columns={recorded} rows={ofRecorded.rows} rowKey={({ id }) => id} sorting={ofRecorded.sorting}>
+        <DataTable caption={`Paid, held and undone for ${periodLabel(run)}`} columns={recorded} rows={ofRecorded.rows} rowKey={({ id }) => id} sorting={ofRecorded.sorting} onOpen={({ employee }) => navigate(`/hr/employees/${employee.id}`)}>
           {others.length > 8 && <Pagination pager={ofRecorded} />}
         </DataTable>
       )}

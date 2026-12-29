@@ -173,7 +173,7 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
               <TableHeader><TableRow><TableHead>Receipt</TableHead><TableHead>Date</TableHead><TableHead>Invoice</TableHead><TableHead data-mobile-cell="amount" className="text-right">Amount</TableHead><TableHead>Method</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
               <TableBody>
                 {payments.length === 0 ? <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">No payments yet. Record one above against an issued invoice.</TableCell></TableRow> : payments.map((p) => (
-                  <TableRow key={p.id}>
+                  <TableRow key={p.id} onOpen={() => navigate(`/payments/${p.id}`)}>
                     <TableCell className="whitespace-nowrap"><Link to={`/payments/${p.id}`} className="font-medium hover:underline">{p.receiptNumber}</Link></TableCell>
                     <TableCell className="whitespace-nowrap">{formatRegionalDate(p.receiptDate)}</TableCell>
                     <TableCell className="whitespace-nowrap">{p.invoice?.invoiceNumber ?? '-'}</TableCell>

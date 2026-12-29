@@ -221,6 +221,20 @@ describe('billing and lifecycle pages', () => {
     await waitFor(() => expect(history).toHaveBeenCalledTimes(2));
   });
 
+  it('revenue: a renewal opens the tenant billing from anywhere on its line, as its name link does', async () => {
+    vi.spyOn(lifecycleApi, 'revenue').mockRejectedValue(new Error('not needed here'));
+    vi.spyOn(overviewApi, 'subscriptions').mockResolvedValue({
+      kpis: { totalTrials: 0, activeTrials: 0, expiringTrials: 0, paidSubscribers: 1, conversions30d: 0, conversionRate30d: 0, mrrInr: 0, arrInr: 0, churnExpired: 0 },
+      failedPayments: [],
+      upcomingRenewals: [{ companyId: CO, companyName: 'Bharat Stores', plan: 'PLUS', renewsAt: '2026-12-20T00:00:00Z' }],
+      emailAnalytics: [],
+    });
+    wrap(<RevenuePage />);
+    const href = (await screen.findByRole('link', { name: 'Bharat Stores' })).getAttribute('href');
+    fireEvent.click(screen.getByText(/20 Dec 2026/));
+    expect(screen.getByTestId('where').textContent).toBe(href);
+  });
+
   it('revenue: months table, MRR, complimentary count; backfill needs a reason', async () => {
     vi.spyOn(lifecycleApi, 'revenue').mockResolvedValue({
       generatedAt: '2026-12-05T10:00:00Z',

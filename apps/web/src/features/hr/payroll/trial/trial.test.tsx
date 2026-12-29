@@ -80,6 +80,15 @@ describe('a month on trial', () => {
     ]);
   });
 
+  it('opens the lines from anywhere on a row, where a month was worked out', async () => {
+    await open();
+    await press('Work it out');
+    const people = await table();
+    expect(people.getByRole('row', { name: /Devi/ })).not.toHaveAttribute('tabindex');
+    fireEvent.click(within(people.getByRole('row', { name: /Asha/ })).getByText('₹15,705'));
+    expect(await screen.findByRole('dialog', { name: 'Asha Rao' })).toBeInTheDocument();
+  });
+
   it('takes numbers that are typed only here, and says that the result is without them until it is worked out again', async () => {
     await open();
     await press('Work it out');

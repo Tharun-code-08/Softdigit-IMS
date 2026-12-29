@@ -1374,11 +1374,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                 </TableHeader>
                 <TableBody>
                   {items.map((gr) => (
-                    <TableRow
-                      key={gr.id}
-                      className="cursor-pointer"
-                      onClick={() => setViewingGR(gr)}
-                    >
+                    <TableRow key={gr.id} onOpen={() => setViewingGR(gr)}>
                       <TableCell className="whitespace-nowrap font-mono text-xs font-medium">
                         {gr.grNumber}
                       </TableCell>

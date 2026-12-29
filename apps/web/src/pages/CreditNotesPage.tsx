@@ -18,7 +18,7 @@ import { useInvoices } from '@/hooks/use-invoices';
 import { type Product, useProducts } from '@/hooks/use-products';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { emptyInvoiceLine, invoiceLinesProblem, type InvoiceLineDraft, toInvoiceItems } from '@/lib/invoice-lines';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { formatRegionalDate } from '@/lib/format-money';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 
@@ -33,6 +33,7 @@ function extractProducts(raw: unknown): Product[] {
 
 /** Credit notes: those from customer returns, and those made on their own for price adjustments and discounts. */
 export function CreditNotesPage() {
+  const navigate = useNavigate();
   const { data: notes = [], isLoading } = useCreditNotes();
   const voidNote = useVoidCreditNote();
 
@@ -100,7 +101,7 @@ export function CreditNotesPage() {
                   </TableRow>
                 ) : (
                   notes.map((note) => (
-                    <TableRow key={note.id}>
+                    <TableRow key={note.id} onOpen={() => navigate(`/credit-notes/${note.id}`)}>
                       <TableCell className="whitespace-nowrap"><Link to={`/credit-notes/${note.id}`} className="font-medium hover:underline">{note.creditNumber}</Link></TableCell>
                       <TableCell className="whitespace-nowrap">{formatRegionalDate(note.creditDate)}</TableCell>
                       <TableCell>{note.customer?.customerName ?? '—'}</TableCell>

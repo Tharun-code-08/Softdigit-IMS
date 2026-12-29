@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import { DataTable, Pager, type Column } from '@/components/ui/DataTable';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SearchInput, useDebouncedValue } from '@/components/ui/SearchInput';
@@ -65,6 +65,7 @@ const columns: Column<DirectoryUser>[] = [
  * Inside a tenant (route /tenants/:companyId/people) it lists only that tenant's people.
  */
 export function UsersPage() {
+  const navigate = useNavigate();
   const { companyId } = useParams();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get('q') ?? '');
@@ -123,6 +124,7 @@ export function UsersPage() {
         loading={query.isPending}
         error={query.error}
         onRetry={() => query.refetch()}
+        onOpen={(u) => navigate(`/users/${u.id}`)}
         empty={term ? `No one matches “${term}”.` : state ? 'No one is in this state.' : 'No people yet.'}
       />
       <Pager hasPrevious={pages.hasPrevious} hasNext={Boolean(query.data?.meta.hasMore)} onPrevious={pages.previous} onNext={() => pages.next(query.data?.meta.nextCursor)} busy={query.isFetching} />

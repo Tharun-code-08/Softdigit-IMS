@@ -242,6 +242,22 @@ describe('Tenant 360', () => {
     expect(within(health).getByText('email: 3')).toBeTruthy();
   });
 
+  it('opens a support chat from anywhere on its line, as its subject link does', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url.endsWith('/overview')) return ok(overview());
+      if (url.endsWith('/health')) return ok(panel);
+      if (url.endsWith('/whatsapp-sender')) return ok({ choice: null, current: null, options: [], platformMissing: false });
+      if (url.endsWith('/business-template')) return ok({ template: null, options: [], behaviour: {} });
+      return ok({ id: CO, companyName: 'Acme Traders', subscriptionPlan: 'PRO', subscriptionStatus: 'ACTIVE', shops: [], activeConfig: null, draftCount: 0 });
+    });
+    renderAt(`/tenants/${CO}`);
+    const link = await screen.findByRole('link', { name: 'Charged twice' });
+    const href = link.getAttribute('href');
+    // The status badge beside the subject.
+    fireEvent.click(link.nextElementSibling!);
+    expect(screen.getByTestId('where').textContent).toBe(href);
+  });
+
   it('says a paid shop is not counted rather than showing MRR 0', async () => {
     vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
       if (url.endsWith('/overview')) return ok(overview({ company: { ...overview().company, mrrInr: 0, listPriceMrrInr: 349, mrrNotCounted: true } }));
@@ -332,6 +348,14 @@ describe('Platform audit trail', () => {
     expect(within(changed.closest('tr')!).getByText('false')).toBeTruthy();
     expect(within(changed.closest('tr')!).getByText('true')).toBeTruthy();
     expect(within(dialog).getByRole('rowheader', { name: 'source' })).toBeTruthy();
+  });
+
+  it('opens the same details from a plain cell of an entry', async () => {
+    mock();
+    renderAt('/audit');
+    fireEvent.click(await screen.findByText('Pilot tenant'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('rowheader', { name: /enabled\s*\(changed\)/ })).toBeTruthy();
   });
 
   it('exports with the current filters', async () => {

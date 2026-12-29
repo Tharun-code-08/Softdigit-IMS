@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
@@ -10,6 +10,7 @@ import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { rowOpenProps } from '@/lib/row-open';
 import { formatDate } from './format-date';
 
 export const PAYMENT_STATUS_LABEL: Record<PaymentEntryStatus, string> = {
@@ -36,6 +37,7 @@ const pill = (active: boolean) =>
 
 /** Payment entries, newest first: money received from customers and paid to suppliers, with what is still unallocated. */
 export function PaymentEntriesPage() {
+  const navigate = useNavigate();
   const [paymentType, setPaymentType] = useState<PaymentEntryType | undefined>(undefined);
   const [unallocatedOnly, setUnallocatedOnly] = useState(false);
   const [search, setSearch] = useState('');
@@ -126,7 +128,7 @@ export function PaymentEntriesPage() {
             </thead>
             <tbody>
               {shown.map((entry) => (
-                <tr key={entry.id} className="border-b border-border/60 last:border-0">
+                <tr key={entry.id} className="border-b border-border/60 last:border-0" {...rowOpenProps(() => navigate(`/accounting/payment-entries/${entry.id}`))}>
                   <td className="whitespace-nowrap px-4 py-2">
                     <Link to={`/accounting/payment-entries/${entry.id}`} className="font-mono text-xs text-primary hover:underline">
                       {entry.entryNumber}

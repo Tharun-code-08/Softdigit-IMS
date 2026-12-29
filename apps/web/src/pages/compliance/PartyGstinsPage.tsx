@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/shared/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -8,6 +8,7 @@ import { useCheckPartyGstins, usePartyGstins, type PartyGstinCheckResult, type P
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { rowOpenProps } from '@/lib/row-open';
 import { formatDate } from '../accounting/format-date';
 
 /**
@@ -62,6 +63,7 @@ function partyLink(row: PartyGstinRow) {
 }
 
 function PartyTable({ rows }: { rows: PartyGstinRow[] }) {
+  const navigate = useNavigate();
   return (
     <div className="overflow-x-auto rounded-lg border border-border bg-card">
       <table className="w-full min-w-[48rem] text-sm" data-testid="party-gstins">
@@ -76,7 +78,7 @@ function PartyTable({ rows }: { rows: PartyGstinRow[] }) {
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={`${r.partyType}-${r.partyId}`} className="border-b border-border/60 last:border-0">
+            <tr key={`${r.partyType}-${r.partyId}`} className="border-b border-border/60 last:border-0" {...rowOpenProps(() => navigate(partyLink(r)))}>
               <td className="px-3 py-2">
                 <Link className="font-medium text-primary hover:underline" to={partyLink(r)}>
                   {r.partyName}

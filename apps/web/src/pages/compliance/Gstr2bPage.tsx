@@ -1,7 +1,7 @@
 import { FilePicker } from '@/components/shared/file-picker';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
@@ -36,6 +36,7 @@ import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { rowOpenProps } from '@/lib/row-open';
 import { formatDate } from '../accounting/format-date';
 
 const th = 'px-3 py-2 font-medium';
@@ -339,6 +340,7 @@ function DocumentRow({ importId, doc, canAct }: { importId: string; doc: Gstr2bD
 }
 
 function Reconciliation({ id, canAct, onRemoved }: { id: string; canAct: boolean; onRemoved: () => void }) {
+  const navigate = useNavigate();
   const reconciliationQuery = useGstr2bReconciliation(id);
   const { data, isLoading, error } = reconciliationQuery;
   const { confirm, confirmDialog } = useConfirm();
@@ -449,7 +451,7 @@ function Reconciliation({ id, canAct, onRemoved }: { id: string; canAct: boolean
                 </thead>
                 <tbody>
                   {data.missingIn2b.map((b) => (
-                    <tr key={b.id} className="border-b border-border/60 last:border-0">
+                    <tr key={b.id} className="border-b border-border/60 last:border-0" {...rowOpenProps(() => navigate(bookHref(b)!))}>
                       <td className={td}>
                         <Link to={bookHref(b)!} className="text-primary underline-offset-4 hover:underline">
                           {b.kind === 'BILL_OF_ENTRY' ? `Bill of entry ${b.number}` : b.number}

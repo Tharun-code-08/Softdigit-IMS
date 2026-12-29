@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session';
@@ -71,6 +71,11 @@ function renderAt(path: string) {
   );
 }
 
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname + location.search}</output>;
+}
+
 describe('Support inbox', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -93,6 +98,30 @@ describe('Support inbox', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Resolved/ }));
     await waitFor(() => expect(get).toHaveBeenCalledWith('/platform/support/conversations', expect.objectContaining({ params: expect.objectContaining({ queue: 'resolved' }) })));
+  });
+
+  it('opens a chat from a plain cell of its row, keeping the queue as its subject link does', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url === '/platform/support/counts') return ok({ queues: { attention: 0, bot: 1, unassigned: 0, mine: 0, pending: 0, resolved: 0 }, overdue: 0, sweepLastRunAt: new Date().toISOString() });
+      if (url === '/platform/support/teams') return ok([]);
+      return ok({ items: [item()], nextCursor: null });
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/support?queue=bot']}>
+          <Routes>
+            <Route path="/support" element={<SupportInboxPage />} />
+            <Route path="/support/:id" element={<p>chat page</p>} />
+          </Routes>
+          <Where />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const href = (await screen.findByRole('link', { name: 'I was charged twice' })).getAttribute('href');
+    expect(href).toBe(`/support/${CONV}?queue=bot`);
+    fireEvent.click(screen.getByRole('cell', { name: 'No one' }));
+    expect(screen.getByText('chat page')).toBeTruthy();
+    expect(screen.getByTestId('where').textContent).toBe(href);
   });
 
   it('shows the first-response clock only while it applies', () => {

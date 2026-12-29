@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NAV_GROUPS } from '@/lib/navigation';
 import { commsApi, type MailPerson, type NoReplyMail, type NoReplyMailDetail, type NoReplyMailPage as Page } from '@/lib/ops-api';
@@ -12,6 +12,10 @@ import { choose } from '@/test/choose';
 const CO = '5d1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
 const ID = '0b5a3c2e-1111-4111-8111-111111111111';
 
+function Where() {
+  return <output data-testid="where">{useLocation().pathname}</output>;
+}
+
 function wrap(ui: React.ReactNode, path = '/', route = '*') {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -19,6 +23,7 @@ function wrap(ui: React.ReactNode, path = '/', route = '*') {
         <Routes>
           <Route path={route} element={ui} />
         </Routes>
+        <Where />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -160,6 +165,18 @@ describe('No-reply mail', () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
+  it('opens the email from a plain cell of its row, as its Open button does', async () => {
+    vi.spyOn(commsApi, 'noReplyMail').mockResolvedValue(page([mail()]));
+    const open = vi.spyOn(commsApi, 'noReplyMailDetail').mockResolvedValue(detail());
+    wrap(<NoReplyMailPage />);
+    fireEvent.click(await screen.findByText('Payment reminder: INV-42'));
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByText('owner@acme.example')).toBeTruthy();
+    // Each open is an audit row.
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith('system', ID);
+  });
+
   it('says why there is no text for a code', async () => {
     vi.spyOn(commsApi, 'noReplyMail').mockResolvedValue(page([mail({ type: 'security', template: 'password_reset_otp', subject: 'Your code is ******' })]));
     vi.spyOn(commsApi, 'noReplyMailDetail').mockResolvedValue(
@@ -240,6 +257,17 @@ describe('People', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'customer', cursor: 'next' })));
+  });
+
+  it('opens a person from a plain cell of their row, as their address link does', async () => {
+    vi.spyOn(commsApi, 'mailPeople').mockResolvedValue({
+      items: [{ email: 'buyer@shop.example', name: 'Bright Retail', sources: ['customer'], workspaces: [], workspaceCount: 0, tips: null, news: null, suppressed: { global: null, workspaces: 0 }, lastEmailAt: null, last30Days: 0 }],
+      nextCursor: null,
+    });
+    wrap(<PeoplePage />);
+    const href = (await screen.findByRole('link', { name: 'buyer@shop.example' })).getAttribute('href');
+    fireEvent.click(screen.getByText('Bright Retail'));
+    expect(screen.getByTestId('where').textContent).toBe(href);
   });
 
   it("opens a person's history, and an email from it", async () => {

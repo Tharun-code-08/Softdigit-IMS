@@ -99,7 +99,8 @@ export function DocumentsTab({ employeeId, name, isOwn, canChange, hasLeft }: Pr
           : (
             <>
               <Card><CardTitle action={addButton}>Documents</CardTitle></Card>
-              <DataTable caption={`Documents of ${name}`} columns={columns} rows={inOrder(rows, hasLeft)} rowKey={(row) => row.id} />
+              <DataTable caption={`Documents of ${name}`} columns={columns} rows={inOrder(rows, hasLeft)} rowKey={(row) => row.id}
+                canOpen={(row) => !row.deleted && row.type !== 'PDF'} onOpen={(row) => void show(row)} />
               {hasLeft && mayChange && <Note icon="info">{name} has left, so the oldest documents come first. Nothing is deleted by itself: delete what is not needed any more.</Note>}
               <Note icon="shield">Only the Owner, HR and whoever the Owner lets see bank and ID numbers have this list. Opening a file is recorded in the change history.</Note>
             </>

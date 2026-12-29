@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { DataTable, Pager, type Column } from '@/components/ui/DataTable';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -26,6 +26,7 @@ const PRIORITIES: SupportPriority[] = ['URGENT', 'HIGH', 'NORMAL', 'LOW'];
  * and waiting for a person; overdue chats (past their first-response time) are marked.
  */
 export function SupportInboxPage() {
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const queue = queueFrom(params);
   // A link from a tenant page can prefill the search (?q=company code).
@@ -168,6 +169,7 @@ export function SupportInboxPage() {
         loading={list.isPending}
         error={list.error}
         onRetry={() => void list.refetch()}
+        onOpen={(row) => navigate({ pathname: `/support/${row.id}`, search: queueSearch(queue).toString() })}
         empty={<p className="py-6 text-center text-sm text-slate-500">No conversations in {QUEUE_LABEL[queue].toLowerCase()}.</p>}
       />
       <Pager hasPrevious={pages.hasPrevious} hasNext={Boolean(list.data?.nextCursor)} onPrevious={pages.previous} onNext={() => pages.next(list.data?.nextCursor)} busy={list.isFetching} />

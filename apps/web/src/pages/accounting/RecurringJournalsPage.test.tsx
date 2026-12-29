@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
 import { choose } from '@/test/choose';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describeRun, type RecurringJournal, type RecurringJournalDetail } from '@/hooks/accounting/use-recurring-journals';
 import { RecurringJournalsPage } from './RecurringJournalsPage';
 
@@ -11,6 +11,11 @@ const render = () =>
       <RecurringJournalsPage />
     </MemoryRouter>,
   );
+
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
 
 const mutates = { save: vi.fn(), action: vi.fn(), remove: vi.fn(), run: vi.fn(), retry: vi.fn() };
 const perms = { post: true };
@@ -182,5 +187,27 @@ describe('RecurringJournalsPage', () => {
     expect(screen.queryByRole('button', { name: 'New recurring journal' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Pause/ })).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'History' })).toHaveLength(2);
+  });
+
+  it('opens the journal a date made when its row is clicked, and nothing for a failed date', () => {
+    detail = {
+      ...recurring({}),
+      runs: [
+        { id: 'run-3', date: '2026-11-23', status: 'POSTED', journalEntryId: 'je-9', note: null, at: '2026-11-23T22:15:00.000Z', journal: { entryNumber: 'JV-2026-27-00031', status: 'POSTED' } },
+        { id: 'run-2', date: '2026-11-16', status: 'FAILED', journalEntryId: null, note: 'Over budget', at: '2026-11-16T22:15:00.000Z', journal: null },
+      ],
+    };
+    rtlRender(
+      <MemoryRouter>
+        <RecurringJournalsPage />
+        <Where />
+      </MemoryRouter>,
+    );
+    fireEvent.click(within(within(screen.getByTestId('recurring-table')).getAllByRole('row')[1]).getByRole('button', { name: 'History' }));
+    const history = screen.getByTestId('recurring-history');
+    fireEvent.click(within(history).getByText('Over budget'));
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/$/);
+    fireEvent.click(within(history).getByText('23 Nov 2026'));
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/accounting\/journals\/je-9$/);
   });
 });

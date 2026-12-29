@@ -140,4 +140,19 @@ describe('bills of entry', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Void' }));
     expect(voidMutate).toHaveBeenCalledWith({ id: 'boe-1', reason: 'Wrong port' }, expect.anything());
   });
+
+  it('opens a bill of entry when its row is clicked', () => {
+    state.list = [
+      {
+        id: 'boe-1', shopId: 's-1', gstin: '29AAACW1234K1Z9', number: '4567890', date: '2026-11-18', portCode: 'INMAA1', supplierId: 'v-1', supplierBillId: null, sezGstin: null,
+        assessableValue: '250000.00', customsDuty: '27500.00', igst: '13875.00', cess: '0.00', totalAmount: '41375.00', status: 'POSTED', voidReason: null, voidedAt: null, remarks: null,
+        supplier: { id: 'v-1', supplierName: 'Shenzhen Spindles Ltd' }, supplierBill: null,
+      },
+    ];
+    state.detail = { ...state.list[0], lines: [], dutyAccount: { id: 'acc-duty', code: '5130', name: 'Customs Duty' }, payableAccount: { id: 'acc-payable', code: '2160', name: 'Customs Duty Payable' }, vouchers: [] };
+    page();
+    expect(screen.queryByTestId('boe-detail')).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId('boe-list')).getByText('Shenzhen Spindles Ltd'));
+    expect(screen.getByTestId('boe-detail')).toBeInTheDocument();
+  });
 });

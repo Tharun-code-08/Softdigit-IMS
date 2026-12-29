@@ -90,6 +90,12 @@ it('shows what is proposed and why, and leads to the person where nothing can be
   expect(screen.getByTestId('address')).toHaveTextContent('/hr/payroll/covers');
 });
 
+it('leads from anywhere on a row to the salary of that person', async () => {
+  open();
+  fireEvent.click((await row('Asha Rao')).getAllByRole('cell')[1]);
+  expect(screen.getByTestId('address')).toHaveTextContent('/hr/employees/e1?tab=salary');
+});
+
 it('says on the tab how many people wait, and leads there', async () => {
   open('/hr/payroll/covers');
   await waitFor(() => expect(tabs().map(({ textContent }) => textContent)).toEqual(['Runs', 'Advances', 'PF, ESI and tax (2)', 'Registers and dues', 'Reports', 'Pay parts', 'Pay setup']));

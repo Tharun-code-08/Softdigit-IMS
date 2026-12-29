@@ -35,6 +35,7 @@ import { cn } from '@/lib/cn';
 import { labelFor } from '@/lib/labels';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { rowOpenProps } from '@/lib/row-open';
 import { day, masked, money } from './banking-format';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -331,7 +332,7 @@ function Lines({ account, canEdit }: { account: BankAccount; canEdit: boolean })
                 const open = openId === line.id;
                 return (
                   <Fragment key={line.id}>
-                    <tr className={cn('border-b border-border/60', open && 'bg-accent/50')} data-testid={`line-${line.id}`}>
+                    <tr className={cn('border-b border-border/60', open && 'bg-accent/50')} data-testid={`line-${line.id}`} {...rowOpenProps(() => setOpenId(open ? null : line.id))}>
                       <td className={cn(td, 'whitespace-nowrap')}>{day(line.txnDate)}</td>
                       <td className={cn(td, 'max-w-[24rem]')}>
                         <div className="truncate max-md:whitespace-normal" title={line.description}>

@@ -60,6 +60,13 @@ describe('LandedCostsPage (B3.4a)', () => {
     state.list = [draft];
   });
 
+  it('opens a voucher from anywhere on its row', () => {
+    renderAt();
+    expect(screen.queryByTestId('landed-cost-detail')).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId('landed-cost-list')).getByText('Main street'));
+    expect(screen.getByTestId('landed-cost-detail')).toBeInTheDocument();
+  });
+
   it('makes a voucher over picked receipts with charges, by value or quantity', () => {
     renderAt();
     expect(screen.getByTestId('landed-cost-list')).toHaveTextContent('LCV00001Main street');

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as rtlRender, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { choose } from '@/test/choose';
 import { BankClearancePage } from './BankClearancePage';
 
@@ -10,6 +10,11 @@ const render = () =>
       <BankClearancePage />
     </MemoryRouter>,
   );
+
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
 
 const clearanceHook = vi.fn();
 const download = vi.fn();
@@ -64,5 +69,16 @@ describe('BankClearancePage', () => {
     expect(clearanceHook).toHaveBeenLastCalledWith('b-hdfc', { from: '2026-10-01', to: '', status: 'UNCLEARED' });
     fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
     expect(download).toHaveBeenCalledWith('b-hdfc', { from: '2026-10-01', to: '', status: 'UNCLEARED' }, { from: '2026-11-01', to: '2026-11-15' });
+  });
+
+  it('opens the document of a row that is clicked', () => {
+    rtlRender(
+      <MemoryRouter initialEntries={['/accounting/reports/bank-clearance?account=b-hdfc']}>
+        <BankClearancePage />
+        <Where />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByText('5203 Office Rent'));
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/accounting\/journals\/je-3$/);
   });
 });

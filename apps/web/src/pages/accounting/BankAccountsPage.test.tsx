@@ -154,4 +154,12 @@ describe('BankAccountsPage', () => {
     expect(txns).toHaveTextContent('25,000.00');
     expect(txns).toHaveTextContent('Unreconciled');
   });
+
+  it('picks the account whose row is clicked', () => {
+    render(<BankAccountsPage />);
+    const reconcile = screen.getByRole('link', { name: 'Reconcile' });
+    expect(reconcile).toHaveAttribute('href', '/accounting/banking/reconcile?account=b-hdfc');
+    fireEvent.click(within(screen.getByTestId('bank-accounts')).getByText('•••• 4567'));
+    expect(reconcile).toHaveAttribute('href', '/accounting/banking/reconcile?account=b-icici');
+  });
 });

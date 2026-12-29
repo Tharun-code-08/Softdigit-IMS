@@ -1,7 +1,7 @@
 import { EmptyState } from '@/components/shared/empty-state';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { LoadingSkeleton } from '@/components/shared/loading-skeleton';
 import { PageHeader } from '@/components/shared/page-header';
@@ -12,6 +12,7 @@ import { type BankMatchMethod, type ClearanceStatus, downloadBankClearanceCsv, t
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { labelFor } from '@/lib/labels';
+import { rowOpenProps } from '@/lib/row-open';
 import { day, masked, money } from './banking-format';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -34,6 +35,7 @@ const documentLink = (p: ReconPosting) =>
  * period with the document each came from, what it was against, and when and how the bank cleared it.
  */
 export function BankClearancePage() {
+  const navigate = useNavigate();
   const accountsQuery = useBankAccounts();
   const accounts = accountsQuery.data ?? [];
   const [params, setParams] = useSearchParams();
@@ -152,7 +154,7 @@ export function BankClearancePage() {
                       {data.rows.map((r) => {
                         const link = documentLink(r);
                         return (
-                          <tr key={r.id} className="border-b border-border/60 last:border-0">
+                          <tr key={r.id} className="border-b border-border/60 last:border-0" {...rowOpenProps(Boolean(r.reference && link) && (() => navigate(link!)))}>
                             <td className={cn(td, 'whitespace-nowrap')}>{day(r.postingDate)}</td>
                             <td className={td}>
                               <span className="font-medium">{sourceLabel(r.sourceType)}</span>{' '}

@@ -269,4 +269,15 @@ describe('FixedAssetsPage', () => {
   it('writes a life in years and months', () => {
     expect([lifeLabel(36), lifeLabel(30), lifeLabel(8), lifeLabel(13)]).toEqual(['3 years', '2 years 6 months', '8 months', '1 year 1 month']);
   });
+
+  it('shows an asset’s months when its row is clicked', () => {
+    detail = { ...asset(), schedule: [] };
+    render();
+    expect(screen.queryByTestId('asset-schedule')).not.toBeInTheDocument();
+    // The blank space beside the row's buttons is theirs, so a near miss does nothing.
+    fireEvent.click(within(within(screen.getByTestId('assets-table')).getAllByRole('row')[1]).getByRole('button', { name: 'Months' }).closest('td')!);
+    expect(screen.queryByTestId('asset-schedule')).not.toBeInTheDocument();
+    fireEvent.click(within(within(screen.getByTestId('assets-table')).getAllByRole('row')[1]).getByText('1,092.15'));
+    expect(screen.getByTestId('asset-schedule')).toBeInTheDocument();
+  });
 });

@@ -2787,7 +2787,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                   </TableHeader>
                   <AnimatedTableBody pageKey={page}>
                     {tableItems.map((product) => (
-                      <TableRow key={product.id}>
+                      <TableRow key={product.id} onOpen={() => setViewingProduct(product)}>
                         {columns.visible.map((c) => (
                           <TableCell key={c.key} className={c.cellClassName}>
                             {c.cell(product)}

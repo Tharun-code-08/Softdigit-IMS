@@ -38,6 +38,7 @@ import { cn } from '@/lib/cn';
 import { localDateString } from '@/lib/local-date';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { rowOpenProps } from '@/lib/row-open';
 import { money } from './banking-format';
 import { BudgetDimensionValueSelect } from './BudgetDimensionValueSelect';
 
@@ -158,7 +159,7 @@ function BudgetRow({ budget: b, canConfigure, showing, onShow, onEdit }: { budge
   };
 
   return (
-    <tr className={cn('border-b border-border/60 align-top last:border-0', !live && 'text-muted-foreground')}>
+    <tr className={cn('border-b border-border/60 align-top last:border-0', !live && 'text-muted-foreground')} {...rowOpenProps(onShow)}>
       <td className={cn(td, 'font-medium')}>
         {b.costCenter.code} {b.costCenter.name}
         {b.dimensionValue ? <p className="text-xs font-normal text-muted-foreground">Only {dimensionValueLabel(b.dimensionValue)}</p> : null}
@@ -171,7 +172,7 @@ function BudgetRow({ budget: b, canConfigure, showing, onShow, onEdit }: { budge
       <td className={td}>{BUDGET_ACTION_LABEL[b.annualAction]}</td>
       <td className={td}>{BUDGET_ACTION_LABEL[b.monthlyAction]}</td>
       <td className={td}>{BUDGET_STATUS_LABEL[b.status]}</td>
-      <td className={cn(td, 'text-right')}>
+      <td className={cn(td, 'text-right')} data-row-ignore>
         <div className="flex flex-wrap justify-end gap-1">
           <Button size="sm" variant="ghost" onClick={onShow}>
             {showing ? 'Hide months' : 'Months'}

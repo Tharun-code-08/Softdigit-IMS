@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JournalEntriesPage } from './JournalEntriesPage';
 import { PaymentEntriesPage } from './PaymentEntriesPage';
+
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
 
 const journalArgs = vi.fn();
 const paymentArgs = vi.fn();
@@ -51,7 +56,10 @@ beforeEach(() => vi.clearAllMocks());
 const at = (node: React.ReactNode) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>{node}</MemoryRouter>
+      <MemoryRouter>
+        {node}
+        <Where />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 
@@ -65,6 +73,17 @@ describe('journal entries list', () => {
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search journal entries' }), { target: { value: 'rent' } });
     await waitFor(() => expect(journalArgs).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, q: 'rent' })));
+  });
+});
+
+describe('a row of an entry list', () => {
+  it.each([
+    ['journal entry', <JournalEntriesPage />, 'Rent', '/accounting/journals/je-1'],
+    ['payment entry', <PaymentEntriesPage />, 'Ravi Stores', '/accounting/payment-entries/pe-1'],
+  ])('opens the %s that is clicked', (_, page, cell, to) => {
+    at(page);
+    fireEvent.click(screen.getByText(cell));
+    expect(screen.getByTestId('where').textContent).toBe(to);
   });
 });
 

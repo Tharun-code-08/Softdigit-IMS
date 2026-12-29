@@ -181,6 +181,17 @@ describe('opening', () => {
     click.mockRestore();
   });
 
+  it('opens a picture from anywhere on its row, and saves no PDF that way', async () => {
+    api.post.mockResolvedValue({ data: new Blob(['x']) });
+    const user = open();
+    await screen.findByText('Ends soon');
+    const rowOf = (name: string) => screen.getByRole('button', { name }).closest('tr')!;
+    expect(rowOf('Save Appointment letter')).not.toHaveAttribute('tabindex');
+    await user.click(within(rowOf('Open Retail training')).getAllByRole('cell')[1]);
+    expect(await screen.findByRole('img', { name: 'Retail training' })).toBeInTheDocument();
+    expect(api.post.mock.calls).toEqual([[`${LIST}/d1/open`, {}, { responseType: 'blob' }]]);
+  });
+
   it('names a saved PDF by its kind only, and leads the keyboard back to the button after a picture', async () => {
     const names: string[] = [];
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });

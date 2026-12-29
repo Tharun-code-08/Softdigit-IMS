@@ -414,3 +414,32 @@ describe('a new product', () => {
     await waitFor(() => expect(postComment).toHaveBeenCalledWith('products', legacyProduct().id, expect.objectContaining({ body: 'Sample in rack A' }), expect.any(Function)));
   });
 });
+
+describe('a row of the product list', () => {
+  beforeEach(() => {
+    listedProducts = [legacyProduct()];
+    useAuthStore.setState({ user: { id: 'u1', role: 'OWNER', permissions: [], companyId: 'c1', shopId: null } as never });
+  });
+
+  const row = () => within(screen.getByRole('row', { name: /PUM001/ }));
+
+  it.each([
+    ['a plain cell of the row', () => row().getByText('Widget')],
+    ['View product', () => row().getByRole('button', { name: 'View product' })],
+  ])('opens the product from %s', async (_, find) => {
+    renderPage();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(find());
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Widget' })).toBeInTheDocument();
+    expect(within(dialog).getByTestId('comments-panel')).toHaveTextContent('products:prod-1');
+  });
+
+  it('leaves Edit product to its own job', async () => {
+    renderPage();
+    fireEvent.click(row().getByRole('button', { name: 'Edit product' }));
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByRole('button', { name: 'Update Product' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Widget', hidden: true })).toBeNull();
+  });
+});

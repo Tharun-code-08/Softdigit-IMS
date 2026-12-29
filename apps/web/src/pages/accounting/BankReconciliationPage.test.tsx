@@ -256,4 +256,11 @@ describe('BankReconciliationPage', () => {
     expect(panel).toHaveTextContent('Nothing is matched to this line yet.');
     expect(within(panel).queryByTestId('record-journal')).not.toBeInTheDocument();
   });
+
+  it('opens a statement line when its row is clicked', () => {
+    render();
+    expect(screen.queryByTestId('line-panel')).not.toBeInTheDocument();
+    fireEvent.click(within(lineRow('l-cash')).getByText('CASH DEPOSIT'));
+    expect(within(screen.getByTestId('line-panel')).getByTestId('line-suggestions')).toHaveTextContent('RCPT-0002');
+  });
 });

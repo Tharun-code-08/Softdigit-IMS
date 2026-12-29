@@ -1,10 +1,11 @@
 import { EmptyState } from '@/components/shared/empty-state';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/components/shared/page-header';
 import { Input } from '@/components/ui/input';
 import { NO_DIMENSION_FILTER } from '@/hooks/accounting/use-dimensions';
 import { formatAmount, useTrialBalance } from '@/hooks/accounting/use-journal-entries';
+import { rowOpenProps } from '@/lib/row-open';
 import { DimensionFilterFields, DimensionFilterNote } from './DimensionFilterFields';
 import { formatDate } from './format-date';
 import { StatementState } from './StatementTable';
@@ -13,6 +14,7 @@ const cell = 'px-3 py-1.5 text-right tabular-nums';
 
 /** Trial balance: every account with a balance or movement; debits and credits must agree in each column. */
 export function TrialBalancePage() {
+  const navigate = useNavigate();
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [dimension, setDimension] = useState(NO_DIMENSION_FILTER);
@@ -79,7 +81,7 @@ export function TrialBalancePage() {
               </thead>
               <tbody>
                 {tb.rows.map((row) => (
-                  <tr key={row.accountId} className="border-b border-border/60 last:border-0">
+                  <tr key={row.accountId} className="border-b border-border/60 last:border-0" {...rowOpenProps(() => navigate(`/accounting/reports/general-ledger?accountId=${row.accountId}&from=${tb.from}&to=${tb.to}`))}>
                     <td className="px-3 py-1.5">
                       <Link to={`/accounting/reports/general-ledger?accountId=${row.accountId}&from=${tb.from}&to=${tb.to}`} className="hover:underline">
                         <span className="mr-2 font-mono text-xs text-muted-foreground">{row.code}</span>

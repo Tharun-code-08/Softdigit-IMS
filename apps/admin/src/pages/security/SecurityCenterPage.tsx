@@ -1,7 +1,7 @@
 import { BarChart } from '@/components/ui/BarChart';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { EmptyRow, Section, Table, td, tdNum, th, thNum } from '@/components/OpsBits';
 import { buttonClass } from '@/components/ui/button';
 import { InlineError } from '@/components/ui/InlineError';
@@ -10,6 +10,7 @@ import { StatTile } from '@/components/ui/StatTile';
 import { fmt, securityApi, SECURITY_KIND_LABEL, SECURITY_KINDS, type SecurityKind } from '@/lib/incidents-api';
 import { Select } from '@/components/ui/Select';
 import { formatTime } from '@/lib/format';
+import { rowOpenProps } from '@/lib/row-open';
 
 const REASON_LABEL: Record<string, string> = {
   NOT_PLATFORM_ADMIN: 'Not a platform admin',
@@ -103,6 +104,7 @@ function EventsTable({ days }: { days: number }) {
  * refused admin requests. A visibility layer, not a monitoring system.
  */
 export function SecurityCenterPage() {
+  const navigate = useNavigate();
   const [days, setDays] = useState(7);
   const q = useQuery({ queryKey: ['security-summary', days], queryFn: () => securityApi.summary(days) });
   const retention = useQuery({ queryKey: ['security-retention'], queryFn: securityApi.retention });
@@ -153,7 +155,7 @@ export function SecurityCenterPage() {
               <Table caption="Accounts refused most" head={<><th className={th}>Account</th><th className={thNum}>Count</th></>}>
                 {s.deniedAdmin.topAccounts.length === 0 && <EmptyRow cols={2}>None.</EmptyRow>}
                 {s.deniedAdmin.topAccounts.map((a) => (
-                  <tr key={a.userId ?? a.name}>
+                  <tr key={a.userId ?? a.name} {...rowOpenProps(!!a.userId && (() => navigate(`/users/${a.userId}`)))}>
                     <td className={td}>{a.userId ? <Link to={`/users/${a.userId}`} className="text-sky-800 hover:underline">{a.name}</Link> : a.name}</td>
                     <td className={tdNum}>{a.count}</td>
                   </tr>
@@ -169,7 +171,7 @@ export function SecurityCenterPage() {
               <Table caption="Repeated failed sign-ins" head={<><th className={th}>Account (3 or more failures)</th><th className={thNum}>Failures</th></>}>
                 {s.signIns.repeatedFailures.length === 0 && <EmptyRow cols={2}>None.</EmptyRow>}
                 {s.signIns.repeatedFailures.map((a) => (
-                  <tr key={a.userId ?? a.name}>
+                  <tr key={a.userId ?? a.name} {...rowOpenProps(!!a.userId && (() => navigate(`/users/${a.userId}`)))}>
                     <td className={td}>{a.userId ? <Link to={`/users/${a.userId}`} className="text-sky-800 hover:underline">{a.name}</Link> : a.name}</td>
                     <td className={tdNum}>{a.count}</td>
                   </tr>
@@ -178,7 +180,7 @@ export function SecurityCenterPage() {
               <Table caption="Locked now" head={<><th className={th}>Locked account</th><th className={th}>Until</th></>}>
                 {s.signIns.lockedNow.length === 0 && <EmptyRow cols={2}>No account is locked.</EmptyRow>}
                 {s.signIns.lockedNow.map((u) => (
-                  <tr key={u.userId}>
+                  <tr key={u.userId} {...rowOpenProps(() => navigate(`/users/${u.userId}`))}>
                     <td className={td}>
                       <Link to={`/users/${u.userId}`} className="text-sky-800 hover:underline">{u.name}</Link>
                     </td>
@@ -219,7 +221,7 @@ export function SecurityCenterPage() {
             <Table caption="Active support sessions" head={<><th className={th}>Workspace</th><th className={th}>Operator</th><th className={th}>Ends</th></>}>
               {s.supportAccess.activeNow.length === 0 && <EmptyRow cols={3}>None active.</EmptyRow>}
               {s.supportAccess.activeNow.map((a) => (
-                <tr key={a.id}>
+                <tr key={a.id} {...rowOpenProps(() => navigate(`/support-access/${a.id}`))}>
                   <td className={td}>
                     <Link to={`/support-access/${a.id}`} className="text-sky-800 hover:underline">{a.companyName}</Link>
                   </td>

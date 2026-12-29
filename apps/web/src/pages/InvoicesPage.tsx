@@ -549,7 +549,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
               </TableHeader>
               <TableBody>
                 {invoices.length === 0 ? <TableRow><TableCell colSpan={columns.visible.length} className="py-8 text-center text-muted-foreground">{invoicesLoading ? 'Loading invoices…' : customFieldFilters.param ? 'No invoices match these filters.' : 'No invoices yet. Use Create Invoice to bill a customer, from a sales order or with its own lines.'}</TableCell></TableRow> : invoices.map((inv) => (
-                  <TableRow key={inv.id}>
+                  <TableRow key={inv.id} onOpen={() => navigate(`/invoices/${inv.id}`)}>
                     {columns.visible.map((c) => <TableCell key={c.key} className={c.cellClassName}>{c.cell(inv)}</TableCell>)}
                   </TableRow>
                 ))}

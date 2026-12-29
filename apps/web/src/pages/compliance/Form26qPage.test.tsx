@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { changeField } from '@/test/choose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Form26q } from '@/hooks/compliance/use-tds-challans';
@@ -11,6 +11,11 @@ const recordMutate = vi.fn();
 const settingsMutate = vi.fn();
 const asked: { fiscalYear?: string; quarter?: number } = {};
 let report: Form26q | undefined;
+
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
 
 vi.mock('@/hooks/compliance/use-tds-challans', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/compliance/use-tds-challans')>()),
@@ -117,5 +122,16 @@ describe('Form 26Q', () => {
     changeField(within(form).getByLabelText('Sent on'), { target: { value: '2027-02-11' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     expect(recordMutate).toHaveBeenCalledWith({ supplierId: 'v-2', fiscalYear: '2026-27', quarter: 3, certificateNumber: 'QWERTYZ', issuedOn: '2027-02-10', sentOn: '2027-02-11' }, expect.anything());
+  });
+
+  it('opens a challan whose row is clicked', () => {
+    render(
+      <MemoryRouter>
+        <Form26qPage />
+        <Where />
+      </MemoryRouter>,
+    );
+    fireEvent.click(within(screen.getByTestId('form26q-challan-list')).getByText('194C'));
+    expect(screen.getByTestId('where').textContent).toBe('/compliance/tds/challans?challan=ch-1');
   });
 });

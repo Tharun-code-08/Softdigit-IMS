@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { InlineError } from '@/components/ui/InlineError';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -12,6 +12,7 @@ import { planLabel } from '@/lib/enterprise-api';
 import { ago, inr, overviewApi, usd, type ShopHealthPanel, type TenantOverview } from '@/lib/overview-api';
 import { platformApi } from '@/lib/platform-api';
 import { formatDate, formatDateTime, formatRupees, formatTime } from '@/lib/format';
+import { rowOpenProps } from '@/lib/row-open';
 
 const date = (iso: string | null) => (iso ? formatDate(iso) : '–');
 const actionLabel = (a: string) => a.replace(/^platform_/, '').replace(/_/g, ' ');
@@ -70,6 +71,7 @@ export function TenantDetailPage() {
 }
 
 function Overview({ data, companyId }: { data: TenantOverview; companyId: string }) {
+  const navigate = useNavigate();
   const { company } = data;
   const enabledFlags = data.flags.filter((f) => f.enabled);
   return (
@@ -160,7 +162,7 @@ function Overview({ data, companyId }: { data: TenantOverview; companyId: string
           {data.support.recent.length > 0 && (
             <ul className="mt-2 divide-y divide-slate-100 text-sm">
               {data.support.recent.map((c) => (
-                <li key={c.id} className="flex items-center justify-between gap-2 py-1">
+                <li key={c.id} className="flex items-center justify-between gap-2 py-1" {...rowOpenProps(() => navigate(`/support/${c.id}`))}>
                   <Link to={`/support/${c.id}`} className="truncate underline-offset-2 hover:underline">
                     {c.subject || '(no subject)'}
                   </Link>

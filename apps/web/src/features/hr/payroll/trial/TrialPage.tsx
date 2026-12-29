@@ -147,7 +147,7 @@ function PeopleTable({ month, people, typed, onType }: TableProps) {
   if (people.length === 0) return <EmptyState icon="people" title={`Nobody works here in ${formatMonth(month)}`} body="Everybody who works here in the month is listed here." />;
   return (
     <>
-      <DataTable caption={`${formatMonth(month)} on trial`} columns={columns} rows={pager.rows} rowKey={({ employee }) => employee.id}>{people.length > 8 && <Pagination pager={pager} />}</DataTable>
+      <DataTable caption={`${formatMonth(month)} on trial`} columns={columns} rows={pager.rows} rowKey={({ employee }) => employee.id} canOpen={({ now }) => Boolean(now)} onOpen={({ employee }) => setOpenId(employee.id)}>{people.length > 8 && <Pagination pager={pager} />}</DataTable>
       {opened?.now && <LinesDialog person={opened} now={opened.now} month={month} onClose={() => setOpenId(null)} />}
       {typing && <NumbersDialog person={typing} month={month} numbers={typed[typing.employee.id] ?? {}} onSave={(numbers) => { onType(typing.employee.id, numbers); setTypingId(null); }} onClose={() => setTypingId(null)} />}
     </>

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { UserActionDialog } from '@/components/UserActionDialog';
 import { buttonClass } from '@/components/ui/button';
 import { InlineError } from '@/components/ui/InlineError';
@@ -10,6 +10,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { usersApi, when, type UserAction } from '@/lib/users-api';
 import { UserBadges } from './UsersPage';
 import { Section } from '@/components/ui/Section';
+import { rowOpenProps } from '@/lib/row-open';
 
 const ACTION_LABEL: Record<string, string> = {
   platform_user_unlock: 'Sign-in unlocked',
@@ -30,6 +31,7 @@ function mfaWays(mfa: { method: string | null; mobile?: boolean; app?: boolean }
  * what SoftDigit has done to the account. Opening this page is recorded on the platform audit trail.
  */
 export function UserDetailPage() {
+  const navigate = useNavigate();
   const { userId = '' } = useParams();
   const [action, setAction] = useState<UserAction | null>(null);
   const detail = useQuery({ queryKey: ['user', userId], queryFn: () => usersApi.detail(userId) });
@@ -128,7 +130,7 @@ export function UserDetailPage() {
                 </tr>
               )}
               {memberships.map((m) => (
-                <tr key={m.companyId} className="border-t border-slate-100">
+                <tr key={m.companyId} className="border-t border-slate-100" {...rowOpenProps(() => navigate(`/tenants/${m.companyId}`))}>
                   <th scope="row" className="px-3 py-2 font-normal">
                     <Link to={`/tenants/${m.companyId}`} className="font-medium text-slate-900 hover:underline">
                       {m.companyName}

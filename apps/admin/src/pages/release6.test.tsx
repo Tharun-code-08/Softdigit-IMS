@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiBudgetsDialog, EmergencyStopDialog, TenantAiControlCard } from '@/components/AiControlsDialogs';
 import { aiApi, dollarsToCents, type AiControls, type AiReport, type ControlsView } from '@/lib/ai-api';
@@ -9,10 +9,17 @@ import { AiCommandCenterPage } from './ai/AiCommandCenterPage';
 
 const CO = '5d1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
 
+function Where() {
+  return <output data-testid="where">{useLocation().pathname}</output>;
+}
+
 function wrap(ui: React.ReactNode) {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <MemoryRouter>
+        {ui}
+        <Where />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -116,6 +123,20 @@ describe('AI Command Center (release 6)', () => {
     expect(screen.getByText(/rates last checked against the providers' price pages on 2026-12-04/)).toBeTruthy();
     expect(screen.getByText(/no version \(10 calls, \$12.50\)/)).toBeTruthy();
     expect(within(screen.getByRole('table', { name: 'Tenant AI settings' })).getByText('reduced service')).toBeTruthy();
+  });
+
+  it.each([
+    ['Tenants with a platform cap', '$75.00'],
+    ['Top tenants by AI cost', '120'],
+    ['Tenant AI settings', 'reduced service'],
+  ])('opens the allowance from a plain cell of "%s", as the name link does', async (caption, cell) => {
+    vi.spyOn(aiApi, 'report').mockResolvedValue(report);
+    vi.spyOn(aiApi, 'controls').mockResolvedValue(view());
+    wrap(<AiCommandCenterPage />);
+    const table = await screen.findByRole('table', { name: caption });
+    const href = within(table).getByRole('link', { name: 'Acme Traders' }).getAttribute('href');
+    fireEvent.click(within(table).getByText(cell));
+    expect(screen.getByTestId('where').textContent).toBe(href);
   });
 
   it('warns while the emergency stop is on and offers to resume', async () => {

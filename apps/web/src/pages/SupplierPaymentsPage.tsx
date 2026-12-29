@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { PaymentEntryBanner, PaymentMethodField, paymentMethodLabel } from '@/components/payments/PaymentMethodField';
@@ -30,6 +30,7 @@ function formatAmount(value: string | number | null | undefined, doc?: { currenc
 }
 
 export function SupplierPaymentsPage() {
+  const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const shopId = user?.shopId ?? undefined;
   const { data: payments = [], refetch } = useSupplierPayments();
@@ -188,7 +189,7 @@ export function SupplierPaymentsPage() {
                   </TableRow>
                 ) : (
                   payments.map((payment) => (
-                    <TableRow key={payment.id}>
+                    <TableRow key={payment.id} onOpen={() => navigate(`/supplier-payments/${payment.id}`)}>
                       <TableCell><Link to={`/supplier-payments/${payment.id}`} className="font-medium text-primary hover:underline">{payment.paymentNumber}</Link></TableCell>
                       <TableCell className="whitespace-nowrap">
                         {formatRegionalDate(payment.paymentDate)}

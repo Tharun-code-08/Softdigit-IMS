@@ -10,6 +10,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
 import { configCenterApi, when, type WorkflowVersion, type WorkflowVersions } from '@/lib/ops-api';
+import { rowOpenProps } from '@/lib/row-open';
 
 function RollbackDialog({ companyId, graph, target, onDone, onCancel }: { companyId: string; graph: WorkflowVersions; target: WorkflowVersion; onDone: (warnings: string[]) => void; onCancel: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -63,7 +64,7 @@ export function TenantWorkflowsPage() {
         {list.isPending && <EmptyRow cols={4}>Loading…</EmptyRow>}
         {list.data && own.length === 0 && <EmptyRow cols={4}>This tenant has no workflows of its own.</EmptyRow>}
         {own.map((w) => (
-          <tr key={w.id} className={w.id === selected ? 'bg-sky-50' : undefined}>
+          <tr key={w.id} className={w.id === selected ? 'bg-sky-50' : undefined} {...rowOpenProps(() => setSelected(w.id === selected ? null : w.id))}>
             <td className={td}>
               {w.name} <span className="font-mono text-xs text-slate-500">{w.key}</span>
             </td>

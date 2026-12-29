@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { cn } from "@/lib/cn";
+import { rowOpenProps } from "@/lib/row-open";
 
 type TableProps = React.HTMLAttributes<HTMLTableElement> & {
   stickyHeader?: boolean;
@@ -91,10 +92,12 @@ const TableFooter = React.forwardRef<
 ));
 TableFooter.displayName = "TableFooter";
 
-const TableRow = React.forwardRef<
-  HTMLTableRowElement,
-  React.HTMLAttributes<HTMLTableRowElement>
->(({ className, ...props }, ref) => (
+type TableRowProps = React.HTMLAttributes<HTMLTableRowElement> & {
+  /** Opens the row's record: the whole row then does what its View button or name link does. */
+  onOpen?: () => void;
+};
+
+const TableRow = React.forwardRef<HTMLTableRowElement, TableRowProps>(({ className, onOpen, ...props }, ref) => (
   <tr
     ref={ref}
     className={cn(
@@ -102,6 +105,7 @@ const TableRow = React.forwardRef<
       className
     )}
     {...props}
+    {...rowOpenProps(onOpen)}
   />
 ));
 TableRow.displayName = "TableRow";

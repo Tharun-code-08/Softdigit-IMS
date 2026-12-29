@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { usePersonLeave, type LeaveBalance, type LeaveLine, type LeaveType, type PersonLeave } from '@/hooks/use-leave';
 import { activeSupportSessionId } from '@/lib/support-session';
@@ -56,6 +57,7 @@ export function PersonLeaveDrawer({ employeeId, types, year, onYear, onClose }: 
 }
 
 function Panel({ person, types, onYear }: Pick<Props, 'types' | 'onYear'> & { person: PersonLeave }) {
+  const navigate = useNavigate();
   const { from, yearStart } = useLeaveStart();
   const counted = person.balances.filter(({ left }) => left !== null);
   const wrongOf = (typeId: string) => person.misplaced.filter((one) => one.typeId === typeId);
@@ -79,7 +81,8 @@ function Panel({ person, types, onYear }: Pick<Props, 'types' | 'onYear'> & { pe
       {!person.canChange && <Note icon="lock">{activeSupportSessionId() ? 'You can look at these days, but not change them.' : 'This is your own record. Only the Owner can change your balance.'}</Note>}
       <SelectField label="Leave year" value={String(person.year.year)} onChange={(year) => onYear(Number(year))} options={person.years.map((year) => ({ value: String(year), label: yearText(year, yearStart) }))} />
       {person.lines.length
-        ? <DataTable caption="Lines of the leave year" columns={LINES} rows={person.lines} rowKey={(line) => line.id ?? `${line.kind} ${line.type.id} ${line.day}`} />
+        ? <DataTable caption="Lines of the leave year" columns={LINES} rows={person.lines} rowKey={(line) => line.id ?? `${line.kind} ${line.type.id} ${line.day}`}
+            canOpen={(line) => Boolean(line.requestId)} onOpen={(line) => navigate(`/hr/leave/requests?open=${line.requestId}`)} />
         : <p className="hr-sub text-hr-muted">Nothing in this leave year.</p>}
       <TextLink to={`/hr/employees/${person.employeeId}?tab=history`} className="self-start">Change history</TextLink>
     </>

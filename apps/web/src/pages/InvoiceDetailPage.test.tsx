@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { visibleTabs } from '@/components/documents/DocumentDetailLayout';
@@ -30,13 +30,18 @@ const invoice = {
   debitNotes: [],
 };
 
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
+
 function show(doc: object = invoice) {
   vi.mocked(api.get).mockImplementation(async (path: string) => {
     if (path === '/invoices/i1') return { data: { data: doc } };
     if (path === '/accounting/vouchers') return { data: { data: { live: { id: 'v1', voucherType: 'SALES', sourceEvent: 'POST', reference: 'INV-00015', postingDate: '2026-11-10', description: null, reversesVoucherId: null, reversedByVoucherId: null, lines: [{ account: { id: 'a1', code: '1300', name: 'Debtors' }, shop: 'Main', party: 'Asha Stores', debit: '1000', credit: '0' }, { account: { id: 'a2', code: '4100', name: 'Sales' }, shop: 'Main', party: null, debit: '0', credit: '1000' }] }, vouchers: [] } } };
     return { data: { data: { history: [], summary: null } } };
   });
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={['/invoices/i1']}><Routes><Route path="/invoices/:id" element={<InvoiceDetailPage />} /></Routes></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={['/invoices/i1']}><Routes><Route path="/invoices/:id" element={<InvoiceDetailPage />} /><Route path="*" element={<Where />} /></Routes></MemoryRouter></QueryClientProvider>);
   return userEvent.setup();
 }
 
@@ -64,6 +69,15 @@ describe('Invoice page', () => {
     const lines = await screen.findByTestId('ledger-lines');
     expect(within(lines).getByRole('link', { name: /Debtors/ })).toHaveAttribute('href', '/accounting/reports/general-ledger?accountId=a1');
     expect(api.get).toHaveBeenCalledWith('/accounting/vouchers', { params: { sourceType: 'INVOICE', sourceId: 'i1' } });
+  });
+
+  it('opens a receipt from anywhere on its row', async () => {
+    modules = ['invoices'];
+    const user = show();
+    await screen.findByRole('heading', { name: 'INV-00015' });
+    await user.click(screen.getByRole('tab', { name: 'Payments' }));
+    await user.click(within(screen.getByTestId('invoice-payments')).getByText('UPI'));
+    expect(screen.getByTestId('where')).toHaveTextContent('/payments/p1');
   });
 
   it('works out the open amount, the tabs and voucher events', () => {

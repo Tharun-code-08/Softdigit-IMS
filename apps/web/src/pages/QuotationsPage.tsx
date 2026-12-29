@@ -1009,7 +1009,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                           const canConvert =
                             q.status === 'SENT' || q.status === 'ACCEPTED';
                           return (
-                            <TableRow key={q.id} className={uiSurfaces.tableRow}>
+                            <TableRow key={q.id} className={uiSurfaces.tableRow} onOpen={() => openView(q)}>
                               <TableCell>
                                 <button
                                   type="button"

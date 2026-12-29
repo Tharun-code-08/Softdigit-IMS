@@ -77,15 +77,7 @@ export function ExtensionsSection() {
               {extensions.map((ext) => (
                 <TableRow
                   key={ext.id}
-                  className="cursor-pointer"
-                  tabIndex={0}
-                  onClick={() => setSelected(ext.extensionId)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setSelected(ext.extensionId);
-                    }
-                  }}
+                  onOpen={() => setSelected(ext.extensionId)}
                   aria-label={`Open ${ext.name}`}
                 >
                   <TableCell>

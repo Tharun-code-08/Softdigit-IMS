@@ -28,6 +28,7 @@ import {
 } from '@/lib/marketing-api';
 import { when } from '@/lib/ops-api';
 import { Select } from '@/components/ui/Select';
+import { rowOpenProps } from '@/lib/row-open';
 
 const inputClass = 'mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-ring focus:outline-none';
 const STATUS_LABEL = { DRAFT: 'Draft', SENDING: 'Sending', PAUSED: 'Paused', SENT: 'Finished', CANCELLED: 'Cancelled' } as const;
@@ -63,6 +64,7 @@ function useReadiness() {
 
 /** All campaigns, newest first, with how each is going. */
 export function CampaignsPage() {
+  const navigate = useNavigate();
   const readiness = useReadiness();
   const list = useQuery({ queryKey: ['marketing', 'campaigns'], queryFn: marketingApi.list });
   return (
@@ -99,7 +101,7 @@ export function CampaignsPage() {
             <EmptyRow cols={6}>No campaigns yet. Write the first one with New campaign.</EmptyRow>
           ) : (
             list.data.map((c) => (
-              <tr key={c.id}>
+              <tr key={c.id} {...rowOpenProps(() => navigate(`/communications/campaigns/${c.id}`))}>
                 <td className={td}>
                   <Link to={`/communications/campaigns/${c.id}`} className="font-medium text-sky-700 hover:underline">
                     {c.name}

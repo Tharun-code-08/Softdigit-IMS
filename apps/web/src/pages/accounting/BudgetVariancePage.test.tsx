@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render as rtlRender, screen } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { changeField, optionsOf } from '@/test/choose';
 import type { BudgetVariance, VarianceQuery } from '@/hooks/accounting/use-budgets';
@@ -139,5 +139,12 @@ describe('BudgetVariancePage', () => {
     failure = { response: { status: 500, data: { error: { message: 'Something broke' } } } };
     render();
     expect(screen.getByRole('alert')).toHaveTextContent('Something broke');
+  });
+
+  it('opens an account’s months from a cell of its row', () => {
+    render();
+    expect(screen.queryByTestId('variance-months-5202')).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId('variance-line-5202')).getByText('103.8%'));
+    expect(screen.getByTestId('variance-months-5202')).toBeInTheDocument();
   });
 });

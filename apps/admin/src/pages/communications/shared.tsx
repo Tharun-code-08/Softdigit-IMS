@@ -7,6 +7,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { InlineError } from '@/components/ui/InlineError';
 import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
 import { commsApi, when, type MailLogDays, type NoReplyMail, type NoReplyMailDetail, type NoReplySource, type NoReplyStatus, type NoReplyType } from '@/lib/ops-api';
+import { rowOpenProps } from '@/lib/row-open';
 
 export const DELIVERY_TONE: Record<string, StatusTone> = { DELIVERED: 'success', SENT: 'info', PENDING_PDF: 'neutral', PENDING_SEND: 'neutral', QUEUED: 'neutral', FAILED: 'danger', BOUNCED: 'danger', COMPLAINED: 'danger', SUPPRESSED: 'warning' };
 export const SENT_VIA: Record<string, string> = { relay: 'via SoftdigitIMS', workspace: 'workspace address', own_smtp: 'own mail server', own_domain: 'own domain' };
@@ -273,7 +274,7 @@ export function NoReplyMailTable({ items, loading, caption, onOpen, onWorkspace,
       {loading && <EmptyRow cols={cols}>Loading…</EmptyRow>}
       {!loading && items.length === 0 && <EmptyRow cols={cols}>No emails match.</EmptyRow>}
       {items.map((r) => (
-        <tr key={`${r.source}:${r.id}`}>
+        <tr key={`${r.source}:${r.id}`} {...rowOpenProps(() => onOpen(r))}>
           <td className={`${td} whitespace-nowrap`}>{when(r.createdAt)}</td>
           <td className={td}>
             <MailType type={r.type} template={r.template} />

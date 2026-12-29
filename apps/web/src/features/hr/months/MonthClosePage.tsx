@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { useHrShops } from '@/hooks/use-hr-setup';
 import { OPEN_KINDS, useClosedPeople, useClosesMonths, useClosingMonths, useOpenLines, type ClosedPerson, type ClosingMonth, type OpenKind, type OpenLine, type PaidDay } from '@/hooks/use-hr-months';
@@ -111,6 +112,7 @@ const OPEN_COLUMNS: Column<OpenLine>[] = [
 ];
 
 function OpenLines({ month, shopId }: { month: string; shopId?: string }) {
+  const navigate = useNavigate();
   const [inAddress, setKind] = useParam('kind');
   const kind = OPEN_KINDS.find((one) => one === inAddress);
   const list = useOpenLines({ month, kind, shopId }, true);
@@ -130,7 +132,7 @@ function OpenLines({ month, shopId }: { month: string; shopId?: string }) {
                 options={[{ value: 'all', label: 'All', count: total }, ...OPEN_KINDS.filter((one) => counts[one]).map((value) => ({ value, label: OPEN_KIND[value].many, count: counts[value] }))]}
               />
               {lines.length === 0 ? <EmptyState icon="check-circle" title="Nothing of this is open" body="Choose another kind." action={<Button look="secondary" size="small" onClick={() => setKind(null)}>Show everything</Button>} /> : (
-                <DataTable caption={`What is open in ${formatMonth(month)}`} columns={OPEN_COLUMNS} rows={lines} rowKey={(line) => `${line.employeeId} ${line.date} ${line.code} ${line.requestId}`}>
+                <DataTable caption={`What is open in ${formatMonth(month)}`} columns={OPEN_COLUMNS} rows={lines} rowKey={(line) => `${line.employeeId} ${line.date} ${line.code} ${line.requestId}`} onOpen={(line) => navigate(openLink(line))}>
                   <ListFoot list={list} text={`${lines.length} shown`} />
                 </DataTable>
               )}

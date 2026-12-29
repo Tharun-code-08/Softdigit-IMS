@@ -248,3 +248,12 @@
 body:has([data-tour='ai-assistant']) .action-bar {
   padding-right: 5rem;
 }
+
+/* A list row that opens its record (see lib/row-open.ts). */
+[data-row-open] {
+  cursor: pointer;
+}
+[data-row-open]:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}

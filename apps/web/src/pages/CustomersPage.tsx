@@ -759,7 +759,7 @@ function CustomersListView() {
               </TableHeader>
               <TableBody>
                 {filtered.map((c) => (
-                    <TableRow key={c.id} className="hover:bg-muted/50">
+                    <TableRow key={c.id} className="hover:bg-muted/50" onOpen={() => setViewing(c)}>
                       <TableCell>
                         <div className="flex items-center gap-2.5">
                           <span

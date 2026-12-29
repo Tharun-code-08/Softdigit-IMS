@@ -240,7 +240,7 @@ export function ApprovalsPage() {
               </TableHeader>
               <TableBody>
                 {rows.map((a) => (
-                  <TableRow key={a.id} className="cursor-pointer" onClick={() => openDetail(a)}>
+                  <TableRow key={a.id} onOpen={() => openDetail(a)}>
                     <TableCell className="font-medium"><ApprovalNumber approval={a} /></TableCell>
                     <TableCell>{typeLabel(a.approvalType)}</TableCell>
                     <TableCell>{(box === 'sent' ? a.approver?.name : a.requester?.name) ?? '—'}</TableCell>

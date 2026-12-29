@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -28,6 +28,7 @@ function formatAmount(value: string | number | null | undefined, doc?: { currenc
 }
 
 export function SupplierBillsPage() {
+  const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const shopId = user?.shopId ?? undefined;
   const { data: bills = [], refetch } = useSupplierBills({ shopId, take: 100 });
@@ -113,7 +114,7 @@ export function SupplierBillsPage() {
                   </TableRow>
                 ) : (
                   bills.map((bill) => (
-                    <TableRow key={bill.id}>
+                    <TableRow key={bill.id} onOpen={() => navigate(`/supplier-bills/${bill.id}`)}>
                       <TableCell><Link to={`/supplier-bills/${bill.id}`} className="font-medium text-primary hover:underline">{bill.billNumber}</Link></TableCell>
                       <TableCell className="whitespace-nowrap">{formatRegionalDate(bill.billDate)}</TableCell>
                       <TableCell>

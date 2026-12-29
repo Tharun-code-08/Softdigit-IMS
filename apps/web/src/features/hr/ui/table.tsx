@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/cn';
+import { rowOpenProps } from '@/lib/row-open';
 import { Avatar } from './basics';
 import { Checkbox } from './fields';
 import { HrIcon } from './icons';
@@ -39,7 +40,10 @@ type DataTableProps<T> = {
   /** Left out: the table sorts its rows itself. A table that shows one page of its rows gets it from usePages. */
   sorting?: Sorting;
   selection?: Selection;
+  /** A press anywhere on a row, or Enter on it, does what the row's View button or name link does. */
   onOpen?: (row: T) => void;
+  /** Left out: every row has something to open. */
+  canOpen?: (row: T) => boolean;
   foot?: ReactNode;
   children?: ReactNode;
 };
@@ -61,7 +65,7 @@ function useSorting(): Sorting {
   return { sort, onSort };
 }
 
-export function DataTable<T>({ caption, columns, rows, rowKey, sorting, selection, onOpen, foot, children }: DataTableProps<T>) {
+export function DataTable<T>({ caption, columns, rows, rowKey, sorting, selection, onOpen, canOpen, foot, children }: DataTableProps<T>) {
   const own = useSorting();
   const { sort, onSort } = sorting ?? own;
   const shown = sorting ? rows : sortRows(rows, columns, sort);
@@ -133,12 +137,8 @@ export function DataTable<T>({ caption, columns, rows, rowKey, sorting, selectio
               return (
                 <tr
                   key={key}
-                  className={cn('border-t border-hr-pressed transition-colors hover:bg-hr-subtle', onOpen && 'cursor-pointer')}
-                  onClick={onOpen && ((event) => {
-                    const target = event.target as HTMLElement;
-                    // A click in a menu or window of the row reaches it too, though it is drawn elsewhere on the page.
-                    if (event.currentTarget.contains(target) && !target.closest('button, a, input, label')) onOpen(row);
-                  })}
+                  className="border-t border-hr-pressed transition-colors hover:bg-hr-subtle"
+                  {...rowOpenProps(onOpen && (canOpen?.(row) ?? true) && (() => onOpen(row)))}
                 >
                   {selection && (
                     <td className={CELL}>

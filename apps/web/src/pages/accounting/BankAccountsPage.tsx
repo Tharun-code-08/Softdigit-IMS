@@ -35,6 +35,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { rowOpenProps } from '@/lib/row-open';
 import { day, masked, money } from './banking-format';
 
 /** A form field: full width on a phone, its own width from sm up. */
@@ -133,8 +134,8 @@ function Accounts({ accounts, selected, onSelect, canEdit }: { accounts: BankAcc
             {accounts.map((a) => (
               <tr
                 key={a.id}
-                className={cn('cursor-pointer border-b border-border/60 last:border-0', selected?.id === a.id && 'bg-accent/50', !a.isActive && 'text-muted-foreground')}
-                onClick={() => onSelect(a.id)}
+                className={cn('border-b border-border/60 last:border-0', selected?.id === a.id && 'bg-accent/50', !a.isActive && 'text-muted-foreground')}
+                {...rowOpenProps(() => onSelect(a.id))}
               >
                 <td className={td}>
                   <div className="font-medium">

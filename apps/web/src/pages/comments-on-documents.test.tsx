@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { productKeys } from '@/hooks/use-products';
 import { clearOutbox } from '@/lib/comment-outbox';
@@ -286,5 +286,63 @@ describe('a comment written while the record is made', () => {
     write();
     await press('Create Sales Order');
     await posted('sales-orders');
+  });
+});
+
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
+
+/** The row holding the record's own button or number, and a cell of it with nothing to press. */
+const cellOf = (el: HTMLElement, at: number) => el.closest('tr')!.cells[at];
+
+describe('a click anywhere on a list row', () => {
+  it('opens a goods issue', async () => {
+    const gi = { id: 'gi1', giNumber: 'GI-1', giDate: day, shopId: 's1', shop, status: 'POSTED', issueReason: 'Usage', issueType: 'Usage', items: [], customFields: {} };
+    server.answers['/goods-issues'] = [gi];
+    server.answers['/goods-issues/gi1'] = gi;
+    open(<GoodsIssuePage />, '/goods-issues');
+    fireEvent.click(cellOf(await screen.findByRole('button', { name: 'GI-1' }), 1));
+    expect(await panel()).toHaveTextContent('goods-issues:gi1');
+  });
+
+  it('opens a supplier return', async () => {
+    const ret = { id: 'ret1', returnNumber: 'RET-1', returnDate: day, shopId: 's1', supplierName: 'Ravi Traders', status: 'SUBMITTED', items: [] };
+    server.answers['/returns/supplier'] = [ret];
+    server.answers['/returns/supplier/ret1'] = ret;
+    open(<ReturnsPage />, '/returns');
+    fireEvent.click(await screen.findByRole('cell', { name: 'Ravi Traders' }));
+    expect(await panel()).toHaveTextContent('returns/supplier:ret1');
+  });
+
+  it('opens a stock transfer', async () => {
+    server.answers['/stock-transfers'] = [{ id: 'st1', transferNumber: 'ST-1', transferDate: day, fromShopId: 's1', toShopId: 's2', fromShop: shop, toShop: { id: 's2', shopNumber: 'S2', shopName: 'Branch' }, status: 'POSTED', itemCount: 1, notes: 'By van' }];
+    open(<StockTransfersPage />, '/stock-transfers');
+    fireEvent.click(cellOf(await screen.findByRole('button', { name: 'View ST-1' }), 1));
+    expect(screen.getByRole('dialog')).toHaveTextContent('By van');
+  });
+
+  it('opens a price quote', async () => {
+    server.answers['/sales-quotations'] = [{ id: 'q1', quoteNumber: 'QT-1', quoteDate: day, shopId: 's1', customerId: 'cu1', customer: { id: 'cu1', customerName: 'Meena Stores' }, status: 'ACCEPTED', items: [], totalAmount: 0 }];
+    open(<QuotationsPage />, '/quotations');
+    fireEvent.click(await screen.findByRole('cell', { name: 'Meena Stores' }));
+    expect(await panel()).toHaveTextContent('sales-quotations:q1');
+  });
+
+  it('opens a customer order', async () => {
+    server.answers['/sales-orders'] = [{ id: 'so1', soNumber: 'SO-1', orderDate: day, shopId: 's1', shop, customerId: 'cu1', customer: { id: 'cu1', customerName: 'Meena Stores' }, status: 'CLOSED', items: [], customFields: {} }];
+    render(
+      <QueryClientProvider client={newClient()}>
+        <MemoryRouter initialEntries={['/sales']}>
+          <Routes>
+            <Route path="/sales" element={<SalesPage />} />
+            <Route path="*" element={<Where />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('cell', { name: 'Meena Stores' }));
+    expect(screen.getByTestId('where')).toHaveTextContent('/sales/so1');
   });
 });

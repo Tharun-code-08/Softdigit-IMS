@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
 import type { MeConfig } from '@/api/me-config';
@@ -27,7 +27,7 @@ beforeAll(() => {
 const mutateAsync = vi.fn();
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-invoices', () => ({
-  useInvoices: () => ({ data: [{ id: 'inv-1', invoiceNumber: 'INV-00001', customerId: 'cu1', status: 'ISSUED', kind: 'INVOICE', totalValue: '1180' }] }),
+  useInvoices: () => ({ data: [{ id: 'inv-1', invoiceNumber: 'INV-00001', invoiceDate: '2026-11-10', customerId: 'cu1', status: 'ISSUED', kind: 'INVOICE', totalValue: '1180' }] }),
   useCreateInvoice: () => ({ mutateAsync, isPending: false }),
 }));
 vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [{ id: 'cu1', customerName: 'Acme', shopId: 's1' }] }) }));
@@ -207,5 +207,29 @@ describe('InvoicesPage with organisation field config', () => {
     await user.click(screen.getByRole('button', { name: 'Create Invoice' }));
     expect(toast.error).toHaveBeenCalledWith('Fill in the required field: Due Date');
     expect(mutateAsync).not.toHaveBeenCalled();
+  });
+});
+
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
+
+describe('InvoicesPage list', () => {
+  it('opens an invoice from anywhere on its row', async () => {
+    useAuthStore.getState().clear();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/invoices']}>
+          <Routes>
+            <Route path="/invoices" element={<InvoicesPage />} />
+            <Route path="*" element={<Where />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const row = screen.getByRole('link', { name: 'INV-00001' }).closest('tr')!;
+    await userEvent.click(row.cells[1]);
+    expect(screen.getByTestId('where')).toHaveTextContent('/invoices/inv-1');
   });
 });

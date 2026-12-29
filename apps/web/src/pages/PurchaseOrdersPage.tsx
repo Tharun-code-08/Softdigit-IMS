@@ -2742,7 +2742,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               </TableHeader>
               <AnimatedTableBody pageKey={page}>
                 {filteredPoList.map((po) => (
-                  <TableRow key={po.id} className="hover:bg-muted/80">
+                  <TableRow key={po.id} className="hover:bg-muted/80" onOpen={() => setDetailId(po.id)}>
                     {columns.visible.map((c) => (
                       <TableCell key={c.key} className={c.cellClassName}>
                         {c.cell(po)}

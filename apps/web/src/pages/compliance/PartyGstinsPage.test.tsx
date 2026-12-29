@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GspUsage, PartyGstinCheckResult, PartyGstinFilter, PartyGstinReport, PartyGstinRow } from '@/hooks/compliance/use-gst-portal';
 import { GspUsagePage } from './GspUsagePage';
@@ -11,6 +11,11 @@ import { checkSummary, PartyGstinsPage } from './PartyGstinsPage';
 const checkMutate = vi.fn();
 const asked: PartyGstinFilter[] = [];
 const state: { report?: PartyGstinReport; usage?: GspUsage; canTax: boolean } = { canTax: true };
+
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
 
 vi.mock('@/hooks/compliance/use-gst-portal', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/compliance/use-gst-portal')>()),
@@ -117,6 +122,21 @@ describe('Party GSTINs', () => {
   it('sums up a check in a sentence', () => {
     expect(checkSummary({ due: 0, checked: 0, refused: 0, failed: 0, remaining: 0, stopped: null, failures: [] })).toBe('Every party GSTIN was checked within the last week.');
     expect(checkSummary({ due: 3, checked: 3, refused: 0, failed: 0, remaining: 0, stopped: null, failures: [] })).toBe('3 checked.');
+  });
+});
+
+describe('a row of the party GSTINs', () => {
+  it('opens its party', () => {
+    state.report = report();
+    state.canTax = true;
+    page(
+      <>
+        <PartyGstinsPage />
+        <Where />
+      </>,
+    );
+    fireEvent.click(screen.getByText('over a week ago'));
+    expect(screen.getByTestId('where').textContent).toBe('/suppliers?record=s1');
   });
 });
 

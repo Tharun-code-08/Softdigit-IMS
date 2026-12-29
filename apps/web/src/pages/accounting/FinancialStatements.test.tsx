@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { changeField } from '@/test/choose';
 import { BalanceSheetPage } from './BalanceSheetPage';
 import { CashFlowPage } from './CashFlowPage';
 import { ProfitAndLossPage } from './ProfitAndLossPage';
+
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{location.pathname}{location.search}</output>;
+}
 
 const pnlResult = vi.fn();
 const bsResult = vi.fn();
@@ -62,6 +67,31 @@ describe('ProfitAndLossPage', () => {
 
     changeField(screen.getByLabelText('Shop'), { target: { value: 'shop-1' } });
     expect(pnlArgs).toHaveBeenLastCalledWith(expect.objectContaining({ shopId: 'shop-1', periodicity: 'YEARLY' }));
+  });
+});
+
+describe('a row of a statement', () => {
+  it('opens the ledger of an account, and nothing for a group', () => {
+    pnlResult.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: {
+        from: '2026-04-01',
+        to: '2026-09-30',
+        periodicity: 'QUARTERLY',
+        shopId: null,
+        columns,
+        income: { rows: [row('4000', 'Income', 0, true, ['1000.00', '1500.00']), row('4101', 'Sales', 1, false, ['900.00', '1400.00'])], total: ['1000.00', '1500.00'] },
+        expense: { rows: [], total: ['0.00', '0.00'] },
+        netProfit: ['1000.00', '1500.00'],
+      },
+    });
+    renderIn(<><ProfitAndLossPage /><Where /></>);
+    const income = within(screen.getByTestId('pnl-income'));
+    fireEvent.click(income.getByText('Income', { selector: 'td' }));
+    expect(screen.getByTestId('where').textContent).toBe('/');
+    fireEvent.click(income.getByText('900.00'));
+    expect(screen.getByTestId('where').textContent).toBe('/accounting/reports/general-ledger?accountId=4101&from=2026-04-01&to=2026-09-30');
   });
 });
 

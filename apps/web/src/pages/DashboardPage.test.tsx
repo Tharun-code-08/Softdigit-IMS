@@ -95,6 +95,13 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks());
 
 describe('DashboardPage KPIs', () => {
+  it('opens a recent sale from anywhere on its row', async () => {
+    renderDashboard();
+    const cell = await screen.findByRole('cell', { name: 'Ravi Stores' });
+    fireEvent.click(cell);
+    expect(screen.getByTestId('location')).toHaveTextContent('/invoices/inv-1');
+  });
+
   it('renders every KPI from the dashboard API response for today', async () => {
     renderDashboard();
 

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DataTable } from './DataTable';
 import { Dialog } from './Dialog';
@@ -139,5 +139,59 @@ describe('Toast', () => {
     act(() => vi.advanceTimersByTime(6000));
     expect(screen.getByRole('status')).not.toHaveTextContent('Top-up added');
     vi.useRealTimers();
+  });
+});
+
+describe('DataTable rows that open a record', () => {
+  type Person = { id: string; name: string };
+  const people: Person[] = [{ id: '1', name: 'Asha' }, { id: '2', name: 'Ravi' }];
+  const columns = [
+    { key: 'name', header: 'Name', cell: (row: Person) => <a href={`#${row.id}`}>{row.name}</a> },
+    { key: 'note', header: 'Note', cell: (row: Person) => `Note on ${row.name}` },
+    { key: 'edit', header: 'Edit', cell: (row: Person) => <button type="button">Edit {row.name}</button> },
+  ];
+  const table = (onOpen?: (row: Person) => void) => (
+    <DataTable
+      caption="People"
+      columns={columns}
+      rows={people}
+      rowKey={(r) => r.id}
+      empty="Nobody yet."
+      onOpen={onOpen}
+      card={(r) => (
+        <>
+          <a href={`#${r.id}`}>{r.name}</a> <span>Card of {r.name}</span>
+        </>
+      )}
+    />
+  );
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('opens the clicked row from a plain cell, and leaves links and buttons to their own job', () => {
+    const onOpen = vi.fn();
+    render(table(onOpen));
+    fireEvent.click(screen.getByRole('link', { name: 'Ravi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Ravi' }));
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Note on Ravi'));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith(people[1]);
+  });
+
+  it('does the same for the phone card', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+    const onOpen = vi.fn();
+    render(table(onOpen));
+    expect(screen.queryByRole('table')).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: 'Ravi' }));
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Card of Ravi'));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith(people[1]);
+  });
+
+  it('leaves the rows out of the tab order when there is nothing to open', () => {
+    render(table());
+    for (const row of screen.getAllByRole('row')) expect(row).not.toHaveAttribute('tabindex');
   });
 });

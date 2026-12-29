@@ -166,6 +166,16 @@ describe('Leads page', () => {
     expect(screen.queryByRole('complementary', { name: 'Lead details' })).not.toBeInTheDocument();
   });
 
+  it('opens the same panel from a plain cell of the row', async () => {
+    const get = mockGet([lead()]);
+    renderPage();
+    await screen.findByRole('button', { name: 'Kumar Traders' });
+    await userEvent.click(screen.getByRole('cell', { name: 'Coimbatore' }));
+    const panel = await screen.findByRole('complementary', { name: 'Lead details' });
+    expect(await within(panel).findByText('We want one stock view across three godowns.')).toBeInTheDocument();
+    expect(get).toHaveBeenCalledWith('/platform/leads/l1');
+  });
+
   it('changes the status only after a reason, and sends the reason and one request id', async () => {
     mockGet([lead()]);
     const patch = vi.spyOn(api, 'patch').mockResolvedValue({ data: { success: true, data: { ...lead({ status: 'contacted' }), changed: true } } });

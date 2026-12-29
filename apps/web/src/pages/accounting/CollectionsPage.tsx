@@ -35,6 +35,7 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './format-date';
 import { formatRegionalDate, formatRegionalDateTime } from '@/lib/format-money';
+import { rowOpenProps } from '@/lib/row-open';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 const STATUS_CLASS: Record<string, string> = {
@@ -141,7 +142,7 @@ function Statements({ canSend }: { canSend: boolean }) {
             </thead>
             <tbody>
               {runs.map((r) => (
-                <tr key={r.id} className="border-b border-border/60 last:border-0">
+                <tr key={r.id} className="border-b border-border/60 last:border-0" {...rowOpenProps(() => setSelected(selected === r.id ? null : r.id))}>
                   <td className="py-1.5 pr-3">{formatRegionalDateTime(r.createdAt)}</td>
                   <td className="py-1.5 pr-3">
                     {formatDate(r.periodFrom)} – {formatDate(r.periodTo)}

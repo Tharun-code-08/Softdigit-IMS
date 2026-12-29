@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { overviewApi, type HealthFilter, type ShopHealthList } from '@/lib/overview-api';
 import { HealthPage } from './HealthPage';
@@ -12,6 +12,10 @@ const list = (filter: HealthFilter, rows: ShopHealthList['rows']): ShopHealthLis
   lastSnapshotAt: '2026-12-04',
   rows,
 });
+
+function Where() {
+  return <output data-testid="where">{useLocation().pathname}</output>;
+}
 
 describe('Shop health page', () => {
   beforeEach(() => vi.restoreAllMocks());
@@ -44,5 +48,23 @@ describe('Shop health page', () => {
     fireEvent.click(screen.getByRole('tab', { name: /On trial/ }));
     expect(await screen.findByText('No shops here.')).toBeTruthy();
     expect(health).toHaveBeenCalledWith('trial');
+  });
+
+  it('opens the shop from a plain cell of its row, as its name link does', async () => {
+    vi.spyOn(overviewApi, 'shopHealth').mockResolvedValue(
+      list('at_risk', [{ companyId: 'c1', companyName: 'Acme Traders', plan: 'PRO', stage: 'AT_RISK', lastSignInAt: null, daysSinceSignIn: null, featuresUsed: ['login'], trialProgressPct: 0, trialEndsAt: null, reason: 'no sign-in recorded' }]),
+    );
+    vi.spyOn(overviewApi, 'funnel').mockResolvedValue({ generatedAt: '2026-12-04T10:00:00Z', weeks: [], sources: [], businessSizes: [] });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <HealthPage />
+          <Where />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const link = await screen.findByRole('link', { name: 'Acme Traders' });
+    fireEvent.click(screen.getByText('no sign-in recorded'));
+    expect(screen.getByTestId('where').textContent).toBe(link.getAttribute('href'));
   });
 });

@@ -254,4 +254,15 @@ describe('BudgetsPage', () => {
     expect(screen.queryByRole('button', { name: 'New distribution' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Activate/ })).not.toBeInTheDocument();
   });
+
+  it('shows a budget’s months when its row is clicked', () => {
+    detail = { ...budget({}), months: [{ start: '2026-04-01', label: 'Apr 2026' }], accounts: [{ accountId: 'a-rent', account: { id: 'a-rent', code: '5202', name: 'Office Rent' }, amount: '120000.00', monthly: ['10000.00'] }] };
+    render();
+    expect(screen.queryByTestId('budget-months')).not.toBeInTheDocument();
+    // The blank space beside the row's buttons is theirs, so a near miss does nothing.
+    fireEvent.click(within(screen.getByTestId('budgets-table')).getByText('Evenly').closest('tr')!.lastElementChild!);
+    expect(screen.queryByTestId('budget-months')).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId('budgets-table')).getByText('Evenly'));
+    expect(screen.getByTestId('budget-months')).toHaveTextContent('5202 Office Rent');
+  });
 });

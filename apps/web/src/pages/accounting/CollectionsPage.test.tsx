@@ -133,4 +133,12 @@ describe('CollectionsPage', () => {
     fireEvent.click(within(settings).getByRole('button', { name: 'Save' }));
     expect(settingsMutate).toHaveBeenCalledWith({ lateFeeFixed: 100, lateFeeAnnualPercent: 18, lateFeeGraceDays: 10, lateFeeGstRate: 18 }, expect.anything());
   });
+
+  it('shows a statement run when its row is clicked', () => {
+    renderPage();
+    expect(screen.queryByTestId('statement-run-items')).not.toBeInTheDocument();
+    const row = within(screen.getByTestId('statement-runs')).getAllByRole('row')[1];
+    fireEvent.click(within(row).getByText('3'));
+    expect(screen.getByTestId('statement-run-items')).toHaveTextContent('Sent to a@x.test');
+  });
 });

@@ -1,18 +1,20 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Pager } from '@/components/ui/DataTable';
 import { InlineError } from '@/components/ui/InlineError';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useDebouncedValue } from '@/components/ui/SearchInput';
 import { api, unwrap } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
+import { rowOpenProps } from '@/lib/row-open';
 
 type Row = { companyId: string; companyName?: string | null; companyCode?: string | null; requests: string };
 type Result = { window: string; items: Row[]; nextCursor: string | null };
 
 /** The busiest organisations in the last hour. It shows every one that made a request until a higher minimum is typed. */
 export function NoisyTenantsPage() {
+  const navigate = useNavigate();
   const [minimum, setMinimum] = useState('1');
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const after = cursors[cursors.length - 1];
@@ -59,7 +61,7 @@ export function NoisyTenantsPage() {
                 </thead>
                 <tbody>
                   {query.data.items.map((row) => (
-                    <tr key={row.companyId}>
+                    <tr key={row.companyId} {...rowOpenProps(() => navigate(`/tenants/${row.companyId}/usage`))}>
                       <td>
                         <Link className="font-medium text-slate-900 underline-offset-2 hover:underline" to={`/tenants/${row.companyId}/usage`}>
                           {row.companyName ?? row.companyId}

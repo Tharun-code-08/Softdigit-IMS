@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/components/shared/page-header';
 import { Button } from '@/components/ui/button';
 import { formatAmount, useJournalEntriesPage, type JournalEntryStatus } from '@/hooks/accounting/use-journal-entries';
@@ -9,6 +9,7 @@ import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { rowOpenProps } from '@/lib/row-open';
 import { formatDate } from './format-date';
 
 export const ENTRY_STATUS_LABEL: Record<JournalEntryStatus, string> = {
@@ -34,6 +35,7 @@ const FILTERS: { value: JournalEntryStatus | undefined; label: string }[] = [
 
 /** Journal entries, newest first, filtered by status and searched on the server, one page at a time. */
 export function JournalEntriesPage() {
+  const navigate = useNavigate();
   const [status, setStatus] = useState<JournalEntryStatus | undefined>(undefined);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -121,7 +123,7 @@ export function JournalEntriesPage() {
             </thead>
             <tbody>
               {entries.map((entry) => (
-                <tr key={entry.id} className="border-b border-border/60 last:border-0 hover:bg-accent/40">
+                <tr key={entry.id} className="border-b border-border/60 last:border-0 hover:bg-accent/40" {...rowOpenProps(() => navigate(`/accounting/journals/${entry.id}`))}>
                   <td className="whitespace-nowrap px-4 py-2 font-mono text-xs">
                     <Link to={`/accounting/journals/${entry.id}`} className="text-primary hover:underline">
                       {entry.entryNumber}

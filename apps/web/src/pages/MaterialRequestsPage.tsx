@@ -31,6 +31,7 @@ import {
 import { getApiErrorMessage } from '@/lib/api-error';
 import { RequestOrdersPanel } from '@/components/material-requests/RequestOrdersPanel';
 import { hasPermission } from '@/lib/permissions';
+import { rowOpenProps } from '@/lib/row-open';
 import { useAuthStore } from '@/store/authStore';
 
 const fieldClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
@@ -378,7 +379,7 @@ export function MaterialRequestsPage() {
                   </thead>
                   <tbody>
                     {(list.data ?? []).map((r) => (
-                      <tr key={r.id} className="border-t">
+                      <tr key={r.id} className="border-t" {...rowOpenProps(() => open(r.id))}>
                         <td className="py-2">
                           <button type="button" className="font-mono text-primary underline" onClick={() => open(r.id)}>
                             {r.requestNumber}

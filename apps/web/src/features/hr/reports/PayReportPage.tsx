@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useEmployeeShops } from '@/hooks/use-employees';
 import { MOST_PAY_MONTHS, useCostByShop, usePayReportFile, useSalaryRegister, type PayReport, type PayReportAsked, type RegisterRow, type ShopCost } from '@/hooks/use-pay-reports';
 import { usePaySetup } from '@/hooks/use-pay-setup';
@@ -102,6 +102,7 @@ const OlderPayroll = ({ count }: { count: number }) => count > 0 && <Note icon="
 const Nothing = (): ReactNode => <EmptyState icon="file" title="No approved payroll" body="Payslips show here once the run of their month is approved. Choose other months or another shop." />;
 
 function SalaryRegister({ asked, search, onClearSearch }: { asked: PayReportAsked; search: string; onClearSearch: () => void }) {
+  const navigate = useNavigate();
   const query = useSalaryRegister(asked);
   const lines = query.data?.report.columns ?? [];
   const shown = (query.data?.report.rows ?? []).filter((row) => isSearched(row, search));
@@ -127,7 +128,7 @@ function SalaryRegister({ asked, search, onClearSearch }: { asked: PayReportAske
                 <Tile title="Deductions" value={rupees(totals.deductions)} caption="taken off" icon="minus" />
                 <Tile title="Net" value={rupees(totals.net)} caption="after deductions" icon="check-circle" tone="violet" />
               </div>
-              {shown.length === 0 ? <NobodyFound search={search} onClear={onClearSearch} /> : <DataTable caption="Salary register" columns={columns} rows={rows} rowKey={({ id }) => id} sorting={sorting}><Pagination pager={pager} /></DataTable>}
+              {shown.length === 0 ? <NobodyFound search={search} onClear={onClearSearch} /> : <DataTable caption="Salary register" columns={columns} rows={rows} rowKey={({ id }) => id} sorting={sorting} onOpen={({ employeeId }) => navigate(`/hr/employees/${employeeId}?tab=payslips`)}><Pagination pager={pager} /></DataTable>}
             </>
           )}
         </>
