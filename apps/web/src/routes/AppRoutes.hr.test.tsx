@@ -135,7 +135,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
   it.each([['/hr/attendance', 'Attendance is for the Owner and HR'], ['/hr/approvals', 'Approvals are for the Owner and HR'], ['/hr/reports/joiners-and-leavers', 'Reports are for the Owner and HR']])('has no %s for an Admin of a company with an HR role, who may change nobody', async (path, says) => {
     Object.assign(answers, {
       '/hr-setup/available': { available: true },
-      '/auth/hr-access': { applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: false, showCode: false, approvePhone: false, giveHr: false }, twoStep: null },
+      '/auth/hr-access': { applies: false, state: 'OPEN', codeUntil: null, can: { changePeople: false, showCode: false, approvePhone: false, giveHr: false }, twoStep: null },
     });
     await openHr(path, { role: 'ADMIN' });
     expect(await screen.findByText(says, undefined, { timeout: 30_000 })).toBeInTheDocument();

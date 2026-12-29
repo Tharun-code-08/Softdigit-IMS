@@ -100,7 +100,7 @@ beforeEach(() => {
     facts: { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, ptFreeReason: null }, waits: false, changes: [],
   };
   answers = {
-    '/auth/hr-access': () => ({ state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, ...access }),
+    '/auth/hr-access': () => ({ state: 'OPEN', codeUntil: null, twoStep: null, ...access }),
     '/employees/e1': () => record,
     '/employees/e1/job': () => { throw NOT_SWITCHED_ON; },
     '/employees/e1/documents': () => { throw NOT_SWITCHED_ON; },

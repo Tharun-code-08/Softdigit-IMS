@@ -3,20 +3,18 @@ import { Link } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useSignOut } from '@/hooks/use-sign-out';
 import { getDocumentTitlePageOverride, setDocumentTitlePageOverride } from '@/lib/document-title-override';
-import { useHrDoor, type HrClosedState } from '@/lib/hr-door';
+import type { HrClosedState } from '@/lib/hr-door';
 import { worksOnlyForHr } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
-import { Banner, Button, ButtonLink, Card, Note } from '../ui/basics';
+import { Button, ButtonLink, Card } from '../ui/basics';
 import { BrandMark, HrIcon } from '../ui/icons';
-import { CodeForm } from './CodeForm';
-import { lockHr } from './hr-access';
 
-/** Where the focus goes when the lock is gone and what had it before is gone too. */
+/** Where the focus goes when this screen is gone and what had it before is gone too. */
 export const PAGE_ID = 'hr-page';
 
 type Screen = { title: string; text: string; steps?: string[]; settings?: true; signOut?: true };
 
-const SCREENS: Record<Exclude<HrClosedState, 'LOCKED'>, Screen> = {
+const SCREENS: Record<HrClosedState, Screen> = {
   SIGN_IN_AGAIN: {
     title: 'Sign in once more',
     text: 'Your two-step verification was changed after you signed in. Sign in again to open HR.',
@@ -101,7 +99,7 @@ export function LockScreen({ state }: { state: HrClosedState }) {
             </header>
             <div className="mx-auto w-full max-w-[480px] px-4 py-5">
               <Card className="flex flex-col gap-4 p-5">
-                {state === 'LOCKED' ? <Locked /> : <DoFirst screen={SCREENS[state]} />}
+                <DoFirst screen={SCREENS[state]} />
               </Card>
             </div>
           </OutOfSight>
@@ -122,7 +120,7 @@ function OutOfSight({ children }: { children: ReactNode }) {
   // The name of a person may be the title of the tab.
   useEffect(() => {
     const title = getDocumentTitlePageOverride();
-    setDocumentTitlePageOverride('Locked');
+    setDocumentTitlePageOverride('Closed');
     // Somebody who left HR from here is on another page, and the old title goes with the old one.
     return () => setDocumentTitlePageOverride(document.getElementById(PAGE_ID) ? title : undefined);
   }, []);
@@ -135,29 +133,6 @@ function Heading({ title, text }: { title: string; text: string }) {
       <Dialog.Title className="hr-title-3 flex items-center gap-2"><HrIcon name="lock" size={24} className="shrink-0" />{title}</Dialog.Title>
       <Dialog.Description className="hr-body mt-3">{text}</Dialog.Description>
     </div>
-  );
-}
-
-function Locked() {
-  const minutes = useHrDoor((s) => s.access?.lockMinutes ?? 30);
-  const lockFailed = useHrDoor((s) => s.lockFailed);
-  const stepWaits = useHrDoor((s) => s.stepWaits);
-  return (
-    <>
-      <Heading title="HR is locked" text={`Type your code to open it. HR locks by itself after ${minutes} minutes without use.`} />
-      {lockFailed && (
-        <Banner
-          tone="warning"
-          title="The lock is not complete"
-          message="The server did not answer. Check the connection, then lock again."
-          action={<Button look="secondary" size="small" onClick={() => void lockHr()}>Lock again</Button>}
-        />
-      )}
-      {stepWaits && <Banner tone="info" title="Your last step is not done yet" message="It goes on by itself after you type your code here." />}
-      <CodeForm submitLabel="Open HR" />
-      {/* A browser that is remembered asks for no code at the sign-in, and HR stays locked then. */}
-      <Note icon="help">No access to your phone? Sign out, and sign in with a backup code. If the sign-in asks for no code, use a private window.</Note>
-    </>
   );
 }
 

@@ -1059,7 +1059,7 @@ export class MfaService {
 
   async verifyLogin(dto: MfaLoginVerifyDto, ctx: LoginContext = {}) {
     const { userId, usingBackupCode, numberProven, passwordSetAt } = await this.verifyLoginFactor(dto, ctx);
-    const authResult = await this.auth.issueSessionForUser(userId, { ...ctx, ...(numberProven && ctx.client === HR_APP_CLIENT ? { method: 'phone' as const } : {}), ...(passwordSetAt ? { passwordSetAt } : {}), secondStepTyped: true });
+    const authResult = await this.auth.issueSessionForUser(userId, { ...ctx, ...(numberProven && ctx.client === HR_APP_CLIENT ? { method: 'phone' as const } : {}), ...(passwordSetAt ? { passwordSetAt } : {}) });
     if (dto.rememberDevice && !usingBackupCode) {
       const rawToken = randomBytes(32).toString('base64url');
       await this.prisma.trustedMfaDevice.create({

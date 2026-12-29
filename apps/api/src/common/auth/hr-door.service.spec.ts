@@ -12,7 +12,7 @@ const OWN_LOGIN = {
   mfaEnabled: true, mfaEnrolledAt: minutesAgo(9000) as Date | null, mfaOwnSince: minutesAgo(9000) as Date | null,
 };
 const SESSION = {
-  createdAt: minutesAgo(600), expiresAt: null, hrUsedAt: minutesAgo(10), hrCodeAt: null as Date | null,
+  createdAt: minutesAgo(600), expiresAt: null, hrCodeAt: null as Date | null,
   user: OWN_LOGIN,
 };
 
@@ -53,14 +53,13 @@ describe('HrDoor', () => {
   describe('how it stands', () => {
     it.each([
       ['OPEN', {}],
-      ['OPEN', { hrUsedAt: minutesAgo(30) }],
-      ['LOCKED', { hrUsedAt: minutesAgo(30.1) }],
-      ['LOCKED', { hrUsedAt: null as never }],
+      // Opening HR asks for no code: an old sign-in that never typed one is open too.
+      ['OPEN', { createdAt: minutesAgo(8000), hrCodeAt: null }],
       ['TWO_STEP_REQUIRED', { user: { ...OWN_LOGIN, mfaEnabled: false, mfaEnrolledAt: null } }],
       ['SIGN_IN_AGAIN', { user: { ...OWN_LOGIN, mfaEnrolledAt: minutesAgo(5) } }],
       ['OPEN', { user: { ...OWN_LOGIN, mfaEnrolledAt: null } }],
     ])('%s with %j', async (state, session) => {
-      expect(await door(session).door.look(user(), 0)).toMatchObject({ state });
+      expect(await door(session).door.look(user())).toMatchObject({ state });
     });
 
     it.each([
@@ -72,49 +71,24 @@ describe('HrDoor', () => {
       ['OPEN', {}],
     ] as [string, { email?: string; loginProvenAt?: null; loginProvenFor?: string; mfaEnabled?: boolean; mfaOwnSince?: null }][])('%s for somebody in HR with %j; the Owner’s login nobody else can change', async (state, login) => {
       const session = { user: { ...OWN_LOGIN, ...login } };
-      expect(await door(session).door.look(user({ role: RoleName.SALES, isHr: true }), 0)).toMatchObject({ state });
-      if (login.mfaEnabled !== false) expect(await door(session).door.look(user(), 0)).toMatchObject({ state: 'OPEN' });
+      expect(await door(session).door.look(user({ role: RoleName.SALES, isHr: true }))).toMatchObject({ state });
+      if (login.mfaEnabled !== false) expect(await door(session).door.look(user())).toMatchObject({ state: 'OPEN' });
     });
 
     it('is never open for a phone app, whatever its sign-in says', async () => {
-      expect(await door().door.look(user({ appDeviceId: 'phone-1' }), 0)).toMatchObject({ state: 'WEBSITE_ONLY' });
+      expect(await door().door.look(user({ appDeviceId: 'phone-1' }))).toMatchObject({ state: 'WEBSITE_ONLY' });
     });
 
     it.each([['no sign-in in the token', user({ sessionId: undefined }), {}], ['an ended sign-in', user(), null], ['a sign-in past its end', user(), { expiresAt: minutesAgo(1) as never }]])(
       'asks the website to renew with %s', async (_, person, session) => {
-        await expect(door(session).door.look(person, 0)).rejects.toMatchObject({ status: 401 });
+        await expect(door(session).door.look(person)).rejects.toMatchObject({ status: 401 });
       },
     );
 
     it('says until when a fresh code counts', async () => {
-      expect(await door({ hrCodeAt: minutesAgo(4) }).door.look(user(), 0)).toMatchObject({ codeUntil: minutesAgo(-1) });
-      expect(await door({ hrCodeAt: minutesAgo(5) }).door.look(user(), 0)).toMatchObject({ codeUntil: null });
+      expect(await door({ hrCodeAt: minutesAgo(4) }).door.look(user())).toMatchObject({ codeUntil: minutesAgo(-1) });
+      expect(await door({ hrCodeAt: minutesAgo(5) }).door.look(user())).toMatchObject({ codeUntil: null });
     });
   });
 
-  describe('what counts as a use', () => {
-    const usedAt = async (idleMs?: number, session: Partial<typeof SESSION> = {}) => {
-      const made = door(session);
-      const view = await made.door.look(user(), idleMs);
-      return { saved: made.prisma.session.updateMany.mock.calls[0]?.[0].data.hrUsedAt, openUntil: view.openUntil };
-    };
-
-    it('a request of somebody who is there', async () => {
-      expect(await usedAt(0)).toEqual({ saved: NOW, openUntil: minutesAgo(-30) });
-    });
-
-    it('a request in the background, only as far as the last touch', async () => {
-      expect(await usedAt(4 * 60_000)).toEqual({ saved: minutesAgo(4), openUntil: minutesAgo(-26) });
-      expect(await usedAt(25 * 60_000)).toEqual({ saved: undefined, openUntil: minutesAgo(-20) });
-    });
-
-    it('not a look, and at most one use a minute', async () => {
-      expect((await usedAt()).saved).toBeUndefined();
-      expect((await usedAt(0, { hrUsedAt: minutesAgo(0.5) })).saved).toBeUndefined();
-    });
-
-    it('does not open what is locked', async () => {
-      expect((await usedAt(0, { hrUsedAt: minutesAgo(31) })).saved).toBeUndefined();
-    });
-  });
 });

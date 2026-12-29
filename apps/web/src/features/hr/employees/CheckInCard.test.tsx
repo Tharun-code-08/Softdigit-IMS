@@ -102,7 +102,7 @@ describe('when the card shows', () => {
     ['only looks at their own record', true, 'u1'],
     ['changes it for somebody else', true, 'u9'],
   ])('with an HR role: somebody %s', async (what, changePeople, userId) => {
-    useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople }, twoStep: null } satisfies HrAccess });
+    useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, can: { changePeople }, twoStep: null } satisfies HrAccess });
     answers['/employees/e1'] = () => ({ id: 'e1', employeeCode: 'EMP-1', name: 'Asha Rao', status: 'ACTIVE', isActive: true, dateOfBirth: null, shop: null, user: { id: userId, name: 'A' } });
     open();
     const shown = await inCard();

@@ -76,7 +76,7 @@ beforeEach(() => {
   limits = () => ({ fullMonth: '18000.00', open: '0.00', most: '36000.00', mostCut: '6000.00', cuts: 12, firstCuts: ['2027-01', '2027-02'] });
   access = { applies: false, can: { changePeople: true } };
   api.get.mockImplementation(async (url: string, config?: { params?: Record<string, string> }) => {
-    if (url === '/auth/hr-access') return ok({ state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, ...access });
+    if (url === '/auth/hr-access') return ok({ state: 'OPEN', codeUntil: null, twoStep: null, ...access });
     if (url === '/payroll/setup' && setup) return ok(setup);
     if (url === '/payroll/advances') return ok(config?.params?.show === 'all' ? [...owed, ...closed] : owed);
     if (url === '/payroll/advances/limits') return ok(limits());

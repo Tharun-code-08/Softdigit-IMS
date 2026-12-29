@@ -55,7 +55,7 @@ beforeEach(() => {
   staffLogins = false;
   answers = { check: () => checked(), save: () => ({ people: 1, departments: 0, firstCode: 'EMP-00015', lastCode: 'EMP-00015' }) };
   api.get.mockImplementation(async (url: string) => {
-    if (url === '/auth/hr-access') return ok({ applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, can: { ...access, showCode: true, approvePhone: true, giveHr: false } });
+    if (url === '/auth/hr-access') return ok({ applies: true, state: 'OPEN', codeUntil: null, twoStep: null, can: { ...access, showCode: true, approvePhone: true, giveHr: false } });
     if (url === '/hr-settings') return ok(settings());
     if (url === '/staff-logins/available') return ok({ available: staffLogins });
     if (url === '/employees') return ok([]);

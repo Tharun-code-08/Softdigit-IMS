@@ -45,7 +45,7 @@ beforeEach(() => {
   signIn('OWNER');
   waiting = [change()];
   answers = {
-    '/auth/hr-access': () => ({ applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true }, twoStep: null }),
+    '/auth/hr-access': () => ({ applies: false, state: 'OPEN', codeUntil: null, can: { changePeople: true }, twoStep: null }),
     '/payroll/setup': () => ({ version: 4, firstMonth: '2027-01', month: '2027-01', missing: [], warnings: [] }),
     '/payroll/covers': () => ({ month: '2027-01', people: [], open: 0, tellsEsi: true }),
     '/payroll/changes': () => ({ waiting }),

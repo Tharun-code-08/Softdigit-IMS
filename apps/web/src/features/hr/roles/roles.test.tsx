@@ -27,7 +27,7 @@ let roles: HrRoles;
 let answers: Record<string, unknown>;
 const ok = (data: unknown) => ({ data: { success: true, data, meta: {} } });
 const refusal = (status: number, code: string, message: string) => ({ response: { status, data: { success: false, error: { code, message } } } });
-const doorOpen = (can: object, applies = true) => ({ applies, state: 'OPEN', codeUntil: null, lockMinutes: 30, can, twoStep: null });
+const doorOpen = (can: object, applies = true) => ({ applies, state: 'OPEN', codeUntil: null, can, twoStep: null });
 
 const signIn = (role: string, permissions: string[] = []) =>
   useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role, permissions } } as never);
@@ -408,8 +408,6 @@ describe('what somebody may do', () => {
     open('/hr/employees');
     expect(await screen.findByRole('button', { name: 'Invite to the app' })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Add employee' })).not.toBeInTheDocument());
-    // No door for them, so nothing to lock.
-    expect(screen.queryByRole('button', { name: 'Lock HR now' })).not.toBeInTheDocument();
   });
 
   it('an Admin finds no edit and no archive on a person, and no reset of the login', async () => {

@@ -106,8 +106,6 @@ export type LoginContext = {
   capabilities?: ClientCapability[];
   /** The phone app cannot lock itself: the workspace idle timeout applies to its session. */
   appLockOff?: boolean;
-  /** A second step was typed just now, not skipped by a remembered browser: the HR pages open with this sign-in. */
-  secondStepTyped?: boolean;
   /** A password was typed or chosen for this sign-in: when that password was set. Never for Google, a number or HR's code. */
   passwordSetAt?: Date | null;
   /** The sign-in the request belongs to. */
@@ -426,7 +424,6 @@ export class AuthService {
         activeCompanyId,
         client: app?.client ?? null,
         deviceId: app?.deviceId ?? null,
-        ...(ctx.secondStepTyped ? { hrUsedAt: now } : {}),
         ...(ctx.passwordSetAt ? { passwordSetAt: ctx.passwordSetAt } : {}),
       },
     });

@@ -126,10 +126,6 @@ describe('Documents of employees over HTTP (e2e)', () => {
     await documents(owner.token, 'patch', `/${letter.id}`, { title: 'Letter of 2024', version: 1 }).expect(200);
     await openHr(prisma, owner.user.id);
     await documents(owner.token, 'post', `/${letter.id}/open`).expect(200);
-    // A locked HR shows nothing at all.
-    await prisma.session.updateMany({ where: { userId: owner.user.id }, data: { hrUsedAt: new Date(Date.now() - 31 * 60_000) } });
-    expect(await answer(documents(owner.token))).toBe('403 HR_LOCKED');
-    await openHr(prisma, owner.user.id);
   });
 
   it('are for the Owner and HR; nobody else learns that there is one', async () => {

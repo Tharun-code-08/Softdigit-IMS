@@ -47,7 +47,7 @@ beforeEach(() => {
     '/hr-leave/years/2026': ({ typeId }) => ({ ...year(), checked: CHECKED, types: [EARNED, CASUAL], lines: [line(), line({ type: CASUAL, left: 3, carriedOver: 0, lapses: 3, least: 0, rejectedDays: 0 })].filter(({ type }) => !typeId || type.id === typeId), nextCursor: null }),
   };
   api.get.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
-    if (url === '/auth/hr-access') return ok({ applies: true, can: { changePeople: true }, state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null });
+    if (url === '/auth/hr-access') return ok({ applies: true, can: { changePeople: true }, state: 'OPEN', codeUntil: null, twoStep: null });
     if (!(url in answers)) throw refusal(404, 'NOT_FOUND', 'No answer here.');
     return ok(await answers[url](config?.params ?? {}));
   });
