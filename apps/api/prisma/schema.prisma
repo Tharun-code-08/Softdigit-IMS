@@ -2246,7 +2246,7 @@ model Session {
   client          String?   @db.VarChar(16)
   /// The phone app's device id (X-Device-Id); refreshes must come from the same device.
   deviceId        String?   @map("device_id") @db.VarChar(128)
-  /// HR pages (common/auth/hr-door.service.ts): when they were last used, and when a code was last typed for them. Empty: locked.
+  /// HR pages (common/auth/hr-door.service.ts): when a code was last typed for a step on them. `hrUsedAt` is no longer read or written.
   hrUsedAt        DateTime? @map("hr_used_at") @db.Timestamptz(6)
   hrCodeAt        DateTime? @map("hr_code_at") @db.Timestamptz(6)
   /// Opened with a password: when that password was set (User.passwordChangedAt). Empty for Google, a number, HR's code.

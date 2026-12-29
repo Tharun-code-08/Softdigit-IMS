@@ -474,7 +474,7 @@ it('leaver and extra runs stay in the list while the new payroll is switched off
 describe('the own last pay of somebody who works for HR', () => {
   beforeEach(() => {
     signIn('STAFF', ['employee:read', 'payroll:read', 'payroll:manage'], { isHr: true });
-    useHrDoor.setState({ access: { state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, applies: true, can: { changePeople: true }, ownEmployeeId: 'e1' } } as never);
+    useHrDoor.setState({ access: { state: 'OPEN', codeUntil: null, twoStep: null, applies: true, can: { changePeople: true }, ownEmployeeId: 'e1' } } as never);
   });
   afterEach(() => { useHrDoor.setState({ access: null } as never); });
 

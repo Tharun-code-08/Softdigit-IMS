@@ -141,7 +141,7 @@ describe('somebody who may only look', () => {
 
   it.each([['shops?edit=s1', 'Main shop'], ['shifts?edit=new', 'General'], ['holidays?edit=new', 'Pongal']])('so does an Admin once the company has an HR role, who is told why: %s', async (page, text) => {
     signIn(['employee:read', 'employee:write']);
-    useHrDoor.setState({ access: { applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: false }, twoStep: null } });
+    useHrDoor.setState({ access: { applies: false, state: 'OPEN', codeUntil: null, can: { changePeople: false }, twoStep: null } });
     open(`/hr/roster/${page}`);
     fireEvent.click(await screen.findByText(text));
     expect(screen.getByText('Only the Owner and HR can change this.')).toBeInTheDocument();
@@ -158,7 +158,7 @@ describe('a window that is open when the page learns that only the Owner and HR 
     open(`/hr/roster/${page}`);
     await pick(name, item);
     await dialog();
-    act(() => useHrDoor.setState({ access: { applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: false }, twoStep: null } }));
+    act(() => useHrDoor.setState({ access: { applies: false, state: 'OPEN', codeUntil: null, can: { changePeople: false }, twoStep: null } }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByText('Only the Owner and HR can change this.')).toBeInTheDocument();
   });

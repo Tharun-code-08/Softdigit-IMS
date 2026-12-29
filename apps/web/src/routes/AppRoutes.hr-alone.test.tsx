@@ -41,7 +41,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv('DEV', false);
   home = null;
-  const access = { applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true, showCode: true, approvePhone: true, giveHr: false }, twoStep: null };
+  const access = { applies: true, state: 'OPEN', codeUntil: null, can: { changePeople: true, showCode: true, approvePhone: true, giveHr: false }, twoStep: null };
   const answers: Record<string, unknown> = {
     '/auth/hr-access': access,
     '/auth/me': { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Asha Rao', ...HR_ALONE },

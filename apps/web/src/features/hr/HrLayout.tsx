@@ -17,14 +17,13 @@ import { useSignOut } from '@/hooks/use-sign-out';
 import { showActionError } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
-import { doorCodeOf, useHrClosed, useHrDoor } from '@/lib/hr-door';
+import { doorCodeOf, useHrClosed } from '@/lib/hr-door';
 import { useLauncherStore } from '@/lib/apps/launcher-store';
 import { hasPermission } from '@/lib/permissions';
 import { worksOnlyForHr } from '@/lib/roles';
 import { useSupportStore } from '@/lib/support-store';
 import { activeWorkspace, switchWorkspace } from '@/lib/workspaces';
 import { useAuthStore } from '@/store/authStore';
-import { lockHr } from './door/hr-access';
 import { HrDoor } from './door/HrDoor';
 import { PAGE_ID } from './door/LockScreen';
 import { useHrCan, useNeedsRolesPage } from './door/use-hr-can';
@@ -81,7 +80,7 @@ const NAV_ITEM = 'flex h-10 items-center gap-3 rounded-hr-control px-3 transitio
 function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const user = useAuthStore((s) => s.user);
   const attendance = useHrSetupAvailable(hasPermission(user, 'employee:read'));
-  // Locked is not switched off.
+  // Closed is not switched off.
   const attendanceOn = attendance.data === true || doorCodeOf(attendance.error) !== null;
   const notice = useHrNoticeAvailable(hasPermission(user, 'employee:write'));
   const noticeOn = notice.data === true || doorCodeOf(notice.error) !== null;
@@ -92,7 +91,7 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const settingsOn = !!settings.data || doorCodeOf(settings.error) !== null;
   const closesMonths = settings.data?.some(({ key }) => key === 'CLOSE_FROM') ?? false;
   const { changePeople } = useHrCan();
-  // How much waits is about people, so behind the lock nothing asks for it or shows it.
+  // How much waits is about people, so behind a closed door nothing asks for it or shows it.
   const isClosed = useHrClosed() !== null;
   const counts = useApprovalCounts({ enabled: !isClosed && attendance.data === true && changePeople && hasPermission(user, 'employee:write') });
   const waiting = isClosed ? 0 : counts.data?.total ?? 0;
@@ -202,12 +201,6 @@ function AccountMenu({ name }: { name: string }) {
   );
 }
 
-/** Only for somebody who can open it again with a code. */
-function LockButton() {
-  const applies = useHrDoor((s) => s.access?.applies ?? false);
-  return applies && <IconButton icon="lock" label="Lock HR now" onClick={() => void lockHr()} />;
-}
-
 function PeopleSearch() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
@@ -255,7 +248,6 @@ export function HrLayout({ children }: { children?: ReactNode }) {
           {hasOtherApps && <ApplicationLauncher />}
           <div className="min-w-0 flex-1"><CompanyMenu company={company} /></div>
           <PeopleSearch />
-          <LockButton />
           <IconLink to="/notifications" icon="bell" label={unread ? `Notifications, ${unread} unread` : 'Notifications'} dot={unread > 0} />
           <AccountMenu name={name} />
         </header>

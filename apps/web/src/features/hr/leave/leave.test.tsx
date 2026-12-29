@@ -93,7 +93,7 @@ beforeEach(() => {
   };
   leaveIs(STARTED);
   api.get.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
-    if (url === '/auth/hr-access') return ok({ ...access, state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null });
+    if (url === '/auth/hr-access') return ok({ ...access, state: 'OPEN', codeUntil: null, twoStep: null });
     if (!(url in answers)) throw refusal(404, 'NOT_FOUND', 'No answer here.');
     const answer = answers[url](config?.params ?? {});
     return answer && typeof answer === 'object' && 'data' in answer ? answer : ok(answer);

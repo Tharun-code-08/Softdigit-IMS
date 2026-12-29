@@ -22,8 +22,8 @@ const MOBILE_CODE = '000000';
 const HR_ADDRESSES = ['/employees', '/employees/summary', '/payroll/runs', '/payroll/components', '/hr-history', '/staff-logins', '/hr-setup/available'];
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
 
-/** The door of the HR pages over HTTP, on a real database: two-step, the 30-minute lock and the fresh code. */
-describe('HR pages: two-step, lock and fresh code (e2e)', () => {
+/** The door of the HR pages over HTTP, on a real database: two-step, and the fresh code for the steps that need one. */
+describe('HR pages: two-step and fresh code (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let owner: WorkflowContext;
@@ -97,7 +97,7 @@ describe('HR pages: two-step, lock and fresh code (e2e)', () => {
     expect(await access(owner.token)).toMatchObject({ applies: false, state: 'OPEN', can: { changePeople: true } });
   });
 
-  it('needs two-step, a sign-in after it was set up, and a code', async () => {
+  it('needs two-step and a sign-in after it was set up, and asks for no code to open', async () => {
     if (!E2E_DB_ENABLED) return;
     for (const path of HR_ADDRESSES) expect(await call(owner.token, 'get', path, 403)).toMatchObject({ code: 'HR_TWO_STEP_REQUIRED' });
     await call(owner.token, 'get', '/products', 200);
@@ -111,24 +111,21 @@ describe('HR pages: two-step, lock and fresh code (e2e)', () => {
     expect(await confirm(owner.token, 403, { code })).toMatchObject({ code: 'HR_SIGN_IN_AGAIN' });
 
     const quiet = await signInQuietly(owner.user.id);
-    expect(await call(quiet, 'get', '/employees', 403)).toMatchObject({ code: 'HR_LOCKED' });
+    await call(quiet, 'get', '/employees', 200);
 
     const res = await request(app.getHttpServer()).post('/api/v1/auth/login').send({ email: owner.user.email, password: WORKFLOW_OWNER_PASSWORD }).expect(201);
     const { challengeToken } = unwrap<Json>(res.body);
     const signedIn = unwrap<Json>((await request(app.getHttpServer()).post('/api/v1/auth/mobile/mfa/login/verify').send({ challengeToken, code }).expect(201)).body);
     for (const path of HR_ADDRESSES) await call(signedIn.accessToken, 'get', path, 200);
     expect(await access(signedIn.accessToken)).toMatchObject({ state: 'OPEN', codeUntil: null });
-    // Each sign-in has its own lock.
-    expect(await call(quiet, 'get', '/employees', 403)).toMatchObject({ code: 'HR_LOCKED' });
-
-    // The code that signed in opens nothing more. The next one does, once.
+    // The code that signed in counts for nothing more. The next one counts, once.
     expect(await confirm(quiet, 400, { code })).toMatchObject({ code: 'CODE_ENDED' });
     const next = codeOf(setup.manualCode, 30);
     expect(await confirm(quiet, 200, { code: next })).toMatchObject({ state: 'OPEN', codeUntil: expect.any(String) });
     expect(await confirm(quiet, 400, { code: next })).toMatchObject({ code: 'CODE_ENDED' });
   });
 
-  it('a code found right in the two-step settings opens nothing here', async () => {
+  it('a code found right in the two-step settings counts for nothing here', async () => {
     if (!E2E_DB_ENABLED) return;
     const setup = await call(owner.token, 'post', '/auth/mfa/settings/enroll/start', 201, {});
     await call(owner.token, 'post', '/auth/mfa/settings/enroll/verify', 201, { token: setup.challengeToken, code: codeOf(setup.manualCode) });
@@ -136,7 +133,7 @@ describe('HR pages: two-step, lock and fresh code (e2e)', () => {
     const next = codeOf(setup.manualCode, 30);
     await call(token, 'post', '/auth/mfa/settings/backup-codes/regenerate', 201, { code: next });
     expect(await confirm(token, 400, { code: next })).toMatchObject({ code: 'CODE_ENDED' });
-    expect(await access(token)).toMatchObject({ state: 'LOCKED' });
+    expect(await access(token)).toMatchObject({ state: 'OPEN', codeUntil: null });
   });
 
   it('a new number for two-step, also from the phone app, needs a new sign-in', async () => {
@@ -157,7 +154,6 @@ describe('HR pages: two-step, lock and fresh code (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     await useMobileCodes(owner.user.id);
     const token = await signInQuietly(owner.user.id);
-    await prisma.session.updateMany({ where: sessionsOf(owner.user.id), data: { hrUsedAt: new Date() } });
     const nobody = randomUUID();
     const needsCode = { code: 'HR_CODE_REQUIRED' };
 
@@ -178,31 +174,18 @@ describe('HR pages: two-step, lock and fresh code (e2e)', () => {
     expect(await call(token, 'post', `/employees/${person.id}/reveal`, 403, { field: 'bankAccountNumber' })).toMatchObject(needsCode);
   });
 
-  it('locks after 30 minutes without use, and work in the background is no use', async () => {
+  it('does not lock when it is left alone', async () => {
     if (!E2E_DB_ENABLED) return;
     await useMobileCodes(owner.user.id);
     const token = await signInQuietly(owner.user.id);
-    const lastUsed = (minutes: number) => prisma.session.updateMany({ where: sessionsOf(owner.user.id), data: { hrUsedAt: minutesAgo(minutes) } });
-    const minutesLeft = async (headers?: Headers) => Math.round((new Date((await access(token, headers)).openUntil).getTime() - Date.now()) / 60_000);
-
-    await lastUsed(20);
-    expect(await minutesLeft()).toBe(10);
-    await call(token, 'get', '/employees', 200, undefined, { 'X-Idle-Ms': String(25 * 60_000) });
-    expect(await minutesLeft()).toBe(10);
-    await call(token, 'get', '/employees', 200, undefined, { 'X-Idle-Ms': String(5 * 60_000) });
-    expect(await minutesLeft()).toBe(25);
-    expect(await minutesLeft({ 'X-Idle-Ms': '0' })).toBe(30);
-
-    await lastUsed(31);
-    expect(await call(token, 'get', '/employees', 403)).toMatchObject({ code: 'HR_LOCKED' });
-    expect(await access(token, { 'X-Idle-Ms': '0' })).toMatchObject({ state: 'LOCKED', twoStep: { method: 'sms' } });
-    await typeMobileCode(token, MOBILE_CODE, 200);
+    const longAgo = minutesAgo(60 * 24);
+    await prisma.session.updateMany({ where: sessionsOf(owner.user.id), data: { hrUsedAt: longAgo, hrCodeAt: longAgo } });
     await call(token, 'get', '/employees', 200);
-    await call(token, 'post', '/auth/hr-access/lock', 200);
-    expect(await call(token, 'get', '/employees', 403)).toMatchObject({ code: 'HR_LOCKED' });
+    expect(await access(token)).toMatchObject({ state: 'OPEN', codeUntil: null, twoStep: { method: 'sms' } });
+    await call(token, 'post', '/auth/hr-access/lock', 404);
   });
 
-  it('five wrong codes lock the login and close HR; right ones never add up', async () => {
+  it('five wrong codes lock the login and end the last code; right ones never add up', async () => {
     if (!E2E_DB_ENABLED) return;
     await useMobileCodes(owner.user.id);
     const token = await signInQuietly(owner.user.id);
@@ -213,7 +196,7 @@ describe('HR pages: two-step, lock and fresh code (e2e)', () => {
     }
     await call(token, 'get', '/employees', 200);
     expect(await typeMobileCode(token, '111111', 400)).toMatchObject({ code: 'LOGIN_LOCKED', details: { retryAfterSeconds: expect.any(Number) } });
-    expect(await call(token, 'get', '/employees', 403)).toMatchObject({ code: 'HR_LOCKED' });
+    expect(await access(token)).toMatchObject({ state: 'OPEN', codeUntil: null });
     expect(await confirm(token, 400, { code: MOBILE_CODE })).toMatchObject({ code: 'LOGIN_LOCKED' });
     expect(await call(token, 'post', '/auth/hr-access/code', 400, {})).toMatchObject({ code: 'LOGIN_LOCKED' });
     // After the lock the count starts again, and a right code forgets the lock.
@@ -226,7 +209,7 @@ describe('HR pages: two-step, lock and fresh code (e2e)', () => {
     expect(unwrap<Json>(signIn.body)).toMatchObject({ mfaRequired: true, codeSent: true });
   });
 
-  it('the right code sent twice, after wrong ones, opens HR and locks nothing', async () => {
+  it('the right code sent twice, after wrong ones, counts once and locks nothing', async () => {
     if (!E2E_DB_ENABLED) return;
     await useMobileCodes(owner.user.id);
     const token = await signInQuietly(owner.user.id);

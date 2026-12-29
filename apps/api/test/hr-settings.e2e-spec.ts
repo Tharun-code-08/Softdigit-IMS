@@ -797,8 +797,9 @@ describe('HR settings and departments over HTTP (e2e)', () => {
       await call('patch', `employees/departments/${id}`, { code: who === owner ? 'A' : 'B' }, who).expect(200);
     }
     // The door of the HR pages stands before these addresses too.
-    await prisma.session.updateMany({ where: { userId: hrAlone.id }, data: { hrUsedAt: null } });
-    expect(await codeOf(call('get', 'hr-settings', undefined, hrAlone), 403)).toBe('HR_LOCKED');
+    await prisma.user.update({ where: { id: hrAlone.id }, data: { mfaEnabled: false } });
+    expect(await codeOf(call('get', 'hr-settings', undefined, hrAlone), 403)).toBe('HR_TWO_STEP_REQUIRED');
+    await prisma.user.update({ where: { id: hrAlone.id }, data: { mfaEnabled: true } });
     await turn('hr-office', false);
   });
 

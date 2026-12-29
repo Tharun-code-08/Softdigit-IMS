@@ -57,10 +57,10 @@ describe('switching the app from HR', () => {
 });
 
 describe('“Reports” without attendance', () => {
-  it('leads to joiners and leavers, and stays one entry when HR locks', async () => {
-    let isLocked = false;
+  it('leads to joiners and leavers, and stays one entry when HR closes', async () => {
+    let isClosed = false;
     api.get.mockImplementation(async (url: string) => {
-      if (url === '/hr-setup/available' && isLocked) throw { response: { status: 403, data: { success: false, error: { code: 'HR_LOCKED', message: 'Locked' } } } };
+      if (url === '/hr-setup/available' && isClosed) throw { response: { status: 403, data: { success: false, error: { code: 'HR_TWO_STEP_REQUIRED', message: 'Two-step' } } } };
       if (url === '/hr-setup/available') return { data: { success: true, data: { available: false }, meta: {} } };
       if (url === '/hr-settings') return { data: { success: true, data: [], meta: {} } };
       throw new Error(`no answer for ${url}`);
@@ -68,7 +68,7 @@ describe('“Reports” without attendance', () => {
     const client = open();
     const addresses = () => screen.queryAllByRole('link', { name: 'Reports' }).map((link) => link.getAttribute('href'));
     await waitFor(() => expect(addresses()).toEqual(['/hr/reports/joiners-and-leavers']));
-    isLocked = true;
+    isClosed = true;
     await act(() => client.invalidateQueries());
     await waitFor(() => expect(addresses()).toEqual(['/hr/reports']));
   });
@@ -86,10 +86,10 @@ describe('the number at “Approvals”', () => {
     });
   });
 
-  it('says how much waits, and is gone behind the lock', async () => {
+  it('says how much waits, and is gone behind a closed door', async () => {
     open();
     expect(await screen.findByLabelText('4 waiting')).toHaveTextContent('4');
-    act(() => closeDoor('LOCKED'));
+    act(() => closeDoor('TWO_STEP_REQUIRED'));
     expect(screen.queryByLabelText('4 waiting')).not.toBeInTheDocument();
   });
 

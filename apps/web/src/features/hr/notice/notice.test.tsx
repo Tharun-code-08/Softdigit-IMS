@@ -237,7 +237,7 @@ describe('who has read it', () => {
   });
 
   it('is not offered to somebody who works for HR for their own signature', async () => {
-    useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true }, twoStep: null, ownEmployeeId: 'e1' } satisfies HrAccess });
+    useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, can: { changePeople: true }, twoStep: null, ownEmployeeId: 'e1' } satisfies HrAccess });
     useAuthStore.setState((now) => ({ user: { ...now.user!, role: 'STAFF' } }) as never);
     open(PEOPLE);
     expect(await button('Signed on paper: Deepa Venkataraman')).toBeInTheDocument();
@@ -266,7 +266,7 @@ describe('where it shows', () => {
   });
 
   it('somebody who may only look sees the versions and the answers, and no button that changes them', async () => {
-    useHrDoor.setState({ access: { applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: false }, twoStep: null } satisfies HrAccess });
+    useHrDoor.setState({ access: { applies: false, state: 'OPEN', codeUntil: null, can: { changePeople: false }, twoStep: null } satisfies HrAccess });
     state = { ...state, draft, coming };
     const user = open();
     expect(await screen.findByText(/Only the Owner and HR can change/)).toBeInTheDocument();

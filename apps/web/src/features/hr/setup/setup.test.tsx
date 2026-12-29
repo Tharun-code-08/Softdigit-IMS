@@ -27,7 +27,7 @@ const attendance = [
 ];
 const refusal = (status: number, code: string) => ({ response: { status, data: { success: false, error: { code, message: 'No.' } } } });
 const refused = (status: number, code: string) => () => { throw refusal(status, code); };
-const access = (changePeople: boolean) => ({ applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, can: { changePeople, showCode: true, approvePhone: true, giveHr: false } });
+const access = (changePeople: boolean) => ({ applies: true, state: 'OPEN', codeUntil: null, twoStep: null, can: { changePeople, showCode: true, approvePhone: true, giveHr: false } });
 let answers: Record<string, () => unknown>;
 
 const signIn = (permissions = ['employee:read', 'employee:write']) =>

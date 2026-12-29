@@ -40,7 +40,7 @@ let answers: Record<string, unknown>;
 
 function signIn(role: 'OWNER' | 'SALES', permissions = role === 'OWNER' ? [] : HR_RIGHTS) {
   useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role, permissions } } as never);
-  access = { applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true, showCode: true, approvePhone: true, giveHr: role === 'OWNER' }, twoStep: null };
+  access = { applies: true, state: 'OPEN', codeUntil: null, can: { changePeople: true, showCode: true, approvePhone: true, giveHr: role === 'OWNER' }, twoStep: null };
 }
 function open(path: string) {
   render(

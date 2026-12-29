@@ -8,21 +8,15 @@ import { resolveRequestUser } from './membership-resolver';
 import { isOwnSignIn, LOGIN_PROOF, loginProblem, type LoginProblem } from './pay-logins';
 import { holdsPermission, OWNER_GRANTED_PERMISSIONS } from './permission-catalog';
 
-export const HR_LOCK_MINUTES = 30;
 export const HR_CODE_MINUTES = 5;
-const LOCK_MS = HR_LOCK_MINUTES * 60_000;
 const CODE_MS = HR_CODE_MINUTES * 60_000;
-/** A use is written down at most this often. */
-const USE_EVERY_MS = 60_000;
 
-export type HrDoorState = 'OPEN' | 'LOCKED' | 'SIGN_IN_AGAIN' | 'EMAIL_REQUIRED' | 'OWN_PASSWORD_REQUIRED' | 'TWO_STEP_REQUIRED' | 'NEW_TWO_STEP_REQUIRED' | 'WEBSITE_ONLY';
+export type HrDoorState = 'OPEN' | 'SIGN_IN_AGAIN' | 'EMAIL_REQUIRED' | 'OWN_PASSWORD_REQUIRED' | 'TWO_STEP_REQUIRED' | 'NEW_TWO_STEP_REQUIRED' | 'WEBSITE_ONLY';
 const STATE_OF: Record<LoginProblem, HrDoorState> = {
   HR_NEEDS_EMAIL: 'EMAIL_REQUIRED', HR_NEEDS_OWN_PASSWORD: 'OWN_PASSWORD_REQUIRED', HR_NEEDS_TWO_STEP: 'TWO_STEP_REQUIRED', HR_NEEDS_NEW_TWO_STEP: 'NEW_TWO_STEP_REQUIRED',
 };
 export type HrDoorView = {
   state: HrDoorState;
-  /** When the pages lock if nobody uses them from now on. */
-  openUntil: Date | null;
   /** Until when steps that need a fresh code go through. */
   codeUntil: Date | null;
 };
@@ -35,7 +29,6 @@ const REFUSALS = {
   OWN_PASSWORD_REQUIRED: ['HR_NEEDS_OWN_PASSWORD', 'You can see salaries, so first show that this login is yours alone: sign out, choose a new password with "Forgot password", and sign in with it.'],
   NEW_TWO_STEP_REQUIRED: ['HR_NEEDS_NEW_TWO_STEP', 'Set up two-step verification again: sign in on the website with your email and password, turn it off and on in your account settings, then sign in once more.'],
   SIGN_IN_AGAIN: ['HR_SIGN_IN_AGAIN', 'Your two-step verification was changed. Sign in once more to open HR.'],
-  LOCKED: ['HR_LOCKED', 'HR is locked. Open HR on the website and type your code.'],
 } as const;
 
 export function hrDoorRefusal(state: Exclude<HrDoorState, 'OPEN'>) {
@@ -50,9 +43,9 @@ export function assertHrCode(user: Pick<RequestUser, 'hrCodeNeeded'>): void {
 
 /**
  * The door of the HR pages, for the Owner, HR and everybody who sees salaries, in a company with an HR role. A sign-in
- * passes when the person has two-step, it is newer than that two-step, and HR was used in the last 30 minutes. The login
+ * passes when the person has two-step and it is newer than that two-step; no code is asked to open the pages. The login
  * must also be proven to be the person's own (pay-logins.ts); not the Owner's, which nobody else can change. Everybody
- * else passes freely. The times belong to the sign-in, so opening HR in one browser does not open it in another.
+ * else passes freely. Steps marked @RequireHrCode still ask for a code, and it counts for the sign-in it was typed in.
  */
 @Injectable()
 export class HrDoor {
@@ -92,20 +85,17 @@ export class HrDoor {
     });
   }
 
-  /**
-   * How the door stands for this sign-in. `idleMs` counts this as a use, less the time the person has not touched the
-   * page: loading in the background keeps nothing open. Left out, it only looks.
-   */
-  look(user: RequestUser, idleMs?: number): Promise<HrDoorView> {
+  /** How the door stands for this sign-in. */
+  look(user: RequestUser): Promise<HrDoorView> {
     return TenantContext.runWithSystemAccess(async () => {
-      const closed = (state: HrDoorState): HrDoorView => ({ state, openUntil: null, codeUntil: null });
+      const closed = (state: HrDoorState): HrDoorView => ({ state, codeUntil: null });
       // The phone apps have no HR pages.
       if (user.appDeviceId) return closed('WEBSITE_ONLY');
       const now = Date.now();
       const session = user.sessionId
         ? await this.prisma.session.findFirst({
             where: { id: user.sessionId, userId: user.id, revokedAt: null },
-            select: { createdAt: true, expiresAt: true, hrUsedAt: true, hrCodeAt: true, user: { select: { ...LOGIN_PROOF, mfaEnrolledAt: true } } },
+            select: { createdAt: true, expiresAt: true, hrCodeAt: true, user: { select: { ...LOGIN_PROOF, mfaEnrolledAt: true } } },
           })
         : null;
       // An access token from before it named its sign-in: the website renews it by itself after a 401.
@@ -117,36 +107,26 @@ export class HrDoor {
       if (!session.user.mfaEnabled) return closed('TWO_STEP_REQUIRED');
       // Two-step set up inside this sign-in proves nothing about who opened it.
       if (session.user.mfaEnrolledAt && session.createdAt < session.user.mfaEnrolledAt) return closed('SIGN_IN_AGAIN');
-      if (!session.hrUsedAt || now - session.hrUsedAt.getTime() > LOCK_MS) return closed('LOCKED');
-
-      let usedAt = session.hrUsedAt;
-      const thisUse = new Date(now - (idleMs ?? now));
-      if (thisUse.getTime() - usedAt.getTime() > USE_EVERY_MS) {
-        // Only forward, and only while it is still open: a lock pressed in the same moment stays.
-        await this.prisma.session.updateMany({ where: { id: user.sessionId, revokedAt: null, hrUsedAt: { gte: usedAt, lt: thisUse } }, data: { hrUsedAt: thisUse } });
-        usedAt = thisUse;
-      }
       const codeUntil = session.hrCodeAt ? new Date(session.hrCodeAt.getTime() + CODE_MS) : null;
-      return { state: 'OPEN', openUntil: new Date(usedAt.getTime() + LOCK_MS), codeUntil: codeUntil && codeUntil.getTime() > now ? codeUntil : null };
+      return { state: 'OPEN', codeUntil: codeUntil && codeUntil.getTime() > now ? codeUntil : null };
     });
   }
 
-  /** A code was typed now: opens the pages, and steps that need a fresh one. */
+  /** A code was typed now: steps that need a fresh one go through. */
   async open(user: RequestUser): Promise<HrDoorView> {
     const now = new Date();
-    const opened = await this.write(user, now);
-    if (!opened) throw new UnauthorizedException();
-    return { state: 'OPEN', openUntil: new Date(now.getTime() + LOCK_MS), codeUntil: new Date(now.getTime() + CODE_MS) };
+    if (!(await this.writeCodeTime(user, now))) throw new UnauthorizedException();
+    return { state: 'OPEN', codeUntil: new Date(now.getTime() + CODE_MS) };
   }
 
-  async close(user: RequestUser): Promise<void> {
-    await this.write(user, null);
+  async forgetCode(user: RequestUser): Promise<void> {
+    await this.writeCodeTime(user, null);
   }
 
-  private async write(user: RequestUser, at: Date | null): Promise<boolean> {
+  private async writeCodeTime(user: RequestUser, at: Date | null): Promise<boolean> {
     if (!user.sessionId) return false;
     const { count } = await TenantContext.runWithSystemAccess(() =>
-      this.prisma.session.updateMany({ where: { id: user.sessionId, userId: user.id, revokedAt: null }, data: { hrUsedAt: at, hrCodeAt: at } }),
+      this.prisma.session.updateMany({ where: { id: user.sessionId, userId: user.id, revokedAt: null }, data: { hrCodeAt: at } }),
     );
     return count === 1;
   }
