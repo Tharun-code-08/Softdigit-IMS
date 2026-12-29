@@ -24,8 +24,8 @@ export const PAYMENT_STATUS_LABEL: Record<PaymentEntryStatus, string> = {
 export const PAYMENT_STATUS_TONE: Record<PaymentEntryStatus, StatusTone> = {
   PENDING_APPROVAL: 'warning',
   SUBMITTED: 'success',
-  REJECTED: 'secondary',
-  CANCELLED: 'destructive',
+  REJECTED: 'neutral',
+  CANCELLED: 'neutral',
 };
 
 const TYPES: { value: PaymentEntryType | undefined; label: string }[] = [
@@ -34,7 +34,8 @@ const TYPES: { value: PaymentEntryType | undefined; label: string }[] = [
   { value: 'PAY', label: 'Paid' },
 ];
 
-const CHIP = 'h-7 px-2.5 text-xs max-md:rounded-full max-md:px-3.5';
+// The kind buttons sit one level down, so the phone size of a chip row does not reach them by itself.
+const CHIP = 'h-7 px-2.5 text-xs max-md:min-h-[38px] max-md:shrink-0 max-md:rounded-full max-md:px-3.5';
 
 /** Payment entries, newest first: money received from customers and paid to suppliers, with what is still unallocated. */
 export function PaymentEntriesPage() {

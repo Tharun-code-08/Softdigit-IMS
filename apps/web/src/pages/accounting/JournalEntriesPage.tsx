@@ -24,7 +24,7 @@ export const ENTRY_STATUS_TONE: Record<JournalEntryStatus, StatusTone> = {
   DRAFT: 'warning',
   PENDING_APPROVAL: 'warning',
   POSTED: 'success',
-  CANCELLED: 'destructive',
+  CANCELLED: 'neutral',
 };
 
 const FILTERS: { value: JournalEntryStatus | undefined; label: string }[] = [

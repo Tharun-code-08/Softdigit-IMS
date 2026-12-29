@@ -286,7 +286,7 @@ function PeriodHistory({ id, canPost }: { id: string; canPost: boolean }) {
               <tr key={p.id} className="border-t border-border/60 align-top">
                 <td className={cn(td, 'whitespace-nowrap')}>{span(p.periodStart, p.periodEnd)}</td>
                 <td className={td}>
-                  <StatusPill tone={p.status === 'FAILED' ? 'destructive' : p.invoice?.status === 'VOID' ? 'secondary' : 'success'}>{p.status === 'FAILED' ? 'Failed' : p.invoice?.status === 'VOID' ? 'Invoiced, then voided' : 'Invoiced'}</StatusPill>
+                  <StatusPill tone={p.status === 'FAILED' ? 'danger' : p.invoice?.status === 'VOID' ? 'neutral' : 'success'}>{p.status === 'FAILED' ? 'Failed' : p.invoice?.status === 'VOID' ? 'Invoiced, then voided' : 'Invoiced'}</StatusPill>
                   {p.note ? <p className="text-muted-foreground">{p.note}</p> : null}
                 </td>
                 <td className={td}>{p.invoice ? p.invoice.invoiceNumber : '—'}</td>

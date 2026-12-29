@@ -26,10 +26,19 @@ function formatStatusLabel(status: string): string {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : '';
 }
 
-export function StatusBadge({ status, compact }: { status: string; compact?: boolean }) {
+type StatusBadgeProps = {
+  status: string;
+  compact?: boolean;
+  /** Words other than the status itself, in that status's colour. */
+  label?: string;
+  className?: string;
+  'data-testid'?: string;
+};
+
+export function StatusBadge({ status, compact, label: words, className, 'data-testid': testId = 'status-badge' }: StatusBadgeProps) {
   const key = status?.toUpperCase?.() ?? status;
   const cls = variants[key] ?? 'border border-border bg-muted text-foreground';
-  const label = formatStatusLabel(status);
+  const label = words ?? formatStatusLabel(status);
 
   return (
     <span
@@ -38,8 +47,9 @@ export function StatusBadge({ status, compact }: { status: string; compact?: boo
         'motion-badge-crossfade inline-flex items-center whitespace-nowrap rounded-full font-semibold',
         compact ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs',
         cls,
+        className,
       )}
-      data-testid="status-badge"
+      data-testid={testId}
       aria-label={`Status: ${label}`}
     >
       {label}

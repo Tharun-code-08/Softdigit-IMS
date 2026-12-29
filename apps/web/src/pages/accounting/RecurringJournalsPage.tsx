@@ -43,7 +43,7 @@ const th = 'py-2 pr-3 font-medium';
 const td = 'py-1.5 pr-3';
 const FREQUENCIES = Object.keys(FREQUENCY_LABEL) as RecurringFrequency[];
 const MONTH_BASED: RecurringFrequency[] = ['MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY'];
-const RUN_TONE = { POSTED: 'success', PENDING_APPROVAL: 'warning', DRAFT: 'warning', FAILED: 'destructive' } as const;
+const RUN_TONE = { POSTED: 'success', PENDING_APPROVAL: 'warning', DRAFT: 'warning', FAILED: 'danger' } as const;
 
 /** "Every month, on the last day" */
 const describeSchedule = (r: Pick<RecurringJournal, 'frequency' | 'repeatOnLastDay'>) => `${FREQUENCY_LABEL[r.frequency]}${r.repeatOnLastDay && MONTH_BASED.includes(r.frequency) ? ', on the last day' : ''}`;

@@ -15,7 +15,7 @@ import { formatDate } from './format-date';
 import { StatusPill } from './StatusPill';
 
 const STATUS_LABEL = { OPEN: 'Open', LOCKED: 'Locked', CLOSED: 'Closed' } as const;
-const STATUS_TONE = { OPEN: 'success', LOCKED: 'warning', CLOSED: 'secondary' } as const;
+const STATUS_TONE = { OPEN: 'success', LOCKED: 'warning', CLOSED: 'neutral' } as const;
 const money = (v: string | number) => Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const todayIso = () => localDateString();
 

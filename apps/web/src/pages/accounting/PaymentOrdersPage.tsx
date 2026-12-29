@@ -31,7 +31,7 @@ import { StatusPill, type StatusTone } from './StatusPill';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 const STATUS_LABEL: Record<string, string> = { DRAFT: 'Draft', SUBMITTED: 'Paid', CANCELLED: 'Cancelled' };
-const STATUS_TONE: Record<string, StatusTone> = { DRAFT: 'warning', SUBMITTED: 'success', CANCELLED: 'destructive' };
+const STATUS_TONE: Record<string, StatusTone> = { DRAFT: 'warning', SUBMITTED: 'success', CANCELLED: 'neutral' };
 
 /** Payment orders: pick supplier bills to pay, then pay them in one go (one payment entry per supplier) and download the bank file. */
 export function PaymentOrdersPage() {

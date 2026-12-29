@@ -295,7 +295,7 @@ function PaymentRequests({ canSend }: { canSend: boolean }) {
                   <td className="py-1.5 pr-3">{r.recipient}</td>
                   <td className="py-1.5 pr-3 text-right tabular-nums">{formatAmount(r.amount)}</td>
                   <td className="py-1.5 pr-3">
-                    <StatusPill tone={r.status === 'OPEN' ? 'warning' : r.status === 'PAID' ? 'success' : 'destructive'}>{r.status === 'OPEN' ? 'Waiting' : r.status === 'PAID' ? 'Paid' : 'Cancelled'}</StatusPill>
+                    <StatusPill tone={r.status === 'OPEN' ? 'warning' : r.status === 'PAID' ? 'success' : 'neutral'}>{r.status === 'OPEN' ? 'Waiting' : r.status === 'PAID' ? 'Paid' : 'Cancelled'}</StatusPill>
                   </td>
                   <td className="py-1.5 text-right">
                     {canSend && r.status === 'OPEN' ? (

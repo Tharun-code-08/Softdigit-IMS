@@ -33,7 +33,7 @@ const caption = 'block text-xs font-medium text-muted-foreground';
 const th = 'py-2 pr-3 font-medium';
 const td = 'py-1.5 pr-3';
 const failed = (fallback: string) => (e: unknown) => toast.error(getApiErrorMessage(e, fallback));
-const STATUS_TONE = { DRAFT: 'warning', DISBURSED: 'info', SETTLED: 'success', CANCELLED: 'destructive' } as const;
+const STATUS_TONE = { DRAFT: 'warning', DISBURSED: 'info', SETTLED: 'success', CANCELLED: 'neutral' } as const;
 const postable = (a: GlAccount) => !a.isGroup && a.isActive;
 /** The seeded accounts an advance may be owed on (as the API allows). */
 const LOAN_TEMPLATE_KEYS = ['secured_loans', 'unsecured_loans', 'bank_overdraft'];

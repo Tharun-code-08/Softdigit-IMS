@@ -1,10 +1,13 @@
-import type { ComponentProps } from 'react';
-import { badgeVariants, type BadgeProps } from '@/components/ui/badge';
-import { cn } from '@/lib/cn';
+import { StatusBadge } from '@/components/StatusBadge';
 
-export type StatusTone = NonNullable<BadgeProps['variant']>;
+/** Each tone takes the colour Inventory's badge gives the status named here. */
+const COLOUR_OF = { success: 'POSTED', warning: 'PENDING', info: 'OPEN', neutral: 'CANCELLED', danger: 'DEACTIVATED' } as const;
 
-/** The status label of Inventory's lists. A span, so that it can also stand in a sentence or a heading. */
-export function StatusPill({ tone, className, ...props }: ComponentProps<'span'> & { tone: StatusTone }) {
-  return <span className={cn(badgeVariants({ variant: tone }), 'whitespace-nowrap', className)} {...props} />;
+export type StatusTone = keyof typeof COLOUR_OF;
+
+type StatusPillProps = { tone: StatusTone; children: string; className?: string; 'data-testid'?: string };
+
+/** Inventory's status badge, with Accounting's own words for a status. */
+export function StatusPill({ tone, children, ...props }: StatusPillProps) {
+  return <StatusBadge status={COLOUR_OF[tone]} label={children} {...props} />;
 }
