@@ -54,7 +54,7 @@ function Panel({ title, subtitle, onClose, busy, onlyButtonsClose, footer, onSub
   const [opener] = useState(focusedNow);
   const inner = (
     <>
-      <div className={cn('flex items-start justify-between gap-4', plain ? 'absolute right-4 top-4' : 'border-b border-hr-line px-6 py-5')}>
+      <div className={cn('flex items-start justify-between gap-4', plain ? 'absolute right-4 top-4' : 'border-b border-hr-line px-6 py-4')}>
         <div className={plain ? 'sr-only' : 'min-w-0'}>
           <Dialog.Title className="hr-title-3">{title}</Dialog.Title>
           <Dialog.Description className={cn('hr-foot mt-0.5 text-hr-muted', !subtitle && 'sr-only')}>{subtitle ?? title}</Dialog.Description>
@@ -145,7 +145,7 @@ export function Success({ title, body, reference }: { title: string; body: strin
       <p className="hr-title-1 mt-1">{title}</p>
       <p className="hr-body max-w-[480px] text-hr-muted">{body}</p>
       {reference && (
-        <p className="flex items-center gap-2 rounded-xl bg-hr-subtle px-4 py-2.5">
+        <p className="flex items-center gap-2 rounded-hr-card bg-hr-subtle px-4 py-2.5">
           <span className="hr-foot text-hr-muted">Reference</span>
           <span className="hr-foot-strong">{reference}</span>
         </p>
@@ -156,7 +156,7 @@ export function Success({ title, body, reference }: { title: string; body: strin
 
 export type MenuItem = { label: string; icon?: HrIconName; onSelect: () => void; danger?: boolean; checked?: boolean };
 
-const MENU_ITEM = 'hr-sub flex cursor-pointer select-none items-center gap-2.5 rounded-[10px] px-3 py-2.5 outline-none data-[highlighted]:bg-hr-subtle';
+const MENU_ITEM = 'hr-sub flex cursor-pointer select-none items-center gap-2.5 rounded-hr-control px-3 py-2 outline-none data-[highlighted]:bg-hr-subtle';
 
 export function ActionMenu({ trigger, label, items }: { trigger: ReactNode; label?: string; items: MenuItem[] }) {
   return (

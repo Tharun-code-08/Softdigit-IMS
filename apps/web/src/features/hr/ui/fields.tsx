@@ -14,7 +14,7 @@ type FieldFrame = {
   className?: string;
 };
 
-const BOX = 'relative flex items-center gap-2.5 rounded-hr-control border bg-hr-surface px-3.5';
+const BOX = 'relative flex items-center gap-2 rounded-hr-control border bg-hr-surface px-3';
 const boxClass = (error: boolean, readOnly = false) =>
   cn(
     BOX,
@@ -60,7 +60,7 @@ export function TextField({ label, hideLabel, helper, error, className, value, o
   const id = useId();
   return (
     <Frame {...{ id, label, hideLabel, helper, error, className }}>
-      <div className={cn(boxClass(Boolean(error), readOnly), 'h-[52px]')}>
+      <div className={cn(boxClass(Boolean(error), readOnly), 'h-10')}>
         {leading && <HrIcon name={leading} size={20} className="shrink-0" />}
         <input
           {...props}
@@ -87,7 +87,7 @@ export function TextArea({ label, hideLabel, helper, error, className, value, on
   const id = useId();
   return (
     <Frame {...{ id, label, hideLabel, helper, error, className }}>
-      <div className={cn(boxClass(Boolean(error)), props.rows ? 'h-auto py-3.5' : 'h-[104px] py-3.5')}>
+      <div className={cn(boxClass(Boolean(error)), props.rows ? 'h-auto py-2' : 'h-[88px] py-2')}>
         <textarea
           {...props}
           id={id}
@@ -117,7 +117,7 @@ export function DateField({ label, hideLabel, helper, error, className, value, o
   const text = display || (value ? (kind === 'month' ? formatMonth(value) : formatDay(value)) : '');
   return (
     <Frame {...{ id, label, hideLabel, helper, error, className }}>
-      <div className={cn(boxClass(Boolean(error)), 'h-[52px]')}>
+      <div className={cn(boxClass(Boolean(error)), 'h-10')}>
         <span aria-hidden="true" className={cn('hr-body min-w-0 flex-1 truncate', !text && 'text-hr-muted')}>{text || placeholder}</span>
         <HrIcon name="calendar" size={20} className="shrink-0 text-hr-muted" />
         <input
@@ -153,7 +153,7 @@ export function SelectField({ label, hideLabel, helper, error, className, value,
           aria-labelledby={`${id}-label ${id}`}
           aria-invalid={error ? true : undefined}
           aria-describedby={error || helper ? `${id}-help` : undefined}
-          className={cn(boxClass(Boolean(error)), 'hr-body h-[52px] w-full justify-between text-left data-[placeholder]:text-hr-muted')}
+          className={cn(boxClass(Boolean(error)), 'hr-body h-10 w-full justify-between text-left data-[placeholder]:text-hr-muted')}
         >
           <span className="min-w-0 truncate"><SelectPrimitive.Value placeholder={placeholder} /></span>
           <HrIcon name="chevron-down" size={20} className="shrink-0 text-hr-muted" />
@@ -169,7 +169,7 @@ export function SelectField({ label, hideLabel, helper, error, className, value,
                 <SelectPrimitive.Item
                   key={option.value}
                   value={option.value}
-                  className="hr-sub flex cursor-pointer select-none items-center justify-between gap-4 rounded-[10px] px-3 py-2.5 outline-none data-[highlighted]:bg-hr-subtle data-[state=checked]:font-semibold"
+                  className="hr-sub flex cursor-pointer select-none items-center justify-between gap-4 rounded-hr-control px-3 py-2 outline-none data-[highlighted]:bg-hr-subtle data-[state=checked]:font-semibold"
                 >
                   <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
                   <SelectPrimitive.ItemIndicator><HrIcon name="check" size={16} className="text-hr-accent" /></SelectPrimitive.ItemIndicator>
@@ -186,15 +186,15 @@ export function SelectField({ label, hideLabel, helper, error, className, value,
 export function Checkbox({ label, checked, onChange, showLabel = false }: { label: string; checked: boolean | 'some'; onChange: (checked: boolean) => void; showLabel?: boolean }) {
   return (
     <label className="hr-sub flex w-fit cursor-pointer items-center gap-2.5">
-      <span className="relative inline-flex size-6 shrink-0">
+      <span className="relative inline-flex size-4 shrink-0">
         <input
           type="checkbox"
           checked={checked === true}
           ref={(node) => { if (node) node.indeterminate = checked === 'some'; }}
           onChange={(event) => onChange(event.target.checked)}
-          className="peer size-6 cursor-pointer appearance-none rounded-lg border-2 border-hr-control bg-hr-surface checked:border-hr-accent checked:bg-hr-accent indeterminate:border-hr-accent indeterminate:bg-hr-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hr-accent"
+          className="peer size-4 cursor-pointer appearance-none rounded border border-hr-control bg-hr-surface checked:border-hr-accent checked:bg-hr-accent indeterminate:border-hr-accent indeterminate:bg-hr-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hr-accent"
         />
-        {checked && <HrIcon name={checked === 'some' ? 'minus' : 'check'} size={18} className="pointer-events-none absolute left-[3px] top-[3px] text-white" />}
+        {checked && <HrIcon name={checked === 'some' ? 'minus' : 'check'} size={12} className="pointer-events-none absolute left-0.5 top-0.5 text-primary-foreground" />}
       </span>
       <span className={showLabel ? undefined : 'sr-only'}>{label}</span>
     </label>
@@ -235,7 +235,7 @@ export function ChoiceCards<T extends string>({ legend, hideLegend, quietLegend,
                 name={name}
                 checked={on}
                 onChange={() => onChange(choice.value)}
-                className={cn('size-6 shrink-0 cursor-pointer appearance-none rounded-full bg-white outline-none', on ? 'border-[7px] border-hr-accent' : 'border-2 border-hr-control')}
+                className={cn('size-4 shrink-0 cursor-pointer appearance-none rounded-full bg-hr-surface outline-none', on ? 'border-[5px] border-hr-accent' : 'border border-hr-control')}
               />
               <span className="min-w-0 self-center">
                 <span className="hr-sub-strong block">{choice.title}</span>
@@ -257,10 +257,10 @@ export function Switch({ label, checked, onChange, disabled }: { label: string; 
       checked={checked}
       onCheckedChange={onChange}
       disabled={disabled}
-      className={cn('group h-7 w-16 shrink-0 rounded-full p-0.5 transition-colors disabled:cursor-not-allowed', checked ? 'bg-hr-accent' : 'bg-hr-control')}
+      className={cn('group h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors disabled:cursor-not-allowed', checked ? 'bg-hr-accent' : 'bg-hr-control')}
     >
-      <SwitchPrimitive.Thumb className="flex h-6 w-[39px] items-center justify-center rounded-full bg-white text-hr-accent transition-transform data-[state=checked]:translate-x-[21px]">
-        {checked && <HrIcon name="check" size={16} />}
+      <SwitchPrimitive.Thumb className="flex size-5 items-center justify-center rounded-full bg-white text-primary shadow-sm transition-transform data-[state=checked]:translate-x-5">
+        {checked && <HrIcon name="check" size={12} />}
       </SwitchPrimitive.Thumb>
     </SwitchPrimitive.Root>
   );
@@ -282,13 +282,13 @@ export function FilterChips<T extends string>({ label, value, onChange, options 
             aria-pressed={on}
             onClick={() => onChange(option.value)}
             className={cn(
-              'hr-foot-strong inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 transition-colors',
-              on ? 'border-hr-accent bg-hr-accent text-white' : 'border-hr-line bg-hr-surface hover:bg-hr-subtle',
+              'hr-foot-strong inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 transition-colors',
+              on ? 'border-hr-accent bg-hr-accent text-primary-foreground' : 'border-hr-line bg-hr-surface hover:bg-hr-subtle',
             )}
           >
             {on && <HrIcon name="check" size={16} />}
             {option.label}
-            {option.count !== undefined && <span className={cn('hr-caption-strong inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5', on ? 'bg-white text-hr-accent' : 'bg-hr-subtle text-hr-muted')}>{option.count}</span>}
+            {option.count !== undefined && <span className={cn('hr-caption-strong inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5', on ? 'bg-hr-surface text-hr-accent' : 'bg-hr-subtle text-hr-muted')}>{option.count}</span>}
           </button>
         );
       })}

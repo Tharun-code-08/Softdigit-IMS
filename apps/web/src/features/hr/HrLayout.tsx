@@ -3,8 +3,10 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApplicationLauncher } from '@/components/ApplicationLauncher';
+import { BrandLogo } from '@/components/BrandLogo';
 import { ShellNotices } from '@/components/ShellNotices';
 import { SupportChat } from '@/components/support/SupportChat';
+import { AppLauncher, Menu } from '@/components/ui/icons';
 import { Toaster } from '@/components/ui/sonner';
 import { useApprovalCounts } from '@/hooks/use-hr-approvals';
 import { useHrNoticeAvailable } from '@/hooks/use-hr-notice';
@@ -20,16 +22,18 @@ import { cn } from '@/lib/cn';
 import { doorCodeOf, useHrClosed } from '@/lib/hr-door';
 import { useLauncherStore } from '@/lib/apps/launcher-store';
 import { hasPermission } from '@/lib/permissions';
-import { worksOnlyForHr } from '@/lib/roles';
+import { roleDisplayLabel, worksOnlyForHr } from '@/lib/roles';
+import { prefersCompactSidebar, readSidebarChoice, saveSidebarChoice } from '@/lib/sidebar-choice';
 import { useSupportStore } from '@/lib/support-store';
 import { activeWorkspace, switchWorkspace } from '@/lib/workspaces';
 import { useAuthStore } from '@/store/authStore';
+import { useThemeStore } from '@/store/themeStore';
 import { HrDoor } from './door/HrDoor';
 import { PAGE_ID } from './door/LockScreen';
 import { useHrCan, useNeedsRolesPage } from './door/use-hr-can';
 import { Avatar, IconButton, IconLink } from './ui/basics';
 import { ActionMenu } from './ui/dialogs';
-import { BrandMark, HrIcon, type HrIconName } from './ui/icons';
+import { HrIcon, type HrIconName } from './ui/icons';
 
 type NavItem = {
   label: string;
@@ -75,9 +79,8 @@ const NAV: NavItem[] = [
   { label: 'Settings', to: '/hr/settings', icon: 'settings', needs: 'employee:write', settings: true, except: ['/hr/settings/privacy-notice', '/hr/settings/roles'] },
   { label: 'Setup list', to: '/hr/setup', icon: 'check', needs: 'employee:write', settings: true, hr: true },
 ];
-const NAV_ITEM = 'flex h-10 items-center gap-3 rounded-hr-control px-3 transition-colors';
-
-function Navigation({ onNavigate }: { onNavigate?: () => void }) {
+/** Inventory's sidebar, with the pages of HR in it. */
+function Navigation({ mini = false, onNavigate, onToggle, toggleLabel }: { mini?: boolean; onNavigate?: () => void; onToggle: () => void; toggleLabel: string }) {
   const user = useAuthStore((s) => s.user);
   const attendance = useHrSetupAvailable(hasPermission(user, 'employee:read'));
   // Closed is not switched off.
@@ -100,35 +103,53 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
     if (item.owner) return needsRolesPage;
     return (!item.hr || changePeople) && (!item.attendance || attendanceOn) && (!item.withoutAttendance || (attendance.data === false && !attendanceOn)) && (!item.leave || leaveOn) && (!item.notice || noticeOn) && (!item.settings || settingsOn) && (!item.months || closesMonths) && (!item.needs || hasPermission(user, item.needs));
   });
+  const otherApps = Boolean(user) && !worksOnlyForHr(user);
   return (
     <>
-      <SwitchApp name="HRMS. Switch app" className="flex items-center gap-2.5 rounded-hr-control px-2 text-left text-hr-accent" onPress={onNavigate}>
-        <BrandMark />
-        <span className="flex-1 text-hr-ink">
-          <span className="hr-sub-strong block">SoftdigitIMS</span>
-          <span className="hr-foot block text-hr-muted">HRMS</span>
-        </span>
-        {user && !worksOnlyForHr(user) && <HrIcon name="chevron-down" size={20} className="shrink-0 text-hr-muted" />}
-      </SwitchApp>
-      <nav aria-label="HR" className="flex flex-1 flex-col gap-1">
-        {items.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.to === '/hr'}
-            aria-current={item.except?.includes(pathname) ? false : 'page'}
-            onClick={onNavigate}
-            className={({ isActive }) => cn(NAV_ITEM, isActive && !item.except?.includes(pathname) ? 'hr-sub-strong bg-hr-accent-subtle text-hr-accent' : 'hr-sub hover:bg-hr-subtle [&>svg]:text-hr-muted')}
-          >
-            <HrIcon name={item.icon} size={20} />
-            <span className="flex-1 whitespace-nowrap">{item.label}</span>
-            {item.to === APPROVALS && waiting > 0 && (
-              <span className="hr-caption-strong inline-flex h-5 items-center rounded-full bg-hr-accent px-[7px] text-white" aria-label={`${waiting} waiting`}>{waiting}</span>
-            )}
-          </NavLink>
-        ))}
+      <div className="simple-sidebar-brand">
+        <button type="button" className="simple-menu-button" aria-label={toggleLabel} title={toggleLabel} onClick={onToggle}>
+          <Menu size={20} aria-hidden="true" />
+        </button>
+        {!mini && <><BrandLogo size={28} iconOnly /><span className="truncate text-sm font-semibold">SoftdigitIMS</span></>}
+      </div>
+      <nav aria-label="HR" className="simple-main-nav">
+        {!mini && (
+          <SwitchApp name="HRMS. Switch app" className="app-sidebar-title" onPress={onNavigate}>
+            <span>HRMS</span>
+            {otherApps && <AppLauncher size={15} aria-hidden="true" />}
+          </SwitchApp>
+        )}
+        {items.map((item) => {
+          const count = item.to === APPROVALS ? waiting : 0;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/hr'}
+              aria-current={item.except?.includes(pathname) ? false : 'page'}
+              onClick={onNavigate}
+              title={mini ? item.label : undefined}
+              className={({ isActive }) => cn('simple-nav-link relative', isActive && !item.except?.includes(pathname) && 'active', mini && 'mini')}
+            >
+              <HrIcon name={item.icon} size={mini ? 22 : 20} />
+              {mini ? <span className="simple-mini-label">{item.label}</span> : <span className="flex-1"><strong>{item.label}</strong></span>}
+              {count > 0 && (
+                <span className={cn('hr-caption-strong inline-flex h-5 items-center rounded-full bg-hr-accent px-[7px] text-primary-foreground', mini && 'absolute right-1 top-1')} aria-label={`${count} waiting`}>{count}</span>
+              )}
+            </NavLink>
+          );
+        })}
       </nav>
-      {!worksOnlyForHr(user) && <SwitchApp className={cn(NAV_ITEM, 'hr-sub hover:bg-hr-subtle [&>svg]:text-hr-muted')} onPress={onNavigate}><HrIcon name="more" size={20} />Switch app</SwitchApp>}
+      {otherApps && (
+        <div className="simple-sidebar-footer">
+          <SwitchApp className={cn('simple-footer-link', mini && 'mini')} onPress={onNavigate}>
+            <HrIcon name="more" size={18} /><span className={mini ? 'simple-mini-label' : undefined}>Switch app</span>
+          </SwitchApp>
+          <Link to="/help" className={cn('simple-footer-link', mini && 'mini')} onClick={onNavigate}>
+            <HrIcon name="help" size={18} /><span className={mini ? 'simple-mini-label' : undefined}>Help</span>
+          </Link>
+        </div>
+      )}
     </>
   );
 }
@@ -149,10 +170,12 @@ function MenuDrawer({ onClose }: { onClose: () => void }) {
     <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-hr-scrim/40" />
-        <Dialog.Content className="hr-root fixed inset-y-0 left-0 z-[60] flex w-[280px] max-w-[85vw] flex-col gap-5 overflow-y-auto bg-hr-surface px-4 py-5 outline-none">
+        <Dialog.Content className="hr-root workspace-shell fixed inset-y-0 left-0 z-[60] flex w-[280px] max-w-[85vw] outline-none">
           <Dialog.Title className="sr-only">HR menu</Dialog.Title>
           <Dialog.Description className="sr-only">The pages of HR</Dialog.Description>
-          <Navigation onNavigate={onClose} />
+          <aside data-sidebar-mode="drawer" className="sidebar simple-sidebar flex w-full flex-col border-r border-border bg-card shadow-2xl">
+            <Navigation onNavigate={onClose} onToggle={onClose} toggleLabel="Close navigation" />
+          </aside>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -184,10 +207,22 @@ function AccountMenu({ name }: { name: string }) {
   const navigate = useNavigate();
   const openSupport = useSupportStore((s) => s.setOpen);
   const hrAlone = useAuthStore((s) => worksOnlyForHr(s.user));
+  const role = useAuthStore((s) => roleDisplayLabel(s.user?.role));
+  const dark = useThemeStore((s) => s.resolved === 'dark');
+  const toggleTheme = useThemeStore((s) => s.toggle);
   const { signOut } = useSignOut();
   return (
     <ActionMenu
-      trigger={<button type="button" aria-label={`${name}, account menu`} className="shrink-0 rounded-full"><Avatar name={name} size={40} /></button>}
+      trigger={(
+        <button type="button" aria-label={`${name}, account menu`} className="flex shrink-0 items-center gap-2 rounded-xl p-1.5 hover:bg-hr-subtle">
+          <Avatar name={name} />
+          <span className="hidden text-left md:block">
+            <span className="block text-sm font-medium leading-tight">{name}</span>
+            <span className="block text-xs text-hr-muted">{role}</span>
+          </span>
+          <HrIcon name="chevron-down" size={16} className="hidden text-hr-muted md:block" />
+        </button>
+      )}
       label={name}
       items={[
         { label: 'My profile', icon: 'people', onSelect: () => navigate('/settings') },
@@ -195,6 +230,7 @@ function AccountMenu({ name }: { name: string }) {
           { label: 'Help and support', icon: 'help' as const, onSelect: () => navigate('/help') },
           { label: 'Support chat', icon: 'phone' as const, onSelect: () => openSupport(true) },
         ]),
+        { label: 'Dark mode', checked: dark, onSelect: toggleTheme },
         { label: 'Sign out', icon: 'logout', danger: true, onSelect: () => void signOut() },
       ]}
     />
@@ -208,19 +244,25 @@ function PeopleSearch() {
     <form
       role="search"
       onSubmit={(event) => { event.preventDefault(); navigate(`/hr/employees?search=${encodeURIComponent(search.trim())}`); }}
-      className="hr-field hidden h-[52px] w-[340px] items-center gap-2.5 rounded-hr-control border bg-hr-surface px-3.5 lg:flex"
+      className="hr-field hidden h-9 w-64 items-center gap-2 rounded-hr-control border bg-hr-surface px-3 lg:flex"
     >
-      <HrIcon name="search" size={20} />
+      <HrIcon name="search" size={16} className="text-hr-muted" />
       <input
         type="search"
         aria-label="Search people"
         placeholder="Search people"
         value={search}
         onChange={(event) => setSearch(event.target.value)}
-        className="hr-body w-full min-w-0 border-0 bg-transparent p-0 outline-none placeholder:text-hr-muted placeholder-shown:[&::-webkit-search-cancel-button]:hidden"
+        className="hr-body w-full min-w-0 border-0 bg-transparent p-0 text-hr-ink outline-none placeholder:text-hr-muted focus:ring-0 placeholder-shown:[&::-webkit-search-cancel-button]:hidden"
       />
     </form>
   );
+}
+
+/** The full or the mini sidebar, as chosen in Inventory: one choice for the whole site. */
+function useSidebarMini() {
+  const [mini, setMini] = useState(() => readSidebarChoice() ?? prefersCompactSidebar());
+  return [mini, (next: boolean) => { saveSidebarChoice(next); setMini(next); }] as const;
 }
 
 /** The frame of every HR page. */
@@ -233,6 +275,7 @@ export function HrLayout({ children }: { children?: ReactNode }) {
   useMeConfigSync();
   const unread = useUnreadNotificationCount(Boolean(user)).data ?? 0;
   const [menuOpen, setMenuOpen] = useState(false);
+  const [mini, setMini] = useSidebarMini();
   // The page scrolls inside the frame, so the browser does not go back to the top by itself.
   const page = useRef<HTMLElement>(null);
   useEffect(() => { page.current?.scrollTo?.(0, 0); }, [pathname]);
@@ -241,20 +284,25 @@ export function HrLayout({ children }: { children?: ReactNode }) {
   const content = children ?? <Outlet />;
   return (
     <div className="hr-root flex h-dvh bg-hr-canvas print:h-auto">
-      <aside className="hidden w-[248px] shrink-0 flex-col gap-5 overflow-y-auto border-r border-hr-line bg-hr-surface px-4 py-5 lg:flex print:hidden"><Navigation /></aside>
+      <div className="workspace-shell hidden shrink-0 md:flex print:hidden">
+        <aside data-sidebar-mode={mini ? 'mini' : 'full'} className={cn('sidebar simple-sidebar flex h-full flex-col border-r border-border bg-card transition-[width] duration-200 ease-out', mini ? 'is-mini w-[72px]' : 'w-[240px]')}>
+          <Navigation mini={mini} onToggle={() => setMini(!mini)} toggleLabel={mini ? 'Expand sidebar' : 'Collapse sidebar'} />
+        </aside>
+      </div>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-16 shrink-0 items-center gap-2 border-b border-hr-line bg-hr-surface px-4 sm:gap-4 lg:px-8 print:hidden">
-          <IconButton icon="menu" label="Open the HR menu" className="lg:hidden" onClick={() => setMenuOpen(true)} />
+        <header className="flex h-16 shrink-0 items-center gap-2 border-b border-hr-line bg-hr-surface px-4 sm:gap-3 sm:px-6 print:hidden">
+          <IconButton icon="menu" label="Open the HR menu" className="md:hidden" onClick={() => setMenuOpen(true)} />
           {hasOtherApps && <ApplicationLauncher />}
           <div className="min-w-0 flex-1"><CompanyMenu company={company} /></div>
           <PeopleSearch />
           <IconLink to="/notifications" icon="bell" label={unread ? `Notifications, ${unread} unread` : 'Notifications'} dot={unread > 0} />
           <AccountMenu name={name} />
         </header>
-        <main ref={page} id={PAGE_ID} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 outline-none lg:px-8 lg:py-6">
-          {/* The notices follow the site's dark theme, the HR pages are always light: so they bring their own background. */}
-          {user && <div className="rounded-lg dark:bg-background"><ShellNotices /></div>}
-          <div className="mt-2 flex flex-col gap-5"><HrDoor>{content}</HrDoor></div>
+        <main ref={page} id={PAGE_ID} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto p-4 outline-none sm:p-6">
+          <div className="mx-auto w-full max-w-[1400px]">
+            {user && <ShellNotices />}
+            <div className="flex flex-col gap-4"><HrDoor>{content}</HrDoor></div>
+          </div>
         </main>
       </div>
       {menuOpen && <MenuDrawer onClose={() => setMenuOpen(false)} />}
