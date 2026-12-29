@@ -88,7 +88,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, sorting, selectio
         <table data-mobile="scroll" style={{ minWidth: narrowest }} className="w-full table-fixed border-collapse text-left">
           <caption className="sr-only">{caption}</caption>
           <colgroup>
-            {selection && <col style={{ width: 24 + 24 }} />}
+            {selection && <col style={{ width: 16 + 24 }} />}
             {columns.map((column, index) => {
               const edges = (index === 0 && !selection ? 8 : 0) + (index === columns.length - 1 ? 8 : 0);
               return <col key={column.key} style={column.width ? { width: column.width + 16 + edges } : undefined} />;
@@ -114,13 +114,13 @@ export function DataTable<T>({ caption, columns, rows, rowKey, sorting, selectio
                     key={column.key}
                     scope="col"
                     aria-sort={sorted ? (sort.order === 'up' ? 'ascending' : 'descending') : undefined}
-                    className={cn(CELL, 'hr-caption-strong text-hr-muted', column.right && 'text-right')}
+                    className={cn(CELL, 'h-9 text-[11px] font-semibold uppercase tracking-[0.035em] text-hr-muted', column.right && 'text-right')}
                   >
                     {column.sortBy ? (
                       <button
                         type="button"
                         onClick={() => onSort({ key: column.key, order: sorted && sort.order === 'up' ? 'down' : 'up' })}
-                        className="inline-flex items-center gap-1 rounded text-hr-ink"
+                        className="inline-flex items-center gap-1 rounded uppercase text-hr-ink"
                       >
                         {column.header}
                         <HrIcon name="chevron-down" size={12} strokeWidth={2.4} className={sorted && sort.order === 'up' ? 'rotate-180' : undefined} />
@@ -137,7 +137,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, sorting, selectio
               return (
                 <tr
                   key={key}
-                  className="border-t border-hr-pressed transition-colors hover:bg-hr-subtle"
+                  className="border-t border-hr-line transition-colors hover:bg-hr-subtle/60"
                   {...rowOpenProps(onOpen && (canOpen?.(row) ?? true) && (() => onOpen(row)))}
                 >
                   {selection && (
@@ -146,7 +146,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, sorting, selectio
                     </td>
                   )}
                   {columns.map((column) => (
-                    <td key={column.key} className={cn(CELL, 'hr-sub break-words', column.right && 'text-right tabular-nums')}>{column.cell(row)}</td>
+                    <td key={column.key} className={cn(CELL, 'text-xs leading-[1.6] break-words', column.right && 'text-right tabular-nums')}>{column.cell(row)}</td>
                   ))}
                 </tr>
               );
@@ -198,7 +198,7 @@ export function Pagination({ pager }: { pager: Omit<ReturnType<typeof usePages>,
       aria-label={label}
       disabled={off}
       onClick={() => setPage(to)}
-      className={cn('inline-flex size-9 items-center justify-center rounded-full', off ? 'text-hr-off' : 'bg-hr-subtle hover:bg-hr-pressed')}
+      className={cn('inline-flex size-8 items-center justify-center rounded-md border border-hr-line-strong', off ? 'text-hr-off' : 'hover:bg-hr-subtle')}
     >
       <HrIcon name={name} size={20} />
     </button>
@@ -214,7 +214,7 @@ export function Pagination({ pager }: { pager: Omit<ReturnType<typeof usePages>,
             type="button"
             aria-current={n === page ? 'page' : undefined}
             onClick={() => setPage(n)}
-            className={cn('hr-sub inline-flex size-9 items-center justify-center rounded-full', n === page ? 'bg-hr-accent font-semibold text-white' : 'hover:bg-hr-subtle')}
+            className={cn('hr-sub inline-flex size-8 items-center justify-center rounded-md', n === page ? 'bg-hr-accent font-semibold text-primary-foreground' : 'hover:bg-hr-subtle')}
           >
             {n}
           </button>
@@ -227,7 +227,7 @@ export function Pagination({ pager }: { pager: Omit<ReturnType<typeof usePages>,
           <select
             value={size}
             onChange={(event) => setSize(Number(event.target.value))}
-            className="hr-sub h-9 cursor-pointer appearance-none rounded-full border border-hr-line-strong bg-transparent py-0 pl-3 pr-8 text-hr-ink"
+            className="hr-sub h-8 cursor-pointer appearance-none rounded-md border border-hr-line-strong bg-transparent py-0 pl-3 pr-8 text-hr-ink"
           >
             {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
           </select>

@@ -1,41 +1,41 @@
 /*
-  Colours and corners of the HR design (Figma, "HRMS" file, pages 17 to 25), as Tailwind tokens.
-  Everything is prefixed `hr-`, so no existing page of the site changes. The text styles are in hr.css.
+  The names the HR pages use for colours and corners, pointed at the site's own (index.css, workspace.css,
+  enterprise.css), so HR looks like Inventory and follows the dark theme. Everything is prefixed `hr-`.
+  The text styles, and the values behind the status colours, are in hr.css: they load with the HR pages only.
 */
 @theme inline {
-  --color-hr-canvas: #f1f5f9;
-  --color-hr-surface: #ffffff;
-  --color-hr-subtle: #eef2f6;
-  --color-hr-pressed: #e2e8f0;
+  --color-hr-canvas: hsl(var(--background));
+  --color-hr-surface: hsl(var(--card));
+  --color-hr-subtle: hsl(var(--muted));
+  --color-hr-pressed: hsl(var(--border));
   --color-hr-scrim: #0f172a;
 
-  --color-hr-ink: #0f172a;
-  --color-hr-muted: #475569;
-  --color-hr-off: #94a3b8;
+  --color-hr-ink: hsl(var(--foreground));
+  --color-hr-muted: hsl(var(--muted-foreground));
+  --color-hr-off: hsl(var(--muted-foreground) / 0.6);
 
-  --color-hr-line: #e2e8f0;
-  --color-hr-line-strong: #cbd5e1;
-  --color-hr-control: #7c8ba1;
+  --color-hr-line: hsl(var(--border));
+  --color-hr-line-strong: hsl(var(--input));
+  --color-hr-control: hsl(var(--field-border-hover));
 
-  --color-hr-accent: #2d2bb8;
-  --color-hr-accent-pressed: #1f1d8a;
-  --color-hr-accent-subtle: #eef2ff;
-  --color-hr-accent-line: #e0e7ff;
-  --color-hr-violet: #7c3aed;
+  --color-hr-accent: hsl(var(--primary));
+  --color-hr-accent-pressed: hsl(var(--primary-hover));
+  --color-hr-accent-subtle: hsl(var(--accent));
+  --color-hr-accent-line: hsl(var(--primary) / 0.2);
 
-  --color-hr-success: #15803d;
-  --color-hr-success-bg: #dcfce7;
-  --color-hr-success-line: #bbf7d0;
-  --color-hr-warning: #92400e;
-  --color-hr-warning-bg: #fef3c7;
-  --color-hr-warning-line: #fde68a;
-  --color-hr-danger: #b91c1c;
-  --color-hr-danger-bg: #fee2e2;
-  --color-hr-danger-line: #fecaca;
-  --color-hr-info: #0e7490;
-  --color-hr-info-bg: #cffafe;
-  --color-hr-info-line: #a5f3fc;
+  --color-hr-success: var(--hr-success);
+  --color-hr-success-bg: var(--hr-success-bg);
+  --color-hr-success-line: var(--hr-success-line);
+  --color-hr-warning: var(--hr-warning);
+  --color-hr-warning-bg: var(--hr-warning-bg);
+  --color-hr-warning-line: var(--hr-warning-line);
+  --color-hr-danger: var(--hr-danger);
+  --color-hr-danger-bg: var(--hr-danger-bg);
+  --color-hr-danger-line: var(--hr-danger-line);
+  --color-hr-info: var(--hr-info);
+  --color-hr-info-bg: var(--hr-info-bg);
+  --color-hr-info-line: var(--hr-info-line);
 
-  --radius-hr-control: 16px;
-  --radius-hr-card: 26px;
+  --radius-hr-control: 6px;
+  --radius-hr-card: 8px;
 }
