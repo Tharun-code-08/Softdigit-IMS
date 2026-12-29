@@ -81,6 +81,13 @@
     --border: 210 18% 91%;
     --input: 214 14% 84%;
     --primary: 214 67% 27%;
+    --primary-hover: 214 61% 34%;
+    --primary-foreground: 0 0% 100%;
+    --accent: 214 46% 95%;
+    --field-border: 214 14% 84%;
+    --field-border-hover: 214 12% 68%;
+    --field-focus: 214 88% 56%;
+    --destructive: 0 72% 45%;
     --hr-success: #15803d;
     --hr-success-bg: #dcfce7;
     --hr-success-line: #bbf7d0;

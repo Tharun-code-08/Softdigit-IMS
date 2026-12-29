@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { useLauncherStore } from '@/lib/apps/launcher-store';
 import { closeDoor } from '@/lib/hr-door';
 import { MODULE_APP } from '@/lib/module-routes';
 import { useAuthStore } from '@/store/authStore';
+import { useThemeStore } from '@/store/themeStore';
 import { HrLayout } from './HrLayout';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), defaults: { headers: { common: {} } } }));
@@ -107,5 +109,29 @@ describe('the number at “Approvals”', () => {
     expect(await screen.findByRole('link', { name: 'Shifts and roster' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /^Approvals/ })).not.toBeInTheDocument();
     expect(asked()).toBe(0);
+  });
+});
+
+describe('somebody who works only for HR', () => {
+  beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Asha', role: 'STAFF', isHr: true, permissions: ['employee:read'] } } as never);
+  });
+
+  it('gets the sidebar without the way to other apps or to help', async () => {
+    open();
+    expect(await screen.findByRole('navigation', { name: 'HR' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Switch app' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Help' })).not.toBeInTheDocument();
+    expect(api.get.mock.calls.map(([url]) => url).filter((url) => /shops|subscription|support|notice/.test(String(url)))).toEqual([]);
+  });
+
+  it('can switch to the dark theme', async () => {
+    const user = userEvent.setup();
+    useThemeStore.getState().setMode('light');
+    open();
+    await user.click(screen.getByRole('button', { name: 'Asha, account menu' }));
+    await user.click(await screen.findByRole('menuitemcheckbox', { name: 'Dark mode' }));
+    expect(document.documentElement).toHaveClass('dark');
+    useThemeStore.getState().setMode('light');
   });
 });
