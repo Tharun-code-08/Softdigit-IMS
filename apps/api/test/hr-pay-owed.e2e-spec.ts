@@ -1358,11 +1358,16 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
     await measure();
     const few = await measure();
     await crowd(197);
+    // These rows came all at once, so the database does not know of them yet and may plan for one payslip where there are 2,400.
+    // Whether it had looked by itself was a matter of chance. A company's payslips build up over months, and by then it has.
+    await prisma.$executeRawUnsafe('ANALYZE');
     await measure();
     const many = await measure();
+    process.stdout.write(`200 people, seconds to calculate and to open: ${many.seconds.map((one) => one.toFixed(2)).join(' and ')}\n`);
     expect(many.counts).toEqual(few.counts);
+    // About 2 s and 1.3 s on a developer's computer. The room is for a slower machine, not for slower code.
     expect(many.seconds[0]).toBeLessThan(5);
-    expect(many.seconds[1]).toBeLessThan(2);
+    expect(many.seconds[1]).toBeLessThan(4);
     expect(await read(own, october)).toMatchObject({ employeeCount: 200, netTotal: '3141000.00', outOfDate: false });
   });
 });
