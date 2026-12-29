@@ -25,7 +25,8 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './format-date';
 import { AllocationTable } from './AllocationTable';
-import { PAYMENT_STATUS_CLASS, PAYMENT_STATUS_LABEL } from './PaymentEntriesPage';
+import { PAYMENT_STATUS_LABEL, PAYMENT_STATUS_TONE } from './PaymentEntriesPage';
+import { StatusPill } from './StatusPill';
 
 const cell = 'px-3 py-1.5 text-right tabular-nums';
 
@@ -50,9 +51,9 @@ export function PaymentEntryPage() {
   return (
     <div>
       <PageHeader title={entry.entryNumber} description={`${receiving ? 'Received from' : 'Paid to'} ${entry.partyName}`}>
-        <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', PAYMENT_STATUS_CLASS[entry.status])} data-testid="payment-status">
+        <StatusPill tone={PAYMENT_STATUS_TONE[entry.status]} data-testid="payment-status">
           {PAYMENT_STATUS_LABEL[entry.status]}
-        </span>
+        </StatusPill>
         {posted && !receiving && canBank ? (
           <Button asChild size="sm" variant="outline">
             <Link to={`/accounting/banking/cheques?entry=${entry.id}`}>Print cheque</Link>

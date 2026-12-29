@@ -36,6 +36,7 @@ import { hasPermission } from '@/lib/permissions';
 import { rowOpenProps } from '@/lib/row-open';
 import { useAuthStore } from '@/store/authStore';
 import { day } from './banking-format';
+import { StatusPill } from './StatusPill';
 
 const section = 'space-y-3 rounded-xl border border-border bg-card p-4';
 const caption = 'block text-xs font-medium text-muted-foreground';
@@ -285,7 +286,7 @@ function PeriodHistory({ id, canPost }: { id: string; canPost: boolean }) {
               <tr key={p.id} className="border-t border-border/60 align-top">
                 <td className={cn(td, 'whitespace-nowrap')}>{span(p.periodStart, p.periodEnd)}</td>
                 <td className={td}>
-                  <span className={PERIOD_CLASS[p.status]}>{p.status === 'FAILED' ? 'Failed' : p.invoice?.status === 'VOID' ? 'Invoiced, then voided' : 'Invoiced'}</span>
+                  <StatusPill tone={p.status === 'FAILED' ? 'destructive' : p.invoice?.status === 'VOID' ? 'secondary' : 'success'}>{p.status === 'FAILED' ? 'Failed' : p.invoice?.status === 'VOID' ? 'Invoiced, then voided' : 'Invoiced'}</StatusPill>
                   {p.note ? <p className="text-muted-foreground">{p.note}</p> : null}
                 </td>
                 <td className={td}>{p.invoice ? p.invoice.invoiceNumber : '—'}</td>

@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/components/shared/page-header';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { formatAmount, useJournalEntriesPage, type JournalEntryStatus } from '@/hooks/accounting/use-journal-entries';
@@ -13,6 +12,7 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { rowOpenProps } from '@/lib/row-open';
 import { formatDate } from './format-date';
+import { StatusPill, type StatusTone } from './StatusPill';
 
 export const ENTRY_STATUS_LABEL: Record<JournalEntryStatus, string> = {
   DRAFT: 'Draft',
@@ -20,14 +20,12 @@ export const ENTRY_STATUS_LABEL: Record<JournalEntryStatus, string> = {
   POSTED: 'Posted',
   CANCELLED: 'Cancelled',
 };
-export const ENTRY_STATUS_CLASS: Record<JournalEntryStatus, string> = {
-  DRAFT: 'bg-slate-100 text-slate-700 dark:bg-muted dark:text-slate-300',
-  PENDING_APPROVAL: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
-  POSTED: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
-  CANCELLED: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300',
+export const ENTRY_STATUS_TONE: Record<JournalEntryStatus, StatusTone> = {
+  DRAFT: 'warning',
+  PENDING_APPROVAL: 'warning',
+  POSTED: 'success',
+  CANCELLED: 'destructive',
 };
-
-const ENTRY_STATUS_VARIANT = { DRAFT: 'warning', PENDING_APPROVAL: 'warning', POSTED: 'success', CANCELLED: 'destructive' } as const;
 
 const FILTERS: { value: JournalEntryStatus | undefined; label: string }[] = [
   { value: undefined, label: 'All' },
@@ -134,7 +132,7 @@ export function JournalEntriesPage() {
                   <td className="whitespace-nowrap px-4 py-2">{formatDate(entry.postingDate)}</td>
                   <td className="max-w-md truncate px-4 py-2 text-muted-foreground">{entry.remarks || entry.reference || '—'}</td>
                   <td className="px-4 py-2">
-                    <Badge variant={ENTRY_STATUS_VARIANT[entry.status]} className="whitespace-nowrap">{ENTRY_STATUS_LABEL[entry.status]}</Badge>
+                    <StatusPill tone={ENTRY_STATUS_TONE[entry.status]}>{ENTRY_STATUS_LABEL[entry.status]}</StatusPill>
                   </td>
                   <td className="px-4 py-2 text-right tabular-nums">{formatAmount(entry.totalDebit)}</td>
                 </tr>

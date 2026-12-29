@@ -24,12 +24,12 @@ import {
 import { useConfirm } from '@/hooks/use-confirm';
 import { useShops } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { cn } from '@/lib/cn';
 import { humanizeEnum } from '@/lib/labels';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './format-date';
-import { ENTRY_STATUS_CLASS, ENTRY_STATUS_LABEL } from './JournalEntriesPage';
+import { ENTRY_STATUS_LABEL, ENTRY_STATUS_TONE } from './JournalEntriesPage';
+import { StatusPill } from './StatusPill';
 import { accountLabel, ENTRY_TYPES, JournalLinesEditor, lineDraftsFrom, linesProblem, toLineInputs } from './JournalLinesEditor';
 
 const typeLabel = (type: JournalEntryType) => ENTRY_TYPES.find((t) => t.value === type)?.label ?? type;
@@ -303,9 +303,9 @@ function JournalEntryView({ entry, accounts }: { entry: JournalEntry; accounts: 
       </PageHeader>
 
       <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
-        <span className={cn('rounded px-2 py-0.5 text-xs font-medium', ENTRY_STATUS_CLASS[entry.status])} data-testid="journal-status">
+        <StatusPill tone={ENTRY_STATUS_TONE[entry.status]} data-testid="journal-status">
           {ENTRY_STATUS_LABEL[entry.status]}
-        </span>
+        </StatusPill>
         {entry.reference ? <span className="text-muted-foreground">Reference {entry.reference}</span> : null}
         {entry.remarks ? <span className="text-muted-foreground">{entry.remarks}</span> : null}
       </div>

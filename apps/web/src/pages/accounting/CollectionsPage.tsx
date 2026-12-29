@@ -34,17 +34,15 @@ import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './format-date';
+import { StatusPill } from './StatusPill';
 import { formatRegionalDate, formatRegionalDateTime } from '@/lib/format-money';
 import { rowOpenProps } from '@/lib/row-open';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 const STATUS_CLASS: Record<string, string> = {
   SENT: 'text-emerald-700 dark:text-emerald-300',
-  PAID: 'text-emerald-700 dark:text-emerald-300',
   SKIPPED: 'text-muted-foreground',
-  CANCELLED: 'text-muted-foreground',
   FAILED: 'text-destructive',
-  OPEN: 'text-amber-700 dark:text-amber-300',
 };
 
 /** Getting paid: customer statements (one, or emailed to every customer) and payment requests. */
@@ -296,7 +294,9 @@ function PaymentRequests({ canSend }: { canSend: boolean }) {
                   </td>
                   <td className="py-1.5 pr-3">{r.recipient}</td>
                   <td className="py-1.5 pr-3 text-right tabular-nums">{formatAmount(r.amount)}</td>
-                  <td className={cn('py-1.5 pr-3', STATUS_CLASS[r.status])}>{r.status === 'OPEN' ? 'Waiting' : r.status === 'PAID' ? 'Paid' : 'Cancelled'}</td>
+                  <td className="py-1.5 pr-3">
+                    <StatusPill tone={r.status === 'OPEN' ? 'warning' : r.status === 'PAID' ? 'success' : 'destructive'}>{r.status === 'OPEN' ? 'Waiting' : r.status === 'PAID' ? 'Paid' : 'Cancelled'}</StatusPill>
+                  </td>
                   <td className="py-1.5 text-right">
                     {canSend && r.status === 'OPEN' ? (
                       <Button aria-label={`Cancel request for ${r.invoiceNumber}`} size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => void onCancel(r)}>

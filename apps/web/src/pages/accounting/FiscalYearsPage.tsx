@@ -12,13 +12,10 @@ import { hasPermission } from '@/lib/permissions';
 import { useConfirm } from '@/hooks/use-confirm';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './format-date';
+import { StatusPill } from './StatusPill';
 
 const STATUS_LABEL = { OPEN: 'Open', LOCKED: 'Locked', CLOSED: 'Closed' } as const;
-const STATUS_CLASS = {
-  OPEN: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
-  LOCKED: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
-  CLOSED: 'bg-slate-100 text-slate-600 dark:bg-muted dark:text-slate-400',
-} as const;
+const STATUS_TONE = { OPEN: 'success', LOCKED: 'warning', CLOSED: 'secondary' } as const;
 const money = (v: string | number) => Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const todayIso = () => localDateString();
 
@@ -87,7 +84,7 @@ export function FiscalYearsPage() {
                   <div>
                     <h2 className="font-semibold">
                       Fiscal year {year.label}
-                      {year.isClosed ? <span className={`ml-2 rounded px-1.5 text-xs font-normal ${STATUS_CLASS.CLOSED}`}>Closed</span> : null}
+                      {year.isClosed ? <StatusPill tone={STATUS_TONE.CLOSED} className="ml-2">Closed</StatusPill> : null}
                     </h2>
                     {year.isClosed && closing ? (
                       <p className="text-xs text-muted-foreground">
@@ -120,7 +117,7 @@ export function FiscalYearsPage() {
                     <li key={period.id} className="flex items-center justify-between rounded-lg border border-border/70 px-3 py-2">
                       <div>
                         <p className="text-sm font-medium">{period.name}</p>
-                        <span className={`rounded px-1.5 text-xs ${STATUS_CLASS[period.status]}`}>{STATUS_LABEL[period.status]}</span>
+                        <StatusPill tone={STATUS_TONE[period.status]}>{STATUS_LABEL[period.status]}</StatusPill>
                       </div>
                       {canAdminister && period.status !== 'CLOSED' ? (
                         <Button size="sm" variant="outline" disabled={setStatus.isPending} onClick={() => toggle(period.id, period.name, period.status === 'OPEN' ? 'LOCKED' : 'OPEN')}>
