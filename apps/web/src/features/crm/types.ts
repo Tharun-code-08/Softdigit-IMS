@@ -162,7 +162,7 @@ export type LeadForms = {
 };
 export type Submission = {
   id: string; at: string; via: 'FORM' | 'HOOK' | 'GOOGLE'; form: string; name: string; phone: string | null; email: string | null; city: string | null;
-  message: string | null; answers: { question: string; answer: string }[]; agreed: string[]; campaign: string | null; files: { id: string; name: string; size: number }[];
+  message: string | null; answers: { question: string; answer: string }[]; agreed: string[]; campaign: string | null; files: { id: string; name: string; size: number }[]; filesLost: number;
 };
 export type Setup = { version: number; document: SetupDocument; publishedAt: string | null; mayChange: SetupPart[] };
 export type SetupChanges = Partial<Pick<SetupDocument, SetupPart>>;

@@ -2,6 +2,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { BadRequestException, HttpException, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { CrmForm, CrmSubmissionVia } from '@prisma/client';
+import { isCompanySuspended } from '../../../common/auth/company-suspension';
 import { ModuleAccessService } from '../../../common/config/module-access.service';
 import { classifyFile, safeFileName } from '../../../common/record-comments/file-rules';
 import { ClamavScannerService } from '../../../common/scanning/clamav-scanner.service';
@@ -21,7 +22,8 @@ export type Sent = { thanks: FormContent } | { view: FormView };
 const MOST_FILE_BYTES = 5 * 1024 * 1024;
 export const MOST_FILES = 3;
 export const FILE_LIMITS = { files: MOST_FILES, fileSize: MOST_FILE_BYTES, fields: 40, fieldSize: 8_000 };
-const FILE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
+/** What is taken, and the ending its name gets: by the content, not by what the stranger called it. */
+const FILE_TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
 /** How many one form takes in an hour, by door. More than this is not a busy shop. */
 const MOST_AN_HOUR: Record<CrmSubmissionVia, number> = { FORM: 200, HOOK: 500, GOOGLE: 1000 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -65,18 +67,18 @@ export class PublicFormsService {
   }
 
   private async open(publicKey: string, feature: CrmFeatureKey): Promise<CrmForm> {
-    const form = publicKey.length > 64 ? null : await TenantContext.runWithSystemAccess(async () => await this.prisma.crmForm.findUnique({ where: { publicKey }, include: { company: { select: { isActive: true } } } }));
-    if (!form?.active || !form.company.isActive || !(await this.modules.isEnabled(form.companyId, null, 'crm'))) throw notOpen();
+    const form = publicKey.length > 64 ? null : await TenantContext.runWithSystemAccess(async () => await this.prisma.crmForm.findUnique({ where: { publicKey } }));
+    if (!form?.active || (await isCompanySuspended(this.prisma, form.companyId)) || !(await this.modules.isEnabled(form.companyId, null, 'crm'))) throw notOpen();
+    if (!(await this.in(form.companyId, () => this.prisma.shop.count({ where: { id: form.shopId, companyId: form.companyId, isActive: true } })))) throw notOpen();
     const { document } = await this.in(form.companyId, () => this.setups.live(form.companyId));
     if (!document.features[feature]) throw notOpen();
     return form;
   }
 
-  private async contentOf(form: CrmForm, asked: unknown): Promise<{ content: FormContent; version: number }> {
-    const version = Number(asked);
-    const wanted = Number.isInteger(version) && version > 0 && version < form.version ? version : form.version;
-    const row = await this.in(form.companyId, () => this.prisma.crmFormVersion.findUniqueOrThrow({ where: { formId_version: { formId: form.id, version: wanted } } }));
-    return { content: formContentSchema.parse(row.content), version: wanted };
+  /** Only the texts of now: an older set is never picked by the sender. */
+  private async contentOf(form: CrmForm): Promise<FormContent> {
+    const row = await this.in(form.companyId, () => this.prisma.crmFormVersion.findUniqueOrThrow({ where: { formId_version: { formId: form.id, version: form.version } } }));
+    return formContentSchema.parse(row.content);
   }
 
   private view(content: FormContent, version: number, campaign: string | null, more: { values?: PageValues; error?: string; nonce?: string } = {}): FormView {
@@ -87,13 +89,13 @@ export class PublicFormsService {
 
   async page(publicKey: string, query: Record<string, unknown>): Promise<FormView> {
     const form = await this.open(publicKey, 'forms');
-    const { content, version } = await this.contentOf(form, form.version);
-    return this.view(content, version, typedText(query.c, 100) ?? typedText(query.utm_campaign, 100));
+    return this.view(await this.contentOf(form), form.version, typedText(query.c, 100) ?? typedText(query.utm_campaign, 100));
   }
 
   async submit(publicKey: string, body: Record<string, unknown>, uploads: Upload[]): Promise<Sent> {
     const form = await this.open(publicKey, 'forms');
-    const { content, version } = await this.contentOf(form, body.v);
+    const content = await this.contentOf(form);
+    const version = form.version;
     const campaign = typedText(body.c, 100);
     const nonce = typeof body.nonce === 'string' && UUID.test(body.nonce) ? body.nonce : randomUUID();
     const values: PageValues = Object.fromEntries(Object.entries(body).map(([name, value]) => [name, typeof value === 'string' ? value : undefined]));
@@ -101,6 +103,11 @@ export class PublicFormsService {
     if (!this.siteKey()) throw new ServiceUnavailableException('This form cannot take messages at the moment.');
     // A field people do not see: a program that fills every field gets the same thanks, and nothing is kept.
     if (typedText(body.website, 100)) return { thanks: content };
+    if (Number(body.v) !== version) {
+      // Questions and ticks may have moved: what was typed in them is not carried over to other words.
+      const kept = Object.fromEntries(Object.entries(values).filter(([field]) => !/^(q|tick)\d+$/.test(field)));
+      return { view: this.view(content, version, campaign, { values: kept, error: 'This form was changed just now. Please check it and send again.', nonce }) };
+    }
     try {
       await verifyTurnstile(this.config, typeof body['cf-turnstile-response'] === 'string' ? body['cf-turnstile-response'] : undefined);
     } catch (error) {
@@ -160,9 +167,10 @@ export class PublicFormsService {
     for (const upload of uploads.filter((one) => one.buffer.length > 0)) {
       const name = safeFileName(Buffer.from(upload.originalname, 'latin1').toString('utf8'));
       const { contentType } = classifyFile(upload.buffer, name);
-      if (!FILE_TYPES.has(contentType)) throw new BadRequestException('Not a photo or a PDF');
+      const ending = FILE_TYPES[contentType];
+      if (!ending) throw new BadRequestException('Not a photo or a PDF');
       await this.scanner.scanOrRefuse(upload.buffer, 'CRM form file');
-      files.push({ name, contentType, content: upload.buffer });
+      files.push({ name: `${name.replace(/\.[^.]*$/, '').slice(0, 150) || 'file'}.${ending}`, contentType, content: upload.buffer });
     }
     return files;
   }
@@ -203,10 +211,10 @@ export class PublicFormsService {
     const phone = typedPhone(of('PHONE_NUMBER')) ?? typedPhone(of('WORK_PHONE'));
     const email = typedEmail(of('EMAIL')) ?? typedEmail(of('WORK_EMAIL'));
     const typed: Typed = {
-      name: (of('FULL_NAME') ?? ([of('FIRST_NAME'), of('LAST_NAME')].filter(Boolean).join(' ') || null) ?? phone ?? email ?? 'Google Ads lead').slice(0, 120),
+      name: typedText(of('FULL_NAME') ?? ([of('FIRST_NAME'), of('LAST_NAME')].filter(Boolean).join(' ') || null) ?? phone ?? email, 120) ?? 'Google Ads lead',
       phone,
       email,
-      city: of('CITY')?.slice(0, 80) ?? null,
+      city: typedText(of('CITY'), 80),
       // A number we cannot read is still kept for staff to read.
       message: !phone && of('PHONE_NUMBER', 'WORK_PHONE') ? `Phone as typed: ${of('PHONE_NUMBER', 'WORK_PHONE')}` : null,
       answers: columns

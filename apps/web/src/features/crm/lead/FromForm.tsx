@@ -20,6 +20,7 @@ export function FromForm({ leadId }: { leadId: string }) {
             {one.answers.map((answer) => <p key={answer.question}>{answer.question}: {answer.answer}</p>)}
             {one.agreed.map((text) => <p key={text} className="text-muted-foreground">Ticked: {text}</p>)}
             {one.campaign ? <p className="text-muted-foreground">Campaign: {one.campaign}</p> : null}
+            {one.filesLost ? <p className="text-destructive">{one.filesLost} {one.filesLost === 1 ? 'file' : 'files'} could not be kept. Ask for them again.</p> : null}
             {one.files.map((file) => (
               <Button key={file.id} type="button" size="sm" variant="outline" className="max-w-full" onClick={() => void saveFile(leadId, file).catch((error) => toast.error(getApiErrorMessage(error, 'Could not get the file')))}>
                 <span className="truncate">Download {file.name}</span>

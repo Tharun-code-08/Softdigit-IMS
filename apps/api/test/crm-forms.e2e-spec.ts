@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import * as turnstile from '../src/common/security/turnstile';
+import { clearSuspensionCache } from '../src/common/auth/company-suspension';
 import { ClamavScannerService } from '../src/common/scanning/clamav-scanner.service';
 import { AttachmentStorage } from '../src/common/storage/attachment-storage';
 import { TenantContext } from '../src/common/tenant/tenant-context';
@@ -179,8 +180,17 @@ describe('CRM lead forms (e2e)', () => {
       expect((await send(Buffer.from('MZ-a-program'), 'photo.jpg').expect(200)).text).toContain('Only photos and PDF');
       expect((await send(Buffer.from('%PDF-1.4 drawing'), 'drawing.pdf').expect(200)).text).toContain('Thank you');
       await work();
+      // The ending of the name is what the content is, not what the stranger called it.
+      expect((await send(Buffer.from('%PDF-1.4 other'), 'plan.url').expect(200)).text).toContain('Thank you');
+      // A full or broken store loses the files, never the enquiry.
+      spies[3].mockRejectedValueOnce(new Error('full'));
+      expect((await send(Buffer.from('%PDF-1.4 third'), 'third.pdf').expect(200)).text).toContain('Thank you');
+      await work();
       const [lead] = await leadsOf(phone);
-      const [sent] = await crm.call(crm.owner.token, 'get', `/crm/leads/${lead.id}/submissions`, 200);
+      const all = await crm.call(crm.owner.token, 'get', `/crm/leads/${lead.id}/submissions`, 200);
+      expect(all.flatMap((one: Json) => one.files.map((each: Json) => each.name)).sort()).toEqual(['drawing.pdf', 'plan.pdf']);
+      expect(all.map((one: Json) => one.filesLost).sort()).toEqual([0, 0, 1]);
+      const sent = all.find((one: Json) => one.files[0]?.name === 'drawing.pdf');
       expect(sent.files).toMatchObject([{ name: 'drawing.pdf' }]);
       const file = await web().get(`/api/v1/crm/leads/${lead.id}/submissions/files/${sent.files[0].id}`).set('Authorization', `Bearer ${crm.owner.token}`).expect(200);
       expect(file.headers['content-disposition']).toContain('attachment');
@@ -189,6 +199,38 @@ describe('CRM lead forms (e2e)', () => {
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
+  });
+
+  it('keeps a send that differs, refuses a page whose texts changed since, and takes odd text', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const form = await make({ content: content({ questions: [{ label: 'Size', choices: [] }] }) });
+    const count = () => db(() => crm.prisma.crmSubmission.count({ where: { formId: form.id } }));
+    const phone = digits();
+    for (const fields of [{ name: 'Asha' }, { name: 'Asha' }, { name: 'Asha', q0: 'Big' }, { name: 'Asha', q0: 'Big' }, { name: 'Banu', q0: 'Big' }, { name: 'Banu', q0: 'Big', tick0: 'yes' }]) await post(form.url, { phone, ...fields }).expect(200);
+    expect(await count()).toBe(4);
+    await crm.call(crm.owner.token, 'put', `/crm/forms/${form.id}`, 200, { name: 'Changed', shopId: crm.shopA, active: true, content: content({ title: 'Ask again' }) });
+    const stale = await post(form.url, { name: 'Asha', phone: digits(), tick0: 'yes' }).expect(200);
+    expect(stale.text).toContain('This form was changed');
+    // Words that changed are never ticked for the person.
+    expect(stale.text).not.toContain('value="yes" checked');
+    expect(await count()).toBe(4);
+    // Half a character, left by cutting a long text, is not something the database takes.
+    const { path } = await crm.call(crm.owner.token, 'post', `/crm/forms/${form.id}/secret`, 201, { kind: 'hook' });
+    await web().post(path).send({ phone: digits(), message: `${'x'.repeat(999)}\u{1F600}` }).expect(200);
+  });
+
+  it('is shut while the workspace is suspended', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const form = await make();
+    const suspend = (suspendedAt: Date | null) => TenantContext.runWithSystemAccess(async () => await crm.prisma.company.update({ where: { id: crm.owner.companyId }, data: { suspendedAt } })).then(() => clearSuspensionCache(crm.owner.companyId));
+    await suspend(new Date());
+    try {
+      await web().get(form.url).expect(404);
+      await post(form.url, { name: 'x', phone: digits() }).expect(404);
+    } finally {
+      await suspend(null);
+    }
+    await web().get(form.url).expect(200);
   });
 
   it('keeps the campaign and the shop of a chat opened by the WhatsApp link', async () => {

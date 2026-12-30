@@ -32,6 +32,11 @@ const due = (now: Date): Prisma.CrmSubmissionWhereInput => ({
 const CLOSED: CrmStatusKind[] = [CrmStatusKind.CLOSED, CrmStatusKind.CONVERTED];
 /** The same number or email on the same form within this time is the same person pressing Send again. */
 const AGAIN_MS = 10 * 60_000;
+/** Strangers' files one form stores in an hour. */
+const MOST_FILE_BYTES_AN_HOUR = 100 * 1024 * 1024;
+/** Everything that was typed, ticked and attached, in a fixed order: the database reorders the keys of what it keeps. */
+const fingerprint = (typed: Typed, files: string[]) =>
+  JSON.stringify([typed.name, typed.phone, typed.email, typed.city, typed.message, typed.answers.map((one) => [one.question, one.answer]), typed.ticks.map((one) => `${one.channel}:${one.purpose}`), [...files].sort()]);
 
 /**
  * The one way in for everything strangers send to the CRM (#1092): forms, other systems and ad forms. It is first
@@ -70,19 +75,26 @@ export class IntakeService {
     const stored: { fileName: string; contentType: string; sizeBytes: number; storageKey: string }[] = [];
     const kept = await this.in(companyId, async () => {
       if (await this.prisma.crmSubmission.count({ where: { companyId, formId: form.id, via, externalId } })) return false;
-      if (via === 'FORM' && (await this.sentJustNow(form, typed))) return false;
-      try {
-        for (const file of files) {
-          const storageKey = `tenant-${companyId}/crm-form/${id}/${randomUUID()}`;
+      if (via === 'FORM' && (await this.sentJustNow(form, typed, files))) return false;
+      // The enquiry matters more than its files: what cannot be stored is counted, and staff ask for it again.
+      const room = files.length > 0 && (await this.fileBytesLastHour(form)) < MOST_FILE_BYTES_AN_HOUR;
+      for (const file of room ? files : []) {
+        const storageKey = `tenant-${companyId}/crm-form/${id}/${randomUUID()}`;
+        try {
           await this.accounting.store(companyId, this.storage.kind(), storageKey, file.content, () => this.storage.put(storageKey, file.content, file.contentType), () => this.storage.remove(storageKey));
           stored.push({ fileName: file.name, contentType: file.contentType, sizeBytes: file.content.length, storageKey });
+        } catch (error) {
+          this.logger.warn(`A file sent to form ${form.id} was not kept: ${error instanceof Error ? error.message : String(error)}`);
         }
+      }
+      try {
+        const data = { ...typed, ...(files.length > 0 ? { filesLost: files.length - stored.length } : {}) };
         await this.prisma.crmSubmission.create({
-          data: { id, companyId, formId: form.id, shopId: form.shopId, via, externalId, isTest, data: typed as unknown as Prisma.InputJsonValue, files: { create: stored.map((file) => ({ ...file, companyId })) } },
+          data: { id, companyId, formId: form.id, shopId: form.shopId, via, externalId, isTest, data: data as unknown as Prisma.InputJsonValue, files: { create: stored.map((file) => ({ ...file, companyId })) } },
         });
         return true;
       } catch (error) {
-        for (const file of stored) await this.storage.remove(file.storageKey).catch(() => undefined);
+        for (const file of stored) await this.accounting.remove(companyId, this.storage.kind(), file.storageKey, () => this.storage.remove(file.storageKey)).catch(() => undefined);
         // Sent twice at the same moment.
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return false;
         throw error;
@@ -93,12 +105,15 @@ export class IntakeService {
     return kept;
   }
 
-  private async sentJustNow(form: CrmForm, typed: Typed): Promise<boolean> {
-    const recent = await this.prisma.crmSubmission.findMany({ where: { companyId: form.companyId, formId: form.id, via: 'FORM', createdAt: { gte: new Date(Date.now() - AGAIN_MS) } }, orderBy: { createdAt: 'desc' }, take: 200, select: { data: true } });
-    return recent.some((row) => {
-      const before = row.data as unknown as Typed;
-      return before.phone === typed.phone && before.email === typed.email && before.message === typed.message && JSON.stringify(before.answers) === JSON.stringify(typed.answers);
-    });
+  private async sentJustNow(form: CrmForm, typed: Typed, files: TakenFile[]): Promise<boolean> {
+    const recent = await this.prisma.crmSubmission.findMany({ where: { companyId: form.companyId, formId: form.id, via: 'FORM', createdAt: { gte: new Date(Date.now() - AGAIN_MS) } }, orderBy: { createdAt: 'desc' }, take: 200, select: { data: true, files: { select: { fileName: true, sizeBytes: true } } } });
+    const sent = fingerprint(typed, files.map((file) => `${file.content.length}:${file.name}`));
+    return recent.some((row) => fingerprint(row.data as unknown as Typed, row.files.map((file) => `${file.sizeBytes}:${file.fileName}`)) === sent);
+  }
+
+  private async fileBytesLastHour(form: CrmForm): Promise<number> {
+    const total = await this.prisma.crmSubmissionFile.aggregate({ where: { companyId: form.companyId, submission: { formId: form.id, createdAt: { gte: new Date(Date.now() - 3_600_000) } } }, _sum: { sizeBytes: true } });
+    return total._sum.sizeBytes ?? 0;
   }
 
   /** Works through what is waiting. One that fails is tried again later. Never throws for one row. */

@@ -50,11 +50,15 @@ export type Typed = {
   ticks: FormContent['ticks'];
   /** The version of the form's texts the ticks were given to. */
   textVersion: number | null;
+  /** Files that were sent and could not be kept. */
+  filesLost?: number;
 };
 
 // The database refuses a nul character, and other control characters have no place in a name or a sentence.
 const printable = (value: string) => value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
-export const typedText = (value: unknown, most: number): string | null => (typeof value === 'string' ? printable(value).trim().slice(0, most) || null : null);
+// Cutting can leave half of an emoji, which the database refuses; with the u flag only such halves match.
+const whole = (value: string) => value.replace(/[\uD800-\uDFFF]/gu, '');
+export const typedText = (value: unknown, most: number): string | null => (typeof value === 'string' ? whole(printable(value).trim().slice(0, most)) || null : null);
 export const typedPhone = (value: unknown): string | null => {
   const text = typedText(value, 30);
   return text ? toE164(text) : null;

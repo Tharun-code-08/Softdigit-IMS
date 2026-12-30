@@ -155,6 +155,7 @@ export class FormsService {
         agreed: typed.ticks.map((tick) => tick.text),
         campaign: typed.campaign,
         files: one.files.map((file) => ({ id: file.id, name: file.fileName, size: file.sizeBytes })),
+        filesLost: typed.filesLost ?? 0,
       };
     });
   }
