@@ -45,6 +45,9 @@ export class FacePersonDto {
   @ApiProperty({ type: FacePictureDto, nullable: true })
   picture!: FacePictureDto | null;
 
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'When HR confirmed an earlier picture of this person, which is gone' })
+  confirmedBefore!: string | null;
+
   @ApiProperty({ description: 'The caller may open the picture, confirm it and ask for a new one' })
   mayDecide!: boolean;
 }

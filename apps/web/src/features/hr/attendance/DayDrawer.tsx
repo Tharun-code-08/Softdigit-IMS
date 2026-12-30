@@ -25,7 +25,7 @@ import { Loaded } from '../ui/page';
 import { minutesInto, stampText, timeOn } from './clock';
 import { CorrectDialog } from './CorrectDialog';
 import { FlagBadges, ResultBadges } from './DayBadges';
-import { canKeepDay, canKeepLeave, endOf, handText, isGoingOn, isWithoutResult, leaveName, lengthText, punchName, REASON, reasonsOf, shiftText } from './day-text';
+import { canKeepDay, canKeepLeave, endOf, faceProblem, handText, isGoingOn, isWithoutResult, leaveName, lengthText, punchName, REASON, reasonsOf, shiftText } from './day-text';
 import { DecideDialog } from './DecideDialog';
 import { KeepDayDialog } from './KeepDayDialog';
 import { NotUpToDate } from './NotUpToDate';
@@ -289,7 +289,7 @@ function End({ person: { day, request, forgottenThisMonth, canChange }, busy, on
     <section aria-label="End of the work" className="flex flex-col gap-3 rounded-hr-control border border-hr-line px-4 py-3">
       {automatic && <p className="hr-body-medium">Closed automatically at {automatic}, {day.leave?.second ? 'when the leave starts' : 'the end of the shift'}.{endOpen ? '' : ' HR confirmed this time.'}</p>}
       {sent && <p className="hr-sub">The phone sent a check-out at {timeOn(date, sent.time)}.</p>}
-      {refused.map(({ id, time, marks }) => <p key={id} className="hr-sub">A check-out at {timeOn(date, time)} {marks.includes('FACE_DIFFERENT') ? 'does not count: the face in its photo does not match.' : 'was refused at the phone.'}</p>)}
+      {refused.map((punch) => <p key={punch.id} className="hr-sub">A check-out at {timeOn(date, punch.time)} {faceProblem(punch) ? `does not count: ${faceProblem(punch)}.` : 'was refused at the phone.'}</p>)}
       {closedAt && <p className="hr-foot text-hr-muted">Check-outs forgotten in {formatMonth(date.slice(0, 7))}: {forgottenThisMonth}</p>}
       {canChange && endOpen && request && <p className="hr-foot">Decide the request first.</p>}
       {canChange && endOpen && !request && (

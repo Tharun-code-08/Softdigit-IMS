@@ -26,7 +26,9 @@ export function FaceCard({ employeeId, name }: { employeeId: string; name: strin
   const [asking, setAsking] = useState(false);
   if (face.isLoadingError) return <LoadProblem what="face check" error={face.error} onRetry={() => void face.refetch()} />;
   if (!face.data) return null;
-  const { state, from, picture, mayDecide } = face.data;
+  const { state, from, picture, confirmedBefore, mayDecide } = face.data;
+  /** Said while nobody has confirmed the new one. */
+  const earlier = !picture?.confirmedAt && confirmedBefore ? formatRegionalDateTime(confirmedBefore) : null;
 
   async function view() {
     setOpening(true);
@@ -44,11 +46,13 @@ export function FaceCard({ employeeId, name }: { employeeId: string; name: strin
       <CardTitle action={state && <Badge status={STATES[state].badge} />}>Face check</CardTitle>
       <div className="flex flex-col gap-4 px-4 pb-4">
         <p className="hr-body">{state ? STATES[state].text : 'This person is not asked for a face check now.'}</p>
-        {(from || picture) && (
+        {earlier && picture && <Banner tone="warning" title="This is not the first picture" message={`HR confirmed an earlier one on ${earlier}, which is gone. Look closely whether this is the same person.`} />}
+        {(from || picture || confirmedBefore) && (
           <DetailList>
             {from && <DetailRow label="Photos are compared from">{formatDate(from)}</DetailRow>}
             {picture && <DetailRow label="Registered">{formatRegionalDateTime(picture.registeredAt)}</DetailRow>}
             {picture?.confirmedAt && <DetailRow label="Confirmed">{formatRegionalDateTime(picture.confirmedAt)}, by {picture.confirmedBy ?? 'a former user'}</DetailRow>}
+            {confirmedBefore && <DetailRow label="Earlier picture confirmed">{formatRegionalDateTime(confirmedBefore)}</DetailRow>}
           </DetailList>
         )}
         {picture && mayDecide && (
@@ -59,7 +63,7 @@ export function FaceCard({ employeeId, name }: { employeeId: string; name: strin
         )}
         {picture && !mayDecide && <Note icon="lock">You cannot look at this picture or decide about it.</Note>}
       </div>
-      {opened && <PictureDialog employeeId={employeeId} name={name} face={opened} isConfirmed={!!picture?.confirmedAt} onClose={() => setOpened(null)} />}
+      {opened && <PictureDialog employeeId={employeeId} name={name} face={opened} isConfirmed={!!picture?.confirmedAt && picture.id === opened.id} onClose={() => setOpened(null)} />}
       {asking && picture && <RegisterAgainDialog employeeId={employeeId} name={name} id={picture.id} onClose={() => setAsking(false)} />}
     </Card>
   );
@@ -122,7 +126,8 @@ function RegisterAgainDialog({ employeeId, name, id, onClose }: { employeeId: st
       onSubmit={() => void submit()}
       footer={<><CancelButton busy={again.isPending} onClick={onClose} /><Button type="submit" busy={again.isPending && 'Saving'}>Register again</Button></>}
     >
-      <p className="hr-body">The picture is deleted, and the app asks for a new one. Until then check-ins are marked “Face not checked”, and count.</p>
+      <p className="hr-body">The picture is deleted, and the app asks for a new one. Until then each check-in has the mark “Face not registered”. If your company holds back, it counts only once you accept it.</p>
+      <p className="hr-body">Check-ins that were compared with the old picture stay as they are. You can look at them on Selfie check.</p>
       <TextArea label="Reason" helper="It stands in the change history." maxLength={500} value={reason} onChange={setReason} error={problem.fields.reason} />
       {problem.window && <Banner tone="danger" title={problem.window} />}
     </Modal>

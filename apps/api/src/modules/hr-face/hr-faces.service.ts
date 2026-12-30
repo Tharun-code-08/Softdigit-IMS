@@ -57,10 +57,13 @@ export class HrFacesService {
       this.states.of({ ...who, timeZone }), stepsOf(this.prisma, who), this.owners(companyId),
     ]);
     const answer = lastAnswer(steps);
+    // The picture itself is gone, so the history says it.
+    const before = await this.prisma.hrHistory.findFirst({ where: { ...who, action: 'FACE_CONFIRMED', ...(face && { createdAt: { lt: face.registeredAt } }) }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
     return {
       state: mine?.state ?? null, from: mine?.from ?? null,
       answeredAt: answer?.at.toISOString() ?? null,
       picture: face && { id: face.id, registeredAt: face.registeredAt.toISOString(), confirmedAt: face.confirmedAt?.toISOString() ?? null, confirmedBy: face.confirmedBy?.name ?? null },
+      confirmedBefore: before?.createdAt.toISOString() ?? null,
       mayDecide: whyNot(office, owners, employee) === null,
     };
   }

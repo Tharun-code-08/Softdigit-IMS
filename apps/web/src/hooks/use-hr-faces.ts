@@ -13,6 +13,8 @@ export type PersonFace = {
   from: string | null;
   answeredAt: string | null;
   picture: { id: string; registeredAt: string; confirmedAt: string | null; confirmedBy: string | null } | null;
+  /** When HR confirmed an earlier picture, which is gone. */
+  confirmedBefore: string | null;
   /** The own picture, and that of the Owner, are for the Owner alone. */
   mayDecide: boolean;
 };

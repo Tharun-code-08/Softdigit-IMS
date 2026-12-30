@@ -17,8 +17,8 @@ describe('what is kept about the face check for a short time', () => {
 
   it('a session is found only by the person who started it', async () => {
     const memory = new FaceMemory(new FakeRedis().asRedis);
-    await memory.keepSession('s1', asha);
-    expect(await memory.session('s1', asha)).toEqual({ isDone: false });
+    await memory.keepSession('s1', asha, { voidedBy: 'step' });
+    expect(await memory.session('s1', asha)).toEqual({ voidedBy: 'step', isDone: false });
     expect(await memory.session('s1', { ...asha, employeeId: 'e2' })).toBeNull();
     expect(await memory.session('s1', { ...asha, companyId: 'c2' })).toBeNull();
     expect(await memory.session('s2', asha)).toBeNull();

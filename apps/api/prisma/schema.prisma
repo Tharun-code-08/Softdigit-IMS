@@ -657,6 +657,7 @@ model Company {
   hrFaceSteps                 HrFaceStep[]
   hrFaces                     HrFace[]
   hrFaceChecks                HrFaceCheck[]
+  hrFaceMisses                HrFaceMiss[]
   hrShopRules                 HrShopRules[]
   shifts                      Shift[]
   shiftVersions               ShiftVersion[]
@@ -12246,6 +12247,7 @@ model Employee {
   silentTopics       HrSilentTopic[]
   faceSteps          HrFaceStep[]
   faces              HrFace[]
+  faceMisses         HrFaceMiss[]
   noticeAnswers HrNoticeAnswer[]
   leaveLines    HrLeaveLine[]
   requests      HrRequest[]
@@ -13071,6 +13073,8 @@ enum HrPunchMark {
   FACE_DIFFERENT
   /// It could not be compared.
   FACE_NOT_CHECKED
+  /// No picture was registered when the check-in arrived.
+  FACE_NOT_REGISTERED
 }
 
 enum HrPunchPlace {
@@ -13117,6 +13121,8 @@ model HrPunch {
   photo           HrPunchPhotoState
   /// With the mark NEW_PHONE: when that phone was approved.
   phoneApprovedAt DateTime?         @map("phone_approved_at") @db.Timestamptz(6)
+  /// With the mark FACE_DIFFERENT: when it came. A yes of HR from before does not know of it.
+  faceAt          DateTime?         @map("face_at") @db.Timestamptz(6)
 
   company   Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee  Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
@@ -13257,6 +13263,20 @@ model HrFaceCheck {
 
   @@index([companyId, since])
   @@map("hr_face_checks")
+}
+
+/// HR: a day on which somebody could not register their face, because the service or the server did not answer.
+model HrFaceMiss {
+  employeeId String   @map("employee_id") @db.Uuid
+  day        DateTime @db.Date
+  companyId  String   @map("company_id") @db.Uuid
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([employeeId, day])
+  @@index([companyId, day])
+  @@map("hr_face_misses")
 }
 
 enum HrPunchVerdict {

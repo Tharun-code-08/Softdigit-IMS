@@ -146,7 +146,7 @@ const JOB: HrChange[] = [{ field: 'designation', from: null, to: 'Cashier' }];
     const hrOffice = new HrOffice(flags);
     phones = new StaffPhonesService(prisma, audit);
     const me = new MeService(prisma, phones);
-    punches = new PunchesService(prisma, flags, me);
+    punches = new PunchesService(prisma, flags, me, { isOn: async () => false } as never);
     mine = new MyCorrectionsService(prisma, flags, me);
     changes = new AttendanceChangesService(prisma, audit, hrOffice);
     shops = new HrShopsService(prisma, audit);

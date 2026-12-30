@@ -16,6 +16,9 @@ type Step = { kind: HrFaceStepKind };
 /** The last answer of the person. What HR asked since does not change it. `steps`: the newest first. */
 export const lastAnswer = <T extends Step>(steps: readonly T[]): T | undefined => steps.find(({ kind }) => kind !== 'AGAIN');
 
+/** A session that was opened before the last no, or before HR asked for a new picture, is over: this is the id of that step. */
+export const voidedBy = (steps: readonly (Step & { id: string })[]): string | null => steps.find(({ kind }) => kind !== 'AGREED')?.id ?? null;
+
 /** Whether HR marks the days because of the refusal, today or from a later day on. Not when it set no way, or HR has set another one since: then the person is asked again. */
 export function refusalStands<T extends { id: string; validFrom: Date }>(lines: readonly T[], { ruleId }: { ruleId: string | null }, today: Date): boolean {
   const rule = lines.find(({ id }) => id === ruleId);

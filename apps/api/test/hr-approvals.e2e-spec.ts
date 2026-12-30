@@ -213,7 +213,7 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
     flags = { isEnabled: async (companyId: string) => !switchedOff.has(companyId) } as unknown as FeatureFlagsService;
     phones = new StaffPhonesService(prisma, audit);
     me = new MeService(prisma, phones);
-    punches = new PunchesService(prisma, flags, me);
+    punches = new PunchesService(prisma, flags, me, { isOn: async () => false } as never);
     mine = new MyCorrectionsService(prisma, flags, me);
     approvals = new ApprovalsService(prisma, hrOffice, flags, new NoticePeopleService(prisma, audit, hrOffice));
     attendance = new AttendanceService(prisma, audit, hrOffice);

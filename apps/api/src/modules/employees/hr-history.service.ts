@@ -60,13 +60,13 @@ const SETUP = Object.keys({
 } satisfies Record<SetupAction, 1>);
 const ATTENDANCE = Object.keys({
   CHECK_INS_ACCEPTED: 1, CHECK_INS_REJECTED: 1, DAY_ENDS_CONFIRMED: 1, DAYS_CORRECTED: 1, CORRECTION_UNDONE: 1, CORRECTION_KEPT: 1, DAY_KEPT: 1,
-  REQUEST_APPROVED: 1, REQUEST_REJECTED: 1, EXTRA_TIME_CONFIRMED: 1, HOLIDAY_WORK_SET: 1, HOLIDAY_WORK_TAKEN_BACK: 1, FACE_CONFIRMED: 1, FACE_ASKED_AGAIN: 1,
+  REQUEST_APPROVED: 1, REQUEST_REJECTED: 1, EXTRA_TIME_CONFIRMED: 1, HOLIDAY_WORK_SET: 1, HOLIDAY_WORK_TAKEN_BACK: 1, FACE_REGISTERED: 1, FACE_CONFIRMED: 1, FACE_ASKED_AGAIN: 1,
   MONTH_LOCKED: 1, MONTH_REOPENED: 1, PAID_DAY_CHANGED: 1, PAID_DAY_TAKEN_BACK: 1, LOCKED_DAY_KEPT: 1,
 } satisfies Record<AttendanceAction | MonthAction, 1>);
 const LEAVE = Object.keys({ LEAVE_TYPE_ADDED: 1, LEAVE_TYPE_CHANGED: 1, LEAVE_TYPE_ARCHIVED: 1, LEAVE_OPENING_SET: 1, LEAVE_DAYS_ADJUSTED: 1, LEAVE_FILED: 1, LEAVE_APPROVED: 1, LEAVE_REJECTED: 1, LEAVE_RECORDED: 1, LEAVE_CHANGED: 1, LEAVE_CANCELLED: 1, LEAVE_COUNTED_AGAIN: 1, LEAVE_YEAR_CONFIRMED: 1, LEAVE_PAID_OUT: 1, PERMISSION_FILED: 1, PERMISSION_APPROVED: 1, PERMISSION_REJECTED: 1, PERMISSION_RECORDED: 1, PERMISSION_CHANGED: 1, PERMISSION_CANCELLED: 1, PERMISSION_COUNTED_AGAIN: 1 } satisfies Record<LeaveAction | PermissionAction, 1>);
 
 /** What people do themselves. After a reset their login is no longer of this company, but the employee still is. */
-const OWN = new Set<string>(['LOGIN_JOINED', 'LOGIN_CODE_USED', 'PHONE_NEW'] satisfies LoginAction[]);
+const OWN = new Set<string>(['LOGIN_JOINED', 'LOGIN_CODE_USED', 'PHONE_NEW', 'FACE_REGISTERED'] satisfies (LoginAction | AttendanceAction)[]);
 /**
  * A phone that the setting approved counts as approved by the person who used it. A bank yes ends in the app, by the
  * person, or on a paper that HR enters: only the paper has a day of signature.

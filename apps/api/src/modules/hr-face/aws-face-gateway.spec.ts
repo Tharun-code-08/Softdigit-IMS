@@ -1,6 +1,6 @@
 import type { ConfigService } from '@nestjs/config';
 import { AwsFaceGateway } from './aws-face-gateway';
-import { FaceServiceAway } from './face-gateway';
+import { FaceServiceAway, PictureNotReadable } from './face-gateway';
 
 type Sent = { name: string; input: Record<string, unknown> };
 const ROLE = 'arn:aws:iam::000000000000:role/phones';
@@ -68,6 +68,32 @@ describe('Amazon and the face check', () => {
     const { faces, sent } = gateway(() => answer);
     expect(await faces.compare(registered, photo)).toBe(result);
     expect(sent[0].input).toEqual({ SourceImage: { Bytes: registered }, TargetImage: { Bytes: photo }, SimilarityThreshold: 90 });
+  });
+
+  it.each(['InvalidImageFormatException', 'ImageTooLargeException'])('%s is about the picture, not about the service', async (name) => {
+    await expect(gateway(() => named(name)).faces.compare(registered, photo)).rejects.toBeInstanceOf(PictureNotReadable);
+  });
+
+  it('a question that hangs ends as "away" after 15 seconds', async () => {
+    jest.useFakeTimers();
+    try {
+      const { faces } = gateway(() => new Promise(() => undefined));
+      const ends = Promise.all([faces.start(), faces.result('s1'), faces.compare(registered, photo)].map((work) => work.catch((error: unknown) => error)));
+      await jest.advanceTimersByTimeAsync(15_000);
+      for (const error of await ends) expect(error).toBeInstanceOf(FaceServiceAway);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('the clients give up by themselves, with an error', async () => {
+    const real = new AwsFaceGateway({ get: () => undefined } as unknown as ConfigService) as unknown as Record<'rekognition' | 'sts', () => { config: { requestHandler: { configProvider: Promise<object> }; region: () => Promise<string> } }>;
+    for (const client of ['rekognition', 'sts'] as const) {
+      const { config } = real[client]();
+      expect(await config.region()).toBe('ap-south-1');
+      expect(await config.requestHandler.configProvider).toMatchObject({ connectionTimeout: 2_000, requestTimeout: 6_000, socketTimeout: 6_000, throwOnRequestTimeout: true });
+    }
   });
 
   it('every other error means that the service is away, without its details', async () => {

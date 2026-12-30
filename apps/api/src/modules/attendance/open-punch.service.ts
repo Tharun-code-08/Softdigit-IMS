@@ -38,7 +38,7 @@ export class OpenPunchService {
     const isOver = punch.receivedAt < keptSince(new Date());
     const point = isOver ? null : punch.point;
     const photo = isOver || !punch.photos.length ? null : await this.read(punch.photos[0]);
-    const isAboutFace = punch.marks.some((mark) => mark === 'FACE_DIFFERENT' || mark === 'FACE_NOT_CHECKED');
+    const isAboutFace = punch.marks.some((mark) => mark === 'FACE_DIFFERENT' || mark === 'FACE_NOT_CHECKED' || mark === 'FACE_NOT_REGISTERED');
     const face = photo && isAboutFace ? await this.faces.besideCheckIn(user, punch.employeeId) : null;
     // Before the answer: nobody sees it without a line.
     await this.audit.logRequired({

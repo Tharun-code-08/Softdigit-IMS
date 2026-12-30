@@ -50,8 +50,8 @@ export type RuleValues = {
    */
   PAYROLL_APPROVAL: 'OWNER' | 'HR' | 'OWNER_ALL';
   /**
-   * Whether the photo of a check-in is compared with the registered picture. MARK: another face is shown to HR, and the check-in counts.
-   * HOLD: such a check-in does not count until HR accepts it. Asked for the day of the tap.
+   * Whether the photo of a check-in is compared with the registered picture. MARK: another face, and somebody without a picture, are shown
+   * to HR, and the check-in counts. HOLD: such a check-in does not count until HR accepts it. Asked for the day of the tap.
    */
   FACE_CHECK: 'OFF' | 'MARK' | 'HOLD';
 };

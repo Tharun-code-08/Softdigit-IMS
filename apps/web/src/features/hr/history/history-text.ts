@@ -141,6 +141,7 @@ const ACTIONS: Record<string, string> = {
   EXTRA_TIME_CONFIRMED: 'Extra time confirmed',
   HOLIDAY_WORK_SET: 'Choice for work on a holiday entered',
   HOLIDAY_WORK_TAKEN_BACK: 'Choice for work on a holiday taken back',
+  FACE_REGISTERED: 'Face registered',
   FACE_CONFIRMED: 'Registered face confirmed',
   FACE_ASKED_AGAIN: 'New picture of the face asked for',
   REQUEST_APPROVED: 'Correction request approved',

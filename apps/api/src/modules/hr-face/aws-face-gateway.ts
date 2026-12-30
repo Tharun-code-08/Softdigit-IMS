@@ -3,14 +3,18 @@ import { AssumeRoleCommand, STSClient } from '@aws-sdk/client-sts';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
-import { FaceGateway, FaceServiceAway, type LiveResult, type PhoneSession } from './face-gateway';
+import { within } from '../../common/private-files/turns';
+import { FaceGateway, FaceServiceAway, PictureNotReadable, type LiveResult, type PhoneSession } from './face-gateway';
 import { levelsOf, type Compared } from './face-rules';
 
 /** The shortest time that Amazon gives. */
 const CREDENTIALS_SECONDS = 15 * 60;
 const ONLY_THE_CHECK = JSON.stringify({ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: 'rekognition:StartFaceLivenessSession', Resource: '*' }] });
 /** Somebody stands at the door and waits. */
-const PATIENCE = { maxAttempts: 2, requestHandler: { connectionTimeout: 2_000, requestTimeout: 6_000 } };
+const PATIENCE = { maxAttempts: 2, requestHandler: { connectionTimeout: 2_000, requestTimeout: 6_000, socketTimeout: 6_000, throwOnRequestTimeout: true } };
+/** For one question with all its tries, whatever hangs on the way. */
+const ANSWERS_WITHIN = 15_000;
+const NOT_READABLE = new Set(['InvalidImageFormatException', 'ImageTooLargeException']);
 
 const nameOf = (error: unknown): string => (error instanceof Error ? error.name : 'unknown');
 const area = (box: BoundingBox | undefined): number => (box?.Width ?? 0) * (box?.Height ?? 0);
@@ -84,8 +88,9 @@ export class AwsFaceGateway extends FaceGateway {
         if (!FaceMatches.length) return UnmatchedFaces.length ? 'DIFFERENT' : 'NO_FACE';
         return largest(FaceMatches.map(({ Face }) => Face?.BoundingBox)) >= largest(UnmatchedFaces.map(({ BoundingBox: box }) => box)) ? 'SAME' : 'DIFFERENT';
       } catch (error) {
-        // Amazon's word for a picture without a face. The registered one has a face: Amazon took it from its own check.
+        // Amazon's word for a picture without a face. The registered one was compared with itself before it was kept.
         if (nameOf(error) === 'InvalidParameterException') return 'NO_FACE';
+        if (NOT_READABLE.has(nameOf(error))) throw new PictureNotReadable(nameOf(error));
         throw error;
       }
     });
@@ -93,10 +98,10 @@ export class AwsFaceGateway extends FaceGateway {
 
   private async ask<T>(what: string, work: () => Promise<T>): Promise<T> {
     try {
-      return await work();
+      return await within(ANSWERS_WITHIN, work());
     } catch (error) {
       this.logger.warn(`Face check, ${what}: ${error instanceof FaceServiceAway ? error.message : nameOf(error)}`);
-      throw error instanceof FaceServiceAway ? error : new FaceServiceAway(nameOf(error));
+      throw error instanceof FaceServiceAway || error instanceof PictureNotReadable ? error : new FaceServiceAway(nameOf(error));
     }
   }
 }

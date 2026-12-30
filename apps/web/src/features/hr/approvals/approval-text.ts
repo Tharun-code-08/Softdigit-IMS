@@ -1,7 +1,7 @@
 import type { AskedCorrection, Day } from '@/hooks/use-attendance';
 import type { Approval, ApprovalKind, AskedPermission, Decided } from '@/hooks/use-hr-approvals';
 import { stampText, timeOn } from '../attendance/clock';
-import { handText, MARK, placeText, punchName, REASON, reasonsOf, resultText, shiftText } from '../attendance/day-text';
+import { faceProblem, handText, MARK, placeText, punchName, REASON, reasonsOf, resultText, shiftText } from '../attendance/day-text';
 import { formatDay, monthName } from '../data/dates';
 import { minutesText } from '../permission/permission-text';
 import { extraDecided, extraDetails, partText } from '../extra/extra-text';
@@ -106,7 +106,7 @@ export function detailsOf(line: Approval): string[] {
     return [
       `${first(punchName(punch))} ${timeOn(date, punch.time)}. ${placeText(punch)}`,
       punch.marks.map((mark) => STATUS[MARK[mark]].label).join(', '),
-      punch.state === 'REFUSED' ? 'Refused at the phone. It counts only if you accept it.' : '',
+      punch.state === 'REFUSED' ? `${faceProblem(punch) ? `Held back: ${faceProblem(punch)}` : 'Refused at the phone'}. It counts only if you accept it.` : '',
     ].filter(Boolean);
   }
   if (kind === 'CHECK_OUT' && day.closedAt) {

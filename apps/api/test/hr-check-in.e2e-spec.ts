@@ -183,7 +183,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
     phones = new StaffPhonesService(prisma, audit);
     flags = { isEnabled: async (companyId: string) => !switchedOff.has(companyId) } as unknown as FeatureFlagsService;
     me = new MeService(prisma, phones);
-    punches = new PunchesService(prisma, flags, me);
+    punches = new PunchesService(prisma, flags, me, { isOn: async () => false } as never);
     const config = { get: (key: string, otherwise?: string) => (key === 'UPLOAD_STORAGE_DIR' ? uploads : otherwise) } as unknown as ConfigService;
     storage = new StorageService(new StorageProviderFactory(config, new LocalStorageProvider(config), {} as never, {} as never), new TenantStorageService(prisma, new TenantUsageService(prisma, config, audit), audit));
     photos = new PunchPhotosService(prisma, me, storage, NO_FACES);
@@ -419,7 +419,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
       const receivedAt = new Date(MORNING);
       expect(row).toEqual({
         id: punch.id, companyId: own.companyId, employeeId: who.id, key: sent.key, kind: 'IN', secondsAgo: 5, timeSure: true, phoneTime: PHONE_TIME, noLocation: null, deviceId: who.device,
-        time: new Date(TAPPED), receivedAt, refused: false, marks: [], place: 'AT_SHOP', shopId: own.main, distance: 0, photo: 'WAITING', phoneApprovedAt: null,
+        time: new Date(TAPPED), receivedAt, refused: false, marks: [], faceAt: null, place: 'AT_SHOP', shopId: own.main, distance: 0, photo: 'WAITING', phoneApprovedAt: null,
       });
       expect(point).toEqual({ punchId: punch.id, companyId: own.companyId, receivedAt, ...sent.location });
 

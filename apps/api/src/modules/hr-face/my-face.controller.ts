@@ -47,7 +47,7 @@ export class MyFaceController {
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'HR app: start the check with which a face is registered' })
   @ApiResponse({ status: 200, type: FaceSessionAnswerDto })
-  @ApiResponse({ status: 409, description: 'FACE_CONSENT_NEEDED.' })
+  @ApiResponse({ status: 409, description: 'FACE_CONSENT_NEEDED. FACE_ALREADY_REGISTERED: only HR can ask for a new picture.' })
   @ApiResponse({ status: 429, description: 'TOO_MANY: 5 in ten minutes, 20 a day. details.retryAfterSeconds says how long to wait.' })
   @ApiResponse({ status: 503, description: 'FACE_SERVICE_AWAY.' })
   session(@CurrentUser() user: RequestUser, @Req() req: Request): Promise<PhoneSession> {
@@ -60,8 +60,8 @@ export class MyFaceController {
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'HR app: the check is over. The server asks Amazon how it went, and keeps the picture' })
   @ApiResponse({ status: 200, type: FaceSessionResultAnswerDto })
-  @ApiResponse({ status: 404, description: 'FACE_SESSION_NOT_FOUND: not a session of this person, or too long ago.' })
-  @ApiResponse({ status: 409, description: 'FACE_CONSENT_NEEDED.' })
+  @ApiResponse({ status: 404, description: 'FACE_SESSION_NOT_FOUND: not a session of this person, too long ago, or from before a no or before HR asked for a new picture.' })
+  @ApiResponse({ status: 409, description: 'FACE_CONSENT_NEEDED. FACE_ALREADY_REGISTERED: by another session.' })
   @ApiResponse({ status: 503, description: 'FACE_SERVICE_AWAY.' })
   result(@CurrentUser() user: RequestUser, @Req() req: Request, @Param('sessionId', new ParseUUIDPipe()) sessionId: string): Promise<SessionResult> {
     return this.faces.result(user, req.headers, sessionId);

@@ -49,8 +49,8 @@ const FORGOTTEN_CHECK_OUT: Record<RuleValues['FORGOTTEN_CHECK_OUT'], string> = {
 
 const FACE_CHECK: Record<RuleValues['FACE_CHECK'], string> = {
   OFF: 'No face check',
-  MARK: 'Another face is marked, and the check-in counts',
-  HOLD: 'With another face the check-in counts only once HR accepts it',
+  MARK: 'Another face, or none registered, is marked, and the check-in counts',
+  HOLD: 'With another face, or none registered, the check-in counts only once HR accepts it',
 };
 
 const DAYS_FROM: Record<NonNullable<RuleValues['DAYS_FROM']>, string> = { TYPED: 'HR types them', ATTENDANCE: 'From attendance, once the month is closed' };
