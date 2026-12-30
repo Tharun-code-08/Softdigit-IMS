@@ -328,6 +328,8 @@ const ITEMS_ADDED_SINCE_BASELINE: { field: string; items: readonly unknown[] }[]
       'employee:private', 'payroll:read', 'payroll:manage',
       // Photos and map points of check-ins: granted to OWNER only.
       'attendance:private',
+      // Leads and the CRM's settings (#1091), granted with the roles; the CRM itself is off.
+      'crm_lead:read', 'crm_lead:write', 'crm_lead:convert', 'crm_lead:quote', 'crm_lead:manage', 'crm_lead:company', 'crm_lead:import', 'crm_lead:export', 'crm_config:write',
     ],
   },
 ];
