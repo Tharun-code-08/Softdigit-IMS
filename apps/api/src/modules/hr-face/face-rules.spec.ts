@@ -1,5 +1,5 @@
 import type { RuleLine } from '../hr-settings/company-rules';
-import { faceCheckFrom, faceState, judgeFace, lastAnswer, levelsOf, refusalStands, voidedBy } from './face-rules';
+import { faceCheckFrom, faceState, hadPictureAtTap, judgeFace, lastAnswer, levelsOf, refusalStands, voidedBy } from './face-rules';
 
 const day = (text: string) => new Date(`${text}T00:00:00Z`);
 const line = (value: string, from: string): RuleLine => ({ key: 'FACE_CHECK', value, validFrom: day(from) });
@@ -33,6 +33,29 @@ it('a session is from before the last no, or the last word of HR, when that is a
   expect(voidedBy([step('b', 'AGREED'), step('a', 'AGREED')])).toBeNull();
   expect(voidedBy([step('c', 'AGAIN'), step('b', 'AGREED'), step('a', 'REFUSED')])).toBe('c');
   expect(voidedBy([step('b', 'AGREED'), step('a', 'REFUSED')])).toBe('a');
+});
+
+describe('a tap from before HR asked for a new picture', () => {
+  const clock = (time: string) => new Date(`2026-12-24T${time}:00Z`);
+  const step = (kind: 'AGREED' | 'REFUSED' | 'AGAIN', time: string) => ({ kind, at: clock(time) });
+  /** Registered at 08:00; HR asked at 10:00. */
+  const asked = [step('AGAIN', '10:00'), step('AGREED', '07:55')];
+  const had = (tap: string, steps = asked, registered = ['08:00']) => hadPictureAtTap(steps, registered.map(clock), clock(tap));
+
+  it('had a picture from the registration until HR asked, and not before or after it', () => {
+    expect([had('07:59'), had('08:00'), had('09:59'), had('10:00'), had('11:00')]).toEqual([false, true, true, false, false]);
+  });
+
+  it('had none between two pictures, or after a no', () => {
+    const twice = [step('AGAIN', '14:00'), ...asked];
+    expect([had('09:00', twice, ['08:00', '12:00']), had('11:00', twice, ['08:00', '12:00']), had('13:00', twice, ['08:00', '12:00'])]).toEqual([true, false, true]);
+    const refused = [step('AGAIN', '14:00'), step('AGREED', '11:00'), step('REFUSED', '10:00'), step('AGREED', '07:55')];
+    expect([had('09:00', refused, ['08:00', '12:00']), had('11:30', refused, ['08:00', '12:00'])]).toEqual([true, false]);
+  });
+
+  it('is only about a word of HR, and about pictures that there were', () => {
+    expect([had('09:00', [step('REFUSED', '10:00'), step('AGREED', '07:55')]), had('09:00', asked, [])]).toEqual([false, false]);
+  });
 });
 
 it('a refusal stands while its way holds or is still to come, and not once HR has set another one', () => {

@@ -25,6 +25,17 @@ export function refusalStands<T extends { id: string; validFrom: Date }>(lines: 
   return rule !== undefined && (rule.validFrom > today || versionOn(lines, today) === rule);
 }
 
+/**
+ * Whether somebody had a registered picture when they tapped, and lost it only since then, because HR asked for a new one: the
+ * check-in was on its way, such as without internet. `registered`: when each of their pictures was registered.
+ */
+export function hadPictureAtTap(steps: readonly (Step & { at: Date })[], registered: readonly Date[], tap: Date): boolean {
+  const asked = steps.find(({ kind }) => kind === 'AGAIN');
+  if (!asked || asked.at <= tap) return false;
+  const since = Math.max(...registered.filter((at) => at <= tap).map((at) => at.getTime()));
+  return since > -Infinity && !steps.some(({ kind, at }) => kind !== 'AGREED' && at.getTime() >= since && at <= tap);
+}
+
 export function faceState(steps: readonly Step[], face: { confirmedAt: Date | null } | null): FaceState {
   if (lastAnswer(steps)?.kind === 'REFUSED') return 'REFUSED';
   if (face) return face.confirmedAt ? 'REGISTERED' : 'WAITS_FOR_HR';

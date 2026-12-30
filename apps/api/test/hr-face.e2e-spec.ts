@@ -118,8 +118,8 @@ const MORNING = '2026-12-24T03:28:08.000Z';
   }
   const actionsOf = async ({ id }: Worker) => (await prisma.hrHistory.findMany({ where: { employeeId: id, action: { not: 'PHONE_NEW' } }, orderBy: { createdAt: 'asc' } })).map(({ action }) => action);
   /** A check-in as the app sends it, a moment ago. */
-  async function arrive(who: Worker, photo = true) {
-    const { punch } = await as(who.of, () => punches.receive(...caller(who), { key: randomUUID(), kind: 'IN', secondsAgo: 5, timeSure: true, phoneTime: '2026-12-24T08:58:03.120+05:30', location: null, noLocation: 'DENIED', photo }));
+  async function arrive(who: Worker, photo = true, { secondsAgo = 5, timeSure = true, phoneTime = '2026-12-24T08:58:03.120+05:30' } = {}) {
+    const { punch } = await as(who.of, () => punches.receive(...caller(who), { key: randomUUID(), kind: 'IN', secondsAgo, timeSure, phoneTime, location: null, noLocation: 'DENIED', photo }));
     return { id: punch.id, state: punch.state, face: punch.marks.filter((mark) => mark.startsWith('FACE')).join(' ') };
   }
   const pictureOf = ({ id }: Worker) => prisma.hrFace.findFirstOrThrow({ where: { employeeId: id, kept: true } });
@@ -535,9 +535,29 @@ const MORNING = '2026-12-24T03:28:08.000Z';
         await register(who);
         expect((await arrive(who)).face).toBe('');
         await askAgain(who);
+        later(60_000);
         expect(await arrive(who)).toMatchObject({ state, face: 'FACE_NOT_REGISTERED' });
       });
     }
+
+    it('is not held back when it was tapped without internet before HR asked for a new picture', async () => {
+      const who = await worker(await company());
+      await register(who);
+      // Registered at 08:58, tapped at 09:58, asked by HR at 10:58, and here at 11:58.
+      later(2 * HOUR);
+      await askAgain(who);
+      later(HOUR);
+      const { id, state, face } = await arrive(who, true, { secondsAgo: 2 * 3600 });
+      expect([state, face]).toEqual(['TO_CHECK', '']);
+      await sendPhoto(who, id);
+      expect(await verdict(id)).toContain('FACE_NOT_CHECKED');
+      expect(await verdict(id)).not.toMatch(/refused|FACE_NOT_REGISTERED/);
+      // Tapped after HR asked, before the registration, or at a time that only the clock of the phone says.
+      const held = { state: 'REFUSED', face: 'FACE_NOT_REGISTERED' };
+      expect(await arrive(who, true, { secondsAgo: 1800 })).toMatchObject(held);
+      expect(await arrive(who, true, { secondsAgo: 4 * 3600 })).toMatchObject(held);
+      expect(await arrive(who, true, { secondsAgo: 0, timeSure: false, phoneTime: '2026-12-24T09:58:03.120+05:30' })).toMatchObject(held);
+    });
 
     it('counts on a day on which we could not serve them, and not on the next one', async () => {
       const who = await worker(await company());

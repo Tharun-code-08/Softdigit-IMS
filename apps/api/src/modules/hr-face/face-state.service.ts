@@ -9,7 +9,7 @@ import { ruleOn } from '../hr-settings/company-rules';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { formatDay } from '../payroll/pay-lines';
 import { FacePictures, stepsOf } from './face-pictures.service';
-import { faceCheckFrom, faceState, lastAnswer, refusalStands, type FaceState } from './face-rules';
+import { faceCheckFrom, faceState, hadPictureAtTap, lastAnswer, refusalStands, type FaceState } from './face-rules';
 
 type Who = { companyId: string; employeeId: string; timeZone: string };
 /** `holds`: a check-in with another face, or without a registered one, does not count until HR accepts it. Otherwise it only gets a mark. */
@@ -39,12 +39,19 @@ export class FaceStates {
   /**
    * Whether somebody who checks in by phone has no picture when they should. Not after a no that stands, and not on a day on which
    * we could not serve them. Under the lock on the employee, so no registration comes between.
+   * `tap`: when it was, null when the phone is not sure. One from before HR asked for a new picture is not missing it.
    */
-  async isMissing(tx: Prisma.TransactionClient, { companyId, employeeId }: Pick<Who, 'companyId' | 'employeeId'>, { tapped, today }: { tapped: Date; today: Date }): Promise<boolean> {
+  async isMissing(tx: Prisma.TransactionClient, { companyId, employeeId }: Pick<Who, 'companyId' | 'employeeId'>, { tap, tapped, today }: { tap: Date | null; tapped: Date; today: Date }): Promise<boolean> {
     const who = { companyId, employeeId };
     if (await this.pictures.of(who, tx)) return false;
     if (await tx.hrFaceMiss.findFirst({ where: { ...who, day: tapped } })) return false;
-    const answer = lastAnswer(await stepsOf(tx, who));
+    const steps = await stepsOf(tx, who);
+    if (tap) {
+      // The pictures themselves are gone, so the history says when each was registered.
+      const registered = await tx.hrHistory.findMany({ where: { ...who, action: 'FACE_REGISTERED' }, select: { createdAt: true } });
+      if (hadPictureAtTap(steps, registered.map(({ createdAt }) => createdAt), tap)) return false;
+    }
+    const answer = lastAnswer(steps);
     if (answer?.kind !== 'REFUSED') return true;
     return !refusalStands(await tx.hrPersonCheckInRule.findMany({ where: who, select: { id: true, validFrom: true } }), answer, today);
   }
