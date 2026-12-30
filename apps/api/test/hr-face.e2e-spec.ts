@@ -589,7 +589,7 @@ const MORNING = '2026-12-24T03:28:08.000Z';
       later();
       await as(who.of, () => hrFaces.askAgain(who.of.owner, who.id, id, 'Too dark'));
       expect([await stateOf(who), files(who.of)]).toEqual(['AGAIN', []]);
-      expect(await prisma.hrHistory.findMany({ where: { employeeId: who.id }, select: { action: true, reason: true }, orderBy: { createdAt: 'asc' } })).toEqual([{ action: 'FACE_REGISTERED', reason: null }, { action: 'FACE_ASKED_AGAIN', reason: 'Too dark' }]);
+      expect(await prisma.hrHistory.findMany({ where: { employeeId: who.id, action: { not: 'PHONE_NEW' } }, select: { action: true, reason: true }, orderBy: { createdAt: 'asc' } })).toEqual([{ action: 'FACE_REGISTERED', reason: null }, { action: 'FACE_ASKED_AGAIN', reason: 'Too dark' }]);
       later();
       expect((await register(who)).face?.state).toBe('WAITS_FOR_HR');
     });

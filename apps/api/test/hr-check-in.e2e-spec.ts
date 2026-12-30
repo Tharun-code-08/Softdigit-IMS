@@ -419,7 +419,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
       const receivedAt = new Date(MORNING);
       expect(row).toEqual({
         id: punch.id, companyId: own.companyId, employeeId: who.id, key: sent.key, kind: 'IN', secondsAgo: 5, timeSure: true, phoneTime: PHONE_TIME, noLocation: null, deviceId: who.device,
-        time: new Date(TAPPED), receivedAt, refused: false, marks: [], place: 'AT_SHOP', shopId: own.main, distance: 0, photo: 'WAITING', phoneApprovedAt: null,
+        time: new Date(TAPPED), receivedAt, refused: false, marks: [], faceAt: null, place: 'AT_SHOP', shopId: own.main, distance: 0, photo: 'WAITING', phoneApprovedAt: null,
       });
       expect(point).toEqual({ punchId: punch.id, companyId: own.companyId, receivedAt, ...sent.location });
 
