@@ -30,6 +30,7 @@ const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
   ]],
   ['Does everybody in a shop see all its leads?', (s) => [s.shopSeesAll ? 'Yes' : 'No']],
   ['Which features are on?', (s) => (Object.keys(FEATURE_NAME) as CrmFeatureKey[]).filter((one) => s.features[one]).map((one) => FEATURE_NAME[one])],
+  ['Where does a new WhatsApp chat go?', (s, names) => [s.whatsapp.shopId ? (names.get(s.whatsapp.shopId) ?? 'a shop that is gone') : 'To the company list', ...(s.whatsapp.askBranch ? ['Ask which branch'] : [])]],
   ['What may the shop owner change?', (s) => Object.entries(PART).filter(([part]) => (s.ownerMay as string[]).includes(part)).map(([, label]) => label)],
 ];
 

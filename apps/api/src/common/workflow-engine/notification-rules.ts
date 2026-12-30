@@ -74,6 +74,19 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
       deepLink: `/crm/leads/${uuid(p.leadId)}`,
     }),
   },
+  'crm.chat-waiting': {
+    module: NotificationModule.CRM,
+    recipient: { kind: 'payloadUser', field: 'userId' },
+    build: (p) => ({
+      alertType: AlertType.LEAD_CHAT_WAITING,
+      priority: NotificationPriority.HIGH,
+      title: `${str(p.name, 'Somebody')} is waiting for an answer`,
+      message: 'A message came in on WhatsApp.',
+      referenceType: 'crm_period',
+      referenceId: uuid(p.periodId),
+      deepLink: `/crm/inbox/${uuid(p.periodId)}`,
+    }),
+  },
   'purchase-order.created': {
     module: NotificationModule.PURCHASE_ORDER,
     recipient: { kind: 'roles', roles: [RoleName.OWNER, RoleName.PURCHASE_MANAGER] },

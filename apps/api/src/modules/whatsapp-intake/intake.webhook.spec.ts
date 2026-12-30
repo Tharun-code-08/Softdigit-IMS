@@ -39,7 +39,8 @@ function setup(options: { enabled?: boolean } = {}) {
     recordPlatformStatuses: jest.fn(),
     claimPlatformConsent: jest.fn().mockResolvedValue(false),
   };
-  const moduleRef = { get: jest.fn(() => engine) };
+  // The CRM inbox is not part of this setup: only the engine is found.
+  const moduleRef = { get: jest.fn((token: { name?: string }) => (token?.name === 'IntakeService' ? engine : null)) };
   const controller = new WhatsAppWebhookController(config as never, conversations as never, inbound as never, moduleRef as never);
   const deliver = (payload: unknown, signature?: string) => {
     const raw = Buffer.from(JSON.stringify(payload));

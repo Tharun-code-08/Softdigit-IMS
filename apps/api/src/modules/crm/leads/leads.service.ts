@@ -277,6 +277,8 @@ export class LeadsService {
     const owner = ownerId ? await tx.user.findUnique({ where: { id: ownerId }, select: { name: true, email: true } }) : null;
     let now = await tx.crmLead.update({ where: { id: lead.id }, data: { ownerId, teamId: await teamOf(tx, lead.companyId, ownerId) } });
     await addEvent(tx, lead, 'OWNER', actorId, { rule, data: { to: owner ? (owner.name ?? owner.email) : null } });
+    // The chat of the lead goes with it.
+    await tx.crmPeriod.updateMany({ where: { leadId: lead.id, endedAt: null }, data: { ownerId } });
     if (ownerId) now = await applyFact(tx, setup, now, 'given', actorId);
     if (ownerId && ownerId !== actorId && !quiet) await this.tellOwner(tx, lead.companyId, ownerId, 1, lead.id, lead.contactId);
     return now;
@@ -354,7 +356,9 @@ export class LeadsService {
       const owner = await new Assigner(tx, scope.companyId, setup).ownerFor({ shopId, city: from.city, productGroup: lead.productGroup });
       const contact = await findOrMakeContact(tx, { companyId: scope.companyId, shopId, personId: lead.personId, ownerId: owner?.userId ?? null, shared: setup.shopSeesAll }, { name: from.name, phone: from.phone, email: from.email, city: from.city, organisation: from.organisation?.name, gstin: from.organisation?.gstin });
       const moved = await tx.crmLead.update({ where: { id }, data: { shopId, contactId: contact.id, customerId: contact.customerId } });
-      if ((await tx.crmLead.count({ where: { contactId: from.id } })) === 0) await tx.crmContact.delete({ where: { id: from.id } });
+      // A chat that waited in the company list comes to the shop with its lead.
+      await tx.crmPeriod.updateMany({ where: { leadId: id, shopId: null, endedAt: null }, data: { shopId, contactId: contact.id } });
+      if ((await tx.crmLead.count({ where: { contactId: from.id } })) === 0 && (await tx.crmPeriod.count({ where: { contactId: from.id } })) === 0) await tx.crmContact.delete({ where: { id: from.id } });
       const shop = await tx.shop.findUniqueOrThrow({ where: { id: shopId }, select: { shopName: true } });
       await addEvent(tx, lead, 'SHOP', user.id, { data: { to: shop.shopName } });
       if (owner) await this.giveIn(tx, setup, moved, owner.userId, user.id, owner.rule);
@@ -455,11 +459,13 @@ export class LeadsService {
         await tx.crmLead.updateMany({ where: { contactId: contact.id }, data: { personId: keep.personId, contactId: twin.id } });
         const missing = Object.fromEntries((['phone', 'phoneDigits', 'email', 'city', 'organisationId', 'customerId'] as const).filter((field) => !twin[field] && contact[field]).map((field) => [field, contact[field]]));
         await tx.crmContact.update({ where: { id: twin.id }, data: missing });
+        await tx.crmPeriod.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
         await tx.crmContact.delete({ where: { id: contact.id } });
         for (const lead of leads) await addEvent(tx, lead, 'MERGED', user.id, { data: { from: contact.name, into: twin.name } });
       }
       if (keep.personId !== other.personId) {
         await tx.crmContactPoint.updateMany({ where: { personId: other.personId }, data: { personId: keep.personId } });
+        await tx.crmConversation.updateMany({ where: { personId: other.personId }, data: { personId: keep.personId } });
         await tx.crmPerson.update({ where: { id: other.personId }, data: { mergedIntoId: keep.personId } });
       }
     });

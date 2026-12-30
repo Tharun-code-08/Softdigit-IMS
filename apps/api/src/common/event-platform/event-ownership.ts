@@ -73,6 +73,17 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     description: 'A planned follow-up of a lead is due now.',
   },
   {
+    eventType: 'crm.chat-waiting',
+    eventVersion: 1,
+    ownerModule: 'crm',
+    producer: 'ArrivalService.receive',
+    consumers: ['notification-engine'],
+    classification: EventClassification.OPERATIONAL,
+    payloadSchema: { userId: UUID, periodId: UUID, name: { type: 'string' } },
+    retention: 'standard',
+    description: 'Somebody wrote to the company on WhatsApp and waits for an answer.',
+  },
+  {
     eventType: 'purchase-order.created',
     eventVersion: 1,
     ownerModule: 'purchase-orders',

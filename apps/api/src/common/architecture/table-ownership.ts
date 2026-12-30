@@ -66,7 +66,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
   ],
   crm: [
     'CrmPerson', 'CrmContactPoint', 'CrmContactPermission', 'CrmOrganisation', 'CrmContact', 'CrmLead', 'CrmActivity', 'CrmLeadEvent',
-    'CrmSetupVersion', 'CrmImport',
+    'CrmSetupVersion', 'CrmImport', 'CrmConversation', 'CrmPeriod', 'CrmMessage', 'CrmInbound', 'CrmQuickReply',
   ],
   accounting: [
     // Billing documents

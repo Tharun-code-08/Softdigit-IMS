@@ -32,10 +32,16 @@ export const ruleSchema = z.strictObject({
   userIds: z.array(uuid).min(1).max(50),
 });
 
-/** Which features are on. A setup from before a feature came has no entry for it: it is on. */
+/**
+ * Which features are on. A setup from before a feature came has no entry for it: the parts of step 1 are then on.
+ * The inbox is off until SoftDigit switches it on, because it keeps what strangers write.
+ */
 const on = z.boolean().default(true);
-export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on });
-const ALL_ON: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true };
+export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false) });
+const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false };
+/** Where a new chat goes when the company has several shops, and whether the person is asked which branch. */
+export const whatsappSchema = z.strictObject({ shopId: uuid.nullable().default(null), askBranch: z.boolean().default(false) });
+const NO_WHATSAPP_CHOICE: z.infer<typeof whatsappSchema> = { shopId: null, askBranch: false };
 
 export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions'] as const;
 export type OwnerMay = (typeof OWNER_MAY)[number];
@@ -69,7 +75,8 @@ export const crmSetupSchema = z
     /** Everybody in a shop sees all its leads. */
     shopSeesAll: z.boolean(),
     ownerMay: z.array(z.enum(OWNER_MAY)),
-    features: featuresSchema.default(ALL_ON),
+    features: featuresSchema.default(DEFAULT_FEATURES),
+    whatsapp: whatsappSchema.default(NO_WHATSAPP_CHOICE),
   })
   .superRefine((setup, ctx) => {
     const problem = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
@@ -90,10 +97,14 @@ export const crmSetupSchema = z
 export type CrmSetup = z.infer<typeof crmSetupSchema>;
 export type CrmStatus = CrmSetup['statuses'][number];
 
+/** The source of leads that arrive on WhatsApp. Every setup has it. */
+export const WHATSAPP_SOURCE = { key: 'whatsapp', name: 'WhatsApp', active: true };
+
 /** A stored document, with what the schema got since it was stored. */
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
-  return { ...setup, features: { ...ALL_ON, ...setup.features } };
+  const sources = setup.sources.some((one) => one.key === WHATSAPP_SOURCE.key) || setup.sources.length >= 40 ? setup.sources : [...setup.sources, WHATSAPP_SOURCE];
+  return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp } };
 };
 
 /** Keys that leads may already use and that the new version no longer has. */
@@ -130,7 +141,7 @@ export const STARTER_SETUP: CrmSetup = {
     status('not_suitable', 'Not suitable', CrmStatusKind.CLOSED),
     status('lost', 'Lost', CrmStatusKind.CLOSED),
   ],
-  sources: [source('walk_in', 'Walk-in'), source('phone_call', 'Phone call'), source('referral', 'Referral'), source('exhibition', 'Exhibition'), source('excel_import', 'Excel import'), source('other', 'Other')],
+  sources: [source('walk_in', 'Walk-in'), source('phone_call', 'Phone call'), source('referral', 'Referral'), source('exhibition', 'Exhibition'), source('excel_import', 'Excel import'), source('other', 'Other'), source('whatsapp', 'WhatsApp')],
   questions: [
     { key: 'need', label: 'Need is clear', needed: true },
     { key: 'budget', label: 'Budget given', needed: true },
@@ -142,5 +153,6 @@ export const STARTER_SETUP: CrmSetup = {
   conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
   shopSeesAll: false,
   ownerMay: ['statuses', 'sources', 'fields', 'assignment'],
-  features: ALL_ON,
+  features: DEFAULT_FEATURES,
+  whatsapp: NO_WHATSAPP_CHOICE,
 };

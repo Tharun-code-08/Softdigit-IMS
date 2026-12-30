@@ -148,5 +148,6 @@ function movedSetup(document: Row, shops: Ids, members: ReadonlySet<string>): Ro
     return userIds.length === 0 || (rule.shopIds.length > 0 && shopIds.length === 0) ? [] : [{ ...rule, shopIds, userIds }];
   });
   // Customer groups are not in the file.
-  return { ...document, assignment, conversion: { ...(document.conversion as Row), customerGroupId: null } };
+  const whatsapp = document.whatsapp as { shopId: string | null } | undefined;
+  return { ...document, assignment, conversion: { ...(document.conversion as Row), customerGroupId: null }, ...(whatsapp ? { whatsapp: { ...whatsapp, shopId: (whatsapp.shopId && shops.get(whatsapp.shopId)) || null } } : {}) };
 }

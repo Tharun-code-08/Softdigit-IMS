@@ -65,6 +65,23 @@ export function visibleLeads(scope: CrmScope): Prisma.CrmLeadWhereInput {
   };
 }
 
+/**
+ * The parts of chats this person may see: the same rule as for leads. A chat without a shop is for those with the
+ * company right. After a handover the earlier part keeps its shop, so the new shop does not see it.
+ */
+export function visiblePeriods(scope: CrmScope): Prisma.CrmPeriodWhereInput {
+  if (scope.company) return { companyId: scope.companyId };
+  const shops = scope.shopIds.length > 0 ? scope.shopIds : [NO_SHOP];
+  return {
+    companyId: scope.companyId,
+    shopId: { in: shops },
+    OR: [{ ownerId: { in: [scope.userId, ...scope.teamUserIds] } }, unownedPeriod(scope.companyId), ...(scope.seenShopIds.length > 0 ? [{ shopId: { in: scope.seenShopIds } }] : [])],
+  };
+}
+export const unownedPeriod = (companyId: string): Prisma.CrmPeriodWhereInput => ({
+  NOT: { owner: { memberships: { some: { companyId, status: MembershipStatus.ACTIVE } } } },
+});
+
 /** Contacts and organisations are seen through the leads. */
 export const visibleContacts = (scope: CrmScope): Prisma.CrmContactWhereInput => ({ companyId: scope.companyId, leads: { some: visibleLeads(scope) } });
 

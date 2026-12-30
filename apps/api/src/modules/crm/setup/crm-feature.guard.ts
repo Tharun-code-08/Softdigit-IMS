@@ -18,7 +18,7 @@ export class CrmFeatureGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const feature = this.reflector.get<CrmFeatureKey | undefined>(FEATURE, context.getHandler());
+    const feature = this.reflector.getAllAndOverride<CrmFeatureKey | undefined>(FEATURE, [context.getHandler(), context.getClass()]);
     if (!feature) return true;
     const companyId = requireCompanyId(context.switchToHttp().getRequest<{ user: RequestUser }>().user);
     // Guards run before the request has its company for row-level security.

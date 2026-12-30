@@ -57,7 +57,7 @@ const TABLES: Record<CommentedRecordType, string> = {
   LEAD: 'crmLead',
 };
 
-function setup(seed: { comments?: Row[]; files?: Row[]; objects?: Row[]; products?: Row[]; orders?: Row[] } = {}) {
+function setup(seed: { comments?: Row[]; files?: Row[]; objects?: Row[]; products?: Row[]; orders?: Row[]; chats?: Row[] } = {}) {
   const prisma = {
     recordComment: table(seed.comments ?? []),
     recordAttachment: table(seed.files ?? []),
@@ -74,6 +74,7 @@ function setup(seed: { comments?: Row[]; files?: Row[]; objects?: Row[]; product
     salesOrderHeader: table([]),
     deliveryNote: table([]),
     crmLead: table([]),
+    crmMessage: table(seed.chats ?? []),
   };
   const storage = { kind: () => 'assets_x', remove: jest.fn().mockResolvedValue(undefined) };
   const accounting = { remove: jest.fn(async (_company: string, _kind: string, _key: string, remove: () => Promise<unknown>) => remove()) };
@@ -143,6 +144,8 @@ describe('RecordCommentCleanupService', () => {
 
   it('removes stored objects no comment knows of, once they are a day old', async () => {
     const { service, removedKeys } = setup({
+      // A file of a CRM chat lies in the same storage: it is not a comment's, and stays.
+      chats: [{ id: 'm1', companyId: 'co1', storageKey: 'chat' }],
       files: [attachment({})],
       comments: [comment({})],
       objects: [
@@ -152,6 +155,7 @@ describe('RecordCommentCleanupService', () => {
         stored({ id: 's4', objectKey: 'writing', status: 'WRITING' }),
         stored({ id: 's5', objectKey: 'recovery', status: 'RECOVERY' }),
         stored({ id: 's6', objectKey: 'other-kind', storageKind: 'assets_y' }),
+        stored({ id: 's7', objectKey: 'chat' }),
       ],
     });
     expect(await service.run(NOW)).toMatchObject({ files: 1, failed: 0 });
