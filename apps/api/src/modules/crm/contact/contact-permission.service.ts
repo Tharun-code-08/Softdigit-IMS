@@ -42,17 +42,33 @@ export class ContactPermissionService {
     if (rows.length > 0) await db.crmContactPermission.createMany({ data: rows });
   }
 
-  async mayContact(companyId: string, personId: string, wanted: Agreed[], enquiryAt: Date | null, now = new Date()): Promise<Answer[]> {
+  async mayContact(companyId: string, shopId: string | null, personId: string, wanted: Agreed[], enquiryAt: Date | null, now = new Date()): Promise<Answer[]> {
     const points = await this.prisma.crmContactPoint.findMany({ where: { companyId, personId }, include: { permissions: { orderBy: { createdAt: 'desc' } } } });
     const stopped = await this.stoppedBefore(companyId, points.map((point) => point.value));
     return wanted.map((one) => {
       const rows = points.filter((point) => point.kind === KIND_OF[one.channel]).flatMap((point) => point.permissions.filter((row) => row.channel === one.channel && row.purpose === one.purpose));
-      return { ...one, ...answer(rows, one, one.channel === 'WHATSAPP' || one.channel === 'EMAIL' ? stopped[one.channel] : null, enquiryAt, now) };
+      return { ...one, ...answer(countingFor(shopId, rows), one, one.channel === 'WHATSAPP' || one.channel === 'EMAIL' ? stopped[one.channel] : null, enquiryAt, now) };
     });
   }
 
-  forLead(lead: { companyId: string; personId: string; enquiryAt: Date }): Promise<Answer[]> {
-    return this.mayContact(lead.companyId, lead.personId, SHOWN, lead.enquiryAt);
+  forLead(lead: { companyId: string; shopId: string | null; personId: string; enquiryAt: Date }): Promise<Answer[]> {
+    return this.mayContact(lead.companyId, lead.shopId, lead.personId, SHOWN, lead.enquiryAt);
+  }
+
+  /** Of these points, the channels on which the person said stop last: `<point id>:<channel>`. A list must not undo that. */
+  async stopped(db: Db, companyId: string, points: { id: string; value: string }[]): Promise<Set<string>> {
+    const said = await db.crmContactPermission.findMany({ where: { companyId, contactPointId: { in: points.map((one) => one.id) } }, orderBy: { createdAt: 'desc' }, distinct: ['contactPointId', 'channel', 'purpose'], select: { contactPointId: true, channel: true, given: true } });
+    const stops = new Set(said.filter((one) => !one.given).map((one) => `${one.contactPointId}:${one.channel}`));
+    const byKey = new Map(points.map((one) => [one.value.includes('@') ? one.value : phoneKey(one.value), one.id]));
+    const [rows, settings] = await Promise.all([
+      db.customerContactChannel.findMany({ where: { companyId, consentState: 'OPTED_OUT' }, select: { channel: true, address: true } }),
+      db.whatsAppDocumentSettings.findUnique({ where: { companyId }, select: { optedOutNumbers: true } }),
+    ]);
+    for (const { channel, address } of [...rows, ...(settings?.optedOutNumbers ?? []).map((address) => ({ channel: 'WHATSAPP', address }))]) {
+      const id = byKey.get(address.includes('@') ? address.toLowerCase() : phoneKey(address));
+      if (id) stops.add(`${id}:${channel}`);
+    }
+    return stops;
   }
 
   /** Stops said to documents or reminders, before or beside the CRM. */
@@ -68,6 +84,12 @@ export class ContactPermissionService {
     const walkIn = settings?.optedOutNumbers.some((number) => keys.includes(phoneKey(number)));
     return { WHATSAPP: walkIn ? new Date() : latest('WHATSAPP'), EMAIL: latest('EMAIL') };
   }
+}
+
+/** A stop counts for every shop. A yes counts for the shop it was given to: another shop is not told that there is one. */
+export function countingFor<T extends { given: boolean; shopId: string | null; createdAt: Date }>(shopId: string | null, rows: T[]): T[] {
+  const last = [...rows].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+  return last && !last.given ? [last] : rows.filter((row) => row.given && row.shopId === shopId);
 }
 
 export function answer(rows: Pick<CrmContactPermission, 'given' | 'basis' | 'validUntil' | 'createdAt'>[], { purpose }: Agreed, stoppedAt: Date | null, enquiryAt: Date | null, now: Date): Pick<Answer, 'state' | 'reason' | 'at'> {

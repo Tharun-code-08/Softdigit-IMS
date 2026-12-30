@@ -8,6 +8,8 @@ Module `crm` (`apps/api/src/modules/crm`), app `crm`, off by default. Step 1 of 
   (small letters); one per company, so the same number is the same person. A landline or junk is kept as text and never matches.
 - `CrmContact` is what **one shop** knows about a person: name, phone, organisation, linked customer. Another shop never
   reads it. It learns only that the person is known.
+  Two colleagues who each find the same person have one contact each, so neither reads or changes the other's words;
+  a manager can merge them.
 - `CrmLead` is one enquiry. The same person may have many. A lead without a shop waits in the company list.
 - `CrmActivity` is what people did or plan (call, note, follow-up). `CrmLeadEvent` is what happened (created, owner,
   status, converted, quotation). The history on the page joins both.

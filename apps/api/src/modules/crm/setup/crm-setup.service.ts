@@ -8,11 +8,11 @@ import { assignableNode } from '../../crm-groups/crm-nodes';
 import { assignees, ruleFor } from '../leads/lead-assignment';
 import { isQualified, openQuestions } from '../leads/lead-status';
 import { changesBetween, type Names } from './setup-changes';
-import { MOST_OWNER_FIELDS, STARTER_SETUP, changedKinds, crmSetupSchema, lostKeys, type CrmSetup, type OwnerMay } from './crm-setup.schema';
+import { MOST_OWNER_FIELDS, STARTER_SETUP, changedKinds, changedTypes, crmSetupSchema, lostKeys, type CrmSetup, type OwnerMay } from './crm-setup.schema';
 
 type Db = Prisma.TransactionClient | PrismaService;
 export type LiveSetup = { version: number; document: CrmSetup; publishedAt: Date | null };
-export type SampleLead = { shopId?: string | null; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string };
+export type SampleLead = { shopId?: string | null; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string; answers?: Record<string, string> };
 
 /** The parts of the document each everyday right covers. */
 const PART_OF: Readonly<Record<OwnerMay, keyof CrmSetup>> = { statuses: 'statuses', sources: 'sources', fields: 'fields', assignment: 'assignment', questions: 'questions' };
@@ -62,10 +62,11 @@ export class CrmSetupService {
     return { live, draft: draft && document ? { document, revision: draft.revision, basedOn: draft.basedOn, changes: changesBetween(live.document, document, await this.names(companyId)) } : null, versions };
   }
 
-  /** Saves the draft. `revision` is the one the page read; 0 when there was no draft. */
-  async saveDraft(companyId: string, revision: number, input: unknown, actorId: string) {
-    const document = this.read(input);
+  /** Saves the draft. `revision` is the one the page read (0 when there was no draft), `basedOn` the live version it showed. */
+  async saveDraft(companyId: string, { revision, basedOn }: { revision: number; basedOn: number }, input: unknown, actorId: string) {
     const live = await this.live(companyId);
+    if (live.version !== basedOn) throw changedMeanwhile();
+    const document = this.read(input);
     await this.check(companyId, live.document, document);
     const json = document as unknown as Prisma.InputJsonValue;
     if (revision === 0) {
@@ -78,8 +79,9 @@ export class CrmSetupService {
     return this.overview(companyId);
   }
 
-  async discardDraft(companyId: string) {
-    await this.prisma.crmSetupVersion.deleteMany({ where: { companyId, state: CrmSetupState.DRAFT } });
+  async discardDraft(companyId: string, revision: number) {
+    const gone = await this.prisma.crmSetupVersion.deleteMany({ where: { companyId, state: CrmSetupState.DRAFT, revision } });
+    if (gone.count === 0) throw changedMeanwhile();
     return this.overview(companyId);
   }
 
@@ -90,7 +92,7 @@ export class CrmSetupService {
     if (live.version !== draft.basedOn) throw changedMeanwhile();
     const document = this.read(draft.document);
     await this.check(companyId, live.document, document);
-    await this.publishVersion(companyId, live.version, document, actorId, reason, draft.id);
+    await this.publishVersion(companyId, live.version, document, actorId, reason, draft);
     return this.overview(companyId);
   }
 
@@ -116,13 +118,12 @@ export class CrmSetupService {
   /** Where made-up leads would go with a document. Reads only. */
   async trySamples(companyId: string, input: unknown, samples: SampleLead[]) {
     const setup = this.read(input);
-    const names = new Map<string, string>();
     return Promise.all(
       samples.map(async (sample) => {
         const rule = ruleFor(setup, { shopId: sample.shopId ?? null, city: sample.city, productGroup: sample.productGroup });
-        if (sample.shopId) for (const one of await assignees(this.prisma, companyId, sample.shopId)) names.set(one.id, one.name);
-        const people = (rule?.userIds ?? []).flatMap((id) => names.get(id) ?? []);
-        const answers = { need: sample.need ?? '', budget: sample.budget ?? null, neededBy: sample.neededBy ? new Date(sample.neededBy) : null, answers: {} };
+        const able = sample.shopId ? await assignees(this.prisma, companyId, sample.shopId) : [];
+        const people = (rule?.userIds ?? []).flatMap((id) => able.find((one) => one.id === id)?.name ?? []);
+        const answers = { need: sample.need ?? '', budget: sample.budget ?? null, neededBy: sample.neededBy ? new Date(sample.neededBy) : null, answers: sample.answers ?? {} };
         return {
           goesTo: people.length > 0 ? people : null,
           rule: rule && people.length > 0 ? rule.index + 1 : null,
@@ -137,6 +138,11 @@ export class CrmSetupService {
   async people(companyId: string) {
     const shops = await this.prisma.shop.findMany({ where: { companyId, isActive: true }, select: { id: true, shopName: true }, orderBy: { shopName: 'asc' } });
     return Promise.all(shops.map(async (shop) => ({ id: shop.id, name: shop.shopName, people: await assignees(this.prisma, companyId, shop.id) })));
+  }
+
+  /** Groups a new customer can be put into. */
+  customerGroups(companyId: string) {
+    return this.prisma.customerGroup.findMany({ where: { companyId, isActive: true, isGroup: false }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
   }
 
   private async names(companyId: string): Promise<Names> {
@@ -158,6 +164,8 @@ export class CrmSetupService {
     if (lost.length > 0) throw new BadRequestException(`Switch these off instead of removing them, because leads may use them: ${lost.join(', ')}`);
     const kinds = changedKinds(live, next);
     if (kinds.length > 0) throw new BadRequestException(`These statuses must keep their kind: ${kinds.join(', ')}`);
+    const types = changedTypes(live, next);
+    if (types.length > 0) throw new BadRequestException(`The type of a field cannot change, because leads have answers of it: ${types.join(', ')}. Switch it off and add a new one`);
     const shopIds = [...new Set(next.assignment.flatMap((rule) => rule.shopIds))];
     if (shopIds.length > 0 && (await this.prisma.shop.count({ where: { companyId, id: { in: shopIds } } })) !== shopIds.length) throw new BadRequestException('A rule names a shop that is not in this company');
     const userIds = [...new Set(next.assignment.flatMap((rule) => rule.userIds))];
@@ -168,12 +176,15 @@ export class CrmSetupService {
     if (next.conversion.customerGroupId) await assignableNode(this.prisma, companyId, 'customerGroup', next.conversion.customerGroupId);
   }
 
-  private async publishVersion(companyId: string, from: number, document: CrmSetup, actorId: string, reason: string, draftId?: string): Promise<LiveSetup> {
+  private async publishVersion(companyId: string, from: number, document: CrmSetup, actorId: string, reason: string, draft?: { id: string; revision: number }): Promise<LiveSetup> {
     const version = from + 1;
     const published = { state: CrmSetupState.PUBLISHED, version, reason, publishedById: actorId, publishedAt: new Date(), document: document as unknown as Prisma.InputJsonValue };
     try {
-      if (draftId) await this.prisma.crmSetupVersion.update({ where: { id: draftId }, data: published });
-      else await this.prisma.crmSetupVersion.create({ data: { companyId, basedOn: from, createdById: actorId, ...published } });
+      if (draft) {
+        // Saved again by somebody while this was being published: look at it first.
+        const done = await this.prisma.crmSetupVersion.updateMany({ where: { id: draft.id, revision: draft.revision, state: CrmSetupState.DRAFT }, data: published });
+        if (done.count === 0) throw changedMeanwhile();
+      } else await this.prisma.crmSetupVersion.create({ data: { companyId, basedOn: from, createdById: actorId, ...published } });
     } catch (error) {
       // Two people published at once: the number is taken.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw changedMeanwhile();

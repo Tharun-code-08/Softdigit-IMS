@@ -61,7 +61,8 @@ describe('importing leads (e2e)', () => {
     expect(leads).toHaveLength(4);
     // One number twice in the file, and one the shop knew: the same person each time.
     expect(new Set(leads.map((one) => one.personId)).size).toBe(3);
-    expect(leads.find((one) => one.need === 'Dining table')!.contact.name).toBe('Meena S');
+    // The shop's owner works with Meena already; Priya gets her own words from the list, not the owner's.
+    expect(leads.find((one) => one.need === 'Dining table')!.contact.name).toBe('Meena Sundaram');
     expect(new Set(leads.map((one) => one.contact.organisation?.id).filter(Boolean)).size).toBe(1);
     await settleRelay(app, crm.owner.companyId);
     expect(await crm.prisma.notification.findMany({ where: { userId: priya.id }, select: { title: true } })).toEqual([{ title: '4 new leads for you' }]);
@@ -70,9 +71,10 @@ describe('importing leads (e2e)', () => {
     expect(lead.permissions.find((one: Json) => one.channel === 'PHONE')).toMatchObject({ state: 'YES', reason: 'Agreed' });
     expect(await crm.prisma.crmContactPermission.count({ where: { proof: 'Signed the form at our stand' } })).toBeGreaterThan(0);
 
-    // A lead that somebody worked on stays.
+    // Leads that somebody worked on stay: a call, and a change of the lead alone.
     await crm.call(priya.token, 'post', `/crm/leads/${lead.id}/calls`, 200, { outcome: 'INTERESTED' });
-    expect(await crm.call(crm.owner.token, 'post', `/crm/imports/${first.id}/take-back`, 200)).toEqual({ removed: 3, kept: 1 });
+    await crm.call(priya.token, 'patch', `/crm/leads/${leads.find((one) => one.need === 'Chairs')!.id}`, 200, { quantity: '12' });
+    expect(await crm.call(crm.owner.token, 'post', `/crm/imports/${first.id}/take-back`, 200)).toEqual({ removed: 2, kept: 2 });
     await crm.call(crm.owner.token, 'post', `/crm/imports/${first.id}/take-back`, 409);
     expect((await crm.call(crm.owner.token, 'get', '/crm/leads?q=Meena', 200)).items).toMatchObject([{ need: 'Sofa set' }]);
     expect((await crm.call(crm.owner.token, 'get', `/crm/leads/check?phone=9000044455&shopId=${crm.shopA}`, 200))).toMatchObject({ leads: [], colleague: false });
@@ -86,6 +88,23 @@ describe('importing leads (e2e)', () => {
     const file = XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
     expect(await send('/read', 200, {}, file, 'list.xlsx')).toMatchObject({ rows: 2, columns: COLUMNS });
     expect(await send('', 200, options({ known: 'skip', agreed: 'unknown', proof: '' }), file, 'list.xlsx')).toMatchObject({ rows: 2, added: 0 });
+  });
+
+  it('does not undo a stop, and gives permission only for what stands in the list', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const stopped = await crm.lead(crm.owner.token, { name: 'Stop Me', phone: '9000012121', email: 'stop@example.com' });
+    await crm.call(crm.owner.token, 'post', `/crm/leads/${stopped.id}/permissions`, 200, { given: false, agreed: [{ channel: 'WHATSAPP', purpose: 'PROMOTION' }] });
+    await send('', 200, options({ agreed: 'promotion' }), csv([['Stop Me', '9000012121', '', 'Again', '', '', '']]));
+    const states = Object.fromEntries((await crm.call(crm.owner.token, 'get', `/crm/leads/${stopped.id}`, 200)).permissions.map((one: Json) => [`${one.channel} ${one.purpose}`, `${one.state} ${one.reason}`]));
+    expect(states['WHATSAPP PROMOTION']).toMatch(/^NO/);
+    expect(states['PHONE ENQUIRY']).toBe('YES Agreed');
+    expect(states['EMAIL ENQUIRY']).toBe('YES Answers their enquiry');
+  });
+
+  it('keeps the first row of a file with headings nobody knows', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const file = Buffer.from('Wer,Womit\nRavi,9000013131\nAsha,9000014141\n');
+    expect(await send('/read', 200, {}, file)).toMatchObject({ rows: 2, headers: ['Wer', 'Womit'], firstRow: ['Ravi', '9000013131'] });
   });
 
   it('is closed to those without the right, and does not tell that another shop knows somebody', async () => {

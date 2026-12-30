@@ -125,6 +125,37 @@ describe('who reaches which lead (e2e)', () => {
     expect(JSON.stringify(theirs)).not.toMatch(/Secret/);
   });
 
+  it('two colleagues who find the same person do not read or change each other\'s words', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const own = await crm.lead(arun.token, { name: 'S P', phone: '+91 98111 22233', need: 'Something else' });
+    expect(own).toMatchObject({ name: 'S P', email: null, organisation: null });
+    await crm.call(arun.token, 'patch', `/crm/leads/${own.id}`, 200, { name: 'Renamed by Arun', city: 'Salem' });
+    expect(await crm.call(priya.token, 'get', `/crm/leads/${hidden.id}`, 200)).toMatchObject({ name: 'Secret Person', city: null });
+    // The manager sees both and makes them one.
+    const all = (await crm.call(crm.owner.token, 'get', `/crm/people?q=98111`, 200)).items.filter((one: Json) => one.shop.id === crm.shopA);
+    expect(all.map((one: Json) => one.name).sort()).toEqual(['Renamed by Arun', 'Secret Person']);
+  });
+
+  it('a search does not tell a number that only another shop wrote down', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await crm.lead(priya.token, { name: 'Two Ways', phone: '9822233344', email: 'two@example.com' });
+    const theirs = await crm.lead(meera.token, { name: 'Two', phone: undefined, email: 'two@example.com', shopId: crm.shopB });
+    expect((await crm.call(meera.token, 'get', '/crm/leads?q=two%40example', 200)).items.map((one: Json) => one.id)).toEqual([theirs.id]);
+    expect((await crm.call(meera.token, 'get', '/crm/leads?q=98222', 200)).items).toEqual([]);
+    expect((await crm.call(priya.token, 'get', '/crm/leads?q=098222%2033344', 200)).items).toHaveLength(1);
+  });
+
+  it('a permission given to one shop is not told to another, a stop counts for both', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const phone = '9833344455';
+    const promotion = (lead: Json) => lead.permissions.find((one: Json) => one.purpose === 'PROMOTION').state;
+    const first = await crm.lead(priya.token, { phone, agreed: [{ channel: 'WHATSAPP', purpose: 'PROMOTION' }] });
+    const second = await crm.lead(meera.token, { phone, shopId: crm.shopB });
+    expect([promotion(first), promotion(second)]).toEqual(['YES', 'UNKNOWN']);
+    await crm.call(meera.token, 'post', `/crm/leads/${second.id}/permissions`, 200, { given: false, agreed: [{ channel: 'WHATSAPP', purpose: 'PROMOTION' }] });
+    expect(promotion(await crm.call(priya.token, 'get', `/crm/leads/${first.id}`, 200))).toBe('NO');
+  });
+
   it('rights beyond the own leads are asked for by the route', async () => {
     if (!E2E_DB_ENABLED) return;
     await crm.call(arun.token, 'get', '/crm/leads/export', 403);

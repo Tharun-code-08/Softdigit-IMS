@@ -150,6 +150,38 @@ describe('leads (e2e)', () => {
     expect(await stoppedInCrm(crm.prisma, crm.owner.companyId, 'WHATSAPP', '9000099124')).toBe(false);
   });
 
+  it('two people press Convert at once: one customer; a product of another company is refused', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const lead = await crm.lead(priya.token, { name: 'Convert Twice', phone: '9000055001' });
+    const press = (token: string) => crm.send(token, 'post', `/crm/leads/${lead.id}/convert`).send({});
+    expect((await Promise.all([press(priya.token), press(crm.owner.token)])).map((res) => res.status)).toEqual([200, 200]);
+    expect(await crm.prisma.customer.count({ where: { shopId: crm.shopA, customerName: 'Convert Twice' } })).toBe(1);
+    const other = await crmCompany(app);
+    await post(priya.token, lead, 'quotations', { items: [{ productId: other.owner.productId, quantity: 1, unitPrice: 1 }] }, 400);
+  });
+
+  it('a corrected number leaves the person, with what was said about it', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const lead = await crm.lead(priya.token, { name: 'Typo', phone: '9000055002' });
+    await post(priya.token, lead, 'permissions', { given: false, agreed: [{ channel: 'WHATSAPP', purpose: 'ENQUIRY' }] });
+    await crm.call(priya.token, 'patch', `/crm/leads/${lead.id}`, 200, { phone: '9000055003' });
+    await crm.call(priya.token, 'patch', `/crm/leads/${lead.id}`, 400, { name: '' });
+    const real = await crm.lead(priya.token, { name: 'The Real One', phone: '9000055002' });
+    expect(real.contactId).not.toBe(lead.contactId);
+    expect(real.permissions.find((one: Json) => one.channel === 'WHATSAPP' && one.purpose === 'ENQUIRY').state).toBe('NO');
+    expect(await crm.call(priya.token, 'get', '/crm/leads/check?phone=9000055003', 200)).toMatchObject({ leads: [{ name: 'Typo' }] });
+  });
+
+  it('somebody who left the shop is not reminded of its leads', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const leaver = await crm.person('Leo');
+    await crm.lead(leaver.token, { name: 'Not For Leo', followUpAt: new Date(Date.now() - 60_000).toISOString() });
+    await crm.prisma.companyMembership.updateMany({ where: { userId: leaver.id }, data: { status: 'REMOVED' } });
+    await app.get(FollowUpReminders).run();
+    await settleRelay(app, crm.owner.companyId);
+    expect(await crm.prisma.notification.count({ where: { userId: leaver.id, title: { contains: 'Not For Leo' } } })).toBe(0);
+  });
+
   it('merges two contacts of a shop, with their leads', async () => {
     if (!E2E_DB_ENABLED) return;
     const [one, two] = [await crm.lead(priya.token, { name: 'Asha', phone: '9000066001', need: 'A' }), await crm.lead(arun.token, { name: 'Asha M', phone: '9000066002', email: 'asha@example.com', need: 'B' })];

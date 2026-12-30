@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
@@ -10,12 +10,12 @@ import { CrmSetupService } from './crm-setup.service';
 
 const uuid = new ParseUUIDPipe();
 const reason = z.string().trim().min(3, 'Say why').max(500);
-const saveSchema = z.strictObject({ revision: z.number().int().min(0), document: z.unknown() });
+const saveSchema = z.strictObject({ revision: z.number().int().min(0), basedOn: z.number().int().min(0), document: z.unknown() });
 const publishSchema = z.strictObject({ revision: z.number().int().min(1), reason });
 const backSchema = z.strictObject({ version: z.number().int().min(0), reason });
 const trySchema = z.strictObject({
   document: z.unknown(),
-  samples: z.array(z.strictObject({ shopId: z.string().uuid().nullish(), city: z.string().max(80).optional(), productGroup: z.string().max(100).optional(), need: z.string().max(500).optional(), budget: z.string().max(20).optional(), neededBy: z.string().max(10).optional() })).max(10),
+  samples: z.array(z.strictObject({ shopId: z.string().uuid().nullish(), city: z.string().max(80).optional(), productGroup: z.string().max(100).optional(), need: z.string().max(500).optional(), budget: z.string().max(20).optional(), neededBy: z.string().max(10).optional(), answers: z.record(z.string().max(40), z.string().max(500)).optional() })).max(10),
 });
 
 function read<T>(schema: z.ZodType<T>, body: unknown): T {
@@ -43,18 +43,18 @@ export class PlatformCrmSetupController {
   @Get()
   @ApiOperation({ summary: 'The live setup, the draft with its changes, the versions, and who can be given leads' })
   overview(@Param('companyId', uuid) companyId: string) {
-    return this.as(companyId, async () => ({ ...(await this.setups.overview(companyId)), shops: await this.setups.people(companyId) }));
+    return this.as(companyId, async () => ({ ...(await this.setups.overview(companyId)), shops: await this.setups.people(companyId), customerGroups: await this.setups.customerGroups(companyId) }));
   }
 
   @Put('draft')
   save(@Param('companyId', uuid) companyId: string, @Body() body: unknown, @CurrentUser() actor: RequestUser) {
-    const { revision, document } = read(saveSchema, body);
-    return this.as(companyId, () => this.setups.saveDraft(companyId, revision, document, actor.id));
+    const { document, ...at } = read(saveSchema, body);
+    return this.as(companyId, () => this.setups.saveDraft(companyId, at, document, actor.id));
   }
 
   @Delete('draft')
-  discard(@Param('companyId', uuid) companyId: string) {
-    return this.as(companyId, () => this.setups.discardDraft(companyId));
+  discard(@Param('companyId', uuid) companyId: string, @Query('revision', ParseIntPipe) revision: number) {
+    return this.as(companyId, () => this.setups.discardDraft(companyId, revision));
   }
 
   @Post('try')

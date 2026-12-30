@@ -37,12 +37,12 @@ describe('CRM setup (e2e)', () => {
     expect(start.shops.find((one: Json) => one.id === crm.shopA).people.map((one: Json) => one.name)).toEqual(expect.arrayContaining(['Arun', 'Priya']));
 
     const document: CrmSetup = { ...STARTER_SETUP, assignment: [rule({ shopIds: [crm.shopA] }, priya.id, arun.id)] as CrmSetup['assignment'] };
-    const drafted = await platform('put', '/draft', 200, { revision: 0, document });
+    const drafted = await platform('put', '/draft', 200, { revision: 0, basedOn: 0, document });
     expect(drafted.draft).toMatchObject({ revision: 1, changes: [{ question: 'Who receives which lead?', live: 'Nothing', draft: expect.stringContaining('Priya and Arun, in turn') }] });
     // The shop still works with what is live.
     expect((await crm.lead(crm.owner.token, { owner: 'rule' })).owner).toBeNull();
     // A second page that did not see the draft does not overwrite it.
-    await platform('put', '/draft', 409, { revision: 0, document });
+    await platform('put', '/draft', 409, { revision: 0, basedOn: 0, document });
     await platform('post', '/publish', 400, { revision: 1, reason: ' ' });
     expect(await platform('post', '/publish', 200, { revision: 1, reason: 'Asked by the owner' })).toMatchObject({ live: { version: 1 }, draft: null });
 
@@ -55,14 +55,15 @@ describe('CRM setup (e2e)', () => {
 
   it('refuses people, shops and keys that would break leads', async () => {
     if (!E2E_DB_ENABLED) return;
-    const { live: { document } } = await platform('get', '', 200);
+    const { live: { document, version } } = await platform('get', '', 200);
     const other = await crmCompany(app);
     const stranger = await other.person('Stranger');
-    const save = (change: Json, status = 400) => platform('put', '/draft', status, { revision: 0, document: { ...document, ...change } });
+    const save = (change: Json, status = 400) => platform('put', '/draft', status, { revision: 0, basedOn: version, document: { ...document, ...change } });
     await save({ assignment: [rule({}, stranger.id)] });
     await save({ assignment: [rule({ shopIds: [other.shopA] }, priya.id)] });
     expect((await save({ sources: document.sources.slice(1) })).message).toContain('walk_in');
     await save({ statuses: document.statuses.map((one: Json) => (one.key === 'lost' ? { ...one, kind: 'WORKING' } : one)) });
+    await save({ fields: [{ key: 'decision_maker', label: 'Twice', type: 'text', choices: [], active: true }] });
     await save({ surprise: true });
     await save({ shopSeesAll: 'false' });
     expect((await platform('get', '', 200)).draft).toBeNull();
@@ -81,7 +82,7 @@ describe('CRM setup (e2e)', () => {
     const { version, document, mayChange } = await crm.call(crm.owner.token, 'get', '/crm/setup', 200);
     expect(mayChange).toEqual(['statuses', 'sources', 'fields', 'assignment']);
     expect((await crm.call(priya.token, 'get', '/crm/setup', 200)).mayChange).toEqual([]);
-    await platform('put', '/draft', 200, { revision: 0, document: { ...document, shopSeesAll: true } });
+    await platform('put', '/draft', 200, { revision: 0, basedOn: version, document: { ...document, shopSeesAll: true } });
     const change = (token: string, status: number, changes: Json, at = version) => crm.call(token, 'patch', '/crm/setup', status, { version: at, changes });
     await change(priya.token, 403, { sources: document.sources });
     await change(crm.owner.token, 403, { shopSeesAll: true });
@@ -91,7 +92,10 @@ describe('CRM setup (e2e)', () => {
     expect(next.version).toBe(version + 1);
     await change(crm.owner.token, 409, { fields: [] });
     expect((await platform('post', '/publish', 409, { revision: 1, reason: 'Later' })).code).toBe('SETUP_CHANGED');
-    await platform('delete', '/draft', 200);
+    await platform('put', '/draft', 409, { revision: 1, basedOn: version, document });
+    await platform('delete', '/draft?revision=9', 409);
+    await platform('delete', '/draft?revision=1', 200);
+    await change(crm.owner.token, 400, { fields: [{ ...field, type: 'text' }] }, next.version);
 
     // The new field is checked by its type.
     await crm.call(priya.token, 'post', '/crm/leads', 400, { name: 'X', sourceKey: 'walk_in', shopId: crm.shopA, answers: { wood: 'Plastic' } });
@@ -111,8 +115,8 @@ describe('CRM setup (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     const lead = await crm.lead(priya.token);
     await crm.call(arun.token, 'get', `/crm/leads/${lead.id}`, 404);
-    const { live: { document } } = await platform('get', '', 200);
-    await platform('put', '/draft', 200, { revision: 0, document: { ...document, shopSeesAll: true } });
+    const { live: { document, version } } = await platform('get', '', 200);
+    await platform('put', '/draft', 200, { revision: 0, basedOn: version, document: { ...document, shopSeesAll: true } });
     await platform('post', '/publish', 200, { revision: 1, reason: 'Small team' });
     expect((await crm.call(arun.token, 'get', `/crm/leads/${lead.id}`, 200)).manages).toBe(false);
     await crm.call(arun.token, 'post', `/crm/leads/${lead.id}/owner`, 403, { ownerId: arun.id });

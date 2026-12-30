@@ -90,6 +90,7 @@ CREATE TABLE "crm_contacts" (
     "customer_id" UUID,
     "name" TEXT NOT NULL,
     "phone" TEXT,
+    "phone_digits" TEXT,
     "email" TEXT,
     "city" TEXT,
     "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -367,9 +368,6 @@ ALTER TABLE "crm_imports" ADD CONSTRAINT "crm_imports_shop_id_fkey" FOREIGN KEY 
 
 -- One draft at a time.
 CREATE UNIQUE INDEX "crm_setup_versions_one_draft" ON "crm_setup_versions"("company_id") WHERE "state" = 'DRAFT';
-
--- One relationship per person and shop, also for the company list (shop_id empty).
-CREATE UNIQUE INDEX "crm_contacts_one_per_shop" ON "crm_contacts"("company_id", "person_id", COALESCE("shop_id", '00000000-0000-0000-0000-000000000000'::uuid));
 
 -- A permission to contact is evidence: it is added, never changed. A withdrawal is a new row.
 CREATE FUNCTION crm_permission_is_kept() RETURNS trigger LANGUAGE plpgsql AS $$

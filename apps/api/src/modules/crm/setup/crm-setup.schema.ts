@@ -68,6 +68,9 @@ export const crmSetupSchema = z
   .superRefine((setup, ctx) => {
     const problem = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
     for (const list of ['statuses', 'sources', 'questions', 'fields'] as const) if (!unique(setup[list])) problem(list, 'Two entries have the same key');
+    // Answers to questions and fields are stored together on the lead.
+    const both = setup.fields.find((field) => setup.questions.some((one) => one.key === field.key));
+    if (both) problem('fields', `"${both.label}" has the same key as a question`);
     for (const [fixed, kind] of Object.entries(FIXED_KIND)) {
       const status = setup.statuses.find((one) => one.key === fixed);
       if (!status?.active || status.kind !== kind) problem('statuses', `The status "${fixed}" is needed by the program: rename it, but keep it on`);
@@ -91,6 +94,11 @@ export function lostKeys(before: CrmSetup, after: CrmSetup): string[] {
 /** A status whose kind would change under leads that have it. */
 export function changedKinds(before: CrmSetup, after: CrmSetup): string[] {
   return before.statuses.filter((row) => after.statuses.some((one) => one.key === row.key && one.kind !== row.kind)).map((row) => row.key);
+}
+
+/** Fields whose type would change under answers that are stored already. */
+export function changedTypes(before: CrmSetup, after: CrmSetup): string[] {
+  return before.fields.filter((row) => after.fields.some((one) => one.key === row.key && one.type !== row.type)).map((row) => row.label);
 }
 
 const status = (statusKey: string, label: string, kind: CrmStatusKind) => ({ key: statusKey, name: label, kind, active: true });

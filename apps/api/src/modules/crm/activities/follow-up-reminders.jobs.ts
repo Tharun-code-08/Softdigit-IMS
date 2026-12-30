@@ -6,6 +6,7 @@ import { OutboxService } from '../../../common/event-platform/outbox.service';
 import { removeStaleJobSchedulers } from '../../../common/queue/job-schedulers';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { assignees } from '../leads/lead-assignment';
 
 export const FOLLOW_UP_QUEUE = 'crm-follow-ups';
 const JOB_ID = 'crm-follow-ups-minute';
@@ -54,13 +55,20 @@ export class FollowUpReminders {
   }
 
   private async remind(companyId: string, due: object): Promise<number> {
-    const rows = await this.prisma.crmActivity.findMany({ where: { companyId, ...due }, take: 500, select: { id: true, body: true, createdById: true, lead: { select: { id: true, ownerId: true, statusKind: true, contact: { select: { name: true } } } } } });
+    const rows = await this.prisma.crmActivity.findMany({ where: { companyId, ...due }, take: 500, select: { id: true, body: true, createdById: true, lead: { select: { id: true, ownerId: true, shopId: true, statusKind: true, contact: { select: { name: true } } } } } });
+    // Somebody who left the shop is not told about its leads any more.
+    const able = new Map<string, Set<string>>();
+    const worksIn = async (userId: string, shopId: string) => {
+      if (!able.has(shopId)) able.set(shopId, new Set((await assignees(this.prisma, companyId, shopId)).map((one) => one.id)));
+      return able.get(shopId)!.has(userId);
+    };
     let sent = 0;
     for (const { id, body, createdById, lead } of rows) {
+      const userId = lead.ownerId ?? createdById;
+      const tell = userId !== null && lead.shopId !== null && lead.statusKind !== CrmStatusKind.CLOSED && (await worksIn(userId, lead.shopId));
       await this.prisma.$transaction(async (tx) => {
         const marked = await tx.crmActivity.updateMany({ where: { id, remindedAt: null }, data: { remindedAt: new Date() } });
-        const userId = lead.ownerId ?? createdById;
-        if (marked.count === 0 || !userId || lead.statusKind === CrmStatusKind.CLOSED) return;
+        if (marked.count === 0 || !tell) return;
         await this.outbox.emit(tx, { eventType: 'crm.follow-up-due', eventVersion: 1, aggregateType: 'crm_lead', aggregateId: lead.id, companyId, payload: { userId, leadId: lead.id, leadName: lead.contact.name, ...(body ? { note: body } : {}) } });
         sent += 1;
       });

@@ -6,15 +6,18 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { assertCrmShop, managesShop, type CrmScope } from '../access/crm-access';
+import { ContactPermissionService } from '../contact/contact-permission.service';
 import { Assigner, assignees, teamOf } from '../leads/lead-assignment';
 import { FACT_RULE } from '../leads/lead-status';
 import { LeadsService } from '../leads/leads.service';
-import { pointsOf } from '../people/same-person';
+import { digitsOf, pointsOf } from '../people/same-person';
 import { FACT_STATUS } from '../setup/crm-setup.schema';
 import type { CheckImportDto, SaveImportDto } from './import.dto';
 import { guessColumns, headingRow, readRow, type ColumnMap, type ReadRow } from './import-rows';
 
 export const MOST_ROWS = 2000;
+/** With empty lines in between. */
+const MOST_LINES = 10_000;
 export const MOST_BYTES = 5 * 1024 * 1024;
 type File = Pick<Express.Multer.File, 'buffer' | 'originalname'>;
 type Table = { headers: string[]; rows: { cells: string[]; row: number }[]; checksum: string; fileName: string };
@@ -28,6 +31,7 @@ export class CrmImportService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly leads: LeadsService,
+    private readonly permissions: ContactPermissionService,
     private readonly audit: AuditService,
   ) {}
 
@@ -110,13 +114,17 @@ export class CrmImportService {
     if (!batch) throw new NotFoundException('Import not found');
     if (batch.createdById !== user.id && !managesShop(scope, batch.shopId)) throw new ForbiddenException('Only the person who imported the list, or a manager, takes it back');
     if (batch.takenBackAt) throw new ConflictException({ code: 'TAKEN_BACK', message: 'This import was taken back already' });
-    const removed = await this.prisma.$transaction(async (tx) => {
+    const removed = await this.prisma.$transaction(
+      async (tx) => {
+      // Nobody adds a lead for these people, and nobody works on these leads, until this is done.
+      await tx.$queryRaw`SELECT 1 FROM crm_people WHERE id IN (SELECT person_id FROM crm_leads WHERE import_id = ${id}::uuid) ORDER BY id FOR UPDATE`;
+      await tx.$queryRaw`SELECT 1 FROM crm_leads WHERE import_id = ${id}::uuid ORDER BY id FOR UPDATE`;
       const untouched: Prisma.CrmLeadWhereInput = {
         importId: id,
         statusKind: { in: [CrmStatusKind.NEW, CrmStatusKind.WORKING] },
         activities: { none: {} },
-        // Only what the import itself wrote.
-        events: { none: { createdAt: { gt: new Date(batch.createdAt.getTime() + 1) }, NOT: { data: { path: ['importId'], equals: id } } } },
+        // The import wrote its events in the first milliseconds; everything later was done by somebody.
+        events: { none: { createdAt: { gt: new Date(batch.createdAt.getTime() + 10) } } },
       };
       const leads = await tx.crmLead.findMany({ where: untouched, select: { id: true, contactId: true, personId: true } });
       await tx.crmLead.deleteMany({ where: { id: { in: leads.map((one) => one.id) } } });
@@ -125,7 +133,9 @@ export class CrmImportService {
       await tx.crmPerson.deleteMany({ where: { id: { in: leads.map((one) => one.personId) }, contacts: { none: {} }, leads: { none: {} }, contactPoints: { none: { permissions: { some: { NOT: { source: this.mark(id) } } } } } } });
       await tx.crmImport.update({ where: { id }, data: { takenBackAt: new Date() } });
       return leads.length;
-    });
+      },
+      { timeout: 60_000, maxWait: 15_000 },
+    );
     await this.audit.logTenant(user, { action: AuditAction.DELETE, entityType: 'crm_import', entityId: id, oldValues: { leads: removed } });
     return { removed, kept: batch.added - removed };
   }
@@ -144,9 +154,11 @@ export class CrmImportService {
   private table(file: File | undefined): Table {
     if (!file) throw refused('Choose an Excel or CSV file.');
     try {
-      const sheets = parseSpreadsheet(detectKind(file.originalname, '', file.buffer), file.buffer, MOST_ROWS + 50);
+      const sheets = parseSpreadsheet(detectKind(file.originalname, '', file.buffer), file.buffer, MOST_LINES);
       const rows = sheets.find((sheet) => sheet.rows.length > 1)?.rows ?? [];
-      const head = headingRow(rows) ?? detectHeaderRow(rows);
+      // Cut off here, rows would be lost without a word.
+      if (rows.length >= MOST_LINES) throw refused(`This file has more than ${MOST_ROWS} rows. Split it into two.`);
+      const head = headingRow(rows) ?? detectHeaderRow(rows) - 1;
       const headers = (rows[head] ?? []).map((cell) => cell.trim());
       const body = rows.map((cells, i) => ({ cells, row: i + 1 })).slice(head + 1).filter(({ cells }) => cells.some((cell) => cell.trim()));
       if (body.length === 0) throw refused('This file has no rows under its headings.');
@@ -213,27 +225,41 @@ export class CrmImportService {
     const orgs = new Map((await tx.crmOrganisation.findMany({ where: { companyId, shopId }, select: { id: true, name: true } })).map((one) => [one.name.toLowerCase(), one.id]));
     const newOrgs = names.filter(([key]) => !orgs.has(key)).map(([key, name]) => { const id = randomUUID(); orgs.set(key, id); return { id, companyId, shopId, name }; });
     await tx.crmOrganisation.createMany({ data: newOrgs });
-    await tx.crmContact.createMany({
-      data: rows.map((one) => ({ companyId, shopId, personId: persons.get(one.row)!, organisationId: one.organisation ? orgs.get(one.organisation.toLowerCase())! : null, name: one.name, phone: one.phone, email: one.email, city: one.city })),
-      skipDuplicates: true,
-    });
-    const contacts = new Map((await tx.crmContact.findMany({ where: { companyId, shopId, personId: { in: [...new Set(persons.values())] } }, select: { id: true, personId: true, customerId: true } })).map((one) => [one.personId, one]));
-
-    // Leads, given out in turn.
+    // Who gets which row, then the relationships: a contact is used again only when that person works with it already
+    // (see `reusable`), so a list never opens a colleague's words to somebody else.
     const assigner = new Assigner(tx, companyId, setup);
+    const given = new Map<number, { userId: string; rule?: string } | null>();
+    for (const one of rows) given.set(one.row, dto.owner === 'rule' ? await assigner.ownerFor({ shopId, city: one.city, productGroup: one.productGroup }) : dto.owner === 'none' ? null : { userId: dto.owner });
+    const contactKey = (personId: string, ownerId: string | null) => (setup.shopSeesAll ? personId : `${personId}:${ownerId ?? ''}`);
+    const contacts = new Map<string, { id: string; personId: string; customerId: string | null }>();
+    for (const { leads: theirs, ...contact } of await tx.crmContact.findMany({ where: { companyId, shopId, personId: { in: [...new Set(persons.values())] } }, orderBy: { createdAt: 'asc' }, select: { id: true, personId: true, customerId: true, leads: { distinct: ['ownerId'], select: { ownerId: true } } } })) {
+      for (const { ownerId } of theirs) if (!contacts.has(contactKey(contact.personId, ownerId))) contacts.set(contactKey(contact.personId, ownerId), contact);
+    }
+    const newContacts: Prisma.CrmContactCreateManyInput[] = [];
+    for (const one of rows) {
+      const personId = persons.get(one.row)!;
+      const key = contactKey(personId, given.get(one.row)?.userId ?? null);
+      if (contacts.has(key)) continue;
+      const id = randomUUID();
+      contacts.set(key, { id, personId, customerId: null });
+      newContacts.push({ id, companyId, shopId, personId, organisationId: one.organisation ? orgs.get(one.organisation.toLowerCase())! : null, name: one.name, phone: one.phone, phoneDigits: digitsOf(one.phone), email: one.email, city: one.city });
+    }
+    await tx.crmContact.createMany({ data: newContacts });
+
+    // Leads.
     const teams = new Map<string, string | null>();
     const owners = new Map<string, string[]>();
-    const [first, given] = [FACT_STATUS.created, FACT_STATUS.given].map((key) => setup.statuses.find((one) => one.key === key)!);
+    const [first, assigned] = [FACT_STATUS.created, FACT_STATUS.given].map((key) => setup.statuses.find((one) => one.key === key)!);
     const leads: Prisma.CrmLeadCreateManyInput[] = [];
     const events: Prisma.CrmLeadEventCreateManyInput[] = [];
     const nameOf = new Map((await assignees(tx, companyId, shopId)).map((one) => [one.id, one.name]));
     const at = batch.createdAt;
     for (const one of rows) {
-      const contact = contacts.get(persons.get(one.row)!)!;
-      const by = dto.owner === 'rule' ? await assigner.ownerFor({ shopId, city: one.city, productGroup: one.productGroup }) : dto.owner === 'none' ? null : { userId: dto.owner, rule: undefined };
+      const by = given.get(one.row) ?? null;
+      const contact = contacts.get(contactKey(persons.get(one.row)!, by?.userId ?? null))!;
       const id = randomUUID();
       if (by && !teams.has(by.userId)) teams.set(by.userId, await teamOf(tx, companyId, by.userId));
-      const status = by ? given : first;
+      const status = by ? assigned : first;
       leads.push({
         id, companyId, shopId, personId: contact.personId, contactId: contact.id, customerId: contact.customerId, need: one.need, productGroup: one.productGroup, quantity: one.quantity, budget: one.budget,
         statusKey: status.key, statusKind: status.kind, statusAt: at, ownerId: by?.userId ?? null, teamId: by ? teams.get(by.userId) : null, sourceKey: dto.sourceKey, latestSourceKey: dto.sourceKey, enquiryAt: at, importId: batch.id, createdById: user.id, createdAt: at,
@@ -243,7 +269,7 @@ export class CrmImportService {
       event('CREATED', { toStatusKey: first.key }, { source: sourceName, need: one.need.slice(0, 200) });
       if (by) {
         event('OWNER', { rule: by.rule }, { to: nameOf.get(by.userId) ?? null });
-        event('STATUS', { fromStatusKey: first.key, toStatusKey: given.key, rule: FACT_RULE.given }, {});
+        event('STATUS', { fromStatusKey: first.key, toStatusKey: assigned.key, rule: FACT_RULE.given }, {});
         owners.set(by.userId, [...(owners.get(by.userId) ?? []), id]);
       }
     }
@@ -251,10 +277,12 @@ export class CrmImportService {
     await tx.crmLeadEvent.createMany({ data: events });
 
     if (dto.agreed !== 'unknown') {
-      const points = await tx.crmContactPoint.findMany({ where: { companyId, personId: { in: [...new Set(persons.values())] } }, select: { id: true, kind: true } });
+      // Only the numbers and addresses that stand in the list, and none on which the person said stop.
+      const points = await tx.crmContactPoint.findMany({ where: { companyId, value: { in: [...new Set(rows.flatMap((one) => point(one).map(({ value }) => value)))] } }, select: { id: true, kind: true, value: true } });
+      const stopped = await this.permissions.stopped(tx, companyId, points);
       const purposes = dto.agreed === 'promotion' ? (['ENQUIRY', 'PROMOTION'] as const) : (['ENQUIRY'] as const);
       await tx.crmContactPermission.createMany({
-        data: points.flatMap(({ id, kind }) => (kind === 'EMAIL' ? (['EMAIL'] as const) : (['PHONE', 'WHATSAPP'] as const)).flatMap((channel) => purposes.map((purpose) => ({ companyId, shopId, contactPointId: id, channel, purpose, given: true, basis: 'PERMISSION' as const, text: 'Agreed, as stated for the imported list', source: this.mark(batch.id), proof: dto.proof!.trim(), createdById: user.id })))),
+        data: points.flatMap(({ id, kind }) => (kind === 'EMAIL' ? (['EMAIL'] as const) : (['PHONE', 'WHATSAPP'] as const)).filter((channel) => !stopped.has(`${id}:${channel}`)).flatMap((channel) => purposes.map((purpose) => ({ companyId, shopId, contactPointId: id, channel, purpose, given: true, basis: 'PERMISSION' as const, text: 'Agreed, as stated for the imported list', source: this.mark(batch.id), proof: dto.proof!.trim(), createdById: user.id })))),
       });
     }
     return owners;

@@ -16500,7 +16500,8 @@ model CrmOrganisation {
   @@map("crm_organisations")
 }
 
-/// What one shop knows about a person: the relationship. Another shop never reads it.
+/// What one shop knows about a person: the relationship. Another shop never reads it. Two colleagues who each found
+/// the same person have one each, so neither reads or changes the other's words; a manager can merge them.
 model CrmContact {
   id             String   @id @default(uuid()) @db.Uuid
   companyId      String   @map("company_id") @db.Uuid
@@ -16513,6 +16514,8 @@ model CrmContact {
   name           String
   /// As typed; the matching value is in crm_contact_points.
   phone          String?
+  /// The digits of `phone`, for searching.
+  phoneDigits    String?  @map("phone_digits")
   email          String?
   city           String?
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
