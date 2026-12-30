@@ -58,7 +58,8 @@ export function shownPayment(line: NamedLine, { user, seesAccounts, mayRecord, m
   const used = withOwner ? null : accounts.find((account) => account.id === bankAccountId);
   return {
     id, employee: { id: employee.id, name: employee.name, employeeCode: employee.employeeCode }, amount: money(amount), state,
-    mayChange: mayRecord && LIVE.includes(state) && !isOwn && !withOwner,
+    // What is with the bank is changed by the bank's answer, or by what the Owner says of it.
+    mayChange: mayRecord && LIVE.includes(state) && state !== 'SENT' && !isOwn && !withOwner,
     // The amount and the account of whoever makes the file are set by others, but once they stand in a file nobody could tell which one pays them.
     mayPutInFile: mayMakeFile && isOpen && !withOwner && !(isOwn && fileId),
     isOwn, isHidden: employee.payHiddenAt !== null && !isPayHiddenFrom(user, employee),

@@ -33,9 +33,12 @@ export class PretendBank implements BankConnector {
     const answers = new Map<string, BankAnswer>();
     for (const { reference, holder } of orders) {
       this.sent.push(reference);
-      const answer: BankAnswer = holder.startsWith('Reject')
-        ? { entryId: `E${++this.entries}`, status: 'REJECTED', code: 'P01', message: 'The account is closed.' }
-        : { entryId: `E${++this.entries}`, status: 'ACCEPTED' };
+      // A second instruction with the reference of one that can still pay is refused, as the banks say that they refuse it.
+      const isAgain = this.refusesDuplicates && (this.held.get(reference) ?? []).some(({ status }) => status !== 'REJECTED' && status !== 'DUPLICATE');
+      const entryId = `E${++this.entries}`;
+      const answer: BankAnswer = isAgain ? { entryId, status: 'DUPLICATE', code: 'DUP', message: 'Duplicate payment' }
+        : holder.startsWith('Reject') ? { entryId, status: 'REJECTED', code: 'P01', message: 'The account is closed.' }
+        : { entryId, status: 'ACCEPTED' };
       if (answer.status === 'ACCEPTED') this.untouched.add(answer);
       this.held.set(reference, [...(this.held.get(reference) ?? []), answer]);
       answers.set(reference, answer);
@@ -53,6 +56,11 @@ export class PretendBank implements BankConnector {
       }
       return [reference, (this.held.get(reference) ?? []).map((answer) => ({ ...answer }))] as const;
     }));
+  }
+
+  /** How many instructions it has paid under a reference. More than one is a person paid twice. */
+  paidCount(reference: string): number {
+    return (this.held.get(reference) ?? []).filter(({ status }) => status === 'PAID').length;
   }
 
   /** What the bank says of its newest instruction under a reference, from now on. */

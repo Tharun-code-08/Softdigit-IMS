@@ -10,7 +10,7 @@ export type BankAnswerStatus = 'ACCEPTED' | 'AWAITING_APPROVAL' | 'PAID' | 'RETU
  * One instruction that the bank holds, with what it says of it now. `entryId`: the bank's own id of that instruction. A code that the
  * connection does not know is UNKNOWN, which counts as still pending.
  */
-export type BankAnswer = { entryId: string; status: BankAnswerStatus; bankRef?: string; code?: string; message?: string };
+export type BankAnswer = { entryId: string; status: BankAnswerStatus; bankRef?: string; code?: string; message?: string; /** The day on which the bank paid, like 2027-02-05. */ paidOn?: string };
 
 export interface BankConnector {
   readonly code: string;

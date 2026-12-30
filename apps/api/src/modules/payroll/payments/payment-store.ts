@@ -9,7 +9,7 @@ import { monthText } from '../pay-months';
 import { groupBy } from '../run-staff';
 import { money } from '../statutory/pay-view';
 import { areNamed, filesOf, type Hold, holdFor, holdOf, MOVED, newLines, type PaidSlip, type PaidState, paidState, type RunOfPayments } from './payment-lines';
-import { inAFile, paymentsChanged, paymentsStarted } from './refusals';
+import { inAFile, paymentsChanged, paymentsStarted, withTheBank } from './refusals';
 
 type Tx = Prisma.TransactionClient;
 const UNPAID = ['OPEN', 'HELD'] satisfies HrPaymentState[];
@@ -26,7 +26,8 @@ export const runOfPayments = (run: PayrollRun): RunOfPayments => ({ id: run.id, 
 export const hasMoneyMoved = async (db: Pick<Tx, 'hrPayment'>, runId: string): Promise<boolean> =>
   (await db.hrPayment.findFirst({ where: { runId, state: { in: [...MOVED] } }, select: { id: true } })) !== null;
 export async function assertNobodyPaid(tx: Tx, runId: string): Promise<void> {
-  if (await hasMoneyMoved(tx, runId)) throw paymentsStarted();
+  if (!(await hasMoneyMoved(tx, runId))) return;
+  throw (await tx.hrPayment.findFirst({ where: { runId, state: 'SENT' }, select: { id: true } })) ? withTheBank() : paymentsStarted();
 }
 
 /** How many payments of each run stand in which state. `ofHidden`: also those of people whose pay is hidden. */

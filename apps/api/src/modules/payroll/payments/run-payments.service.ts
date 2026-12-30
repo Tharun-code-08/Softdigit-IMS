@@ -20,9 +20,9 @@ import { inWords, refused } from '../../hr-setup/refusals';
 import { byName, type Named } from '../../hr-setup-list/setup-facts';
 import { PayrollBooks } from '../books/payroll-books.service';
 import { formatDay, parseDay } from '../pay-lines';
-import { PayrollService, runChanges } from '../payroll.service';
+import { PayrollService } from '../payroll.service';
 import { PayslipFilesQueue } from '../payslips/payslip-files.jobs';
-import { releasePayslips, withoutPayslip, withPrinted } from '../payslips/payslip-versions';
+import { withoutPayslip, withPrinted } from '../payslips/payslip-versions';
 import { accountsOn } from '../run/accounts';
 import { assertSameLastDay } from '../run/leaver-day';
 import { lockRun } from '../run/locks';
@@ -30,11 +30,12 @@ import { loadDues } from '../run/pay-day.loader';
 import { seesOwnersRuns } from '../run/whose-month';
 import { money } from '../statutory/pay-view';
 import { bankFile, type FileLine, GENERAL, layoutName, whyNotInFile, wrongCells } from './bank-file';
-import { fileNameOf, isMade, lastPayment, LIVE, paidState, referenceOf, sumOf } from './payment-lines';
+import { fileNameOf, isMade, LIVE, paidState, referenceOf, sumOf } from './payment-lines';
+import { afterPaid, takeBack } from './payment-results';
 import { assertNotInFile, fileChanges, type NamedLine, runOfPayments, tellOfPayments, WITH_PERSON } from './payment-store';
 import { goneFrom, isTheirs, isWithOwner, readerOf, shownPayment } from './payment-view';
 import {
-  accountChanged, accountMissing, fileNotReady, filesChanged, ownInFile, ownPayment, paymentNotFound, paymentsChanged, runMoved, runNotFull, totalChanged, withTheOwner,
+  accountChanged, accountMissing, fileNotReady, filesChanged, ownInFile, ownPayment, paidByBank, paymentNotFound, paymentsChanged, runMoved, runNotFull, totalChanged, withTheOwner,
 } from './refusals';
 import type { HoldPaymentDto, MakePaymentFileDto, RecordPaymentsDto, ReleasePaymentDto, RunPaymentsDto, UndoPaymentDto } from './run-payments.dto';
 
@@ -62,9 +63,9 @@ export class RunPaymentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly payroll: PayrollService,
+    readonly payroll: PayrollService,
     private readonly payslipFiles: PayslipFilesQueue,
-    private readonly books: PayrollBooks,
+    readonly books: PayrollBooks,
   ) {}
 
   /** Everything in the answer is of one moment, or a payment could seem to stand in no file. */
@@ -83,7 +84,7 @@ export class RunPaymentsService {
       const made = isMade(run, all);
       const waiting = made && (run.status === 'APPROVED' || run.status === 'PAID') ? await withoutPayslip(tx, user, run) : [];
       const canGet = new Set(await withPrinted(tx, run, waiting.map(({ id }) => id)));
-      const unpaid = new Set(all.filter(({ state }) => state === 'OPEN' || state === 'HELD').map(({ employeeId }) => employeeId));
+      const unpaid = new Set(all.filter(({ state }) => LIVE.includes(state) && state !== 'PAID').map(({ employeeId }) => employeeId));
 
       const [dueOf, timeZone, accounts, makers] = await Promise.all([
         loadDues(tx, companyId, [run]), companyTimeZone(tx, companyId),
@@ -149,18 +150,7 @@ export class RunPaymentsService {
         })).count;
       if (count !== lines.length) throw paymentsChanged();
 
-      // Whatever else follows from the payment of these people belongs here: in the same transaction, before the run is closed.
-      // A payslip is due with the payment at the latest. One that cannot be given out does not keep anybody from being paid.
-      const released = await releasePayslips(tx, user, run, await withPrinted(tx, run, lines.map(({ employeeId }) => employeeId)));
-      const account = await this.books.paid(tx, user, run, lines, { how, paidOn, reference, booksAccountId: booksAccountId ?? null, unpaidInBooks });
-      await tellOfPayments(tx, user, run, 'PAYMENT_PAID', lines.map((line) => ({
-        employeeId: line.employeeId, isHidden: isHidden(line),
-        changes: [
-          { field: 'amount', to: money(line.amount) }, { field: 'how', to: how }, { field: 'paidOn', to: date }, ...(reference ? [{ field: 'reference', to: reference }] : []), ...(account ? [{ field: 'account', to: account }] : []),
-          ...fileChanges(fileId ? 'file' : 'notPaidBy', line.file ? [line.file] : []),
-        ],
-      })));
-      await this.finish(tx, user, run, now);
+      const released = await afterPaid(this, tx, user, run, lines, { how, paidOn, reference, fileId, booksAccountId: booksAccountId ?? null, unpaidInBooks }, now);
       return { run, lines, released };
     });
     if (released) await this.payslipFiles.begin();
@@ -214,20 +204,11 @@ export class RunPaymentsService {
     return this.change(user, id, {
       event: as === 'CAME_BACK' ? 'PAYMENT_CAME_BACK' : 'PAYMENT_MISTAKE', from: 'PAID', in: ['APPROVED', 'PAID'],
       work: async (tx, line, run) => {
-        const { companyId, employeeId, amount, fileId, bankAccountId } = line;
-        const [undoneOn, paidOn, today] = [parseDay(date), line.paidOn!, await companyToday(tx, companyId)];
+        const [undoneOn, paidOn, today] = [parseDay(date), line.paidOn!, await companyToday(tx, line.companyId)];
         if (undoneOn < paidOn || undoneOn > today) throw refused('date', `Choose a day from ${inWords(paidOn)} to today.`);
-        const now = new Date();
-        const by = { changedById: user.id, changedAt: now };
-        await tx.hrPayment.update({ where: { id }, data: { state: as, undoneOn, reason, ...by } });
-        // The bank has finished with a payment that came back. After a mistake the file can still be uploaded, so the person still stands in it.
-        const stays = as === 'MISTAKE' && fileId ? { fileId, bankAccountId } : {};
-        await tx.hrPayment.create({ data: { companyId, runId: run.id, employeeId, amount, ...stays, ...by, createdAt: now } });
-        await this.books.paymentUndone(tx, user, run, line, { as, undoneOn, booksAccountId: booksAccountId ?? null });
-        if (run.status === 'PAID') {
-          await this.payroll.moveRun(tx, companyId, run.id, 'PAID', { status: 'APPROVED', paidById: null, paidAt: null, paymentReference: null, paymentDate: null });
-        }
-        await tellOfPayments(tx, user, run, as === 'CAME_BACK' ? 'PAYMENT_CAME_BACK' : 'PAYMENT_MISTAKE', [about(line, [{ field: 'undoneOn', to: date }])], reason);
+        // What the bank has said that it paid cannot be taken for never sent: the person would be paid twice.
+        if (as === 'MISTAKE' && (await tx.hrBankAttempt.findFirst({ where: { companyId: line.companyId, paymentId: id, state: 'PAID' }, select: { id: true } }))) throw paidByBank();
+        await takeBack(this, tx, user, run, line, { as, undoneOn, reason, booksAccountId: booksAccountId ?? null });
       },
     });
   }
@@ -307,7 +288,7 @@ export class RunPaymentsService {
   }
 
   /** The same with its lock, for a change. */
-  private async approvedRun(tx: Tx, user: RequestUser, runId: string): Promise<PayrollRun> {
+  async approvedRun(tx: Tx, user: RequestUser, runId: string): Promise<PayrollRun> {
     await lockRun(tx, { id: runId, companyId: requireCompanyId(user) });
     const run = await this.fullRunOf(tx, user, runId);
     if (run.status !== 'APPROVED') throw runMoved();
@@ -317,27 +298,13 @@ export class RunPaymentsService {
   }
 
   /** These payments with their people locked, once all of them can still be paid. One of somebody whose pay is hidden is answered like one that is gone. */
-  private async openPayments(tx: Tx, user: RequestUser, run: PayrollRun, ids: string[]): Promise<NamedLine[]> {
+  async openPayments(tx: Tx, user: RequestUser, run: PayrollRun, ids: string[]): Promise<NamedLine[]> {
     const lines = await tx.hrPayment.findMany({ where: { id: { in: ids }, runId: run.id }, include: WITH_PERSON, orderBy: { id: 'asc' } });
     if (lines.length !== ids.length || lines.some(({ state, employee }) => state !== 'OPEN' || isPayHiddenFrom(user, employee))) throw paymentsChanged();
     if (lines.some((line) => isWithOwner(user, line))) throw withTheOwner();
     // Whoever enters another account for one of them, or hides the pay, was before this or comes after it.
     await lockPeople(tx, run.companyId, lines.map(({ employeeId }) => employeeId));
     return lines;
-  }
-
-  /** The run is paid when nobody is open or held any more, whoever sees them. */
-  private async finish(tx: Tx, user: RequestUser, run: PayrollRun, now: Date): Promise<void> {
-    if (await tx.hrPayment.findFirst({ where: { runId: run.id, state: { in: ['OPEN', 'HELD', 'SENT'] } }, select: { id: true } })) return;
-    const paid = await tx.hrPayment.findMany({ where: { runId: run.id, state: 'PAID' }, select: { paidOn: true, reference: true, employee: { select: { payHiddenAt: true } } } });
-    const { paymentDate, paymentReference } = lastPayment(paid);
-    await this.payroll.moveRun(tx, run.companyId, run.id, 'APPROVED', { status: 'PAID', paidById: user.id, paidAt: now, paymentDate, paymentReference });
-    // Both can be those of somebody whose pay is hidden, also once it is shown again. The run itself has them.
-    const isWhole = run.ownerOnly || !paid.some((line) => line.employee.payHiddenAt);
-    await recordHrChange(tx, user, {
-      action: 'RUN_PAID', runId: run.id, ownerOnly: run.ownerOnly,
-      changes: [...runChanges(run, run.netTotal), ...(isWhole ? [...(paymentReference ? [{ field: 'paymentReference', to: paymentReference }] : []), { field: 'paymentDate', to: formatDay(paymentDate) }] : [])],
-    });
   }
 
   /** Never an amount, a reference, a name or how many: people without access to pay read this log. */
@@ -375,7 +342,7 @@ const payTo = (tx: Tx, user: RequestUser, run: PayrollRun, used: readonly { id: 
     WHERE p.id = v.id AND p.run_id = ${run.id}::uuid AND p.state = 'OPEN'`;
 
 /** The lines of a file with the full numbers. Everybody who cannot stand in it is named at once, and then no file is made. */
-function fileLines(run: PayrollRun, inFile: readonly { line: NamedLine; account: AccountLine | null }[]): FileLine[] {
+export function fileLines(run: PayrollRun, inFile: readonly { line: NamedLine; account: AccountLine | null }[]): FileLine[] {
   const { month } = runOfPayments(run);
   const wrong: { employeeId: string; name: string; text: string }[] = [];
   const ready: { employee: NamedLine['employee']; row: FileLine }[] = [];

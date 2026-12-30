@@ -1,7 +1,7 @@
 import type { BankAnswer, BankAnswerStatus } from './connector';
 import { verdictOf } from './verdict';
 
-const answer = (status: BankAnswerStatus, entryId = status): BankAnswer => ({ entryId, status });
+const answer = (status: BankAnswerStatus, entryId: string = status): BankAnswer => ({ entryId, status });
 const is = (answers: BankAnswer[], old: string[] = []) => verdictOf(answers, new Set(old)).is;
 
 describe('what the bank holds under one reference', () => {
