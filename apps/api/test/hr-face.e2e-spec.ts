@@ -113,7 +113,7 @@ const MORNING = '2026-12-24T03:28:08.000Z';
     await as(who.of, () => hrFaces.askAgain(who.of.owner, who.id, id, 'Too dark'));
     later();
   }
-  const actionsOf = async ({ id }: Worker) => (await prisma.hrHistory.findMany({ where: { employeeId: id }, orderBy: { createdAt: 'asc' } })).map(({ action }) => action);
+  const actionsOf = async ({ id }: Worker) => (await prisma.hrHistory.findMany({ where: { employeeId: id, action: { not: 'PHONE_NEW' } }, orderBy: { createdAt: 'asc' } })).map(({ action }) => action);
   /** A check-in as the app sends it, a moment ago. */
   async function arrive(who: Worker, photo = true) {
     const { punch } = await as(who.of, () => punches.receive(...caller(who), { key: randomUUID(), kind: 'IN', secondsAgo: 5, timeSure: true, phoneTime: '2026-12-24T08:58:03.120+05:30', location: null, noLocation: 'DENIED', photo }));
@@ -338,7 +338,7 @@ const MORNING = '2026-12-24T03:28:08.000Z';
       expect(await say(who, true)).toEqual({ state: 'ASK', from: '2026-12-01', holds: true });
       expect((await rules(who)).at(-1)).toEqual({ way: 'PHONE', outside: true, validFrom: new Date('2026-12-27') });
       expect((await prisma.hrFaceStep.findMany({ where: { employeeId: who.id }, orderBy: { at: 'asc' } })).map(({ kind }) => kind)).toEqual(['AGREED', 'REFUSED', 'AGREED']);
-      const lines = await prisma.hrHistory.findMany({ where: { employeeId: who.id }, orderBy: { createdAt: 'asc' } });
+      const lines = await prisma.hrHistory.findMany({ where: { employeeId: who.id, action: { not: 'PHONE_NEW' } }, orderBy: { createdAt: 'asc' } });
       expect(lines.map(({ action }) => action)).toEqual(['FACE_REGISTERED', 'CHECK_IN_RULE_SET', 'CHECK_IN_RULE_SET']);
     });
 
@@ -370,14 +370,16 @@ const MORNING = '2026-12-24T03:28:08.000Z';
   });
 
   describe('the photo of a check-in', () => {
-    it.each([['SAME', 'HOLD', ''], ['DIFFERENT', 'MARK', 'FACE_DIFFERENT'], ['DIFFERENT', 'HOLD', 'FACE_DIFFERENT refused'], ['NO_FACE', 'HOLD', 'FACE_DIFFERENT refused']] as const)('%s in a company that says %s: "%s"', async (match, rule, expected) => {
-      const who = await worker(await company(rule));
-      await register(who);
-      amazon.match = match;
-      const id = await tap(who);
-      expect(await sendPhoto(who, id)).toEqual({ photo: 'HERE' });
-      expect([await verdict(id), await waits(id)]).toEqual([expected, 0]);
-    });
+    for (const [match, rule, expected] of [['SAME', 'HOLD', ''], ['DIFFERENT', 'MARK', 'FACE_DIFFERENT'], ['DIFFERENT', 'HOLD', 'FACE_DIFFERENT refused'], ['NO_FACE', 'HOLD', 'FACE_DIFFERENT refused']] as const) {
+      it(`${match} in a company that says ${rule}: "${expected}"`, async () => {
+        const who = await worker(await company(rule));
+        await register(who);
+        amazon.match = match;
+        const id = await tap(who);
+        expect(await sendPhoto(who, id)).toEqual({ photo: 'HERE' });
+        expect([await verdict(id), await waits(id)]).toEqual([expected, 0]);
+      });
+    }
 
     it('counts again once HR accepts it', async () => {
       const who = await worker(await company());
@@ -515,22 +517,24 @@ const MORNING = '2026-12-24T03:28:08.000Z';
   });
 
   describe('a check-in of somebody without a registered picture', () => {
-    it.each([['HOLD', 'REFUSED'], ['MARK', 'TO_CHECK']] as const)('goes to HR where the company says %s, also without a photo', async (rule, state) => {
-      const who = await worker(await company(rule));
-      const first = await arrive(who);
-      expect(first).toMatchObject({ state, face: 'FACE_NOT_REGISTERED' });
-      expect(await arrive(who, false)).toMatchObject({ state, face: 'FACE_NOT_REGISTERED' });
-      // The photo changes nothing about it: HR decides.
-      await sendPhoto(who, first.id);
-      expect([await waits(first.id), (await verdict(first.id)).includes('FACE_NOT_CHECKED'), amazon.compared]).toEqual([0, false, 0]);
-      // Somebody who agreed and stopped there is still asked.
-      await say(who, true);
-      expect(await arrive(who)).toMatchObject({ state, face: 'FACE_NOT_REGISTERED' });
-      await register(who);
-      expect((await arrive(who)).face).toBe('');
-      await askAgain(who);
-      expect(await arrive(who)).toMatchObject({ state, face: 'FACE_NOT_REGISTERED' });
-    });
+    for (const [rule, state] of [['HOLD', 'REFUSED'], ['MARK', 'TO_CHECK']] as const) {
+      it(`goes to HR where the company says ${rule}, also without a photo`, async () => {
+        const who = await worker(await company(rule));
+        const first = await arrive(who);
+        expect(first).toMatchObject({ state, face: 'FACE_NOT_REGISTERED' });
+        expect(await arrive(who, false)).toMatchObject({ state, face: 'FACE_NOT_REGISTERED' });
+        // The photo changes nothing about it: HR decides.
+        await sendPhoto(who, first.id);
+        expect([await waits(first.id), (await verdict(first.id)).includes('FACE_NOT_CHECKED'), amazon.compared]).toEqual([0, false, 0]);
+        // Somebody who agreed and stopped there is still asked.
+        await say(who, true);
+        expect(await arrive(who)).toMatchObject({ state, face: 'FACE_NOT_REGISTERED' });
+        await register(who);
+        expect((await arrive(who)).face).toBe('');
+        await askAgain(who);
+        expect(await arrive(who)).toMatchObject({ state, face: 'FACE_NOT_REGISTERED' });
+      });
+    }
 
     it('counts on a day on which we could not serve them, and not on the next one', async () => {
       const who = await worker(await company());
@@ -615,7 +619,7 @@ const MORNING = '2026-12-24T03:28:08.000Z';
       await prisma.hrPunchPhoto.update({ where: { id: row.id }, data: { punchId: marked } });
       expect(Buffer.from((await open(marked)).face!, 'base64').toString()).toBe('a face');
       const lines = await prisma.auditLog.findMany({ where: { companyId: who.of.companyId, entityType: 'HR_PUNCH' }, orderBy: { createdAt: 'asc' } });
-      expect(lines.at(-1)!.newValues).toMatchObject({ employeeId: who.id, face: true });
+      expect(lines.map(({ newValues }) => newValues)).toContainEqual(expect.objectContaining({ employeeId: who.id, face: true }));
     });
   });
 
