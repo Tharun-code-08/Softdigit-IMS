@@ -61,6 +61,7 @@ import { PricingSwitchoverPage } from './pages/billing/PricingSwitchoverPage';
 import { TenantEnterprisePage } from './pages/billing/TenantEnterprisePage';
 import { LeadsPage } from './pages/leads/LeadsPage';
 import { NumberRequestsPage } from './pages/number-requests/NumberRequestsPage';
+import { CrmSetupPage } from './pages/crm/CrmSetupPage';
 
 export function App() {
   return (
@@ -119,6 +120,7 @@ export function App() {
             <Route path="modules" element={<ModulesPage />} />
             <Route path="custom-fields" element={<CustomFieldsPage />} />
             <Route path="templates" element={<TemplatesPage />} />
+            <Route path="crm" element={<CrmSetupPage />} />
             <Route path="publish" element={<PublishPage />} />
             <Route path="versions" element={<VersionsPage />} />
             <Route path="audit" element={<AuditPage />} />

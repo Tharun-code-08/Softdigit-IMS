@@ -1,0 +1,254 @@
+import type { CrmQuestion, CrmRule, CrmSetup, CrmShop, CrmStatusKind, CustomerGroup, OwnerMay, SampleLead } from './crm-setup-api';
+
+export type SetupPart = keyof CrmSetup;
+/** Only the parts touched on the page, so loading again keeps them on top of what somebody else saved. */
+export type SetupEdits = Partial<CrmSetup>;
+export type SetupProblem = { part: SetupPart; message: string };
+
+/** As in the API's schema. */
+export const MOST = { statuses: 30, sources: 40, questions: 20, fields: 50, assignment: 50, choices: 30, cities: 50, productGroups: 50 } as const;
+export const NAME_LENGTH = 60;
+export const REASON_LENGTH = { min: 3, max: 500 } as const;
+
+export const OWNER_PARTS: { part: OwnerMay; label: string }[] = [
+  { part: 'statuses', label: 'Status names and order' },
+  { part: 'sources', label: 'Lead sources' },
+  { part: 'fields', label: 'Simple fields, up to 10' },
+  { part: 'assignment', label: 'Who receives which lead' },
+  { part: 'questions', label: 'When a lead is qualified' },
+];
+
+export const PART_LABEL: Record<SetupPart, string> = {
+  pack: 'Starter pack',
+  statuses: 'Statuses',
+  sources: 'Lead sources',
+  questions: 'When a lead is qualified',
+  fields: 'Fields',
+  assignment: 'Who receives which lead',
+  conversion: 'What happens when a lead becomes a customer',
+  shopSeesAll: 'Who sees the leads of a shop',
+  ownerMay: 'What the shop owner may change',
+};
+
+/** Statuses the program sets by itself: they can be renamed and moved, not switched off. */
+const PROGRAM_STATUSES = ['new', 'assigned', 'attempting', 'contacted', 'qualified', 'converted'];
+export const setByProgram = (statusKey: string) => PROGRAM_STATUSES.includes(statusKey);
+
+export const STATUS_KIND: Record<CrmStatusKind, string> = {
+  NEW: 'New lead',
+  WORKING: 'Being worked on',
+  QUALIFIED: 'Qualified',
+  CONVERTED: 'Became a customer',
+  CLOSED: 'Closes the lead',
+};
+
+// ── Lists ───────────────────────────────────────────────────────────────────
+
+/** The row one place up (-1) or down (1); the same list when it is already at the end. */
+export function moved<T>(rows: T[], index: number, by: -1 | 1): T[] {
+  const to = index + by;
+  if (index < 0 || index >= rows.length || to < 0 || to >= rows.length) return rows;
+  const next = [...rows];
+  [next[index], next[to]] = [next[to], next[index]];
+  return next;
+}
+
+export const replacedAt = <T>(rows: T[], index: number, row: T): T[] => rows.map((one, i) => (i === index ? row : one));
+export const removedAt = <T>(rows: T[], index: number): T[] => rows.filter((_, i) => i !== index);
+
+// Rules have no key of their own and the API takes no extra property, so what tells them apart on the page is kept here.
+const ruleIds = new WeakMap<CrmRule, number>();
+let lastRuleId = 0;
+
+/** Stays the same while a rule is moved or edited with `editedRule`. */
+export function ruleId(rule: CrmRule): number {
+  let id = ruleIds.get(rule);
+  if (id === undefined) {
+    lastRuleId += 1;
+    id = lastRuleId;
+    ruleIds.set(rule, id);
+  }
+  return id;
+}
+
+export function editedRule(rule: CrmRule, patch: Partial<CrmRule>): CrmRule {
+  const next = { ...rule, ...patch };
+  ruleIds.set(next, ruleId(rule));
+  return next;
+}
+
+// ── Keys ────────────────────────────────────────────────────────────────────
+
+const KEY_LENGTH = 40;
+
+/** A key for a new entry, made once from its name: small letters, digits and _, starting with a letter, not taken yet. */
+export function keyFromName(name: string, taken: Iterable<string>, fallback: string): string {
+  const used = new Set(taken);
+  const plain = name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  // A name in Tamil or Hindi letters leaves nothing, one like "2nd call" starts with a digit.
+  const start = (/^[a-z]/.test(plain) ? plain : [fallback, plain].filter(Boolean).join('_')).slice(0, KEY_LENGTH).replace(/_+$/, '');
+  for (let n = 1; ; n += 1) {
+    const tail = n === 1 ? '' : `_${n}`;
+    const key = start.slice(0, KEY_LENGTH - tail.length) + tail;
+    if (!used.has(key)) return key;
+  }
+}
+
+/** Answers to questions and to fields are stored side by side on a lead, so both draw from one set of keys. */
+export const answerKeys = (setup: CrmSetup): string[] => ['need', 'budget', 'needed_by', ...setup.questions.map((one) => one.key), ...setup.fields.map((one) => one.key)];
+
+/** Why this name cannot be added, or null. */
+export function nameProblem(name: string, existing: string[]): string | null {
+  const wanted = name.trim().toLowerCase();
+  if (wanted === '') return 'Type a name first.';
+  return existing.some((one) => one.trim().toLowerCase() === wanted) ? 'There is already one with this name.' : null;
+}
+
+// ── Comparing ───────────────────────────────────────────────────────────────
+
+/** Equal by value. The database gives object keys back in another order, so that order does not count. */
+export function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const [left, right] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every((key) => key in right && sameValue(left[key], right[key]));
+}
+
+export function samePart(part: SetupPart, a: CrmSetup, b: CrmSetup): boolean {
+  // A list of rights: which ones, not in which order.
+  if (part === 'ownerMay') return sameValue([...a.ownerMay].sort(), [...b.ownerMay].sort());
+  return sameValue(a[part], b[part]);
+}
+
+export const changedParts = (a: CrmSetup, b: CrmSetup): SetupPart[] => (Object.keys(PART_LABEL) as SetupPart[]).filter((part) => !samePart(part, a, b));
+
+/**
+ * The document with every entry the live setup has: the owner may have added one after the draft was made, and leads
+ * may use it. What a status is for, and the type of a field, are as they are live.
+ */
+export function withLiveEntries(document: CrmSetup, live: CrmSetup): CrmSetup {
+  const complete = <T extends { key: string }>(rows: T[], liveRows: T[], keep: (row: T, liveRow: T) => T = (row) => row): T[] => [
+    ...rows.map((row) => {
+      const same = liveRows.find((one) => one.key === row.key);
+      return same ? keep(row, same) : row;
+    }),
+    ...liveRows.filter((one) => !rows.some((row) => row.key === one.key)),
+  ];
+  return {
+    ...document,
+    statuses: complete(document.statuses, live.statuses, (row, liveRow) => (row.kind === liveRow.kind ? row : { ...row, kind: liveRow.kind })),
+    sources: complete(document.sources, live.sources),
+    questions: complete(document.questions, live.questions),
+    fields: complete(document.fields, live.fields, (row, liveRow) => (row.type === liveRow.type ? row : { ...row, type: liveRow.type, choices: liveRow.choices })),
+  };
+}
+
+/** The document as the page shows it: what is saved, with the edits on top. */
+export const editedSetup = (saved: CrmSetup, edits: SetupEdits, live: CrmSetup): CrmSetup => withLiveEntries({ ...saved, ...edits }, live);
+
+/** The edits that are still open after a save: what was typed while it ran. */
+export function editsAfterSave(edits: SetupEdits, sent: SetupEdits): SetupEdits {
+  return Object.fromEntries(Object.entries(edits).filter(([part, value]) => sent[part as SetupPart] !== value));
+}
+
+// ── In words ────────────────────────────────────────────────────────────────
+
+/** "a, b and c" */
+export function inWords(words: string[], last = 'and'): string {
+  return words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} ${last} ${words[words.length - 1]}`;
+}
+
+const BUILTIN_WORDS: Record<string, string> = { need: 'the need', budget: 'the budget', needed_by: 'the delivery date' };
+
+export function qualifiedInWords(questions: CrmQuestion[]): string {
+  const known = questions.filter((one) => one.needed).map((one) => BUILTIN_WORDS[one.key] ?? `the answer to "${one.label}"`);
+  return `In words: a lead is qualified when we know ${inWords(known)}.`;
+}
+
+export const versionInWords = (version: number) => (version === 0 ? 'the starter pack' : `version ${version}`);
+
+/** The name of a pack from its key: "retail_starter" is "Retail starter". */
+export function packName(key: string): string {
+  const words = key.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export const isCatchAll = (rule: CrmRule) => rule.shopIds.length + rule.cities.length + rule.productGroups.length === 0;
+
+export function ruleConditions(rule: CrmRule, shops: CrmShop[]): string {
+  if (isCatchAll(rule)) return 'Every lead';
+  const shopNames = rule.shopIds.map((id) => shops.find((one) => one.id === id)?.name ?? 'a closed shop');
+  const parts = [
+    shopNames.length > 0 && `shop is ${inWords(shopNames, 'or')}`,
+    rule.cities.length > 0 && `city is ${inWords(rule.cities, 'or')}`,
+    rule.productGroups.length > 0 && `product group is ${inWords(rule.productGroups, 'or')}`,
+  ].filter((one) => one !== false);
+  const text = parts.join(', and ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// ── People ──────────────────────────────────────────────────────────────────
+
+/** Who can be given the leads of these shops, each once, by name. No shops means all of them. */
+export function peopleOf(shops: CrmShop[], shopIds: string[] = []): { id: string; name: string }[] {
+  const people = new Map(shops.filter((shop) => shopIds.length === 0 || shopIds.includes(shop.id)).flatMap((shop) => shop.people.map((one) => [one.id, one] as const)));
+  return [...people.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export type RulePerson = { id: string; name: string | null; fits: boolean };
+
+/** The people a rule names. `name` is null for somebody who cannot work leads any more; `fits` is false in other shops. */
+export function rulePeople(rule: CrmRule, shops: CrmShop[]): RulePerson[] {
+  const [all, able] = [peopleOf(shops), new Set(peopleOf(shops, rule.shopIds).map((one) => one.id))];
+  return rule.userIds.map((id) => ({ id, name: all.find((one) => one.id === id)?.name ?? null, fits: able.has(id) }));
+}
+
+export function ruleReceivers(rule: CrmRule, shops: CrmShop[]): string {
+  const names = rulePeople(rule, shops).map((one) => one.name ?? 'somebody who left');
+  if (names.length === 0) return 'Nobody chosen yet';
+  return `${inWords(names)}${names.length > 1 ? ', in turn' : ''}`;
+}
+
+// ── Checks before saving ────────────────────────────────────────────────────
+
+/** What the API would refuse, said before it is sent. The API checks again. */
+export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups: CustomerGroup[] = []): SetupProblem[] {
+  const problems: SetupProblem[] = [];
+  const add = (part: SetupPart, message: string) => problems.push({ part, message });
+  const blank = (names: string[]) => names.some((name) => name.trim() === '');
+
+  if (blank(setup.sources.map((one) => one.name))) add('sources', 'Give every source a name.');
+  if (!setup.sources.some((one) => one.active)) add('sources', 'Keep at least one source on.');
+  if (blank(setup.statuses.map((one) => one.name))) add('statuses', 'Give every status a name.');
+  if (!setup.statuses.some((one) => one.active && one.kind === 'CLOSED')) add('statuses', 'Keep at least one status on that closes a lead.');
+  if (blank(setup.fields.map((one) => one.label))) add('fields', 'Give every field a name.');
+  for (const field of setup.fields) if (field.type === 'choice' && field.choices.length === 0) add('fields', `Give "${field.label}" at least one choice.`);
+  // The owner added a field that got the key of a question added here meanwhile.
+  for (const field of setup.fields) if (setup.questions.some((one) => one.key === field.key)) add('fields', `"${field.label}" is a question and a field at once. Remove the new one and add it under another name.`);
+  setup.assignment.forEach((rule, i) => {
+    if (rule.userIds.length === 0) add('assignment', `Rule ${i + 1}: choose who receives the lead.`);
+    if (rulePeople(rule, shops).some((one) => one.name === null)) add('assignment', `Rule ${i + 1} names somebody who cannot work leads any more. Remove them.`);
+  });
+  const { customerGroupId } = setup.conversion;
+  if (customerGroupId && !customerGroups.some((one) => one.id === customerGroupId)) add('conversion', 'New customers are put in a group that can no longer be used. Choose another one.');
+  return problems;
+}
+
+/** Questions a sample lead must answer besides the need, the budget and the delivery date, which have their own box. */
+export const extraQuestions = (questions: CrmQuestion[]) => questions.filter((one) => one.needed && !(one.key in BUILTIN_WORDS));
+
+const filled = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value !== ''));
+
+/** A sample as the API takes it: what is empty is left out, because an empty shop is not a shop. */
+export function sampleToSend({ answers, ...sample }: Required<SampleLead>, questions: CrmQuestion[]): SampleLead {
+  const asked = extraQuestions(questions).map((one) => one.key);
+  const given = filled(Object.fromEntries(Object.entries(answers).filter(([key]) => asked.includes(key))));
+  return { ...filled(sample), ...(Object.keys(given).length > 0 ? { answers: given } : {}) };
+}

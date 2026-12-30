@@ -1,0 +1,488 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { AxiosError, AxiosHeaders } from 'axios';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { crmSetupApi, type CrmRule, type CrmSetup, type SetupOverview, type SetupState } from '@/lib/crm-setup-api';
+import { configApi, type EffectiveConfig } from '@/lib/platform-api';
+import { choose } from '@/test/choose';
+import { overviewFixture, setupFixture } from '@/test/crm-setup-fixture';
+import { CrmSetupPage } from './CrmSetupPage';
+
+function apiError(status: number, error: { code: string; message: string }) {
+  const err = new AxiosError('failed', String(status));
+  err.response = { status, data: { success: false, error }, statusText: '', headers: {}, config: { headers: new AxiosHeaders() } };
+  return err;
+}
+const setupChanged = () => apiError(409, { code: 'SETUP_CHANGED', message: 'Somebody changed the setup in the meantime. Load it again.' });
+
+/** What a write answers: the state without the shops and the customer groups. */
+function written({ shops: _shops, customerGroups: _groups, ...state }: SetupOverview): SetupState {
+  return state;
+}
+const drafted = (document: CrmSetup, over: Partial<NonNullable<SetupState['draft']>> = {}) => ({ document, revision: 1, basedOn: 0, changes: [{ question: 'When is a lead qualified?', live: 'Need is clear', draft: 'Need is clear; Who decides' }], ...over });
+const rule = (over: Partial<CrmRule> = {}): CrmRule => ({ shopIds: [], cities: [], productGroups: [], userIds: ['priya'], ...over });
+const LIVE_3 = { version: 3, document: setupFixture({ shopSeesAll: true }), publishedAt: '2026-12-27T06:00:00.000Z' };
+const VERSIONS = [
+  { version: 3, publishedAt: '2026-12-27T06:00:00.000Z', reason: 'Third' },
+  { version: 2, publishedAt: '2026-12-20T06:00:00.000Z', reason: 'Asked by the owner' },
+  { version: 1, publishedAt: '2026-12-10T06:00:00.000Z', reason: 'First' },
+];
+
+async function open(overview: SetupOverview = overviewFixture()) {
+  const get = vi.spyOn(crmSetupApi, 'get').mockResolvedValue(overview);
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/tenants/c1/crm']}>
+        <Routes>
+          <Route path="/tenants/:companyId/crm" element={<CrmSetupPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('navigation', { name: 'CRM setup' });
+  return { get, u: userEvent.setup() };
+}
+const list = () => screen.getByRole('navigation', { name: 'CRM setup' });
+const question = (name: RegExp) => within(list()).getByRole('button', { name });
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const toggle = (name: string) => screen.getByRole('switch', { name });
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  vi.spyOn(configApi, 'effective').mockResolvedValue({ config: { version: 1, shopId: null, modules: { crm: { enabled: true, config: {} } }, provenance: {} } } as EffectiveConfig);
+});
+
+describe('the CRM tab of a customer', () => {
+  it('shows a customer nobody has changed yet', async () => {
+    await open();
+    expect(await screen.findByText('On')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Switch it in Modules' })).toHaveAttribute('href', '/tenants/c1/modules');
+    expect(screen.getByText('Starter pack, not changed yet')).toBeInTheDocument();
+    expect(screen.getByText('Retail starter')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Go back/ })).not.toBeInTheDocument();
+    expect(screen.getByText('No draft')).toBeInTheDocument();
+    expect(within(list()).queryByText('Changed')).not.toBeInTheDocument();
+    expect(button('Save draft')).toBeDisabled();
+    expect(within(list()).getAllByRole('button').map((one) => one.textContent)).toEqual([
+      '1Which lead sources are on?',
+      'Which statuses are there?',
+      'Which fields does a lead have?',
+      '2What does the AI ask?Step 3',
+      '3When is a lead qualified?',
+      '4Who receives which lead?',
+      '5What are the sales stages?Step 4',
+      '6Which automations run?Step 5',
+      '7Which reports does the manager see?Step 4',
+      '8What happens when a lead becomes a customer?',
+      'What may the shop owner change?',
+    ]);
+  });
+
+  it('works without knowing whether the module is on, and offers to try a failed load again', async () => {
+    vi.spyOn(configApi, 'effective').mockRejectedValue(new Error('offline'));
+    await open();
+    expect(await screen.findByText('Not known')).toBeInTheDocument();
+  });
+
+  it('says when it cannot load, and loads on "Try again"', async () => {
+    const get = vi.spyOn(crmSetupApi, 'get').mockRejectedValueOnce(apiError(500, { code: 'X', message: 'Broken' })).mockResolvedValue(overviewFixture());
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/tenants/c1/crm']}>
+          <Routes>
+            <Route path="/tenants/:companyId/crm" element={<CrmSetupPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Broken');
+    fireEvent.click(button('Try again'));
+    expect(await screen.findByRole('navigation', { name: 'CRM setup' })).toBeInTheDocument();
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it('has no controls for what comes in a later step', async () => {
+    const { u } = await open();
+    for (const [name, step] of [[/What does the AI ask/, 3], [/sales stages/, 4], [/automations/, 5], [/reports/, 4]] as const) {
+      await u.click(question(name));
+      const editor = screen.getByRole('region', { name });
+      expect(editor).toHaveTextContent(`Works from step ${step}.`);
+      for (const role of ['button', 'switch', 'textbox', 'checkbox', 'combobox']) expect(within(editor).queryByRole(role)).not.toBeInTheDocument();
+    }
+  });
+});
+
+describe('editing and saving', () => {
+  it('saves the edited part with revision 0, marks it Changed, and keeps the shops', async () => {
+    const { u } = await open();
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));
+    await u.click(question(/When is a lead qualified/));
+    expect(toggle('Need is clear')).toHaveAttribute('aria-disabled', 'true');
+    await u.click(toggle('Need is clear'));
+    expect(toggle('Need is clear')).toBeChecked();
+    await u.click(toggle('Who decides'));
+    expect(screen.getByText(/In words:/)).toHaveTextContent('the need, the budget, the delivery date and the answer to "Who decides".');
+    expect(question(/When is a lead qualified/)).toHaveTextContent('Changed');
+    expect(screen.getByText('Not saved yet: When a lead is qualified.')).toBeInTheDocument();
+
+    await u.click(button('Save draft'));
+    expect(save).toHaveBeenCalledWith('c1', { revision: 0, basedOn: 0 }, setupFixture({ questions: setupFixture().questions.map((one) => ({ ...one, needed: true })) }));
+    expect(await screen.findByText('1 change in the draft')).toBeInTheDocument();
+    expect(screen.getByText('The shop still works with the starter pack.')).toBeInTheDocument();
+    expect(screen.queryByText(/Not saved yet/)).not.toBeInTheDocument();
+    expect(question(/When is a lead qualified/)).toHaveTextContent('Changed');
+
+    // The next save uses the revision of the answer, and the shops are still there for the rules.
+    await u.click(question(/Who receives which lead/));
+    await u.click(button('Add a rule'));
+    expect(screen.getByRole('checkbox', { name: 'Chennai branch' })).toBeInTheDocument();
+    await u.click(screen.getByRole('checkbox', { name: 'Priya S' }));
+    await u.click(button('Save draft'));
+    expect(save).toHaveBeenLastCalledWith('c1', { revision: 1, basedOn: 0 }, expect.objectContaining({ assignment: [rule()] }));
+  });
+
+  it('is not Changed when only the order of the keys differs, as the database gives them back', async () => {
+    const live = setupFixture();
+    const shuffled = { ...live, sources: live.sources.map(({ key, name, active }) => ({ active, name, key })) };
+    await open(overviewFixture({ draft: drafted(shuffled, { changes: [] }) }));
+    expect(within(list()).queryByText('Changed')).not.toBeInTheDocument();
+  });
+
+  it('adds, renames and switches off sources; only one that never went live can be removed', async () => {
+    const { u } = await open();
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));
+    await u.type(screen.getByLabelText('New source'), 'walk-in');
+    await u.click(button('Add a source'));
+    expect(screen.getByRole('alert')).toHaveTextContent('There is already one with this name.');
+    await u.clear(screen.getByLabelText('New source'));
+    await u.type(screen.getByLabelText('New source'), 'Trade fair{Enter}');
+    await u.click(toggle('Referral'));
+    fireEvent.change(screen.getByLabelText('Name of source 1'), { target: { value: 'Came in' } });
+    expect(screen.getAllByRole('button', { name: /^Remove / }).map((one) => one.getAttribute('aria-label'))).toEqual(['Remove Trade fair']);
+    await u.click(button('Save draft'));
+    const { sources } = save.mock.calls[0][2];
+    expect(sources[0]).toEqual({ key: 'walk_in', name: 'Came in', active: true });
+    expect(sources.find((one) => one.key === 'referral')?.active).toBe(false);
+    expect(sources.at(-1)).toEqual({ key: 'trade_fair', name: 'Trade fair', active: true });
+    expect(await screen.findByRole('button', { name: 'Remove Trade fair' })).toBeInTheDocument();
+  });
+
+  it('moves statuses, keeps the ones the program sets, and offers two meanings for a new one', async () => {
+    const { u } = await open();
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));
+    await u.click(question(/Which statuses/));
+    expect(toggle('Contacted')).toHaveAttribute('aria-disabled', 'true');
+    expect(button('Move New up')).toBeDisabled();
+    await u.click(button('Move Nurturing up'));
+    await choose(screen.getByLabelText('What it means'), 'CLOSED');
+    await u.type(screen.getByLabelText('New status'), 'No reply');
+    await u.click(button('Add a status'));
+    await u.click(button('Save draft'));
+    const { statuses } = save.mock.calls[0][2];
+    expect(statuses.slice(4, 6).map((one) => one.key)).toEqual(['nurturing', 'qualified']);
+    expect(statuses.at(-1)).toEqual({ key: 'no_reply', name: 'No reply', kind: 'CLOSED', active: true });
+  });
+
+  it('does not save what the API would refuse, and leads to the question', async () => {
+    const { u } = await open();
+    await u.click(question(/Which fields/));
+    await choose(screen.getByLabelText('Type'), 'choice');
+    await u.type(screen.getByLabelText('New field'), 'Wood');
+    await u.click(button('Add a field'));
+    await u.click(question(/lead sources/));
+    expect(button('Save draft')).toBeDisabled();
+    await u.click(button('Give "Wood" at least one choice.'));
+    await u.type(screen.getByLabelText('Choices of Wood'), 'Teak, Oak');
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));
+    // Leaving the box adds what was typed: nothing is missed when the next click is Save.
+    fireEvent.blur(screen.getByLabelText('Choices of Wood'));
+    await u.click(button('Save draft'));
+    expect(save.mock.calls[0][2].fields).toEqual([{ key: 'wood', label: 'Wood', type: 'choice', choices: ['Teak', 'Oak'], active: true }]);
+  });
+
+  it('offers a rule only the people of its shops, and shows who left', async () => {
+    const live = { version: 1, document: setupFixture({ assignment: [rule({ userIds: ['priya', 'gone'] }), rule({ cities: ['Madurai'], userIds: ['karthik'] })] }), publishedAt: '2026-12-10T06:00:00.000Z' };
+    const { u } = await open(overviewFixture({ live, versions: [VERSIONS[2]] }));
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ live, draft: drafted(document, { basedOn: 1 }) })));
+    await u.click(question(/Who receives/));
+    expect(screen.getByText('City is Madurai')).toBeInTheDocument();
+    expect(screen.getByText(/the rules below it are never used/)).toBeInTheDocument();
+    expect(screen.getByText("Managers' list")).toBeInTheDocument();
+    expect(button(/Rule 1 names somebody who cannot work leads/)).toBeInTheDocument();
+    await u.click(button('Change rule 1'));
+    await u.click(button('Remove the person who left'));
+    await u.click(screen.getByRole('checkbox', { name: 'Madurai branch' }));
+    expect(screen.queryByRole('checkbox', { name: 'Arun M' })).not.toBeInTheDocument();
+    await u.click(button('Move rule 2 up'));
+    // Still the same rule open, now as the second.
+    expect(button('Close rule 2')).toBeInTheDocument();
+    await u.click(button('Save draft'));
+    expect(save.mock.calls[0][2].assignment).toEqual([rule({ cities: ['Madurai'], userIds: ['karthik'] }), rule({ shopIds: ['madurai'] })]);
+  });
+
+  it('changes conversion and the owner rights; the search for the same customer stays on', async () => {
+    const document = setupFixture({ conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: 'g1' } });
+    const { u } = await open(overviewFixture({ live: { version: 1, document, publishedAt: '2026-12-10T06:00:00.000Z' }, versions: [VERSIONS[2]], customerGroups: [{ id: 'g1', name: 'Retail customers' }] }));
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockRejectedValue(apiError(400, { code: 'SETUP_NOT_VALID', message: 'Not like this' }));
+    await u.click(question(/becomes a customer/));
+    await u.click(toggle('Look for the same customer first'));
+    expect(toggle('Look for the same customer first')).toBeChecked();
+    await u.click(toggle('Start a quotation at once'));
+    expect(screen.getByLabelText('Put new customers in the group')).toHaveTextContent('Retail customers');
+    await choose(screen.getByLabelText('Put new customers in the group'), 'No group');
+    await u.click(question(/shop owner change/));
+    await u.click(toggle('When a lead is qualified'));
+    await u.click(toggle('Everybody in a shop sees all its leads'));
+    await u.click(button('Save draft'));
+    expect(save.mock.calls[0][2]).toMatchObject({
+      conversion: { keepSalesPerson: true, askGstin: true, startQuotation: true, customerGroupId: null },
+      ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'questions'],
+      shopSeesAll: true,
+    });
+    expect(await screen.findByText(/Not like this/)).toBeInTheDocument();
+    expect(toggle('When a lead is qualified')).toBeChecked();
+  });
+
+  it('warns before the browser leaves with unsaved edits only', async () => {
+    const { u } = await open();
+    const leave = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    expect(leave()).toBe(false);
+    await u.click(toggle('Referral'));
+    expect(leave()).toBe(true);
+    await u.click(button('Undo my edits'));
+    expect(toggle('Referral')).toBeChecked();
+    expect(leave()).toBe(false);
+  });
+});
+
+describe('somebody else at the same time', () => {
+  it('keeps the edits after a 409, loads again, and saves them with the new revision', async () => {
+    const { get, u } = await open();
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockRejectedValueOnce(setupChanged());
+    await u.click(toggle('Referral'));
+    await u.click(button('Save draft'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Somebody changed this setup in the meantime. Nothing was saved. What you typed is still here.');
+    expect(toggle('Referral')).not.toBeChecked();
+
+    get.mockResolvedValue(overviewFixture({ draft: drafted(setupFixture({ shopSeesAll: true }), { revision: 7 }) }));
+    await u.click(button('Load again'));
+    expect(await screen.findByText(/Loaded again/)).toBeInTheDocument();
+    expect(toggle('Referral')).not.toBeChecked();
+    save.mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document, { revision: 8 }) })));
+    await u.click(button('Save draft'));
+    const [, at, document] = save.mock.calls[1];
+    expect(at).toEqual({ revision: 7, basedOn: 0 });
+    // Their change and ours.
+    expect(document.shopSeesAll).toBe(true);
+    expect(document.sources.find((one) => one.key === 'referral')?.active).toBe(false);
+  });
+
+  it('loads again without the edits when asked to', async () => {
+    const { u } = await open();
+    vi.spyOn(crmSetupApi, 'saveDraft').mockRejectedValueOnce(setupChanged());
+    await u.click(toggle('Referral'));
+    await u.click(button('Save draft'));
+    await u.click(await screen.findByRole('button', { name: 'Load again without my edits' }));
+    expect(await screen.findByText('Loaded again.')).toBeInTheDocument();
+    expect(toggle('Referral')).toBeChecked();
+  });
+
+  it('a draft from before the live version must be saved again, with what went live since', async () => {
+    const live = { ...LIVE_3, document: setupFixture({ sources: [...setupFixture().sources, { key: 'radio', name: 'Radio', active: true }] }) };
+    const stale = drafted(setupFixture({ shopSeesAll: true }), { basedOn: 2, revision: 4 });
+    const { u } = await open(overviewFixture({ live, versions: VERSIONS, draft: stale }));
+    expect(screen.getByText(/it was version 2, now it is version 3/)).toBeInTheDocument();
+    await u.click(button('Preview and publish'));
+    await u.type(screen.getByLabelText(/Why this change/), 'Asked by phone');
+    expect(button('Publish version 4')).toBeDisabled();
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ live, versions: VERSIONS, draft: drafted(document, { basedOn: 3, revision: 5 }) })));
+    await u.click(button('Save draft'));
+    expect(save).toHaveBeenCalledWith('c1', { revision: 4, basedOn: 3 }, { ...live.document, shopSeesAll: true });
+    await waitFor(() => expect(button('Publish version 4')).toBeEnabled());
+  });
+
+  it('loads again when the owner changed the live setup, and saves on top of it', async () => {
+    const { get, u } = await open();
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockRejectedValueOnce(setupChanged());
+    await u.click(toggle('Referral'));
+    await u.click(button('Save draft'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Somebody changed this setup in the meantime.');
+    const wood = { key: 'wood', label: 'Wood', type: 'text' as const, choices: [], active: true };
+    const live = { version: 1, document: setupFixture({ fields: [wood] }), publishedAt: '2026-12-10T06:00:00.000Z' };
+    get.mockResolvedValue(overviewFixture({ live }));
+    await u.click(button('Load again'));
+    await screen.findByText(/Loaded again/);
+    save.mockImplementation(async (_id, _revision, document) => written(overviewFixture({ live, draft: drafted(document, { basedOn: 1 }) })));
+    await u.click(button('Save draft'));
+    expect(save.mock.calls[1][1]).toEqual({ revision: 0, basedOn: 1 });
+    expect(save.mock.calls[1][2].fields).toEqual([wood]);
+    expect(save.mock.calls[1][2].sources.find((one) => one.key === 'referral')?.active).toBe(false);
+  });
+
+  it('forgets an edit that was put back, so loading again shows what somebody else saved', async () => {
+    const { get, u } = await open();
+    vi.spyOn(crmSetupApi, 'saveDraft').mockRejectedValueOnce(setupChanged());
+    await u.click(toggle('Referral'));
+    await u.click(toggle('Referral'));
+    await u.click(question(/shop owner change/));
+    await u.click(toggle('Everybody in a shop sees all its leads'));
+    await u.click(button('Save draft'));
+    const sources = setupFixture().sources.map((one) => ({ ...one, name: `${one.name} 2` }));
+    get.mockResolvedValue(overviewFixture({ draft: drafted(setupFixture({ sources }), { revision: 2 }) }));
+    await u.click(await screen.findByRole('button', { name: 'Load again' }));
+    await screen.findByText(/Loaded again/);
+    expect(screen.getByText('Not saved yet: Who sees the leads of a shop.')).toBeInTheDocument();
+    await u.click(question(/lead sources/));
+    expect(screen.getByLabelText('Name of source 1')).toHaveValue('Walk-in 2');
+  });
+
+  it('offers to load again after a refused save too: a person may have lost the right to leads since', async () => {
+    const { get, u } = await open();
+    vi.spyOn(crmSetupApi, 'saveDraft').mockRejectedValueOnce(apiError(400, { code: 'BAD_REQUEST', message: 'A rule names a person who cannot work leads' }));
+    await u.click(toggle('Referral'));
+    await u.click(button('Save draft'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('A rule names a person who cannot work leads The setup may have changed since you opened this page.');
+    await u.click(button('Load again'));
+    await screen.findByText(/Loaded again/);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(toggle('Referral')).not.toBeChecked();
+  });
+
+  it('does not throw away a draft somebody saved again', async () => {
+    const { u } = await open(overviewFixture({ draft: drafted(setupFixture({ shopSeesAll: true })) }));
+    vi.spyOn(crmSetupApi, 'discardDraft').mockRejectedValue(setupChanged());
+    await u.click(button('Discard draft'));
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Discard draft' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Somebody changed this setup in the meantime. Nothing was changed.');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(button('Load again')).toBeInTheDocument();
+    expect(button('Discard draft')).toBeInTheDocument();
+  });
+});
+
+describe('publishing', () => {
+  it('needs a saved draft', async () => {
+    const { u } = await open();
+    await u.click(button('Preview and publish'));
+    expect(screen.getByText('Save the draft first. Only a saved draft can be published.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Publish version/ })).not.toBeInTheDocument();
+  });
+
+  it('needs a reason and no open edits, then publishes the saved revision', async () => {
+    const { u } = await open(overviewFixture({ live: LIVE_3, versions: VERSIONS, draft: drafted(setupFixture(), { basedOn: 3, revision: 6 }) }));
+    const next = setupFixture();
+    const publish = vi.spyOn(crmSetupApi, 'publish').mockResolvedValue(written(overviewFixture({ live: { version: 4, document: next, publishedAt: '2026-12-30T06:00:00.000Z' } })));
+    await u.click(button('Preview and publish'));
+    const preview = screen.getByRole('region', { name: 'Changes from version 3' });
+    expect(within(preview).getByText('Leads that exist keep their status and owner.')).toBeInTheDocument();
+    expect(within(preview).getByRole('row', { name: /When is a lead qualified\? Need is clear Need is clear; Who decides/ })).toBeInTheDocument();
+    expect(button('Publish version 4')).toBeDisabled();
+    await u.type(screen.getByLabelText(/Why this change/), '  a ');
+    expect(button('Publish version 4')).toBeDisabled();
+    await u.type(screen.getByLabelText(/Why this change/), 'sked by phone');
+    expect(button('Publish version 4')).toBeEnabled();
+
+    await u.click(toggle('Referral'));
+    expect(within(preview).getByText(/You have edits that are not saved/)).toBeInTheDocument();
+    expect(button('Publish version 4')).toBeDisabled();
+    await u.click(toggle('Referral'));
+
+    await u.click(button('Publish version 4'));
+    expect(publish).toHaveBeenCalledWith('c1', 6, 'a sked by phone');
+    expect(await screen.findByText('Version 4 is live. The shop works with it now.')).toBeInTheDocument();
+    expect(screen.getByText('No draft')).toBeInTheDocument();
+  });
+
+  it('goes back to a chosen version with a reason', async () => {
+    const { u } = await open(overviewFixture({ live: LIVE_3, versions: VERSIONS }));
+    expect(screen.getByText('Version 3, since 27 Dec 2026')).toBeInTheDocument();
+    const goBack = vi.spyOn(crmSetupApi, 'goBack').mockResolvedValue(written(overviewFixture({ live: { ...LIVE_3, version: 4 }, versions: VERSIONS })));
+    await u.click(button('Go back to version 2'));
+    const dialog = screen.getByRole('dialog', { name: 'Go back to an older version' });
+    expect(dialog).toHaveTextContent('Published because: Asked by the owner');
+    expect(dialog).toHaveTextContent('as version 4');
+    await choose(within(dialog).getByLabelText('Version'), '1');
+    const confirm = within(dialog).getByRole('button', { name: 'Go back to version 1' });
+    expect(confirm).toBeDisabled();
+    await u.type(within(dialog).getByRole('textbox'), 'no');
+    await u.click(confirm);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Say why in a few words.');
+    expect(goBack).not.toHaveBeenCalled();
+    await u.type(within(dialog).getByRole('textbox'), ' good');
+    await u.click(confirm);
+    expect(goBack).toHaveBeenCalledWith('c1', 1, 'no good');
+    expect(await screen.findByText('The shop works with version 1 again, now as version 4.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('throws the draft away after asking', async () => {
+    const { u } = await open(overviewFixture({ draft: drafted(setupFixture({ shopSeesAll: true })) }));
+    const discard = vi.spyOn(crmSetupApi, 'discardDraft').mockResolvedValue(written(overviewFixture()));
+    await u.click(button('Discard draft'));
+    expect(discard).not.toHaveBeenCalled();
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Discard draft' }));
+    expect(discard).toHaveBeenCalledWith('c1', 1);
+    expect(await screen.findByText('No draft')).toBeInTheDocument();
+    expect(within(list()).queryByText('Changed')).not.toBeInTheDocument();
+  });
+});
+
+describe('sample leads', () => {
+  it('tries the document on the page, unsaved edits included, and drops the answer after a change', async () => {
+    const { u } = await open();
+    const attempt = vi.spyOn(crmSetupApi, 'try').mockResolvedValue([
+      { goesTo: ['Priya S'], rule: 1, qualified: true, missing: [] },
+      { goesTo: null, rule: null, qualified: false, missing: ['Budget given', 'Delivery date given'] },
+      { goesTo: null, rule: null, qualified: false, missing: ['Need is clear'] },
+    ]);
+    await u.click(toggle('Referral'));
+    await u.click(button('Try with sample leads'));
+    expect(screen.getByText(/Nothing is saved, and nobody gets a message/)).toBeInTheDocument();
+    await u.click(button('Try these leads'));
+    const [, document, samples] = attempt.mock.calls[0];
+    expect(document.sources.find((one) => one.key === 'referral')?.active).toBe(false);
+    expect(samples).toEqual([
+      { shopId: 'chennai', need: '20 office chairs', city: 'Chennai', budget: '75000', neededBy: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) },
+      { shopId: 'chennai', need: 'Sofa set', city: 'Madurai' },
+      { shopId: 'chennai' },
+    ]);
+    expect(await screen.findByText('Priya S (rule 1)')).toBeInTheDocument();
+    expect(screen.getByText('Missing: Budget given, Delivery date given')).toBeInTheDocument();
+    fireEvent.change(within(screen.getByRole('group', { name: 'Sample lead 1' })).getByLabelText('City'), { target: { value: 'Salem' } });
+    expect(screen.queryByText('Priya S (rule 1)')).not.toBeInTheDocument();
+  });
+
+  it('asks the questions of the shop that are needed', async () => {
+    const { u } = await open();
+    const attempt = vi.spyOn(crmSetupApi, 'try').mockResolvedValue([]);
+    await u.click(button('Try with sample leads'));
+    expect(screen.queryByLabelText('Who decides')).not.toBeInTheDocument();
+    await u.click(question(/When is a lead qualified/));
+    await u.click(toggle('Who decides'));
+    await u.type(within(screen.getByRole('group', { name: 'Sample lead 2' })).getByLabelText('Who decides'), 'Meena');
+    await u.click(button('Try these leads'));
+    expect(attempt.mock.calls[0][2].map((one) => one.answers)).toEqual([undefined, { decision_maker: 'Meena' }, undefined]);
+  });
+});
+
+describe('the customer group', () => {
+  it('is not offered when there is none', async () => {
+    const { u } = await open();
+    await u.click(question(/becomes a customer/));
+    expect(screen.queryByLabelText('Put new customers in the group')).not.toBeInTheDocument();
+  });
+
+  it('can be chosen, also after a save, whose answer has no groups', async () => {
+    const { u } = await open(overviewFixture({ customerGroups: [{ id: 'g1', name: 'Retail customers' }, { id: 'g2', name: 'Dealers' }] }));
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _at, document) => written(overviewFixture({ draft: drafted(document) })));
+    await u.click(question(/becomes a customer/));
+    await choose(screen.getByLabelText('Put new customers in the group'), 'Dealers');
+    await u.click(button('Save draft'));
+    expect(save.mock.calls[0][2].conversion.customerGroupId).toBe('g2');
+    await screen.findByText(/Draft saved/);
+    expect(screen.getByLabelText('Put new customers in the group')).toHaveTextContent('Dealers');
+    expect(screen.queryByText(/can no longer be used/)).not.toBeInTheDocument();
+  });
+});
