@@ -73,6 +73,7 @@ describe('the CRM inbox (e2e)', () => {
       return `wamid.out-${randomUUID()}`;
     };
     jest.spyOn(graph, 'sendText').mockImplementation((_n, _t, to, body) => send(to, body, 'text'));
+    jest.spyOn(graph, 'sendList').mockImplementation(async (_n, _t, to, text, _b, rows) => { sent.push({ to, body: `${text} ${rows.map((row) => row.title).join(' / ')}`, type: rows.map((row) => row.id).join(' ') }); });
     jest.spyOn(graph, 'uploadMedia').mockResolvedValue('media-1');
     jest.spyOn(graph, 'sendMedia').mockImplementation((_n, _t, to, type) => send(to, '', type));
     crm = await crmCompany(app);
@@ -166,6 +167,37 @@ describe('the CRM inbox (e2e)', () => {
       expect((await other.call(other.owner.token, 'get', '/crm/inbox?view=unassigned', 200)).items).toHaveLength(1);
       const told = await inCompany(other, () => other.prisma.outboxEvent.findMany({ where: { companyId: other.owner.companyId, eventType: 'crm.chat-waiting' } }));
       expect(told.map((one) => (one.payload as Json).userId)).toEqual([other.owner.user.id]);
+    });
+  });
+
+  describe('which branch', () => {
+    it('asks a new person once, and the chat and its lead go to the shop they tap', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const other = await crmCompany(app);
+      const theirs = await connect(other);
+      await inboxOn(other, { whatsapp: { shopId: null, askBranch: true } });
+      const from = somebody();
+      const before = sent.length;
+      await writes(from, 'Do you have beds?', 'Sita', theirs);
+      await writes(from, 'Hello?', 'Sita', theirs);
+      expect(sent.slice(before)).toEqual([{ to: from, body: expect.stringContaining('Which branch'), type: expect.stringContaining(`crm:branch:${other.shopB}`) }]);
+      await writes(from, '', 'Sita', theirs, { type: 'interactive', interactive: { type: 'list_reply', list_reply: { id: `crm:branch:${other.shopB}`, title: 'Second' } } });
+      const leads = await leadsOf(from, other);
+      expect(leads).toMatchObject([{ shopId: other.shopB, need: 'Do you have beds?' }]);
+      expect(leads[0].periods).toMatchObject([{ shopId: other.shopB }]);
+    });
+
+    it('a manager gives a chat that waits to a shop: the same chat and lead, not new ones', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const other = await crmCompany(app);
+      const theirs = await connect(other);
+      await inboxOn(other);
+      const from = somebody();
+      await writes(from, 'A table please', 'Uma', theirs);
+      const [waiting] = (await other.call(other.owner.token, 'get', '/crm/inbox', 200)).items;
+      await other.call(other.owner.token, 'post', `/crm/inbox/${waiting.id}/handover`, 200, { shopId: other.shopA });
+      expect((await other.call(other.owner.token, 'get', `/crm/inbox/${waiting.id}`, 200))).toMatchObject({ shop: { id: other.shopA }, handedOver: false, earlier: null });
+      expect(await leadsOf(from, other)).toMatchObject([{ shopId: other.shopA, need: 'A table please' }]);
     });
   });
 

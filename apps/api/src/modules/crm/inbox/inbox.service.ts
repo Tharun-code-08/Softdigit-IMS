@@ -305,6 +305,11 @@ export class InboxService {
     await this.prisma.$transaction(async (tx) => {
       const personId = row.conversation.personId;
       await lockPerson(tx, personId);
+      // Nobody had it yet: nothing to keep apart, it just gets its shop.
+      if (!row.shopId) {
+        await this.arrivals.place(tx, setup, await tx.crmPeriod.findUniqueOrThrow({ where: { id } }), personId, shopId, user.id);
+        return;
+      }
       const ended = await tx.crmPeriod.updateMany({ where: { id, endedAt: null }, data: { endedAt: new Date(), state: 'RESOLVED', waitingSince: null } });
       if (ended.count === 0) throw new ConflictException({ code: 'HANDED_OVER', message: 'This chat was handed to another shop' });
       const owner = await new Assigner(tx, scope.companyId, setup).ownerFor({ shopId });

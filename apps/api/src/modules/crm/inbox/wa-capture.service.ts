@@ -11,7 +11,7 @@ import { MetaGraphClient } from '../../whatsapp-business/meta-graph.client';
 import { WhatsAppBusinessService } from '../../whatsapp-business/whatsapp-business.service';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import { ArrivalService } from './arrival.service';
-import { STATUSES_BEFORE, readMessage, reportedStatus, type WaMessage } from './wa-payload';
+import { BRANCH_ROW, STATUSES_BEFORE, readMessage, reportedStatus, type WaMessage } from './wa-payload';
 
 /** The part of one `messages` change of Meta's webhook that concerns the inbox. */
 export type CapturedChange = {
@@ -116,22 +116,35 @@ export class WaCaptureService {
       const from = toE164(`+${message.from}`);
       const { document: setup } = await this.setups.live(row.companyId);
       const seconds = Number(message.timestamp);
-      const messageId = from
+      const taken = from
         ? await this.prisma.$transaction(async (tx) => {
           // Two workers at once: the first one does it.
           const free = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM crm_inbound WHERE id = ${row.id}::uuid AND processed_at IS NULL FOR UPDATE SKIP LOCKED`;
           if (free.length === 0) return null;
-          const id = await this.arrivals.receive(tx, setup, { companyId: row.companyId, account: row.account, externalId: row.externalId, from, profileName: saved.profileName ?? null, at: seconds > 0 ? new Date(seconds * 1000) : row.receivedAt, message: readMessage(message), claimed });
+          const result = await this.arrivals.receive(tx, setup, { companyId: row.companyId, account: row.account, externalId: row.externalId, from, profileName: saved.profileName ?? null, at: seconds > 0 ? new Date(seconds * 1000) : row.receivedAt, message: readMessage(message), claimed });
           await tx.crmInbound.update({ where: { id: row.id }, data: { processedAt: new Date() } });
-          return id;
+          return result;
         }, { timeout: 30_000 })
         : null;
       if (!from) await this.prisma.crmInbound.update({ where: { id: row.id }, data: { processedAt: new Date(), error: 'Not a number we can read' } });
-      if (messageId) await this.fetchMedia(row.companyId, messageId);
+      if (taken) await this.fetchMedia(row.companyId, taken.id);
+      if (taken?.askBranch) await this.askBranch(row.companyId, row.account, from!);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       this.logger.warn(`WhatsApp message ${row.externalId} of company ${row.companyId} was not taken in: ${reason}`);
       await this.prisma.crmInbound.update({ where: { id: row.id }, data: { attempts: { increment: 1 }, error: reason.slice(0, 500) } });
+    }
+  }
+
+  /** "Which branch?", as a list the person taps. It goes out inside the 24 hours their message opened. */
+  private async askBranch(companyId: string, phoneNumberId: string, to: string): Promise<void> {
+    try {
+      const account = await this.business.senderAccount(phoneNumberId);
+      if (!account || account.ownerCompanyId !== companyId) return;
+      const shops = await this.prisma.shop.findMany({ where: { companyId, isActive: true }, orderBy: { shopName: 'asc' }, take: 10, select: { id: true, shopName: true } });
+      await this.graph.sendList(account.phoneNumberId, account.accessToken(), to.replace(/\D/g, ''), 'Which branch are you asking?', 'Choose a branch', shops.map((shop) => ({ id: `${BRANCH_ROW}${shop.id}`, title: shop.shopName.slice(0, 24) })));
+    } catch (error) {
+      this.logger.warn(`The branch of a chat of company ${companyId} was not asked: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 

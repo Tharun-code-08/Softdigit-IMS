@@ -45,8 +45,8 @@ export class ArrivalService {
     private readonly outbox: OutboxService,
   ) {}
 
-  /** Returns the message's id, or null when it was kept before. */
-  async receive(tx: Tx, setup: CrmSetup, arriving: Arriving): Promise<string | null> {
+  /** Returns the message's id, or null when it was kept before; `askBranch` when the person should be asked. */
+  async receive(tx: Tx, setup: CrmSetup, arriving: Arriving): Promise<{ id: string; askBranch: boolean } | null> {
     const { companyId, account, externalId, from, at, message } = arriving;
     if ((await tx.crmMessage.count({ where: { companyId, externalId } })) > 0) return null;
     const shops = (await tx.shop.findMany({ where: { companyId, isActive: true }, select: { id: true } })).map((one) => one.id);
@@ -67,7 +67,8 @@ export class ArrivalService {
     const branch = message.branch && shops.includes(message.branch) ? message.branch : null;
     const chosen = branch ?? (shops.length === 1 ? shops[0] : setup.whatsapp.shopId && shops.includes(setup.whatsapp.shopId) ? setup.whatsapp.shopId : null);
     period ??= await tx.crmPeriod.create({ data: { companyId, conversationId: conversation.id, shopId: chosen, startedAt: at, lastMessageAt: at } });
-    if (!period.shopId && chosen) period = await tx.crmPeriod.update({ where: { id: period.id }, data: { shopId: chosen, contactId: null } });
+    // The person named the branch, or a rule came since: the chat leaves the company list.
+    if (!period.shopId && chosen) period = await this.place(tx, setup, period, personId, chosen, null);
 
     const saved = await tx.crmMessage.create({
       data: {
@@ -96,7 +97,25 @@ export class ArrivalService {
     if (!period.contactId) period = await this.contactFor(tx, setup, period, personId, arriving);
     const told = quiet || arriving.claimed || (await this.isStaff(tx, companyId, from)) ? false : await this.leadFor(tx, setup, period, personId, arriving);
     if (firstWaiting && !told && !arriving.claimed) await this.tell(tx, companyId, period.id, isNew || reopened);
-    return saved.id;
+    return { id: saved.id, askBranch: isNew && !period.shopId && setup.whatsapp.askBranch && shops.length > 1 && !quiet };
+  }
+
+  /** A chat without a shop gets one, with its lead, and whoever the shop's rule says. */
+  async place(tx: Tx, setup: CrmSetup, period: CrmPeriod, personId: string, shopId: string, actorId: string | null): Promise<CrmPeriod> {
+    const companyId = period.companyId;
+    const from = period.contactId ? await tx.crmContact.findUnique({ where: { id: period.contactId } }) : null;
+    const owner = await new Assigner(tx, companyId, setup).ownerFor({ shopId, city: from?.city ?? null, productGroup: null });
+    const contact = from && (await findOrMakeContact(tx, { companyId, shopId, personId, ownerId: owner?.userId ?? null, shared: setup.shopSeesAll }, { name: from.name, phone: from.phone }));
+    const placed = await tx.crmPeriod.update({ where: { id: period.id }, data: { shopId, contactId: contact?.id ?? null, ownerId: owner?.userId ?? null } });
+    const lead = period.leadId ? await tx.crmLead.findFirst({ where: { id: period.leadId, shopId: null } }) : null;
+    if (lead && contact) {
+      const moved = await tx.crmLead.update({ where: { id: lead.id }, data: { shopId, contactId: contact.id, customerId: contact.customerId } });
+      const shop = await tx.shop.findUniqueOrThrow({ where: { id: shopId }, select: { shopName: true } });
+      await addEvent(tx, lead, 'SHOP', actorId, { data: { to: shop.shopName } });
+      if (owner) await this.leads.giveIn(tx, setup, moved, owner.userId, actorId, owner.rule);
+    }
+    if (from && from.id !== contact?.id && (await tx.crmLead.count({ where: { contactId: from.id } })) === 0 && (await tx.crmPeriod.count({ where: { contactId: from.id } })) === 0) await tx.crmContact.delete({ where: { id: from.id } });
+    return placed;
   }
 
   private async contactFor(tx: Tx, setup: CrmSetup, period: CrmPeriod, personId: string, { companyId, from, profileName }: Arriving): Promise<CrmPeriod> {

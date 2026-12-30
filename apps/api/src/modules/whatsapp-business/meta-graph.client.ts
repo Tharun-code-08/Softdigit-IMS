@@ -209,6 +209,17 @@ export class MetaGraphClient {
     return body.messages?.[0]?.id ?? null;
   }
 
+  /** A question with rows to tap, at most ten. */
+  async sendList(phoneNumberId: string, token: string, to: string, text: string, button: string, rows: Array<{ id: string; title: string }>): Promise<void> {
+    await this.request('POST', new URL(`${this.baseUrl()}/${encodeURIComponent(phoneNumberId)}/messages`), token, {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to,
+      type: 'interactive',
+      interactive: { type: 'list', body: { text }, action: { button, sections: [{ rows }] } },
+    });
+  }
+
   private async request(
     method: 'GET' | 'POST' | 'DELETE',
     url: URL,
