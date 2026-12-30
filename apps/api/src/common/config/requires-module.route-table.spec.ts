@@ -62,6 +62,7 @@ const EXEMPT: Record<string, string> = {
   PlatformFeatureFlagsController: 'platform admin (tenant feature flags)',
   PlatformFeatureRegistryController: 'platform admin (feature flag registry and emergency off switch)',
   PlatformCustomFieldsController: 'platform admin (tenant custom fields)',
+  PlatformCrmSetupController: 'platform admin (CRM setup of a tenant)',
   PlatformWorkflowsController: 'platform admin (tenant workflows)',
   PlatformPoliciesController: 'platform admin (tenant policy rules)',
   PlatformPolicyVocabularyController: 'platform admin (policy vocabulary)',
