@@ -65,7 +65,7 @@ export function Panel({ title, action, children, className }: { title: string; a
   const id = useId();
   return (
     <Card role="region" aria-labelledby={id} className={cn('min-w-0 p-4', className)}>
-      <div className="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-2">
+      <div className="mb-3 flex min-h-9 flex-wrap items-center justify-between gap-2">
         <h2 id={id} className="text-sm font-semibold">{title}</h2>
         {action}
       </div>

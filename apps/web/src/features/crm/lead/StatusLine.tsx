@@ -21,7 +21,7 @@ export function StatusLine({ lead, setup }: { lead: LeadDetail; setup: Setup | u
         const small = now ? whenText(lead.statusAt) : at ? whenText(at) : status.key === 'qualified' && missing > 0 ? `${count(missing, 'answer')} missing` : '';
         return (
           <li key={status.key} aria-current={now ? 'step' : undefined}
-            className={cn('min-w-28 flex-1 border-t-[3px] pt-2 text-sm', now ? 'border-primary font-semibold' : at ? 'border-emerald-500' : 'border-border text-muted-foreground')}>
+            className={cn('min-w-24 flex-1 border-t-[3px] pt-2 text-sm', now ? 'border-primary font-semibold' : at ? 'border-emerald-500' : 'border-border text-muted-foreground')}>
             {status.name}{at && !now ? <span className="sr-only"> (done)</span> : null}
             <span className="block text-xs font-normal text-muted-foreground">{small}</span>
           </li>

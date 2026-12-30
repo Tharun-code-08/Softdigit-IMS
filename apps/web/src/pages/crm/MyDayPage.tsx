@@ -56,7 +56,7 @@ function Group({ title, children }: { title: string; children: ReactNode[] }) {
 
 function Item({ lead, when, late, text, right }: { lead: Lead; when: string; late?: boolean; text: string; right: ReactNode }) {
   return (
-    <li className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5">
+    <li className="flex items-center gap-3 rounded-xl border border-border bg-card p-3">
       <div className="min-w-0 flex-1 text-sm">
         <Link to={`/crm/leads/${lead.id}`} className="font-semibold hover:underline">{lead.name}</Link>
         <p className={cn('text-muted-foreground', late && 'font-medium text-destructive')}>{when}</p>

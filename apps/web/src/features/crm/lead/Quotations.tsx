@@ -120,7 +120,7 @@ function QuotationForm({ lead, shopId, onClose }: { lead: LeadDetail; shopId: st
         <Button type="button" variant="outline" size="sm" onClick={() => setLines((now) => [...now, newLine(Math.max(...now.map((one) => one.id)) + 1)])}><Plus aria-hidden="true" /> Add a product</Button>
         <p className="text-sm" aria-live="polite">Sum of the lines: <strong className="tabular-nums">{formatMoney(lines.reduce((sum, line) => sum + (line.product ? lineTotal(line) : 0), 0))}</strong></p>
       </div>
-      <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
+      <div className="grid gap-3 sm:grid-cols-[9rem_1fr]">
         <div className="space-y-1.5"><Label htmlFor={`${id}-until`}>Valid until</Label><Input id={`${id}-until`} type="date" min={dayFromToday(0)} value={validUntil} onChange={(e) => setValidUntil(e.target.value)} /></div>
         <div className="space-y-1.5"><Label htmlFor={`${id}-remarks`}>Remarks</Label><Input id={`${id}-remarks`} value={remarks} maxLength={1000} onChange={(e) => setRemarks(e.target.value)} /></div>
       </div>

@@ -1,4 +1,5 @@
 import { toE164 } from '../../../common/otp/phone';
+import { isEmailAddress } from '../people/email-address';
 
 /** Where a column of the file can go, with the headings that are recognised. */
 export const IMPORT_TARGETS = [
@@ -40,7 +41,6 @@ export function headingRow(rows: readonly string[][]): number | null {
   return best.at < 0 ? null : best.at;
 }
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const LONGEST: Readonly<Record<Exclude<ImportTarget, 'budget'>, number>> = { name: 150, phone: 30, email: 254, organisation: 150, city: 100, need: 2000, productGroup: 100, quantity: 60 };
 
 /** One line of the file, with the first thing that is wrong with it. `row` is its number in Excel. */
@@ -63,7 +63,7 @@ export function readRow(cells: readonly string[], map: ColumnMap, row: number): 
       ? 'Phone and email are missing'
       : phone && !toE164(phone)
         ? 'Phone number is not a mobile number'
-        : email && !EMAIL.test(email)
+        : email && !isEmailAddress(email)
           ? 'Email is not valid'
           : budget && !/^\d{1,13}(\.\d{1,2})?$/.test(budget)
             ? 'Budget is not a number'

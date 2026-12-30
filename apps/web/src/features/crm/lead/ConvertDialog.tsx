@@ -70,7 +70,7 @@ function ConvertForm({ lead, askGstin, found, onClose, onConverted }: Omit<Props
         <fieldset className="space-y-2">
           <legend className="mb-2 text-sm">This person may be a customer already. Choose the customer, so nobody is in your list twice.</legend>
           {customers.map((one) => (
-            <label key={one.id} className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3 text-sm has-checked:border-primary has-checked:bg-accent">
+            <label key={one.id} className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3 text-sm">
               <input type="radio" name={id} className="mt-1" checked={chosen === one.id} onChange={() => setChosen(one.id)} />
               <span className="min-w-0"><span className="font-medium">{one.customerName}</span> <span className="text-muted-foreground">{one.customerCode}{one.isActive ? '' : ', not active'}</span><span className="block text-xs text-muted-foreground wrap-anywhere">{[one.phone, one.email, one.taxId].filter(Boolean).join(', ')}</span></span>
             </label>

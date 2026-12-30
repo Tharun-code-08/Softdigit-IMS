@@ -154,7 +154,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
       </div>
 
       <Sheet open={callOpen} onOpenChange={setCallOpen}>
-        <SheetContent side="bottom" className="max-h-[90dvh] overflow-y-auto rounded-t-2xl">
+        <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto rounded-t-lg">
           <SheetHeader className="mb-4"><SheetTitle>How did the call go?</SheetTitle><SheetDescription>{[lead.name, lead.phone].filter(Boolean).join(', ')}</SheetDescription></SheetHeader>
           <CallForm lead={lead} onSaved={() => setCallOpen(false)} />
         </SheetContent>

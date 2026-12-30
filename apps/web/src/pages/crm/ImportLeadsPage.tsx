@@ -127,7 +127,7 @@ export function ImportLeadsPage() {
         ))}
       </ol>
 
-      <Card className="mb-6 p-4 sm:p-5">
+      <Card className="mb-6 p-4">
         {step === 1 ? (
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="rounded-lg border border-dashed border-border p-5 text-center text-sm sm:col-span-2">

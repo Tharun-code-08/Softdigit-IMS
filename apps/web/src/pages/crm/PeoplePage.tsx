@@ -61,7 +61,7 @@ export function PeoplePage() {
                     <TableCell className="whitespace-nowrap">{person.phone ?? '–'}</TableCell><TableCell className="wrap-anywhere">{person.email ?? '–'}</TableCell><TableCell>{person.organisation ?? '–'}</TableCell><TableCell>{person.city ?? '–'}</TableCell>
                     {showShop ? <TableCell>{person.shop?.name ?? 'No shop yet'}</TableCell> : null}
                     <TableCell>
-                      <ul className="space-y-1">{person.leads.map((lead) => <li key={lead.id} className="flex flex-wrap items-center gap-2"><Link to={`/crm/leads/${lead.id}`} className="line-clamp-1 text-primary hover:underline">{lead.need || 'Lead without a need'}</Link><StatusPill setup={setup.data} statusKey={lead.statusKey} /></li>)}</ul>
+                      <ul className="space-y-1">{person.leads.map((lead) => <li key={lead.id} className="flex flex-wrap items-center gap-2"><Link to={`/crm/leads/${lead.id}`} className="max-w-full truncate text-primary hover:underline">{lead.need || 'Lead without a need'}</Link><StatusPill setup={setup.data} statusKey={lead.statusKey} /></li>)}</ul>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -92,7 +92,7 @@ function MergeForm({ two, onClose, onMerged }: { two: [PersonRow, PersonRow]; on
       <fieldset className="space-y-2">
         <legend className="mb-2 text-sm font-medium">Whose details stay?</legend>
         {two.map((one) => (
-          <label key={one.id} className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3 text-sm has-checked:border-primary has-checked:bg-accent">
+          <label key={one.id} className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3 text-sm">
             <input type="radio" name="crm-merge-keep" className="mt-1" checked={keepId === one.id} onChange={() => setKeepId(one.id)} />
             <span className="min-w-0"><span className="font-medium">{one.name}</span><span className="block text-xs text-muted-foreground wrap-anywhere">{[one.phone, one.email, one.organisation, one.city].filter(Boolean).join(', ')}</span></span>
           </label>

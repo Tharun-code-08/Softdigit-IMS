@@ -41,7 +41,7 @@ function Planned({ next, mayWrite }: { next: Activity & { dueAt: string }; mayWr
   };
 
   return (
-    <Card role="region" aria-label="Next follow-up" className={cn('border-l-4 p-4', late ? 'border-l-destructive' : 'border-l-amber-500')}>
+    <Card role="region" aria-label="Next follow-up" className={cn('border-l-4 p-4', late ? 'border-l-destructive' : 'border-l-orange-500')}>
       <div className="flex flex-wrap items-start gap-3">
         <Clock className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
         <div className="min-w-0 flex-1">

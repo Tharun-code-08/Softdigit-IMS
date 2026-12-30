@@ -1,11 +1,10 @@
 import { CrmContactPointKind, type CrmContact, type Prisma } from '@prisma/client';
 import { toE164 } from '../../../common/otp/phone';
+import { isEmailAddress } from './email-address';
 
 type Tx = Prisma.TransactionClient;
 export type TypedContact = { phone?: string | null; email?: string | null };
 export type Point = { kind: CrmContactPointKind; value: string };
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * What a typed phone and email are compared by. A number that is no mobile number (a landline, junk) is kept on
@@ -16,7 +15,7 @@ export function pointsOf({ phone, email }: TypedContact): Point[] {
   const mail = email?.trim().toLowerCase();
   return [
     ...(number ? [{ kind: CrmContactPointKind.PHONE, value: number }] : []),
-    ...(mail && EMAIL.test(mail) ? [{ kind: CrmContactPointKind.EMAIL, value: mail }] : []),
+    ...(mail && isEmailAddress(mail) ? [{ kind: CrmContactPointKind.EMAIL, value: mail }] : []),
   ];
 }
 

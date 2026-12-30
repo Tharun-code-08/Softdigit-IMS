@@ -52,7 +52,7 @@ function NoteForm({ leadId }: { leadId: string }) {
         <Textarea id={id} value={note} maxLength={4000} onChange={(e) => setNote(e.target.value)} />
       </div>
       {write.isError ? <FormErrorBanner message={getApiErrorMessage(write.error, 'Could not save the note')} /> : null}
-      <div className="flex justify-end"><Button type="submit" className="max-sm:w-full" disabled={!note.trim()} loading={write.isPending}>Save note</Button></div>
+      <div className="flex justify-end"><Button type="submit" className="w-full sm:w-auto" disabled={!note.trim()} loading={write.isPending}>Save note</Button></div>
     </form>
   );
 }
@@ -82,7 +82,7 @@ function PlanForm({ leadId }: { leadId: string }) {
         <Input id={id} value={note} maxLength={500} placeholder="Example: send the price for 20 chairs first" onChange={(e) => setNote(e.target.value)} />
       </div>
       <FormErrorBanner message={problem} />
-      <div className="flex justify-end"><Button type="submit" className="max-sm:w-full" loading={plan.isPending}>Save follow-up</Button></div>
+      <div className="flex justify-end"><Button type="submit" className="w-full sm:w-auto" loading={plan.isPending}>Save follow-up</Button></div>
     </form>
   );
 }

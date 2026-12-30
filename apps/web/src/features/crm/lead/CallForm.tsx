@@ -57,7 +57,7 @@ export function CallForm({ lead, onSaved }: { lead: LeadDetail; onSaved?: () => 
       </div>
       <FollowUpField value={followUp} onChange={setPlanned} />
       <FormErrorBanner message={problem} />
-      <div className="flex justify-end"><Button type="submit" className="max-sm:w-full" loading={record.isPending}>Save call</Button></div>
+      <div className="flex justify-end"><Button type="submit" className="w-full sm:w-auto" loading={record.isPending}>Save call</Button></div>
     </form>
   );
 }
