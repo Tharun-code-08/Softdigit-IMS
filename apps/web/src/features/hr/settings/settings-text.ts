@@ -42,8 +42,8 @@ export const FORGOTTEN_CHOICES: Choice<ForgottenCheckOut>[] = [
 ];
 export const FACE_CHOICES: Choice<FaceCheck>[] = [
   { value: 'OFF', title: 'No face check', body: 'Nothing is compared, and the app asks nobody for a picture.' },
-  { value: 'MARK', title: 'Only mark', body: 'When the face does not match, HR sees a mark. The check-in counts.' },
-  { value: 'HOLD', title: 'Hold back', body: 'When the face does not match, the check-in does not count until HR accepts it.' },
+  { value: 'MARK', title: 'Only mark', body: 'When the face does not match, or none is registered, HR sees a mark. The check-in counts.' },
+  { value: 'HOLD', title: 'Hold back', body: 'When the face does not match, or none is registered, the check-in does not count until HR accepts it.' },
 ];
 /** Only the Owner chooses. */
 export const APPROVAL_CHOICES: Choice<PayApproval>[] = [

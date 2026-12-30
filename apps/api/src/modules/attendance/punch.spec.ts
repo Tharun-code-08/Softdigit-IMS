@@ -243,6 +243,11 @@ describe('the state and the marks of a check-in', () => {
     expect(state(checkIn('24 08:58', { marks: ['FACE_DIFFERENT'], refused: true }))).toBe('REFUSED FACE_DIFFERENT');
   });
 
+  it('somebody without a registered face has to be looked at', () => {
+    expect(state(checkIn('24 08:58', { marks: ['FACE_NOT_REGISTERED'] }))).toBe('TO_CHECK FACE_NOT_REGISTERED');
+    expect(state(checkIn('24 08:58', { marks: ['FACE_NOT_REGISTERED'], refused: true }))).toBe('REFUSED FACE_NOT_REGISTERED');
+  });
+
   it('a face that could not be compared is only a note', () => {
     expect(state(checkIn('24 08:58', { marks: ['FACE_NOT_CHECKED'] }))).toBe('COUNTED FACE_NOT_CHECKED');
     expect(state(checkIn('24 08:58', { marks: ['OUTSIDE', 'FACE_NOT_CHECKED'], receivedAt: at('24 09:58') }))).toBe('TO_CHECK OUTSIDE FACE_NOT_CHECKED SENT_LATER');

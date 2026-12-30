@@ -414,6 +414,12 @@ describe('HR looks again', () => {
       expect(short(day(GENERAL, arrived('25 11:00'), [byHand('ABSENT')]))).toBe('DONE ABSENT ABSENT waits');
     });
 
+    it('also when the photo showed another face after it, and not when it had before', () => {
+      const marked = (when: string) => [checkIn('24 09:00', { marks: ['FACE_DIFFERENT'], refused: true, faceAt: at(when) }), OUT];
+      expect(again(day(GENERAL, marked('25 11:00'), [byHand('PRESENT')]))).toEqual(['NEW_CHECK_IN', true]);
+      expect(again(day(GENERAL, marked('25 09:00'), [byHand('PRESENT')]))).toEqual([null, false]);
+    });
+
     it('also a check-out, a refused one, and one that HR has decided about', () => {
       const [came] = arrived('25 11:00');
       expect(again(day(GENERAL, [IN, checkOut('24 18:00', { receivedAt: at('25 11:00') })], [byHand('PRESENT')]))).toEqual(['NEW_CHECK_IN', true]);

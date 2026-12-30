@@ -13,7 +13,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: v
 const ok = (data: unknown) => ({ data: { success: true, data, meta: {} } });
 const refuse = (status: number, code: string, message: string) => ({ response: { status, data: { success: false, error: { code, message } } } });
 const picture = { id: 'f1', registeredAt: '2026-12-23T03:28:00Z', confirmedAt: null, confirmedBy: null };
-const waiting: PersonFace = { state: 'WAITS_FOR_HR', from: '2026-12-01', answeredAt: '2026-12-23T03:27:00Z', picture, mayDecide: true };
+const waiting: PersonFace = { state: 'WAITS_FOR_HR', from: '2026-12-01', answeredAt: '2026-12-23T03:27:00Z', picture, confirmedBefore: null, mayDecide: true };
 
 function show(face: PersonFace) {
   api.get.mockResolvedValue(ok(face));
@@ -44,11 +44,27 @@ describe('the face check of a person', () => {
     expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data))).not.toContain('QUJD');
   });
 
+  it('asks to confirm another picture than the one that was confirmed', async () => {
+    api.post.mockResolvedValueOnce(ok({ id: 'f2', photo: 'QUJD' })).mockResolvedValue(ok({ ok: true }));
+    show({ ...waiting, state: 'REGISTERED', picture: { ...picture, confirmedAt: '2026-12-23T05:00:00Z', confirmedBy: 'Meena' } });
+    fireEvent.click((await card()).getByRole('button', { name: 'View' }));
+    fireEvent.click((await dialog()).getByRole('button', { name: 'Confirm: this is Asha Rao' }));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/attendance/faces/e1/confirm', { id: 'f2' }));
+  });
+
+  it('says that HR had confirmed an earlier picture', async () => {
+    show({ ...waiting, confirmedBefore: '2026-12-10T05:00:00Z' });
+    const inside = await card();
+    expect(inside.getByText('This is not the first picture')).toBeInTheDocument();
+    expect(inside.getByText('Earlier picture confirmed')).toBeInTheDocument();
+  });
+
   it('is asked for again with a reason', async () => {
     api.post.mockResolvedValue(ok({ ok: true }));
     show({ ...waiting, state: 'REGISTERED', picture: { ...picture, confirmedAt: '2026-12-23T05:00:00Z', confirmedBy: 'Meena' } });
     fireEvent.click((await card()).getByRole('button', { name: 'Register again' }));
     const window = await dialog();
+    expect(window.getByText(/compared with the old picture stay as they are/)).toBeInTheDocument();
     fireEvent.click(window.getByRole('button', { name: 'Register again' }));
     expect(await window.findByText('Write why.')).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();

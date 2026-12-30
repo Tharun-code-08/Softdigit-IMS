@@ -136,7 +136,7 @@ export class PunchDto implements Punch {
   @ApiProperty({ format: 'date-time' })
   receivedAt!: string;
 
-  @ApiProperty({ enum: STATES, description: 'TO_CHECK counts until HR decides. REFUSED and REJECTED do not count. A check-in can become REFUSED once its photo was compared: then it has the mark FACE_DIFFERENT' })
+  @ApiProperty({ enum: STATES, description: 'TO_CHECK counts until HR decides. REFUSED and REJECTED do not count. A check-in can become REFUSED once its photo was compared: then it has the mark FACE_DIFFERENT. With FACE_NOT_REGISTERED it is REFUSED as soon as it arrives, where the company holds back' })
   state!: PunchState;
 
   @ApiProperty({ enum: MARKS, isArray: true, description: 'Why HR has to look at it. SENT_LATER and FACE_NOT_CHECKED are only notes' })

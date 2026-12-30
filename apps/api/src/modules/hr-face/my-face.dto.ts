@@ -9,6 +9,9 @@ export class MyFaceDto {
 
   @ApiProperty({ format: 'date', description: 'From this day on the photos are compared', example: '2027-02-01' })
   from!: string;
+
+  @ApiProperty({ description: 'True: a check-in with another face, or without a registered one, does not count until HR accepts it. False: it only gets a mark, and counts' })
+  holds!: boolean;
 }
 
 export class FaceConsentDto {

@@ -27,8 +27,8 @@ export const isOpen = ({ date }: { date: string }, { firstDay, today }: Clock): 
  * exactly the same clock.
  */
 export function momentAfter({ punches, confirmed, corrections, kept }: Omit<AttendanceFacts, 'days'>, now: Date): Date {
-  const changes = [...punches.flatMap(({ decision }) => decision?.at ?? []), ...[...confirmed.values()].map(({ at }) => at), ...[...corrections.values(), ...kept.values()].flat().map(({ at }) => at)];
-  const received = punches.map(({ receivedAt }) => receivedAt.getTime());
+  const changes = [...punches.flatMap(({ decision, earlier }) => [...(decision ? [decision.at] : []), ...earlier.map(({ at }) => at)]), ...[...confirmed.values()].map(({ at }) => at), ...[...corrections.values(), ...kept.values()].flat().map(({ at }) => at)];
+  const received = punches.flatMap(({ receivedAt, faceAt }) => [receivedAt.getTime(), ...(faceAt ? [faceAt.getTime()] : [])]);
   return new Date([...changes.map((at) => at.getTime() + 1), ...received].reduce((latest, time) => Math.max(latest, time), now.getTime()));
 }
 
@@ -38,7 +38,7 @@ export function momentAfter({ punches, confirmed, corrections, kept }: Omit<Atte
  */
 export function seenOf({ facts }: Pick<PersonDays, 'facts'>, { date, way, punches, kept, permissions }: Day): string {
   const { times, result } = standing(facts.corrections.get(date) ?? []);
-  const made = [basisOn(facts, date), way, punches.map((punch) => [punch.id, isCounted(punch), punch.decision?.at]), facts.confirmed.get(date), times?.id, result?.id, ...(kept ? [kept.at] : []), ...(permissions ?? []).map(({ requestId, from, to }) => [requestId, from, to])];
+  const made = [basisOn(facts, date), way, punches.map((punch) => [punch.id, isCounted(punch), punch.decision?.at, ...(punch.marks.includes('FACE_DIFFERENT') ? ['face'] : [])]), facts.confirmed.get(date), times?.id, result?.id, ...(kept ? [kept.at] : []), ...(permissions ?? []).map(({ requestId, from, to }) => [requestId, from, to])];
   return createHash('sha256').update(JSON.stringify(made)).digest('base64url').slice(0, 22);
 }
 

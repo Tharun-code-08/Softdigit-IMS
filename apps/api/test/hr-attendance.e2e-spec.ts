@@ -197,7 +197,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
     const me = new MeService(prisma, new StaffPhonesService(prisma, audit));
     const config = { get: (key: string, otherwise?: string) => (key === 'UPLOAD_STORAGE_DIR' ? uploads : otherwise) } as unknown as ConfigService;
     storage = new StorageService(new StorageProviderFactory(config, new LocalStorageProvider(config), {} as never, {} as never), new TenantStorageService(prisma, new TenantUsageService(prisma, config, audit), audit));
-    punches = new PunchesService(prisma, on, me);
+    punches = new PunchesService(prisma, on, me, { isOn: async () => false } as never);
     photos = new PunchPhotosService(prisma, me, storage, { isAsked: async () => false } as never);
     mine = new MyAttendanceService(prisma, on, me);
     attendance = new AttendanceService(prisma, audit, office);

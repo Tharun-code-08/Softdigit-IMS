@@ -5,6 +5,8 @@ import { tooManyFaceChecks } from './face-refusals';
 import type { Compared } from './face-rules';
 
 type Who = { companyId: string; employeeId: string };
+/** `voidedBy`: of voidedBy in face-rules.ts, when the session was opened. */
+export type KeptSession = { voidedBy: string | null; isDone: boolean };
 export type Limit = { name: string; most: number; seconds: number };
 export const SESSION_LIMITS: Limit[] = [{ name: 'session-10m', most: 5, seconds: 600 }, { name: 'session-day', most: 20, seconds: 86_400 }];
 export const COMPARE_LIMITS: Limit[] = [{ name: 'compare-hour', most: 30, seconds: 3600 }];
@@ -28,15 +30,15 @@ export class FaceMemory {
     }
   }
 
-  async keepSession(sessionId: string, who: Who, isDone = false): Promise<void> {
-    await this.redis.set(`hr-face:session:${sessionId}`, JSON.stringify({ companyId: who.companyId, employeeId: who.employeeId, isDone }), 'EX', SESSION_KEPT);
+  async keepSession(sessionId: string, { companyId, employeeId }: Who, { voidedBy, isDone = false }: Pick<KeptSession, 'voidedBy'> & Partial<KeptSession>): Promise<void> {
+    await this.redis.set(`hr-face:session:${sessionId}`, JSON.stringify({ companyId, employeeId, voidedBy, isDone }), 'EX', SESSION_KEPT);
   }
 
   /** Null for one that is not known, or not of this person. */
-  async session(sessionId: string, { companyId, employeeId }: Who): Promise<{ isDone: boolean } | null> {
+  async session(sessionId: string, { companyId, employeeId }: Who): Promise<KeptSession | null> {
     const text = await this.redis.get(`hr-face:session:${sessionId}`);
-    const found = text === null ? null : (JSON.parse(text) as Who & { isDone: boolean });
-    return found?.companyId === companyId && found.employeeId === employeeId ? { isDone: found.isDone } : null;
+    const found = text === null ? null : (JSON.parse(text) as Who & KeptSession);
+    return found?.companyId === companyId && found.employeeId === employeeId ? { voidedBy: found.voidedBy, isDone: found.isDone } : null;
   }
 
   async keepResult(faceId: string, photo: string, result: Compared): Promise<void> {

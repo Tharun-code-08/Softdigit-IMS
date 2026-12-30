@@ -1,5 +1,5 @@
 import type { RuleLine } from '../hr-settings/company-rules';
-import { faceCheckFrom, faceState, judgeFace, lastAnswer, levelsOf, refusalStands } from './face-rules';
+import { faceCheckFrom, faceState, judgeFace, lastAnswer, levelsOf, refusalStands, voidedBy } from './face-rules';
 
 const day = (text: string) => new Date(`${text}T00:00:00Z`);
 const line = (value: string, from: string): RuleLine => ({ key: 'FACE_CHECK', value, validFrom: day(from) });
@@ -25,6 +25,14 @@ describe('how somebody stands with the face check', () => {
     expect([faceState(steps('REFUSED', 'AGREED'), null), faceState(steps('AGREED', 'REFUSED', 'AGAIN', 'AGREED'), null)]).toEqual(['REFUSED', 'ASK']);
     expect(lastAnswer(steps('AGAIN', 'AGREED', 'REFUSED'))).toEqual({ kind: 'AGREED' });
   });
+});
+
+it('a session is from before the last no, or the last word of HR, when that is another step by now', () => {
+  const step = (id: string, kind: 'AGREED' | 'REFUSED' | 'AGAIN') => ({ id, kind });
+  expect(voidedBy([])).toBeNull();
+  expect(voidedBy([step('b', 'AGREED'), step('a', 'AGREED')])).toBeNull();
+  expect(voidedBy([step('c', 'AGAIN'), step('b', 'AGREED'), step('a', 'REFUSED')])).toBe('c');
+  expect(voidedBy([step('b', 'AGREED'), step('a', 'REFUSED')])).toBe('a');
 });
 
 it('a refusal stands while its way holds or is still to come, and not once HR has set another one', () => {

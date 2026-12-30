@@ -157,7 +157,7 @@ const RIGHTS = ['employee:read', 'employee:write'];
     const hrOffice = new HrOffice(flags);
     const me = new MeService(prisma, new StaffPhonesService(prisma, audit));
     const approvals = new ApprovalsService(prisma, hrOffice, flags, new NoticePeopleService(prisma, audit, hrOffice));
-    punches = new PunchesService(prisma, flags, me);
+    punches = new PunchesService(prisma, flags, me, { isOn: async () => false } as never);
     mine = new MyCorrectionsService(prisma, flags, me);
     changes = new AttendanceChangesService(prisma, audit, hrOffice);
     shops = new HrShopsService(prisma, audit);

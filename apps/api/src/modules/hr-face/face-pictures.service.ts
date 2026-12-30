@@ -6,13 +6,15 @@ import { onStoreOf, readStored, removeFile } from '../../common/private-files/fi
 import { openFile, sealFile } from '../../common/private-files/private-file';
 import { StorageService } from '../../common/storage/storage.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import type { RequestUser } from '../../common/types/request-user';
 import type { Me } from '../attendance/me.service';
 import { notAnEmployee } from '../attendance/punch-refusals';
+import { recordHrChange } from '../employees/hr-history';
 import { FaceGateway } from './face-gateway';
 import { faceKeyName } from './face-key';
 import { FaceMemory } from './face-memory.service';
-import { consentNeeded } from './face-refusals';
-import { lastAnswer, type Compared } from './face-rules';
+import { alreadyRegistered, consentNeeded, sessionNotFound } from './face-refusals';
+import { lastAnswer, voidedBy, type Compared } from './face-rules';
 
 type Who = { companyId: string; employeeId: string };
 type Tx = Prisma.TransactionClient;
@@ -52,8 +54,11 @@ export class FacePictures {
     return result;
   }
 
-  /** In place of the one before. The row before the file, and marked as kept after it: what breaks off is left to the daily job. */
-  async register({ companyId, employeeId, userId }: Me, picture: Buffer): Promise<void> {
+  /**
+   * Only while there is none. The row before the file, and marked as kept after it: what breaks off is left to the daily job.
+   * `session`: the steps at its start, because a no or a word of HR since then ends it.
+   */
+  async register(user: RequestUser, { companyId, employeeId, userId }: Me, picture: Buffer, session: { voidedBy: string | null }): Promise<void> {
     const id = randomUUID();
     const { file, key } = sealFile({ companyId, name: faceKeyName(id) }, picture);
     const face = await this.prisma.hrFace.create({
@@ -61,15 +66,16 @@ export class FacePictures {
     });
     try {
       await onStoreOf(companyId, () => this.storage.writeBuffer(face.storageKey, file, { companyId, contentType: 'application/octet-stream' })).catch((error: unknown) => { throw new Error(`Not stored: ${error instanceof Error ? error.name : 'unknown'}`); });
-      const before = await this.prisma.$transaction(async (tx) => {
+      await this.prisma.$transaction(async (tx) => {
         if ((await lockEmployee(tx, companyId, employeeId))?.userId !== userId) throw notAnEmployee();
-        // The yes can have been taken back while Amazon looked.
-        if (lastAnswer(await stepsOf(tx, { companyId, employeeId }))?.kind !== 'AGREED') throw consentNeeded();
-        const dropped = await this.drop(tx, { companyId, employeeId });
+        // All of it can have changed while Amazon looked.
+        const steps = await stepsOf(tx, { companyId, employeeId });
+        if (lastAnswer(steps)?.kind !== 'AGREED') throw consentNeeded();
+        if (voidedBy(steps) !== session.voidedBy) throw sessionNotFound();
+        if (await this.of({ companyId, employeeId }, tx)) throw alreadyRegistered();
         await tx.hrFace.update({ where: { id }, data: { kept: true } });
-        return dropped;
+        await recordHrChange(tx, user, { action: 'FACE_REGISTERED', employeeId, changes: [] });
       });
-      await this.removeAll(before);
     } catch (error) {
       // After any other error nobody can tell whether the last step was done, so the daily job looks at it.
       if (error instanceof HttpException) await this.removeAll([face]);
