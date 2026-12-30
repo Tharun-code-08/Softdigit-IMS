@@ -823,6 +823,10 @@ model Company {
   crmInbound            CrmInbound[]
   crmQuickReplies       CrmQuickReply[]
   crmWaTemplates        CrmWaTemplate[]
+  crmForms              CrmForm[]
+  crmFormVersions       CrmFormVersion[]
+  crmSubmissions        CrmSubmission[]
+  crmSubmissionFiles    CrmSubmissionFile[]
 
 
   @@index([companyName])
@@ -17096,4 +17100,108 @@ model CrmWaTemplate {
 
   @@unique([companyId, wabaId, name, language])
   @@map("crm_wa_templates")
+}
+
+/// A form a visitor fills in without signing in (#1092): a hosted page, an embed, a QR code, and the addresses for other systems.
+model CrmForm {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  shopId      String   @map("shop_id") @db.Uuid
+  /// What staff call it.
+  name        String
+  /// In the address of the page.
+  publicKey   String   @unique @map("public_key")
+  /// In the first words of a "Chat on WhatsApp" link, so the chat keeps the campaign.
+  waCode      String   @map("wa_code")
+  sourceKey   String   @map("source_key")
+  campaign    String?
+  active      Boolean  @default(false)
+  version     Int      @default(1)
+  /// SHA-256 of the secret in the address for other systems. Shown once, never readable again.
+  hookHash    String?  @map("hook_hash")
+  /// SHA-256 of the key pasted into Google Ads.
+  googleHash  String?  @map("google_hash")
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company  Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  versions CrmFormVersion[]
+
+  @@unique([companyId, waCode])
+  @@map("crm_forms")
+}
+
+/// What a form said, never changed: the proof of what a visitor agreed to is the text they saw.
+model CrmFormVersion {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  formId      String   @map("form_id") @db.Uuid
+  version     Int
+  content     Json
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  form    CrmForm @relation(fields: [formId], references: [id], onDelete: Cascade)
+
+  @@unique([formId, version])
+  @@map("crm_form_versions")
+}
+
+/// What came in through a form or another system, as it was typed. Saved first, worked through afterwards.
+model CrmSubmission {
+  id          String             @id @default(uuid()) @db.Uuid
+  companyId   String             @map("company_id") @db.Uuid
+  formId      String             @map("form_id") @db.Uuid
+  shopId      String             @map("shop_id") @db.Uuid
+  via         CrmSubmissionVia
+  /// Made by the page or given by the other system: the same one twice is kept once.
+  externalId  String             @map("external_id")
+  data        Json
+  isTest      Boolean            @default(false) @map("is_test")
+  state       CrmSubmissionState @default(NEW)
+  attempts    Int                @default(0)
+  personId    String?            @map("person_id") @db.Uuid
+  leadId      String?            @map("lead_id") @db.Uuid
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  processedAt DateTime?          @map("processed_at") @db.Timestamptz(6)
+
+  company Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  files   CrmSubmissionFile[]
+
+  @@unique([companyId, formId, via, externalId])
+  @@index([state, createdAt])
+  @@index([formId, createdAt])
+  @@index([companyId, leadId])
+  @@map("crm_submissions")
+}
+
+model CrmSubmissionFile {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  submissionId String   @map("submission_id") @db.Uuid
+  fileName     String   @map("file_name")
+  contentType  String   @map("content_type")
+  sizeBytes    Int      @map("size_bytes")
+  storageKey   String   @map("storage_key")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company    Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  submission CrmSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+  @@map("crm_submission_files")
+}
+
+enum CrmSubmissionVia {
+  FORM
+  HOOK
+  GOOGLE
+}
+
+enum CrmSubmissionState {
+  NEW
+  DONE
+  FAILED
 }

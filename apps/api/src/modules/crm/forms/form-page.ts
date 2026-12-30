@@ -1,0 +1,100 @@
+import { randomBytes } from 'node:crypto';
+import type { Response } from 'express';
+import type { FormContent } from './form-content';
+
+const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const TURNSTILE = 'https://challenges.cloudflare.com';
+
+const STYLE = `
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,'Noto Sans',sans-serif;background:#fff;color:#0f172a}
+main{max-width:480px;margin:0 auto;padding:20px 16px 32px}
+h1{font-size:22px;margin:0 0 8px}
+p{font-size:15px;line-height:1.5;margin:0 0 16px;color:#334155;white-space:pre-line}
+label{display:block;font-size:14px;font-weight:600;margin:0 0 14px}
+input[type=text],input[type=tel],input[type=email],select,textarea{display:block;width:100%;margin-top:6px;padding:11px 12px;font:inherit;font-weight:400;font-size:16px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:inherit}
+input[type=file]{display:block;width:100%;margin-top:6px;font:inherit;font-weight:400}
+.tick{display:flex;gap:10px;align-items:flex-start;font-weight:400}
+.tick input{width:18px;height:18px;margin:2px 0 0;flex:none}
+button{width:100%;padding:13px;border:0;border-radius:8px;background:#1d4ed8;color:#fff;font:inherit;font-weight:600;font-size:16px}
+.error{padding:10px 12px;border-radius:8px;background:#fef2f2;color:#991b1b}
+.hp{position:absolute;left:-9999px}
+.check{margin:0 0 14px;min-height:65px}
+`;
+
+export type PageValues = Record<string, string | undefined>;
+export type FormView = {
+  content: FormContent;
+  version: number;
+  /** Made for this page: the same page sent twice is one enquiry. */
+  nonce: string;
+  siteKey: string;
+  files: boolean;
+  campaign: string | null;
+  values?: PageValues;
+  error?: string;
+};
+
+/**
+ * These pages are shown inside other people's websites, so they alone may be framed. They run nothing but the check
+ * that a person is there, load nothing else, and send only to this server.
+ */
+function send(res: Response, status: number, language: string, title: string, body: (nonce: string) => string) {
+  const nonce = randomBytes(16).toString('base64');
+  res.removeHeader('X-Frame-Options');
+  res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'nonce-${nonce}'; script-src ${TURNSTILE}; frame-src ${TURNSTILE}; form-action 'self'; base-uri 'none'; frame-ancestors *`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  return res.status(status).type('html').send(`<!doctype html>
+<html lang="${escapeHtml(language)}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${escapeHtml(title)}</title>
+<style nonce="${nonce}">${STYLE}</style>
+</head>
+<body><main>${body(nonce)}</main></body>
+</html>`);
+}
+
+/** A title and a sentence: the thank-you, or why nothing can be sent. */
+export const sendMessagePage = (res: Response, status: number, language: string, title: string, message: string) =>
+  send(res, status, language, title, () => `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>`);
+
+export function sendFormPage(res: Response, status: number, view: FormView) {
+  const { content, values = {} } = view;
+  const { labels } = content;
+  const value = (name: string) => escapeHtml(values[name] ?? '');
+  const field = (name: string, label: string, type: string, more: string) => `<label>${escapeHtml(label)}<input type="${type}" name="${name}" value="${value(name)}" ${more}></label>`;
+  const questions = content.questions.map((question, i) => {
+    const name = `q${i}`;
+    const required = question.required ? 'required' : '';
+    if (question.choices.length === 0) return field(name, question.label, 'text', `maxlength="300" ${required}`);
+    const options = question.choices.map((choice) => `<option${values[name] === choice ? ' selected' : ''}>${escapeHtml(choice)}</option>`).join('');
+    return `<label>${escapeHtml(question.label)}<select name="${name}" ${required}><option value=""></option>${options}</select></label>`;
+  });
+  const ticks = content.ticks.map((tick, i) => `<label class="tick"><input type="checkbox" name="tick${i}" value="yes"${values[`tick${i}`] ? ' checked' : ''}><span>${escapeHtml(tick.text)}</span></label>`);
+
+  return send(res, status, content.language, content.title, () => `
+<h1>${escapeHtml(content.title)}</h1>
+${content.intro ? `<p>${escapeHtml(content.intro)}</p>` : ''}
+${view.error ? `<p class="error" role="alert">${escapeHtml(view.error)}</p>` : ''}
+<form method="post"${view.files ? ' enctype="multipart/form-data"' : ''} accept-charset="utf-8">
+<input type="hidden" name="nonce" value="${escapeHtml(view.nonce)}">
+<input type="hidden" name="v" value="${view.version}">
+<input type="hidden" name="c" value="${escapeHtml(view.campaign ?? '')}">
+<label class="hp" aria-hidden="true">Website<input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+${field('name', labels.name, 'text', 'required maxlength="120" autocomplete="name"')}
+${field('phone', labels.phone, 'tel', `${content.askEmail ? '' : 'required '}maxlength="30" autocomplete="tel"`)}
+${content.askEmail ? field('email', labels.email, 'email', 'maxlength="254" autocomplete="email"') : ''}
+${content.askCity ? field('city', labels.city, 'text', 'maxlength="80" autocomplete="address-level2"') : ''}
+${questions.join('')}
+${content.askMessage ? `<label>${escapeHtml(labels.message)}<textarea name="message" rows="3" maxlength="1000">${value('message')}</textarea></label>` : ''}
+${view.files ? `<label>${escapeHtml(labels.files)}<input type="file" name="files" multiple accept="image/jpeg,image/png,image/webp,application/pdf"></label>` : ''}
+${ticks.join('')}
+<div class="check"><div class="cf-turnstile" data-sitekey="${escapeHtml(view.siteKey)}"></div></div>
+<button type="submit">${escapeHtml(content.button)}</button>
+</form>
+<script src="${TURNSTILE}/turnstile/v0/api.js" async defer></script>`);
+}

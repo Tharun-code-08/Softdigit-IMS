@@ -11,6 +11,9 @@ export const FEATURE_NAME = {
   assistant: 'Leads in the AI assistant',
   inbox: 'WhatsApp inbox',
   email: 'Email in the inbox',
+  forms: 'Lead forms',
+  hooks: 'Leads from other systems',
+  googleLeads: 'Leads from Google Ads forms',
 } as const;
 export type CrmFeatureKey = keyof typeof FEATURE_NAME;
 

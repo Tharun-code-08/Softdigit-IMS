@@ -32,10 +32,10 @@ const SHOWN: Agreed[] = [
 export class ContactPermissionService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Adds what the person said, for each of their phone or email points the channel uses. */
-  async record(db: Db, at: { companyId: string; shopId: string | null; personId: string; actorId: string | null }, agreed: Agreed[], what: Recorded): Promise<void> {
+  /** Adds what the person said, for each of their phone or email points the channel uses, or for one point only. */
+  async record(db: Db, at: { companyId: string; shopId: string | null; personId: string; actorId: string | null }, agreed: Agreed[], what: Recorded, onlyPointId?: string): Promise<void> {
     if (agreed.length === 0) return;
-    const points = await db.crmContactPoint.findMany({ where: { companyId: at.companyId, personId: at.personId }, select: { id: true, kind: true } });
+    const points = await db.crmContactPoint.findMany({ where: { companyId: at.companyId, personId: at.personId, ...(onlyPointId ? { id: onlyPointId } : {}) }, select: { id: true, kind: true } });
     const rows = agreed.flatMap(({ channel, purpose }) =>
       points.filter((point) => point.kind === KIND_OF[channel]).map((point) => ({ companyId: at.companyId, shopId: at.shopId, contactPointId: point.id, channel, purpose, createdById: at.actorId, ...what })),
     );

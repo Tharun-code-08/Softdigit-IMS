@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { connect, type Socket } from 'node:net';
 
@@ -41,6 +41,20 @@ export class ClamavScannerService {
       this.logger.warn(`${label} was not scanned (clamd unreachable): ${err instanceof Error ? err.message : String(err)}`);
       return;
     }
+    if (verdict !== 'OK') throw new BadRequestException({ code: 'FILE_BLOCKED', message: 'That file looks infected and was not accepted.' });
+  }
+
+  /**
+   * For files of people who are not signed in: taken only when a scanner looked at them. No daemon, or one that does
+   * not answer, refuses the file.
+   */
+  async scanOrRefuse(buffer: Buffer, label: string): Promise<void> {
+    const host = this.config.get<string>('CLAMAV_HOST')?.trim();
+    const verdict = host ? await this.scanOnce(host, Number(this.config.get<string>('CLAMAV_PORT') ?? 3310) || 3310, buffer).catch((err: unknown) => {
+      this.logger.warn(`${label} was not scanned (clamd unreachable): ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    }) : null;
+    if (verdict === null) throw new ServiceUnavailableException('Files cannot be checked at the moment.');
     if (verdict !== 'OK') throw new BadRequestException({ code: 'FILE_BLOCKED', message: 'That file looks infected and was not accepted.' });
   }
 
