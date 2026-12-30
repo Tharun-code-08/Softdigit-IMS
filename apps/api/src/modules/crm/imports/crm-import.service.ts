@@ -12,7 +12,7 @@ import { FACT_RULE } from '../leads/lead-status';
 import { LeadsService } from '../leads/leads.service';
 import { digitsOf, pointsOf } from '../people/same-person';
 import { FACT_STATUS } from '../setup/crm-setup.schema';
-import type { CheckImportDto, SaveImportDto } from './import.dto';
+import type { CheckLeadImportDto, SaveLeadImportDto } from './import.dto';
 import { guessColumns, headingRow, readRow, type ColumnMap, type ReadRow } from './import-rows';
 
 export const MOST_ROWS = 2000;
@@ -42,7 +42,7 @@ export class CrmImportService {
   }
 
   /** Step 3: every row, with what would happen to it. Nothing is saved. */
-  async check(user: RequestUser, file: File | undefined, { columns, shopId }: CheckImportDto) {
+  async check(user: RequestUser, file: File | undefined, { columns, shopId }: CheckLeadImportDto) {
     const { scope } = await this.leads.open(user);
     assertCrmShop(scope, shopId);
     const rows = this.rowsOf(this.table(file), columns);
@@ -61,7 +61,7 @@ export class CrmImportService {
   }
 
   /** Step 4: saves the good rows in one go, or none. */
-  async save(user: RequestUser, file: File | undefined, dto: SaveImportDto) {
+  async save(user: RequestUser, file: File | undefined, dto: SaveLeadImportDto) {
     const { scope, setup } = await this.leads.open(user);
     assertCrmShop(scope, dto.shopId);
     const source = setup.sources.find((one) => one.key === dto.sourceKey && one.active);
@@ -177,7 +177,7 @@ export class CrmImportService {
     return rows.map(({ cells, row }) => readRow(cells, columns, row));
   }
 
-  private async assertOwner(scope: CrmScope, dto: SaveImportDto): Promise<void> {
+  private async assertOwner(scope: CrmScope, dto: SaveLeadImportDto): Promise<void> {
     if (dto.owner === 'rule' || dto.owner === 'none') return;
     if (dto.owner !== scope.userId && !managesShop(scope, dto.shopId)) throw new ForbiddenException('Only a manager gives leads to others');
     if (!(await assignees(this.prisma, scope.companyId, dto.shopId)).some((one) => one.id === dto.owner)) throw new BadRequestException('This person cannot work leads of this shop');
@@ -198,7 +198,7 @@ export class CrmImportService {
     return new Map(rows.flatMap((one) => { const hit = pointsOf(one).map((point) => found.get(point.value)).find(Boolean); return hit ? [[one.row, hit] as const] : []; }));
   }
 
-  private async write(tx: Tx, user: RequestUser, scope: CrmScope, setup: Awaited<ReturnType<LeadsService['open']>>['setup'], batch: CrmImport, rows: ReadRow[], dto: SaveImportDto, sourceName: string): Promise<Map<string, string[]>> {
+  private async write(tx: Tx, user: RequestUser, scope: CrmScope, setup: Awaited<ReturnType<LeadsService['open']>>['setup'], batch: CrmImport, rows: ReadRow[], dto: SaveLeadImportDto, sourceName: string): Promise<Map<string, string[]>> {
     const { companyId } = scope;
     const { shopId } = dto;
 

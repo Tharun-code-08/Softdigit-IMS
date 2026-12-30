@@ -26,11 +26,11 @@ class IsColumnMap implements ValidatorConstraintInterface {
   defaultMessage = () => 'Each column goes to one place, and each place is used once';
 }
 
-export class CheckImportDto {
+export class CheckLeadImportDto {
   @ApiProperty({ description: 'JSON list: where each column goes, or null' }) @Transform(parsed) @Validate(IsColumnMap) columns!: ColumnMap;
   @ApiProperty() @IsUUID() shopId!: string;
 }
-export class SaveImportDto extends CheckImportDto {
+export class SaveLeadImportDto extends CheckLeadImportDto {
   @ApiProperty() @IsString() @MaxLength(40) sourceKey!: string;
   @ApiProperty({ description: '"rule", "none" or a person' }) @Matches(/^(rule|none|[0-9a-f-]{36})$/i) owner!: string;
   @ApiProperty({ enum: AGREED }) @IsIn(AGREED) agreed!: (typeof AGREED)[number];

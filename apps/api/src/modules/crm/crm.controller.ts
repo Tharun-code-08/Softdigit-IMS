@@ -14,8 +14,8 @@ import { ActivitiesService } from './activities/activities.service';
 import { ConvertLeadDto, LeadQuotationDto } from './convert/convert.dto';
 import { ConvertService } from './convert/convert.service';
 import { CrmImportService, MOST_BYTES, tooLarge } from './imports/crm-import.service';
-import { CheckImportDto, SaveImportDto } from './imports/import.dto';
-import { CheckPersonDto, CreateLeadDto, GiveLeadDto, GiveShopDto, LeadFilterDto, LeadListDto, MergePeopleDto, PermissionDto, SetStatusDto, UpdateLeadDto } from './leads/leads.dto';
+import { CheckLeadImportDto, SaveLeadImportDto } from './imports/import.dto';
+import { CheckPersonDto, CreateLeadDto, GiveLeadDto, GiveShopDto, LeadFilterDto, LeadListDto, MergePeopleDto, PermissionDto, SetStatusDto, ChangeLeadDto } from './leads/leads.dto';
 import { LeadsService } from './leads/leads.service';
 import { CrmDashboardService } from './reports/crm-dashboard.service';
 import type { CrmSetup } from './setup/crm-setup.schema';
@@ -173,7 +173,7 @@ export class CrmController {
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(LeadFile)
   @ApiOperation({ summary: 'What would happen to every row. Nothing is saved' })
-  checkImport(@CurrentUser() user: RequestUser, @UploadedFile() file: Express.Multer.File | undefined, @Body() dto: CheckImportDto) {
+  checkImport(@CurrentUser() user: RequestUser, @UploadedFile() file: Express.Multer.File | undefined, @Body() dto: CheckLeadImportDto) {
     return this.imports.check(user, file, dto);
   }
 
@@ -182,7 +182,7 @@ export class CrmController {
   @HttpCode(200)
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(LeadFile)
-  saveImport(@CurrentUser() user: RequestUser, @UploadedFile() file: Express.Multer.File | undefined, @Body() dto: SaveImportDto) {
+  saveImport(@CurrentUser() user: RequestUser, @UploadedFile() file: Express.Multer.File | undefined, @Body() dto: SaveLeadImportDto) {
     return this.imports.save(user, file, dto);
   }
 
@@ -209,7 +209,7 @@ export class CrmController {
 
   @RequirePermission('crm_lead:write')
   @Patch('leads/:id')
-  update(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: UpdateLeadDto) {
+  update(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: ChangeLeadDto) {
     return this.leads.update(user, id, dto);
   }
 
