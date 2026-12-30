@@ -572,4 +572,44 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     const logged = await prisma.auditLog.findMany({ where: { companyId: own.companyId, entityType: 'PAYROLL_PAYMENT' } });
     expect(logged).toEqual([]);
   });
+
+  const unanswering = () => jest.spyOn(bank, 'status').mockRejectedValue(new Error('down'));
+
+  it('does not wait for an approval for ever when the bank cannot be asked any more', async () => {
+    const { own, runId } = await two();
+    bank.settlesAs = 'ACCEPTED';
+    await send(own, runId, ['Asha']);
+    await turn(0);
+    bank.say(await referenceAt(own), { status: 'AWAITING_APPROVAL' });
+    await turn();
+    unanswering();
+    await turn(61);
+    expect((await attemptsOf(own))[0].state).toBe('AWAITING_APPROVAL');
+    await turn(A_DAY);
+    expect((await attemptsOf(own))[0]).toMatchObject({ state: 'AT_BANK', message: expect.stringContaining('has not answered') });
+    expect(await answerFor(own, runId, 'SENT', 'NOT_PAID')).toBe('done');
+  });
+
+  it('stops asking about a paid salary after a week, also when the bank cannot be asked', async () => {
+    const { own, runId } = await two();
+    await send(own, runId, ['Asha']);
+    await turn(0);
+    await turn();
+    expect((await attemptsOf(own))[0].state).toBe('PAID');
+    unanswering();
+    await turn(8 * A_DAY);
+    expect((await attemptsOf(own))[0].nextCheckAt).toBeNull();
+  });
+
+  it('stops asking about what was said to be unpaid after a week, also when the connection cannot be opened', async () => {
+    const { own, runId } = await two();
+    bank.settlesAs = 'ACCEPTED';
+    await send(own, runId, ['Asha']);
+    await turn(0);
+    expect(await answerFor(own, runId, 'SENT', 'NOT_PAID')).toBe('done');
+    const key = process.env.BANK_PAY_KEY;
+    delete process.env.BANK_PAY_KEY;
+    await turn(8 * A_DAY).finally(() => { process.env.BANK_PAY_KEY = key; });
+    expect((await attemptsOf(own))[0].nextCheckAt).toBeNull();
+  });
 });

@@ -81,7 +81,7 @@ export class BankResults {
       // What somebody said the bank did not pay is still asked about: the bank may hold it all the same.
       await tx.hrBankAttempt.update({ where: { id: attempt.id }, data: { state: 'REJECTED', byHand, entryId: cut(says.entryId, 100), code: cut(says.code, 40), message, answeredAt: now, nextCheckAt: byHand ? new Date(now.getTime() + DAY_MS) : null } });
     });
-    if (done) await this.log(user, done, 'PAYMENT_BANK_REFUSED', byHand);
+    if (done) await this.log(user, done, byHand ? 'PAYMENT_NOT_PAID' : 'PAYMENT_BANK_REFUSED', byHand);
     return done !== null;
   }
 

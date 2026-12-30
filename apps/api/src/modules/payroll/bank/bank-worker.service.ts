@@ -83,13 +83,13 @@ export class BankWorker {
     const watched = mine.filter(({ state }) => state === 'REJECTED');
     const asked = mine.filter(({ state }) => state !== 'QUEUED' && state !== 'REJECTED');
     const queued = isOn ? mine.filter(({ state }) => state === 'QUEUED') : [];
-    if (!connector || !(watched.length || asked.length || queued.length)) return this.giveUp(asked, now);
+    if (!connector || !(watched.length || asked.length || queued.length)) return this.giveUp([...asked, ...watched], now);
     let login: BankLogin;
     try {
       login = loginOf(connection);
     } catch (error) {
       this.logger.error(`The bank connection of company ${companyId} did not open: ${error instanceof Error ? error.message : String(error)}`);
-      return this.giveUp(asked, now);
+      return this.giveUp([...asked, ...watched], now);
     }
     const turn: Turn = { connector, connection, login, isOn, now };
     const all = await this.prisma.hrBankAttempt.findMany({ where: { companyId, reference: { in: mine.map(({ reference }) => reference) } } });
@@ -109,10 +109,19 @@ export class BankWorker {
     await this.watch(turn, watched, others);
   }
 
-  /** What may have been sent and cannot be asked about: it is no longer sent, and the Owner can say what happened. */
+  /**
+   * What cannot be asked about. After a while it stops waiting: what may have been sent is taken for being at the bank, so that the Owner can
+   * say what happened, and what was only still listened for is left. A row left open would keep the account of the company from being changed.
+   */
   private async giveUp(attempts: readonly AttemptWithRelease[], now: Date): Promise<void> {
+    const isOlder = (since: Date | null, than: number) => !!since && now.getTime() - since.getTime() > than;
     for (const attempt of attempts) {
-      if (attempt.state === 'SENDING' && attempt.sentAt && now.getTime() - attempt.sentAt.getTime() > NO_ANSWER_MS) await this.wait(attempt, 'AT_BANK', { message: NO_ANSWER }, now);
+      const { id, state, sentAt, answeredAt, paidAt } = attempt;
+      if ((state === 'SENDING' && isOlder(sentAt, NO_ANSWER_MS)) || (state === 'AWAITING_APPROVAL' && isOlder(answeredAt, DAY_MS))) {
+        await this.wait(attempt, 'AT_BANK', { message: NO_ANSWER }, now);
+      } else if (isOlder(state === 'PAID' ? paidAt : state === 'REJECTED' ? answeredAt : null, WATCH_DAYS * DAY_MS)) {
+        await this.prisma.hrBankAttempt.updateMany({ where: { id, state }, data: { nextCheckAt: null } });
+      }
     }
   }
 
