@@ -47,6 +47,12 @@ const FORGOTTEN_CHECK_OUT: Record<RuleValues['FORGOTTEN_CHECK_OUT'], string> = {
   LEAVE_OPEN: 'The day stays open until HR enters the time',
 };
 
+const FACE_CHECK: Record<RuleValues['FACE_CHECK'], string> = {
+  OFF: 'No face check',
+  MARK: 'Another face is marked, and the check-in counts',
+  HOLD: 'With another face the check-in counts only once HR accepts it',
+};
+
 const DAYS_FROM: Record<NonNullable<RuleValues['DAYS_FROM']>, string> = { TYPED: 'HR types them', ATTENDANCE: 'From attendance, once the month is closed' };
 const ONE_DAY_PAY: Record<RuleValues['ONE_DAY_PAY'], string> = { MONTH_DAYS: 'The pay divided by all days of the month', WORKING_DAYS: 'The pay divided by the days without the weekly days off' };
 /** A month is closed on the 2nd at the earliest, and its run is looked at on another day than it is approved. */
@@ -146,6 +152,14 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
       return value;
     },
     text: (value) => (value === 1 ? '1 day back' : `${value} days back`),
+  },
+  FACE_CHECK: {
+    field: 'faceCheck',
+    check: (value) => {
+      if (value !== 'OFF' && value !== 'MARK' && value !== 'HOLD') throw refused('value', 'Choose OFF, MARK or HOLD.');
+      return value;
+    },
+    text: (value) => FACE_CHECK[value],
   },
   LEAVE_YEAR_START: {
     field: 'leaveYearStart',

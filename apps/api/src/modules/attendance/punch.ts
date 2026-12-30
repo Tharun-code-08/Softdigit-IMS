@@ -73,8 +73,8 @@ export function findPlace(reading: Reading | null, shops: ShopPlace[]): PlaceFou
   return { place: at ? 'AT_SHOP' : useful ? 'OUTSIDE' : 'UNKNOWN', shop, distance };
 }
 
-/** Decided when the check-in arrives, and stored. */
-export const STORED_MARKS = ['OUTSIDE', 'NO_LOCATION', 'POOR_LOCATION', 'FAKE_LOCATION', 'TIME_NOT_SURE', 'NEW_PHONE', 'NOT_BY_PHONE'] as const;
+/** Decided when the check-in arrives, and stored. The two about the face are added once its photo is here. */
+export const STORED_MARKS = ['OUTSIDE', 'NO_LOCATION', 'POOR_LOCATION', 'FAKE_LOCATION', 'TIME_NOT_SURE', 'NEW_PHONE', 'NOT_BY_PHONE', 'FACE_DIFFERENT', 'FACE_NOT_CHECKED'] as const;
 export type StoredMark = (typeof STORED_MARKS)[number];
 export type PunchMark = StoredMark | 'PHOTO_MISSING' | 'AFTER_TIME' | 'SENT_LATER';
 
@@ -168,11 +168,12 @@ export const isCounted = ({ state }: Pick<Punch, 'state'>): boolean => state !==
 export function showPunch(punch: PunchFacts & { afterTime: boolean }, now: Date, forHr: boolean): Punch {
   const { id, kind, time, receivedAt, refused, place, shop, distance, photo, decision } = punch;
   const toCheck = marksToCheck(punch, now);
-  const late = receivedAt.getTime() - time.getTime() > MINUTE;
+  // Only a note: that nobody could compare is no reason to look at the day.
+  const notes: PunchMark[] = [...(punch.marks.includes('FACE_NOT_CHECKED') ? ['FACE_NOT_CHECKED' as const] : []), ...(receivedAt.getTime() - time.getTime() > MINUTE ? ['SENT_LATER' as const] : [])];
   return {
     id, kind, time: time.toISOString(), receivedAt: receivedAt.toISOString(),
     state: decision?.state ?? (refused ? 'REFUSED' : toCheck.length ? 'TO_CHECK' : 'COUNTED'),
-    marks: late ? [...toCheck, 'SENT_LATER'] : toCheck,
+    marks: [...toCheck, ...notes],
     shop, place, distance: refused || forHr ? distance : null,
     photo: photo === 'NOT_KEPT' ? 'NONE' : photo,
     reason: decision?.state === 'REJECTED' ? decision.reason : null,
@@ -186,7 +187,7 @@ function marksToCheck({ marks, phoneApproved, photo, receivedAt, afterTime }: Pu
   // Nobody asked for a photo when the person did not have to check in by phone.
   const photoMissing = !marks.includes('NOT_BY_PHONE') && (photo === 'NONE' || (photo === 'WAITING' && dayOver));
   return [
-    ...marks.filter((mark) => mark !== 'NEW_PHONE' || !phoneApproved),
+    ...marks.filter((mark) => mark !== 'FACE_NOT_CHECKED' && (mark !== 'NEW_PHONE' || !phoneApproved)),
     ...(photoMissing ? ['PHOTO_MISSING' as const] : []),
     ...(afterTime ? ['AFTER_TIME' as const] : []),
   ];

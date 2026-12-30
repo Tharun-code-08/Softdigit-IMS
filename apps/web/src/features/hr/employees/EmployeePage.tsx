@@ -37,6 +37,7 @@ import { CheckInCard } from './CheckInCard';
 import { Details, type Row } from './Details';
 import { PRIVATE_FIELDS, wasShown } from './employee-form';
 import { EMPLOYEE_STATUS, EMPLOYMENT_TYPES, PAY_TYPES, RELATIVES } from './employee-status';
+import { FaceCard } from './FaceCard';
 import { FROM_HR, ownRecordNote } from './form-link';
 import { IdNumbersCard } from './IdNumbersCard';
 import { LoginPanel } from './LoginPanel';
@@ -58,6 +59,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   const user = useAuthStore((s) => s.user);
   const canChange = hasPermission(user, 'employee:write');
   const canEdit = useHrCan().changePeople && canChange;
+  const canSeeFace = canEdit && hasPermission(user, 'attendance:private');
   const isOwn = useIsOwnRecord(employee);
   const settings = useHrSettings(isOwn);
   const isPayHidden = useIsPayHiddenFromMe(employee);
@@ -169,6 +171,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
         <Tabs.Content value="login" className="flex flex-col gap-5 outline-none">
           {showLogin && <LoginPanel employeeId={employee.id} name={employee.name} canInvite={canInvite} isOwn={isOwn} isPayHidden={isPayHidden} lastDay={job.data?.lastDay} />}
           {attendance.data && <CheckInCard employeeId={employee.id} name={employee.name} canChange={canEdit && !isOwn} />}
+          {attendance.data && canSeeFace && <FaceCard employeeId={employee.id} name={employee.name} />}
           {hasNotice && <NoticeCard employeeId={employee.id} canChange={canEdit && !isOwn} />}
           {attendance.isLoadingError && <LoadProblem what="way of checking in" error={attendance.error} onRetry={() => void attendance.refetch()} />}
         </Tabs.Content>

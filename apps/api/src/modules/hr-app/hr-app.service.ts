@@ -11,6 +11,7 @@ import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-fl
 import { PrismaService } from '../../prisma/prisma.service';
 import { addDays, loadDays } from '../attendance/person-days';
 import { StaffJoinService } from '../auth/staff-join.service';
+import { FaceStates } from '../hr-face/face-state.service';
 import { HrPushSwitch } from '../hr-messages/hr-push-switch.service';
 import { MyNoticeService } from '../hr-notice/my-notice.service';
 import { teamApprovals } from '../hr-leave/team-approvals';
@@ -44,6 +45,7 @@ export class HrAppService {
     private readonly flags: FeatureFlagsService,
     private readonly notice: MyNoticeService,
     private readonly pushes: HrPushSwitch,
+    private readonly faces: FaceStates,
   ) {}
 
   async start(user: RequestUser, headers: Record<string, string | string[] | undefined>): Promise<HrAppStartDto> {
@@ -62,6 +64,7 @@ export class HrAppService {
       this.contactOf(companyId),
     ]);
     const access = accessOf(user);
+    const attendance = employee !== null && (await this.hasAttendance(companyId, employee, timeZone));
     const leave = await this.leaveOf(user, companyId, employee, leads, timeZone);
     const companies = person.memberships.map((m) => ({ id: m.companyId, name: m.company.companyName, active: m.companyId === companyId }));
     return {
@@ -77,7 +80,7 @@ export class HrAppService {
       hrContact: contact && { name: contact.name },
       parts: {
         ...PARTS,
-        attendance: employee !== null && (await this.hasAttendance(companyId, employee, timeZone)),
+        attendance,
         leave: leave.isOn,
         permission: leave.hasPermission,
         team: await this.hasTeam(user, companyId, employee, leads, timeZone),
@@ -88,6 +91,7 @@ export class HrAppService {
       },
       approvals: leave.approvals,
       notice: employee && (await this.notice.onStart(companyId, employee.id, timeZone)),
+      face: employee && attendance && access.state === 'OPEN' ? await this.faces.of({ companyId, employeeId: employee.id, timeZone }) : null,
     };
   }
 

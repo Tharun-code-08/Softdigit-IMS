@@ -451,6 +451,9 @@ export class OpenedPunchDto {
 
   @ApiProperty({ type: PunchPointDto, nullable: true, description: 'Where the phone was; null when there is none, or no longer' })
   point!: PunchPointDto | null;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The registered picture of the person, a JPEG, as base64: only beside the photo of a check-in with a mark about the face' })
+  face!: string | null;
 }
 
 class AttendancePageDto {

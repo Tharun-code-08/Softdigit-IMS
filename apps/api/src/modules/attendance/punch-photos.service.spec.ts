@@ -41,7 +41,7 @@ describe('photos of check-ins that come together', () => {
     $transaction: async (work: (tx: unknown) => unknown): Promise<unknown> => work(prisma),
   };
   const me = { get: async (user: RequestUser) => ({ companyId: user.companyId, employeeId: 'e1', timeZone: 'Asia/Kolkata' }) } as unknown as MeService;
-  const service = (writeBuffer: () => Promise<unknown>) => new PunchPhotosService(prisma as unknown as PrismaService, me, { writeBuffer, deleteObject: async () => undefined } as unknown as StorageService);
+  const service = (writeBuffer: () => Promise<unknown>) => new PunchPhotosService(prisma as unknown as PrismaService, me, { writeBuffer, deleteObject: async () => undefined } as unknown as StorageService, { isAsked: async () => false } as never);
   const send = (photos: PunchPhotosService, id: string) => photos.receive({ companyId: punches.get(id)!.companyId } as RequestUser, {}, id, Buffer.from('photo'));
 
   it('are drawn one at a time in the whole server, and once for each check-in', async () => {

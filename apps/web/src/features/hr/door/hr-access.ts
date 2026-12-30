@@ -22,7 +22,7 @@ export async function openWithCode(code: string, method: HrCodeMethod) {
   setDoor(apiData<Partial<HrAccess>>(await api.post('/auth/hr-access/confirm', { code, method })), true);
 }
 
-const HR_DATA = new Set(['attendance', 'check-in-rules', 'employees', 'employee-edit', 'payroll', 'staff-logins', 'hr-documents', 'hr-history', 'hr-home', 'hr-leave', 'hr-months', 'hr-notice', 'hr-permission', 'hr-settings', 'hr-setup', 'hr-setup-list', 'hr-roles', 'roster']);
+const HR_DATA = new Set(['attendance', 'check-in-rules', 'employees', 'employee-edit', 'payroll', 'staff-logins', 'hr-documents', 'hr-faces', 'hr-history', 'hr-home', 'hr-leave', 'hr-months', 'hr-notice', 'hr-permission', 'hr-settings', 'hr-setup', 'hr-setup-list', 'hr-roles', 'roster']);
 /** What the company has switched on says nothing about anybody, and the menu needs it. */
 const isHrData = ({ queryKey }: { queryKey: readonly unknown[] }) => HR_DATA.has(String(queryKey[0])) && queryKey[1] !== 'available';
 

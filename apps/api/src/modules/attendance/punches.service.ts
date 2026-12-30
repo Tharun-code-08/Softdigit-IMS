@@ -29,7 +29,7 @@ type Stored = HrPunch & { point: HrPunchPoint | null };
 /** `days`: the days around the tap. */
 type Around = { from: Date; to: Date; person: PersonFacts; days: WorkDay[] };
 
-/** Takes the check-ins of the HR app. What is stored never changes afterwards; what a day makes of it is worked out on reading. */
+/** Takes the check-ins of the HR app. What is stored never changes afterwards, but for the marks of the face check; what a day makes of it is worked out on reading. */
 @Injectable()
 export class PunchesService {
   constructor(

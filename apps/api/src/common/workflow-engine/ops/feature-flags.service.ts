@@ -57,6 +57,8 @@ export const WORKFLOW_FEATURES = [
   'hr-month-close',
   // Paying salaries from the company's own bank. Platform-only; off until a bank is connected.
   'hr-bank-pay',
+  // The face check: one registered picture of each person, compared with the photo of a check-in. Platform-only, off by default.
+  'hr-face',
 ] as const;
 
 export type WorkflowFeature = (typeof WORKFLOW_FEATURES)[number];
@@ -96,6 +98,8 @@ const BUILTIN_DEFAULTS: Record<WorkflowFeature, boolean> = {
   'hr-month-close': false,
   // Off: nothing is released to a bank. What was released is still followed to its end.
   'hr-bank-pay': false,
+  // Off: nothing is compared or sent anywhere, and nobody is asked. Pictures that were registered stay until the person leaves or takes the yes back.
+  'hr-face': false,
 };
 
 /**
@@ -149,6 +153,7 @@ export const FLAG_INFO: Record<WorkflowFeature, FeatureFlagInfo> = {
   'hr-messages': { description: 'What HR, the Owner and staff are told of: who joins or leaves, what waits in Approvals, and the notices in the HR app.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-25', reviewBy: '2027-03-25' },
   'hr-month-close': { description: 'Extra time that HR confirms, what somebody gets for work on a paid holiday, and closing a month before pay.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-26', reviewBy: '2027-03-26' },
   'hr-bank-pay': { description: 'Paying approved salaries from the company\'s own bank account. No real bank is connected yet.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-30', reviewBy: '2027-03-30' },
+  'hr-face': { description: 'The face check in HR: a registered picture of each person, compared with the photo of a check-in.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-30', reviewBy: '2027-03-30' },
 };
 
 /**
@@ -162,6 +167,7 @@ export const FEATURE_NEEDS: Partial<Record<WorkflowFeature, readonly WorkflowFea
   'hr-payroll': ['hr-office', 'hr-people'],
   'hr-month-close': ['hr-attendance', 'hr-people', 'hr-leave'],
   'hr-bank-pay': ['hr-payroll'],
+  'hr-face': ['hr-attendance'],
 };
 
 /** SystemSetting holding flags switched off for every tenant (the emergency off switch). */

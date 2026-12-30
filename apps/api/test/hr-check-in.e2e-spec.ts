@@ -47,6 +47,8 @@ const MORNING = '2026-12-24T03:28:08.000Z';
 const TAPPED = '2026-12-24T03:28:03.000Z';
 const PHONE_TIME = '2026-12-24T08:58:03.120+05:30';
 const DAY = 24 * 3600_000;
+/** Without the face check: see hr-face.e2e-spec.ts. */
+const NO_FACES = { isAsked: async () => false } as never;
 const MAIN = { latitude: 13.0827, longitude: 80.2707 };
 /** 2 km north of the main shop. */
 const SECOND = { latitude: 13.1006864, longitude: 80.2707 };
@@ -184,7 +186,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
     punches = new PunchesService(prisma, flags, me);
     const config = { get: (key: string, otherwise?: string) => (key === 'UPLOAD_STORAGE_DIR' ? uploads : otherwise) } as unknown as ConfigService;
     storage = new StorageService(new StorageProviderFactory(config, new LocalStorageProvider(config), {} as never, {} as never), new TenantStorageService(prisma, new TenantUsageService(prisma, config, audit), audit));
-    photos = new PunchPhotosService(prisma, me, storage);
+    photos = new PunchPhotosService(prisma, me, storage, NO_FACES);
     attendance = new MyAttendanceService(prisma, flags, me);
     cleanup = new PunchCleanupService(prisma, photos);
     const office = new HrOffice({ isEnabled: async (companyId: string) => withHrRole.has(companyId) } as unknown as FeatureFlagsService);
@@ -736,7 +738,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
       const own = await company();
       const [night, daytime] = [await worker(own, { exitDate: '2026-12-24' }, own.night), await worker(own, { exitDate: '2026-12-24' })];
       const onlyAttendance = { isEnabled: async (_: string, feature: string) => feature === 'hr-attendance' };
-      const start = new HrAppService(prisma, { get: () => undefined } as never, { invitationsFor: async () => [] } as never, phones, onlyAttendance as never, { onStart: async () => null } as never, { isOnIn: async () => false } as never);
+      const start = new HrAppService(prisma, { get: () => undefined } as never, { invitationsFor: async () => [] } as never, phones, onlyAttendance as never, { onStart: async () => null } as never, { isOnIn: async () => false } as never, { of: async () => null } as never);
       const shown = () => Promise.all([night, daytime].map(async (who) => (await as(own, () => start.start(...caller(who)))).parts.attendance));
       clock('24 21:55');
       await send(night);
@@ -930,7 +932,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
     it('sent several times at once, to two servers, is one file with one answer', async () => {
       const who = await worker(await company());
       const { punch } = await send(who);
-      const second = new PunchPhotosService(prisma, me, storage);
+      const second = new PunchPhotosService(prisma, me, storage, NO_FACES);
       const answers = await Promise.all(Array.from({ length: 6 }, (_, n) => sendPhoto(who, punch.id, jpeg, n % 2 ? second : photos)));
       expect(answers).toEqual(Array(6).fill({ photo: 'HERE' }));
       const rows = await prisma.hrPunchPhoto.findMany({ where: { punchId: punch.id } });
@@ -1012,12 +1014,12 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
     it('a fault of the server is never an answer after which the phone deletes the photo', async () => {
       const who = await worker(await company());
       const { punch } = await send(who);
-      const failing = (error: Error) => new PunchPhotosService(prisma, me, { writeBuffer: async () => { throw error; } } as unknown as StorageService);
+      const failing = (error: Error) => new PunchPhotosService(prisma, me, { writeBuffer: async () => { throw error; } } as unknown as StorageService, NO_FACES);
       expect(await refusal(sendPhoto(who, punch.id, jpeg, failing(new Error('disk full'))))).toBe('503 PHOTO_NOT_STORED');
       // Such as no space left for the company: also only the store.
       expect(await refusal(sendPhoto(who, punch.id, jpeg, failing(new ConflictException('busy'))))).toBe('503 PHOTO_NOT_STORED');
       const noDatabase = { hrPunch: { findFirst: async () => { throw new Error('connection lost'); } } } as unknown as PrismaService;
-      expect(await refusal(sendPhoto(who, punch.id, jpeg, new PunchPhotosService(noDatabase, me, storage)))).toBe('503 PHOTO_NOT_STORED');
+      expect(await refusal(sendPhoto(who, punch.id, jpeg, new PunchPhotosService(noDatabase, me, storage, NO_FACES)))).toBe('503 PHOTO_NOT_STORED');
       delete process.env.SECRET_VAULT_KEYS;
       expect(await refusal(sendPhoto(who, punch.id, jpeg))).toBe('503 PHOTO_NOT_STORED');
       process.env.SECRET_VAULT_KEYS = vaultKey(1);
@@ -1102,7 +1104,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
         const noPoints = new Proxy(prisma, { get: (target, name) => (name === 'hrPunchPoint'
           ? { groupBy: (args: never) => target.hrPunchPoint.groupBy(args), findMany: (args: never) => target.hrPunchPoint.findMany(args), deleteMany: (args: { where: { companyId: string } }) => (args.where.companyId === a.of.companyId ? Promise.reject(new Error('locked')) : target.hrPunchPoint.deleteMany(args)) }
           : Reflect.get(target, name)) });
-        expect((await run(new PunchCleanupService(noPoints, new PunchPhotosService(prisma, me, broken)))).failed).toBe(2);
+        expect((await run(new PunchCleanupService(noPoints, new PunchPhotosService(prisma, me, broken, NO_FACES)))).failed).toBe(2);
         expect(await rowOf(ids[0])).toMatchObject({ photo: 'HERE', point: { punchId: ids[0] } });
         expect(filesOf(a.of)).toEqual([stuck.id]);
         expect((await rowOf(ids[1])).photo).toBe('NOT_KEPT');
@@ -1117,14 +1119,14 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
         const { punch } = await send(who);
         const unfinished = async (file: 'written' | 'lost') => {
           const breaksOff = { writeBuffer: async (key: string, data: Buffer, options: object) => { if (file === 'written') await storage.writeBuffer(key, data, options); throw new Error('server stopped'); } } as unknown as StorageService;
-          await refusal(sendPhoto(who, punch.id, jpeg, new PunchPhotosService(prisma, me, breaksOff)));
+          await refusal(sendPhoto(who, punch.id, jpeg, new PunchPhotosService(prisma, me, breaksOff, NO_FACES)));
         };
         await unfinished('written');
         await unfinished('lost');
         const lost = (await prisma.hrPunchPhoto.findMany({ where: { punchId: punch.id } })).find(({ id }) => !filesOf(who.of).includes(id))!;
         await prisma.tenantStorageObject.create({ data: { companyId: who.of.companyId, keyHash: 'x', storageKind: 'assets', objectKey: lost.storageKey, allocatedBytes: 1, expectedBytes: 1, checksum: 'x', operationId: randomUUID(), status: 'WRITING' } });
         const uncertain = { exists: (key: string) => storage.exists(key), deleteObject: (key: string) => (key === lost.storageKey ? Promise.reject(new ConflictException('Uncertain')) : storage.deleteObject(key)) } as unknown as StorageService;
-        const daily = new PunchCleanupService(prisma, new PunchPhotosService(prisma, me, uncertain));
+        const daily = new PunchCleanupService(prisma, new PunchPhotosService(prisma, me, uncertain, NO_FACES));
 
         at(new Date(MORNING).getTime() + DAY);
         await run(daily);
