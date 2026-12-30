@@ -55,7 +55,7 @@ export type Typed = {
 };
 
 // The database refuses a nul character, and other control characters have no place in a name or a sentence.
-const printable = (value: string) => value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
+const printable = (value: string) => value.replace(/(?![\t\n\r])\p{Cc}/gu, '');
 // Cutting can leave half of an emoji, which the database refuses; with the u flag only such halves match.
 const whole = (value: string) => value.replace(/[\uD800-\uDFFF]/gu, '');
 export const typedText = (value: unknown, most: number): string | null => (typeof value === 'string' ? whole(printable(value).trim().slice(0, most)) || null : null);

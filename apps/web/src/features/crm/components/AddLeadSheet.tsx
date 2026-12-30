@@ -21,7 +21,7 @@ import { OwnFields, answersFrom, type TypedAnswers } from './OwnFields';
 const CONSENT: (Agreed & { label: string })[] = [
   { channel: 'PHONE', purpose: 'ENQUIRY', label: 'Calls about this enquiry' },
   { channel: 'WHATSAPP', purpose: 'ENQUIRY', label: 'WhatsApp about this enquiry' },
-  { channel: 'WHATSAPP', purpose: 'PROMOTION', label: 'Offers and promotion' },
+  { channel: 'WHATSAPP', purpose: 'PROMOTION', label: 'Offers on WhatsApp' },
 ];
 const NO_SHOP = 'none';
 /** The import names its own source; nobody types an Excel file in. */

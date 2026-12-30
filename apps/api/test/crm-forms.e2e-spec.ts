@@ -22,7 +22,14 @@ describe('CRM lead forms (e2e)', () => {
   jest.setTimeout(240_000);
 
   const db = <T>(work: () => Promise<T>) => TenantContext.run({ companyId: crm.owner.companyId, inRLSTx: false, systemAccess: false }, async () => await work());
-  const work = () => app.get(IntakeService, { strict: false }).sweep();
+  /** The queue's own worker may be on the same rows: wait until none is untouched. */
+  const work = async () => {
+    for (let tries = 0; tries < 100; tries += 1) {
+      await app.get(IntakeService, { strict: false }).sweep();
+      if ((await db(() => crm.prisma.crmSubmission.count({ where: { companyId: crm.owner.companyId, state: 'NEW', attempts: 0 } }))) === 0) return;
+      await new Promise((done) => setTimeout(done, 100));
+    }
+  };
   const web = () => request(app.getHttpServer());
   const digits = () => `9${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}`;
   const content = (more: Json = {}) => ({ title: 'Ask us', ticks: [{ channel: 'WHATSAPP', purpose: 'PROMOTION', text: 'Send me offers on WhatsApp' }], ...more });
@@ -217,6 +224,19 @@ describe('CRM lead forms (e2e)', () => {
     // Half a character, left by cutting a long text, is not something the database takes.
     const { path } = await crm.call(crm.owner.token, 'post', `/crm/forms/${form.id}/secret`, 201, { kind: 'hook' });
     await web().post(path).send({ phone: digits(), message: `${'x'.repeat(999)}\u{1F600}` }).expect(200);
+  });
+
+  it('shows a tick for the channel it was given for, and no other', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const form = await make({ content: content({ ticks: [{ channel: 'EMAIL', purpose: 'PROMOTION', text: 'Mail me offers' }] }) });
+    const phone = digits();
+    await post(form.url, { name: 'Esha', phone, email: `esha.${phone}@example.test`, tick0: 'yes' }).expect(200);
+    await work();
+    const [lead] = await leadsOf(phone);
+    const { permissions } = await crm.call(crm.owner.token, 'get', `/crm/leads/${lead.id}`, 200);
+    const offers = permissions.filter((one: Json) => one.purpose === 'PROMOTION').map((one: Json) => `${one.channel} ${one.state}`);
+    expect(offers).toEqual(['WHATSAPP UNKNOWN', 'EMAIL YES']);
+    expect(permissions.filter((one: Json) => one.purpose === 'SERVICE')).toEqual([]);
   });
 
   it('is shut while the workspace is suspended', async () => {

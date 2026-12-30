@@ -68,7 +68,7 @@ the `crm-inbox` job makes the lead, tries again after a failure and marks `FAILE
 send twice is one submission. An enquiry never changes what is already known about a person or a contact, never
 undoes a stop, and records permission only for the number or address it typed. A person with an open lead in that
 shop gets an `ENQUIRED_AGAIN` entry, not a second lead. The "Chat on WhatsApp" link carries `(ref CODE)`, which
-keeps the form's shop and campaign for the chat. Submissions and their files are not in the workspace backup file.
+keeps the form's shop and campaign for the chat. Forms, submissions and their files are not in the workspace backup file.
 Facebook and Instagram lead forms are not built.
 
 ## Jobs

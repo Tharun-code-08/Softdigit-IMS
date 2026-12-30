@@ -10,9 +10,10 @@ export const OUTCOMES: { value: CallOutcome; label: string }[] = [
 ];
 
 export const permissionText = ({ channel, purpose }: Pick<Permission, 'channel' | 'purpose'>) => {
-  if (purpose === 'PROMOTION') return 'Offers and promotion';
+  // Always with the channel: a yes on one is no yes on another.
+  if (purpose === 'PROMOTION') return { PHONE: 'Offers by phone call', WHATSAPP: 'Offers on WhatsApp', EMAIL: 'Offers by email', SMS: 'Offers by SMS', AI_PHONE: 'Offers by automatic call' }[channel] ?? `Offers: ${channel}`;
   const how = { PHONE: 'Calls', WHATSAPP: 'WhatsApp', EMAIL: 'Email', SMS: 'SMS', AI_PHONE: 'Automatic calls' }[channel] ?? channel;
-  return `${how} about this enquiry`;
+  return purpose === 'SERVICE' ? `${how} updates` : `${how} about this enquiry`;
 };
 
 const nameIn = (list: { key: string; name: string }[] | undefined, key: string | null) => list?.find((one) => one.key === key)?.name ?? key ?? '';

@@ -23,6 +23,11 @@ const SHOWN: Agreed[] = [
   { channel: 'EMAIL', purpose: 'ENQUIRY' },
   { channel: 'WHATSAPP', purpose: 'PROMOTION' },
 ];
+/** What a form's ticks can record besides: shown only once there is an answer, so no channel is read for another. */
+const WHEN_SAID: Agreed[] = [
+  ...(['PHONE', 'EMAIL', 'SMS'] as const).map((channel) => ({ channel, purpose: 'PROMOTION' as const })),
+  ...(['WHATSAPP', 'PHONE', 'EMAIL', 'SMS'] as const).map((channel) => ({ channel, purpose: 'SERVICE' as const })),
+];
 
 /**
  * The one answer to "may we contact this person, here, for this?". A stop counts for the whole company, because the
@@ -51,8 +56,9 @@ export class ContactPermissionService {
     });
   }
 
-  forLead(lead: { companyId: string; shopId: string | null; personId: string; enquiryAt: Date }): Promise<Answer[]> {
-    return this.mayContact(lead.companyId, lead.shopId, lead.personId, SHOWN, lead.enquiryAt);
+  async forLead(lead: { companyId: string; shopId: string | null; personId: string; enquiryAt: Date }): Promise<Answer[]> {
+    const all = await this.mayContact(lead.companyId, lead.shopId, lead.personId, [...SHOWN, ...WHEN_SAID], lead.enquiryAt);
+    return all.filter((one, i) => i < SHOWN.length || one.state !== 'UNKNOWN');
   }
 
   /** Of these points, the channels on which the person said stop last: `<point id>:<channel>`. A list must not undo that. */
