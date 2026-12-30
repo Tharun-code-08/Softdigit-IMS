@@ -77,6 +77,8 @@ export class RunPaymentsService {
       const reader = readerOf(user, run, all);
       const shown = all.filter(({ employee }) => !isPayHiddenFrom(user, employee));
       const files = await tx.hrPaymentFile.findMany({ where: { runId, ...(seesOwnersRuns(user) ? {} : { ownerOnly: false }) }, orderBy: [{ madeAt: 'desc' }, { no: 'desc' }] });
+      // The newest instruction to the bank of each payment: the later ones replace the earlier.
+      const asked = new Map((await tx.hrBankAttempt.findMany({ where: { companyId, runId }, orderBy: [{ queuedAt: 'asc' }, { id: 'asc' }] })).map((attempt) => [attempt.paymentId, attempt]));
       const hidden = user.role === RoleName.OWNER ? [] : (await tx.employee.findMany({ where: { companyId, payHiddenAt: { not: null } }, select: { id: true } })).map(({ id }) => id);
       // By the payslip and not by the payment, because somebody can have one that pays nothing.
       const withOwner = hidden.length > 0 && (await tx.payslip.findFirst({ where: { runId, employeeId: { in: hidden } }, select: { id: true } })) !== null;
@@ -103,7 +105,7 @@ export class RunPaymentsService {
         made, withOwner, payDue: due && formatDay(due), paid: paidState(run, all, shown), total: withOwner ? null : money(sumOf(all.filter(({ state }) => LIVE.includes(state)))),
         mayRecord: reader.mayRecord, mayMakeFile: reader.mayMakeFile, seesAccounts: reader.seesAccounts,
         // The sorting keeps the order of those of one person.
-        payments: [...shown].sort((a, b) => byName(a.employee, b.employee)).map((line) => ({ ...shownPayment(line, reader, files, accountsAbout(line)), givesPayslip: line.state === 'OPEN' && canGet.has(line.employeeId) })),
+        payments: [...shown].sort((a, b) => byName(a.employee, b.employee)).map((line) => ({ ...shownPayment(line, reader, files, accountsAbout(line), asked.get(line.id)), givesPayslip: line.state === 'OPEN' && canGet.has(line.employeeId) })),
         payslipsLeft: waiting.filter(({ id }) => !unpaid.has(id)).sort(byName),
         files: files.map((file) => {
           const { id, no, ownerOnly, format, employeeIds, total, madeById, madeAt } = file;

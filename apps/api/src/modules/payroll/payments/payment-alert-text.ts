@@ -8,10 +8,11 @@ const SENTENCES: Record<PaymentStep, (names: string) => string> = {
   PAYMENT_RELEASED: (names) => `released the held salary of ${names}`,
   PAYMENT_CAME_BACK: (names) => `said that the salary of ${names} came back`,
   PAYMENT_MISTAKE: (names) => `said that the salary of ${names} was not paid, and recorded by mistake`,
+  PAYMENT_BANK_REFUSED: (names) => `sent the salary of ${names} to the bank, which did not pay it`,
 };
 /** The same in a row of the email, before who did it. */
 export const PAYMENT_ROW: Record<PaymentStep, string> = {
-  PAYMENT_HELD: 'salary held', PAYMENT_RELEASED: 'held salary released', PAYMENT_CAME_BACK: 'payment came back, entered', PAYMENT_MISTAKE: 'payment taken back as a mistake',
+  PAYMENT_HELD: 'salary held', PAYMENT_RELEASED: 'held salary released', PAYMENT_CAME_BACK: 'payment came back, entered', PAYMENT_MISTAKE: 'payment taken back as a mistake', PAYMENT_BANK_REFUSED: 'the bank did not pay, sent',
 };
 export const PAYMENT_ALERT_TITLE = 'Payment of a salary changed';
 

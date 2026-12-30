@@ -58,8 +58,8 @@ export type PayInputAction = 'PAY_INPUT_ADDED' | 'PAY_INPUT_TAKEN_OUT';
 export type OwedAction = 'PAY_ADVANCE_GIVEN' | 'PAY_ADVANCE_CHANGED' | 'PAY_OWED_PAID_BACK' | 'PAY_OWED_CLOSED' | 'PAY_OWED_TAKEN_BACK';
 
 /** What was done about the payment of a person from a run, and a bank file of the run. Never the account, and of a file no total. */
-export const PAYMENT_STEPS = ['PAYMENT_HELD', 'PAYMENT_RELEASED', 'PAYMENT_CAME_BACK', 'PAYMENT_MISTAKE'] as const;
-export type PaymentAction = (typeof PAYMENT_STEPS)[number] | 'PAYMENT_PAID' | 'PAYMENT_FILE_MADE';
+export const PAYMENT_STEPS = ['PAYMENT_HELD', 'PAYMENT_RELEASED', 'PAYMENT_CAME_BACK', 'PAYMENT_MISTAKE', 'PAYMENT_BANK_REFUSED'] as const;
+export type PaymentAction = (typeof PAYMENT_STEPS)[number] | 'PAYMENT_PAID' | 'PAYMENT_FILE_MADE' | 'PAYMENT_SENT';
 /** The number of a bank file that only the Owner knows of, also in a line that others read. */
 export const OWNERS_FILES: readonly string[] = ['fileOwn', 'notPaidByOwn'];
 
