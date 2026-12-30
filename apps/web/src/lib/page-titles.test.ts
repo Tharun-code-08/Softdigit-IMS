@@ -7,4 +7,8 @@ describe('the title of the browser tab', () => {
   ])('of %s names the page and HR', (path, page) => {
     expect(resolveDocumentTitle(path)).toBe(resolveDocumentTitle('/hr/roster').replace('Roster', page));
   });
+
+  it.each([['/crm/leads', 'Leads'], ['/crm/leads/new', 'Add lead'], ['/crm/leads/abc', 'Lead'], ['/crm/import', 'Import leads'], ['/crm/settings', 'CRM settings']])('of %s names the page and the CRM', (path, page) => {
+    expect(resolveDocumentTitle(path)).toMatch(new RegExp(`^${page} \\| CRM \\|`));
+  });
 });

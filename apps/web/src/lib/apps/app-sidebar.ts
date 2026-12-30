@@ -1,6 +1,6 @@
 import type { LucideIcon } from '@/components/ui/icons';
 import {
-  Banknote, BarChart3, Building2, CreditCard, FileCheck, FileCheck2, HandCoins, LayoutDashboard,
+  Banknote, BarChart3, Building2, Calendar, CreditCard, FileCheck, FileCheck2, HandCoins, LayoutDashboard,
   Receipt, Route, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Sparkles, TrendingUp, Zap,
 } from '@/components/ui/icons';
 import { menuIcons } from '@/config/iconMap';
@@ -24,6 +24,14 @@ const SECTION_META: Partial<Record<AppId, Record<string, SectionMeta>>> = {
     planning: { label: 'Budgets', icon: TrendingUp },
     'acc-reports': { label: 'Reports', icon: BarChart3 },
     setup: { label: 'Setup', icon: Settings },
+  },
+  crm: {
+    'crm-my-day': { label: 'My day', icon: Calendar },
+    'crm-leads': { label: 'Leads', icon: menuIcons.leads },
+    'crm-people': { label: 'People', icon: menuIcons.customers },
+    'crm-organisations': { label: 'Organisations', icon: Building2 },
+    'crm-dashboard': { label: 'Dashboard', icon: BarChart3 },
+    'crm-settings': { label: 'CRM settings', icon: Settings },
   },
   compliance: {
     'compliance-overview': { label: 'Home', icon: LayoutDashboard },

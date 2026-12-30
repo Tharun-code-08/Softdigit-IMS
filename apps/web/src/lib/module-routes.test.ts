@@ -12,6 +12,11 @@ describe('moduleKeyForPath', () => {
     expect(moduleKeyForPath('/accounting/journals/abc')).toBe('accounting');
   });
 
+  it('gates every CRM address by the leads module, and customer groups by their own', () => {
+    for (const path of ['/crm', '/crm/leads', '/crm/leads/abc', '/crm/settings']) expect(moduleKeyForPath(path)).toBe('crm');
+    expect(moduleKeyForPath('/customer-groups')).toBe('crm-groups');
+  });
+
   it('leaves pages that are not modules ungated', () => {
     expect(moduleKeyForPath('/profile')).toBeNull();
     expect(moduleKeyForPath('/tools')).toBeNull();

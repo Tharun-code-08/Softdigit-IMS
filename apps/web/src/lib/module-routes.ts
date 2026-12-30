@@ -16,7 +16,9 @@ const MODULE_BY_SEGMENT: Record<string, string> = {
   hr: 'employees',
   employees: 'employees',
   payroll: 'employees',
-  crm: 'crm-groups',
+  // Customer groups, territories and sales persons lived at /crm until the CRM app took that address.
+  'customer-groups': 'crm-groups',
+  crm: 'crm',
   rfqs: 'rfqs',
   contracts: 'contracts',
   'purchase-orders': 'purchase-orders',
@@ -59,12 +61,13 @@ const MODULE_BY_SEGMENT: Record<string, string> = {
  * the API's module-registry.spec.ts reads this map and fails when they differ). Modules
  * not listed belong to Inventory.
  */
-export const MODULE_APP: Record<string, 'inventory' | 'accounting' | 'compliance' | 'hr' | 'reports' | 'admin' | 'shared'> = {
+export const MODULE_APP: Record<string, 'inventory' | 'crm' | 'accounting' | 'compliance' | 'hr' | 'reports' | 'admin' | 'shared'> = {
   companies: 'admin',
   plants: 'admin',
   settings: 'admin',
   'api-access': 'admin',
   upgrade: 'admin',
+  crm: 'crm',
   'supplier-bills': 'accounting',
   'supplier-payments': 'accounting',
   invoices: 'accounting',
@@ -79,7 +82,7 @@ export const MODULE_APP: Record<string, 'inventory' | 'accounting' | 'compliance
 };
 
 /** Other apps that show pages of a module (mirrors `alsoInApps`): account statements sit under Accounting. */
-export const MODULE_ALSO_IN: Record<string, ('inventory' | 'accounting' | 'compliance' | 'hr' | 'reports' | 'admin')[]> = {
+export const MODULE_ALSO_IN: Record<string, ('inventory' | 'crm' | 'accounting' | 'compliance' | 'hr' | 'reports' | 'admin')[]> = {
   reports: ['accounting'],
 };
 

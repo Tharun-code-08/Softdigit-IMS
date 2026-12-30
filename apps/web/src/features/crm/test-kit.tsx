@@ -1,0 +1,98 @@
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import type { Mock } from 'vitest';
+import { useAuthStore } from '@/store/authStore';
+import type { Lead, LeadDetail, Setup } from './types';
+
+/** Made-up answers of the CRM API for the tests of its pages, and the frame they are shown in. */
+
+export const ME = 'u-priya';
+export const SHOP = { id: 's-chennai', name: 'Chennai branch' };
+export const OTHER_SHOP = { id: 's-madurai', name: 'Madurai branch' };
+export const SALES_RIGHTS = ['crm_lead:read', 'crm_lead:write', 'crm_lead:convert', 'crm_lead:quote'];
+
+export const setup = (more: Partial<Setup['document']> = {}, mayChange: Setup['mayChange'] = []): Setup => ({
+  version: 3,
+  publishedAt: null,
+  mayChange,
+  document: {
+    pack: 'retail_starter',
+    statuses: [
+      { key: 'new', name: 'New', kind: 'NEW', active: true },
+      { key: 'assigned', name: 'Assigned', kind: 'WORKING', active: true },
+      { key: 'attempting', name: 'Attempting contact', kind: 'WORKING', active: true },
+      { key: 'contacted', name: 'Contacted', kind: 'WORKING', active: true },
+      { key: 'qualified', name: 'Qualified', kind: 'QUALIFIED', active: true },
+      { key: 'nurturing', name: 'Nurturing', kind: 'WORKING', active: true },
+      { key: 'converted', name: 'Converted', kind: 'CONVERTED', active: true },
+      { key: 'lost', name: 'Lost', kind: 'CLOSED', active: true },
+    ],
+    sources: [{ key: 'walk_in', name: 'Walk-in', active: true }, { key: 'phone_call', name: 'Phone call', active: true }, { key: 'excel_import', name: 'Excel import', active: true }, { key: 'fair', name: 'Old fair', active: false }],
+    questions: [{ key: 'need', label: 'Need is clear', needed: true }, { key: 'budget', label: 'Budget given', needed: true }, { key: 'decision_maker', label: 'Who decides', needed: true }],
+    fields: [{ key: 'visit', label: 'Wants a visit', type: 'yes_no', choices: [], active: true }],
+    assignment: [],
+    conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
+    shopSeesAll: false,
+    ownerMay: [],
+    ...more,
+  },
+});
+
+export const lead = (more: Partial<Lead> = {}): Lead => ({
+  id: 'l-ravi', contactId: 'c-ravi', name: 'Ravi Kumar', phone: '+91 90000 12345', email: null, city: 'Chennai', organisation: 'Sri Lakshmi Interiors', gstin: null, customerId: null,
+  need: '20 office chairs', productGroup: null, quantity: '20', budget: '75000', neededBy: null, answers: {}, statusKey: 'contacted', statusKind: 'WORKING', statusAt: '2026-12-29T04:00:00.000Z', closedReason: null,
+  sourceKey: 'walk_in', latestSourceKey: 'walk_in', owner: { id: ME, name: 'Priya S' }, shop: SHOP, enquiryAt: '2026-12-28T04:42:00.000Z', nextFollowUpAt: null, convertedAt: null, createdAt: '2026-12-28T04:42:00.000Z', ...more,
+});
+
+export const detail = (more: Partial<LeadDetail> = {}): LeadDetail => ({
+  ...lead(),
+  questions: [{ key: 'need', label: 'Need is clear', needed: true, answered: true }, { key: 'budget', label: 'Budget given', needed: true, answered: true }, { key: 'decision_maker', label: 'Who decides', needed: true, answered: false }],
+  permissions: [{ channel: 'PHONE', purpose: 'ENQUIRY', state: 'YES', reason: 'Agreed', at: '2026-12-28T04:42:00.000Z' }, { channel: 'WHATSAPP', purpose: 'PROMOTION', state: 'UNKNOWN', reason: 'Not asked', at: null }],
+  knownElsewhere: false, otherLeads: [], manages: false, undo: null,
+  steps: { new: '2026-12-28T04:42:00.000Z', contacted: '2026-12-29T04:00:00.000Z' },
+  timeline: [], ...more,
+});
+
+export const page = <T,>(items: T[], total = items.length) => ({ items, total, page: 1, limit: 25 });
+export const refusal = (status: number, code: string, message: string, details?: object) => Object.assign(new Error(message), { response: { status, data: { success: false, error: { code, message, details } } } });
+
+/** Signs somebody in. `config` is what `/me/config` said, or null before it is there. */
+export function signIn({ role = 'SALES', permissions = SALES_RIGHTS, shops = [SHOP], config = null }: { role?: string; permissions?: string[]; shops?: { id: string; name: string }[]; config?: object | null } = {}) {
+  useAuthStore.setState({
+    initialized: true, accessToken: 'token',
+    user: { id: ME, companyId: 'co-1', shopId: shops[0]?.id ?? null, email: 'priya@shop.test', name: 'Priya S', role, permissions, shops: shops.map((one) => ({ id: one.id, shopNumber: one.id, shopName: one.name })) },
+    meConfig: config && { userId: ME, etag: null, data: { version: 1, modules: {}, sidebar: [], preferences: {}, ...config } },
+  } as never);
+}
+
+type Answers = Record<string, unknown>;
+/** Makes a mocked `api.get` answer by address; a function gets the query, an Error is thrown, and an unknown address fails. */
+export function answerGet(get: Mock, answers: Answers) {
+  get.mockImplementation(async (url: string, options?: { params?: Record<string, unknown> }) => {
+    if (!(url in answers)) throw new Error(`no answer for ${url}`);
+    const answer = typeof answers[url] === 'function' ? (answers[url] as (params: Record<string, unknown>) => unknown)(options?.params ?? {}) : answers[url];
+    if (answer instanceof Error) throw answer;
+    return { data: { success: true, data: answer } };
+  });
+}
+export const ok = (data: unknown) => ({ data: { success: true, data } });
+
+function Address() {
+  const { pathname, search } = useLocation();
+  return <output data-testid="address">{pathname + search}</output>;
+}
+
+/** Shows a page at an address. Every other address shows only itself. */
+export function show(path: string, routes: Record<string, ReactNode>) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>{Object.entries(routes).map(([at, element]) => <Route key={at} path={at} element={element} />)}<Route path="*" element={null} /></Routes>
+        <Address />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}

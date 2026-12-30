@@ -5,7 +5,7 @@ import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
 import { addIn, draftRow, patchIn, removeIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
-/** B2.2: customer groups, territories and sales persons (`/crm`, module crm-groups). */
+/** B2.2: customer groups, territories and sales persons (the page `/customer-groups`, module crm-groups; its API paths stay under `/crm`). */
 
 export type CrmKind = 'customer-groups' | 'territories' | 'sales-persons';
 

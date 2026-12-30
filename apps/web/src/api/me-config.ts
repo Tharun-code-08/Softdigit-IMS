@@ -21,6 +21,8 @@ export type MeUserPreferences = {
   defaultFilters?: Record<string, unknown>;
   pinned?: string[];
   order?: string[];
+  /** Filters of a list, kept under a name (scope `crm`: the lead list). */
+  savedViews?: { name: string; filters: Record<string, string | number | boolean | null> }[];
   /** Scope `ui`: the first-run tour has been shown to this person. */
   walkthroughSeen?: boolean;
 };
@@ -28,7 +30,7 @@ export type MeUserPreferences = {
 export type ModuleBlock = 'config' | 'plan' | 'role' | 'permission';
 
 /** The launcher's apps (apps/api/src/common/config/module-registry.ts APPS). */
-export type AppId = 'inventory' | 'accounting' | 'compliance' | 'hr' | 'reports' | 'admin';
+export type AppId = 'inventory' | 'crm' | 'accounting' | 'compliance' | 'hr' | 'reports' | 'admin';
 export type ModuleApp = AppId | 'shared';
 
 export type MeConfig = {

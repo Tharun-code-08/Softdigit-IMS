@@ -68,6 +68,8 @@ const paths: Record<string, string> = {
   network: 'M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M5 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M19 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M12 9v3 M12 12l-5 3 M12 12l5 3',
   /** An ID card with a person and detail lines: the staff/employee master. */
   idcard: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M10 10.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0z M4.8 16.5c.6-1.5 1.8-2.5 3.2-2.5s2.6 1 3.2 2.5 M14.5 9h4.5 M14.5 12.5h4.5 M14.5 16h3',
+  /** A person and a plus: an enquiry that may become a customer. */
+  leads: 'M15 21v-3a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v3 M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M18 8v6 M15 11h6',
   /** A calculator's keypad: the payroll runs and payslips. */
   calculator: 'M7 2.5h10a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2z M8.5 6.5h7 M8.5 11h.01 M12 11h.01 M15.5 11h.01 M8.5 14.5h.01 M12 14.5h.01 M15.5 14.5h.01 M8.5 18h.01 M12 18h.01 M15.5 18h.01',
   /** Six dots in two columns: the drag-to-reorder handle. */
@@ -86,6 +88,8 @@ export const AppLauncher=makeIcon('Apps','apps');
 export const LayoutDashboard=makeIcon('Dashboard','grid'), Shapes=makeIcon('Shapes','grid'), Square=makeIcon('Square','square'), QrCode=makeIcon('QrCode','grid');
 export const Lightbulb=makeIcon('Idea','idea');
 export const Tags=makeIcon('Price tags','tag');
+/** A person with a plus: somebody who asked, and may become a customer. */
+export const Leads=makeIcon('Leads','leads');
 export const Network=makeIcon('Customer groups','network');
 export const Package=makeIcon('Package','box'), Boxes=makeIcon('Boxes','box'), PackageOpen=makeIcon('Open package','box'), PackageCheck=makeIcon('Checked package','box'), PackagePlus=makeIcon('Add package','box'), PackageSearch=makeIcon('Find package','box'), Warehouse=makeIcon('Warehouse','building');
 export const BarChart3=makeIcon('Analytics','chart'), Activity=makeIcon('Activity','chart'), TrendingUp=makeIcon('Trend up','chart'), TrendingDown=makeIcon('Trend down','chart');
