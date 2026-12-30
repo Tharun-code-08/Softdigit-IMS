@@ -5,6 +5,7 @@ import { FeaturesEditor } from './FeaturesEditor';
 import { FieldsEditor } from './FieldsEditor';
 import { OwnerEditor } from './OwnerEditor';
 import type { EditorProps } from './parts';
+import { WhatsAppEditor } from './WhatsAppEditor';
 import { QualifiedEditor } from './QualifiedEditor';
 import { RulesEditor } from './RulesEditor';
 import { SourcesEditor } from './SourcesEditor';
@@ -25,6 +26,7 @@ export const SETUP_QUESTIONS: SetupQuestion[] = [
   { id: 'automations', number: 6, title: 'Which automations run?', text: 'What the program does by itself.', step: 5, later: 'Ready automations are switched on here.' },
   { id: 'reports', number: 7, title: 'Which reports does the manager see?', text: 'The boxes and reports on the first page.', step: 4, later: 'Until then every manager sees the first dashboard.' },
   { id: 'conversion', number: 8, title: 'What happens when a lead becomes a customer?', text: 'When staff press Convert or create the first quotation.', parts: ['conversion'], Editor: ConversionEditor },
+  { id: 'whatsapp', title: 'Where does a new WhatsApp chat go?', text: 'For companies with several shops.', parts: ['whatsapp'], Editor: WhatsAppEditor },
   { id: 'features', title: 'Which features are on?', text: 'What is off is hidden and closed for the whole company.', parts: ['features'], Editor: FeaturesEditor },
   { id: 'owner', title: 'What may the shop owner change?', text: 'Everything else is changed only by your team.', parts: ['ownerMay', 'shopSeesAll'], Editor: OwnerEditor },
 ];

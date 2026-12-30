@@ -76,6 +76,7 @@ describe('the CRM tab of a customer', () => {
       '6Which automations run?Step 5',
       '7Which reports does the manager see?Step 4',
       '8What happens when a lead becomes a customer?',
+      'Where does a new WhatsApp chat go?',
       'Which features are on?',
       'What may the shop owner change?',
     ]);
@@ -254,7 +255,7 @@ describe('editing and saving', () => {
     expect(toggle('Leads, follow-ups and new customers')).toBeChecked();
     await u.click(toggle('Export leads to a file'));
     await u.click(button('Save draft'));
-    expect(save.mock.calls[0][2].features).toEqual({ import: true, export: false, dashboard: true, quotations: true, comments: true, assistant: true });
+    expect(save.mock.calls[0][2].features).toEqual({ import: true, export: false, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false });
   });
 
   it('warns before the browser leaves with unsaved edits only', async () => {

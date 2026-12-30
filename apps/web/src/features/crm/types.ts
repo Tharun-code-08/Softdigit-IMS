@@ -132,8 +132,9 @@ export type SetupDocument = {
   ownerMay: SetupPart[];
   /** What of the CRM is on for this company. */
   features: Record<CrmFeature, boolean>;
+  whatsapp: { shopId: string | null; askBranch: boolean };
 };
-export type CrmFeature = 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant';
+export type CrmFeature = 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox';
 export type Setup = { version: number; document: SetupDocument; publishedAt: string | null; mayChange: SetupPart[] };
 export type SetupChanges = Partial<Pick<SetupDocument, SetupPart>>;
 
@@ -173,3 +174,46 @@ export type ImportCheck = { rows: number; fresh: number; known: number; errors: 
 export type ImportBatch = { id: string; fileName: string; shopId: string; rows: number; added: number; known: number; skipped: number; createdAt: string; takenBackAt: string | null; mayTakeBack?: boolean };
 export type ImportResult = ImportBatch & { owners: (Named & { leads: number })[] };
 export type ImportChoices = { shopId: string; sourceKey: string; owner: string; agreed: 'enquiry' | 'promotion' | 'unknown'; proof: string; known: 'add' | 'skip' };
+
+// ── the inbox ───────────────────────────────────────────────────────────────
+
+export type ChatState = 'OPEN' | 'PENDING' | 'RESOLVED';
+export type ChatFilters = { view: 'all' | 'mine' | 'unassigned'; state: ChatState; q: string };
+export type ChatRow = {
+  id: string;
+  name: string;
+  phone: string;
+  channel: 'WHATSAPP' | 'EMAIL';
+  state: ChatState;
+  labels: string[];
+  owner: Named | null;
+  shop: Named | null;
+  waitingSince: string | null;
+  lastMessageAt: string;
+  handedOver: boolean;
+  lead: { id: string; statusKey: string; statusKind: StatusKind; need: string; sourceKey: string; nextFollowUpAt: string | null } | null;
+  isCustomer: boolean;
+  last: { direction: 'IN' | 'OUT' | 'NOTE'; kind: string; body: string } | null;
+};
+export type ChatMessage = {
+  id: string;
+  direction: 'IN' | 'OUT' | 'NOTE';
+  kind: string;
+  body: string;
+  status: 'RECEIVED' | 'SENDING' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | 'UNKNOWN';
+  error: string | null;
+  at: string;
+  by: string | null;
+  file: { name: string | null; type: string | null; size: number | null } | null;
+};
+export type Chat = ChatRow & {
+  messages: ChatMessage[];
+  permissions: Permission[];
+  windowEndsAt: string | null;
+  blocked: 'HANDED_OVER' | 'STOPPED' | 'WINDOW_OVER' | null;
+  manages: boolean;
+  earlier: { shared: boolean; mayShare: boolean } | null;
+  orders: { id: string; soNumber: string; orderDate: string; status: string; totalValue: string | null }[];
+};
+export type ChatSummary = { mine: number; unassigned: number; waiting: number; sentThisMonth: number };
+export type QuickReply = { id: string; title: string; body: string; shopId: string | null };

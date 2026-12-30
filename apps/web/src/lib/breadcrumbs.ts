@@ -275,6 +275,14 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     buildItems: (ctx) => [homeItem(ctx), crmItem(), { label: 'My day' }],
   },
   {
+    path: '/crm/inbox',
+    buildItems: (ctx) => [homeItem(ctx), crmItem(), { label: 'Inbox' }],
+  },
+  {
+    path: '/crm/inbox/:id',
+    buildItems: (ctx) => [homeItem(ctx), crmItem(), { label: 'Inbox', href: '/crm/inbox' }, { label: 'Chat' }],
+  },
+  {
     path: '/crm/leads',
     buildItems: (ctx) => [homeItem(ctx), crmItem(), { label: 'Leads' }],
   },

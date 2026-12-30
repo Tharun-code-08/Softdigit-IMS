@@ -109,6 +109,7 @@ const BarcodePrintPage = lazyPage(() => import('@/pages/BarcodePrintPage'), 'Bar
 const PricingPage = lazyPage(() => import('@/pages/PricingPage'), 'PricingPage');
 const CrmPage = lazyPage(() => import('@/pages/CrmPage'), 'CrmPage');
 const MyDayPage = lazyPage(() => import('@/pages/crm/MyDayPage'), 'MyDayPage');
+const InboxPage = lazyPage(() => import('@/pages/crm/InboxPage'), 'InboxPage');
 const LeadsPage = lazyPage(() => import('@/pages/crm/LeadsPage'), 'LeadsPage');
 const LeadPage = lazyPage(() => import('@/pages/crm/LeadPage'), 'LeadPage');
 const ImportLeadsPage = lazyPage(() => import('@/pages/crm/ImportLeadsPage'), 'ImportLeadsPage');
@@ -840,6 +841,8 @@ export function AppRoutes() {
           {/* The address decides itself where it leads, so the CRM switch must not stop it here. */}
           <Route path="/crm" element={<Protected module={null}><OldCrmAddress /></Protected>} />
           <Route path="/crm/my-day" element={<LeadsRoute><MyDayPage /></LeadsRoute>} />
+          <Route path="/crm/inbox" element={<LeadsRoute><InboxPage /></LeadsRoute>} />
+          <Route path="/crm/inbox/:id" element={<LeadsRoute><InboxPage /></LeadsRoute>} />
           <Route path="/crm/leads" element={<LeadsRoute><LeadsPage /></LeadsRoute>} />
           <Route path="/crm/leads/new" element={<LeadsRoute permission="crm_lead:write"><LeadsPage adding /></LeadsRoute>} />
           <Route path="/crm/leads/:id" element={<LeadsRoute><LeadPage /></LeadsRoute>} />
