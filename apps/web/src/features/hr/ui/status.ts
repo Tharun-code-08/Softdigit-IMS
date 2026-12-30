@@ -109,6 +109,7 @@ export const STATUS = status({
   'run-part': { label: 'Partly paid', icon: 'clock', tone: 'warning' },
   'pay-open': { label: 'Still to pay', icon: 'clock', tone: 'warning' },
   'pay-held': { label: 'Held', icon: 'lock', tone: 'neutral' },
+  'pay-sent': { label: 'With the bank', icon: 'clock', tone: 'info' },
   'pay-paid': { label: 'Paid', icon: 'check-circle', tone: 'success' },
   'pay-came-back': { label: 'Came back', icon: 'warning', tone: 'danger' },
   'pay-mistake': { label: 'Recorded by mistake', icon: 'minus', tone: 'neutral' },

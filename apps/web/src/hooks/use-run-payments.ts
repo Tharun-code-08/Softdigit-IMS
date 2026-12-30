@@ -3,9 +3,10 @@ import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { fileNameIn, type PaidState } from './use-payroll';
 
-/** Who was paid from a run of the new payroll, and who is still to be paid. Nothing here moves money. Amounts travel as texts. */
+/** Who was paid from a run of the new payroll, and who is still to be paid. Amounts travel as texts. */
 
-export type PaymentState = 'OPEN' | 'HELD' | 'PAID' | 'CAME_BACK' | 'MISTAKE';
+/** SENT: the bank has it, or may have it, and has not said what became of it. */
+export type PaymentState = 'OPEN' | 'HELD' | 'SENT' | 'PAID' | 'CAME_BACK' | 'MISTAKE';
 export type PaymentHow = 'BANK' | 'UPI' | 'CHEQUE' | 'CASH';
 /** `ending`: the last digits. Null without the right to see them. */
 export type PaymentAccount = { id: string; holder: string | null; ending: string | null; ifsc: string | null };
@@ -33,6 +34,8 @@ export type RunPayment = {
   reason: string | null;
   /** It has an entry in the books. An older server leaves it out. */
   inBooks?: boolean;
+  /** The newest instruction to the bank about it. `message`: only for the Owner and HR. An older server leaves it out. */
+  bank?: { status: 'QUEUED' | 'SENDING' | 'AT_BANK' | 'AWAITING_APPROVAL' | 'PAID' | 'REJECTED' | 'RETURNED'; message: string | null; at: string } | null;
   /** The file that it stands in, or was paid by. */
   fileId: string | null;
   /** Every file that holds this person, also one that does not pay them any more: it can still be uploaded. */
@@ -80,12 +83,19 @@ export type RunPayments = {
 };
 
 export function useRunPayments(runId: string, enabled = true) {
-  const query = useQuery({ queryKey: ['payroll', 'runs', runId, 'payments'], queryFn: async () => apiData(await api.get(`/payroll/runs/${runId}/payments`)) as RunPayments, enabled, staleTime: 0 });
+  const query = useQuery({
+    queryKey: ['payroll', 'runs', runId, 'payments'],
+    queryFn: async () => apiData(await api.get(`/payroll/runs/${runId}/payments`)) as RunPayments,
+    enabled,
+    staleTime: 0,
+    // While the bank has some of them the answer can come at any moment.
+    refetchInterval: ({ state }) => (state.data?.payments?.some((payment) => payment.state === 'SENT') ? 15_000 : false),
+  });
   return { ...query, isError: query.isLoadingError };
 }
 
 /** Loads everything again and waits for it, also after a refusal: somebody else may have been faster, and nobody may be paid by an old list. */
-function usePaymentMutation<Input, Answer>(mutationFn: (input: Input) => Promise<Answer>) {
+export function usePaymentMutation<Input, Answer>(mutationFn: (input: Input) => Promise<Answer>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn,

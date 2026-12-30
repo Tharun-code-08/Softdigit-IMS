@@ -7,7 +7,7 @@ import { kindInName, monthOf } from '../payroll-format';
 import { isUnanswered } from '../month/unanswered';
 
 export const HOW: Record<PaymentHow, string> = { BANK: 'Bank transfer', UPI: 'UPI', CHEQUE: 'Cheque', CASH: 'Cash' };
-export const STATE: Record<PaymentState, StatusName> = { OPEN: 'pay-open', HELD: 'pay-held', PAID: 'pay-paid', CAME_BACK: 'pay-came-back', MISTAKE: 'pay-mistake' };
+export const STATE: Record<PaymentState, StatusName> = { OPEN: 'pay-open', HELD: 'pay-held', SENT: 'pay-sent', PAID: 'pay-paid', CAME_BACK: 'pay-came-back', MISTAKE: 'pay-mistake' };
 export const ONLY_HR_READS = 'Only the Owner and HR can read this.';
 
 export const accountText = ({ ending, ifsc }: Pick<PaymentAccount, 'ending' | 'ifsc'>) => `ending ${ending}, ${ifsc}`;
@@ -47,7 +47,7 @@ export function namesApart(people: readonly PaidEmployee[], shown: readonly Paid
 export const notPaidText = (names: string[], file: string) => `The bank did not pay ${named(names)} from ${file}, and will not. The file was never uploaded, or the bank refused this payment.`;
 
 /** After these the list on the page was another one, so the window closes and the sentence stands above the new list. */
-const LIST_IS_OLD = ['PAYMENTS_CHANGED', 'FILES_CHANGED', 'ACCOUNT_CHANGED', 'RUN_TOTAL_CHANGED', 'RUN_STATUS_CHANGED', 'IN_A_FILE', 'PAYMENTS_STARTED', 'OWNER_ONLY', 'OWN_RECORD'];
+const LIST_IS_OLD = ['PAYMENTS_CHANGED', 'FILES_CHANGED', 'ACCOUNT_CHANGED', 'RUN_TOTAL_CHANGED', 'RUN_STATUS_CHANGED', 'IN_A_FILE', 'PAYMENTS_STARTED', 'OWNER_ONLY', 'OWN_RECORD', 'BANK_NOT_CONNECTED'];
 /** What stopped a step. `isOld`: the window has to close. `lost`: what is said when no answer came, so that nobody does it a second time. */
 export function refusalOf(error: unknown, lost: string): { text: string; isOld: boolean } {
   if (isUnanswered(error)) return { text: lost, isOld: true };

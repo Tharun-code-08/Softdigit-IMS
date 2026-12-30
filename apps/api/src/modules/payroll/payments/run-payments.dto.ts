@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { HrPaymentHow, HrPaymentState } from '@prisma/client';
+import { HrBankAttemptState, HrPaymentHow, HrPaymentState } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { IsCalendarDay } from '../../../common/dto/is-calendar-day.decorator';
@@ -140,6 +140,14 @@ class PaidEmployeeDto {
   @ApiProperty()
   employeeCode!: string;
 }
+class PaymentBankDto {
+  @ApiProperty({ enum: HrBankAttemptState })
+  status!: HrBankAttemptState;
+  @ApiProperty({ type: String, nullable: true, description: 'What the bank or the app says about it. Only for the Owner and HR' })
+  message!: string | null;
+  @ApiProperty({ format: 'date-time' })
+  at!: string;
+}
 class PaymentAccountDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
@@ -183,6 +191,8 @@ export class RunPaymentDto {
   fileId!: string | null;
   @ApiProperty({ type: [String], format: 'uuid', description: 'Every file that holds the person, also one that does not pay them any more' })
   inFiles!: string[];
+  @ApiProperty({ type: PaymentBankDto, nullable: true, description: 'The newest instruction to the bank about this payment' })
+  bank!: PaymentBankDto | null;
   @ApiProperty({ type: PaymentAccountDto, nullable: true, description: 'Of an open payment: that of its file. Of one that was made: the one used. Null without either, and without employee:private' })
   account!: PaymentAccountDto | null;
   @ApiProperty({ type: PaymentAccountDto, nullable: true, description: 'Of an open payment: the one that counts today, to which a new file pays' })
