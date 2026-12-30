@@ -164,7 +164,7 @@ describe('the addresses of attendance over HTTP', () => {
       return `${status} ${body.error?.code}`;
     };
 
-    it('goes on as it was sent, up to 1 MB, whatever type the upload names, and also while the switch is off', async () => {
+    it('goes on as it was sent, up to 8 MB, whatever type the upload names, and also while the switch is off', async () => {
       isEnabled.mockResolvedValue(false);
       for (const size of [1, 1_048_576]) {
         const photo = Buffer.alloc(size, 7);
@@ -181,10 +181,14 @@ describe('the addresses of attendance over HTTP', () => {
       expect(photos.receive.mock.lastCall![3]).toEqual(Buffer.from('x'));
     });
 
-    it('BAD_PHOTO: every upload that arrived and is not one file named photo of at most 1 MB', async () => {
+    it('takes the full picture of a phone', async () => {
+      await send().attach('photo', Buffer.alloc(3_667_139), file).expect(200);
+      expect(photos.receive.mock.lastCall![3]).toHaveLength(3_667_139);
+    });
+
+    it('BAD_PHOTO: every upload that arrived and is not one file named photo of at most 8 MB', async () => {
       const photo = Buffer.from('photo');
-      expect(await code(send().attach('photo', Buffer.alloc(1_048_577), file))).toBe('400 BAD_PHOTO');
-      expect(await code(send().attach('photo', Buffer.alloc(5_000_000), file))).toBe('400 BAD_PHOTO');
+      expect(await code(send().attach('photo', Buffer.alloc(8 * 1_048_576 + 1), file))).toBe('400 BAD_PHOTO');
       expect(await code(send().attach('photo', photo, file).attach('photo', photo, file))).toBe('400 BAD_PHOTO');
       expect(await code(send().attach('image', photo, file))).toBe('400 BAD_PHOTO');
       expect(await code(send().field('note', 'x'.repeat(1001)).attach('photo', photo, file))).toBe('400 BAD_PHOTO');
