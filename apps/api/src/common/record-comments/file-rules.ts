@@ -39,8 +39,11 @@ export function safeFileName(name: string): string {
 }
 
 export function refusedName(name: string): boolean {
-  // Windows ignores trailing dots and spaces, so "setup.exe." still runs.
-  const trimmed = name.toLowerCase().replace(/[.\s]+$/, '');
+  // Windows ignores trailing dots and spaces, so "setup.exe." still runs. Cut off one by one: a pattern anchored
+  // at the end takes seconds on a name made to slow it.
+  let end = name.length;
+  while (end > 0 && /[.\s]/.test(name[end - 1])) end -= 1;
+  const trimmed = name.slice(0, end).toLowerCase();
   const dot = trimmed.lastIndexOf('.');
   return dot >= 0 && REFUSED_ENDINGS.has(trimmed.slice(dot + 1));
 }

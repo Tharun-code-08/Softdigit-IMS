@@ -35,6 +35,14 @@ describe('file rules', () => {
     expect(refusedName(name)).toBe(false),
   );
 
+  it('is not slowed down by a name made to slow it', () => {
+    const name = `run.exe${'\t.'.repeat(50_000)}x${' '.repeat(100_000)}`;
+    const before = Date.now();
+    expect(refusedName(name)).toBe(false);
+    expect(refusedName(`run.exe${'\t.'.repeat(100_000)}`)).toBe(true);
+    expect(Date.now() - before).toBeLessThan(500);
+  });
+
   it('refuses a blocked ending whatever the bytes are', () => {
     expect(codeOf(() => classifyFile(PDF, 'invoice.pdf.exe'))).toBe('FILE_TYPE_REFUSED');
   });
