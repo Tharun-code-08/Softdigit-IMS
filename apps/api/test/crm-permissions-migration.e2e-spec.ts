@@ -6,7 +6,7 @@ import { rolePermissionsKey } from '../src/common/auth/role-permissions';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 
-const SQL = readFileSync(join(__dirname, '..', 'prisma', 'migrations', '20270802020000_grant_crm_permissions', 'migration.sql'), 'utf8');
+const SQL = readFileSync(join(__dirname, '..', 'prisma', 'migrations', '20270803020000_grant_crm_permissions', 'migration.sql'), 'utf8');
 const SALES = ['crm_lead:read', 'crm_lead:write', 'crm_lead:convert', 'crm_lead:quote'];
 
 /** Existing workspaces get the CRM rights by a migration, because an edited role list replaces the shared one (#1091). */
