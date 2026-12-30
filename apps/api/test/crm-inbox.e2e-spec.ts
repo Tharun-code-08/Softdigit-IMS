@@ -303,6 +303,68 @@ describe('the CRM inbox (e2e)', () => {
     });
   });
 
+  describe('approved messages', () => {
+    const made: Json[] = [];
+    let from: string;
+    let id: string;
+    beforeAll(async () => {
+      if (!E2E_DB_ENABLED) return;
+      const graph = app.get(MetaGraphClient, { strict: false });
+      jest.spyOn(graph, 'createTemplate').mockImplementation(async (_w, _t, request) => { made.push(request as Json); return { id: `tpl-${made.length}`, status: 'PENDING' }; });
+      jest.spyOn(graph, 'templatesNamed').mockImplementation(async (_w, _t, name) => [{ id: 'x', name, status: 'APPROVED', language: 'en', rejectedReason: 'NONE' }]);
+      jest.spyOn(graph, 'deleteTemplate').mockResolvedValue(undefined);
+      jest.spyOn(graph, 'sendTemplate').mockImplementation(async (_n, _t, to, name, _l, components) => { sent.push({ to, body: `${name} ${JSON.stringify(components)}`, type: 'template' }); return `wamid.tpl-${randomUUID()}`; });
+      from = somebody();
+      await writes(from, 'Is the sofa ready?', 'Nila');
+      id = await chatOf(from);
+    });
+    const template = (more: Json = {}) => ({ title: 'Follow up', language: 'en', category: 'UTILITY', body: 'Hello {{name}}, about your {{item}}. Shall we go on?', ...more });
+    const approve = () => db(() => crm.prisma.crmWaTemplate.updateMany({ where: { companyId: crm.owner.companyId }, data: { checkedAt: new Date(0) } }));
+
+    it('is written with blanks, sent to Meta, and usable once Meta approved it, also after 24 hours', async () => {
+      if (!E2E_DB_ENABLED) return;
+      await crm.call(crm.owner.token, 'post', '/crm/templates', 400, template({ body: '{{name}} hello' }));
+      const one = await crm.call(crm.owner.token, 'post', '/crm/templates', 201, template());
+      expect(one).toMatchObject({ status: 'PENDING', variables: ['name', 'item'], body: 'Hello {{1}}, about your {{2}}. Shall we go on?' });
+      expect(made.at(-1)).toMatchObject({ language: 'en', category: 'UTILITY', components: [{ type: 'BODY', text: one.body, example: { body_text: [['name', 'item']] } }] });
+      const send = (values: string[], status: number, key = randomUUID()) => crm.call(priya.token, 'post', `/crm/inbox/${id}/template`, status, { templateId: one.id, values, key });
+      expect(await send(['Nila', 'sofa'], 409)).toMatchObject({ code: 'NOT_APPROVED' });
+      await approve();
+      expect((await crm.call(priya.token, 'get', '/crm/templates', 200)).find((row: Json) => row.id === one.id).status).toBe('APPROVED');
+      await db(() => crm.prisma.crmConversation.updateMany({ where: { address: `+${from}` }, data: { lastInboundAt: new Date(Date.now() - 40 * 3600_000) } }));
+      await send(['Nila'], 400);
+      const key = randomUUID();
+      const before = sent.length;
+      expect(await send(['Nila', 'sofa'], 200, key)).toMatchObject({ kind: 'template', status: 'SENT', body: 'Hello Nila, about your sofa. Shall we go on?' });
+      await send(['Nila', 'sofa'], 200, key);
+      expect(sent.slice(before)).toHaveLength(1);
+      expect(sent.at(-1)!.body).toContain('"parameters":[{"type":"text","text":"Nila"},{"type":"text","text":"sofa"}]');
+    });
+
+    it('sends offers only to who agreed, and nothing after a stop', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const offer = await crm.call(crm.owner.token, 'post', '/crm/templates', 201, template({ title: 'Festival offer', category: 'MARKETING', body: 'Our Pongal offer is on. Come and see.' }));
+      await approve();
+      await crm.call(crm.owner.token, 'get', '/crm/templates', 200);
+      const send = (status: number) => crm.call(priya.token, 'post', `/crm/inbox/${id}/template`, status, { templateId: offer.id, values: [], key: randomUUID() });
+      expect(await send(409)).toMatchObject({ code: 'NO_PERMISSION' });
+      const [lead] = await leadsOf(from);
+      await crm.call(priya.token, 'post', `/crm/leads/${lead.id}/permissions`, 200, { given: true, agreed: [{ channel: 'WHATSAPP', purpose: 'PROMOTION' }] });
+      await send(200);
+      await writes(from, 'STOP', 'Nila');
+      expect(await send(409)).toMatchObject({ code: 'STOPPED' });
+    });
+
+    it('is written only by who may change the CRM, and removed here and at Meta', async () => {
+      if (!E2E_DB_ENABLED) return;
+      await crm.call(priya.token, 'post', '/crm/templates', 403, template());
+      const one = await crm.call(crm.owner.token, 'post', '/crm/templates', 201, template({ title: 'Old one' }));
+      await crm.call(crm.owner.token, 'delete', `/crm/templates/${one.id}`, 200);
+      expect((await crm.call(priya.token, 'get', '/crm/templates', 200)).map((row: Json) => row.id)).not.toContain(one.id);
+      expect(app.get(MetaGraphClient, { strict: false }).deleteTemplate).toHaveBeenCalled();
+    });
+  });
+
   describe('answering', () => {
     let from: string;
     let id: string;
@@ -405,6 +467,7 @@ describe('the CRM inbox (e2e)', () => {
       'POST :id/state': { path: (i) => `/crm/inbox/${i}/state`, body: { state: 'PENDING' } },
       'PUT :id/labels': { path: (i) => `/crm/inbox/${i}/labels`, body: { labels: [] } },
       'POST :id/lead': { path: (i) => `/crm/inbox/${i}/lead` },
+      'POST :id/template': { path: (i) => `/crm/inbox/${i}/template`, body: { templateId: '00000000-0000-4000-8000-000000000001', values: [], key: '00000000-0000-4000-8000-000000000002' } },
       'GET :id/messages/:messageId/file': { path: (i) => `/crm/inbox/${i}/messages/00000000-0000-4000-8000-000000000001/file` },
     };
     const ELSEWHERE = ['GET /', 'GET summary', 'GET quick-replies', 'POST quick-replies', 'DELETE quick-replies/:id', 'POST :id/files', 'POST :id/handover', 'POST :id/share'];

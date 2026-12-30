@@ -9,6 +9,8 @@ import { ArrivalService } from './inbox/arrival.service';
 import { InboxController } from './inbox/inbox.controller';
 import { INBOX_QUEUE, InboxProcessor, InboxScheduler } from './inbox/inbox.jobs';
 import { InboxService } from './inbox/inbox.service';
+import { TemplatesController } from './inbox/templates.controller';
+import { TemplatesService } from './inbox/templates.service';
 import { WaCaptureService } from './inbox/wa-capture.service';
 import { CustomersModule } from '../customers/customers.module';
 import { PlatformModule } from '../platform/platform.module';
@@ -28,8 +30,8 @@ import { PlatformCrmSetupController } from './setup/platform-crm-setup.controlle
 /** CRM step 1 (#1091): leads, follow-ups, conversion, import and the setup of a company (module key `crm`, off by default). */
 @Module({
   imports: [AuditModule, CustomersModule, PlatformModule, SalesQuotationsModule, StorageModule, TenantConfigModule, WhatsAppBusinessModule, BullModule.registerQueue({ name: FOLLOW_UP_QUEUE }, { name: INBOX_QUEUE })],
-  controllers: [CrmController, InboxController, PlatformCrmSetupController],
-  providers: [CrmFeatureGuard, CrmSetupService, ContactPermissionService, LeadsService, ActivitiesService, ConvertService, CrmImportService, CrmDashboardService, FollowUpReminders, FollowUpScheduler, FollowUpProcessor, ArrivalService, WaCaptureService, InboxService, InboxScheduler, InboxProcessor, ClamavScannerService],
+  controllers: [CrmController, InboxController, TemplatesController, PlatformCrmSetupController],
+  providers: [CrmFeatureGuard, CrmSetupService, ContactPermissionService, LeadsService, ActivitiesService, ConvertService, CrmImportService, CrmDashboardService, FollowUpReminders, FollowUpScheduler, FollowUpProcessor, ArrivalService, WaCaptureService, InboxService, TemplatesService, InboxScheduler, InboxProcessor, ClamavScannerService],
   // Comments on leads and the AI assistant ask here who may see a lead.
   // The WhatsApp webhook hands the messages of a company's own number to the inbox.
   exports: [LeadsService, ActivitiesService, WaCaptureService],

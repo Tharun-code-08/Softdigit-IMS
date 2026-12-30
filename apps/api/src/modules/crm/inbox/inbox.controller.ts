@@ -8,7 +8,7 @@ import { MAX_FILE_BYTES } from '../../../common/record-comments/file-rules';
 import type { RequestUser } from '../../../common/types/request-user';
 import { oneFileUpload } from '../../../common/upload/one-file-upload';
 import { CrmFeature, CrmFeatureGuard } from '../setup/crm-feature.guard';
-import { ChatLabelsDto, ChatNoteDto, ChatOwnerDto, ChatStateDto, HandOverDto, InboxListDto, QuickReplyDto, SendFileDto, SendTextDto, ShareEarlierDto } from './inbox.dto';
+import { ChatLabelsDto, ChatNoteDto, ChatOwnerDto, ChatStateDto, HandOverDto, InboxListDto, QuickReplyDto, SendFileDto, SendTemplateDto, SendTextDto, ShareEarlierDto } from './inbox.dto';
 import { InboxService } from './inbox.service';
 
 const uuid = new ParseUUIDPipe();
@@ -66,6 +66,14 @@ export class InboxController {
   @ApiOperation({ summary: 'A free answer, within 24 hours of their last message' })
   send(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: SendTextDto) {
     return this.inbox.send(user, id, dto);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Post(':id/template')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'An approved message, also after the 24 hours' })
+  sendTemplate(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: SendTemplateDto) {
+    return this.inbox.sendTemplate(user, id, dto);
   }
 
   @RequirePermission('crm_lead:write')

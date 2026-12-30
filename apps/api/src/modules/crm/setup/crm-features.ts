@@ -10,6 +10,7 @@ export const FEATURE_NAME = {
   comments: 'Comments and files on leads',
   assistant: 'Leads in the AI assistant',
   inbox: 'WhatsApp inbox',
+  email: 'Email in the inbox',
 } as const;
 export type CrmFeatureKey = keyof typeof FEATURE_NAME;
 

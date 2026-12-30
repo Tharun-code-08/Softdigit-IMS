@@ -18,7 +18,8 @@ import { LeadsService } from '../leads/leads.service';
 import { findOrMakeContact, lockPerson, personWith } from '../people/same-person';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { ArrivalService } from './arrival.service';
-import type { HandOverDto, InboxListDto, QuickReplyDto, SendFileDto, SendTextDto } from './inbox.dto';
+import type { HandOverDto, InboxListDto, QuickReplyDto, SendFileDto, SendTemplateDto, SendTextDto } from './inbox.dto';
+import { filled } from './template-text';
 import { WaCaptureService } from './wa-capture.service';
 import { windowEnds, windowOpen } from './wa-payload';
 
@@ -198,18 +199,26 @@ export class InboxService {
     };
   }
 
-  /** Before anything goes out: the chat is this shop's, the number is ours, the person did not say stop, 24 hours. */
+  /** Asked for whoever has the number now, so that no correction of a lead takes a stop away. */
+  private async may(scope: CrmScope, row: Row, purposes: ('ENQUIRY' | 'PROMOTION')[]) {
+    const personId = (await personWith(this.prisma, scope.companyId, [{ kind: 'PHONE', value: row.conversation.address }])) ?? row.conversation.personId;
+    return this.permissions.mayContact(scope.companyId, row.shopId, personId, purposes.map((purpose) => ({ channel: 'WHATSAPP' as const, purpose })), row.conversation.lastInboundAt);
+  }
+
+  private async account(scope: CrmScope, row: Row) {
+    const account = await this.business.senderAccount(row.conversation.account);
+    if (!account || account.ownerCompanyId !== scope.companyId) throw new ConflictException({ code: 'NOT_CONNECTED', message: 'This WhatsApp number is not connected any more' });
+    return account;
+  }
+
+  /** Before anything free goes out: the chat is this shop's, the number is ours, no stop, within 24 hours. */
   private async sending(user: RequestUser, id: string) {
     const found = await this.current(user, id);
     const { scope, row } = found;
     if (!windowOpen(row.conversation.lastInboundAt)) throw new ConflictException({ code: 'WINDOW_OVER', message: 'The 24 hours are over. Only an approved message can go now' });
-    // Asked for whoever has the number now, so that no correction of a lead takes a stop away.
-    const personId = (await personWith(this.prisma, scope.companyId, [{ kind: 'PHONE', value: row.conversation.address }])) ?? row.conversation.personId;
-    const [allowed] = await this.permissions.mayContact(scope.companyId, row.shopId, personId, [{ channel: 'WHATSAPP', purpose: 'ENQUIRY' }], row.conversation.lastInboundAt);
+    const [allowed] = await this.may(scope, row, ['ENQUIRY']);
     if (allowed.state === 'NO') throw new ConflictException({ code: 'STOPPED', message: 'This person asked for no more messages' });
-    const account = await this.business.senderAccount(row.conversation.account);
-    if (!account || account.ownerCompanyId !== scope.companyId) throw new ConflictException({ code: 'NOT_CONNECTED', message: 'This WhatsApp number is not connected any more' });
-    return { ...found, account };
+    return { ...found, account: await this.account(scope, row) };
   }
 
   /** Writes the message down, sends it once, and notes what came of it. */
@@ -274,6 +283,26 @@ export class InboxService {
       await this.capture.keep(row.companyId, message.id, file.buffer, contentType).catch((error) => this.logger.warn(`A sent file of message ${message.id} was not kept: ${error instanceof Error ? error.message : String(error)}`));
     }
     return messageJson(await this.prisma.crmMessage.findUniqueOrThrow({ where: { id: message.id } }));
+  }
+
+  /**
+   * An approved message: what goes after the 24 hours. A stop refuses every one; offers go only to people who
+   * agreed to offers.
+   */
+  async sendTemplate(user: RequestUser, id: string, { templateId, values, key }: SendTemplateDto) {
+    const { scope, setup, row } = await this.current(user, id);
+    const template = await this.prisma.crmWaTemplate.findFirst({ where: { id: templateId, companyId: scope.companyId } });
+    if (!template) throw new NotFoundException('Message not found');
+    if (template.status !== 'APPROVED') throw new ConflictException({ code: 'NOT_APPROVED', message: 'WhatsApp has not approved this message' });
+    if (values.length !== template.variables.length) throw new BadRequestException('Fill every blank of the message');
+    const account = await this.account(scope, row);
+    if (account.businessAccountId !== template.wabaId) throw new ConflictException({ code: 'NOT_APPROVED', message: 'This message was approved for another number' });
+    const [answering, offers] = await this.may(scope, row, ['ENQUIRY', 'PROMOTION']);
+    if (answering.state === 'NO') throw new ConflictException({ code: 'STOPPED', message: 'This person asked for no more messages' });
+    if (template.category === 'MARKETING' && offers.state !== 'YES') throw new ConflictException({ code: 'NO_PERMISSION', message: 'This person has not agreed to get offers' });
+    const to = row.conversation.address.replace(/\D/g, '');
+    const components = values.length ? [{ type: 'body', parameters: values.map((text) => ({ type: 'text', text })) }] : [];
+    return messageJson(await this.deliver(user, row, setup, { key, kind: 'template', body: filled(template.body, values) }, () => this.graph.sendTemplate(account.phoneNumberId, account.accessToken(), to, template.name, template.language, components)));
   }
 
   /** A note for staff: stored beside the messages, never sent. */
