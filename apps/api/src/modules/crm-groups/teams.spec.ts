@@ -14,6 +14,10 @@ describe('who leads whom', () => {
     expect(ledPeople(TREE, 'arun')).toEqual([]);
     expect(ledPeople([folder('south', null, 'lena', false), person('arun', 'south')], 'lena')).toEqual([]);
   });
+  it('leaves out who is switched off, and a team that is switched off', () => {
+    expect(ledPeople(TREE.map((one) => (one.id === 'node-arun' ? { ...one, isActive: false } : one)), 'lena').sort()).toEqual(['meera', 'priya']);
+    expect(ledPeople(TREE.map((one) => (one.id === 'chennai' ? { ...one, isActive: false } : one)), 'lena')).toEqual(['arun']);
+  });
   it('sees when a change gives a leader more people, and lets every other change be', () => {
     const change = (id: string, patch: Partial<TeamNode>) => TREE.map((one) => (one.id === id ? { ...one, ...patch } : one));
     expect(leaderGains(TREE, change('north', { userId: 'ravi' }))).toBe(false);

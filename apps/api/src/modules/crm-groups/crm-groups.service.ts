@@ -59,9 +59,9 @@ export class CrmGroupsService {
     const companyId = requireCompanyId(user);
     const nodes = await this.nodes(companyId, kind);
     await this.check(companyId, kind, null, dto, nodes);
-    if (kind === 'salesPerson') this.checkLeaders(user, nodes, [...nodes, { ...this.node(null, dto), companyId, name: '' }]);
     return this.prisma
       .$transaction(async (tx) => {
+        if (kind === 'salesPerson') await this.guardLeaders(tx, user, companyId, null, dto);
         if (dto.isDefault) await this.table(kind, tx).updateMany({ where: { companyId, isDefault: true }, data: { isDefault: false } });
         return this.table(kind, tx).create({ data: { companyId, createdById: user.id, ...this.columns(kind, dto) } });
       })
@@ -74,9 +74,9 @@ export class CrmGroupsService {
     const current = nodes.find((n) => n.id === id);
     if (!current) throw new NotFoundException(`${capital(LABEL[kind])} not found`);
     await this.check(companyId, kind, current, dto, nodes);
-    if (kind === 'salesPerson') this.checkLeaders(user, nodes, nodes.map((n) => (n.id === id ? { ...n, ...this.node(n, dto) } : n)));
     return this.prisma
       .$transaction(async (tx) => {
+        if (kind === 'salesPerson') await this.guardLeaders(tx, user, companyId, id, dto);
         if (dto.isDefault) await this.table(kind, tx).updateMany({ where: { companyId, isDefault: true, id: { not: id } }, data: { isDefault: false } });
         return this.table(kind, tx).update({ where: { id }, data: this.columns(kind, dto) });
       })
@@ -144,6 +144,19 @@ export class CrmGroupsService {
       isActive: dto.isActive ?? current?.isActive ?? true,
       userId: dto.userId === undefined ? (current?.userId ?? null) : dto.userId || null,
     };
+  }
+
+  /**
+   * One change of the sales person tree at a time, checked against the tree as it then is: two changes that each
+   * open nothing could open a team's leads together.
+   */
+  private async guardLeaders(tx: Prisma.TransactionClient, user: RequestUser, companyId: string, id: string | null, dto: Partial<NodeDto>) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`sales-persons:${companyId}`}, 0))`;
+    const before = await this.table('salesPerson', tx).findMany({ where: { companyId } });
+    const after = id === null
+      ? [...before, { ...this.node(null, dto), companyId, name: '' }]
+      : before.map((one) => (one.id === id ? { ...one, ...this.node(one, dto) } : one));
+    this.checkLeaders(user, before, after);
   }
 
   /** A team leader sees the leads of the team. Whoever may not see them all cannot open them to somebody, or to themselves, here. */

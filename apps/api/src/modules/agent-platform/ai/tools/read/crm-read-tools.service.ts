@@ -32,7 +32,7 @@ export class CrmReadToolsService implements OnModuleInit {
 
   /** The CRM is on for the company, and leads are not kept from the assistant. */
   private readonly available = async (user: RequestUser): Promise<boolean> => {
-    if (!user.companyId || !(await this.modules.isEnabled(user.companyId, null, 'crm'))) return false;
+    if (!user.companyId || !(await this.modules.isEnabled(user.companyId, user.shopId ?? null, 'crm'))) return false;
     return (await this.leads.open(this.reader(user))).setup.features.assistant;
   };
 
@@ -43,7 +43,7 @@ export class CrmReadToolsService implements OnModuleInit {
 
   private async start(user: RequestUser): Promise<{ user: RequestUser; setup: CrmSetup }> {
     const reader = this.reader(user);
-    await this.modules.assertEnabled(requireCompanyId(user), null, 'crm');
+    await this.modules.assertEnabled(requireCompanyId(user), user.shopId ?? null, 'crm');
     const { setup } = await this.leads.open(reader);
     assertFeature(setup, 'assistant');
     return { user: reader, setup };

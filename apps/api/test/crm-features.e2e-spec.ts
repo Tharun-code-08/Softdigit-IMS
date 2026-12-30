@@ -106,6 +106,16 @@ describe('CRM features, teams, comments and the assistant (e2e)', () => {
       const as = <T>(work: () => Promise<T>) => TenantContext.run({ companyId: crm.owner.companyId, inRLSTx: false, systemAccess: false }, async () => await work());
       await expect(as(() => service.update(user, 'salesPerson', south.id, { userId: keeper.id } as never))).rejects.toThrow('sees the leads of all shops');
       await expect(as(() => service.create(user, 'salesPerson', { name: 'Arun', userId: arun.id, parentId: south.id } as never))).rejects.toThrow('sees the leads of all shops');
+      // Two changes that open nothing alone, sent at the same moment: a leader for an empty team, and a person into it.
+      for (let i = 0; i < 3; i += 1) {
+        const empty = await as(() => service.create(user, 'salesPerson', { name: `Empty ${i}`, isGroup: true } as never));
+        const loose = await as(() => service.create(user, 'salesPerson', { name: `Loose ${i}`, userId: arun.id } as never));
+        const both = await Promise.allSettled([
+          as(() => service.update(user, 'salesPerson', empty.id, { userId: keeper.id } as never)),
+          as(() => service.update(user, 'salesPerson', loose.id, { parentId: empty.id } as never)),
+        ]);
+        expect(both.map((one) => one.status).sort()).toEqual(['fulfilled', 'rejected']);
+      }
       // What opens nothing is theirs to change.
       await as(() => service.create(user, 'salesPerson', { name: 'North', isGroup: true } as never));
       await as(() => service.update(user, 'salesPerson', south.id, { name: 'South India' } as never));
