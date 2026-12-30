@@ -1,5 +1,5 @@
 import type { RuleLine } from '../hr-settings/company-rules';
-import { faceCheckFrom, faceState, judgeFace, lastAnswer, levelsOf } from './face-rules';
+import { faceCheckFrom, faceState, judgeFace, lastAnswer, levelsOf, refusalStands } from './face-rules';
 
 const day = (text: string) => new Date(`${text}T00:00:00Z`);
 const line = (value: string, from: string): RuleLine => ({ key: 'FACE_CHECK', value, validFrom: day(from) });
@@ -25,6 +25,13 @@ describe('how somebody stands with the face check', () => {
     expect([faceState(steps('REFUSED', 'AGREED'), null), faceState(steps('AGREED', 'REFUSED', 'AGAIN', 'AGREED'), null)]).toEqual(['REFUSED', 'ASK']);
     expect(lastAnswer(steps('AGAIN', 'AGREED', 'REFUSED'))).toEqual({ kind: 'AGREED' });
   });
+});
+
+it('a refusal stands while its way holds or is still to come, and not once HR has set another one', () => {
+  const [before, refused, later] = [{ id: 'a', validFrom: day('2026-12-01') }, { id: 'r', validFrom: day('2026-12-25') }, { id: 'b', validFrom: day('2027-01-10') }];
+  const stands = (today: string, ruleId: string | null = 'r', lines = [before, refused, later]) => refusalStands(lines, { ruleId }, day(today));
+  expect([stands('2026-12-24'), stands('2026-12-25'), stands('2027-01-09'), stands('2027-01-10')]).toEqual([true, true, true, false]);
+  expect([stands('2026-12-26', null), stands('2026-12-26', 'r', [before])]).toEqual([false, false]);
 });
 
 describe('from which day the photos are compared', () => {

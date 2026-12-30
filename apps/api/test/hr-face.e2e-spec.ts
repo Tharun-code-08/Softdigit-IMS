@@ -269,6 +269,11 @@ const MORNING = '2026-12-24T03:28:08.000Z';
       expect(await say(who, false)).toBeNull();
       expect(files(who.of)).toEqual([]);
       expect(await rules(who)).toEqual([]);
+      // Once it is on they are asked again, and the same no lets HR mark the days.
+      switchedOff.delete(who.of.companyId);
+      expect(await stateOf(who)).toBe('ASK');
+      expect((await say(who, false))?.state).toBe('REFUSED');
+      expect((await rules(who)).map(({ way }) => way)).toEqual(['HR_MARKS']);
     });
   });
 

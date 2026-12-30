@@ -1,6 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { HrOfficeModule } from '../../common/auth/hr-office.module';
+import { CacheModule } from '../../common/cache/cache.module';
 import { StorageModule } from '../../common/storage/storage.module';
 import { WorkflowEngineModule } from '../../common/workflow-engine/workflow-engine.module';
 import { MeService } from '../attendance/me.service';
@@ -20,7 +21,7 @@ import { PunchFaces } from './punch-faces.service';
 
 /** The face check: the yes or no of each person, their registered picture, and the comparison with the photos of their check-ins. Attendance uses it, and never the other way round. */
 @Module({
-  imports: [WorkflowEngineModule, HrOfficeModule, StaffLoginsModule, StorageModule, BullModule.registerQueue({ name: FACES_QUEUE })],
+  imports: [CacheModule, WorkflowEngineModule, HrOfficeModule, StaffLoginsModule, StorageModule, BullModule.registerQueue({ name: FACES_QUEUE })],
   controllers: [MyFaceController, HrFacesController],
   providers: [MeService, { provide: FaceGateway, useClass: AwsFaceGateway }, FaceMemory, FacePictures, FaceStates, PunchFaces, MyFaceService, HrFacesService, FaceUpkeep, FacesScheduler, FacesProcessor],
   exports: [FaceStates, PunchFaces, HrFacesService],

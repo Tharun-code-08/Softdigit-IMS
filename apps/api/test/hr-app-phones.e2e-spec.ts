@@ -476,6 +476,7 @@ const SETTINGS: Record<string, string> = {
         parts: { attendance: false, leave: false, permission: false, payslips: false, team: false, messages: false, push: false },
         approvals: null,
         notice: null,
+        face: null,
       });
       expect(JSON.stringify(answer)).not.toMatch(/31313|somebody@upi|Colleague/);
     });

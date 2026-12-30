@@ -18,7 +18,7 @@ import { FaceGateway, FaceServiceAway, type PhoneSession } from './face-gateway'
 import { COMPARE_LIMITS, FaceMemory, SESSION_LIMITS } from './face-memory.service';
 import { FacePictures, photoHash, stepsOf } from './face-pictures.service';
 import { consentNeeded, faceOff, serviceAway, sessionNotFound, tooManyFaceChecks } from './face-refusals';
-import { type CheckResult, lastAnswer } from './face-rules';
+import { type CheckResult, lastAnswer, refusalStands } from './face-rules';
 import { FaceStates, type MyFace } from './face-state.service';
 
 export type SessionResult = { result: 'REGISTERED' | 'NOT_LIVE' | 'NOT_FINISHED'; face: MyFace | null };
@@ -59,8 +59,8 @@ export class MyFaceService {
       if ((await lockEmployee(tx, me.companyId, me.employeeId))?.userId !== me.userId) throw notAnEmployee();
       const last = lastAnswer(await stepsOf(tx, me));
       const kind = agreed ? 'AGREED' : 'REFUSED';
-      // Null also when the no came while the face check was off, or HR has taken the way back since.
-      const setRule = last?.kind === 'REFUSED' ? last.ruleId : null;
+      const lines = await tx.hrPersonCheckInRule.findMany({ where: { companyId: me.companyId, employeeId: me.employeeId }, select: { id: true, validFrom: true } });
+      const setRule = last?.kind === 'REFUSED' && refusalStands(lines, last, businessDate(new Date(), me.timeZone)) ? last.ruleId : null;
       // The same answer once more, as after an answer that was lost.
       if (last?.kind === kind && last.notice === notice && (agreed || setRule || !from)) return [];
       if (agreed) {

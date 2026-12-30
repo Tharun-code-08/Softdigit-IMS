@@ -7,7 +7,7 @@ import { checkInRuleOn, isUnder18 } from '../attendance/check-in-rule';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { formatDay } from '../payroll/pay-lines';
 import { FacePictures, stepsOf } from './face-pictures.service';
-import { faceCheckFrom, faceState, lastAnswer, type FaceState } from './face-rules';
+import { faceCheckFrom, faceState, lastAnswer, refusalStands, type FaceState } from './face-rules';
 
 type Who = { companyId: string; employeeId: string; timeZone: string };
 export type MyFace = { state: FaceState; from: string };
@@ -37,10 +37,13 @@ export class FaceStates {
     const today = businessDate(new Date(), who.timeZone);
     const [{ rules, dateOfBirth }, steps, face] = await Promise.all([loadWay(this.prisma, who), stepsOf(this.prisma, who), this.pictures.of(who)]);
     if (isUnder18(dateOfBirth, today)) return null;
-    const { way } = checkInRuleOn(rules, dateOfBirth, today);
     const answer = lastAnswer(steps);
-    // HR marks their days because they refused, and they may still change their mind.
-    const isByRefusal = answer?.kind === 'REFUSED' && answer.ruleId !== null && way === 'HR_MARKS';
-    return way === 'PHONE' || isByRefusal ? { state: faceState(steps, face), from: formatDay(from) } : null;
+    if (answer?.kind === 'REFUSED') {
+      const lines = await this.prisma.hrPersonCheckInRule.findMany({ where: { companyId: who.companyId, employeeId: who.employeeId }, select: { id: true, validFrom: true } });
+      // HR marks their days because they refused, and they may still change their mind.
+      if (refusalStands(lines, answer, today)) return { state: 'REFUSED', from: formatDay(from) };
+    }
+    if (checkInRuleOn(rules, dateOfBirth, today).way !== 'PHONE') return null;
+    return { state: answer?.kind === 'REFUSED' ? 'ASK' : faceState(steps, face), from: formatDay(from) };
   }
 }

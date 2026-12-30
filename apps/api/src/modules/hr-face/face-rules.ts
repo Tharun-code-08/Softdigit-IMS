@@ -1,6 +1,6 @@
 import type { HrFaceStepKind } from '@prisma/client';
 import { ruleOn, type RuleLine, type RuleValues } from '../hr-settings/company-rules';
-import { newestFirst } from '../hr-setup/shift-times';
+import { newestFirst, versionOn } from '../hr-setup/shift-times';
 
 /** What the face check asks of a person, and what it makes of a check-in. No database here. */
 
@@ -15,6 +15,12 @@ type Step = { kind: HrFaceStepKind };
 
 /** The last answer of the person. What HR asked since does not change it. `steps`: the newest first. */
 export const lastAnswer = <T extends Step>(steps: readonly T[]): T | undefined => steps.find(({ kind }) => kind !== 'AGAIN');
+
+/** Whether HR marks the days because of the refusal, today or from a later day on. Not when it set no way, or HR has set another one since: then the person is asked again. */
+export function refusalStands<T extends { id: string; validFrom: Date }>(lines: readonly T[], { ruleId }: { ruleId: string | null }, today: Date): boolean {
+  const rule = lines.find(({ id }) => id === ruleId);
+  return rule !== undefined && (rule.validFrom > today || versionOn(lines, today) === rule);
+}
 
 export function faceState(steps: readonly Step[], face: { confirmedAt: Date | null } | null): FaceState {
   if (lastAnswer(steps)?.kind === 'REFUSED') return 'REFUSED';
