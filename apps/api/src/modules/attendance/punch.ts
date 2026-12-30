@@ -73,8 +73,8 @@ export function findPlace(reading: Reading | null, shops: ShopPlace[]): PlaceFou
   return { place: at ? 'AT_SHOP' : useful ? 'OUTSIDE' : 'UNKNOWN', shop, distance };
 }
 
-/** Decided when the check-in arrives, and stored. The two about the face are added once its photo is here. */
-export const STORED_MARKS = ['OUTSIDE', 'NO_LOCATION', 'POOR_LOCATION', 'FAKE_LOCATION', 'TIME_NOT_SURE', 'NEW_PHONE', 'NOT_BY_PHONE', 'FACE_DIFFERENT', 'FACE_NOT_CHECKED'] as const;
+/** Decided when the check-in arrives, and stored. FACE_DIFFERENT and FACE_NOT_CHECKED are added once its photo is here. */
+export const STORED_MARKS = ['OUTSIDE', 'NO_LOCATION', 'POOR_LOCATION', 'FAKE_LOCATION', 'TIME_NOT_SURE', 'NEW_PHONE', 'NOT_BY_PHONE', 'FACE_DIFFERENT', 'FACE_NOT_CHECKED', 'FACE_NOT_REGISTERED'] as const;
 export type StoredMark = (typeof STORED_MARKS)[number];
 export type PunchMark = StoredMark | 'PHOTO_MISSING' | 'AFTER_TIME' | 'SENT_LATER';
 
@@ -121,6 +121,8 @@ export type PunchFacts = PlaceFound & {
   receivedAt: Date;
   refused: boolean;
   marks: StoredMark[];
+  /** When FACE_DIFFERENT came. Left out without it. */
+  faceAt?: Date;
   /** The phone was approved after NEW_PHONE was stored. */
   phoneApproved: boolean;
   /** NONE: no photo was announced. NOT_KEPT: the server does not keep it, or no longer. */
@@ -156,8 +158,9 @@ export type Punch = {
 export const counts = ({ refused, decision }: Pick<PunchFacts, 'refused' | 'decision'>): boolean => (decision ? decision.state === 'ACCEPTED' : !refused);
 
 /** HR made it count after this moment: until then it was refused or rejected. */
-export function madeToCountAfter({ refused, decision, earlier }: Pick<PunchFacts, 'refused' | 'decision' | 'earlier'>, moment: Date): boolean {
-  const then = [decision, ...earlier].find((word) => word !== null && word.at <= moment);
+export function madeToCountAfter({ refused, faceAt, decision, earlier }: Pick<PunchFacts, 'refused' | 'faceAt' | 'decision' | 'earlier'>, moment: Date): boolean {
+  // A mark about the face took the word before it away.
+  const then = [decision, ...earlier].find((word) => word !== null && word.at <= moment && !(faceAt && faceAt > word.at && faceAt <= moment));
   return decision?.state === 'ACCEPTED' && (then ? then.state === 'REJECTED' : refused);
 }
 

@@ -18,7 +18,7 @@ export type HandResult = Extract<HalfResult, 'PRESENT' | 'ABSENT' | 'UNPAID_LEAV
 export type DayState =
   | 'NO_ATTENDANCE' | 'COMING' | 'FREE' | 'STARTS_LATER' | 'NOT_IN' | 'WORKING' | 'NOT_CHECKED_OUT' | 'DONE' | 'NOT_COMPLETE' | 'NO_SHIFT' | 'TO_BE_MARKED';
 export type PunchMark =
-  | 'OUTSIDE' | 'NO_LOCATION' | 'POOR_LOCATION' | 'FAKE_LOCATION' | 'TIME_NOT_SURE' | 'NEW_PHONE' | 'NOT_BY_PHONE' | 'FACE_DIFFERENT' | 'FACE_NOT_CHECKED' | 'PHOTO_MISSING' | 'AFTER_TIME' | 'SENT_LATER';
+  | 'OUTSIDE' | 'NO_LOCATION' | 'POOR_LOCATION' | 'FAKE_LOCATION' | 'TIME_NOT_SURE' | 'NEW_PHONE' | 'NOT_BY_PHONE' | 'FACE_DIFFERENT' | 'FACE_NOT_CHECKED' | 'FACE_NOT_REGISTERED' | 'PHOTO_MISSING' | 'AFTER_TIME' | 'SENT_LATER';
 type Shop = { id: string; name: string };
 
 /** A check-in or check-out as the phone sent it. HR never changes it, only decides whether it counts. */

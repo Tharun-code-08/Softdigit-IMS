@@ -142,14 +142,14 @@ export const loadPunches = async (db: AttendanceDb, { companyId, employeeId }: W
 /** In the order of readPunches. Times as milliseconds. */
 type PunchRow = [
   id: string, kind: PunchFacts['kind'], time: number, receivedAt: number, refused: boolean, marks: PunchFacts['marks'], phoneApproved: boolean,
-  photo: PunchFacts['photo'], place: PunchFacts['place'], distance: number | null, shopId: string | null,
+  photo: PunchFacts['photo'], place: PunchFacts['place'], distance: number | null, shopId: string | null, faceAt: number | null,
 ];
 
 /** All check-ins of a person in one piece: the pages about a whole company read tens of thousands, and a row for each takes seconds. */
 const readPunches = (db: Pick<AttendanceDb, '$queryRaw'>, companyId: string, employeeIds: string[], from: Date, until: Date) => db.$queryRaw<{ employeeId: string; punches: PunchRow[] }[]>`
   SELECT p.employee_id AS "employeeId", json_agg(json_build_array(
     p.id, p.kind, floor(extract(epoch FROM p.time) * 1000)::bigint, floor(extract(epoch FROM p.received_at) * 1000)::bigint, p.refused, p.marks, p.phone_approved_at IS NOT NULL,
-    p.photo, p.place, p.distance, p.shop_id
+    p.photo, p.place, p.distance, p.shop_id, floor(extract(epoch FROM p.face_at) * 1000)::bigint
   )) AS punches
   FROM hr_punches p
   WHERE p.company_id = ${companyId}::uuid AND p.employee_id = ANY(${employeeIds}::uuid[]) AND p.time >= ${from} AND p.time < ${until}
@@ -157,10 +157,13 @@ const readPunches = (db: Pick<AttendanceDb, '$queryRaw'>, companyId: string, emp
 
 type DecisionRow = Prisma.HrPunchDecisionGetPayload<{ select: { verdict: true; decidedAt: true; reason: true; decidedBy: { select: { name: true } } } }>;
 
-function punchFacts([id, kind, time, receivedAt, refused, marks, phoneApproved, photo, place, distance, shopId]: PunchRow, shopOf: Map<string, PunchFacts['shop']>, decisionsOf: Map<string, DecisionRow[]>): PunchFacts {
-  const [decision, ...earlier] = decisionsOf.get(id) ?? [];
+function punchFacts([id, kind, time, receivedAt, refused, marks, phoneApproved, photo, place, distance, shopId, faceAt]: PunchRow, shopOf: Map<string, PunchFacts['shop']>, decisionsOf: Map<string, DecisionRow[]>): PunchFacts {
+  const decisions = decisionsOf.get(id) ?? [];
+  // HR said yes before the photo was compared, and has to look at it again. A no stays: the face only speaks for it.
+  const isOver = faceAt !== null && decisions[0]?.verdict === 'ACCEPTED' && decisions[0].decidedAt.getTime() < faceAt;
+  const [decision, earlier] = isOver ? [null, decisions] : [decisions[0] ?? null, decisions.slice(1)];
   return {
-    id, kind, refused, marks, phoneApproved, photo, place, distance,
+    id, kind, refused, marks, phoneApproved, photo, place, distance, ...(faceAt !== null && { faceAt: new Date(faceAt) }),
     time: new Date(time),
     receivedAt: new Date(receivedAt),
     shop: (shopId !== null && shopOf.get(shopId)) || null,

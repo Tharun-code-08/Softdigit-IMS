@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { businessDate } from '../../common/utils/business-date';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -28,6 +29,19 @@ export class FaceStates {
   /** From which day the company compares. Null while it does not, and no later day is set. */
   async from({ companyId, timeZone }: Pick<Who, 'companyId' | 'timeZone'>): Promise<Date | null> {
     return (await this.isOn(companyId)) ? faceCheckFrom(await loadCompanyRules(this.prisma, companyId), businessDate(new Date(), timeZone)) : null;
+  }
+
+  /**
+   * Whether somebody who checks in by phone has no picture when they should. Not after a no that stands, and not on a day on which
+   * we could not serve them. Under the lock on the employee, so no registration comes between.
+   */
+  async isMissing(tx: Prisma.TransactionClient, { companyId, employeeId }: Pick<Who, 'companyId' | 'employeeId'>, { tapped, today }: { tapped: Date; today: Date }): Promise<boolean> {
+    const who = { companyId, employeeId };
+    if (await this.pictures.of(who, tx)) return false;
+    if (await tx.hrFaceMiss.findFirst({ where: { ...who, day: tapped } })) return false;
+    const answer = lastAnswer(await stepsOf(tx, who));
+    if (answer?.kind !== 'REFUSED') return true;
+    return !refusalStands(await tx.hrPersonCheckInRule.findMany({ where: who, select: { id: true, validFrom: true } }), answer, today);
   }
 
   /** Null for whoever is not asked: the company does not compare, HR marks the days, no check-in is needed, or they are under 18. */

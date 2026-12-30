@@ -14,11 +14,11 @@ import { recordHrChange } from '../employees/hr-history';
 import { shareMonths } from '../hr-setup/month-lock';
 import { versionOn } from '../hr-setup/shift-times';
 import { dayAfter, formatDay } from '../payroll/pay-lines';
-import { FaceGateway, FaceServiceAway, type PhoneSession } from './face-gateway';
+import { FaceGateway, FaceServiceAway, PictureNotReadable, type PhoneSession } from './face-gateway';
 import { COMPARE_LIMITS, FaceMemory, SESSION_LIMITS } from './face-memory.service';
 import { FacePictures, photoHash, stepsOf } from './face-pictures.service';
-import { consentNeeded, faceOff, serviceAway, sessionNotFound, tooManyFaceChecks } from './face-refusals';
-import { type CheckResult, lastAnswer, refusalStands } from './face-rules';
+import { alreadyRegistered, consentNeeded, faceOff, serviceAway, sessionNotFound, tooManyFaceChecks } from './face-refusals';
+import { type CheckResult, lastAnswer, refusalStands, voidedBy } from './face-rules';
 import { FaceStates, type MyFace } from './face-state.service';
 
 export type SessionResult = { result: 'REGISTERED' | 'NOT_LIVE' | 'NOT_FINISHED'; face: MyFace | null };
@@ -119,30 +119,44 @@ export class MyFaceService {
   }
 
   async session(user: RequestUser, headers: Headers): Promise<PhoneSession> {
-    const me = await this.agreed(user, headers);
-    return orAway(async () => {
+    const { me, voided } = await this.agreed(user, headers);
+    if (await this.pictures.of(me)) throw alreadyRegistered();
+    return this.orAway(me, async () => {
       await this.memory.count(me, SESSION_LIMITS);
       const session = await this.gateway.start();
-      await this.memory.keepSession(session.sessionId, me);
+      await this.memory.keepSession(session.sessionId, me, { voidedBy: voided });
       return session;
-    }, this.logger);
+    });
   }
 
   /** What Amazon says about the session. The word of the phone is never asked for. */
   async result(user: RequestUser, headers: Headers, sessionId: string): Promise<SessionResult> {
-    const me = await this.agreed(user, headers);
-    const result = await this.turns.take(me.employeeId, () => orAway(async () => {
+    const { me, voided } = await this.agreed(user, headers);
+    const result = await this.turns.take(me.employeeId, () => this.orAway(me, async () => {
       const session = await this.memory.session(sessionId, me);
-      if (!session) throw sessionNotFound();
+      if (!session || session.voidedBy !== voided) throw sessionNotFound();
+      // Asked again, as after an answer that was lost.
       if (session.isDone) return 'REGISTERED';
+      if (await this.pictures.of(me)) throw alreadyRegistered();
       const found = await this.gateway.result(sessionId);
       if (found.state !== 'LIVE') return found.state;
-      await this.pictures.register(me, found.image);
-      // Without it the same session would only be registered once more.
-      await this.memory.keepSession(sessionId, me, true).catch(() => undefined);
+      if (!(await this.canCompare(found.image))) return 'NOT_FINISHED';
+      await this.pictures.register(user, me, found.image, session);
+      // Without it the same session would hear next time that the face is registered already.
+      await this.memory.keepSession(sessionId, me, { voidedBy: voided, isDone: true }).catch(() => undefined);
       return 'REGISTERED';
-    }, this.logger));
+    }));
     return { result, face: await this.states.of(me) };
+  }
+
+  /** Whether Amazon takes the picture to compare others with. Otherwise no check-in would ever match it. */
+  private async canCompare(picture: Buffer): Promise<boolean> {
+    try {
+      return (await this.gateway.compare(picture, picture)) === 'SAME';
+    } catch (error) {
+      if (error instanceof PictureNotReadable) return false;
+      throw error;
+    }
   }
 
   /** Before the check-in is sent. It decides nothing. */
@@ -163,11 +177,27 @@ export class MyFaceService {
     }
   }
 
-  private async agreed(user: RequestUser, headers: Headers): Promise<Me> {
+  /** `voided`: a session has to be from after this step. */
+  private async agreed(user: RequestUser, headers: Headers): Promise<{ me: Me; voided: string | null }> {
     const me = await this.me.get(user, headers);
     if (!(await this.states.of(me))) throw faceOff();
-    if (lastAnswer(await stepsOf(this.prisma, me))?.kind !== 'AGREED') throw consentNeeded();
-    return me;
+    const steps = await stepsOf(this.prisma, me);
+    if (lastAnswer(steps)?.kind !== 'AGREED') throw consentNeeded();
+    return { me, voided: voidedBy(steps) };
+  }
+
+  /** Whatever breaks on the way looks the same to the app: it tries again later. The day is noted: a check-in on it is not held back for a missing picture. */
+  private async orAway<T>(me: Me, work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      if (isRefusal(error)) throw error;
+      if (!(error instanceof FaceServiceAway)) this.logger.error(`The face check broke off: ${error instanceof Error ? error.name : 'unknown'}`);
+      const { companyId, employeeId, timeZone } = me;
+      await this.prisma.hrFaceMiss.createMany({ data: [{ companyId, employeeId, day: businessDate(new Date(), timeZone) }], skipDuplicates: true })
+        .catch((reason: unknown) => { this.logger.error(`A day without the face check was not noted: ${reason instanceof Error ? reason.name : 'unknown'}`); });
+      throw serviceAway();
+    }
   }
 
   private note(error: unknown): void {
@@ -176,14 +206,3 @@ export class MyFaceService {
 }
 
 const isRefusal = (error: unknown): boolean => typeof (error as { getStatus?: unknown } | null)?.getStatus === 'function';
-
-/** Whatever breaks on the way looks the same to the app: it tries again later. */
-async function orAway<T>(work: () => Promise<T>, logger: Logger): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    if (isRefusal(error)) throw error;
-    if (!(error instanceof FaceServiceAway)) logger.error(`The face check broke off: ${error instanceof Error ? error.name : 'unknown'}`);
-    throw serviceAway();
-  }
-}

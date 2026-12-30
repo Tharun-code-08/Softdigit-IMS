@@ -51,6 +51,9 @@ describe('the details of a line', () => {
     expect(detailsOf(checkIn({}, punch({ id: 'p7', kind: 'OUT', state: 'REFUSED', marks: ['FAKE_LOCATION', 'NEW_PHONE'], place: 'UNKNOWN', distance: null, time: at('18:10') })))).toEqual([
       'Check-out 18:10. Place not known', 'Fake location, New phone', 'Refused at the phone. It counts only if you accept it.',
     ]);
+    const held = (mark: 'FACE_DIFFERENT' | 'FACE_NOT_REGISTERED') => detailsOf(checkIn({}, punch({ id: 'p7', state: 'REFUSED', marks: [mark] }))).slice(1);
+    expect(held('FACE_DIFFERENT')).toEqual(['Face does not match', 'Held back: the face in its photo does not match. It counts only if you accept it.']);
+    expect(held('FACE_NOT_REGISTERED')).toEqual(['Face not registered', 'Held back: no face is registered for this person. It counts only if you accept it.']);
     expect(detailsOf(checkIn({ punchId: 'gone' }))).toEqual([]);
   });
 

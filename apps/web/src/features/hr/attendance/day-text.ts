@@ -18,7 +18,7 @@ const STATE: Record<Day['state'], StatusName> = {
 };
 export const MARK: Record<PunchMark, StatusName> = {
   OUTSIDE: 'outside', NO_LOCATION: 'no-location', POOR_LOCATION: 'poor-location', FAKE_LOCATION: 'fake-location', TIME_NOT_SURE: 'time-not-sure',
-  NEW_PHONE: 'new-phone', NOT_BY_PHONE: 'not-by-phone', FACE_DIFFERENT: 'face-different', FACE_NOT_CHECKED: 'face-not-checked', PHOTO_MISSING: 'photo-missing', AFTER_TIME: 'after-time', SENT_LATER: 'sent-later',
+  NEW_PHONE: 'new-phone', NOT_BY_PHONE: 'not-by-phone', FACE_DIFFERENT: 'face-different', FACE_NOT_CHECKED: 'face-not-checked', FACE_NOT_REGISTERED: 'face-not-registered', PHOTO_MISSING: 'photo-missing', AFTER_TIME: 'after-time', SENT_LATER: 'sent-later',
 };
 export const PUNCH_STATE: Record<Punch['state'], StatusName> = {
   COUNTED: 'counts', TO_CHECK: 'to-look-at', REFUSED: 'refused', ACCEPTED: 'accepted', REJECTED: 'rejected',
@@ -83,11 +83,18 @@ export function dayText(day: DayFacts, { waiting, corrected }: { waiting: boolea
 }
 export const monthDayText = (day: MonthDay) => dayText(day, day);
 
+const isAboutFace = (mark: PunchMark) => mark === 'FACE_DIFFERENT' || mark === 'FACE_NOT_REGISTERED';
+/** Why one that was refused does not count, when it is about the face. Null: it was refused at the phone. */
+export function faceProblem({ marks }: Pick<Punch, 'marks'>): string | null {
+  if (marks.includes('FACE_DIFFERENT')) return 'the face in its photo does not match';
+  return marks.includes('FACE_NOT_REGISTERED') ? 'no face is registered for this person' : null;
+}
+
 /** Beside the result: what HR has to look at, and what is only a mark. Each once. */
 export function flagsOf({ day, waiting }: Pick<DayRow, 'day' | 'waiting'>): StatusName[] {
   const marks = day.punches.flatMap(({ state, marks: all }) => [
     ...(state === 'REFUSED' ? ['refused' as const] : []),
-    ...all.filter((mark) => mark === 'SENT_LATER' || mark === 'FACE_NOT_CHECKED' || state === 'TO_CHECK' || (mark === 'FACE_DIFFERENT' && state === 'REFUSED')).map((mark) => MARK[mark]),
+    ...all.filter((mark) => mark === 'SENT_LATER' || mark === 'FACE_NOT_CHECKED' || state === 'TO_CHECK' || (isAboutFace(mark) && state === 'REFUSED')).map((mark) => MARK[mark]),
   ]);
   return [...new Set<StatusName>([...(waiting ? ['for-hr' as const] : []), ...marks, ...(day.closedAt ? ['closed' as const] : []), ...(day.corrected ? ['corrected' as const] : [])])];
 }
@@ -117,7 +124,7 @@ export function inGroup({ day, waiting, place }: Pick<PlacedRow, 'day' | 'waitin
 }
 
 export type Reason =
-  | 'NEW_CHECK_IN' | 'DAY_CHANGED' | 'TIMES_AFTER_RESULT' | 'CHECK' | 'REFUSED' | 'FACE_REFUSED' | 'REFUSED_CORRECTED' | 'CLOSED' | 'TWO_TIMES' | 'TWO_ENDS' | 'END'
+  | 'NEW_CHECK_IN' | 'DAY_CHANGED' | 'TIMES_AFTER_RESULT' | 'CHECK' | 'REFUSED' | 'FACE_REFUSED' | 'NO_FACE' | 'REFUSED_CORRECTED' | 'CLOSED' | 'TWO_TIMES' | 'TWO_ENDS' | 'END'
   | 'NO_SHIFT' | 'TO_BE_MARKED' | 'HOLIDAY_TO_MARK' | 'HOLIDAY_WORKED' | 'NOT_COMPLETE' | 'ABSENT' | 'HALF_ABSENT' | 'ABSENT_HOLIDAY' | 'OUTSIDE_SHIFT' | 'MISSING_IN' | 'CAME_BACK' | 'CAME_ON_LEAVE' | 'NOT_SURE';
 export const REASON: Record<Reason, string> = {
   NEW_CHECK_IN: 'After HR corrected the day, something came from the phone or was accepted.',
@@ -126,6 +133,7 @@ export const REASON: Record<Reason, string> = {
   CHECK: 'Accept or reject what is marked “To look at”.',
   REFUSED: 'A check-in or check-out was refused at the phone. It counts only if you accept it.',
   FACE_REFUSED: 'The face in the photo of a check-in or check-out does not match the registered picture. It counts only if you accept it.',
+  NO_FACE: 'No face was registered for this person when the check-in or check-out came. It counts only if you accept it.',
   REFUSED_CORRECTED: 'HR has corrected the day, but nobody has decided about a check-in or check-out that was refused. Reject it to settle the day. If you accept it, look at the day again.',
   CLOSED: 'No check-out counts, so the day was closed automatically. Confirm the time, or enter the real one.',
   TWO_TIMES: 'There are two times for the end of the work. Choose one, or enter the real one.',
@@ -152,7 +160,7 @@ export function reasonsOf(day: Day): Reason[] {
   // A result by hand settles the check-ins, and so do both times.
   const settled = Boolean(corrected?.result || (corrected?.times?.checkIn && corrected.times.checkOut));
   const refusedOnes = state === 'NO_ATTENDANCE' ? [] : punches.filter((punch) => punch.state === 'REFUSED');
-  const refused = [...new Set(refusedOnes.map(({ marks }): Reason => (settled ? 'REFUSED_CORRECTED' : marks.includes('FACE_DIFFERENT') ? 'FACE_REFUSED' : 'REFUSED')))];
+  const refused = [...new Set(refusedOnes.map(({ marks }): Reason => (settled ? 'REFUSED_CORRECTED' : marks.includes('FACE_DIFFERENT') ? 'FACE_REFUSED' : marks.includes('FACE_NOT_REGISTERED') ? 'NO_FACE' : 'REFUSED')))];
   if (!day.waitingForHr) return refused;
   const reasons: (Reason | false | null | undefined)[] = [
     corrected?.lookAgain,

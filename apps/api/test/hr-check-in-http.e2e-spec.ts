@@ -204,7 +204,7 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     await prisma.hrCompanyRule.create({ data: { companyId, key: 'FACE_CHECK', value: 'MARK', validFrom: new Date('2020-01-01'), reason: 'x', setById: staffId } });
     await prisma.hrFaceStep.create({ data: { companyId, employeeId, kind: 'AGREED', notice: '1', at: new Date(), byId: staffId } });
     const faceSession = randomUUID();
-    await app.get(FaceMemory).keepSession(faceSession, { companyId, employeeId });
+    await app.get(FaceMemory).keepSession(faceSession, { companyId, employeeId }, { voidedBy: null });
     Object.assign(app.get(FaceGateway), {
       start: async () => ({ sessionId: randomUUID(), region: 'ap-south-1', credentials: { accessKeyId: 'a', secretAccessKey: 'b', sessionToken: 'c', expiresAt: new Date().toISOString() } }),
       result: async () => ({ state: 'NOT_FINISHED' }),

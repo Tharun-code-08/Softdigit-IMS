@@ -729,6 +729,13 @@ describe('a photo', () => {
       expect(window.getByRole('img', { name: 'Selfie: Asha Rao, in 08:58' })).toHaveAttribute('src', 'data:image/jpeg;base64,QUJD');
     });
 
+    it('that nobody registered is said to HR', async () => {
+      const panel = await openPanel(day({ punches: [punch({ state: 'REFUSED', marks: ['FACE_NOT_REGISTERED'] })] }), { waiting: true });
+      expect(panel.getAllByText('Face not registered').length).toBeGreaterThan(0);
+      expect(panel.getByText(/No face was registered for this person/)).toBeInTheDocument();
+      expect(panel.queryByText(/refused at the phone/)).not.toBeInTheDocument();
+    });
+
     it('that could not be compared is a note, and nothing waits', async () => {
       const panel = await openPanel(day({ punches: [punch({ marks: ['FACE_NOT_CHECKED'] })] }));
       expect(panel.getByText('Face not checked')).toBeInTheDocument();

@@ -1,5 +1,5 @@
 import type { Redis } from 'ioredis';
-import { FaceGateway, FaceServiceAway, type LiveResult, type PhoneSession } from './face-gateway';
+import { FaceGateway, FaceServiceAway, PictureNotReadable, type LiveResult, type PhoneSession } from './face-gateway';
 import type { Compared } from './face-rules';
 
 /** Stands in for Amazon: it answers what the test says. */
@@ -7,6 +7,10 @@ export class FakeFaceGateway extends FaceGateway {
   isAway = false;
   live: LiveResult = { state: 'LIVE', image: Buffer.from('a face') };
   match: Compared = 'SAME';
+  /** Of a picture that is compared with itself, before it is registered. */
+  isUsable = true;
+  /** Photos that cannot be read. */
+  isBroken: (photo: Buffer) => boolean = () => false;
   started = 0;
   compared = 0;
 
@@ -21,8 +25,11 @@ export class FakeFaceGateway extends FaceGateway {
     return this.live;
   }
 
-  async compare(): Promise<Compared> {
+  /** `compared` counts only photos of check-ins. */
+  async compare(registered: Buffer, photo: Buffer): Promise<Compared> {
     this.answer();
+    if (registered.equals(photo)) return this.isUsable ? 'SAME' : 'NO_FACE';
+    if (this.isBroken(photo)) throw new PictureNotReadable('broken');
     this.compared += 1;
     return this.match;
   }

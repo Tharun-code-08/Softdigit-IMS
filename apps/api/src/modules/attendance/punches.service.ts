@@ -5,6 +5,8 @@ import type { RequestUser } from '../../common/types/request-user';
 import { businessDate, startOfDayIn } from '../../common/utils/business-date';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { FaceStates } from '../hr-face/face-state.service';
+import { ruleOn, type RuleValues } from '../hr-settings/company-rules';
 import { shopOn } from '../hr-setup/roster-day';
 import { dayAfter, formatDay } from '../payroll/pay-lines';
 import { loadPerson, loadPunches, loadWay, type Came, type PersonFacts } from './attendance.loader';
@@ -36,6 +38,7 @@ export class PunchesService {
     private readonly prisma: PrismaService,
     private readonly flags: FeatureFlagsService,
     private readonly me: MeService,
+    private readonly faces: FaceStates,
   ) {}
 
   /** The order of the refusals matters: see punch-refusals.ts. */
@@ -54,7 +57,9 @@ export class PunchesService {
 
     const around = await this.around(who, time);
     await this.assertOpen(who, around, body.kind, time, receivedAt);
-    const stored = await this.store(who, body, around, { time, arrived: receivedAt });
+    const faceRule = ruleOn(around.person.settings, 'FACE_CHECK', businessDate(time, who.timeZone));
+    const isFaceAsked = faceRule !== 'OFF' && (await this.faces.isOn(who.companyId));
+    const stored = await this.store(who, body, around, { time, arrived: receivedAt, faceRule: isFaceAsked ? faceRule : 'OFF' });
     return this.answer(who, stored, around, receivedAt);
   }
 
@@ -82,7 +87,7 @@ export class PunchesService {
   }
 
   /** One check-in of a person at a time, so that one key gives one check-in and nobody gets past the most of a day. */
-  private store(who: Me, body: PunchBodyDto, { from, to, person }: Around, { time, arrived }: { time: Date; arrived: Date }): Promise<Stored> {
+  private store(who: Me, body: PunchBodyDto, { from, to, person }: Around, { time, arrived, faceRule }: { time: Date; arrived: Date; faceRule: RuleValues['FACE_CHECK'] }): Promise<Stored> {
     const { companyId, employeeId, userId, deviceId, timeZone } = who;
     return this.prisma.$transaction(async (tx) => {
       if ((await lockEmployee(tx, companyId, employeeId))?.userId !== userId) throw notAnEmployee();
@@ -100,6 +105,10 @@ export class PunchesService {
       const phone = await tx.staffPhone.findUnique({ where: { companyId_employeeId_deviceId: { companyId, employeeId, deviceId } }, select: { state: true } });
       const arrival = arrivalOf(body, { ...person, ...(await loadWay(tx, who)) }, businessDate(time, timeZone), phone?.state !== StaffPhoneState.APPROVED);
       const { shop, ...judged } = judgeArrival(arrival);
+      if (faceRule !== 'OFF' && arrival.way === 'PHONE' && (await this.faces.isMissing(tx, who, { tapped: businessDate(time, timeZone), today }))) {
+        judged.marks.push('FACE_NOT_REGISTERED');
+        judged.refused ||= faceRule === 'HOLD';
+      }
       const hrMarks = arrival.way === 'HR_MARKS';
       const { key, kind, secondsAgo, timeSure, phoneTime, noLocation, location, photo } = body;
       return tx.hrPunch.create({

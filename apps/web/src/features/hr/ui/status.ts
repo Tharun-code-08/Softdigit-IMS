@@ -70,6 +70,7 @@ export const STATUS = status({
   'phone-in-use': { label: 'In use', icon: 'check', tone: 'success' },
   'phone-waiting': { label: 'Waiting for you', icon: 'clock', tone: 'warning' },
   'phone-signed-out': { label: 'Signed out', icon: 'logout', tone: 'neutral' },
+  'face-not-registered': { label: 'Face not registered', icon: 'warning', tone: 'warning' },
   'face-asked': { label: 'Not registered yet', icon: 'clock', tone: 'neutral' },
   'face-refused': { label: 'Refused', icon: 'close', tone: 'neutral' },
   'face-waits': { label: 'To confirm', icon: 'eye', tone: 'warning' },
