@@ -11,6 +11,8 @@ import { protectExport } from './export-policy';
 
 /** Largest decompressed backup accepted for upload/restore. */
 const MAX_BACKUP_JSON_BYTES = 256 * 1024 * 1024;
+/** The largest file that can be fetched or uploaded again (backup.service, backup.controller). */
+const MAX_BACKUP_FILE_BYTES = 100 * 1024 * 1024;
 
 function jsonSafe<T>(value: T): T {
   return JSON.parse(
@@ -36,9 +38,12 @@ export class TenantBackupService {
     encryptBackup(Buffer.alloc(0), this.keyRing());
   }
 
-  serializeBackup(payload: TenantBackupPayload) {
-    const safe = protectExport(jsonSafe(payload));
-    return encryptBackup(gzipSync(Buffer.from(JSON.stringify(safe), 'utf8')), this.keyRing());
+  /** Never writes a file that could not be read back: an older good copy is removed when a new one is made. */
+  serializeBackup(payload: TenantBackupPayload, most = { json: MAX_BACKUP_JSON_BYTES, file: MAX_BACKUP_FILE_BYTES }) {
+    const json = Buffer.from(JSON.stringify(protectExport(jsonSafe(payload))), 'utf8');
+    const file = json.length > most.json ? null : encryptBackup(gzipSync(json), this.keyRing());
+    if (!file || file.length > most.file) throw new BadRequestException('This workspace is too large for one backup file; no backup was produced');
+    return file;
   }
 
   parseBackupBuffer(buffer: Buffer): TenantBackupPayload {
@@ -220,7 +225,7 @@ export class TenantBackupService {
     if (books?.status === 'ACTIVE') {
       throw new BadRequestException('The company keeps its books in the app; a replacing restore would break the ledger and is refused');
     }
-    if (target.isActive || await this.prisma.shop.count({ where: { companyId } }) || await this.prisma.supplier.count({ where: { companyId } }) || await this.prisma.product.count({ where: { companyId } }) || await this.prisma.crmPerson.count({ where: { companyId } })) {
+    if (target.isActive || await this.prisma.shop.count({ where: { companyId } }) || await this.prisma.supplier.count({ where: { companyId } }) || await this.prisma.product.count({ where: { companyId } }) || await this.prisma.crmPerson.count({ where: { companyId } }) || await this.prisma.crmSetupVersion.count({ where: { companyId } })) {
       throw new BadRequestException('Restore requires an isolated inactive and empty recovery target; active tenant replacement is prohibited');
     }
     let processed = 0;

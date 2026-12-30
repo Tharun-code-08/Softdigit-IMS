@@ -8,9 +8,9 @@ export function ledPeople(nodes: readonly TeamNode[], leaderId: string): string[
   const inside = (one: TeamNode) => one.parentId !== null && teams.has(one.parentId);
   for (let before = -1; before !== teams.size; ) {
     before = teams.size;
-    for (const one of nodes) if (one.isGroup && inside(one)) teams.add(one.id);
+    for (const one of nodes) if (one.isGroup && one.isActive && inside(one)) teams.add(one.id);
   }
-  return [...new Set(nodes.filter((one) => one.userId && one.userId !== leaderId && inside(one)).map((one) => one.userId!))];
+  return [...new Set(nodes.filter((one) => one.userId && one.isActive && one.userId !== leaderId && inside(one)).map((one) => one.userId!))];
 }
 
 /** Whether a leader gets people with this change of the tree that they did not have. */

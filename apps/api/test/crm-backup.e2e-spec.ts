@@ -107,11 +107,30 @@ describe('the CRM in a workspace backup (e2e)', () => {
     expect(() => backups.parseBackupBuffer(backups.serializeBackup({ ...payload, crmLeads: 'x' as never }))).toThrow('invalid entity collection');
   });
 
+  it('an imported list can still be taken back after a restore, with what it brought', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const from = await crmCompany(app);
+    const file = Buffer.from('Name,Phone,Need\nAsha,9810000001,Shelf');
+    const fields = { columns: ['name', 'phone', 'need'], shopId: from.shopA, sourceKey: 'exhibition', owner: 'none', agreed: 'enquiry', proof: 'Stand', known: 'add', key: randomUUID() };
+    let req = from.send(from.owner.token, 'post', '/crm/imports').attach('file', file, 'list.csv');
+    for (const [key, value] of Object.entries(fields)) req = req.field(key, typeof value === 'string' ? value : JSON.stringify(value));
+    expect((await req).body.data).toMatchObject({ added: 1 });
+    const payload = await throughFile(from.owner.companyId);
+    const target = await makeEmpty();
+    await as(target, () => backups.applyTenantReplace(target, renumbered(payload), from.owner.user.id));
+    const batch = await as(target, () => crm.prisma.crmImport.findFirstOrThrow({ where: { companyId: target } }));
+    const sources = await as(target, () => crm.prisma.crmContactPermission.findMany({ where: { companyId: target }, select: { source: true }, distinct: ['source'] }));
+    expect(sources).toEqual([{ source: `Import ${batch.id}` }]);
+  });
+
   it('is not put over a company that has leads', async () => {
     if (!E2E_DB_ENABLED) return;
     const target = await makeEmpty();
     await as(target, () => crm.prisma.crmPerson.create({ data: { companyId: target } }));
     const payload = await throughFile();
     await expect(as(target, () => backups.applyTenantReplace(target, renumbered(payload), crm.owner.user.id))).rejects.toThrow('empty recovery target');
+    const set = await makeEmpty();
+    await as(set, () => crm.prisma.crmSetupVersion.create({ data: { companyId: set, version: 1, state: 'PUBLISHED', document: {} } }));
+    await expect(as(set, () => backups.applyTenantReplace(set, payload, crm.owner.user.id))).rejects.toThrow('empty recovery target');
   });
 });

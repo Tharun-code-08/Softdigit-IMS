@@ -92,7 +92,7 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
   await add('crmContactPermissions', list('crmContactPermissions').flatMap((row) => {
     const contactPointId = to(points, row.contactPointId);
     return contactPointId
-      ? [{ contactPointId, shopId: to(shops, row.shopId), channel: row.channel, purpose: row.purpose, given: row.given, basis: row.basis, text: row.text, textVersion: Number(row.textVersion ?? 1), source: row.source, proof: row.proof ?? null, validUntil: day(row.validUntil), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date() }]
+      ? [{ contactPointId, shopId: to(shops, row.shopId), channel: row.channel, purpose: row.purpose, given: row.given, basis: row.basis, text: row.text, textVersion: Number(row.textVersion ?? 1), source: movedSource(row.source, imports), proof: row.proof ?? null, validUntil: day(row.validUntil), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date() }]
       : [];
   }));
 
@@ -132,6 +132,12 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
     };
   }));
   return leadIds;
+}
+
+/** An import marks what it wrote with its own id, and taking it back looks for that mark. */
+function movedSource(source: unknown, imports: Ids): unknown {
+  const old = /^Import (.+)$/.exec(String(source))?.[1];
+  return old && imports.has(old) ? `Import ${imports.get(old)}` : source;
 }
 
 /** The setup with the new shops. A rule for shops or people that are gone goes too: without them it would mean everybody. */

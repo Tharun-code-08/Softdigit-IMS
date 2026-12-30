@@ -38,7 +38,8 @@ Module `crm` (`apps/api/src/modules/crm`), app `crm`, off by default. Step 1 of 
 7. **The AI assistant** only reads (`agent-platform/ai/tools/read/crm-read-tools.service.ts`). Its tools have
    `available`, so they are offered only while the module and the feature are on, and they refuse by themselves too.
 8. **Backup** (`backup/crm-backup.ts`): a new CRM table or column goes in there and into `export-policy.ts`. The lists
-   have limits of their own, because one that is too long stops the whole file. Files of comments are not in it.
+   have limits of their own, because one that is too long stops the whole file. Comments and their files are not in
+   it, as with other records. A workspace too large to be read back gets no file and an error.
 9. **Taking an import back** keeps every lead somebody worked on, also one with a comment. What a lead gets outside
    the `crm_` tables has to be counted in `CrmImportService.takeBack`.
 

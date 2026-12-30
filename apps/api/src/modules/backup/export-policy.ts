@@ -42,7 +42,9 @@ function scrub(value: unknown): unknown {
 export function exportRecord(entity: string, row: Record<string, unknown>): Record<string, unknown> {
   const allowed = Object.hasOwn(FIELDS, entity) ? FIELDS[entity] : undefined;
   if (!allowed) throw new Error(`Entity is not approved for tenant export: ${entity}`);
-  return Object.fromEntries(allowed.filter((key) => Object.hasOwn(row, key)).map((key) => [key, scrub(row[key])]));
+  // The answers of a lead are stored by the key of the company's own field, such as `token_amount`: a name, not a secret.
+  const asIs = (key: string) => entity === 'crmLeads' && key === 'answers';
+  return Object.fromEntries(allowed.filter((key) => Object.hasOwn(row, key)).map((key) => [key, asIs(key) ? row[key] : scrub(row[key])]));
 }
 export function protectExport<T extends { company: Record<string, unknown> }>(payload: T): T {
   return Object.fromEntries(Object.entries(payload).filter(([key]) => Object.hasOwn(FIELDS, key) || key === 'backupSchemaVersion' || key === 'exportedAt').map(([key, value]) => [key, key === 'company' ? exportRecord(key, value) : Array.isArray(value) ? value.map((row) => exportRecord(key, row)) : value])) as T;
