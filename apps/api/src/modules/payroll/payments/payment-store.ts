@@ -66,6 +66,9 @@ export async function tellOfPayments(tx: Tx, user: RequestUser, run: Pick<Payrol
   }
 }
 
+/** Whether the log of the company may say that something was done about the payments of these people: not of a run of the Owner's, nor of hidden pay alone. */
+export const isTold = (run: Pick<PayrollRun, 'ownerOnly'>, lines: readonly { employee: { payHiddenAt: Date | null } }[]) => !run.ownerOnly && !lines.every(({ employee }) => employee.payHiddenAt !== null);
+
 /** For the history: the numbers of these files. Those of the Owner's own have a field that nobody else is shown. */
 export function fileChanges(field: 'file' | 'notPaidBy', files: readonly { no: number; ownerOnly: boolean }[]): HrChange[] {
   const numbers = (own: boolean) => files.filter(({ ownerOnly }) => ownerOnly === own).map(({ no }) => no).sort((a, b) => a - b).join(', ');

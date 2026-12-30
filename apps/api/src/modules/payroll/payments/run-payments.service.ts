@@ -32,10 +32,10 @@ import { money } from '../statutory/pay-view';
 import { bankFile, type FileLine, GENERAL, layoutName, whyNotInFile, wrongCells } from './bank-file';
 import { fileNameOf, isMade, LIVE, paidState, referenceOf, sumOf } from './payment-lines';
 import { afterPaid, takeBack } from './payment-results';
-import { assertNotInFile, fileChanges, type NamedLine, runOfPayments, tellOfPayments, WITH_PERSON } from './payment-store';
+import { assertNotInFile, fileChanges, isTold, type NamedLine, runOfPayments, tellOfPayments, WITH_PERSON } from './payment-store';
 import { goneFrom, isTheirs, isWithOwner, readerOf, shownPayment } from './payment-view';
 import {
-  accountChanged, accountMissing, fileNotReady, filesChanged, ownInFile, ownPayment, paidByBank, paymentNotFound, paymentsChanged, runMoved, runNotFull, totalChanged, withTheOwner,
+  accountChanged, accountMissing, fileNotReady, filesChanged, ownInFile, ownPayment, paidByBank, paidByHand, paymentNotFound, paymentsChanged, runMoved, runNotFull, totalChanged, withTheOwner,
 } from './refusals';
 import type { HoldPaymentDto, MakePaymentFileDto, RecordPaymentsDto, ReleasePaymentDto, RunPaymentsDto, UndoPaymentDto } from './run-payments.dto';
 
@@ -209,7 +209,8 @@ export class RunPaymentsService {
         const [undoneOn, paidOn, today] = [parseDay(date), line.paidOn!, await companyToday(tx, line.companyId)];
         if (undoneOn < paidOn || undoneOn > today) throw refused('date', `Choose a day from ${inWords(paidOn)} to today.`);
         // What the bank has said that it paid cannot be taken for never sent: the person would be paid twice.
-        if (as === 'MISTAKE' && (await tx.hrBankAttempt.findFirst({ where: { companyId: line.companyId, paymentId: id, state: 'PAID' }, select: { id: true } }))) throw paidByBank();
+        const said = as === 'MISTAKE' ? await tx.hrBankAttempt.findFirst({ where: { companyId: line.companyId, paymentId: id, state: 'PAID' }, select: { byHand: true } }) : null;
+        if (said) throw said.byHand ? paidByHand() : paidByBank();
         await takeBack(this, tx, user, run, line, { as, undoneOn, reason, booksAccountId: booksAccountId ?? null });
       },
     });
@@ -318,7 +319,6 @@ export class RunPaymentsService {
 const about = (line: NamedLine, more: { field: string; to?: string | null }[] = []) => ({ employeeId: line.employeeId, isHidden: isHidden(line), changes: [{ field: 'amount', to: money(line.amount) }, ...more] });
 
 /** Whether the audit log says anything. Of a run of the Owner's, and of people whose pay is hidden, only the history does. */
-const isTold = (run: PayrollRun, lines: readonly NamedLine[]) => !run.ownerOnly && !lines.every(isHidden);
 
 /** The account of each person that a payment by hand went to: that of the day of the payment, or that of today when there was no complete one yet. */
 async function usedAccounts(tx: Tx, user: RequestUser, companyId: string, lines: readonly NamedLine[], way: 'BANK' | 'UPI', paidOn: Date, today: Date): Promise<{ id: string; accountId: string }[]> {

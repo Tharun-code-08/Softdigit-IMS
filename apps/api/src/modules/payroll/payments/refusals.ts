@@ -27,6 +27,7 @@ export const paymentsStarted = () =>
 
 export const withTheBank = () => conflict('WITH_THE_BANK', 'Somebody in this run is with the bank, so it cannot go back to draft until the bank has answered.');
 export const paidByBank = () => conflict('PAID_BY_BANK', 'The bank said that it paid this. If the money came back, choose that it came back.');
+export const paidByHand = () => conflict('PAID_BY_BANK', 'You said that the bank paid this. It can be taken back as a mistake only once the bank itself says that it did not pay it.');
 
 export const withTheOwner = () => hrRefusal('OWNER_ONLY', WITH_THE_OWNER);
 export const ownPayment = () => hrRefusal('OWN_RECORD', 'This is your own salary. Only the Owner changes its payment.');

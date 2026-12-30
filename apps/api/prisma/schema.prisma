@@ -14963,6 +14963,12 @@ model HrBankAttempt {
   paidAt         DateTime?          @map("paid_at") @db.Timestamptz(6)
   /// Null: nothing more is asked about it.
   nextCheckAt    DateTime?          @map("next_check_at") @db.Timestamptz(6)
+  /// The reference was with the bank before and it was sent once more. A refusal then may be of the second time only, and settles nothing.
+  resentAt       DateTime?          @map("resent_at") @db.Timestamptz(6)
+  /// The state was said by the Owner and not by the bank.
+  byHand         Boolean            @default(false) @map("by_hand")
+  /// The Owner was told that the bank has taken too long.
+  staleToldAt    DateTime?          @map("stale_told_at") @db.Timestamptz(6)
 
   company Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
   release HrBankRelease @relation(fields: [releaseId], references: [id], onDelete: Cascade)

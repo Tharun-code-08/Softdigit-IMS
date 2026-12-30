@@ -10,7 +10,7 @@ import { resolvePublicWebOrigin } from '../../common/mail/portal-url';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
-import { ASKS_OWNER, GIVES_ADVANCE, PAYMENT_STEPS, staffSteps, TAX_LEFT, type HrChange } from '../employees/hr-history';
+import { BANK_SAYS, ASKS_OWNER, GIVES_ADVANCE, PAYMENT_STEPS, staffSteps, TAX_LEFT, type HrChange } from '../employees/hr-history';
 import { PushService } from '../notifications/push/push.service';
 import { describeInApp, describeInMail, type OwnerAlert } from './owner-alert-text';
 import { DAY, isDue, lastEvening, MINUTE } from './owner-alert-times';
@@ -225,7 +225,7 @@ export class HrOwnerAlertsService {
       actor: actorOf.get(actorId) ?? { id: actorId, name: 'A former user', email: '' },
       employee: employeeId ? nameOf(employeeId, at) : null,
       component: (changes as HrChange[]).find(({ field }) => field === 'component')?.to ?? null,
-      knownTo: [actorId, ...(changes as HrChange[]).flatMap(({ field, to }) => (field === 'confirmedBy' && to ? [to] : []))],
+      knownTo: BANK_SAYS.has(action) ? [] : [actorId, ...(changes as HrChange[]).flatMap(({ field, to }) => (field === 'confirmedBy' && to ? [to] : []))],
       asks: (ASKS_OWNER as readonly string[]).includes(action), isAdvance: action === GIVES_ADVANCE, taxLeft: action === TAX_LEFT,
       payment: PAYMENT_STEPS.find((step) => step === action),
       steps: kind === HrOwnerAlertKind.STAFF ? staffSteps({ action, changes: changes as HrChange[] }) : [],

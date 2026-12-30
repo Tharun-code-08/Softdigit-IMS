@@ -121,6 +121,17 @@ describe('paying from the bank', () => {
   });
 });
 
+describe('while the bank waits for its approval', () => {
+  it('cannot be said to be unpaid', async () => {
+    payments.payments = [sent(asha, 'AWAITING_APPROVAL')];
+    await openRun();
+    expect(screen.getByText("Approve it in your bank's own internet banking.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for Asha Rao' }));
+    expect(await screen.findByRole('menuitem', { name: 'The bank paid it' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'The bank did not pay it' })).not.toBeInTheDocument();
+  });
+});
+
 describe('the bank connection', () => {
   const card = () => render(<QueryClientProvider client={client()}><BankConnectionCard /></QueryClientProvider>);
 

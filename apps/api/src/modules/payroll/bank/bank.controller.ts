@@ -94,6 +94,7 @@ export class BankController {
   }
 
   @RequirePermission('payroll:manage')
+  @RequireHrCode()
   @Post('payments/:id/bank-answer')
   @HttpCode(200)
   @ApiOperation({ summary: 'Say what the bank did with a payment that was released, from its own page or statement' })

@@ -82,5 +82,5 @@ export async function takeBack(deps: Deps, tx: Tx, user: RequestUser, run: Payro
     await deps.payroll.moveRun(tx, companyId, run.id, 'PAID', { status: 'APPROVED', paidById: null, paidAt: null, paymentReference: null, paymentDate: null });
   }
   const changes: HrChange[] = [{ field: 'amount', to: money(amount) }, { field: 'undoneOn', to: formatDay(undoneOn) }];
-  await tellOfPayments(tx, user, run, as === 'CAME_BACK' ? 'PAYMENT_CAME_BACK' : 'PAYMENT_MISTAKE', [{ employeeId, isHidden: line.employee.payHiddenAt !== null, changes }], reason);
+  await tellOfPayments(tx, user, run, byBank ? 'PAYMENT_BANK_RETURNED' : as === 'CAME_BACK' ? 'PAYMENT_CAME_BACK' : 'PAYMENT_MISTAKE', [{ employeeId, isHidden: line.employee.payHiddenAt !== null, changes }], reason);
 }

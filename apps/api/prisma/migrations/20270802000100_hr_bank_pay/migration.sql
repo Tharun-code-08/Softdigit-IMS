@@ -57,6 +57,9 @@ CREATE TABLE IF NOT EXISTS "hr_bank_attempts" (
     "answered_at" TIMESTAMPTZ(6),
     "paid_at" TIMESTAMPTZ(6),
     "next_check_at" TIMESTAMPTZ(6),
+    "resent_at" TIMESTAMPTZ(6),
+    "by_hand" BOOLEAN NOT NULL DEFAULT false,
+    "stale_told_at" TIMESTAMPTZ(6),
     CONSTRAINT "hr_bank_attempts_pkey" PRIMARY KEY ("id")
 );
 

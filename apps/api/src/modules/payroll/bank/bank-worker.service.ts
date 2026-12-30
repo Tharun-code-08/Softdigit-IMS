@@ -14,7 +14,15 @@ import { verdictOf, type Verdict } from './verdict';
 const EVERY_MS = 5 * 60_000;
 const SLOW_MS = 60 * 60_000;
 const AT_ONCE = 2_000;
+/** So long after the release with nothing final, the Owner is told. */
+const STALE_MS = DAY_MS;
+/** So long without a usable answer about what may have been sent, it is taken for being at the bank: the Owner can then say what happened. */
+const NO_ANSWER_MS = 60 * 60_000;
 const UNKNOWN = 'The bank does not know this payment. Check your bank statement, then say what happened.';
+const NO_ANSWER = 'The bank has not answered about this. Check your bank statement, then say what happened.';
+const UNREADABLE = 'The account number cannot be read any more. Check your bank statement, then say what happened.';
+const REFUSED_AGAIN = 'The bank refused it when it was sent a second time. Check your bank statement, then say what happened.';
+const UNFINISHED = ['QUEUED', 'SENDING', 'AT_BANK', 'AWAITING_APPROVAL'];
 const OPEN_STATES = ['SENDING', 'AT_BANK', 'AWAITING_APPROVAL'] as const;
 
 type Turn = { connector: BankConnector; connection: HrBankConnection; login: BankLogin; isOn: boolean; now: Date };
@@ -48,8 +56,8 @@ export class BankWorker {
 
   private async ofCompany(companyId: string, now: Date): Promise<void> {
     const connection = await this.prisma.hrBankConnection.findUnique({ where: { companyId } });
-    const connector = connection && this.connectors.of(connection.bank);
-    if (!connection || !connector) return;
+    if (!connection) return;
+    const connector = this.connectors.of(connection.bank);
     const due = await this.prisma.hrBankAttempt.findMany({
       where: { companyId, nextCheckAt: { lte: now } }, orderBy: [{ queuedAt: 'asc' }, { id: 'asc' }], take: AT_ONCE, include: { release: { select: { releasedById: true, releasedAt: true, bank: true } } },
     });
@@ -62,18 +70,33 @@ export class BankWorker {
       if (count && attempt.release.bank === connection.bank) mine.push(attempt);
     }
     if (!mine.length) return;
-    const isOn = connection.isOn && connection.testedAt !== null && (await this.flags.isEnabled(companyId, 'hr-bank-pay'));
-    const turn: Turn = { connector, connection, login: loginOf(connection), isOn, now };
+    for (const attempt of mine) {
+      if (UNFINISHED.includes(attempt.state) && !attempt.staleToldAt && now.getTime() - attempt.queuedAt.getTime() > STALE_MS) await this.results.stale(attempt.id, actorOf(companyId, attempt.release.releasedById), now);
+    }
+    const isOn = !!connector && connection.isOn && connection.testedAt !== null && (await this.flags.isEnabled(companyId, 'hr-bank-pay'));
+    // Given back before anything that could fail: what was never sent does not wait for a bank.
+    if (!isOn) {
+      for (const attempt of mine.filter(({ state }) => state === 'QUEUED')) {
+        await this.results.refused(attempt.id, actorOf(companyId, attempt.release.releasedById), { message: 'Paying from the bank was switched off before this was sent.' }, ['QUEUED'], now);
+      }
+    }
+    const watched = mine.filter(({ state }) => state === 'REJECTED');
+    const asked = mine.filter(({ state }) => state !== 'QUEUED' && state !== 'REJECTED');
+    const queued = isOn ? mine.filter(({ state }) => state === 'QUEUED') : [];
+    if (!connector || !(watched.length || asked.length || queued.length)) return this.giveUp(asked, now);
+    let login: BankLogin;
+    try {
+      login = loginOf(connection);
+    } catch (error) {
+      this.logger.error(`The bank connection of company ${companyId} did not open: ${error instanceof Error ? error.message : String(error)}`);
+      return this.giveUp(asked, now);
+    }
+    const turn: Turn = { connector, connection, login, isOn, now };
     const all = await this.prisma.hrBankAttempt.findMany({ where: { companyId, reference: { in: mine.map(({ reference }) => reference) } } });
     const others: Others = ({ id, reference }) => all.filter((one) => one.reference === reference && one.id !== id);
 
-    const asked = mine.filter(({ state }) => state !== 'QUEUED');
     const fresh: AttemptWithRelease[] = [];
-    for (const attempt of mine.filter(({ state }) => state === 'QUEUED')) {
-      if (!isOn) {
-        await this.results.refused(attempt.id, actorOf(companyId, attempt.release.releasedById), { message: 'Paying from the bank was switched off before this was sent.' }, ['QUEUED'], now);
-        continue;
-      }
+    for (const attempt of queued) {
       // Written down as on its way before the bank hears of it.
       const { count } = await this.prisma.hrBankAttempt.updateMany({ where: { id: attempt.id, state: 'QUEUED' }, data: { state: 'SENDING', sentAt: now } });
       if (!count) continue;
@@ -83,6 +106,36 @@ export class BankWorker {
     }
     await this.send(turn, fresh, others);
     await this.ask(turn, asked, others);
+    await this.watch(turn, watched, others);
+  }
+
+  /** What may have been sent and cannot be asked about: it is no longer sent, and the Owner can say what happened. */
+  private async giveUp(attempts: readonly AttemptWithRelease[], now: Date): Promise<void> {
+    for (const attempt of attempts) {
+      if (attempt.state === 'SENDING' && attempt.sentAt && now.getTime() - attempt.sentAt.getTime() > NO_ANSWER_MS) await this.wait(attempt, 'AT_BANK', { message: NO_ANSWER }, now);
+    }
+  }
+
+  /** What the Owner said the bank did not pay, and what it says of that for some days. */
+  private async watch({ connector, login, now }: Turn, attempts: AttemptWithRelease[], others: Others): Promise<void> {
+    for (let i = 0; i < attempts.length; i += connector.maxPerRequest) {
+      const part = attempts.slice(i, i + connector.maxPerRequest);
+      const answers = await connector.status(login, part.map(({ reference }) => reference)).catch((error: unknown) => {
+        this.logger.warn(`The bank did not answer: ${error instanceof Error ? error.message : String(error)}`);
+        return null;
+      });
+      for (const attempt of part) {
+        const held = answers?.get(attempt.reference);
+        const verdict = held && verdictOf(held, oldOf(others(attempt)));
+        const theirs = { id: attempt.id, state: 'REJECTED' as const, byHand: true };
+        if (verdict?.is === 'PAID') {
+          const { paidOn, bankRef } = verdict.answer!;
+          await this.results.paidAfterAll(attempt.id, actorOf(attempt.companyId, attempt.release.releasedById), { paidOn, bankRef }, now);
+        }
+        const isOver = verdict?.is === 'RETURNED' || now.getTime() - attempt.answeredAt!.getTime() >= WATCH_DAYS * DAY_MS;
+        await this.prisma.hrBankAttempt.updateMany({ where: theirs, data: { nextCheckAt: isOver ? null : new Date(now.getTime() + DAY_MS) } });
+      }
+    }
   }
 
   private async send(turn: Turn, attempts: AttemptWithRelease[], others: Others): Promise<void> {
@@ -100,8 +153,9 @@ export class BankWorker {
         this.logger.error(`An account number of company ${companyId} did not open: ${error instanceof Error ? error.message : String(error)}`);
       }
       if (account && line?.holder && line.ifsc) ready.push({ attempt, order: { reference: attempt.reference, amount: money(attempt.amount), holder: line.holder, account, ifsc: line.ifsc } });
-      // Never of one that the bank may hold already.
-      else if (!others(attempt).some(mayBeHeld)) {
+      // Never given back when the bank may hold it already.
+      else if (attempt.resentAt) await this.wait(attempt, 'AT_BANK', { message: UNREADABLE }, now);
+      else if (attempt.sentAt?.getTime() === now.getTime() && !others(attempt).some(mayBeHeld)) {
         await this.results.refused(attempt.id, actorOf(companyId, attempt.release.releasedById), { message: 'The account number cannot be read. Enter the account again.' }, ['SENDING'], now);
       }
     }
@@ -130,7 +184,10 @@ export class BankWorker {
       });
       for (const attempt of part) {
         const held = answers?.get(attempt.reference);
-        if (!held) continue;
+        if (!held) {
+          await this.giveUp([attempt], now);
+          continue;
+        }
         const verdict = verdictOf(held, oldOf(others(attempt)));
         if (verdict.is !== 'NOT_KNOWN' || attempt.state === 'PAID') {
           await this.follow(turn, attempt, verdict);
@@ -140,8 +197,15 @@ export class BankWorker {
         const first = Math.min(...[attempt, ...others(attempt)].flatMap(({ sentAt }) => (sentAt ? [sentAt.getTime()] : [])));
         const isRecovery = attempt.sentAt?.getTime() !== now.getTime();
         const isSafe = !(isRecovery || others(attempt).some(mayBeHeld)) || (connector.refusesDuplicates && now.getTime() - first <= connector.resendWithinMs);
-        if (attempt.state === 'SENDING' && isOn && isSafe) again.push(attempt);
-        else await this.wait(attempt, 'AT_BANK', { message: UNKNOWN }, now);
+        if (attempt.state !== 'SENDING' || !isOn || !isSafe) {
+          await this.wait(attempt, 'AT_BANK', { message: UNKNOWN }, now);
+        } else if (!(isRecovery || others(attempt).some(mayBeHeld))) {
+          again.push(attempt);
+        } else {
+          // Written down before it goes a second time: from now on no refusal of it settles anything by itself.
+          const { count } = await this.prisma.hrBankAttempt.updateMany({ where: { id: attempt.id, state: 'SENDING' }, data: { resentAt: now } });
+          if (count) again.push({ ...attempt, resentAt: now });
+        }
       }
     }
     await this.send(turn, again, others);
@@ -153,13 +217,16 @@ export class BankWorker {
     if (is === 'RETURNED') {
       await this.results.returned(attempt.id, user, says, [...OPEN_STATES, 'PAID'], now);
     } else if (attempt.state === 'PAID') {
-      // Once paid only "it came back" changes anything.
-      if (now.getTime() - attempt.paidAt!.getTime() >= WATCH_DAYS * DAY_MS) await this.prisma.hrBankAttempt.updateMany({ where: { id: attempt.id, state: 'PAID' }, data: { nextCheckAt: null } });
-      else await this.prisma.hrBankAttempt.updateMany({ where: { id: attempt.id, state: 'PAID' }, data: { nextCheckAt: new Date(now.getTime() + DAY_MS) } });
+      // Paid by the word of the Owner: the bank's own is still heard. Not once it was sent twice, where a refusal may be of the second alone.
+      if (attempt.byHand && is === 'REJECTED' && !attempt.resentAt) return this.results.disputed(attempt.id, user, says, now);
+      // Once the bank has said paid, only "it came back" changes anything.
+      const isOver = now.getTime() - attempt.paidAt!.getTime() >= WATCH_DAYS * DAY_MS;
+      await this.prisma.hrBankAttempt.updateMany({ where: { id: attempt.id, state: 'PAID' }, data: { nextCheckAt: isOver ? null : new Date(now.getTime() + DAY_MS), ...(attempt.byHand && is === 'PAID' && { byHand: false }) } });
     } else if (is === 'PAID') {
       await this.results.paid(attempt.id, user, says, OPEN_STATES, now);
     } else if (is === 'REJECTED') {
-      await this.results.refused(attempt.id, user, says, OPEN_STATES, now);
+      if (attempt.resentAt) await this.wait(attempt, 'AT_BANK', { code: says.code, message: REFUSED_AGAIN }, now);
+      else await this.results.refused(attempt.id, user, says, OPEN_STATES, now);
     } else if (is !== 'NOT_KNOWN') {
       await this.wait(attempt, is, says, now);
     }

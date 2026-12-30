@@ -18,7 +18,7 @@ import { PayrollBooks } from '../books/payroll-books.service';
 import { parseDay } from '../pay-lines';
 import { PayrollService } from '../payroll.service';
 import { referenceOf, sumOf } from '../payments/payment-lines';
-import { assertNotInFile, fileChanges, runOfPayments, tellOfPayments, WITH_PERSON } from '../payments/payment-store';
+import { assertNotInFile, fileChanges, runOfPayments, isTold, tellOfPayments, WITH_PERSON } from '../payments/payment-store';
 import { accountChanged, paymentNotFound, paymentsChanged, totalChanged } from '../payments/refusals';
 import { fileLines, RunPaymentsService } from '../payments/run-payments.service';
 import { money } from '../statutory/pay-view';
@@ -26,7 +26,7 @@ import type { BankAnswerByHandDto, ReleaseToBankDto, RunBankAnswerDataDto } from
 import { BankQueue } from './bank.jobs';
 import { BankResults } from './bank-results';
 import { BankConnectors } from './banks';
-import { assertOwnerPays, firstTime as firstPayment, notConnected, overLimit, stillSending } from './refusals';
+import { assertOwnerPays, firstTime as firstPayment, notConnected, overLimit, atApproval, stillSending } from './refusals';
 
 type Tx = Prisma.TransactionClient;
 
@@ -78,7 +78,7 @@ export class BankPayService {
     const companyId = requireCompanyId(user);
     await bringCompanyAccounts(this.prisma, companyId, new Date());
 
-    const { run, sent } = await runSerializableTxWithRetry(this.prisma, async (tx) => {
+    const { sent, told } = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const run = await this.payments.approvedRun(tx, user, runId);
       const connection = await tx.hrBankConnection.findUnique({ where: { companyId } });
       if (!connection?.isOn || !connection.testedAt || !this.connectors.of(connection.bank)) throw notConnected();
@@ -121,9 +121,9 @@ export class BankPayService {
         employeeId: line.employeeId, isHidden: line.employee.payHiddenAt !== null,
         changes: [{ field: 'amount', to: money(line.amount) }, ...fileChanges('notPaidBy', line.file && left.some(({ id }) => id === line.file!.id) ? [line.file] : [])],
       })));
-      return { run, sent: lines.length };
+      return { sent: lines.length, told: isTold(run, lines) };
     });
-    if (!run.ownerOnly) await this.audit.logRequired({ companyId, userId: user.id, action: AuditAction.UPDATE, entityType: 'PAYROLL_PAYMENT', entityId: runId, newValues: { event: 'PAYMENT_SENT' } });
+    if (told) await this.audit.logRequired({ companyId, userId: user.id, action: AuditAction.UPDATE, entityType: 'PAYROLL_PAYMENT', entityId: runId, newValues: { event: 'PAYMENT_SENT' } });
     await this.queue.begin();
     return { ok: true, sent };
   }
@@ -140,16 +140,17 @@ export class BankPayService {
     if (!attempt) throw paymentsChanged();
     // While it is on its way the worker could still send it after this.
     if (attempt.state === 'QUEUED' || attempt.state === 'SENDING') throw stillSending();
+    // Whoever approves it at the bank still pays it.
+    if (as === 'NOT_PAID' && attempt.state === 'AWAITING_APPROVAL') throw atApproval();
 
     const now = new Date();
     const [today, timeZone] = [await companyToday(this.prisma, companyId), await companyTimeZone(this.prisma, companyId)];
     const day = parseDay(date);
     if (day > today || day < businessDate(attempt.queuedAt, timeZone)) throw refused('date', 'Choose a day from the day it was sent to today.');
     if (as === 'NOT_PAID' && !reason) throw refused('reason', 'Write how you know that the bank did not pay it.');
-    const from = ['AT_BANK', 'AWAITING_APPROVAL'] as const;
     const done = as === 'PAID'
-      ? await this.results.paid(attempt.id, user, { paidOn: date, reference: reference || undefined }, from, now)
-      : await this.results.refused(attempt.id, user, { code: 'OWNER', message: reason }, from, now);
+      ? await this.results.paid(attempt.id, user, { paidOn: date, reference: reference || undefined }, ['AT_BANK', 'AWAITING_APPROVAL'], now, true)
+      : await this.results.refused(attempt.id, user, { message: reason }, ['AT_BANK'], now, true);
     if (!done) throw paymentsChanged();
     return { ok: true };
   }

@@ -20,4 +20,5 @@ export const paymentsOpen = () =>
 export const overLimit = () => conflict('OVER_BANK_LIMIT', 'With these salaries more than your limit for one month would go to the bank. Nothing was sent. You can raise the limit at the bank connection.');
 export const firstTime = (people: readonly Named[]) =>
   conflict('FIRST_PAYMENT_TO_ACCOUNT', `${who(people, 'has', 'have')} an account that was never paid from here. Check it and tick it, then pay.`, { people: people.map(({ name }) => name) });
+export const atApproval = () => conflict('AT_APPROVAL', "The bank still waits for its approval and can pay it. Delete it in your bank's internet banking first.");
 export const stillSending = () => conflict('STILL_SENDING', 'The app has not heard from the bank about this yet. Try again in a few minutes.');

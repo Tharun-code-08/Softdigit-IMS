@@ -2,6 +2,7 @@ import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { removeStaleJobSchedulers } from '../../../common/queue/job-schedulers';
+import { TenantContext } from '../../../common/tenant/tenant-context';
 import { BankWorker } from './bank-worker.service';
 
 export const BANK_PAY_QUEUE = 'hr-bank-pay';
@@ -38,6 +39,7 @@ export class BankProcessor extends WorkerHost {
   }
 
   process() {
-    return this.bank.run();
+    // To find the companies. The rest runs as each one of them.
+    return TenantContext.runWithSystemAccess(() => this.bank.run());
   }
 }

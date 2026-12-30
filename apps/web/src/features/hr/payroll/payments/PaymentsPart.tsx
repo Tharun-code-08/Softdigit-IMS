@@ -83,7 +83,10 @@ function Lists({ run, onNotice, onPayslips, data }: PartProps & { data: RunPayme
   };
   /** What the Owner can say of a payment about which the app has no last word from the bank. */
   const settleFor = ({ state, bank: asked }: RunPayment): ['PAID' | 'NOT_PAID', string][] =>
-    (isOwner && state === 'SENT' && (asked?.status === 'AT_BANK' || asked?.status === 'AWAITING_APPROVAL') ? [['PAID', 'The bank paid it'], ['NOT_PAID', 'The bank did not pay it']] : []);
+    (isOwner && state === 'SENT' && (asked?.status === 'AT_BANK' || asked?.status === 'AWAITING_APPROVAL')
+      // While it waits for its approval the bank can still pay it.
+      ? [['PAID', 'The bank paid it'], ...(asked.status === 'AT_BANK' ? [['NOT_PAID', 'The bank did not pay it'] as ['NOT_PAID', string]] : [])]
+      : []);
   const menu: Column<RunPayment>[] = mayRecord || (isOwner && withBank.length > 0) ? [{
     key: 'menu', header: <span className="sr-only">Actions</span>, width: 48, right: true,
     cell: (payment) => {

@@ -9,6 +9,7 @@ import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-f
 import { AuditService } from '../src/modules/audit/audit.service';
 import { saveSealed, sealedNumber } from '../src/modules/employees/employee-secrets';
 import { HrHistoryService } from '../src/modules/employees/hr-history.service';
+import { HrOwnerAlertsService } from '../src/modules/hr-owner-alerts/hr-owner-alerts.service';
 import { BankConnectionService } from '../src/modules/payroll/bank/bank-connection.service';
 import { BankPayService } from '../src/modules/payroll/bank/bank-pay.service';
 import { BankResults } from '../src/modules/payroll/bank/bank-results';
@@ -79,7 +80,10 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     pay = new BankPayService(prisma, audit, payroll, payments, books, connectors, flags, results, quiet as never);
     worker = new BankWorker(prisma, flags, connectors, results);
   });
-  afterEach(() => { jest.useRealTimers(); });
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
   afterAll(async () => {
     for (const [name, value] of [['SECRET_VAULT_KEYS', saved.keys], ['SECRET_VAULT_ACTIVE_KEY', saved.active], ['BANK_PAY_KEY', saved.bank]] as const) {
       if (value === undefined) delete process.env[name];
@@ -407,5 +411,165 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     expect(await runState(runId)).toBe('PAID');
     expect((await attemptsOf(own))[0].message).toContain('Not entered in the books');
     expect(port.onMoneyMoved).not.toHaveBeenCalled();
+  });
+
+  const referenceAt = async (of: Own) => (await attemptsOf(of))[0].reference;
+  const messageOf = async (of: Own) => (await attemptsOf(of))[0].message;
+  const answerFor = async (of: Own, runId: string, state: RunPaymentDto['state'], as_: 'PAID' | 'NOT_PAID', more: { date?: string; reason?: string } = {}) => {
+    const [line] = await linesOf(of, runId, state, 'Asha');
+    return outcome(as(of, () => pay.answer(of.owner, line.id, { as: as_, date: '2027-02-04', ...(as_ === 'NOT_PAID' && { reason: 'Not on the statement' }), ...more })));
+  };
+  const undoAsMistake = async (of: Own, runId: string) => {
+    const [line] = await linesOf(of, runId, 'PAID', 'Asha');
+    return outcome(as(of, () => payments.undo(of.owner, line.id, { as: 'MISTAKE', date: '2027-02-05', reason: 'x' })));
+  };
+  const A_DAY = 24 * 60 + 1;
+
+  it('does not give a payment back on a refusal of the second time it was sent', async () => {
+    const { own, runId } = await two();
+    bank.failNext = 'before';
+    await send(own, runId, ['Asha']);
+    await turn(0);
+    const reference = await referenceAt(own);
+    const refusal = new Map([[reference, { entryId: 'X1', status: 'REJECTED' as const, message: 'Not enough money' }]]);
+    jest.spyOn(bank, 'send').mockResolvedValueOnce(refusal);
+    await turn();
+    jest.spyOn(bank, 'status').mockResolvedValue(new Map([[reference, [refusal.get(reference)!]]]));
+    await turn();
+    await turn();
+    expect(await statesOfPayments(runId)).toEqual(['Asha SENT', 'Bala OPEN']);
+    expect(await messageOf(own)).toContain('second time');
+  });
+
+  it('does not give a payment back when the account cannot be read for the second time', async () => {
+    const { own, runId } = await two();
+    bank.failNext = 'before';
+    await send(own, runId, ['Asha']);
+    await turn(0);
+    await prisma.hrBankAccount.update({ where: { id: (await attemptsOf(own))[0].bankAccountId }, data: { ciphertext: 'spoilt' } });
+    await turn();
+    expect(await statesOfPayments(runId)).toEqual(['Asha SENT', 'Bala OPEN']);
+    expect((await attemptsOf(own))[0]).toMatchObject({ state: 'AT_BANK', message: expect.stringContaining('cannot be read') });
+  });
+
+  it('records a payment that the Owner had said was not paid, when the bank pays it after all', async () => {
+    const { own, runId } = await two();
+    bank.settlesAs = 'ACCEPTED';
+    await send(own, runId, ['Asha']);
+    await turn(0);
+    expect(await answerFor(own, runId, 'SENT', 'NOT_PAID')).toBe('done');
+    await turn(A_DAY);
+    expect(await statesOfPayments(runId)).toEqual(['Asha OPEN', 'Bala OPEN']);
+    bank.say(await referenceAt(own), { status: 'PAID' });
+    await turn(A_DAY);
+    expect(await statesOfPayments(runId)).toEqual(['Asha PAID', 'Bala OPEN']);
+    expect(await prisma.payslipVersion.count({ where: { runId } })).toBe(1);
+    expect((await attemptsOf(own))[0]).toMatchObject({ state: 'PAID', byHand: false, message: expect.stringContaining('after all') });
+  });
+
+  it('says that the person may be paid twice when the bank pays what was since paid by hand', async () => {
+    const { own, runId } = await two();
+    bank.settlesAs = 'ACCEPTED';
+    await send(own, runId, ['Asha']);
+    await turn(0);
+    await answerFor(own, runId, 'SENT', 'NOT_PAID');
+    const [line] = await linesOf(own, runId, 'OPEN', 'Asha');
+    await as(own, () => payments.record(own.hr, runId, { ids: [line.id], how: 'CASH', date: '2027-02-04', reference: null, fileId: null, notPaidBy: [], expectedTotal: line.amount }));
+    bank.say(await referenceAt(own), { status: 'PAID' });
+    await turn(A_DAY);
+    await turn(A_DAY);
+    expect(await statesOfPayments(runId)).toEqual(['Asha PAID', 'Bala OPEN']);
+    expect((await prisma.hrPayment.findFirstOrThrow({ where: { runId, state: 'PAID' } })).how).toBe('CASH');
+    expect((await linesOf(own, runId, 'PAID', 'Asha'))[0].bank?.message).toContain('twice');
+    expect((await attemptsOf(own))[0].nextCheckAt).toBeNull();
+  });
+
+  it('cannot be told that something was not paid while the bank still waits for its approval', async () => {
+    const { own, runId } = await two();
+    bank.settlesAs = 'ACCEPTED';
+    await send(own, runId, ['Asha']);
+    await turn(0);
+    bank.say(await referenceAt(own), { status: 'AWAITING_APPROVAL' });
+    await turn();
+    expect(await answerFor(own, runId, 'SENT', 'NOT_PAID')).toBe('409 AT_APPROVAL');
+    expect(await statesOfPayments(runId)).toEqual(['Asha SENT', 'Bala OPEN']);
+  });
+
+  it('lets a payment said to be paid be taken back only once the bank says that it did not pay it, and pays it then', async () => {
+    const { own, runId } = await two();
+    bank.settlesAs = 'ACCEPTED';
+    await send(own, runId, ['Asha']);
+    await turn(0);
+    expect(await answerFor(own, runId, 'SENT', 'PAID')).toBe('done');
+    jest.setSystemTime(new Date('2027-02-05T06:30:00.000Z'));
+    expect(await undoAsMistake(own, runId)).toBe('409 PAID_BY_BANK');
+    bank.say(await referenceAt(own), { status: 'REJECTED' });
+    await turn(A_DAY);
+    expect(await statesOfPayments(runId)).toEqual(['Asha PAID', 'Bala OPEN']);
+    expect((await linesOf(own, runId, 'PAID', 'Asha'))[0].bank?.message).toContain('did not pay');
+    expect(await undoAsMistake(own, runId)).toBe('done');
+    bank.settlesAs = 'PAID';
+    await send(own, runId, ['Asha']);
+    await turn(0);
+    await turn();
+    await turn();
+    expect((await statesOfPayments(runId)).filter((line) => line.startsWith('Asha'))).toEqual(['Asha MISTAKE', 'Asha PAID']);
+  });
+
+  it('stops sending and lets the Owner say what happened when the bank cannot be asked for an hour', async () => {
+    const { own, runId } = await two();
+    bank.failNext = 'after';
+    jest.spyOn(bank, 'status').mockRejectedValue(new Error('down'));
+    await send(own, runId, ['Asha']);
+    await turn(0);
+    await turn();
+    expect(await answerFor(own, runId, 'SENT', 'PAID')).toBe('409 STILL_SENDING');
+    await turn(61);
+    expect((await attemptsOf(own))[0]).toMatchObject({ state: 'AT_BANK', message: expect.stringContaining('has not answered') });
+    expect(await answerFor(own, runId, 'SENT', 'PAID')).toBe('done');
+    expect(bank.sent).toHaveLength(1);
+  });
+
+  it('gives back what was never sent also when the connection cannot be opened', async () => {
+    const { own, runId } = await two();
+    await send(own, runId);
+    const key = process.env.BANK_PAY_KEY;
+    delete process.env.BANK_PAY_KEY;
+    await flags.setEnabled(own.companyId, 'hr-bank-pay', false);
+    await turn(0).finally(() => { process.env.BANK_PAY_KEY = key; });
+    expect(await statesOfPayments(runId)).toEqual(['Asha OPEN', 'Bala OPEN']);
+  });
+
+  it('tells the only Owner what the bank did, also of what they released themselves', async () => {
+    const { own, runId } = await two();
+    bank.settlesAs = 'REJECTED';
+    await send(own, runId, ['Asha']);
+    await turn(0);
+    await turn();
+    bank.settlesAs = 'ACCEPTED';
+    await send(own, runId, ['Bala']);
+    await turn(0);
+    await turn(A_DAY);
+    await turn(A_DAY);
+    const told = await prisma.hrOwnerAlert.findMany({ where: { companyId: own.companyId, history: { action: { startsWith: 'PAYMENT_BANK' } } }, select: { history: { select: { action: true } } } });
+    expect(told.map(({ history: line }) => line.action).sort()).toEqual(['PAYMENT_BANK_CHECK', 'PAYMENT_BANK_REFUSED']);
+
+    const quietly = { queueFor: jest.fn(), send: jest.fn(async () => undefined), get: () => undefined };
+    const alerts = new HrOwnerAlertsService(prisma, new HrOffice(flags), quietly as never, quietly as never, quietly as never);
+    jest.setSystemTime(Date.now() + A_DAY * 60_000);
+    await as(own, () => (alerts as unknown as { tell(companyId: string, now: Date): Promise<void> }).tell(own.companyId, new Date()));
+    const messages = (await prisma.notification.findMany({ where: { companyId: own.companyId, userId: own.owner.id }, select: { message: true } })).map(({ message }) => message);
+    expect(messages).toEqual(expect.arrayContaining([expect.stringContaining('was not paid by the bank'), expect.stringContaining('with your bank statement')]));
+  });
+
+  it('writes nothing into the log of the company about somebody whose pay is hidden', async () => {
+    const { own, runId, asha } = await two();
+    await prisma.employee.update({ where: { id: asha }, data: { payHiddenAt: new Date() } });
+    await send(own, runId, ['Asha']);
+    await turn(0);
+    await turn();
+    expect(await statesOfPayments(runId)).toEqual(['Asha PAID', 'Bala OPEN']);
+    const logged = await prisma.auditLog.findMany({ where: { companyId: own.companyId, entityType: 'PAYROLL_PAYMENT' } });
+    expect(logged).toEqual([]);
   });
 });
