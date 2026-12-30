@@ -1365,9 +1365,9 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
     const many = await measure();
     process.stdout.write(`200 people, seconds to calculate and to open: ${many.seconds.map((one) => one.toFixed(2)).join(' and ')}\n`);
     expect(many.counts).toEqual(few.counts);
-    // About 2 s and 1.3 s on a developer's computer. The room is for a slower machine, not for slower code.
+    // About 0.75 s and 0.5 s in CI, and 2 s and 1.3 s on a developer's computer.
     expect(many.seconds[0]).toBeLessThan(5);
-    expect(many.seconds[1]).toBeLessThan(4);
+    expect(many.seconds[1]).toBeLessThan(2);
     expect(await read(own, october)).toMatchObject({ employeeCount: 200, netTotal: '3141000.00', outOfDate: false });
   });
 });

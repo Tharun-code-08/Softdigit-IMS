@@ -5,7 +5,8 @@ import type { SealedSecret } from '../secret-vault/vault-crypto';
 import { badPhoto } from './punch-refusals';
 
 /** The photo of a check-in as a file: read, drawn again, and encrypted. No database here. */
-export const MAX_PHOTO_BYTES = 1_048_576;
+/** Some phones send the full picture of their camera, 3 to 6 MB, whatever size the app asks them for. What is kept is drawn smaller. */
+export const MAX_PHOTO_BYTES = 8 * 1_048_576;
 /** The longer side of what is kept. */
 const MAX_SIDE = 2048;
 const JPEG_BEGINS = Buffer.from([0xff, 0xd8, 0xff]);

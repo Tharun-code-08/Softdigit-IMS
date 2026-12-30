@@ -8,7 +8,7 @@ import { BadRequestException, ConflictException, ForbiddenException, HttpExcepti
 export const badCheckIn = (field?: string) => new BadRequestException({ code: 'BAD_CHECK_IN', message: 'This check-in cannot be read.', ...(field && { details: { field } }) });
 export const tooOld = () => new ConflictException({ code: 'TOO_OLD', message: 'This check-in is more than 35 days old. Ask HR to enter the day.' });
 export const keyUsed = () => new ConflictException({ code: 'KEY_USED', message: 'This check-in was sent before with other content.' });
-export const badPhoto = () => new BadRequestException({ code: 'BAD_PHOTO', message: 'This photo cannot be read. It must be one JPEG of at most 1 MB.' });
+export const badPhoto = () => new BadRequestException({ code: 'BAD_PHOTO', message: 'This photo cannot be read. It must be one JPEG of at most 8 MB.' });
 export const punchNotFound = () => new NotFoundException({ code: 'PUNCH_NOT_FOUND', message: 'There is no such check-in of yours.' });
 
 export const notAnEmployee = () => new ForbiddenException({ code: 'NOT_AN_EMPLOYEE', message: 'This login is not linked to an employee. Ask HR.' });
