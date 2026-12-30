@@ -54,6 +54,23 @@ people who agreed to offers. With the switch `email`, `EmailCaptureService` brin
 into the same inbox (the mail stays in `mail_threads`); it never makes a lead by itself and waits without a shop
 until a manager gives it one. Chats, their messages and files are not in the workspace backup file.
 
+## Lead forms (step 2)
+
+`crm/forms`, three switches per company (`forms`, `hooks`, `googleLeads`), all off by default. A form belongs to
+a shop and a source. Its words are kept in versions that are never rewritten, so a tick can be shown with the text
+the person saw. The API serves the form page itself (`/api/v1/public/crm/forms/<key>`): no script of ours, it may
+be framed by any site, and no other origin may call it. A form opens only with both Turnstile keys; files only with
+the virus scanner (`CLAMAV_HOST`). Links start with `PUBLIC_API_URL`, or the address the web app asks.
+
+Other systems post to `/public/crm/hooks/<key>/<secret>`, Google Ads to `/public/crm/google/<key>` with its key.
+Only hashes of secrets are kept; a new secret ends the old one. `IntakeService.keep` saves what came and answers;
+the `crm-inbox` job makes the lead, tries again after a failure and marks `FAILED` after the last try. The same
+send twice is one submission. An enquiry never changes what is already known about a person or a contact, never
+undoes a stop, and records permission only for the number or address it typed. A person with an open lead in that
+shop gets an `ENQUIRED_AGAIN` entry, not a second lead. The "Chat on WhatsApp" link carries `(ref CODE)`, which
+keeps the form's shop and campaign for the chat. Submissions and their files are not in the workspace backup file.
+Facebook and Instagram lead forms are not built.
+
 ## Jobs
 
 `crm-follow-ups` runs every minute and reminds owners of follow-ups that are due, once each, through the outbox.
