@@ -36,7 +36,6 @@ export function linkState(link: AppLink, user: AuthUser | null | undefined, conf
     if (mod.blockedBy !== 'plan') return 'hide';
     state = 'locked';
   }
-  // No config yet: modules that are off unless a tenant switches them on stay hidden.
   // A further module the page needs: only the company's switch and the plan count, as on its API routes.
   for (const key of link.alsoNeeds ?? []) {
     const also = config?.modules[key];
