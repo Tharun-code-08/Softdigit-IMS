@@ -173,6 +173,7 @@ export class CrmSetupService {
       const able = new Set((await this.people(companyId)).flatMap((shop) => shop.people.map((one) => one.id)));
       if (userIds.some((id) => !able.has(id))) throw new BadRequestException('A rule names a person who cannot work leads');
     }
+    if (next.whatsapp.shopId && (await this.prisma.shop.count({ where: { companyId, id: next.whatsapp.shopId } })) === 0) throw new BadRequestException('The shop for new WhatsApp chats is not in this company');
     if (next.conversion.customerGroupId) await assignableNode(this.prisma, companyId, 'customerGroup', next.conversion.customerGroupId);
   }
 

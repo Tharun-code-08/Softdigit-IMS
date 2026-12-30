@@ -15,6 +15,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { Public } from '@/common/decorators/public.decorator';
 import { SystemAccess } from '../../../../common/decorators/system-access.decorator';
@@ -24,6 +25,7 @@ import { WhatsAppInboundService, type WorkspaceNumberChange, type MetaInboundEve
 import { verifyMetaSignature } from './whatsapp-signature.util';
 // The engine's module imports this one, so the service is looked up at run time rather than injected.
 import { IntakeService } from '../../../whatsapp-intake/intake.service';
+import { WaCaptureService, type CapturedChange } from '../../../crm/inbox/wa-capture.service';
 import { VoiceNoteService } from '../../voice/voice-note.service';
 
 type MetaWebhookMessage = {
@@ -98,6 +100,32 @@ export class WhatsAppWebhookController {
     return this.intakeService;
   }
 
+  /** The CRM inbox, when it is part of this app (looked up like the document engine). */
+  private inbox(): WaCaptureService | null {
+    try {
+      return this.moduleRef?.get(WaCaptureService, { strict: false }) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Saves what arrived on the own number of companies with a CRM inbox, before anything else is done with it. A
+   * failure is not swallowed: Meta then sends the whole delivery again, and nothing has happened yet.
+   */
+  private async keepForInbox(payload: MetaWebhookPayload, platformNumberId: string): Promise<Map<string, string>> {
+    const inbox = this.inbox();
+    const companies = new Map<string, string>();
+    if (!inbox) return companies;
+    for (const change of (payload.entry ?? []).flatMap((entry) => entry.changes ?? [])) {
+      const numberId = change.value?.metadata?.phone_number_id;
+      if (!numberId || isPlatformNumber(numberId, platformNumberId)) continue;
+      const companyId = await inbox.save(numberId, change.value as CapturedChange);
+      if (companyId) companies.set(companyId, numberId);
+    }
+    return companies;
+  }
+
   /** True when the document engine took the message (it then answers it; nothing else should). */
   private async claimedByIntake(channelKey: string, companyId: string | null, message: MetaWebhookMessage): Promise<boolean> {
     const engine = this.intake();
@@ -132,6 +160,8 @@ export class WhatsAppWebhookController {
   @SystemAccess('WhatsApp webhook: routes each inbound message to its company by the receiving number')
   @Post('webhook')
   @HttpCode(200)
+  // Meta sends from few addresses, many messages at busy hours, each signed: the usual limit a caller would lose some.
+  @Throttle({ global: { limit: 3000, ttl: 60_000 } })
   @ApiOperation({ summary: 'Meta webhook receiver (signed)' })
   async receive(
     @Req() req: RawBodyRequest<Request>,
@@ -144,6 +174,9 @@ export class WhatsAppWebhookController {
 
     const payload = req.body as MetaWebhookPayload;
     const platformNumberId = this.config.get<string>('WHATSAPP_PHONE_NUMBER_ID')?.trim() ?? '';
+    const inboxes = await this.keepForInbox(payload, platformNumberId);
+    // Ids the document engine took: they are part of the chat, and no enquiry.
+    const taken = new Set<string>();
     for (const entry of payload.entry ?? []) {
       for (const change of entry.changes ?? []) {
         // Workspaces' own numbers (connected for customer documents) report to this same webhook.
@@ -160,6 +193,7 @@ export class WhatsAppWebhookController {
             rest = [];
             for (const message of value.messages) {
               if (!(companyId && (await this.claimedByIntake(numberId, companyId, message)))) rest.push(message);
+              else if (message.id) taken.add(message.id);
             }
           }
           await this.workspaceNumbers?.handleChange((rest === value.messages ? value : { ...value, messages: rest }) as WorkspaceNumberChange);
@@ -248,6 +282,11 @@ export class WhatsAppWebhookController {
           }
         }
       }
+    }
+    // Now work on what was saved. What fails here stays saved and is taken up again by the sweep.
+    for (const companyId of inboxes.keys()) {
+      await this.inbox()?.skip(companyId, taken);
+      await this.inbox()?.process(companyId);
     }
     return { received: true };
   }

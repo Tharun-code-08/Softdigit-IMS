@@ -25,6 +25,7 @@ export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
   { key: 'quotations', label: 'Quotations from a lead' },
   { key: 'comments', label: 'Comments and files on a lead' },
   { key: 'assistant', label: 'Leads in the AI assistant', note: 'Staff ask the assistant about the leads they may see. It only reads' },
+  { key: 'inbox', label: 'WhatsApp inbox', note: "Messages to the company's own WhatsApp number are kept, answered by staff and become leads. Off until you switch it on" },
 ];
 
 export const PART_LABEL: Record<SetupPart, string> = {
@@ -38,6 +39,7 @@ export const PART_LABEL: Record<SetupPart, string> = {
   shopSeesAll: 'Who sees the leads of a shop',
   ownerMay: 'What the shop owner may change',
   features: 'Which features are on',
+  whatsapp: 'New WhatsApp chats',
 };
 
 /** Statuses the program sets by itself: they can be renamed and moved, not switched off. */

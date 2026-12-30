@@ -111,7 +111,7 @@ describe('leads (e2e)', () => {
   it('refuses a shop the person does not work in, a source that is off, and keeps a landline as text', async () => {
     if (!E2E_DB_ENABLED) return;
     await crm.call(priya.token, 'post', '/crm/leads', 403, { name: 'X', sourceKey: 'walk_in', shopId: crm.shopB });
-    await crm.call(priya.token, 'post', '/crm/leads', 400, { name: 'X', sourceKey: 'whatsapp', shopId: crm.shopA });
+    await crm.call(priya.token, 'post', '/crm/leads', 400, { name: 'X', sourceKey: 'tv_advert', shopId: crm.shopA });
     await crm.call(priya.token, 'post', '/crm/leads', 400, { name: '   ', sourceKey: 'walk_in', shopId: crm.shopA });
     const [one, two] = [await crm.lead(priya.token, { phone: '044 2345 6789', need: 'A' }), await crm.lead(priya.token, { phone: '044 2345 6789', need: 'B' })];
     expect(one.phone).toBe('044 2345 6789');

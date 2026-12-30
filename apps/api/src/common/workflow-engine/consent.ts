@@ -16,24 +16,14 @@ export type ConsentState = 'PENDING' | 'OPTED_IN' | 'OPTED_OUT';
 export type ConsentAction = 'OPT_IN' | 'OPT_OUT';
 export type ConsentChannel = 'WHATSAPP' | 'EMAIL';
 
-/** Inbound keywords that opt a customer OUT (case/space-insensitive). */
-const STOP_WORDS: ReadonlySet<string> = new Set([
-  'STOP',
-  'UNSUBSCRIBE',
-  'CANCEL',
-  'QUIT',
-  'END',
-  'OPTOUT',
-]);
+/**
+ * Inbound keywords that opt a customer OUT (case/space-insensitive). Not "cancel" or "end": in a chat those
+ * answer a question or cancel an order, and say nothing about messages (#1092).
+ */
+const STOP_WORDS: ReadonlySet<string> = new Set(['STOP', 'UNSUBSCRIBE', 'QUIT', 'OPTOUT']);
 
-/** Inbound keywords that opt a customer back IN. */
-const START_WORDS: ReadonlySet<string> = new Set([
-  'START',
-  'YES',
-  'SUBSCRIBE',
-  'UNSTOP',
-  'OPTIN',
-]);
+/** Inbound keywords that opt a customer back IN. Not "yes", which answers any question. */
+const START_WORDS: ReadonlySet<string> = new Set(['START', 'SUBSCRIBE', 'UNSTOP', 'OPTIN']);
 
 /**
  * Classify an inbound message as a consent action, or null if it isn't one.

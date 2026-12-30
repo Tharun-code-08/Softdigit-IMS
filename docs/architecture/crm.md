@@ -43,6 +43,14 @@ Module `crm` (`apps/api/src/modules/crm`), app `crm`, off by default. Step 1 of 
 9. **Taking an import back** keeps every lead somebody worked on, also one with a comment. What a lead gets outside
    the `crm_` tables has to be counted in `CrmImportService.takeBack`.
 
+## Inbox (step 2)
+
+`crm/inbox`, off by default per company. The webhook calls `WaCaptureService.save` for the company's own number
+before anything else runs; `process` then takes each saved message through `ArrivalService`, and the `crm-inbox`
+job takes up what failed. A conversation (number and person) has periods, one per shop; access to a period is
+`visiblePeriods` in `access/crm-access.ts`. A free message is sent only within 24 hours of the person's last one,
+never after a stop. Chats, their messages and files are not in the workspace backup file.
+
 ## Jobs
 
 `crm-follow-ups` runs every minute and reminds owners of follow-ups that are due, once each, through the outbox.

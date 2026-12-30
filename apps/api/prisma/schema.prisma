@@ -817,6 +817,11 @@ model Company {
   crmLeadEvents         CrmLeadEvent[]
   crmSetupVersions      CrmSetupVersion[]
   crmImports            CrmImport[]
+  crmConversations      CrmConversation[]
+  crmPeriods            CrmPeriod[]
+  crmMessages           CrmMessage[]
+  crmInbound            CrmInbound[]
+  crmQuickReplies       CrmQuickReply[]
 
 
   @@index([companyName])
@@ -1246,6 +1251,7 @@ model Shop {
   crmContacts      CrmContact[]
   crmLeads         CrmLead[]
   crmImports       CrmImport[]
+  crmPeriods       CrmPeriod[]
 
 
   @@index([gstRegistrationId])
@@ -1918,6 +1924,7 @@ model User {
 
   aiFreeAnswerLogs AiFreeAnswerLog[]
   crmLeadsOwned    CrmLead[]      @relation("CrmLeadOwner")
+  crmPeriodsOwned CrmPeriod[]  @relation("CrmPeriodOwner")
   crmActivities    CrmActivity[]  @relation("CrmActivityAuthor")
   crmLeadEvents    CrmLeadEvent[] @relation("CrmLeadEventActor")
 
@@ -4078,6 +4085,7 @@ enum AlertType {
   // CRM
   LEAD_ASSIGNED
   LEAD_FOLLOW_UP_DUE
+  LEAD_CHAT_WAITING
 }
 
 model Customer {
@@ -16635,6 +16643,7 @@ model CrmPerson {
   contactPoints CrmContactPoint[]
   contacts      CrmContact[]
   leads         CrmLead[]
+  conversations CrmConversation[]
 
   @@index([companyId])
   @@map("crm_people")
@@ -16732,6 +16741,7 @@ model CrmContact {
   organisation CrmOrganisation? @relation(fields: [organisationId], references: [id], onDelete: SetNull)
   customer     Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
   leads        CrmLead[]
+  periods      CrmPeriod[]
 
   @@index([companyId, shopId, personId])
   @@index([personId])
@@ -16787,6 +16797,7 @@ model CrmLead {
   import       CrmImport?     @relation(fields: [importId], references: [id], onDelete: SetNull)
   activities   CrmActivity[]
   events       CrmLeadEvent[]
+  periods      CrmPeriod[]
 
   @@index([companyId, shopId, statusKind, createdAt])
   @@index([companyId, ownerId, nextFollowUpAt])
@@ -16895,4 +16906,163 @@ model CrmImport {
 
   @@unique([companyId, key])
   @@map("crm_imports")
+}
+
+enum CrmInboxChannel {
+  WHATSAPP
+  EMAIL
+}
+
+enum CrmPeriodState {
+  OPEN
+  PENDING
+  RESOLVED
+}
+
+enum CrmMessageDirection {
+  IN
+  OUT
+  /// Written by staff for staff: never sent.
+  NOTE
+}
+
+enum CrmMessageStatus {
+  RECEIVED
+  SENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  /// Meta did not answer: it may or may not have gone. Never sent again by itself.
+  UNKNOWN
+}
+
+/// Everything said between one of the company's own numbers and one person (#1092).
+model CrmConversation {
+  id            String          @id @default(uuid()) @db.Uuid
+  companyId     String          @map("company_id") @db.Uuid
+  channel       CrmInboxChannel
+  /// The company's side: Meta's phone number id.
+  account       String
+  /// The person's side: the number in E.164.
+  address       String
+  personId      String          @map("person_id") @db.Uuid
+  /// The name the person shows on WhatsApp.
+  profileName   String?         @map("profile_name")
+  lastInboundAt DateTime?       @map("last_inbound_at") @db.Timestamptz(6)
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  person   CrmPerson    @relation(fields: [personId], references: [id], onDelete: NoAction)
+  periods  CrmPeriod[]
+  messages CrmMessage[]
+
+  @@unique([companyId, channel, account, address])
+  @@index([personId])
+  @@map("crm_conversations")
+}
+
+/// The part of a conversation that belongs to one shop. A handover ends it and starts the next.
+model CrmPeriod {
+  id             String         @id @default(uuid()) @db.Uuid
+  companyId      String         @map("company_id") @db.Uuid
+  conversationId String         @map("conversation_id") @db.Uuid
+  /// Empty while it waits in the company list.
+  shopId         String?        @map("shop_id") @db.Uuid
+  ownerId        String?        @map("owner_id") @db.Uuid
+  contactId      String?        @map("contact_id") @db.Uuid
+  leadId         String?        @map("lead_id") @db.Uuid
+  state          CrmPeriodState @default(OPEN)
+  labels         String[]       @default([])
+  /// The first message of the person that nobody has answered.
+  waitingSince   DateTime?      @map("waiting_since") @db.Timestamptz(6)
+  lastMessageAt  DateTime       @default(now()) @map("last_message_at") @db.Timestamptz(6)
+  /// A manager let this shop read what was said before the handover.
+  sharesEarlier  Boolean        @default(false) @map("shares_earlier")
+  startedAt      DateTime       @default(now()) @map("started_at") @db.Timestamptz(6)
+  endedAt        DateTime?      @map("ended_at") @db.Timestamptz(6)
+
+  company      Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  conversation CrmConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  shop         Shop?           @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  owner        User?           @relation("CrmPeriodOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  contact      CrmContact?     @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  lead         CrmLead?        @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  messages     CrmMessage[]
+
+  @@index([companyId, shopId, state, lastMessageAt])
+  @@index([companyId, ownerId, state])
+  @@index([conversationId])
+  @@index([leadId])
+  @@map("crm_periods")
+}
+
+model CrmMessage {
+  id             String              @id @default(uuid()) @db.Uuid
+  companyId      String              @map("company_id") @db.Uuid
+  conversationId String              @map("conversation_id") @db.Uuid
+  periodId       String              @map("period_id") @db.Uuid
+  direction      CrmMessageDirection
+  /// text | image | document | audio | video | sticker | location | contacts | template | other
+  kind           String              @default("text")
+  body           String              @default("")
+  /// Meta's message id: one message is kept once.
+  externalId     String?             @map("external_id")
+  /// The browser's key: a repeated send is one message.
+  clientKey      String?             @map("client_key")
+  status         CrmMessageStatus
+  error          String?
+  sentById       String?             @map("sent_by_id") @db.Uuid
+  /// When it was said: Meta's time for what came in.
+  at             DateTime            @db.Timestamptz(6)
+  mediaId        String?             @map("media_id")
+  mediaType      String?             @map("media_type")
+  fileName       String?             @map("file_name")
+  storageKey     String?             @map("storage_key")
+  sizeBytes      Int?                @map("size_bytes")
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company      Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  conversation CrmConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  period       CrmPeriod       @relation(fields: [periodId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, externalId])
+  @@unique([companyId, clientKey])
+  @@index([periodId, at])
+  @@index([conversationId, at])
+  @@map("crm_messages")
+}
+
+/// What Meta delivered, saved before anything is done with it, so that a failure loses nothing.
+model CrmInbound {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  account     String
+  /// Meta's message id, or `status:<id>:<status>` for a delivery report that came early.
+  externalId  String    @map("external_id")
+  payload     Json
+  receivedAt  DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(6)
+  attempts    Int       @default(0)
+  error       String?
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, externalId])
+  @@index([processedAt, receivedAt])
+  @@map("crm_inbound")
+}
+
+model CrmQuickReply {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  shopId    String?  @map("shop_id") @db.Uuid
+  title     String
+  body      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("crm_quick_replies")
 }

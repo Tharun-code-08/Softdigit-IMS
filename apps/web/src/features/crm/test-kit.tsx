@@ -36,7 +36,8 @@ export const setup = (more: Partial<Setup['document']> = {}, mayChange: Setup['m
     conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
     shopSeesAll: false,
     ownerMay: [],
-    features: { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true },
+    features: { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false },
+    whatsapp: { shopId: null, askBranch: false },
     ...more,
   },
 });

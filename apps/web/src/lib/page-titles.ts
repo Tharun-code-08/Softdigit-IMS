@@ -59,6 +59,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/customers/new': { page: 'New customer', module: 'Master Data' },
   '/customer-groups': { page: 'Customer groups', module: 'Master Data' },
   '/crm/my-day': { page: 'My day', module: 'CRM' },
+  '/crm/inbox': { page: 'Inbox', module: 'CRM' },
   '/crm/leads': { page: 'Leads', module: 'CRM' },
   '/crm/leads/new': { page: 'Add lead', module: 'CRM' },
   '/crm/import': { page: 'Import leads', module: 'CRM' },

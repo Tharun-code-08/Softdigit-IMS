@@ -16,7 +16,9 @@ describe('parseConsentKeyword', () => {
 
   it('recognises opt-in keywords', () => {
     expect(parseConsentKeyword('START')).toBe('OPT_IN');
-    expect(parseConsentKeyword('yes')).toBe('OPT_IN');
+    expect(parseConsentKeyword('start')).toBe('OPT_IN');
+    // A plain yes, cancel or end in a chat says nothing about messages (#1092).
+    for (const word of ['yes', 'Cancel', 'END']) expect(parseConsentKeyword(word)).toBeNull();
   });
 
   it('returns null for anything that is not a bare keyword', () => {

@@ -197,6 +197,29 @@ export class MetaGraphClient {
     return body.messages?.[0]?.id ?? null;
   }
 
+  /** A picture or a file that was uploaded first. Within the same 24 hours as a text. */
+  async sendMedia(phoneNumberId: string, token: string, to: string, type: 'image' | 'document', mediaId: string, more: { caption?: string; filename?: string } = {}): Promise<string | null> {
+    const body = (await this.request('POST', new URL(`${this.baseUrl()}/${encodeURIComponent(phoneNumberId)}/messages`), token, {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to,
+      type,
+      [type]: { id: mediaId, ...(more.caption ? { caption: more.caption } : {}), ...(type === 'document' && more.filename ? { filename: more.filename } : {}) },
+    })) as { messages?: Array<{ id?: string }> };
+    return body.messages?.[0]?.id ?? null;
+  }
+
+  /** A question with rows to tap, at most ten. */
+  async sendList(phoneNumberId: string, token: string, to: string, text: string, button: string, rows: Array<{ id: string; title: string }>): Promise<void> {
+    await this.request('POST', new URL(`${this.baseUrl()}/${encodeURIComponent(phoneNumberId)}/messages`), token, {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to,
+      type: 'interactive',
+      interactive: { type: 'list', body: { text }, action: { button, sections: [{ rows }] } },
+    });
+  }
+
   private async request(
     method: 'GET' | 'POST' | 'DELETE',
     url: URL,

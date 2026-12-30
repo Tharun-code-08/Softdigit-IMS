@@ -23,10 +23,11 @@ export type CrmSetup = {
   shopSeesAll: boolean;
   ownerMay: OwnerMay[];
   features: Record<CrmFeature, boolean>;
+  whatsapp: { shopId: string | null; askBranch: boolean };
 };
 
 /** What of the CRM can be switched off for a company. */
-export type CrmFeature = 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant';
+export type CrmFeature = 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox';
 
 export type SetupChange = { question: string; live: string; draft: string };
 /** `basedOn` is the live version the draft was last checked against. */

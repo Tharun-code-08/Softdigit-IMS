@@ -174,11 +174,13 @@ export class RecordCommentCleanupService {
           take: AT_ONCE,
         }),
       async (objects) => {
-        const known = await this.prisma.recordAttachment.findMany({
-          where: { companyId, storageKey: { in: objects.map((object) => object.objectKey) } },
-          select: { storageKey: true },
-        });
-        const used = new Set(known.map((file) => file.storageKey));
+        const keys = objects.map((object) => object.objectKey);
+        const [known, chats] = await Promise.all([
+          this.prisma.recordAttachment.findMany({ where: { companyId, storageKey: { in: keys } }, select: { storageKey: true } }),
+          // The files of CRM chats are kept in the same storage.
+          this.prisma.crmMessage.findMany({ where: { companyId, storageKey: { in: keys } }, select: { storageKey: true } }),
+        ]);
+        const used = new Set([...known, ...chats].map((file) => file.storageKey));
         for (const object of objects) if (!used.has(object.objectKey)) await this.remove(companyId, object.objectKey, total);
       },
     );

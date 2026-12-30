@@ -1,0 +1,50 @@
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { CrmPeriodState } from '@prisma/client';
+import { Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+
+export class InboxListDto {
+  @ApiPropertyOptional({ enum: ['all', 'mine', 'unassigned'] }) @IsOptional() @IsIn(['all', 'mine', 'unassigned']) view?: 'all' | 'mine' | 'unassigned';
+  @ApiPropertyOptional({ enum: CrmPeriodState }) @IsOptional() @IsEnum(CrmPeriodState) state?: CrmPeriodState;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) q?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(40) label?: string;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() shopId?: string;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10_000) page?: number;
+}
+
+const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
+export class SendTextDto {
+  @Transform(trimmed) @IsString() @IsNotEmpty() @MaxLength(4096) text!: string;
+  /** The browser's key: the same send twice is one message. */
+  @IsUUID() key!: string;
+}
+export class SendFileDto {
+  @IsUUID() key!: string;
+  @IsOptional() @Transform(trimmed) @IsString() @MaxLength(1024) caption?: string;
+}
+export class ChatNoteDto {
+  @Transform(trimmed) @IsString() @IsNotEmpty() @MaxLength(2000) note!: string;
+}
+export class ChatOwnerDto {
+  @ValidateIf((dto: ChatOwnerDto) => dto.ownerId !== null) @IsUUID() ownerId!: string | null;
+}
+export class ChatStateDto {
+  @IsEnum(CrmPeriodState) state!: CrmPeriodState;
+}
+export class ChatLabelsDto {
+  @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) @MaxLength(40, { each: true }) labels!: string[];
+}
+export class HandOverDto {
+  @IsUUID() shopId!: string;
+  /** What the new shop is told about the enquiry; nothing of the chat goes with it. */
+  @IsOptional() @Transform(trimmed) @IsString() @MaxLength(500) note?: string;
+}
+export class ShareEarlierDto {
+  @IsBoolean() share!: boolean;
+}
+export class QuickReplyDto {
+  @Transform(trimmed) @IsString() @IsNotEmpty() @MaxLength(60) title!: string;
+  @Transform(trimmed) @IsString() @IsNotEmpty() @MaxLength(1000) body!: string;
+  @IsOptional() @IsUUID() shopId?: string;
+}

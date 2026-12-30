@@ -11,12 +11,17 @@ export type Assignee = { id: string; name: string };
 export type LeadPlace = { shopId: string | null; city?: string | null; productGroup?: string | null };
 
 /** The people who can work leads of this shop: members with CRM rights whose shops include it. */
-export async function assignees(db: Db, companyId: string, shopId: string): Promise<Assignee[]> {
+export function assignees(db: Db, companyId: string, shopId: string): Promise<Assignee[]> {
+  return holders(db, companyId, shopId, 'crm_lead:write');
+}
+
+/** Members who hold a right in this shop; without a shop, those whose right is for the whole company. */
+export async function holders(db: Db, companyId: string, shopId: string | null, right: 'crm_lead:write' | 'crm_lead:manage' | 'crm_lead:company'): Promise<Assignee[]> {
   const members = await db.companyMembership.findMany({
     where: { companyId, status: MembershipStatus.ACTIVE, role: NOT_STAFF, user: { isActive: true } },
     select: { defaultShopId: true, role: { select: { name: true, permissions: true } }, user: { select: { id: true, name: true, email: true } } },
   });
-  const granted = await db.userShopAccess.findMany({ where: { companyId, shopId }, select: { userId: true, role: { select: { name: true, permissions: true } } } });
+  const granted = shopId ? await db.userShopAccess.findMany({ where: { companyId, shopId }, select: { userId: true, role: { select: { name: true, permissions: true } } } }) : [];
   const rights = new Map<string, string[]>();
   const rightsOf = async (role: { name: string; permissions: unknown }) => {
     if (!rights.has(role.name)) rights.set(role.name, await resolveRolePermissions(db, companyId, role));
@@ -25,10 +30,10 @@ export async function assignees(db: Db, companyId: string, shopId: string): Prom
   const people: Assignee[] = [];
   for (const { defaultShopId, role, user } of members) {
     const grant = granted.find((one) => one.userId === user.id);
-    if (isShopScopedRole(role.name) && defaultShopId !== shopId && !grant) continue;
-    if (!holdsPermission(await rightsOf(role), 'crm_lead:write')) continue;
+    if (isShopScopedRole(role.name) && (!shopId || (defaultShopId !== shopId && !grant))) continue;
+    if (!holdsPermission(await rightsOf(role), right)) continue;
     // A role in this shop narrows the person there.
-    if (isShopScopedRole(role.name) && grant?.role && !holdsPermission(await rightsOf(grant.role), 'crm_lead:write')) continue;
+    if (isShopScopedRole(role.name) && grant?.role && !holdsPermission(await rightsOf(grant.role), right)) continue;
     people.push({ id: user.id, name: user.name ?? user.email });
   }
   return people.sort((a, b) => a.name.localeCompare(b.name));

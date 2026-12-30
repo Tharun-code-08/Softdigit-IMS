@@ -124,6 +124,8 @@ export class CrmImportService {
         importId: id,
         statusKind: { in: [CrmStatusKind.NEW, CrmStatusKind.WORKING] },
         activities: { none: {} },
+        // Somebody who wrote in is more than a line of a list.
+        periods: { none: {} },
         // The import wrote its events in the first milliseconds; everything later was done by somebody.
         events: { none: { createdAt: { gt: new Date(batch.createdAt.getTime() + 10) } } },
       };
@@ -131,9 +133,9 @@ export class CrmImportService {
       const commented = await commentedRecords(tx, scope.companyId, 'LEAD', quiet.map((one) => one.id));
       const leads = quiet.filter((one) => !commented.has(one.id));
       await tx.crmLead.deleteMany({ where: { id: { in: leads.map((one) => one.id) } } });
-      const alone: Prisma.CrmContactWhereInput = { id: { in: leads.map((one) => one.contactId) }, customerId: null, leads: { none: {} } };
+      const alone: Prisma.CrmContactWhereInput = { id: { in: leads.map((one) => one.contactId) }, customerId: null, leads: { none: {} }, periods: { none: {} } };
       await tx.crmContact.deleteMany({ where: alone });
-      await tx.crmPerson.deleteMany({ where: { id: { in: leads.map((one) => one.personId) }, contacts: { none: {} }, leads: { none: {} }, contactPoints: { none: { permissions: { some: { NOT: { source: this.mark(id) } } } } } } });
+      await tx.crmPerson.deleteMany({ where: { id: { in: leads.map((one) => one.personId) }, contacts: { none: {} }, leads: { none: {} }, conversations: { none: {} }, contactPoints: { none: { permissions: { some: { NOT: { source: this.mark(id) } } } } } } });
       await tx.crmImport.update({ where: { id }, data: { takenBackAt: new Date() } });
       return leads.length;
       },

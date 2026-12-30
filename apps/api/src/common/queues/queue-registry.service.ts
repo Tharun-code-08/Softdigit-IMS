@@ -16,6 +16,7 @@ export const RETRY_POLICY: Readonly<Record<string, RetryPolicy>> = {
   'platform-checks': { retry: true, why: 'Health checks and revenue milestones. Their notifications are deduplicated.' },
   'support-sweep': { retry: true, why: 'Sweeps conversations by their state; a second run finds nothing new to change.' },
   'hr-punch-cleanup': { retry: true, why: 'Deletes photos and map points of check-ins older than 6 months. A second run finds only what is left.' },
+  'crm-inbox': { retry: true, why: 'Works through saved WhatsApp messages. Each is kept once by its Meta id, so a second run adds nothing.' },
   'crm-follow-ups': { retry: true, why: 'Reminds of follow-ups that are due. Each is marked with its reminder, so a second run sends nothing twice.' },
   'hr-faces': { retry: false, why: 'Compares photos of check-ins that are left over, which asks a provider: the next run, ten minutes later, goes on.' },
   'hr-faces-clean-up': { retry: true, why: 'Deletes registered pictures of faces that nobody needs any more. A second run finds only what is left.' },
