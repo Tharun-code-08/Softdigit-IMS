@@ -49,6 +49,8 @@ describe('the door of the HR pages', () => {
       'AdvancesController.takeBack',
       'BankAccountsController.add',
       'BankAccountsController.takeBack',
+      'BankController.answer',
+      'BankController.release',
       'DuesController.file',
       'DuesController.listFile',
       'DuesController.pay',

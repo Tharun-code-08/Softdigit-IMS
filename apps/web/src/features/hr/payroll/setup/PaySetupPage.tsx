@@ -15,6 +15,7 @@ import { companyToday } from '../payroll-format';
 import { OpeningCard } from '../opening/OpeningCard';
 import { PayrollTabs } from '../PayrollTabs';
 import { AccountsCard } from './AccountsCard';
+import { BankConnectionCard } from './BankConnectionCard';
 import { NumbersCard } from './NumbersCard';
 import { PayDayCard } from './PayDayCard';
 import { PlacesCard } from './PlacesCard';
@@ -48,6 +49,7 @@ function Cards({ setup }: { setup: PaySetup }) {
     <>
       <StartCard firstMonth={setup.firstMonth} month={chosen || setup.month} asked={chosen} months={months} onMonth={setMonth} />
       <PayDayCard mayChange={mayChange} />
+      <BankConnectionCard />
       <PartsCard />
       <SettingsCards mayChange={mayChange} />
       <OpeningCard asked={chosen} />
