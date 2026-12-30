@@ -19,15 +19,16 @@ concurrency:
 
 jobs:
   api-business-workflows:
-    name: API business workflows (${{ matrix.half }} of 2)
+    name: API business workflows (${{ matrix.group }} of 8)
     runs-on: ubuntu-latest
-    # The full API e2e grows with every module: in one go it reached 45 minutes and was cancelled with only a few suites left.
-    # Each half has its own database and Redis.
+    # The full API e2e grows with every module: in one go it reached 45 minutes, in two halves 38 minutes.
+    # Each group has its own database and Redis. The number of groups also stands in the name above, in the
+    # --shard below and in the job api-e2e-complete, which checks that no spec file was left out.
     strategy:
       fail-fast: false
       matrix:
-        half: [1, 2]
-    timeout-minutes: 45
+        group: [1, 2, 3, 4, 5, 6, 7, 8]
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:15-alpine
@@ -135,7 +136,33 @@ jobs:
       # query made outside any TenantContext gets no tenant and no system access,
       # so every request, guard, job and timer must set its own context. Test code
       # itself runs with explicit system access (apps/api/test/helpers/system-access.ts).
-      - run: npm run test:e2e --workspace=api -- --forceExit --shard=${{ matrix.half }}/2
+      - run: npm run test:e2e --workspace=api -- --forceExit --shard=${{ matrix.group }}/8 --json --outputFile="$RUNNER_TEMP/api-e2e-${{ matrix.group }}.json"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: api-e2e-${{ matrix.group }}
+          path: ${{ runner.temp }}/api-e2e-${{ matrix.group }}.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  api-e2e-complete:
+    name: API e2e, every spec file ran
+    needs: api-business-workflows
+    # Also after a failed group: a missing file is a second problem worth seeing.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: api-e2e-*
+          path: ${{ runner.temp }}/api-e2e
+      - run: node scripts/check-e2e-groups.mjs "$RUNNER_TEMP/api-e2e" 8
 
   playwright-mobile:
     name: Playwright (Phase 8 mobile)

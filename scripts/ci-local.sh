@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the checks from .github/workflows (ci.yml, ci-quality-gate.yml,
 # integration-tests.yml) on this machine, in the same order, plus the suites no
-# workflow ran (admin unit tests, mobile typecheck), and prints a pass/fail
+# workflow ran (admin and mobile unit tests, mobile typecheck), and prints a pass/fail
 # table. Used in place of GitHub Actions; CodeQL and the deploy workflow are not
 # covered.
 #
@@ -130,6 +130,7 @@ step "Web smoke tests" npm run test --workspace=web
 step "API unit tests with coverage gate" npm run test:cov --workspace=api -- --runInBand
 # Not in any workflow: everything else in the repo that has tests or a typecheck.
 step "Admin unit tests" npm run test --workspace=admin
+step "Mobile unit tests" npm run test --workspace=mobile
 step "Mobile typecheck" npm run typecheck --workspace=mobile
 # integration-tests.yml
 step "Migrate and seed" migrate_and_seed
