@@ -1,0 +1,57 @@
+import { CrmStatusKind, type CrmLead, type Prisma } from '@prisma/client';
+import type { CrmSetup } from '../setup/crm-setup.schema';
+import { FACT_RULE, isQualified, statusAfter, statusOf, type Answers, type LeadFact } from './lead-status';
+
+type Tx = Prisma.TransactionClient;
+export type EventData = Record<string, string | number | boolean | null>;
+
+/** Reads the lead and keeps others from changing it until the transaction ends. */
+export async function lockLead(tx: Tx, id: string): Promise<CrmLead | null> {
+  await tx.$queryRaw`SELECT 1 FROM crm_leads WHERE id = ${id}::uuid FOR UPDATE`;
+  return tx.crmLead.findUnique({ where: { id } });
+}
+
+let last = 0;
+/** Later than the one before, also within one millisecond: the history is read in the order of its times. */
+const nextMoment = () => new Date((last = Math.max(Date.now(), last + 1)));
+
+export function addEvent(tx: Tx, lead: Pick<CrmLead, 'id' | 'companyId'>, type: string, actorId: string | null, more: { fromStatusKey?: string; toStatusKey?: string; rule?: string; data?: EventData } = {}) {
+  return tx.crmLeadEvent.create({ data: { companyId: lead.companyId, leadId: lead.id, type, actorId, createdAt: nextMoment(), ...more } });
+}
+
+/** Writes a status and its event. Every change of a status goes through here. */
+export async function setStatus(tx: Tx, setup: CrmSetup, lead: CrmLead, to: string, by: { actorId: string | null; rule?: string; reason?: string; type?: 'STATUS' | 'UNDO' }): Promise<CrmLead> {
+  const status = statusOf(setup, to);
+  if (!status) throw new Error(`The setup has no status "${to}"`);
+  const closed = status.kind === CrmStatusKind.CLOSED;
+  const updated = await tx.crmLead.update({
+    where: { id: lead.id },
+    data: { statusKey: to, statusKind: status.kind, statusAt: new Date(), closedReason: closed ? (by.reason ?? null) : null },
+  });
+  await addEvent(tx, lead, by.type ?? 'STATUS', by.actorId, { fromStatusKey: lead.statusKey, toStatusKey: to, rule: by.rule, data: by.reason ? { reason: by.reason } : {} });
+  return updated;
+}
+
+/** Something happened to the lead: moves its status when the fact is further than where it is. */
+export async function applyFact(tx: Tx, setup: CrmSetup, lead: CrmLead, fact: LeadFact, actorId: string | null): Promise<CrmLead> {
+  const to = statusAfter(fact, lead);
+  let now = to ? await setStatus(tx, setup, lead, to, { actorId, rule: FACT_RULE[fact] }) : lead;
+  if (fact === 'answered' && !now.firstContactAt) now = await tx.crmLead.update({ where: { id: lead.id }, data: { firstContactAt: new Date() } });
+  return now;
+}
+
+export const answersOf = (lead: Pick<CrmLead, 'need' | 'budget' | 'neededBy' | 'answers'>): Answers => ({ ...lead, answers: (lead.answers ?? {}) as Record<string, unknown> });
+
+/**
+ * Qualified when all needed answers are there and the person was spoken to. Answers typed in from a form or a file
+ * alone do not qualify a lead: nobody has heard them from the person yet.
+ */
+export async function qualifyIfReady(tx: Tx, setup: CrmSetup, lead: CrmLead, actorId: string | null): Promise<CrmLead> {
+  return lead.firstContactAt && isQualified(setup, answersOf(lead)) ? applyFact(tx, setup, lead, 'qualified', actorId) : lead;
+}
+
+/** The next open follow-up, kept on the lead for lists. */
+export async function refreshFollowUp(tx: Tx, leadId: string): Promise<void> {
+  const next = await tx.crmActivity.findFirst({ where: { leadId, type: 'FOLLOW_UP', doneAt: null }, orderBy: { dueAt: 'asc' }, select: { dueAt: true } });
+  await tx.crmLead.update({ where: { id: leadId }, data: { nextFollowUpAt: next?.dueAt ?? null } });
+}
