@@ -10,6 +10,7 @@ import { AppVersionGuard } from '../../common/guards/app-version.guard';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StaffJoinService } from '../auth/staff-join.service';
+import { FaceStates } from '../hr-face/face-state.service';
 import { HrPushSwitch } from '../hr-messages/hr-push-switch.service';
 import { MyNoticeService } from '../hr-notice/my-notice.service';
 import { StaffPhonesService } from '../staff-logins/staff-phones.service';
@@ -61,6 +62,7 @@ describe('the start address over HTTP', () => {
         { provide: FeatureFlagsService, useValue: { isEnabled: async () => false } },
         { provide: MyNoticeService, useValue: { onStart: async () => null } },
         { provide: HrPushSwitch, useValue: { isOnIn: async () => false } },
+        { provide: FaceStates, useValue: { of: async () => null } },
         // In the order of app.module.ts.
         { provide: APP_GUARD, useClass: AppVersionGuard },
         { provide: APP_GUARD, useClass: SignInGuard },
@@ -137,7 +139,7 @@ describe('the start address over HTTP', () => {
     const schemas = document.components!.schemas as Record<string, { properties: Record<string, unknown>; required?: string[] }>;
     const fields = (name: string) => Object.keys(schemas[name].properties);
     expect(document.paths['/api/v1/hr-app/start'].get!.responses['200']).toMatchObject({ content: { 'application/json': { schema: { $ref: '#/components/schemas/HrAppStartAnswerDto' } } } });
-    expect(fields('HrAppStartDto')).toEqual(['serverTime', 'app', 'person', 'company', 'access', 'companies', 'invitations', 'employee', 'phone', 'hrContact', 'parts', 'approvals', 'notice']);
+    expect(fields('HrAppStartDto')).toEqual(['serverTime', 'app', 'person', 'company', 'access', 'companies', 'invitations', 'employee', 'phone', 'hrContact', 'parts', 'approvals', 'notice', 'face']);
     expect(fields('StartEmployeeDto')).toEqual(['id', 'code', 'name', 'designation', 'department', 'shop', 'joiningDate', 'leads']);
     expect(schemas.HrAppStartDto.properties.employee).toMatchObject({ nullable: true });
     expect(fields('StartHrContactDto')).toEqual(['name']);

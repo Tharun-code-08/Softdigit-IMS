@@ -92,11 +92,14 @@ const MORNING = '2026-12-24T03:28:08.000Z';
 
   const as = <T>({ companyId }: Company, work: () => Promise<T>) => TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await work());
   const caller = ({ of, userId, device }: Worker) => [{ ...of.owner, id: userId, role: RoleName.STAFF, permissions: [] as string[], appDeviceId: device } as RequestUser, { 'x-client': 'hr-app', 'x-device-id': device }] as const;
-  const say = (who: Worker, agreed: boolean, notice = '1') => as(who.of, () => mine.consent(...caller(who), { agreed, notice }));
+  /** A little later: the clock stands still, and of two steps at one instant either can count as the latest. */
+  const later = () => jest.setSystemTime(Date.now() + 1000);
+  const say = (who: Worker, agreed: boolean, notice = '1') => (later(), as(who.of, () => mine.consent(...caller(who), { agreed, notice })));
   const stateOf = (who: Worker) => as(who.of, async () => (await states.of({ companyId: who.of.companyId, employeeId: who.id, timeZone: 'Asia/Kolkata' }))?.state ?? null);
   async function register(who: Worker) {
     await say(who, true);
     const { sessionId } = await as(who.of, () => mine.session(...caller(who)));
+    later();
     return as(who.of, () => mine.result(...caller(who), sessionId));
   }
   const pictureOf = ({ id }: Worker) => prisma.hrFace.findFirstOrThrow({ where: { employeeId: id, kept: true } });
@@ -248,7 +251,7 @@ const MORNING = '2026-12-24T03:28:08.000Z';
       expect(await say(who, true)).toEqual({ state: 'ASK', from: '2026-12-01' });
       expect((await rules(who)).at(-1)).toEqual({ way: 'PHONE', outside: true, validFrom: new Date('2026-12-27') });
       expect((await prisma.hrFaceStep.findMany({ where: { employeeId: who.id }, orderBy: { at: 'asc' } })).map(({ kind }) => kind)).toEqual(['AGREED', 'REFUSED', 'AGREED']);
-      const lines = await prisma.hrHistory.findMany({ where: { employeeId: who.id }, orderBy: { createdAt: 'asc' } });
+      const lines = await prisma.hrHistory.findMany({ where: { employeeId: who.id, action: { not: 'PHONE_NEW' } }, orderBy: { createdAt: 'asc' } });
       expect(lines.map(({ action }) => action)).toEqual(['CHECK_IN_RULE_SET', 'CHECK_IN_RULE_SET']);
     });
 
@@ -278,14 +281,16 @@ const MORNING = '2026-12-24T03:28:08.000Z';
   });
 
   describe('the photo of a check-in', () => {
-    it.each([['SAME', 'HOLD', ''], ['DIFFERENT', 'MARK', 'FACE_DIFFERENT'], ['DIFFERENT', 'HOLD', 'FACE_DIFFERENT refused'], ['NO_FACE', 'HOLD', 'FACE_DIFFERENT refused']] as const)('%s in a company that says %s: "%s"', async (match, rule, expected) => {
-      const who = await worker(await company(rule));
-      await register(who);
-      amazon.match = match;
-      const id = await tap(who);
-      expect(await sendPhoto(who, id)).toEqual({ photo: 'HERE' });
-      expect([await verdict(id), await waits(id)]).toEqual([expected, 0]);
-    });
+    for (const [match, rule, expected] of [['SAME', 'HOLD', ''], ['DIFFERENT', 'MARK', 'FACE_DIFFERENT'], ['DIFFERENT', 'HOLD', 'FACE_DIFFERENT refused'], ['NO_FACE', 'HOLD', 'FACE_DIFFERENT refused']] as const) {
+      it(`${match} in a company that says ${rule}: "${expected}"`, async () => {
+        const who = await worker(await company(rule));
+        await register(who);
+        amazon.match = match;
+        const id = await tap(who);
+        expect(await sendPhoto(who, id)).toEqual({ photo: 'HERE' });
+        expect([await verdict(id), await waits(id)]).toEqual([expected, 0]);
+      });
+    }
 
     it('counts again once HR accepts it', async () => {
       const who = await worker(await company());
@@ -378,9 +383,10 @@ const MORNING = '2026-12-24T03:28:08.000Z';
       const who = await worker(await company());
       await register(who);
       const { id } = await pictureOf(who);
+      later();
       await as(who.of, () => hrFaces.askAgain(who.of.owner, who.id, id, 'Too dark'));
       expect([await stateOf(who), files(who.of)]).toEqual(['AGAIN', []]);
-      expect(await prisma.hrHistory.findMany({ where: { employeeId: who.id }, select: { action: true, reason: true } })).toEqual([{ action: 'FACE_ASKED_AGAIN', reason: 'Too dark' }]);
+      expect(await prisma.hrHistory.findMany({ where: { employeeId: who.id, action: { not: 'PHONE_NEW' } }, select: { action: true, reason: true } })).toEqual([{ action: 'FACE_ASKED_AGAIN', reason: 'Too dark' }]);
       expect((await register(who)).face?.state).toBe('WAITS_FOR_HR');
     });
 
@@ -406,6 +412,7 @@ const MORNING = '2026-12-24T03:28:08.000Z';
       const row = await prisma.hrPunchPhoto.findFirstOrThrow({ where: { punchId: plain } });
       const open = (id: string) => as(who.of, () => opener.open(who.of.owner, id));
       expect(await open(plain)).toMatchObject({ photo: expect.any(String), face: null });
+      later();
       await prisma.hrPunchPhoto.update({ where: { id: row.id }, data: { punchId: marked } });
       expect(Buffer.from((await open(marked)).face!, 'base64').toString()).toBe('a face');
       const lines = await prisma.auditLog.findMany({ where: { companyId: who.of.companyId, entityType: 'HR_PUNCH' }, orderBy: { createdAt: 'asc' } });

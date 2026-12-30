@@ -10,11 +10,11 @@ export type PayLine = Pick<HrPayment, 'id' | 'employeeId' | 'amount' | 'state' |
 type Stated = Pick<PayLine, 'state'>;
 type PaidRun = Pick<PayrollRun, 'status' | 'netTotal'>;
 
-/** Money went out, also when it came back. A run with one of these never goes back to draft. */
-export const MOVED: readonly HrPaymentState[] = ['PAID', 'CAME_BACK'];
+/** Money went out or may be going out, also when it came back. A run with one of these never goes back to draft. */
+export const MOVED: readonly HrPaymentState[] = ['PAID', 'CAME_BACK', 'SENT'];
 /** A run and a person have at most one of these. The index hr_payments_one_live_key has the same list. */
-export const LIVE: readonly HrPaymentState[] = ['OPEN', 'HELD', 'PAID'];
-const isUnpaid = ({ state }: Stated) => state === 'OPEN' || state === 'HELD';
+export const LIVE: readonly HrPaymentState[] = ['OPEN', 'HELD', 'PAID', 'SENT'];
+const isUnpaid = ({ state }: Stated) => state === 'OPEN' || state === 'HELD' || state === 'SENT';
 
 /** False: the run was approved before there were payments, so nobody can be recorded as paid. */
 export const isMade = ({ status, netTotal }: PaidRun, all: readonly Stated[]): boolean =>
@@ -96,7 +96,7 @@ export function newLines(slips: readonly PaidSlip[], netTotal: Prisma.Decimal, r
  */
 export function isLate(shown: readonly Stated[], dueOn: Date | null, approvedOn: Date, today: Date): boolean {
   if (shown.some(({ state }) => state === 'HELD')) return true;
-  return shown.some(({ state }) => state === 'OPEN') && today >= dayAfter(dueOn ?? approvedOn);
+  return shown.some(({ state }) => state === 'OPEN' || state === 'SENT') && today >= dayAfter(dueOn ?? approvedOn);
 }
 
 /** Each run and file has a name of its own, because people upload them from a folder with many. `own`: with people whose pay is hidden. */

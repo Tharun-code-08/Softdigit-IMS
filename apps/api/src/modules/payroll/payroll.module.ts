@@ -1,3 +1,11 @@
+import { BullModule } from '@nestjs/bullmq';
+import { BankConnectionService } from './bank/bank-connection.service';
+import { BankPayService } from './bank/bank-pay.service';
+import { BankResults } from './bank/bank-results';
+import { BankWorker } from './bank/bank-worker.service';
+import { BankController, BankSwitchGuard } from './bank/bank.controller';
+import { BANK_PAY_QUEUE, BankProcessor, BankQueue } from './bank/bank.jobs';
+import { BankConnectors } from './bank/banks';
 import { Module } from '@nestjs/common';
 import { HrOfficeModule } from '../../common/auth/hr-office.module';
 import { WorkflowEngineModule } from '../../common/workflow-engine/workflow-engine.module';
@@ -40,14 +48,14 @@ import { TrialController } from './trial/trial.controller';
 import { TrialService } from './trial/trial.service';
 
 @Module({
-  imports: [HrOfficeModule, WorkflowEngineModule, PayslipsModule],
+  imports: [HrOfficeModule, WorkflowEngineModule, PayslipsModule, BullModule.registerQueue({ name: BANK_PAY_QUEUE })],
   controllers: [
     PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController, OpeningTotalsController, PayChangesController, PayInputsController,
-    RunCheckController, RunPaymentsController, TrialController, AdvancesController, DuesController, PayReportsController, PayrollBooksController,
+    RunCheckController, RunPaymentsController, BankController, TrialController, AdvancesController, DuesController, PayReportsController, PayrollBooksController,
   ],
   providers: [
     PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes, OpeningTotalsService, PayChangesService, PayInputsService,
-    RunPaymentsService, TrialService, AdvancesService, DuesService, DueFilesService, DueListsService, PayReportsService, PayrollBooks, BookAccountsService, DueBooks,
+    RunPaymentsService, { provide: BankConnectors, useFactory: () => BankConnectors.fromEnv() }, BankConnectionService, BankPayService, BankResults, BankWorker, BankQueue, BankProcessor, BankSwitchGuard, TrialService, AdvancesService, DuesService, DueFilesService, DueListsService, PayReportsService, PayrollBooks, BookAccountsService, DueBooks,
   ],
   exports: [PayrollService],
 })
