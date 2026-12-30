@@ -100,12 +100,16 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
 
   return (
     <>
-      <PageHeader title={lead.name} description={companyLine(lead) || sourceName(setup, lead.sourceKey)} breadcrumbs={[{ label: 'CRM', href: '/crm/my-day' }, { label: 'Leads', href: '/crm/leads' }, { label: lead.name }]}>
+      <div className="flex items-start gap-3">
         <span className="hidden sm:inline"><Avatar name={lead.name} large /></span>
-        {lead.phone ? <Button asChild variant="outline"><a href={telLink(lead.phone)} onClick={askHowItWent}><Phone aria-hidden="true" /> Call</a></Button> : null}
-        {mayConvert ? <Button variant="outline" onClick={() => setConverting('convert')}>Convert to customer</Button> : null}
-        {mayQuote && quote ? <Button onClick={quote}><FileText aria-hidden="true" /> Create quotation</Button> : null}
-      </PageHeader>
+        <div className="min-w-0 flex-1">
+          <PageHeader title={lead.name} description={companyLine(lead) || sourceName(setup, lead.sourceKey)} breadcrumbs={[{ label: 'CRM', href: '/crm/my-day' }, { label: 'Leads', href: '/crm/leads' }, { label: lead.name }]}>
+            {lead.phone ? <Button asChild variant="outline"><a href={telLink(lead.phone)} onClick={askHowItWent}><Phone aria-hidden="true" /> Call</a></Button> : null}
+            {mayConvert ? <Button variant="outline" onClick={() => setConverting('convert')}>Convert to customer</Button> : null}
+            {mayQuote && quote ? <Button onClick={quote}><FileText aria-hidden="true" /> Create quotation</Button> : null}
+          </PageHeader>
+        </div>
+      </div>
 
       <div className="space-y-4">
         {warning ? <Notice warn>{warning}</Notice> : null}
