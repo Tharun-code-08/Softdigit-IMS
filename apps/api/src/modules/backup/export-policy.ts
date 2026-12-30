@@ -23,6 +23,16 @@ FIELDS.purchaseOrderItems = [...LINE_FIELDS, 'poHeaderId', 'orderQty', 'received
 FIELDS.goodsReceiptItems = [...LINE_FIELDS, 'grHeaderId', 'purchaseRate', 'batchNumber', 'serialNumber', 'expiryDate', 'storageLocationId'];
 FIELDS.goodsIssueItems = [...LINE_FIELDS, 'giHeaderId', 'availableStockSnapshot'];
 FIELDS.salesOrderItems = [...LINE_FIELDS, 'soHeaderId', 'unitPrice', 'shippedQty'];
+FIELDS.crmSetupVersions = ['id', 'version', 'basedOn', 'state', 'document', 'revision', 'reason', 'createdById', 'publishedById', 'publishedAt', 'createdAt'];
+FIELDS.crmPeople = ['id', 'mergedIntoId', 'createdAt'];
+FIELDS.crmContactPoints = ['id', 'personId', 'kind', 'value', 'createdAt'];
+FIELDS.crmContactPermissions = ['id', 'contactPointId', 'shopId', 'channel', 'purpose', 'given', 'basis', 'text', 'textVersion', 'source', 'proof', 'validUntil', 'createdById', 'createdAt'];
+FIELDS.crmOrganisations = ['id', 'shopId', 'name', 'gstin', 'city', 'createdAt'];
+FIELDS.crmContacts = ['id', 'shopId', 'personId', 'organisationId', 'customerId', 'name', 'phone', 'phoneDigits', 'email', 'city', 'createdAt'];
+FIELDS.crmImports = ['id', 'shopId', 'key', 'checksum', 'fileName', 'rows', 'added', 'known', 'skipped', 'takenBackAt', 'createdById', 'createdAt'];
+FIELDS.crmLeads = ['id', 'shopId', 'personId', 'contactId', 'customerId', 'importId', 'previousLeadId', 'need', 'productGroup', 'quantity', 'budget', 'neededBy', 'answers', 'statusKey', 'statusKind', 'statusAt', 'closedReason', 'ownerId', 'sourceKey', 'latestSourceKey', 'campaign', 'enquiryAt', 'nextFollowUpAt', 'firstContactAt', 'convertedAt', 'createdById', 'createdAt'];
+FIELDS.crmActivities = ['id', 'leadId', 'type', 'outcome', 'body', 'dueAt', 'doneAt', 'remindedAt', 'createdById', 'createdAt'];
+FIELDS.crmLeadEvents = ['id', 'leadId', 'type', 'fromStatusKey', 'toStatusKey', 'rule', 'data', 'undoneAt', 'actorId', 'createdAt'];
 const SECRET_KEY = /password|secret|token|credential|private.?key|api.?key|smtp|encrypted|authorization|session/i;
 function scrub(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(scrub);

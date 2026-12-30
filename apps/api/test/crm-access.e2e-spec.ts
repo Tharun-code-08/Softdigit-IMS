@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { RequestMethod } from '@nestjs/common';
 import { CrmController } from '../src/modules/crm/crm.controller';
+import { LeadCommentsController } from '../src/modules/record-comments/record-comments.controller';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 
@@ -28,6 +29,16 @@ const ONE_LEAD: Record<string, Try> = {
   'GET leads/:id/quotations': { path: (l) => `/crm/leads/${l.id}/quotations` },
   'POST leads/:id/quotations': { path: (l) => `/crm/leads/${l.id}/quotations`, body: { items: [{ productId: '00000000-0000-4000-8000-000000000001', quantity: 1, unitPrice: 1 }] } },
   'POST leads/:id/quotations/:quotationId/send': { path: (l) => `/crm/leads/${l.id}/quotations/00000000-0000-4000-8000-000000000001/send` },
+};
+const COMMENT = '00000000-0000-4000-8000-000000000001';
+/** The comments and files of a lead: another controller, the same rule. */
+const COMMENTS: Record<string, Try> = {
+  'GET /': { path: (l) => `/crm/leads/${l.id}/comments` },
+  'POST /': { path: (l) => `/crm/leads/${l.id}/comments`, body: { body: 'x', key: COMMENT } },
+  'POST :commentId/files/:fileId': { path: (l) => `/crm/leads/${l.id}/comments/${COMMENT}/files/${COMMENT}` },
+  'GET :commentId/files/:fileId': { path: (l) => `/crm/leads/${l.id}/comments/${COMMENT}/files/${COMMENT}` },
+  'DELETE :commentId': { path: (l) => `/crm/leads/${l.id}/comments/${COMMENT}` },
+  'DELETE :commentId/files/:fileId': { path: (l) => `/crm/leads/${l.id}/comments/${COMMENT}/files/${COMMENT}` },
 };
 /** Routes that answer with many leads or figures: nothing of a hidden lead may be in the answer. */
 const LISTS: Record<string, string> = {
@@ -75,14 +86,17 @@ describe('who reaches which lead (e2e)', () => {
   });
   afterAll(async () => { if (app) await app.close(); });
 
-  it('knows every route of the CRM', () => {
+  const routesOf = (controller: { prototype: unknown }) => {
     const verbs = { [RequestMethod.GET]: 'GET', [RequestMethod.POST]: 'POST', [RequestMethod.PATCH]: 'PATCH', [RequestMethod.PUT]: 'PUT', [RequestMethod.DELETE]: 'DELETE' } as Record<number, string>;
-    const proto = CrmController.prototype as unknown as Record<string, object>;
-    const routes = Object.getOwnPropertyNames(proto).filter((name) => name !== 'constructor' && Reflect.hasMetadata(PATH_METADATA, proto[name])).map((name) => `${verbs[Reflect.getMetadata(METHOD_METADATA, proto[name])]} ${Reflect.getMetadata(PATH_METADATA, proto[name])}`);
-    expect(routes.sort()).toEqual([...Object.keys(ONE_LEAD), ...Object.keys(LISTS), ...Object.keys(ELSEWHERE)].sort());
+    const proto = controller.prototype as Record<string, object>;
+    return Object.getOwnPropertyNames(proto).filter((name) => name !== 'constructor' && Reflect.hasMetadata(PATH_METADATA, proto[name])).map((name) => `${verbs[Reflect.getMetadata(METHOD_METADATA, proto[name])]} ${Reflect.getMetadata(PATH_METADATA, proto[name])}`);
+  };
+  it('knows every route of the CRM', () => {
+    expect(routesOf(CrmController).sort()).toEqual([...Object.keys(ONE_LEAD), ...Object.keys(LISTS), ...Object.keys(ELSEWHERE)].sort());
+    expect(routesOf(LeadCommentsController).sort()).toEqual(Object.keys(COMMENTS).sort());
   });
 
-  it.each(Object.entries(ONE_LEAD))('%s: a lead of a colleague, of another shop and of another company is not found', async (_route, { path, body }) => {
+  it.each([...Object.entries(ONE_LEAD), ...Object.entries(COMMENTS)])('%s: a lead of a colleague, of another shop and of another company is not found', async (_route, { path, body }) => {
     if (!E2E_DB_ENABLED) return;
     const [method] = _route.toLowerCase().split(' ') as ['get'];
     for (const other of [arun, meera]) await crm.call(other.token, method, path(hidden), 404, body);
@@ -101,7 +115,7 @@ describe('who reaches which lead (e2e)', () => {
   it('another company finds nothing, also with the full right', async () => {
     if (!E2E_DB_ENABLED) return;
     const other = await crmCompany(app);
-    for (const [route, { path, body }] of Object.entries(ONE_LEAD)) await other.call(other.owner.token, route.toLowerCase().split(' ')[0] as 'get', path(hidden), 404, body);
+    for (const [route, { path, body }] of [...Object.entries(ONE_LEAD), ...Object.entries(COMMENTS)]) await other.call(other.owner.token, route.toLowerCase().split(' ')[0] as 'get', path(hidden), 404, body);
     for (const path of Object.values(LISTS)) expect(JSON.stringify(await other.call(other.owner.token, 'get', path, 200))).not.toMatch(/Secret|22233/);
     // Not even that the number is known.
     expect(await other.call(other.owner.token, 'get', '/crm/leads/check?phone=9811122233', 200)).toMatchObject({ valid: true, knownElsewhere: false, colleague: false });

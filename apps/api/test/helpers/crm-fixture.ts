@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { RoleName } from '@prisma/client';
 import request = require('supertest');
+import { TenantContext } from '../../src/common/tenant/tenant-context';
+import type { CrmSetup } from '../../src/modules/crm/setup/crm-setup.schema';
+import { CrmSetupService } from '../../src/modules/crm/setup/crm-setup.service';
 import { AuthService } from '../../src/modules/auth/auth.service';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { unwrap } from './e2e-http';
@@ -33,6 +36,14 @@ export async function crmCompany(app: INestApplication) {
     return { id, name, token: await signIn(id) };
   }
   const lead = (as: string, more: Json = {}) => call(as, 'post', '/crm/leads', 201, { name: 'Ravi Kumar', phone: `9${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}`, need: '20 chairs', sourceKey: 'walk_in', owner: 'me', shopId: owner.shopId, ...more });
-  return { prisma, owner: { ...owner, token }, shopA: owner.shopId, shopB: second.id, call, send, person, lead, signIn };
+  /** Publishes the live setup with these parts changed, as SoftDigit does in Control Center. */
+  const publish = (change: Partial<CrmSetup>) =>
+    TenantContext.run({ companyId: owner.companyId, inRLSTx: false, systemAccess: false }, async () => {
+      const setups = app.get(CrmSetupService, { strict: false });
+      const live = await setups.live(owner.companyId);
+      const { draft } = await setups.saveDraft(owner.companyId, { revision: 0, basedOn: live.version }, { ...live.document, ...change }, owner.user.id);
+      return (await setups.publish(owner.companyId, draft!.revision, 'Test', owner.user.id)).live;
+    });
+  return { prisma, owner: { ...owner, token }, shopA: owner.shopId, shopB: second.id, call, send, person, lead, publish, signIn };
 }
 export type CrmCompany = Awaited<ReturnType<typeof crmCompany>>;

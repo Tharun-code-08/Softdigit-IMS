@@ -13,6 +13,7 @@ import type { CrmSetup } from '../setup/crm-setup.schema';
  * - `crm_lead:company`: every shop, and the leads that have no shop yet.
  * - `crm_lead:manage` in a shop: every lead of that shop.
  * - otherwise: own leads and unassigned ones of the shops the person works in, or all of them when the setup says so.
+ * - who leads a team (the login on its folder of sales persons): also the leads of its people, in those same shops.
  */
 export type CrmScope = {
   companyId: string;
@@ -25,9 +26,11 @@ export type CrmScope = {
   seenShopIds: string[];
   /** Of those, the ones where the person also gives leads to others and merges people. */
   managedShopIds: string[];
+  /** The people of the teams this person leads. */
+  teamUserIds: string[];
 };
 
-export function crmScope(user: RequestUser, setup: Pick<CrmSetup, 'shopSeesAll'>): CrmScope {
+export function crmScope(user: RequestUser, setup: Pick<CrmSetup, 'shopSeesAll'>, teamUserIds: string[] = []): CrmScope {
   const companyId = requireCompanyId(user);
   const shopIds = accessibleShopIds(user);
   const may = (shopId: string, permission: string) => holdsPermission(user.shopPermissions?.[shopId] ?? user.permissions, permission);
@@ -39,6 +42,7 @@ export function crmScope(user: RequestUser, setup: Pick<CrmSetup, 'shopSeesAll'>
     shopIds,
     seenShopIds: shopIds.filter((shopId) => setup.shopSeesAll || may(shopId, 'crm_lead:manage')),
     managedShopIds: shopIds.filter((shopId) => may(shopId, 'crm_lead:manage')),
+    teamUserIds,
   };
 }
 
@@ -57,7 +61,7 @@ export function visibleLeads(scope: CrmScope): Prisma.CrmLeadWhereInput {
   return {
     companyId: scope.companyId,
     shopId: { in: shops },
-    OR: [{ ownerId: scope.userId }, unassigned(scope.companyId), ...(scope.seenShopIds.length > 0 ? [{ shopId: { in: scope.seenShopIds } }] : [])],
+    OR: [{ ownerId: { in: [scope.userId, ...scope.teamUserIds] } }, unassigned(scope.companyId), ...(scope.seenShopIds.length > 0 ? [{ shopId: { in: scope.seenShopIds } }] : [])],
   };
 }
 

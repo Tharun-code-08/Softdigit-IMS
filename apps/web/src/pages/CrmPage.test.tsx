@@ -98,6 +98,16 @@ describe('CrmPage', () => {
     expect(mutates.update).toHaveBeenCalledWith(expect.objectContaining({ id: 'asha', userId: 'u-asha', commissionRate: 3, parentId: 'team' }), expect.anything());
   });
 
+  it('gives a team its leader', () => {
+    render('/customer-groups?tab=sales-persons');
+    fireEvent.click(within(screen.getByTestId('sales-persons-team')).getByRole('button', { name: 'Edit' }));
+    const form = screen.getByTestId('sales-persons-form');
+    expect(within(form).queryByLabelText('Sales person commission')).toBeNull();
+    fireEvent.change(within(form).getByLabelText('Team leader'), { target: { value: 'u-asha' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(mutates.update).toHaveBeenCalledWith(expect.objectContaining({ id: 'team', isGroup: true, userId: 'u-asha' }), expect.anything());
+  });
+
   it('reports sales by group and the commission earned on what is paid (B2.2c)', () => {
     render('/customer-groups?tab=reports');
     const sales = screen.getByTestId('crm-sales-report');

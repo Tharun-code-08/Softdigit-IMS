@@ -93,6 +93,12 @@ describe('Organisations', () => {
 });
 
 describe('Dashboard', () => {
+  it('says that it is switched off', async () => {
+    answerGet(api.get, { '/crm/setup': setup({ features: { ...setup().document.features, dashboard: false } }), '/crm/dashboard': new Error('refused') });
+    show('/crm/dashboard', { '/crm/dashboard': <CrmDashboardPage /> });
+    expect(await screen.findByText('The dashboard is switched off')).toBeInTheDocument();
+  });
+
   it('compares with the time before, and says how the rate is worked out', async () => {
     const asked: unknown[] = [];
     answerGet(api.get, {

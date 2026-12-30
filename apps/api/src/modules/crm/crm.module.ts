@@ -12,6 +12,7 @@ import { CrmController } from './crm.controller';
 import { CrmImportService } from './imports/crm-import.service';
 import { LeadsService } from './leads/leads.service';
 import { CrmDashboardService } from './reports/crm-dashboard.service';
+import { CrmFeatureGuard } from './setup/crm-feature.guard';
 import { CrmSetupService } from './setup/crm-setup.service';
 import { PlatformCrmSetupController } from './setup/platform-crm-setup.controller';
 
@@ -19,6 +20,8 @@ import { PlatformCrmSetupController } from './setup/platform-crm-setup.controlle
 @Module({
   imports: [AuditModule, CustomersModule, PlatformModule, SalesQuotationsModule, BullModule.registerQueue({ name: FOLLOW_UP_QUEUE })],
   controllers: [CrmController, PlatformCrmSetupController],
-  providers: [CrmSetupService, ContactPermissionService, LeadsService, ActivitiesService, ConvertService, CrmImportService, CrmDashboardService, FollowUpReminders, FollowUpScheduler, FollowUpProcessor],
+  providers: [CrmFeatureGuard, CrmSetupService, ContactPermissionService, LeadsService, ActivitiesService, ConvertService, CrmImportService, CrmDashboardService, FollowUpReminders, FollowUpScheduler, FollowUpProcessor],
+  // Comments on leads and the AI assistant ask here who may see a lead.
+  exports: [LeadsService, ActivitiesService],
 })
 export class CrmModule {}

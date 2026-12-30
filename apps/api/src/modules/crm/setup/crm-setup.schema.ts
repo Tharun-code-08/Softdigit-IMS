@@ -32,6 +32,11 @@ export const ruleSchema = z.strictObject({
   userIds: z.array(uuid).min(1).max(50),
 });
 
+/** Which features are on. A setup from before a feature came has no entry for it: it is on. */
+const on = z.boolean().default(true);
+export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on });
+const ALL_ON: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true };
+
 export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions'] as const;
 export type OwnerMay = (typeof OWNER_MAY)[number];
 /** Fields a shop owner may add on their own. */
@@ -64,6 +69,7 @@ export const crmSetupSchema = z
     /** Everybody in a shop sees all its leads. */
     shopSeesAll: z.boolean(),
     ownerMay: z.array(z.enum(OWNER_MAY)),
+    features: featuresSchema.default(ALL_ON),
   })
   .superRefine((setup, ctx) => {
     const problem = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
@@ -83,6 +89,12 @@ export const crmSetupSchema = z
 
 export type CrmSetup = z.infer<typeof crmSetupSchema>;
 export type CrmStatus = CrmSetup['statuses'][number];
+
+/** A stored document, with what the schema got since it was stored. */
+export const storedSetup = (document: unknown): CrmSetup => {
+  const setup = document as CrmSetup;
+  return { ...setup, features: { ...ALL_ON, ...setup.features } };
+};
 
 /** Keys that leads may already use and that the new version no longer has. */
 export function lostKeys(before: CrmSetup, after: CrmSetup): string[] {
@@ -130,4 +142,5 @@ export const STARTER_SETUP: CrmSetup = {
   conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
   shopSeesAll: false,
   ownerMay: ['statuses', 'sources', 'fields', 'assignment'],
+  features: ALL_ON,
 };

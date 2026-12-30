@@ -76,6 +76,7 @@ describe('the CRM tab of a customer', () => {
       '6Which automations run?Step 5',
       '7Which reports does the manager see?Step 4',
       '8What happens when a lead becomes a customer?',
+      'Which features are on?',
       'What may the shop owner change?',
     ]);
   });
@@ -243,6 +244,17 @@ describe('editing and saving', () => {
     });
     expect(await screen.findByText(/Not like this/)).toBeInTheDocument();
     expect(toggle('When a lead is qualified')).toBeChecked();
+  });
+
+  it('switches a feature off; the CRM itself stays', async () => {
+    const { u } = await open();
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockRejectedValue(apiError(400, { code: 'SETUP_NOT_VALID', message: 'Not like this' }));
+    await u.click(question(/features are on/));
+    await u.click(toggle('Leads, follow-ups and new customers'));
+    expect(toggle('Leads, follow-ups and new customers')).toBeChecked();
+    await u.click(toggle('Export leads to a file'));
+    await u.click(button('Save draft'));
+    expect(save.mock.calls[0][2].features).toEqual({ import: true, export: false, dashboard: true, quotations: true, comments: true, assistant: true });
   });
 
   it('warns before the browser leaves with unsaved edits only', async () => {

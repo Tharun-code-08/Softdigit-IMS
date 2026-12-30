@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsInt, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
@@ -19,6 +19,7 @@ import { CheckPersonDto, CreateLeadDto, GiveLeadDto, GiveShopDto, LeadFilterDto,
 import { LeadsService } from './leads/leads.service';
 import { CrmDashboardService } from './reports/crm-dashboard.service';
 import type { CrmSetup } from './setup/crm-setup.schema';
+import { CrmFeature, CrmFeatureGuard } from './setup/crm-feature.guard';
 import { CrmSetupService } from './setup/crm-setup.service';
 
 const uuid = new ParseUUIDPipe();
@@ -49,6 +50,7 @@ class EverydaySetupDto {
 @ApiTags('crm')
 @ApiBearerAuth()
 @RequiresModule('crm')
+@UseGuards(CrmFeatureGuard)
 @Controller('crm')
 export class CrmController {
   constructor(
@@ -89,6 +91,7 @@ export class CrmController {
   }
 
   @RequirePermission('crm_lead:export')
+  @CrmFeature('export')
   @Get('leads/export')
   @ApiOperation({ summary: 'The filtered list as CSV, at most 10,000 leads' })
   async export(@CurrentUser() user: RequestUser, @Query() query: LeadFilterDto, @Res() response: Response): Promise<void> {
@@ -104,6 +107,7 @@ export class CrmController {
   }
 
   @RequirePermission('crm_lead:read')
+  @CrmFeature('dashboard')
   @Get('dashboard')
   dashboard(@CurrentUser() user: RequestUser, @Query() { days }: DashboardDto) {
     return this.dashboards.dashboard(user, days);
@@ -153,12 +157,14 @@ export class CrmController {
   // ── import ────────────────────────────────────────────────────────────────
 
   @RequirePermission('crm_lead:import')
+  @CrmFeature('import')
   @Get('imports')
   listImports(@CurrentUser() user: RequestUser) {
     return this.imports.list(user);
   }
 
   @RequirePermission('crm_lead:import')
+  @CrmFeature('import')
   @Post('imports/read')
   @HttpCode(200)
   @ApiConsumes('multipart/form-data')
@@ -168,6 +174,7 @@ export class CrmController {
   }
 
   @RequirePermission('crm_lead:import')
+  @CrmFeature('import')
   @Post('imports/check')
   @HttpCode(200)
   @ApiConsumes('multipart/form-data')
@@ -178,6 +185,7 @@ export class CrmController {
   }
 
   @RequirePermission('crm_lead:import')
+  @CrmFeature('import')
   @Post('imports')
   @HttpCode(200)
   @ApiConsumes('multipart/form-data')
@@ -187,6 +195,7 @@ export class CrmController {
   }
 
   @RequirePermission('crm_lead:import')
+  @CrmFeature('import')
   @Post('imports/:id/take-back')
   @HttpCode(200)
   takeBackImport(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
@@ -293,18 +302,21 @@ export class CrmController {
   }
 
   @RequirePermission('crm_lead:read')
+  @CrmFeature('quotations')
   @Get('leads/:id/quotations')
   quotations(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
     return this.converting.quotationsOf(user, id);
   }
 
   @RequirePermission('crm_lead:quote')
+  @CrmFeature('quotations')
   @Post('leads/:id/quotations')
   quote(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: LeadQuotationDto) {
     return this.converting.quote(user, id, dto);
   }
 
   @RequirePermission('crm_lead:quote')
+  @CrmFeature('quotations')
   @Post('leads/:id/quotations/:quotationId/send')
   @HttpCode(200)
   sendQuotation(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Param('quotationId', uuid) quotationId: string) {

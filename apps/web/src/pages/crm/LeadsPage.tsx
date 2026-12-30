@@ -51,6 +51,7 @@ export function LeadsPage({ adding = false }: { adding?: boolean }) {
   }, [typed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setup = useSetup();
+  const on = setup.data?.document.features;
   const summary = useSummary();
   const list = useLeads(filters, page, !board);
   const columns = useBoard(filters, board);
@@ -92,8 +93,8 @@ export function LeadsPage({ adding = false }: { adding?: boolean }) {
   return (
     <AppLayout>
       <PageHeader title="Leads" description={description}>
-        {access.export ? <Button variant="outline" loading={exporting} onClick={() => void download()}><Download aria-hidden="true" /> Export CSV</Button> : null}
-        {access.import ? <Button variant="outline" asChild><Link to="/crm/import"><Upload aria-hidden="true" /> Import</Link></Button> : null}
+        {access.export && on?.export ? <Button variant="outline" loading={exporting} onClick={() => void download()}><Download aria-hidden="true" /> Export CSV</Button> : null}
+        {access.import && on?.import ? <Button variant="outline" asChild><Link to="/crm/import"><Upload aria-hidden="true" /> Import</Link></Button> : null}
         {access.write ? <Button onClick={() => setClicked(true)}><Plus aria-hidden="true" /> Add lead</Button> : null}
       </PageHeader>
 

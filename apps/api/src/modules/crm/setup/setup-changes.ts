@@ -1,3 +1,4 @@
+import { FEATURE_NAME, type CrmFeatureKey } from './crm-features';
 import type { CrmSetup } from './crm-setup.schema';
 
 export type SetupChange = { question: string; live: string; draft: string };
@@ -28,6 +29,7 @@ const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
     ...(c.customerGroupId ? [`Customer group: ${names.get(c.customerGroupId) ?? 'a group that is gone'}`] : []),
   ]],
   ['Does everybody in a shop see all its leads?', (s) => [s.shopSeesAll ? 'Yes' : 'No']],
+  ['Which features are on?', (s) => (Object.keys(FEATURE_NAME) as CrmFeatureKey[]).filter((one) => s.features[one]).map((one) => FEATURE_NAME[one])],
   ['What may the shop owner change?', (s) => Object.entries(PART).filter(([part]) => (s.ownerMay as string[]).includes(part)).map(([, label]) => label)],
 ];
 

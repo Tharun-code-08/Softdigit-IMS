@@ -8,7 +8,7 @@ import { assignableNode } from '../../crm-groups/crm-nodes';
 import { assignees, ruleFor } from '../leads/lead-assignment';
 import { isQualified, openQuestions } from '../leads/lead-status';
 import { changesBetween, type Names } from './setup-changes';
-import { MOST_OWNER_FIELDS, STARTER_SETUP, changedKinds, changedTypes, crmSetupSchema, lostKeys, type CrmSetup, type OwnerMay } from './crm-setup.schema';
+import { MOST_OWNER_FIELDS, STARTER_SETUP, changedKinds, changedTypes, crmSetupSchema, lostKeys, storedSetup, type CrmSetup, type OwnerMay } from './crm-setup.schema';
 
 type Db = Prisma.TransactionClient | PrismaService;
 export type LiveSetup = { version: number; document: CrmSetup; publishedAt: Date | null };
@@ -27,7 +27,7 @@ export class CrmSetupService {
   /** The setup leads follow now: the newest published one, or the starter pack. */
   async live(companyId: string, db: Db = this.prisma): Promise<LiveSetup> {
     const row = await db.crmSetupVersion.findFirst({ where: { companyId, state: CrmSetupState.PUBLISHED }, orderBy: { version: 'desc' } });
-    return row ? { version: row.version, document: row.document as unknown as CrmSetup, publishedAt: row.publishedAt } : { version: 0, document: STARTER_SETUP, publishedAt: null };
+    return row ? { version: row.version, document: storedSetup(row.document), publishedAt: row.publishedAt } : { version: 0, document: STARTER_SETUP, publishedAt: null };
   }
 
   /** What the shop's own pages need, with what this person may change. */
@@ -58,7 +58,7 @@ export class CrmSetupService {
       this.prisma.crmSetupVersion.findFirst({ where: { companyId, state: CrmSetupState.DRAFT } }),
       this.prisma.crmSetupVersion.findMany({ where: { companyId, state: CrmSetupState.PUBLISHED }, orderBy: { version: 'desc' }, take: 20, select: { version: true, publishedAt: true, reason: true } }),
     ]);
-    const document = (draft?.document as unknown as CrmSetup | undefined) ?? null;
+    const document = draft ? storedSetup(draft.document) : null;
     return { live, draft: draft && document ? { document, revision: draft.revision, basedOn: draft.basedOn, changes: changesBetween(live.document, document, await this.names(companyId)) } : null, versions };
   }
 
@@ -101,7 +101,7 @@ export class CrmSetupService {
     const row = await this.prisma.crmSetupVersion.findFirst({ where: { companyId, version, state: CrmSetupState.PUBLISHED } });
     if (!row && version !== 0) throw new NotFoundException('This version does not exist');
     const live = await this.live(companyId);
-    const old = row ? (row.document as unknown as CrmSetup) : STARTER_SETUP;
+    const old = row ? storedSetup(row.document) : STARTER_SETUP;
     const kept = <T extends { key: string }>(before: T[], now: T[], off: (one: T) => T) => [...before, ...now.filter((one) => !before.some((other) => other.key === one.key)).map(off)];
     const document = this.read({
       ...old,

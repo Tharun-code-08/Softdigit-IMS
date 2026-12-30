@@ -54,6 +54,7 @@ const TABLES: Record<CommentedRecordType, string> = {
   SALES_QUOTATION: 'salesQuotationHeader',
   SALES_ORDER: 'salesOrderHeader',
   DELIVERY_NOTE: 'deliveryNote',
+  LEAD: 'crmLead',
 };
 
 function setup(seed: { comments?: Row[]; files?: Row[]; objects?: Row[]; products?: Row[]; orders?: Row[] } = {}) {
@@ -72,6 +73,7 @@ function setup(seed: { comments?: Row[]; files?: Row[]; objects?: Row[]; product
     salesQuotationHeader: table([]),
     salesOrderHeader: table([]),
     deliveryNote: table([]),
+    crmLead: table([]),
   };
   const storage = { kind: () => 'assets_x', remove: jest.fn().mockResolvedValue(undefined) };
   const accounting = { remove: jest.fn(async (_company: string, _kind: string, _key: string, remove: () => Promise<unknown>) => remove()) };

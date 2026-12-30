@@ -21,6 +21,7 @@ const answers = (more: object = {}) => ({
   [LEAD]: () => now,
   [`${LEAD}/customers`]: () => matches,
   [`${LEAD}/quotations`]: () => quotations,
+  [`${LEAD}/comments`]: [],
   [`/crm/shops/${SHOP.id}/people`]: [{ id: ME, name: 'Priya S' }, { id: 'u-arun', name: 'Arun M' }],
   ...more,
 });
@@ -56,6 +57,21 @@ describe('the lead page', () => {
     expect(screen.getByRole('region', { name: 'What they need' })).toHaveTextContent('₹75,000');
     expect(screen.getByRole('region', { name: 'May we contact?' })).toHaveTextContent('Offers and promotionnot asked');
     expect(screen.queryByText('Already known in the company')).toBeNull();
+  });
+
+  it('has the comments and files of the lead, and nothing of a feature that is off', async () => {
+    open();
+    await loaded();
+    expect(await screen.findByRole('region', { name: 'Comments and files' })).toHaveTextContent('No comments yet.');
+    expect(await screen.findByRole('button', { name: 'Create quotation' })).toBeInTheDocument();
+    cleanup();
+    answerGet(api.get, answers({ '/crm/setup': setup({ features: { ...setup().document.features, comments: false, quotations: false } }) }));
+    open();
+    await loaded();
+    await screen.findByText('1 answer missing');
+    expect(screen.queryByRole('region', { name: 'Comments and files' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create quotation' })).toBeNull();
+    expect(api.get.mock.calls.filter(([url]) => url === `${LEAD}/quotations`)).toHaveLength(1);
   });
 
   it('says that a lead is gone, with the way back', async () => {

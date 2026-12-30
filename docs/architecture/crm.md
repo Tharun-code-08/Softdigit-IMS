@@ -18,7 +18,11 @@ Module `crm` (`apps/api/src/modules/crm`), app `crm`, off by default. Step 1 of 
 ## Rules
 
 1. **Access** is decided in `access/crm-access.ts` and nowhere else. A new route also needs a line in
-   `test/crm-access.e2e-spec.ts`, which fails for a route it does not know.
+   `test/crm-access.e2e-spec.ts`, which fails for a route it does not know. Comments and files of a lead
+   (`record-comments`, kind `crm/leads`) and the AI tools ask the same rule.
+   A folder of sales persons is a team; the login on the folder leads it and sees and works the leads of its people
+   (`crm-groups/teams.ts`), in the shops where the leader works. Whoever edits the tree without `crm_lead:company`
+   cannot give a leader more people.
 2. **Status** follows facts (`leads/lead-status.ts`), forward only, or a person. An answer typed into a form is not a
    contact: only a call that was answered is. Every change writes an event and names the rule; the last one can be undone.
 3. **Setup** (statuses, sources, questions, fields, rules, conversion) is one versioned document per company
@@ -28,6 +32,15 @@ Module `crm` (`apps/api/src/modules/crm`), app `crm`, off by default. Step 1 of 
    and walk-ins from before the CRM; documents and payment reminders ask `common/contact/crm-stops.ts` in turn.
 5. **Customers and quotations** are written by `CustomersService` and `SalesQuotationsService`. `crm_lead:convert` and
    `crm_lead:quote` guard those calls, because the Sales role has no `shop:write`.
+
+6. **Features** (`setup/crm-features.ts`) are switches in the setup: import, export, dashboard, quotations, comments,
+   assistant. A route says `@CrmFeature('…')`; anything else calls `assertFeature`. A setup without an entry has it on.
+7. **The AI assistant** only reads (`agent-platform/ai/tools/read/crm-read-tools.service.ts`). Its tools have
+   `available`, so they are offered only while the module and the feature are on, and they refuse by themselves too.
+8. **Backup** (`backup/crm-backup.ts`): a new CRM table or column goes in there and into `export-policy.ts`. The lists
+   have limits of their own, because one that is too long stops the whole file. Files of comments are not in it.
+9. **Taking an import back** keeps every lead somebody worked on, also one with a comment. What a lead gets outside
+   the `crm_` tables has to be counted in `CrmImportService.takeBack`.
 
 ## Jobs
 

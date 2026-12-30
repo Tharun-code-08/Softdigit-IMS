@@ -130,7 +130,10 @@ export type SetupDocument = {
   conversion: { keepSalesPerson: boolean; askGstin: boolean; startQuotation: boolean; customerGroupId: string | null };
   shopSeesAll: boolean;
   ownerMay: SetupPart[];
+  /** What of the CRM is on for this company. */
+  features: Record<CrmFeature, boolean>;
 };
+export type CrmFeature = 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant';
 export type Setup = { version: number; document: SetupDocument; publishedAt: string | null; mayChange: SetupPart[] };
 export type SetupChanges = Partial<Pick<SetupDocument, SetupPart>>;
 

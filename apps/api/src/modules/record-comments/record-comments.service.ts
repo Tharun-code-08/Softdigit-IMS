@@ -92,7 +92,7 @@ export class RecordCommentsService {
     if (sent) return sent;
     const now = Date.now();
     try {
-      const row = await this.prisma.recordComment.create({
+      const write = (db: Prisma.TransactionClient) => db.recordComment.create({
         data: {
           companyId,
           recordType: type,
@@ -113,6 +113,13 @@ export class RecordCommentsService {
         },
         include: WITH_FILES,
       });
+      const row =
+        type === 'LEAD'
+          ? await this.prisma.$transaction(async (tx) => {
+              await this.access.hold(tx, type, recordId);
+              return write(tx);
+            })
+          : await write(this.prisma);
       return this.dto(user, row, await this.names([row.authorId]));
     } catch (error) {
       // Two sends at once: the other one made it.
