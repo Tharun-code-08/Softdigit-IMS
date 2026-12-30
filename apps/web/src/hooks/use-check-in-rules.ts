@@ -46,6 +46,7 @@ function useRuleMutation<Input, Result>(employeeId: string, mutationFn: (input: 
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keyOf(employeeId) });
       void qc.invalidateQueries({ queryKey: ['attendance'] });
+      void qc.invalidateQueries({ queryKey: ['hr-faces'] });
       void qc.invalidateQueries({ queryKey: ['hr-history'] });
     },
   });

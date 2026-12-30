@@ -4,6 +4,7 @@ import { addMonths, formatDate, formatMonth, monthName } from '../data/dates';
 
 export type NewPhone = 'FLAG' | 'ACCEPT';
 export type ForgottenCheckOut = 'CLOSE' | 'LEAVE_OPEN';
+export type FaceCheck = 'OFF' | 'MARK' | 'HOLD';
 export type PayApproval = 'OWNER' | 'HR' | 'OWNER_ALL';
 export type NotEnoughLeave = 'UNPAID' | 'REFUSE';
 export type WhoDecides = 'MANAGER' | 'HR_ONLY' | 'MANAGER_THEN_HR';
@@ -14,6 +15,7 @@ export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE' | 'PAYR
   HR_CONTACT: { group: 'COMPANY', title: 'HR contact person', about: 'Gets the notices for HR, and is named in the phone app.', button: 'Change the person' },
   FORGOTTEN_CHECK_OUT: { group: 'COMPANY', title: 'Forgotten check-out', about: 'What happens to a day with a shift when the check-out is still missing 4 hours after the end.', button: 'Change how the day ends' },
   CORRECTION_DAYS: { group: 'COMPANY', title: 'Days to ask for a correction', about: 'How many days back somebody can ask HR for a correction in the phone app. Days before last month cannot be asked about.', button: 'Change the number of days' },
+  FACE_CHECK: { group: 'COMPANY', title: 'Face check', about: 'Whether the photo of a check-in is compared with the registered picture of the person. Whoever does not want this can say no: then HR marks their days.', button: 'Change the face check' },
   LEAVE_YEAR_START: { group: 'LEAVE', title: 'Start of the leave year', about: 'The days of a year are given for twelve months from this day on.', button: 'Choose the month' },
   LEAVE_FROM: { group: 'LEAVE', title: 'First day of leave', about: 'From this day on leave is kept here. What people have left from before goes into the opening balance.', button: 'Choose the first day' },
   NOT_ENOUGH_LEAVE: { group: 'LEAVE', title: 'When leave is not enough', about: 'What happens when somebody takes more days than they have left.', button: 'Change what happens' },
@@ -37,6 +39,11 @@ export const NEW_PHONE_CHOICES: Choice<NewPhone>[] = [
 export const FORGOTTEN_CHOICES: Choice<ForgottenCheckOut>[] = [
   { value: 'CLOSE', title: 'Close the day', body: 'It ends with the shift and gets a mark, and HR confirms the time.' },
   { value: 'LEAVE_OPEN', title: 'Leave the day open', body: 'The day is not complete, and counts neither as present nor as absent, until HR enters the time.' },
+];
+export const FACE_CHOICES: Choice<FaceCheck>[] = [
+  { value: 'OFF', title: 'No face check', body: 'Nothing is compared, and the app asks nobody for a picture.' },
+  { value: 'MARK', title: 'Only mark', body: 'When the face does not match, HR sees a mark. The check-in counts.' },
+  { value: 'HOLD', title: 'Hold back', body: 'When the face does not match, the check-in does not count until HR accepts it.' },
 ];
 /** Only the Owner chooses. */
 export const APPROVAL_CHOICES: Choice<PayApproval>[] = [

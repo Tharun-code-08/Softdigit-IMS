@@ -6,13 +6,14 @@ import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { HrFacesService } from '../hr-face/hr-faces.service';
 import type { OpenedPunchDto } from './attendance.dto';
 import { keptSince, openPhoto } from './punch-photo';
 import { within } from '../../common/private-files/turns';
 
 const STORE_ANSWERS_WITHIN = 30_000;
 
-/** Shows the photo and the map point of a check-in. The photo is decrypted only in memory. */
+/** Shows the photo and the map point of a check-in, and beside a mark about the face the registered picture. Both are decrypted only in memory. */
 @Injectable()
 export class OpenPunchService {
   private readonly logger = new Logger(OpenPunchService.name);
@@ -22,6 +23,7 @@ export class OpenPunchService {
     private readonly audit: AuditService,
     private readonly hrOffice: HrOffice,
     private readonly storage: StorageService,
+    private readonly faces: HrFacesService,
   ) {}
 
   async open(user: RequestUser, id: string): Promise<OpenedPunchDto> {
@@ -29,19 +31,21 @@ export class OpenPunchService {
     (await this.hrOffice.rulesFor(user)).assertMayChangePeople();
     const punch = await this.prisma.hrPunch.findFirst({
       where: { id, companyId },
-      select: { employeeId: true, receivedAt: true, point: { select: { latitude: true, longitude: true, accuracy: true } }, photos: { where: { kept: true }, take: 1 } },
+      select: { employeeId: true, receivedAt: true, marks: true, point: { select: { latitude: true, longitude: true, accuracy: true } }, photos: { where: { kept: true }, take: 1 } },
     });
     if (!punch) throw new NotFoundException('This check-in was not found. Load the page again.');
     // The daily job may not have been here yet.
     const isOver = punch.receivedAt < keptSince(new Date());
     const point = isOver ? null : punch.point;
     const photo = isOver || !punch.photos.length ? null : await this.read(punch.photos[0]);
+    const isAboutFace = punch.marks.some((mark) => mark === 'FACE_DIFFERENT' || mark === 'FACE_NOT_CHECKED');
+    const face = photo && isAboutFace ? await this.faces.besideCheckIn(user, punch.employeeId) : null;
     // Before the answer: nobody sees it without a line.
     await this.audit.logRequired({
       companyId, userId: user.id, action: AuditAction.SECRET_ACCESSED, entityType: 'HR_PUNCH', entityId: id,
-      newValues: { employeeId: punch.employeeId, photo: photo !== null, point: point !== null },
+      newValues: { employeeId: punch.employeeId, photo: photo !== null, point: point !== null, ...(face && { face: true }) },
     });
-    return { photo: photo && photo.toString('base64'), point };
+    return { photo: photo && photo.toString('base64'), point, face: face && face.toString('base64') };
   }
 
   private async read(row: HrPunchPhoto): Promise<Buffer> {

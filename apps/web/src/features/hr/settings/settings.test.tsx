@@ -209,6 +209,27 @@ describe('the settings of the company', () => {
   });
 });
 
+describe('the face check', () => {
+  const face = (patch: Partial<HrSetting> = {}): HrSetting => ({ ...phone(), key: 'FACE_CHECK', now: { ...start, value: 'OFF', text: 'No face check' }, ...patch });
+
+  it('begins with marks only, from a day on', async () => {
+    settingsAre(face({ version: 1 }));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Change the face check' }));
+    const dialog = await window_();
+    expect(dialog.getByRole('radio', { name: /Only mark/ })).toBeChecked();
+    fireEvent.change(dialog.getByLabelText('From'), { target: { value: '2027-02-01' } });
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'A trial' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/FACE_CHECK', { value: 'MARK', from: '2027-02-01', reason: 'A trial', version: 1 }));
+  });
+
+  it('is called by its words in the change history', () => {
+    expect(changeText({ field: 'setting', from: null, to: 'FACE_CHECK' }, 'SETTING_SET')).toBe('Setting: Face check');
+    expect(changeText({ field: 'faceCheck', from: 'MARK', to: 'HOLD' }, 'SETTING_SET')).toBe('Face check: Only mark → Hold back');
+  });
+});
+
 describe('the settings of leave', () => {
   const yearStart = (patch: Partial<HrSetting> = {}): HrSetting => ({ ...phone(), key: 'LEAVE_YEAR_START', now: { ...start, value: 1, text: '1 January' }, ...patch });
   const firstDay = (patch: Partial<HrSetting> = {}): HrSetting => ({ ...phone(), key: 'LEAVE_FROM', now: { ...start, value: null, text: 'Not set' }, ...patch });

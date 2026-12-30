@@ -122,6 +122,11 @@ Extra time and work on holidays have the `hr-month-close` feature flag, off by d
 address says whether it is on: `extra` is true in the numbers of Approvals, and is there in the answer for one day. While it
 is not, Approvals has no such kinds and the panel looks as it did without them.
 
+The face check has the `hr-face` feature flag, off by default. No address says whether it is on: the page asks for
+`GET /attendance/faces`, and `NOT_SWITCHED_ON` means that it is off. With it on, people with `attendance:private` see the card
+"Face check" on the tab "Login and phones", the filter "Faces to confirm" on the page "Selfie check", and both pictures beside
+a mark about the face. The first day, and whether a check-in is only marked or held back, is the company setting `FACE_CHECK`.
+
 Messages have their own switch, the `hr-messages` feature flag, off by default. With it on, and only then:
 
 - HR and the Owner see behind the bell what waits in Approvals, in one line that leads there. Each person has at most one
