@@ -97,8 +97,6 @@ const MORNING = '2026-12-24T03:28:08.000Z';
 
   const as = <T>({ companyId }: Company, work: () => Promise<T>) => TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await work());
   const caller = ({ of, userId, device }: Worker) => [{ ...of.owner, id: userId, role: RoleName.STAFF, permissions: [] as string[], appDeviceId: device } as RequestUser, { 'x-client': 'hr-app', 'x-device-id': device }] as const;
-  /** A little later: the clock stands still, and of two steps at one instant either can count as the latest. */
-  const later = () => jest.setSystemTime(Date.now() + 1000);
   const say = (who: Worker, agreed: boolean, notice = '1') => (later(), as(who.of, () => mine.consent(...caller(who), { agreed, notice })));
   const stateOf = (who: Worker) => as(who.of, async () => (await states.of({ companyId: who.of.companyId, employeeId: who.id, timeZone: 'Asia/Kolkata' }))?.state ?? null);
   async function register(who: Worker) {
