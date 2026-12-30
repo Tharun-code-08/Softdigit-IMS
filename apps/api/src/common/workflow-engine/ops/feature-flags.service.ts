@@ -55,6 +55,8 @@ export const WORKFLOW_FEATURES = [
   'hr-messages',
   // Extra time and work on paid holidays, which HR confirms before a month is closed. Platform-only; off until its pages exist.
   'hr-month-close',
+  // Paying salaries from the company's own bank. Platform-only; off until a bank is connected.
+  'hr-bank-pay',
 ] as const;
 
 export type WorkflowFeature = (typeof WORKFLOW_FEATURES)[number];
@@ -92,6 +94,8 @@ const BUILTIN_DEFAULTS: Record<WorkflowFeature, boolean> = {
   'hr-messages': false,
   // Off: nobody is asked for extra time, and work on a holiday asks for no choice. What was entered stays.
   'hr-month-close': false,
+  // Off: nothing is released to a bank. What was released is still followed to its end.
+  'hr-bank-pay': false,
 };
 
 /**
@@ -144,6 +148,7 @@ export const FLAG_INFO: Record<WorkflowFeature, FeatureFlagInfo> = {
   'hr-payroll': { description: 'The new payroll with PF, ESI and taxes, from a month on that the Owner chooses.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-25', reviewBy: '2027-03-25' },
   'hr-messages': { description: 'What HR, the Owner and staff are told of: who joins or leaves, what waits in Approvals, and the notices in the HR app.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-25', reviewBy: '2027-03-25' },
   'hr-month-close': { description: 'Extra time that HR confirms, what somebody gets for work on a paid holiday, and closing a month before pay.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-26', reviewBy: '2027-03-26' },
+  'hr-bank-pay': { description: 'Paying approved salaries from the company\'s own bank account. No real bank is connected yet.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-30', reviewBy: '2027-03-30' },
 };
 
 /**
@@ -156,6 +161,7 @@ export const FEATURE_NEEDS: Partial<Record<WorkflowFeature, readonly WorkflowFea
   'hr-permission': ['hr-attendance', 'hr-people', 'hr-leave'],
   'hr-payroll': ['hr-office', 'hr-people'],
   'hr-month-close': ['hr-attendance', 'hr-people', 'hr-leave'],
+  'hr-bank-pay': ['hr-payroll'],
 };
 
 /** SystemSetting holding flags switched off for every tenant (the emergency off switch). */
