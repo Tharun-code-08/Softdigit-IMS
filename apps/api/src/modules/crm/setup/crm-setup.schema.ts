@@ -97,13 +97,14 @@ export const crmSetupSchema = z
 export type CrmSetup = z.infer<typeof crmSetupSchema>;
 export type CrmStatus = CrmSetup['statuses'][number];
 
-/** The source of leads that arrive on WhatsApp. Every setup has it. */
+/** The sources of leads that come out of the inbox. Every setup has them. */
 export const WHATSAPP_SOURCE = { key: 'whatsapp', name: 'WhatsApp', active: true };
+export const EMAIL_SOURCE = { key: 'email', name: 'Email', active: true };
 
 /** A stored document, with what the schema got since it was stored. */
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
-  const sources = setup.sources.some((one) => one.key === WHATSAPP_SOURCE.key) || setup.sources.length >= 40 ? setup.sources : [...setup.sources, WHATSAPP_SOURCE];
+  const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
   return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp } };
 };
 
@@ -141,7 +142,7 @@ export const STARTER_SETUP: CrmSetup = {
     status('not_suitable', 'Not suitable', CrmStatusKind.CLOSED),
     status('lost', 'Lost', CrmStatusKind.CLOSED),
   ],
-  sources: [source('walk_in', 'Walk-in'), source('phone_call', 'Phone call'), source('referral', 'Referral'), source('exhibition', 'Exhibition'), source('excel_import', 'Excel import'), source('other', 'Other'), source('whatsapp', 'WhatsApp')],
+  sources: [source('walk_in', 'Walk-in'), source('phone_call', 'Phone call'), source('referral', 'Referral'), source('exhibition', 'Exhibition'), source('excel_import', 'Excel import'), source('other', 'Other'), source('whatsapp', 'WhatsApp'), source('email', 'Email')],
   questions: [
     { key: 'need', label: 'Need is clear', needed: true },
     { key: 'budget', label: 'Budget given', needed: true },

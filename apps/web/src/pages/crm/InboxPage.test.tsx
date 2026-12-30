@@ -109,6 +109,15 @@ describe('the inbox', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/inbox/p1/template', { templateId: 't1', values: ['Ravi', 'table'], key: expect.any(String) }));
   });
 
+  it('marks a chat from email, which has no 24 hours', async () => {
+    now = chat({ channel: 'EMAIL', phone: 'kavya@example.com', windowEndsAt: null });
+    open();
+    await thread();
+    expect(screen.getByText(/kavya@example.com · Email/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveAttribute('placeholder', 'Write your answer by email');
+    expect(screen.queryByText(/write freely/)).toBeNull();
+  });
+
   it('resolves, and hands a chat to another shop only for who manages it', async () => {
     api.post.mockResolvedValue(ok({ id: 'p1' }));
     open();

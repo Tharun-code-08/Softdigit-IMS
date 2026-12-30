@@ -1,0 +1,51 @@
+import { ConflictException, Injectable } from '@nestjs/common';
+import { MailDirection } from '@prisma/client';
+import { MailService } from '../../../common/mail/mail.service';
+import { StorageService } from '../../../common/storage/storage.service';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { MailRepliesService } from '../../mail-inbox/mail-replies.service';
+import { MAIL_FILE } from './email-capture.service';
+
+const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export type MailReply = { companyId: string; to: string; text: string; attachment?: { filename: string; content: Buffer; contentType: string } };
+
+/** Answers a mail from the inbox: from the company's own sender, in the same thread as what it answers. */
+@Injectable()
+export class EmailSendService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mail: MailService,
+    private readonly storage: StorageService,
+    private readonly replies: MailRepliesService,
+  ) {}
+
+  async reply({ companyId, to, text, attachment }: MailReply): Promise<string | null> {
+    const last = await this.prisma.mailMessage.findFirst({
+      where: { companyId, direction: MailDirection.INBOUND, fromEmail: { equals: to, mode: 'insensitive' } },
+      orderBy: { receivedAt: 'desc' },
+      select: { messageIdHeader: true, threadId: true, thread: { select: { subject: true } } },
+    });
+    if (!last) throw new ConflictException({ code: 'NO_MAIL', message: 'There is no mail of this person to answer' });
+    const company = await this.prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { companyName: true } });
+    const subject = `Re: ${last.thread.subject}`.slice(0, 300);
+    const header = last.messageIdHeader ? (last.messageIdHeader.startsWith('<') ? last.messageIdHeader : `<${last.messageIdHeader}>`) : null;
+    const sent = await this.mail.sendTenantMail(companyId, {
+      to,
+      subject,
+      text,
+      html: `<div style="white-space:pre-wrap;font:14px sans-serif">${escape(text)}</div>`,
+      fromName: company.companyName,
+      ...(header ? { headers: { 'In-Reply-To': header, References: header } } : {}),
+      ...(attachment ? { attachments: [attachment] } : {}),
+    });
+    await this.replies.record({ companyId, threadId: last.threadId, from: company.companyName, to, subject, text, messageId: sent.messageId ?? null, providerMessageId: sent.providerMessageId ?? null });
+    return sent.messageId ? `mailout:${sent.messageId}` : null;
+  }
+
+  /** A file of a received mail, from where mail keeps it. */
+  async file(companyId: string, mediaId: string): Promise<Buffer | null> {
+    const row = await this.prisma.mailAttachment.findFirst({ where: { id: mediaId.slice(MAIL_FILE.length), companyId }, select: { storageKey: true } });
+    return row ? this.storage.readBuffer(row.storageKey) : null;
+  }
+}

@@ -97,7 +97,7 @@ function Composer({ chat }: { chat: Chat }) {
       ) : null}
       {chat.blocked === 'HANDED_OVER' ? null : (
         <>
-          <Textarea aria-label="Message" rows={2} maxLength={4096} value={text} placeholder={free ? 'Write a message' : 'Write a note for your colleagues'} onChange={(event) => { setText(event.target.value); key.current = crypto.randomUUID(); }}
+          <Textarea aria-label="Message" rows={2} maxLength={4096} value={text} placeholder={free ? (chat.channel === 'EMAIL' ? 'Write your answer by email' : 'Write a message') : 'Write a note for your colleagues'} onChange={(event) => { setText(event.target.value); key.current = crypto.randomUUID(); }}
             onKeyDown={(event) => { if (free && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) submit(); }} />
           <div className="flex flex-wrap items-center gap-2">
             {free ? <FilePicker label="File to send" accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" chosen={sendFile.isPending ? 'Sending…' : null} onFiles={([file]) => file && sendFile.mutate({ file, key: crypto.randomUUID() }, { onSuccess: sent, onError: failed })} /> : null}

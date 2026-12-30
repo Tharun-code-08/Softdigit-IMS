@@ -102,6 +102,6 @@ export async function releasePoints(tx: Tx, companyId: string, personId: string,
     const own = await tx.crmPerson.create({ data: { companyId }, select: { id: true } });
     await tx.crmContactPoint.updateMany({ where: { companyId, personId, ...point }, data: { personId: own.id } });
     // A chat on that number goes with it, and with it what was said about messages there.
-    if (point.kind === CrmContactPointKind.PHONE) await tx.crmConversation.updateMany({ where: { companyId, personId, address: point.value }, data: { personId: own.id } });
+    await tx.crmConversation.updateMany({ where: { companyId, personId, address: point.value }, data: { personId: own.id } });
   }
 }

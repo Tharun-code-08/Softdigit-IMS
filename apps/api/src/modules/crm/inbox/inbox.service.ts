@@ -1,7 +1,8 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { CrmStatusKind, Prisma, type CrmMessage } from '@prisma/client';
 import { holdsPermission } from '../../../common/auth/permission-catalog';
 import { classifyFile, safeFileName } from '../../../common/record-comments/file-rules';
+import { SuppressedRecipientError } from '../../../common/mail/mail-failure';
 import { ClamavScannerService } from '../../../common/scanning/clamav-scanner.service';
 import { AttachmentStorage } from '../../../common/storage/attachment-storage';
 import type { RequestUser } from '../../../common/types/request-user';
@@ -18,6 +19,8 @@ import { LeadsService } from '../leads/leads.service';
 import { findOrMakeContact, lockPerson, personWith } from '../people/same-person';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { ArrivalService } from './arrival.service';
+import { MAIL_FILE } from './email-capture.service';
+import { EmailSendService } from './email-send.service';
 import type { HandOverDto, InboxListDto, QuickReplyDto, SendFileDto, SendTemplateDto, SendTextDto } from './inbox.dto';
 import { filled } from './template-text';
 import { WaCaptureService } from './wa-capture.service';
@@ -93,6 +96,7 @@ export class InboxService {
     private readonly graph: MetaGraphClient,
     private readonly storage: AttachmentStorage,
     private readonly scanner: ClamavScannerService,
+    private readonly email: EmailSendService,
   ) {}
 
   /** As for comments: what customers and staff say to each other is not for another system, nor for support. */
@@ -176,7 +180,7 @@ export class InboxService {
     const [messages, earlier, permissions] = await Promise.all([
       this.prisma.crmMessage.findMany({ where: { companyId, ...this.shown(row) }, orderBy: [{ at: 'desc' }, { createdAt: 'desc' }], take: 200 }),
       this.prisma.crmPeriod.findMany({ where: { companyId, conversationId: row.conversationId, startedAt: { lt: row.startedAt } }, select: { shopId: true } }),
-      this.permissions.mayContact(companyId, row.shopId, row.conversation.personId, [{ channel: 'WHATSAPP', purpose: 'ENQUIRY' }, { channel: 'WHATSAPP', purpose: 'PROMOTION' }], row.conversation.lastInboundAt),
+      this.permissions.mayContact(companyId, row.shopId, row.conversation.personId, [{ channel: row.conversation.channel, purpose: 'ENQUIRY' }, { channel: row.conversation.channel, purpose: 'PROMOTION' }], row.conversation.lastInboundAt),
     ]);
     const authors = new Map((await this.prisma.user.findMany({ where: { id: { in: messages.flatMap((one) => one.sentById ?? []) } }, select: { id: true, name: true, email: true } })).map((one) => [one.id, one.name ?? one.email]));
     // Order totals are the sales pages': whoever may not open those does not see them here.
@@ -189,9 +193,10 @@ export class InboxService {
       messages: messages.reverse().map((one) => messageJson({ ...one, sentBy: one.sentById ? (authors.get(one.sentById) ?? null) : null })),
       permissions,
       // Not after a handover: it would tell when the person last wrote to the other shop.
-      windowEndsAt: row.endedAt ? null : windowEnds(row.conversation.lastInboundAt),
+      windowEndsAt: row.endedAt || row.conversation.channel === 'EMAIL' ? null : windowEnds(row.conversation.lastInboundAt),
       /** Why a free message cannot go now, or null. */
-      blocked: row.endedAt ? 'HANDED_OVER' : stopped ? 'STOPPED' : windowOpen(row.conversation.lastInboundAt) ? null : 'WINDOW_OVER',
+      // Mail has no 24 hours: that is a rule of WhatsApp.
+      blocked: row.endedAt ? 'HANDED_OVER' : stopped ? 'STOPPED' : row.conversation.channel === 'EMAIL' || windowOpen(row.conversation.lastInboundAt) ? null : 'WINDOW_OVER',
       manages: managesShop(scope, row.shopId),
       earlier: earlier.length === 0 ? null : { shared: row.sharesEarlier, mayShare: scope.company || earlier.every((one) => managesShop(scope, one.shopId)) },
       orders: orders.map((one) => ({ ...one, totalValue: one.totalValue?.toString() ?? null })),
@@ -201,8 +206,9 @@ export class InboxService {
 
   /** Asked for whoever has the number now, so that no correction of a lead takes a stop away. */
   private async may(scope: CrmScope, row: Row, purposes: ('ENQUIRY' | 'PROMOTION')[]) {
-    const personId = (await personWith(this.prisma, scope.companyId, [{ kind: 'PHONE', value: row.conversation.address }])) ?? row.conversation.personId;
-    return this.permissions.mayContact(scope.companyId, row.shopId, personId, purposes.map((purpose) => ({ channel: 'WHATSAPP' as const, purpose })), row.conversation.lastInboundAt);
+    const { channel, address } = row.conversation;
+    const personId = (await personWith(this.prisma, scope.companyId, [{ kind: channel === 'EMAIL' ? 'EMAIL' : 'PHONE', value: address }])) ?? row.conversation.personId;
+    return this.permissions.mayContact(scope.companyId, row.shopId, personId, purposes.map((purpose) => ({ channel, purpose })), row.conversation.lastInboundAt);
   }
 
   private async account(scope: CrmScope, row: Row) {
@@ -215,6 +221,11 @@ export class InboxService {
   private async sending(user: RequestUser, id: string) {
     const found = await this.current(user, id);
     const { scope, row } = found;
+    if (row.conversation.channel === 'EMAIL') {
+      const [mail] = await this.may(scope, row, ['ENQUIRY']);
+      if (mail.state === 'NO') throw new ConflictException({ code: 'STOPPED', message: 'This person asked for no more messages' });
+      return { ...found, account: null };
+    }
     if (!windowOpen(row.conversation.lastInboundAt)) throw new ConflictException({ code: 'WINDOW_OVER', message: 'The 24 hours are over. Only an approved message can go now' });
     const [allowed] = await this.may(scope, row, ['ENQUIRY']);
     if (allowed.state === 'NO') throw new ConflictException({ code: 'STOPPED', message: 'This person asked for no more messages' });
@@ -238,7 +249,8 @@ export class InboxService {
       result = { status: 'SENT', externalId: await send() };
     } catch (error) {
       // No answer is not a refusal: the message may be on its way.
-      const unsure = !(error instanceof MetaGraphError) || error.status >= 500;
+      const refused = (error instanceof MetaGraphError && error.status < 500) || (error instanceof HttpException && error.getStatus() < 500) || error instanceof SuppressedRecipientError;
+      const unsure = !refused;
       result = unsure ? { status: 'UNKNOWN', error: 'WhatsApp did not answer: it may or may not have gone' } : { status: 'FAILED', error: (error as Error).message.slice(0, 300) };
     }
     message = await this.prisma.crmMessage.update({ where: { id: message.id }, data: result });
@@ -259,8 +271,11 @@ export class InboxService {
 
   async send(user: RequestUser, id: string, { text, key }: SendTextDto) {
     const { setup, row, account } = await this.sending(user, id);
-    const to = row.conversation.address.replace(/\D/g, '');
-    return messageJson(await this.deliver(user, row, setup, { key, kind: 'text', body: text }, () => this.graph.sendText(account.phoneNumberId, account.accessToken(), to, text)));
+    const to = row.conversation.address;
+    const post = account
+      ? () => this.graph.sendText(account.phoneNumberId, account.accessToken(), to.replace(/\D/g, ''), text)
+      : () => this.email.reply({ companyId: row.companyId, to, text });
+    return messageJson(await this.deliver(user, row, setup, { key, kind: account ? 'text' : 'email', body: text }, post));
   }
 
   async sendFile(user: RequestUser, id: string, { key, caption }: SendFileDto, file: Express.Multer.File | undefined) {
@@ -275,6 +290,7 @@ export class InboxService {
     const type = SENT_AS_IMAGE.has(contentType) ? ('image' as const) : ('document' as const);
     const to = row.conversation.address.replace(/\D/g, '');
     const message = await this.deliver(user, row, setup, { key, kind: type, body: caption ?? '', mediaType: contentType, fileName: name }, async () => {
+      if (!account) return this.email.reply({ companyId: row.companyId, to: row.conversation.address, text: caption || name, attachment: { filename: name, content: file.buffer, contentType } });
       const mediaId = await this.graph.uploadMedia(account.phoneNumberId, account.accessToken(), file.buffer, name, contentType);
       return this.graph.sendMedia(account.phoneNumberId, account.accessToken(), to, type, mediaId, { caption, filename: name });
     });
@@ -293,6 +309,7 @@ export class InboxService {
     const { scope, setup, row } = await this.current(user, id);
     const template = await this.prisma.crmWaTemplate.findFirst({ where: { id: templateId, companyId: scope.companyId } });
     if (!template) throw new NotFoundException('Message not found');
+    if (row.conversation.channel !== 'WHATSAPP') throw new BadRequestException('Approved messages are for WhatsApp');
     if (template.status !== 'APPROVED') throw new ConflictException({ code: 'NOT_APPROVED', message: 'WhatsApp has not approved this message' });
     if (values.length !== template.variables.length) throw new BadRequestException('Fill every blank of the message');
     const account = await this.account(scope, row);
@@ -316,13 +333,20 @@ export class InboxService {
     const where = { id: messageId, companyId: row.companyId, ...this.shown(row) };
     let message = await this.prisma.crmMessage.findFirst({ where });
     if (!message) throw new NotFoundException('File not found');
+    const name = message.fileName ?? `${message.kind}-${message.id.slice(0, 8)}`;
+    const contentType = message.mediaType ?? 'application/octet-stream';
+    if (message.mediaId?.startsWith(MAIL_FILE)) {
+      const content = await this.email.file(row.companyId, message.mediaId);
+      if (!content) throw new NotFoundException('File not found');
+      return { name, contentType, content };
+    }
     // Not fetched when it arrived: tried again now.
     if (!message.storageKey && message.mediaId) {
       await this.capture.fetchMedia(row.companyId, message.id);
       message = await this.prisma.crmMessage.findFirstOrThrow({ where: { id: messageId, companyId: row.companyId } });
     }
     if (!message.storageKey) throw new NotFoundException('File not found');
-    return { name: message.fileName ?? `${message.kind}-${message.id.slice(0, 8)}`, contentType: message.mediaType ?? 'application/octet-stream', content: await this.storage.read(message.storageKey) };
+    return { name, contentType: message.mediaType ?? contentType, content: await this.storage.read(message.storageKey) };
   }
 
   async give(user: RequestUser, id: string, ownerId: string | null) {
@@ -378,9 +402,10 @@ export class InboxService {
       const ended = await tx.crmPeriod.updateMany({ where: { id, endedAt: null }, data: { endedAt: new Date(), state: 'RESOLVED', waitingSince: null } });
       if (ended.count === 0) throw new ConflictException({ code: 'HANDED_OVER', message: 'This chat was handed to another shop' });
       const owner = await new Assigner(tx, scope.companyId, setup).ownerFor({ shopId });
-      const contact = await findOrMakeContact(tx, { companyId: scope.companyId, shopId, personId, ownerId: owner?.userId ?? null, shared: setup.shopSeesAll }, { name: row.conversation.profileName || row.conversation.address, phone: row.conversation.address });
+      const at = row.conversation.channel === 'EMAIL' ? { email: row.conversation.address } : { phone: row.conversation.address };
+      const contact = await findOrMakeContact(tx, { companyId: scope.companyId, shopId, personId, ownerId: owner?.userId ?? null, shared: setup.shopSeesAll }, { name: row.conversation.profileName || row.conversation.address, ...at });
       const next = await tx.crmPeriod.create({ data: { companyId: scope.companyId, conversationId: row.conversationId, shopId, contactId: contact.id, ownerId: owner?.userId ?? null, startedAt: new Date(), lastMessageAt: new Date() } });
-      if (row.leadId) await this.arrivals.makeLead(tx, setup, next, personId, { sourceKey: 'whatsapp', need: note ?? '', at: new Date(), actorId: user.id });
+      if (row.leadId) await this.arrivals.makeLead(tx, setup, next, personId, { sourceKey: row.conversation.channel === 'EMAIL' ? 'email' : 'whatsapp', need: note ?? '', at: new Date(), actorId: user.id });
     });
     return { id };
   }
@@ -404,7 +429,7 @@ export class InboxService {
       const open = await tx.crmLead.count({ where: { id: period.leadId ?? undefined, companyId: scope.companyId, statusKind: { notIn: [CrmStatusKind.CLOSED, CrmStatusKind.CONVERTED] } } });
       if (period.leadId && open > 0) return;
       const last = await tx.crmMessage.findFirst({ where: { periodId: id, direction: 'IN', body: { not: '' } }, orderBy: { at: 'desc' }, select: { body: true } });
-      await this.arrivals.makeLead(tx, setup, period, row.conversation.personId, { sourceKey: 'whatsapp', need: last?.body ?? '', at: new Date(), actorId: user.id });
+      await this.arrivals.makeLead(tx, setup, period, row.conversation.personId, { sourceKey: row.conversation.channel === 'EMAIL' ? 'email' : 'whatsapp', need: last?.body ?? '', at: new Date(), actorId: user.id });
     });
     return { id };
   }

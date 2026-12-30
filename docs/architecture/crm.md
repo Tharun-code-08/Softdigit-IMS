@@ -49,7 +49,10 @@ Module `crm` (`apps/api/src/modules/crm`), app `crm`, off by default. Step 1 of 
 before anything else runs; `process` then takes each saved message through `ArrivalService`, and the `crm-inbox`
 job takes up what failed. A conversation (number and person) has periods, one per shop; access to a period is
 `visiblePeriods` in `access/crm-access.ts`. A free message is sent only within 24 hours of the person's last one,
-never after a stop. Chats, their messages and files are not in the workspace backup file.
+never after a stop. After the 24 hours only an approved message goes (`templates.service.ts`), offers only to
+people who agreed to offers. With the switch `email`, `EmailCaptureService` brings new mail of the company address
+into the same inbox (the mail stays in `mail_threads`); it never makes a lead by itself and waits without a shop
+until a manager gives it one. Chats, their messages and files are not in the workspace backup file.
 
 ## Jobs
 

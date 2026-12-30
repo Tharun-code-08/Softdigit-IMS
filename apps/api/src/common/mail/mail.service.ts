@@ -654,6 +654,8 @@ export class MailService implements OnModuleInit {
       html: string;
       fromName?: string;
       attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+      /** Extra message headers, such as In-Reply-To of an answer. */
+      headers?: Record<string, string>;
     },
     log?: RelayLogOptions,
   ): Promise<EmailDeliveryResult> {
@@ -687,6 +689,7 @@ export class MailService implements OnModuleInit {
       html: string;
       fromName?: string;
       attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+      headers?: Record<string, string>;
     },
     log?: RelayLogOptions,
   ): Promise<EmailDeliveryResult> {
