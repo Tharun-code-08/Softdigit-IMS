@@ -154,7 +154,7 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     expect(await refusal(sendPhoto(randomUUID()))).toBe('404 PUNCH_NOT_FOUND');
     expect(await refusal(sendPhoto('12'))).toBe('404 PUNCH_NOT_FOUND');
     const bad = (photo: Buffer) => request(app.getHttpServer()).post(`/api/v1/hr/me/punches/${id}/photo`).set({ Authorization: `Bearer ${staff}`, ...HR_APP }).attach('photo', photo, 'photo.jpg');
-    expect(await refusal(bad(Buffer.alloc(1_048_577)))).toBe('400 BAD_PHOTO');
+    expect(await refusal(bad(Buffer.alloc(8 * 1_048_576 + 1)))).toBe('400 BAD_PHOTO');
 
     const { storageKey } = await prisma.hrPunchPhoto.findFirstOrThrow({ where: { punchId: id } });
     expect(readFileSync(join(uploads, storageKey)).toString('latin1')).not.toContain('JFIF');
