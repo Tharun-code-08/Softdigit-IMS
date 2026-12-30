@@ -1,0 +1,81 @@
+import type { ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AppLayout } from '@/components/AppLayout';
+import { EmptyState, PageHeader, QueryState } from '@/components/shared';
+import { Button } from '@/components/ui/button';
+import { Calendar, Phone } from '@/components/ui/icons';
+import { useCrmAccess } from '@/features/crm/access';
+import { StatusPill } from '@/features/crm/components/bits';
+import { useMyDay, useSetup } from '@/features/crm/hooks';
+import type { Lead, MyDay } from '@/features/crm/types';
+import { agoText, isOverdue, longToday, timeText, whenText } from '@/features/crm/when';
+import { sourceName, telLink } from '@/features/crm/words';
+import { cn } from '@/lib/cn';
+
+/** The person's own list for today. */
+export function MyDayPage() {
+  const day = useMyDay();
+  const setup = useSetup();
+  const access = useCrmAccess();
+  const planned = (lead: MyDay['today'][number]) => <Item key={lead.id} lead={lead} when={planText(lead)} late={isOverdue(lead.followUp?.dueAt ?? lead.nextFollowUpAt ?? '')} text={lead.followUp?.body || lead.need} right={<CallButton lead={lead} mayWrite={access.write} />} />;
+
+  return (
+    <AppLayout>
+      <PageHeader title="My day" description={longToday()} />
+      <QueryState query={day} what="day" rows={5} cols={2} isEmpty={(data) => data.overdue.length + data.today.length + data.fresh.length === 0}
+        empty={<EmptyState icon={Calendar} title="Nothing planned for today" description="Follow-ups you plan and new leads you get show here." action={<Button asChild variant="outline"><Link to="/crm/leads?quick=unassigned">See unassigned leads</Link></Button>} />}>
+        {(data) => (
+          <div className="max-w-2xl space-y-6">
+            <Group title="Overdue">{data.overdue.map(planned)}</Group>
+            <Group title="Today">{data.today.map(planned)}</Group>
+            <Group title="New for you">
+              {data.fresh.map((lead) => <Item key={lead.id} lead={lead} when={`${agoText(lead.createdAt)}, ${sourceName(setup.data, lead.sourceKey).toLowerCase()}`} text={lead.need} right={<span className="flex items-center gap-2"><StatusPill setup={setup.data} statusKey={lead.statusKey} kind={lead.statusKind} /><CallButton lead={lead} mayWrite={access.write} /></span>} />)}
+            </Group>
+          </div>
+        )}
+      </QueryState>
+    </AppLayout>
+  );
+}
+
+function planText({ followUp, nextFollowUpAt }: MyDay['today'][number]): string {
+  const at = followUp?.dueAt ?? nextFollowUpAt;
+  if (!at) return '';
+  return isOverdue(at) ? whenText(at) : timeText(at);
+}
+
+function Group({ title, children }: { title: string; children: ReactNode[] }) {
+  if (children.length === 0) return null;
+  return (
+    <section aria-label={title}>
+      <h2 className="mb-2 text-sm font-semibold text-muted-foreground">{title} <span className="font-normal">({children.length})</span></h2>
+      <ul className="space-y-2">{children}</ul>
+    </section>
+  );
+}
+
+function Item({ lead, when, late, text, right }: { lead: Lead; when: string; late?: boolean; text: string; right: ReactNode }) {
+  return (
+    <li className="flex items-center gap-3 rounded-xl border border-border bg-card p-3">
+      <div className="min-w-0 flex-1 text-sm">
+        <Link to={`/crm/leads/${lead.id}`} className="font-semibold hover:underline">{lead.name}</Link>
+        <p className={cn('text-muted-foreground', late && 'font-medium text-destructive')}>{when}</p>
+        {text ? <p className="line-clamp-2 text-muted-foreground">{text}</p> : null}
+      </div>
+      {right}
+    </li>
+  );
+}
+
+/** Starts the call, and opens the lead for how it went. */
+function CallButton({ lead, mayWrite }: { lead: Lead; mayWrite: boolean }) {
+  const navigate = useNavigate();
+  if (!lead.phone) return null;
+  return (
+    <Button asChild size="icon" className="h-10 w-10 shrink-0 rounded-full">
+      <a href={telLink(lead.phone)} aria-label={`Call ${lead.name}`} title={`Call ${lead.name}`} onClick={() => { if (mayWrite) navigate(`/crm/leads/${lead.id}?call=1`); }}><Phone aria-hidden="true" /></a>
+    </Button>
+  );
+}
+
+export default MyDayPage;

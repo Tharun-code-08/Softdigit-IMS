@@ -76,6 +76,17 @@ export const SYSTEM_PERMISSIONS = [
   'billing:write',
   'eway_bill:write',
   'pricing:override',
+  // CRM (#1091): own leads and unassigned ones of the shop; the whole shop, giving leads away and merging; every
+  // shop and the leads without one; making a customer and a quotation from a lead, which needs no shop:write; the setup.
+  'crm_lead:read',
+  'crm_lead:write',
+  'crm_lead:manage',
+  'crm_lead:company',
+  'crm_lead:convert',
+  'crm_lead:quote',
+  'crm_lead:import',
+  'crm_lead:export',
+  'crm_config:write',
 ] as const;
 
 /**

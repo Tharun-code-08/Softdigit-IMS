@@ -1,0 +1,76 @@
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { MembershipStatus, type Prisma } from '@prisma/client';
+import { holdsPermission } from '../../../common/auth/permission-catalog';
+import type { RequestUser } from '../../../common/types/request-user';
+import { NO_SHOP, accessibleShopIds, isShopScopedRole, requireCompanyId } from '../../../common/utils/shop-scope';
+import type { CrmSetup } from '../setup/crm-setup.schema';
+
+/**
+ * Who may see and work which lead. The only place that turns a person into a lead filter: the list, the board, a
+ * single lead, search, export, reports, My day, people and organisations all use it (`crm-access.e2e-spec.ts`
+ * tries every route). Hiding something on a screen is not a rule.
+ *
+ * - `crm_lead:company`: every shop, and the leads that have no shop yet.
+ * - `crm_lead:manage` in a shop: every lead of that shop.
+ * - otherwise: own leads and unassigned ones of the shops the person works in, or all of them when the setup says so.
+ */
+export type CrmScope = {
+  companyId: string;
+  userId: string;
+  /** Every shop and the company list. */
+  company: boolean;
+  /** Shops the person works in. */
+  shopIds: string[];
+  /** Of those, the ones where the person sees every lead. */
+  seenShopIds: string[];
+  /** Of those, the ones where the person also gives leads to others and merges people. */
+  managedShopIds: string[];
+};
+
+export function crmScope(user: RequestUser, setup: Pick<CrmSetup, 'shopSeesAll'>): CrmScope {
+  const companyId = requireCompanyId(user);
+  const shopIds = accessibleShopIds(user);
+  const may = (shopId: string, permission: string) => holdsPermission(user.shopPermissions?.[shopId] ?? user.permissions, permission);
+  return {
+    companyId,
+    userId: user.id,
+    // A person kept to some shops never gets the whole company, whatever their role's list says.
+    company: !isShopScopedRole(user.role) && holdsPermission(user.permissions, 'crm_lead:company'),
+    shopIds,
+    seenShopIds: shopIds.filter((shopId) => setup.shopSeesAll || may(shopId, 'crm_lead:manage')),
+    managedShopIds: shopIds.filter((shopId) => may(shopId, 'crm_lead:manage')),
+  };
+}
+
+/**
+ * Nobody works it: no owner, or an owner who left the company. Asked as "not owned by an active member", because the
+ * database hides the row of a person who left, so a condition on that person would never be met.
+ */
+export const unassigned = (companyId: string): Prisma.CrmLeadWhereInput => ({
+  NOT: { owner: { memberships: { some: { companyId, status: MembershipStatus.ACTIVE } } } },
+});
+
+/** The leads this person may see. */
+export function visibleLeads(scope: CrmScope): Prisma.CrmLeadWhereInput {
+  if (scope.company) return { companyId: scope.companyId };
+  const shops = scope.shopIds.length > 0 ? scope.shopIds : [NO_SHOP];
+  return {
+    companyId: scope.companyId,
+    shopId: { in: shops },
+    OR: [{ ownerId: scope.userId }, unassigned(scope.companyId), ...(scope.seenShopIds.length > 0 ? [{ shopId: { in: scope.seenShopIds } }] : [])],
+  };
+}
+
+/** Contacts and organisations are seen through the leads. */
+export const visibleContacts = (scope: CrmScope): Prisma.CrmContactWhereInput => ({ companyId: scope.companyId, leads: { some: visibleLeads(scope) } });
+
+/** Whether the person gives this shop's leads to others. */
+export const managesShop = (scope: CrmScope, shopId: string | null): boolean => scope.company || (shopId !== null && scope.managedShopIds.includes(shopId));
+
+/** A shop the person may put a lead into. Answers the same for a shop of another company and one that is not theirs. */
+export function assertCrmShop(scope: CrmScope, shopId: string): void {
+  if (!scope.shopIds.includes(shopId)) throw new ForbiddenException('You do not work in this shop');
+}
+
+/** The same answer for a lead that does not exist and one the person may not see. */
+export const leadNotFound = () => new NotFoundException('Lead not found');

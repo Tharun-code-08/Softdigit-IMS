@@ -52,7 +52,7 @@ vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unkno
 vi.mock('@/lib/permissions', () => ({ hasPermission: () => state.canEdit }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-const render = (path = '/crm') =>
+const render = (path = '/customer-groups') =>
   rtlRender(
     <MemoryRouter initialEntries={[path]}>
       <CrmPage />
@@ -88,7 +88,7 @@ describe('CrmPage', () => {
   });
 
   it('shows sales persons with their user and commission, and saves a commission', () => {
-    render('/crm?tab=sales-persons');
+    render('/customer-groups?tab=sales-persons');
     expect(screen.getByTestId('sales-persons-asha')).toHaveTextContent('Asha Rao · 2.5%');
     expect(screen.getByTestId('sales-persons-asha')).toHaveTextContent('4 customers, 9 invoices');
     fireEvent.click(within(screen.getByTestId('sales-persons-asha')).getByRole('button', { name: 'Edit' }));
@@ -99,7 +99,7 @@ describe('CrmPage', () => {
   });
 
   it('reports sales by group and the commission earned on what is paid (B2.2c)', () => {
-    render('/crm?tab=reports');
+    render('/customer-groups?tab=reports');
     const sales = screen.getByTestId('crm-sales-report');
     expect(sales).toHaveTextContent('All customers › Retail chains');
     expect(sales).toHaveTextContent('No group');

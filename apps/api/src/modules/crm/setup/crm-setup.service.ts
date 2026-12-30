@@ -1,0 +1,198 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { AuditAction, CrmSetupState, Prisma } from '@prisma/client';
+import type { RequestUser } from '../../../common/types/request-user';
+import { requireCompanyId } from '../../../common/utils/shop-scope';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { AuditService } from '../../audit/audit.service';
+import { assignableNode } from '../../crm-groups/crm-nodes';
+import { assignees, ruleFor } from '../leads/lead-assignment';
+import { isQualified, openQuestions } from '../leads/lead-status';
+import { changesBetween, type Names } from './setup-changes';
+import { MOST_OWNER_FIELDS, STARTER_SETUP, changedKinds, changedTypes, crmSetupSchema, lostKeys, type CrmSetup, type OwnerMay } from './crm-setup.schema';
+
+type Db = Prisma.TransactionClient | PrismaService;
+export type LiveSetup = { version: number; document: CrmSetup; publishedAt: Date | null };
+export type SampleLead = { shopId?: string | null; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string; answers?: Record<string, string> };
+
+/** The parts of the document each everyday right covers. */
+const PART_OF: Readonly<Record<OwnerMay, keyof CrmSetup>> = { statuses: 'statuses', sources: 'sources', fields: 'fields', assignment: 'assignment', questions: 'questions' };
+
+@Injectable()
+export class CrmSetupService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /** The setup leads follow now: the newest published one, or the starter pack. */
+  async live(companyId: string, db: Db = this.prisma): Promise<LiveSetup> {
+    const row = await db.crmSetupVersion.findFirst({ where: { companyId, state: CrmSetupState.PUBLISHED }, orderBy: { version: 'desc' } });
+    return row ? { version: row.version, document: row.document as unknown as CrmSetup, publishedAt: row.publishedAt } : { version: 0, document: STARTER_SETUP, publishedAt: null };
+  }
+
+  /** What the shop's own pages need, with what this person may change. */
+  async forUser(user: RequestUser) {
+    const live = await this.live(requireCompanyId(user));
+    return { ...live, mayChange: user.permissions.includes('crm_config:write') ? live.document.ownerMay : [] };
+  }
+
+  /** The owner's everyday changes: only the parts SoftDigit opened, live at once as a new version. */
+  async changeByOwner(user: RequestUser, expectedVersion: number, patch: Partial<Record<keyof CrmSetup, unknown>>) {
+    const companyId = requireCompanyId(user);
+    const live = await this.live(companyId);
+    if (live.version !== expectedVersion) throw changedMeanwhile();
+    const open = live.document.ownerMay.map((may) => PART_OF[may]);
+    const closed = Object.keys(patch).filter((part) => !open.includes(part as keyof CrmSetup));
+    if (closed.length > 0) throw new ForbiddenException(`Ask SoftDigit to change: ${closed.join(', ')}`);
+    const next = this.read({ ...live.document, ...patch });
+    if (next.fields.length > Math.max(MOST_OWNER_FIELDS, live.document.fields.length)) throw new BadRequestException(`You can add up to ${MOST_OWNER_FIELDS} fields. Ask SoftDigit for more`);
+    await this.check(companyId, live.document, next);
+    return this.publishVersion(companyId, live.version, next, user.id, 'Changed in CRM settings');
+  }
+
+  // ── Control Center ────────────────────────────────────────────────────────
+
+  async overview(companyId: string) {
+    const [live, draft, versions] = await Promise.all([
+      this.live(companyId),
+      this.prisma.crmSetupVersion.findFirst({ where: { companyId, state: CrmSetupState.DRAFT } }),
+      this.prisma.crmSetupVersion.findMany({ where: { companyId, state: CrmSetupState.PUBLISHED }, orderBy: { version: 'desc' }, take: 20, select: { version: true, publishedAt: true, reason: true } }),
+    ]);
+    const document = (draft?.document as unknown as CrmSetup | undefined) ?? null;
+    return { live, draft: draft && document ? { document, revision: draft.revision, basedOn: draft.basedOn, changes: changesBetween(live.document, document, await this.names(companyId)) } : null, versions };
+  }
+
+  /** Saves the draft. `revision` is the one the page read (0 when there was no draft), `basedOn` the live version it showed. */
+  async saveDraft(companyId: string, { revision, basedOn }: { revision: number; basedOn: number }, input: unknown, actorId: string) {
+    const live = await this.live(companyId);
+    if (live.version !== basedOn) throw changedMeanwhile();
+    const document = this.read(input);
+    await this.check(companyId, live.document, document);
+    const json = document as unknown as Prisma.InputJsonValue;
+    if (revision === 0) {
+      const made = await this.prisma.crmSetupVersion.createMany({ data: [{ companyId, version: 0, basedOn: live.version, document: json, createdById: actorId }], skipDuplicates: true });
+      if (made.count === 0) throw changedMeanwhile();
+    } else {
+      const saved = await this.prisma.crmSetupVersion.updateMany({ where: { companyId, state: CrmSetupState.DRAFT, revision }, data: { document: json, basedOn: live.version, revision: { increment: 1 } } });
+      if (saved.count === 0) throw changedMeanwhile();
+    }
+    return this.overview(companyId);
+  }
+
+  async discardDraft(companyId: string, revision: number) {
+    const gone = await this.prisma.crmSetupVersion.deleteMany({ where: { companyId, state: CrmSetupState.DRAFT, revision } });
+    if (gone.count === 0) throw changedMeanwhile();
+    return this.overview(companyId);
+  }
+
+  async publish(companyId: string, revision: number, reason: string, actorId: string) {
+    const draft = await this.prisma.crmSetupVersion.findFirst({ where: { companyId, state: CrmSetupState.DRAFT, revision } });
+    if (!draft) throw changedMeanwhile();
+    const live = await this.live(companyId);
+    if (live.version !== draft.basedOn) throw changedMeanwhile();
+    const document = this.read(draft.document);
+    await this.check(companyId, live.document, document);
+    await this.publishVersion(companyId, live.version, document, actorId, reason, draft);
+    return this.overview(companyId);
+  }
+
+  /** An older version again, as a new one. Keys that came later stay, switched off, because leads may use them. */
+  async goBack(companyId: string, version: number, reason: string, actorId: string) {
+    const row = await this.prisma.crmSetupVersion.findFirst({ where: { companyId, version, state: CrmSetupState.PUBLISHED } });
+    if (!row && version !== 0) throw new NotFoundException('This version does not exist');
+    const live = await this.live(companyId);
+    const old = row ? (row.document as unknown as CrmSetup) : STARTER_SETUP;
+    const kept = <T extends { key: string }>(before: T[], now: T[], off: (one: T) => T) => [...before, ...now.filter((one) => !before.some((other) => other.key === one.key)).map(off)];
+    const document = this.read({
+      ...old,
+      statuses: kept(old.statuses, live.document.statuses, (one) => ({ ...one, active: false })),
+      sources: kept(old.sources, live.document.sources, (one) => ({ ...one, active: false })),
+      fields: kept(old.fields, live.document.fields, (one) => ({ ...one, active: false })),
+      questions: kept(old.questions, live.document.questions, (one) => ({ ...one, needed: false })),
+    });
+    await this.check(companyId, live.document, document);
+    await this.publishVersion(companyId, live.version, document, actorId, reason);
+    return this.overview(companyId);
+  }
+
+  /** Where made-up leads would go with a document. Reads only. */
+  async trySamples(companyId: string, input: unknown, samples: SampleLead[]) {
+    const setup = this.read(input);
+    return Promise.all(
+      samples.map(async (sample) => {
+        const rule = ruleFor(setup, { shopId: sample.shopId ?? null, city: sample.city, productGroup: sample.productGroup });
+        const able = sample.shopId ? await assignees(this.prisma, companyId, sample.shopId) : [];
+        const people = (rule?.userIds ?? []).flatMap((id) => able.find((one) => one.id === id)?.name ?? []);
+        const answers = { need: sample.need ?? '', budget: sample.budget ?? null, neededBy: sample.neededBy ? new Date(sample.neededBy) : null, answers: sample.answers ?? {} };
+        return {
+          goesTo: people.length > 0 ? people : null,
+          rule: rule && people.length > 0 ? rule.index + 1 : null,
+          qualified: isQualified(setup, answers),
+          missing: openQuestions(setup, answers).filter((one) => one.needed && !one.answered).map((one) => one.label),
+        };
+      }),
+    );
+  }
+
+  /** Everybody who can be given leads, by shop, for the rules. */
+  async people(companyId: string) {
+    const shops = await this.prisma.shop.findMany({ where: { companyId, isActive: true }, select: { id: true, shopName: true }, orderBy: { shopName: 'asc' } });
+    return Promise.all(shops.map(async (shop) => ({ id: shop.id, name: shop.shopName, people: await assignees(this.prisma, companyId, shop.id) })));
+  }
+
+  /** Groups a new customer can be put into. */
+  customerGroups(companyId: string) {
+    return this.prisma.customerGroup.findMany({ where: { companyId, isActive: true, isGroup: false }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
+  }
+
+  private async names(companyId: string): Promise<Names> {
+    const [shops, groups] = await Promise.all([this.people(companyId), this.prisma.customerGroup.findMany({ where: { companyId }, select: { id: true, name: true } })]);
+    return new Map([...shops.flatMap((shop) => [[shop.id, shop.name] as const, ...shop.people.map((one) => [one.id, one.name] as const)]), ...groups.map((one) => [one.id, one.name] as const)]);
+  }
+
+  // ── inside ────────────────────────────────────────────────────────────────
+
+  private read(input: unknown): CrmSetup {
+    const parsed = crmSetupSchema.safeParse(input);
+    if (!parsed.success) throw new BadRequestException({ code: 'SETUP_NOT_VALID', message: parsed.error.issues[0].message, details: { issues: parsed.error.issues.map(({ path, message }) => ({ path: path.join('.'), message })) } });
+    return parsed.data;
+  }
+
+  /** What a document alone cannot tell: people and shops of this company, and keys that leads use. */
+  private async check(companyId: string, live: CrmSetup, next: CrmSetup): Promise<void> {
+    const lost = lostKeys(live, next);
+    if (lost.length > 0) throw new BadRequestException(`Switch these off instead of removing them, because leads may use them: ${lost.join(', ')}`);
+    const kinds = changedKinds(live, next);
+    if (kinds.length > 0) throw new BadRequestException(`These statuses must keep their kind: ${kinds.join(', ')}`);
+    const types = changedTypes(live, next);
+    if (types.length > 0) throw new BadRequestException(`The type of a field cannot change, because leads have answers of it: ${types.join(', ')}. Switch it off and add a new one`);
+    const shopIds = [...new Set(next.assignment.flatMap((rule) => rule.shopIds))];
+    if (shopIds.length > 0 && (await this.prisma.shop.count({ where: { companyId, id: { in: shopIds } } })) !== shopIds.length) throw new BadRequestException('A rule names a shop that is not in this company');
+    const userIds = [...new Set(next.assignment.flatMap((rule) => rule.userIds))];
+    if (userIds.length > 0) {
+      const able = new Set((await this.people(companyId)).flatMap((shop) => shop.people.map((one) => one.id)));
+      if (userIds.some((id) => !able.has(id))) throw new BadRequestException('A rule names a person who cannot work leads');
+    }
+    if (next.conversion.customerGroupId) await assignableNode(this.prisma, companyId, 'customerGroup', next.conversion.customerGroupId);
+  }
+
+  private async publishVersion(companyId: string, from: number, document: CrmSetup, actorId: string, reason: string, draft?: { id: string; revision: number }): Promise<LiveSetup> {
+    const version = from + 1;
+    const published = { state: CrmSetupState.PUBLISHED, version, reason, publishedById: actorId, publishedAt: new Date(), document: document as unknown as Prisma.InputJsonValue };
+    try {
+      if (draft) {
+        // Saved again by somebody while this was being published: look at it first.
+        const done = await this.prisma.crmSetupVersion.updateMany({ where: { id: draft.id, revision: draft.revision, state: CrmSetupState.DRAFT }, data: published });
+        if (done.count === 0) throw changedMeanwhile();
+      } else await this.prisma.crmSetupVersion.create({ data: { companyId, basedOn: from, createdById: actorId, ...published } });
+    } catch (error) {
+      // Two people published at once: the number is taken.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw changedMeanwhile();
+      throw error;
+    }
+    await this.audit.log({ companyId, userId: actorId, action: AuditAction.UPDATE, entityType: 'crm_setup', newValues: { version }, reason });
+    return { version, document, publishedAt: published.publishedAt };
+  }
+}
+
+export const changedMeanwhile = () => new ConflictException({ code: 'SETUP_CHANGED', message: 'Somebody changed the setup in the meantime. Load it again.' });

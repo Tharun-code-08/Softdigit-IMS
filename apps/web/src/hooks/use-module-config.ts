@@ -61,8 +61,9 @@ export function useCustomModuleLabel(): (path: string) => string | undefined {
     () => (path: string) => {
       const key = moduleKeyForPath(path);
       const segments = path.replace(/\/+$/, '').split('/');
-      // The employees list is the one module page below its app's address.
+      // The employees list and the lead list are module pages below their app's address.
       if (path === '/hr/employees') return meConfig?.modules.employees?.config.label;
+      if (path === '/crm/leads') return meConfig?.modules.crm?.config.label;
       if (!key || UNLABELLED.has(key) || segments.length !== 2 || ALIAS_SEGMENTS.has(segments[1])) return undefined;
       return meConfig?.modules[key]?.config.label;
     },

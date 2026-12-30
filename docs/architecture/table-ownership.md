@@ -7,7 +7,7 @@ it is written down, and what to do when the test fails.
 
 ## The rule
 
-1. Every Prisma model has one owner: `inventory`, `accounting`, `compliance`, `reports`, `admin`, `platform` or
+1. Every Prisma model has one owner: `inventory`, `crm`, `accounting`, `compliance`, `reports`, `admin`, `platform` or
    `shared`.
 2. Every folder under `apps/api/src/modules` and `apps/api/src/common` that writes a table belongs to one of the
    same seven.
@@ -21,6 +21,7 @@ Reading is otherwise not restricted: a report may read any table.
 | Owner | What it holds |
 |---|---|
 | `inventory` | Products, stock, buying (suppliers, purchase orders, goods receipts, landed costs) and selling (customers, price lists, quotes, sales orders, deliveries, returns, POS profiles and shifts) |
+| `crm` | Leads and the people behind them, what was done for them, permissions to contact, the CRM setup of a company (see [crm.md](crm.md)). Customers and quotations stay Inventory's: the CRM asks their services |
 | `accounting` | Billing documents (customer bills, payments, credit notes, store closing, supplier bills and payments) and the books (accounts, vouchers, journals, periods, banking, currencies, budgets, assets) |
 | `compliance` | GST masters (registrations, LUTs, HSN codes, tax categories, templates and rules), the GST portal, e-invoices, GSTR-2B and GSTR-3B, bills of entry, e-way bills, TDS |
 | `reports` | Saved report filters. Reports read the other apps' tables and write none of them |

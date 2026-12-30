@@ -121,7 +121,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
     description: 'The customers you sell to and the suppliers you buy from.',
     entries: [
       { id: 'customers', linkId: 'customers', label: 'Customers', icon: menuIcons.customers },
-      { id: 'crm', linkId: 'crm', label: 'Customer groups', icon: menuIcons.customerGroups },
+      { id: 'customer-groups', linkId: 'customer-groups', label: 'Customer groups', icon: menuIcons.customerGroups },
       { id: 'suppliers', linkId: 'suppliers', label: 'Suppliers', icon: menuIcons.suppliers },
     ],
   },

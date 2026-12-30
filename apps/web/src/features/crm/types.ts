@@ -1,0 +1,172 @@
+/** What the CRM API answers (apps/api/src/modules/crm). Moments are ISO texts; a day is `YYYY-MM-DD`. */
+
+export type StatusKind = 'NEW' | 'WORKING' | 'QUALIFIED' | 'CONVERTED' | 'CLOSED';
+export type Named = { id: string; name: string };
+export type Answer = string | number | boolean | null;
+
+export type Lead = {
+  id: string;
+  contactId: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  city: string | null;
+  organisation: string | null;
+  gstin: string | null;
+  customerId: string | null;
+  need: string;
+  productGroup: string | null;
+  quantity: string | null;
+  budget: string | null;
+  neededBy: string | null;
+  answers: Record<string, unknown>;
+  statusKey: string;
+  statusKind: StatusKind;
+  statusAt: string;
+  closedReason: string | null;
+  sourceKey: string;
+  latestSourceKey: string;
+  owner: Named | null;
+  shop: Named | null;
+  enquiryAt: string;
+  nextFollowUpAt: string | null;
+  convertedAt: string | null;
+  createdAt: string;
+};
+
+export type Channel = 'PHONE' | 'WHATSAPP' | 'EMAIL' | 'SMS' | 'AI_PHONE';
+export type Purpose = 'ENQUIRY' | 'PROMOTION' | (string & {});
+export type Agreed = { channel: Channel; purpose: Purpose };
+export type Permission = Agreed & { state: 'YES' | 'NO' | 'UNKNOWN' | 'ENDED'; reason: string; at: string | null };
+
+export type CallOutcome = 'INTERESTED' | 'WANTS_PRICE' | 'CALL_BACK' | 'NO_ANSWER' | 'NOT_INTERESTED' | 'WRONG_NUMBER';
+export type LeadEvent = {
+  kind: 'EVENT';
+  id: string;
+  type: string;
+  at: string;
+  by: string | null;
+  fromStatusKey: string | null;
+  toStatusKey: string | null;
+  rule: string | null;
+  undone: boolean;
+  data: Record<string, unknown> | null;
+};
+export type Activity = {
+  kind: 'ACTIVITY';
+  id: string;
+  type: 'CALL' | 'NOTE' | 'FOLLOW_UP' | (string & {});
+  at: string;
+  by: string | null;
+  outcome: string | null;
+  body: string | null;
+  dueAt: string | null;
+  doneAt: string | null;
+};
+export type TimelineEntry = LeadEvent | Activity;
+
+export type LeadDetail = Lead & {
+  questions: { key: string; label: string; needed: boolean; answered: boolean }[];
+  permissions: Permission[];
+  knownElsewhere: boolean;
+  otherLeads: { id: string; need: string; statusKey: string; createdAt: string }[];
+  /** This person gives leads of the shop to others. */
+  manages: boolean;
+  undo: { statusKey: string | null; rule: string } | null;
+  /** When the lead came to each status. */
+  steps: Record<string, string>;
+  timeline: TimelineEntry[];
+};
+/** The lead was saved, and is no longer this person's to see. */
+export type GivenAway = { id: string; givenAway: true };
+
+export type Page<T> = { items: T[]; total: number; page: number; limit: number };
+export type BoardColumn = { key: string; name: string; kind: StatusKind; active: boolean; total: number; items: Lead[] };
+export type Summary = { open: number; today: number; overdue: number; qualified: number; newThisWeek: number };
+export type CheckAnswer = { valid: boolean; leads: Lead[]; colleague: boolean; knownElsewhere: boolean };
+
+export type FollowUp = { id: string; dueAt: string; body: string | null };
+export type MyDay = { overdue: (Lead & { followUp: FollowUp | null })[]; today: (Lead & { followUp: FollowUp | null })[]; fresh: Lead[] };
+
+export type PersonRow = {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  city: string | null;
+  organisation: string | null;
+  customerId: string | null;
+  shop: Named | null;
+  leads: { id: string; need: string; statusKey: string; createdAt: string }[];
+};
+export type OrganisationRow = { id: string; name: string; gstin: string | null; city: string | null; shop: Named | null; people: Named[]; leads: number };
+
+export type Compared = { now: number; before: number };
+export type Dashboard = Summary & {
+  days: number;
+  added: Compared;
+  converted: Compared;
+  conversionRate: number | null;
+  averageHoursToFirstContact: number | null;
+  statuses: { key: string; name: string; kind: StatusKind; leads: number }[];
+  sources: { key: string; name: string; leads: number; converted: number }[];
+  people: { id: string | null; name: string; leads: number; converted: number }[];
+};
+
+export type SetupStatus = { key: string; name: string; kind: StatusKind; active: boolean };
+export type SetupSource = { key: string; name: string; active: boolean };
+export type SetupQuestion = { key: string; label: string; needed: boolean };
+export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice';
+export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; active: boolean };
+export type SetupRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
+export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions';
+export type SetupDocument = {
+  pack: string;
+  statuses: SetupStatus[];
+  sources: SetupSource[];
+  questions: SetupQuestion[];
+  fields: SetupField[];
+  assignment: SetupRule[];
+  conversion: { keepSalesPerson: boolean; askGstin: boolean; startQuotation: boolean; customerGroupId: string | null };
+  shopSeesAll: boolean;
+  ownerMay: SetupPart[];
+};
+export type Setup = { version: number; document: SetupDocument; publishedAt: string | null; mayChange: SetupPart[] };
+export type SetupChanges = Partial<Pick<SetupDocument, SetupPart>>;
+
+export type CustomerMatch = { id: string; customerCode: string; customerName: string; phone: string | null; email: string | null; taxId: string | null; isActive: boolean };
+export type LeadQuotation = { id: string; quoteNumber: string; status: string; totalValue: string | null; quoteDate: string; validUntil: string | null };
+
+export type QuickView = 'mine' | 'unassigned' | 'today' | 'overdue';
+export type LeadFilters = { quick?: QuickView; q?: string; status?: string; source?: string; ownerId?: string; shopId?: string; closed?: boolean };
+
+export type NewLead = {
+  name: string;
+  phone?: string;
+  email?: string;
+  organisation?: string;
+  city?: string;
+  need?: string;
+  productGroup?: string;
+  budget?: number;
+  neededBy?: string;
+  answers?: Record<string, Answer>;
+  sourceKey: string;
+  shopId: string | null;
+  owner: string;
+  agreed: Agreed[];
+  followUpAt?: string;
+};
+export type LeadChanges = Partial<Record<'name' | 'phone' | 'email' | 'organisation' | 'city' | 'need' | 'productGroup' | 'quantity' | 'neededBy', string | null>> & {
+  budget?: number | null;
+  answers?: Record<string, Answer>;
+};
+
+export type ImportTarget = 'name' | 'phone' | 'email' | 'organisation' | 'city' | 'need' | 'productGroup' | 'quantity' | 'budget';
+export type ColumnMap = (ImportTarget | null)[];
+export type ReadFile = { fileName: string; rows: number; headers: string[]; columns: ColumnMap; firstRow: string[] };
+export type ImportRow = Record<Exclude<ImportTarget, 'name' | 'need'>, string | null> & { row: number; name: string; need: string; problem: string | null; known: boolean };
+export type ImportCheck = { rows: number; fresh: number; known: number; errors: number; sample: ImportRow[]; problems: ImportRow[] };
+export type ImportBatch = { id: string; fileName: string; shopId: string; rows: number; added: number; known: number; skipped: number; createdAt: string; takenBackAt: string | null; mayTakeBack?: boolean };
+export type ImportResult = ImportBatch & { owners: (Named & { leads: number })[] };
+export type ImportChoices = { shopId: string; sourceKey: string; owner: string; agreed: 'enquiry' | 'promotion' | 'unknown'; proof: string; known: 'add' | 'skip' };

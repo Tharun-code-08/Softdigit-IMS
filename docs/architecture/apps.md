@@ -1,7 +1,7 @@
 # Apps: how the product is split and how a page finds its place
 
-The product is one web app split into five **apps**: **Inventory**, **Accounting**, **Compliance**, **Reports** and
-**Admin**. The **app launcher** (the grid button in the header) moves between them, opening each app's home page.
+The product is one web app split into seven **apps**: **Inventory**, **CRM**, **Accounting**, **HRMS**,
+**Compliance**, **Reports** and **Admin**. The **app launcher** (the grid button in the header) moves between them, opening each app's home page.
 The page you are on decides the **active app**, which marks the launcher's current tile, picks the **section tabs**
 under the header (`ModuleNavigation`), the sidebar and the breadcrumbs. In Inventory the left sidebar is one fixed
 list (Home, Products, Stock, Buying, Selling, People, More tools; `sidebarItems` in `lib/simple-navigation.ts`); in
@@ -13,14 +13,14 @@ adding a page or a module. Which app owns which database table is in [table-owne
 
 | Piece | Where | What it decides |
 |---|---|---|
-| Module registry | `apps/api/src/common/config/module-registry.ts` | Every module key, its **app** (`app`, plus `alsoInApps`), its defaults (`defaultEnabled`, `alwaysEnabled`), plan gate (`planGate`) and the permission it needs (`requiredPermission`). `APPS` lists the five apps; `APP_ACCESS` says who may open an app at all (Admin: any of `ADMIN_APP_PERMISSIONS`). |
+| Module registry | `apps/api/src/common/config/module-registry.ts` | Every module key, its **app** (`app`, plus `alsoInApps`), its defaults (`defaultEnabled`, `alwaysEnabled`), plan gate (`planGate`) and the permission it needs (`requiredPermission`). `APPS` lists the apps; `APP_ACCESS` says who may open an app at all (Admin: any of `ADMIN_APP_PERMISSIONS`). |
 | `/me/config` | `apps/api/src/modules/me-config` | For the signed-in person: each module's `usable` flag and why it is blocked (`blockedBy`: `config`, `plan`, `role`, `permission`), the apps they can open, extension screens, regional settings. ETag-revalidated. |
 | App manifest | `apps/web/src/lib/apps/manifest.ts` (`APP_MANIFEST`, `SHARED_PATHS`) | Every page link: its app, section, label and hint, `path`, the `module` whose usable flag shows it, further modules it needs (`alsoNeeds`), and any extra `permission` / `anyPermission` / org-admin rule. |
 | Resolver | `apps/web/src/lib/apps/resolve.ts` | `linkState` (show, locked behind a plan, or hidden), `visibleApps`, `appForPath`, `homeAppFor`. |
 | Module routes | `apps/web/src/lib/module-routes.ts` | `MODULE_BY_SEGMENT`: the module a URL's first segment belongs to (route gating). `MODULE_APP` / `MODULE_ALSO_IN`: a hand mirror of the registry's `app` / `alsoInApps`. |
 | Shell | `apps/web/src/components/AppLayout.tsx`, `ApplicationLauncher.tsx`, `ModuleNavigation.tsx`, `Sidebar.tsx` | Header and launcher, the active app's section tabs (`ModuleNavigation`, from the resolver and `use-active-app.ts`), the sidebar (`Sidebar`: the fixed Inventory list from `lib/simple-navigation.ts`, or `AppSidebarNav` for another app), and keeping `/me/config` in step (`useMeConfigSync`). |
 | Route gates | `apps/web/src/routes/AppRoutes.tsx` (`Protected`, `PermissionOnly`), `apps/web/src/components/FeatureGate.tsx` | A module switched off in the published config is unreachable by URL too ("not enabled"); an ended trial shows the subscribe prompt; admin pages need their own permission. |
-| Moved pages | `apps/web/src/routes/moved-pages.tsx` | Old addresses of pages that moved (`MOVED_TO_COMPLIANCE`). Each redirects to the new address and keeps the query string and the hash. |
+| Moved pages | `apps/web/src/routes/moved-pages.tsx` | Old addresses of pages that moved (`MOVED_TO_COMPLIANCE`). Each redirects to the new address and keeps the query string and the hash. `/crm`, once the customer groups page, leads to the leads or to `/customer-groups` (`OldCrmAddress`). |
 
 ## How a link shows
 
@@ -32,8 +32,8 @@ adding a page or a module. Which app owns which database table is in [table-owne
 3. A link that names further modules in `alsoNeeds` (the TDS pages need `accounting` as well as `compliance`)
    hides when one of them is switched off, and shows locked when the plan leaves one out. Only the company's
    switch and the plan count for these, as on the page's API routes.
-4. Without a config (first paint, an older API): modules that are off by default (`accounting`) stay hidden, as
-   does a link that needs one, and everything else shows on its own permission.
+4. Without a config (first paint, an older API): the CRM, which is off until a company switches it on, stays hidden
+   (`OFF_UNTIL_SWITCHED_ON` in `resolve.ts`), and everything else shows on its own permission.
 
 An app appears in the launcher when the person may open it (`APP_ACCESS`) and at least one of its links shows.
 An `overview` link (Compliance home) never makes an app appear on its own. Sections marked `when: 'books'` show
@@ -61,6 +61,15 @@ module, which works without the books.
   desktop apps and API keys call them.
 - **Code:** `apps/api/src/modules/compliance` (`gst`, `gsp`, `imports`, `tds`) and, on the web,
   `apps/web/src/pages/compliance` and `apps/web/src/hooks/compliance`.
+
+## CRM: leads
+
+- **Switch:** `crm` ("Leads"), off by default and without a plan gate. Its pages are `/crm/...`, each a sidebar entry
+  of its own (one section with one link); `/crm/import` belongs to the Leads page.
+- **Customer groups are not part of it.** That page (module `crm-groups`) is an Inventory page at `/customer-groups`.
+  Its API paths stay under `/crm`, beside the ones of the leads.
+- **Code:** `apps/api/src/modules/crm`; on the web `apps/web/src/pages/crm` and `apps/web/src/features/crm`. Its query
+  keys start with `crm-leads`, because `crm` is the customer groups' key.
 
 ## One app per page
 

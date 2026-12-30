@@ -1,0 +1,133 @@
+import { CrmStatusKind } from '@prisma/client';
+import { z } from 'zod';
+
+/**
+ * The CRM setup of one company: which statuses, sources, questions and fields it has, when a lead is
+ * qualified, who receives it, and what happens on conversion. One document per version (CrmSetupVersion).
+ *
+ * Leads store the `key` of a status and a source, so a key never changes and never disappears: an entry is
+ * switched off instead (see `keptKeys`).
+ */
+const key = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, 'Use small letters, digits and _');
+const name = z.string().trim().min(1).max(60);
+const uuid = z.string().uuid();
+
+export const statusSchema = z.strictObject({ key, name, kind: z.enum(CrmStatusKind), active: z.boolean() });
+export const sourceSchema = z.strictObject({ key, name, active: z.boolean() });
+/** An answer a lead needs before it counts as qualified. `builtin` ones read a column of the lead. */
+export const questionSchema = z.strictObject({ key, label: name, needed: z.boolean() });
+export const fieldSchema = z.strictObject({
+  key,
+  label: name,
+  type: z.enum(['text', 'number', 'date', 'yes_no', 'choice']),
+  choices: z.array(z.string().trim().min(1).max(60)).max(30).default([]),
+  active: z.boolean(),
+});
+export const ruleSchema = z.strictObject({
+  /** All that are filled in must fit. */
+  shopIds: z.array(uuid).max(50).default([]),
+  cities: z.array(z.string().trim().min(1).max(80)).max(50).default([]),
+  productGroups: z.array(z.string().trim().min(1).max(100)).max(50).default([]),
+  /** Given in turn. */
+  userIds: z.array(uuid).min(1).max(50),
+});
+
+export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions'] as const;
+export type OwnerMay = (typeof OWNER_MAY)[number];
+/** Fields a shop owner may add on their own. */
+export const MOST_OWNER_FIELDS = 10;
+
+/** Statuses the program itself sets by a fact. They can be renamed and moved, not switched off. */
+export const FACT_STATUS = { created: 'new', given: 'assigned', tried: 'attempting', answered: 'contacted', qualified: 'qualified', converted: 'converted' } as const;
+const FIXED_KIND: Readonly<Record<string, CrmStatusKind>> = {
+  new: CrmStatusKind.NEW,
+  assigned: CrmStatusKind.WORKING,
+  attempting: CrmStatusKind.WORKING,
+  contacted: CrmStatusKind.WORKING,
+  qualified: CrmStatusKind.QUALIFIED,
+  converted: CrmStatusKind.CONVERTED,
+};
+/** Questions answered by a column of the lead. */
+export const BUILTIN_QUESTIONS = ['need', 'budget', 'needed_by'] as const;
+
+const unique = (rows: { key: string }[]) => new Set(rows.map((row) => row.key)).size === rows.length;
+
+export const crmSetupSchema = z
+  .strictObject({
+    pack: key,
+    statuses: z.array(statusSchema).min(6).max(30),
+    sources: z.array(sourceSchema).min(1).max(40),
+    questions: z.array(questionSchema).max(20),
+    fields: z.array(fieldSchema).max(50),
+    assignment: z.array(ruleSchema).max(50),
+    conversion: z.strictObject({ keepSalesPerson: z.boolean(), askGstin: z.boolean(), startQuotation: z.boolean(), customerGroupId: uuid.nullable() }),
+    /** Everybody in a shop sees all its leads. */
+    shopSeesAll: z.boolean(),
+    ownerMay: z.array(z.enum(OWNER_MAY)),
+  })
+  .superRefine((setup, ctx) => {
+    const problem = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
+    for (const list of ['statuses', 'sources', 'questions', 'fields'] as const) if (!unique(setup[list])) problem(list, 'Two entries have the same key');
+    // Answers to questions and fields are stored together on the lead.
+    const both = setup.fields.find((field) => setup.questions.some((one) => one.key === field.key));
+    if (both) problem('fields', `"${both.label}" has the same key as a question`);
+    for (const [fixed, kind] of Object.entries(FIXED_KIND)) {
+      const status = setup.statuses.find((one) => one.key === fixed);
+      if (!status?.active || status.kind !== kind) problem('statuses', `The status "${fixed}" is needed by the program: rename it, but keep it on`);
+    }
+    if (!setup.statuses.some((one) => one.active && one.kind === CrmStatusKind.CLOSED)) problem('statuses', 'Keep at least one status that closes a lead');
+    if (!setup.sources.some((one) => one.active)) problem('sources', 'Keep at least one source on');
+    if (!setup.questions.some((one) => one.key === 'need' && one.needed)) problem('questions', 'The need is always asked');
+    for (const field of setup.fields) if (field.type === 'choice' && field.choices.length === 0) problem('fields', `Give "${field.label}" at least one choice`);
+  });
+
+export type CrmSetup = z.infer<typeof crmSetupSchema>;
+export type CrmStatus = CrmSetup['statuses'][number];
+
+/** Keys that leads may already use and that the new version no longer has. */
+export function lostKeys(before: CrmSetup, after: CrmSetup): string[] {
+  return (['statuses', 'sources', 'questions', 'fields'] as const).flatMap((list) =>
+    before[list].filter((row) => !after[list].some((one) => one.key === row.key)).map((row) => `${list}: ${row.key}`),
+  );
+}
+
+/** A status whose kind would change under leads that have it. */
+export function changedKinds(before: CrmSetup, after: CrmSetup): string[] {
+  return before.statuses.filter((row) => after.statuses.some((one) => one.key === row.key && one.kind !== row.kind)).map((row) => row.key);
+}
+
+/** Fields whose type would change under answers that are stored already. */
+export function changedTypes(before: CrmSetup, after: CrmSetup): string[] {
+  return before.fields.filter((row) => after.fields.some((one) => one.key === row.key && one.type !== row.type)).map((row) => row.label);
+}
+
+const status = (statusKey: string, label: string, kind: CrmStatusKind) => ({ key: statusKey, name: label, kind, active: true });
+const source = (sourceKey: string, label: string) => ({ key: sourceKey, name: label, active: true });
+
+/** The starter pack: what a company has until SoftDigit publishes a setup for it. */
+export const STARTER_SETUP: CrmSetup = {
+  pack: 'retail_starter',
+  statuses: [
+    status('new', 'New', CrmStatusKind.NEW),
+    status('assigned', 'Assigned', CrmStatusKind.WORKING),
+    status('attempting', 'Attempting contact', CrmStatusKind.WORKING),
+    status('contacted', 'Contacted', CrmStatusKind.WORKING),
+    status('qualified', 'Qualified', CrmStatusKind.QUALIFIED),
+    status('nurturing', 'Nurturing', CrmStatusKind.WORKING),
+    status('converted', 'Converted', CrmStatusKind.CONVERTED),
+    status('not_suitable', 'Not suitable', CrmStatusKind.CLOSED),
+    status('lost', 'Lost', CrmStatusKind.CLOSED),
+  ],
+  sources: [source('walk_in', 'Walk-in'), source('phone_call', 'Phone call'), source('referral', 'Referral'), source('exhibition', 'Exhibition'), source('excel_import', 'Excel import'), source('other', 'Other')],
+  questions: [
+    { key: 'need', label: 'Need is clear', needed: true },
+    { key: 'budget', label: 'Budget given', needed: true },
+    { key: 'needed_by', label: 'Delivery date given', needed: true },
+    { key: 'decision_maker', label: 'Who decides', needed: false },
+  ],
+  fields: [],
+  assignment: [],
+  conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
+  shopSeesAll: false,
+  ownerMay: ['statuses', 'sources', 'fields', 'assignment'],
+};

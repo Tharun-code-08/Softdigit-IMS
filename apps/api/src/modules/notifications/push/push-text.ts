@@ -51,6 +51,8 @@ const BY_TYPE: Partial<Record<AlertType, string>> = {
   HR_PAY_CHANGED: 'Pay of staff was changed',
   HR_STAFF_CHANGED: 'Somebody joins, leaves or comes back',
   HR_WAITING: 'Something waits for you in HR',
+  LEAD_ASSIGNED: 'You have a new lead',
+  LEAD_FOLLOW_UP_DUE: 'A follow-up is due',
 };
 
 /**

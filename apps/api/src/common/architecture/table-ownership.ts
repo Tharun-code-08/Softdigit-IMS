@@ -1,7 +1,7 @@
 /**
  * One owner per database table.
  *
- * The product is one database schema shared by five apps. To keep the apps apart without splitting the schema,
+ * The product is one database schema shared by its apps. To keep the apps apart without splitting the schema,
  * every table (Prisma model) has exactly one owner, and only the owner's code writes it. `table-ownership.spec.ts`
  * reads the source and fails when a table has no owner, or when a folder starts writing another app's table.
  *
@@ -11,13 +11,13 @@
  * See docs/architecture/table-ownership.md.
  */
 
-export const TABLE_OWNERS = ['inventory', 'accounting', 'compliance', 'reports', 'admin', 'platform', 'shared'] as const;
+export const TABLE_OWNERS = ['inventory', 'crm', 'accounting', 'compliance', 'reports', 'admin', 'platform', 'shared'] as const;
 export type TableOwner = (typeof TABLE_OWNERS)[number];
 
 /**
  * Every Prisma model, under the app that owns it.
  *
- * - `inventory`, `accounting`, `compliance`, `reports`: the four product apps.
+ * - `inventory`, `crm`, `accounting`, `compliance`, `reports`: the product apps.
  * - `admin`: the workspace itself: company, stores, people and sign-in, subscription, settings, configuration,
  *   email and WhatsApp channels, API access, integrations, backups, the assistant.
  * - `platform`: the operator's side: usage metering, incidents, operations alerts, support.
@@ -63,6 +63,10 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'HrPayroll', 'HrLocalBody', 'HrLocalBodyRate', 'HrPersonStatutory', 'HrPfCover', 'HrEsiCover', 'HrPayChange', 'HrOpeningTotals', 'HrPayInput', 'HrOwed', 'HrOwedPayment', 'PayslipStatutory', 'HrPtChoice', 'HrRunPerson', 'PayslipVersion', 'PayslipFile', 'HrPayment', 'HrPaymentFile', 'HrBankConnection', 'HrBankRelease', 'HrBankAttempt', 'HrDue', 'HrDuePayment', 'HrDueFile',
     'HrNotice', 'HrNoticeAnswer',
     'HrLeaveType', 'HrLeaveTypeVersion', 'HrLeaveLine', 'HrLeaveImport', 'HrLeaveYear', 'HrRequest', 'HrRequestStep', 'HrLeaveRequest', 'HrPermissionRequest', 'HrLeaveDay',
+  ],
+  crm: [
+    'CrmPerson', 'CrmContactPoint', 'CrmContactPermission', 'CrmOrganisation', 'CrmContact', 'CrmLead', 'CrmActivity', 'CrmLeadEvent',
+    'CrmSetupVersion', 'CrmImport',
   ],
   accounting: [
     // Billing documents
@@ -187,6 +191,7 @@ export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
     'modules/opening-balances', 'modules/payments', 'modules/statements', 'modules/store-closing',
     'modules/supplier-bills', 'modules/supplier-payments',
   ],
+  crm: ['modules/crm'],
   compliance: ['modules/compliance', 'modules/eway-bills'],
   reports: ['modules/reports', 'modules/export'],
   admin: [
