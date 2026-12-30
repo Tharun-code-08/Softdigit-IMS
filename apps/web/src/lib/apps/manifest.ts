@@ -98,7 +98,7 @@ export const APP_MANIFEST: AppManifest[] = [
     // One page per section: the sidebar shows sections, and the CRM's is one short list.
     sections: [
       { id: 'crm-my-day', title: 'My day', icon: 'leads', links: [{ id: 'crm-my-day', label: 'My day', hint: 'Who to call today, and what is late', path: '/crm/my-day', module: 'crm', permission: 'crm_lead:read', keywords: ['follow-up', 'call back', 'today', 'overdue'] }] },
-      { id: 'crm-inbox', title: 'Inbox', icon: 'leads', links: [{ id: 'crm-inbox', label: 'Inbox', hint: 'Messages on your WhatsApp number', path: '/crm/inbox', module: 'crm', permission: 'crm_lead:read', keywords: ['whatsapp', 'chat', 'message', 'reply'] }, { id: 'crm-templates', label: 'WhatsApp messages', hint: 'Your own messages, approved by Meta', path: '/crm/templates', module: 'crm', permission: 'crm_config:write', keywords: ['template', 'approved message'] }] },
+      { id: 'crm-inbox', title: 'Inbox', icon: 'leads', links: [{ id: 'crm-inbox', label: 'Inbox', hint: 'Messages on your WhatsApp number', path: '/crm/inbox', module: 'crm', permission: 'crm_lead:read', keywords: ['whatsapp', 'chat', 'message', 'reply'] }, { id: 'crm-templates', label: 'WhatsApp messages', hint: 'Your own messages, approved by Meta', path: '/crm/templates', module: 'crm', permission: 'crm_config:write', keywords: ['template', 'approved message'] }, { id: 'crm-forms', label: 'Lead forms', hint: 'Forms, QR codes and links that bring leads', path: '/crm/forms', module: 'crm', permission: 'crm_config:write', keywords: ['website form', 'qr code', 'google ads'] }] },
       {
         id: 'crm-leads',
         title: 'Leads',

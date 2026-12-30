@@ -43,6 +43,7 @@ function ofEvent(one: LeadEvent, setup: Setup | undefined): Pick<HistoryItem, 'i
   const rule = one.rule ? `By the shop's ${one.rule.toLowerCase()}` : '';
   switch (one.type) {
     case 'CREATED': return { icon: 'added', title: data.importId ? 'Lead imported' : 'Lead added', text: [text(data.source), text(data.need) && `“${text(data.need)}”`].filter(Boolean).join(': ') };
+    case 'ENQUIRED_AGAIN': return { icon: 'added', title: 'Enquired again', text: [text(data.source), text(data.need) && `“${text(data.need)}”`].filter(Boolean).join(': ') };
     case 'OWNER': return { icon: 'person', title: text(data.to) ? `Given to ${text(data.to)}` : 'Put back to the unassigned leads', text: rule };
     case 'SHOP': return { icon: 'person', title: `Given to the shop ${text(data.to)}`, text: '' };
     case 'STATUS': return { icon: 'status', title: 'Status changed', text: [text(data.reason), one.rule ?? ''].filter(Boolean).join('. ') };

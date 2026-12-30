@@ -30,7 +30,7 @@ export function setupFixture(over: Partial<CrmSetup> = {}): CrmSetup {
     conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
     shopSeesAll: false,
     ownerMay: ['statuses', 'sources', 'fields', 'assignment'],
-    features: { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false },
+    features: { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false },
     whatsapp: { shopId: null, askBranch: false },
     ...over,
   };

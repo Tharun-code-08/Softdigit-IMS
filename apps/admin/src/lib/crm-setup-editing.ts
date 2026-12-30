@@ -27,6 +27,9 @@ export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
   { key: 'assistant', label: 'Leads in the AI assistant', note: 'Staff ask the assistant about the leads they may see. It only reads' },
   { key: 'email', label: 'Email in the inbox', note: 'New mail to the company address shows in the inbox and is answered there. Needs the inbox. Off until you switch it on' },
   { key: 'inbox', label: 'WhatsApp inbox', note: "Messages to the company's own WhatsApp number are kept, answered by staff and become leads. Off until you switch it on" },
+  { key: 'forms', label: 'Lead forms', note: 'Forms on a page, on the company website and as QR codes, and the WhatsApp link with its campaign. Off until you switch it on' },
+  { key: 'hooks', label: 'Leads from other systems', note: 'A secret address per form that another program sends leads to. Off until you switch it on' },
+  { key: 'googleLeads', label: 'Leads from Google Ads forms', note: 'Google sends the leads of its ad forms. Off until you switch it on' },
 ];
 
 export const PART_LABEL: Record<SetupPart, string> = {
