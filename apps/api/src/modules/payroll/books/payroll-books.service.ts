@@ -122,8 +122,8 @@ export class PayrollBooks {
     await this.port.onRunSentBack(tx, { companyId: run.companyId, userId: user.id, runId: run.id });
   }
 
-  /** Right after the lines of the payments are written. Each payment is an entry of its own, so that one can come back. Answers the name of the account, or null without an entry. */
-  async paid(tx: Tx, user: RequestUser, run: BooksRun, payments: readonly Pick<HrPayment, 'id' | 'employeeId' | 'amount'>[], { how, paidOn, reference, booksAccountId, unpaidInBooks }: PaidHow): Promise<string | null> {
+  /** What has to hold before money leaves for these payments, so that it can be said while it can still be chosen. Null: the books take no entry of them. */
+  async mayPay(tx: Tx, run: BooksRun, payments: readonly string[], { how, paidOn, booksAccountId, unpaidInBooks }: Omit<PaidHow, 'reference'>) {
     const books = await this.port.books(tx, run.companyId);
     if (!books) return null;
     if (paidOn < books.startsOn) {
@@ -131,13 +131,21 @@ export class PayrollBooks {
       return null;
     }
     if (payments.length > MOST_AT_ONCE) throw refused('ids', `Record at most ${MOST_AT_ONCE} people at once.`);
-    const { id: accountId, name } = await this.moneyAccount(tx, run.companyId, how, booksAccountId, 'Choose the account that the money left.');
+    const account = await this.moneyAccount(tx, run.companyId, how, booksAccountId, 'Choose the account that the money left.');
     if (!run.bookedOn && !unpaidInBooks) {
       const isBefore = entryDay(run) < books.startsOn;
-      throw noApprovalEntry(isBefore && run.type, isBefore || (await this.wasPaid(tx, run.id, payments.map(({ id }) => id))));
+      throw noApprovalEntry(isBefore && run.type, isBefore || (await this.wasPaid(tx, run.id, [...payments])));
     }
     const chosen = await loadChosen(tx, run.companyId);
     this.assertNone(await this.port.problems(tx, { companyId: run.companyId, day: paidOn, rows: ['NET_SALARY'], chosen }));
+    return { account, chosen };
+  }
+
+  /** Right after the lines of the payments are written. Each payment is an entry of its own, so that one can come back. Answers the name of the account, or null without an entry. */
+  async paid(tx: Tx, user: RequestUser, run: BooksRun, payments: readonly Pick<HrPayment, 'id' | 'employeeId' | 'amount'>[], { reference, ...how }: PaidHow): Promise<string | null> {
+    const may = await this.mayPay(tx, run, payments.map(({ id }) => id), how);
+    if (!may) return null;
+    const [{ account: { id: accountId, name }, chosen }, { paidOn }] = [may, how];
     const slips = await loadSlips(tx, run, payments.map(({ employeeId }) => employeeId));
     const month = payMonth(run.periodYear, run.periodMonth).start;
     const moves = payments.map(({ id, employeeId, amount }) => ({

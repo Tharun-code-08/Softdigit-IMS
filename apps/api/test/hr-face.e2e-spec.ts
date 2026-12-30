@@ -97,11 +97,14 @@ const MORNING = '2026-12-24T03:28:08.000Z';
 
   const as = <T>({ companyId }: Company, work: () => Promise<T>) => TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await work());
   const caller = ({ of, userId, device }: Worker) => [{ ...of.owner, id: userId, role: RoleName.STAFF, permissions: [] as string[], appDeviceId: device } as RequestUser, { 'x-client': 'hr-app', 'x-device-id': device }] as const;
-  const say = (who: Worker, agreed: boolean, notice = '1') => as(who.of, () => mine.consent(...caller(who), { agreed, notice }));
+  /** A little later: the clock stands still, and of two steps at one instant either can count as the latest. */
+  const later = () => jest.setSystemTime(Date.now() + 1000);
+  const say = (who: Worker, agreed: boolean, notice = '1') => (later(), as(who.of, () => mine.consent(...caller(who), { agreed, notice })));
   const stateOf = (who: Worker) => as(who.of, async () => (await states.of({ companyId: who.of.companyId, employeeId: who.id, timeZone: 'Asia/Kolkata' }))?.state ?? null);
   async function register(who: Worker) {
     await say(who, true);
     const { sessionId } = await as(who.of, () => mine.session(...caller(who)));
+    later();
     return as(who.of, () => mine.result(...caller(who), sessionId));
   }
   /** A little later, so that one step comes after the other. */
@@ -616,6 +619,7 @@ const MORNING = '2026-12-24T03:28:08.000Z';
       const row = await prisma.hrPunchPhoto.findFirstOrThrow({ where: { punchId: plain } });
       const open = (id: string) => as(who.of, () => opener.open(who.of.owner, id));
       expect(await open(plain)).toMatchObject({ photo: expect.any(String), face: null });
+      later();
       await prisma.hrPunchPhoto.update({ where: { id: row.id }, data: { punchId: marked } });
       expect(Buffer.from((await open(marked)).face!, 'base64').toString()).toBe('a face');
       const lines = await prisma.auditLog.findMany({ where: { companyId: who.of.companyId, entityType: 'HR_PUNCH' }, orderBy: { createdAt: 'asc' } });

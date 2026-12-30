@@ -1,4 +1,4 @@
-import { type HrPaymentFile, type PayrollRun, RoleName } from '@prisma/client';
+import { type HrBankAttempt, type HrPaymentFile, type PayrollRun, RoleName } from '@prisma/client';
 import { isPayHiddenFrom } from '../../../common/auth/hidden-pay';
 import { isOwnerOrHr, isOwnRecord } from '../../../common/auth/hr-office.service';
 import { holdsPermission } from '../../../common/auth/permission-catalog';
@@ -33,6 +33,9 @@ export function readerOf(user: RequestUser, run: Pick<PayrollRun, 'status' | 'ne
   };
 }
 
+/** The newest instruction to the bank about a payment. */
+export type BankAsked = Pick<HrBankAttempt, 'state' | 'message' | 'queuedAt' | 'sentAt' | 'answeredAt'>;
+
 const accountDto = (line: AccountLine | null | undefined): RunPaymentDto['account'] =>
   (line?.way === 'BANK' && (line.sealed || line.holder || line.ifsc) ? { id: line.id, holder: line.holder, ending: line.sealed?.hint ?? null, ifsc: line.ifsc } : null);
 
@@ -50,7 +53,7 @@ function otherText({ file, bankAccountId }: NamedLine, { accounts, today, review
 }
 
 /** `files`: those of which the reader is told. */
-export function shownPayment(line: NamedLine, { user, seesAccounts, mayRecord, mayMakeFile }: Reader, files: readonly Pick<HrPaymentFile, 'id' | 'employeeIds'>[], about: AboutAccounts): Omit<RunPaymentDto, 'givesPayslip'> {
+export function shownPayment(line: NamedLine, { user, seesAccounts, mayRecord, mayMakeFile }: Reader, files: readonly Pick<HrPaymentFile, 'id' | 'employeeIds'>[], about: AboutAccounts, asked?: BankAsked): Omit<RunPaymentDto, 'givesPayslip'> {
   const { id, employee, amount, state, how, paidOn, reference, undoneOn, reason, fileId, bankAccountId, booksAccountId } = line;
   const { accounts, today } = about;
   const [isOpen, isOwn, withOwner] = [state === 'OPEN', isTheirs(user, employee), isWithOwner(user, line)];
@@ -58,12 +61,14 @@ export function shownPayment(line: NamedLine, { user, seesAccounts, mayRecord, m
   const used = withOwner ? null : accounts.find((account) => account.id === bankAccountId);
   return {
     id, employee: { id: employee.id, name: employee.name, employeeCode: employee.employeeCode }, amount: money(amount), state,
-    mayChange: mayRecord && LIVE.includes(state) && !isOwn && !withOwner,
+    // What is with the bank is changed by the bank's answer, or by what the Owner says of it.
+    mayChange: mayRecord && LIVE.includes(state) && state !== 'SENT' && !isOwn && !withOwner,
     // The amount and the account of whoever makes the file are set by others, but once they stand in a file nobody could tell which one pays them.
     mayPutInFile: mayMakeFile && isOpen && !withOwner && !(isOwn && fileId),
     isOwn, isHidden: employee.payHiddenAt !== null && !isPayHiddenFrom(user, employee),
     how, paidOn: paidOn && formatDay(paidOn), reference, undoneOn: undoneOn && formatDay(undoneOn), reason: isOwnerOrHr(user) ? reason : null,
     inBooks: booksAccountId !== null, fileId: withOwner ? null : fileId, inFiles: files.filter(({ employeeIds }) => employeeIds.includes(employee.id)).map((file) => file.id),
+    bank: asked ? { status: asked.state, message: isOwnerOrHr(user) ? asked.message : null, at: (asked.answeredAt ?? asked.sentAt ?? asked.queuedAt).toISOString() } : null,
     account: accountDto(used), accountNow: accountDto(now), upi: (isOpen && seesAccounts ? accountOn(accounts, 'UPI', today) : used)?.upiId ?? null,
     problem: isOpen && seesAccounts ? whyNotInFile(employee.name, now) : null,
     other: withOwner ? WITH_THE_OWNER : isOpen && seesAccounts ? otherText(line, about) : null,

@@ -94,8 +94,8 @@ describe('Setup list of HR (e2e)', () => {
       joiningDay: { state: 'MISSING', text: 'Asha has no joining day.' }, registerFacts: { state: 'LOOK', text: 'Asha has no legal group.' },
       mobileNumbers: { state: 'MISSING', text: 'Asha and Meera have a number that somebody else has too.' }, fullAadhaar: { state: 'LOOK', text: 'A full Aadhaar number is still saved for Asha.' },
     });
-    // The number itself is nowhere in the answer.
-    expect(JSON.stringify(await list())).not.toMatch(/0123|\d{12}/);
+    // The number itself is nowhere in the answer. The ids in the links go first: one can end in twelve digits.
+    expect(JSON.stringify(await list()).replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, '')).not.toMatch(/0123|\d{12}/);
     await prisma.employeeSecret.deleteMany({ where: { employeeId: asha.id } });
     await prisma.employee.update({ where: { id: asha.id }, data: { joiningDate: new Date('2024-03-04'), phone: String(nextMobile++) } });
     expect(await list()).toMatchObject({ joiningDay: { state: 'DONE' }, mobileNumbers: { state: 'DONE' }, fullAadhaar: { state: 'DONE' } });
