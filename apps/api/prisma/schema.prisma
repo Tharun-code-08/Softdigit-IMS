@@ -800,6 +800,17 @@ model Company {
   aiFreeAnswerLogs AiFreeAnswerLog[]
   aiAnswerCache    AiAnswerCache[]
   priceUpdates ProductPriceUpdate[]
+  crmPeople             CrmPerson[]
+  crmContactPoints      CrmContactPoint[]
+  crmContactPermissions CrmContactPermission[]
+  crmOrganisations      CrmOrganisation[]
+  crmContacts           CrmContact[]
+  crmLeads              CrmLead[]
+  crmActivities         CrmActivity[]
+  crmLeadEvents         CrmLeadEvent[]
+  crmSetupVersions      CrmSetupVersion[]
+  crmImports            CrmImport[]
+
 
   @@index([companyName])
   @@index([trialEndsAt])
@@ -1224,6 +1235,11 @@ model Shop {
   hrPayrolls HrPayroll[]
   /// Where the admin charge of a run counts.
   adminOfRuns PayrollRun[]
+  crmOrganisations CrmOrganisation[]
+  crmContacts      CrmContact[]
+  crmLeads         CrmLead[]
+  crmImports       CrmImport[]
+
 
   @@index([gstRegistrationId])
   @@index([companyId, shopName])
@@ -1892,6 +1908,10 @@ model User {
   supportAssigned          SupportConversation[]  @relation("SupportAssignee")
 
   aiFreeAnswerLogs AiFreeAnswerLog[]
+  crmLeadsOwned    CrmLead[]      @relation("CrmLeadOwner")
+  crmActivities    CrmActivity[]  @relation("CrmActivityAuthor")
+  crmLeadEvents    CrmLeadEvent[] @relation("CrmLeadEventActor")
+
 
   @@index([deletedAt])
   @@index([phoneE164])
@@ -4045,6 +4065,10 @@ enum AlertType {
   HR_STAFF_CHANGED
   // HR, to who decides: what waits in Approvals. Counts only, never a name.
   HR_WAITING
+
+  // CRM
+  LEAD_ASSIGNED
+  LEAD_FOLLOW_UP_DUE
 }
 
 model Customer {
@@ -4099,6 +4123,9 @@ model Customer {
 
   deliveryNotes DeliveryNote[]
   serialNumbers SerialNumber[]
+  crmContacts CrmContact[]
+  crmLeads    CrmLead[]
+
 
   @@unique([shopId, customerCode])
   @@index([shopId, customerName])
@@ -5760,6 +5787,7 @@ enum NotificationStatus {
 }
 
 enum NotificationModule {
+  CRM
   GOODS_RECEIPT
   PURCHASE_ORDER
   RFQ
@@ -16339,4 +16367,321 @@ model RecordAttachment {
   @@unique([commentId, key])
   @@index([companyId, deletedAt])
   @@map("record_attachments")
+}
+
+// CRM step 1 (#1091): leads. Owned by `crm` (table-ownership.ts); all have forced row-level security.
+// Statuses, sources, fields and rules are data in CrmSetupVersion.document, not tables.
+
+enum CrmStatusKind {
+  NEW
+  WORKING
+  QUALIFIED
+  CONVERTED
+  CLOSED
+}
+
+enum CrmContactPointKind {
+  PHONE
+  EMAIL
+}
+
+enum CrmActivityType {
+  CALL
+  NOTE
+  FOLLOW_UP
+}
+
+enum CrmChannel {
+  WHATSAPP
+  PHONE
+  AI_PHONE
+  EMAIL
+  SMS
+}
+
+enum CrmPurpose {
+  ENQUIRY
+  SERVICE
+  PROMOTION
+}
+
+enum CrmPermissionBasis {
+  ENQUIRY
+  PERMISSION
+  RUNNING_ORDER
+}
+
+enum CrmSetupState {
+  DRAFT
+  PUBLISHED
+}
+
+/// One human being or company line known to the workspace, without any detail: names belong to each shop's CrmContact.
+model CrmPerson {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  /// Set when this person was merged into another; its contact points moved there.
+  mergedIntoId String?  @map("merged_into_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company       Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  mergedInto    CrmPerson?        @relation("CrmPersonMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedFrom    CrmPerson[]       @relation("CrmPersonMerge")
+  contactPoints CrmContactPoint[]
+  contacts      CrmContact[]
+  leads         CrmLead[]
+
+  @@index([companyId])
+  @@map("crm_people")
+}
+
+/// A phone number (E.164) or email (lower case). One per company, so the same number is the same person.
+model CrmContactPoint {
+  id        String              @id @default(uuid()) @db.Uuid
+  companyId String              @map("company_id") @db.Uuid
+  personId  String              @map("person_id") @db.Uuid
+  kind      CrmContactPointKind
+  value     String
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company     Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  person      CrmPerson              @relation(fields: [personId], references: [id], onDelete: Cascade)
+  permissions CrmContactPermission[]
+
+  @@unique([companyId, kind, value])
+  @@index([personId])
+  @@map("crm_contact_points")
+}
+
+/// Whether we may contact somebody, per channel and purpose. Rows are only added; a withdrawal is a new row.
+model CrmContactPermission {
+  id             String             @id @default(uuid()) @db.Uuid
+  companyId      String             @map("company_id") @db.Uuid
+  contactPointId String             @map("contact_point_id") @db.Uuid
+  /// The shop that recorded it. Only that shop sees the text and the proof.
+  shopId         String?            @map("shop_id") @db.Uuid
+  channel        CrmChannel
+  purpose        CrmPurpose
+  given          Boolean
+  /// Why contact is allowed.
+  basis          CrmPermissionBasis
+  text           String
+  textVersion    Int                @default(1) @map("text_version")
+  source         String
+  proof          String?
+  validUntil     DateTime?          @map("valid_until") @db.Timestamptz(6)
+  createdById    String?            @map("created_by_id") @db.Uuid
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company      Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contactPoint CrmContactPoint @relation(fields: [contactPointId], references: [id], onDelete: Cascade)
+
+  @@index([contactPointId, channel, purpose, createdAt])
+  @@index([companyId])
+  @@map("crm_contact_permissions")
+}
+
+/// A business that contacts of one shop work for.
+model CrmOrganisation {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  shopId    String?  @map("shop_id") @db.Uuid
+  name      String
+  gstin     String?
+  city      String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop     Shop?        @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  contacts CrmContact[]
+
+  @@index([companyId, shopId, name])
+  @@map("crm_organisations")
+}
+
+/// What one shop knows about a person: the relationship. Another shop never reads it.
+model CrmContact {
+  id             String   @id @default(uuid()) @db.Uuid
+  companyId      String   @map("company_id") @db.Uuid
+  /// Empty while the lead waits in the company list.
+  shopId         String?  @map("shop_id") @db.Uuid
+  personId       String   @map("person_id") @db.Uuid
+  organisationId String?  @map("organisation_id") @db.Uuid
+  /// The shop's customer in Inventory, once there is one.
+  customerId     String?  @map("customer_id") @db.Uuid
+  name           String
+  /// As typed; the matching value is in crm_contact_points.
+  phone          String?
+  email          String?
+  city           String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop         Shop?            @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  person       CrmPerson        @relation(fields: [personId], references: [id], onDelete: Cascade)
+  organisation CrmOrganisation? @relation(fields: [organisationId], references: [id], onDelete: SetNull)
+  customer     Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  leads        CrmLead[]
+
+  @@index([companyId, shopId, personId])
+  @@index([personId])
+  @@index([organisationId])
+  @@index([customerId])
+  @@map("crm_contacts")
+}
+
+/// One enquiry. The same person may have many.
+model CrmLead {
+  id              String        @id @default(uuid()) @db.Uuid
+  companyId       String        @map("company_id") @db.Uuid
+  shopId          String?       @map("shop_id") @db.Uuid
+  personId        String        @map("person_id") @db.Uuid
+  contactId       String        @map("contact_id") @db.Uuid
+  need            String        @default("")
+  productGroup    String?       @map("product_group")
+  quantity        String?
+  budget          Decimal?      @db.Decimal(18, 2)
+  neededBy        DateTime?     @map("needed_by") @db.Date
+  /// Answers to the setup's own questions and fields, by their key.
+  answers         Json          @default("{}")
+  statusKey       String        @map("status_key")
+  statusKind      CrmStatusKind @map("status_kind")
+  statusAt        DateTime      @default(now()) @map("status_at") @db.Timestamptz(6)
+  closedReason    String?       @map("closed_reason")
+  ownerId         String?       @map("owner_id") @db.Uuid
+  /// The owner's folder in the sales person tree when the lead was given.
+  teamId          String?       @map("team_id") @db.Uuid
+  sourceKey       String        @map("source_key")
+  latestSourceKey String        @map("latest_source_key")
+  campaign        String?
+  enquiryAt       DateTime      @default(now()) @map("enquiry_at") @db.Timestamptz(6)
+  nextFollowUpAt  DateTime?     @map("next_follow_up_at") @db.Timestamptz(6)
+  firstContactAt  DateTime?     @map("first_contact_at") @db.Timestamptz(6)
+  convertedAt     DateTime?     @map("converted_at") @db.Timestamptz(6)
+  customerId      String?       @map("customer_id") @db.Uuid
+  /// The closed lead of the same person this one follows.
+  previousLeadId  String?       @map("previous_lead_id") @db.Uuid
+  importId        String?       @map("import_id") @db.Uuid
+  createdById     String?       @map("created_by_id") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company      Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop         Shop?          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  person       CrmPerson      @relation(fields: [personId], references: [id], onDelete: Cascade)
+  contact      CrmContact     @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  owner        User?          @relation("CrmLeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  customer     Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  previousLead CrmLead?       @relation("CrmLeadFollows", fields: [previousLeadId], references: [id], onDelete: SetNull)
+  nextLeads    CrmLead[]      @relation("CrmLeadFollows")
+  import       CrmImport?     @relation(fields: [importId], references: [id], onDelete: SetNull)
+  activities   CrmActivity[]
+  events       CrmLeadEvent[]
+
+  @@index([companyId, shopId, statusKind, createdAt])
+  @@index([companyId, ownerId, nextFollowUpAt])
+  @@index([companyId, createdAt])
+  @@index([personId])
+  @@index([contactId])
+  @@index([importId])
+  @@map("crm_leads")
+}
+
+/// What a person did or plans to do for a lead.
+model CrmActivity {
+  id          String          @id @default(uuid()) @db.Uuid
+  companyId   String          @map("company_id") @db.Uuid
+  leadId      String          @map("lead_id") @db.Uuid
+  type        CrmActivityType
+  /// CALL: one of CALL_OUTCOMES.
+  outcome     String?
+  body        String?
+  dueAt       DateTime?       @map("due_at") @db.Timestamptz(6)
+  doneAt      DateTime?       @map("done_at") @db.Timestamptz(6)
+  remindedAt  DateTime?       @map("reminded_at") @db.Timestamptz(6)
+  createdById String?         @map("created_by_id") @db.Uuid
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lead      CrmLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation("CrmActivityAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([leadId, createdAt])
+  @@index([type, dueAt])
+  @@index([companyId])
+  @@map("crm_activities")
+}
+
+/// What happened to a lead: created, owner, status, converted, quotation. Never changed, except that an undo marks it.
+model CrmLeadEvent {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @map("company_id") @db.Uuid
+  leadId        String    @map("lead_id") @db.Uuid
+  /// CREATED | OWNER | SHOP | STATUS | UNDO | CONVERTED | QUOTATION | MERGED | CHANGED
+  type          String
+  fromStatusKey String?   @map("from_status_key")
+  toStatusKey   String?   @map("to_status_key")
+  /// Why the program did it, in words; empty when a person did.
+  rule          String?
+  data          Json      @default("{}")
+  undoneAt      DateTime? @map("undone_at") @db.Timestamptz(6)
+  actorId       String?   @map("actor_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lead    CrmLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  actor   User?   @relation("CrmLeadEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([leadId, createdAt])
+  @@index([companyId])
+  @@map("crm_lead_events")
+}
+
+/// The CRM setup of a company: one document per version. The highest PUBLISHED one is live; at most one DRAFT.
+model CrmSetupVersion {
+  id            String        @id @default(uuid()) @db.Uuid
+  companyId     String        @map("company_id") @db.Uuid
+  version       Int
+  state         CrmSetupState @default(DRAFT)
+  document      Json
+  /// Raised by every save of the draft, so two people cannot overwrite each other.
+  revision      Int           @default(1)
+  reason        String?
+  createdById   String?       @map("created_by_id") @db.Uuid
+  publishedById String?       @map("published_by_id") @db.Uuid
+  publishedAt   DateTime?     @map("published_at") @db.Timestamptz(6)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, version])
+  @@map("crm_setup_versions")
+}
+
+/// One list of leads brought in from a file.
+model CrmImport {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @map("company_id") @db.Uuid
+  shopId       String    @map("shop_id") @db.Uuid
+  /// The browser's key: a repeat gives the same answer.
+  key          String
+  checksum     String
+  fileName     String    @map("file_name")
+  rows         Int
+  added        Int
+  known        Int
+  skipped      Int
+  takenBackAt  DateTime? @map("taken_back_at") @db.Timestamptz(6)
+  createdById  String?   @map("created_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop    Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  leads   CrmLead[]
+
+  @@unique([companyId, key])
+  @@map("crm_imports")
 }
