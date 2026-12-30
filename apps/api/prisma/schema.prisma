@@ -696,6 +696,9 @@ model Company {
   hrOwedPayments              HrOwedPayment[]
   hrPaymentFiles              HrPaymentFile[]
   hrPayments                  HrPayment[]
+  hrBankConnection            HrBankConnection?
+  hrBankReleases              HrBankRelease[]
+  hrBankAttempts              HrBankAttempt[]
   payslipStatutory            PayslipStatutory[]
   payslipVersions             PayslipVersion[]
   payslipFiles                PayslipFile[]
@@ -14715,6 +14718,7 @@ enum HrPaymentState {
   PAID
   CAME_BACK
   MISTAKE
+  SENT
 }
 
 enum HrPaymentHow {
@@ -14793,6 +14797,93 @@ model HrPayment {
   @@index([fileId])
   @@index([booksAccountId])
   @@map("hr_payments")
+}
+
+/// Payroll: the bank from which a company pays salaries. A company has at most one.
+model HrBankConnection {
+  companyId      String    @id @map("company_id") @db.Uuid
+  bank           String    @db.VarChar(20)
+  isOn           Boolean   @default(true) @map("is_on")
+  /// The paying account and what the bank issued, sealed with BANK_PAY_KEY.
+  sealed         String
+  accountEnding  String    @map("account_ending") @db.VarChar(4)
+  ifsc           String    @db.VarChar(11)
+  monthlyLimit   Decimal   @map("monthly_limit") @db.Decimal(14, 2)
+  /// Null: no connection test has passed since the last change.
+  testedAt       DateTime? @map("tested_at") @db.Timestamptz(6)
+  changedById    String    @map("changed_by_id") @db.Uuid
+  changedAt      DateTime  @map("changed_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("hr_bank_connections")
+}
+
+/// Payroll: one press of Pay.
+model HrBankRelease {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  /// A plain id: a run can go back to draft and be deleted, and what was released stays on record.
+  runId        String   @map("run_id") @db.Uuid
+  bank         String   @db.VarChar(20)
+  releasedById String   @map("released_by_id") @db.Uuid
+  releasedAt   DateTime @map("released_at") @db.Timestamptz(6)
+  people       Int
+  total        Decimal  @db.Decimal(14, 2)
+
+  company  Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  attempts HrBankAttempt[]
+
+  @@index([companyId, releasedAt])
+  @@map("hr_bank_releases")
+}
+
+enum HrBankAttemptState {
+  /// Written down, not yet handed to the bank.
+  QUEUED
+  /// Handed to the bank, or about to be. Without an answer nobody knows whether the bank has it.
+  SENDING
+  AT_BANK
+  AWAITING_APPROVAL
+  PAID
+  REJECTED
+  RETURNED
+}
+
+/// Payroll: one instruction to the bank for one payment. Never deleted on its own.
+model HrBankAttempt {
+  id             String             @id @default(uuid()) @db.Uuid
+  companyId      String             @map("company_id") @db.Uuid
+  releaseId      String             @map("release_id") @db.Uuid
+  /// Plain ids: an open payment is deleted when its run goes back to draft.
+  runId          String             @map("run_id") @db.Uuid
+  paymentId      String             @map("payment_id") @db.Uuid
+  employeeId     String             @map("employee_id") @db.Uuid
+  reference      String             @db.VarChar(20)
+  bankAccountId  String             @map("bank_account_id") @db.Uuid
+  amount         Decimal            @db.Decimal(14, 2)
+  state          HrBankAttemptState @default(QUEUED)
+  /// The bank's own id of the answer that rejected it, so that a later attempt is not rejected by it again.
+  entryId        String?            @map("entry_id") @db.VarChar(100)
+  bankRef        String?            @map("bank_ref") @db.VarChar(100)
+  code           String?            @db.VarChar(40)
+  message        String?            @db.VarChar(500)
+  booksAccountId String?            @map("books_account_id") @db.Uuid
+  unpaidInBooks  Boolean            @default(false) @map("unpaid_in_books")
+  queuedAt       DateTime           @map("queued_at") @db.Timestamptz(6)
+  sentAt         DateTime?          @map("sent_at") @db.Timestamptz(6)
+  answeredAt     DateTime?          @map("answered_at") @db.Timestamptz(6)
+  paidAt         DateTime?          @map("paid_at") @db.Timestamptz(6)
+  /// Null: nothing more is asked about it.
+  nextCheckAt    DateTime?          @map("next_check_at") @db.Timestamptz(6)
+
+  company Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  release HrBankRelease @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+
+  @@index([nextCheckAt])
+  @@index([companyId, paymentId])
+  @@index([releaseId])
+  @@map("hr_bank_attempts")
 }
 
 /// Payroll: what counted for PF and ESI on a payslip of a FULL run, and what the person and the company pay: a row for each salary

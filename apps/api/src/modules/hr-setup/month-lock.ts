@@ -30,7 +30,7 @@ export const monthInWords = (month: Date): string => month.toLocaleDateString('e
 /** `open`: the first day that can still change. `payFrom`: the first day on which unpaid leave can still become paid by itself. */
 export type OpenDays = { open: Date; payFrom: Date };
 /** Of the run `r`: somebody was paid from it. Then it does not go back to draft any more. */
-const PAID_OUT = Prisma.sql`(r.status = 'PAID' OR (r.status = 'APPROVED' AND EXISTS (SELECT 1 FROM hr_payments m WHERE m.run_id = r.id AND m.state IN ('PAID', 'CAME_BACK'))))`;
+const PAID_OUT = Prisma.sql`(r.status = 'PAID' OR (r.status = 'APPROVED' AND EXISTS (SELECT 1 FROM hr_payments m WHERE m.run_id = r.id AND m.state IN ('PAID', 'CAME_BACK', 'SENT'))))`;
 /** And it is no run of the Owner's. */
 const HAS_PAID = Prisma.sql`NOT r.owner_only AND ${PAID_OUT}`;
 /**

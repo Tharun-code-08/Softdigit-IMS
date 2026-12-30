@@ -328,7 +328,7 @@ export class RunPaymentsService {
 
   /** The run is paid when nobody is open or held any more, whoever sees them. */
   private async finish(tx: Tx, user: RequestUser, run: PayrollRun, now: Date): Promise<void> {
-    if (await tx.hrPayment.findFirst({ where: { runId: run.id, state: { in: ['OPEN', 'HELD'] } }, select: { id: true } })) return;
+    if (await tx.hrPayment.findFirst({ where: { runId: run.id, state: { in: ['OPEN', 'HELD', 'SENT'] } }, select: { id: true } })) return;
     const paid = await tx.hrPayment.findMany({ where: { runId: run.id, state: 'PAID' }, select: { paidOn: true, reference: true, employee: { select: { payHiddenAt: true } } } });
     const { paymentDate, paymentReference } = lastPayment(paid);
     await this.payroll.moveRun(tx, run.companyId, run.id, 'APPROVED', { status: 'PAID', paidById: user.id, paidAt: now, paymentDate, paymentReference });
