@@ -117,6 +117,13 @@ export class WorkspaceMailService {
     return Boolean(this.domain() && read('SES_INBOUND_TOPIC_ARN') && read('MAIL_INBOUND_BUCKET'));
   }
 
+  /** The address at which this workspace's mail is received here, or null when it has none. */
+  async receivingAddress(companyId: string): Promise<string | null> {
+    if (!this.inboundEnabled()) return null;
+    const row = await this.prisma.workspaceMailAddress.findFirst({ where: { companyId, status: { not: WorkspaceMailStatus.RELEASED } }, orderBy: { createdAt: 'desc' }, select: { name: true } });
+    return row ? `${row.name}@${this.domain()}` : null;
+  }
+
   /**
    * The workspaces that own these recipient addresses: the ones on the mail domain whose name
    * is a live address (a paused address still receives). Looks across every workspace, so it

@@ -657,6 +657,8 @@ export class MailService implements OnModuleInit {
       attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
       /** Extra message headers, such as In-Reply-To of an answer. */
       headers?: Record<string, string>;
+      /** Where the answer to this message should come, in place of the sender's usual one. */
+      replyTo?: string;
     },
     log?: RelayLogOptions,
   ): Promise<EmailDeliveryResult> {
@@ -664,7 +666,8 @@ export class MailService implements OnModuleInit {
       if (this.useJsonTransport()) return this.sendMail({ ...args, transport: await this.getTransporter() });
       throw new MailRefusedError('NO_SENDER', NO_VERIFIED_SENDER_MESSAGE);
     }
-    const sender = await this.emailSenders.resolveBusinessSender(companyId);
+    const resolved = await this.emailSenders.resolveBusinessSender(companyId);
+    const sender = args.replyTo ? { ...resolved, replyTo: args.replyTo } : resolved;
     if (this.useJsonTransport() && sender.mode === 'tenant_smtp') {
       // The capture sink stands in for the workspace's own mail server.
       return { ...(await this.sendMail({ ...args, transport: await this.getTransporter() })), sentVia: sentViaOf(sender.mode) };

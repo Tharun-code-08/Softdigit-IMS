@@ -18,6 +18,10 @@ export const MAIL_FILE = 'mailatt:';
 const PROGRAMS = /^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounces?)([+._-]|@)/i;
 const LOOK_BACK_MS = 24 * 3_600_000;
 
+/** A long mail says that it goes on. */
+const cut = (text: string) => (text.length > MOST_SHOWN ? `${clean(text, MOST_SHOWN)}\n… (the whole mail is in Mail)` : clean(text));
+const MOST_SHOWN = 4000;
+
 type Mail = MailMessage & { attachments: MailAttachment[]; thread: { subject: string } };
 
 /**
@@ -74,7 +78,14 @@ export class EmailCaptureService {
     });
     if (inWindow.length === 0) return;
     const had = new Set((await this.prisma.crmMessage.findMany({ where: { companyId, externalId: { in: inWindow.map((one) => `mail:${one.id}`) } }, select: { externalId: true } })).map((one) => one.externalId));
-    const fresh = inWindow.filter((one) => !had.has(`mail:${one.id}`) && !PROGRAMS.test(one.fromEmail.trim().toLowerCase())).slice(0, 200);
+    // Staff writing to their own company's address are not customers.
+    const staff = new Set((await this.prisma.companyMembership.findMany({ where: { companyId, status: MembershipStatus.ACTIVE }, select: { user: { select: { email: true } } } })).map((one) => one.user.email.toLowerCase()));
+    const fresh = inWindow
+      .filter((one) => {
+        const from = one.fromEmail.trim().toLowerCase();
+        return !had.has(`mail:${one.id}`) && isEmailAddress(from) && !PROGRAMS.test(from) && !staff.has(from);
+      })
+      .slice(0, 200);
     if (fresh.length === 0) return;
     const mails = await this.prisma.mailMessage.findMany({
       where: { companyId, id: { in: fresh.map((one) => one.id) } },
@@ -92,10 +103,6 @@ export class EmailCaptureService {
   private async one(tx: Prisma.TransactionClient, setup: CrmSetup, mail: Mail): Promise<void> {
     const { companyId } = mail;
     const address = mail.fromEmail.trim().toLowerCase();
-    if (!isEmailAddress(address)) return;
-    // Staff writing to their own company's address are not customers.
-    if ((await tx.companyMembership.count({ where: { companyId, status: MembershipStatus.ACTIVE, user: { email: { equals: address, mode: 'insensitive' } } } })) > 0) return;
-
     const personId = await findOrMakePerson(tx, companyId, [{ kind: 'EMAIL', value: address }]);
     const name = clean(mail.fromName?.trim(), 120) || address;
     const conversation = await tx.crmConversation.upsert({
@@ -111,7 +118,7 @@ export class EmailCaptureService {
       period = await tx.crmPeriod.create({ data: { companyId, conversationId: conversation.id, contactId: contact.id, startedAt: mail.receivedAt, lastMessageAt: mail.receivedAt } });
     }
     const common = { companyId, conversationId: conversation.id, periodId: period.id, direction: 'IN' as const, status: 'RECEIVED' as const, at: mail.receivedAt };
-    await tx.crmMessage.create({ data: { ...common, externalId: `mail:${mail.id}`, kind: 'email', body: clean(`${mail.thread.subject}\n\n${mail.textBody ?? ''}`.trim()) } });
+    await tx.crmMessage.create({ data: { ...common, externalId: `mail:${mail.id}`, kind: 'email', body: cut(`${mail.thread.subject}\n\n${mail.textBody ?? ''}`.trim()) } });
     for (const file of mail.attachments.slice(0, 10)) {
       await tx.crmMessage.create({ data: { ...common, externalId: `mail:${mail.id}:${file.id}`, kind: 'document', fileName: file.filename, mediaType: file.contentType, sizeBytes: file.sizeBytes, mediaId: `${MAIL_FILE}${file.id}` } });
     }

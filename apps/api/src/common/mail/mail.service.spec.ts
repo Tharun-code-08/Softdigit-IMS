@@ -124,8 +124,8 @@ describe('extra headers of a business mail', () => {
     inner.getSenderTransport = async () => ({});
     inner.logRelayMail = async () => undefined;
     jest.spyOn(publicHost, 'assertPublicSmtpTarget').mockResolvedValue(undefined);
-    await service.sendTenantMail('c1', { to: 'x@example.com', subject: 's', text: 't', html: 'h', headers });
-    expect(send.mock.calls[0][0].headers).toEqual(headers);
+    await service.sendTenantMail('c1', { to: 'x@example.com', subject: 's', text: 't', html: 'h', headers, replyTo: 'acme@mail.test' });
+    expect(send.mock.calls[0][0]).toMatchObject({ headers, replyTo: 'acme@mail.test' });
   });
 });
 

@@ -3,6 +3,7 @@ import { MailDirection } from '@prisma/client';
 import { MailService } from '../../../common/mail/mail.service';
 import { StorageService } from '../../../common/storage/storage.service';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { WorkspaceMailService } from '../../email-senders/workspace-mail.service';
 import { MailRepliesService } from '../../mail-inbox/mail-replies.service';
 import { MAIL_FILE } from './email-capture.service';
 
@@ -18,6 +19,7 @@ export class EmailSendService {
     private readonly mail: MailService,
     private readonly storage: StorageService,
     private readonly replies: MailRepliesService,
+    private readonly addresses: WorkspaceMailService,
   ) {}
 
   async reply({ companyId, to, text, attachment }: MailReply): Promise<string | null> {
@@ -30,7 +32,10 @@ export class EmailSendService {
     const company = await this.prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { companyName: true } });
     const subject = `Re: ${last.thread.subject}`.slice(0, 300);
     const header = last.messageIdHeader ? (last.messageIdHeader.startsWith('<') ? last.messageIdHeader : `<${last.messageIdHeader}>`) : null;
+    // Whatever the company sends from, their answer has to come back into this inbox.
+    const replyTo = await this.addresses.receivingAddress(companyId);
     const sent = await this.mail.sendTenantMail(companyId, {
+      ...(replyTo ? { replyTo } : {}),
       to,
       subject,
       text,
@@ -39,7 +44,7 @@ export class EmailSendService {
       ...(header ? { headers: { 'In-Reply-To': header, References: header } } : {}),
       ...(attachment ? { attachments: [attachment] } : {}),
     });
-    await this.replies.record({ companyId, threadId: last.threadId, from: company.companyName, to, subject, text, messageId: sent.messageId ?? null, providerMessageId: sent.providerMessageId ?? null });
+    await this.replies.record({ companyId, threadId: last.threadId, from: sent.from, to, subject, text, messageId: sent.messageId ?? null, providerMessageId: sent.providerMessageId ?? null });
     return sent.messageId ? `mailout:${sent.messageId}` : null;
   }
 

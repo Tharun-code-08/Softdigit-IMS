@@ -3,6 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import { MailService } from '../src/common/mail/mail.service';
 import { StorageService } from '../src/common/storage/storage.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
+import { WorkspaceMailService } from '../src/modules/email-senders/workspace-mail.service';
 import { EmailCaptureService } from '../src/modules/crm/inbox/email-capture.service';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
@@ -37,6 +38,7 @@ describe('email in the CRM inbox (e2e)', () => {
     send = jest.spyOn(app.get(MailService, { strict: false }), 'sendTenantMail').mockImplementation(async (_company, args) => ({ messageId: `<${randomUUID()}@out.test>`, providerMessageId: randomUUID(), to: args.to, from: 'shop@mail.test', accepted: [args.to], rejected: [] } as never));
     crm = await crmCompany(app);
     priya = await crm.person('Priya');
+    jest.spyOn(app.get(WorkspaceMailService, { strict: false }), 'receivingAddress').mockResolvedValue('acme@mail.test');
     await switchOn(crm);
   });
   afterAll(async () => { if (app) await app.close(); });
@@ -80,8 +82,9 @@ describe('email in the CRM inbox (e2e)', () => {
     await db(() => crm.prisma.crmConversation.updateMany({ where: { address: from }, data: { lastInboundAt: new Date(Date.now() - 72 * 3600_000) } }));
     const sent = await crm.call(priya.token, 'post', `/crm/inbox/${chat.id}/messages`, 200, { text: 'Yes, we can.', key: randomUUID() });
     expect(sent).toMatchObject({ kind: 'email', status: 'SENT' });
-    expect(send.mock.calls.at(-1)![1]).toMatchObject({ to: from, subject: 'Re: Bulk chairs', headers: { 'In-Reply-To': received.messageIdHeader, References: received.messageIdHeader } });
-    const thread = await db(() => crm.prisma.mailMessage.findMany({ where: { threadId: received.threadId }, orderBy: { createdAt: 'asc' }, select: { direction: true, messageIdHeader: true } }));
+    expect(send.mock.calls.at(-1)![1]).toMatchObject({ to: from, replyTo: 'acme@mail.test', subject: 'Re: Bulk chairs', headers: { 'In-Reply-To': received.messageIdHeader, References: received.messageIdHeader } });
+    const thread = await db(() => crm.prisma.mailMessage.findMany({ where: { threadId: received.threadId }, orderBy: { createdAt: 'asc' }, select: { direction: true, messageIdHeader: true, fromEmail: true } }));
+    expect(thread[1].fromEmail).toBe('shop@mail.test');
     expect(thread.map((one) => one.direction)).toEqual(['INBOUND', 'OUTBOUND']);
     expect(thread[1].messageIdHeader).toContain('@out.test');
     await crm.call(priya.token, 'post', `/crm/inbox/${chat.id}/lead`, 200);
