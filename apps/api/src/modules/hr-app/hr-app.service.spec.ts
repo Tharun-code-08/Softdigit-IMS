@@ -24,7 +24,7 @@ async function start({ ends = {}, isOn = true, firstMonth = '2027-01-01', featur
   const flags = { isEnabled: async (_: string, feature: string) => isOn && feature === only } as never;
   const service = new HrAppService(
     prisma as never, { get: () => undefined } as never, { invitationsFor: async () => [] } as never, { seen: async () => 'APPROVED' } as never,
-    flags, { onStart: async () => null } as never, new HrPushSwitch(prisma as never, flags, { get: () => key } as never), { of: async () => ({ state: 'ASK', from: '2027-02-01' }) } as never,
+    flags, { onStart: async () => null } as never, new HrPushSwitch(prisma as never, flags, { get: () => key } as never), { of: async () => ({ state: 'ASK', from: '2027-02-01', holds: false }) } as never,
   );
   const user = { id: 'u1', companyId: 'c1', role: 'STAFF', appDeviceId: HR_APP['x-device-id'], ...ends } as unknown as RequestUser;
   return service.start(user, HR_APP);

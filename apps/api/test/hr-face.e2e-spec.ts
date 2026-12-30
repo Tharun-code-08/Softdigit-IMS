@@ -210,7 +210,7 @@ const MORNING = '2026-12-24T03:28:08.000Z';
       const who = await worker(await company());
       expect(await stateOf(who)).toBe('ASK');
       expect(await refusal(as(who.of, () => mine.session(...caller(who))))).toBe('409 FACE_CONSENT_NEEDED');
-      expect(await register(who)).toEqual({ result: 'REGISTERED', face: { state: 'WAITS_FOR_HR', from: '2026-12-01' } });
+      expect(await register(who)).toEqual({ result: 'REGISTERED', face: { state: 'WAITS_FOR_HR', from: '2026-12-01', holds: true } });
       expect(files(who.of)).toEqual([(await pictureOf(who)).id]);
       expect(await actionsOf(who)).toEqual(['FACE_REGISTERED']);
       expect(await prisma.hrFaceStep.findMany({ where: { employeeId: who.id }, select: { kind: true, notice: true } })).toEqual([{ kind: 'AGREED', notice: '1' }]);
@@ -272,7 +272,7 @@ const MORNING = '2026-12-24T03:28:08.000Z';
     it('takes no picture that Amazon cannot compare with', async () => {
       const who = await worker(await company());
       amazon.isUsable = false;
-      expect(await register(who)).toEqual({ result: 'NOT_FINISHED', face: { state: 'ASK', from: '2026-12-01' } });
+      expect(await register(who)).toEqual({ result: 'NOT_FINISHED', face: { state: 'ASK', from: '2026-12-01', holds: true } });
       expect([await prisma.hrFace.count({ where: { employeeId: who.id } }), files(who.of)]).toEqual([0, []]);
     });
 
@@ -298,6 +298,15 @@ const MORNING = '2026-12-24T03:28:08.000Z';
       expect((await pictureOf(who)).id).toBe(id);
     });
 
+    it('says whether the company holds check-ins back today, or on its first day when that is still to come', async () => {
+      const holds = async (of: Company) => { const who = await worker(of); return as(of, async () => (await states.of({ companyId: of.companyId, employeeId: who.id, timeZone: 'Asia/Kolkata' }))?.holds); };
+      const marksFirst = await company('MARK');
+      await prisma.hrCompanyRule.create({ data: { companyId: marksFirst.companyId, key: 'FACE_CHECK', value: 'HOLD', validFrom: new Date('2026-12-25'), reason: 'x', setById: marksFirst.owner.id } });
+      expect([await holds(await company('HOLD')), await holds(marksFirst), await holds(await company('HOLD', '2027-01-01'))]).toEqual([true, false, true]);
+      later(DAY);
+      expect(await holds(marksFirst)).toBe(true);
+    });
+
     it('is not asked of somebody under 18, of whoever HR marks, and without the switch or the setting', async () => {
       const of = await company();
       const young = await worker(of, { dateOfBirth: new Date('2010-01-01') });
@@ -320,13 +329,13 @@ const MORNING = '2026-12-24T03:28:08.000Z';
       await prisma.hrPersonCheckInRule.create({ data: { companyId: who.of.companyId, employeeId: who.id, validFrom: new Date('2026-12-01'), way: 'PHONE', outside: true, reason: 'x' } });
       await register(who);
       later();
-      expect(await say(who, false)).toEqual({ state: 'REFUSED', from: '2026-12-01' });
+      expect(await say(who, false)).toEqual({ state: 'REFUSED', from: '2026-12-01', holds: true });
       expect(files(who.of)).toEqual([]);
       expect(await prisma.hrFace.count({ where: { employeeId: who.id } })).toBe(0);
       expect((await rules(who)).map(({ way, validFrom }) => [way, validFrom.toISOString().slice(0, 10)])).toEqual([['PHONE', '2026-12-01'], ['HR_MARKS', '2026-12-24']]);
       // Three days later they change their mind.
       jest.setSystemTime(new Date(MORNING).getTime() + 3 * DAY);
-      expect(await say(who, true)).toEqual({ state: 'ASK', from: '2026-12-01' });
+      expect(await say(who, true)).toEqual({ state: 'ASK', from: '2026-12-01', holds: true });
       expect((await rules(who)).at(-1)).toEqual({ way: 'PHONE', outside: true, validFrom: new Date('2026-12-27') });
       expect((await prisma.hrFaceStep.findMany({ where: { employeeId: who.id }, orderBy: { at: 'asc' } })).map(({ kind }) => kind)).toEqual(['AGREED', 'REFUSED', 'AGREED']);
       const lines = await prisma.hrHistory.findMany({ where: { employeeId: who.id }, orderBy: { createdAt: 'asc' } });

@@ -53,7 +53,7 @@ export class MyFaceService {
   async consent(user: RequestUser, headers: Headers, { agreed, notice }: { agreed: boolean; notice: string }): Promise<MyFace | null> {
     const me = await this.me.get(user, headers);
     if (agreed && !(await this.states.of(me))) throw faceOff();
-    const from = await this.states.from(me);
+    const from = (await this.states.check(me))?.from ?? null;
     const dropped = await this.prisma.$transaction(async (tx) => {
       await shareMonths(tx, me.companyId);
       if ((await lockEmployee(tx, me.companyId, me.employeeId))?.userId !== me.userId) throw notAnEmployee();
