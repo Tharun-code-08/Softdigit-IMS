@@ -103,6 +103,7 @@ describe('the inbox', () => {
     expect(screen.queryByRole('option', { name: 'Festival offer' })).toBeNull();
     fireEvent.click(await screen.findByRole('option', { name: 'Follow up' }));
     expect(screen.getByRole('textbox', { name: 'name' })).toHaveValue('Ravi');
+    expect(screen.getByText('Hello Ravi, about your {{item}}. Shall we go on?')).toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox', { name: 'item' }), { target: { value: 'table' } });
     expect(screen.getByText('Hello Ravi, about your table. Shall we go on?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Send this message' }));

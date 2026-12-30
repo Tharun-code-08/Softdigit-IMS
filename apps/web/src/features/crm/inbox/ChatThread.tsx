@@ -45,7 +45,7 @@ function FileLink({ chatId, message }: { chatId: string; message: ChatMessage })
       setBusy(false);
     }
   };
-  return <Button type="button" size="sm" variant="outline" loading={busy} onClick={() => void save()}>Download {message.file?.name ?? message.kind}</Button>;
+  return <Button type="button" size="sm" variant="outline" className="max-w-full" loading={busy} onClick={() => void save()}><span className="truncate">Download {message.file?.name ?? message.kind}</span></Button>;
 }
 
 function Bubble({ chatId, message }: { chatId: string; message: ChatMessage }) {

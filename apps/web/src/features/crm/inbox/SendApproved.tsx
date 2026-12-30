@@ -8,8 +8,8 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import type { Chat } from '../types';
 import { useSendTemplate, useTemplates } from './hooks';
 
-/** The message with its blanks filled, as the person will read it. */
-export const filled = (body: string, values: string[]) => body.replace(/\{\{(\d+)\}\}/g, (all, n: string) => values[Number(n) - 1]?.trim() || all);
+/** The message with its blanks filled, as the person will read it; an empty blank shows its name. */
+const filled = (body: string, values: string[], names: string[]) => body.replace(/\{\{(\d+)\}\}/g, (all, n: string) => values[Number(n) - 1]?.trim() || (names[Number(n) - 1] ? `{{${names[Number(n) - 1]}}}` : all));
 
 /** After the 24 hours: choose a message Meta approved, fill its blanks, send. */
 export function SendApproved({ chat }: { chat: Chat }) {
@@ -52,7 +52,7 @@ export function SendApproved({ chat }: { chat: Chat }) {
           {template.variables.map((label, i) => (
             <Input key={label} aria-label={label} placeholder={label} maxLength={200} value={values[i] ?? ''} onChange={(event) => { setValues(values.map((value, at) => (at === i ? event.target.value : value))); key.current = crypto.randomUUID(); }} />
           ))}
-          <p className="whitespace-pre-wrap rounded-lg bg-muted/60 p-3 text-sm wrap-anywhere">{filled(template.body, values)}</p>
+          <p className="whitespace-pre-wrap rounded-lg bg-muted/60 p-3 text-sm wrap-anywhere">{filled(template.body, values, template.variables)}</p>
           <Button type="button" size="sm" disabled={!ready} loading={send.isPending} onClick={submit}>Send this message</Button>
         </>
       ) : null}
