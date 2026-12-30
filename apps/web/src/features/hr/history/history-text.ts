@@ -78,6 +78,8 @@ const ACTIONS: Record<string, string> = {
   PAYROLL_START_TAKEN_BACK: 'Start of the new payroll taken back',
   PAY_INPUT_ADDED: 'Typed for a month',
   PAY_INPUT_TAKEN_OUT: 'Taken out of a month',
+  PAYMENT_SENT: 'Salary sent to the bank',
+  PAYMENT_BANK_REFUSED: 'The bank did not pay a salary',
   PAYMENT_PAID: 'Salary paid',
   PAYMENT_HELD: 'Salary held',
   PAYMENT_RELEASED: 'Held salary released',
