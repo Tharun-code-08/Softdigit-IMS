@@ -12,4 +12,13 @@ describe('the words of a template', () => {
     expect(metaName('Festival offer!', 'ab12')).toBe('festival_offer_ab12');
     expect(metaName('தீபாவளி', 'ab12')).toBe('message_ab12');
   });
+
+  it('trims the spaces inside a blank, and answers a very long line at once', () => {
+    expect(readTemplateText('Hello {{  name  }}, welcome')).toEqual({ body: 'Hello {{1}}, welcome', variables: ['name'] });
+    expect(readTemplateText('Hello {{   }}, welcome')).toHaveProperty('problem');
+    const started = Date.now();
+    readTemplateText(`${'{{'.repeat(2000)}z${'\t'.repeat(20000)}`);
+    metaName('_'.repeat(50000), 'abc');
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
 });
