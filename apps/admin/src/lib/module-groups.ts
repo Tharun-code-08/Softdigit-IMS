@@ -6,7 +6,6 @@
  */
 export const APP_GROUPS: [string, string][] = [
   ['inventory', 'Inventory'],
-  ['crm', 'CRM'],
   ['accounting', 'Accounting'],
   ['compliance', 'Compliance'],
   ['hr', 'HR'],

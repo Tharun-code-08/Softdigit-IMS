@@ -1,10 +1,7 @@
-import type { CrmBackup } from './crm-backup';
-
 export const BACKUP_SCHEMA_VERSION = 1;
 export const BACKUP_QUEUE = 'backups';
 
-/** The CRM lists are not in a file from before the CRM. */
-export type TenantBackupPayload = Partial<CrmBackup> & {
+export type TenantBackupPayload = {
   backupSchemaVersion: number;
   exportedAt: string;
   company: Record<string, unknown>;

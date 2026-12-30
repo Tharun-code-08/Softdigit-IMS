@@ -132,4 +132,3 @@ export const StocktakeCommentsController = recordCommentsController('stocktakes'
 export const SalesQuotationCommentsController = recordCommentsController('sales-quotations', 'SalesQuotation');
 export const SalesOrderCommentsController = recordCommentsController('sales-orders', 'SalesOrder');
 export const DeliveryNoteCommentsController = recordCommentsController('delivery-notes', 'DeliveryNote');
-export const LeadCommentsController = recordCommentsController('crm/leads', 'Lead');

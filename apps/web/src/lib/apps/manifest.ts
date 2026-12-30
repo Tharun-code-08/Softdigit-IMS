@@ -84,33 +84,10 @@ export const APP_MANIFEST: AppManifest[] = [
         icon: 'customers',
         links: [
           { id: 'customers', label: 'Customers', hint: 'People and businesses you sell to', path: '/customers', module: 'customers', actions: [{ label: 'Add customer', path: '/customers/new' }] },
-          { id: 'customer-groups', label: 'Customer groups', hint: 'Customer groups, territories and sales persons', path: '/customer-groups', module: 'crm-groups', permission: 'shop:read', keywords: ['customer group', 'territory', 'sales person', 'salesman', 'commission', 'region'] },
+          { id: 'crm', label: 'Customer groups', hint: 'Customer groups, territories and sales persons', path: '/crm', module: 'crm-groups', permission: 'shop:read', keywords: ['customer group', 'territory', 'sales person', 'salesman', 'commission', 'region'] },
           { id: 'suppliers', label: 'Suppliers', hint: 'People and businesses you buy from', path: '/suppliers', module: 'suppliers', permission: 'supplier:read', keywords: ['vendors'], actions: [{ label: 'Add supplier', path: '/suppliers/new' }] },
         ],
       },
-    ],
-  },
-  {
-    id: 'crm',
-    title: 'CRM',
-    description: 'Leads, follow-ups and new customers',
-    icon: 'leads',
-    // One page per section: the sidebar shows sections, and the CRM's is one short list.
-    sections: [
-      { id: 'crm-my-day', title: 'My day', icon: 'leads', links: [{ id: 'crm-my-day', label: 'My day', hint: 'Who to call today, and what is late', path: '/crm/my-day', module: 'crm', permission: 'crm_lead:read', keywords: ['follow-up', 'call back', 'today', 'overdue'] }] },
-      {
-        id: 'crm-leads',
-        title: 'Leads',
-        icon: 'leads',
-        links: [
-          // The import opens from the list, so it is a page of the list and not a tab of its own.
-          { id: 'crm-leads', label: 'Leads', hint: 'People who asked about something, and what comes next', path: '/crm/leads', matches: ['/crm/import'], module: 'crm', permission: 'crm_lead:read', keywords: ['enquiry', 'inquiry', 'prospect', 'walk-in', 'import leads'], actions: [{ label: 'Add lead', path: '/crm/leads/new' }] },
-        ],
-      },
-      { id: 'crm-people', title: 'People', icon: 'customers', links: [{ id: 'crm-people', label: 'People', hint: 'Everybody who has a lead', path: '/crm/people', module: 'crm', permission: 'crm_lead:read', keywords: ['contact', 'phone', 'merge'] }] },
-      { id: 'crm-organisations', title: 'Organisations', icon: 'companies', links: [{ id: 'crm-organisations', label: 'Organisations', hint: 'The companies your leads work for', path: '/crm/organisations', module: 'crm', permission: 'crm_lead:read', keywords: ['company', 'firm'] }] },
-      { id: 'crm-dashboard', title: 'Dashboard', icon: 'reports', links: [{ id: 'crm-dashboard', label: 'CRM dashboard', hint: 'Leads by status, source and salesperson', path: '/crm/dashboard', module: 'crm', permission: 'crm_lead:read', keywords: ['conversion', 'lead report', 'sales funnel'] }] },
-      { id: 'crm-settings', title: 'CRM settings', icon: 'settings', links: [{ id: 'crm-settings', label: 'CRM settings', hint: 'Statuses, sources, fields and who receives which lead', path: '/crm/settings', module: 'crm', permission: 'crm_config:write', keywords: ['lead status', 'lead source', 'assignment rule'] }] },
     ],
   },
   {

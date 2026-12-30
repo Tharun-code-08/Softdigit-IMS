@@ -1,5 +1,4 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { leadNotFound } from '../crm/access/crm-access';
 import { RecordAccess } from './record-access';
 import { person } from './testing';
 
@@ -17,7 +16,7 @@ const STORE_DOCUMENTS = [
 
 const NEW_TYPES = [...STORE_DOCUMENTS.map(([type]) => type), 'STOCK_TRANSFER'] as const;
 
-function setup(found: { material?: object | null; order?: object | null; product?: object | null; assigned?: boolean; document?: object | null; planRefuses?: boolean; lead?: boolean; commentsOff?: boolean } = {}) {
+function setup(found: { material?: object | null; order?: object | null; product?: object | null; assigned?: boolean; document?: object | null; planRefuses?: boolean } = {}) {
   const documents = () => ({ findFirst: jest.fn().mockResolvedValue(found.document ?? null) });
   const subscriptions = {
     assertFeatureForShop: jest.fn(async () => {
@@ -38,13 +37,7 @@ function setup(found: { material?: object | null; order?: object | null; product
     salesOrderHeader: documents(),
     deliveryNote: documents(),
   };
-  const leads = {
-    visible: jest.fn(async () => {
-      if (!found.lead) throw leadNotFound();
-      return { setup: { features: { comments: !found.commentsOff } } };
-    }),
-  };
-  return { prisma, subscriptions, leads, access: new RecordAccess(prisma as never, subscriptions as never, leads as never) };
+  return { prisma, subscriptions, access: new RecordAccess(prisma as never, subscriptions as never) };
 }
 
 describe('RecordAccess', () => {
@@ -134,14 +127,6 @@ describe('RecordAccess', () => {
     expect(allowed.subscriptions.assertFeatureForShop).toHaveBeenCalledWith('s1', feature);
     const refused = setup({ document: { shopId: 's1' }, planRefuses: true });
     await expect(refused.access.require(person(), type, 'r1')).rejects.toThrow('Upgrade your plan');
-  });
-
-  it('opens a lead to whoever the CRM lets see it, while its comments are on', async () => {
-    const own = setup({ lead: true });
-    await expect(own.access.require(employee(), 'LEAD', 'r1')).resolves.toEqual({ companyId: 'co1' });
-    expect(own.leads.visible).toHaveBeenCalledWith(expect.objectContaining({ id: 'u1' }), 'r1');
-    await expect(setup().access.require(person(), 'LEAD', 'r1')).rejects.toBeInstanceOf(NotFoundException);
-    await expect(setup({ lead: true, commentsOff: true }).access.require(person(), 'LEAD', 'r1')).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('does not ask the plan about the other documents', async () => {

@@ -39,20 +39,6 @@ const ADMIN_AREA_PERMISSIONS = ['settings:read', 'settings:write', 'roles:manage
 const BILLING_WRITE = 'billing:write';
 const EWAY_BILL_WRITE = 'eway_bill:write';
 
-/** CRM (#1091). The Sales role works its own leads; the rest is for Owner and Admin until a company gives it to others. */
-const CRM_SALES_PERMISSIONS = ['crm_lead:read', 'crm_lead:write', 'crm_lead:convert', 'crm_lead:quote'];
-const CRM_PERMISSIONS = [
-  'crm_lead:read',
-  'crm_lead:write',
-  'crm_lead:convert',
-  'crm_lead:quote',
-  'crm_lead:manage',
-  'crm_lead:company',
-  'crm_lead:import',
-  'crm_lead:export',
-  'crm_config:write',
-];
-
 const ALL_PERMISSIONS = [
   'user:manage',
   'shop:read',
@@ -111,7 +97,6 @@ const ALL_PERMISSIONS = [
   'eway_bill:write',
   // B2.1c: change a rate the price lists and rules suggested (checked only with the pricing module on).
   'pricing:override',
-  ...CRM_PERMISSIONS,
 ];
 
 const OWNER_PERMISSIONS = [...ALL_PERMISSIONS];
@@ -126,7 +111,6 @@ const INVENTORY_MANAGER_PERMISSIONS = ALL_PERMISSIONS.filter(
     !COMPLIANCE_PERMISSIONS.includes(p) &&
     !ADMIN_AREA_PERMISSIONS.includes(p) &&
     !OWNER_GRANTED_PERMISSIONS.includes(p) &&
-    !CRM_PERMISSIONS.includes(p) &&
     p !== BILLING_WRITE &&
     p !== 'user:manage' &&
     p !== 'billing:manage' &&
@@ -209,7 +193,6 @@ const SALES_PERMISSIONS = [
   'goods_issue:create',
   'report:view',
   EWAY_BILL_WRITE,
-  ...CRM_SALES_PERMISSIONS,
 ];
 
 /** Staff logins use only the HR app: closed by StaffAccessGuard, so no permission at all. */

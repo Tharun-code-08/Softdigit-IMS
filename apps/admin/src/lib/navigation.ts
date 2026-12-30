@@ -80,7 +80,6 @@ export const TENANT_GROUPS: { label: string; items: { path: string; label: strin
       { path: 'effective', label: 'Effective config' },
     ],
   },
-  { label: 'CRM', items: [{ path: 'crm', label: 'CRM' }] },
   {
     label: 'Workflow',
     items: [

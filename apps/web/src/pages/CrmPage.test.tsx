@@ -52,7 +52,7 @@ vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unkno
 vi.mock('@/lib/permissions', () => ({ hasPermission: () => state.canEdit }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-const render = (path = '/customer-groups') =>
+const render = (path = '/crm') =>
   rtlRender(
     <MemoryRouter initialEntries={[path]}>
       <CrmPage />
@@ -88,7 +88,7 @@ describe('CrmPage', () => {
   });
 
   it('shows sales persons with their user and commission, and saves a commission', () => {
-    render('/customer-groups?tab=sales-persons');
+    render('/crm?tab=sales-persons');
     expect(screen.getByTestId('sales-persons-asha')).toHaveTextContent('Asha Rao · 2.5%');
     expect(screen.getByTestId('sales-persons-asha')).toHaveTextContent('4 customers, 9 invoices');
     fireEvent.click(within(screen.getByTestId('sales-persons-asha')).getByRole('button', { name: 'Edit' }));
@@ -98,18 +98,8 @@ describe('CrmPage', () => {
     expect(mutates.update).toHaveBeenCalledWith(expect.objectContaining({ id: 'asha', userId: 'u-asha', commissionRate: 3, parentId: 'team' }), expect.anything());
   });
 
-  it('gives a team its leader', () => {
-    render('/customer-groups?tab=sales-persons');
-    fireEvent.click(within(screen.getByTestId('sales-persons-team')).getByRole('button', { name: 'Edit' }));
-    const form = screen.getByTestId('sales-persons-form');
-    expect(within(form).queryByLabelText('Sales person commission')).toBeNull();
-    fireEvent.change(within(form).getByLabelText('Team leader'), { target: { value: 'u-asha' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    expect(mutates.update).toHaveBeenCalledWith(expect.objectContaining({ id: 'team', isGroup: true, userId: 'u-asha' }), expect.anything());
-  });
-
   it('reports sales by group and the commission earned on what is paid (B2.2c)', () => {
-    render('/customer-groups?tab=reports');
+    render('/crm?tab=reports');
     const sales = screen.getByTestId('crm-sales-report');
     expect(sales).toHaveTextContent('All customers › Retail chains');
     expect(sales).toHaveTextContent('No group');

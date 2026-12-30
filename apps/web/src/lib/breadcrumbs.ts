@@ -86,7 +86,6 @@ const salesItem = (): BreadcrumbItem => ({ label: 'Sales', href: '/sales' });
 const reportsItem = (): BreadcrumbItem => ({ label: 'Reports', href: '/reports' });
 const accountingItem = (): BreadcrumbItem => ({ label: 'Accounting', href: '/accounting' });
 const complianceItem = (): BreadcrumbItem => ({ label: 'Compliance', href: '/compliance' });
-const crmItem = (): BreadcrumbItem => ({ label: 'CRM', href: '/crm/my-day' });
 const settingsItem = (): BreadcrumbItem => ({ label: 'Settings', href: '/settings' });
 
 export const breadcrumbRoutes: BreadcrumbRoute[] = [
@@ -265,46 +264,6 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     path: '/customers',
     buildItems: (ctx) => [homeItem(ctx), salesItem(), { label: 'Customers' }],
     subtitle: () => 'Maintain customer records and contacts.',
-  },
-  {
-    path: '/customer-groups',
-    buildItems: (ctx) => [homeItem(ctx), salesItem(), { label: 'Customer groups' }],
-  },
-  {
-    path: '/crm/my-day',
-    buildItems: (ctx) => [homeItem(ctx), crmItem(), { label: 'My day' }],
-  },
-  {
-    path: '/crm/leads',
-    buildItems: (ctx) => [homeItem(ctx), crmItem(), { label: 'Leads' }],
-  },
-  {
-    path: '/crm/leads/new',
-    buildItems: (ctx) => [homeItem(ctx), crmItem(), { label: 'Leads', href: '/crm/leads' }, { label: 'Add lead' }],
-  },
-  {
-    path: '/crm/leads/:id',
-    buildItems: (ctx) => [homeItem(ctx), crmItem(), { label: 'Leads', href: '/crm/leads' }, { label: 'Lead' }],
-  },
-  {
-    path: '/crm/import',
-    buildItems: (ctx) => [homeItem(ctx), crmItem(), { label: 'Leads', href: '/crm/leads' }, { label: 'Import' }],
-  },
-  {
-    path: '/crm/people',
-    buildItems: (ctx) => [homeItem(ctx), crmItem(), { label: 'People' }],
-  },
-  {
-    path: '/crm/organisations',
-    buildItems: (ctx) => [homeItem(ctx), crmItem(), { label: 'Organisations' }],
-  },
-  {
-    path: '/crm/dashboard',
-    buildItems: (ctx) => [homeItem(ctx), crmItem(), { label: 'Dashboard' }],
-  },
-  {
-    path: '/crm/settings',
-    buildItems: (ctx) => [homeItem(ctx), crmItem(), { label: 'CRM settings' }],
   },
   {
     path: '/sales/new',

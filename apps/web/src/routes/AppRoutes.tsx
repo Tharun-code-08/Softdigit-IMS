@@ -13,7 +13,7 @@ import { useSubscription } from '@/hooks/use-subscription';
 import { TrialFeatureGate } from '@/components/TrialFeatureGate';
 import { preloadForCurrentRoute } from '@/lib/route-preload';
 import { PermissionOnly, Protected } from './guards';
-import { MOVED_TO_COMMUNICATION, MOVED_TO_COMPLIANCE, movedPageRoutes, OldCrmAddress, RedirectKeepingQuery } from './moved-pages';
+import { MOVED_TO_COMMUNICATION, MOVED_TO_COMPLIANCE, movedPageRoutes, RedirectKeepingQuery } from './moved-pages';
 const HomePage = lazyPage(() => import('@/pages/HomePage'), 'HomePage');
 const HrApp = lazyPage(() => import('@/features/hr/HrApp'), 'HrApp');
 const NotFoundPage = lazyPage(() => import('@/pages/NotFoundPage'), 'NotFoundPage');
@@ -108,14 +108,6 @@ const ExtensionScreenPage = lazyPage(() => import('@/pages/ExtensionScreenPage')
 const BarcodePrintPage = lazyPage(() => import('@/pages/BarcodePrintPage'), 'BarcodePrintPage');
 const PricingPage = lazyPage(() => import('@/pages/PricingPage'), 'PricingPage');
 const CrmPage = lazyPage(() => import('@/pages/CrmPage'), 'CrmPage');
-const MyDayPage = lazyPage(() => import('@/pages/crm/MyDayPage'), 'MyDayPage');
-const LeadsPage = lazyPage(() => import('@/pages/crm/LeadsPage'), 'LeadsPage');
-const LeadPage = lazyPage(() => import('@/pages/crm/LeadPage'), 'LeadPage');
-const ImportLeadsPage = lazyPage(() => import('@/pages/crm/ImportLeadsPage'), 'ImportLeadsPage');
-const PeoplePage = lazyPage(() => import('@/pages/crm/PeoplePage'), 'PeoplePage');
-const OrganisationsPage = lazyPage(() => import('@/pages/crm/OrganisationsPage'), 'OrganisationsPage');
-const CrmDashboardPage = lazyPage(() => import('@/pages/crm/CrmDashboardPage'), 'CrmDashboardPage');
-const CrmSettingsPage = lazyPage(() => import('@/pages/crm/CrmSettingsPage'), 'CrmSettingsPage');
 const CompaniesPage = lazyPage(() => import('@/pages/CompaniesPage'), 'CompaniesPage');
 const PlantsPage = lazyPage(() => import('@/pages/PlantsPage'), 'PlantsPage');
 const StorageLocationsPage = lazyPage(
@@ -257,11 +249,6 @@ function CompliancePage({ subscription, tier, needsBooks, children }: { subscrip
       </TrialFeatureGate>
     </Protected>
   );
-}
-
-/** A page of the CRM app: its module, by the address, and the permission its API routes ask for. */
-function LeadsRoute({ permission = 'crm_lead:read', children }: { permission?: string; children: React.ReactNode }) {
-  return <Protected><PermissionOnly permission={permission}>{children}</PermissionOnly></Protected>;
 }
 
 /** S16: the Reports page, except its old Customer Aging tab, which is now the one aging page. */
@@ -836,18 +823,7 @@ export function AppRoutes() {
           <Route path="/support" element={<Protected><OpenSupportRoute /></Protected>} />
           <Route path="/barcode-print" element={<Protected><BarcodePrintPage /></Protected>} />
           <Route path="/pricing" element={<Protected><PricingPage /></Protected>} />
-          <Route path="/customer-groups" element={<Protected><CrmPage /></Protected>} />
-          {/* The address decides itself where it leads, so the CRM switch must not stop it here. */}
-          <Route path="/crm" element={<Protected module={null}><OldCrmAddress /></Protected>} />
-          <Route path="/crm/my-day" element={<LeadsRoute><MyDayPage /></LeadsRoute>} />
-          <Route path="/crm/leads" element={<LeadsRoute><LeadsPage /></LeadsRoute>} />
-          <Route path="/crm/leads/new" element={<LeadsRoute permission="crm_lead:write"><LeadsPage adding /></LeadsRoute>} />
-          <Route path="/crm/leads/:id" element={<LeadsRoute><LeadPage /></LeadsRoute>} />
-          <Route path="/crm/import" element={<LeadsRoute permission="crm_lead:import"><ImportLeadsPage /></LeadsRoute>} />
-          <Route path="/crm/people" element={<LeadsRoute><PeoplePage /></LeadsRoute>} />
-          <Route path="/crm/organisations" element={<LeadsRoute><OrganisationsPage /></LeadsRoute>} />
-          <Route path="/crm/dashboard" element={<LeadsRoute><CrmDashboardPage /></LeadsRoute>} />
-          <Route path="/crm/settings" element={<LeadsRoute permission="crm_config:write"><CrmSettingsPage /></LeadsRoute>} />
+          <Route path="/crm" element={<Protected><CrmPage /></Protected>} />
           <Route path="/profile" element={<Navigate to="/settings" replace />} />
           <Route path="*" element={worksOnlyForHr(user) ? <Navigate to="/hr" replace /> : <NotFoundPage />} />
         </Routes>

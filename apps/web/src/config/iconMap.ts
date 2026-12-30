@@ -20,7 +20,6 @@ import {
   Tags,            // Pricing       — price lists and pricing rules
   Handshake,       // Suppliers     — vendor relationship / partnership
   Users,           // Customers     — people / client master
-  Leads,           // Leads         — people who asked about something
   Network,         // Customer groups — groups, territories and sales persons
 
   // Procurement
@@ -82,7 +81,6 @@ export const menuIcons = {
   employees: IdCard,
   payroll: Calculator,
   customerGroups: Network,
-  leads: Leads,
 
   // Procurement
   rfqs: FileSearch,

@@ -12,8 +12,7 @@ export type RecordKind =
   | 'stocktakes'
   | 'sales-quotations'
   | 'sales-orders'
-  | 'delivery-notes'
-  | 'crm/leads';
+  | 'delivery-notes';
 
 export type CommentFile = {
   id: string;

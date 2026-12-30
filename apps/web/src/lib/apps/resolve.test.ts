@@ -95,25 +95,6 @@ describe('visibleApps', () => {
     for (const old of ['/employees', '/payroll']) expect(appForPath(old).app).toBe('hr');
   });
 
-  it('shows the CRM app only once the company switched it on, with settings for who may change them', () => {
-    const sales = user('SALES', ['crm_lead:read', 'crm_lead:write']);
-    const on = config(['products', 'crm']);
-    expect(paths(visibleApps(owner, on), 'crm')).toEqual(['/crm/my-day', '/crm/leads', '/crm/people', '/crm/organisations', '/crm/dashboard', '/crm/settings']);
-    expect(paths(visibleApps(sales, on), 'crm')).not.toContain('/crm/settings');
-    expect(visibleApps(user('VIEWER', ['product:read']), on).map((a) => a.id)).not.toContain('crm');
-    // Off, not known yet, and an API from before the module: no CRM.
-    const older = config(['products']);
-    delete older.modules.crm;
-    for (const cfg of [config(['products']), older, null]) expect(visibleApps(owner, cfg).map((a) => a.id)).not.toContain('crm');
-    // Between Inventory and Accounting, as the API lists the apps.
-    expect(APP_MANIFEST.map((app) => app.id).slice(0, 3)).toEqual(['inventory', 'crm', 'accounting']);
-  });
-
-  it('keeps the import and a lead on the Leads page of the CRM, and customer groups in Inventory', () => {
-    for (const path of ['/crm/import', '/crm/leads/abc', '/crm/leads/new']) expect(appForPath(path)).toMatchObject({ app: 'crm', link: { id: 'crm-leads' } });
-    expect(appForPath('/customer-groups')).toMatchObject({ app: 'inventory', link: { module: 'crm-groups' } });
-  });
-
   it('without the books or GST & TDS: Accounting shows billing only, Compliance only e-way bills', () => {
     const apps = visibleApps(owner, config(['products', 'customers', 'invoices', 'payments', 'supplier-bills', 'eway-bills', 'settings', 'reports']), 'NOT_SET_UP');
     expect(apps.map((a) => a.id)).toEqual(['inventory', 'accounting', 'compliance', 'reports', 'admin']);

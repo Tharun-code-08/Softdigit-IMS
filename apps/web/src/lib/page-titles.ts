@@ -57,15 +57,6 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/products/new': { page: 'New product', module: 'Master Data' },
   '/customers': { page: 'Customers', module: 'Master Data' },
   '/customers/new': { page: 'New customer', module: 'Master Data' },
-  '/customer-groups': { page: 'Customer groups', module: 'Master Data' },
-  '/crm/my-day': { page: 'My day', module: 'CRM' },
-  '/crm/leads': { page: 'Leads', module: 'CRM' },
-  '/crm/leads/new': { page: 'Add lead', module: 'CRM' },
-  '/crm/import': { page: 'Import leads', module: 'CRM' },
-  '/crm/people': { page: 'People', module: 'CRM' },
-  '/crm/organisations': { page: 'Organisations', module: 'CRM' },
-  '/crm/dashboard': { page: 'Dashboard', module: 'CRM' },
-  '/crm/settings': { page: 'CRM settings', module: 'CRM' },
   '/rfqs': { page: 'RFQs', module: 'Procurement' },
   '/rfqs/new': { page: 'New RFQ', module: 'Procurement' },
   '/quotations': { page: 'Sales quotations', module: 'Sales & Finance' },
@@ -242,7 +233,6 @@ function resolveSettingsPage(searchParams: URLSearchParams): RouteTitleMeta {
 function resolveDynamicRoute(pathname: string): RouteTitleMeta | null {
   // Document pages (apps plan S11a); /invoices/new is matched exactly before this.
   if (/^\/invoices\/[^/]+$/.test(pathname)) return { page: 'Invoice', module: 'Accounting' };
-  if (/^\/crm\/leads\/[^/]+$/.test(pathname)) return { page: 'Lead', module: 'CRM' };
   if (/^\/credit-notes\/[^/]+$/.test(pathname)) return { page: 'Credit note', module: 'Accounting' };
   if (/^\/supplier-bills\/[^/]+$/.test(pathname)) return { page: 'Supplier bill', module: 'Accounting' };
   if (/^\/supplier-payments\/[^/]+$/.test(pathname)) return { page: 'Supplier payment', module: 'Accounting' };

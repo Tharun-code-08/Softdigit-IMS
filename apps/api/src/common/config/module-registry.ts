@@ -20,7 +20,6 @@ export type SidebarSectionId = (typeof SIDEBAR_SECTIONS)[number]['id'];
  */
 export const APPS = [
   { id: 'inventory', title: 'Inventory' },
-  { id: 'crm', title: 'CRM' },
   { id: 'accounting', title: 'Accounting' },
   { id: 'compliance', title: 'Compliance' },
   { id: 'hr', title: 'HR' },
@@ -43,7 +42,6 @@ export type ModuleApp = AppId | 'shared';
  */
 export const APP_ACCESS: Readonly<Record<AppId, { anyPermission: readonly string[] | null }>> = {
   inventory: { anyPermission: null },
-  crm: { anyPermission: null },
   accounting: { anyPermission: null },
   compliance: { anyPermission: null },
   hr: { anyPermission: null },
@@ -63,7 +61,6 @@ export const MODULE_KEYS = [
   'customers',
   'employees',
   'crm-groups',
-  'crm',
   'rfqs',
   'contracts',
   'purchase-orders',
@@ -302,23 +299,11 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     label: 'Customer groups',
     description: 'Customer groups, territories and sales persons',
     sidebarSection: 'master-data',
-    sidebarPath: '/customer-groups',
+    sidebarPath: '/crm',
     sidebarIcon: 'customerGroups',
     defaultEnabled: false,
     planGate: 'customer_groups',
     requiredPermission: 'shop:read',
-    dependsOn: ['customers'],
-  }),
-  // CRM step 1 (#1091): leads. Its own app, off until a workspace switches it on. No plan gate is set yet.
-  crm: defineModule('crm', {
-    label: 'Leads',
-    description: 'Enquiries, follow-ups and turning leads into customers',
-    app: 'crm',
-    sidebarSection: 'sales-finance',
-    sidebarPath: '/crm/leads',
-    sidebarIcon: 'leads',
-    defaultEnabled: false,
-    requiredPermission: 'crm_lead:read',
     dependsOn: ['customers'],
   }),
   rfqs: defineModule('rfqs', {

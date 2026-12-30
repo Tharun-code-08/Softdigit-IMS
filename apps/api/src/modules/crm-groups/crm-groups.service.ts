@@ -1,13 +1,11 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { assignableNode, defaultNodeId } from './crm-nodes';
 import { Prisma } from '@prisma/client';
 import { memberOf } from '../../common/auth/company-members';
-import { holdsPermission } from '../../common/auth/permission-catalog';
 import type { RequestUser } from '../../common/types/request-user';
-import { isShopScopedRole, requireCompanyId } from '../../common/utils/shop-scope';
+import { requireCompanyId } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { CreateDefaultableNodeDto, CreateSalesPersonDto, UpdateDefaultableNodeDto, UpdateSalesPersonDto } from './dto/crm-groups.dto';
-import { leaderGains } from './teams';
 import { makesLoop } from './tree';
 
 export type TreeKind = 'customerGroup' | 'territory' | 'salesPerson';
@@ -61,7 +59,6 @@ export class CrmGroupsService {
     await this.check(companyId, kind, null, dto, nodes);
     return this.prisma
       .$transaction(async (tx) => {
-        if (kind === 'salesPerson') await this.guardLeaders(tx, user, companyId, null, dto);
         if (dto.isDefault) await this.table(kind, tx).updateMany({ where: { companyId, isDefault: true }, data: { isDefault: false } });
         return this.table(kind, tx).create({ data: { companyId, createdById: user.id, ...this.columns(kind, dto) } });
       })
@@ -76,7 +73,6 @@ export class CrmGroupsService {
     await this.check(companyId, kind, current, dto, nodes);
     return this.prisma
       .$transaction(async (tx) => {
-        if (kind === 'salesPerson') await this.guardLeaders(tx, user, companyId, id, dto);
         if (dto.isDefault) await this.table(kind, tx).updateMany({ where: { companyId, isDefault: true, id: { not: id } }, data: { isDefault: false } });
         return this.table(kind, tx).update({ where: { id }, data: this.columns(kind, dto) });
       })
@@ -133,36 +129,6 @@ export class CrmGroupsService {
       const member = await this.prisma.user.count({ where: { id: dto.userId, ...memberOf(companyId, { staff: 'include' }) } });
       if (!member) throw new BadRequestException('The user must be a member of this company');
     }
-  }
-
-  /** The parts of a sales person that decide who leads whom, after this change. */
-  private node(current: NodeRow | null, dto: Partial<NodeDto>) {
-    return {
-      id: current?.id ?? 'new',
-      parentId: dto.parentId === undefined ? (current?.parentId ?? null) : dto.parentId || null,
-      isGroup: dto.isGroup ?? current?.isGroup ?? false,
-      isActive: dto.isActive ?? current?.isActive ?? true,
-      userId: dto.userId === undefined ? (current?.userId ?? null) : dto.userId || null,
-    };
-  }
-
-  /**
-   * One change of the sales person tree at a time, checked against the tree as it then is: two changes that each
-   * open nothing could open a team's leads together.
-   */
-  private async guardLeaders(tx: Prisma.TransactionClient, user: RequestUser, companyId: string, id: string | null, dto: Partial<NodeDto>) {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`sales-persons:${companyId}`}, 0))`;
-    const before = await this.table('salesPerson', tx).findMany({ where: { companyId } });
-    const after = id === null
-      ? [...before, { ...this.node(null, dto), companyId, name: '' }]
-      : before.map((one) => (one.id === id ? { ...one, ...this.node(one, dto) } : one));
-    this.checkLeaders(user, before, after);
-  }
-
-  /** A team leader sees the leads of the team. Whoever may not see them all cannot open them to somebody, or to themselves, here. */
-  private checkLeaders(user: RequestUser, before: NodeRow[], after: NodeRow[]) {
-    if (!isShopScopedRole(user.role) && holdsPermission(user.permissions, 'crm_lead:company')) return;
-    if (leaderGains(before, after)) throw new ForbiddenException('A team leader sees the leads of the team. Only somebody who sees the leads of all shops can give a leader more people');
   }
 
   /** What still points at the node, in words ("3 customers"), or null. `assignedOnly`: ignore sub-nodes. */

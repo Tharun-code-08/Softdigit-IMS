@@ -16,16 +16,12 @@ describe('navigation: leads and Enterprise', () => {
     expect(to.indexOf('/pricing-switchover')).toBe(to.indexOf('/coupons') + 1);
   });
 
-  it('keeps every tenant page, once each, in seven tabs', () => {
-    expect(TENANT_GROUPS).toHaveLength(7);
+  it('keeps every tenant page, once each, in six tabs', () => {
+    expect(TENANT_GROUPS).toHaveLength(6);
     const paths = TENANT_GROUPS.flatMap((g) => g.items.map((i) => i.path));
     expect([...paths].sort()).toEqual(
-      ['', 'people', 'support-access', 'billing', 'plan-features', 'enterprise', 'lifecycle', 'usage', 'limits', 'ai-allowance', 'modules', 'custom-fields', 'templates', 'features', 'effective', 'crm', 'workflows', 'approval-chain', 'policies', 'publish', 'versions', 'audit'].sort(),
+      ['', 'people', 'support-access', 'billing', 'plan-features', 'enterprise', 'lifecycle', 'usage', 'limits', 'ai-allowance', 'modules', 'custom-fields', 'templates', 'features', 'effective', 'workflows', 'approval-chain', 'policies', 'publish', 'versions', 'audit'].sort(),
     );
-  });
-
-  it('has the CRM tab between Configuration and Workflow', () => {
-    expect(TENANT_GROUPS.map((g) => g.label)).toEqual(['Overview', 'People & access', 'Plan & usage', 'Configuration', 'CRM', 'Workflow', 'Releases']);
   });
 
   it('lists a tenant Enterprise page with billing and lifecycle', () => {

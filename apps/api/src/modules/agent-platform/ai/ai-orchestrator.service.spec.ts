@@ -334,21 +334,6 @@ describe('AiOrchestratorService.respond', () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
-  it.each([true, false])('offers the leads, and speaks of them, only where the CRM is on (%s)', async (on) => {
-    const h = buildHarness();
-    const handler = jest.fn().mockResolvedValue({ total: 0 });
-    h.registry.register({ name: 'find_leads', description: 'leads', inputSchema: { type: 'object', properties: {} }, requiredPermission: 'product:read', available: async () => on, handler });
-    h.provider.runConversation.mockImplementationOnce(async (req: AiConversationRequest) => {
-      expect(req.tools.some((one) => one.name === 'find_leads')).toBe(on);
-      expect(req.system.includes('*Leads*')).toBe(on);
-      const result = await req.executeTool({ id: 't1', name: 'find_leads', input: {} });
-      expect(result.isError ?? false).toBe(!on);
-      return { text: 'done', usage: { inputTokens: 1, outputTokens: 1 }, toolCallCount: 1, toolErrorCount: 0, toolRounds: 1, stopReason: 'end_turn' };
-    });
-    await h.service.respond(link, conversation, 'who asked today');
-    expect(handler).toHaveBeenCalledTimes(on ? 1 : 0);
-  });
-
   it('returns an error tool-result for unknown tools and permission gaps', async () => {
     const h = buildHarness();
     const results: unknown[] = [];

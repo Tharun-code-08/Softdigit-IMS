@@ -45,35 +45,6 @@ const uuid = (value: unknown): string | undefined =>
   typeof value === 'string' && value.length > 0 ? value : undefined;
 
 export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> = {
-  'crm.leads-assigned': {
-    module: NotificationModule.CRM,
-    recipient: { kind: 'payloadUser', field: 'userId' },
-    build: (p) => {
-      const many = typeof p.count === 'number' && p.count > 1;
-      return {
-        alertType: AlertType.LEAD_ASSIGNED,
-        priority: NotificationPriority.NORMAL,
-        title: many ? `${p.count} new leads for you` : 'New lead for you',
-        message: many ? 'They are in your list.' : `${str(p.leadName, 'A lead')} is yours now.`,
-        referenceType: 'crm_lead',
-        referenceId: uuid(p.leadId),
-        deepLink: uuid(p.leadId) ? `/crm/leads/${uuid(p.leadId)}` : '/crm/leads?view=mine',
-      };
-    },
-  },
-  'crm.follow-up-due': {
-    module: NotificationModule.CRM,
-    recipient: { kind: 'payloadUser', field: 'userId' },
-    build: (p) => ({
-      alertType: AlertType.LEAD_FOLLOW_UP_DUE,
-      priority: NotificationPriority.HIGH,
-      title: `Follow up: ${str(p.leadName, 'a lead')}`,
-      message: str(p.note, 'You planned this for now.'),
-      referenceType: 'crm_lead',
-      referenceId: uuid(p.leadId),
-      deepLink: `/crm/leads/${uuid(p.leadId)}`,
-    }),
-  },
   'purchase-order.created': {
     module: NotificationModule.PURCHASE_ORDER,
     recipient: { kind: 'roles', roles: [RoleName.OWNER, RoleName.PURCHASE_MANAGER] },

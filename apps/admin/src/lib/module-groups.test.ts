@@ -6,14 +6,12 @@ describe('groupByApp (apps plan S8)', () => {
     const groups = groupByApp([
       { key: 'eway-bills', app: 'compliance' },
       { key: 'products', app: 'inventory' },
-      { key: 'crm', app: 'crm' },
       { key: 'accounting', app: 'accounting' },
       { key: 'invoices', app: 'accounting' },
       { key: 'approvals', app: 'shared' },
     ]);
     expect(groups.map((g) => [g.title, g.modules.map((m) => m.key)])).toEqual([
       ['Inventory', ['products']],
-      ['CRM', ['crm']],
       ['Accounting', ['accounting', 'invoices']],
       ['Compliance', ['eway-bills']],
       ['Across apps', ['approvals']],

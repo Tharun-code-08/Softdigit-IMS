@@ -153,7 +153,6 @@ export class RecordCommentCleanupService {
     SALES_QUOTATION: (ids, companyId) => this.prisma.salesQuotationHeader.findMany({ where: { id: { in: ids }, shop: { companyId } }, select: ID }),
     SALES_ORDER: (ids, companyId) => this.prisma.salesOrderHeader.findMany({ where: { id: { in: ids }, shop: { companyId } }, select: ID }),
     DELIVERY_NOTE: (ids, companyId) => this.prisma.deliveryNote.findMany({ where: { id: { in: ids }, companyId }, select: ID }),
-    LEAD: (ids, companyId) => this.prisma.crmLead.findMany({ where: { id: { in: ids }, companyId }, select: ID }),
   };
 
   /** The ids among these comments' records that still exist. */

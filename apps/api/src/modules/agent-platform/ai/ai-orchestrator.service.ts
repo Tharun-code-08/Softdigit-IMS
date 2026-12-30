@@ -18,7 +18,6 @@ import type { RequestUser } from '@/common/types/request-user';
 import { TurnBudgetExceeded, isAbort, turnAborted, type AiAttachment, type AiCallUsage, type AiConversationRequest, type AiConversationResult, type AiHistoryTurn, type AiProvider, type AiToolCall, type AiToolResult } from './provider/ai-provider.interface';
 import type { VisionAi } from './provider/ai-provider.factory';
 import { AI_PROVIDER, AI_VISION } from './provider/ai-provider.token';
-import { CRM_SECTION } from './tools/read/crm-read-tools.service';
 import { ToolRegistry, type AgentTool, type AgentToolContext } from './tools/tool-registry';
 import { toolErrorForModel } from './tools/tool-errors';
 import { callCostMicros, isPriced, microsToCents } from './usage/model-cost';
@@ -472,13 +471,7 @@ const TOOL_STATUS: Record<string, string> = {
   list_customers: 'Looking up customers…',
   list_suppliers: 'Looking up suppliers…',
   get_business_profile: 'Checking your business details…',
-  find_leads: 'Looking through the leads…',
-  lead_details: 'Looking up the lead…',
-  my_follow_ups: 'Checking your follow-ups…',
 };
-
-/** What the assistant is told about leads, when it may read them. */
-const crmSection = (tools: { name: string }[]) => (tools.some((tool) => tool.name === 'find_leads') ? `\n\n${CRM_SECTION}` : '');
 
 export function toolStatus(toolNames: string[]): string {
   const known = toolNames.map((name) => TOOL_STATUS[name]).find(Boolean);
@@ -711,7 +704,7 @@ export class AiOrchestratorService {
       }
 
       // Anything else: the chat model answers from the reading, with the same tools as any WhatsApp question.
-      const tools = (await this.registry.offeredTo(user, resolved.featureFlags)).filter((tool) => !tool.stepUp);
+      const tools = this.registry.listFor(user, resolved.featureFlags).filter((tool) => !tool.stepUp);
       const offered = new Set(tools.map((t) => t.name));
       const ctx: AgentToolContext = Object.freeze({ user, companyId: link.companyId, conversationId: conversation.id, linkId: link.id, turnId: input.turnId });
       let toolDurationMs = 0;
@@ -726,7 +719,7 @@ export class AiOrchestratorService {
       try {
         result = await this.provider.runConversation({
           model,
-          system: `${this.buildSystemPrompt(resolved.systemPrompt, conversation.summary)}${crmSection(tools)}\n\n${READING_SECTION}`,
+          system: `${this.buildSystemPrompt(resolved.systemPrompt, conversation.summary)}\n\n${READING_SECTION}`,
           maxTokens: this.maxTokens(),
           history,
           userMessage: readingMessage(input.caption, read.rendering),
@@ -835,7 +828,7 @@ export class AiOrchestratorService {
 
     const history = await this.loadHistory(conversation.id, excludeMessageId);
     // Money tools need a fingerprint in the app (AI-4): WhatsApp is never offered them.
-    const tools = (await this.registry.offeredTo(user, resolved.featureFlags)).filter((tool) => !tool.stepUp);
+    const tools = this.registry.listFor(user, resolved.featureFlags).filter((tool) => !tool.stepUp);
     // Only tools offered this turn may run: a model naming a tool the tenant
     // switched off (feature flag) is refused, not dispatched.
     const offered = new Set(tools.map((t) => t.name));
@@ -863,7 +856,7 @@ export class AiOrchestratorService {
     };
 
     try {
-      const system = `${this.buildSystemPrompt(resolved.systemPrompt, conversation.summary, pendingTask)}${crmSection(tools)}`;
+      const system = this.buildSystemPrompt(resolved.systemPrompt, conversation.summary, pendingTask);
       const admission = this.health.acquire('ai_provider');
       if (!admission.allowed) {
         await meter.finish({ toolDurationMs: toolDurationMs || null, durationMs: Date.now() - turnStartedAt, failed: true });
@@ -1026,7 +1019,7 @@ export class AiOrchestratorService {
     };
 
     // With the user's in-app conversation, write tools draft for approval on a card (AI-1); without one, reads only.
-    const tools = (await this.registry.offeredTo(user, resolved.featureFlags)).filter((tool) => conversationId || !tool.confirmationRequired);
+    const tools = this.registry.listFor(user, resolved.featureFlags).filter((tool) => conversationId || !tool.confirmationRequired);
     const offered = new Set(tools.map((t) => t.name));
     const ctx: AgentToolContext = Object.freeze({
       user,
@@ -1092,7 +1085,7 @@ export class AiOrchestratorService {
         result = await this.converse(provider, {
           model,
           system: `${conversationId ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}
-${readings.length ? `\n${READING_SECTION}` : ''}${crmSection(tools)}
+${readings.length ? `\n${READING_SECTION}` : ''}
 Today's date: ${businessToday()}.
 ${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? `\n\n${pendingDraftNote(pendingDraft)}` : ''}`,
           maxTokens: this.maxTokens(),

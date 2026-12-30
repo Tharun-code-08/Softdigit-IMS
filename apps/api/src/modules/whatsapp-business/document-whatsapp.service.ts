@@ -18,7 +18,6 @@ import {
 } from './document-whatsapp.constants';
 import { MetaGraphClient, MetaGraphError } from './meta-graph.client';
 import type { WhatsAppDocumentKind } from './whatsapp-business.constants';
-import { stoppedInCrm } from '../../common/contact/crm-stops';
 import { WhatsAppBusinessService } from './whatsapp-business.service';
 import { templateSendComponents, type DocumentMessageFacts } from './whatsapp-templates';
 import { WhatsAppTemplatesService } from './whatsapp-templates.service';
@@ -299,8 +298,6 @@ export class DocumentWhatsAppService {
 
   /** A walk-in buyer's STOP is kept by number; a customer's on their record. */
   private async optedOut(facts: DocumentFacts): Promise<boolean> {
-    // Said to staff in the CRM (common/contact/crm-stops.ts).
-    if (await stoppedInCrm(this.prisma, facts.companyId, 'WHATSAPP', facts.phone)) return true;
     if (facts.customerId) return this.customerOptedOut(facts.customerId);
     const number = whatsAppRecipient(facts.phone);
     if (!number) return false;

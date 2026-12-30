@@ -85,7 +85,7 @@ export function CrmTreeSection({ kind, canEdit, users = [] }: { kind: CrmKind; c
                     </td>
                     {kind === 'sales-persons' ? (
                       <td className={td}>
-                        {node.isGroup ? (node.user ? `Led by ${node.user.name}` : '') : `${node.user ? node.user.name : 'No user'} · ${Number(node.commissionRate ?? 0)}%`}
+                        {node.isGroup ? '' : `${node.user ? node.user.name : 'No user'} · ${Number(node.commissionRate ?? 0)}%`}
                       </td>
                     ) : null}
                     <td className={cn(td, 'text-muted-foreground')}>{usage(node) || '—'}</td>
@@ -189,19 +189,6 @@ function NodeForm({ kind, node, nodes, users, onDone }: { kind: CrmKind; node: C
               <Input aria-label="Sales person commission" type="number" min={0} max={100} step="0.01" value={draft.commissionRate} onChange={(e) => set('commissionRate', e.target.value)} />
             </label>
           </>
-        ) : null}
-        {kind === 'sales-persons' && draft.isGroup ? (
-          <label className="space-y-1 text-sm">
-            <span className={caption}>Team leader (optional). Sees and works the leads of everybody in this team, in the shops where they work</span>
-            <select aria-label="Team leader" className={selectClass} value={draft.userId} onChange={(e) => set('userId', e.target.value)}>
-              <option value="">No leader</option>
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name} ({u.email})
-                </option>
-              ))}
-            </select>
-          </label>
         ) : null}
       </div>
       <div className="flex flex-wrap gap-4 text-sm">

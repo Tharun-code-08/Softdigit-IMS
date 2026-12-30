@@ -58,11 +58,6 @@ export type AgentTool = {
    * and a text "approve" never runs it.
    */
   stepUp?: boolean;
-  /**
-   * Whether the company has what the tool reads, when that is not decided by a permission: a module that can be off.
-   * Checked by `offeredTo`; the handler refuses by itself too.
-   */
-  available?: (user: RequestUser) => Promise<boolean>;
   handler: (ctx: AgentToolContext, input: Record<string, unknown>) => Promise<unknown>;
 };
 
@@ -130,21 +125,6 @@ export class ToolRegistry {
       if (tool.featureFlag && featureFlags[tool.featureFlag] === false) return false;
       return ToolRegistry.missingPermission(user, tool) === null;
     });
-  }
-
-  /** `listFor`, without the tools of what the company has switched off: what a turn offers the model. */
-  async offeredTo(user: RequestUser, featureFlags: Record<string, boolean>): Promise<AgentTool[]> {
-    const tools = this.listFor(user, featureFlags);
-    const checks = new Set(tools.flatMap((tool) => (tool.available ? [tool.available] : [])));
-    const closed = new Set<AgentTool['available']>();
-    for (const check of checks) {
-      const open = await check(user).catch((error: unknown) => {
-        this.logger.warn(`Tools left out, their check failed: ${error instanceof Error ? error.message : String(error)}`);
-        return false;
-      });
-      if (!open) closed.add(check);
-    }
-    return tools.filter((tool) => !tool.available || !closed.has(tool.available));
   }
 
   toDefs(tools: AgentTool[]): AiToolDef[] {

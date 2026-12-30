@@ -23,16 +23,6 @@ FIELDS.purchaseOrderItems = [...LINE_FIELDS, 'poHeaderId', 'orderQty', 'received
 FIELDS.goodsReceiptItems = [...LINE_FIELDS, 'grHeaderId', 'purchaseRate', 'batchNumber', 'serialNumber', 'expiryDate', 'storageLocationId'];
 FIELDS.goodsIssueItems = [...LINE_FIELDS, 'giHeaderId', 'availableStockSnapshot'];
 FIELDS.salesOrderItems = [...LINE_FIELDS, 'soHeaderId', 'unitPrice', 'shippedQty'];
-FIELDS.crmSetupVersions = ['id', 'version', 'basedOn', 'state', 'document', 'revision', 'reason', 'createdById', 'publishedById', 'publishedAt', 'createdAt'];
-FIELDS.crmPeople = ['id', 'mergedIntoId', 'createdAt'];
-FIELDS.crmContactPoints = ['id', 'personId', 'kind', 'value', 'createdAt'];
-FIELDS.crmContactPermissions = ['id', 'contactPointId', 'shopId', 'channel', 'purpose', 'given', 'basis', 'text', 'textVersion', 'source', 'proof', 'validUntil', 'createdById', 'createdAt'];
-FIELDS.crmOrganisations = ['id', 'shopId', 'name', 'gstin', 'city', 'createdAt'];
-FIELDS.crmContacts = ['id', 'shopId', 'personId', 'organisationId', 'customerId', 'name', 'phone', 'phoneDigits', 'email', 'city', 'createdAt'];
-FIELDS.crmImports = ['id', 'shopId', 'key', 'checksum', 'fileName', 'rows', 'added', 'known', 'skipped', 'takenBackAt', 'createdById', 'createdAt'];
-FIELDS.crmLeads = ['id', 'shopId', 'personId', 'contactId', 'customerId', 'importId', 'previousLeadId', 'need', 'productGroup', 'quantity', 'budget', 'neededBy', 'answers', 'statusKey', 'statusKind', 'statusAt', 'closedReason', 'ownerId', 'sourceKey', 'latestSourceKey', 'campaign', 'enquiryAt', 'nextFollowUpAt', 'firstContactAt', 'convertedAt', 'createdById', 'createdAt'];
-FIELDS.crmActivities = ['id', 'leadId', 'type', 'outcome', 'body', 'dueAt', 'doneAt', 'remindedAt', 'createdById', 'createdAt'];
-FIELDS.crmLeadEvents = ['id', 'leadId', 'type', 'fromStatusKey', 'toStatusKey', 'rule', 'data', 'undoneAt', 'actorId', 'createdAt'];
 const SECRET_KEY = /password|secret|token|credential|private.?key|api.?key|smtp|encrypted|authorization|session/i;
 function scrub(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(scrub);
@@ -42,9 +32,7 @@ function scrub(value: unknown): unknown {
 export function exportRecord(entity: string, row: Record<string, unknown>): Record<string, unknown> {
   const allowed = Object.hasOwn(FIELDS, entity) ? FIELDS[entity] : undefined;
   if (!allowed) throw new Error(`Entity is not approved for tenant export: ${entity}`);
-  // The answers of a lead are stored by the key of the company's own field, such as `token_amount`: a name, not a secret.
-  const asIs = (key: string) => entity === 'crmLeads' && key === 'answers';
-  return Object.fromEntries(allowed.filter((key) => Object.hasOwn(row, key)).map((key) => [key, asIs(key) ? row[key] : scrub(row[key])]));
+  return Object.fromEntries(allowed.filter((key) => Object.hasOwn(row, key)).map((key) => [key, scrub(row[key])]));
 }
 export function protectExport<T extends { company: Record<string, unknown> }>(payload: T): T {
   return Object.fromEntries(Object.entries(payload).filter(([key]) => Object.hasOwn(FIELDS, key) || key === 'backupSchemaVersion' || key === 'exportedAt').map(([key, value]) => [key, key === 'company' ? exportRecord(key, value) : Array.isArray(value) ? value.map((row) => exportRecord(key, row)) : value])) as T;

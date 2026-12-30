@@ -1,5 +1,4 @@
 import { Navigate, Route, useLocation } from 'react-router-dom';
-import { useMeConfig } from '@/hooks/use-me-config';
 
 /** An old address of a page that moved; the query string (e.g. ?side=PAYABLE) and the hash come along. */
 export function RedirectKeepingQuery({ to }: { to: string }) {
@@ -29,16 +28,6 @@ export const MOVED_TO_COMPLIANCE: Readonly<Record<string, string>> = {
 export const MOVED_TO_COMMUNICATION: Readonly<Record<string, string>> = {
   '/settings/email-log': '/communication/email-activity',
 };
-
-/**
- * `/crm` was the customer groups page until the CRM app took the address. An old bookmark of one of its tabs
- * (`?tab=territories`) always goes there; otherwise the leads open where the company uses them.
- */
-export function OldCrmAddress() {
-  const { search } = useLocation();
-  const leads = useMeConfig()?.modules.crm?.usable === true;
-  return <RedirectKeepingQuery to={leads && !new URLSearchParams(search).has('tab') ? '/crm/leads' : '/customer-groups'} />;
-}
 
 /** The redirect routes for a table of moved pages, to place inside `<Routes>`. */
 export const movedPageRoutes = (moved: Readonly<Record<string, string>>) =>

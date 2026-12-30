@@ -176,7 +176,6 @@ describe('GET /me/config and PUT /me/preferences (e2e)', () => {
     // Accounting and billing are on by default. Compliance has GST & TDS and e-way bills on.
     expect(owner.body.apps).toEqual([
       { id: 'inventory', title: 'Inventory', usable: true },
-      { id: 'crm', title: 'CRM', usable: false }, // off until a company switches it on
       { id: 'accounting', title: 'Accounting', usable: true },
       { id: 'compliance', title: 'Compliance', usable: true }, { id: 'hr', title: 'HR', usable: true },
       { id: 'reports', title: 'Reports', usable: true },

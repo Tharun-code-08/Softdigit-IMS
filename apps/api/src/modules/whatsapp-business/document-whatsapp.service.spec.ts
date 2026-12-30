@@ -36,7 +36,6 @@ function setup() {
       findMany: jest.fn(() => Promise.resolve([...rows.values()])),
     },
     customerContactChannel: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
-    crmContactPermission: { findFirst: jest.fn().mockResolvedValue(null) },
     customer: { findUnique: jest.fn().mockResolvedValue({ id: 'cust-1', phone: '98765 43210' }) },
   };
   const business = { credentialsFor: jest.fn().mockResolvedValue(creds), canSendDocuments: jest.fn().mockResolvedValue(true) };
@@ -98,14 +97,6 @@ describe('DocumentWhatsAppService.queueAuto', () => {
     optedOut.prisma.customerContactChannel.findUnique.mockResolvedValue({ consentState: 'OPTED_OUT' });
     await optedOut.service.queueAuto('user-1', 'payment', 'pay-1');
     expect(optedOut.prisma.documentWhatsAppOutbox.create.mock.calls[0][0].data).toMatchObject({ status: 'SKIPPED' });
-  });
-
-  it('skips somebody who told staff in the CRM that they want no more messages', async () => {
-    const { service, prisma, queue } = setup();
-    prisma.crmContactPermission.findFirst.mockResolvedValue({ given: false });
-    await service.queueAuto('user-1', 'payment', 'pay-1');
-    expect(prisma.documentWhatsAppOutbox.create.mock.calls[0][0].data).toMatchObject({ status: 'SKIPPED' });
-    expect(queue.add).not.toHaveBeenCalled();
   });
 
   it('sends a document automatically only once', async () => {

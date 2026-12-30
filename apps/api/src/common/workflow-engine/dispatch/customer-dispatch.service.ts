@@ -8,7 +8,6 @@ import {
   NotificationPriority,
   RoleName,
 } from '@prisma/client';
-import { stoppedInCrm } from '@/common/contact/crm-stops';
 import { PrismaService } from '@/prisma/prisma.service';
 import { NotificationService } from '@/modules/notifications/services/notification.service';
 import { MetricsService } from '@/common/observability/metrics.service';
@@ -520,12 +519,7 @@ export class CustomerDispatchService {
     const consent = toDunningConsent(records);
     const addresses: Record<string, string | undefined> = {};
     for (const r of rows) addresses[r.channel] = r.address;
-    // Said to staff in the CRM: a stop counts wherever it was said (common/contact/crm-stops.ts).
-    const stopped = async (channel: 'WHATSAPP' | 'EMAIL', allowed: boolean) => {
-      const row = rows.find((one) => one.channel === channel);
-      return allowed && !(row && (await stoppedInCrm(this.prisma, row.companyId, channel, row.address)));
-    };
-    return { whatsapp: await stopped('WHATSAPP', consent.whatsapp), email: await stopped('EMAIL', consent.email), addresses };
+    return { ...consent, addresses };
   }
 
   /** Aggregate the per-channel engagement rows into one snapshot for routing/AI. */

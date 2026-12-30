@@ -42,7 +42,7 @@ describe('switching the app from HR', () => {
     open();
     fireEvent.click(screen.getByRole('button', { name: button }));
     const apps = within(await screen.findByTestId('app-launcher'));
-    expect(apps.getAllByRole('button').map((tile) => tile.querySelector('strong')?.textContent)).toEqual(['Inventory', 'CRM', 'Accounting', 'HRMS', 'Compliance', 'Reports']);
+    expect(apps.getAllByRole('button').map((tile) => tile.querySelector('strong')?.textContent)).toEqual(['Inventory', 'Accounting', 'HRMS', 'Compliance', 'Reports']);
     expect(apps.getByRole('button', { name: /^HRMS/ })).toHaveAttribute('aria-current', 'true');
     fireEvent.click(apps.getByRole('button', { name: /^Accounting/ }));
     await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent('/accounting'));
