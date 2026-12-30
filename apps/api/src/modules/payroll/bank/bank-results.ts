@@ -12,7 +12,7 @@ import { parseDay } from '../pay-lines';
 import { PayrollService } from '../payroll.service';
 import { PayslipFilesQueue } from '../payslips/payslip-files.jobs';
 import { afterPaid, BooksRefused, takeBack } from '../payments/payment-results';
-import { isTold, type NamedLine, tellOfPayments, WITH_PERSON } from '../payments/payment-store';
+import { type NamedLine, tellOfPayments, WITH_PERSON } from '../payments/payment-store';
 import { lockRun } from '../run/locks';
 import { money } from '../statutory/pay-view';
 
@@ -198,7 +198,7 @@ export class BankResults {
 
   /** As at the payments by hand: never an amount or a name, and nothing of a run of the Owner's or of hidden pay. */
   private async log(user: RequestUser, { run, isHidden }: Done, event: string, byHand = false): Promise<void> {
-    if (!isTold(run, [{ employee: { payHiddenAt: isHidden ? new Date(0) : null } }])) return;
+    if (run.ownerOnly || isHidden) return;
     await this.audit.logRequired({ companyId: run.companyId, userId: user.id, action: 'UPDATE', entityType: 'PAYROLL_PAYMENT', entityId: run.id, newValues: { event, by: byHand ? 'OWNER' : 'BANK' } });
   }
 }
