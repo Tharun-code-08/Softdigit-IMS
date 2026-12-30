@@ -15,7 +15,7 @@ import { PART_CALCS, PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
 import { capital, ESI_WORDS, PF_BASES, PF_WORDS } from '../salary/salary-text';
 import { HOW as HOW_PAID } from '../payroll/payments/payment-text';
-import { DAYS_CHOICES, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, ONE_DAY_CHOICES, SETTINGS } from '../settings/settings-text';
+import { DAYS_CHOICES, DECIDES_CHOICES, FACE_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, ONE_DAY_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
   EMPLOYEE_ADDED: 'Employee added',
@@ -136,6 +136,8 @@ const ACTIONS: Record<string, string> = {
   EXTRA_TIME_CONFIRMED: 'Extra time confirmed',
   HOLIDAY_WORK_SET: 'Choice for work on a holiday entered',
   HOLIDAY_WORK_TAKEN_BACK: 'Choice for work on a holiday taken back',
+  FACE_CONFIRMED: 'Registered face confirmed',
+  FACE_ASKED_AGAIN: 'New picture of the face asked for',
   REQUEST_APPROVED: 'Correction request approved',
   REQUEST_REJECTED: 'Correction request rejected',
   SETTING_SET: 'Setting changed',
@@ -202,7 +204,7 @@ const FIELDS: Record<string, string> = {
   legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends', document: 'Kind',
   leaveType: 'Leave type', leaveKind: 'Kind', shortName: 'Short name', credit: 'How the days are given', daysAYear: 'Days a year', afterMonths: 'Waiting time in months', joining: 'Who joins during the year gets',
   carryOver: 'Carried over, at most', halfDays: 'Half days', forWhom: 'For whom', onlyHr: 'Only HR records it', leaveDays: 'Days of leave', day: 'Day', giveBy: 'To be given by',
-  leaveYearStart: 'The leave year starts on', leaveFrom: 'First day of leave', notEnoughLeave: 'When leave is not enough',
+  faceCheck: 'Face check', leaveYearStart: 'The leave year starts on', leaveFrom: 'First day of leave', notEnoughLeave: 'When leave is not enough',
   decidesLeave: 'Who decides about leave', decidesCorrection: 'Who decides about corrections', decidesPermission: 'Who decides about permission', permissionLimits: 'Longest time in minutes, and how many a month',
   countedAs: 'Days that nobody settled', leaveYear: 'Leave year', carriedOver: 'Comes over', closeFrom: 'First month that is closed', months: 'Months', people: 'People', permissionFrom: 'From', permissionTo: 'To', unpaidMinutes: 'Unpaid', unanswered: 'Days until a reminder, until HR gets it, until the Owner is told',
   firstDay: 'First day', lastDay: 'Last day', leavePart: 'Part of the day', unpaidDays: 'Unpaid days', takenOut: 'Days taken out',
@@ -291,6 +293,7 @@ const VALUES: Record<string, Record<string, string>> = {
   halfDays: { true: 'Yes', false: 'No' },
   onlyHr: { true: 'Yes', false: 'No' },
   leaveYearStart: words(LEAVE_YEAR_STARTS),
+  faceCheck: titles(FACE_CHOICES),
   notEnoughLeave: titles(NOT_ENOUGH_CHOICES),
   decidesLeave: titles(DECIDES_CHOICES),
   decidesCorrection: titles(DECIDES_CHOICES),

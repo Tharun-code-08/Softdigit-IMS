@@ -714,6 +714,50 @@ describe('a photo', () => {
     expect(api.post).toHaveBeenCalledWith('/attendance/punches/p2/open');
   });
 
+  describe('and the face', () => {
+    const other = punch({ state: 'REFUSED', marks: ['FACE_DIFFERENT'] });
+
+    it('says why a check-in was held back, and shows both pictures after "View"', async () => {
+      api.post.mockResolvedValue(ok({ ...PHOTO, face: 'REVG' }));
+      const panel = await openPanel(day({ punches: [other] }), { waiting: true });
+      expect(panel.getAllByText('Face does not match').length).toBeGreaterThan(0);
+      expect(panel.getByText(/The face in the photo of a check-in or check-out does not match the registered picture/)).toBeInTheDocument();
+      expect(panel.queryByText(/refused at the phone/)).not.toBeInTheDocument();
+      press(panel, /^View the photo/);
+      const window = await dialog('Photo of the check-in');
+      expect(window.getByRole('img', { name: 'Registered picture: Asha Rao, in 08:58' })).toHaveAttribute('src', 'data:image/jpeg;base64,REVG');
+      expect(window.getByRole('img', { name: 'Selfie: Asha Rao, in 08:58' })).toHaveAttribute('src', 'data:image/jpeg;base64,QUJD');
+    });
+
+    it('that could not be compared is a note, and nothing waits', async () => {
+      const panel = await openPanel(day({ punches: [punch({ marks: ['FACE_NOT_CHECKED'] })] }));
+      expect(panel.getByText('Face not checked')).toBeInTheDocument();
+      expect(panel.queryByText('HR has to look at this day')).not.toBeInTheDocument();
+    });
+
+    it('lists the registrations to confirm, while the face check is on', async () => {
+      answers['/attendance'] = () => [];
+      answers['/attendance/faces'] = () => [{ employeeId: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', registeredAt: at('08:58') }];
+      open('/hr/attendance/selfies');
+      fireEvent.click(await screen.findByRole('button', { name: /^Faces to confirm/ }));
+      expect(await screen.findByRole('link', { name: 'Open the face check of Asha Rao' })).toHaveAttribute('href', '/hr/employees/e1?tab=login');
+      fireEvent.click(screen.getByRole('button', { name: 'Who can see this' }));
+      const window = await dialog('Who can see selfies');
+      expect(window.getByText(/is compared with the registered picture/)).toBeInTheDocument();
+      expect(window.queryByText(/does not recognise faces/)).not.toBeInTheDocument();
+    });
+
+    it('is not spoken of while the face check is off', async () => {
+      answers['/attendance'] = () => [];
+      answers['/attendance/faces'] = () => { throw { response: { status: 403, data: { success: false, error: { code: 'NOT_SWITCHED_ON', message: 'Not yet' } } } }; };
+      open('/hr/attendance/selfies');
+      fireEvent.click(await screen.findByRole('button', { name: 'Who can see this' }));
+      const window = await dialog('Who can see selfies');
+      expect(await window.findByText(/The system does not recognise faces/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Faces to confirm/ })).not.toBeInTheDocument();
+    });
+  });
+
   it('has no link to the selfies without the right', async () => {
     signIn(['employee:read', 'employee:write']);
     open();

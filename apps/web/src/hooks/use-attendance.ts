@@ -18,7 +18,7 @@ export type HandResult = Extract<HalfResult, 'PRESENT' | 'ABSENT' | 'UNPAID_LEAV
 export type DayState =
   | 'NO_ATTENDANCE' | 'COMING' | 'FREE' | 'STARTS_LATER' | 'NOT_IN' | 'WORKING' | 'NOT_CHECKED_OUT' | 'DONE' | 'NOT_COMPLETE' | 'NO_SHIFT' | 'TO_BE_MARKED';
 export type PunchMark =
-  | 'OUTSIDE' | 'NO_LOCATION' | 'POOR_LOCATION' | 'FAKE_LOCATION' | 'TIME_NOT_SURE' | 'NEW_PHONE' | 'NOT_BY_PHONE' | 'PHOTO_MISSING' | 'AFTER_TIME' | 'SENT_LATER';
+  | 'OUTSIDE' | 'NO_LOCATION' | 'POOR_LOCATION' | 'FAKE_LOCATION' | 'TIME_NOT_SURE' | 'NEW_PHONE' | 'NOT_BY_PHONE' | 'FACE_DIFFERENT' | 'FACE_NOT_CHECKED' | 'PHOTO_MISSING' | 'AFTER_TIME' | 'SENT_LATER';
 type Shop = { id: string; name: string };
 
 /** A check-in or check-out as the phone sent it. HR never changes it, only decides whether it counts. */
@@ -236,8 +236,8 @@ export const useKeepDay = () =>
   useAttendanceMutation(async ({ employeeId, date, ...input }: DayRef & { reason: string; seen: string }) =>
     apiData(await api.post(`/attendance/people/${encodeURIComponent(employeeId)}/${date}/keep`, input)) as { ok: true });
 
-/** `photo` is a JPEG as base64. Both are null when nothing is there, or no longer. */
-export type OpenedPunch = { photo: string | null; point: { latitude: number; longitude: number; accuracy: number } | null };
+/** `photo` and `face` are JPEGs as base64. All are null when nothing is there, or no longer. `face`: the registered picture, only beside a mark about the face; an older server sends nothing. */
+export type OpenedPunch = { photo: string | null; face?: string | null; point: { latitude: number; longitude: number; accuracy: number } | null };
 
 /** The photo and the map point of one check-in, on request only: the server logs each time. Never kept in the query cache. */
 export async function openPunch(id: string): Promise<OpenedPunch> {

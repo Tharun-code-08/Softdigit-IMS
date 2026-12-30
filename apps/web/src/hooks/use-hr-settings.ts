@@ -13,7 +13,7 @@ export type HrSettingLine = {
   reason: string | null;
 };
 export type HrSettingKey =
-  | 'NEW_PHONE' | 'HR_CONTACT' | 'FORGOTTEN_CHECK_OUT' | 'CORRECTION_DAYS'
+  | 'NEW_PHONE' | 'HR_CONTACT' | 'FORGOTTEN_CHECK_OUT' | 'CORRECTION_DAYS' | 'FACE_CHECK'
   | 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'NOT_ENOUGH_LEAVE' | 'DECIDES_LEAVE' | 'DECIDES_CORRECTION' | 'DECIDES_PERMISSION' | 'PERMISSION_LIMITS' | 'UNANSWERED' | 'CLOSE_FROM' | 'DAYS_FROM' | 'ONE_DAY_PAY' | 'CUT_LATE' | 'PAY_DAY' | 'PAYROLL_APPROVAL';
 /** After how many days without an answer: a reminder, HR gets the request, and the Owner is told. */
 export type UnansweredDays = { remind: number; toHr: number; tellOwner: number };
@@ -78,6 +78,7 @@ function useReload() {
     void qc.invalidateQueries({ queryKey: ['hr-leave'] });
     void qc.invalidateQueries({ queryKey: ['hr-permission'] });
     void qc.invalidateQueries({ queryKey: ['hr-months'] });
+    void qc.invalidateQueries({ queryKey: ['hr-faces'] });
     // Pay setup says what is missing, and the runs when salaries are due.
     void qc.invalidateQueries({ queryKey: ['payroll', 'setup'] });
     void qc.invalidateQueries({ queryKey: ['payroll', 'runs'] });
