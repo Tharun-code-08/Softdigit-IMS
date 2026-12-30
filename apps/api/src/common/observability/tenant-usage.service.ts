@@ -42,10 +42,17 @@ export class TenantUsageService implements OnModuleInit {
     }
     // Prisma's empty-update upsert can race as a read/create pair. PostgreSQL
     // ON CONFLICT DO NOTHING also works inside the producer's business transaction.
-    const inserted = await db.tenantUsageEvent.createMany({ data: [{ ...value, quantity: BigInt(value.quantity), dimensions: value.dimensions }], skipDuplicates: true });
+    const id = randomUUID();
+    const inserted = await db.tenantUsageEvent.createMany({ data: [{ ...value, id, quantity: BigInt(value.quantity), dimensions: value.dimensions }], skipDuplicates: true });
+    // A new event is what was just written, so it is not read again. In a serializable transaction, such as a payment's,
+    // that read was enough to refuse it: PostgreSQL may find the event by going through all events of the company, and
+    // then counts it as having read those that others are recording at the same moment.
+    if (inserted.count) {
+      if (value.category !== 'api') await this.markSnapshotDirty(value.companyId, db);
+      return id;
+    }
     const row = await db.tenantUsageEvent.findUniqueOrThrow({ where: { companyId_eventKey: { companyId: value.companyId, eventKey: value.eventKey } } });
     if (row.category !== value.category || row.metric !== value.metric || row.quantity !== BigInt(value.quantity) || row.durationMs !== value.durationMs || canonical(row.dimensions as Record<string, unknown>) !== canonical(value.dimensions)) throw new ConflictException('Usage event key reused with different accounting data');
-    if (inserted.count && value.category !== 'api') await this.markSnapshotDirty(value.companyId, db);
     return row.id;
   }
 
