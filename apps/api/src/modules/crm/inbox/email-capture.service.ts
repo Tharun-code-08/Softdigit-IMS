@@ -66,15 +66,22 @@ export class EmailCaptureService {
   private async take(companyId: string, since: Date): Promise<void> {
     if (!(await this.modules.isEnabled(companyId, null, 'crm'))) return;
     const { document } = await this.setups.live(companyId);
-    const mails = await this.prisma.mailMessage.findMany({
+    // Which mail is new is settled first, so that a day full of newsletters cannot push a customer's mail out.
+    const inWindow = await this.prisma.mailMessage.findMany({
       where: { companyId, direction: MailDirection.INBOUND, autoSubmitted: false, receivedAt: { gte: since } },
+      select: { id: true, fromEmail: true },
+      orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
+    });
+    if (inWindow.length === 0) return;
+    const had = new Set((await this.prisma.crmMessage.findMany({ where: { companyId, externalId: { in: inWindow.map((one) => `mail:${one.id}`) } }, select: { externalId: true } })).map((one) => one.externalId));
+    const fresh = inWindow.filter((one) => !had.has(`mail:${one.id}`) && !PROGRAMS.test(one.fromEmail.trim().toLowerCase())).slice(0, 200);
+    if (fresh.length === 0) return;
+    const mails = await this.prisma.mailMessage.findMany({
+      where: { companyId, id: { in: fresh.map((one) => one.id) } },
       include: { attachments: { where: { inline: false } }, thread: { select: { subject: true } } },
       orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
-      take: 500,
     });
-    if (mails.length === 0) return;
-    const had = new Set((await this.prisma.crmMessage.findMany({ where: { companyId, externalId: { in: mails.map((one) => `mail:${one.id}`) } }, select: { externalId: true } })).map((one) => one.externalId));
-    for (const mail of mails.filter((one) => !had.has(`mail:${one.id}`))) {
+    for (const mail of mails) {
       // One mail that cannot be taken in does not stop the others.
       await this.prisma.$transaction(async (tx) => this.one(tx, document, mail), { timeout: 30_000 }).catch((error) =>
         this.logger.warn(`Mail ${mail.id} of company ${companyId} was not brought into the inbox: ${error instanceof Error ? error.message : String(error)}`),
@@ -85,7 +92,7 @@ export class EmailCaptureService {
   private async one(tx: Prisma.TransactionClient, setup: CrmSetup, mail: Mail): Promise<void> {
     const { companyId } = mail;
     const address = mail.fromEmail.trim().toLowerCase();
-    if (!isEmailAddress(address) || PROGRAMS.test(address)) return;
+    if (!isEmailAddress(address)) return;
     // Staff writing to their own company's address are not customers.
     if ((await tx.companyMembership.count({ where: { companyId, status: MembershipStatus.ACTIVE, user: { email: { equals: address, mode: 'insensitive' } } } })) > 0) return;
 

@@ -624,6 +624,7 @@ export class MailService implements OnModuleInit {
       fromEmail: string;
       replyTo?: string;
       attachments?: Array<{ filename: string; content: Buffer | string; contentType?: string }>;
+      headers?: Record<string, string>;
       senderId?: string;
     },
   ): Promise<EmailDeliveryResult> {
