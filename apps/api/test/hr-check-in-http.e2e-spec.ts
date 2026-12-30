@@ -15,6 +15,8 @@ import { StorageService } from '../src/common/storage/storage.service';
 import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import { AuthService } from '../src/modules/auth/auth.service';
 import { SubscriptionService } from '../src/modules/billing/subscription.service';
+import { FaceGateway } from '../src/modules/hr-face/face-gateway';
+import { FaceMemory } from '../src/modules/hr-face/face-memory.service';
 import { payslipKeyName } from '../src/modules/payroll/payslips/payslip-file-rotation';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
@@ -197,6 +199,16 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     // Their own request to correct a day; asked for once, taken back again and again.
     const asked = { key: randomUUID(), date: day(-1), checkIn: '09:00', checkOut: '18:00', reason: 'The phone was empty' };
     const { id: request0 } = data<{ id: string }>(await call('post', 'hr/me/corrections', asked, staff).set(HR_APP).expect(201));
+    // The face check, with somebody in the place of Amazon.
+    await app.get(FeatureFlagsService).setEnabled(companyId, 'hr-face', true);
+    await prisma.hrCompanyRule.create({ data: { companyId, key: 'FACE_CHECK', value: 'MARK', validFrom: new Date('2020-01-01'), reason: 'x', setById: staffId } });
+    await prisma.hrFaceStep.create({ data: { companyId, employeeId, kind: 'AGREED', notice: '1', at: new Date(), byId: staffId } });
+    const faceSession = randomUUID();
+    await app.get(FaceMemory).keepSession(faceSession, { companyId, employeeId });
+    Object.assign(app.get(FaceGateway), {
+      start: async () => ({ sessionId: randomUUID(), region: 'ap-south-1', credentials: { accessKeyId: 'a', secretAccessKey: 'b', sessionToken: 'c', expiresAt: new Date().toISOString() } }),
+      result: async () => ({ state: 'NOT_FINISHED' }),
+    });
     // Leave they ask for.
     for (const part of ['hr-people', 'hr-leave'] as const) await app.get(FeatureFlagsService).setEnabled(companyId, part, true);
     const { id: ownerId } = await prisma.user.findFirstOrThrow({ where: { memberships: { some: { companyId, role: { name: RoleName.OWNER } } } }, select: { id: true } });
@@ -233,6 +245,10 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
       'GET hr/me/attendance': (by) => call('get', 'hr/me/attendance', undefined, by.token).set(by.headers),
       'GET hr/me/corrections': (by) => call('get', 'hr/me/corrections', undefined, by.token).set(by.headers),
       'GET hr/me/days': (by) => call('get', `hr/me/days?from=${day(-3)}&to=${day(1)}`, undefined, by.token).set(by.headers),
+      'POST hr/me/face/consent': (by) => call('post', 'hr/me/face/consent', { agreed: true, notice: '1' }, by.token).set(by.headers),
+      'POST hr/me/face/session': (by) => call('post', 'hr/me/face/session', undefined, by.token).set(by.headers),
+      'POST hr/me/face/session/:sessionId/result': (by) => call('post', `hr/me/face/session/${faceSession}/result`, undefined, by.token).set(by.headers),
+      'POST hr/me/face/compare': (by) => request(app.getHttpServer()).post('/api/v1/hr/me/face/compare').set({ Authorization: `Bearer ${by.token}`, ...by.headers }).attach('photo', jpeg, { filename: 'photo.jpg', contentType: 'image/jpeg' }),
       'GET hr/me/leave': (by) => call('get', 'hr/me/leave', undefined, by.token).set(by.headers),
       'GET hr/me/leave/:id': (by) => call('get', `hr/me/leave/${leaveId}`, undefined, by.token).set(by.headers),
       'GET hr/me/notice': (by) => call('get', 'hr/me/notice', undefined, by.token).set(by.headers),
@@ -260,7 +276,7 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
       'POST hr/me/punches/:id/photo': (by) => sendPhoto(mine, by.token, by.headers),
     };
     /** What somebody else hears who names a record of this person. The others name none. */
-    const NOT_THEIRS: Record<string, string> = { 'POST hr/me/punches/:id/photo': '404 PUNCH_NOT_FOUND', 'POST hr/me/corrections/:id/cancel': '404 REQUEST_NOT_FOUND', 'GET hr/me/leave/:id': '404 REQUEST_NOT_FOUND', 'GET hr/me/permission/:id': '404 REQUEST_NOT_FOUND', 'POST hr/me/permission/:id/cancel': '404 REQUEST_NOT_FOUND', 'POST hr/me/leave/:id/cancel': '404 REQUEST_NOT_FOUND', 'GET hr/me/payslips/:id/pdf': '404 PAYSLIP_NOT_FOUND' };
+    const NOT_THEIRS: Record<string, string> = { 'POST hr/me/face/session/:sessionId/result': '404 FACE_SESSION_NOT_FOUND', 'POST hr/me/punches/:id/photo': '404 PUNCH_NOT_FOUND', 'POST hr/me/corrections/:id/cancel': '404 REQUEST_NOT_FOUND', 'GET hr/me/leave/:id': '404 REQUEST_NOT_FOUND', 'GET hr/me/permission/:id': '404 REQUEST_NOT_FOUND', 'POST hr/me/permission/:id/cancel': '404 REQUEST_NOT_FOUND', 'POST hr/me/leave/:id/cancel': '404 REQUEST_NOT_FOUND', 'GET hr/me/payslips/:id/pdf': '404 PAYSLIP_NOT_FOUND' };
     const MAKES_ONE = ['POST hr/me/punches', 'POST hr/me/corrections', 'POST hr/me/leave', 'POST hr/me/permission'];
 
     const routes = [...app.get(ModulesContainer).values()].flatMap((module) => [...module.controllers.values()]).flatMap(({ metatype }) => {
@@ -335,6 +351,7 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     expect(await ask({ token: staff, headers: HR_APP })).toEqual({ ...all('200 undefined'), ...Object.fromEntries(MAKES_ONE.map((route) => [route, '201 undefined'])) });
     expect(await prisma.hrCorrectionRequest.findMany({ where: { companyId }, select: { employeeId: true, status: true }, orderBy: { status: 'asc' } })).toEqual([{ employeeId: theirEmployee, status: 'WAITING' }, { employeeId, status: 'CANCELLED' }]);
     await switchPayroll(false);
+    await app.get(FeatureFlagsService).setEnabled(companyId, 'hr-face', false);
   });
 
   it('the migration gives the right to see photos and map points to the Owner alone', async () => {

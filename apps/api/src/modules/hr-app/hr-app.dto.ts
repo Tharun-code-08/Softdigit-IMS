@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { RoleName, StaffPhoneState } from '@prisma/client';
+import { MyFaceDto } from '../hr-face/my-face.dto';
 
 /** What the HR app needs when it starts. Never pay, bank data, or anything about another person but the name of the contact person for HR. */
 
@@ -191,6 +192,9 @@ export class HrAppStartDto {
 
   @ApiProperty({ type: StartNoticeDto, nullable: true, description: 'The privacy notice in force, without its text. Null: there is none, or it is not switched on' })
   notice!: StartNoticeDto | null;
+
+  @ApiProperty({ type: MyFaceDto, nullable: true, description: 'How the person stands with the face check. Null: they are not asked' })
+  face!: MyFaceDto | null;
 }
 
 /** The answer as it is sent, inside the usual envelope. */

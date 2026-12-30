@@ -198,13 +198,13 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
     const config = { get: (key: string, otherwise?: string) => (key === 'UPLOAD_STORAGE_DIR' ? uploads : otherwise) } as unknown as ConfigService;
     storage = new StorageService(new StorageProviderFactory(config, new LocalStorageProvider(config), {} as never, {} as never), new TenantStorageService(prisma, new TenantUsageService(prisma, config, audit), audit));
     punches = new PunchesService(prisma, on, me);
-    photos = new PunchPhotosService(prisma, me, storage);
+    photos = new PunchPhotosService(prisma, me, storage, { isAsked: async () => false } as never);
     mine = new MyAttendanceService(prisma, on, me);
     attendance = new AttendanceService(prisma, audit, office);
     team = new TeamTodayService(prisma, on, me);
     changes = new AttendanceChangesService(prisma, audit, office);
     reports = new AttendanceReportsService(prisma, audit, office);
-    opener = new OpenPunchService(prisma, audit, office, storage);
+    opener = new OpenPunchService(prisma, audit, office, storage, { besideCheckIn: async () => null } as never);
     history = new HrHistoryService(prisma, office);
     shops = new HrShopsService(prisma, audit);
     shifts = new ShiftsService(prisma, audit);
@@ -1299,18 +1299,18 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       await open(who, id);
       expect((await auditOf(who.of, 'HR_PUNCH')).map(({ action, entityId, userId, newValues }) => ({ action, entityId, userId, newValues }))).toEqual(
         Array(2).fill({ action: 'SECRET_ACCESSED', entityId: id, userId: who.of.hr.id, newValues: { employeeId: who.id, photo: true, point: true } }));
-      const broken = new OpenPunchService(prisma, { logRequired: async () => { throw new Error('no audit'); } } as unknown as AuditService, office, storage);
+      const broken = new OpenPunchService(prisma, { logRequired: async () => { throw new Error('no audit'); } } as unknown as AuditService, office, storage, { besideCheckIn: async () => null } as never);
       await expect(open(who, id, undefined, broken)).rejects.toThrow('no audit');
     });
 
     it('are null when there is none, or no longer', async () => {
       const who = await worker(await company());
       const { punch } = await tap(who, '24 09:00', { photo: false, photoComes: false, location: null, noLocation: 'OFF' });
-      expect(await open(who, punch.id)).toEqual({ photo: null, point: null });
+      expect(await open(who, punch.id)).toEqual({ photo: null, point: null, face: null });
       const id = await withPhoto(who);
       // 6 months later, before the daily job.
       at('2027-06-25T06:00:00Z');
-      expect(await open(who, id)).toEqual({ photo: null, point: null });
+      expect(await open(who, id)).toEqual({ photo: null, point: null, face: null });
       expect((await auditOf(who.of, 'HR_PUNCH')).map(({ newValues }) => newValues)).toEqual(Array(2).fill({ employeeId: who.id, photo: false, point: false }));
     });
 

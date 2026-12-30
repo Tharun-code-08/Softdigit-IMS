@@ -24,7 +24,7 @@ async function start({ ends = {}, isOn = true, firstMonth = '2027-01-01', featur
   const flags = { isEnabled: async (_: string, feature: string) => isOn && feature === only } as never;
   const service = new HrAppService(
     prisma as never, { get: () => undefined } as never, { invitationsFor: async () => [] } as never, { seen: async () => 'APPROVED' } as never,
-    flags, { onStart: async () => null } as never, new HrPushSwitch(prisma as never, flags, { get: () => key } as never),
+    flags, { onStart: async () => null } as never, new HrPushSwitch(prisma as never, flags, { get: () => key } as never), { of: async () => ({ state: 'ASK', from: '2027-02-01' }) } as never,
   );
   const user = { id: 'u1', companyId: 'c1', role: 'STAFF', appDeviceId: HR_APP['x-device-id'], ...ends } as unknown as RequestUser;
   return service.start(user, HR_APP);
@@ -51,6 +51,15 @@ describe('payslips in the start call of the HR app', () => {
     at('2027-02-10T06:00:00Z');
     expect(await answer()).toEqual(['OPEN', true]);
     for (const other of [{ isOn: false }, { firstMonth: null }, { firstMonth: '2027-03-01' }]) expect([other, await answer(other)]).toEqual([other, ['OPEN', false]]);
+  });
+});
+
+describe('the face check in the start call of the HR app', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('is there only for whoever checks in: here nobody has attendance', async () => {
+    jest.useFakeTimers({ now: new Date('2027-02-10T06:00:00Z') });
+    expect((await start()).face).toBeNull();
   });
 });
 
