@@ -49,6 +49,16 @@ describe('the inbox', () => {
     expect(await screen.findByText('1 chat waiting, 4 messages sent this month')).toBeInTheDocument();
   });
 
+  it('stays up in a browser where scrolling answers with a promise', async () => {
+    // Chrome does: an effect that hands that answer back to React crashes the page when the chat closes or changes.
+    const scroll = vi.fn(() => Promise.resolve());
+    Element.prototype.scrollIntoView = scroll as never;
+    const view = open();
+    await thread();
+    expect(scroll).toHaveBeenCalled();
+    expect(() => view.unmount()).not.toThrow();
+  });
+
   it('sends once with its own key, and takes a quick reply', async () => {
     api.post.mockResolvedValue(ok({ status: 'SENT', error: null }));
     open();

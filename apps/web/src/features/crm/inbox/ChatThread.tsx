@@ -111,7 +111,9 @@ function Composer({ chat }: { chat: Chat }) {
 export function ChatThread({ chat }: { chat: Chat }) {
   const end = useRef<HTMLDivElement>(null);
   const newest = chat.messages[chat.messages.length - 1]?.id;
-  useEffect(() => end.current?.scrollIntoView?.({ block: 'nearest' }), [newest]);
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [newest]);
   return (
     <>
       <ul aria-label="Messages" className="flex max-h-96 flex-col gap-2 overflow-y-auto bg-muted/40 p-3">

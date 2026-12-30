@@ -79,12 +79,12 @@ function OpenChat({ id }: { id: string }) {
   return (
     <QueryState query={chat} what="chat" rows={8} cols={1} isEmpty={() => false}>
       {(data) => (
-        <div className="grid min-w-0 items-start gap-3 lg:col-span-2 lg:grid-cols-3">
-          <Card className="min-w-0 overflow-hidden lg:col-span-2">
+        <div className="flex min-w-0 flex-col gap-3 lg:col-span-2 xl:flex-row xl:items-start">
+          <Card className="min-w-0 flex-1 overflow-hidden">
             <ChatHead chat={data} />
             <ChatThread chat={data} />
           </Card>
-          <div className="min-w-0"><ChatSide chat={data} /></div>
+          <div className="min-w-0 xl:w-64 xl:shrink-0"><ChatSide chat={data} /></div>
         </div>
       )}
     </QueryState>
@@ -99,7 +99,7 @@ function ChatHead({ chat }: { chat: Chat }) {
     <div className="flex flex-wrap items-center gap-3 border-b border-border p-3">
       <Button asChild size="sm" variant="ghost" className="lg:hidden"><Link to="/crm/inbox">Back</Link></Button>
       <Avatar name={chat.name} />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-40 flex-1">
         <h2 className="truncate text-sm font-semibold">{chat.name}</h2>
         <p className="truncate text-xs text-muted-foreground">{[chat.phone, 'WhatsApp', chat.shop?.name ?? 'No shop yet'].join(' · ')}</p>
       </div>
