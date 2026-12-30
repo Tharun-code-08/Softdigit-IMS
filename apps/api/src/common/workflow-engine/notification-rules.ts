@@ -81,7 +81,7 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
       alertType: AlertType.LEAD_CHAT_WAITING,
       priority: NotificationPriority.HIGH,
       title: `${str(p.name, 'Somebody')} is waiting for an answer`,
-      message: 'A message came in on WhatsApp.',
+      message: 'A message came in to your inbox.',
       referenceType: 'crm_period',
       referenceId: uuid(p.periodId),
       deepLink: `/crm/inbox/${uuid(p.periodId)}`,

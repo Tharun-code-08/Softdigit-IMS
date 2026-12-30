@@ -112,7 +112,7 @@ export class ArrivalService {
     const companyId = period.companyId;
     const from = period.contactId ? await tx.crmContact.findUnique({ where: { id: period.contactId } }) : null;
     const owner = await new Assigner(tx, companyId, setup).ownerFor({ shopId, city: from?.city ?? null, productGroup: null });
-    const contact = from && (await findOrMakeContact(tx, { companyId, shopId, personId, ownerId: owner?.userId ?? null, shared: setup.shopSeesAll }, { name: from.name, phone: from.phone }));
+    const contact = from && (await findOrMakeContact(tx, { companyId, shopId, personId, ownerId: owner?.userId ?? null, shared: setup.shopSeesAll }, { name: from.name, phone: from.phone, email: from.email }));
     const placed = await tx.crmPeriod.update({ where: { id: period.id }, data: { shopId, contactId: contact?.id ?? null, ownerId: owner?.userId ?? null } });
     const lead = period.leadId ? await tx.crmLead.findFirst({ where: { id: period.leadId, shopId: null } }) : null;
     if (lead && contact) {
@@ -194,7 +194,7 @@ export class ArrivalService {
   }
 
   /** Who should know that somebody waits: the chat's owner, else the managers. */
-  private async tell(tx: Tx, companyId: string, periodId: string, isNew: boolean): Promise<void> {
+  async tell(tx: Tx, companyId: string, periodId: string, isNew: boolean): Promise<void> {
     const period = await tx.crmPeriod.findUniqueOrThrow({ where: { id: periodId }, include: { contact: { select: { name: true } } } });
     // Somebody who left the company is not told: then it is the managers' again.
     const there = period.ownerId !== null && (await tx.companyMembership.count({ where: { companyId, userId: period.ownerId, status: 'ACTIVE' } })) > 0;

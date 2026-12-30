@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useCrmKey } from '../hooks';
-import type { Chat, ChatFilters, ChatRow, ChatState, ChatSummary, Page, QuickReply } from '../types';
+import type { Chat, ChatFilters, ChatRow, ChatState, ChatSummary, Page, QuickReply, Template } from '../types';
 
 /** New messages show up on their own: asked for again every few seconds while the page is open. */
 const AGAIN = 10_000;
@@ -45,6 +45,14 @@ export const useSendFile = (id: string) =>
     form.append('file', file);
     return apiData<{ status: string; error: string | null }>(await api.post(`/crm/inbox/${id}/files`, form, { timeout: 120_000 }));
   });
+export const useSendTemplate = (id: string) => useWrite((input: { templateId: string; values: string[]; key: string }) => post<{ status: string; error: string | null }>(`/crm/inbox/${id}/template`, input));
+
+export function useTemplates(enabled = true) {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('inbox', 'templates'), queryFn: () => get<Template[]>('/crm/templates'), enabled, staleTime: 30_000 });
+}
+export const useAddTemplate = () => useWrite((input: { title: string; language: string; category: string; body: string }) => post<Template>('/crm/templates', input));
+export const useRemoveTemplate = () => useWrite(async (templateId: string) => apiData(await api.delete(`/crm/templates/${templateId}`)));
 export const useAddNote = (id: string) => useWrite((note: string) => post(`/crm/inbox/${id}/notes`, { note }));
 export const useGiveChat = (id: string) => useWrite((ownerId: string | null) => post(`/crm/inbox/${id}/owner`, { ownerId }));
 export const useChatState = (id: string) => useWrite((state: ChatState) => post(`/crm/inbox/${id}/state`, { state }));

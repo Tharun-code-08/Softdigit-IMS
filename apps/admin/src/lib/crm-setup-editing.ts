@@ -25,6 +25,7 @@ export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
   { key: 'quotations', label: 'Quotations from a lead' },
   { key: 'comments', label: 'Comments and files on a lead' },
   { key: 'assistant', label: 'Leads in the AI assistant', note: 'Staff ask the assistant about the leads they may see. It only reads' },
+  { key: 'email', label: 'Email in the inbox', note: 'New mail to the company address shows in the inbox and is answered there. Needs the inbox. Off until you switch it on' },
   { key: 'inbox', label: 'WhatsApp inbox', note: "Messages to the company's own WhatsApp number are kept, answered by staff and become leads. Off until you switch it on" },
 ];
 

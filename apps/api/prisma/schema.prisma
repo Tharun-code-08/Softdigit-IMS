@@ -822,6 +822,7 @@ model Company {
   crmMessages           CrmMessage[]
   crmInbound            CrmInbound[]
   crmQuickReplies       CrmQuickReply[]
+  crmWaTemplates        CrmWaTemplate[]
 
 
   @@index([companyName])
@@ -17065,4 +17066,34 @@ model CrmQuickReply {
 
   @@index([companyId])
   @@map("crm_quick_replies")
+}
+
+/// A company's own WhatsApp message, approved by Meta: what may be sent after the 24 hours (#1092).
+model CrmWaTemplate {
+  id             String   @id @default(uuid()) @db.Uuid
+  companyId      String   @map("company_id") @db.Uuid
+  wabaId         String   @map("waba_id")
+  /// What staff call it.
+  title          String
+  /// The name at Meta: small letters, digits and _.
+  name           String
+  language       String
+  /// UTILITY (service) or MARKETING (offers: only for people who agreed).
+  category       String
+  /// With {{1}}, {{2}}… as Meta keeps it.
+  body           String
+  /// What each {{n}} stands for, in order, as the company wrote it.
+  variables      String[] @default([])
+  /// PENDING | APPROVED | REJECTED | PAUSED | DISABLED
+  status         String   @default("PENDING")
+  rejectedReason String?  @map("rejected_reason")
+  metaTemplateId String?  @map("meta_template_id")
+  checkedAt      DateTime @default(now()) @map("checked_at") @db.Timestamptz(6)
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, wabaId, name, language])
+  @@map("crm_wa_templates")
 }

@@ -1,3 +1,4 @@
+import * as publicHost from '../utils/public-host';
 import { ConfigService } from '@nestjs/config';
 import { noEmailAddress } from '../auth/no-email';
 import { MailService, SuppressedRecipientError } from './mail.service';
@@ -105,6 +106,26 @@ describe('MailService (json transport sink)', () => {
     expect(summary.configured).toBe(false);
     expect(summary.sent).toBe(0);
     expect(summary.skipped).toBe(1);
+  });
+});
+
+describe('extra headers of a business mail', () => {
+  const headers = { 'In-Reply-To': '<a@mail.test>', References: '<a@mail.test>' };
+
+  it.each([
+    ['the Softdigit address', { mode: 'platform_relay', companyId: 'c1', fromName: 'Acme', replyTo: 'shop@acme.test', dailyCap: 25 }],
+    ["the business's own mail server", { mode: 'tenant_smtp', companyId: 'c1', senderId: 's1', fromName: 'Acme', fromEmail: 'shop@acme.test', replyTo: null, smtp: { host: 'smtp.acme.test', port: 587, user: 'shop@acme.test' } }],
+  ])('reach the message sent from %s', async (_way, sender) => {
+    const service = buildService({ SMTP_HOST: 'smtp.example.com' });
+    const send = jest.spyOn(service, 'sendMail').mockResolvedValue({ messageId: 'm1' } as never);
+    const inner = service as unknown as { emailSenders: unknown; useJsonTransport: () => boolean; getSenderTransport: () => Promise<unknown>; logRelayMail: () => Promise<void> };
+    inner.emailSenders = { resolveBusinessSender: async () => sender, reserveRelay: async () => undefined };
+    inner.useJsonTransport = () => false;
+    inner.getSenderTransport = async () => ({});
+    inner.logRelayMail = async () => undefined;
+    jest.spyOn(publicHost, 'assertPublicSmtpTarget').mockResolvedValue(undefined);
+    await service.sendTenantMail('c1', { to: 'x@example.com', subject: 's', text: 't', html: 'h', headers, replyTo: 'acme@mail.test' });
+    expect(send.mock.calls[0][0]).toMatchObject({ headers, replyTo: 'acme@mail.test' });
   });
 });
 

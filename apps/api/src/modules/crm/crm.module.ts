@@ -5,10 +5,17 @@ import { TenantConfigModule } from '../../common/config/config.module';
 import { StorageModule } from '../../common/storage/storage.module';
 import { AuditModule } from '../audit/audit.module';
 import { WhatsAppBusinessModule } from '../whatsapp-business/whatsapp-business.module';
+import { MailModule } from '../../common/mail/mail.module';
+import { EmailSendersModule } from '../email-senders/email-senders.module';
+import { MailInboxModule } from '../mail-inbox/mail-inbox.module';
 import { ArrivalService } from './inbox/arrival.service';
+import { EmailCaptureService } from './inbox/email-capture.service';
+import { EmailSendService } from './inbox/email-send.service';
 import { InboxController } from './inbox/inbox.controller';
 import { INBOX_QUEUE, InboxProcessor, InboxScheduler } from './inbox/inbox.jobs';
 import { InboxService } from './inbox/inbox.service';
+import { TemplatesController } from './inbox/templates.controller';
+import { TemplatesService } from './inbox/templates.service';
 import { WaCaptureService } from './inbox/wa-capture.service';
 import { CustomersModule } from '../customers/customers.module';
 import { PlatformModule } from '../platform/platform.module';
@@ -27,9 +34,9 @@ import { PlatformCrmSetupController } from './setup/platform-crm-setup.controlle
 
 /** CRM step 1 (#1091): leads, follow-ups, conversion, import and the setup of a company (module key `crm`, off by default). */
 @Module({
-  imports: [AuditModule, CustomersModule, PlatformModule, SalesQuotationsModule, StorageModule, TenantConfigModule, WhatsAppBusinessModule, BullModule.registerQueue({ name: FOLLOW_UP_QUEUE }, { name: INBOX_QUEUE })],
-  controllers: [CrmController, InboxController, PlatformCrmSetupController],
-  providers: [CrmFeatureGuard, CrmSetupService, ContactPermissionService, LeadsService, ActivitiesService, ConvertService, CrmImportService, CrmDashboardService, FollowUpReminders, FollowUpScheduler, FollowUpProcessor, ArrivalService, WaCaptureService, InboxService, InboxScheduler, InboxProcessor, ClamavScannerService],
+  imports: [AuditModule, CustomersModule, EmailSendersModule, MailInboxModule, MailModule, PlatformModule, SalesQuotationsModule, StorageModule, TenantConfigModule, WhatsAppBusinessModule, BullModule.registerQueue({ name: FOLLOW_UP_QUEUE }, { name: INBOX_QUEUE })],
+  controllers: [CrmController, InboxController, TemplatesController, PlatformCrmSetupController],
+  providers: [CrmFeatureGuard, CrmSetupService, ContactPermissionService, LeadsService, ActivitiesService, ConvertService, CrmImportService, CrmDashboardService, FollowUpReminders, FollowUpScheduler, FollowUpProcessor, ArrivalService, WaCaptureService, InboxService, TemplatesService, EmailCaptureService, EmailSendService, InboxScheduler, InboxProcessor, ClamavScannerService],
   // Comments on leads and the AI assistant ask here who may see a lead.
   // The WhatsApp webhook hands the messages of a company's own number to the inbox.
   exports: [LeadsService, ActivitiesService, WaCaptureService],

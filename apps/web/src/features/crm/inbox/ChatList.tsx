@@ -27,6 +27,7 @@ export function ChatList({ chats, openId }: { chats: ChatRow[]; openId: string }
               <span className="block truncate text-sm text-muted-foreground">{lastLine(chat.last)}</span>
               <span className="mt-1 flex flex-wrap gap-1">
                 {chat.waitingSince ? <Badge variant="warning">Waiting</Badge> : null}
+                {chat.channel === 'EMAIL' ? <Badge variant="info">Email</Badge> : null}
                 {!chat.owner ? <Badge variant="outline">Unassigned</Badge> : null}
                 {chat.isCustomer ? <Badge variant="secondary">Customer</Badge> : null}
                 {chat.handedOver ? <Badge variant="outline">Handed over</Badge> : null}

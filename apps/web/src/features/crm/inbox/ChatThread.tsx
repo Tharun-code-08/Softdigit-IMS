@@ -9,6 +9,7 @@ import { Notice } from '../components/bits';
 import type { Chat, ChatMessage } from '../types';
 import { whenText } from '../when';
 import { fetchChatFile, useAddNote, useQuickReplies, useSendFile, useSendText } from './hooks';
+import { SendApproved } from './SendApproved';
 
 const BLOCKED = {
   HANDED_OVER: 'This chat was handed to another shop. You can read your part of it.',
@@ -44,7 +45,7 @@ function FileLink({ chatId, message }: { chatId: string; message: ChatMessage })
       setBusy(false);
     }
   };
-  return <Button type="button" size="sm" variant="outline" loading={busy} onClick={() => void save()}>Download {message.file?.name ?? message.kind}</Button>;
+  return <Button type="button" size="sm" variant="outline" className="max-w-full" loading={busy} onClick={() => void save()}><span className="truncate">Download {message.file?.name ?? message.kind}</span></Button>;
 }
 
 function Bubble({ chatId, message }: { chatId: string; message: ChatMessage }) {
@@ -87,6 +88,7 @@ function Composer({ chat }: { chat: Chat }) {
   return (
     <div className="space-y-2 border-t border-border p-3">
       {chat.blocked ? <Notice warn>{BLOCKED[chat.blocked]}</Notice> : null}
+      {chat.blocked === 'WINDOW_OVER' ? <SendApproved chat={chat} /> : null}
       {left ? <p className="text-xs text-muted-foreground">{left}</p> : null}
       {free && quick.data?.length ? (
         <div className="flex flex-wrap gap-1.5">
@@ -95,7 +97,7 @@ function Composer({ chat }: { chat: Chat }) {
       ) : null}
       {chat.blocked === 'HANDED_OVER' ? null : (
         <>
-          <Textarea aria-label="Message" rows={2} maxLength={4096} value={text} placeholder={free ? 'Write a message' : 'Write a note for your colleagues'} onChange={(event) => { setText(event.target.value); key.current = crypto.randomUUID(); }}
+          <Textarea aria-label="Message" rows={2} maxLength={4096} value={text} placeholder={free ? (chat.channel === 'EMAIL' ? 'Write your answer by email' : 'Write a message') : 'Write a note for your colleagues'} onChange={(event) => { setText(event.target.value); key.current = crypto.randomUUID(); }}
             onKeyDown={(event) => { if (free && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) submit(); }} />
           <div className="flex flex-wrap items-center gap-2">
             {free ? <FilePicker label="File to send" accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" chosen={sendFile.isPending ? 'Sending…' : null} onFiles={([file]) => file && sendFile.mutate({ file, key: crypto.randomUUID() }, { onSuccess: sent, onError: failed })} /> : null}

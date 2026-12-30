@@ -42,7 +42,7 @@ function Inbox() {
   const counts = summary.data;
   return (
     <AppLayout>
-      <PageHeader title="Inbox" description={counts ? `${count(counts.waiting, 'chat')} waiting, ${count(counts.sentThisMonth, 'message')} sent this month` : 'Messages on your WhatsApp number'}>
+      <PageHeader title="Inbox" description={counts ? `${count(counts.waiting, 'chat')} waiting, ${count(counts.sentThisMonth, 'message')} sent this month` : 'Your WhatsApp messages and mail'}>
         {access.manage || access.company ? <Button type="button" variant="outline" onClick={() => setReplies(true)}>Quick replies</Button> : null}
       </PageHeader>
       <div className="grid items-start gap-3 lg:grid-cols-3">
@@ -52,7 +52,7 @@ function Inbox() {
             <Chips quiet label="Whose chats" options={VIEWS.map((one) => (one.value === 'unassigned' && counts?.unassigned ? { ...one, label: `Unassigned ${counts.unassigned}` } : one))} value={filters.view} onChange={(view) => change({ view })} />
             <Chips quiet label="State" options={STATES} value={filters.state} onChange={(state) => change({ state })} />
           </div>
-          <QueryState query={chats} what="chats" rows={6} cols={1} isEmpty={(data) => data.items.length === 0} empty={<EmptyState icon={Leads} title="No chats here" description="Messages to your WhatsApp number show up here." />}>
+          <QueryState query={chats} what="chats" rows={6} cols={1} isEmpty={(data) => data.items.length === 0} empty={<EmptyState icon={Leads} title="No chats here" description="Messages to your WhatsApp number, and mail where that is on, show up here." />}>
             {(data) => (
               <>
                 <ChatList chats={data.items} openId={id} />
@@ -101,7 +101,7 @@ function ChatHead({ chat }: { chat: Chat }) {
       <Avatar name={chat.name} />
       <div className="min-w-40 flex-1">
         <h2 className="truncate text-sm font-semibold">{chat.name}</h2>
-        <p className="truncate text-xs text-muted-foreground">{[chat.phone, 'WhatsApp', chat.shop?.name ?? 'No shop yet'].join(' · ')}</p>
+        <p className="truncate text-xs text-muted-foreground">{[chat.phone, chat.channel === 'EMAIL' ? 'Email' : 'WhatsApp', chat.shop?.name ?? 'No shop yet'].join(' · ')}</p>
       </div>
       {access.write && !chat.handedOver ? (
         <div className="flex flex-wrap gap-2">

@@ -23,7 +23,7 @@ export type MetaTokenInfo = {
 
 export type MetaPhoneNumber = { id: string; displayPhoneNumber: string; verifiedName: string | null };
 
-export type MetaTemplate = { id: string; name: string; status: string; language: string; rejectedReason: string | null };
+export type MetaTemplate = { id: string; name: string; status: string; language: string; category?: string; rejectedReason: string | null };
 
 const TIMEOUT_MS = 30_000;
 
@@ -149,6 +149,22 @@ export class MetaGraphClient {
     const body = (await this.request('GET', url, token)) as { data?: Array<Record<string, string>> };
     const row = (body.data ?? []).find((t) => t.name === name);
     return row ? { id: String(row.id), name: row.name, status: String(row.status ?? 'PENDING'), language: row.language ?? '', rejectedReason: row.rejected_reason ?? null } : null;
+  }
+
+  /** Every language of the template with this name. */
+  async templatesNamed(wabaId: string, token: string, name: string): Promise<MetaTemplate[]> {
+    const url = new URL(`${this.baseUrl()}/${encodeURIComponent(wabaId)}/message_templates`);
+    url.searchParams.set('name', name);
+    url.searchParams.set('fields', 'id,name,status,language,category,rejected_reason');
+    const body = (await this.request('GET', url, token)) as { data?: Array<Record<string, string>> };
+    return (body.data ?? []).filter((row) => row.name === name).map((row) => ({ id: String(row.id), name: row.name, status: String(row.status ?? 'PENDING'), language: row.language ?? '', category: row.category, rejectedReason: row.rejected_reason ?? null }));
+  }
+
+  /** Removes the template of this name, in every language. */
+  async deleteTemplate(wabaId: string, token: string, name: string): Promise<void> {
+    const url = new URL(`${this.baseUrl()}/${encodeURIComponent(wabaId)}/message_templates`);
+    url.searchParams.set('name', name);
+    await this.request('DELETE', url, token);
   }
 
   async createTemplate(wabaId: string, token: string, request: unknown): Promise<{ id: string; status: string }> {

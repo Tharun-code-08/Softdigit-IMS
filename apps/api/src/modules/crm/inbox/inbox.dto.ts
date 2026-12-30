@@ -48,3 +48,17 @@ export class QuickReplyDto {
   @Transform(trimmed) @IsString() @IsNotEmpty() @MaxLength(1000) body!: string;
   @IsOptional() @IsUUID() shopId?: string;
 }
+/** The languages shops here write in. */
+export const TEMPLATE_LANGUAGES = ['en', 'ta', 'hi', 'te', 'kn', 'ml', 'mr', 'bn', 'gu'] as const;
+export class TemplateDto {
+  @Transform(trimmed) @IsString() @IsNotEmpty() @MaxLength(60) title!: string;
+  @IsIn(TEMPLATE_LANGUAGES) language!: (typeof TEMPLATE_LANGUAGES)[number];
+  @IsIn(['UTILITY', 'MARKETING']) category!: 'UTILITY' | 'MARKETING';
+  /** With blanks as {{name}}. */
+  @Transform(trimmed) @IsString() @IsNotEmpty() @MaxLength(1024) body!: string;
+}
+export class SendTemplateDto {
+  @IsUUID() templateId!: string;
+  @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) @IsNotEmpty({ each: true }) @MaxLength(200, { each: true }) values!: string[];
+  @IsUUID() key!: string;
+}

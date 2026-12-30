@@ -3,6 +3,7 @@ import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common'
 import type { Queue } from 'bullmq';
 import { removeStaleJobSchedulers } from '../../../common/queue/job-schedulers';
 import { TenantContext } from '../../../common/tenant/tenant-context';
+import { EmailCaptureService } from './email-capture.service';
 import { WaCaptureService } from './wa-capture.service';
 
 export const INBOX_QUEUE = 'crm-inbox';
@@ -27,12 +28,18 @@ export class InboxScheduler implements OnApplicationBootstrap {
 /** Takes up messages that were saved and not worked through. */
 @Processor(INBOX_QUEUE)
 export class InboxProcessor extends WorkerHost {
-  constructor(private readonly capture: WaCaptureService) {
+  constructor(
+    private readonly capture: WaCaptureService,
+    private readonly mail: EmailCaptureService,
+  ) {
     super();
   }
 
   process() {
     // To find the companies with messages waiting. Each company's are then worked on as that company.
-    return TenantContext.runWithSystemAccess(() => this.capture.sweep());
+    return TenantContext.runWithSystemAccess(async () => {
+      await this.capture.sweep();
+      await this.mail.sweep();
+    });
   }
 }
