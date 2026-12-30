@@ -13,7 +13,7 @@ import { LeadsService } from '../leads/leads.service';
 import { digitsOf, pointsOf } from '../people/same-person';
 import { FACT_STATUS } from '../setup/crm-setup.schema';
 import type { CheckLeadImportDto, SaveLeadImportDto } from './import.dto';
-import { guessColumns, headingRow, readRow, type ColumnMap, type ReadRow } from './import-rows';
+import { IMPORT_TARGETS, guessColumns, headingRow, readRow, type ColumnMap, type ReadRow } from './import-rows';
 
 export const MOST_ROWS = 2000;
 /** With empty lines in between. */
@@ -38,7 +38,7 @@ export class CrmImportService {
   /** Step 1: what is in the file, and where its columns probably go. The file is not kept. */
   read(file: File | undefined) {
     const { headers, rows, fileName } = this.table(file);
-    return { fileName, rows: rows.length, headers, columns: guessColumns(headers), firstRow: rows[0]?.cells ?? [] };
+    return { fileName, rows: rows.length, headers, columns: guessColumns(headers), firstRow: rows[0]?.cells ?? [], targets: IMPORT_TARGETS.map(({ key, label }) => ({ key, label })) };
   }
 
   /** Step 3: every row, with what would happen to it. Nothing is saved. */
@@ -104,7 +104,7 @@ export class CrmImportService {
   async list(user: RequestUser) {
     const { scope } = await this.leads.open(user);
     const rows = await this.prisma.crmImport.findMany({ where: { companyId: scope.companyId, shopId: { in: scope.shopIds } }, orderBy: { createdAt: 'desc' }, take: 50 });
-    return rows.map((row) => this.json(row));
+    return rows.map((row) => ({ ...this.json(row), mayTakeBack: !row.takenBackAt && (row.createdById === user.id || managesShop(scope, row.shopId)) }));
   }
 
   /** Removes the leads of a list that nobody has worked on. */

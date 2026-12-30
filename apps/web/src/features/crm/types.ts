@@ -167,6 +167,6 @@ export type ColumnMap = (ImportTarget | null)[];
 export type ReadFile = { fileName: string; rows: number; headers: string[]; columns: ColumnMap; firstRow: string[] };
 export type ImportRow = Record<Exclude<ImportTarget, 'name' | 'need'>, string | null> & { row: number; name: string; need: string; problem: string | null; known: boolean };
 export type ImportCheck = { rows: number; fresh: number; known: number; errors: number; sample: ImportRow[]; problems: ImportRow[] };
-export type ImportBatch = { id: string; fileName: string; shopId: string; rows: number; added: number; known: number; skipped: number; createdAt: string; takenBackAt: string | null };
+export type ImportBatch = { id: string; fileName: string; shopId: string; rows: number; added: number; known: number; skipped: number; createdAt: string; takenBackAt: string | null; mayTakeBack?: boolean };
 export type ImportResult = ImportBatch & { owners: (Named & { leads: number })[] };
 export type ImportChoices = { shopId: string; sourceKey: string; owner: string; agreed: 'enquiry' | 'promotion' | 'unknown'; proof: string; known: 'add' | 'skip' };

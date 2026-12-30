@@ -274,7 +274,7 @@ function EarlierImports({ ask, busy }: { ask: (batch: ImportBatch) => Promise<bo
               {all.map((one) => (
                 <TableRow key={one.id}>
                   <TableCell className="wrap-anywhere">{one.fileName}</TableCell><TableCell>{whenText(one.createdAt)}</TableCell><TableCell>{access.shops.find((shop) => shop.id === one.shopId)?.name ?? '–'}</TableCell><TableCell>{one.added}</TableCell><TableCell>{one.skipped}</TableCell>
-                  <TableCell className="text-right">{one.takenBackAt ? <span className="text-muted-foreground">Taken back</span> : <Button type="button" size="sm" variant="outline" aria-label={`Take back ${one.fileName}`} loading={busy === one.id} disabled={busy !== null} onClick={() => void ask(one)}>Take back</Button>}</TableCell>
+                  <TableCell className="text-right">{one.takenBackAt ? <span className="text-muted-foreground">Taken back</span> : one.mayTakeBack === false ? null : <Button type="button" size="sm" variant="outline" aria-label={`Take back ${one.fileName}`} loading={busy === one.id} disabled={busy !== null} onClick={() => void ask(one)}>Take back</Button>}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

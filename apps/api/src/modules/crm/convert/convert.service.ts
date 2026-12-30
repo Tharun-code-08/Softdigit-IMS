@@ -109,7 +109,7 @@ export class ConvertService {
     await this.leads.visible(user, id);
     if (!(await this.quotationIds(id)).includes(quotationId)) throw new BadRequestException('This quotation does not belong to the lead');
     const sent = await this.quotations.send(user, quotationId);
-    return { id: sent.id, status: sent.status, emailDelivery: sent.emailDelivery ?? null };
+    return { id: sent.id, status: sent.status, emailDelivery: sent.emailDelivery ?? null, whatsappDelivery: 'whatsappDelivery' in sent ? sent.whatsappDelivery : null };
   }
 
   private async quotationIds(leadId: string): Promise<string[]> {

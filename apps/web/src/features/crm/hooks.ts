@@ -174,7 +174,7 @@ export const useConvertLead = (id: string) => useWrite((customer: { customerId?:
 export type QuotationInput = { validUntil?: string; remarks?: string; idempotencyKey: string; items: { productId: string; quantity: number; uom?: string; unitPrice: number }[] };
 export const useCreateQuotation = (id: string) => useWrite((quotation: QuotationInput) => post<{ id: string; quoteNumber: string }>(`/crm/leads/${id}/quotations`, quotation), ['sales-quotations']);
 export const useSendQuotation = (id: string) =>
-  useWrite((quotationId: string) => post<{ id: string; status: string; emailDelivery: { to: string } | null }>(`/crm/leads/${id}/quotations/${quotationId}/send`), ['sales-quotations']);
+  useWrite((quotationId: string) => post<{ id: string; status: string; emailDelivery: { to: string } | null; whatsappDelivery?: { to: string } | null }>(`/crm/leads/${id}/quotations/${quotationId}/send`), ['sales-quotations']);
 
 export function useChangeSetup() {
   const qc = useQueryClient();

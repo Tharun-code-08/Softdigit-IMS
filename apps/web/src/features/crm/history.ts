@@ -57,9 +57,10 @@ function ofEvent(one: LeadEvent, setup: Setup | undefined): Pick<HistoryItem, 'i
 
 /** What the program did by itself is written within the same moment as what caused it. */
 const SAME_MOMENT = 3000;
-const causes = (item: HistoryItem) => ['call', 'person', 'customer'].includes(item.icon);
+const causes = (item: HistoryItem) => ['call', 'person', 'customer', 'change'].includes(item.icon);
+const apart = (one: HistoryItem, other: HistoryItem) => Math.abs(new Date(one.at).getTime() - new Date(other.at).getTime());
 
-/** The timeline in words, newest first. A status the program set by itself shows on the call or the hand-over that caused it. */
+/** The timeline in words, newest first. A status the program set by itself shows on the call, the change or the hand-over that caused it: the one nearest in time. */
 export function historyOf(timeline: TimelineEntry[], setup: Setup | undefined): HistoryItem[] {
   const items = timeline.map((one): HistoryItem => {
     const event = one.kind === 'EVENT';
@@ -68,7 +69,7 @@ export function historyOf(timeline: TimelineEntry[], setup: Setup | undefined): 
   const byRule = new Set(timeline.flatMap((one) => (one.kind === 'EVENT' && one.type === 'STATUS' && one.rule && !one.undone ? [one.id] : [])));
   const taken = new Set<string>();
   for (const status of items.filter((one) => byRule.has(one.id))) {
-    const cause = items.find((one) => causes(one) && one.statusKey === null && Math.abs(new Date(one.at).getTime() - new Date(status.at).getTime()) <= SAME_MOMENT);
+    const [cause] = items.filter((one) => causes(one) && one.statusKey === null && apart(one, status) <= SAME_MOMENT).sort((a, b) => apart(a, status) - apart(b, status));
     if (!cause) continue;
     cause.statusKey = status.statusKey;
     taken.add(status.id);

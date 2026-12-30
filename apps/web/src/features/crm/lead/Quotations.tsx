@@ -36,7 +36,7 @@ export function Quotations({ leadId, mayQuote }: { leadId: string; mayQuote: boo
                 {mayQuote && one.status === 'DRAFT' ? (
                   <Button type="button" size="sm" variant="outline" aria-label={`Send ${one.quoteNumber}`} loading={send.isPending && send.variables === one.id} disabled={send.isPending}
                     onClick={() => send.mutate(one.id, {
-                      onSuccess: (sent) => toastQuotationSent({ emailDelivery: sent.emailDelivery ?? undefined }, navigate, `${one.quoteNumber}: `),
+                      onSuccess: (sent) => toastQuotationSent({ emailDelivery: sent.emailDelivery ?? undefined, whatsappDelivery: sent.whatsappDelivery ?? undefined }, navigate, `${one.quoteNumber}: `),
                       onError: (error) => toast.error(getApiErrorMessage(error, 'Could not send the quotation')),
                     })}>
                     <Send aria-hidden="true" /> Send

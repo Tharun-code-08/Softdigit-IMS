@@ -66,6 +66,17 @@ describe('the history', () => {
     ]);
   });
 
+  it('shows each status on what caused it when a call and a change follow each other at once', () => {
+    const second = (n: number) => new Date(2026, 11, 29, 9, 0, n).toISOString();
+    const items = historyOf([
+      event('qualified', 'STATUS', second(3), { toStatusKey: 'qualified', rule: 'All needed answers are filled in' }),
+      event('changed', 'CHANGED', second(3), { data: { fields: 'budget' } }),
+      event('contacted', 'STATUS', second(1), { toStatusKey: 'contacted', rule: 'The person answered' }),
+      { kind: 'ACTIVITY', id: 'call', type: 'CALL', at: second(1), by: 'Priya S', outcome: 'WANTS_PRICE', body: null, dueAt: null, doneAt: null },
+    ], setup());
+    expect(items.map((one) => [one.title, one.statusKey])).toEqual([['Details changed', 'qualified'], ['Call answered', 'contacted']]);
+  });
+
   it('names changed fields in words, and survives an event it does not know', () => {
     const items = historyOf([event('a', 'CHANGED', at(12, 29), { data: { fields: 'budget, visit, organisationId' } }), event('b', 'SOMETHING_NEW', at(12, 28), { data: null })], setup());
     expect(items.map((one) => [one.title, one.text])).toEqual([['Details changed', 'budget, Wants a visit, company'], ['Changed', '']]);
