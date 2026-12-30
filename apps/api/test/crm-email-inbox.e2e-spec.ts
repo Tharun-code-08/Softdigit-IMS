@@ -132,7 +132,7 @@ describe('email in the CRM inbox (e2e)', () => {
     await sweep();
     const [chat] = await chats('See the drawing');
     // The list shows the mail's words, not its file.
-    expect(chat.preview).toContain('See the drawing');
+    expect(chat.last).toMatchObject({ kind: 'email', body: expect.stringContaining('See the drawing') });
     const file = (await crm.call(crm.owner.token, 'get', `/crm/inbox/${chat.id}`, 200)).messages.find((one: Json) => one.kind === 'document');
     const res = await crm.send(crm.owner.token, 'get', `/crm/inbox/${chat.id}/messages/${file.id}/file`);
     expect([res.status, res.headers['content-type']]).toEqual([200, 'application/pdf']);
