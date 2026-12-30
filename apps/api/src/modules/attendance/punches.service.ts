@@ -105,7 +105,7 @@ export class PunchesService {
       const phone = await tx.staffPhone.findUnique({ where: { companyId_employeeId_deviceId: { companyId, employeeId, deviceId } }, select: { state: true } });
       const arrival = arrivalOf(body, { ...person, ...(await loadWay(tx, who)) }, businessDate(time, timeZone), phone?.state !== StaffPhoneState.APPROVED);
       const { shop, ...judged } = judgeArrival(arrival);
-      if (faceRule !== 'OFF' && arrival.way === 'PHONE' && (await this.faces.isMissing(tx, who, { tapped: businessDate(time, timeZone), today }))) {
+      if (faceRule !== 'OFF' && arrival.way === 'PHONE' && (await this.faces.isMissing(tx, who, { tap: body.timeSure ? time : null, tapped: businessDate(time, timeZone), today }))) {
         judged.marks.push('FACE_NOT_REGISTERED');
         judged.refused ||= faceRule === 'HOLD';
       }
