@@ -1,0 +1,294 @@
+// Runs every check of this repository on a machine that exists only for this run.
+//
+//   npm run test:aws                     tests the last commit of this branch, pushed or not
+//   npm run test:aws -- --with-changes   tests the files as they are now, also what is not committed
+//   npm run test:aws -- --image          makes a new saved image (after many package updates)
+//   npm run test:aws -- --try-stops      proves on three small machines that each stop works
+//
+// See docs/aws-tests.md. Settings live in the Parameter Store of the AWS account, not here: this repository is public.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { budget, costOf, monthOf } from './cost.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+// The checkout the command is called in, which may be another worktree than the one of this file.
+const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+const LABEL = 'softdigit-tests';
+const PARAMETER = '/softdigit/tests/config';
+const profile = process.env.TEST_AWS_PROFILE ?? 'softdigit';
+const args = new Set(process.argv.slice(2));
+const temp = mkdtempSync(join(tmpdir(), 'aws-tests-'));
+
+function aws(...command) {
+  const out = execFileSync('aws', [...command, '--profile', profile, '--output', 'json'], { encoding: 'utf8', maxBuffer: 64e6, stdio: ['ignore', 'pipe', 'pipe'] });
+  return out.trim() ? JSON.parse(out) : null;
+}
+const git = (command, env = {}) => execFileSync('git', command, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } }).trim();
+const file = (name, content) => {
+  writeFileSync(join(temp, name), content);
+  return join(temp, name);
+};
+const asFile = (name, value) => `file://${file(name, JSON.stringify(value)).replaceAll('\\', '/')}`;
+
+const config = JSON.parse(aws('ssm', 'get-parameter', '--name', PARAMETER).Parameter.Value);
+const bucket = `s3://${config.bucket}`;
+const upload = (path, key) => execFileSync('aws', ['s3', 'cp', '--only-show-errors', path, `${bucket}/${key}`, '--profile', profile], { stdio: 'inherit' });
+/** A script for the machine, without the line ends that Windows gives it. */
+const uploadScript = (name, run) => upload(file(name, readFileSync(join(here, name), 'utf8').replaceAll('\r\n', '\n')), `input/${run}/${name}`);
+function readJson(key) {
+  const path = join(temp, 'read.json');
+  const done = spawnSync('aws', ['s3api', 'get-object', '--bucket', config.bucket, '--key', key, path, '--profile', profile], { encoding: 'utf8' });
+  return done.status === 0 ? JSON.parse(readFileSync(path, 'utf8')) : null;
+}
+
+/** The code to test, packed. Ignored files stay out, as in a push. */
+function pack() {
+  const open = git(['status', '--porcelain']);
+  let tree = git(['rev-parse', 'HEAD']);
+  if (args.has('--with-changes')) {
+    const index = { GIT_INDEX_FILE: join(temp, 'index') };
+    git(['read-tree', 'HEAD'], index);
+    git(['add', '--all'], index);
+    tree = git(['write-tree'], index);
+  } else if (open) {
+    console.log(`Not tested: ${open.split('\n').length} changed files that are not committed (add --with-changes to include them).`);
+  }
+  // Line ends as they are in the repository, not as Windows wants them.
+  const path = join(temp, 'repo.tar.gz');
+  git(['-c', 'core.autocrlf=false', '-c', 'core.eol=lf', 'archive', '--format=tar.gz', '-1', '-o', path, tree]);
+  return path;
+}
+
+const userData = (run, script, env, minutes) => `#!/bin/bash
+# The machine ends itself, whatever happens to the tests or to the computer that started it.
+systemd-run --on-active=${minutes}min --timer-property=AccuracySec=1s systemctl poweroff
+exec >/var/log/tests.log 2>&1
+command -v aws || { apt-get update && apt-get install -y unzip curl && curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/cli.zip && unzip -q /tmp/cli.zip -d /tmp/cli && /tmp/cli/aws/install; rm -rf /tmp/cli /tmp/cli.zip; }
+aws s3 cp --only-show-errors ${bucket}/input/${run}/repo.tar.gz /root/repo.tar.gz
+aws s3 cp --only-show-errors ${bucket}/input/${run}/${script} /root/${script}
+${env} bash /root/${script}
+echo "{\\"exit\\":$?}" >/tmp/end.json
+aws s3 cp --only-show-errors /var/log/tests.log ${bucket}/runs/${run}/machine.log
+aws s3 cp --only-show-errors /tmp/end.json ${bucket}/runs/${run}/end.json
+systemctl poweroff
+`;
+
+function launch({ run, image, type, script, env = '', minutes = 60, spot, atEnd = 'terminate' }) {
+  const request = {
+    ImageId: image, InstanceType: type, MinCount: 1, MaxCount: 1,
+    IamInstanceProfile: { Name: config.profile },
+    InstanceInitiatedShutdownBehavior: atEnd,
+    MetadataOptions: { HttpTokens: 'required', HttpPutResponseHopLimit: 1 },
+    BlockDeviceMappings: [{ DeviceName: '/dev/sda1', Ebs: { VolumeSize: config.diskGb, VolumeType: 'gp3', Encrypted: true, DeleteOnTermination: true, Throughput: 500, Iops: 6000 } }],
+    TagSpecifications: ['instance', 'volume'].map((ResourceType) => ({ ResourceType, Tags: [{ Key: 'Project', Value: LABEL }, { Key: 'Name', Value: `${LABEL}-${run}` }] })),
+    UserData: Buffer.from(userData(run, script, env, minutes)).toString('base64'),
+    ...(spot ? { InstanceMarketOptions: { MarketType: 'spot', SpotOptions: { SpotInstanceType: 'one-time', InstanceInterruptionBehavior: 'terminate' } } } : {}),
+  };
+  let problem;
+  for (const subnet of config.subnets) {
+    try {
+      const network = [{ DeviceIndex: 0, SubnetId: subnet, Groups: [config.group], AssociatePublicIpAddress: true }];
+      return aws('ec2', 'run-instances', '--region', config.region, '--cli-input-json', asFile('machine.json', { ...request, NetworkInterfaces: network })).Instances[0];
+    } catch (error) {
+      problem = String(error.stderr ?? error);
+      if (!/InsufficientInstanceCapacity|Unsupported|SpotMaxPriceTooLow|MaxSpotInstanceCountExceeded/.test(problem)) throw new Error(problem);
+    }
+  }
+  if (spot) return null;
+  throw new Error(problem);
+}
+const machine = (id) => aws('ec2', 'describe-instances', '--region', config.region, '--instance-ids', id).Reservations[0].Instances[0];
+const end = (id) => aws('ec2', 'terminate-instances', '--region', config.region, '--instance-ids', id);
+
+function spotPrice(type, zone) {
+  const [price] = aws('ec2', 'describe-spot-price-history', '--region', config.region, '--instance-types', type, '--availability-zone', zone, '--product-descriptions', 'Linux/UNIX', '--max-items', '1').SpotPriceHistory;
+  return Number(price?.SpotPrice ?? config.hourly);
+}
+
+/** What this month's machines cost, from the notes that every run leaves in the bucket. */
+function runsOfMonth() {
+  const listed = aws('s3api', 'list-objects-v2', '--bucket', config.bucket, '--prefix', `ledger/${monthOf(new Date())}/`)?.Contents ?? [];
+  if (listed.length === 0) return [];
+  const folder = join(temp, 'ledger');
+  execFileSync('aws', ['s3', 'cp', '--only-show-errors', '--recursive', `${bucket}/ledger/${monthOf(new Date())}/`, folder, '--profile', profile]);
+  return readdirSync(folder).map((name) => JSON.parse(readFileSync(join(folder, name), 'utf8')));
+}
+const note = (entry) => upload(file('ledger.json', JSON.stringify(entry)), `ledger/${monthOf(new Date(entry.startedAt))}/${entry.run}.json`);
+
+const dollars = (amount) => `$${amount.toFixed(2)}`;
+const time = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
+
+/** Waits for the end of a machine, shows finished jobs, and says whether the tests came to their end. */
+async function follow(run, id) {
+  const shown = new Set();
+  let phase = '';
+  let unanswered = 0;
+  for (;;) {
+    await sleep(10_000);
+    const status = readJson(`runs/${run}/status.json`);
+    if (status && status.phase !== phase) console.log(`${time(status.seconds)}  ${(phase = status.phase)}`);
+    for (const job of status?.jobs ?? []) {
+      if (shown.has(job.name)) continue;
+      shown.add(job.name);
+      console.log(`       ${job.passed ? 'pass' : 'FAIL'}  ${job.name} (${time(job.seconds)})`);
+    }
+    if (status?.done) return status;
+    let state;
+    try {
+      state = machine(id).State.Name;
+      unanswered = 0;
+    } catch (error) {
+      // A short break of the connection must not end a run.
+      if (++unanswered > 12) throw error;
+    }
+    if (['shutting-down', 'terminated', 'stopped'].includes(state)) {
+      const last = readJson(`runs/${run}/status.json`);
+      return last?.done ? last : null;
+    }
+  }
+}
+
+/** Every failed test by name, or the end of the job's log when it has no list. */
+function explain(folder, job) {
+  const report = { unit: 'unit', web: 'web' }[job.name] ?? (job.name.startsWith('e2e-') ? `api-${job.name}` : null);
+  const names = [];
+  try {
+    for (const suite of JSON.parse(readFileSync(join(folder, 'e2e', `${report}.json`), 'utf8')).testResults) {
+      const failed = suite.assertionResults.filter((one) => one.status === 'failed');
+      const path = suite.name.replace(/^.*\/work\/repo\//, '');
+      for (const one of failed) names.push(`${path}: ${one.fullName}`);
+      if (suite.status === 'failed' && failed.length === 0) names.push(`${path}: did not start. ${String(suite.message).split('\n').find((line) => line.trim() && !line.includes('●')) ?? ''}`);
+    }
+  } catch {
+    // No report: the log says it.
+  }
+  if (names.length > 0) return names;
+  // eslint-disable-next-line no-control-regex -- the colours of the terminal
+  const lines = readFileSync(join(folder, `${job.name}.log`), 'utf8').replace(/\u001b\[[0-9;]*m/g, '').trimEnd().split('\n');
+  const telling = lines.filter((line) => /^\s*(●|✕|✖|×|FAIL|not ok)\s|error TS\d+|^\s+\d+:\d+\s+error\s|^Error/.test(line));
+  return telling.length > 0 ? [...new Set(telling)].slice(0, 40) : lines.slice(-15);
+}
+
+async function test() {
+  const runs = runsOfMonth();
+  const { spent, fits } = budget({ runs, hourly: config.hourly, limit: config.limit, fixed: config.fixed });
+  console.log(`This month: ${runs.length} runs, about ${dollars(spent)} of ${dollars(config.limit)}.`);
+  if (!fits) throw new Error('No machine was started: this run could pass the monthly limit.');
+
+  const run = `${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}-${git(['rev-parse', '--short', 'HEAD'])}`;
+  upload(pack(), `input/${run}/repo.tar.gz`);
+  uploadScript('machine.sh', run);
+  let status = null;
+  let entry;
+  for (const spot of args.has('--full-price') ? [false] : [true, false]) {
+    const attempt = { run: spot ? run : `${run}-f` };
+    const started = launch({ run, image: config.image, type: config.machine, script: 'machine.sh', spot, env: `RUN=${run} BUCKET=${config.bucket} GROUPS_E2E=${config.groups}`, minutes: config.minutes });
+    if (!started) continue;
+    entry = { ...attempt, machine: config.machine, spot, startedAt: started.LaunchTime, hourly: spot ? spotPrice(config.machine, started.Placement.AvailabilityZone) : config.hourly };
+    note(entry);
+    const stop = () => {
+      end(started.InstanceId);
+      note({ ...entry, endedAt: new Date().toISOString() });
+      console.log('\nStopped, and the machine is ended.');
+      process.exit(130);
+    };
+    process.once('SIGINT', stop);
+    console.log(`Machine ${config.machine} at ${dollars(entry.hourly)} an hour. Ctrl+C ends it.`);
+    try {
+      status = await follow(run, started.InstanceId);
+    } finally {
+      process.off('SIGINT', stop);
+      end(started.InstanceId);
+      entry.endedAt = new Date().toISOString();
+      note(entry);
+    }
+    if (status) break;
+    if (spot) console.log('AWS took the machine back. Starting again at the full price.');
+  }
+  if (!status) throw new Error('The machine ended before the tests did.');
+
+  const folder = join(root, 'test-results', 'aws', run);
+  mkdirSync(folder, { recursive: true });
+  execFileSync('aws', ['s3', 'cp', '--only-show-errors', '--recursive', `${bucket}/runs/${run}/results/`, folder, '--profile', profile]);
+  const failed = status.jobs.filter((job) => !job.passed);
+  for (const job of failed) console.log(`\n${job.name}\n${explain(folder, job).map((line) => `  ${line}`).join('\n')}`);
+  console.log(`\n${failed.length === 0 ? 'Everything passed' : `${failed.length} of ${status.jobs.length} jobs failed`} in ${time(status.seconds)}, for about ${dollars(costOf(entry))}. Logs: ${folder}`);
+  process.exitCode = failed.length === 0 ? 0 : 1;
+}
+
+async function makeImage() {
+  const run = `image-${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}`;
+  upload(pack(), `input/${run}/repo.tar.gz`);
+  uploadScript('prepare-image.sh', run);
+  const ubuntu = aws('ssm', 'get-parameter', '--region', config.region, '--name', '/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id').Parameter.Value;
+  const { InstanceId: id, LaunchTime } = launch({ run, image: ubuntu, type: config.imageMachine, script: 'prepare-image.sh', spot: false, atEnd: 'stop' });
+  const entry = { run, machine: config.imageMachine, spot: false, startedAt: LaunchTime, hourly: config.imageHourly };
+  note(entry);
+  console.log(`Preparing on ${id}`);
+  try {
+    while (machine(id).State.Name !== 'stopped') await sleep(15_000);
+    if (readJson(`runs/${run}/end.json`)?.exit !== 0) throw new Error(`The preparation failed: ${bucket}/runs/${run}/machine.log`);
+    const tags = ['image', 'snapshot'].map((ResourceType) => ({ ResourceType, Tags: [{ Key: 'Project', Value: LABEL }, { Key: 'Name', Value: `${LABEL}-${run}` }] }));
+    const image = aws('ec2', 'create-image', '--region', config.region, '--instance-id', id, '--name', `${LABEL}-${run}`, '--tag-specifications', asFile('tags.json', tags)).ImageId;
+    console.log(`Saving ${image}`);
+    for (let state = 'pending'; state !== 'available'; await sleep(15_000)) {
+      state = aws('ec2', 'describe-images', '--region', config.region, '--image-ids', image).Images[0].State;
+      if (state === 'failed') throw new Error('AWS could not save the image');
+    }
+    const old = config.image;
+    aws('ssm', 'put-parameter', '--region', config.region, '--name', PARAMETER, '--type', 'String', '--overwrite', '--value', asFile('config.json', { ...config, image }));
+    if (old) {
+      const snapshots = aws('ec2', 'describe-images', '--region', config.region, '--image-ids', old).Images[0]?.BlockDeviceMappings.flatMap((disk) => disk.Ebs?.SnapshotId ?? []) ?? [];
+      aws('ec2', 'deregister-image', '--region', config.region, '--image-id', old);
+      for (const snapshot of snapshots) aws('ec2', 'delete-snapshot', '--region', config.region, '--snapshot-id', snapshot);
+    }
+    console.log('The new image is in use.');
+  } finally {
+    end(id);
+    note({ ...entry, endedAt: new Date().toISOString() });
+  }
+}
+
+/** Starts three small machines and looks whether each ends the way it should, without help from this computer. */
+async function tryStops() {
+  const listed = aws('ec2', 'describe-instances', '--region', config.region, '--filters', `Name=tag:Project,Values=${LABEL}`, 'Name=instance-state-name,Values=pending,running').Reservations;
+  if (listed.length > 0) throw new Error('A test is running, and this check would end it. Try again later.');
+  const small = (name, script, minutes) => {
+    const run = `stop-${name}-${Date.now()}`;
+    upload(file('repo.tar.gz', ''), `input/${run}/repo.tar.gz`);
+    upload(file('stop.sh', script), `input/${run}/stop.sh`);
+    return launch({ run, image: config.image, type: 't3.small', script: 'stop.sh', spot: false, minutes }).InstanceId;
+  };
+  const started = Date.now();
+  const ids = { 'end of the tests': small('end', 'true\n', 60), 'clock on the machine': small('clock', 'sleep 3600\n', 3), 'check from outside': small('outside', 'sleep 3600\n', 60) };
+  const gone = (id) => ['shutting-down', 'terminated'].includes(machine(id).State.Name);
+  const waitFor = async (name) => {
+    while (!gone(ids[name])) {
+      if (Date.now() - started > 15 * 60_000) throw new Error(`Does not work: ${name}`);
+      await sleep(10_000);
+    }
+    console.log(`${time((Date.now() - started) / 1000)}  works: ${name}`);
+  };
+  try {
+    await waitFor('end of the tests');
+    await waitFor('clock on the machine');
+    if (gone(ids['check from outside'])) throw new Error('The third machine ended before the check from outside came.');
+    aws('lambda', 'invoke', '--region', config.region, '--function-name', `${LABEL}-reaper`, '--cli-binary-format', 'raw-in-base64-out', '--payload', '{"minutes":1}', join(temp, 'reaper.json'));
+    await waitFor('check from outside');
+  } finally {
+    for (const id of Object.values(ids)) end(id);
+  }
+}
+
+try {
+  await (args.has('--image') ? makeImage() : args.has('--try-stops') ? tryStops() : test());
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 2;
+} finally {
+  rmSync(temp, { recursive: true, force: true });
+}
