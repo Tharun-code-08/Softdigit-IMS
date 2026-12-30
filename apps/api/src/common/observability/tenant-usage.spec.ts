@@ -177,7 +177,11 @@ describe('durable ingestion and aggregation transaction boundaries', () => {
     const tx = { $queryRaw: jest.fn(), tenantUsageReceipt: { findUnique: jest.fn().mockResolvedValue(null) }, tenantUsageEvent: { createMany, findUniqueOrThrow }, $executeRaw: dirty };
     const service = new TenantUsageService({ $transaction: (work: (db: typeof tx) => unknown) => work(tx) } as never, new ConfigService(), {} as never);
     const value = { companyId, eventKey: 'workflow-operation', category: 'workflow', metric: 'executions', dimensions: {} } as const;
-    expect(await service.record(value)).toBe('event'); expect(await service.record(value)).toBe('event');
+    // A new event is not read back: in a serializable transaction that read can refuse the caller's own work.
+    const id = await service.record(value);
+    expect(createMany).toHaveBeenCalledWith(expect.objectContaining({ data: [expect.objectContaining({ id })] }));
+    expect(findUniqueOrThrow).not.toHaveBeenCalled();
+    expect(await service.record(value)).toBe('event');
     expect(createMany).toHaveBeenLastCalledWith(expect.objectContaining({ skipDuplicates: true }));
     expect(findUniqueOrThrow).toHaveBeenLastCalledWith({ where: { companyId_eventKey: { companyId, eventKey: 'workflow-operation' } } });
     await expect(service.record({ ...value, quantity: 2 })).rejects.toMatchObject({ status: 409 });
