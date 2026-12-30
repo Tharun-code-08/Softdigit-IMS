@@ -238,6 +238,16 @@ describe('the state and the marks of a check-in', () => {
     expect(state(checkOut('24 23:00'), { afterTime: true })).toBe('TO_CHECK AFTER_TIME');
   });
 
+  it('another face has to be looked at, and does not count once the check-in was refused for it', () => {
+    expect(state(checkIn('24 08:58', { marks: ['FACE_DIFFERENT'] }))).toBe('TO_CHECK FACE_DIFFERENT');
+    expect(state(checkIn('24 08:58', { marks: ['FACE_DIFFERENT'], refused: true }))).toBe('REFUSED FACE_DIFFERENT');
+  });
+
+  it('a face that could not be compared is only a note', () => {
+    expect(state(checkIn('24 08:58', { marks: ['FACE_NOT_CHECKED'] }))).toBe('COUNTED FACE_NOT_CHECKED');
+    expect(state(checkIn('24 08:58', { marks: ['OUTSIDE', 'FACE_NOT_CHECKED'], receivedAt: at('24 09:58') }))).toBe('TO_CHECK OUTSIDE FACE_NOT_CHECKED SENT_LATER');
+  });
+
   it('SENT_LATER is only a mark: more than one minute after the tap', () => {
     expect(state(checkIn('24 08:58', { receivedAt: at('24 08:59') }))).toBe('COUNTED');
     expect(state(checkIn('24 08:58', { receivedAt: at('24 08:59:00.001') }))).toBe('COUNTED SENT_LATER');

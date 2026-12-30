@@ -49,6 +49,11 @@ export type RuleValues = {
    * until the Owner says yes. Asked for the day of the approval or the change.
    */
   PAYROLL_APPROVAL: 'OWNER' | 'HR' | 'OWNER_ALL';
+  /**
+   * Whether the photo of a check-in is compared with the registered picture. MARK: another face is shown to HR, and the check-in counts.
+   * HOLD: such a check-in does not count until HR accepts it. Asked for the day of the tap.
+   */
+  FACE_CHECK: 'OFF' | 'MARK' | 'HOLD';
 };
 export type RuleKey = keyof RuleValues;
 
@@ -78,6 +83,7 @@ export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
   HR_CONTACT: { start: null, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW' },
   FORGOTTEN_CHECK_OUT: { start: 'CLOSE', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-attendance' },
   CORRECTION_DAYS: { start: 7, part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-attendance' },
+  FACE_CHECK: { start: 'OFF', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-face' },
   LEAVE_YEAR_START: { start: 1, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW', feature: 'hr-leave' },
   LEAVE_FROM: { start: null, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW', feature: 'hr-leave' },
   NOT_ENOUGH_LEAVE: { start: 'UNPAID', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-leave' },

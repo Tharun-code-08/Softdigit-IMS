@@ -10,7 +10,7 @@ import { Banner, Button } from '../ui/basics';
 import { CancelButton, Confirm, Modal } from '../ui/dialogs';
 import { ChoiceCards, SelectField, TextArea, TextField, type Choice, type Option } from '../ui/fields';
 import { Loaded } from '../ui/page';
-import { ACCEPT_WARNING, APPROVAL_CHOICES, closeFirstMonths, contactOptions, DAYS_CHOICES, DECIDES_CHOICES, FORGOTTEN_CHOICES, LATE_CHOICES, LEAVE_YEAR_STARTS, leaveFirstDays, MOST_PERMISSION, MOST_UNANSWERED, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, ONE_DAY_CHOICES, SETTINGS, THE_OWNER, UNANSWERED_FIELDS, type DaysFrom, type ForgottenCheckOut, type NewPhone, type NotEnoughLeave, type OneDayPay, type PayApproval, type WhoDecides, type YesNo } from './settings-text';
+import { ACCEPT_WARNING, APPROVAL_CHOICES, closeFirstMonths, contactOptions, DAYS_CHOICES, DECIDES_CHOICES, FACE_CHOICES, FORGOTTEN_CHOICES, LATE_CHOICES, LEAVE_YEAR_STARTS, leaveFirstDays, MOST_PERMISSION, MOST_UNANSWERED, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, ONE_DAY_CHOICES, SETTINGS, THE_OWNER, UNANSWERED_FIELDS, type DaysFrom, type FaceCheck, type ForgottenCheckOut, type NewPhone, type NotEnoughLeave, type OneDayPay, type PayApproval, type WhoDecides, type YesNo } from './settings-text';
 
 export type SettingDialogProps = { setting: HrSetting; onClose: () => void };
 
@@ -89,6 +89,19 @@ export function ForgottenDialog({ setting, onClose }: SettingDialogProps) {
     <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value, from: day.from }, day.wrong(), ['from'])}>
       <ChoiceCards legend="When the check-out is still missing 4 hours after the end of the shift" quietLegend value={value} onChange={setValue} choices={FORGOTTEN_CHOICES} />
       <FromField day={day} helper="Today, or a later day. A shift that begins before this day still ends by the rule of its own day." error={form.problem.fields.from} />
+    </SettingWindow>
+  );
+}
+
+export function FaceCheckDialog({ setting, onClose }: SettingDialogProps) {
+  const form = useSettingForm(setting, onClose);
+  // A company marks first, and holds back once it has seen the marks.
+  const [value, setValue] = useState<FaceCheck>(setting.now.value === 'MARK' ? 'HOLD' : 'MARK');
+  const day = useFrom();
+  return (
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value, from: day.from }, day.wrong(), ['from'])}>
+      <ChoiceCards legend="When somebody checks in" quietLegend value={value} onChange={setValue} choices={FACE_CHOICES} />
+      <FromField day={day} helper="Today, or a later day. The app asks everybody for their yes and a picture before it." error={form.problem.fields.from} />
     </SettingWindow>
   );
 }

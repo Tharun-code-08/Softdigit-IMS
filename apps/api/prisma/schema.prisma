@@ -654,6 +654,9 @@ model Company {
   hrOpenedNotices             HrOpenedNotice[]
   hrPushPhones                HrPushPhone[]
   hrSilentTopics              HrSilentTopic[]
+  hrFaceSteps                 HrFaceStep[]
+  hrFaces                     HrFace[]
+  hrFaceChecks                HrFaceCheck[]
   hrShopRules                 HrShopRules[]
   shifts                      Shift[]
   shiftVersions               ShiftVersion[]
@@ -1861,6 +1864,8 @@ model User {
   staffPhones              StaffPhone[]                @relation("StaffPhoneUser")
   staffPhonesDecided       StaffPhone[]                @relation("StaffPhoneDecider")
   hrPunchDecisions         HrPunchDecision[]
+  hrFaceSteps              HrFaceStep[]
+  hrFacesConfirmed         HrFace[]
   hrConfirmedEnds          HrConfirmedEnd[]
   hrDayCorrections         HrDayCorrection[]           @relation("HrDayCorrector")
   hrDayCorrectionsUndone   HrDayCorrection[]           @relation("HrDayCorrectionUndoer")
@@ -12208,6 +12213,8 @@ model Employee {
   openedNotices      HrOpenedNotice[]
   pushPhones         HrPushPhone[]
   silentTopics       HrSilentTopic[]
+  faceSteps          HrFaceStep[]
+  faces              HrFace[]
   noticeAnswers HrNoticeAnswer[]
   leaveLines    HrLeaveLine[]
   requests      HrRequest[]
@@ -12986,6 +12993,7 @@ model HrPersonCheckInRule {
   employee Employee              @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   /// Allowed besides the home shop.
   shops    HrPersonCheckInShop[]
+  refusals HrFaceStep[]
 
   @@unique([employeeId, validFrom])
   @@index([companyId])
@@ -13019,7 +13027,7 @@ enum HrNoLocation {
   TIMEOUT
 }
 
-/// HR: what HR has to look at, decided when a check-in arrives. The other marks are worked out when somebody reads.
+/// HR: what HR has to look at, decided when a check-in or its photo arrives. The other marks are worked out when somebody reads.
 enum HrPunchMark {
   OUTSIDE
   NO_LOCATION
@@ -13028,6 +13036,10 @@ enum HrPunchMark {
   TIME_NOT_SURE
   NEW_PHONE
   NOT_BY_PHONE
+  /// The photo shows somebody else than the registered picture, or nobody. Added once the photo is here, like the next one.
+  FACE_DIFFERENT
+  /// It could not be compared.
+  FACE_NOT_CHECKED
 }
 
 enum HrPunchPlace {
@@ -13063,7 +13075,7 @@ model HrPunch {
   /// When the tap was.
   time            DateTime          @db.Timestamptz(6)
   receivedAt      DateTime          @map("received_at") @db.Timestamptz(6)
-  /// Refused when it arrived. HR may accept it later.
+  /// Refused when it arrived, or when its photo was compared. HR may accept it later.
   refused         Boolean
   marks           HrPunchMark[]
   place           HrPunchPlace
@@ -13081,6 +13093,7 @@ model HrPunch {
   point     HrPunchPoint?
   photos    HrPunchPhoto[]
   decisions HrPunchDecision[]
+  faceCheck HrFaceCheck?
 
   @@unique([employeeId, key])
   @@index([employeeId, time])
@@ -13139,6 +13152,80 @@ model HrPunchPhoto {
   @@index([receivedAt])
   @@index([companyId])
   @@map("hr_punch_photos")
+}
+
+enum HrFaceStepKind {
+  AGREED
+  REFUSED
+  /// HR asked for a new picture.
+  AGAIN
+}
+
+/// HR: what a person answered to the face check, and when HR asked for a new picture. Rows are only added.
+model HrFaceStep {
+  id         String         @id @default(uuid()) @db.Uuid
+  companyId  String         @map("company_id") @db.Uuid
+  employeeId String         @map("employee_id") @db.Uuid
+  kind       HrFaceStepKind
+  /// The version of the text that was shown; empty for AGAIN.
+  notice     String?        @db.VarChar(40)
+  at         DateTime       @db.Timestamptz(6)
+  byId       String?        @map("by_id") @db.Uuid
+  /// With REFUSED: the way of checking in that it set.
+  ruleId     String?        @map("rule_id") @db.Uuid
+
+  company  Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  by       User?                @relation(fields: [byId], references: [id], onDelete: SetNull)
+  rule     HrPersonCheckInRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, at])
+  @@index([companyId])
+  @@index([byId])
+  @@index([ruleId])
+  @@map("hr_face_steps")
+}
+
+/// HR: the file with the registered picture of a person, encrypted with a key of its own. The row is written before the file.
+model HrFace {
+  id            String    @id @db.Uuid
+  companyId     String    @map("company_id") @db.Uuid
+  employeeId    String    @map("employee_id") @db.Uuid
+  registeredAt  DateTime  @map("registered_at") @db.Timestamptz(6)
+  /// This is the picture of the person. At most one, by the lock on the employee. The others are deleted.
+  kept          Boolean   @default(false)
+  storageKey    String    @map("storage_key")
+  /// Of the picture, not encrypted.
+  sizeBytes     Int       @map("size_bytes")
+  /// The key of the file, sealed with the vault: see secret-vault/vault-crypto.ts.
+  kekId         String    @map("kek_id") @db.VarChar(32)
+  wrappedKey    String    @map("wrapped_key")
+  ciphertext    String
+  /// HR has seen that it is this person.
+  confirmedAt   DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  confirmedById String?   @map("confirmed_by_id") @db.Uuid
+
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  confirmedBy User?    @relation(fields: [confirmedById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId])
+  @@index([companyId])
+  @@index([confirmedById])
+  @@map("hr_faces")
+}
+
+/// HR: a check-in whose photo is still to be compared with the registered picture. The row goes with the result.
+model HrFaceCheck {
+  punchId   String   @id @map("punch_id") @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  since     DateTime @db.Timestamptz(6)
+
+  punch   HrPunch @relation(fields: [punchId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, since])
+  @@map("hr_face_checks")
 }
 
 enum HrPunchVerdict {
