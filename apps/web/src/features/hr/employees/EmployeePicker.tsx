@@ -113,7 +113,7 @@ export function EmployeePicker({
   };
 
   const optionClass = (index: number) =>
-    cn('hr-sub cursor-pointer rounded-[10px] px-3 py-2.5', active === index && 'bg-hr-subtle');
+    cn('hr-sub cursor-pointer rounded-hr-control px-3 py-2', active === index && 'bg-hr-subtle');
 
   return (
     <Popover open={open} onOpenChange={(next) => (next ? openList() : close())}>
@@ -130,7 +130,7 @@ export function EmployeePicker({
           autoComplete="off"
           spellCheck={false}
           placeholder={noneLabel ?? placeholder}
-          className="hr-body h-[52px] w-full min-w-0 truncate rounded-hr-control border border-hr-control bg-hr-surface px-3.5 text-hr-ink outline-none placeholder:text-hr-muted focus:border-hr-accent focus:shadow-[inset_0_0_0_1px_var(--color-hr-accent)] focus:ring-0 aria-[invalid]:border-hr-danger"
+          className="hr-body h-10 w-full min-w-0 truncate rounded-hr-control border hr-field bg-hr-surface px-3 text-hr-ink outline-none placeholder:text-hr-muted focus:ring-0 aria-[invalid]:border-hr-danger"
           value={shown}
           onChange={(event) => {
             const next = event.target.value;

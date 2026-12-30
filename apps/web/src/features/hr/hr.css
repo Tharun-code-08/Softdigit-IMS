@@ -1,6 +1,7 @@
 /*
-  Text styles, motion and field frames of the HR design. They load with the HR pages, not with the rest of the site.
-  The styles are in the components layer, so a Tailwind class on the same element wins, as in "hr-sub font-semibold".
+  Text styles, motion and field frames of the HR pages. They load with the HR pages, not with the rest of the site.
+  The sizes are the ones of Inventory's pages. The styles are in the components layer, so a Tailwind class on the same
+  element wins, as in "hr-sub font-semibold".
 */
 @keyframes hr-draw { to { stroke-dashoffset: 0; } }
 @keyframes hr-ring { from { opacity: 0.5; transform: scale(0.8); } to { opacity: 0; transform: scale(1.35); } }
@@ -8,23 +9,21 @@
 @layer components {
   /* Put on the module's shell and on everything it renders through a portal. */
   .hr-root {
-    --ring: 241 62% 45%;
-    font-family: Inter, var(--font-sans);
-    color: #0f172a; /* hr-ink */
-    color-scheme: light;
+    font-family: var(--font-sans);
+    color: hsl(var(--foreground));
   }
 
-  .hr-title-1 { font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -0.016em; }
-  .hr-title-3 { font-size: 20px; line-height: 25px; font-weight: 600; letter-spacing: -0.012em; }
-  .hr-headline { font-size: 17px; line-height: 22px; font-weight: 600; letter-spacing: -0.008em; }
-  .hr-body { font-size: 17px; line-height: 22px; font-weight: 400; letter-spacing: -0.006em; }
-  .hr-body-medium { font-size: 17px; line-height: 22px; font-weight: 500; letter-spacing: -0.006em; }
-  .hr-sub { font-size: 15px; line-height: 20px; font-weight: 400; letter-spacing: -0.004em; }
-  .hr-sub-strong { font-size: 15px; line-height: 20px; font-weight: 600; letter-spacing: -0.004em; }
-  .hr-foot { font-size: 13px; line-height: 18px; font-weight: 400; letter-spacing: 0; }
-  .hr-foot-strong { font-size: 13px; line-height: 18px; font-weight: 500; letter-spacing: 0; }
-  .hr-caption { font-size: 12px; line-height: 16px; font-weight: 400; letter-spacing: 0; }
-  .hr-caption-strong { font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0; }
+  .hr-title-1 { font-size: 24px; line-height: 30px; font-weight: 600; letter-spacing: -0.7px; }
+  .hr-title-3 { font-size: 16px; line-height: 22px; font-weight: 600; letter-spacing: -0.2px; }
+  .hr-headline { font-size: 14px; line-height: 20px; font-weight: 600; }
+  .hr-body { font-size: 13px; line-height: 20px; font-weight: 400; }
+  .hr-body-medium { font-size: 13px; line-height: 20px; font-weight: 500; }
+  .hr-sub { font-size: 13px; line-height: 19px; font-weight: 400; }
+  .hr-sub-strong { font-size: 13px; line-height: 19px; font-weight: 600; }
+  .hr-foot { font-size: 12px; line-height: 18px; font-weight: 400; }
+  .hr-foot-strong { font-size: 12px; line-height: 18px; font-weight: 500; }
+  .hr-caption { font-size: 11px; line-height: 16px; font-weight: 400; }
+  .hr-caption-strong { font-size: 11px; line-height: 16px; font-weight: 500; }
 
   /* Cards of different heights below each other, in two columns on a wide window. They read down the first column, then the second. */
   .hr-columns { column-gap: 20px; }
@@ -43,11 +42,77 @@
 }
 
 /*
-  The frame of a field: stronger while somebody types in it, red with an error. Here and not as Tailwind classes, because
-  those would load with every page of the site. In the utilities layer, where the site gives every element a border colour.
+  The frame of a field, as on the rest of the site. Here and not as Tailwind classes, because those would load with every
+  page of the site. In the utilities layer, where the site gives every element a border colour.
 */
 @layer utilities {
-  .hr-field { border-color: #7c8ba1; /* hr-control */ }
-  .hr-field:focus-within { border-color: #2d2bb8; box-shadow: inset 0 0 0 1px #2d2bb8; /* hr-accent */ }
-  .hr-field-error, .hr-field-error:focus-within { border-color: #b91c1c; box-shadow: inset 0 0 0 1px #b91c1c; /* hr-danger */ }
+  .hr-field { border-color: hsl(var(--field-border)); }
+  .hr-field:hover { border-color: hsl(var(--field-border-hover)); }
+  .hr-field:focus-within { border-color: hsl(var(--field-focus)); box-shadow: 0 0 0 3px hsl(var(--field-focus) / 0.15); }
+  .hr-field-error, .hr-field-error:hover, .hr-field-error:focus-within { border-color: hsl(var(--destructive)); box-shadow: inset 0 0 0 1px hsl(var(--destructive)); }
+}
+
+/* The colours of a status. The site has no tokens for them, so light and dark are set here. */
+:root {
+  --hr-success: #15803d;
+  --hr-success-bg: #dcfce7;
+  --hr-success-line: #bbf7d0;
+  --hr-warning: #92400e;
+  --hr-warning-bg: #fef3c7;
+  --hr-warning-line: #fde68a;
+  --hr-danger: #b91c1c;
+  --hr-danger-bg: #fee2e2;
+  --hr-danger-line: #fecaca;
+  --hr-info: #0e7490;
+  --hr-info-bg: #cffafe;
+  --hr-info-line: #a5f3fc;
+}
+.dark {
+  --hr-success: #4ade80;
+  --hr-success-bg: rgb(34 197 94 / 0.15);
+  --hr-success-line: rgb(34 197 94 / 0.35);
+  --hr-warning: #fbbf24;
+  --hr-warning-bg: rgb(245 158 11 / 0.15);
+  --hr-warning-line: rgb(245 158 11 / 0.35);
+  --hr-danger: #f87171;
+  --hr-danger-bg: rgb(239 68 68 / 0.15);
+  --hr-danger-line: rgb(239 68 68 / 0.35);
+  --hr-info: #22d3ee;
+  --hr-info-bg: rgb(6 182 212 / 0.15);
+  --hr-info-line: rgb(6 182 212 / 0.35);
+}
+
+/* Paper is white: a payslip or a report printed from the dark theme must not come out in light text. */
+@media print {
+  .dark .hr-root {
+    --background: 0 0% 100%;
+    --foreground: 212 17% 15%;
+    --card: 0 0% 100%;
+    --muted: 150 8% 96%;
+    --muted-foreground: 212 10% 43%;
+    --border: 210 18% 91%;
+    --input: 214 14% 84%;
+    --primary: 214 67% 27%;
+    --primary-hover: 214 61% 34%;
+    --primary-foreground: 0 0% 100%;
+    --accent: 214 46% 95%;
+    --field-border: 214 14% 84%;
+    --field-border-hover: 214 12% 68%;
+    --field-focus: 214 88% 56%;
+    --destructive: 0 72% 45%;
+    --hr-success: #15803d;
+    --hr-success-bg: #dcfce7;
+    --hr-success-line: #bbf7d0;
+    --hr-warning: #92400e;
+    --hr-warning-bg: #fef3c7;
+    --hr-warning-line: #fde68a;
+    --hr-danger: #b91c1c;
+    --hr-danger-bg: #fee2e2;
+    --hr-danger-line: #fecaca;
+    --hr-info: #0e7490;
+    --hr-info-bg: #cffafe;
+    --hr-info-line: #a5f3fc;
+    color: hsl(212 17% 15%);
+    color-scheme: light;
+  }
 }

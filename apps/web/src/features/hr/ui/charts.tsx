@@ -13,8 +13,8 @@ export function DayLine({ start, end, from, to, toLabel }: { start: LinePoint; e
       <div className="absolute inset-x-[9px] inset-y-0">
         <span className="absolute inset-x-[-9px] top-[26px] h-2 rounded bg-hr-pressed" />
         <span className="absolute top-[26px] h-2 rounded bg-hr-accent" style={{ left: at(from), right: `calc(100% - ${at(to)})` }} />
-        <span className={cn(marker, 'border-white bg-hr-accent')} style={{ left: at(from) }} />
-        <span className={cn(marker, 'border-hr-accent bg-white')} style={{ left: at(to) }} />
+        <span className={cn(marker, 'border-hr-surface bg-hr-accent')} style={{ left: at(from) }} />
+        <span className={cn(marker, 'border-hr-accent bg-hr-surface')} style={{ left: at(to) }} />
       </div>
       <span className="absolute left-0 top-0">In {from.text}</span>
       <span className="absolute top-0 -translate-x-1/2 whitespace-nowrap" style={{ left: `max(110px, min(${at(to)}, calc(100% - 40px)))` }}>{toLabel} {to.text}</span>
@@ -37,7 +37,7 @@ export function Stepper({ step }: { step: 2 | 3 | 5 }) {
           <li key={label} aria-current={now ? 'step' : undefined} className="flex shrink-0 items-center gap-3">
             {index > 0 && <span className={cn('h-0.5 w-10', n <= step ? 'bg-hr-success' : 'bg-hr-pressed')} />}
             <span className="flex items-center gap-2">
-              <span className={cn('hr-caption-strong flex size-7 items-center justify-center rounded-full', done ? 'bg-hr-success-bg text-hr-success' : now ? 'bg-hr-accent text-white' : 'bg-hr-subtle text-hr-muted')}>
+              <span className={cn('hr-caption-strong flex size-7 items-center justify-center rounded-full', done ? 'bg-hr-success-bg text-hr-success' : now ? 'bg-hr-accent text-primary-foreground' : 'bg-hr-subtle text-hr-muted')}>
                 {done ? <HrIcon name="check" size={16} aria-label="Done" /> : n}
               </span>
               <span className={cn('whitespace-nowrap', now ? 'hr-sub-strong' : 'hr-sub', !done && !now && 'text-hr-muted')}>{label}</span>

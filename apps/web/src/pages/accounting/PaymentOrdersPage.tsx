@@ -23,15 +23,15 @@ import {
 } from '@/hooks/accounting/use-payment-orders';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useConfirm } from '@/hooks/use-confirm';
-import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { rowOpenProps } from '@/lib/row-open';
 import { formatDate } from './format-date';
+import { StatusPill, type StatusTone } from './StatusPill';
 
 const caption = 'block text-xs font-medium text-muted-foreground';
 const STATUS_LABEL: Record<string, string> = { DRAFT: 'Draft', SUBMITTED: 'Paid', CANCELLED: 'Cancelled' };
-const STATUS_CLASS: Record<string, string> = { DRAFT: 'text-amber-700 dark:text-amber-300', SUBMITTED: 'text-emerald-700 dark:text-emerald-300', CANCELLED: 'text-muted-foreground' };
+const STATUS_TONE: Record<string, StatusTone> = { DRAFT: 'warning', SUBMITTED: 'success', CANCELLED: 'neutral' };
 
 /** Payment orders: pick supplier bills to pay, then pay them in one go (one payment entry per supplier) and download the bank file. */
 export function PaymentOrdersPage() {
@@ -71,7 +71,7 @@ export function PaymentOrdersPage() {
                     <td className="py-1.5 pr-3 text-right tabular-nums">{o.suppliers}</td>
                     <td className="py-1.5 pr-3 text-right tabular-nums">{o.bills}</td>
                     <td className="py-1.5 pr-3 text-right tabular-nums">{formatAmount(o.total)}</td>
-                    <td className={cn('py-1.5 pr-3', STATUS_CLASS[o.status])}>{STATUS_LABEL[o.status]}</td>
+                    <td className="py-1.5 pr-3"><StatusPill tone={STATUS_TONE[o.status]}>{STATUS_LABEL[o.status]}</StatusPill></td>
                     <td className="py-1.5 text-right">
                       <Button size="sm" variant="ghost" onClick={() => setSelected(selected === o.id ? null : o.id)}>
                         {selected === o.id ? 'Hide' : 'Open'}
@@ -258,7 +258,7 @@ function OrderDetail({ id, canPay }: { id: string; canPay: boolean }) {
       {confirmDialog}
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="order-heading" className="font-semibold">
-          {order.orderNumber} <span className={cn('ml-2 text-sm font-normal', STATUS_CLASS[order.status])}>{STATUS_LABEL[order.status]}</span>
+          {order.orderNumber} <StatusPill tone={STATUS_TONE[order.status]} className="ml-2">{STATUS_LABEL[order.status]}</StatusPill>
         </h2>
         <p className="text-sm text-muted-foreground">
           {formatDate(order.postingDate)} · {order.method}

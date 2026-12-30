@@ -5,13 +5,15 @@ import { Button } from '@/components/ui/button';
 import { formatAmount } from '@/hooks/accounting/use-journal-entries';
 import { type PaymentEntryStatus, type PaymentEntryType, usePaymentEntriesPage } from '@/hooks/accounting/use-payment-entries';
 import { DataTablePagination } from '@/components/shared/data-table-pagination';
-import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/shared/search-input';
+import { Card } from '@/components/ui/card';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { rowOpenProps } from '@/lib/row-open';
 import { formatDate } from './format-date';
+import { StatusPill, type StatusTone } from './StatusPill';
 
 export const PAYMENT_STATUS_LABEL: Record<PaymentEntryStatus, string> = {
   PENDING_APPROVAL: 'Waiting for approval',
@@ -19,11 +21,11 @@ export const PAYMENT_STATUS_LABEL: Record<PaymentEntryStatus, string> = {
   REJECTED: 'Rejected',
   CANCELLED: 'Cancelled',
 };
-export const PAYMENT_STATUS_CLASS: Record<PaymentEntryStatus, string> = {
-  PENDING_APPROVAL: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
-  SUBMITTED: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
-  REJECTED: 'bg-slate-100 text-slate-700 dark:bg-muted dark:text-slate-300',
-  CANCELLED: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300',
+export const PAYMENT_STATUS_TONE: Record<PaymentEntryStatus, StatusTone> = {
+  PENDING_APPROVAL: 'warning',
+  SUBMITTED: 'success',
+  REJECTED: 'neutral',
+  CANCELLED: 'neutral',
 };
 
 const TYPES: { value: PaymentEntryType | undefined; label: string }[] = [
@@ -32,8 +34,8 @@ const TYPES: { value: PaymentEntryType | undefined; label: string }[] = [
   { value: 'PAY', label: 'Paid' },
 ];
 
-const pill = (active: boolean) =>
-  cn('rounded-full border px-3 py-1 text-sm transition-colors', active ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card hover:bg-accent');
+// The kind buttons sit one level down, so the phone size of a chip row does not reach them by itself.
+const CHIP = 'h-7 px-2.5 text-xs max-md:min-h-[38px] max-md:shrink-0 max-md:rounded-full max-md:px-3.5';
 
 /** Payment entries, newest first: money received from customers and paid to suppliers, with what is still unallocated. */
 export function PaymentEntriesPage() {
@@ -72,37 +74,36 @@ export function PaymentEntriesPage() {
         <Link to="/supplier-payments" className="text-primary hover:underline">supplier payment</Link>.
       </p>
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="m-chip-row max-md:w-screen md:contents">
-        <div className="flex flex-wrap gap-2 max-md:flex-nowrap max-md:[&>button]:shrink-0 max-md:[&>button]:min-h-[38px]" role="group" aria-label="Filter by kind">
-          {TYPES.map((t) => (
-            <button key={t.label} type="button" aria-pressed={paymentType === t.value} onClick={() => {
-                setPaymentType(t.value);
-                setPage(1);
-              }} className={pill(paymentType === t.value)}>
-              {t.label}
-            </button>
-          ))}
+      <Card className="m-flat surface-1 mb-3 p-3 max-md:p-0">
+        <div className="m-chip-row mb-2 flex flex-wrap gap-1.5 max-md:mb-2.5! max-md:flex-nowrap max-md:px-4!">
+          <div className="contents" role="group" aria-label="Filter by kind">
+            {TYPES.map((t) => (
+              <Button key={t.label} type="button" size="sm" variant={paymentType === t.value ? 'default' : 'outline'} className={CHIP} aria-pressed={paymentType === t.value} onClick={() => {
+                  setPaymentType(t.value);
+                  setPage(1);
+                }}>
+                {t.label}
+              </Button>
+            ))}
+          </div>
+          <Button type="button" size="sm" variant={unallocatedOnly ? 'default' : 'outline'} className={CHIP} aria-pressed={unallocatedOnly} onClick={() => {
+              setUnallocatedOnly((v) => !v);
+              setPage(1);
+            }}>
+            With money left to allocate
+          </Button>
         </div>
-        <button type="button" aria-pressed={unallocatedOnly} onClick={() => {
-            setUnallocatedOnly((v) => !v);
-            setPage(1);
-          }} className={pill(unallocatedOnly)}>
-          With money left to allocate
-        </button>
-        </div>
-        <Input
-          type="search"
-          className="h-8 w-full sm:ml-auto sm:w-64"
+        <SearchInput
+          className="w-full sm:w-80"
           placeholder="Search number, party or reference"
-          aria-label="Search payment entries"
+          ariaLabel="Search payment entries"
           value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
+          onChange={(value) => {
+            setSearch(value);
             setPage(1);
           }}
         />
-      </div>
+      </Card>
 
       {isError ? (
         <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
@@ -143,7 +144,7 @@ export function PaymentEntriesPage() {
                   <td className="px-4 py-2 text-right tabular-nums">{formatAmount(entry.amount)}</td>
                   <td className="px-4 py-2 text-right tabular-nums">{formatAmount(entry.unallocated, true)}</td>
                   <td className="px-4 py-2">
-                    <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', PAYMENT_STATUS_CLASS[entry.status])}>{PAYMENT_STATUS_LABEL[entry.status]}</span>
+                    <StatusPill tone={PAYMENT_STATUS_TONE[entry.status]}>{PAYMENT_STATUS_LABEL[entry.status]}</StatusPill>
                   </td>
                 </tr>
               ))}

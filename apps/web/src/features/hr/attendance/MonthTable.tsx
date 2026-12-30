@@ -105,7 +105,7 @@ function Cell({ name, day, chosen, onPress }: { name: string; day: MonthDay; cho
   const text = `${formatDay(day.date)}: ${monthDayText(day)}`;
   if (isEmpty(day)) return <span title={text} className="text-hr-muted"><span aria-hidden="true">{day.state === 'COMING' ? '' : '–'}</span><span className="sr-only">{monthDayText(day)}</span></span>;
   const marks = marksOf(day);
-  const icons = marks.map((mark, index) => <HrIcon key={index} name={STATUS[mark].icon} size={marks.length > 1 ? 12 : 14} className={chosen ? 'text-white' : INK[STATUS[mark].tone]} />);
+  const icons = marks.map((mark, index) => <HrIcon key={index} name={STATUS[mark].icon} size={marks.length > 1 ? 12 : 14} className={chosen ? 'text-primary-foreground' : INK[STATUS[mark].tone]} />);
   // It can be opened, but there is nothing to change yet.
   if (chosen !== undefined && isWithoutResult(day)) return <span title={text} className="inline-flex size-6 items-center justify-center">{icons}<span className="sr-only">{monthDayText(day)}</span></span>;
   return (
