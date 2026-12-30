@@ -19,7 +19,8 @@ describe('email in the CRM inbox (e2e)', () => {
 
   const inCompany = <T>(company: CrmCompany, work: () => Promise<T>) => TenantContext.run({ companyId: company.owner.companyId, inRLSTx: false, systemAccess: false }, async () => await work());
   const db = <T>(work: () => Promise<T>) => inCompany(crm, work);
-  const sweep = () => app.get(EmailCaptureService, { strict: false }).sweep(new Date(Date.now() + 1000));
+  // A mail is taken once its files are in too, a little after it arrived.
+  const sweep = (later = 3 * 60_000) => app.get(EmailCaptureService, { strict: false }).sweep(new Date(Date.now() + later));
   const switchOn = (company: CrmCompany) => company.publish({ features: { ...STARTER_SETUP.features, inbox: true, email: true } });
 
   /** A mail as the receiving part keeps it. */
@@ -47,6 +48,8 @@ describe('email in the CRM inbox (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     const from = `kavya-${randomUUID().slice(0, 6)}@example.com`;
     await mail(from, 'Table enquiry', 'Do you have a round table?');
+    await sweep(1000);
+    expect(await chats('round table')).toEqual([]);
     await sweep();
     await sweep();
     const [chat] = await chats('round table');
@@ -95,6 +98,31 @@ describe('email in the CRM inbox (e2e)', () => {
     await crm.call(priya.token, 'post', `/crm/inbox/${chat.id}/messages`, 409, { text: 'Hello?', key: randomUUID() });
   });
 
+  it('answers only the mail of this address, and says so when the mail server refused', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const tail = `${randomUUID().slice(0, 6)}@example.com`;
+    const hers = await mail(`ravi_k-${tail}`, 'Sofa price', 'How much is the sofa?');
+    // Newer, from an address that only looks alike to a careless search.
+    await mail(`ravi.k-${tail}`, 'Private matter', 'Another person entirely');
+    await sweep();
+    const [chat] = await chats('How much is the sofa');
+    await crm.call(crm.owner.token, 'post', `/crm/inbox/${chat.id}/handover`, 200, { shopId: crm.shopA });
+    send.mockRejectedValueOnce(Object.assign(new Error('Mail server rejected recipient(s): x'), { responseCode: 550 }));
+    const failed = await crm.call(priya.token, 'post', `/crm/inbox/${chat.id}/messages`, 200, { text: 'Hello', key: randomUUID() });
+    expect(failed).toMatchObject({ status: 'FAILED' });
+    expect((await chats('How much is the sofa'))[0].waitingSince).not.toBeNull();
+    await crm.call(priya.token, 'post', `/crm/inbox/${chat.id}/messages`, 200, { text: 'Hello', key: randomUUID() });
+    expect(send.mock.calls.at(-1)![1]).toMatchObject({ to: `ravi_k-${tail}`, subject: 'Re: Sofa price', headers: { References: hers.messageIdHeader } });
+  });
+
+  it('says when the sender could not be checked', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await mail(`forged-${randomUUID().slice(0, 6)}@example.com`, 'Change of bank', 'Pay us here', { authResults: { dmarc: 'FAIL' } });
+    await sweep();
+    const [chat] = await chats('Change of bank');
+    expect((await crm.call(crm.owner.token, 'get', `/crm/inbox/${chat.id}`, 200)).messages[0].body).toMatch(/^Not checked: /);
+  });
+
   it('gives the files of a mail from where mail keeps them', async () => {
     if (!E2E_DB_ENABLED) return;
     const from = `files-${randomUUID().slice(0, 6)}@example.com`;
@@ -106,5 +134,9 @@ describe('email in the CRM inbox (e2e)', () => {
     const file = (await crm.call(crm.owner.token, 'get', `/crm/inbox/${chat.id}`, 200)).messages.find((one: Json) => one.kind === 'document');
     const res = await crm.send(crm.owner.token, 'get', `/crm/inbox/${chat.id}/messages/${file.id}/file`);
     expect([res.status, res.headers['content-type']]).toEqual([200, 'application/pdf']);
+    // A page or a program is not handed out, whoever mailed it.
+    await db(() => crm.prisma.crmMessage.update({ where: { id: file.id }, data: { fileName: 'invoice.html' } }));
+    jest.spyOn(app.get(StorageService, { strict: false }), 'readBuffer').mockResolvedValueOnce(Buffer.from('<script></script>'));
+    expect((await crm.send(crm.owner.token, 'get', `/crm/inbox/${chat.id}/messages/${file.id}/file`)).status).toBe(400);
   });
 });

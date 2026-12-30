@@ -1,9 +1,10 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { MailDirection } from '@prisma/client';
 import { MailService } from '../../../common/mail/mail.service';
 import { StorageService } from '../../../common/storage/storage.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceMailService } from '../../email-senders/workspace-mail.service';
+import { stripSubjectPrefixes } from '../../mail-inbox/mail-inbound.rules';
 import { MailRepliesService } from '../../mail-inbox/mail-replies.service';
 import { MAIL_FILE } from './email-capture.service';
 
@@ -14,6 +15,8 @@ export type MailReply = { companyId: string; to: string; text: string; attachmen
 /** Answers a mail from the inbox: from the company's own sender, in the same thread as what it answers. */
 @Injectable()
 export class EmailSendService {
+  private readonly logger = new Logger(EmailSendService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
@@ -24,13 +27,15 @@ export class EmailSendService {
 
   async reply({ companyId, to, text, attachment }: MailReply): Promise<string | null> {
     const last = await this.prisma.mailMessage.findFirst({
-      where: { companyId, direction: MailDirection.INBOUND, fromEmail: { equals: to, mode: 'insensitive' } },
+      // Exactly this address: it is kept in small letters. A looser match reads "_" as "any letter".
+      where: { companyId, direction: MailDirection.INBOUND, fromEmail: to.toLowerCase() },
       orderBy: { receivedAt: 'desc' },
-      select: { messageIdHeader: true, threadId: true, thread: { select: { subject: true } } },
+      select: { messageIdHeader: true, threadId: true, subject: true },
     });
     if (!last) throw new ConflictException({ code: 'NO_MAIL', message: 'There is no mail of this person to answer' });
     const company = await this.prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { companyName: true } });
-    const subject = `Re: ${last.thread.subject}`.slice(0, 300);
+    // The subject of their own mail: a conversation can hold what others wrote.
+    const subject = `Re: ${stripSubjectPrefixes(last.subject)}`.slice(0, 300);
     const header = last.messageIdHeader ? (last.messageIdHeader.startsWith('<') ? last.messageIdHeader : `<${last.messageIdHeader}>`) : null;
     // Whatever the company sends from, their answer has to come back into this inbox.
     const replyTo = await this.addresses.receivingAddress(companyId);
@@ -44,7 +49,10 @@ export class EmailSendService {
       ...(header ? { headers: { 'In-Reply-To': header, References: header } } : {}),
       ...(attachment ? { attachments: [attachment] } : {}),
     });
-    await this.replies.record({ companyId, threadId: last.threadId, from: sent.from, to, subject, text, messageId: sent.messageId ?? null, providerMessageId: sent.providerMessageId ?? null });
+    // It has gone: a failure to file our copy must not look like a failure to send, or it is sent twice.
+    await this.replies
+      .record({ companyId, threadId: last.threadId, from: sent.from, to, subject, text, messageId: sent.messageId ?? null, providerMessageId: sent.providerMessageId ?? null })
+      .catch((error) => this.logger.warn(`A sent reply of company ${companyId} was not filed in Mail: ${error instanceof Error ? error.message : String(error)}`));
     return sent.messageId ? `mailout:${sent.messageId}` : null;
   }
 

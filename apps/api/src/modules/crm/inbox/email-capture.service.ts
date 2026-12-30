@@ -17,12 +17,16 @@ export const MAIL_FILE = 'mailatt:';
 /** Senders that are programs: nothing to answer. */
 const PROGRAMS = /^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounces?)([+._-]|@)/i;
 const LOOK_BACK_MS = 24 * 3_600_000;
+const SETTLE_MS = 2 * 60_000;
 
 /** A long mail says that it goes on. */
 const cut = (text: string) => (text.length > MOST_SHOWN ? `${clean(text, MOST_SHOWN)}\n… (the whole mail is in Mail)` : clean(text));
 const MOST_SHOWN = 4000;
 
-type Mail = MailMessage & { attachments: MailAttachment[]; thread: { subject: string } };
+type Mail = MailMessage & { attachments: MailAttachment[] };
+
+/** The receiving server's own check of who sent it. */
+const unchecked = (mail: Mail) => ((mail.authResults as { dmarc?: string } | null)?.dmarc === 'FAIL' ? 'Not checked: this may not really be from this address.\n\n' : '');
 
 /**
  * Brings mail received at the company's address into the inbox (#1092). The mail itself stays where it is. Nothing
@@ -60,19 +64,20 @@ export class EmailCaptureService {
   async sweep(now = new Date()): Promise<void> {
     for (const [companyId, on] of await this.companies()) {
       try {
-        await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await this.take(companyId, new Date(Math.max(on.getTime(), now.getTime() - LOOK_BACK_MS))));
+        await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await this.take(companyId, new Date(Math.max(on.getTime(), now.getTime() - LOOK_BACK_MS)), now));
       } catch (error) {
         this.logger.warn(`Mail of company ${companyId} was not brought into the inbox: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
   }
 
-  private async take(companyId: string, since: Date): Promise<void> {
+  private async take(companyId: string, since: Date, now: Date): Promise<void> {
     if (!(await this.modules.isEnabled(companyId, null, 'crm'))) return;
     const { document } = await this.setups.live(companyId);
     // Which mail is new is settled first, so that a day full of newsletters cannot push a customer's mail out.
     const inWindow = await this.prisma.mailMessage.findMany({
-      where: { companyId, direction: MailDirection.INBOUND, autoSubmitted: false, receivedAt: { gte: since } },
+      // A mail is stored before its files are: it is taken a little later, so that they come with it.
+      where: { companyId, direction: MailDirection.INBOUND, autoSubmitted: false, receivedAt: { gte: since }, createdAt: { lte: new Date(now.getTime() - SETTLE_MS) } },
       select: { id: true, fromEmail: true },
       orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
     });
@@ -89,7 +94,7 @@ export class EmailCaptureService {
     if (fresh.length === 0) return;
     const mails = await this.prisma.mailMessage.findMany({
       where: { companyId, id: { in: fresh.map((one) => one.id) } },
-      include: { attachments: { where: { inline: false } }, thread: { select: { subject: true } } },
+      include: { attachments: { where: { inline: false } } },
       orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
     });
     for (const mail of mails) {
@@ -108,7 +113,8 @@ export class EmailCaptureService {
     const conversation = await tx.crmConversation.upsert({
       where: { companyId_channel_account_address: { companyId, channel: 'EMAIL', account: MAIL_ACCOUNT, address } },
       create: { companyId, channel: 'EMAIL', account: MAIL_ACCOUNT, address, personId, profileName: name, lastInboundAt: mail.receivedAt },
-      update: { personId, profileName: name, lastInboundAt: mail.receivedAt },
+      // The name stays as first seen: anybody can write any name on a mail.
+      update: { personId, lastInboundAt: mail.receivedAt },
     });
     await lockPerson(tx, personId);
     let period = await tx.crmPeriod.findFirst({ where: { conversationId: conversation.id, endedAt: null } });
@@ -118,7 +124,7 @@ export class EmailCaptureService {
       period = await tx.crmPeriod.create({ data: { companyId, conversationId: conversation.id, contactId: contact.id, startedAt: mail.receivedAt, lastMessageAt: mail.receivedAt } });
     }
     const common = { companyId, conversationId: conversation.id, periodId: period.id, direction: 'IN' as const, status: 'RECEIVED' as const, at: mail.receivedAt };
-    await tx.crmMessage.create({ data: { ...common, externalId: `mail:${mail.id}`, kind: 'email', body: cut(`${mail.thread.subject}\n\n${mail.textBody ?? ''}`.trim()) } });
+    await tx.crmMessage.create({ data: { ...common, externalId: `mail:${mail.id}`, kind: 'email', body: cut(`${unchecked(mail)}${mail.subject}\n\n${mail.textBody ?? ''}`.trim()) } });
     for (const file of mail.attachments.slice(0, 10)) {
       await tx.crmMessage.create({ data: { ...common, externalId: `mail:${mail.id}:${file.id}`, kind: 'document', fileName: file.filename, mediaType: file.contentType, sizeBytes: file.sizeBytes, mediaId: `${MAIL_FILE}${file.id}` } });
     }

@@ -305,13 +305,15 @@ describe('the CRM inbox (e2e)', () => {
 
   describe('approved messages', () => {
     const made: Json[] = [];
+    /** What Meta says each approved message is: it may change its mind later. */
+    let kind: string | undefined;
     let from: string;
     let id: string;
     beforeAll(async () => {
       if (!E2E_DB_ENABLED) return;
       const graph = app.get(MetaGraphClient, { strict: false });
       jest.spyOn(graph, 'createTemplate').mockImplementation(async (_w, _t, request) => { made.push(request as Json); return { id: `tpl-${made.length}`, status: 'PENDING' }; });
-      jest.spyOn(graph, 'templatesNamed').mockImplementation(async (_w, _t, name) => [{ id: 'x', name, status: 'APPROVED', language: 'en', rejectedReason: 'NONE' }]);
+      jest.spyOn(graph, 'templatesNamed').mockImplementation(async (_w, _t, name) => [{ id: 'x', name, status: 'APPROVED', language: 'en', category: kind, rejectedReason: 'NONE' }]);
       jest.spyOn(graph, 'deleteTemplate').mockResolvedValue(undefined);
       jest.spyOn(graph, 'sendTemplate').mockImplementation(async (_n, _t, to, name, _l, components) => { sent.push({ to, body: `${name} ${JSON.stringify(components)}`, type: 'template' }); return `wamid.tpl-${randomUUID()}`; });
       from = somebody();
@@ -353,6 +355,28 @@ describe('the CRM inbox (e2e)', () => {
       await send(200);
       await writes(from, 'STOP', 'Nila');
       expect(await send(409)).toMatchObject({ code: 'STOPPED' });
+    });
+
+    it('follows the kind Meta gives it now, and a stop for service messages', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const phone = somebody();
+      await writes(phone, 'Any news?', 'Mani');
+      const chat = await chatOf(phone);
+      const note = await crm.call(crm.owner.token, 'post', '/crm/templates', 201, template({ title: 'News', body: 'There is news for you.' }));
+      await approve();
+      await crm.call(crm.owner.token, 'get', '/crm/templates', 200);
+      const send = (status: number) => crm.call(priya.token, 'post', `/crm/inbox/${chat}/template`, status, { templateId: note.id, values: [], key: randomUUID() });
+      await send(200);
+      // Meta calls it an offer now: it goes only to who agreed to offers.
+      kind = 'MARKETING';
+      expect(await send(409)).toMatchObject({ code: 'NO_PERMISSION' });
+      expect((await crm.call(priya.token, 'get', '/crm/templates', 200)).find((row: Json) => row.id === note.id).category).toBe('MARKETING');
+      kind = 'UTILITY';
+      await send(200);
+      const [lead] = await leadsOf(phone);
+      await crm.call(priya.token, 'post', `/crm/leads/${lead.id}/permissions`, 200, { given: false, agreed: [{ channel: 'WHATSAPP', purpose: 'SERVICE' }] });
+      expect(await send(409)).toMatchObject({ code: 'STOPPED' });
+      kind = undefined;
     });
 
     it('is written only by who may change the CRM, and removed here and at Meta', async () => {

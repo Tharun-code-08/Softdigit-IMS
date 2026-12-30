@@ -20,6 +20,7 @@ import { findOrMakeContact, lockPerson, personWith } from '../people/same-person
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { ArrivalService } from './arrival.service';
 import { MAIL_FILE } from './email-capture.service';
+import { TemplatesService } from './templates.service';
 import { EmailSendService } from './email-send.service';
 import type { HandOverDto, InboxListDto, QuickReplyDto, SendFileDto, SendTemplateDto, SendTextDto } from './inbox.dto';
 import { filled } from './template-text';
@@ -82,6 +83,12 @@ function messageJson(message: CrmMessage & { sentBy?: string | null }) {
 }
 
 /** The team inbox (#1092). Which chats a person reaches is decided in `access/crm-access.ts`. */
+/** A mail server that answered with a refusal: nothing went. No answer at all is another matter. */
+const mailRefused = (error: unknown): boolean => {
+  const { responseCode, code, message } = (error ?? {}) as { responseCode?: number; code?: unknown; message?: string };
+  return (responseCode ?? 0) >= 400 || code === 'EAUTH' || code === 'EENVELOPE' || /rejected recipient/i.test(message ?? '');
+};
+
 @Injectable()
 export class InboxService {
   private readonly logger = new Logger(InboxService.name);
@@ -97,6 +104,7 @@ export class InboxService {
     private readonly storage: AttachmentStorage,
     private readonly scanner: ClamavScannerService,
     private readonly email: EmailSendService,
+    private readonly templates: TemplatesService,
   ) {}
 
   /** As for comments: what customers and staff say to each other is not for another system, nor for support. */
@@ -205,7 +213,7 @@ export class InboxService {
   }
 
   /** Asked for whoever has the number now, so that no correction of a lead takes a stop away. */
-  private async may(scope: CrmScope, row: Row, purposes: ('ENQUIRY' | 'PROMOTION')[]) {
+  private async may(scope: CrmScope, row: Row, purposes: ('ENQUIRY' | 'PROMOTION' | 'SERVICE')[]) {
     const { channel, address } = row.conversation;
     const personId = (await personWith(this.prisma, scope.companyId, [{ kind: channel === 'EMAIL' ? 'EMAIL' : 'PHONE', value: address }])) ?? row.conversation.personId;
     return this.permissions.mayContact(scope.companyId, row.shopId, personId, purposes.map((purpose) => ({ channel, purpose })), row.conversation.lastInboundAt);
@@ -249,9 +257,9 @@ export class InboxService {
       result = { status: 'SENT', externalId: await send() };
     } catch (error) {
       // No answer is not a refusal: the message may be on its way.
-      const refused = (error instanceof MetaGraphError && error.status < 500) || (error instanceof HttpException && error.getStatus() < 500) || error instanceof SuppressedRecipientError;
-      const unsure = !refused;
-      result = unsure ? { status: 'UNKNOWN', error: 'WhatsApp did not answer: it may or may not have gone' } : { status: 'FAILED', error: (error as Error).message.slice(0, 300) };
+      const refused = (error instanceof MetaGraphError && error.status < 500) || (error instanceof HttpException && error.getStatus() < 500) || error instanceof SuppressedRecipientError || mailRefused(error);
+      const server = row.conversation.channel === 'EMAIL' ? 'The mail server' : 'WhatsApp';
+      result = refused ? { status: 'FAILED', error: (error as Error).message.slice(0, 300) } : { status: 'UNKNOWN', error: `${server} did not answer: it may or may not have gone` };
     }
     message = await this.prisma.crmMessage.update({ where: { id: message.id }, data: result });
     if (result.status !== 'FAILED') await this.answered(user, row, setup);
@@ -314,9 +322,13 @@ export class InboxService {
     if (values.length !== template.variables.length) throw new BadRequestException('Fill every blank of the message');
     const account = await this.account(scope, row);
     if (account.businessAccountId !== template.wabaId) throw new ConflictException({ code: 'NOT_APPROVED', message: 'This message was approved for another number' });
-    const [answering, offers] = await this.may(scope, row, ['ENQUIRY', 'PROMOTION']);
-    if (answering.state === 'NO') throw new ConflictException({ code: 'STOPPED', message: 'This person asked for no more messages' });
-    if (template.category === 'MARKETING' && offers.state !== 'YES') throw new ConflictException({ code: 'NO_PERMISSION', message: 'This person has not agreed to get offers' });
+    const now = await this.templates.asOfNow(template, account.accessToken());
+    if (now.status !== 'APPROVED') throw new ConflictException({ code: 'NOT_APPROVED', message: 'WhatsApp has not approved this message' });
+    const [answering, offers, service] = await this.may(scope, row, ['ENQUIRY', 'PROMOTION', 'SERVICE']);
+    // Anything Meta does not call a service message is treated as an offer.
+    const offer = now.category !== 'UTILITY';
+    if (answering.state === 'NO' || (!offer && service.state === 'NO')) throw new ConflictException({ code: 'STOPPED', message: 'This person asked for no more messages' });
+    if (offer && offers.state !== 'YES') throw new ConflictException({ code: 'NO_PERMISSION', message: 'This person has not agreed to get offers' });
     const to = row.conversation.address.replace(/\D/g, '');
     const components = values.length ? [{ type: 'body', parameters: values.map((text) => ({ type: 'text', text })) }] : [];
     return messageJson(await this.deliver(user, row, setup, { key, kind: 'template', body: filled(template.body, values) }, () => this.graph.sendTemplate(account.phoneNumberId, account.accessToken(), to, template.name, template.language, components)));
@@ -338,7 +350,10 @@ export class InboxService {
     if (message.mediaId?.startsWith(MAIL_FILE)) {
       const content = await this.email.file(row.companyId, message.mediaId);
       if (!content) throw new NotFoundException('File not found');
-      return { name, contentType, content };
+      // A mailed file gets the same look as any other before somebody opens it.
+      classifyFile(content, safeFileName(name));
+      await this.scanner.scan(content, `CRM mail file ${message.id}`);
+      return { name: safeFileName(name), contentType, content };
     }
     // Not fetched when it arrived: tried again now.
     if (!message.storageKey && message.mediaId) {

@@ -5,7 +5,7 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
-import { MetaGraphClient, MetaGraphError } from '../../whatsapp-business/meta-graph.client';
+import { MetaGraphClient, MetaGraphError, type MetaTemplate } from '../../whatsapp-business/meta-graph.client';
 import { WhatsAppBusinessService, type SenderAccount } from '../../whatsapp-business/whatsapp-business.service';
 import type { TemplateDto } from './inbox.dto';
 import { metaName, readTemplateText } from './template-text';
@@ -49,14 +49,37 @@ export class TemplatesService {
     try {
       const account = await this.account(companyId);
       for (const row of waiting.filter((one) => one.wabaId === account.businessAccountId)) {
-        const found = (await this.graph.templatesNamed(row.wabaId, account.accessToken(), row.name)).find((one) => one.language === row.language);
-        const answer = found ? { status: found.status, rejectedReason: found.rejectedReason && found.rejectedReason !== 'NONE' ? found.rejectedReason : null } : {};
-        Object.assign(row, await this.prisma.crmWaTemplate.update({ where: { id: row.id }, data: { ...answer, checkedAt: new Date() } }));
+        const found = await this.atMeta(row, account.accessToken());
+        Object.assign(row, await this.prisma.crmWaTemplate.update({ where: { id: row.id }, data: { ...this.answer(found), checkedAt: new Date() } }));
       }
     } catch (error) {
       this.logger.warn(`Templates of company ${companyId} were not checked: ${error instanceof Error ? error.message : String(error)}`);
     }
     return rows.map(json);
+  }
+
+  private async atMeta(row: CrmWaTemplate, token: string) {
+    return (await this.graph.templatesNamed(row.wabaId, token, row.name)).find((one) => one.language === row.language);
+  }
+
+  private answer(found: MetaTemplate | undefined) {
+    if (!found) return {};
+    return { status: found.status, rejectedReason: found.rejectedReason && found.rejectedReason !== 'NONE' ? found.rejectedReason : null, ...(found.category ? { category: found.category } : {}) };
+  }
+
+  /**
+   * The message as Meta has it at this moment, asked before every send: Meta can stop an approved message, or
+   * file it as an offer later, and then other people may get it.
+   */
+  async asOfNow(row: CrmWaTemplate, token: string): Promise<CrmWaTemplate> {
+    let found: MetaTemplate | undefined;
+    try {
+      found = await this.atMeta(row, token);
+    } catch (error) {
+      this.logger.warn(`Template ${row.name} was not checked: ${error instanceof Error ? error.message : String(error)}`);
+      throw new BadGatewayException('WhatsApp did not answer. Try again in a moment');
+    }
+    return this.prisma.crmWaTemplate.update({ where: { id: row.id }, data: { ...(found ? this.answer(found) : { status: 'DISABLED' }), checkedAt: new Date() } });
   }
 
   async create(user: RequestUser, dto: TemplateDto) {
