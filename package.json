@@ -55,6 +55,7 @@
     "check:runtime-health": "node scripts/runtime-health-check.mjs",
     "check:bundle-budget": "node scripts/check-web-bundle-budget.mjs",
     "ci:local": "bash scripts/ci-local.sh",
+    "test:aws": "node scripts/aws-tests/run.mjs",
     "check:api-slo": "node scripts/check-api-slo.mjs",
     "check:agent-slo": "npm run check:agent-slo --workspace=api --",
     "dev:admin": "npm run dev --workspace=admin"
