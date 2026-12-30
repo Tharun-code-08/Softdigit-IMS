@@ -89,6 +89,26 @@ describe('the inbox', () => {
     expect(screen.getByRole('button', { name: 'Save as note' })).toBeInTheDocument();
   });
 
+  it('sends an approved message after 24 hours, with its blanks filled', async () => {
+    now = chat({ blocked: 'WINDOW_OVER' });
+    answerGet(api.get, { '/crm/setup': on(), '/crm/inbox': () => page([chat()]), '/crm/inbox/summary': { mine: 1, unassigned: 0, waiting: 1, sentThisMonth: 4 }, '/crm/inbox/p1': () => now, '/crm/templates': [
+      { id: 't1', title: 'Follow up', language: 'en', category: 'UTILITY', body: 'Hello {{1}}, about your {{2}}. Shall we go on?', variables: ['name', 'item'], status: 'APPROVED', rejectedReason: null },
+      { id: 't2', title: 'Festival offer', language: 'en', category: 'MARKETING', body: 'Our offer is on.', variables: [], status: 'APPROVED', rejectedReason: null },
+    ] });
+    api.post.mockResolvedValue(ok({ status: 'SENT', error: null }));
+    open();
+    await thread();
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Approved message' }));
+    // They did not agree to offers: the offer is not on the list.
+    expect(screen.queryByRole('option', { name: 'Festival offer' })).toBeNull();
+    fireEvent.click(await screen.findByRole('option', { name: 'Follow up' }));
+    expect(screen.getByRole('textbox', { name: 'name' })).toHaveValue('Ravi');
+    fireEvent.change(screen.getByRole('textbox', { name: 'item' }), { target: { value: 'table' } });
+    expect(screen.getByText('Hello Ravi, about your table. Shall we go on?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send this message' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/inbox/p1/template', { templateId: 't1', values: ['Ravi', 'table'], key: expect.any(String) }));
+  });
+
   it('resolves, and hands a chat to another shop only for who manages it', async () => {
     api.post.mockResolvedValue(ok({ id: 'p1' }));
     open();

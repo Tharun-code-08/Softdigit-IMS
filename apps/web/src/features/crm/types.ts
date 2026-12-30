@@ -134,7 +134,7 @@ export type SetupDocument = {
   features: Record<CrmFeature, boolean>;
   whatsapp: { shopId: string | null; askBranch: boolean };
 };
-export type CrmFeature = 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox';
+export type CrmFeature = 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email';
 export type Setup = { version: number; document: SetupDocument; publishedAt: string | null; mayChange: SetupPart[] };
 export type SetupChanges = Partial<Pick<SetupDocument, SetupPart>>;
 
@@ -216,4 +216,5 @@ export type Chat = ChatRow & {
   orders: { id: string; soNumber: string; orderDate: string; status: string; totalValue: string | null }[];
 };
 export type ChatSummary = { mine: number; unassigned: number; waiting: number; sentThisMonth: number };
+export type Template = { id: string; title: string; language: string; category: 'UTILITY' | 'MARKETING'; body: string; variables: string[]; status: string; rejectedReason: string | null };
 export type QuickReply = { id: string; title: string; body: string; shopId: string | null };

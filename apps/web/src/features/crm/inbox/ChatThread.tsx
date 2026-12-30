@@ -9,6 +9,7 @@ import { Notice } from '../components/bits';
 import type { Chat, ChatMessage } from '../types';
 import { whenText } from '../when';
 import { fetchChatFile, useAddNote, useQuickReplies, useSendFile, useSendText } from './hooks';
+import { SendApproved } from './SendApproved';
 
 const BLOCKED = {
   HANDED_OVER: 'This chat was handed to another shop. You can read your part of it.',
@@ -87,6 +88,7 @@ function Composer({ chat }: { chat: Chat }) {
   return (
     <div className="space-y-2 border-t border-border p-3">
       {chat.blocked ? <Notice warn>{BLOCKED[chat.blocked]}</Notice> : null}
+      {chat.blocked === 'WINDOW_OVER' ? <SendApproved chat={chat} /> : null}
       {left ? <p className="text-xs text-muted-foreground">{left}</p> : null}
       {free && quick.data?.length ? (
         <div className="flex flex-wrap gap-1.5">
