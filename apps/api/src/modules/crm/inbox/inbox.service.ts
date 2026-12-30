@@ -89,6 +89,9 @@ const mailRefused = (error: unknown): boolean => {
   return (responseCode ?? 0) >= 400 || code === 'EAUTH' || code === 'EENVELOPE' || /rejected recipient/i.test(message ?? '');
 };
 
+/** The newest message; of those that came at the same instant (a mail and its files), the one with words. */
+const preview = <T extends { at: Date; body: string }>(newest: T[]): T | undefined => newest.find((one) => one.body && one.at.getTime() === newest[0].at.getTime()) ?? newest[0];
+
 @Injectable()
 export class InboxService {
   private readonly logger = new Logger(InboxService.name);
@@ -155,10 +158,10 @@ export class InboxService {
     const page = query.page ?? 1;
     const where = this.filter(scope, query);
     const [rows, total] = await Promise.all([
-      this.prisma.crmPeriod.findMany({ where, include: { ...ROW, messages: { orderBy: [{ at: 'desc' }, { createdAt: 'desc' }], take: 1 } }, orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * PAGE, take: PAGE }),
+      this.prisma.crmPeriod.findMany({ where, include: { ...ROW, messages: { orderBy: [{ at: 'desc' }, { createdAt: 'desc' }], take: 11 } }, orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * PAGE, take: PAGE }),
       this.prisma.crmPeriod.count({ where }),
     ]);
-    return { items: (await this.withOwnLeads(scope, rows)).map((row) => rowJson(row, row.messages[0])), total, page, limit: PAGE };
+    return { items: (await this.withOwnLeads(scope, rows)).map((row) => rowJson(row, preview(row.messages))), total, page, limit: PAGE };
   }
 
   /** The counts beside the filters, and how many messages went out this month, because Meta charges for them. */
