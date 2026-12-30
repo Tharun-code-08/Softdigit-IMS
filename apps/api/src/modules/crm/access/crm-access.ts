@@ -1,5 +1,5 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { MembershipStatus, type Prisma } from '@prisma/client';
 import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
 import { NO_SHOP, accessibleShopIds, isShopScopedRole, requireCompanyId } from '../../../common/utils/shop-scope';
@@ -22,6 +22,8 @@ export type CrmScope = {
   /** Shops the person works in. */
   shopIds: string[];
   /** Of those, the ones where the person sees every lead. */
+  seenShopIds: string[];
+  /** Of those, the ones where the person also gives leads to others and merges people. */
   managedShopIds: string[];
 };
 
@@ -35,9 +37,18 @@ export function crmScope(user: RequestUser, setup: Pick<CrmSetup, 'shopSeesAll'>
     // A person kept to some shops never gets the whole company, whatever their role's list says.
     company: !isShopScopedRole(user.role) && holdsPermission(user.permissions, 'crm_lead:company'),
     shopIds,
-    managedShopIds: shopIds.filter((shopId) => setup.shopSeesAll || may(shopId, 'crm_lead:manage')),
+    seenShopIds: shopIds.filter((shopId) => setup.shopSeesAll || may(shopId, 'crm_lead:manage')),
+    managedShopIds: shopIds.filter((shopId) => may(shopId, 'crm_lead:manage')),
   };
 }
+
+/**
+ * Nobody works it: no owner, or an owner who left the company. Asked as "not owned by an active member", because the
+ * database hides the row of a person who left, so a condition on that person would never be met.
+ */
+export const unassigned = (companyId: string): Prisma.CrmLeadWhereInput => ({
+  NOT: { owner: { memberships: { some: { companyId, status: MembershipStatus.ACTIVE } } } },
+});
 
 /** The leads this person may see. */
 export function visibleLeads(scope: CrmScope): Prisma.CrmLeadWhereInput {
@@ -46,14 +57,14 @@ export function visibleLeads(scope: CrmScope): Prisma.CrmLeadWhereInput {
   return {
     companyId: scope.companyId,
     shopId: { in: shops },
-    OR: [{ ownerId: scope.userId }, { ownerId: null }, ...(scope.managedShopIds.length > 0 ? [{ shopId: { in: scope.managedShopIds } }] : [])],
+    OR: [{ ownerId: scope.userId }, unassigned(scope.companyId), ...(scope.seenShopIds.length > 0 ? [{ shopId: { in: scope.seenShopIds } }] : [])],
   };
 }
 
 /** Contacts and organisations are seen through the leads. */
 export const visibleContacts = (scope: CrmScope): Prisma.CrmContactWhereInput => ({ companyId: scope.companyId, leads: { some: visibleLeads(scope) } });
 
-/** Whether the person gives this shop's leads to others and sees all of them. */
+/** Whether the person gives this shop's leads to others. */
 export const managesShop = (scope: CrmScope, shopId: string | null): boolean => scope.company || (shopId !== null && scope.managedShopIds.includes(shopId));
 
 /** A shop the person may put a lead into. Answers the same for a shop of another company and one that is not theirs. */

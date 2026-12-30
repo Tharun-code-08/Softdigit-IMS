@@ -19,6 +19,8 @@ export const userPreferencesSchema = z.strictObject({
     .optional(),
   pinned: keyList.optional(),
   order: keyList.optional(),
+  /** Filters of a list, kept under a name. */
+  savedViews: z.array(z.strictObject({ name: z.string().trim().min(1).max(60), filters: z.record(key, filterScalar) })).max(20).optional(),
 });
 
 /** Personal display overrides only; currency and statutory formats are tenant policy. */

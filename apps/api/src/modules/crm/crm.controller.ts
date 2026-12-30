@@ -1,0 +1,313 @@
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
+import { IsInt, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import type { Response } from 'express';
+import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import type { RequestUser } from '../../common/types/request-user';
+import { oneFileUpload } from '../../common/upload/one-file-upload';
+import { toCsv } from '../data-import/import-files';
+import { ChangeFollowUpDto, PlanFollowUpDto, RecordCallDto, WriteNoteDto } from './activities/activities.dto';
+import { ActivitiesService } from './activities/activities.service';
+import { ConvertLeadDto, LeadQuotationDto } from './convert/convert.dto';
+import { ConvertService } from './convert/convert.service';
+import { CrmImportService, MOST_BYTES, tooLarge } from './imports/crm-import.service';
+import { CheckImportDto, SaveImportDto } from './imports/import.dto';
+import { CheckPersonDto, CreateLeadDto, GiveLeadDto, GiveShopDto, LeadFilterDto, LeadListDto, MergePeopleDto, PermissionDto, SetStatusDto, UpdateLeadDto } from './leads/leads.dto';
+import { LeadsService } from './leads/leads.service';
+import { CrmDashboardService } from './reports/crm-dashboard.service';
+import type { CrmSetup } from './setup/crm-setup.schema';
+import { CrmSetupService } from './setup/crm-setup.service';
+
+const uuid = new ParseUUIDPipe();
+/** The columns of a wide file as JSON are longer than the usual field. */
+const LeadFile = oneFileUpload('file', MOST_BYTES, tooLarge, 20_000);
+
+class SearchPageDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) q?: string;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10_000) page?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
+}
+class DashboardDto {
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(366) days?: number;
+}
+class MatchesDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(20) gstin?: string;
+}
+class EverydaySetupDto {
+  @ApiPropertyOptional({ description: 'The version the page read' }) @IsInt() @Min(0) version!: number;
+  /** Kept as it was sent: the setup's own schema checks it, and implicit conversion would turn "false" into true. */
+  @ApiPropertyOptional({ type: Object }) @Transform(({ obj }) => obj.changes) @IsObject() changes!: Partial<Record<keyof CrmSetup, unknown>>;
+}
+
+/**
+ * Leads (#1091). Which leads a person reaches is decided in `access/crm-access.ts`, not here; the permission of a
+ * route only opens the door. Every route stands in the table of `test/crm-access.e2e-spec.ts`.
+ */
+@ApiTags('crm')
+@ApiBearerAuth()
+@RequiresModule('crm')
+@Controller('crm')
+export class CrmController {
+  constructor(
+    private readonly leads: LeadsService,
+    private readonly activities: ActivitiesService,
+    private readonly converting: ConvertService,
+    private readonly setups: CrmSetupService,
+    private readonly imports: CrmImportService,
+    private readonly dashboards: CrmDashboardService,
+  ) {}
+
+  // ── lists ─────────────────────────────────────────────────────────────────
+
+  @RequirePermission('crm_lead:read')
+  @Get('leads')
+  @ApiOperation({ summary: 'Leads this person may see; open ones unless a status or closed=true is asked for' })
+  list(@CurrentUser() user: RequestUser, @Query() query: LeadListDto) {
+    return this.leads.list(user, query);
+  }
+
+  @RequirePermission('crm_lead:read')
+  @Get('leads/board')
+  board(@CurrentUser() user: RequestUser, @Query() query: LeadFilterDto) {
+    return this.leads.board(user, query);
+  }
+
+  @RequirePermission('crm_lead:read')
+  @Get('leads/summary')
+  summary(@CurrentUser() user: RequestUser) {
+    return this.leads.summary(user);
+  }
+
+  @RequirePermission('crm_lead:read')
+  @Get('leads/check')
+  @ApiOperation({ summary: 'Whether a phone or email is known, for the Add lead form' })
+  check(@CurrentUser() user: RequestUser, @Query() query: CheckPersonDto) {
+    return this.leads.check(user, query);
+  }
+
+  @RequirePermission('crm_lead:export')
+  @Get('leads/export')
+  @ApiOperation({ summary: 'The filtered list as CSV, at most 10,000 leads' })
+  async export(@CurrentUser() user: RequestUser, @Query() query: LeadFilterDto, @Res() response: Response): Promise<void> {
+    const file = toCsv(await this.dashboards.exportRows(user, query));
+    response.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="leads.csv"', 'Cache-Control': 'no-store' });
+    response.send(file);
+  }
+
+  @RequirePermission('crm_lead:read')
+  @Get('my-day')
+  myDay(@CurrentUser() user: RequestUser) {
+    return this.activities.myDay(user);
+  }
+
+  @RequirePermission('crm_lead:read')
+  @Get('dashboard')
+  dashboard(@CurrentUser() user: RequestUser, @Query() { days }: DashboardDto) {
+    return this.dashboards.dashboard(user, days);
+  }
+
+  @RequirePermission('crm_lead:read')
+  @Get('people')
+  people(@CurrentUser() user: RequestUser, @Query() { q, page, limit }: SearchPageDto) {
+    return this.leads.people(user, q, page, limit);
+  }
+
+  @RequirePermission('crm_lead:manage')
+  @Post('people/merge')
+  @HttpCode(200)
+  merge(@CurrentUser() user: RequestUser, @Body() dto: MergePeopleDto) {
+    return this.leads.merge(user, dto);
+  }
+
+  @RequirePermission('crm_lead:read')
+  @Get('organisations')
+  organisations(@CurrentUser() user: RequestUser, @Query() { q, page, limit }: SearchPageDto) {
+    return this.leads.organisations(user, q, page, limit);
+  }
+
+  @RequirePermission('crm_lead:read')
+  @Get('shops/:id/people')
+  @ApiOperation({ summary: 'Who can be given leads of this shop; only the person themselves without the right to give leads' })
+  assignees(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
+    return this.leads.assignees(user, id);
+  }
+
+  // ── setup ─────────────────────────────────────────────────────────────────
+
+  @RequirePermission('crm_lead:read')
+  @Get('setup')
+  setup(@CurrentUser() user: RequestUser) {
+    return this.setups.forUser(user);
+  }
+
+  @RequirePermission('crm_config:write')
+  @Patch('setup')
+  @ApiOperation({ summary: 'The parts SoftDigit opened to the shop owner; live at once as a new version' })
+  changeSetup(@CurrentUser() user: RequestUser, @Body() { version, changes }: EverydaySetupDto) {
+    return this.setups.changeByOwner(user, version, changes);
+  }
+
+  // ── import ────────────────────────────────────────────────────────────────
+
+  @RequirePermission('crm_lead:import')
+  @Get('imports')
+  listImports(@CurrentUser() user: RequestUser) {
+    return this.imports.list(user);
+  }
+
+  @RequirePermission('crm_lead:import')
+  @Post('imports/read')
+  @HttpCode(200)
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(LeadFile)
+  readImport(@UploadedFile() file: Express.Multer.File | undefined) {
+    return this.imports.read(file);
+  }
+
+  @RequirePermission('crm_lead:import')
+  @Post('imports/check')
+  @HttpCode(200)
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(LeadFile)
+  @ApiOperation({ summary: 'What would happen to every row. Nothing is saved' })
+  checkImport(@CurrentUser() user: RequestUser, @UploadedFile() file: Express.Multer.File | undefined, @Body() dto: CheckImportDto) {
+    return this.imports.check(user, file, dto);
+  }
+
+  @RequirePermission('crm_lead:import')
+  @Post('imports')
+  @HttpCode(200)
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(LeadFile)
+  saveImport(@CurrentUser() user: RequestUser, @UploadedFile() file: Express.Multer.File | undefined, @Body() dto: SaveImportDto) {
+    return this.imports.save(user, file, dto);
+  }
+
+  @RequirePermission('crm_lead:import')
+  @Post('imports/:id/take-back')
+  @HttpCode(200)
+  takeBackImport(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
+    return this.imports.takeBack(user, id);
+  }
+
+  // ── one lead ──────────────────────────────────────────────────────────────
+
+  @RequirePermission('crm_lead:write')
+  @Post('leads')
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateLeadDto) {
+    return this.leads.create(user, dto);
+  }
+
+  @RequirePermission('crm_lead:read')
+  @Get('leads/:id')
+  get(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
+    return this.leads.get(user, id);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Patch('leads/:id')
+  update(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: UpdateLeadDto) {
+    return this.leads.update(user, id, dto);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Post('leads/:id/owner')
+  @HttpCode(200)
+  give(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() { ownerId }: GiveLeadDto) {
+    return this.leads.give(user, id, ownerId);
+  }
+
+  @RequirePermission('crm_lead:company')
+  @Post('leads/:id/shop')
+  @HttpCode(200)
+  giveShop(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() { shopId }: GiveShopDto) {
+    return this.leads.giveShop(user, id, shopId);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Post('leads/:id/status')
+  @HttpCode(200)
+  setStatus(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: SetStatusDto) {
+    return this.leads.setStatusByPerson(user, id, dto);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Post('leads/:id/undo')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Takes back the last status the program set by itself' })
+  undo(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
+    return this.leads.undo(user, id);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Post('leads/:id/permissions')
+  @HttpCode(200)
+  setPermission(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: PermissionDto) {
+    return this.leads.setPermission(user, id, dto);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Post('leads/:id/calls')
+  @HttpCode(200)
+  recordCall(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: RecordCallDto) {
+    return this.activities.recordCall(user, id, dto);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Post('leads/:id/notes')
+  @HttpCode(200)
+  writeNote(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: WriteNoteDto) {
+    return this.activities.writeNote(user, id, dto);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Post('leads/:id/follow-ups')
+  @HttpCode(200)
+  planFollowUp(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: PlanFollowUpDto) {
+    return this.activities.planFollowUp(user, id, dto);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Patch('follow-ups/:id')
+  changeFollowUp(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: ChangeFollowUpDto) {
+    return this.activities.changeFollowUp(user, id, dto);
+  }
+
+  // ── customer and quotation ────────────────────────────────────────────────
+
+  @RequirePermission('crm_lead:convert')
+  @Get('leads/:id/customers')
+  @ApiOperation({ summary: "Customers of the lead's shop with the same phone, email or GSTIN" })
+  matches(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Query() { gstin }: MatchesDto) {
+    return this.converting.matches(user, id, gstin);
+  }
+
+  @RequirePermission('crm_lead:convert')
+  @Post('leads/:id/convert')
+  @HttpCode(200)
+  convert(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: ConvertLeadDto) {
+    return this.converting.convert(user, id, dto);
+  }
+
+  @RequirePermission('crm_lead:read')
+  @Get('leads/:id/quotations')
+  quotations(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
+    return this.converting.quotationsOf(user, id);
+  }
+
+  @RequirePermission('crm_lead:quote')
+  @Post('leads/:id/quotations')
+  quote(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: LeadQuotationDto) {
+    return this.converting.quote(user, id, dto);
+  }
+
+  @RequirePermission('crm_lead:quote')
+  @Post('leads/:id/quotations/:quotationId/send')
+  @HttpCode(200)
+  sendQuotation(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Param('quotationId', uuid) quotationId: string) {
+    return this.converting.sendQuotation(user, id, quotationId);
+  }
+}

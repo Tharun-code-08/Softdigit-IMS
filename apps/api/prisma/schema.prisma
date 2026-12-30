@@ -16643,7 +16643,10 @@ model CrmLeadEvent {
 model CrmSetupVersion {
   id            String        @id @default(uuid()) @db.Uuid
   companyId     String        @map("company_id") @db.Uuid
+  /// 0 while it is a draft; numbered when published.
   version       Int
+  /// The live version a draft was made from: publishing is refused when somebody published in between.
+  basedOn       Int           @default(0) @map("based_on")
   state         CrmSetupState @default(DRAFT)
   document      Json
   /// Raised by every save of the draft, so two people cannot overwrite each other.

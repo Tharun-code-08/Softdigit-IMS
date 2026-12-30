@@ -16,6 +16,7 @@ export const RETRY_POLICY: Readonly<Record<string, RetryPolicy>> = {
   'platform-checks': { retry: true, why: 'Health checks and revenue milestones. Their notifications are deduplicated.' },
   'support-sweep': { retry: true, why: 'Sweeps conversations by their state; a second run finds nothing new to change.' },
   'hr-punch-cleanup': { retry: true, why: 'Deletes photos and map points of check-ins older than 6 months. A second run finds only what is left.' },
+  'crm-follow-ups': { retry: true, why: 'Reminds of follow-ups that are due. Each is marked with its reminder, so a second run sends nothing twice.' },
   'hr-document-cleanup': { retry: true, why: 'Deletes the files of deleted documents and of uploads that broke off. A second run finds only what is left.' },
   'hr-job-upkeep': { retry: true, why: 'Puts job lines and bank accounts whose day has come into the records of employees, and closes the logins of leavers. A second run finds nothing left.' },
   'hr-leave-credits': { retry: true, why: 'Writes the days of leave that are due. Each has a key, so a second run writes nothing twice.' },

@@ -46,6 +46,33 @@ const UUID: FieldSpec = { type: 'uuid' };
  */
 export const EVENT_REGISTRY: EventRegistryEntry[] = [
   {
+    eventType: 'crm.leads-assigned',
+    eventVersion: 1,
+    ownerModule: 'crm',
+    producer: 'LeadsService.tellOwner',
+    consumers: ['notification-engine'],
+    classification: EventClassification.OPERATIONAL,
+    payloadSchema: {
+      userId: UUID,
+      count: { type: 'number' },
+      leadId: { type: 'uuid', optional: true },
+      leadName: { type: 'string', optional: true },
+    },
+    retention: 'standard',
+    description: 'Somebody was given one lead, or a list of them.',
+  },
+  {
+    eventType: 'crm.follow-up-due',
+    eventVersion: 1,
+    ownerModule: 'crm',
+    producer: 'FollowUpReminders.run',
+    consumers: ['notification-engine'],
+    classification: EventClassification.OPERATIONAL,
+    payloadSchema: { userId: UUID, leadId: UUID, leadName: { type: 'string' }, note: { type: 'string', optional: true } },
+    retention: 'standard',
+    description: 'A planned follow-up of a lead is due now.',
+  },
+  {
     eventType: 'purchase-order.created',
     eventVersion: 1,
     ownerModule: 'purchase-orders',

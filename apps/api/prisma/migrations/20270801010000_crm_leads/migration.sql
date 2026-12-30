@@ -173,6 +173,7 @@ CREATE TABLE "crm_setup_versions" (
     "id" UUID NOT NULL,
     "company_id" UUID NOT NULL,
     "version" INTEGER NOT NULL,
+    "based_on" INTEGER NOT NULL DEFAULT 0,
     "state" "CrmSetupState" NOT NULL DEFAULT 'DRAFT',
     "document" JSONB NOT NULL,
     "revision" INTEGER NOT NULL DEFAULT 1,
