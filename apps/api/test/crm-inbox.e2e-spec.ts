@@ -7,6 +7,7 @@ import { encryptSecret, getSmtpCredentialsKey } from '../src/common/crypto/secre
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { ArrivalService } from '../src/modules/crm/inbox/arrival.service';
 import { InboxController } from '../src/modules/crm/inbox/inbox.controller';
+import { InboxService } from '../src/modules/crm/inbox/inbox.service';
 import { WaCaptureService } from '../src/modules/crm/inbox/wa-capture.service';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { MetaGraphClient, MetaGraphError } from '../src/modules/whatsapp-business/meta-graph.client';
@@ -74,6 +75,8 @@ describe('the CRM inbox (e2e)', () => {
     };
     jest.spyOn(graph, 'sendText').mockImplementation((_n, _t, to, body) => send(to, body, 'text'));
     jest.spyOn(graph, 'sendList').mockImplementation(async (_n, _t, to, text, _b, rows) => { sent.push({ to, body: `${text} ${rows.map((row) => row.title).join(' / ')}`, type: rows.map((row) => row.id).join(' ') }); });
+    const media = await import('../src/modules/whatsapp-intake/intake-graph');
+    jest.spyOn(media.IntakeGraph.prototype, 'downloadMedia').mockResolvedValue({ buffer: Buffer.from('MZ program'), mimeType: 'application/pdf' });
     jest.spyOn(graph, 'uploadMedia').mockResolvedValue('media-1');
     jest.spyOn(graph, 'sendMedia').mockImplementation((_n, _t, to, type) => send(to, '', type));
     crm = await crmCompany(app);
@@ -121,14 +124,14 @@ describe('the CRM inbox (e2e)', () => {
       await writes(from, 'I want two chairs');
       expect(await leadsOf(from)).toEqual([]);
       failing.mockRestore();
-      await app.get(WaCaptureService, { strict: false }).sweep(0);
+      await app.get(WaCaptureService, { strict: false }).sweep(new Date(Date.now() + 120_000));
       expect(await leadsOf(from)).toHaveLength(1);
     });
 
     it('a customer asking about an order is a chat and no lead, until somebody says so', async () => {
       if (!E2E_DB_ENABLED) return;
       const from = somebody();
-      await db(() => crm.prisma.customer.create({ data: { shopId: crm.shopA, customerCode: `C-${from}`, customerName: 'GK Traders', phone: from.slice(2), createdById: crm.owner.user.id } }));
+      await db(() => crm.prisma.customer.create({ data: { shopId: crm.shopA, customerCode: `C-${from}`, customerName: 'GK Traders', phone: `+91 ${from.slice(2, 7)} ${from.slice(7)}`, createdById: crm.owner.user.id } }));
       await writes(from, 'Where is my order?', 'GK');
       expect(await leadsOf(from)).toEqual([]);
       const id = await chatOf(from);
@@ -201,6 +204,105 @@ describe('the CRM inbox (e2e)', () => {
     });
   });
 
+  describe('what the review found', () => {
+    const capture = () => app.get(WaCaptureService, { strict: false });
+    const chats = (from: string) => db(() => crm.prisma.crmConversation.count({ where: { address: `+${from}` } }));
+
+    it('keeps what staff and the document engine got out of the chats', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const [staff, sender, billed] = [somebody(), somebody(), somebody()];
+      await db(() => crm.prisma.employee.create({ data: { companyId: crm.owner.companyId, name: 'Kumar', employeeCode: `K${staff}`, shopId: crm.shopA, phone: `+91 ${staff.slice(2, 7)} ${staff.slice(7)}`, joiningDate: new Date('2026-01-01') } as never }));
+      await db(() => crm.prisma.whatsAppIntakeSender.create({ data: { companyId: crm.owner.companyId, phoneNumber: sender, kind: 'STAFF', userId: priya.id } }));
+      for (const from of [staff, sender]) await writes(from, 'purchase bill', 'Staff');
+      const one = message(billed, 'receipt');
+      await capture().save(number, { messages: [one] } as never);
+      await capture().skip(crm.owner.companyId, new Set([one.id]));
+      await capture().process(crm.owner.companyId);
+      expect([await chats(staff), await chats(sender), await chats(billed)]).toEqual([0, 0, 0]);
+    });
+
+    it('a stop still counts after the number of the lead was corrected', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const from = somebody();
+      await writes(from, 'I want a sofa', 'Devi');
+      await writes(from, 'STOP', 'Devi');
+      const [lead] = await leadsOf(from);
+      await crm.call(priya.token, 'patch', `/crm/leads/${lead.id}`, 200, { phone: `9${digits(9)}` });
+      expect(await say(priya, await chatOf(from), 'Still there?', 409)).toMatchObject({ code: 'STOPPED' });
+    });
+
+    it('start allows answers again, and gives no permission for offers', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const from = somebody();
+      await writes(from, 'A shelf please', 'Ira');
+      await writes(from, 'STOP', 'Ira');
+      await writes(from, 'START', 'Ira');
+      const chat = await read(priya, await chatOf(from));
+      expect(chat.blocked).toBeNull();
+      expect(chat.permissions.map((one: Json) => [one.purpose, one.state])).toEqual([['ENQUIRY', 'YES'], ['PROMOTION', 'NO']]);
+    });
+
+    it("does not show or move a colleague's lead through the chat", async () => {
+      if (!E2E_DB_ENABLED) return;
+      const from = somebody();
+      await db(() => crm.prisma.customer.create({ data: { shopId: crm.shopA, customerCode: `C-${from}`, customerName: 'Old Friend', phone: from.slice(2), createdById: crm.owner.user.id } }));
+      await writes(from, 'Hello', 'Old Friend');
+      const id = await chatOf(from);
+      await db(() => crm.prisma.crmPeriod.update({ where: { id }, data: { ownerId: priya.id } }));
+      const theirs = await crm.lead(arun.token, { name: 'Old Friend', phone: from.slice(2), need: 'Arun sells a wardrobe' });
+      await writes(from, 'And a price please', 'Old Friend');
+      expect(JSON.stringify(await read(priya, id))).not.toMatch(/Arun sells/);
+      // Linked by hand in the data: still neither shown nor taken along.
+      await db(() => crm.prisma.crmPeriod.update({ where: { id }, data: { leadId: theirs.id } }));
+      expect(JSON.stringify(await read(priya, id))).not.toMatch(/Arun sells/);
+      expect(JSON.stringify(await crm.call(priya.token, 'get', '/crm/inbox', 200))).not.toMatch(/Arun sells/);
+      await crm.call(priya.token, 'post', `/crm/inbox/${id}/owner`, 200, { ownerId: null });
+      expect((await db(() => crm.prisma.crmLead.findUniqueOrThrow({ where: { id: theirs.id } }))).ownerId).toBe(arun.id);
+    });
+
+    it('takes a message with an emoji at the cut, or a nul character, like any other', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const from = somebody();
+      await writes(from, `${'a'.repeat(199)}\u{1F600}${'b'.repeat(400)}\u0000`, `${'n'.repeat(119)}\u{1F600}`);
+      expect(await leadsOf(from)).toHaveLength(1);
+    });
+
+    it('waits longer after each failure, and drops a report that belongs to nothing', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const from = somebody();
+      const failing = jest.spyOn(app.get(ArrivalService, { strict: false }), 'receive').mockRejectedValue(new Error('database away'));
+      const one = await writes(from, 'A lamp', 'L');
+      for (let i = 0; i < 6; i += 1) await capture().sweep();
+      expect((await db(() => crm.prisma.crmInbound.findFirstOrThrow({ where: { externalId: one.id } }))).attempts).toBe(1);
+      failing.mockRestore();
+      // Ticks of documents and of our own list match no chat message: nothing is kept for them.
+      await fromMeta({ statuses: [{ id: 'wamid.a-document', status: 'delivered' }] });
+      expect(await db(() => crm.prisma.crmInbound.count({ where: { externalId: { startsWith: 'status:wamid.a-document' } } }))).toBe(0);
+    });
+
+    it('keeps no program a stranger sends, and reports a sent file as sent when keeping it fails', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const from = somebody();
+      await writes(from, 'Look at this', 'X');
+      await writes(from, '', 'X', number, { type: 'document', document: { id: 'media-exe', filename: 'bill.exe', mime_type: 'application/pdf' } });
+      const id = await chatOf(from);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const theirs = (await read(priya, id)).messages.find((one: Json) => one.kind === 'document');
+      await crm.call(priya.token, 'get', `/crm/inbox/${id}/messages/${theirs.id}/file`, 404);
+      const keep = jest.spyOn(capture(), 'keep').mockRejectedValueOnce(new Error('storage full'));
+      const res = await crm.send(priya.token, 'post', `/crm/inbox/${id}/files`).field('key', randomUUID()).attach('file', Buffer.from('a,b\n1,2'), 'list.csv');
+      expect({ status: res.status, body: res.body }).toMatchObject({ status: 200, body: { data: { status: 'SENT' } } });
+      keep.mockRestore();
+    });
+
+    it('is not for API keys or support', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const inbox = app.get(InboxService, { strict: false });
+      const user = { id: crm.owner.user.id, companyId: crm.owner.companyId, role: 'OWNER', permissions: ['*'], shopId: crm.shopA };
+      for (const more of [{ apiKeyId: 'k' }, { supportSessionId: 's' }]) await expect(db(() => inbox.list({ ...user, ...more } as never, {}))).rejects.toThrow('not for');
+    });
+  });
+
   describe('answering', () => {
     let from: string;
     let id: string;
@@ -233,7 +335,7 @@ describe('the CRM inbox (e2e)', () => {
         return early;
       };
       const message = await say(priya, id, 'Photos follow');
-      await app.get(WaCaptureService, { strict: false }).sweep(0);
+      await app.get(WaCaptureService, { strict: false }).sweep(new Date(Date.now() + 120_000));
       const state = async () => (await read(priya, id)).messages.find((one: Json) => one.id === message.id).status;
       expect(await state()).toBe('DELIVERED');
       await fromMeta({ statuses: [{ id: early, status: 'read' }] });

@@ -28,11 +28,18 @@ export type ReadMessage = {
 
 export const BRANCH_ROW = 'crm:branch:';
 const MOST = 4096;
-const cut = (value: string | undefined) => (value ?? '').slice(0, MOST);
+/**
+ * A stranger's words, made safe to keep: no nul character (the database refuses it), and cut between characters, so
+ * that an emoji is never cut in two (half of one cannot be stored as JSON).
+ */
+export const clean = (value: string | null | undefined, most = MOST): string => {
+  const text = (value ?? '').replaceAll('\u0000', '');
+  return text.length <= most ? text : [...text.slice(0, most + 1)].slice(0, -1).join('').slice(0, most).replace(/[\uD800-\uDBFF]$/, '');
+};
 
 export function readMessage(message: WaMessage): ReadMessage {
   const kind = message.type ?? 'other';
-  const plain = (body: string, content = true): ReadMessage => ({ kind, body: cut(body), media: null, branch: null, content: content && body.trim().length > 0 });
+  const plain = (body: string, content = true): ReadMessage => ({ kind, body: clean(body), media: null, branch: null, content: content && body.trim().length > 0 });
   switch (kind) {
     case 'text':
       return plain(message.text?.body ?? '');
@@ -50,8 +57,8 @@ export function readMessage(message: WaMessage): ReadMessage {
     case 'sticker': {
       const file = message[kind];
       const caption = kind === 'image' || kind === 'video' || kind === 'document' ? message[kind]?.caption : undefined;
-      const fileName = kind === 'document' ? (message.document?.filename ?? null) : null;
-      return { kind, body: cut(caption), media: file?.id ? { id: file.id, mimeType: file.mime_type ?? 'application/octet-stream', fileName } : null, branch: null, content: kind !== 'sticker' };
+      const fileName = kind === 'document' && message.document?.filename ? clean(message.document.filename, 200) : null;
+      return { kind, body: clean(caption), media: file?.id ? { id: file.id, mimeType: file.mime_type ?? 'application/octet-stream', fileName } : null, branch: null, content: kind !== 'sticker' };
     }
     case 'location': {
       const at = message.location;

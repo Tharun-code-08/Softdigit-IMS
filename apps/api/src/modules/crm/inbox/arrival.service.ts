@@ -10,7 +10,7 @@ import { addEvent, applyFact, qualifyIfReady } from '../leads/lead-store';
 import { LeadsService } from '../leads/leads.service';
 import { findOrMakeContact, findOrMakePerson, lockPerson } from '../people/same-person';
 import { FACT_STATUS, type CrmSetup } from '../setup/crm-setup.schema';
-import type { ReadMessage } from './wa-payload';
+import { clean, type ReadMessage } from './wa-payload';
 
 type Tx = Prisma.TransactionClient;
 
@@ -24,14 +24,14 @@ export type Arriving = {
   profileName: string | null;
   at: Date;
   message: ReadMessage;
-  /** The document engine took it (a bill photo, a tap on its buttons): no enquiry. */
-  claimed: boolean;
 };
 
 const CLOSED: CrmStatusKind[] = [CrmStatusKind.CLOSED, CrmStatusKind.CONVERTED];
 const open = (lead: Pick<CrmLead, 'statusKind'>) => !CLOSED.includes(lead.statusKind);
-/** Every way of using a number: a stop on WhatsApp stops them all there. */
-const ON_WHATSAPP: Agreed[] = (['ENQUIRY', 'SERVICE', 'PROMOTION'] as const).map((purpose) => ({ channel: 'WHATSAPP', purpose }));
+/** A stop on WhatsApp stops every use there. A start allows answers and orders again, never offers. */
+const ON_WHATSAPP = (purposes: Agreed['purpose'][]): Agreed[] => purposes.map((purpose) => ({ channel: 'WHATSAPP', purpose }));
+const STOPPED = ON_WHATSAPP(['ENQUIRY', 'SERVICE', 'PROMOTION']);
+const STARTED = ON_WHATSAPP(['ENQUIRY', 'SERVICE']);
 
 /**
  * What happens when a message arrives (#1092): the chat of one shop gets it, and it becomes a lead when it is a new
@@ -45,10 +45,13 @@ export class ArrivalService {
     private readonly outbox: OutboxService,
   ) {}
 
-  /** Returns the message's id, or null when it was kept before; `askBranch` when the person should be asked. */
+  /**
+   * Returns the message's id, or null when it was kept before or is not for the inbox (staff write to their own
+   * company's number with bills and tests: nobody else reads that). `askBranch` when the person should be asked.
+   */
   async receive(tx: Tx, setup: CrmSetup, arriving: Arriving): Promise<{ id: string; askBranch: boolean } | null> {
     const { companyId, account, externalId, from, at, message } = arriving;
-    if ((await tx.crmMessage.count({ where: { companyId, externalId } })) > 0) return null;
+    if ((await tx.crmMessage.count({ where: { companyId, externalId } })) > 0 || (await this.isStaff(tx, companyId, from))) return null;
     const shops = (await tx.shop.findMany({ where: { companyId, isActive: true }, select: { id: true } })).map((one) => one.id);
 
     const found = await findOrMakePerson(tx, companyId, [{ kind: 'PHONE', value: from }]);
@@ -56,9 +59,10 @@ export class ArrivalService {
     const conversation = await tx.crmConversation.upsert({
       where,
       create: { companyId, channel: 'WHATSAPP', account, address: from, personId: found, profileName: arriving.profileName },
-      update: arriving.profileName ? { profileName: arriving.profileName } : {},
+      // The number says who this is now: a lead whose number was corrected leaves the chat with its number.
+      update: { personId: found, ...(arriving.profileName ? { profileName: arriving.profileName } : {}) },
     });
-    const personId = conversation.personId;
+    const personId = found;
     await lockPerson(tx, personId);
     if (!conversation.lastInboundAt || conversation.lastInboundAt < at) await tx.crmConversation.update({ where: { id: conversation.id }, data: { lastInboundAt: at } });
 
@@ -90,14 +94,17 @@ export class ArrivalService {
       },
     });
     if (word) {
-      await this.permissions.record(tx, { companyId, shopId: period.shopId, personId, actorId: null }, ON_WHATSAPP, {
+      await this.permissions.record(tx, { companyId, shopId: period.shopId, personId, actorId: null }, word === 'OPT_IN' ? STARTED : STOPPED, {
         given: word === 'OPT_IN', basis: 'PERMISSION', text: word === 'OPT_IN' ? 'Wrote to start messages again' : 'Wrote to stop messages', source: 'WhatsApp', proof: message.body.slice(0, 200),
       });
     }
     if (!period.contactId) period = await this.contactFor(tx, setup, period, personId, arriving);
-    const told = quiet || arriving.claimed || (await this.isStaff(tx, companyId, from)) ? false : await this.leadFor(tx, setup, period, personId, arriving);
-    if (firstWaiting && !told && !arriving.claimed) await this.tell(tx, companyId, period.id, isNew || reopened);
-    return { id: saved.id, askBranch: isNew && !period.shopId && setup.whatsapp.askBranch && shops.length > 1 && !quiet };
+    const told = quiet ? false : await this.leadFor(tx, setup, period, personId, arriving);
+    if (firstWaiting && !told) await this.tell(tx, companyId, period.id, isNew || reopened);
+    const ask = isNew && !period.shopId && setup.whatsapp.askBranch && shops.length > 1 && !quiet;
+    // Nothing is sent to somebody who said stop, not even a question.
+    const stopped = ask && (await this.permissions.stopped(tx, companyId, await tx.crmContactPoint.findMany({ where: { companyId, personId }, select: { id: true, value: true } }))).size > 0;
+    return { id: saved.id, askBranch: ask && !stopped };
   }
 
   /** A chat without a shop gets one, with its lead, and whoever the shop's rule says. */
@@ -119,7 +126,7 @@ export class ArrivalService {
   }
 
   private async contactFor(tx: Tx, setup: CrmSetup, period: CrmPeriod, personId: string, { companyId, from, profileName }: Arriving): Promise<CrmPeriod> {
-    const contact = await findOrMakeContact(tx, { companyId, shopId: period.shopId, personId, ownerId: period.ownerId, shared: setup.shopSeesAll }, { name: profileName?.trim().slice(0, 120) || from, phone: from });
+    const contact = await findOrMakeContact(tx, { companyId, shopId: period.shopId, personId, ownerId: period.ownerId, shared: setup.shopSeesAll }, { name: clean(profileName?.trim(), 120) || from, phone: from });
     return tx.crmPeriod.update({ where: { id: period.id }, data: { contactId: contact.id } });
   }
 
@@ -127,7 +134,9 @@ export class ArrivalService {
   private async leadFor(tx: Tx, setup: CrmSetup, period: CrmPeriod, personId: string, arriving: Arriving): Promise<boolean> {
     const { companyId } = arriving;
     const known = await tx.crmLead.findMany({ where: { companyId, personId, shopId: period.shopId }, orderBy: { createdAt: 'desc' } });
-    let lead = known.find((one) => one.id === period.leadId && open(one)) ?? known.find(open);
+    // A colleague's lead is not tied to somebody else's chat: the chat's owner would read it.
+    const fits = (one: CrmLead) => open(one) && (!period.ownerId || !one.ownerId || one.ownerId === period.ownerId);
+    let lead = known.find((one) => one.id === period.leadId && fits(one)) ?? known.find(fits);
     if (lead) {
       if (period.leadId !== lead.id) await tx.crmPeriod.update({ where: { id: period.id }, data: { leadId: lead.id, contactId: lead.contactId, ownerId: period.ownerId ?? lead.ownerId } });
       // We wrote and they answered: now they are spoken to.
@@ -150,42 +159,46 @@ export class ArrivalService {
     const contact = await tx.crmContact.findUniqueOrThrow({ where: { id: period.contactId! } });
     const first = statusOf(setup, FACT_STATUS.created)!;
     const previous = await tx.crmLead.findFirst({ where: { companyId, personId, shopId: period.shopId, statusKind: { in: CLOSED } }, orderBy: { createdAt: 'desc' }, select: { id: true } });
-    const need = what.need.trim().slice(0, 500);
+    const need = clean(what.need.trim(), 500);
     const lead = await tx.crmLead.create({
       data: {
         companyId, shopId: period.shopId, personId, contactId: contact.id, customerId: contact.customerId, need, statusKey: first.key, statusKind: first.kind,
         sourceKey: source.key, latestSourceKey: source.key, enquiryAt: what.at, previousLeadId: previous?.id ?? null, createdById: what.actorId,
       },
     });
-    await addEvent(tx, lead, 'CREATED', what.actorId, { toStatusKey: first.key, data: { source: source.name, need: need.slice(0, 200) } });
+    await addEvent(tx, lead, 'CREATED', what.actorId, { toStatusKey: first.key, data: { source: source.name, need: clean(need, 200) } });
     const owner = period.ownerId ? { userId: period.ownerId, rule: undefined } : await new Assigner(tx, companyId, setup).ownerFor({ shopId: period.shopId, city: contact.city, productGroup: null });
     if (owner) await this.leads.giveIn(tx, setup, lead, owner.userId, what.actorId, owner.rule);
     await tx.crmPeriod.update({ where: { id: period.id }, data: { leadId: lead.id, ownerId: owner?.userId ?? null } });
     return Boolean(owner);
   }
 
-  /** Staff write to their own number with bills and tests: never a lead. */
+  /** A linked phone, a number the document engine knows as staff, or an employee's, however it was typed. */
   private async isStaff(tx: Tx, companyId: string, from: string): Promise<boolean> {
-    const last = { endsWith: phoneKey(from) };
-    const [device, link, employee] = await Promise.all([
+    const key = phoneKey(from);
+    const last = { endsWith: key };
+    const [device, link, sender, employees] = await Promise.all([
       tx.whatsAppDevice.count({ where: { companyId, phoneNumber: last } }),
       tx.userChannelLink.count({ where: { companyId, phoneNumber: last } }),
-      tx.employee.count({ where: { companyId, phone: last } }),
+      tx.whatsAppIntakeSender.count({ where: { companyId, phoneNumber: last, kind: 'STAFF', isActive: true } }),
+      tx.$queryRaw<{ found: number }[]>`SELECT 1 AS found FROM employees WHERE company_id = ${companyId}::uuid AND right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 10) = ${key} LIMIT 1`,
     ]);
-    return device + link + employee > 0;
+    return device + link + sender + employees.length > 0;
   }
 
   private async isCustomer(tx: Tx, companyId: string, from: string): Promise<boolean> {
     const rows = await tx.$queryRaw<{ found: number }[]>`
       SELECT 1 AS found FROM customers c JOIN shops s ON s.id = c.shop_id
-      WHERE s.company_id = ${companyId}::uuid AND c.customer_code <> 'WALK-IN' AND right(regexp_replace(coalesce(c.phone, ''), '\D', '', 'g'), 10) = ${phoneKey(from)} LIMIT 1`;
+      WHERE s.company_id = ${companyId}::uuid AND c.customer_code <> 'WALK-IN' AND right(regexp_replace(coalesce(c.phone, ''), '\\D', '', 'g'), 10) = ${phoneKey(from)} LIMIT 1`;
     return rows.length > 0;
   }
 
   /** Who should know that somebody waits: the chat's owner, else the managers. */
   private async tell(tx: Tx, companyId: string, periodId: string, isNew: boolean): Promise<void> {
     const period = await tx.crmPeriod.findUniqueOrThrow({ where: { id: periodId }, include: { contact: { select: { name: true } } } });
-    const users = period.ownerId ? [period.ownerId] : isNew ? (await holders(tx, companyId, period.shopId, period.shopId ? 'crm_lead:manage' : 'crm_lead:company')).map((one) => one.id) : [];
+    // Somebody who left the company is not told: then it is the managers' again.
+    const there = period.ownerId !== null && (await tx.companyMembership.count({ where: { companyId, userId: period.ownerId, status: 'ACTIVE' } })) > 0;
+    const users = there ? [period.ownerId!] : isNew ? (await holders(tx, companyId, period.shopId, period.shopId ? 'crm_lead:manage' : 'crm_lead:company')).map((one) => one.id) : [];
     for (const userId of users.slice(0, 10)) {
       await this.outbox.emit(tx, { eventType: 'crm.chat-waiting', eventVersion: 1, aggregateType: 'crm_period', aggregateId: periodId, companyId, payload: { userId, periodId, name: period.contact?.name ?? 'Somebody' } });
     }

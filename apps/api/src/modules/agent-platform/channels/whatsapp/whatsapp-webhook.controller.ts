@@ -284,7 +284,10 @@ export class WhatsAppWebhookController {
       }
     }
     // Now work on what was saved. What fails here stays saved and is taken up again by the sweep.
-    for (const companyId of inboxes.keys()) await this.inbox()?.process(companyId, taken);
+    for (const companyId of inboxes.keys()) {
+      await this.inbox()?.skip(companyId, taken);
+      await this.inbox()?.process(companyId);
+    }
     return { received: true };
   }
 }

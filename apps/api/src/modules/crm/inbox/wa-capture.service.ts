@@ -1,8 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ChannelAccountStatus, ChatChannel, type CrmInbound, type Prisma } from '@prisma/client';
 import { ModuleAccessService } from '../../../common/config/module-access.service';
 import { TenantStorageService } from '../../../common/observability/tenant-storage.service';
 import { toE164 } from '../../../common/otp/phone';
+import { classifyFile, safeFileName } from '../../../common/record-comments/file-rules';
+import { ClamavScannerService } from '../../../common/scanning/clamav-scanner.service';
 import { AttachmentStorage } from '../../../common/storage/attachment-storage';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -21,9 +24,19 @@ export type CapturedChange = {
 };
 
 type Saved = { message?: WaMessage; profileName?: string | null; status?: NonNullable<CapturedChange['statuses']>[number] };
-const MOST_ATTEMPTS = 5;
+/** Minutes to wait after the message arrived, by how often it has failed: a fault of an hour loses nothing. */
+const WAIT_MINUTES = [0, 1, 5, 15, 60, 240, 720, 1440];
+const due = (now: Date): Prisma.CrmInboundWhereInput => ({
+  processedAt: null,
+  OR: WAIT_MINUTES.map((minutes, attempts) => ({ attempts, receivedAt: { lte: new Date(now.getTime() - minutes * 60_000) } })),
+});
+/** A report that matches nothing is given up after this many tries. */
+const REPORT_TRIES = 3;
+/** Files of one person fetched at once on arrival; more wait until somebody opens them. */
+const MOST_FILES_A_DAY = 20;
 const MOST_MEDIA_BYTES = 16 * 1024 * 1024;
-const json = (value: Saved) => value as unknown as Prisma.InputJsonValue;
+// The database refuses a nul character, and a delivery that cannot be saved would be sent again for ever.
+const json = (value: Saved) => JSON.parse(JSON.stringify(value, (_key, one: unknown) => (typeof one === 'string' ? one.replaceAll('\u0000', '') : one))) as Prisma.InputJsonValue;
 
 /**
  * Takes the messages of a company's own WhatsApp number into its inbox (#1092). First they are only saved, so that
@@ -42,6 +55,7 @@ export class WaCaptureService {
     private readonly arrivals: ArrivalService,
     private readonly storage: AttachmentStorage,
     private readonly accounting: TenantStorageService,
+    private readonly scanner: ClamavScannerService,
   ) {}
 
   private in<T>(companyId: string, work: () => Promise<T>): Promise<T> {
@@ -70,8 +84,9 @@ export class WaCaptureService {
     await this.in(companyId, async () => {
       if (rows.length > 0) await this.prisma.crmInbound.createMany({ data: rows.map((row) => ({ ...row, companyId, account: phoneNumberId })), skipDuplicates: true });
       for (const status of change.statuses ?? []) {
-        // A report can be faster than our own note of the message's id: it waits with the messages.
-        if (!(await this.report(companyId, status)) && status.id && reportedStatus(status.status)) {
+        // A report can be faster than our own note of the message's id: it then waits with the messages. Only while
+        // a message is on its way: documents and questions report here too, and match nothing.
+        if (!(await this.report(companyId, status)) && status.id && reportedStatus(status.status) && (await this.prisma.crmMessage.count({ where: { companyId, direction: 'OUT', status: 'SENDING', externalId: null } })) > 0) {
           await this.prisma.crmInbound.createMany({ data: [{ companyId, account: phoneNumberId, externalId: `status:${status.id}:${status.status}`, payload: json({ status }) }], skipDuplicates: true });
         }
       }
@@ -91,24 +106,33 @@ export class WaCaptureService {
     return (await this.prisma.crmMessage.count({ where: { companyId, externalId: event.id } })) > 0;
   }
 
-  /** Works on what was saved. `claimed`: ids the document engine took. Never throws. */
-  async process(companyId: string, claimed: ReadonlySet<string> = new Set()): Promise<void> {
+  /** What the document engine took (a bill photo, a tap on its buttons) is not part of any chat. */
+  async skip(companyId: string, ids: ReadonlySet<string>): Promise<void> {
+    if (ids.size === 0) return;
+    await this.in(companyId, () => this.prisma.crmInbound.updateMany({ where: { companyId, externalId: { in: [...ids] }, processedAt: null }, data: { processedAt: new Date() } }));
+  }
+
+  /** Works on what was saved and is due. Never throws. */
+  async process(companyId: string, now = new Date()): Promise<void> {
     try {
       await this.in(companyId, async () => {
-        const rows = await this.prisma.crmInbound.findMany({ where: { companyId, processedAt: null, attempts: { lt: MOST_ATTEMPTS } }, orderBy: [{ receivedAt: 'asc' }, { externalId: 'asc' }], take: 200 });
-        for (const row of rows) await this.one(row, claimed.has(row.externalId));
+        const rows = (status: boolean) => this.prisma.crmInbound.findMany({ where: { companyId, AND: [due(now), status ? { externalId: { startsWith: 'status:' } } : { NOT: { externalId: { startsWith: 'status:' } } }] }, orderBy: [{ receivedAt: 'asc' }, { externalId: 'asc' }], take: 200 });
+        // In the order they were said: a stop and a start in one delivery must not change places.
+        const said = (row: CrmInbound) => Number((row.payload as unknown as Saved).message?.timestamp) || 0;
+        for (const row of (await rows(false)).sort((a, b) => said(a) - said(b))) await this.one(row);
+        for (const row of await rows(true)) await this.one(row);
       });
     } catch (error) {
       this.logger.warn(`The WhatsApp inbox of company ${companyId} was not worked through: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
-  private async one(row: CrmInbound, claimed: boolean): Promise<void> {
+  private async one(row: CrmInbound): Promise<void> {
     const saved = row.payload as unknown as Saved;
     try {
       if (saved.status) {
         const done = await this.report(row.companyId, saved.status);
-        await this.prisma.crmInbound.update({ where: { id: row.id }, data: done ? { processedAt: new Date() } : { attempts: { increment: 1 } } });
+        await this.prisma.crmInbound.update({ where: { id: row.id }, data: { attempts: { increment: 1 }, ...(done || row.attempts + 1 >= REPORT_TRIES ? { processedAt: new Date() } : {}) } });
         return;
       }
       const message = saved.message!;
@@ -121,13 +145,14 @@ export class WaCaptureService {
           // Two workers at once: the first one does it.
           const free = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM crm_inbound WHERE id = ${row.id}::uuid AND processed_at IS NULL FOR UPDATE SKIP LOCKED`;
           if (free.length === 0) return null;
-          const result = await this.arrivals.receive(tx, setup, { companyId: row.companyId, account: row.account, externalId: row.externalId, from, profileName: saved.profileName ?? null, at: seconds > 0 ? new Date(seconds * 1000) : row.receivedAt, message: readMessage(message), claimed });
+          const result = await this.arrivals.receive(tx, setup, { companyId: row.companyId, account: row.account, externalId: row.externalId, from, profileName: saved.profileName ?? null, at: seconds > 0 ? new Date(seconds * 1000) : row.receivedAt, message: readMessage(message) });
           await tx.crmInbound.update({ where: { id: row.id }, data: { processedAt: new Date() } });
           return result;
         }, { timeout: 30_000 })
         : null;
       if (!from) await this.prisma.crmInbound.update({ where: { id: row.id }, data: { processedAt: new Date(), error: 'Not a number we can read' } });
-      if (taken) await this.fetchMedia(row.companyId, taken.id);
+      // Not waited for: Meta wants its answer soon, and a file can take long.
+      if (taken) void this.fetchMedia(row.companyId, taken.id, true);
       if (taken?.askBranch) await this.askBranch(row.companyId, row.account, from!);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
@@ -148,16 +173,30 @@ export class WaCaptureService {
     }
   }
 
-  /** The file of a message, fetched into private storage. Meta keeps it for some weeks: a failure is tried again on opening. */
-  async fetchMedia(companyId: string, messageId: string): Promise<void> {
+  /**
+   * The file of a message, fetched into private storage. Meta keeps it for some weeks: a failure is tried again on
+   * opening. It comes from a stranger: the same rules as for files of comments, and a program is not kept at all.
+   */
+  async fetchMedia(companyId: string, messageId: string, onArrival = false): Promise<void> {
     const message = await this.prisma.crmMessage.findFirst({ where: { id: messageId, companyId, mediaId: { not: null }, storageKey: null }, include: { conversation: { select: { account: true } } } });
     if (!message || !this.storage.configured()) return;
+    if (onArrival && (await this.prisma.crmMessage.count({ where: { companyId, conversationId: message.conversationId, mediaType: { not: null }, direction: 'IN', createdAt: { gte: new Date(Date.now() - 86_400_000) } } })) > MOST_FILES_A_DAY) return;
     try {
       const account = await this.business.senderAccount(message.conversation.account);
       if (!account || account.ownerCompanyId !== companyId) return;
       const graph = new IntakeGraph({ apiUrl: this.graph.baseUrl(), phoneNumberId: account.phoneNumberId, accessToken: account.accessToken() });
       const file = await graph.downloadMedia(message.mediaId!, MOST_MEDIA_BYTES);
-      await this.keep(companyId, message.id, file.buffer, file.mimeType);
+      const name = safeFileName(message.fileName ?? `${message.kind}.${file.mimeType.split('/')[1]?.split(';')[0] ?? 'bin'}`);
+      let contentType: string;
+      try {
+        contentType = classifyFile(file.buffer, name).contentType;
+        await this.scanner.scan(file.buffer, `CRM chat file ${message.id}`);
+      } catch (refusal) {
+        if (!(refusal instanceof HttpException) || refusal.getStatus() >= 500) throw refusal;
+        await this.prisma.crmMessage.update({ where: { id: message.id }, data: { mediaId: null, error: 'This file was not kept: it is not a kind that is safe to open' } });
+        return;
+      }
+      await this.keep(companyId, message.id, file.buffer, contentType === 'application/octet-stream' ? file.mimeType : contentType);
     } catch (error) {
       this.logger.warn(`The file of message ${message.id} was not fetched: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -165,17 +204,16 @@ export class WaCaptureService {
 
   /** Stores a file of a message under its own prefix, counted like every stored file. */
   async keep(companyId: string, messageId: string, content: Buffer, contentType: string): Promise<void> {
-    const key = `tenant-${companyId}/crm-chat/${messageId}`;
+    // A new key each time: the accounting refuses to write an unfinished one again.
+    const key = `tenant-${companyId}/crm-chat/${messageId}/${randomUUID()}`;
     await this.accounting.store(companyId, this.storage.kind(), key, content, () => this.storage.put(key, content, contentType), () => this.storage.remove(key));
     await this.prisma.crmMessage.update({ where: { id: messageId }, data: { storageKey: key, sizeBytes: content.length, mediaType: contentType } });
   }
 
   /** What failed or was cut off is taken up again. Called for every company with something waiting. */
-  async sweep(olderThanMs = 60_000): Promise<void> {
-    const waiting = await TenantContext.runWithSystemAccess(async () =>
-      await this.prisma.crmInbound.groupBy({ by: ['companyId'], where: { processedAt: null, attempts: { lt: MOST_ATTEMPTS }, receivedAt: { lt: new Date(Date.now() - olderThanMs) } } }),
-    );
-    for (const { companyId } of waiting) await this.process(companyId);
+  async sweep(now = new Date()): Promise<void> {
+    const waiting = await TenantContext.runWithSystemAccess(async () => await this.prisma.crmInbound.groupBy({ by: ['companyId'], where: due(now) }));
+    for (const { companyId } of waiting) await this.process(companyId, now);
     // Done ones are kept a week, for looking into a fault.
     await TenantContext.runWithSystemAccess(async () => await this.prisma.crmInbound.deleteMany({ where: { processedAt: { lt: new Date(Date.now() - 7 * 86_400_000) } } }));
   }
