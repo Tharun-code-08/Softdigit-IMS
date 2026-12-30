@@ -8,6 +8,7 @@ import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { companyTimeZone } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
+import { teamOfLeader } from '../../crm-groups/teams';
 import { assertCrmShop, crmScope, leadNotFound, managesShop, unassigned, visibleContacts, visibleLeads, type CrmScope } from '../access/crm-access';
 import { ContactPermissionService } from '../contact/contact-permission.service';
 import { digitsOf, findOrMakeContact, findOrMakePerson, lockPerson, organisationOf, personWith, pointsOf, releasePoints } from '../people/same-person';
@@ -74,8 +75,9 @@ export class LeadsService {
 
   /** The person's scope and the live setup: the start of every CRM request. */
   async open(user: RequestUser): Promise<{ scope: CrmScope; setup: CrmSetup }> {
-    const { document } = await this.setups.live(requireCompanyId(user));
-    return { scope: crmScope(user, document), setup: document };
+    const companyId = requireCompanyId(user);
+    const [{ document }, team] = await Promise.all([this.setups.live(companyId), teamOfLeader(this.prisma, companyId, user.id)]);
+    return { scope: crmScope(user, document, team), setup: document };
   }
 
   /** The lead, when this person may see it. */

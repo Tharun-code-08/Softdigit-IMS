@@ -4,7 +4,8 @@ import { PageHeader, QueryState } from '@/components/shared';
 import { Card } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Chips, Panel } from '@/features/crm/components/bits';
-import { useDashboard } from '@/features/crm/hooks';
+import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
+import { useDashboard, useSetup } from '@/features/crm/hooks';
 import type { Compared, Dashboard } from '@/features/crm/types';
 import { count } from '@/features/crm/words';
 
@@ -13,11 +14,13 @@ const PERIODS = [{ value: '7', label: '7 days' }, { value: '30', label: '30 days
 /** How leads come in and what becomes of them, counted over the leads this person may see. */
 export function CrmDashboardPage() {
   const [days, setDays] = useState('30');
-  const dashboard = useDashboard(Number(days));
+  const setup = useSetup();
+  const off = setup.data?.document.features.dashboard === false;
+  const dashboard = useDashboard(Number(days), !off);
   return (
     <AppLayout>
       <PageHeader title="Dashboard" description={`The last ${days} days, over the leads you may see`}><Chips quiet label="Period" options={PERIODS} value={days} onChange={setDays} /></PageHeader>
-      <QueryState query={dashboard} what="dashboard" rows={8} cols={3} isEmpty={() => false}>{(data) => <Figures data={data} />}</QueryState>
+      {off ? <SwitchedOff what="The dashboard" /> : <QueryState query={dashboard} what="dashboard" rows={8} cols={3} isEmpty={() => false}>{(data) => <Figures data={data} />}</QueryState>}
     </AppLayout>
   );
 }

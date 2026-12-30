@@ -1,0 +1,117 @@
+import { randomUUID } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { TenantContext } from '../src/common/tenant/tenant-context';
+import { TenantBackupService } from '../src/modules/backup/tenant-backup.service';
+import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
+import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
+import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+
+/** The CRM of a company goes into its backup file and comes back whole into an empty company (#1091). */
+describe('the CRM in a workspace backup (e2e)', () => {
+  let app: INestApplication;
+  let crm: CrmCompany;
+  let priya: Person;
+  let backups: TenantBackupService;
+  jest.setTimeout(240_000);
+
+  beforeAll(async () => {
+    if (!E2E_DB_ENABLED) return;
+    app = await createE2eApp();
+    crm = await crmCompany(app);
+    priya = await crm.person('Priya');
+    backups = app.get(TenantBackupService, { strict: false });
+  });
+  afterAll(async () => { if (app) await app.close(); });
+
+  const as = <T>(companyId: string, work: () => Promise<T>) => TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await work());
+  const makeEmpty = async () => {
+    const tag = randomUUID().slice(0, 8);
+    return (await TenantContext.runWithSystemAccess(async () => await crm.prisma.company.create({ data: { companyCode: `RST-${tag}`, companyName: `Restored ${tag}`, isActive: false, subscriptionPlan: 'PLUS', subscriptionStatus: 'ACTIVE', billingCycle: 'YEARLY' } }))).id;
+  };
+  /** Through the encrypted file, as in a real restore. */
+  const throughFile = async (companyId = crm.owner.companyId) => backups.parseBackupBuffer(backups.serializeBackup(await as(companyId, () => backups.exportCompany(companyId))));
+
+  /** Shop numbers are unique in a database, and here the copy stands beside its source. */
+  const renumbered = (payload: Awaited<ReturnType<typeof throughFile>>) => ({ ...payload, shops: payload.shops.map((shop, i) => ({ ...shop, shopNumber: `RST-${i}-${randomUUID().slice(0, 8)}` })) });
+
+  it('brings back leads with their people, history, permissions and setup', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await crm.publish({ sources: [...STARTER_SETUP.sources, { key: 'fair', name: 'Fair', active: true }], assignment: [{ shopIds: [crm.shopA], cities: [], productGroups: [], userIds: [priya.id] }, { shopIds: [], cities: [], productGroups: [], userIds: [crm.owner.user.id] }] });
+    const [phone, second] = ['9845011122', '9845011133'];
+    const first = await crm.lead(priya.token, { name: 'Ravi', phone, email: 'ravi@example.com', organisation: 'Ravi Stores', city: 'Salem', need: '20 chairs', budget: '45000', followUpAt: '2027-05-04T10:00:00Z' });
+    await crm.call(priya.token, 'post', `/crm/leads/${first.id}/calls`, 200, { outcome: 'INTERESTED', note: 'Wants teak' });
+    const agreed = [{ channel: 'WHATSAPP', purpose: 'PROMOTION' }];
+    await crm.call(priya.token, 'post', `/crm/leads/${first.id}/permissions`, 200, { given: true, agreed });
+    await crm.call(priya.token, 'post', `/crm/leads/${first.id}/permissions`, 200, { given: false, agreed });
+    await crm.call(priya.token, 'post', `/crm/leads/${first.id}/convert`, 200, {});
+    const again = await crm.lead(priya.token, { name: 'Ravi', phone, need: '5 tables', sourceKey: 'fair' });
+    // The same person under a second number, merged by the owner.
+    const twin = await crm.lead(priya.token, { name: 'Ravi K', phone: second, need: 'A bed' });
+    await crm.call(crm.owner.token, 'post', '/crm/people/merge', 200, { keepId: again.contactId, otherId: twin.contactId });
+
+    const payload = await throughFile();
+    expect(payload.crmLeads).toHaveLength(3);
+    const target = await makeEmpty();
+    await as(target, () => backups.applyTenantReplace(target, renumbered(payload), crm.owner.user.id));
+
+    const read = <T>(work: () => Promise<T>) => as(target, work);
+    const leads = await read(() => crm.prisma.crmLead.findMany({ where: { companyId: target }, include: { contact: { include: { organisation: true, customer: true } }, events: { orderBy: { createdAt: 'asc' } }, activities: true, previousLead: true, shop: true }, orderBy: { createdAt: 'asc' } }));
+    expect(leads.map((one) => one.need)).toEqual(['20 chairs', '5 tables', 'A bed']);
+    const [chairs, tables, bed] = leads;
+    expect(chairs).toMatchObject({ statusKey: 'converted', ownerId: null, contact: { name: 'Ravi', phone, organisation: { name: 'Ravi Stores' }, customer: { customerName: expect.any(String) } }, shop: { companyId: target } });
+    expect(chairs.budget?.toString()).toBe('45000');
+    expect(chairs.id).not.toBe(first.id);
+    expect(chairs.activities.map((one) => one.type).sort()).toEqual(['CALL', 'FOLLOW_UP']);
+    expect(chairs.activities.find((one) => one.type === 'FOLLOW_UP')!.dueAt?.toISOString()).toBe('2027-05-04T10:00:00.000Z');
+    expect(chairs.events.find((one) => one.type === 'CONVERTED')!.data).toMatchObject({ customerId: chairs.contact.customer!.id });
+    expect(tables).toMatchObject({ sourceKey: 'fair', previousLeadId: chairs.id });
+    expect(bed.personId).toBe(tables.personId);
+    const people = await read(() => crm.prisma.crmPerson.findMany({ where: { companyId: target } }));
+    expect(people.filter((one) => one.mergedIntoId === tables.personId)).toHaveLength(1);
+    const points = await read(() => crm.prisma.crmContactPoint.findMany({ where: { companyId: target, kind: 'PHONE' }, include: { permissions: { where: { channel: 'WHATSAPP', purpose: 'PROMOTION' }, orderBy: { createdAt: 'desc' } } } }));
+    expect(new Set(points.map((one) => one.personId))).toEqual(new Set([tables.personId]));
+    // The stop came last, and it still does.
+    const before = await crm.prisma.crmContactPermission.findMany({ where: { companyId: crm.owner.companyId, channel: 'WHATSAPP', purpose: 'PROMOTION' }, orderBy: { createdAt: 'desc' } });
+    const said = (rows: { given: boolean; createdAt: Date }[]) => rows.map((one) => [one.given, one.createdAt.toISOString()]);
+    expect(said(before).map(([given]) => given)).toEqual([false, true]);
+    expect(said(points.find((one) => one.value.endsWith(phone))!.permissions)).toEqual(said(before));
+    // Priya is not a member here. Her rule goes, and does not turn into one for everybody.
+    const setup = await read(() => crm.prisma.crmSetupVersion.findFirstOrThrow({ where: { companyId: target, state: 'PUBLISHED' } }));
+    expect(setup.document).toMatchObject({ assignment: [], sources: expect.arrayContaining([{ key: 'fair', name: 'Fair', active: true }]) });
+
+    // The company it came from is as it was.
+    expect((await crm.call(priya.token, 'get', `/crm/leads/${first.id}`, 200)).owner.name).toBe('Priya');
+  });
+
+  it('more than 5,000 leads do not stop the backup of the shop', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const big = await crmCompany(app);
+    const one = await big.lead(big.owner.token);
+    const { id: _id, answers: _answers, ...row } = await big.prisma.crmLead.findUniqueOrThrow({ where: { id: one.id } });
+    for (let i = 0; i < 6; i += 1) await big.prisma.crmLead.createMany({ data: Array.from({ length: 1_000 }, () => ({ ...row })) });
+    const payload = await throughFile(big.owner.companyId);
+    expect(payload.crmLeads).toHaveLength(6_001);
+    expect(new Set(payload.crmLeads!.map((lead: Json) => lead.id)).size).toBe(6_001);
+  });
+
+  it('a file from before the CRM is still read and restored', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const payload = await throughFile();
+    const old = Object.fromEntries(Object.entries(payload).filter(([key]) => !key.startsWith('crm'))) as typeof payload;
+    const read = backups.parseBackupBuffer(backups.serializeBackup(old));
+    expect(read.crmLeads).toBeUndefined();
+    const target = await makeEmpty();
+    await as(target, () => backups.applyTenantReplace(target, renumbered(read), crm.owner.user.id));
+    expect(await as(target, () => crm.prisma.customer.count({ where: { shop: { companyId: target } } }))).toBe(payload.customers.length);
+    // And one whose CRM part is broken is refused.
+    expect(() => backups.parseBackupBuffer(backups.serializeBackup({ ...payload, crmLeads: 'x' as never }))).toThrow('invalid entity collection');
+  });
+
+  it('is not put over a company that has leads', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const target = await makeEmpty();
+    await as(target, () => crm.prisma.crmPerson.create({ data: { companyId: target } }));
+    const payload = await throughFile();
+    await expect(as(target, () => backups.applyTenantReplace(target, renumbered(payload), crm.owner.user.id))).rejects.toThrow('empty recovery target');
+  });
+});

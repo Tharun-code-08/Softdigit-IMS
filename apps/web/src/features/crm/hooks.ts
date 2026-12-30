@@ -74,9 +74,9 @@ export function useMyDay() {
   return useQuery({ queryKey: key('my-day'), queryFn: () => get<MyDay>('/crm/my-day') });
 }
 
-export function useDashboard(days: number) {
+export function useDashboard(days: number, enabled = true) {
   const key = useCrmKey();
-  return useQuery({ queryKey: key('dashboard', days), queryFn: () => get<Dashboard>('/crm/dashboard', { days }), placeholderData: keepPreviousData });
+  return useQuery({ queryKey: key('dashboard', days), queryFn: () => get<Dashboard>('/crm/dashboard', { days }), placeholderData: keepPreviousData, enabled });
 }
 
 export function usePeople(q: string, page: number) {

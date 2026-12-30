@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useCrmAccess } from '@/features/crm/access';
 import { Panel } from '@/features/crm/components/bits';
+import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
 import { useCheckImport, useImports, useReadFile, useSaveImport, useSetup, useShopPeople, useTakeBackImport } from '@/features/crm/hooks';
 import { TARGETS, columnsProblem, moveColumn, repairCsv, willBeAdded } from '@/features/crm/import-words';
 import type { ColumnMap, ImportBatch, ImportCheck, ImportChoices, ImportResult, ImportTarget, ReadFile } from '@/features/crm/types';
@@ -49,6 +50,12 @@ function useTakeBack() {
 }
 
 export function ImportLeadsPage() {
+  const off = useSetup().data?.document.features.import === false;
+  if (!off) return <ImportLeads />;
+  return <AppLayout><PageHeader title="Import leads" /><SwitchedOff what="Importing leads" /></AppLayout>;
+}
+
+function ImportLeads() {
   const id = useId();
   const access = useCrmAccess();
   const setup = useSetup();

@@ -3,7 +3,9 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { EmptyState, PageHeader, QueryState } from '@/components/shared';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { FileText, Leads, Lock, Phone } from '@/components/ui/icons';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useCrmAccess } from '@/features/crm/access';
@@ -87,7 +89,8 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
   }, [called]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const converted = lead.statusKind === 'CONVERTED';
-  const mayQuote = access.quote && lead.shop !== null;
+  const on = setup?.document.features;
+  const mayQuote = access.quote && lead.shop !== null && on?.quotations === true;
   const mayConvert = access.convert && lead.shop !== null && !converted;
   const warning = callWarning(lead);
   // A quotation needs a customer. Somebody who may not convert cannot start one from a lead that is none yet.
@@ -139,7 +142,8 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
             {lead.knownElsewhere ? (
               <Notice title="Already known in the company"><span className="flex gap-2"><Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span>Another shop has a contact with this number. Details stay with that shop. Ask a manager to link them.</span></span></Notice>
             ) : null}
-            <Quotations leadId={lead.id} mayQuote={access.quote} />
+            {on?.quotations ? <Quotations leadId={lead.id} mayQuote={access.quote} /> : null}
+            {on?.comments ? <Card className="min-w-0 p-4"><CommentsPanel kind="crm/leads" recordId={lead.id} /></Card> : null}
             {lead.otherLeads.length > 0 ? (
               <Panel title="Other leads of this person">
                 <ul className="space-y-2 text-sm">

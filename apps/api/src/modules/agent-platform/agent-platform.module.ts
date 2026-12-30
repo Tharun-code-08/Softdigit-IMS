@@ -2,6 +2,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { BarcodesModule } from '../barcodes/barcodes.module';
+import { CrmModule } from '../crm/crm.module';
 import { CustomersModule } from '../customers/customers.module';
 import { DamagedStockModule } from '../damaged-stock/damaged-stock.module';
 import { GoodsIssuesModule } from '../goods-issues/goods-issues.module';
@@ -33,6 +34,7 @@ import { StorageModule } from '@/common/storage/storage.module';
 import { AnthropicProvider } from './ai/provider/anthropic.provider';
 import { ReadToolsService } from './ai/tools/read/read-tools.service';
 import { ShopRefService } from './ai/tools/shop-ref.service';
+import { CrmReadToolsService } from './ai/tools/read/crm-read-tools.service';
 import { ReportReadToolsService } from './ai/tools/read/report-read-tools.service';
 import { CatalogWriteToolsService } from './ai/tools/write/catalog-write-tools.service';
 import { GoodsReceiptWriteToolsService } from './ai/tools/write/goods-receipt-write-tools.service';
@@ -198,6 +200,7 @@ import { SummarizationService } from './ai/summarization.service';
     TenantConfigModule,
     WhatsAppBusinessModule,
     CustomersModule,
+    CrmModule,
     GoodsReceiptsModule,
     StorageLocationsModule,
     InvoicesModule,
@@ -241,6 +244,7 @@ import { SummarizationService } from './ai/summarization.service';
     ReadToolsService,
     ShopRefService,
     ReportReadToolsService,
+    CrmReadToolsService,
     AgentTaskService,
     TaskExecutorService,
     TaskFlowService,

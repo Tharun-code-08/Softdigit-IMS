@@ -1,4 +1,4 @@
-import type { CrmQuestion, CrmRule, CrmSetup, CrmShop, CrmStatusKind, CustomerGroup, OwnerMay, SampleLead } from './crm-setup-api';
+import type { CrmFeature, CrmQuestion, CrmRule, CrmSetup, CrmShop, CrmStatusKind, CustomerGroup, OwnerMay, SampleLead } from './crm-setup-api';
 
 export type SetupPart = keyof CrmSetup;
 /** Only the parts touched on the page, so loading again keeps them on top of what somebody else saved. */
@@ -18,6 +18,15 @@ export const OWNER_PARTS: { part: OwnerMay; label: string }[] = [
   { part: 'questions', label: 'When a lead is qualified' },
 ];
 
+export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
+  { key: 'import', label: 'Import leads from a file' },
+  { key: 'export', label: 'Export leads to a file' },
+  { key: 'dashboard', label: 'CRM dashboard' },
+  { key: 'quotations', label: 'Quotations from a lead' },
+  { key: 'comments', label: 'Comments and files on a lead' },
+  { key: 'assistant', label: 'Leads in the AI assistant', note: 'Staff ask the assistant about the leads they may see. It only reads' },
+];
+
 export const PART_LABEL: Record<SetupPart, string> = {
   pack: 'Starter pack',
   statuses: 'Statuses',
@@ -28,6 +37,7 @@ export const PART_LABEL: Record<SetupPart, string> = {
   conversion: 'What happens when a lead becomes a customer',
   shopSeesAll: 'Who sees the leads of a shop',
   ownerMay: 'What the shop owner may change',
+  features: 'Which features are on',
 };
 
 /** Statuses the program sets by itself: they can be renamed and moved, not switched off. */

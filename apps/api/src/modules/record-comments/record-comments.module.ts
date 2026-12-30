@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { ClamavScannerService } from '../../common/scanning/clamav-scanner.service';
 import { StorageModule } from '../../common/storage/storage.module';
 import { BillingModule } from '../billing/billing.module';
+import { CrmModule } from '../crm/crm.module';
 import { COMMENT_CLEANUP_QUEUE, RecordCommentCleanupProcessor, RecordCommentCleanupScheduler } from './cleanup.jobs';
 import { RecordCommentCleanupService } from './cleanup.service';
 import { RecordAccess } from './record-access';
@@ -10,6 +11,7 @@ import {
   DeliveryNoteCommentsController,
   GoodsIssueCommentsController,
   GoodsReceiptCommentsController,
+  LeadCommentsController,
   MaterialRequestCommentsController,
   ProductCommentsController,
   PurchaseOrderCommentsController,
@@ -23,7 +25,7 @@ import { RecordCommentsService } from './record-comments.service';
 
 /** Internal comments and files on records. */
 @Module({
-  imports: [BillingModule, StorageModule, BullModule.registerQueue({ name: COMMENT_CLEANUP_QUEUE })],
+  imports: [BillingModule, CrmModule, StorageModule, BullModule.registerQueue({ name: COMMENT_CLEANUP_QUEUE })],
   controllers: [
     MaterialRequestCommentsController,
     PurchaseOrderCommentsController,
@@ -36,6 +38,7 @@ import { RecordCommentsService } from './record-comments.service';
     SalesQuotationCommentsController,
     SalesOrderCommentsController,
     DeliveryNoteCommentsController,
+    LeadCommentsController,
   ],
   providers: [
     RecordCommentsService,

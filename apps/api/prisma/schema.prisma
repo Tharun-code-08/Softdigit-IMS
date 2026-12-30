@@ -16518,6 +16518,7 @@ enum CommentedRecordType {
   SALES_QUOTATION
   SALES_ORDER
   DELIVERY_NOTE
+  LEAD
 }
 
 enum RecordAttachmentState {

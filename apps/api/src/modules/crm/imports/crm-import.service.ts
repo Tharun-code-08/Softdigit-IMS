@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, CrmStatusKind, Prisma, type CrmImport } from '@prisma/client';
 import { FileRejectedError, detectHeaderRow, detectKind, parseSpreadsheet, sanitizeFileName, sha256 } from '../../../common/spreadsheets/file-inspection';
+import { commentedRecords } from '../../../common/record-comments/commented';
 import type { RequestUser } from '../../../common/types/request-user';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
@@ -126,7 +127,9 @@ export class CrmImportService {
         // The import wrote its events in the first milliseconds; everything later was done by somebody.
         events: { none: { createdAt: { gt: new Date(batch.createdAt.getTime() + 10) } } },
       };
-      const leads = await tx.crmLead.findMany({ where: untouched, select: { id: true, contactId: true, personId: true } });
+      const quiet = await tx.crmLead.findMany({ where: untouched, select: { id: true, contactId: true, personId: true } });
+      const commented = await commentedRecords(tx, scope.companyId, 'LEAD', quiet.map((one) => one.id));
+      const leads = quiet.filter((one) => !commented.has(one.id));
       await tx.crmLead.deleteMany({ where: { id: { in: leads.map((one) => one.id) } } });
       const alone: Prisma.CrmContactWhereInput = { id: { in: leads.map((one) => one.contactId) }, customerId: null, leads: { none: {} } };
       await tx.crmContact.deleteMany({ where: alone });

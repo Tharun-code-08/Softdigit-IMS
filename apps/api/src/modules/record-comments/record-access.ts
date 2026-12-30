@@ -1,9 +1,12 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import type { CommentedRecordType } from '@prisma/client';
+import type { CommentedRecordType, Prisma } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SubscriptionService } from '../billing/subscription.service';
+import { leadNotFound } from '../crm/access/crm-access';
+import { LeadsService } from '../crm/leads/leads.service';
+import { assertFeature } from '../crm/setup/crm-features';
 
 /** How one record is looked up and who may open it. Throws what opening the record would. */
 type Check = (user: RequestUser, companyId: string, id: string) => Promise<void>;
@@ -14,6 +17,7 @@ export class RecordAccess {
   constructor(
     private readonly prisma: PrismaService,
     private readonly subscriptions: SubscriptionService,
+    private readonly leads: LeadsService,
   ) {}
 
   async require(user: RequestUser, type: CommentedRecordType, recordId: string): Promise<{ companyId: string }> {
@@ -24,6 +28,13 @@ export class RecordAccess {
     const companyId = requireCompanyId(user);
     await this.checks[type](user, companyId, recordId);
     return { companyId };
+  }
+
+  /** Keeps a record that can be deleted while the comment is written, or refuses when it is gone. Only leads are deleted (an import taken back). */
+  async hold(tx: Prisma.TransactionClient, type: CommentedRecordType, recordId: string): Promise<void> {
+    if (type !== 'LEAD') return;
+    const there = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM crm_leads WHERE id = ${recordId}::uuid FOR KEY SHARE`;
+    if (there.length === 0) throw leadNotFound();
   }
 
   /** One entry for every kind of record: a kind without one does not compile. */
@@ -96,6 +107,11 @@ export class RecordAccess {
     DELIVERY_NOTE: async (user, companyId, id) => {
       const where = { id, companyId };
       this.inStore(user, await this.prisma.deliveryNote.findFirst({ where, select: { shopId: true } }), 'Delivery note');
+    },
+    // Not a matter of the store: a colleague's lead is not theirs to read.
+    LEAD: async (user, _companyId, id) => {
+      const { setup } = await this.leads.visible(user, id);
+      assertFeature(setup, 'comments');
     },
   };
 

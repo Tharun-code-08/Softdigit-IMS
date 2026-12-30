@@ -39,6 +39,13 @@ beforeEach(() => {
   });
 });
 
+it('says that importing is switched off', async () => {
+  answerGet(api.get, { '/crm/setup': setup({ features: { ...setup().document.features, import: false } }), '/crm/imports': [] });
+  show('/crm/import', { '/crm/import': <ImportLeadsPage /> });
+  expect(await screen.findByText('Importing leads is switched off')).toBeInTheDocument();
+  expect(screen.queryByLabelText('List of leads')).toBeNull();
+});
+
 async function toCheck() {
   show('/crm/import', { '/crm/import': <ImportLeadsPage /> });
   give(new File(['x'], 'fair.xlsx'));
