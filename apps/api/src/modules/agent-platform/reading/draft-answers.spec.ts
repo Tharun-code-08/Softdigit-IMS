@@ -19,6 +19,14 @@ describe('namedCorrection', () => {
     expect(namedCorrection(list, '1 ka 20 kar do')).toEqual([{ op: 'set', line: 1, field: 'quantity', value: 20 }]);
     expect(namedCorrection(list, 'nataraj pencil venda')).toEqual([{ op: 'remove', line: 2 }]);
   });
+  it('takes the unit with the quantity', () => {
+    const sugar = draft([line(1, 'Sugar', 'p1', { unit: 'kg' })]);
+    expect(namedCorrection(sugar, 'sugar 500 g')).toEqual([{ op: 'set', line: 1, field: 'quantity', value: 500 }, { op: 'set', line: 1, field: 'unit', value: 'g' }]);
+    expect(namedCorrection(sugar, 'sugar 20 please')).toEqual([{ op: 'set', line: 1, field: 'quantity', value: 20 }]);
+  });
+  it('never changes another product of the same kind', () => {
+    for (const said of ['red pen 20', 'remove red pen', 'red pen vendam']) expect([said, namedCorrection(list, said)]).toEqual([said, null]);
+  });
   it('leaves everything else alone', () => {
     for (const said of ['blue pen stock?', 'red ink 20', 'what is the price of blue pen', '20', 'thanks']) expect(namedCorrection(list, said)).toBeNull();
   });

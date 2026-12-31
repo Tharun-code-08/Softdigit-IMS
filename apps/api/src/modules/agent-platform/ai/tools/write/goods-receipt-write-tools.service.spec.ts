@@ -121,8 +121,6 @@ describe('GoodsReceiptWriteToolsService — create_goods_receipt tool', () => {
               uom: 'PCS',
               purchaseRate: 100,
               storageLocationId: 'loc-1',
-              // Posting needs an expiry on every line: it starts at the receipt date.
-              expiryDate: businessToday(),
             },
           ],
         }),
@@ -132,6 +130,7 @@ describe('GoodsReceiptWriteToolsService — create_goods_receipt tool', () => {
 
   it('defaults the rate to the product purchase price and honors explicit rate/uom/batch/expiry', async () => {
     const h = buildHarness();
+    h.products.list.mockResolvedValue({ data: [{ ...bulb, units: [{ factor: 12, uom: { code: 'BOX' } }] }] });
     await h.tool.handler(ctx, {
       supplier_name: 'Acme',
       items: [
@@ -159,7 +158,16 @@ describe('GoodsReceiptWriteToolsService — create_goods_receipt tool', () => {
     ]);
   });
 
-  it('starts the expiry at the receipt date when none was given, so the draft can be posted from the chat', async () => {
+  it('keeps the receipt as an open list when a box has no size, or a date is needed', async () => {
+    const h = buildHarness();
+    const box = (await h.tool.handler(ctx, { supplier_name: 'Acme', items: [{ product_id: 'p1', quantity: 2, uom: 'Box' }] })) as { summary?: string };
+    h.products.list.mockResolvedValue({ data: [{ ...bulb, expiryTracking: 'MANDATORY' }] });
+    const undated = (await h.tool.handler(ctx, { supplier_name: 'Acme', items: [{ product_id: 'p1', quantity: 2 }] })) as { summary?: string };
+    expect([box.summary, undated.summary]).toEqual(['open lines', 'open lines']);
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('never makes up an expiry date when none was given', async () => {
     const h = buildHarness();
     await h.tool.handler(ctx, {
       supplier_name: 'Acme',
@@ -173,7 +181,6 @@ describe('GoodsReceiptWriteToolsService — create_goods_receipt tool', () => {
         uom: 'PCS',
         purchaseRate: 100,
         storageLocationId: 'loc-1',
-        expiryDate: businessToday(),
       },
     ]);
   });
@@ -303,7 +310,7 @@ describe('GoodsReceiptWriteToolsService.draftReceiptFromForm', () => {
     return h;
   }
 
-  it('drafts a receipt against the order (never creates it) with the order link, partial type, batch, and an expiry that starts at the receipt date', async () => {
+  it('drafts a receipt against the order (never creates it) with the order link, partial type, batch, and only the expiry dates that were given', async () => {
     const h = harness();
     const out = (await h.service.draftReceiptFromForm(ctx, { ...form, supplier_ref: 'INV-77', remarks: 'by van' })) as { task_number: number; summary: string };
     expect(h.goodsReceipts.create).not.toHaveBeenCalled();
@@ -312,7 +319,7 @@ describe('GoodsReceiptWriteToolsService.draftReceiptFromForm', () => {
     expect(draft).toMatchObject({ companyId: 'c1', conversationId: 'conv-1', requestedById: 'u1', type: 'purchase.receive_po', steps: ['purchase.create_gr'] });
     expect(draft.payload).toMatchObject({ shopId: 'shop-1', supplierName: 'Anand Foods', purchaseOrderId: 'po1', receiptType: 'PARTIAL', supplierRef: 'INV-77', remarks: 'by van', grDate: today });
     expect((draft.payload as { items: unknown[] }).items).toEqual([
-      { productId: 'p1', quantity: 6, uom: 'PCS', purchaseRate: 100, storageLocationId: 'loc-1', expiryDate: today },
+      { productId: 'p1', quantity: 6, uom: 'PCS', purchaseRate: 100, storageLocationId: 'loc-1' },
       { productId: 'p2', quantity: 3, uom: 'PCS', purchaseRate: 180, storageLocationId: 'loc-1', batchNumber: 'B7', expiryDate: '2028-03-31' },
     ]);
     expect(out.summary).toContain('part of *PO-00042*');

@@ -121,9 +121,9 @@ describe('SalesWriteToolsService — create_sales_order tool', () => {
 
   it('asks for clarification when the customer query is ambiguous', async () => {
     const h = buildHarness();
-    h.customers.list.mockResolvedValue({ data: [acme, apex] });
+    h.customers.list.mockResolvedValue({ data: [apex, { ...apex, id: 'cust-3', customerName: 'Apex Traders', customerCode: 'CUST03' }] });
     const result = (await h.tool.handler(ctx, {
-      customer_query: 'store',
+      customer_query: 'apex',
       items: [{ product_id: 'p1', quantity: 1 }],
     })) as { clarify?: string; candidates?: unknown[] };
 

@@ -128,6 +128,7 @@ describe('products as people write them', () => {
 describe('parties as people write them', () => {
   const parties = ['Kumar Agencies', 'Asha Stores', 'Sri Balaji Traders', 'Sri Balaji Trading Co'].map((name, i) => ({ id: name, name, gstin: null, phone: `98765433${10 + i}` }));
   const found = (name: string) => matchParty({ name, gstin: null, phone: null }, parties);
+  it('takes nobody for a word half the trade has', () => expect([found('store').id, found('store').onlyFit]).toEqual([null, undefined]));
   it('does not take another trade for the same party', () => {
     const match = found('Kumar Traders');
     expect([match.id, match.onlyFit]).toEqual([null, undefined]);

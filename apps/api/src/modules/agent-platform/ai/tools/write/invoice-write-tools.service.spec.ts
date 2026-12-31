@@ -155,9 +155,9 @@ describe('InvoiceWriteToolsService — create_invoice tool', () => {
 
   it('asks for clarification when the customer query is ambiguous', async () => {
     const h = buildHarness();
-    h.customers.list.mockResolvedValue({ data: [acme, apex] });
+    h.customers.list.mockResolvedValue({ data: [apex, { ...apex, id: 'cust-3', customerName: 'Apex Traders', customerCode: 'CUST03' }] });
     const result = (await h.tool.handler(ctx, {
-      customer_query: 'stores',
+      customer_query: 'apex',
       total_value: 100,
     })) as { clarify?: string; candidates?: unknown[] };
     expect(result.clarify).toMatch(/Several customers are close/);

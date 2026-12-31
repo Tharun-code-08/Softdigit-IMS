@@ -2,7 +2,7 @@ import { ProductsService } from '../src/modules/products/products.service';
 import { GoodsReceiptsService } from '../src/modules/goods-receipts/goods-receipts.service';
 import { E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, unwrap } from './helpers/e2e-http';
-import { asSystem, WhatsAppShop } from './whatsapp-cases/harness';
+import { anyText, asSystem, WhatsAppShop } from './whatsapp-cases/harness';
 
 /**
  * What a message really saves. The other WhatsApp suites check that a message becomes the right draft; here the draft is approved
@@ -71,8 +71,11 @@ describeDb('WhatsApp: what is saved (e2e)', () => {
       expect(summary).toMatch(asked[0]);
       await shop.say(asked[1]);
     }
+    const { taskNumber } = (await shop.waiting())!;
+    // The confirmation may be followed by the document itself, so what happened to the draft is asked, not the last message.
     const reply = await shop.say('approve');
-    expect(reply).toContain('✅');
+    const task = await asSystem(() => shop.prisma.agentTask.findFirstOrThrow({ where: { companyId: shop.ctx.companyId, taskNumber } }));
+    expect({ status: task.status, reply }).toEqual({ status: 'COMPLETED', reply: anyText() });
   }
 
   for (const how of ['pasted', 'tool'] as const) {

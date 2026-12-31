@@ -9,7 +9,7 @@ import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { businessToday } from '../business-date';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { ToolRefusal } from '../tool-refusal';
-import { ProductFinderService, isNotFound, type FoundProduct } from '../product-finder.service';
+import { ProductFinderService, type FoundProduct } from '../product-finder.service';
 import { allFound, readLines, stockLines } from '../order-lines';
 
 const WRITE_OFF = 'inventory.write_off';

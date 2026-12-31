@@ -26,6 +26,8 @@ export const fixChoiceId = (documentId: string, answer: FixAnswer): string => `$
 const FIX = /^wi:fix:([0-9a-f-]{36}):(supplier|product|customer|invoice|card|number|total|pack):(\d{1,3}):(new|yes|\d{1,4}|[0-9a-f-]{36})$/i;
 export function parseFix(id: string): { documentId: string; answer: FixAnswer } | null {
   const m = FIX.exec(id);
+  // A pack size is a number, and nothing else is.
+  if (m && (m[2]!.toLowerCase() === 'pack') !== /^\d{1,4}$/.test(m[4]!)) return null;
   return m ? { documentId: m[1]!, answer: { field: m[2] as FixField, line: Number(m[3]), value: m[4]!.toLowerCase() } } : null;
 }
 
@@ -98,7 +100,7 @@ export function withFix(manual: ManualChoices, answer: FixAnswer, lines: number)
     case 'product': {
       if (answer.line < 1 || answer.line > lines) return manual;
       const at = <T>(list: T[] | undefined, value: T, blank: T): T[] => Array.from({ length: lines }, (_, i) => (i === answer.line - 1 ? value : (list?.[i] ?? blank)));
-      return { ...manual, lineProducts: at(manual.lineProducts, id, null), newProducts: at(manual.newProducts, answer.value === NEW, false) };
+      return { ...manual, lineProducts: at(manual.lineProducts, id, null), newProducts: at(manual.newProducts, answer.value === NEW, false), ...(manual.linePacks ? { linePacks: at(manual.linePacks, null, null) } : {}) };
     }
     case 'pack': {
       const pack = Number(answer.value);

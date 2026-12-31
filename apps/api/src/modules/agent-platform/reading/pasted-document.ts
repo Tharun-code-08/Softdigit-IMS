@@ -128,6 +128,8 @@ function productLine(line: string): (Open & { bare: boolean }) | null {
   for (const part of parts) {
     if (out.quantity === null) {
       const packs = quantityOf(part);
+      // Packs whose own sum is wrong: not read as something else.
+      if (!packs && isUnitWord(PACKS.exec(part)?.[4] ?? '')) return null;
       const times = packs ? null : TIMES.exec(part);
       const read = packs ?? (times ? quantityOf(times[1]!) : null);
       if (read && (names.length || out.code)) {

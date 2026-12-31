@@ -392,13 +392,15 @@ export function matchParty(party: { name: string | null; gstin: string | null; p
   const said = partyWords(party.name ?? '');
   if (!said.length) return { id: null, score: 0, method: 'none', suggestions: [] };
   const key = said.join('');
+  // "store" or "traders" alone names nobody, even where only one party has the word.
+  const names = said.some((w) => !TRADE_WORDS.has(w));
   const scored = candidates
     .map((c) => {
       const words = partyWords(c.name);
       const forward = covered(said, words);
       // The same name in both directions is a match; a name that only holds the other is a suggestion.
       const score = words.join('') === key ? 1 : Math.min(forward, (forward + covered(words, said)) / 2);
-      return { c, score, fits: said.every((w) => words.some((o) => o === w || wordSimilarity(w, o) >= 0.75 || (TRADE_WORDS.has(o) && wordSimilarity(w, o) > 0))) || words.every((o) => said.includes(o)) };
+      return { c, score, fits: names && (said.every((w) => words.some((o) => o === w || wordSimilarity(w, o) >= 0.75 || (TRADE_WORDS.has(o) && wordSimilarity(w, o) > 0))) || words.every((o) => said.includes(o))) };
     })
     .sort((a, b) => b.score - a.score);
   const near = scored.filter((s) => s.score >= SUGGEST_MATCH || s.fits);

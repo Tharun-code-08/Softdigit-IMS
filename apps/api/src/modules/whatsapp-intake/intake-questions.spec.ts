@@ -20,6 +20,17 @@ describe('questions about a bill', () => {
     expect(nextFix(DOC, bill, matches, [error('total_mismatch')], records)!.options[0]!.title).toContain('95');
     expect(nextFix(DOC, bill, matches, [error('duplicate_bill'), error('product_unmatched', 2)], records)).toBeNull();
   });
+  it('asks how many are in a box, and takes only a size', () => {
+    const boxed = { ...(matches as object), lines: [{ productId: 'p', suggestions: [], unitAsk: { ask: 'pack', written: 'Box', unit: 'pcs' } }, { productId: 'q', suggestions: [] }] } as never;
+    const question = nextFix(DOC, bill, boxed, [error('unit_unclear', 1)], records)!;
+    expect(question.text).toContain('How many pcs are in one Box?');
+    expect(question.options.length).toBeLessThanOrEqual(9);
+    const twelve = parseFix(question.options.find((o) => o.title.startsWith('12'))!.id)!.answer;
+    expect(withFix({}, twelve, 2)).toEqual({ linePacks: [12, null] });
+    // Another product has its own size.
+    expect(withFix({ linePacks: [12, null] }, { field: 'product', line: 1, value: PRODUCT }, 2).linePacks).toEqual([null, null]);
+    for (const id of [`wi:fix:${DOC}:pack:1:new`, `wi:fix:${DOC}:product:1:12`]) expect(parseFix(id)).toBeNull();
+  });
   it('keeps earlier answers beside the new one, and drops a line that is not there', () => {
     const one = withFix({}, { field: 'product', line: 1, value: PRODUCT }, 2);
     expect(withFix(one, { field: 'product', line: 2, value: 'new' }, 2)).toEqual({ lineProducts: [PRODUCT, null], newProducts: [false, true] });
