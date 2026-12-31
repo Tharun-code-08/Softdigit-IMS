@@ -41,6 +41,8 @@ function mergeList<T extends Keyed>(current: T[], base: T[], next: T[], how: How
     const was = before.get(one.key);
     const now = theirs.get(one.key);
     if (was && same(one, was)) return now ? how.take(one, now) : how.off(one);
+    // The pack's own entry, switched off when another pack took its place: it comes back with its pack.
+    if (!was && now && same(one, how.off(now))) return how.take(one, now);
     if (now && !same(one, now)) how.left?.(one);
     return one;
   });

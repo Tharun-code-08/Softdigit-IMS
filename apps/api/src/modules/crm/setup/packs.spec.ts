@@ -30,6 +30,15 @@ describe('packs', () => {
     expect(apply(once, 'wholesale').document).toEqual(once);
   });
 
+  it('gives the last pack whole, whichever were tried before it', () => {
+    const fieldsOn = (setup: CrmSetup) => setup.fields.filter((one) => one.active).map((one) => one.key).sort();
+    for (const first of PACKS) for (const second of PACKS) for (const last of PACKS) {
+      const tried = apply(apply(STARTER_SETUP, first.key).document, second.key).document;
+      const { document, kept } = apply(tried, last.key);
+      expect({ order: [first.key, second.key, last.key], kept, stages: names(document), fields: fieldsOn(document) }).toEqual({ order: [first.key, second.key, last.key], kept: [], stages: names(packAt(last.key, 99)), fields: fieldsOn(packAt(last.key, 99)) });
+    }
+  });
+
   it('keeps what the shop changed, and says so', () => {
     const mine = copy(apply(STARTER_SETUP, 'retail').document);
     find(mine.fields, 'brand_wanted')!.label = 'Which company';

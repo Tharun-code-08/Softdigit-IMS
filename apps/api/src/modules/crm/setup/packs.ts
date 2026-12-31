@@ -2,7 +2,8 @@ import { STARTER_SETUP, type CrmSetup } from './crm-setup.schema';
 
 /**
  * Filled-in setups for kinds of business (#1097). A released version is never edited: a change is a new version at
- * the end of the list, so that an update can tell what the shop changed from what the pack changed.
+ * the end of the list, so that an update can tell what the shop changed from what the pack changed. Two packs give
+ * different things different keys, so that one can take the place of the other.
  */
 export type Pack = { key: string; name: string; versions: CrmSetup[] };
 
@@ -45,7 +46,7 @@ export const PACKS: Pack[] = [
         fields: [field('shop_type', 'Kind of shop they run', 'text'), field('monthly_volume', 'Quantity in a month', 'number'), field('credit_days', 'Credit days asked', 'number')],
         sources: [{ key: 'dealer', name: 'Through a dealer', active: true }],
         questions: [{ key: 'how_often', label: 'How often they buy', needed: false }],
-        pipelines: selling(stage('new', 'New', 10), stage('sample', 'Sample sent', 30), stage('quoted', 'Quoted', 50), stage('negotiation', 'Rates and credit', 70)),
+        pipelines: selling(stage('new', 'New', 10), stage('sample', 'Sample sent', 30), stage('quoted', 'Quoted', 50), stage('terms', 'Rates and credit', 70)),
         lostReasons: [reason('credit_terms', 'Credit terms not agreed')],
       }),
     ],
@@ -56,7 +57,7 @@ export const PACKS: Pack[] = [
     versions: [
       pack('manufacturing', {
         fields: [field('drawing', 'Drawing or specification', 'file'), field('material', 'Material', 'text'), field('make_quantity', 'Quantity to make', 'number'), field('sample_needed', 'Sample needed', 'yes_no')],
-        pipelines: selling(stage('new', 'New', 10), stage('specification', 'Specification agreed', 25), stage('sample', 'Sample made', 40), stage('quoted', 'Quoted', 60), stage('negotiation', 'Negotiation', 75)),
+        pipelines: selling(stage('new', 'New', 10), stage('specification', 'Specification agreed', 25), stage('sample_made', 'Sample made', 40), stage('quoted', 'Quoted', 60), stage('negotiation', 'Negotiation', 70)),
         lostReasons: [reason('capacity', 'Could not make it in time')],
       }),
     ],
