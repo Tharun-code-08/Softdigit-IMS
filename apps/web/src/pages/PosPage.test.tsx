@@ -524,7 +524,7 @@ describe('PosPage on the Guest house template', () => {
     expect(screen.queryByTestId('pos-menu-share')).not.toBeInTheDocument();
     menuServer.menus.set('s-1', { items: menuWith('tea', 8), version: 2 });
     await refresh();
-    expect(tea()).toHaveTextContent('₹8.00');
+    await waitFor(() => expect(tea()).toHaveTextContent('₹8.00'));
 
     // Changed again elsewhere while the prices are open here: both changes stay.
     editMenu();

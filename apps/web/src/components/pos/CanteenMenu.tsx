@@ -76,8 +76,8 @@ function BranchMenu({ companyId, shopId, canEdit, search, onPick, counts }: Cant
       </div>
 
       {canEdit && !shared ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed p-3" data-testid="pos-menu-share">
-          <p className="min-w-0 flex-1 basis-60 text-sm text-muted-foreground">These prices are only on this computer. Share them if they are right for this branch; its other computers will then show the same menu.</p>
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed p-3" data-testid="pos-menu-share">
+          <p className="min-w-0 flex-1 text-sm text-muted-foreground">These prices are only on this computer. Share them if they are right for this branch; its other computers will then show the same menu.</p>
           <Button type="button" size="sm" disabled={change.isPending} onClick={() => change.mutate('share')}>Share this menu</Button>
         </div>
       ) : null}
