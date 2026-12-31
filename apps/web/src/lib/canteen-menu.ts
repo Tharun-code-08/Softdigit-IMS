@@ -1,7 +1,7 @@
 /**
  * The canteen menu sold at the till: its own items at the executive price, with no GST and no stock. Kept apart from
  * the product catalogue (the till shows only these). The cashier can add, change and remove items; the menu is kept
- * in this browser, per branch: each branch has its own prices.
+ * in this browser, per company.
  */
 export type MenuItem = {
   id: string;
@@ -30,12 +30,7 @@ export const DEFAULT_MENU: readonly MenuItem[] = [
   { id: 'poojai-sundal', name: 'Poojai Sundal', portion: '', price: 682.01 },
 ];
 
-/** Where a menu belongs: the company and the branch (shop) the till sells for. */
-export type MenuPlace = { companyId: string; shopId: string | null | undefined };
-
-/** The menu from before branches had their own: one for the whole company. Read as a branch's starting menu, never written. */
-const companyKey = (companyId: string) => `pos-canteen-menu:${companyId}`;
-const branchKey = ({ companyId, shopId }: MenuPlace) => `${companyKey(companyId)}:${shopId || 'no-branch'}`;
+const storageKey = (companyId: string) => `pos-canteen-menu:${companyId}`;
 
 function isMenuItem(value: unknown): value is MenuItem {
   if (!value || typeof value !== 'object') return false;
@@ -43,10 +38,10 @@ function isMenuItem(value: unknown): value is MenuItem {
   return typeof item.id === 'string' && typeof item.name === 'string' && typeof item.portion === 'string' && typeof item.price === 'number' && Number.isFinite(item.price) && item.price >= 0;
 }
 
-/** The branch's menu as saved in this browser; until it has its own, the company's earlier one, else the default. */
-export function loadMenu(place: MenuPlace, storage: Pick<Storage, 'getItem'> | null = globalThis.localStorage ?? null): MenuItem[] {
+/** The company's menu as saved in this browser, else the default one. */
+export function loadMenu(companyId: string, storage: Pick<Storage, 'getItem'> | null = globalThis.localStorage ?? null): MenuItem[] {
   try {
-    const raw = storage?.getItem(branchKey(place)) ?? storage?.getItem(companyKey(place.companyId));
+    const raw = storage?.getItem(storageKey(companyId));
     if (!raw) return [...DEFAULT_MENU];
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter(isMenuItem) : [...DEFAULT_MENU];
@@ -55,9 +50,9 @@ export function loadMenu(place: MenuPlace, storage: Pick<Storage, 'getItem'> | n
   }
 }
 
-export function saveMenu(place: MenuPlace, items: MenuItem[], storage: Pick<Storage, 'setItem'> | null = globalThis.localStorage ?? null): void {
+export function saveMenu(companyId: string, items: MenuItem[], storage: Pick<Storage, 'setItem'> | null = globalThis.localStorage ?? null): void {
   try {
-    storage?.setItem(branchKey(place), JSON.stringify(items));
+    storage?.setItem(storageKey(companyId), JSON.stringify(items));
   } catch {
     // Storage full or blocked: the menu still works for this visit.
   }
