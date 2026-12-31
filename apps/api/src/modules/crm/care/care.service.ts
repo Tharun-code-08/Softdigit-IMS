@@ -1,0 +1,241 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { AuditAction, CrmStatusKind, type Prisma } from '@prisma/client';
+import { holdsPermission } from '../../../common/auth/permission-catalog';
+import type { RequestUser } from '../../../common/types/request-user';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { AuditService } from '../../audit/audit.service';
+import { managesShop, type CrmScope } from '../access/crm-access';
+import { valuesFor } from '../campaigns/campaign-words';
+import { assignees } from '../leads/lead-assignment';
+import { LeadsService } from '../leads/leads.service';
+import { assertFeature } from '../setup/crm-features';
+import { CareSweep } from './care-sweep.service';
+import { CARE_LIMITS } from './care-kinds';
+import type { CareRuleDto, ComplaintChangeDto, ComplaintDto } from './care.dto';
+
+const CUSTOMER = { select: { id: true, customerName: true, phone: true } } as const;
+const COMPLAINT = { customer: CUSTOMER, feedback: { select: { rating: true } } } satisfies Prisma.CrmComplaintInclude;
+const RULE = { template: { select: { id: true, title: true } } } satisfies Prisma.CrmCareRuleInclude;
+type Rule = Prisma.CrmCareRuleGetPayload<{ include: typeof RULE }>;
+const who = (one: { id: string; customerName: string; phone: string | null }) => ({ id: one.id, name: one.customerName, phone: one.phone });
+const ruleJson = (row: Rule) => ({ id: row.id, name: row.name, shopId: row.shopId, kind: row.kind, category: row.category, days: row.days, active: row.active, stopReason: row.stopReason, template: row.template });
+
+/**
+ * After the sale (#1098): tasks and complaints are for whoever works in the shop and may see its customers; the
+ * rules behind them for whoever manages it.
+ */
+@Injectable()
+export class CareService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly leads: LeadsService,
+    private readonly sweep: CareSweep,
+    private readonly audit: AuditService,
+  ) {}
+
+  private async open(user: RequestUser) {
+    if (user.apiKeyId || user.supportSessionId) throw new ForbiddenException('This is not for API keys or support access');
+    const { scope, setup } = await this.leads.open(user);
+    assertFeature(setup, 'care');
+    if (!holdsPermission(user.permissions, 'shop:read')) throw new ForbiddenException('You may not see customers');
+    return { scope, setup, where: { companyId: scope.companyId, ...(scope.company ? {} : { shopId: { in: scope.shopIds } }) } };
+  }
+
+  private async manage(user: RequestUser) {
+    const found = await this.open(user);
+    return { ...found, where: { companyId: found.scope.companyId, ...(found.scope.company ? {} : { shopId: { in: found.scope.managedShopIds } }) } };
+  }
+
+  private async customerIn(scope: CrmScope, id: string) {
+    const row = await this.prisma.customer.findFirst({ where: { id, shop: { companyId: scope.companyId, ...(scope.company ? {} : { id: { in: scope.shopIds } }) } }, select: { id: true, shopId: true } });
+    if (!row) throw new NotFoundException('Customer not found');
+    return row;
+  }
+
+  async customers(user: RequestUser, q: string, shopId: string) {
+    const { scope } = await this.open(user);
+    if (!scope.company && !scope.shopIds.includes(shopId)) throw new ForbiddenException('You do not work in this shop');
+    const digits = q.replace(/\D/g, '');
+    const rows = await this.prisma.customer.findMany({
+      where: { shopId, shop: { companyId: scope.companyId }, isActive: true, customerCode: { not: 'WALK-IN' }, OR: [{ customerName: { contains: q, mode: 'insensitive' } }, ...(digits.length >= 4 ? [{ phone: { contains: digits } }] : [])] },
+      orderBy: { customerName: 'asc' }, take: 10, ...CUSTOMER,
+    });
+    return rows.map(who);
+  }
+
+  // ── rules ─────────────────────────────────────────────────────────────────
+
+  async rules(user: RequestUser) {
+    const { where } = await this.manage(user);
+    return (await this.prisma.crmCareRule.findMany({ where, include: RULE, orderBy: [{ name: 'asc' }, { id: 'asc' }] })).map(ruleJson);
+  }
+
+  private async ruleParts(user: RequestUser, dto: CareRuleDto) {
+    const { scope } = await this.manage(user);
+    if (!managesShop(scope, dto.shopId) || !(await this.prisma.shop.count({ where: { id: dto.shopId, companyId: scope.companyId, isActive: true } }))) throw new ForbiddenException('You do not manage this shop');
+    const template = dto.templateId ? await this.prisma.crmWaTemplate.findFirst({ where: { id: dto.templateId, companyId: scope.companyId } }) : null;
+    if (dto.templateId && !template) throw new NotFoundException('Message not found');
+    const feedback = dto.kind === 'FEEDBACK';
+    if (template && !valuesFor(template.variables, { name: 'x', shop: 'x', about: 'x', date: 'x', ...(feedback ? { link: 'x' } : {}) })) throw new BadRequestException(`This message has a blank nobody can fill. Use {{name}}, {{shop}}, {{product}}, {{date}}${feedback ? ' and {{link}}' : ''}.`);
+    if (feedback) {
+      if (!template?.variables.some((one) => one.trim().toLowerCase() === 'link')) throw new BadRequestException('Choose a message with {{link}}: it takes the customer to the question');
+      if (dto.active && !this.sweep.base()) throw new BadRequestException('Feedback cannot be asked yet: SoftDigit has to set the address of the page');
+    }
+    return { companyId: scope.companyId, data: { name: dto.name, kind: dto.kind, category: dto.kind === 'RENEWAL' ? '' : (dto.category ?? ''), days: dto.days, templateId: template?.id ?? null } };
+  }
+
+  async addRule(user: RequestUser, dto: CareRuleDto) {
+    const { companyId, data } = await this.ruleParts(user, dto);
+    if ((await this.prisma.crmCareRule.count({ where: { companyId } })) >= CARE_LIMITS.rules) throw new BadRequestException(`There are ${CARE_LIMITS.rules} reminders already. Delete one first.`);
+    const row = await this.prisma.crmCareRule.create({ data: { ...data, companyId, shopId: dto.shopId, active: dto.active, activeSince: dto.active ? new Date() : null, createdById: user.id }, include: RULE });
+    await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'crm_care_rule', entityId: row.id, metadata: { name: row.name, active: row.active } });
+    return ruleJson(row);
+  }
+
+  async changeRule(user: RequestUser, id: string, dto: CareRuleDto) {
+    const before = await this.rule(user, id);
+    if (before.shopId !== dto.shopId) throw new BadRequestException('A reminder stays with its shop');
+    if (before.kind !== dto.kind) throw new BadRequestException('Make a new reminder for something else');
+    const { data } = await this.ruleParts(user, dto);
+    // Switched on again, it starts from now: what came up in between is over.
+    const row = await this.prisma.crmCareRule.update({ where: { id }, data: { ...data, active: dto.active, stopReason: null, ...(dto.active && !before.active ? { activeSince: new Date() } : {}) }, include: RULE });
+    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'crm_care_rule', entityId: id, metadata: { name: row.name, active: row.active } });
+    return ruleJson(row);
+  }
+
+  async removeRule(user: RequestUser, id: string) {
+    const row = await this.rule(user, id);
+    // What it had found and not dealt with goes with it; what was done stays on record.
+    await this.prisma.$transaction([this.prisma.crmCareItem.deleteMany({ where: { ruleId: id, state: 'WAITING' } }), this.prisma.crmCareRule.delete({ where: { id } })]);
+    await this.audit.logTenant(user, { action: AuditAction.DELETE, entityType: 'crm_care_rule', entityId: id, metadata: { name: row.name } });
+    return { id };
+  }
+
+  private async rule(user: RequestUser, id: string) {
+    const { where } = await this.manage(user);
+    const row = await this.prisma.crmCareRule.findFirst({ where: { ...where, id } });
+    if (!row) throw new NotFoundException('Reminder not found');
+    return row;
+  }
+
+  // ── what is to be done ────────────────────────────────────────────────────
+
+  async items(user: RequestUser, view: 'todo' | 'all' = 'todo') {
+    const { where } = await this.open(user);
+    const rows = await this.prisma.crmCareItem.findMany({
+      where: { ...where, ...(view === 'todo' ? { state: 'TASK' } : { state: { not: 'WAITING' } }) }, orderBy: view === 'todo' ? [{ aboutDate: 'asc' }, { id: 'asc' }] : [{ updatedAt: 'desc' }, { id: 'desc' }], take: 200,
+      include: { customer: CUSTOMER, messages: { orderBy: { createdAt: 'desc' }, take: 1, select: { sentAt: true, deliveredAt: true, readAt: true, answeredAt: true } } },
+    });
+    return rows.map((row) => ({ id: row.id, kind: row.kind, state: row.state, about: row.about, aboutDate: row.aboutDate, note: row.note, doneAt: row.doneAt, customer: who(row.customer), message: row.messages[0] ?? null }));
+  }
+
+  async itemDone(user: RequestUser, id: string, note?: string) {
+    const { where } = await this.open(user);
+    const done = await this.prisma.crmCareItem.updateMany({ where: { ...where, id, state: 'TASK' }, data: { state: 'DONE', doneAt: new Date(), doneById: user.id, ...(note ? { note } : {}) } });
+    if (done.count === 0) throw new NotFoundException('This is not open any more');
+    return { id };
+  }
+
+  // ── complaints ────────────────────────────────────────────────────────────
+
+  async complaints(user: RequestUser) {
+    const { where } = await this.open(user);
+    // Open ones first, the oldest of them on top; solved ones after them, the newest on top.
+    const [open, solved] = await Promise.all([
+      this.prisma.crmComplaint.findMany({ where: { ...where, state: { not: 'SOLVED' } }, include: COMPLAINT, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 200 }),
+      this.prisma.crmComplaint.findMany({ where: { ...where, state: 'SOLVED' }, include: COMPLAINT, orderBy: [{ solvedAt: 'desc' }, { id: 'desc' }], take: 50 }),
+    ]);
+    return this.complaintsJson([...open, ...solved]);
+  }
+
+  private async complaintsJson(rows: Prisma.CrmComplaintGetPayload<{ include: typeof COMPLAINT }>[]) {
+    const owners = new Map((await this.prisma.user.findMany({ where: { id: { in: rows.flatMap((row) => row.ownerId ?? []) } }, select: { id: true, name: true, email: true } })).map((one) => [one.id, one.name || one.email]));
+    return rows.map((row) => ({
+      id: row.id, shopId: row.shopId, customer: who(row.customer), text: row.text, state: row.state, rating: row.feedback?.rating ?? null, solution: row.solution, createdAt: row.createdAt, solvedAt: row.solvedAt,
+      owner: row.ownerId ? { id: row.ownerId, name: owners.get(row.ownerId) ?? 'Somebody who left' } : null,
+    }));
+  }
+
+  /** Who can take a complaint of this shop. */
+  async people(user: RequestUser, shopId: string) {
+    const { scope } = await this.open(user);
+    if (!scope.company && !scope.shopIds.includes(shopId)) throw new ForbiddenException('You do not work in this shop');
+    return assignees(this.prisma, scope.companyId, shopId);
+  }
+
+  async addComplaint(user: RequestUser, dto: ComplaintDto) {
+    const { scope } = await this.open(user);
+    const customer = await this.customerIn(scope, dto.customerId);
+    const row = await this.prisma.crmComplaint.create({ data: { companyId: scope.companyId, shopId: customer.shopId, customerId: customer.id, text: dto.text, createdById: user.id }, include: COMPLAINT });
+    await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'crm_complaint', entityId: row.id, metadata: {} });
+    return (await this.complaintsJson([row]))[0];
+  }
+
+  async changeComplaint(user: RequestUser, id: string, dto: ComplaintChangeDto) {
+    const { where, scope } = await this.open(user);
+    const row = await this.prisma.crmComplaint.findFirst({ where: { ...where, id } });
+    if (!row) throw new NotFoundException('Complaint not found');
+    if (dto.ownerId && !(await assignees(this.prisma, scope.companyId, row.shopId)).some((one) => one.id === dto.ownerId)) throw new BadRequestException('This person does not work in the shop of the complaint');
+    const solution = dto.solution ?? row.solution;
+    const state = dto.state ?? row.state;
+    if (state === 'SOLVED' && !solution) throw new BadRequestException('Write what was done about it');
+    const changed = await this.prisma.crmComplaint.updateMany({
+      where: { id, updatedAt: row.updatedAt },
+      data: { state, solution, ...(dto.ownerId !== undefined ? { ownerId: dto.ownerId } : {}), solvedAt: state === 'SOLVED' ? (row.solvedAt ?? new Date()) : null },
+    });
+    if (changed.count === 0) throw new ConflictException({ code: 'CHANGED', message: 'Somebody changed this complaint in the meantime. Load it again.' });
+    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'crm_complaint', entityId: id, metadata: { state } });
+    return (await this.complaintsJson([await this.prisma.crmComplaint.findUniqueOrThrow({ where: { id }, include: COMPLAINT })]))[0];
+  }
+
+  // ── referrals ─────────────────────────────────────────────────────────────
+
+  /** Customers who sent others, and how many of those bought. Counted over the shops this person manages. */
+  async referrals(user: RequestUser) {
+    const { scope } = await this.manage(user);
+    const rows = await this.prisma.crmReferral.findMany({ where: { companyId: scope.companyId, ...(scope.company ? {} : { lead: { shopId: { in: scope.managedShopIds } } }) }, include: { customer: CUSTOMER, lead: { select: { statusKind: true } } }, orderBy: { createdAt: 'desc' }, take: 5_000 });
+    const by = new Map<string, { customer: ReturnType<typeof who>; sent: number; became: number }>();
+    for (const { customer, lead } of rows) {
+      const one = by.get(customer.id) ?? { customer: who(customer), sent: 0, became: 0 };
+      one.sent += 1;
+      if (lead.statusKind === CrmStatusKind.CONVERTED) one.became += 1;
+      by.set(customer.id, one);
+    }
+    return [...by.values()].sort((a, b) => b.sent - a.sent || a.customer.name.localeCompare(b.customer.name)).slice(0, 100);
+  }
+
+  /** Who sent this lead. The lead has to be one the person may see, by the same rule as everywhere. */
+  async referralOf(user: RequestUser, leadId: string) {
+    await this.open(user);
+    await this.leads.visible(user, leadId);
+    const row = await this.prisma.crmReferral.findUnique({ where: { leadId }, include: { customer: CUSTOMER } });
+    return { customer: row ? who(row.customer) : null };
+  }
+
+  async setReferral(user: RequestUser, leadId: string, customerId: string | null) {
+    await this.open(user);
+    const { scope, row: lead } = await this.leads.visible(user, leadId);
+    if (customerId === null) await this.prisma.crmReferral.deleteMany({ where: { leadId } });
+    else {
+      const customer = await this.customerIn(scope, customerId);
+      if (customer.shopId !== lead.shopId) throw new BadRequestException('Choose a customer of the shop the lead is in');
+      if (customer.id === lead.customerId) throw new BadRequestException('Nobody can send themselves');
+      await this.prisma.crmReferral.upsert({ where: { leadId }, create: { companyId: scope.companyId, leadId, customerId, createdById: user.id }, update: { customerId, createdById: user.id } });
+    }
+    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'crm_referral', entityId: leadId, metadata: { set: customerId !== null } });
+    return this.referralOf(user, leadId);
+  }
+
+  // ── feedback ──────────────────────────────────────────────────────────────
+
+  async feedback(user: RequestUser) {
+    const { where } = await this.open(user);
+    const answered = { ...where, answeredAt: { not: null } };
+    const [asked, sums, rows] = await Promise.all([
+      this.prisma.crmFeedback.count({ where }),
+      this.prisma.crmFeedback.aggregate({ where: answered, _count: { _all: true }, _avg: { rating: true } }),
+      this.prisma.crmFeedback.findMany({ where: answered, orderBy: [{ answeredAt: 'desc' }, { id: 'desc' }], take: 100, include: { customer: CUSTOMER, item: { select: { about: true } } } }),
+    ]);
+    return { asked, answered: sums._count._all, average: sums._avg.rating === null ? null : Math.round(sums._avg.rating * 10) / 10, answers: rows.map((row) => ({ id: row.id, customer: who(row.customer), about: row.item.about, rating: row.rating!, words: row.words, answeredAt: row.answeredAt! })) };
+  }
+}

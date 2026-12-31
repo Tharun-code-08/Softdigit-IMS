@@ -179,7 +179,7 @@ describe('Bank rules and clearance summary (e2e)', () => {
     ]);
     expect(ok<Clearance>(await api.get(`${recon}/accounts/${bank.id}/clearance?status=UNCLEARED`)).rows).toHaveLength(2);
     expect(ok<Clearance>(await api.get(`${recon}/accounts/${bank.id}/clearance?status=CLEARED`)).rows).toHaveLength(3);
-    expect((await api.get(`${recon}/accounts/${bank.id}/clearance?from=${today}&to=${y}-01-01`)).status).toBe(400);
+    expect((await api.get(`${recon}/accounts/${bank.id}/clearance?from=${today}&to=2000-01-01`)).status).toBe(400);
     const file = await api.get(`${recon}/accounts/${bank.id}/clearance/csv`);
     expect(file.status).toBe(200);
     expect(file.headers['content-type']).toMatch(/text\/csv/);

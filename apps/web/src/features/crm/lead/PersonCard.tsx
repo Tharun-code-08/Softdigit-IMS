@@ -7,7 +7,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { Chips, Facts, Panel } from '../components/bits';
-import { useSetPermission, useUpdateLead } from '../hooks';
+import { Referral } from '../care/Referral';
+import { useSetPermission, useSetup, useUpdateLead } from '../hooks';
 import type { LeadChanges, LeadDetail, Permission } from '../types';
 import { dayText } from '../when';
 import { permissionText } from '../words';
@@ -24,6 +25,7 @@ type Field = (typeof FIELDS)[number]['name'];
 
 export function PersonCard({ lead, mayWrite, askGstin = false }: { lead: LeadDetail; mayWrite: boolean; askGstin?: boolean }) {
   const [editing, setEditing] = useState(false);
+  const care = useSetup().data?.document.features.care === true;
   return (
     <Panel title="Person" action={mayWrite && !editing ? <Button type="button" size="sm" variant="ghost" aria-label="Edit the person" onClick={() => setEditing(true)}>Edit</Button> : null}>
       {editing ? <PersonForm lead={lead} askGstin={askGstin || Boolean(lead.gstin)} onClose={() => setEditing(false)} /> : (
@@ -36,6 +38,7 @@ export function PersonCard({ lead, mayWrite, askGstin = false }: { lead: LeadDet
         ]} />
       )}
       <Permissions lead={lead} mayWrite={mayWrite} />
+      {care ? <Referral leadId={lead.id} shopId={lead.shop?.id ?? null} mayWrite={mayWrite} /> : null}
     </Panel>
   );
 }

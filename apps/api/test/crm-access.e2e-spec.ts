@@ -3,8 +3,10 @@ import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { RequestMethod } from '@nestjs/common';
 import { AutomationsController } from '../src/modules/crm/automations/automations.controller';
 import { CampaignsController } from '../src/modules/crm/campaigns/campaigns.controller';
+import { CareController } from '../src/modules/crm/care/care.controller';
 import { CrmController } from '../src/modules/crm/crm.controller';
 import { SavedReportsController } from '../src/modules/crm/report-builder/saved-reports.controller';
+import { InsightsController } from '../src/modules/crm/insights/insights.controller';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { LeadCommentsController } from '../src/modules/record-comments/record-comments.controller';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
@@ -85,6 +87,12 @@ const CAMPAIGN_ROUTES = [
   'POST campaigns', 'POST campaigns/:id/approve', 'POST campaigns/:id/restart', 'POST campaigns/:id/stop', 'POST segments', 'POST segments/count',
 ];
 
+/** After the sale (#1098): of the shops a person works in; the rules only for whoever manages one. Tested in crm-care. */
+const CARE_ROUTES = [
+  'DELETE care/rules/:id', 'GET care/customers', 'GET care/feedback', 'GET care/items', 'GET care/people', 'GET care/rules', 'GET complaints', 'GET leads/:id/referral', 'GET referrals',
+  'PATCH complaints/:id', 'POST care/items/:id/done', 'POST care/rules', 'POST complaints', 'PUT care/rules/:id', 'PUT leads/:id/referral',
+];
+
 /** With the features on whose routes are in the table: a switched-off one answers 403 before anything is looked up. */
 const WITH_SCORING = { ...STARTER_SETUP.features, aiScore: true };
 
@@ -119,6 +127,9 @@ describe('who reaches which lead (e2e)', () => {
     expect(routesOf(AutomationsController).sort()).toEqual(AUTOMATION_ROUTES);
     expect(routesOf(SavedReportsController).sort()).toEqual(SAVED_REPORT_ROUTES);
     expect(routesOf(CampaignsController).sort()).toEqual(CAMPAIGN_ROUTES);
+    expect(routesOf(CareController).sort()).toEqual(CARE_ROUTES);
+    // Figures of one shop, for whoever manages it. Tested in crm-insights.
+    expect(routesOf(InsightsController)).toEqual(['GET /']);
   });
 
   it.each([...Object.entries(ONE_LEAD), ...Object.entries(COMMENTS)])('%s: a lead of a colleague, of another shop and of another company is not found', async (_route, { path, body }) => {
