@@ -93,7 +93,7 @@ export const aiSchema = z.strictObject({
 });
 const STARTING_AI: z.infer<typeof aiSchema> = { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4, firstTemplate: null };
 
-export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring', 'dashboardBoxes'] as const;
+export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring', 'dashboardBoxes', 'automations'] as const;
 export type OwnerMay = (typeof OWNER_MAY)[number];
 /** Fields a shop owner may add on their own. */
 export const MOST_OWNER_FIELDS = 10;
@@ -251,7 +251,7 @@ export const STARTER_SETUP: CrmSetup = {
   assignment: [],
   conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
   shopSeesAll: false,
-  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes'],
+  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations'],
   features: DEFAULT_FEATURES,
   pipelines: STARTING_PIPELINES,
   lostReasons: STARTING_LOST_REASONS,

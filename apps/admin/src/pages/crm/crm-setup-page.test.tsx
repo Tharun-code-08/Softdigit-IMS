@@ -18,7 +18,7 @@ function apiError(status: number, error: { code: string; message: string }) {
 const setupChanged = () => apiError(409, { code: 'SETUP_CHANGED', message: 'Somebody changed the setup in the meantime. Load it again.' });
 
 /** What a write answers: the state without the shops and the customer groups. */
-function written({ shops: _shops, customerGroups: _groups, templates: _templates, ...state }: SetupOverview): SetupState {
+function written({ shops: _shops, customerGroups: _groups, templates: _templates, connections: _connections, ...state }: SetupOverview): SetupState {
   return state;
 }
 const drafted = (document: CrmSetup, over: Partial<NonNullable<SetupState['draft']>> = {}) => ({ document, revision: 1, basedOn: 0, changes: [{ question: 'When is a lead qualified?', live: 'Need is clear', draft: 'Need is clear; Who decides' }], ...over });
@@ -73,7 +73,7 @@ describe('the CRM tab of a customer', () => {
       '3When is a lead qualified?',
       '4Who receives which lead?',
       '5What are the sales stages?',
-      '6Which automations run?Step 5',
+      '6Which automations run?',
       '7Which reports does the manager see?',
       '8What happens when a lead becomes a customer?',
       'Where does a new WhatsApp chat go?',
@@ -105,18 +105,51 @@ describe('the CRM tab of a customer', () => {
     expect(get).toHaveBeenCalledTimes(2);
   });
 
-  it('has no controls for what comes in a later step', async () => {
+  it('builds an automation from a ready one, step by step, and saves it switched off until asked', async () => {
     const { u } = await open();
-    for (const [name, step] of [[/automations/, 5]] as const) {
-      await u.click(question(name));
-      const editor = screen.getByRole('region', { name });
-      expect(editor).toHaveTextContent(`Works from step ${step}.`);
-      for (const role of ['button', 'switch', 'textbox', 'checkbox', 'combobox']) expect(within(editor).queryByRole(role)).not.toBeInTheDocument();
-    }
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));
+    await u.click(question(/automations run/));
+    await choose(screen.getByRole('combobox', { name: 'Add an automation' }), 'Follow up on a quotation');
+    const editor = screen.getByRole('region', { name: 'Follow up on a quotation' });
+    await choose(screen.getByRole('combobox', { name: 'Follow up on a quotation: add a step' }), 'Add a label');
+    await u.type(within(editor).getByRole('textbox', { name: 'Follow up on a quotation, step 3: label' }), 'chased');
+    await u.click(button('Save draft'));
+    expect(save.mock.calls[0][2].automations).toEqual([{
+      key: 'follow_up_on_a_quotation', name: 'Follow up on a quotation', active: false, trigger: { type: 'quotation_sent', to: '' }, when: [], activeSince: null,
+      steps: [{ kind: 'wait', minutes: 2880, workingHours: true }, { kind: 'do', action: 'task', title: 'Ask about the quotation', inMinutes: 0 }, { kind: 'do', action: 'label', label: 'chased' }],
+    }]);
   });
 });
 
 describe('editing and saving', () => {
+  it('adds what the AI drew from a description, switched off, or says why it drew nothing', async () => {
+    const { u } = await open();
+    const automation = { key: 'call_soon', name: 'Call soon', active: false, activeSince: null, trigger: { type: 'lead_created' as const, to: '' }, when: [], steps: [{ kind: 'do' as const, action: 'task' as const, title: 'Call them', inMinutes: 60 }] };
+    const drafting = vi.spyOn(crmSetupApi, 'draftAutomation').mockResolvedValueOnce({ automation, reason: null }).mockResolvedValueOnce({ automation: null, reason: 'There is no approved message.' });
+    await u.click(question(/automations run/));
+    const words = screen.getByRole('textbox', { name: 'Describe an automation in words' });
+    await u.type(words, 'Call every new lead soon');
+    await u.click(button('Draft it with AI'));
+    expect(await screen.findByRole('region', { name: 'Call soon' })).toBeInTheDocument();
+    expect(drafting.mock.calls[0][2]).toBe('Call every new lead soon');
+
+    await u.type(words, 'Greet them on WhatsApp');
+    await u.click(button('Draft it with AI'));
+    expect(await screen.findByText('There is no approved message.')).toBeInTheDocument();
+  });
+
+  it('keeps the unit of a wait while its number is typed anew', async () => {
+    const { u } = await open();
+    await u.click(question(/automations run/));
+    await choose(screen.getByRole('combobox', { name: 'Add an automation' }), 'Follow up on a quotation');
+    const time = screen.getByRole('spinbutton', { name: 'Follow up on a quotation, step 1: time' });
+    expect(time).toHaveValue(2);
+    fireEvent.change(time, { target: { value: '' } });
+    fireEvent.change(time, { target: { value: '3' } });
+    expect(time).toHaveValue(3);
+    expect(screen.getByRole('combobox', { name: 'Follow up on a quotation, step 1: time: unit' })).toHaveTextContent('days');
+  });
+
   it('chooses which reports staff see and which are boxes, in order', async () => {
     const { u } = await open();
     const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));
@@ -267,7 +300,7 @@ describe('editing and saving', () => {
     expect(toggle('Leads, follow-ups and new customers')).toBeChecked();
     await u.click(toggle('Export leads to a file'));
     await u.click(button('Save draft'));
-    expect(save.mock.calls[0][2].features).toEqual({ import: true, export: false, aiScore: false, aiChat: false, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false });
+    expect(save.mock.calls[0][2].features).toEqual({ import: true, export: false, aiScore: false, aiChat: false, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false, automations: false });
   });
 
   it('changes the sales stages and why a sale is lost', async () => {

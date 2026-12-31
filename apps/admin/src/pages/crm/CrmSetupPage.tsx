@@ -6,7 +6,6 @@ import { InlineError } from '@/components/ui/InlineError';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useMedia } from '@/lib/use-media';
 import { PART_LABEL, setupProblems, versionInWords, type SetupProblem } from '@/lib/crm-setup-editing';
-import { InWords } from './parts';
 import { PublishPanel } from './PublishPanel';
 import { QuestionList } from './QuestionList';
 import { questionOf, SETUP_QUESTIONS } from './questions';
@@ -45,7 +44,7 @@ function CrmSetupEditor({ companyId }: { companyId: string }) {
     );
   }
 
-  const { live, draft, shops, customerGroups, templates } = data;
+  const { live, draft, shops, customerGroups, templates, connections } = data;
   const { setup, stale } = view;
   const problems = setupProblems(setup, shops, customerGroups);
   const question = SETUP_QUESTIONS.find((one) => one.id === current)!;
@@ -78,13 +77,7 @@ function CrmSetupEditor({ companyId }: { companyId: string }) {
               {question.title}
             </h2>
             <p className="mb-3 mt-0.5 text-sm text-slate-500">{question.text}</p>
-            {question.step !== undefined ? (
-              <InWords>
-                Works from <strong>step {question.step}</strong>. {question.later}
-              </InWords>
-            ) : (
-              <question.Editor setup={setup} live={live.document} shops={shops} customerGroups={customerGroups} templates={templates} change={crm.change} />
-            )}
+            <question.Editor companyId={companyId} setup={setup} live={live.document} shops={shops} customerGroups={customerGroups} templates={templates} connections={connections} change={crm.change} />
           </section>
 
           {/* Hidden, not taken away: closing one keeps what was typed in it. */}

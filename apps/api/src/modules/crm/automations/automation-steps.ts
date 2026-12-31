@@ -70,5 +70,5 @@ export function holds(condition: Condition, facts: Facts): boolean {
 const FIELD_NAME: Readonly<Record<Condition['field'], string>> = { source: 'Source', status: 'Status', temperature: 'Temperature', city: 'City', product_group: 'Product group', budget: 'Budget', owner: 'Owner', label: 'Label', replied: 'They answered' };
 const IS_NAME = { equals: 'is', not: 'is not', at_least: 'is at least', empty: 'is empty', filled: 'is filled' } as const;
 
-/** A condition in words, for the history of a run. */
-export const inWords = (one: Condition) => `${FIELD_NAME[one.field]} ${IS_NAME[one.is]}${one.value ? ` ${one.value}` : ''}`;
+/** A condition in words. With `person`, an owner is named and not shown by id. */
+export const inWords = (one: Condition, person?: (id: string) => string) => `${FIELD_NAME[one.field]} ${IS_NAME[one.is]}${one.value ? ` ${one.field === 'owner' && person ? person(one.value) : one.value}` : ''}`;

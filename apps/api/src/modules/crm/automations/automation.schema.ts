@@ -23,11 +23,18 @@ export type TriggerType = keyof typeof AUTOMATION_TRIGGERS;
 
 /** What a condition reads of the lead. */
 export const CONDITION_FIELDS = ['source', 'status', 'temperature', 'city', 'product_group', 'budget', 'owner', 'label', 'replied'] as const;
-export const conditionSchema = z.strictObject({
-  field: z.enum(CONDITION_FIELDS),
-  is: z.enum(['equals', 'not', 'at_least', 'empty', 'filled']),
-  value: z.string().trim().max(100).default(''),
-});
+export const conditionSchema = z
+  .strictObject({
+    field: z.enum(CONDITION_FIELDS),
+    is: z.enum(['equals', 'not', 'at_least', 'empty', 'filled']),
+    value: z.string().trim().max(100).default(''),
+  })
+  // Half a condition would never be true, or with "not" nearly always.
+  .superRefine((one, ctx) => {
+    if (one.is === 'empty' || one.is === 'filled') return;
+    if (!one.value) ctx.addIssue({ code: 'custom', path: ['value'], message: 'Give every condition a value' });
+    else if (one.is === 'at_least' && (one.field !== 'budget' || !Number.isFinite(Number(one.value)))) ctx.addIssue({ code: 'custom', path: ['value'], message: 'Only a budget can be "at least", with a number' });
+  });
 export type Condition = z.infer<typeof conditionSchema>;
 
 const key = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, 'Use small letters, digits and _');
@@ -54,8 +61,8 @@ export type ActionStep = z.infer<typeof actionSchema>;
 
 export type Step =
   | { kind: 'wait'; minutes: number; workingHours: boolean }
-  /** Until they answer, or for this long. */
-  | { kind: 'wait_reply'; minutes: number; workingHours: boolean }
+  /** Until they answer, or for this long. With `stopIfAnswered` the rest is only for who did not answer. */
+  | { kind: 'wait_reply'; minutes: number; workingHours: boolean; stopIfAnswered?: boolean }
   | { kind: 'if'; all: Condition[]; then: Step[]; otherwise: Step[] }
   | { kind: 'stop' }
   | ActionStep;
@@ -63,7 +70,7 @@ export type Step =
 export const stepSchema: z.ZodType<Step> = z.lazy(() =>
   z.union([
     z.strictObject({ kind: z.literal('wait'), minutes, workingHours: z.boolean().default(false) }),
-    z.strictObject({ kind: z.literal('wait_reply'), minutes, workingHours: z.boolean().default(false) }),
+    z.strictObject({ kind: z.literal('wait_reply'), minutes, workingHours: z.boolean().default(false), stopIfAnswered: z.boolean().optional() }),
     z.strictObject({ kind: z.literal('if'), all: z.array(conditionSchema).min(1).max(5), then: z.array(stepSchema).max(20), otherwise: z.array(stepSchema).max(20).default([]) }),
     z.strictObject({ kind: z.literal('stop') }),
     actionSchema,

@@ -5,7 +5,7 @@ import { apiData } from '@/lib/api-data';
 import { getApiErrorCode } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
 import type {
-  Agreed, BoardColumn, CallOutcome, CheckAnswer, ColumnMap, CustomerMatch, Dashboard, Deal, DealBoard, DealDetail, DealFilters, DealInput, DealMove, GivenAway, ImportBatch, ImportCheck, ImportChoices, ImportResult, Lead,
+  Agreed, Automation, AutomationChoices, AutomationPreview, AutomationRun, BoardColumn, CallOutcome, CheckAnswer, ColumnMap, CustomerMatch, Dashboard, Deal, DealBoard, DealDetail, DealFilters, DealInput, DealMove, GivenAway, ImportBatch, ImportCheck, ImportChoices, ImportResult, Lead,
   LeadChanges, LeadDetail, LeadFilters, LeadQuotation, MyDay, Named, NewLead, OrganisationRow, Page, Permission, PersonRow, ReadFile, Setup, SetupChanges, Summary, VerifyResult,
 } from './types';
 
@@ -233,3 +233,29 @@ export const useSaveImport = () =>
   useWrite(async ({ file, columns, key, proof, ...choices }: ImportChoices & { file: File; columns: ColumnMap; key: string }) =>
     apiData<ImportResult>(await api.post('/crm/imports', upload(file, { columns: JSON.stringify(columns), ...choices, ...(choices.agreed === 'unknown' || !proof.trim() ? {} : { proof: proof.trim() }), key }))));
 export const useTakeBackImport = () => useWrite((id: string) => post<{ removed: number; kept: number }>(`/crm/imports/${id}/take-back`));
+
+// ── automations ─────────────────────────────────────────────────────────────
+
+export function useAutomationChoices(enabled: boolean) {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('automation-choices'), queryFn: () => get<AutomationChoices>('/crm/automations/choices'), enabled, staleTime: 60_000 });
+}
+
+export function useLeadRuns(leadId: string) {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('runs', leadId), queryFn: () => get<AutomationRun[]>(`/crm/leads/${leadId}/automation-runs`) });
+}
+
+/** Stops a run, or lets a failed one go on. The lead may have changed with it. */
+export function useRunAction(leadId: string) {
+  const key = useCrmKey();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action, sent }: { id: string; action: 'stop' | 'retry'; sent?: boolean }) => post<AutomationRun>(`/crm/automation-runs/${id}/${action}`, sent ? { sent } : {}),
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: key('runs', leadId) }), client.invalidateQueries({ queryKey: key('lead', leadId) })]),
+  });
+}
+
+export function useTestAutomation(leadId: string) {
+  return useMutation({ mutationFn: (automation: Automation) => post<AutomationPreview>('/crm/automations/test', { leadId, automation }) });
+}

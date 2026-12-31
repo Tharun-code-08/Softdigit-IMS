@@ -1,4 +1,5 @@
 import type { SetupChanges, SetupDocument, SetupPart } from '../types';
+import { conditionsFilled, everyStepFilled } from './automation-words';
 
 export const PARTS: { part: SetupPart; title: string; hint: string }[] = [
   { part: 'statuses', title: 'Status names and order', hint: 'Use your own words. The program still moves a lead by itself, for example after an answered call.' },
@@ -7,13 +8,14 @@ export const PARTS: { part: SetupPart; title: string; hint: string }[] = [
   { part: 'questions', title: 'When a lead is qualified', hint: 'A lead becomes qualified when every answer that is on is filled in.' },
   { part: 'assignment', title: 'Who receives which lead', hint: 'The first rule that fits is used. A manager can always give a lead to somebody else.' },
   { part: 'dashboardBoxes', title: 'Dashboard boxes', hint: 'The reports shown on the first page, in this order.' },
+  { part: 'automations', title: 'Automations', hint: 'What the program does by itself. A change counts for what happens from now on.' },
   { part: 'scoring', title: 'How leads are scored', hint: 'The AI only says what it sees in an enquiry. These numbers decide whether a lead is Hot, Warm or Cold. A change counts from the next lead judged.' },
 ];
 export const MOST_FIELDS = 10;
 
 export type Draft = Required<SetupChanges>;
 /** The parts of the setup that this page can change. */
-export const draftOf = ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes }: SetupDocument): Draft => ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes });
+export const draftOf = ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations }: SetupDocument): Draft => ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations });
 
 /** The parts that differ from what is live, each as a whole, the way the API takes them. */
 export function changedParts(live: SetupDocument, draft: Draft, may: readonly SetupPart[]): SetupChanges {
@@ -32,6 +34,8 @@ export function draftProblem(draft: Draft): string | null {
   if (draft.fields.some((one) => !one.label.trim())) return 'Give every field a name';
   const bare = draft.fields.find((one) => one.type === 'choice' && one.choices.length === 0);
   if (bare) return `Type the choices of "${bare.label}"`;
+  const unfinished = draft.automations.find((one) => !one.name.trim() || one.steps.length === 0 || !conditionsFilled(one.when) || !everyStepFilled(one.steps));
+  if (unfinished) return `Fill in every step of "${unfinished.name || 'the automation without a name'}"`;
   const nobody = draft.assignment.findIndex((rule) => rule.userIds.length === 0);
   return nobody >= 0 ? `Choose who gets the leads of rule ${nobody + 1}` : null;
 }

@@ -5,7 +5,7 @@ import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
 import { CrmFeature, CrmFeatureGuard } from '../setup/crm-feature.guard';
-import { RetryRunDto, RunListDto } from './automations.dto';
+import { RetryRunDto, RunListDto, TestAutomationDto } from './automations.dto';
 import { AutomationRunsService } from './automation-runs.service';
 
 const uuid = new ParseUUIDPipe();
@@ -24,6 +24,20 @@ export class AutomationsController {
   @Get('leads/:id/automation-runs')
   ofLead(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
     return this.runs.ofLead(user, id);
+  }
+
+  @RequirePermission('crm_config:write')
+  @Get('automations/choices')
+  choices(@CurrentUser() user: RequestUser) {
+    return this.runs.choices(user);
+  }
+
+  /** What an automation, saved or not, would do for this lead. Nothing is written or sent. */
+  @RequirePermission('crm_config:write')
+  @Post('automations/test')
+  @HttpCode(200)
+  test(@CurrentUser() user: RequestUser, @Body() dto: TestAutomationDto) {
+    return this.runs.test(user, dto.leadId, dto.automation);
   }
 
   @RequirePermission('crm_lead:read')

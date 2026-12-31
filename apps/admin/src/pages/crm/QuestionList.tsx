@@ -20,11 +20,7 @@ export function QuestionList({ current, changed, onPick }: { current: string; ch
             >
               <span className="w-4 shrink-0 text-right text-slate-500">{question.number}</span>
               <span className="min-w-0 flex-1">{question.title}</span>
-              {question.step !== undefined ? (
-                <StatusBadge status="STEP" label={`Step ${question.step}`} />
-              ) : (
-                question.parts.some((part) => changed.includes(part)) && <StatusBadge status="CHANGED" tone="warning" label="Changed" />
-              )}
+              {question.parts.some((part) => changed.includes(part)) && <StatusBadge status="CHANGED" tone="warning" label="Changed" />}
             </button>
           </li>
         ))}

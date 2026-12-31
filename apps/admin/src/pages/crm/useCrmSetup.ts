@@ -63,8 +63,8 @@ export function useCrmSetup(companyId: string) {
     setNote(null);
     try {
       const next = await call();
-      // A write answers without the shops and the customer groups: keep the ones we have.
-      queryClient.setQueryData<SetupOverview>(queryKey, (before) => ({ ...next, shops: before?.shops ?? [], customerGroups: before?.customerGroups ?? [], templates: before?.templates ?? [] }));
+      // A write answers without the shops, the customer groups and what automations name: keep the ones we have.
+      queryClient.setQueryData<SetupOverview>(queryKey, (before) => ({ ...next, shops: before?.shops ?? [], customerGroups: before?.customerGroups ?? [], templates: before?.templates ?? [], connections: before?.connections ?? [] }));
       setNote({ from: action, ...done(next) });
       return 'done';
     } catch (error) {

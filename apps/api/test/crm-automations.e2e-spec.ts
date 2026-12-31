@@ -109,6 +109,8 @@ describe('CRM automations (e2e)', () => {
     // A lead of another shop: its runs are not there for this person.
     await crm.call(meera.token, 'get', `/crm/leads/${halted.id}/automation-runs`, 404);
     await crm.call(meera.token, 'post', `/crm/automation-runs/${id}/stop`, 404);
+    await crm.call(meera.token, 'post', `/crm/automation-runs/${id}/retry`, 404, {});
+    expect(await crm.call(meera.token, 'get', '/crm/automation-runs', 200)).toEqual([]);
     expect(await crm.call(priya.token, 'post', `/crm/automation-runs/${id}/stop`, 200)).toMatchObject({ state: 'STOPPED', reason: 'Stopped by Priya' });
     await tick(2 * HOUR);
     expect(await runs(goes.id)).toMatchObject([{ state: 'DONE' }]);
@@ -192,11 +194,13 @@ describe('CRM automations (e2e)', () => {
   it('sends a second message when the first gets no answer, and then asks a person to call', async () => {
     if (!E2E_DB_ENABLED) return;
     const noReply = (steps: Step[]): Step => ({ kind: 'if', all: [{ field: 'replied', is: 'equals', value: 'no' }], then: steps, otherwise: [] });
+    const arun = await crm.person('Arun');
     await publish([auto('instagram', 'lead_created', [
+      { kind: 'do', action: 'assign', to: 'rule' },
       { kind: 'do', action: 'message', templateId: template },
       { kind: 'wait_reply', minutes: 60, workingHours: false },
       noReply([{ kind: 'do', action: 'message', templateId: template }, { kind: 'wait_reply', minutes: 60, workingHours: false }, noReply([{ kind: 'do', action: 'task', title: 'Call them', inMinutes: 0 }])]),
-    ], { when: [{ field: 'source', is: 'equals', value: 'instagram' }] })], { features: { ...on, inbox: true } });
+    ], { when: [{ field: 'source', is: 'equals', value: 'instagram' }] })], { features: { ...on, inbox: true }, assignment: [{ shopIds: [crm.shopA], cities: [], productGroups: [], userIds: [arun.id] }] });
     const phone = `9${digits(9)}`;
     const one = await lead({ phone, sourceKey: 'instagram' });
     await crm.call(priya.token, 'post', `/crm/leads/${one.id}/permissions`, 200, { given: true, agreed: [{ channel: 'WHATSAPP', purpose: 'SERVICE' }] });
@@ -210,6 +214,27 @@ describe('CRM automations (e2e)', () => {
     expect(templates.filter((sent) => sent.to === `91${phone}`)).toHaveLength(2);
     expect(await runs(one.id)).toMatchObject([{ state: 'DONE' }]);
     expect((await stored(one.id)).activities.map((item) => item.body)).toContain('Call them');
+    expect((await stored(one.id)).ownerId).toBe(arun.id);
+  });
+
+  it('leaves alone who answered, where the wait says so', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await publish([auto('remind', 'lead_created', [
+      { kind: 'do', action: 'message', templateId: template },
+      { kind: 'wait_reply', minutes: 60, workingHours: false, stopIfAnswered: true },
+      label('reminded'),
+    ])], { features: { ...on, inbox: true } });
+    const [answers, silent] = [await lead(), await lead()];
+    for (const one of [answers, silent]) await crm.call(priya.token, 'post', `/crm/leads/${one.id}/permissions`, 200, { given: true, agreed: [{ channel: 'WHATSAPP', purpose: 'SERVICE' }] });
+    await settle();
+    await settle();
+    const period = await db(() => crm.prisma.crmPeriod.findFirstOrThrow({ where: { leadId: answers.id } }));
+    await db(() => crm.prisma.crmMessage.create({ data: { companyId: crm.owner.companyId, conversationId: period.conversationId, periodId: period.id, direction: 'IN', status: 'READ', body: 'Yes', externalId: `wamid.${randomUUID()}`, at: new Date() } }));
+    await tick(2 * HOUR);
+    await tick(2 * HOUR);
+    expect(await runs(answers.id)).toMatchObject([{ state: 'DONE', steps: [{ what: 'message' }, { what: 'wait_reply', note: 'They answered: nothing more to do' }] }]);
+    expect((await stored(answers.id)).labels).toEqual([]);
+    expect((await stored(silent.id)).labels).toEqual(['reminded']);
   });
 
   it('asks again for permission right before it writes', async () => {
@@ -272,6 +297,38 @@ describe('CRM automations (e2e)', () => {
     expect(await runs(one.id)).toMatchObject([{ state: 'FAILED', steps: [{ what: 'webhook', state: 'UNSURE' }] }]);
     expect(calls.mock.calls.filter(([spec]) => spec.params?.connection === 'hook')).toHaveLength(1);
     calls.mockRestore();
+  });
+
+  it('refuses to publish a condition on something that is not there', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const moon = auto('moon', 'lead_created', [label('x')], { when: [{ field: 'source', is: 'equals', value: 'moon' }] });
+    await expect(publish([moon])).rejects.toThrow(/there is no lead source "moon"/);
+  });
+
+  it('refuses half a condition', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const half = auto('half', 'lead_created', [label('x')], { when: [{ field: 'source', is: 'not', value: '' }] });
+    await expect(publish([half])).rejects.toThrow(/Give every condition a value/);
+  });
+
+  it('shows what an automation would do for a lead, without doing it', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await publish([], { features: { ...on, inbox: true } });
+    const one = await lead({ city: 'Salem' });
+    const draft = auto('draft', 'lead_created', [label('tried'), wait(60), { kind: 'do', action: 'message', templateId: template }], { when: [{ field: 'city', is: 'equals', value: 'Salem' }] });
+    const sent = templates.length;
+    expect(await crm.call(crm.owner.token, 'post', '/crm/automations/test', 200, { leadId: one.id, automation: draft })).toEqual({
+      starts: true,
+      because: ['Yes: City is Salem'],
+      steps: ['Would add the label tried', 'Would wait 1 hour', 'Would send the WhatsApp message "Hello", if the lead agreed to it'],
+    });
+    await settle();
+    expect(await runs(one.id)).toEqual([]);
+    expect((await stored(one.id)).labels).toEqual([]);
+    expect(templates).toHaveLength(sent);
+    // Salespeople do not change automations.
+    await crm.call(priya.token, 'post', '/crm/automations/test', 403, { leadId: one.id, automation: draft });
+    expect(await crm.call(crm.owner.token, 'get', '/crm/automations/choices', 200)).toMatchObject({ templates: [{ id: template, title: 'Hello' }], people: expect.arrayContaining([expect.objectContaining({ id: priya.id, name: 'Priya' })]) });
   });
 
   it('shows a refusal, and tries again only when a person says so', async () => {
