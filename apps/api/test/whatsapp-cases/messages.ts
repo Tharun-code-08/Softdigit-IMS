@@ -42,6 +42,7 @@ export const MESSAGES: MessageCase[] = [
   m('po-edit-hinglish', ['Order 40 blue pen from Kumar Agencies', '80 kar do'], { draft: { type: PO, lines: { PEN01: 80 } } }),
   m('po-add-line', ['Order 40 blue pen from Kumar Agencies', 'also 5 steel ruler'], { draft: { type: PO, lines: { PEN01: 40, RUL01: 5 } } }),
   m('po-remove-line', ['Order 40 blue pen and 5 steel ruler from Kumar Agencies', 'remove the ruler'], { draft: { type: PO, lines: { PEN01: 40 } } }),
+  m('po-two-suppliers', 'order 10 blue pen from Kumar Agencies and 5 steel ruler from Sri Balaji Traders', { draft: { type: PO, lines: { PEN01: 10 } }, reply: /ruler|balaji/i }),
   m('po-box', 'order 2 box blue pen from Kumar Agencies', { reply: /how many|in (?:one|a|each) box/i }),
   // Goods the shop does not have yet
   m('new-in-order', 'order 10 blue pen and 20 nataraj pencil from Kumar Agencies', { draft: { type: PO, lines: { PEN01: 10 } }, reply: /nataraj/i }),
@@ -53,7 +54,7 @@ export const MESSAGES: MessageCase[] = [
   m('product-hinglish', 'naya item daalo camlin eraser 5 rupaye', { draft: { type: /product/ } }),
   m('product-tamil-name', 'புதிய பொருள் சேர்: மஞ்சள் தூள் 100g விலை 40', { draft: { type: /product/ } }),
   m('product-with-stock', 'add product Camlin Eraser price 5, 50 pieces in stock', { draft: { type: /product/ }, reply: /50/ }),
-  m('product-three', 'add these products\nCamlin Eraser 5\nNataraj Pencil 6\nFevicol 25', { draft: { type: /product/ }, reply: /Fevicol/i }),
+  m('product-three', 'add these products\nCamlin Eraser 5\nNataraj Pencil 6\nFevicol 25', { draft: { type: /product/ }, reply: /Camlin Eraser[\s\S]*₹5[\s\S]*Nataraj Pencil[\s\S]*₹6[\s\S]*Fevicol[\s\S]*₹25/i }),
   m('product-exists', 'add product Blue Pen price 10', { reply: /already|exist/i }),
   m('price-change', 'blue pen price 12 kar do', { draft: { type: /product|price/ } }),
   // Sales, receipts, stock
@@ -70,9 +71,9 @@ export const MESSAGES: MessageCase[] = [
   m('stock-typo', 'blu pen stok', { reply: /blue pen/i }),
   m('stock-plural', 'how many blue pens do we have', { reply: /blue pen/i }),
   m('stock-hinglish', 'maggi kitna bacha hai', { reply: /maggi/i }),
-  m('stock-tamil', 'மேகி எவ்வளவு இருக்கு', { reply: /maggi|மேகி/i }),
+  m('stock-tamil', 'மேகி எவ்வளவு இருக்கு', { reply: /MAG70|Maggi|\b0\b/i, never: /கிடைக்கவில்லை|website/i }),
   m('stock-many', 'lux soap stock', { reply: /lux/i }),
-  m('stock-new', 'apsara sharpener stock', { reply: /not|no /i }),
+  m('stock-new', 'apsara sharpener stock', { reply: /not|no |n['’]t/i }),
   m('price-question', 'what is the rate of tata salt', { reply: /28/ }),
   m('two-questions', 'blue pen and steel ruler stock?', { reply: /blue pen[\s\S]*ruler|ruler[\s\S]*blue pen/i }),
   m('question-while-waiting', ['Order 40 blue pen from Kumar Agencies', 'steel ruler stock?'], { reply: /ruler/i }),

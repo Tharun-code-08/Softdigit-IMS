@@ -392,7 +392,7 @@ function productBlockers(draft: ReadingDraft, lines: DraftLine[]): DraftBlocker[
 }
 
 export function draftTotal(draft: ReadingDraft): number {
-  return activeLines(draft).reduce((sum, l) => sum + (l.quantity !== null && l.rate !== null ? l.quantity * l.rate : 0), 0);
+  return activeLines(draft).reduce((sum, l) => sum + (l.quantity !== null && l.rate !== null && !l.unitAsk ? l.quantity * l.rate : 0), 0);
 }
 
 const DRAFT_TITLE: Record<DraftAction, string> = { purchase_order: 'Purchase order', goods_receipt: 'Goods receipt', add_products: 'New products', sales_order: 'Sales order', quotation: 'Quotation', stocktake: 'Stock count', opening_stock: 'Opening stock', price_change: 'Price change', customer_return: 'Customer return', delivery_note: 'Delivery note', supplier_return: 'Supplier return', supplier_bill: 'Supplier bill', goods_issue: 'Goods issue', gi_return: 'Unused stock return' };
@@ -466,9 +466,10 @@ export function draftSummary(draft: ReadingDraft): string {
     } else if (draft.action === 'price_change') {
       out.push(`${line.index}. ${line.label ?? line.name}${line.productId ? '' : ' (not in your products)'} — ${line.was != null ? `now ${rupees(line.was)}, ` : ''}becomes ${line.sellingPrice !== null ? rupees(line.sellingPrice) : '?'}`);
     } else if (po) {
-      const money = line.quantity !== null && line.rate !== null ? ` × ${rupees(line.rate)} = ${rupees(line.quantity * line.rate)}` : line.rate !== null ? ` × ${rupees(line.rate)}` : '';
+      // What a box costs is not known while nobody has said what is in it.
+      const money = line.unitAsk && line.rateFromCatalog ? '' : line.quantity !== null && line.rate !== null ? ` × ${rupees(line.rate)} = ${rupees(line.quantity * line.rate)}` : line.rate !== null ? ` × ${rupees(line.rate)}` : '';
       const state = line.isNew ? ' (new product)' : line.productId ? '' : ' (not in your products)';
-      out.push(`${line.index}. ${line.label ?? line.name}${state} — ${qtyText(line)}${money}${line.rateFromCatalog ? ' (your price)' : ''}${line.batch ? `, batch ${line.batch}` : ''}${line.expiry ? `, expires ${line.expiry}` : ''}${stockNote(draft, line)}`);
+      out.push(`${line.index}. ${line.label ?? line.name}${state} — ${qtyText(line)}${money}${line.rateFromCatalog && !line.unitAsk ? ' (your price)' : ''}${line.batch ? `, batch ${line.batch}` : ''}${line.expiry ? `, expires ${line.expiry}` : ''}${stockNote(draft, line)}`);
     } else if (line.productId && !line.isNew) {
       out.push(`${line.index}. ${line.label ?? line.name} — already in your products, left as it is`);
     } else {

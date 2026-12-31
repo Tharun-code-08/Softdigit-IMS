@@ -15,7 +15,8 @@ export const isIndic = (word: string): boolean => {
   return c >= 0x0900 && c <= 0x0dff;
 };
 
-function ofLatin(word: string): string {
+/** `hard`: a "g" before e or i as in "giri", not as in "agency". */
+function ofLatin(word: string, hard = false): string {
   let out = '';
   for (let i = 0; i < word.length; i++) {
     const [c, next] = [word[i]!, word[i + 1] ?? ''];
@@ -23,7 +24,8 @@ function ofLatin(word: string): string {
     else if (next === 'h' && 'psc'.includes(c)) {
       out += c === 'p' ? 'P' : 'S';
       i++;
-    } else if (c === 'c' || c === 'g') out += 'eiy'.includes(next) && next ? 'S' : 'K';
+    } else if (c === 'g' && (hard || next === 'g' || word[i - 1] === 'g')) out += 'K';
+    else if (c === 'c' || c === 'g') out += 'eiy'.includes(next) && next ? 'S' : 'K';
     else if (c === 'x') out += 'KS';
     else if (c === 'y') out += '.';
     else out += LATIN[c] ?? '';
@@ -46,14 +48,16 @@ function ofIndic(word: string): string {
   return out;
 }
 
+// A doubled letter is one sound ("kk", "க்க"); with a vowel between them they are two.
+const consonants = (raw: string) => raw.replace(/([A-Z])\1+/g, '$1').replace(/\./g, '').replace(/N(?=P)/g, 'M');
+
 const KNOWN = new Map<string, string>();
 /** The sound of a word in English, Hindi or Tamil letters; empty when it has none (a figure, another script). */
 export function soundKey(word: string): string {
   const known = KNOWN.get(word);
   if (known !== undefined) return known;
   const raw = isIndic(word) ? ofIndic(word.normalize('NFC')) : /^[a-z]+$/.test(word) ? ofLatin(word) : '';
-  // A doubled letter is one sound ("kk", "க்க"); with a vowel between them they are two.
-  const key = raw.replace(/([A-Z])\1+/g, '$1').replace(/\./g, '').replace(/N(?=P)/g, 'M');
+  const key = consonants(raw);
   if (KNOWN.size > 50_000) KNOWN.clear();
   KNOWN.set(word, key);
   return key;
@@ -62,6 +66,7 @@ export function soundKey(word: string): string {
 /** Whether two words of different scripts sound the same. A Tamil word may carry an ending ("ஏஜென்சீஸிடம்": at the agencies). */
 export function soundsAlike(a: string, b: string): boolean {
   if (isIndic(a) === isIndic(b)) return false;
-  const [indic, latin] = isIndic(a) ? [soundKey(a), soundKey(b)] : [soundKey(b), soundKey(a)];
-  return latin.length >= 2 && (indic === latin || (latin.length >= 3 && indic.length <= latin.length + 3 && indic.startsWith(latin)));
+  const [indic, word] = isIndic(a) ? [soundKey(a), b] : [soundKey(b), a];
+  const sounds = [soundKey(word), ...(/g[eiy]/.test(word) ? [consonants(ofLatin(word, true))] : [])];
+  return sounds.some((latin) => latin.length >= 2 && (indic === latin || (latin.length >= 3 && indic.length <= latin.length + 3 && indic.startsWith(latin))));
 }

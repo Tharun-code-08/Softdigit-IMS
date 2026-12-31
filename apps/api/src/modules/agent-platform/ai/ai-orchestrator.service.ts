@@ -40,6 +40,7 @@ import { photoIntent, suggestedActions } from '../reading/photo-intent';
 import { draftBlockers, type DraftAction, type ReadingDraft } from '../reading/reading-draft';
 import { TOOL_MARKUP_STARTS, hasToolCallMarkup } from './provider/tool-markup';
 import { MetricsService } from '@/common/observability/metrics.service';
+import { secondDraft } from './second-draft';
 import { PartyFinderService } from './tools/party-finder.service';
 import { ProductFinderService, type FoundProduct } from './tools/product-finder.service';
 
@@ -881,6 +882,7 @@ export class AiOrchestratorService {
     const offered = new Set(tools.map((t) => t.name));
     let toolDurationMs = 0;
     let drafted = false;
+    let lastDraft: AiToolCall | null = null;
     const turnStartedAt = Date.now();
 
     // Immutable per-turn ExecutionContext — write tools attach drafts to it.
@@ -894,8 +896,13 @@ export class AiOrchestratorService {
     const executeTool = async (call: AiToolCall): Promise<AiToolResult> => {
       const startedAt = Date.now();
       try {
+        const refused = this.registry.get(call.name)?.confirmationRequired ? secondDraft(lastDraft, call) : null;
+        if (refused) return { content: refused, isError: true };
         const result = await this.dispatchTool(ctx, call, offered);
-        drafted ||= this.madeDraft(call, result);
+        if (this.madeDraft(call, result)) {
+          drafted = true;
+          lastDraft = call;
+        }
         return result;
       } finally {
         toolDurationMs += Date.now() - startedAt;
@@ -946,7 +953,9 @@ export class AiOrchestratorService {
         timedOut: false,
       });
 
-      return await this.withDraftSummary(conversation.id, turnStartedAt, await this.truthful(conversation.id, turnStartedAt, this.sendable(result.text, conversation.id) || REPLIES.empty, tools, drafted), drafted);
+      // WhatsApp's bold is one asterisk; two are shown as they are.
+      const said = this.sendable(result.text, conversation.id).replace(/\*\*([^*\n]+)\*\*/g, '*$1*');
+      return await this.withDraftSummary(conversation.id, turnStartedAt, await this.truthful(conversation.id, turnStartedAt, said || REPLIES.empty, tools, drafted), drafted);
     } catch (err) {
       if (err instanceof TurnBudgetExceeded) {
         await meter.finish({ toolDurationMs: toolDurationMs || null, durationMs: Date.now() - turnStartedAt });

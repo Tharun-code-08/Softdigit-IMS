@@ -7,9 +7,10 @@ const shop: ProductCandidate[] = [
 const parties = ['Kumar Agencies', 'Asha Stores', 'Anbu Milk', 'Sri Balaji Traders', 'Sri Balaji Trading Co'].map((name) => ({ id: name, name, gstin: null, phone: null }));
 
 describe('words by their sound', () => {
-  it.each([['blue', 'ब्लू', 'ப்ளூ'], ['pen', 'पेन', 'பென்'], ['kumar', 'कुमार', 'குமார்'], ['agencies', 'एजेंसीज़', 'ஏஜென்சீஸ்'], ['kadugu', 'कडुगु', 'கடுகு'], ['thakkali', 'थक्कलि', 'தக்காளி']])('%s, %s and %s sound the same', (latin, hindi, tamil) => {
+  it.each([['blue', 'ब्लू', 'ப்ளூ'], ['pen', 'पेन', 'பென்'], ['kumar', 'कुमार', 'குமார்'], ['agencies', 'एजेंसीज़', 'ஏஜென்சீஸ்'], ['kadugu', 'कडुगु', 'கடுகு'], ['thakkali', 'थक्कलि', 'தக்காளி'], ['maggi', 'मैगी', 'மேகி']])('%s, %s and %s sound the same', (latin, hindi, tamil) => {
     expect([soundKey(hindi), soundKey(tamil)]).toEqual([soundKey(latin), soundKey(latin)]);
   });
+  it('knows a hard g as well as a soft one', () => expect([soundsAlike('ginger', 'जिंजर'), soundsAlike('giri', 'கிரி')]).toEqual([true, true]));
   it('tells other words apart, and never compares two words of one script', () => {
     expect([soundsAlike('black', 'ब्लू'), soundsAlike('ruler', 'பென்'), soundsAlike('pen', 'pan')]).toEqual([false, false, false]);
   });
