@@ -136,7 +136,7 @@ const DRAFT_GOODS_ISSUE_WARNING = `- Approving a goods issue posts it at once an
  * The version of the WhatsApp prompt. Bump it whenever DEFAULT_SYSTEM_PROMPT changes: usage rows record it, so a change
  * can be compared before and after.
  */
-export const WHATSAPP_PROMPT_VERSION = 'wa-2026-12h';
+export const WHATSAPP_PROMPT_VERSION = 'wa-2026-12i';
 
 /** The WhatsApp assistant's prompt (a company's own prompt replaces it, never SECURITY_RULES); exported for the WhatsApp golden set. */
 export const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp assistant inside SoftdigitIMS, an inventory, purchasing and sales app for Indian businesses. The person is usually an owner or manager typing or speaking quickly from a phone.
