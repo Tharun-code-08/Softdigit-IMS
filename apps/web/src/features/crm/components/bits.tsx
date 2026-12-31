@@ -2,15 +2,29 @@ import { useId, type ReactNode } from 'react';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
-import type { Setup, StatusKind } from '../types';
+import type { Lead, Setup, StatusKind, Temperature } from '../types';
 import { isOverdue, whenText } from '../when';
-import { initials, statusName } from '../words';
+import { initials, statusName, temperatureName, toVerify } from '../words';
 
 const TONE: Record<StatusKind, BadgeProps['variant']> = { NEW: 'info', WORKING: 'secondary', QUALIFIED: 'success', CONVERTED: 'success', CLOSED: 'outline' };
 
 export function StatusPill({ setup, statusKey, kind, prefix = '' }: { setup: Setup | undefined; statusKey: string; kind?: StatusKind; prefix?: string }) {
   const known = kind ?? setup?.document.statuses.find((one) => one.key === statusKey)?.kind;
   return <Badge variant={statusKey === 'attempting' ? 'warning' : known ? TONE[known] : 'secondary'} className="whitespace-nowrap">{prefix}{statusName(setup, statusKey)}</Badge>;
+}
+
+const HEAT: Record<Temperature, BadgeProps['variant']> = { HOT: 'destructive', WARM: 'warning', COLD: 'outline' };
+export const HeatPill = ({ temperature }: { temperature: Temperature }) => <Badge variant={HEAT[temperature]} className="whitespace-nowrap">{temperatureName(temperature)}</Badge>;
+
+/** The AI's score of a lead and whether it is still to be checked by a call. Nothing for one it did not judge. */
+export function AiPills({ lead }: { lead: Pick<Lead, 'temperature' | 'verify'> }) {
+  if (!lead.temperature && !toVerify(lead.verify)) return null;
+  return (
+    <span className="flex flex-wrap gap-1.5">
+      {lead.temperature ? <HeatPill temperature={lead.temperature} /> : null}
+      {toVerify(lead.verify) ? <Badge variant="warning" className="whitespace-nowrap">Check by call</Badge> : null}
+    </span>
+  );
 }
 
 export function Avatar({ name, large }: { name: string; large?: boolean }) {

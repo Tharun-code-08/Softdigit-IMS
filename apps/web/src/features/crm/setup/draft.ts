@@ -6,12 +6,13 @@ export const PARTS: { part: SetupPart; title: string; hint: string }[] = [
   { part: 'fields', title: 'Simple fields', hint: 'Extra details to keep with a lead, up to 10.' },
   { part: 'questions', title: 'When a lead is qualified', hint: 'A lead becomes qualified when every answer that is on is filled in.' },
   { part: 'assignment', title: 'Who receives which lead', hint: 'The first rule that fits is used. A manager can always give a lead to somebody else.' },
+  { part: 'scoring', title: 'How leads are scored', hint: 'The AI only says what it sees in an enquiry. These numbers decide whether a lead is Hot, Warm or Cold. A change counts from the next lead judged.' },
 ];
 export const MOST_FIELDS = 10;
 
 export type Draft = Required<SetupChanges>;
 /** The parts of the setup that this page can change. */
-export const draftOf = ({ statuses, sources, fields, questions, assignment }: SetupDocument): Draft => ({ statuses, sources, fields, questions, assignment });
+export const draftOf = ({ statuses, sources, fields, questions, assignment, scoring }: SetupDocument): Draft => ({ statuses, sources, fields, questions, assignment, scoring });
 
 /** The parts that differ from what is live, each as a whole, the way the API takes them. */
 export function changedParts(live: SetupDocument, draft: Draft, may: readonly SetupPart[]): SetupChanges {
@@ -20,6 +21,10 @@ export function changedParts(live: SetupDocument, draft: Draft, may: readonly Se
 
 /** What the server would refuse, in words for the person. */
 export function draftProblem(draft: Draft): string | null {
+  const { points, hotFrom, warmFrom } = draft.scoring;
+  if (Object.values(points).some((one) => !Number.isInteger(one) || one < -100 || one > 100)) return 'Give each sign a whole number from -100 to 100';
+  if (![hotFrom, warmFrom].every((one) => Number.isInteger(one) && one >= 0 && one <= 700) || hotFrom < 1) return 'Type where Hot and Warm start as whole numbers';
+  if (warmFrom > hotFrom) return 'Warm has to start below Hot';
   if (draft.statuses.some((one) => !one.name.trim())) return 'Give every status a name';
   if (draft.sources.some((one) => !one.name.trim())) return 'Give every source a name';
   if (!draft.sources.some((one) => one.active)) return 'Keep at least one source on';

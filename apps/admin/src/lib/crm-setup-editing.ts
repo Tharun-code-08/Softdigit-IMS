@@ -1,4 +1,4 @@
-import type { CrmFeature, CrmQuestion, CrmRule, CrmSetup, CrmShop, CrmStatusKind, CustomerGroup, OwnerMay, SampleLead } from './crm-setup-api';
+import type { AiSignal, CrmFeature, CrmQuestion, CrmRule, CrmSetup, CrmShop, CrmStatusKind, CustomerGroup, OwnerMay, SampleLead } from './crm-setup-api';
 
 export type SetupPart = keyof CrmSetup;
 /** Only the parts touched on the page, so loading again keeps them on top of what somebody else saved. */
@@ -16,9 +16,22 @@ export const OWNER_PARTS: { part: OwnerMay; label: string }[] = [
   { part: 'fields', label: 'Simple fields, up to 10' },
   { part: 'assignment', label: 'Who receives which lead' },
   { part: 'questions', label: 'When a lead is qualified' },
+  { part: 'scoring', label: 'What each sign in an enquiry is worth' },
 ];
 
+/** As the server names them for the model. */
+export const AI_SIGNALS: Record<AiSignal, string> = {
+  saidNeed: 'Said what they need',
+  saidBudget: 'Named a budget',
+  saidWhen: 'Said when they need it',
+  soon: 'Needs it within a month',
+  business: 'Buys for a business',
+  askedPrice: 'Asked the price or whether it is in stock',
+  onlyLooking: 'Is only looking around',
+};
+
 export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
+  { key: 'aiScore', label: 'AI scoring of leads', note: 'New enquiries are marked Hot, Warm or Cold, and doubtful ones go to a call list. It costs AI money. Off until you switch it on' },
   { key: 'import', label: 'Import leads from a file' },
   { key: 'export', label: 'Export leads to a file' },
   { key: 'dashboard', label: 'CRM dashboard' },
@@ -45,6 +58,8 @@ export const PART_LABEL: Record<SetupPart, string> = {
   ownerMay: 'What the shop owner may change',
   features: 'Which features are on',
   whatsapp: 'New WhatsApp chats',
+  scoring: "What the AI's points are worth",
+  ai: 'What the AI is told and marks',
 };
 
 /** Statuses the program sets by itself: they can be renamed and moved, not switched off. */
@@ -253,6 +268,12 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
     if (rule.userIds.length === 0) add('assignment', `Rule ${i + 1}: choose who receives the lead.`);
     if (rulePeople(rule, shops).some((one) => one.name === null)) add('assignment', `Rule ${i + 1} names somebody who cannot work leads any more. Remove them.`);
   });
+  const { points, hotFrom, warmFrom } = setup.scoring;
+  const whole = (value: number, from: number, to: number) => Number.isInteger(value) && value >= from && value <= to;
+  if (!Object.values(points).every((one) => whole(one, -100, 100))) add('scoring', 'Give each sign a whole number from -100 to 100.');
+  if (!whole(hotFrom, 1, 700) || !whole(warmFrom, 0, 700)) add('scoring', 'Type where Hot and Warm start as whole numbers.');
+  else if (warmFrom > hotFrom) add('scoring', 'Warm has to start below Hot.');
+  if (!whole(setup.ai.monthlyRuns, 0, 100_000)) add('ai', 'Type how many leads a month as a whole number up to 100000.');
   const { customerGroupId } = setup.conversion;
   if (customerGroupId && !customerGroups.some((one) => one.id === customerGroupId)) add('conversion', 'New customers are put in a group that can no longer be used. Choose another one.');
   return problems;

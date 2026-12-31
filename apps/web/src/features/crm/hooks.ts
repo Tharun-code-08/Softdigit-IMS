@@ -6,7 +6,7 @@ import { getApiErrorCode } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
 import type {
   Agreed, BoardColumn, CallOutcome, CheckAnswer, ColumnMap, CustomerMatch, Dashboard, GivenAway, ImportBatch, ImportCheck, ImportChoices, ImportResult, Lead,
-  LeadChanges, LeadDetail, LeadFilters, LeadQuotation, MyDay, Named, NewLead, OrganisationRow, Page, Permission, PersonRow, ReadFile, Setup, SetupChanges, Summary,
+  LeadChanges, LeadDetail, LeadFilters, LeadQuotation, MyDay, Named, NewLead, OrganisationRow, Page, Permission, PersonRow, ReadFile, Setup, SetupChanges, Summary, VerifyResult,
 } from './types';
 
 /** Not `crm`: that is the customer groups' (hooks/use-crm.ts), which refreshes and patches everything under it. */
@@ -27,8 +27,8 @@ const statusOf = (error: unknown) => (error as { response?: { status?: number } 
 export const isNotFound = (error: unknown) => statusOf(error) === 404;
 
 /** The filters as the API names them. */
-export function filterParams({ quick, closed, ...rest }: LeadFilters): Record<string, string> {
-  const params = { view: quick, ...rest, closed: closed ? 'true' : undefined };
+export function filterParams({ quick, closed, verify, ...rest }: LeadFilters): Record<string, string> {
+  const params = { view: quick, ...rest, closed: closed ? 'true' : undefined, verify: verify ? 'true' : undefined };
   return Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => Boolean(entry[1])));
 }
 
@@ -166,6 +166,7 @@ export const useSetStatus = (id: string) => useWrite((to: { statusKey: string; r
 export const useUndo = (id: string) => useWrite(() => post<LeadDetail>(`/crm/leads/${id}/undo`));
 export const useSetPermission = (id: string) => useWrite((said: { agreed: Agreed[]; given: boolean; proof?: string }) => post<Permission[]>(`/crm/leads/${id}/permissions`, said));
 export const useRecordCall = (id: string) => useWrite((call: { outcome: CallOutcome; note?: string; followUpAt?: string }) => post<LeadDetail>(`/crm/leads/${id}/calls`, call));
+export const useVerifyLead = (id: string) => useWrite((call: { result: VerifyResult; followUpAt?: string }) => post<LeadDetail>(`/crm/leads/${id}/verify`, call));
 export const useWriteNote = (id: string) => useWrite((note: string) => post<LeadDetail>(`/crm/leads/${id}/notes`, { note }));
 export const usePlanFollowUp = (id: string) => useWrite((plan: { dueAt: string; note?: string }) => post<LeadDetail>(`/crm/leads/${id}/follow-ups`, plan));
 export const useChangeFollowUp = () => useWrite(({ id, ...change }: { id: string; dueAt?: string; done?: boolean }) => patch<LeadDetail>(`/crm/follow-ups/${id}`, change));

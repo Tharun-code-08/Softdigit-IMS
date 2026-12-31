@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { SetupPart } from '@/lib/crm-setup-editing';
+import { AiEditor } from './AiEditor';
 import { ConversionEditor } from './ConversionEditor';
 import { FeaturesEditor } from './FeaturesEditor';
 import { FieldsEditor } from './FieldsEditor';
@@ -19,7 +20,7 @@ export const SETUP_QUESTIONS: SetupQuestion[] = [
   { id: 'sources', number: 1, title: 'Which lead sources are on?', text: 'Staff see only the sources that are on.', parts: ['sources'], Editor: SourcesEditor },
   { id: 'statuses', title: 'Which statuses are there?', text: 'The steps a lead goes through, in the order staff see them.', parts: ['statuses'], Editor: StatusesEditor },
   { id: 'fields', title: 'Which fields does a lead have?', text: 'Extra answers this shop keeps about a lead.', parts: ['fields'], Editor: FieldsEditor },
-  { id: 'ai', number: 2, title: 'What does the AI ask?', text: 'The questions the AI asks a new lead, in order.', step: 3, later: 'Your team writes the questions here. The shop owner can change the words.' },
+  { id: 'ai', number: 2, title: 'How does the AI score a lead?', text: 'What the AI is told, which leads it sends to a call, and what counts as Hot.', parts: ['ai', 'scoring'], Editor: AiEditor },
   { id: 'qualified', number: 3, title: 'When is a lead qualified?', text: 'A lead becomes Qualified when every answer that is on is filled in.', parts: ['questions'], Editor: QualifiedEditor },
   { id: 'rules', number: 4, title: 'Who receives which lead?', text: 'The first rule that fits is used.', parts: ['assignment'], Editor: RulesEditor },
   { id: 'stages', number: 5, title: 'What are the sales stages?', text: 'The steps of a deal, from offer to won or lost.', step: 4, later: 'Deals and their stages are set here.' },

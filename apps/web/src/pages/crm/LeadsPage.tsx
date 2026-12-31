@@ -15,8 +15,9 @@ import { SavedViews } from '@/features/crm/components/SavedViews';
 import { exportLeads } from '@/features/crm/export-leads';
 import { QUICK, hasFilters, readListState, writeListState } from '@/features/crm/filters';
 import { isGivenAway, useBoard, useGiveLead, useLeads, useSetup, useShopPeople, useSummary } from '@/features/crm/hooks';
-import type { Lead, LeadFilters, QuickView } from '@/features/crm/types';
+import type { Lead, LeadFilters, QuickView, Temperature } from '@/features/crm/types';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { TEMPERATURES } from '@/features/crm/words';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { checkExportAllowed } from '@/lib/export-gate';
 
@@ -113,6 +114,9 @@ export function LeadsPage({ adding = false }: { adding?: boolean }) {
             options={[...(setup.data?.document.statuses ?? []).map((one) => ({ value: one.key, label: one.name })), { value: ALSO_CLOSED, label: 'Also closed and converted' }]} />
           <ChoiceSelect aria-label="Source" className="w-40" value={filters.source ?? ''} emptyLabel="All sources" onValueChange={(value) => only({ source: value || undefined })}
             options={(setup.data?.document.sources ?? []).map((one) => ({ value: one.key, label: one.name }))} />
+          {on?.aiScore ? (
+            <ChoiceSelect aria-label="AI score" className="w-36" value={filters.temperature ?? ''} emptyLabel="Any score" onValueChange={(value) => only({ temperature: (value || undefined) as Temperature | undefined })} options={TEMPERATURES} />
+          ) : null}
           {managesPeople ? (
             <ChoiceSelect aria-label="Owner" className="w-40" value={filters.ownerId ?? ''} emptyLabel="All owners" onValueChange={(value) => only({ ownerId: value || undefined })}
               options={people.people.map((one) => ({ value: one.id, label: one.name }))} />
@@ -127,7 +131,8 @@ export function LeadsPage({ adding = false }: { adding?: boolean }) {
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Chips<QuickView | ''> quiet label="Which leads" options={QUICK} value={filters.quick ?? ''} onChange={(value) => only({ quick: value || undefined })} />
+          <Chips<QuickView | '' | 'verify'> quiet label="Which leads" options={on?.aiScore ? [...QUICK, { value: 'verify', label: 'Check by call' }] : QUICK} value={filters.verify ? 'verify' : (filters.quick ?? '')}
+            onChange={(value) => only({ quick: value && value !== 'verify' ? value : undefined, verify: value === 'verify' || undefined })} />
           <SavedViews now={writeListState({ board, filters, page: 1 })} canSave={board || hasFilters(filters)} onOpen={(saved) => setParams(Object.fromEntries(Object.entries(saved).map(([name, value]) => [name, String(value ?? '')])))} />
         </div>
       </Card>

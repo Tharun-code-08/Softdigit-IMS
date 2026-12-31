@@ -148,3 +148,34 @@ describe('CRM settings', () => {
     await waitFor(() => expect(api.patch.mock.calls[0]?.[1].changes.questions[1]).toEqual({ key: 'budget', label: 'Budget given', needed: false }));
   });
 });
+
+describe('what a sign in an enquiry is worth', () => {
+  const name = 'How leads are scored';
+
+  it('lets the owner change the points, and sends the scoring alone', async () => {
+    live = setup({ features: { ...setup().document.features, aiScore: true } }, ['scoring']);
+    open();
+    const scoring = await part(name);
+    type(within(scoring).getByRole('spinbutton', { name: 'Asked the price' }), '30');
+    type(within(scoring).getByRole('spinbutton', { name: 'Hot from' }), '70');
+    save();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('CRM settings saved'));
+    const [, body] = api.patch.mock.calls[0];
+    expect(Object.keys(body.changes)).toEqual(['scoring']);
+    expect(body.changes.scoring).toMatchObject({ hotFrom: 70, warmFrom: 30, points: { askedPrice: 30, saidNeed: 20 } });
+  });
+
+  it('refuses a Warm line above the Hot line, and is not shown while scoring is off', async () => {
+    live = setup({ features: { ...setup().document.features, aiScore: true } }, ['scoring']);
+    const { unmount } = open();
+    type(within(await part(name)).getByRole('spinbutton', { name: 'Warm from' }), '90');
+    save();
+    expect(await screen.findByText('Warm has to start below Hot')).toBeInTheDocument();
+    expect(api.patch).not.toHaveBeenCalled();
+    unmount();
+    live = setup({}, ['scoring', 'sources']);
+    open();
+    await part('Lead sources');
+    expect(screen.queryByRole('region', { name })).toBeNull();
+  });
+});

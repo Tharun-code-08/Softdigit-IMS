@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { BoardColumn, Lead, Setup } from '../types';
 import { companyLine, sourceName } from '../words';
-import { Avatar, Due, StatusPill } from './bits';
+import { AiPills, Avatar, Due, StatusPill } from './bits';
 
 type TakeProps = {
   /** Left out for somebody who may not work on leads. */
@@ -38,6 +38,7 @@ export function LeadTable({ leads, setup, showShop, ...take }: { leads: Lead[]; 
                 <span className="min-w-0">
                   <Link to={`/crm/leads/${lead.id}`} className="font-medium hover:underline">{lead.name}</Link>
                   <span className="block text-xs font-normal text-muted-foreground">{companyLine(lead)}</span>
+                  <AiPills lead={lead} />
                 </span>
               </div>
             </TableCell>
@@ -68,6 +69,7 @@ export function LeadBoard({ columns }: { columns: BoardColumn[] }) {
                   <Link to={`/crm/leads/${lead.id}`} className="block rounded-lg border border-border bg-card p-3 text-sm hover:border-foreground/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
                     <span className="font-medium">{lead.name}</span>
                     {lead.need ? <span className="mt-0.5 line-clamp-2 text-muted-foreground">{lead.need}</span> : null}
+                    <AiPills lead={lead} />
                     <span className="mt-2 flex flex-wrap items-center justify-between gap-x-3 text-xs"><Due at={lead.nextFollowUpAt} /><span className="text-muted-foreground">{lead.owner?.name ?? 'Unassigned'}</span></span>
                   </Link>
                 </li>

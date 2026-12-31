@@ -32,7 +32,21 @@ export type Lead = {
   nextFollowUpAt: string | null;
   convertedAt: string | null;
   createdAt: string;
+  /** What the AI made of it. None means not judged, which is not Cold. */
+  temperature?: Temperature | null;
+  points?: number | null;
+  marks?: LeadMark[];
+  verify?: VerifyState | null;
 };
+
+export type Temperature = 'HOT' | 'WARM' | 'COLD';
+export type LeadMark = 'COMPANY' | 'MISTAKE' | 'JUNK';
+/** A doubtful lead waits for a call (PENDING), or the call said this. */
+export type VerifyState = 'PENDING' | 'INTERESTED' | 'MISTAKE' | 'NO_ANSWER' | 'TRY_AGAIN';
+export type VerifyResult = Exclude<VerifyState, 'PENDING'>;
+export type Judgement = { reason: string; facts: { need: string | null; budget: string | null; when: string | null }; signals: Record<string, boolean>; model: string; createdAt: string };
+export type AiSignal = 'saidNeed' | 'saidBudget' | 'saidWhen' | 'soon' | 'business' | 'askedPrice' | 'onlyLooking';
+export type Scoring = { points: Record<AiSignal, number>; hotFrom: number; warmFrom: number };
 
 export type Channel = 'PHONE' | 'WHATSAPP' | 'EMAIL' | 'SMS' | 'AI_PHONE';
 export type Purpose = 'ENQUIRY' | 'PROMOTION' | (string & {});
@@ -66,6 +80,7 @@ export type Activity = {
 export type TimelineEntry = LeadEvent | Activity;
 
 export type LeadDetail = Lead & {
+  judgement?: Judgement | null;
   questions: { key: string; label: string; needed: boolean; answered: boolean }[];
   permissions: Permission[];
   knownElsewhere: boolean;
@@ -119,7 +134,7 @@ export type SetupQuestion = { key: string; label: string; needed: boolean };
 export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice';
 export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; active: boolean };
 export type SetupRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
-export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions';
+export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring';
 export type SetupDocument = {
   pack: string;
   statuses: SetupStatus[];
@@ -133,8 +148,9 @@ export type SetupDocument = {
   /** What of the CRM is on for this company. */
   features: Record<CrmFeature, boolean>;
   whatsapp: { shopId: string | null; askBranch: boolean };
+  scoring: Scoring;
 };
-export type CrmFeature = 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads';
+export type CrmFeature = 'aiScore' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads';
 
 export type FormContent = {
   language: string;
@@ -180,7 +196,7 @@ export type CustomerMatch = { id: string; customerCode: string; customerName: st
 export type LeadQuotation = { id: string; quoteNumber: string; status: string; totalValue: string | null; quoteDate: string; validUntil: string | null };
 
 export type QuickView = 'mine' | 'unassigned' | 'today' | 'overdue';
-export type LeadFilters = { quick?: QuickView; q?: string; status?: string; source?: string; ownerId?: string; shopId?: string; closed?: boolean };
+export type LeadFilters = { quick?: QuickView; q?: string; status?: string; source?: string; ownerId?: string; shopId?: string; closed?: boolean; temperature?: Temperature; verify?: boolean };
 
 export type NewLead = {
   name: string;
