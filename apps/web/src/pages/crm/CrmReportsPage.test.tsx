@@ -5,6 +5,9 @@ import type { Report } from '@/features/crm/types';
 import { CrmCalendarPage } from './CrmCalendarPage';
 import { CrmDashboardPage } from './CrmDashboardPage';
 import { CrmReportsPage } from './CrmReportsPage';
+import { formatRegionalDate } from '@/lib/format-money';
+
+const DAYS = `Days: ${formatRegionalDate('2026-12-01')} to ${formatRegionalDate('2026-12-29')}`;
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn() }));
 vi.mock('@/api/client', () => ({ api }));
@@ -42,7 +45,7 @@ describe('Reports', () => {
   it('shows how a report is counted and opens the records behind a figure', async () => {
     open();
     expect(await screen.findByText('Deals closed on the chosen days.')).toBeInTheDocument();
-    expect(await screen.findByText('Days: 2026-12-01 to 2026-12-29')).toBeInTheDocument();
+    expect(await screen.findByText(DAYS)).toBeInTheDocument();
     // Nothing to open behind a zero.
     expect(screen.queryByRole('button', { name: /Lost, Deals/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Won, Deals: 1' }));
@@ -59,7 +62,7 @@ describe('Reports', () => {
 
   it('offers a file only to who may export', async () => {
     open();
-    await screen.findByText('Days: 2026-12-01 to 2026-12-29');
+    await screen.findByText(DAYS);
     expect(screen.queryByRole('button', { name: 'Export' })).toBeNull();
     signIn({ permissions: [...SALES_RIGHTS, 'crm_lead:export'] });
     expect(await screen.findByRole('button', { name: 'Export' })).toBeInTheDocument();

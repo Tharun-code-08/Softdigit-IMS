@@ -26,7 +26,7 @@ const Who = ({ customer }: { customer: CareCustomer }) => <><span className="fon
 export default function AfterSale() {
   const { manage } = useCrmAccess();
   const [part, setPart] = useState<Part>('todo');
-  const parts: { value: Part; label: string }[] = [{ value: 'todo', label: 'To do' }, { value: 'complaints', label: 'Complaints' }, { value: 'feedback', label: 'Feedback' }, { value: 'sent', label: 'What was sent' }, ...(manage ? [{ value: 'referrals', label: 'Referrals' } as const, { value: 'rules', label: 'Reminders' } as const] : [])];
+  const parts: { value: Part; label: string }[] = [{ value: 'todo', label: 'To do' }, { value: 'complaints', label: 'Complaints' }, { value: 'feedback', label: 'Feedback' }, { value: 'sent', label: 'History' }, ...(manage ? [{ value: 'referrals', label: 'Referrals' } as const, { value: 'rules', label: 'Reminders' } as const] : [])];
   return (
     <div className="space-y-4">
       <Chips quiet label="Part" options={parts} value={part} onChange={setPart} />
@@ -56,7 +56,7 @@ function Item({ item }: { item: CareItem }) {
       {item.state === 'TASK' && write ? (
         <form className="mt-2 flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); done.mutate({ id: item.id, note: note.trim() }, { onError: (error) => failed(error, 'Could not save') }); }}>
           <Input className="min-w-0 flex-1" maxLength={500} aria-label={`What came of it, ${item.customer.name}`} placeholder="What came of it (optional)" value={note} onChange={(event) => setNote(event.target.value)} />
-          <Button type="submit" size="sm" loading={done.isPending}>Done</Button>
+          <Button type="submit" size="sm" variant="outline" loading={done.isPending}>Done</Button>
         </form>
       ) : null}
     </li>
@@ -89,9 +89,9 @@ function NewComplaint({ onDone }: { onDone: () => void }) {
     if (customer) add.mutate({ customerId: customer.id, text: text.trim() }, { onSuccess: () => { toast.success('Written down'); onDone(); }, onError: (error) => failed(error, 'Could not save the complaint') });
   };
   return (
-    <Panel title="New complaint">
+    <Panel title="New complaint" className="max-w-2xl">
       <form className="space-y-3" onSubmit={send}>
-        {access.shops.length > 1 && !customer ? <ChoiceSelect aria-label="Shop" value={shopId} onValueChange={setShopId} options={access.shops.map((one) => ({ value: one.id, label: one.name }))} /> : null}
+        {access.shops.length > 1 && !customer ? <ChoiceSelect aria-label="Shop" className="w-full sm:w-56" value={shopId} onValueChange={setShopId} options={access.shops.map((one) => ({ value: one.id, label: one.name }))} /> : null}
         {customer ? <p className="flex items-center gap-2 text-sm"><Who customer={customer} /><Button type="button" size="sm" variant="ghost" onClick={() => setCustomer(null)}>Another one</Button></p> : <CustomerPick shopId={shopId} onPick={setCustomer} />}
         <Textarea aria-label="What is wrong" rows={3} maxLength={2000} value={text} placeholder="What is wrong?" onChange={(event) => setText(event.target.value)} />
         <div className="flex gap-2"><Button type="submit" size="sm" loading={add.isPending} disabled={!customer || !text.trim()}>Save</Button><Button type="button" size="sm" variant="ghost" onClick={onDone}>Cancel</Button></div>
@@ -117,7 +117,8 @@ function OneComplaint({ complaint }: { complaint: Complaint }) {
       {complaint.state === 'SOLVED' ? <p className="text-muted-foreground">Done about it: {complaint.solution}</p> : null}
       {!write ? <p className="text-muted-foreground">{owner ? `With ${owner.name}` : 'With nobody yet'}</p> : complaint.state === 'SOLVED' ? <Button type="button" size="sm" variant="ghost" onClick={() => put({ id: complaint.id, state: 'WORKING' })}>Open it again</Button> : (
         <div className="flex flex-wrap items-center gap-2">
-          <ChoiceSelect aria-label={`Who looks after it, ${complaint.customer.name}`} value={owner?.id ?? ''} emptyLabel="Nobody yet" onValueChange={(id) => put({ id: complaint.id, ownerId: id || null, ...(id && complaint.state === 'OPEN' ? { state: 'WORKING' } : {}) })} options={options} />
+          <span className="text-muted-foreground">Who looks after it</span>
+          <ChoiceSelect className="w-full sm:w-56" aria-label={`Who looks after it, ${complaint.customer.name}`} value={owner?.id ?? ''} emptyLabel="Nobody yet" onValueChange={(id) => put({ id: complaint.id, ownerId: id || null, ...(id && complaint.state === 'OPEN' ? { state: 'WORKING' } : {}) })} options={options} />
           {!solving ? <Button type="button" size="sm" variant="outline" onClick={() => setSolving(true)}>It is solved</Button> : null}
         </div>
       )}

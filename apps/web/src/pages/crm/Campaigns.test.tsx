@@ -71,7 +71,7 @@ describe('customer groups and campaigns', () => {
   it('shows what came of it and can be stopped', async () => {
     const running = campaign({ state: 'RUNNING', people: 6, cost: '3.00' });
     open('campaigns&campaign=c1', { '/crm/campaigns': [running], '/crm/campaigns/c1/result': result(running) });
-    expect(await screen.findByText('1: Asked for no more messages')).toBeInTheDocument();
+    expect(await screen.findByText('1 person: Asked for no more messages')).toBeInTheDocument();
     expect(screen.getByText('How it is counted.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/campaigns/c1/stop', {}));

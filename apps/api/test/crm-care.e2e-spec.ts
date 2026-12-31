@@ -245,7 +245,8 @@ describe('CRM after the sale (e2e)', () => {
     expect(JSON.stringify(await db(() => Promise.all([crm.prisma.crmCampaignRecipient.findMany({ where: { customerId: bad.id } }), crm.prisma.crmFeedback.findMany({ where: { customerId: bad.id } })])))).not.toContain(token);
 
     const first = await page(badLink!).expect(200);
-    expect(first.text).toContain('How was it at');
+    const { companyName } = await db(() => crm.prisma.company.findUniqueOrThrow({ where: { id: crm.owner.companyId } }));
+    expect(first.text).toContain(`How was it at ${companyName}, `);
     expect(first.headers['content-security-policy']).toContain("default-src 'none'");
     expect((await answer(badLink!, { rating: '9', words: 'x' }).expect(200)).text).toContain('Please choose one of the five');
     await answer(badLink!, { rating: '1', words: 'It broke <b>at once</b>' }).expect(200);

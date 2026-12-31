@@ -1,5 +1,6 @@
 import { Suspense, lazy } from 'react';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { formatRegionalDate } from '@/lib/format-money';
 import type { Worked } from './types';
 
 // The chart library is large; it comes only when a chart is asked for.
@@ -13,7 +14,7 @@ export function WorkedTable({ worked, most }: { worked: Worked; most?: number })
   const right = (i: number) => (worked.columns[i]?.kind === 'number' ? 'text-right tabular-nums' : undefined);
   return (
     <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">{worked.days ? `Days: ${worked.days.from} to ${worked.days.to}` : `As on ${worked.asOf}`}</p>
+      <p className="text-xs text-muted-foreground">{worked.days ? `Days: ${formatRegionalDate(worked.days.from)} to ${formatRegionalDate(worked.days.to)}` : `As on ${formatRegionalDate(worked.asOf)}`}</p>
       {worked.chart !== 'none' && worked.total && worked.rows.length > 0 ? <Suspense fallback={<div className="h-56" />}><WorkedChart worked={worked} /></Suspense> : null}
       {worked.rows.length === 0 ? <p className="text-sm text-muted-foreground">Nothing to show for these days.</p> : (
         <div className="overflow-x-auto">

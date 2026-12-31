@@ -391,12 +391,14 @@ describe('CRM campaigns (e2e)', () => {
     await fromMeta(report(banu!.phone, 'delivered'), async () => (await row(banu!.phone)).deliveredAt !== null);
     await fromMeta(report(chitra!.phone, 'failed', { errors: [{ code: 131049, title: 'Not delivered' }] }), async () => (await row(chitra!.phone)).state === 'FAILED');
     // Nobody is in the inbox because of it, until somebody answers.
-    const chats = () => db(() => crm.prisma.crmPeriod.findMany({ where: { companyId: crm.owner.companyId, conversation: { address: { in: [asha, banu, chitra].map((one) => `+91${one!.phone}`) } } }, include: { messages: { orderBy: { at: 'asc' } } } }));
+    const chats = () => db(() => crm.prisma.crmPeriod.findMany({ where: { companyId: crm.owner.companyId, conversation: { address: { in: [asha, banu, chitra].map((one) => `+91${one!.phone}`) } } }, include: { contact: true, messages: { orderBy: { at: 'asc' } } } }));
     expect(await chats()).toEqual([]);
     await writes(asha!.phone, 'How much is it?');
     await writes(banu!.phone, 'STOP');
     const opened = await chats();
     expect(opened).toHaveLength(2);
+    // Staff see their customer, not what somebody calls themselves on WhatsApp.
+    expect(opened.map((one) => [one.contact!.name, one.contact!.customerId]).sort()).toEqual([['Esha', asha!.id], ['Fathima', banu!.id]]);
     for (const chat of opened) expect(chat).toMatchObject({ shopId: crm.shopA, messages: [{ direction: 'OUT', kind: 'template' }, { direction: 'IN' }] });
 
     await invoice(asha!.id, 0, 5_000, { creditedValue: 500 });

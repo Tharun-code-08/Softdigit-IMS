@@ -5,6 +5,7 @@ import { readSegment } from './segment-definition';
 describe('campaign words', () => {
   it('fills only what the program knows, in one line', () => {
     expect(valuesFor(['name', 'Shop'], { name: 'Asha\n Traders', shop: 'T Nagar' })).toEqual(['Asha Traders', 'T Nagar']);
+    expect(valuesFor(['company', 'link'], { company: 'Murugan', link: 'https://x.test/a' })).toEqual(['Murugan', 'https://x.test/a']);
     expect(valuesFor([], { name: 'Asha', shop: 'T Nagar' })).toEqual([]);
     expect(valuesFor(['name', 'order number'], { name: 'Asha', shop: 'T Nagar' })).toBeNull();
     // Meta refuses an empty blank.

@@ -12,6 +12,7 @@ import { formatMoney } from '@/lib/format-money';
 import { useCrmAccess } from '../access';
 import { Facts, Notice, Panel } from '../components/bits';
 import { useTemplates } from '../inbox/hooks';
+import { dayText } from '../when';
 import { useCampaignAction, useCampaigns, usePreview, useRemoveCampaign, useResult, useSaveCampaign, useSegments } from './hooks';
 import type { Campaign, CampaignState } from './types';
 import { whyWithout } from './words';
@@ -71,7 +72,7 @@ function CampaignForm({ campaign, onDone }: { campaign: Campaign | null; onDone:
     save.mutate({ id: campaign?.id, name: name.trim(), shopId: group.shopId, segmentId, templateId, windowDays }, { onSuccess: ({ id }) => { toast.success('Saved as a draft'); onDone(id); }, onError: (error) => failed(error, 'Could not save the campaign') });
   };
   return (
-    <Panel title={campaign ? 'Change the campaign' : 'New campaign'}>
+    <Panel title={campaign ? 'Change the campaign' : 'New campaign'} className="max-w-2xl">
       <form className="space-y-4" onSubmit={send}>
         <label className="block text-sm font-medium"><span className="mb-1 block">Name, for your own list</span><Input maxLength={80} value={name} placeholder="Diwali offer" onChange={(event) => setName(event.target.value)} /></label>
         <div className="text-sm font-medium"><span className="mb-1 block">Who gets it</span>
@@ -81,7 +82,7 @@ function CampaignForm({ campaign, onDone }: { campaign: Campaign | null; onDone:
         <div className="text-sm font-medium"><span className="mb-1 block">What they get</span>
           {templates.data && approved.length === 0 ? <p className="font-normal text-muted-foreground">No approved message yet. <Link to="/crm/templates" className="text-primary hover:underline">Write one</Link>.</p>
             : <ChoiceSelect aria-label="WhatsApp message" value={templateId} onValueChange={setTemplateId} options={approved.map((one) => ({ value: one.id, label: one.title }))} />}
-          <p className="mt-1 font-normal text-muted-foreground">{'{{name}} and {{shop}} are filled in for each person.'}</p>
+          <p className="mt-1 font-normal text-muted-foreground">{'{{name}}, {{company}} and {{shop}} are filled in for each person.'}</p>
         </div>
         <label className="flex flex-wrap items-center gap-2 text-sm">Count what they buy in the <Input type="number" min={1} max={90} className="w-20" aria-label="Days a sale counts" value={windowDays || ''} onChange={(event) => setWindowDays(Math.min(90, Math.max(0, Math.round(Number(event.target.value) || 0))))} /> days after it</label>
         <div className="flex gap-2">
@@ -153,13 +154,13 @@ function Outcome({ campaign }: { campaign: Campaign }) {
           <div className="mt-3 space-y-4 text-sm">
             <Facts rows={[
               { label: 'Still to be sent', value: people.waiting > 0 ? String(people.waiting) : null }, { label: 'Sent', value: String(people.sent) }, { label: 'Delivered', value: String(people.delivered) }, { label: 'Read, at least', value: String(people.read) },
-              { label: 'Answered', value: String(people.answered) }, { label: 'Asked for no more', value: String(people.stopped) }, { label: 'New leads', value: String(leads) }, { label: 'Deals', value: `${deals.count}, ${deals.won} won` },
+              { label: 'Answered', value: String(people.answered) }, { label: 'Asked for no more', value: String(people.stopped) }, { label: 'New leads', value: String(leads) }, { label: 'Deals', value: deals.count === 0 ? '0' : `${deals.count}, ${deals.won} of them won` },
               { label: 'Sales', value: `${formatMoney(Number(sales.value))} from ${sales.count} invoices` }, { label: 'Cost', value: campaign.cost === null ? null : `About ${formatMoney(Number(campaign.cost))} for all ${campaign.people}` },
             ]} />
-            {reasons.length > 0 ? <div><p className="font-medium">Not sent</p><ul className="list-disc pl-5 text-muted-foreground">{reasons.map((one) => <li key={one.note}>{one.people}: {one.note}</li>)}</ul></div> : null}
+            {reasons.length > 0 ? <div><p className="font-medium">Not sent</p><ul className="list-disc pl-5 text-muted-foreground">{reasons.map((one) => <li key={one.note}>{one.people} {one.people === 1 ? 'person' : 'people'}: {one.note}</li>)}</ul></div> : null}
             {sales.invoices.length > 0 ? (
               <details><summary className="cursor-pointer font-medium">The invoices</summary>
-                <ul className="mt-2 space-y-1">{sales.invoices.map((one) => <li key={one.id}>{one.number}, {one.date}, {one.customer}: {formatMoney(Number(one.value))}</li>)}</ul>
+                <ul className="mt-2 space-y-1">{sales.invoices.map((one) => <li key={one.id}>{one.number}, {dayText(one.date)}, {one.customer}: {formatMoney(Number(one.value))}</li>)}</ul>
                 {sales.count > sales.invoices.length ? <p className="text-muted-foreground">The newest {sales.invoices.length} of {sales.count}.</p> : null}
               </details>
             ) : null}

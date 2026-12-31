@@ -89,16 +89,16 @@ function GroupForm({ group, onDone }: { group: Segment | null; onDone: () => voi
     save.mutate({ id: group?.id, name: name.trim(), shopId, definition: { all } }, { onSuccess: () => { toast.success('Saved'); onDone(); }, onError: (error) => failed(error, 'Could not save the group') });
   };
   return (
-    <Panel title={group ? 'Change the group' : 'New group'}>
+    <Panel title={group ? 'Change the group' : 'New group'} className="max-w-2xl">
       <form className="space-y-4" onSubmit={send}>
         <label className="block text-sm font-medium"><span className="mb-1 block">Name</span><Input maxLength={80} value={name} placeholder="Not seen for 90 days" onChange={(event) => setName(event.target.value)} /></label>
-        {!group && access.shops.length > 1 ? <ChoiceSelect aria-label="Shop" value={shopId} onValueChange={(next) => { setShopId(next); count.reset(); }} options={access.shops.map((one) => ({ value: one.id, label: one.name }))} /> : null}
+        {!group && access.shops.length > 1 ? <div className="text-sm font-medium"><span className="mb-1 block">Shop</span><ChoiceSelect aria-label="Shop" className="w-full sm:w-56" value={shopId} onValueChange={(next) => { setShopId(next); count.reset(); }} options={access.shops.map((one) => ({ value: one.id, label: one.name }))} /></div> : null}
         <fieldset className="space-y-3">
           <legend className="mb-2 text-sm font-medium">A customer belongs to it when all of this is true</legend>
           {all.map((one, at) => (
             <div key={at} className="space-y-2 rounded-xl border border-border p-4">
               <div className="flex flex-wrap items-center gap-2">
-                <ChoiceSelect aria-label={`Kind of condition ${at + 1}`} value={one.kind} onValueChange={(kind) => put(at, FRESH[kind as Condition['kind']](choices))} options={kinds} />
+                <ChoiceSelect className="w-full sm:w-56" aria-label={`Kind of condition ${at + 1}`} value={one.kind} onValueChange={(kind) => put(at, FRESH[kind as Condition['kind']](choices))} options={kinds} />
                 {all.length > 1 ? <Button type="button" size="sm" variant="ghost" className="ml-auto" aria-label={`Remove condition ${at + 1}`} onClick={() => change(all.filter((_, i) => i !== at))}>Remove</Button> : null}
               </div>
               <ConditionFields n={at + 1} one={one} choices={choices} onChange={(next) => put(at, next)} />
@@ -128,8 +128,8 @@ function ConditionFields({ n, one, choices, onChange }: { n: number; one: Condit
     case 'bought':
       return (
         <div className="flex flex-wrap items-center gap-2">
-          <ChoiceSelect aria-label={`Bought or not, condition ${n}`} value={one.not ? 'not' : 'yes'} onValueChange={(value) => onChange({ ...one, not: value === 'not' })} options={[{ value: 'yes', label: 'Bought' }, { value: 'not', label: 'Did not buy' }]} />
-          <ChoiceSelect aria-label={`Category, condition ${n}`} value={one.category || 'any'} onValueChange={(value) => onChange({ ...one, category: value === 'any' ? '' : value })} options={[{ value: 'any', label: 'anything' }, ...choices.categories.filter((category) => category !== 'any').map((category) => ({ value: category, label: category }))]} />
+          <ChoiceSelect className="w-full sm:w-40" aria-label={`Bought or not, condition ${n}`} value={one.not ? 'not' : 'yes'} onValueChange={(value) => onChange({ ...one, not: value === 'not' })} options={[{ value: 'yes', label: 'Bought' }, { value: 'not', label: 'Did not buy' }]} />
+          <ChoiceSelect className="w-full sm:w-56" aria-label={`Category, condition ${n}`} value={one.category || 'any'} onValueChange={(value) => onChange({ ...one, category: value === 'any' ? '' : value })} options={[{ value: 'any', label: 'anything' }, ...choices.categories.filter((category) => category !== 'any').map((category) => ({ value: category, label: category }))]} />
           {days}
         </div>
       );
@@ -138,13 +138,13 @@ function ConditionFields({ n, one, choices, onChange }: { n: number; one: Condit
     case 'points':
       return <label className="flex items-center gap-2 text-sm"><Input type="number" className="w-24" aria-label={`Points, condition ${n}`} value={one.atLeast} onChange={(event) => onChange({ ...one, atLeast: Math.max(-1000, Math.min(1000, Math.round(Number(event.target.value) || 0))) })} /> points or more</label>;
     case 'group':
-      return <ChoiceSelect aria-label={`Customer group, condition ${n}`} value={one.ids[0] ?? ''} onValueChange={(id) => onChange({ ...one, ids: [id] })} options={choices.groups.map((group) => ({ value: group.id, label: group.name }))} />;
+      return <ChoiceSelect className="w-full sm:w-56" aria-label={`Customer group, condition ${n}`} value={one.ids[0] ?? ''} onValueChange={(id) => onChange({ ...one, ids: [id] })} options={choices.groups.map((group) => ({ value: group.id, label: group.name }))} />;
     case 'city':
       return <Words label={`Cities, condition ${n}`} words={one.anyOf} onChange={(anyOf) => onChange({ ...one, anyOf })} />;
     case 'field':
       return (
         <div className="flex flex-wrap items-center gap-2">
-          <ChoiceSelect aria-label={`Field, condition ${n}`} value={one.key} onValueChange={(key) => onChange({ ...one, key })} options={choices.fields.map((field) => ({ value: field.key, label: field.name }))} />
+          <ChoiceSelect className="w-full sm:w-56" aria-label={`Field, condition ${n}`} value={one.key} onValueChange={(key) => onChange({ ...one, key })} options={choices.fields.map((field) => ({ value: field.key, label: field.name }))} />
           <Words label={`Values, condition ${n}`} words={one.anyOf} onChange={(anyOf) => onChange({ ...one, anyOf })} />
         </div>
       );

@@ -77,7 +77,7 @@ describe('the CRM tab of a customer', () => {
       '6Which automations run?',
       '7Which reports does the manager see?',
       '8What happens when a lead becomes a customer?',
-      'Where does a new WhatsApp chat go?',
+      'How is WhatsApp used?',
       'Which features are on?',
       'What may the shop owner change?',
     ]);
@@ -581,7 +581,7 @@ describe('publishing', () => {
   it('sets what a campaign message costs and how many go out in a day', async () => {
     const { u } = await open();
     const save = vi.spyOn(crmSetupApi, 'saveDraft').mockResolvedValue(written(overviewFixture()));
-    await u.click(question(/Where does a new WhatsApp chat go/));
+    await u.click(question(/How is WhatsApp used/));
     await u.type(screen.getByLabelText('What one campaign message costs, in rupees'), '0.8');
     fireEvent.change(screen.getByLabelText('People campaigns may write to in 24 hours'), { target: { value: '100' } });
     await u.click(button('Save draft'));
