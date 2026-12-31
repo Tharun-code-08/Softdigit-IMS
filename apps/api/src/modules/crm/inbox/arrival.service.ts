@@ -69,7 +69,8 @@ export class ArrivalService {
     let period = await tx.crmPeriod.findFirst({ where: { conversationId: conversation.id, endedAt: null } });
     const isNew = !period;
     const branch = message.branch && shops.includes(message.branch) ? message.branch : null;
-    const chosen = branch ?? (shops.length === 1 ? shops[0] : setup.whatsapp.shopId && shops.includes(setup.whatsapp.shopId) ? setup.whatsapp.shopId : null);
+    const fromForm = period ? null : await this.formOf(tx, setup, companyId, message.body);
+    const chosen = branch ?? (fromForm && shops.includes(fromForm.shopId) ? fromForm.shopId : null) ?? (shops.length === 1 ? shops[0] : setup.whatsapp.shopId && shops.includes(setup.whatsapp.shopId) ? setup.whatsapp.shopId : null);
     period ??= await tx.crmPeriod.create({ data: { companyId, conversationId: conversation.id, shopId: chosen, startedAt: at, lastMessageAt: at } });
     // The person named the branch, or a rule came since: the chat leaves the company list.
     if (!period.shopId && chosen) period = await this.place(tx, setup, period, personId, chosen, null);
@@ -148,11 +149,18 @@ export class ArrivalService {
     }
     // A closed lead stays closed (a person presses "Make it a lead"), and a customer is no lead.
     if (known.length > 0 || (await this.isCustomer(tx, companyId, arriving.from))) return false;
-    return this.makeLead(tx, setup, period, personId, { sourceKey: 'whatsapp', need: arriving.message.body, at: arriving.at, actorId: null });
+    const form = await this.formOf(tx, setup, companyId, arriving.message.body);
+    return this.makeLead(tx, setup, period, personId, { sourceKey: 'whatsapp', need: arriving.message.body, at: arriving.at, actorId: null, campaign: form ? (form.campaign ?? form.name) : undefined });
+  }
+
+  /** A chat opened by a form's "Chat on WhatsApp" link carries the form's code: it keeps the campaign and the shop. */
+  private async formOf(tx: Tx, setup: CrmSetup, companyId: string, body: string): Promise<{ shopId: string; campaign: string | null; name: string } | null> {
+    const code = setup.features.forms ? /\(ref ([A-Z2-9]{6})\)/i.exec(body)?.[1].toUpperCase() : undefined;
+    return code ? tx.crmForm.findUnique({ where: { companyId_waCode: { companyId, waCode: code } }, select: { shopId: true, campaign: true, name: true } }) : null;
   }
 
   /** A new lead for a chat, given out by the shop's rule. True when somebody was told. */
-  async makeLead(tx: Tx, setup: CrmSetup, period: CrmPeriod, personId: string, what: { sourceKey: string; need: string; at: Date; actorId: string | null }): Promise<boolean> {
+  async makeLead(tx: Tx, setup: CrmSetup, period: CrmPeriod, personId: string, what: { sourceKey: string; need: string; at: Date; actorId: string | null; campaign?: string }): Promise<boolean> {
     const companyId = period.companyId;
     const source = setup.sources.find((one) => one.key === what.sourceKey && one.active);
     if (!source) return false;
@@ -163,7 +171,7 @@ export class ArrivalService {
     const lead = await tx.crmLead.create({
       data: {
         companyId, shopId: period.shopId, personId, contactId: contact.id, customerId: contact.customerId, need, statusKey: first.key, statusKind: first.kind,
-        sourceKey: source.key, latestSourceKey: source.key, enquiryAt: what.at, previousLeadId: previous?.id ?? null, createdById: what.actorId,
+        sourceKey: source.key, latestSourceKey: source.key, campaign: what.campaign, enquiryAt: what.at, previousLeadId: previous?.id ?? null, createdById: what.actorId,
       },
     });
     await addEvent(tx, lead, 'CREATED', what.actorId, { toStatusKey: first.key, data: { source: source.name, need: clean(need, 200) } });

@@ -41,6 +41,8 @@ export const envValidationSchema = Joi.object({
    * Production refuses to start unless it is an https address (webLinkProblem).
    */
   PUBLIC_WEB_URL: Joi.string().uri().optional(),
+  /** Where this server is reached from outside, for the links of lead forms. Unset: the web app's own API address. */
+  PUBLIC_API_URL: Joi.string().uri().optional(),
   ALLOW_TUNNEL_ORIGINS: Joi.boolean().truthy('true', '1').falsy('false', '0').default(false),
   /** Serve Swagger UI at /api/docs in production (always on in other environments). */
   ENABLE_SWAGGER: Joi.boolean().truthy('true', '1').falsy('false', '0').default(false),

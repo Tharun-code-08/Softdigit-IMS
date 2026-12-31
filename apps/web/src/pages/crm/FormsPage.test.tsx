@@ -1,0 +1,66 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { SHOP, answerGet, ok, setup, show, signIn } from '@/features/crm/test-kit';
+import type { FormContent, LeadForms } from '@/features/crm/types';
+import { FormsPage } from './FormsPage';
+
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn(), defaults: { baseURL: '/api/v1' } }));
+vi.mock('@/api/client', () => ({ api }));
+vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock('sonner', () => ({ toast }));
+
+const content: FormContent = {
+  language: 'en', title: 'Tell us', intro: '', button: 'Send', thanks: 'Thanks', labels: { name: 'Your name', phone: 'Phone', email: 'Email', city: 'City', message: 'Need', files: 'Files' },
+  askEmail: true, askCity: false, askMessage: true, askFiles: false, questions: [{ label: 'Size', choices: ['Small', 'Big'], required: false }], ticks: [],
+};
+const forms = (more: Partial<LeadForms> = {}): LeadForms => ({
+  base: 'https://api.shop.test', protection: true, files: false, doors: { forms: true, hooks: true, googleLeads: false }, sources: [{ key: 'website', name: 'Website' }],
+  forms: [{ id: 'f1', name: 'Website enquiry', shopId: SHOP.id, sourceKey: 'website', campaign: null, active: true, content, path: '/api/v1/public/crm/forms/abc', hookSet: false, googleSet: false, whatsappLink: null, received: 3, waiting: 0, failed: 0, tests: 0 }],
+  ...more,
+});
+
+let now: LeadForms;
+beforeEach(() => {
+  // The switch measures itself; the test screen has nothing to measure with.
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.clearAllMocks();
+  now = forms();
+  signIn({ role: 'OWNER', permissions: ['crm_lead:read', 'crm_config:write'] });
+  answerGet(api.get, { '/crm/setup': setup({ features: { ...setup().document.features, forms: true, hooks: true } }), '/crm/forms': () => now });
+  api.put.mockResolvedValue(ok({ id: 'f1' }));
+  api.post.mockResolvedValue(ok({ id: 'f2', secret: 's3cret', path: '/api/v1/public/crm/hooks/abc/s3cret' }));
+});
+const open = () => show('/crm/forms', { '/crm/forms': <FormsPage /> });
+
+describe('lead forms', () => {
+  it('shows the link with the address of the server, and a secret address only once it is made', async () => {
+    open();
+    expect(await screen.findByLabelText('Link to the form')).toHaveValue('https://api.shop.test/api/v1/public/crm/forms/abc');
+    expect((screen.getByLabelText('To put it on your website') as HTMLInputElement).value).toContain('utm_campaign');
+    expect(screen.queryByText('Google Ads lead form')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Make the secret address' }));
+    expect(await screen.findByLabelText('Address to send to (POST)')).toHaveValue('https://api.shop.test/api/v1/public/crm/hooks/abc/s3cret');
+    expect(api.post).toHaveBeenCalledWith('/crm/forms/f1/secret', { kind: 'hook' });
+  });
+
+  it('saves a changed form with its questions, and leaves out rows that stayed empty', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Change Website enquiry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add a question' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add a tick' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalled());
+    expect(api.put.mock.calls[0][0]).toBe('/crm/forms/f1');
+    expect(api.put.mock.calls[0][1]).toMatchObject({
+      name: 'Website enquiry', shopId: SHOP.id, active: true,
+      content: { questions: [{ label: 'Size', choices: ['Small', 'Big'] }], ticks: [{ channel: 'WHATSAPP', purpose: 'PROMOTION', text: 'You may send me offers by WhatsApp' }] },
+    });
+  });
+
+  it('says why a form cannot be opened without the spam check', async () => {
+    now = forms({ protection: false, forms: [] });
+    open();
+    expect(await screen.findByText(/a form cannot be opened yet/)).toBeInTheDocument();
+  });
+});

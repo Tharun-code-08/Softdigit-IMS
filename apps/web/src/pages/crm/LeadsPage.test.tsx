@@ -246,13 +246,13 @@ describe('adding a lead', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Type the name');
     const name = within(form()).getByLabelText('Name');
     type(name, 'Asha');
-    fireEvent.click(within(form()).getByRole('checkbox', { name: 'Offers and promotion' }));
+    fireEvent.click(within(form()).getByRole('checkbox', { name: 'Offers on WhatsApp' }));
     fireEvent.click(within(form()).getByRole('button', { name: 'Save and add another' }));
     expect(await screen.findByText('Choose a shop')).toBeInTheDocument();
     expect(name).toHaveValue('Asha');
     await act(async () => { fireEvent.click(within(form()).getByRole('button', { name: 'Save and add another' })); });
     await waitFor(() => expect(name).toHaveValue(''));
-    expect(within(form()).getByRole('checkbox', { name: 'Offers and promotion' })).not.toBeChecked();
+    expect(within(form()).getByRole('checkbox', { name: 'Offers on WhatsApp' })).not.toBeChecked();
     expect(form()).toBeInTheDocument();
   });
 });

@@ -40,6 +40,7 @@ const importers: Record<string, () => Promise<unknown>> = {
   '/crm/dashboard': () => import('@/pages/crm/CrmDashboardPage'),
   '/crm/inbox': () => import('@/pages/crm/InboxPage'),
   '/crm/templates': () => import('@/pages/crm/TemplatesPage'),
+  '/crm/forms': () => import('@/pages/crm/FormsPage'),
   '/crm/settings': () => import('@/pages/crm/CrmSettingsPage'),
   '/hr/employees': () => import('@/features/hr/HrApp'),
   '/hr/payroll': () => import('@/features/hr/HrApp'),

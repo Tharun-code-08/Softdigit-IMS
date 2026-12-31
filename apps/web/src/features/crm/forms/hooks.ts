@@ -1,0 +1,37 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
+import { useCrmKey } from '../hooks';
+import type { LeadForms, Submission } from '../types';
+
+const get = async <T,>(url: string) => apiData<T>(await api.get(url));
+const post = async <T,>(url: string, body?: object) => apiData<T>(await api.post(url, body));
+
+export function useForms() {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('forms'), queryFn: () => get<LeadForms>('/crm/forms') });
+}
+
+function useWrite<Input, Out = unknown>(write: (input: Input) => Promise<Out>) {
+  const client = useQueryClient();
+  const key = useCrmKey();
+  return useMutation({ mutationFn: write, onSettled: () => client.invalidateQueries({ queryKey: key('forms') }) });
+}
+
+export type FormInput = { name: string; shopId: string; sourceKey: string; campaign: string; active: boolean; content: object };
+export const useSaveForm = () => useWrite(async ({ id, ...input }: FormInput & { id?: string }) => apiData<{ id: string }>(await (id ? api.put(`/crm/forms/${id}`, input) : api.post('/crm/forms', input))));
+export const useFormSecret = () => useWrite((input: { id: string; kind: 'hook' | 'google' }) => post<{ secret: string; path: string }>(`/crm/forms/${input.id}/secret`, { kind: input.kind }));
+export const useCodeImage = () => useMutation({ mutationFn: (text: string) => post<{ image: string }>('/crm/form-codes', { text }) });
+
+export function useSubmissions(leadId: string, enabled: boolean) {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('lead', leadId, 'submissions'), queryFn: () => get<Submission[]>(`/crm/leads/${leadId}/submissions`), enabled });
+}
+
+export async function saveFile(leadId: string, file: { id: string; name: string }) {
+  const answer = await api.get<Blob>(`/crm/leads/${leadId}/submissions/files/${file.id}`, { responseType: 'blob' });
+  const url = URL.createObjectURL(answer.data);
+  const link = Object.assign(document.createElement('a'), { href: url, download: file.name });
+  link.click();
+  URL.revokeObjectURL(url);
+}

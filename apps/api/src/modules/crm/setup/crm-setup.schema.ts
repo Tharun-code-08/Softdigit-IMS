@@ -34,11 +34,11 @@ export const ruleSchema = z.strictObject({
 
 /**
  * Which features are on. A setup from before a feature came has no entry for it: the parts of step 1 are then on.
- * The inbox is off until SoftDigit switches it on, because it keeps what strangers write.
+ * The inbox and every other way strangers reach the CRM are off until SoftDigit switches them on, because it keeps what strangers write.
  */
 const on = z.boolean().default(true);
-export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false) });
-const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false };
+export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false) });
+const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false };
 /** Where a new chat goes when the company has several shops, and whether the person is asked which branch. */
 export const whatsappSchema = z.strictObject({ shopId: uuid.nullable().default(null), askBranch: z.boolean().default(false) });
 const NO_WHATSAPP_CHOICE: z.infer<typeof whatsappSchema> = { shopId: null, askBranch: false };
@@ -100,11 +100,14 @@ export type CrmStatus = CrmSetup['statuses'][number];
 /** The sources of leads that come out of the inbox. Every setup has them. */
 export const WHATSAPP_SOURCE = { key: 'whatsapp', name: 'WhatsApp', active: true };
 export const EMAIL_SOURCE = { key: 'email', name: 'Email', active: true };
+/** Leads from forms, from other systems and from Google's ad forms. */
+export const WEBSITE_SOURCE = { key: 'website', name: 'Website', active: true };
+export const GOOGLE_ADS_SOURCE = { key: 'google_ads', name: 'Google Ads', active: true };
 
 /** A stored document, with what the schema got since it was stored. */
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
-  const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
+  const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
   return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp } };
 };
 
@@ -142,7 +145,7 @@ export const STARTER_SETUP: CrmSetup = {
     status('not_suitable', 'Not suitable', CrmStatusKind.CLOSED),
     status('lost', 'Lost', CrmStatusKind.CLOSED),
   ],
-  sources: [source('walk_in', 'Walk-in'), source('phone_call', 'Phone call'), source('referral', 'Referral'), source('exhibition', 'Exhibition'), source('excel_import', 'Excel import'), source('other', 'Other'), source('whatsapp', 'WhatsApp'), source('email', 'Email')],
+  sources: [source('walk_in', 'Walk-in'), source('phone_call', 'Phone call'), source('referral', 'Referral'), source('exhibition', 'Exhibition'), source('excel_import', 'Excel import'), source('other', 'Other'), source('whatsapp', 'WhatsApp'), source('email', 'Email'), source('website', 'Website'), source('google_ads', 'Google Ads')],
   questions: [
     { key: 'need', label: 'Need is clear', needed: true },
     { key: 'budget', label: 'Budget given', needed: true },

@@ -61,7 +61,7 @@ jobs:
       run: |
         npm ci
         npm run prisma:generate --workspace=api
-        npm run build
+        NODE_OPTIONS=--max-old-space-size=6144 npm run build
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v4

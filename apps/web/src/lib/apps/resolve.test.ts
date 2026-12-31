@@ -98,7 +98,7 @@ describe('visibleApps', () => {
   it('shows the CRM app only once the company switched it on, with settings for who may change them', () => {
     const sales = user('SALES', ['crm_lead:read', 'crm_lead:write']);
     const on = config(['products', 'crm']);
-    expect(paths(visibleApps(owner, on), 'crm')).toEqual(['/crm/my-day', '/crm/inbox', '/crm/templates', '/crm/leads', '/crm/people', '/crm/organisations', '/crm/dashboard', '/crm/settings']);
+    expect(paths(visibleApps(owner, on), 'crm')).toEqual(['/crm/my-day', '/crm/inbox', '/crm/templates', '/crm/forms', '/crm/leads', '/crm/people', '/crm/organisations', '/crm/dashboard', '/crm/settings']);
     expect(paths(visibleApps(sales, on), 'crm')).not.toContain('/crm/settings');
     expect(visibleApps(user('VIEWER', ['product:read']), on).map((a) => a.id)).not.toContain('crm');
     // Off, not known yet, and an API from before the module: no CRM.

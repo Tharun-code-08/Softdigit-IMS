@@ -13,6 +13,7 @@ import { Avatar, Notice, Panel, StatusPill } from '@/features/crm/components/bit
 import { isNotFound, useLead, useSetup, useUndo } from '@/features/crm/hooks';
 import { CallForm } from '@/features/crm/lead/CallForm';
 import { ConvertDialog } from '@/features/crm/lead/ConvertDialog';
+import { FromForm } from '@/features/crm/lead/FromForm';
 import { History } from '@/features/crm/lead/History';
 import { NeedCard, QualifyCard } from '@/features/crm/lead/NeedCard';
 import { NextFollowUp } from '@/features/crm/lead/NextFollowUp';
@@ -139,6 +140,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
             <NeedCard lead={lead} setup={setup} mayWrite={access.write} />
             <QualifyCard lead={lead} />
             <PersonCard lead={lead} mayWrite={access.write} />
+            <FromForm leadId={lead.id} />
             {lead.knownElsewhere ? (
               <Notice title="Already known in the company"><span className="flex gap-2"><Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span>Another shop has a contact with this number. Details stay with that shop. Ask a manager to link them.</span></span></Notice>
             ) : null}

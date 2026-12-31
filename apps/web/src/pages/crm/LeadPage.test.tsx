@@ -55,7 +55,7 @@ describe('the lead page', () => {
     expect(within(way).getByText('1 answer missing')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Ready to be qualified?' })).toHaveTextContent('Who decidesask');
     expect(screen.getByRole('region', { name: 'What they need' })).toHaveTextContent('₹75,000');
-    expect(screen.getByRole('region', { name: 'May we contact?' })).toHaveTextContent('Offers and promotionnot asked');
+    expect(screen.getByRole('region', { name: 'May we contact?' })).toHaveTextContent('Offers on WhatsAppnot asked');
     expect(screen.queryByText('Already known in the company')).toBeNull();
   });
 
@@ -200,7 +200,7 @@ describe('the lead page', () => {
     await loaded();
     fireEvent.click(button('Record an answer'));
     fireEvent.click(button('No more, please'));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Offers and promotion' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Offers on WhatsApp' }));
     fireEvent.click(button('Save answer'));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Answer saved'));
     expect(api.post).toHaveBeenCalledWith(`${LEAD}/permissions`, { agreed: [{ channel: 'WHATSAPP', purpose: 'PROMOTION' }], given: false, proof: undefined });

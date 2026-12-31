@@ -236,6 +236,9 @@ jobs:
           npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
           npx prisma db seed --schema apps/api/prisma/schema.prisma
       - run: npm run build
+        env:
+          # The API's type check needs about 5 GB; Node's own limit on these machines is about 4 GB.
+          NODE_OPTIONS: --max-old-space-size=6144
       - run: npx playwright install chromium --with-deps
         working-directory: apps/web
       - name: Start API and web preview

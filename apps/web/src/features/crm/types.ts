@@ -134,7 +134,36 @@ export type SetupDocument = {
   features: Record<CrmFeature, boolean>;
   whatsapp: { shopId: string | null; askBranch: boolean };
 };
-export type CrmFeature = 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email';
+export type CrmFeature = 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads';
+
+export type FormContent = {
+  language: string;
+  title: string;
+  intro: string;
+  button: string;
+  thanks: string;
+  labels: { name: string; phone: string; email: string; city: string; message: string; files: string };
+  askEmail: boolean;
+  askCity: boolean;
+  askMessage: boolean;
+  askFiles: boolean;
+  questions: { label: string; choices: string[]; required: boolean }[];
+  ticks: { channel: 'WHATSAPP' | 'PHONE' | 'EMAIL' | 'SMS'; purpose: 'PROMOTION' | 'SERVICE'; text: string }[];
+};
+export type LeadForm = {
+  id: string; name: string; shopId: string; sourceKey: string; campaign: string | null; active: boolean; content: FormContent;
+  path: string; hookSet: boolean; googleSet: boolean; whatsappLink: string | null; received: number; waiting: number; failed: number; tests: number;
+};
+export type LeadForms = {
+  base: string | null; protection: boolean; files: boolean;
+  doors: { forms: boolean; hooks: boolean; googleLeads: boolean };
+  sources: { key: string; name: string }[];
+  forms: LeadForm[];
+};
+export type Submission = {
+  id: string; at: string; via: 'FORM' | 'HOOK' | 'GOOGLE'; form: string; name: string; phone: string | null; email: string | null; city: string | null;
+  message: string | null; answers: { question: string; answer: string }[]; agreed: string[]; campaign: string | null; files: { id: string; name: string; size: number }[]; filesLost: number;
+};
 export type Setup = { version: number; document: SetupDocument; publishedAt: string | null; mayChange: SetupPart[] };
 export type SetupChanges = Partial<Pick<SetupDocument, SetupPart>>;
 

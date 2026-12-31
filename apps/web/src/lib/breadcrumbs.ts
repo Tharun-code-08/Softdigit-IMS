@@ -283,6 +283,10 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     buildItems: (ctx) => [homeItem(ctx), crmItem(), { label: 'WhatsApp messages' }],
   },
   {
+    path: '/crm/forms',
+    buildItems: (ctx) => [homeItem(ctx), crmItem(), { label: 'Lead forms' }],
+  },
+  {
     path: '/crm/inbox/:id',
     buildItems: (ctx) => [homeItem(ctx), crmItem(), { label: 'Inbox', href: '/crm/inbox' }, { label: 'Chat' }],
   },

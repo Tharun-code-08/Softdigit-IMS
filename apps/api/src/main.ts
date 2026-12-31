@@ -201,7 +201,9 @@ async function bootstrap() {
       );
     }),
   );
-  app.enableCors(corsOptions());
+  const cors = corsOptions();
+  // The pages of lead forms post to this server itself: no other site is let in, and our own address is not refused.
+  app.enableCors((req: { url?: string }, done: (error: Error | null, options: CorsOptions) => void) => done(null, req.url?.startsWith('/api/v1/public/crm/forms/') ? { origin: false } : cors));
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

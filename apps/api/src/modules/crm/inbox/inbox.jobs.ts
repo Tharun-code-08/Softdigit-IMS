@@ -3,10 +3,12 @@ import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common'
 import type { Queue } from 'bullmq';
 import { removeStaleJobSchedulers } from '../../../common/queue/job-schedulers';
 import { TenantContext } from '../../../common/tenant/tenant-context';
+import { IntakeService } from '../forms/intake.service';
 import { EmailCaptureService } from './email-capture.service';
+import { INBOX_QUEUE } from './inbox.queue';
 import { WaCaptureService } from './wa-capture.service';
 
-export const INBOX_QUEUE = 'crm-inbox';
+export { INBOX_QUEUE };
 const JOB_ID = 'crm-inbox-sweep';
 
 @Injectable()
@@ -25,12 +27,13 @@ export class InboxScheduler implements OnApplicationBootstrap {
   }
 }
 
-/** Takes up messages that were saved and not worked through. */
+/** Takes up what was saved and not worked through: messages, mail and filled-in forms. */
 @Processor(INBOX_QUEUE)
 export class InboxProcessor extends WorkerHost {
   constructor(
     private readonly capture: WaCaptureService,
     private readonly mail: EmailCaptureService,
+    private readonly intake: IntakeService,
   ) {
     super();
   }
@@ -40,6 +43,7 @@ export class InboxProcessor extends WorkerHost {
     return TenantContext.runWithSystemAccess(async () => {
       await this.capture.sweep();
       await this.mail.sweep();
+      await this.intake.sweep();
     });
   }
 }
