@@ -81,7 +81,7 @@ export type CrmSetup = {
 };
 
 /** What of the CRM can be switched off for a company. */
-export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations';
+export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations' | 'reportBuilder';
 
 export type SetupChange = { question: string; live: string; draft: string };
 /** `basedOn` is the live version the draft was last checked against. */

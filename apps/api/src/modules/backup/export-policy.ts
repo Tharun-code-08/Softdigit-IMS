@@ -24,6 +24,7 @@ FIELDS.goodsReceiptItems = [...LINE_FIELDS, 'grHeaderId', 'purchaseRate', 'batch
 FIELDS.goodsIssueItems = [...LINE_FIELDS, 'giHeaderId', 'availableStockSnapshot'];
 FIELDS.salesOrderItems = [...LINE_FIELDS, 'soHeaderId', 'unitPrice', 'shippedQty'];
 FIELDS.crmSetupVersions = ['id', 'version', 'basedOn', 'state', 'document', 'revision', 'reason', 'createdById', 'publishedById', 'publishedAt', 'createdAt'];
+FIELDS.crmReports = ['id', 'name', 'definition', 'sharedRoles', 'onDashboard', 'createdById', 'createdAt'];
 FIELDS.crmPeople = ['id', 'mergedIntoId', 'createdAt'];
 FIELDS.crmContactPoints = ['id', 'personId', 'kind', 'value', 'createdAt'];
 FIELDS.crmContactPermissions = ['id', 'contactPointId', 'shopId', 'channel', 'purpose', 'given', 'basis', 'text', 'textVersion', 'source', 'proof', 'validUntil', 'createdById', 'createdAt'];

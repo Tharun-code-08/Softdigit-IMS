@@ -68,6 +68,7 @@ export const MAIL_BODY_POLICY = {
   credit_note_customer: 'store',
   customer_statement: 'store',
   supplier_statement: 'store',
+  crm_report: 'store',
   internal_invoice_overdue: 'store',
 } as const satisfies Record<string, MailBodyPolicy>;
 

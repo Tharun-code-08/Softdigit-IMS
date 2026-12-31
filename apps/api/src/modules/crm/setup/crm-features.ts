@@ -19,6 +19,7 @@ export const FEATURE_NAME = {
   aiChat: 'AI answering new enquiries',
   deals: 'Deals and sales stages',
   automations: 'Automations',
+  reportBuilder: 'The report builder',
 } as const;
 export type CrmFeatureKey = keyof typeof FEATURE_NAME;
 
