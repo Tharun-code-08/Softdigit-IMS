@@ -73,6 +73,8 @@ export function SourcesEditor({ value, onChange }: Editor<SetupSource[]>) {
 
 const TYPES: { value: FieldType; label: string }[] = [
   { value: 'text', label: 'Text' }, { value: 'number', label: 'Number' }, { value: 'date', label: 'Date' }, { value: 'yes_no', label: 'Yes or no' }, { value: 'choice', label: 'One of a list' },
+  { value: 'money', label: 'Amount of money' }, { value: 'phone', label: 'Phone number' }, { value: 'email', label: 'Email address' }, { value: 'link', label: 'Web address' }, { value: 'calculated', label: 'Worked out' },
+  { value: 'person', label: 'Team member' }, { value: 'product', label: 'Product' }, { value: 'file', label: 'File of the lead' },
 ];
 
 /** `live`: keys that are published. Their type stays, because leads hold answers of it. */
@@ -89,6 +91,8 @@ export function FieldsEditor({ value, onChange, live, questionKeys }: Editor<Set
               <Switch aria-label={`${one.label} is on`} checked={one.active} onCheckedChange={(active) => onChange(replace(value, i, { active }))} />
               {live.includes(one.key) ? null : <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${one.label}`} onClick={() => onChange(value.filter((other) => other.key !== one.key))}><Trash2 aria-hidden="true" /></Button>}
             </div>
+            {one.type === 'calculated' ? <Input aria-label={`Formula of ${one.label}`} value={one.formula ?? ''} maxLength={200} placeholder="budget - cost" onChange={(e) => onChange(replace(value, i, { formula: e.target.value }))} /> : null}
+            {one.type === 'calculated' ? <p className="text-xs text-muted-foreground">Use + - * / and brackets, with these names: {['budget', ...value.filter((other) => other.type === 'number' || other.type === 'money').map((other) => other.key)].join(', ')}.</p> : null}
             {one.type === 'choice' ? <WordsField label="Choices, with a comma between them" value={one.choices} onChange={(choices) => onChange(replace(value, i, { choices }))} /> : null}
           </li>
         ))}

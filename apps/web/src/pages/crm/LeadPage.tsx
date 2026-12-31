@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, Fragment, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
@@ -106,6 +106,27 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
     if (goOn) setQuoting(true);
   };
 
+  // The side column, in the usual order. A role may have its own order, set in the CRM setup.
+  const cards: Record<string, ReactNode> = {
+    score: on?.aiScore || lead.addedPoints ? <ScoreCard lead={lead} judging={Boolean(on?.aiScore)} mayWrite={access.write} onMistake={() => setChanging(true)} /> : null,
+    need: <NeedCard lead={lead} setup={setup} mayWrite={access.write} />,
+    qualify: <QualifyCard lead={lead} />,
+    person: <PersonCard lead={lead} mayWrite={access.write} askGstin={setup?.document.conversion.askGstin ?? false} />,
+    form: <FromForm leadId={lead.id} />,
+    deals: on?.deals ? <LeadDeals lead={lead} setup={setup} mayWrite={access.write} /> : null,
+    quotations: on?.quotations ? <Quotations leadId={lead.id} mayQuote={access.quote} /> : null,
+    automations: on?.automations ? <AutomationsCard leadId={lead.id} setup={setup} mayWrite={access.write} /> : null,
+    comments: on?.comments ? <Card className="min-w-0 p-4"><CommentsPanel kind="crm/leads" recordId={lead.id} /></Card> : null,
+    others: lead.otherLeads.length > 0 ? (
+      <Panel title="Other leads of this person">
+        <ul className="space-y-2 text-sm">
+          {lead.otherLeads.map((one) => (
+            <li key={one.id} className="flex flex-wrap items-center gap-2"><Link to={`/crm/leads/${one.id}`} className="font-medium text-primary hover:underline">{one.need || 'Lead without a need'}</Link><StatusPill setup={setup} statusKey={one.statusKey} /><span className="text-xs text-muted-foreground">{dayText(one.createdAt)}</span></li>
+          ))}
+        </ul>
+      </Panel>
+    ) : null,
+  };
   return (
     <>
       <div className="flex items-start gap-3">
@@ -142,27 +163,10 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
             <History lead={lead} setup={setup} mayWrite={access.write} />
           </div>
           <div className="min-w-0 space-y-4">
-            {on?.aiScore || lead.addedPoints ? <ScoreCard lead={lead} judging={Boolean(on?.aiScore)} mayWrite={access.write} onMistake={() => setChanging(true)} /> : null}
-            <NeedCard lead={lead} setup={setup} mayWrite={access.write} />
-            <QualifyCard lead={lead} />
-            <PersonCard lead={lead} mayWrite={access.write} askGstin={setup?.document.conversion.askGstin ?? false} />
-            <FromForm leadId={lead.id} />
             {lead.knownElsewhere ? (
               <Notice title="Already known in the company"><span className="flex gap-2"><Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span>Another shop has a contact with this number. Details stay with that shop. Ask a manager to link them.</span></span></Notice>
             ) : null}
-            {on?.deals ? <LeadDeals lead={lead} setup={setup} mayWrite={access.write} /> : null}
-            {on?.quotations ? <Quotations leadId={lead.id} mayQuote={access.quote} /> : null}
-            {on?.automations ? <AutomationsCard leadId={lead.id} setup={setup} mayWrite={access.write} /> : null}
-            {on?.comments ? <Card className="min-w-0 p-4"><CommentsPanel kind="crm/leads" recordId={lead.id} /></Card> : null}
-            {lead.otherLeads.length > 0 ? (
-              <Panel title="Other leads of this person">
-                <ul className="space-y-2 text-sm">
-                  {lead.otherLeads.map((one) => (
-                    <li key={one.id} className="flex flex-wrap items-center gap-2"><Link to={`/crm/leads/${one.id}`} className="font-medium text-primary hover:underline">{one.need || 'Lead without a need'}</Link><StatusPill setup={setup} statusKey={one.statusKey} /><span className="text-xs text-muted-foreground">{dayText(one.createdAt)}</span></li>
-                  ))}
-                </ul>
-              </Panel>
-            ) : null}
+            {(setup?.pageCards ?? Object.keys(cards)).map((key) => <Fragment key={key}>{cards[key]}</Fragment>)}
           </div>
         </div>
       </div>

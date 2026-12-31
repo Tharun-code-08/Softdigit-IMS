@@ -234,6 +234,57 @@ describe('the lead page', () => {
     expect(api.post).toHaveBeenCalledWith(`${LEAD}/permissions`, { agreed: [{ channel: 'WHATSAPP', purpose: 'PROMOTION' }], given: false, proof: undefined });
   });
 
+  it('does not ask for or show a budget that is hidden from the person', async () => {
+    answerGet(api.get, answers({ '/crm/setup': { ...setup(), hiddenFields: ['budget'] } }));
+    open();
+    await loaded();
+    await screen.findByText('Walk-in');
+    expect(screen.queryByText('Budget')).not.toBeInTheDocument();
+    fireEvent.click(button('Edit what they need'));
+    expect(screen.queryByLabelText('Budget')).not.toBeInTheDocument();
+  });
+
+  it('shows a worked-out field and a web address, and asks only for what a person types', async () => {
+    const doc = setup();
+    answerGet(api.get, answers({ '/crm/setup': { ...doc, document: { ...doc.document, fields: [
+      { key: 'site', label: 'Website', type: 'link', choices: [], active: true },
+      { key: 'margin', label: 'Margin', type: 'calculated', choices: [], formula: 'budget / 10', active: true },
+    ] } } }));
+    now = detail({ answers: { site: 'https://ravi.example', margin: 4500 } });
+    open();
+    await loaded();
+    expect(await screen.findByRole('link', { name: 'https://ravi.example' })).toHaveAttribute('href', 'https://ravi.example');
+    expect(screen.getByText('4500')).toBeInTheDocument();
+    fireEvent.click(button('Edit what they need'));
+    expect(screen.getByLabelText('Website')).toHaveAttribute('type', 'url');
+    expect(screen.queryByLabelText('Margin')).not.toBeInTheDocument();
+  });
+
+  it('shows the names behind a person and a product, and offers the files of the lead to choose', async () => {
+    const doc = setup();
+    const field = (key: string, label: string, type: 'person' | 'product' | 'file') => ({ key, label, type, choices: [], active: true });
+    answerGet(api.get, answers({
+      '/crm/setup': { ...doc, document: { ...doc.document, fields: [field('helper', 'Helper', 'person'), field('wants', 'Wants', 'product'), field('drawing', 'Drawing', 'file')] } },
+      [`${LEAD}/comments`]: [{ id: 'c-1', source: 'RECORD', author: { id: ME, name: 'Priya S' }, body: null, createdAt: '2026-12-29T05:00:00Z', deleted: null, canDelete: true, files: [{ id: 'f-1', key: 'f-1', name: 'plan.pdf', size: 10, state: 'READY', preview: 'pdf' }] }],
+    }));
+    now = detail({ answers: { helper: 'u-arun', wants: 'p-chair' }, refs: { helper: { name: 'Arun M' }, wants: { name: 'CH-1 · Office chair' } } });
+    open();
+    await loaded();
+    expect(await screen.findByText('CH-1 · Office chair')).toBeInTheDocument();
+    fireEvent.click(button('Edit what they need'));
+    choose(screen.getByLabelText('Drawing'), 'plan.pdf');
+    fireEvent.click(button('Save'));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith(LEAD, { answers: { drawing: 'f-1' } }));
+  });
+
+  it('shows the cards of the page the role has', async () => {
+    answerGet(api.get, answers({ '/crm/setup': { ...setup(), pageCards: ['person'] } }));
+    open();
+    await loaded();
+    expect(await screen.findByRole('button', { name: 'Edit the person' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit what they need' })).not.toBeInTheDocument();
+  });
+
   it('takes back a change the program made by itself', async () => {
     now = detail({ timeline: [{ kind: 'EVENT', id: 'e-label', type: 'CHANGED', at: new Date(2026, 11, 29, 10).toISOString(), by: null, fromStatusKey: null, toStatusKey: null, rule: 'Automation: VIP', undone: false, canUndo: true, data: { fields: 'labels' } }] });
     api.post.mockResolvedValue(ok(detail()));

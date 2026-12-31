@@ -88,6 +88,8 @@ export type Activity = {
 export type TimelineEntry = LeadEvent | Activity;
 
 export type LeadDetail = Lead & {
+  /** Names behind the answers that are ids, by field key. */
+  refs?: Record<string, { name: string; commentId?: string }>;
   judgement?: Judgement | null;
   questions: { key: string; label: string; needed: boolean; answered: boolean }[];
   permissions: Permission[];
@@ -131,8 +133,8 @@ export type Dashboard = Summary & {
 export type SetupStatus = { key: string; name: string; kind: StatusKind; active: boolean };
 export type SetupSource = { key: string; name: string; active: boolean };
 export type SetupQuestion = { key: string; label: string; needed: boolean; ask?: string };
-export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice';
-export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; active: boolean };
+export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice' | 'money' | 'phone' | 'email' | 'link' | 'calculated' | 'person' | 'product' | 'file';
+export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; formula?: string; active: boolean };
 export type SetupRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
 export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations';
 /** What happens by itself (apps/api .../automations/automation.schema.ts). */
@@ -253,14 +255,14 @@ export type Submission = {
   id: string; at: string; via: 'FORM' | 'HOOK' | 'GOOGLE' | 'META'; form: string; name: string; phone: string | null; email: string | null; city: string | null;
   message: string | null; answers: { question: string; answer: string }[]; agreed: string[]; campaign: string | null; files: { id: string; name: string; size: number }[]; filesLost: number;
 };
-export type Setup = { version: number; document: SetupDocument; publishedAt: string | null; mayChange: SetupPart[] };
+export type Setup = { version: number; document: SetupDocument; publishedAt: string | null; mayChange: SetupPart[]; hiddenFields?: string[]; pageCards?: string[] | null };
 export type SetupChanges = Partial<Pick<SetupDocument, SetupPart>>;
 
 export type CustomerMatch = { id: string; customerCode: string; customerName: string; phone: string | null; email: string | null; taxId: string | null; isActive: boolean };
 export type LeadQuotation = { id: string; quoteNumber: string; status: string; totalValue: string | null; quoteDate: string; validUntil: string | null };
 
 export type QuickView = 'mine' | 'unassigned' | 'today' | 'overdue';
-export type LeadFilters = { quick?: QuickView; q?: string; status?: string; source?: string; ownerId?: string; shopId?: string; closed?: boolean; temperature?: Temperature; verify?: boolean };
+export type LeadFilters = { quick?: QuickView; q?: string; status?: string; source?: string; ownerId?: string; shopId?: string; closed?: boolean; temperature?: Temperature; verify?: boolean; by?: string; min?: string; max?: string; sort?: string; order?: 'asc' | 'desc' };
 
 export type NewLead = {
   name: string;

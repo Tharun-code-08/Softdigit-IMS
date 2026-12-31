@@ -37,6 +37,20 @@ beforeEach(() => {
 });
 
 describe('the lead list', () => {
+  it('sorts and narrows by a range, and does not offer a hidden field', async () => {
+    answerGet(api.get, { ...answers(), '/crm/setup': { ...setup(), hiddenFields: ['budget'] } });
+    open('/crm/leads?by=created&min=2026-12-01&sort=needed_by&order=asc');
+    await screen.findByRole('link', { name: 'Ravi Kumar' });
+    expect(asked('/crm/leads')[0]).toMatchObject({ by: 'created', min: '2026-12-01', sort: 'needed_by', order: 'asc' });
+    const to = screen.getByLabelText('To');
+    fireEvent.change(to, { target: { value: '2026-12-31' } });
+    fireEvent.blur(to);
+    await waitFor(() => expect(address()).toContain('max=2026-12-31'));
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Range of' }), { key: 'Enter' });
+    expect(screen.getByRole('option', { name: 'Added on' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Budget' })).not.toBeInTheDocument();
+  });
+
   it('asks for what the address says, and puts each filter into the address', async () => {
     open('/crm/leads?quick=today&status=contacted&page=2');
     await screen.findByRole('link', { name: 'Ravi Kumar' });

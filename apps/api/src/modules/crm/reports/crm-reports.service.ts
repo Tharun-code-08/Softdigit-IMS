@@ -76,7 +76,8 @@ export class CrmReportsService {
     const paged = { orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }], skip: (page - 1) * PAGE, take: PAGE };
     if (cell.of === 'leads') {
       const [found, total] = await Promise.all([this.prisma.crmLead.findMany({ where: cell.where, include: LEAD_ROW, ...paged }), this.prisma.crmLead.count({ where: cell.where })]);
-      return { of: 'leads' as const, items: found.map(leadJson), total, page, limit: PAGE };
+      const { hidden } = await this.leads.open(user);
+      return { of: 'leads' as const, items: found.map((row) => leadJson(row, hidden)), total, page, limit: PAGE };
     }
     const [found, total] = await Promise.all([this.prisma.crmDeal.findMany({ where: cell.where, include: DEAL_ROW, ...paged }), this.prisma.crmDeal.count({ where: cell.where })]);
     return { of: 'deals' as const, items: found.map(dealJson), total, page, limit: PAGE };

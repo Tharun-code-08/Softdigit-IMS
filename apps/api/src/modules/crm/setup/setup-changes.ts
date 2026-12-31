@@ -7,7 +7,7 @@ export type SetupChange = { question: string; live: string; draft: string };
 /** Names of the people, shops and customer groups a setup speaks of, by id. */
 export type Names = ReadonlyMap<string, string>;
 
-const FIELD_TYPE = { text: 'text', number: 'number', date: 'date', yes_no: 'yes or no', choice: 'choice' } as const;
+const FIELD_TYPE = { text: 'text', number: 'number', date: 'date', yes_no: 'yes or no', choice: 'choice', money: 'money', phone: 'phone number', email: 'email address', link: 'web address', calculated: 'worked out', person: 'team member', product: 'product', file: 'file' } as const;
 const NEEDS = { value: 'what it is worth', expectedOn: 'a date', products: 'products', quotation: 'a quotation', approval: 'an approval' } as const;
 const PART = { statuses: 'Status names and order', sources: 'Lead sources', fields: 'Simple fields', assignment: 'Who receives which lead', questions: 'When a lead is qualified', scoring: 'What the AI\'s points are worth', automations: 'Automations' } as const;
 
@@ -23,7 +23,9 @@ const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
   ['Which statuses are there?', (s) => s.statuses.filter((one) => one.active).map((one) => one.name)],
   ['When is a lead qualified?', (s) => s.questions.filter((one) => one.needed).map((one) => one.label)],
   ['Which other answers can be given?', (s) => s.questions.filter((one) => !one.needed).map((one) => one.label)],
-  ['Which fields does a lead have?', (s) => s.fields.filter((one) => one.active).map((one) => `${one.label} (${one.type === 'choice' ? one.choices.join(' / ') : FIELD_TYPE[one.type]})`)],
+  ['What does the lead page show to each role?', (s) => s.layouts.map((one) => `${one.role}: ${one.cards.join(', ')}`)],
+  ['Which fields are hidden from some roles?', (s) => s.hidden.map((one) => `${s.fields.find((field) => field.key === one.key)?.label ?? one.key}: ${one.roles.join(', ')}`)],
+  ['Which fields does a lead have?', (s) => s.fields.filter((one) => one.active).map((one) => `${one.label} (${one.type === 'choice' ? one.choices.join(' / ') : one.type === 'calculated' ? `${FIELD_TYPE[one.type]}: ${one.formula ?? ''}` : FIELD_TYPE[one.type]})`)],
   ['Who receives which lead?', (s, names) => s.assignment.map((rule, i) => `${i + 1}. ${ruleInWords(rule, names)}`)],
   ['What happens when a lead becomes a customer?', ({ conversion: c }, names) => [
     ...(c.keepSalesPerson ? ['Keep the salesperson'] : []),

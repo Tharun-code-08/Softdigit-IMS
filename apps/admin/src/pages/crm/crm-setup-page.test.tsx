@@ -69,6 +69,7 @@ describe('the CRM tab of a customer', () => {
       '1Which lead sources are on?',
       'Which statuses are there?',
       'Which fields does a lead have?',
+      'What does the lead page show to each role?',
       '2How does the AI score a lead?',
       '3When is a lead qualified?',
       '4Who receives which lead?',
@@ -195,6 +196,34 @@ describe('editing and saving', () => {
     const shuffled = { ...live, sources: live.sources.map(({ key, name, active }) => ({ active, name, key })) };
     await open(overviewFixture({ draft: drafted(shuffled, { changes: [] }) }));
     expect(within(list()).queryByText('Changed')).not.toBeInTheDocument();
+  });
+
+  it('gives a role its own lead page: cards off and in another order, and back', async () => {
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));
+    const { u } = await open();
+    await u.click(question(/What does the lead page show/));
+    await u.click(screen.getByText('Sales'));
+    await u.click(button('Set a page for Sales'));
+    await u.click(screen.getByRole('checkbox', { name: 'Show AI score to Sales' }));
+    await u.click(button('Move Qualification up for Sales'));
+    await u.click(button('Save draft'));
+    expect(save.mock.calls[0][2].layouts).toEqual([{ role: 'SALES', cards: ['qualify', 'need', 'person', 'form', 'deals', 'quotations', 'automations', 'comments', 'others'] }]);
+    await u.click(button('Back to the usual page for Sales'));
+    expect(screen.getByRole('button', { name: 'Set a page for Sales' })).toBeInTheDocument();
+  });
+
+  it('hides a field from a role, and shows it again', async () => {
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));
+    const { u } = await open();
+    await u.click(question(/Which fields does a lead have/));
+    await u.click(screen.getByText('Budget'));
+    await u.click(screen.getByRole('checkbox', { name: 'Hide Budget from Sales' }));
+    expect(screen.getByText('Hidden from Sales')).toBeInTheDocument();
+    await u.click(button('Save draft'));
+    expect(save.mock.calls[0][2].hidden).toEqual([{ key: 'budget', roles: ['SALES'] }]);
+    await u.click(screen.getByRole('checkbox', { name: 'Hide Budget from Sales' }));
+    // Every other field says who sees it, so the question is only whether this one still says it is hidden.
+    expect(screen.queryByText('Hidden from Sales')).not.toBeInTheDocument();
   });
 
   it('adds, renames and switches off sources; only one that never went live can be removed', async () => {

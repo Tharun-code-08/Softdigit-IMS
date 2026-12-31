@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import type { CrmFieldType } from '@/lib/crm-setup-api';
 import { answerKeys, keyFromName, MOST, NAME_LENGTH, removedAt, replacedAt } from '@/lib/crm-setup-editing';
+import { HiddenEditor } from './HiddenEditor';
 import { AddByName, inputClass, RemoveButton, Row, Rows, Switch, WordList, type EditorProps } from './parts';
 
-const TYPES: Record<CrmFieldType, string> = { text: 'Text', number: 'Number', date: 'Date', yes_no: 'Yes or no', choice: 'Choice from a list' };
+const TYPES: Record<CrmFieldType, string> = { text: 'Text', number: 'Number', date: 'Date', yes_no: 'Yes or no', choice: 'Choice from a list', money: 'Amount of money', phone: 'Phone number', email: 'Email address', link: 'Web address', calculated: 'Worked out from other fields', person: 'Team member', product: 'Product', file: 'File of the lead' };
 
-export function FieldsEditor({ setup, live, change }: EditorProps) {
+export function FieldsEditor({ setup, live, change, ...rest }: EditorProps) {
   const { fields } = setup;
   const [type, setType] = useState<CrmFieldType>('text');
   return (
@@ -23,6 +24,13 @@ export function FieldsEditor({ setup, live, change }: EditorProps) {
             >
               {!live.fields.some((one) => one.key === field.key) && <RemoveButton name={name} onClick={() => change('fields', removedAt(fields, i))} />}
               <Switch on={field.active} label={name} onChange={(active) => change('fields', replacedAt(fields, i, { ...field, active }))} />
+              {field.type === 'calculated' && (
+                <label className="block w-full text-sm font-medium text-slate-900">
+                  How it is worked out
+                  <input aria-label={`Formula of ${name}`} value={field.formula ?? ''} maxLength={200} placeholder="budget - cost" onChange={(e) => change('fields', replacedAt(fields, i, { ...field, formula: e.target.value }))} className={`${inputClass} mt-1 w-full`} />
+                  <span className="mt-1 block text-xs font-normal text-slate-500">Use + - * / and brackets, with these names: {['budget', ...fields.filter((one) => one.type === 'number' || one.type === 'money').map((one) => one.key)].join(', ')}.</span>
+                </label>
+              )}
               {field.type === 'choice' && (
                 <div className="w-full">
                   <WordList label={`Choices of ${name}`} words={field.choices} most={MOST.choices} maxLength={NAME_LENGTH} onChange={(choices) => change('fields', replacedAt(fields, i, { ...field, choices }))} />
@@ -51,6 +59,7 @@ export function FieldsEditor({ setup, live, change }: EditorProps) {
         </label>
       </AddByName>
       <p className="mt-2 text-xs text-slate-500">The type cannot be changed later. Add a new field and switch the old one off.</p>
+      <HiddenEditor setup={setup} live={live} change={change} {...rest} />
     </>
   );
 }

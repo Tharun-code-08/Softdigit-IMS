@@ -162,9 +162,9 @@ function AddLeadForm({ onClose }: { onClose: () => void }) {
           <div className="space-y-1.5"><Label htmlFor={`${id}-email`}>Email</Label><Input {...field('email')} type="email" maxLength={254} /></div>
           <div className="space-y-1.5"><Label htmlFor={`${id}-city`}>City</Label><Input {...field('city')} maxLength={100} /></div>
           <div className="space-y-1.5"><Label htmlFor={`${id}-productGroup`}>Product group</Label><Input {...field('productGroup')} maxLength={100} /></div>
-          <div className="space-y-1.5"><Label htmlFor={`${id}-budget`}>Budget</Label><Input {...field('budget')} inputMode="numeric" placeholder="₹" /></div>
+          {setup.data?.hiddenFields?.includes('budget') ? null : <div className="space-y-1.5"><Label htmlFor={`${id}-budget`}>Budget</Label><Input {...field('budget')} inputMode="numeric" placeholder="₹" /></div>}
           <div className="space-y-1.5"><Label htmlFor={`${id}-neededBy`}>Needed by</Label><Input {...field('neededBy')} type="date" /></div>
-          <OwnFields document={document} value={typed.answers} onChange={(answers) => set({ answers })} />
+          <OwnFields document={document} value={typed.answers} onChange={(answers) => set({ answers })} shopId={shopId} />
           {access.shops.length > 1 || access.company ? (
             <div className="space-y-1.5">
               <Label htmlFor={`${id}-shop`}>Shop</Label>

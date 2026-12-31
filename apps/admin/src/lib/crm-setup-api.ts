@@ -1,11 +1,13 @@
+import type { HiddenRole } from './crm-hidden';
+import type { LayoutRole, PageCard } from './crm-layouts';
 import { api, unwrap } from './api';
 
 export type CrmStatusKind = 'NEW' | 'WORKING' | 'QUALIFIED' | 'CONVERTED' | 'CLOSED';
 export type CrmStatus = { key: string; name: string; kind: CrmStatusKind; active: boolean };
 export type CrmSource = { key: string; name: string; active: boolean };
 export type CrmQuestion = { key: string; label: string; needed: boolean; ask?: string };
-export type CrmFieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice';
-export type CrmField = { key: string; label: string; type: CrmFieldType; choices: string[]; active: boolean };
+export type CrmFieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice' | 'money' | 'phone' | 'email' | 'link' | 'calculated' | 'person' | 'product' | 'file';
+export type CrmField = { key: string; label: string; type: CrmFieldType; choices: string[]; formula?: string; active: boolean };
 /** All conditions that are filled in must fit. The people get the leads in turn. */
 export type CrmStageKind = 'OPEN' | 'WON' | 'LOST';
 /** What a deal must have before it may enter the stage. */
@@ -57,6 +59,9 @@ export type CrmSetup = {
   sources: CrmSource[];
   questions: CrmQuestion[];
   fields: CrmField[];
+  /** `budget`, a question or a field, and the roles that neither see nor change it. */
+  hidden: { key: string; roles: HiddenRole[] }[];
+  layouts: { role: LayoutRole; cards: PageCard[] }[];
   assignment: CrmRule[];
   conversion: CrmConversion;
   shopSeesAll: boolean;
