@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { rolePermissionsKey } from '../src/common/auth/role-permissions';
 import { TenantContext } from '../src/common/tenant/tenant-context';
@@ -23,12 +24,12 @@ describe('a company\'s own fields (e2e)', () => {
   });
   afterAll(async () => { if (app) await app.close(); });
 
-  /** A company whose Sales may also export, with Priya in it. */
+  /** A company whose Sales may also export and import, with Priya in it. */
   async function company(changes: Partial<CrmSetup>): Promise<{ crm: CrmCompany; priya: Person }> {
     const crm = await crmCompany(app);
     const { companyId } = crm.owner;
     await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, () =>
-      crm.prisma.systemSetting.create({ data: { key: rolePermissionsKey(companyId), value: { SALES: ['crm_lead:read', 'crm_lead:write', 'crm_lead:export'] } } }),
+      crm.prisma.systemSetting.create({ data: { key: rolePermissionsKey(companyId), value: { SALES: ['crm_lead:read', 'crm_lead:write', 'crm_lead:export', 'crm_lead:import'] } } }),
     );
     await crm.publish({ features: STARTER_SETUP.features, ...changes });
     return { crm, priya: await crm.person('Priya') };
@@ -45,15 +46,30 @@ describe('a company\'s own fields (e2e)', () => {
     const SECRET = /87654|Zinc coated|Margin asked/;
     const { crm, priya } = await company({ fields: [field('margin', 'Margin asked', 'text'), field('colour', 'Colour', 'text')], hidden: forSales('margin', 'budget') });
     const lead = await leadFor(crm, priya, { budget: 87654, answers: { margin: 'Zinc coated', colour: 'Blue' } });
+    // The owner changes them, so the history has a line about them, and plans a follow-up, so "my day" has the lead.
+    await crm.call(crm.owner.token, 'patch', `/crm/leads/${lead.id}`, 200, { budget: 87654.5, answers: { margin: 'Zinc coated twice' } });
+    await crm.call(crm.owner.token, 'post', `/crm/leads/${lead.id}/follow-ups`, 200, { dueAt: new Date().toISOString() });
     const owners = () => crm.call(crm.owner.token, 'get', `/crm/leads/${lead.id}`, 200);
-    expect(await owners()).toMatchObject({ budget: '87654', answers: { margin: 'Zinc coated', colour: 'Blue' } });
+    expect(await owners()).toMatchObject({ budget: '87654.5', answers: { margin: 'Zinc coated twice', colour: 'Blue' } });
 
     const one = await crm.call(priya.token, 'get', `/crm/leads/${lead.id}`, 200);
     expect(one).toMatchObject({ budget: null, answers: { colour: 'Blue' } });
     expect(one.questions.map((question: Json) => question.key)).not.toContain('budget');
-    for (const path of [`/crm/leads/${lead.id}`, '/crm/leads', '/crm/leads/board', '/crm/my-day', '/crm/reports/sources/records?row=walk_in&column=added', '/crm/setup']) {
-      expect([path, JSON.stringify(await crm.call(priya.token, 'get', path, 200))]).not.toEqual([path, expect.stringMatching(SECRET)]);
+    for (const path of [`/crm/leads/${lead.id}`, '/crm/leads', '/crm/leads/board', '/crm/my-day', '/crm/reports/sources/records?row=walk_in&column=added', `/crm/leads/check?phone=${lead.phone}&shopId=${crm.shopA}`, '/crm/setup']) {
+      const answer = JSON.stringify(await crm.call(priya.token, 'get', path, 200));
+      expect([path, answer]).not.toEqual([path, expect.stringMatching(SECRET)]);
+      // Not empty: the lead is really in it.
+      if (path !== '/crm/setup' && !path.startsWith('/crm/reports')) expect([path, answer]).toEqual([path, expect.stringContaining('Ravi Kumar')]);
     }
+    const history = JSON.stringify((await crm.call(priya.token, 'get', `/crm/leads/${lead.id}`, 200)).timeline);
+    expect(history).toContain('CHANGED');
+    expect(history).not.toMatch(/margin|budget/);
+    await crm.call(priya.token, 'post', '/crm/leads', 403, { name: 'Meena', phone: '9812300000', need: 'Desk', sourceKey: 'walk_in', owner: 'me', shopId: crm.shopA, budget: 5 });
+    // A file with a budget column writes into it, so it is refused too.
+    const columns = { columns: ['name', 'phone', 'budget'], shopId: crm.shopA, sourceKey: 'walk_in', owner: 'none', agreed: 'enquiry', proof: 'Stand', known: 'add', key: randomUUID() };
+    let upload = crm.send(priya.token, 'post', '/crm/imports').attach('file', Buffer.from('Name,Phone,Budget\nAsha,9810000001,500'), 'list.csv');
+    for (const [key, value] of Object.entries(columns)) upload = upload.field(key, typeof value === 'string' ? value : JSON.stringify(value));
+    expect((await upload.expect(403)).body.error).toMatchObject({ code: 'FIELD_HIDDEN' });
     const file = (await crm.send(priya.token, 'get', '/crm/leads/export').expect(200)).text;
     expect(file).toContain('Ravi Kumar');
     expect(file).toContain('Colour');
@@ -63,7 +79,7 @@ describe('a company\'s own fields (e2e)', () => {
 
     for (const body of [{ budget: 1 }, { answers: { margin: 'x' } }]) expect(await crm.call(priya.token, 'patch', `/crm/leads/${lead.id}`, 403, body)).toMatchObject({ code: 'FIELD_HIDDEN' });
     await crm.call(priya.token, 'patch', `/crm/leads/${lead.id}`, 200, { answers: { colour: 'Red' } });
-    expect(await owners()).toMatchObject({ budget: '87654', answers: { margin: 'Zinc coated', colour: 'Red' } });
+    expect(await owners()).toMatchObject({ budget: '87654.5', answers: { margin: 'Zinc coated twice', colour: 'Red' } });
   });
 
   it('checks each type of field, works out a calculated one, and hides it with what it reads', async () => {
@@ -115,6 +131,7 @@ describe('a company\'s own fields (e2e)', () => {
     expect(seen.pageCards).toEqual(['need', 'comments']);
     expect(JSON.stringify(seen.document.fields)).not.toContain('margin');
     expect((await crm.call(crm.owner.token, 'get', '/crm/setup', 200)).pageCards).toBeNull();
+    await expect(crm.publish({ fields: [field('margin', 'Margin asked', 'text'), field('drawing', 'Drawing', 'file')], hidden: forSales('drawing') })).rejects.toThrow(/cannot be hidden/);
     await expect(crm.publish({ layouts: [{ role: 'SALES', cards: ['need', 'need'] }] })).rejects.toThrow(/listed twice/);
   });
 

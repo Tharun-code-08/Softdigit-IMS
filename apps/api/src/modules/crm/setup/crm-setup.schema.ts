@@ -185,6 +185,7 @@ export const crmSetupSchema = z
     }
     // One left over from a field that is gone does nothing, and hides it again should the field come back.
     for (const one of setup.hidden) if (one.key === 'need' || one.key === 'needed_by') problem('hidden', 'The need and the delivery date are always shown');
+    if (setup.hidden.some((one) => setup.fields.some((field) => field.key === one.key && field.type === 'file'))) problem('hidden', 'A file cannot be hidden: it stays with the comments and files of the lead');
     if (!unique(setup.hidden)) problem('hidden', 'A field is listed twice');
     if (new Set(setup.layouts.map((one) => one.role)).size !== setup.layouts.length) problem('layouts', 'A role has two pages');
     if (setup.layouts.some((one) => new Set(one.cards).size !== one.cards.length)) problem('layouts', 'A card is listed twice');

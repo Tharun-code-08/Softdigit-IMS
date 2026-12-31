@@ -28,6 +28,13 @@ export function shownSetup(setup: CrmSetup, hidden: Hidden): CrmSetup {
   return { ...setup, fields: setup.fields.filter((one) => !hidden.has(one.key)), questions: setup.questions.filter((one) => !hidden.has(one.key)), hidden: [] };
 }
 
+/** A history line's list of changed fields, without the names of the hidden ones. */
+export function shownChanges<T>(data: T, hidden: Hidden): T {
+  const fields = (data as { fields?: unknown } | null)?.fields;
+  if (hidden.size === 0 || typeof fields !== 'string') return data;
+  return { ...data, fields: fields.split(', ').filter((key) => !hidden.has(key)).join(', ') };
+}
+
 /** Nobody writes into a field they may not see. */
 export function assertShown(hidden: Hidden, keys: string[]): void {
   if (keys.some((key) => hidden.has(key))) throw new ForbiddenException({ code: 'FIELD_HIDDEN', message: 'Your role cannot change one of these fields' });

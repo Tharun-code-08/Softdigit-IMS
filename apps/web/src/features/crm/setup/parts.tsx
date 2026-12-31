@@ -92,6 +92,7 @@ export function FieldsEditor({ value, onChange, live, questionKeys }: Editor<Set
               {live.includes(one.key) ? null : <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${one.label}`} onClick={() => onChange(value.filter((other) => other.key !== one.key))}><Trash2 aria-hidden="true" /></Button>}
             </div>
             {one.type === 'calculated' ? <Input aria-label={`Formula of ${one.label}`} value={one.formula ?? ''} maxLength={200} placeholder="budget - cost" onChange={(e) => onChange(replace(value, i, { formula: e.target.value }))} /> : null}
+            {one.type === 'calculated' ? <p className="text-xs text-muted-foreground">Use + - * / and brackets, with these names: {['budget', ...value.filter((other) => other.type === 'number' || other.type === 'money').map((other) => other.key)].join(', ')}.</p> : null}
             {one.type === 'choice' ? <WordsField label="Choices, with a comma between them" value={one.choices} onChange={(choices) => onChange(replace(value, i, { choices }))} /> : null}
           </li>
         ))}

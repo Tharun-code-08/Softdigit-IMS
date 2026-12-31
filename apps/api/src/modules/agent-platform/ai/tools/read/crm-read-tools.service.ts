@@ -100,7 +100,7 @@ export class CrmReadToolsService implements OnModuleInit {
         const id = text(input.lead_id) ?? '';
         if (!UUID.test(id)) return { problem: 'Use find_leads first: this is not the id of a lead' };
         const lead = await this.leads.get(user, id);
-        const own = setup.fields.flatMap((field) => (lead.answers[field.key] === undefined ? [] : [[field.label, lead.answers[field.key]] as const]));
+        const own = setup.fields.flatMap((field) => (lead.answers[field.key] === undefined ? [] : [[field.label, lead.refs[field.key]?.name ?? lead.answers[field.key]] as const]));
         return fitForModel({
           ...row(lead, setup),
           email: lead.email,

@@ -16,7 +16,7 @@ export type HiddenRole = (typeof HIDE_FROM)[number]['role'];
 /** The budget, and the shop's own questions and fields. The need and the delivery date are always shown. */
 export const answersToHide = (setup: CrmSetup): { key: string; label: string }[] => [
   { key: 'budget', label: 'Budget' },
-  ...[...setup.questions.filter((one) => !['need', 'budget', 'needed_by'].includes(one.key)), ...setup.fields].map((one) => ({ key: one.key, label: one.label })),
+  ...[...setup.questions.filter((one) => !['need', 'budget', 'needed_by'].includes(one.key)), ...setup.fields.filter((one) => one.type !== 'file')].map((one) => ({ key: one.key, label: one.label })),
 ];
 
 export const hiddenFromRoles = (setup: CrmSetup, key: string): HiddenRole[] => setup.hidden.find((one) => one.key === key)?.roles ?? [];

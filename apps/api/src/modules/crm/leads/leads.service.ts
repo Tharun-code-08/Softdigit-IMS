@@ -24,7 +24,7 @@ import { MOST_WORKED, columnOrder, inOrder, rangeEnd, rangedField, rangedValue, 
 import { Assigner, assignees, teamOf } from './lead-assignment';
 import { openQuestions, statusOf } from './lead-status';
 import { changedSince, emptied, keysOf, plannedByProgram, touches, undoOf, withoutUndo, type Undo } from './take-back';
-import { assertShown, hiddenFor, shownAnswers, type Hidden } from '../access/hidden-fields';
+import { assertShown, hiddenFor, shownAnswers, shownChanges, type Hidden } from '../access/hidden-fields';
 import { scoreOf } from './temperature';
 import { addEvent, answersOf, applyFact, judgeAgain, lockLead, qualifyIfReady, refreshFollowUp, setStatus } from './lead-store';
 import type { CheckPersonDto, CreateLeadDto, LeadFilterDto, LeadListDto, MergePeopleDto, PermissionDto, SetStatusDto, ChangeLeadDto } from './leads.dto';
@@ -249,7 +249,7 @@ export class LeadsService {
       undo: lastStatus?.type === 'STATUS' && lastStatus.rule && lastStatus.toStatusKey === row.statusKey && row.statusKind !== CrmStatusKind.CONVERTED ? { statusKey: lastStatus.fromStatusKey, rule: lastStatus.rule } : null,
       steps: Object.fromEntries([...events].reverse().filter((one) => one.toStatusKey && !one.undoneAt).map((one) => [one.toStatusKey, one.createdAt])),
       timeline: [
-        ...events.map((one) => ({ kind: 'EVENT' as const, id: one.id, type: one.type, at: one.createdAt, by: by(one.actor), fromStatusKey: one.fromStatusKey, toStatusKey: one.toStatusKey, rule: one.rule, undone: one.undoneAt !== null, data: withoutUndo(one.data), canUndo: undoOf(one) !== undefined && !touches(undoOf(one)!, hidden) })),
+        ...events.map((one) => ({ kind: 'EVENT' as const, id: one.id, type: one.type, at: one.createdAt, by: by(one.actor), fromStatusKey: one.fromStatusKey, toStatusKey: one.toStatusKey, rule: one.rule, undone: one.undoneAt !== null, data: shownChanges(withoutUndo(one.data), hidden), canUndo: undoOf(one) !== undefined && !touches(undoOf(one)!, hidden) })),
         ...activities.map((one) => ({ kind: 'ACTIVITY' as const, id: one.id, type: one.type, at: one.createdAt, by: by(one.createdBy), outcome: one.outcome, body: one.body, dueAt: one.dueAt, doneAt: one.doneAt, canUndo: plannedByProgram(one) })),
       ].sort((a, b) => b.at.getTime() - a.at.getTime()),
     };
