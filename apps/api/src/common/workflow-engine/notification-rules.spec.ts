@@ -12,6 +12,8 @@ describe('notification rules: approval titles', () => {
   it('says what an automation asks', () => {
     const asked = NOTIFICATION_RULES['approval.requested'].build({ ...payload, approvalType: 'CRM_AUTOMATION', documentNumber: 'Anand Mahal', description: 'Big leads: May we offer 5% off?' });
     expect(asked).toMatchObject({ title: 'Approval needed: automation', message: 'Anand Mahal. Big leads: May we offer 5% off?' });
+    expect(NOTIFICATION_RULES['approval.approved'].build({ ...payload, approvalType: 'CRM_AUTOMATION' }).title).toBe('Approved: automation');
+    expect(NOTIFICATION_RULES['approval.rejected'].build({ ...payload, approvalType: 'CRM_AUTOMATION' }).title).toBe('Rejected: automation');
   });
 
   it('falls back to "request" without a type', () => {
