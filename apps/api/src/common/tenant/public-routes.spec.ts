@@ -71,6 +71,8 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'PublicFormsController.page': 'system',
   'PublicFormsController.submit': 'system',
   'PublicLeadsController.submit': 'system',
+  'PublicMetaController.receive': 'system',
+  'PublicMetaController.verify': 'none',
   'PublicPlansController.plans': 'system',
   'QuotationPortalController.accept': 'system',
   'QuotationPortalController.getQuote': 'system',

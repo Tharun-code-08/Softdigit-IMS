@@ -30,6 +30,7 @@ export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
   { key: 'forms', label: 'Lead forms', note: 'Forms on a page, on the company website and as QR codes, and the WhatsApp link with its campaign. Off until you switch it on' },
   { key: 'hooks', label: 'Leads from other systems', note: 'A secret address per form that another program sends leads to. Off until you switch it on' },
   { key: 'googleLeads', label: 'Leads from Google Ads forms', note: 'Google sends the leads of its ad forms. Off until you switch it on' },
+  { key: 'metaLeads', label: 'Leads from Facebook and Instagram forms', note: 'The company connects its Facebook Page. Needs Lead forms on. Off until you switch it on' },
 ];
 
 export const PART_LABEL: Record<SetupPart, string> = {

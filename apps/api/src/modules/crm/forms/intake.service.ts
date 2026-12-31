@@ -17,6 +17,8 @@ import { LeadsService } from '../leads/leads.service';
 import { findOrMakePerson, lockPerson, personWith, pointsOf, reusable, type Point } from '../people/same-person';
 import { FACT_STATUS, type CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
+import { MetaLeadReader } from '../meta/meta-lead-reader.service';
+import { MetaGraphError } from '../../whatsapp-business/meta-graph.client';
 import type { Typed } from './form-content';
 
 type Tx = Prisma.TransactionClient;
@@ -56,6 +58,7 @@ export class IntakeService {
     private readonly leads: LeadsService,
     private readonly storage: AttachmentStorage,
     private readonly accounting: TenantStorageService,
+    private readonly metaLeads: MetaLeadReader,
     @InjectQueue(INBOX_QUEUE) private readonly queue: Queue,
   ) {}
 
@@ -118,15 +121,22 @@ export class IntakeService {
 
   /** Works through what is waiting. One that fails is tried again later. Never throws for one row. */
   async sweep(now = new Date()): Promise<void> {
-    const waiting = await TenantContext.runWithSystemAccess(async () => await this.prisma.crmSubmission.findMany({ where: due(now), orderBy: { createdAt: 'asc' }, take: 500, select: { id: true, companyId: true, attempts: true } }));
-    for (const row of waiting) {
+    const waiting = await TenantContext.runWithSystemAccess(async () => await this.prisma.crmSubmission.findMany({ where: due(now), orderBy: { createdAt: 'asc' }, take: 500, select: { id: true, companyId: true, attempts: true, via: true } }));
+    // Meta's leads last: asking Meta takes a while, and nothing else is to wait for that.
+    let metaSilent = false;
+    for (const row of [...waiting.filter((one) => one.via !== 'META'), ...waiting.filter((one) => one.via === 'META')]) {
+      if (metaSilent && row.via === 'META') continue;
       await this.in(row.companyId, async () => {
         try {
+          // Asked of Meta outside the transaction: it may take a while, or not answer.
+          if (row.via === 'META') await this.metaLeads.read(row.id);
           const { document } = await this.setups.live(row.companyId);
           await this.prisma.$transaction((tx) => this.one(tx, document, row.id), { timeout: 30_000 });
         } catch (error) {
+          // Not answering, or failing itself: the next one would wait as long. Those keep their turn.
+          if (error instanceof MetaGraphError && error.status >= 500) metaSilent = true;
           this.logger.warn(`Submission ${row.id} of company ${row.companyId} was not made a lead: ${error instanceof Error ? error.message : String(error)}`);
-          await this.prisma.crmSubmission.updateMany({ where: { id: row.id, state: 'NEW' }, data: { attempts: { increment: 1 }, ...(row.attempts + 1 >= WAIT_MINUTES.length ? { state: 'FAILED' as const } : {}) } });
+          await this.prisma.crmSubmission.updateMany({ where: { id: row.id, state: 'NEW', attempts: row.attempts }, data: { attempts: { increment: 1 }, ...(row.attempts + 1 >= WAIT_MINUTES.length ? { state: 'FAILED' as const } : {}) } });
         }
       });
     }
@@ -159,7 +169,7 @@ export class IntakeService {
 
   private async leadFor(tx: Tx, setup: CrmSetup, row: CrmSubmission, form: CrmForm, typed: Typed, personId: string, theirs: Point[]): Promise<string> {
     const { companyId, shopId } = row;
-    const sourceKey = row.via === 'GOOGLE' ? 'google_ads' : form.sourceKey;
+    const sourceKey = row.via === 'GOOGLE' ? 'google_ads' : row.via === 'META' ? (typed.platform ?? 'facebook') : form.sourceKey;
     const need = clean([typed.message, ...typed.answers.map((one) => `${one.question}: ${one.answer}`)].filter(Boolean).join(' · '), 500);
     const data = {
       source: setup.sources.find((one) => one.key === sourceKey)?.name ?? sourceKey,

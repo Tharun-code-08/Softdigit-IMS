@@ -249,6 +249,10 @@ export const envValidationSchema = Joi.object({
   META_APP_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_BUSINESS_GRAPH_URL: Joi.string().uri().optional(),
+  // Leads of Facebook and Instagram forms (CRM): the Facebook Login for Business configuration of the same Meta app, and
+  // the word typed into the app's webhook settings for Pages. Without both, no Page can be connected.
+  META_LEADS_CONFIG_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  META_LEADS_VERIFY_TOKEN: Joi.string().trim().empty('').optional(),
   // Workspaces with no number of their own send documents from Softdigit's number (WHATSAPP_PHONE_NUMBER_ID), once
   // WHATSAPP_PLATFORM_WABA_ID names its business account. Set this to a connected number's id to use that one instead.
   WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
