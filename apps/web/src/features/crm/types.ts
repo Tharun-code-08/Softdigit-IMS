@@ -167,6 +167,7 @@ export type AutomationRun = {
 };
 export type SetupDocument = {
   pack: string;
+  packVersion: number;
   statuses: SetupStatus[];
   sources: SetupSource[];
   questions: SetupQuestion[];
@@ -229,7 +230,7 @@ export type FormContent = {
   askCity: boolean;
   askMessage: boolean;
   askFiles: boolean;
-  questions: { label: string; choices: string[]; required: boolean }[];
+  questions: { label: string; choices: string[]; required: boolean; showIf?: { question: number; is: string } }[];
   ticks: { channel: 'WHATSAPP' | 'PHONE' | 'EMAIL' | 'SMS'; purpose: 'PROMOTION' | 'SERVICE'; text: string }[];
 };
 export type LeadForm = {

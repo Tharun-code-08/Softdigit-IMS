@@ -126,6 +126,8 @@ const unique = (rows: { key: string }[]) => new Set(rows.map((row) => row.key)).
 export const crmSetupSchema = z
   .strictObject({
     pack: key,
+    /** Which version of the pack was laid on last, so an update knows what the shop changed since. */
+    packVersion: z.number().int().min(1).default(1),
     statuses: z.array(statusSchema).min(6).max(30),
     sources: z.array(sourceSchema).min(1).max(40),
     questions: z.array(questionSchema).max(20),
@@ -219,7 +221,7 @@ export const INSTAGRAM_SOURCE = { key: 'instagram', name: 'Instagram', active: t
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
   const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
-  return { ...setup, sources, hidden: setup.hidden ?? [], layouts: setup.layouts ?? [], features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
+  return { ...setup, sources, packVersion: setup.packVersion ?? 1, hidden: setup.hidden ?? [], layouts: setup.layouts ?? [], features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
 };
 
 /** Keys that leads may already use and that the new version no longer has. */
@@ -260,6 +262,7 @@ const source = (sourceKey: string, label: string) => ({ key: sourceKey, name: la
 /** The starter pack: what a company has until SoftDigit publishes a setup for it. */
 export const STARTER_SETUP: CrmSetup = {
   pack: 'retail_starter',
+  packVersion: 1,
   statuses: [
     status('new', 'New', CrmStatusKind.NEW),
     status('assigned', 'Assigned', CrmStatusKind.WORKING),

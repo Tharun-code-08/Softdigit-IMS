@@ -12,6 +12,8 @@ import { allSteps, stampAutomations, type Automation } from '../automations/auto
 import type { Facts } from '../automations/automation-steps';
 import { assignees, ruleFor } from '../leads/lead-assignment';
 import { isQualified, openQuestions } from '../leads/lead-status';
+import { mergePack, type Merged } from './pack-merge';
+import { PACKS, packAt } from './packs';
 import { changesBetween, type Names } from './setup-changes';
 import { FACT_STATUS, MOST_OWNER_FIELDS, STARTER_SETUP, changedKinds, changedStageKinds, changedTypes, crmSetupSchema, lostKeys, storedSetup, type CrmSetup, type OwnerMay } from './crm-setup.schema';
 import { hiddenFor, shownSetup } from '../access/hidden-fields';
@@ -54,7 +56,10 @@ export class CrmSetupService {
     const closed = Object.keys(patch).filter((part) => !open.includes(part as keyof CrmSetup));
     if (closed.length > 0) throw new ForbiddenException(`Ask SoftDigit to change: ${closed.join(', ')}`);
     const next = this.read({ ...live.document, ...patch });
-    if (next.fields.length > Math.max(MOST_OWNER_FIELDS, live.document.fields.length)) throw new BadRequestException(`You can add up to ${MOST_OWNER_FIELDS} fields. Ask SoftDigit for more`);
+    // What the pack brought is not the owner's doing.
+    const packed = new Set(packAt(live.document.pack, live.document.packVersion).fields.map((one) => one.key));
+    const own = (setup: CrmSetup) => setup.fields.filter((one) => !packed.has(one.key)).length;
+    if (own(next) > Math.max(MOST_OWNER_FIELDS, own(live.document))) throw new BadRequestException(`You can add up to ${MOST_OWNER_FIELDS} fields. Ask SoftDigit for more`);
     await this.check(companyId, live.document, next);
     return this.publishVersion(companyId, live.version, next, user.id, 'Changed in CRM settings');
   }
@@ -123,10 +128,20 @@ export class CrmSetupService {
         return now ? { ...pipeline, stages: kept(pipeline.stages, now.stages, (one) => ({ ...one, active: false })) } : pipeline;
       }),
       lostReasons: kept(old.lostReasons, live.document.lostReasons, (one) => ({ ...one, active: false })),
+      // What came later stays hidden from whom it was, so that switching it on again shows it to nobody new.
+      hidden: [...old.hidden, ...live.document.hidden.filter((one) => ![...old.fields, ...old.questions, { key: 'budget' }].some((had) => had.key === one.key))],
     });
     await this.check(companyId, live.document, document);
     await this.publishVersion(companyId, live.version, document, actorId, reason);
     return this.overview(companyId);
+  }
+
+  /** A pack laid on the document the page holds, keeping what the shop changed. Saves nothing: the draft does that. */
+  applyPack(input: unknown, key: string): Merged {
+    const current = this.read(input);
+    const pack = PACKS.find((one) => one.key === key);
+    if (!pack) throw new NotFoundException('There is no such pack');
+    return mergePack(current, packAt(current.pack, current.packVersion), pack.versions[pack.versions.length - 1]!);
   }
 
   /** Where made-up leads would go with a document. Reads only. */

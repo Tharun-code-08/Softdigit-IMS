@@ -226,6 +226,37 @@ describe('CRM lead forms (e2e)', () => {
     await web().post(path).send({ phone: digits(), message: `${'x'.repeat(999)}\u{1F600}` }).expect(200);
   });
 
+  it('asks a conditional question only after its answer, without script, and keeps nothing that was not asked', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const questions = [
+      { label: 'Lift type', choices: ['Home', 'Hospital <b>'] },
+      { label: 'Number of beds', choices: [], required: true, showIf: { question: 0, is: 'Hospital <b>' } },
+    ];
+    const form = await make({ content: content({ questions }) });
+    const page = await web().get(form.url).expect(200);
+    // Positions only in the style: the company's words never get there.
+    expect(page.text).toContain('@supports selector(:has(*)){#w1{display:none}form:has(select[name=q0] option:nth-child(3):checked) #w1{display:block}}');
+    expect(page.text).toMatch(/<input type="text" name="q1" value="" maxlength="300" ?>/);
+    expect(page.headers['content-security-policy']).not.toContain("script-src 'unsafe");
+    const answersOf = async (phone: string) => {
+      const rows = await db(() => crm.prisma.crmSubmission.findMany({ where: { formId: form.id } }));
+      return (rows.map((row) => row.data as Json).find((data) => data.phone === `+91${phone}`)?.answers as Json[] | undefined)?.map((one) => one.answer);
+    };
+    const home = digits();
+    await post(form.url, { name: 'Asha', phone: home, q0: 'Home', q1: 'forged' }).expect(200);
+    expect(await answersOf(home)).toEqual(['Home']);
+    const hospital = digits();
+    const asked = await post(form.url, { name: 'Banu', phone: hospital, q0: 'Hospital <b>' }).expect(200);
+    expect(asked.text).toContain('Please answer: Number of beds');
+    expect(await answersOf(hospital)).toBeUndefined();
+    await post(form.url, { name: 'Banu', phone: hospital, q0: 'Hospital <b>', q1: '12' }).expect(200);
+    expect(await answersOf(hospital)).toEqual(['Hospital <b>', '12']);
+    // It can only depend on a choice of a question above it that is always asked.
+    for (const showIf of [{ question: 1, is: 'x' }, { question: 0, is: 'Office' }]) {
+      await crm.call(crm.owner.token, 'put', `/crm/forms/${form.id}`, 400, { name: 'Bad', shopId: crm.shopA, active: true, content: content({ questions: [questions[0], { ...questions[1], showIf }] }) });
+    }
+  });
+
   it('shows a tick for the channel it was given for, and no other', async () => {
     if (!E2E_DB_ENABLED) return;
     const form = await make({ content: content({ ticks: [{ channel: 'EMAIL', purpose: 'PROMOTION', text: 'Mail me offers' }] }) });

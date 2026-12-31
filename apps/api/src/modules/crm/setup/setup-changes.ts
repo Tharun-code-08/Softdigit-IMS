@@ -1,6 +1,7 @@
 import { describeAutomation } from '../automations/automation-preview';
 import { REPORTS } from '../reports/report-defs';
 import { FEATURE_NAME, type CrmFeatureKey } from './crm-features';
+import { PACKS } from './packs';
 import { AI_SIGNALS, type AiSignal, type CrmSetup } from './crm-setup.schema';
 
 export type SetupChange = { question: string; live: string; draft: string };
@@ -19,6 +20,7 @@ function ruleInWords(rule: CrmSetup['assignment'][number], names: Names): string
 
 /** The questions of the setup page, each with its answer in words. */
 const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
+  ['Which pack is used?', (s) => [`${PACKS.find((one) => one.key === s.pack)?.name ?? s.pack}, version ${s.packVersion}`]],
   ['Which lead sources are on?', (s) => s.sources.filter((one) => one.active).map((one) => one.name)],
   ['Which statuses are there?', (s) => s.statuses.filter((one) => one.active).map((one) => one.name)],
   ['When is a lead qualified?', (s) => s.questions.filter((one) => one.needed).map((one) => one.label)],

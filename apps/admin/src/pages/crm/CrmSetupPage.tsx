@@ -59,7 +59,9 @@ function CrmSetupEditor({ companyId }: { companyId: string }) {
       <SetupHeader
         companyId={companyId}
         overview={data}
+        setup={setup}
         busy={busy !== null}
+        onPack={crm.applyPack}
         error={note?.from === 'go-back' && note.tone === 'error' ? note.text : null}
         onGoBack={crm.goBack}
       />

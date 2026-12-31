@@ -4,7 +4,7 @@ import { apiErrorInfo } from '@/lib/api';
 import { crmSetupApi, type CrmSetup, type SetupOverview, type SetupState } from '@/lib/crm-setup-api';
 import { changedParts, editedSetup, editsAfterSave, samePart, versionInWords, type SetupEdits, type SetupPart } from '@/lib/crm-setup-editing';
 
-export type Action = 'save' | 'publish' | 'go-back' | 'discard' | 'load';
+export type Action = 'save' | 'publish' | 'go-back' | 'discard' | 'load' | 'pack';
 export type SetupNote = { from: Action; tone: 'ok' | 'error' | 'conflict'; text: string };
 /** `changed`: somebody else was first, and the page must be loaded again. */
 export type Outcome = 'done' | 'changed' | 'failed';
@@ -64,7 +64,7 @@ export function useCrmSetup(companyId: string) {
     try {
       const next = await call();
       // A write answers without the shops, the customer groups and what automations name: keep the ones we have.
-      queryClient.setQueryData<SetupOverview>(queryKey, (before) => ({ ...next, shops: before?.shops ?? [], customerGroups: before?.customerGroups ?? [], templates: before?.templates ?? [], connections: before?.connections ?? [], aiUse: before?.aiUse ?? [] }));
+      queryClient.setQueryData<SetupOverview>(queryKey, (before) => ({ ...next, shops: before?.shops ?? [], customerGroups: before?.customerGroups ?? [], templates: before?.templates ?? [], connections: before?.connections ?? [], aiUse: before?.aiUse ?? [], packs: before?.packs ?? [] }));
       setNote({ from: action, ...done(next) });
       return 'done';
     } catch (error) {
@@ -102,6 +102,25 @@ export function useCrmSetup(companyId: string) {
     return run('publish', () => crmSetupApi.publish(companyId, revision, reason), (next) => ({ tone: 'ok', text: `Version ${next.live.version} is live. The shop works with it now.` }));
   };
 
+  /** Lays a pack on what the page shows. It becomes edits like any other: nothing is saved yet. */
+  const applyPack = async (key: string): Promise<Outcome> => {
+    if (!view || busy) return 'failed';
+    setBusy('pack');
+    setNote(null);
+    try {
+      const { document, kept } = await crmSetupApi.applyPack(companyId, view.setup, key);
+      for (const part of changedParts(document, view.setup)) change(part, document[part]);
+      const left = kept.length > 0 ? ` Kept as the shop has it: ${kept.join(', ')}.` : '';
+      setNote({ from: 'pack', tone: 'ok', text: `The pack is on this page. Check it, then save the draft.${left}` });
+      return 'done';
+    } catch (error) {
+      setNote({ from: 'pack', tone: 'error', text: apiErrorInfo(error).message });
+      return 'failed';
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const goBack = (version: number, reason: string) =>
     run('go-back', () => crmSetupApi.goBack(companyId, version, reason), (next) => ({ tone: 'ok', text: `The shop works with ${versionInWords(version)} again, now as version ${next.live.version}.` }));
 
@@ -128,5 +147,5 @@ export function useCrmSetup(companyId: string) {
     else setNote({ from: 'load', tone: 'ok', text: keepEdits && dirty ? 'Loaded again. What you typed is still here: check it, then save.' : 'Loaded again.' });
   };
 
-  return { query, data, view, dirty, busy, note, change, save, publish, goBack, discard, undoEdits, loadAgain };
+  return { query, data, view, dirty, busy, note, change, save, publish, applyPack, goBack, discard, undoEdits, loadAgain };
 }

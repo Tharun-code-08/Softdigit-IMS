@@ -9,6 +9,7 @@ const NO_NEEDS = { value: false, expectedOn: false, products: false, quotation: 
 export function setupFixture(over: Partial<CrmSetup> = {}): CrmSetup {
   return {
     pack: 'retail_starter',
+    packVersion: 1,
     statuses: [
       status('new', 'New', 'NEW'),
       status('assigned', 'Assigned', 'WORKING'),
@@ -60,5 +61,5 @@ export const SHOPS: CrmShop[] = [
 
 /** A customer nobody has changed yet. */
 export function overviewFixture(over: Partial<SetupOverview> = {}): SetupOverview {
-  return { live: { version: 0, document: setupFixture(), publishedAt: null }, draft: null, versions: [], shops: SHOPS, customerGroups: [], templates: [], connections: [], aiUse: [], ...over };
+  return { live: { version: 0, document: setupFixture(), publishedAt: null }, draft: null, versions: [], shops: SHOPS, customerGroups: [], templates: [], connections: [], aiUse: [], packs: [], ...over };
 }
