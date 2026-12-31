@@ -72,8 +72,6 @@ function LineRow({ line, po, sale, count, price, disabled, onEdit }: { line: Dra
     );
   }
   const unclear = line.doubts.length > 0;
-  // A line written in grams is shown in kilos: a figure typed here is in the unit shown.
-  const quantityEdit = (value: number | string): DraftListEdit[] => [{ op: 'set', line: n, field: 'quantity', value }, ...(line.said && line.unit ? [{ op: 'set' as const, line: n, field: 'unit' as const, value: line.unit }] : [])];
   const matched = Boolean(line.productId);
   const choice = matched ? `use:${line.productId}` : line.isNew ? 'new' : '';
   return (
@@ -82,9 +80,6 @@ function LineRow({ line, po, sale, count, price, disabled, onEdit }: { line: Dra
         <span className="mt-1.5 w-5 shrink-0 text-xs tabular-nums text-muted-foreground">{n}.</span>
         <div className="min-w-0 flex-1 space-y-1.5">
           <Cell label={`Name of line ${n}`} kind="text" value={line.name} disabled={disabled} onCommit={(value) => onEdit([{ op: 'set', line: n, field: 'name', value }])} />
-          {(line.said || line.stock) && (
-            <p className="text-[11px] text-muted-foreground">{line.said ? `Written as ${line.said.quantity} ${line.said.unit ?? ''}` : `${line.stock!.quantity} ${line.stock!.unit} in stock units`}</p>
-          )}
           {line.written && line.written.trim().toLowerCase() !== line.name.trim().toLowerCase() && (
             <p className="truncate text-[11px] text-muted-foreground">On the paper: {line.written}</p>
           )}
@@ -114,7 +109,7 @@ function LineRow({ line, po, sale, count, price, disabled, onEdit }: { line: Dra
             <label className="block text-[11px] text-muted-foreground">
               Quantity{line.unit ? ` (${line.unit})` : ''}
               {line.was != null ? ` · now ${line.was}` : ''}
-              <Cell label={`Quantity of line ${n}`} kind="number" value={line.quantity} disabled={disabled} onCommit={(value) => onEdit(quantityEdit(value))} />
+              <Cell label={`Quantity of line ${n}`} kind="number" value={line.quantity} disabled={disabled} onCommit={(value) => onEdit([{ op: 'set', line: n, field: 'quantity', value }])} />
             </label>
           )}
           {price && (
@@ -127,7 +122,7 @@ function LineRow({ line, po, sale, count, price, disabled, onEdit }: { line: Dra
             {po && (
               <label className="text-[11px] text-muted-foreground">
                 Qty
-                <Cell label={`Quantity of line ${n}`} kind="number" value={line.quantity} disabled={disabled} onCommit={(value) => onEdit(quantityEdit(value))} />
+                <Cell label={`Quantity of line ${n}`} kind="number" value={line.quantity} disabled={disabled} onCommit={(value) => onEdit([{ op: 'set', line: n, field: 'quantity', value }])} />
               </label>
             )}
             {po && (

@@ -205,7 +205,19 @@ export class ConversationService {
     @Optional() @Inject(PastedDocumentService) private readonly pasted: PastedDocumentService | null = null,
   ) {}
 
-  async handleInboundText(inbound: InboundText): Promise<void> {
+  /** One person's messages are taken in as they arrive: "ok" sent right behind a change must not overtake it on the way in. */
+  handleInboundText(inbound: InboundText): Promise<void> {
+    const mine = (this.arrivals.get(inbound.from) ?? Promise.resolve()).then(() => this.receiveText(inbound));
+    const settled = mine.catch(() => undefined);
+    this.arrivals.set(inbound.from, settled);
+    void settled.then(() => {
+      if (this.arrivals.get(inbound.from) === settled) this.arrivals.delete(inbound.from);
+    });
+    return mine;
+  }
+  private readonly arrivals = new Map<string, Promise<void>>();
+
+  private async receiveText(inbound: InboundText): Promise<void> {
     if (inbound.waMessageId) {
       const seen = await this.prisma.message.findUnique({
         where: { waMessageId: inbound.waMessageId },
@@ -237,6 +249,8 @@ export class ConversationService {
 
     let answered = false;
     let chat = conversation;
+    // When the person sent it, by Meta's clock, if that is earlier than when it reached us.
+    const sentAt = inbound.timestamp && inbound.timestamp < inboundMessage.createdAt ? inbound.timestamp : inboundMessage.createdAt;
     const queued = this.turns.has(link.userId);
     void this.inTurn(link.userId, () => this.links
       .touchLastSeen(link)
@@ -249,7 +263,7 @@ export class ConversationService {
         // The turn before this one may have closed the chat ("start fresh"): this message then belongs to the new one.
         if (queued) chat = await this.movedOn(link, conversation, inboundMessage.id);
       })
-      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.buildReply(link, chat, inbound.text, inboundMessage.id, inboundMessage.createdAt).then((reply) => this.withChoices(chat.id, reply))))
+      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.buildReply(link, chat, inbound.text, inboundMessage.id, sentAt).then((reply) => this.withChoices(chat.id, reply))))
       .then(async (reply) => {
         await this.queueReply(chat, reply);
         answered = true;

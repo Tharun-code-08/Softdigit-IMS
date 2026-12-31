@@ -1,5 +1,5 @@
 import { inStockUnit, perUnitMoney, type UnitFacts } from '@/modules/units/stock-unit';
-import type { DraftAction, DraftLine, ReadingDraft } from './reading-draft';
+import type { DraftAction, DraftEdit, DraftLine, ReadingDraft } from './reading-draft';
 
 /** What a product says about its lines: its units and its own price for this kind of document. */
 export type ProductFacts = UnitFacts & { price: number | null; expiryTracking?: string | null };
@@ -59,6 +59,13 @@ export function settleUnits(draft: ReadingDraft, products: ReadonlyMap<string, P
 function askRate(line: DraftLine, unit: string): void {
   if (!line.doubts.some((d) => d.fields.includes('rate'))) line.doubts.push({ fields: ['rate'], text: `is ₹${line.rate} the price of 1 ${unit}? If it is, type ${line.rate}; if not, type the price of 1 ${unit}.` });
 }
+
+/** Edits from the web table, where "500 g" is shown as 0.5 KG: a figure typed there is in the unit shown, not the one written. */
+export const asShown = (draft: ReadingDraft, edits: DraftEdit[]): DraftEdit[] =>
+  edits.flatMap((edit) => {
+    const line = edit.op === 'set' && edit.field === 'quantity' ? draft.lines.find((l) => l.index === edit.line) : undefined;
+    return line?.said && line.unit ? [edit, { op: 'set' as const, line: line.index, field: 'unit' as const, value: line.unit }] : [edit];
+  });
 
 /** Before the line's quantity, unit or product changes: back to what was written, so it is worked out afresh. */
 export function editQuantity(line: DraftLine, quantity: number): void {

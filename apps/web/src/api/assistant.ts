@@ -21,10 +21,6 @@ export type DraftListLine = {
   isNew: boolean;
   unit: string | null;
   quantity: number | null;
-  /** As it was written, when the line is shown in the product's own unit ("500 g" is 0.5 KG). */
-  said?: { quantity: number; unit: string | null };
-  /** The line in the stock unit, when it is in another unit of the product (2 BOX is 24 PCS). */
-  stock?: { quantity: number; unit: string };
   rate: number | null;
   rateFromCatalog: boolean;
   sellingPrice: number | null;

@@ -107,7 +107,7 @@ function priceOf(read: { quantity: number; unit: string | null }, said: string, 
 const PLAIN = new RegExp(`^(.*\\p{L}.*?)\\s+(${NUM}\\s*(${UNIT}))\\.?(?:\\s+([x×@])?\\s*(${MONEY}?\\s*${NUM}.*))?$`, 'iu');
 function plainLine(line: string): (Open & { bare: boolean }) | null {
   const m = PLAIN.exec(line);
-  if (!m || !isUnitWord(m[3]!) || /[:|]/.test(line)) return null;
+  if (!m || !isUnitWord(m[3]!) || /[:|]/.test(line) || m[1]!.includes('=')) return null;
   const read = quantityOf(m[2]!);
   if (!read) return null;
   const [price, sum] = (m[5] ?? '').split('=');
