@@ -123,16 +123,15 @@ describe('PurchaseWriteToolsService — create_purchase_order tool', () => {
     expect(payload.items).toEqual([{ productId: 'p1', orderQty: 10, rate: 9.5 }]);
   });
 
-  it('asks for clarification when the product query is ambiguous', async () => {
+  it('keeps the order as an open list when a product is not surely known', async () => {
     const h = buildHarness();
     h.products.list.mockResolvedValue({ data: [pen, pencil] });
     const result = (await h.tool.handler(ctx, {
       supplier: 'Acme',
       items: [{ product_query: 'pe', quantity: 5 }],
-    })) as { clarify?: string; candidates?: unknown[] };
+    })) as { summary?: string };
 
-    expect(result.clarify).toMatch(/Multiple products match/);
-    expect(result.candidates).toHaveLength(2);
+    expect(result.summary).toBe('open lines');
     expect(h.tasks.createDraft).not.toHaveBeenCalled();
   });
 
@@ -148,14 +147,14 @@ describe('PurchaseWriteToolsService — create_purchase_order tool', () => {
     expect(payload.items[0].productId).toBe('p1');
   });
 
-  it('asks for clarification when no product matches', async () => {
+  it('keeps the order as an open list when no product matches', async () => {
     const h = buildHarness();
     h.products.list.mockResolvedValue({ data: [] });
     const result = (await h.tool.handler(ctx, {
       supplier: 'Acme',
       items: [{ product_query: 'ghost', quantity: 5 }],
-    })) as { clarify?: string };
-    expect(result.clarify).toMatch(/No product matches/);
+    })) as { summary?: string };
+    expect(result.summary).toBe('open lines');
   });
 
   it('rejects future PO dates and missing conversation context', async () => {
@@ -202,7 +201,7 @@ describe('PurchaseWriteToolsService — create_purchase_order tool', () => {
 describe('PurchaseWriteToolsService — a purchase order from low stock', () => {
   it('drafts one line per product below its minimum, in the suggested quantity, and nothing for the rest', async () => {
     const h = buildHarness();
-    h.products.get.mockImplementation(async (_u: unknown, id: string) => (id === 'p2' ? pencil : pen));
+    h.products.list.mockResolvedValue({ data: [pen, pencil] });
     const out = (await h.tool.handler(reporterCtx, { supplier: 'Acme Foods', from_low_stock: true })) as { task_number: number };
     expect(out.task_number).toBe(421);
     expect(h.reports.reorderIntelligence).toHaveBeenCalledWith(reporter, expect.objectContaining({ shop_id: 'shop-1' }));
@@ -215,7 +214,7 @@ describe('PurchaseWriteToolsService — a purchase order from low stock', () => 
 
   it('keeps a line the person gave, and does not add that product a second time', async () => {
     const h = buildHarness();
-    h.products.get.mockImplementation(async (_u: unknown, id: string) => (id === 'p2' ? pencil : pen));
+    h.products.list.mockResolvedValue({ data: [pen, pencil] });
     await h.tool.handler(reporterCtx, { supplier: 'Acme Foods', from_low_stock: true, items: [{ product_id: 'p1', quantity: 100 }] });
     const items = (h.tasks.createDraft.mock.calls[0]![0].payload as { items: { productId: string; orderQty: number }[] }).items;
     expect(items.map((i) => [i.productId, i.orderQty])).toEqual([['p1', 100], ['p2', 9]]);

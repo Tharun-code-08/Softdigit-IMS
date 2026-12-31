@@ -161,7 +161,7 @@ describe('StockTransferWriteToolsService — create_stock_transfer tool', () => 
       to_shop_id: 'shop-2',
       items: [{ product_query: 'led', quantity: 5, uom: 'PCS' }],
     })) as { clarify?: string; candidates?: unknown[] };
-    expect(result.clarify).toMatch(/Multiple products/);
+    expect(result.clarify).toMatch(/Several products are close/);
     expect(result.candidates).toHaveLength(2);
   });
 

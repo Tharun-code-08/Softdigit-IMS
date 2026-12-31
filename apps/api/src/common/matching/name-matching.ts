@@ -24,6 +24,8 @@ export type ProductMatch = {
    * bill it is only the first suggestion, since a printed name says all it has to say.
    */
   onlyFit?: string;
+  /** The only product whose words are all close to the ones said, slips and all ("stel ruler"): enough for a typed list whose draft asks to check it. */
+  closest?: string;
 };
 /** A choice list on WhatsApp has ten rows; two are kept for "add it" and "leave it out". */
 const MAX_SUGGESTIONS = 8;
@@ -212,7 +214,7 @@ function alikeWords(word: string, index: Index): Array<[string, number]> {
  * For each product that shares a word with what was said: how much of what was said its name has. A rare word says more than
  * one that many products share. Only these products are looked at closely, so a large catalogue stays quick.
  */
-function wordScores(said: string[], index: Index): Map<Entry, number> {
+function wordScores(said: string[], index: Index): { scores: Map<Entry, number>; alike: Entry[] } {
   const rarity = (df: number) => Math.log(1 + index.entries.length / df) + 0.1;
   const words = said.filter((w) => !isFigure(w) && !UNITS.has(w));
   const perWord = words.map((word) => {
@@ -224,6 +226,7 @@ function wordScores(said: string[], index: Index): Map<Entry, number> {
     return { best, missing: rarity(index.byWord.get(word)?.length ?? 1) * 0.7 };
   });
   const scores = new Map<Entry, number>();
+  const alike: Entry[] = [];
   for (const entry of new Set(perWord.flatMap((p) => [...p.best.keys()]))) {
     let got = 0;
     let all = 0;
@@ -232,9 +235,11 @@ function wordScores(said: string[], index: Index): Map<Entry, number> {
       got += hit ? hit.w * hit.s : 0;
       all += hit ? hit.w : missing;
     }
-    scores.set(entry, figuresClash(said, entry.words) ? (got / all) * 0.7 : got / all);
+    const clash = figuresClash(said, entry.words);
+    if (!clash && words.length > 0 && perWord.every((p) => p.best.has(entry))) alike.push(entry);
+    scores.set(entry, clash ? (got / all) * 0.7 : got / all);
   }
-  return scores;
+  return { scores, alike };
 }
 
 const labelOf = (p: ProductCandidate) => `${p.description} (${p.productCode})`;
@@ -284,7 +289,7 @@ export function matchProduct(
 
   // Products that have every word said, whatever the order: "pen blue", "atta 5kg" for "Aashirvaad Atta 5 kg".
   const has = (entry: Entry, word: string) => entry.words.some((w) => w === word || (word.length >= 4 && !isFigure(word) && w.startsWith(word)));
-  const scores = wordScores(said, index);
+  const { scores, alike } = wordScores(said, index);
   const fits = [...scores.keys()].filter((e) => said.every((w) => has(e, w)));
   const reordered = fits.filter((e) => e.words.length === said.length && [...e.words].sort().join(' ') === [...said].sort().join(' '));
   if (reordered.length === 1) return sure(reordered[0]!, 0.97, 'name');
@@ -296,7 +301,7 @@ export function matchProduct(
     .sort((a, b) => b.score - a.score || b.likeness - a.likeness);
   const suggestions = scored.slice(0, MAX_SUGGESTIONS).map((s) => ({ productId: s.entry.product.id, score: round(s.score), label: labelOf(s.entry.product) }));
   const best = scored[0];
-  const onlyFit = fits.length === 1 ? { onlyFit: fits[0]!.product.id } : {};
+  const onlyFit = { ...(fits.length === 1 ? { onlyFit: fits[0]!.product.id } : {}), ...(alike.length === 1 ? { closest: alike[0]!.product.id } : {}) };
   // A near tie between two products is not a match, nor is another size of the same thing: a person picks.
   const tie = scored[1] && best && best.likeness - scored[1].likeness < 0.03;
   if (best && best.likeness >= AUTO_MATCH && !tie && !figuresClash(said, best.entry.words)) return { productId: best.entry.product.id, score: round(best.likeness), method: 'name', suggestions };
@@ -387,15 +392,15 @@ export function matchParty(party: { name: string | null; gstin: string | null; p
       const forward = covered(said, words);
       // The same name in both directions is a match; a name that only holds the other is a suggestion.
       const score = words.join('') === key ? 1 : Math.min(forward, (forward + covered(words, said)) / 2);
-      return { c, score, fits: said.every((w) => words.some((o) => o === w || wordSimilarity(w, o) >= 0.75 || (TRADE_WORDS.has(w) && TRADE_WORDS.has(o)))) || words.every((o) => said.includes(o)) };
+      return { c, score, fits: said.every((w) => words.some((o) => o === w || wordSimilarity(w, o) >= 0.75 || (TRADE_WORDS.has(o) && (TRADE_WORDS.has(w) || wordSimilarity(w, o) > 0)))) || words.every((o) => said.includes(o)) };
     })
     .sort((a, b) => b.score - a.score);
   const near = scored.filter((s) => s.score >= SUGGEST_MATCH || s.fits);
   const suggestions = near.slice(0, MAX_SUGGESTIONS).map((s) => ({ id: s.c.id, score: round(s.score), label: s.c.name }));
   const best = scored[0];
-  const tie = scored[1] && best && best.score - scored[1].score < 0.03;
-  if (best && best.score >= AUTO_MATCH && !tie) return { id: best.c.id, score: round(best.score), method: 'name', suggestions };
   const fits = scored.filter((s) => s.fits);
+  const tie = (scored[1] && best && best.score - scored[1].score < 0.03) || (best && best.score < 1 && fits.length > 1);
+  if (best && best.score >= AUTO_MATCH && !tie) return { id: best.c.id, score: round(best.score), method: 'name', suggestions };
   return { id: null, score: best ? round(Math.min(best.score, 0.89)) : 0, method: 'none', suggestions, fits: fits.length, ...(fits.length === 1 ? { onlyFit: fits[0]!.c.id } : {}) };
 }
 

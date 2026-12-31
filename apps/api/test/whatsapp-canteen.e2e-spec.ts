@@ -75,7 +75,7 @@ describeDb('WhatsApp: a canteen that pastes whole documents (e2e)', () => {
         const settled = await shop.say(wants);
         const reply = await shop.say('approve');
         const { told, task } = await order();
-        expect({ settled, reply, told, known: shop.holds(task, wants) }).toEqual({ settled: anyText(), reply: anyText(), told: anyText(), known: true });
+        expect({ settled, reply, told, known: shop.takes(task, wants) }).toEqual({ settled: anyText(), reply: anyText(), told: anyText(), known: true });
       });
     }
   });
@@ -174,9 +174,10 @@ describeDb('WhatsApp: a canteen that pastes whole documents (e2e)', () => {
       await sleep(1500);
       return 'Okay, noted.';
     });
+    const before = (await shop.replies()).length;
     await Promise.all([shop.send('price of கடுகு'), shop.send('price of தக்காளி')]);
-    for (let i = 0; i < 200 && (await shop.replies()).length < 2; i += 1) await sleep(100);
-    const said = (await shop.replies()).map((m) => m.body ?? '');
+    for (let i = 0; i < 200 && (await shop.replies()).length < before + 2; i += 1) await sleep(100);
+    const said = (await shop.replies()).slice(before).map((m) => m.body ?? '');
     expect({ count: said.length, refused: said.filter((s) => /still being answered/i.test(s)) }).toEqual({ count: 2, refused: [] });
   });
 });

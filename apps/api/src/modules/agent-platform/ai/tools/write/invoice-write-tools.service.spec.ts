@@ -160,16 +160,16 @@ describe('InvoiceWriteToolsService — create_invoice tool', () => {
       customer_query: 'stores',
       total_value: 100,
     })) as { clarify?: string; candidates?: unknown[] };
-    expect(result.clarify).toMatch(/Multiple customers/);
+    expect(result.clarify).toMatch(/Several customers are close/);
     expect(result.candidates).toHaveLength(2);
     expect(h.tasks.createDraft).not.toHaveBeenCalled();
   });
 
   it('requires total_value without a sales order, and a customer reference', async () => {
     const h = buildHarness();
-    await expect(h.tool.handler(ctx, { customer_id: 'cust-1' })).rejects.toThrow(/total_value/);
+    await expect(h.tool.handler(ctx, { customer_id: 'cust-1' })).rejects.toThrow(/amount is missing/);
     await expect(h.tool.handler(ctx, { total_value: 100 })).rejects.toThrow(
-      /customer_id, customer_query, or a sales order/,
+      /who the invoice is for/,
     );
   });
 
@@ -220,19 +220,17 @@ describe('InvoiceWriteToolsService — create_invoice tool', () => {
 describe('InvoiceWriteToolsService — a customer chosen by id (the WhatsApp form)', () => {
   it('names the customer in the draft, read as this person, and keeps the chosen warehouse', async () => {
     const h = buildHarness();
-    (h.customers as Record<string, unknown>).get = jest.fn().mockResolvedValue(acme);
     const out = (await h.service.draftInvoiceFromForm(ctx, { customer_id: 'cust-1', shop_id: 'shop-1', total_value: 1200, due_date: '2099-01-31', remarks: 'Net 30' })) as { summary: string };
-    expect(((h.customers as unknown) as { get: jest.Mock }).get).toHaveBeenCalledWith(user, 'cust-1');
     const payload = (h.tasks.createDraft.mock.calls[0][0] as { payload: Record<string, unknown> }).payload;
     expect(payload).toMatchObject({ shopId: 'shop-1', customerId: 'cust-1', totalValue: 1200, dueDate: '2099-01-31', remarks: 'Net 30' });
     expect(out.summary).toContain('Acme Traders (CUST01)');
     expect(out.summary).toContain('ISSUES this invoice immediately');
   });
 
-  it('a customer that cannot be read still makes the draft, carrying the id (the invoice service decides at approval)', async () => {
+  it('a customer this person cannot see is asked about, not drafted for', async () => {
     const h = buildHarness();
-    (h.customers as Record<string, unknown>).get = jest.fn().mockRejectedValue(new Error('not found'));
-    const out = (await h.service.draftInvoiceFromForm(ctx, { customer_id: 'cust-9', total_value: 10 })) as { summary: string };
-    expect(out.summary).toContain('cust-9');
+    const out = (await h.service.draftInvoiceFromForm(ctx, { customer_id: 'cust-9', total_value: 10 })) as { clarify: string };
+    expect(out.clarify).toContain('cust-9');
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
   });
 });

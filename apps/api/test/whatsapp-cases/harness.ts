@@ -48,6 +48,8 @@ export class WhatsAppShop {
   secondShopId = '';
   /** What bill and receipt photos were answered with. */
   readonly billReplies: string[] = [];
+  /** What could be tapped under each of them. */
+  readonly billChoices: Array<Array<{ id: string; title: string; description?: string }>> = [];
   /** What the model was asked, newest last. */
   readonly asked: AiConversationRequest[] = [];
   private readonly ids = new Map<string, string>();
@@ -68,6 +70,12 @@ export class WhatsAppShop {
   }
   holds(task: AgentTask | null, code: string): boolean {
     return Boolean(task && JSON.stringify(task.payload).includes(this.id(code)));
+  }
+  /** Whether the draft would really use the product: on a line, not only offered as a choice for it. */
+  takes(task: AgentTask | null, code: string): boolean {
+    const p = (task?.payload ?? {}) as Record<string, unknown>;
+    const lines = [p, ...[p.items, p.lines].flatMap((l) => (Array.isArray(l) ? (l as Array<Record<string, unknown>>) : []))];
+    return lines.some((l) => l.productId === this.id(code));
   }
   /** The product codes a text shows, by code or by the name on file; the words the person sent are not counted. */
   shown(text: string, said: string): string[] {
@@ -192,7 +200,9 @@ export class WhatsAppShop {
     });
     this.realProvider = this.orchestrator().provider;
     jest.spyOn(this.app.get(IntakeChannelsService), 'send').mockImplementation(async (_company, _channel, _to, message) => {
-      this.billReplies.push(`${message.text}${'buttons' in message ? ` [${message.buttons.map((b) => b.title).join('] [')}]` : ''}`);
+      const choices = 'buttons' in message ? message.buttons : 'list' in message ? message.list.rows : [];
+      this.billChoices.push(choices);
+      this.billReplies.push(`${message.text}${choices.length ? ` [${choices.map((c) => c.title).join('] [')}]` : ''}`);
       return true;
     });
     this.useModel();

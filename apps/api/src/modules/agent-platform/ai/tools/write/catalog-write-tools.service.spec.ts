@@ -252,6 +252,7 @@ describe('CatalogWriteToolsService — remove_product', () => {
 
   it('drafts deactivating a product with stock or history, without changing anything', async () => {
     const h = buildHarness();
+    h.products.list.mockResolvedValue({ data: [panel] });
     const result = (await removeTool(h).handler(ctx, { product_id: 'p9' })) as { summary: string };
     expect(result.summary).toContain('LED Panel 20W (ELEC0501)');
     expect(result.summary).toContain('deactivated instead of deleted');
@@ -265,6 +266,7 @@ describe('CatalogWriteToolsService — remove_product', () => {
 
   it('drafts deleting a product that was never used, and stops when it is already deactivated', async () => {
     const h = buildHarness();
+    h.products.list.mockResolvedValue({ data: [panel] });
     h.products.deletionImpact.mockResolvedValue({ canDelete: true, currentStock: 0 });
     expect(((await removeTool(h).handler(ctx, { product_id: 'p9' })) as { summary: string }).summary).toContain('deleted for good');
     h.products.deletionImpact.mockResolvedValue({ canDelete: false, currentStock: 0 });

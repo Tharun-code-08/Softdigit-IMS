@@ -318,9 +318,12 @@ export function draftBlockers(draft: ReadingDraft): DraftBlocker[] {
 
 /** What a line that matched no product needs, with the close ones by name. */
 function notOnFile(draft: ReadingDraft, line: DraftLine): string {
-  const close = line.suggestions.length ? `pick the right one (${line.suggestions.map((o) => o.label).join(', ')}), ` : '';
-  const add = !ownProductsOnly(draft.action) && draft.mayAddProducts !== false ? 'add it as a new product, ' : '';
-  return `not in your products: ${close}${add}or leave it out`;
+  const ways = [
+    ...(line.suggestions.length ? [`pick the right one (${line.suggestions.map((o) => o.label).join(', ')})`] : []),
+    ...(!ownProductsOnly(draft.action) && draft.mayAddProducts !== false ? ['add it as a new product'] : []),
+    'leave it out',
+  ];
+  return `not in your products: ${ways.length > 1 ? `${ways.slice(0, -1).join(', ')}, or ${ways.at(-1)}` : ways[0]}`;
 }
 
 function partyBlockers(draft: ReadingDraft): DraftBlocker[] {

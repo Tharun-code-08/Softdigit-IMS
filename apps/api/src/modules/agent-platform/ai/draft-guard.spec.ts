@@ -1,4 +1,4 @@
-import { NO_DRAFT_NOTE, NO_LOOKUP_NOTE, NOT_FROM_TOOLS_NOTE, NO_STORE_QUESTION_NOTE, TRY_THE_TOOL_NOTE, REPLIES, ROMAN_SCRIPT_NOTE, runWithDraftGuard } from './ai-orchestrator.service';
+import { NO_DRAFT_NOTE, NO_LOOKUP_NOTE, NOT_LOOKED_FOR_NOTE, NOT_FROM_TOOLS_NOTE, NO_STORE_QUESTION_NOTE, TRY_THE_TOOL_NOTE, REPLIES, ROMAN_SCRIPT_NOTE, runWithDraftGuard } from './ai-orchestrator.service';
 import type { AiConversationRequest, AiConversationResult, AiProvider } from './provider/ai-provider.interface';
 
 const result = (text: string): AiConversationResult => ({ text, usage: { inputTokens: 10, outputTokens: 5 }, toolCallCount: 0, toolErrorCount: 0, toolRounds: 0 }) as AiConversationResult;
@@ -173,5 +173,36 @@ describe('runWithDraftGuard', () => {
     const noDrafts = providerOf('Kaun sa pen?');
     await runWithDraftGuard(noDrafts.provider, { ...request, userMessage: '50 pen' }, { offersDrafts: false, madeDraft: () => false });
     expect(noDrafts.seen).toHaveLength(1);
+  });
+});
+
+describe('a model that answers without looking', () => {
+  const check = { offersDrafts: true, madeDraft: () => false };
+
+  it('is asked again when it says a product is not there and looked nothing up', async () => {
+    const { provider, seen } = providerOf('I couldn\'t find "SPC-009" in your product list.', 'It is Mustard. How many should I order?');
+    const out = await runWithDraftGuard(provider, { ...request, userMessage: 'SPC-009' }, check);
+    expect(seen[1]!.operatorNote).toContain(NOT_LOOKED_FOR_NOTE);
+    expect(out.text).toContain('Mustard');
+  });
+
+  it('is asked again when it repeats one of our own failure replies', async () => {
+    const { provider, seen } = providerOf(REPLIES.noDraftMade, 'Which supplier is it from?');
+    const out = await runWithDraftGuard(provider, { ...request, userMessage: 'do a draft' }, check);
+    expect(seen).toHaveLength(2);
+    expect(out.text).toBe('Which supplier is it from?');
+  });
+
+  it('is answered by the app when it does so twice and the product is there', async () => {
+    const { provider } = providerOf('I couldn\'t find "SPC-009" in your product list.');
+    const out = await runWithDraftGuard(provider, { ...request, userMessage: 'SPC-009' }, { ...check, instead: () => 'Mustard (SPC-009) is in your products.' });
+    expect(out.text).toBe('Mustard (SPC-009) is in your products.');
+  });
+
+  it('is believed when a tool did look', async () => {
+    const provider = { runConversation: jest.fn(async (r: AiConversationRequest) => (await r.executeTool({ id: '1', name: 'check_stock', input: {} }), result('I could not find that product.'))) } as unknown as AiProvider;
+    const out = await runWithDraftGuard(provider, { ...request, userMessage: 'zebra stock' }, check);
+    expect(provider.runConversation).toHaveBeenCalledTimes(1);
+    expect(out.text).toContain('could not find');
   });
 });

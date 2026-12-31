@@ -2,7 +2,8 @@ import { ToolRegistry } from '../src/modules/agent-platform/ai/tools/tool-regist
 import { DOC_TYPE_OPTIONS, PLATFORM_CHANNEL, SUPPORTED_TYPES, TYPE_READS } from '../src/modules/whatsapp-intake/intake.constants';
 import { IntakeService } from '../src/modules/whatsapp-intake/intake.service';
 import { E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { AMBIGUOUS, BILLS, CUSTOMERS, NAMES, NEW_GOODS, NOT_THE_SAME, PRODUCTS, REFUSALS, SUPPLIERS, WHILE_WAITING, type BillCase } from './whatsapp-cases/cases';
+import { BILLS, CUSTOMERS, NEW_GOODS, NOT_THE_SAME, PRODUCTS, REFUSALS, SUPPLIERS, WHILE_WAITING, type BillCase } from './whatsapp-cases/cases';
+import { PLACES } from './whatsapp-cases/finding';
 import { asSystem, anyText, WhatsAppShop } from './whatsapp-cases/harness';
 import { MESSAGES } from './whatsapp-cases/messages';
 
@@ -20,7 +21,6 @@ const call = shop.call.bind(shop);
 const say = shop.say.bind(shop);
 const holds = shop.holds.bind(shop);
 const shown = shop.shown.bind(shop);
-const nameOf = shop.nameOf.bind(shop);
 const id = shop.id.bind(shop);
 
 beforeAll(async () => {
@@ -38,51 +38,12 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
   });
 
   const order = (items: Array<Record<string, unknown>>) => ({ supplier: 'Kumar Agencies', items });
-  /** Every place a product is named in a chat, with the call it becomes. */
-  const PLACES: Record<string, (said: string) => [string, Record<string, unknown>]> = {
-    'purchase order': (s) => ['create_purchase_order', order([{ product_query: s, quantity: 10 }])],
-    'sales order': (s) => ['create_sales_order', { customer_query: 'Asha Stores', items: [{ product_query: s, quantity: 10 }] }],
-    'goods receipt': (s) => ['create_goods_receipt', { supplier_name: 'Kumar Agencies', items: [{ product_query: s, quantity: 10 }] }],
-    'goods issue': (s) => ['create_goods_issue', { issue_type: 'Production', items: [{ product_query: s, quantity: 1 }] }],
-    'write-off': (s) => ['write_off_stock', { product_query: s, quantity: 1, reason: 'damaged' }],
-    'stock transfer': (s) => ['create_stock_transfer', { from_shop: 'Main Store', to_shop: 'Second Store', items: [{ product_query: s, quantity: 1 }] }],
-    'price change': (s) => ['update_product', { product_query: s, selling_price: 99 }],
-    'remove product': (s) => ['remove_product', { product_query: s }],
-    'stock question': (s) => ['check_stock', { query: s }],
-    'product search': (s) => ['search_products', { search: s }],
-    'typed list': (s) => ['draft_stock_change_from_message', { action: 'price_change', lines: [{ name: s, rate: 99 }] }],
-  };
-
-  for (const [place, make] of Object.entries(PLACES)) {
-    describe(`finds the product: ${place}`, () => {
-      for (const c of NAMES) {
-        it(`[${c.why}] "${c.said}" is ${nameOf(c.wants)}`, async () => {
-          const { told, task } = await call(...make(c.said));
-          if (holds(task, c.wants)) return;
-          expect({ told: told.slice(0, 300), shows: shown(told, c.said) }).toEqual({ told: anyText(), shows: expect.arrayContaining([c.wants]) });
-        });
-      }
-    });
-
-    describe(`shows every product that fits: ${place}`, () => {
-      for (const c of AMBIGUOUS) {
-        it(`"${c.said}" could be ${c.fits.length} products`, async () => {
-          const { told, task } = await call(...make(c.said));
-          const onDraft = c.fits.filter((code) => holds(task, code));
-          // One picked for the person is wrong; the list draft offers all of them on the draft itself.
-          if (onDraft.length === 1) throw new Error(`${onDraft[0]} was picked for the person: ${told.slice(0, 200)}`);
-          expect({ told: told.slice(0, 200), shows: [...new Set([...shown(told, c.said), ...onDraft])] }).toEqual({ told: anyText(), shows: expect.arrayContaining(c.fits) });
-        });
-      }
-    });
-  }
-
   describe('never takes another size, colour or a removed product', () => {
     for (const place of ['purchase order', 'sales order', 'goods issue', 'write-off']) {
       for (const c of NOT_THE_SAME) {
         it(`${place}: "${c.said}"`, async () => {
           const { told, task } = await call(...PLACES[place]!(c.said));
-          expect({ told: told.slice(0, 200), taken: c.never.filter((code) => holds(task, code)) }).toEqual({ told: anyText(), taken: [] });
+          expect({ told: told.slice(0, 200), taken: c.never.filter((code) => shop.takes(task, code)) }).toEqual({ told: anyText(), taken: [] });
         });
       }
     }
@@ -129,7 +90,7 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
       await shop.freshChat();
       await call('create_purchase_order', order([{ product_query: 'Blue Pen', quantity: 10 }, { product_query: 'neela scale', quantity: 5 }]));
       const reply = await say('RUL01');
-      expect({ reply, settled: holds(await shop.waiting(), 'RUL01') }).toEqual({ reply: anyText(), settled: true });
+      expect({ reply, settled: shop.takes(await shop.waiting(), 'RUL01') }).toEqual({ reply: anyText(), settled: true });
     });
 
     for (const place of ['purchase order', 'sales order', 'stock question']) {
@@ -216,20 +177,21 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
     }
   });
 
-  describe('a supplier bill photo is finished in the chat', () => {
-    const extracted = (c: BillCase, n: number) => {
-      const value = c.lines.reduce((sum, l) => sum + l.quantity * l.rate, 0);
-      return {
-        supplier: { name: c.supplier === undefined ? 'Kumar Agencies' : c.supplier, gstin: null, phone: null, address: null },
-        invoiceNumber: c.invoiceNumber === undefined ? `INV-${n}` : c.invoiceNumber,
-        invoiceDate: null,
-        lines: c.lines.map((l) => ({ name: l.name, code: l.code ?? null, hsn: null, quantity: l.quantity, unit: 'pcs', rate: l.rate, discount: null, taxRate: l.taxRate ?? null, taxAmount: null, amount: null, batch: null, expiry: l.expiry ?? null })),
-        subtotal: value,
-        taxTotal: 0,
-        roundOff: null,
-        grandTotal: value + (c.off ?? 0),
-      };
+  const extracted = (c: BillCase, n: number) => {
+    const value = c.lines.reduce((sum, l) => sum + l.quantity * l.rate, 0);
+    return {
+      supplier: { name: c.supplier === undefined ? 'Kumar Agencies' : c.supplier, gstin: null, phone: null, address: null },
+      invoiceNumber: c.invoiceNumber === undefined ? `INV-${n}` : c.invoiceNumber,
+      invoiceDate: null,
+      lines: c.lines.map((l) => ({ name: l.name, code: l.code ?? null, hsn: null, quantity: l.quantity, unit: 'pcs', rate: l.rate, discount: null, taxRate: l.taxRate ?? null, taxAmount: null, amount: null, batch: null, expiry: l.expiry ?? null })),
+      subtotal: value,
+      taxTotal: 0,
+      roundOff: null,
+      grandTotal: value + (c.off ?? 0),
     };
+  };
+
+  describe('a supplier bill photo is finished in the chat', () => {
     for (const [n, c] of BILLS.entries()) {
       it(`[${c.why}] ${c.id}`, async () => {
         const doc = await asSystem(() =>
@@ -241,6 +203,40 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
         await asSystem(() => shop.app.get(IntakeService).evaluateAndAsk(doc.id, true));
         expect(shop.billReplies.join('\n')).not.toMatch(/whatsapp-inbox/);
         expect(shop.billReplies.join('\n')).toMatch(/\[/);
+      });
+    }
+  });
+
+  describe('a supplier bill photo, answered by tapping, ends as a recorded bill', () => {
+    // What the person taps under each question; the first choice offered when nothing is said here.
+    const CASES: Array<{ id: string; bill: BillCase; taps: RegExp[]; adds: string[] }> = [
+      { id: 'a new product and a new supplier', bill: { id: '', why: '', ends: 'chat', supplier: 'Fresh Agencies', lines: [{ name: 'Blue Pen', quantity: 4, rate: 8, taxRate: 0 }, { name: 'Tap Test Glue', quantity: 6, rate: 12, taxRate: 0 }] }, taps: [/new/i], adds: ['Tap Test Glue'] },
+      { id: 'a misspelt product', bill: { id: '', why: '', ends: 'chat', lines: [{ name: 'Colget Tooth paste', quantity: 3, rate: 55, taxRate: 0 }] }, taps: [/Colgate/], adds: [] },
+      { id: 'no bill number and a total that is off', bill: { id: '', why: '', ends: 'chat', invoiceNumber: null, off: 5, lines: [{ name: 'Blue Pen', quantity: 2, rate: 8, taxRate: 0 }] }, taps: [/./, /./], adds: [] },
+    ];
+    for (const [n, c] of CASES.entries()) {
+      it(c.id, async () => {
+        const engine = shop.app.get(IntakeService);
+        const doc = await asSystem(() =>
+          shop.prisma.whatsAppIntakeDocument.create({
+            data: { companyId: shop.ctx.companyId, waMessageId: `wamid.tap.${shop.ctx.companyId}.${n}`, channelKey: PLATFORM_CHANNEL, phoneNumber: shop.link.phoneNumber, senderKind: 'STAFF', senderUserId: shop.ctx.user.id, docType: 'PURCHASE_BILL', status: 'EXTRACTED', mediaKey: `tenant-${shop.ctx.companyId}/whatsapp-intake/t${n}.jpg`, mediaMime: 'image/jpeg', mediaBytes: 1, extracted: extracted(c.bill, 500 + n) },
+          }),
+        );
+        await asSystem(() => shop.prisma.whatsAppIntakeSender.create({ data: { companyId: shop.ctx.companyId, phoneNumber: shop.link.phoneNumber, kind: 'STAFF', userId: shop.ctx.user.id } }).catch(() => undefined));
+        shop.billChoices.length = 0;
+        await asSystem(() => engine.evaluateAndAsk(doc.id, true));
+        const tap = async (wanted: RegExp) => {
+          const choices = shop.billChoices.at(-1) ?? [];
+          const pick = choices.find((o) => wanted.test(`${o.title} ${o.description ?? ''}`) && !/cancel/i.test(o.title));
+          if (!pick) throw new Error(`Nothing to tap like ${wanted}: ${JSON.stringify(choices)}`);
+          await asSystem(() => engine.handleInbound({ kind: 'inbound', type: 'choice', choiceId: pick.id, companyId: shop.ctx.companyId, channelKey: PLATFORM_CHANNEL, waMessageId: `wamid.t.${doc.id}.${pick.id}`.slice(0, 120), from: shop.link.phoneNumber }));
+        };
+        for (const wanted of c.taps) await tap(wanted);
+        expect(shop.billReplies.at(-1)).toMatch(/Confirm/);
+        await asSystem(() => engine.handleApply({ kind: 'apply', companyId: shop.ctx.companyId, documentId: doc.id, actorUserId: shop.ctx.user.id, via: 'WHATSAPP' }));
+        const after = await asSystem(() => shop.prisma.whatsAppIntakeDocument.findUniqueOrThrow({ where: { id: doc.id }, select: { status: true, error: true } }));
+        const added = await asSystem(() => shop.prisma.product.count({ where: { companyId: shop.ctx.companyId, description: { in: c.adds } } }));
+        expect({ said: shop.billReplies.at(-1), ...after, added }).toEqual({ said: anyText(), status: 'APPLIED', error: null, added: c.adds.length });
       });
     }
   });

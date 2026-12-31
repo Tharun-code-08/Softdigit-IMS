@@ -211,15 +211,15 @@ describe('GoodsReceiptWriteToolsService — create_goods_receipt tool', () => {
     expect(result.clarify).toMatch(/no active storage locations/);
   });
 
-  it('asks for clarification when the product query is ambiguous', async () => {
+  it('keeps the receipt as an open list when a product is not surely known', async () => {
     const h = buildHarness();
     h.products.list.mockResolvedValue({ data: [bulb, tube] });
     const result = (await h.tool.handler(ctx, {
       supplier_name: 'Acme',
       items: [{ product_query: 'led', quantity: 5 }],
-    })) as { clarify?: string; candidates?: unknown[] };
-    expect(result.clarify).toMatch(/Multiple products match/);
-    expect(result.candidates).toHaveLength(2);
+    })) as { summary?: string };
+    expect(result.summary).toBe('open lines');
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
   });
 
   it('passes purchase_order_id through and flags the link in the summary', async () => {

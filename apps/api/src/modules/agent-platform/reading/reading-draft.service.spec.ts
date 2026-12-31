@@ -101,9 +101,9 @@ const ctx = { user, companyId: 'c1', conversationId: 'conv-1' };
 describe('ReadingDraftService: making a draft from a reading', () => {
   it('registers its tools and step runners', () => {
     const h = build();
-    const tools = ['draft_po_from_reading', 'draft_products_from_reading', 'draft_sales_order_from_reading', 'draft_quotation_from_reading', 'draft_stocktake_from_reading', 'draft_opening_stock_from_reading', 'draft_price_change_from_reading', 'draft_customer_return_from_reading', 'draft_delivery_note_from_reading', 'draft_supplier_return_from_reading', 'draft_supplier_bill_from_reading', 'edit_draft'];
+    const tools = ['draft_po_from_reading', 'draft_goods_receipt_from_reading', 'draft_products_from_reading', 'draft_sales_order_from_reading', 'draft_quotation_from_reading', 'draft_stocktake_from_reading', 'draft_opening_stock_from_reading', 'draft_price_change_from_reading', 'draft_customer_return_from_reading', 'draft_delivery_note_from_reading', 'draft_supplier_return_from_reading', 'draft_supplier_bill_from_reading', 'edit_draft'];
     expect(tools.map((n) => h.registry.get(n)?.confirmationRequired)).toEqual(tools.map(() => true));
-    expect([...h.runners.keys()]).toEqual(['reading.create_products', 'reading.create_supplier', 'reading.create_po', 'reading.create_stocktake', 'reading.submit_stocktake', 'reading.create_goods_issue', 'reading.create_gi_return', 'reading.receive_goods', 'reading.post_receipt', 'reading.create_customer_return', 'reading.create_delivery_note', 'reading.create_supplier_return', 'reading.create_supplier_bill', 'reading.set_stock', 'reading.set_prices', 'reading.create_customer', 'reading.create_so', 'reading.create_quotation']);
+    expect([...h.runners.keys()]).toEqual(['reading.create_products', 'reading.create_supplier', 'reading.create_po', 'reading.create_gr', 'reading.create_stocktake', 'reading.submit_stocktake', 'reading.create_goods_issue', 'reading.create_gi_return', 'reading.receive_goods', 'reading.post_receipt', 'reading.create_customer_return', 'reading.create_delivery_note', 'reading.create_supplier_return', 'reading.create_supplier_bill', 'reading.set_stock', 'reading.set_prices', 'reading.create_customer', 'reading.create_so', 'reading.create_quotation']);
   });
 
   it('binds each final reading task to its business module, but not draft editing', () => {

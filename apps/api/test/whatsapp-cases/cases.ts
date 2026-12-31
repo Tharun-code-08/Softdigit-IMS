@@ -115,7 +115,7 @@ export const REFUSALS: RefusalCase[] = [
   { id: 'sale without a quantity', tool: 'create_sales_order', input: { customer_query: 'Asha Stores', items: [{ product_query: 'Blue Pen' }] }, tells: /quantity|how many/i },
   { id: 'receipt without a supplier', tool: 'create_goods_receipt', input: { items: [pen] }, tells: /supplier/i },
   { id: 'receipt without products', tool: 'create_goods_receipt', input: { supplier_name: 'Kumar Agencies', items: [] }, tells: /item|product/i },
-  { id: 'receipt with a badly written expiry', tool: 'create_goods_receipt', input: { supplier_name: 'Kumar Agencies', items: [{ ...pen, expiry_date: '12/2027' }] }, tells: /expiry|YYYY/i },
+  { id: 'receipt with an expiry that is no date', tool: 'create_goods_receipt', input: { supplier_name: 'Kumar Agencies', items: [{ ...pen, expiry_date: 'next year' }] }, tells: /expiry|YYYY/i },
   { id: 'issue without a quantity', tool: 'create_goods_issue', input: { issue_type: 'Production', items: [{ product_query: 'Blue Pen' }] }, tells: /quantity|how many/i },
   { id: 'issue of an unknown type', tool: 'create_goods_issue', input: { issue_type: 'Office use', items: [pen] }, tells: /issue_type|Production|Others/i },
   { id: 'issue without products', tool: 'create_goods_issue', input: { issue_type: 'Production', items: [] }, tells: /item|product/i },

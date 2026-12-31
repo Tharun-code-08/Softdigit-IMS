@@ -117,18 +117,17 @@ describe('SalesWriteToolsService — create_sales_order tool', () => {
     });
     const payload = (h.tasks.createDraft.mock.calls[0][0] as { payload: { items: unknown[] } }).payload;
     expect(payload.items).toEqual([{ productId: 'p1', quantity: 10, unitPrice: 145.5 }]);
-    expect(h.customers.list).not.toHaveBeenCalled();
   });
 
   it('asks for clarification when the customer query is ambiguous', async () => {
     const h = buildHarness();
     h.customers.list.mockResolvedValue({ data: [acme, apex] });
     const result = (await h.tool.handler(ctx, {
-      customer_query: 'a',
+      customer_query: 'store',
       items: [{ product_id: 'p1', quantity: 1 }],
     })) as { clarify?: string; candidates?: unknown[] };
 
-    expect(result.clarify).toMatch(/Multiple customers match/);
+    expect(result.clarify).toMatch(/Several customers are close/);
     expect(result.candidates).toHaveLength(2);
     expect(h.tasks.createDraft).not.toHaveBeenCalled();
   });
@@ -151,19 +150,18 @@ describe('SalesWriteToolsService — create_sales_order tool', () => {
       customer_query: 'ghost',
       items: [{ product_id: 'p1', quantity: 1 }],
     })) as { clarify?: string };
-    expect(result.clarify).toMatch(/No customer matches/);
+    expect(result.clarify).toMatch(/No customer is named "ghost"/);
   });
 
-  it('asks for clarification when the product query is ambiguous', async () => {
+  it('keeps the order as an open list when a product is not surely known', async () => {
     const h = buildHarness();
     h.products.list.mockResolvedValue({ data: [bulb, tube] });
     const result = (await h.tool.handler(ctx, {
       customer_id: 'cust-1',
       items: [{ product_query: 'led', quantity: 5 }],
-    })) as { clarify?: string; candidates?: unknown[] };
+    })) as { summary?: string };
 
-    expect(result.clarify).toMatch(/Multiple products match/);
-    expect(result.candidates).toHaveLength(2);
+    expect(result.summary).toBe('open lines');
     expect(h.tasks.createDraft).not.toHaveBeenCalled();
   });
 

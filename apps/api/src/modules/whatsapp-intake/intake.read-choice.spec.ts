@@ -122,14 +122,14 @@ describe('WhatsApp document menu: stock count and return are read by the assista
     const t = setup();
     await t.engine.handleInbound(t.inbound(image));
     const rows = t.sent[0].list!.rows as Array<{ id: string; title: string; description?: string }>;
-    for (const id of [typeChoiceId('STOCK_COUNT'), typeChoiceId('RETURN')]) expect(rows.find((r) => r.id === id)?.description).not.toMatch(/coming soon/);
-    expect(rows.find((r) => r.id === typeChoiceId('SALES_BILL'))?.description).toMatch(/coming soon/);
+    for (const id of [typeChoiceId('STOCK_COUNT'), typeChoiceId('RETURN'), typeChoiceId('SALES_BILL')]) expect(rows.find((r) => r.id === id)?.description).not.toMatch(/coming soon/);
     expect(rows.length).toBeLessThanOrEqual(10);
   });
 
   it.each([
     ['STOCK_COUNT' as const, 'record this as a stock count'],
     ['RETURN' as const, 'this is a goods return note'],
+    ['SALES_BILL' as const, 'make a sales order for this customer'],
   ])('photo first: tapping %s hands the stored photo to the assistant', async (type, caption) => {
     const t = setup();
     await t.engine.handleInbound(t.inbound(image));

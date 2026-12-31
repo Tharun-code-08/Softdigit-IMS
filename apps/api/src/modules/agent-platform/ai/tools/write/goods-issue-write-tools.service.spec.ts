@@ -74,7 +74,7 @@ describe('GoodsIssueWriteToolsService — create_goods_issue', () => {
     const h = harness();
     h.prisma.companySetting.findUnique.mockResolvedValue({ value: 'guest-house' });
     const rice = { id: 'p1', productCode: 'RICE', description: 'Rice', uom: 'KG' };
-    h.products.get.mockResolvedValue(rice);
+    h.products.list.mockResolvedValue({ data: [rice] });
     h.prisma.product.findMany.mockResolvedValue([{ id: 'p1', uom: 'KG', units: [] }]);
     h.products.stockByProduct.mockResolvedValue(new Map([['p1', 2]]));
     const result = (await h.tool.handler(ctx, { issue_type: 'Production', items: [{ product_id: 'p1', quantity: 400, unit: 'g' }] })) as { summary: string };
@@ -114,12 +114,12 @@ describe('GoodsIssueWriteToolsService — create_goods_issue', () => {
     await expect(h.tool.handler({ user, companyId: 'c1' }, { issue_type: 'Production', items: [{ product_id: 'p1', quantity: 1 }] })).rejects.toThrow(/chat conversation/);
   });
 
-  it('asks which product when the name is ambiguous', async () => {
+  it('keeps the issue as an open list when a product is not surely known', async () => {
     const h = harness();
     h.products.list.mockResolvedValue({ data: [bolt, { ...bolt, id: 'p2', productCode: 'BOLT-10', description: 'Bolt M10' }] });
-    const result = (await h.tool.handler(ctx, { issue_type: 'Production', items: [{ product_query: 'bolt', quantity: 1 }] })) as { clarify: string; line: number };
-    expect(result.clarify).toContain('Multiple products');
-    expect(result.line).toBe(1);
+    const result = (await h.tool.handler(ctx, { issue_type: 'Production', items: [{ product_query: 'bolt', quantity: 1 }] })) as { summary: string };
+    expect(result.summary).toBe('open lines');
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
   });
 
   it('on approval creates and posts with keys from the task step, and replays safely', async () => {

@@ -517,7 +517,8 @@ export class ConversationService {
       if (APPROVAL_WORDS.test(rawText)) return { body: this.taskFlow.pendingReminder(pending), buttons: pendingButtons(pending) };
       // A greeting or thanks says nothing about the draft: it is shown again. Everything else is heard while the draft waits: a
       // question is answered from live data or by the AI, a change ("80 kar do", "also 5 rulers") goes to the AI with the draft.
-      if (matchRule(rawText)) return { body: this.taskFlow.pendingReminder(pending), buttons: pendingButtons(pending) };
+      // Nor does a "create" row of the menu start a second draft over one that waits.
+      if (menuTap || matchRule(rawText)) return { body: this.taskFlow.pendingReminder(pending), buttons: pendingButtons(pending) };
       const answered = await this.freeAnswer(link, conversation, rawText);
       if (answered) return { body: `${answered.body}\n\n⏳ Draft #${pending.taskNumber} is still waiting for you.`, buttons: pendingButtons(pending) };
       const reply = await this.orchestrator.respond(link, conversation, rawText, inboundMessageId, pending);

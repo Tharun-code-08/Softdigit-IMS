@@ -51,7 +51,9 @@ export function matchReading(parsed: ParsedReading, candidates: MatchCandidates,
     // The name as written (a Tamil or Hindi name) may be a name the shop used before.
     const learned = !found.productId && line.written !== line.english ? matchProduct({ name: line.written, code: line.code }, candidates.products, candidates.aliases, supplierKey) : found;
     const closest = learned.productId ? learned : found;
-    const best = options.typed && !closest.productId && closest.onlyFit ? { ...closest, productId: closest.onlyFit, method: 'name' as const } : closest;
+    // Typed: the only product that fits is meant; one that fits but for a slip is used too, and shown to be checked ('ai').
+    const typedFor = options.typed && !closest.productId ? (closest.onlyFit ?? closest.closest) : undefined;
+    const best = typedFor ? { ...closest, productId: typedFor, method: closest.onlyFit ? ('name' as const) : ('ai' as const) } : closest;
     const product = best.productId ? byId.get(best.productId) : undefined;
     const issues: LineIssue[] = [];
     if (line.unclear.length) issues.push({ code: 'unclear', fields: line.unclear });
