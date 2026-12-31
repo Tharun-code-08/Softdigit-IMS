@@ -30,6 +30,7 @@ const NOT_ON_FILE = [
   /\bexact\s+(?:product\s+)?(?:name|code)\b/i,
   /\bproduct\s+names?\s+or\s+codes?\b/i,
   /\b(?:is|are)\s*(?:n['’]t|\s+not)\s+(?:in|on)\s+(?:your|the)\s+(?:product|catalog|list|stock)/i,
+  /கிடைக்கவில்லை|காணவில்லை|பட்டியலில்\s+இல்லை|नहीं\s+मिल|(?:सूची|लिस्ट)\s+में\s+नहीं|\bnah[iī]n?\s+mil/i,
 ];
 export const saysNotOnFile = (text: string): boolean => NOT_ON_FILE.some((pattern) => pattern.test(text));
 

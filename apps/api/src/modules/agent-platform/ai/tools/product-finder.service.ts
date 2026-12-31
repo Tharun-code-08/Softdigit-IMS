@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { matchProduct, nameWords, productsNamed, type AliasRow, type ProductCandidate } from '@/common/matching/name-matching';
+import { matchProduct, nameWords, productsHinted, productsNamed, type AliasRow, type ProductCandidate } from '@/common/matching/name-matching';
 import type { RequestUser } from '@/common/types/request-user';
 import { requireCompanyId, shopIdsForUser } from '@/common/utils/shop-scope';
 import { SERVICE_PLACEHOLDER_WHERE } from '@/modules/products/products.service';
@@ -79,6 +79,11 @@ export class ProductFinder {
   /** The products a message surely names (their code, barcode or full name stands in it). */
   namedIn(text: string): FoundProduct[] {
     return productsNamed(text, this.active).map((p) => this.byId.get(p.id)!);
+  }
+
+  /** The products a message may mean by one word of their name ("maggi", "மேகி"). */
+  hintedIn(text: string): FoundProduct[] {
+    return productsHinted(text, this.active).map((p) => this.byId.get(p.id)!);
   }
 
   /** A product already called this, whatever the spacing, case or plural; null when there is none. */

@@ -1,4 +1,4 @@
-import { matchParty, matchProduct, partiesNamed, productsNamed, type ProductCandidate } from './name-matching';
+import { matchParty, matchProduct, partiesNamed, productsHinted, productsNamed, type ProductCandidate } from './name-matching';
 import { soundKey, soundsAlike } from './sound';
 
 const shop: ProductCandidate[] = [
@@ -36,5 +36,14 @@ describe('words by their sound', () => {
     expect(partiesNamed('order from sri balaji', parties)).toHaveLength(2);
     expect(partiesNamed('5 ruler from Sri Balaji Traders', parties).map((p) => p.id)).toEqual(['Sri Balaji Traders']);
     expect(partiesNamed('milk stock and the store total', parties)).toEqual([]);
+  });
+  it('hints at a product by one word of its name, and not by a word that only asks', () => {
+    const more = [...shop, ...[['MAG70', 'Maggi Noodles 70g'], ['CND01', 'Old Stock Candle']].map(([productCode, description]) => ({ id: productCode!, productCode: productCode!, description: description!, uom: 'pcs', gstRate: 0 }))];
+    const hinted = (text: string) => productsHinted(text, more).map((p) => p.id);
+    expect([hinted('மேகி எவ்வளவு இருக்கு'), hinted('maggi kitna bacha hai'), hinted('मैगी का स्टॉक')]).toEqual([['MAG70'], ['MAG70'], ['MAG70']]);
+    expect(hinted('pen stock')).toEqual(['PEN01', 'PEN02']);
+    // Named in full: said elsewhere.
+    expect(hinted('blue pen')).toEqual(['PEN02']);
+    expect([hinted('what is my total stock today'), hinted('good morning')]).toEqual([[], []]);
   });
 });

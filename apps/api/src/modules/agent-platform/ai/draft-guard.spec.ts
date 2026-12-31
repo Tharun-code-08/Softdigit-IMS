@@ -216,6 +216,19 @@ describe('a request that was talked about instead of done', () => {
     expect(await ask('add these products\nCamlin Eraser 5\nNataraj Pencil 6', 'I need the selling price of each product.')).toBe(2);
     expect(await ask('குமார் 40 ப்ளூ பென்', 'ஒரு பென்னின் விலையைச் சொல்லுங்கள்.', true)).toBe(2);
   });
+  it('is asked again when a product on file is ignored or called missing with nothing looked up, in any language', async () => {
+    const maggi = { offersDrafts: true, madeDraft: () => false, onFile: ['MAG70', 'Maggi Noodles 70g'], instead: () => 'Maggi is there.' };
+    const run = async (...texts: string[]) => {
+      const { provider, seen } = providerOf(...texts);
+      const out = await runWithDraftGuard(provider, { ...request, userMessage: 'மேகி எவ்வளவு இருக்கு' }, maggi);
+      return [seen.length, out.text];
+    };
+    expect(await run('அது பட்டியலில் கிடைக்கவில்லை.', 'Maggi Noodles 70g (MAG70): 0.')).toEqual([2, 'Maggi Noodles 70g (MAG70): 0.']);
+    expect(await run('அது பட்டியலில் கிடைக்கவில்லை.')).toEqual([2, 'Maggi is there.']);
+    // A fair question, asked twice, stays the model's.
+    expect(await run('எந்த கடையில்?')).toEqual([2, 'எந்த கடையில்?']);
+    expect(await run('The code is MAG70.')).toEqual([1, 'The code is MAG70.']);
+  });
   it('leaves an ordinary answer alone', async () => {
     expect(await ask('thanks, 5 minutes', 'You are welcome.')).toBe(1);
   });

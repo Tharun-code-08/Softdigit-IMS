@@ -130,7 +130,7 @@ const compact = (raw: string) => raw.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/
 const isFigure = (word: string) => /^\d/.test(word);
 
 type Entry = { product: ProductCandidate; code: string; words: string[]; key: string };
-type Index = { entries: Entry[]; byCode: Map<string, Entry[]>; byBarcode: Map<string, Entry>; byKey: Map<string, Entry[]>; byWord: Map<string, Entry[]>; /** By the sound of the whole name, for a message in other letters. */ bySound: Map<string, Entry[]>; alike: Map<string, Array<[string, number]>> };
+type Index = { entries: Entry[]; byCode: Map<string, Entry[]>; byBarcode: Map<string, Entry>; byKey: Map<string, Entry[]>; byWord: Map<string, Entry[]>; /** By the sound of the whole name, for a message in other letters. */ bySound: Map<string, Entry[]>; wordsBySound: Map<string, string[]>; alike: Map<string, Array<[string, number]>> };
 const push = (map: Map<string, Entry[]>, key: string, entry: Entry) => {
   const list = map.get(key);
   if (list) list.push(entry);
@@ -142,7 +142,7 @@ const INDEXES = new WeakMap<readonly ProductCandidate[], Index>();
 function indexOf(products: readonly ProductCandidate[]): Index {
   const known = INDEXES.get(products);
   if (known) return known;
-  const index: Index = { entries: [], byCode: new Map(), byBarcode: new Map(), byKey: new Map(), byWord: new Map(), bySound: new Map(), alike: new Map() };
+  const index: Index = { entries: [], byCode: new Map(), byBarcode: new Map(), byKey: new Map(), byWord: new Map(), bySound: new Map(), wordsBySound: new Map(), alike: new Map() };
   for (const product of products) {
     const words = nameWords(product.description);
     const entry: Entry = { product, code: compact(product.productCode), words, key: words.join('') };
@@ -153,6 +153,10 @@ function indexOf(products: readonly ProductCandidate[]): Index {
     for (const word of new Set(words)) push(index.byWord, word, entry);
     const sounds = words.map(soundKey);
     if (sounds.length && sounds.every(Boolean)) push(index.bySound, sounds.join(' '), entry);
+  }
+  for (const word of index.byWord.keys()) {
+    const key = soundKey(word);
+    if (key.length >= 2) index.wordsBySound.set(key, [...(index.wordsBySound.get(key) ?? []), word]);
   }
   INDEXES.set(products, index);
   return index;
@@ -347,6 +351,27 @@ export function productsNamed(text: string, products: readonly ProductCandidate[
     if (found.size >= 80) break;
   }
   return [...found.values()];
+}
+
+/** Words of a message that ask for something and name nothing, though a product may have them in its name ("Old Stock Candle"). */
+const ASKING = new Set(('stock price rate order orders sale sales bill total main store new old today item items product list code much many need want have from with show tell give send make draft add buy sell').split(' '));
+
+/**
+ * The products a message may mean by one word of their name, in any letters: "maggi", "மேகி" for Maggi Noodles 70g. Only a word few
+ * products have; those named in full are not repeated.
+ */
+export function productsHinted(text: string, products: readonly ProductCandidate[]): ProductCandidate[] {
+  const index = indexOf(products);
+  const named = new Set(productsNamed(text, products).map((p) => p.id));
+  const found = new Map<string, ProductCandidate>();
+  for (const word of new Set(nameWords(text.slice(0, 2000)).slice(0, 60))) {
+    if (isFigure(word) || UNITS.has(word) || ASKING.has(word)) continue;
+    const key = soundKey(word);
+    const inOtherLetters = key.length >= 2 ? (index.wordsBySound.get(key) ?? []).filter((w) => soundsAlike(w, word)) : [];
+    const entries = [...(word.length >= 3 ? [word] : []), ...inOtherLetters].flatMap((w) => index.byWord.get(w) ?? []);
+    if (entries.length <= MAX_SUGGESTIONS) for (const e of entries) if (!named.has(e.product.id)) found.set(e.product.id, e.product);
+  }
+  return [...found.values()].slice(0, 12);
 }
 
 export type PartyCandidate = { id: string; name: string; gstin: string | null; phone: string | null };

@@ -32,6 +32,9 @@ const option = (name) => {
 };
 /** "all", "few" or the names of some messages when the real chat model is asked; then only its own spec files run, unless others are named. */
 const realAi = args.has('--real-ai') ? 'all' : option('real-ai');
+/** Dollars each of the five files may spend on the model: a few chosen messages need far less than all of them. */
+const aiPerFile = realAi === 'all' ? MOST_FOR_AI / 5 : 0.3;
+const mostForAi = realAi ? aiPerFile * 5 : 0;
 const only = option('only') || (realAi ? 'e2e' : '');
 const specs = option('specs') || (realAi ? 'whatsapp-ai' : '');
 const temp = mkdtempSync(join(tmpdir(), 'aws-tests-'));
@@ -195,7 +198,7 @@ function askedModel(folder) {
 
 async function test() {
   const runs = runsOfMonth();
-  const { spent, fits } = budget({ runs, hourly: config.hourly, limit: config.limit, fixed: config.fixed, ai: realAi ? MOST_FOR_AI : 0 });
+  const { spent, fits } = budget({ runs, hourly: config.hourly, limit: config.limit, fixed: config.fixed, ai: mostForAi });
   console.log(`This month: ${runs.length} runs, about ${dollars(spent)} of ${dollars(config.limit)}.`);
   if (!fits) throw new Error('No machine was started: this run could pass the monthly limit.');
 
@@ -206,9 +209,9 @@ async function test() {
   let entry;
   for (const spot of args.has('--full-price') ? [false] : [true, false]) {
     const attempt = { run: spot ? run : `${run}-f` };
-    const started = launch({ run, image: config.image, type: config.machine, script: 'machine.sh', spot, env: `RUN=${run} BUCKET=${config.bucket} GROUPS_E2E=${config.groups} REAL_AI='${realAi}' ONLY='${only}' SPECS='${specs}' UNIT_SPECS='${option('unit')}'`, minutes: config.minutes });
+    const started = launch({ run, image: config.image, type: config.machine, script: 'machine.sh', spot, env: `RUN=${run} BUCKET=${config.bucket} GROUPS_E2E=${config.groups} REAL_AI='${realAi}' REAL_AI_LIMIT=${aiPerFile} ONLY='${only}' SPECS='${specs}' UNIT_SPECS='${option('unit')}'`, minutes: config.minutes });
     if (!started) continue;
-    entry = { ...attempt, machine: config.machine, spot, startedAt: started.LaunchTime, hourly: spot ? spotPrice(config.machine, started.Placement.AvailabilityZone) : config.hourly, ...(realAi ? { ai: MOST_FOR_AI } : {}) };
+    entry = { ...attempt, machine: config.machine, spot, startedAt: started.LaunchTime, hourly: spot ? spotPrice(config.machine, started.Placement.AvailabilityZone) : config.hourly, ...(realAi ? { ai: mostForAi } : {}) };
     note(entry);
     const stop = () => {
       end(started.InstanceId);
