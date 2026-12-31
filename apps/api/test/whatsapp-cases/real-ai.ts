@@ -6,13 +6,12 @@ import { anyText, WhatsAppShop, type ShopSetup } from './harness';
 import type { MessageCase } from './messages';
 
 /**
- * Whole messages through the real chat model, as production sends them: `npm run test:aws -- --real-ai` (or `--real-ai=few` for two
- * of each file). Without WHATSAPP_REAL_AI every case is skipped, so the usual runs never pay for a model.
+ * Whole messages through the real chat model, as production sends them: `npm run test:aws -- --real-ai` (`--real-ai=few` for two of
+ * each file, `--real-ai=po-hindi,po-tamil` for these, three times each: a model does not answer the same way every time). Without WHATSAPP_REAL_AI every case is skipped, so the usual runs never pay for a model.
  *
  * What the model did for each message (its tools, their answers, the tokens) is written beside the test report.
  */
 const MODE = process.env.WHATSAPP_REAL_AI ?? '';
-const describeAi = E2E_DB_ENABLED && MODE ? describe : describe.skip;
 /** Dollars one file may spend; the rest of its messages then fail at once. */
 const FILE_LIMIT = Number(process.env.WHATSAPP_REAL_AI_LIMIT ?? 1);
 
@@ -20,12 +19,13 @@ type Call = { tool: string; input: unknown; answer: string; isError: boolean };
 type Turn = { calls: Call[]; text: string; inputTokens: number; outputTokens: number; rounds: number };
 
 export function checkWithRealAi(name: string, setup: ShopSetup, all: MessageCase[]): void {
-  const cases = MODE === 'few' ? all.slice(0, 2) : all;
+  const chosen = MODE.split(',');
+  const cases = MODE === 'all' ? all : MODE === 'few' ? all.slice(0, 2) : all.filter((c) => chosen.includes(c.id)).flatMap((c) => [c, c, c]);
   const shop = new WhatsAppShop(setup);
   let turns: Turn[] = [];
   let spent = 0;
 
-  describeAi(`WhatsApp with the real AI model: ${name} (e2e)`, () => {
+  (E2E_DB_ENABLED && MODE && cases.length ? describe : describe.skip)(`WhatsApp with the real AI model: ${name} (e2e)`, () => {
     jest.setTimeout(240_000);
     beforeAll(async () => {
       await shop.open();
@@ -55,6 +55,8 @@ export function checkWithRealAi(name: string, setup: ShopSetup, all: MessageCase
       return Object.create(real, { runConversation: { value: runConversation } }) as AiProvider;
     }
 
+    // A file with none of the chosen messages still needs a test, or Jest calls it empty.
+    if (!cases.length) it('has none of the chosen messages', () => undefined);
     for (const c of cases) {
       it(`${c.id}: ${c.said.join(' > ').replace(/\s+/g, ' ')}`, async () => {
         await shop.freshChat();

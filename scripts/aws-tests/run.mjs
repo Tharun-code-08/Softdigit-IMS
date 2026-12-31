@@ -3,7 +3,7 @@
 //   npm run test:aws                     tests the last commit of this branch, pushed or not
 //   npm run test:aws -- --with-changes   tests the files as they are now, also what is not committed
 //   npm run test:aws -- --only=e2e,types-api --specs=whatsapp   some checks only: a quick look, never the gate
-//   npm run test:aws -- --real-ai        the WhatsApp messages through the real chat model (--real-ai=few for a try); costs AI money
+//   npm run test:aws -- --real-ai        the WhatsApp messages through the real chat model (--real-ai=few for a try, --real-ai=po-hindi,po-tamil for these three times); costs AI money
 //   npm run test:aws -- --image          makes a new saved image (after many package updates)
 //   npm run test:aws -- --try-stops      proves on three small machines that each stop works
 //
@@ -30,9 +30,8 @@ const option = (name) => {
   if (value && !/^[\w,./-]+$/.test(value)) throw new Error(`--${name} takes words and commas only.`);
   return value;
 };
-/** "all" or "few" when the real chat model is asked; then only its own spec files run, unless others are named. */
+/** "all", "few" or the names of some messages when the real chat model is asked; then only its own spec files run, unless others are named. */
 const realAi = args.has('--real-ai') ? 'all' : option('real-ai');
-if (realAi && !['all', 'few'].includes(realAi)) throw new Error('--real-ai is all or few.');
 const only = option('only') || (realAi ? 'e2e' : '');
 const specs = option('specs') || (realAi ? 'whatsapp-ai' : '');
 const temp = mkdtempSync(join(tmpdir(), 'aws-tests-'));

@@ -206,3 +206,17 @@ describe('a model that answers without looking', () => {
     expect(out.text).toContain('could not find');
   });
 });
+
+describe('a request that was talked about instead of done', () => {
+  const ask = (userMessage: string, first: string, namesRecords = false) => {
+    const { provider, seen } = providerOf(first, 'Done.');
+    return runWithDraftGuard(provider, { ...request, userMessage }, { offersDrafts: true, madeDraft: () => false, namesRecords }).then(() => seen.length);
+  };
+  it('is asked again for a list, and for a name on file, in any language', async () => {
+    expect(await ask('add these products\nCamlin Eraser 5\nNataraj Pencil 6', 'I need the selling price of each product.')).toBe(2);
+    expect(await ask('குமார் 40 ப்ளூ பென்', 'ஒரு பென்னின் விலையைச் சொல்லுங்கள்.', true)).toBe(2);
+  });
+  it('leaves an ordinary answer alone', async () => {
+    expect(await ask('thanks, 5 minutes', 'You are welcome.')).toBe(1);
+  });
+});

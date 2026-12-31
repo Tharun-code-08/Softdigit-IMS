@@ -302,7 +302,7 @@ export const NO_LOOKUP_NOTE =
   'Your last reply stated figures, but you looked nothing up this turn, so they were made up. Call the right tool now and answer only from what it returns; if no tool can answer, say so and state no figures.';
 /** For a question asked when the drafting tool had not been tried. */
 export const TRY_THE_TOOL_NOTE =
-  'You asked a question without trying a drafting tool. If the person asked you to make or change a document (an order, receipt, issue, transfer or write-off), call the drafting tool now with what they gave you: the tool checks it and tells you if something is really missing, and nothing is made until they approve. Ask only for what the tool says is missing.';
+  'You answered without trying a drafting tool. If the person asked you to make or change a document (an order, receipt, issue, transfer or write-off), call the drafting tool now with what they gave you: the tool checks it and tells you if something is really missing, and nothing is made until they approve. Figures the person already gave are not missing: in a list of new products, the figure behind a name is its selling price. Ask only for what the tool says is missing.';
 /** For a product called missing when nothing was looked up. */
 export const NOT_LOOKED_FOR_NOTE =
   'Your last reply said a product is not on file, or asked for its exact name or code, but you looked nothing up this turn. Earlier replies in this chat saying so may be wrong. Call the tool now with the product as the person wrote it: the tool finds codes, misspelt names and Tamil names, and says what it found.';
@@ -324,6 +324,8 @@ export const ROMAN_SCRIPT_NOTE =
  * claimed draft, invented figures) or left as it is (the script). Shared by both chats and the golden runner, so the
  * golden score is the product's behaviour.
  */
+/** Several lines with a figure on each ("Camlin Eraser 5", "Nataraj Pencil 6"): something to be drafted, whatever is on it. */
+const isList = (message: string): boolean => message.split('\n').filter((line) => /\p{L}/u.test(line) && /\d/.test(asciiLower(line))).length >= 2;
 const asciiLower = (t: string) => t.replace(/[\u0966-\u096F]/g, (d) => String(d.charCodeAt(0) - 0x0966));
 
 export async function runWithDraftGuard(
@@ -363,7 +365,7 @@ export async function runWithDraftGuard(
       store: check.offersDrafts && !check.madeDraft() && !claimed && asksWhichStore(text),
       // A question asked about a message with a number in it, before a drafting tool was tried.
       // In any language: a figure and a name on file, and nothing looked up, is a request that was talked about instead of done.
-      asked: check.offersDrafts && !check.madeDraft() && !claimed && !unsought && lookups === 0 && (check.namesRecords || /[?？]/.test(text)) && /\d/.test(asciiLower(request.userMessage)) && !asksWhichStore(text),
+      asked: check.offersDrafts && !check.madeDraft() && !claimed && !unsought && lookups === 0 && (check.namesRecords || isList(request.userMessage) || /[?？]/.test(text)) && /\d/.test(asciiLower(request.userMessage)) && !asksWhichStore(text),
       // Figures with nothing looked up, in the chat or in the prompt: made up.
       invented: lookups === 0 && !photo && statesFiguresWithoutLookup(text, given()),
       // Figures after a lookup that the tools never returned (a sum of two is fine, a list of new names is not).
