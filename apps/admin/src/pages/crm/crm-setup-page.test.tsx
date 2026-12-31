@@ -74,7 +74,7 @@ describe('the CRM tab of a customer', () => {
       '4Who receives which lead?',
       '5What are the sales stages?',
       '6Which automations run?Step 5',
-      '7Which reports does the manager see?Step 4',
+      '7Which reports does the manager see?',
       '8What happens when a lead becomes a customer?',
       'Where does a new WhatsApp chat go?',
       'Which features are on?',
