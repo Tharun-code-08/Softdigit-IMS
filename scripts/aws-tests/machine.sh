@@ -164,7 +164,8 @@ job lint "$CODE" /jobs/none.env 'npm run lint' &
 pids+=($!)
 job mobile "$CODE" /jobs/none.env 'npm run test --workspace=mobile && npm run typecheck --workspace=mobile' &
 pids+=($!)
-job build "$CODE" /jobs/none.env 'npm run build'
+# With the memory GitHub's build step has: the API's type check no longer fits in Node's own limit.
+job build "$CODE" /jobs/none.env 'NODE_OPTIONS=--max-old-space-size=6144 npm run build'
 
 # These need the built code: its layer lies on top of the source, and nobody writes to it any more.
 BUILT="/overlay/build/up:$CODE"
