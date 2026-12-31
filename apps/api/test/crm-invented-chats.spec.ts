@@ -27,6 +27,12 @@ describe('the invented chats', () => {
     (reply) => { expect(safeReply(reply, [set.shop], true)).toBeNull(); },
   );
 
+  it('drops a yes in front of a question, whether or not the model saw a price question', () => {
+    expect(safeReply('Yes irukku sir, eppo venum?', [set.shop], false)).toBe('eppo venum?');
+    expect(safeReply('ஆமாம், உங்களுக்கு எப்போது தேவை?', [set.shop], false)).toBe('உங்களுக்கு எப்போது தேவை?');
+    expect(safeReply('Yes we have that and can you come today?', [set.shop], false)).toBeNull();
+  });
+
   it('sends only what asks', () => {
     expect(safeReply('Noted. When do you need them?', [set.shop], false)).toBe('When do you need them?');
     expect(safeReply('Sure! When do you need them?', [set.shop], true)).toBe('When do you need them?');
