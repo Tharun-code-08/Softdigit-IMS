@@ -1,7 +1,14 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { TenantContext } from '@/common/tenant/tenant-context';
 import { PrismaService } from '@/prisma/prisma.service';
 import { RegisterDeviceDto, UnregisterDeviceDto, UpdatePushTokenDto } from '../dto';
 import { DeviceRegistration } from '@prisma/client';
+
+/** `1.2.0+45`: the build number goes behind the version, unless the version already carries one. */
+export function storedVersion(version?: string, build?: string): string | undefined {
+  if (!version) return undefined;
+  return build && !version.includes('+') ? `${version}+${build}` : version;
+}
 
 @Injectable()
 export class DeviceRegistrationService {
@@ -10,51 +17,33 @@ export class DeviceRegistrationService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Register or update a device for push notifications
+   * Register or update a device. A phone registers also without a push token, so that its app version is known.
    */
   async registerDevice(
     userId: string,
     companyId: string,
     dto: RegisterDeviceDto,
   ): Promise<DeviceRegistration> {
-    // Check if device already registered for this user
-    const existing = await this.prisma.deviceRegistration.findFirst({
-      where: {
-        userId,
-        deviceId: dto.deviceId,
-      },
-    });
+    const details = {
+      // None sent (notifications refused, or not set up): a token already stored stays.
+      pushToken: dto.pushToken || undefined,
+      deviceName: dto.deviceName,
+      appVersion: storedVersion(dto.appVersion, dto.buildNumber),
+      osVersion: dto.osVersion,
+      isActive: true,
+      lastActiveAt: new Date(),
+    };
 
-    if (existing) {
-      // Update existing device registration
-      return this.prisma.deviceRegistration.update({
-        where: { id: existing.id },
-        data: {
-          pushToken: dto.pushToken,
-          deviceName: dto.deviceName,
-          appVersion: dto.appVersion,
-          osVersion: dto.osVersion,
-          isActive: true,
-          lastActiveAt: new Date(),
-        },
-      });
-    }
-
-    // Create new device registration
-    return this.prisma.deviceRegistration.create({
-      data: {
-        userId,
-        companyId,
-        deviceId: dto.deviceId,
-        deviceName: dto.deviceName,
-        platform: dto.platform,
-        pushToken: dto.pushToken,
-        appVersion: dto.appVersion,
-        osVersion: dto.osVersion,
-        isActive: true,
-        lastActiveAt: new Date(),
-      },
-    });
+    // One row for each person and device, but it is visible only inside its company, and this one may have been made
+    // in another of the person's workspaces: it moves to the workspace the person is in now. One statement, so that
+    // two registrations at the same moment (without the token, then with it) both get through.
+    return TenantContext.runWithSystemAccess(() =>
+      this.prisma.deviceRegistration.upsert({
+        where: { userId_deviceId: { userId, deviceId: dto.deviceId } },
+        create: { userId, companyId, deviceId: dto.deviceId, platform: dto.platform, ...details },
+        update: { ...details, companyId },
+      }),
+    );
   }
 
   /**

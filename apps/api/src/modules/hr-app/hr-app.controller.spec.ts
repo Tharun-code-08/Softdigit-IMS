@@ -10,6 +10,7 @@ import { AppVersionGuard } from '../../common/guards/app-version.guard';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StaffJoinService } from '../auth/staff-join.service';
+import { PlatformReleasesService } from '../platform-notifications/platform-releases.service';
 import { FaceStates } from '../hr-face/face-state.service';
 import { HrPushSwitch } from '../hr-messages/hr-push-switch.service';
 import { MyNoticeService } from '../hr-notice/my-notice.service';
@@ -63,6 +64,8 @@ describe('the start address over HTTP', () => {
         { provide: MyNoticeService, useValue: { onStart: async () => null } },
         { provide: HrPushSwitch, useValue: { isOnIn: async () => false } },
         { provide: FaceStates, useValue: { of: async () => null } },
+        // The other phone app's rules, which AppVersionGuard reads too: none set here.
+        { provide: PlatformReleasesService, useValue: { phoneRules: async () => ({ min: { android: null, ios: null, desktop: null }, switches: {} }) } },
         // In the order of app.module.ts.
         { provide: APP_GUARD, useClass: AppVersionGuard },
         { provide: APP_GUARD, useClass: SignInGuard },

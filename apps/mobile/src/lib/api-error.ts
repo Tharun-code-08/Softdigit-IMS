@@ -1,5 +1,6 @@
 import type { AxiosError } from 'axios';
 import { getApiOrigin } from '@/api/client';
+import { planRefusalMessage } from '@/lib/plan-wording';
 
 type ApiErrorBody = {
   error?: { message?: string };
@@ -21,6 +22,9 @@ export function getApiErrorMessage(error: unknown, fallback = 'Something went wr
   }
 
   const data = ax.response?.data;
+  // A refusal about the plan: the phone's own words, not the website's ask to upgrade.
+  const plan = planRefusalMessage(data);
+  if (plan) return plan;
   if (data?.error?.message) return data.error.message;
   if (typeof data?.message === 'string') return data.message;
   if (ax.message) return ax.message;

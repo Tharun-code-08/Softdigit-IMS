@@ -5,7 +5,7 @@ import request from 'supertest';
 import { MailService } from '../src/common/mail/mail.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { OpsPagerService } from '../src/modules/platform-notifications/ops-pager.service';
-import { PlatformReleasesService } from '../src/modules/platform-notifications/platform-releases.service';
+import { MIN_VERSIONS_KEY, PHONE_SWITCHES_KEY, PlatformReleasesService } from '../src/modules/platform-notifications/platform-releases.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, login } from './helpers/e2e-http';
@@ -54,7 +54,11 @@ describe('Platform monitoring: paging, releases, minimum versions (e2e)', () => 
   afterAll(async () => {
     process.env.PLATFORM_ADMIN_EMAILS = previousAllowlist;
     jest.restoreAllMocks();
-    if (app) await app.close();
+    if (app) {
+      // Later specs share this database: a minimum left behind would turn their phone apps away.
+      await sys(() => prisma.systemSetting.deleteMany({ where: { key: { in: [MIN_VERSIONS_KEY, PHONE_SWITCHES_KEY] } } }));
+      await app.close();
+    }
   });
 
   const admin = async () => authed(app, (await login(app)).accessToken);
@@ -102,7 +106,7 @@ describe('Platform monitoring: paging, releases, minimum versions (e2e)', () => 
     await api.put('/api/v1/platform/ops/min-versions').send({ android: 'v2', reason: 'Old builds crash', requestId: randomUUID() }).expect(400);
     await api.put('/api/v1/platform/ops/min-versions').send({ android: '2.4.0', ios: '', reason: 'Old builds crash', requestId: randomUUID() }).expect(200);
     const pub = await request(app.getHttpServer()).get('/api/v1/app/minimum-version').expect(200);
-    expect(pub.body.data).toEqual({ android: '2.4.0', ios: null, desktop: null });
+    expect(pub.body.data).toEqual({ android: '2.4.0', ios: null, desktop: null, phoneOff: [] });
     const schedules = await api.get('/api/v1/platform/ops/schedules').expect(200);
     expect(Array.isArray(schedules.body.data.schedules)).toBe(true);
   });

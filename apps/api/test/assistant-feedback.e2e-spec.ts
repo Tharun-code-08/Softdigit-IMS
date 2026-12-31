@@ -138,7 +138,7 @@ describe('Assistant reply feedback (e2e)', () => {
 
     ok(await rate(a, (await ask(a)).message.id, { value: 'up' }));
     ok(await rate(a, (await ask(a)).message.id, { value: 'down', reason: 'too_long' }));
-    ok(await rate(b, (await ask(b)).message.id, { value: 'down' }));
+    ok(await rate(b, (await ask(b)).message.id, { value: 'down', reason: 'harmful' }));
 
     const res = await admin.get('/api/v1/platform/assistant-feedback').query({ from: today, to: today });
     const summary = ok<{
@@ -152,8 +152,9 @@ describe('Assistant reply feedback (e2e)', () => {
     }>(res);
     expect(summary.totals).toEqual({ up: before.totals.up + 1, down: before.totals.down + 2 });
     expect(summary.daily).toEqual([{ date: today, ...summary.totals }]);
-    expect(summary.reasons.map((r) => r.reason)).toEqual(['wrong_numbers', 'didnt_answer', 'too_long', 'other']);
+    expect(summary.reasons.map((r) => r.reason)).toEqual(['wrong_numbers', 'didnt_answer', 'too_long', 'other', 'harmful']);
     expect(summary.reasons.find((r) => r.reason === 'too_long')!.count).toBeGreaterThanOrEqual(1);
+    expect(summary.reasons.find((r) => r.reason === 'harmful')!.count).toBeGreaterThanOrEqual(1);
     expect(summary.byModel.find((m) => m.model === 'deepseek-reasoner')).toMatchObject({ up: expect.any(Number), down: expect.any(Number) });
     expect(summary.byPrompt.map((p) => p.promptVersion)).toContain(IN_APP_PROMPT_VERSION);
     const body = JSON.stringify(res.body);

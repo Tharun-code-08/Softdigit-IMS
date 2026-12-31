@@ -8,7 +8,8 @@ import { ALLOWANCE_TZ } from '../ai/usage/user-allowance.service';
 import { InAppDraftsService } from './in-app-drafts.service';
 
 export const FEEDBACK_VALUES = ['up', 'down'] as const;
-export const FEEDBACK_REASONS = ['wrong_numbers', 'didnt_answer', 'too_long', 'other'] as const;
+/** `harmful` reports an answer as harmful or offensive. */
+export const FEEDBACK_REASONS = ['wrong_numbers', 'didnt_answer', 'too_long', 'other', 'harmful'] as const;
 export type FeedbackValue = (typeof FEEDBACK_VALUES)[number];
 export type FeedbackReason = (typeof FEEDBACK_REASONS)[number];
 /** A reply's feedback as the app sees it. */

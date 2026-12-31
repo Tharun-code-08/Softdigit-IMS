@@ -5,6 +5,8 @@ import { Badge, Button, Card, EmptyState, Input, Muted, Screen, Subtitle } from 
 import { RejectApprovalSheet } from '@/components/RejectApprovalSheet';
 import { confirmAlert } from '@/components/ConfirmSheet';
 import { showToast } from '@/components/Toast';
+import { NotOnThisPhone } from '@/components/Unavailable';
+import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 import { useAddApprovalComment, useApproval, useApprovalComments, useApproveApproval } from '@/hooks/use-approvals';
 import { approvalLabel, approvalTitle, approveHint, commentProblem, documentRoute, isMoneyApproval, isOverdue, needsCountReview, pendingFor } from '@/lib/approval-rules';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -22,6 +24,7 @@ export default function ApprovalScreen() {
   const comments = useApprovalComments(id);
   const approve = useApproveApproval();
   const addComment = useAddApprovalComment(id ?? '');
+  const moneyOff = usePhoneSwitchedOff('money-approvals');
   const [comment, setComment] = useState('');
   const [commentError, setCommentError] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState(false);
@@ -36,6 +39,8 @@ export default function ApprovalScreen() {
   const a = approval.data;
   const pending = a.status === 'PENDING';
   const money = isMoneyApproval(a.approvalType);
+  // Reached from a notification or a link too, so the entry is checked here, not only in the list.
+  if (money && moneyOff) return <NotOnThisPhone />;
   const route = documentRoute(a);
   const hint = approveHint(a.approvalType);
   // A stock count is approved on its own review screen, with a reason for each difference.

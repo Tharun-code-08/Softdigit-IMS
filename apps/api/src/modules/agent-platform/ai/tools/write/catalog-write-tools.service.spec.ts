@@ -214,6 +214,14 @@ describe('CatalogWriteToolsService — update_product', () => {
     expect(payload.changes).toEqual({ sellingPrice: 899 });
   });
 
+  it('writes switching a product off as its own line, which the phone app reads', async () => {
+    const h = buildHarness();
+    h.products.list.mockResolvedValue({ data: [panel] });
+    const result = (await h.updateTool.handler(ctx, { product_query: 'ELEC0501', is_active: false })) as { summary: string };
+    expect(result.summary.split('\n')).toContain('- Deactivate the product');
+    expect(h.tasks.createDraft.mock.calls[0][0].payload).toMatchObject({ changes: { isActive: false } });
+  });
+
   it('rejects an update with no fields', async () => {
     const h = buildHarness();
     h.products.list.mockResolvedValue({ data: [panel] });

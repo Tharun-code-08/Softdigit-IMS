@@ -20,6 +20,17 @@ const pager: PagerView = {
   channels: { email: { ready: true }, whatsapp: { ready: false, template: null, why: 'Set PLATFORM_ALERT_WHATSAPP_TEMPLATE once Meta approves the alert template.' }, sms: { ready: false, why: 'Off by decision.' } },
 };
 
+const releases: ReleasesView = {
+  running: '1.4.0+abc1234',
+  releases: [{ id: 'r1', version: '1.4.0', commitSha: 'abc1234', firstSeenAt: '2027-06-20T00:00:00Z', lastSeenAt: '2027-06-22T00:00:00Z', source: 'boot', notes: null, recordedByEmail: null }],
+  backups: { configured: false, source: null, error: null, lastBackupAt: null, lastBackupBytes: null, lastRestoreDrillAt: null, lastRestoreDrillResult: null, backupAgeHours: null, restoreDrillAgeDays: null },
+  minimumVersions: { android: '2.0.0', ios: null, desktop: null },
+  phoneSwitches: [],
+  apps: { android: { versions: [{ version: '2.1.0', devices: 5 }, { version: '1.9.0', devices: 2 }], devices: 7, belowMinimum: 2 }, ios: { versions: [], devices: 0, belowMinimum: 0 }, desktop: { reported: false, why: 'The desktop app does not report its version yet.' } },
+  heartbeat: { configured: false, lastPingAt: null, lastOk: null, lastError: null },
+  sites: [{ url: 'https://app.example.com', ok: true, detail: 'HTTP 200', certDaysLeft: 50 }],
+};
+
 describe('Release 12: never miss a problem', () => {
   beforeEach(() => vi.restoreAllMocks());
 
@@ -54,20 +65,28 @@ describe('Release 12: never miss a problem', () => {
   });
 
   it('says plainly when backups and the heartbeat are not set up, and shows app versions below the minimum', async () => {
-    const view: ReleasesView = {
-      running: '1.4.0+abc1234',
-      releases: [{ id: 'r1', version: '1.4.0', commitSha: 'abc1234', firstSeenAt: '2027-06-20T00:00:00Z', lastSeenAt: '2027-06-22T00:00:00Z', source: 'boot', notes: null, recordedByEmail: null }],
-      backups: { configured: false, source: null, error: null, lastBackupAt: null, lastBackupBytes: null, lastRestoreDrillAt: null, lastRestoreDrillResult: null, backupAgeHours: null, restoreDrillAgeDays: null },
-      minimumVersions: { android: '2.0.0', ios: null, desktop: null },
-      apps: { android: { versions: [{ version: '2.1.0', devices: 5 }, { version: '1.9.0', devices: 2 }], devices: 7, belowMinimum: 2 }, ios: { versions: [], devices: 0, belowMinimum: 0 }, desktop: { reported: false, why: 'The desktop app does not report its version yet.' } },
-      heartbeat: { configured: false, lastPingAt: null, lastOk: null, lastError: null },
-      sites: [{ url: 'https://app.example.com', ok: true, detail: 'HTTP 200', certDaysLeft: 50 }],
-    };
-    vi.spyOn(monitoringApi, 'releases').mockResolvedValue(view);
+    vi.spyOn(monitoringApi, 'releases').mockResolvedValue(releases);
     wrap(<ReleasesPage />);
     expect(await screen.findByText(/PLATFORM_BACKUP_STATUS_FILE/)).toBeTruthy();
     expect(screen.getByText(/off until PLATFORM_HEARTBEAT_URL is set/)).toBeTruthy();
     expect(screen.getByText('2 below 2.0.0')).toBeTruthy();
     expect(screen.getByText('Running 1.4.0+abc1234.')).toBeTruthy();
+  });
+
+  it('switches a section of the phone app off below a version, with a reason', async () => {
+    vi.spyOn(monitoringApi, 'releases').mockResolvedValue(releases);
+    const save = vi.spyOn(monitoringApi, 'setPhoneSwitches').mockResolvedValue({ phoneSwitches: [], replayed: false });
+    wrap(<ReleasesPage />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Switch off Point of sale' }));
+    const below = screen.getByLabelText('Point of sale: only below version');
+    const button = screen.getByRole('button', { name: 'Save sections…' }) as HTMLButtonElement;
+    fireEvent.change(below, { target: { value: '2.2' } });
+    expect(button.disabled).toBe(true);
+    fireEvent.change(below, { target: { value: '2.2.0' } });
+    fireEvent.click(button);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Sale totals are wrong' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ switches: [{ section: 'pos', below: '2.2.0' }], reason: 'Sale totals are wrong', requestId: expect.any(String) }));
   });
 });

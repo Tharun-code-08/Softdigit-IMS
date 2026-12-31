@@ -191,7 +191,7 @@ job shellcheck "$CODE" /jobs/none.env "find scripts -name '*.sh' -print0 | xargs
 pids+=($!)
 job lint "$CODE" /jobs/none.env 'npm run lint' &
 pids+=($!)
-job mobile "$CODE" /jobs/none.env 'npm run test --workspace=mobile && npm run typecheck --workspace=mobile' &
+job mobile "$CODE" /jobs/none.env 'npm run test --workspace=mobile && npm run typecheck --workspace=mobile && npm run check:bundle --workspace=mobile' &
 pids+=($!)
 # With the memory GitHub's build step has: the API's type check no longer fits in Node's own limit.
 job build "$CODE" /jobs/none.env 'NODE_OPTIONS=--max-old-space-size=6144 npm run build'

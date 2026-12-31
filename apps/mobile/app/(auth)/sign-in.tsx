@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
-import Constants from 'expo-constants';
+import { nativeVersion } from '@/lib/app-info';
 import { router, type Href } from 'expo-router';
 import { Button, Input, Muted, Screen, colors } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
@@ -13,6 +13,7 @@ import { extractApiError } from '@/lib/envelope';
 import { getEmailHint, setEmailHint } from '@/lib/auth/legacy-cleanup';
 import { useAccessStore } from '@/store/accessStore';
 import { useSignInStore } from '@/store/signInStore';
+import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 import { radius, spacing, typography } from '@/theme';
 
 /**
@@ -34,6 +35,7 @@ export default function SignInScreen() {
   const [loading, setLoading] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
   const signedOutReason = useAccessStore((s) => s.signedOutReason);
+  const signUpOff = usePhoneSwitchedOff('sign-up');
 
   useEffect(() => {
     void getEmailHint().then((hint) => setEmail((current) => current || hint));
@@ -142,9 +144,11 @@ export default function SignInScreen() {
                 ) : null}
                 <Button label="Send code" size="lg" onPress={() => void onSendCode()} loading={sending} />
                 <Muted style={styles.help}>{NUMBER_HELP}</Muted>
-                <Pressable onPress={() => router.push('/(auth)/create-account' as Href)} hitSlop={8} accessibilityRole="link" style={styles.forgot} testID="sign-in-create-account">
-                  <Text style={styles.link}>New to SoftdigitIMS? Create an account</Text>
-                </Pressable>
+                {signUpOff ? null : (
+                  <Pressable onPress={() => router.push('/(auth)/create-account' as Href)} hitSlop={8} accessibilityRole="link" style={styles.forgot} testID="sign-in-create-account">
+                    <Text style={styles.link}>New to SoftdigitIMS? Create an account</Text>
+                  </Pressable>
+                )}
               </View>
             </>
           ) : null}
@@ -216,7 +220,7 @@ export default function SignInScreen() {
               <Text style={styles.link}>Forgot password?</Text>
             </Pressable>
           </View>
-          <Text style={styles.footer}>{`Secure sign-in · v${Constants.expoConfig?.version ?? '0.0.1'}`}</Text>
+          <Text style={styles.footer}>{`Secure sign-in · v${nativeVersion() ?? 'unknown'}`}</Text>
           {__DEV__ ? <Text style={styles.dev}>API: {getApiOrigin()}/api/v1</Text> : null}
         </ScrollView>
       </KeyboardAvoidingView>

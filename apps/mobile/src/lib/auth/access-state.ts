@@ -8,6 +8,9 @@
  * - WORKSPACE_SUSPENDED: SoftDigit suspended the workspace (Control Center) → signed out, told why, as on the web.
  */
 import { planDisplayName, type PricingVersion } from '@/lib/plan-names';
+import { PLANS_ON_WEBSITE, READ_ONLY_MESSAGE } from '@/lib/plan-wording';
+
+export { READ_ONLY_MESSAGE };
 
 export type AccessState =
   | { kind: 'no-workspace'; message: string }
@@ -26,7 +29,6 @@ const text = (value: unknown): string | undefined => (typeof value === 'string' 
 
 export const NO_WORKSPACE_MESSAGE = 'You are not part of any workspace now. Ask your administrator to invite you again. Have an invitation? Open it from your email on this phone.';
 export const SUSPENDED_MESSAGE = 'This workspace has been suspended. Contact SoftDigit support.';
-export const READ_ONLY_MESSAGE = 'Your plan has ended. You can still look at everything; renew on the website to add or change things.';
 
 /** The access state behind an HTTP error, or null when it is not an account-level refusal. */
 export function accessStateFromError(status: number | undefined, body: unknown): AccessState | null {
@@ -50,6 +52,19 @@ export function accessStateFromError(status: number | undefined, body: unknown):
   }
 }
 
+/**
+ * Why the server ended this phone's sign-in, in its own words, when a refused refresh says why
+ * (signed out from elsewhere, or access ended). Null for every other refusal: nothing to tell.
+ */
+export function signOutReason(status: number | undefined, body: unknown): string | null {
+  if (status !== 401 || !body || typeof body !== 'object') return null;
+  const raw = body as ErrorBody;
+  const inner = raw.error && typeof raw.error === 'object' ? raw.error : raw;
+  const code = text(inner.code) ?? text(raw.code);
+  if (code !== 'SIGNED_OUT' && code !== 'ACCESS_ENDED') return null;
+  return text(inner.message) ?? null;
+}
+
 export type ModuleBlock = { usable: boolean; blockedBy?: string | null; requiredPlan?: string | null; label?: string };
 
 /** Why a module is not available, in plain words (from /me/config). */
@@ -58,7 +73,7 @@ export function moduleBlockedMessage(module: ModuleBlock | undefined, pricingVer
   switch (module?.blockedBy) {
     case 'plan': {
       const plan = planDisplayName(module.requiredPlan, pricingVersion) ?? 'a higher';
-      return `${name} is part of the ${plan} plan. Upgrade on the website to use it.`;
+      return `${name} is part of the ${plan} plan. ${PLANS_ON_WEBSITE}`;
     }
     case 'config':
       return `${name} is switched off for your workspace. An administrator can turn it on in Settings on the website.`;

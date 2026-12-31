@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { RequestContextStore } from './request-context';
+import { readNativeClient } from '../auth/app-session';
+import { readAppVersion } from '../auth/app-version';
 import { parseTraceparent } from '../observability/traceparent';
 
 export type RequestContextRequest = Request & {
@@ -18,6 +20,9 @@ export type RequestContextFinishHook = (info: {
   startedAt: number;
   userId: string | null;
   shopId: string | null;
+  /** The phone app and its version; both null for anything that is not a phone app. */
+  client: string | null;
+  appVersion: string | null;
 }) => void;
 
 /**
@@ -53,6 +58,9 @@ export function requestContextMiddleware(onFinish?: RequestContextFinishHook) {
     const keyText = (Array.isArray(rawKey) ? rawKey[0] : rawKey)?.trim();
     const idempotencyKey = keyText && keyText.length <= 128 && /^[\x21-\x7e]+$/.test(keyText) ? keyText : null;
 
+    const { client } = readNativeClient(req.headers);
+    const appVersion = client ? readAppVersion(req.headers) : null;
+
     req.requestId = requestId;
     req.traceparent = traceparent;
     res.setHeader('x-request-id', requestId);
@@ -62,13 +70,13 @@ export function requestContextMiddleware(onFinish?: RequestContextFinishHook) {
     const startedAt = Date.now();
 
     RequestContextStore.run(
-      { requestId, traceparent, userId: null, shopId: null, ipAddress, userAgent, idempotencyKey },
+      { requestId, traceparent, userId: null, shopId: null, ipAddress, userAgent, idempotencyKey, client, appVersion },
       () => {
         res.on('finish', () => {
           const userId = req.user?.id ?? null;
           const shopId = req.user?.shopId ?? null;
           RequestContextStore.patch({ userId, shopId });
-          onFinish?.({ req, res, requestId, traceparent, startedAt, userId, shopId });
+          onFinish?.({ req, res, requestId, traceparent, startedAt, userId, shopId, client, appVersion });
         });
         next();
       },

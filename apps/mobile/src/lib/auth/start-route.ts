@@ -39,7 +39,7 @@ export function setupCopy(stage: string | null | undefined): SetupCopy {
     case 'PLAN':
       return {
         title: 'Finish setting up your workspace',
-        message: 'Your sign-up is not finished yet. Choose a plan or start the free trial on the website, then come back and tap “I’ve finished”.',
+        message: 'Your sign-up is not finished yet. Finish it, or start the free trial, on our website, then come back and tap “I’ve finished”.',
       };
     case 'SECURITY':
       return {

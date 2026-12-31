@@ -13,9 +13,19 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ToastHost } from '@/components/Toast';
 import { AppLockGate } from '@/components/AppLockGate';
 import { installGlobalErrorHandlers } from '@/lib/error-reporting';
+import { startCrashReporting } from '@/lib/crash-reporting';
+import { TestBadge } from '@/components/TestBadge';
+import { UpdateGate } from '@/components/UpdateGate';
+import { EmptyState } from '@/components/ui';
+import { currentVariant } from '@/lib/app-info';
+import { lacksPracticeServer } from '@/lib/build-variant';
 
 // Before anything renders, so errors during startup are captured too.
 installGlobalErrorHandlers();
+startCrashReporting();
+
+/** A test build without a practice server and website address would use the live ones: it does not start. */
+const noPracticeServer = lacksPracticeServer(currentVariant(), process.env.EXPO_PUBLIC_API_URL, process.env.EXPO_PUBLIC_WEB_URL);
 
 /** Navigation colours (headers, drawer, screen backgrounds) from the app's tokens. */
 const navigationTheme: Theme = {
@@ -39,8 +49,18 @@ export default function RootLayout() {
   const initialized = useAuthStore((s) => s.initialized);
 
   useEffect(() => {
+    if (noPracticeServer) return;
     bootstrapSession().finally(() => setBooting(false));
   }, []);
+
+  if (noPracticeServer) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', backgroundColor: colors.bg }}>
+        <EmptyState icon="construct-outline" title="Test build" message="This test build has no practice server set, so it does not start. Ask for a new one." />
+        <TestBadge />
+      </View>
+    );
+  }
 
   if (booting || !initialized) {
     return (
@@ -67,19 +87,24 @@ export default function RootLayout() {
     >
       <ThemeProvider value={navigationTheme}>
         <StatusBar style={isDark ? "light" : "dark"} />
-        {/* Catches render errors on the sign-in screens and anything the (app) boundary misses. */}
-        <ErrorBoundary>
-          {/* The app lock covers every signed-in screen (not the sign-in screens). */}
-          <AppLockGate>
-            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
-              <Stack.Screen name="index" />
-              <Stack.Screen name="(auth)" />
-              <Stack.Screen name="finish-setup" />
-              <Stack.Screen name="welcome" />
-              <Stack.Screen name="(app)" />
-            </Stack>
-          </AppLockGate>
-        </ErrorBoundary>
+        {/* "Update the app" lies over everything when this build is too old. Outside the error boundary,
+            so an old build that fails on a screen can still be told to update. */}
+        <UpdateGate>
+          {/* Catches render errors on the sign-in screens and anything the (app) boundary misses. */}
+          <ErrorBoundary>
+            {/* The app lock covers every signed-in screen (not the sign-in screens). */}
+            <AppLockGate>
+              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+                <Stack.Screen name="index" />
+                <Stack.Screen name="(auth)" />
+                <Stack.Screen name="finish-setup" />
+                <Stack.Screen name="welcome" />
+                <Stack.Screen name="(app)" />
+              </Stack>
+            </AppLockGate>
+          </ErrorBoundary>
+        </UpdateGate>
+        <TestBadge />
         <ConfirmHost />
         <ToastHost />
       </ThemeProvider>

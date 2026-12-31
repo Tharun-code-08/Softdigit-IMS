@@ -16,6 +16,9 @@ export type RequestContext = {
   supportSessionId?: string | null;
   /** The caller's Idempotency-Key header, when it sent a usable one; email sends use it so a repeated request sends once. */
   idempotencyKey?: string | null;
+  /** Which phone app is asking ('mobile-app' or 'hr-app') and its `X-App-Version`; not set for anything else. */
+  client?: string | null;
+  appVersion?: string | null;
   /** B6.2a: the API key the request authenticated with (recorded on audit rows). */
   apiKeyId?: string | null;
   /** Warnings for whoever made the request, by key (see RequestWarnings); sent back in the X-Warnings header. */

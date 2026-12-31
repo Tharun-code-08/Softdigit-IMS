@@ -1,49 +1,50 @@
-import { type ReactNode, useEffect } from 'react';
-import { usePathname } from 'expo-router';
-import { routeModule, useMobileConfig } from '@/hooks/use-mobile-config';
-import { syncWarehouseQueue } from '@/lib/warehouse-queue';
+import type { ReactElement } from 'react';
+import { NotOnThisPhone, Unavailable } from '@/components/Unavailable';
 import { EmptyState, Screen } from '@/components/ui';
-import { moduleBlockedMessage, type ModuleBlock } from '@/lib/auth/access-state';
+import { useMobileConfig } from '@/hooks/use-mobile-config';
+import { usePhoneOff } from '@/hooks/use-phone-switches';
+import { moduleBlockedMessage } from '@/lib/auth/access-state';
+import { configRefused, gateFor, ROUTE_RULES } from '@/lib/route-gates';
 
-export function MobileConfigGate({ children }: { children: ReactNode }) {
-  const query = useMobileConfig();
-  const path = usePathname();
-  const module = routeModule(path);
-  const response = (query.error as { response?: { status?: number } } | null)?.response;
-  useEffect(() => {
-    const sync = () => { void syncWarehouseQueue().catch(() => undefined); };
-    sync();
-    const timer = setInterval(sync, 15000);
-    return () => clearInterval(timer);
-  }, []);
+/**
+ * Stands in front of a page of the signed-in app: the page opens only while its module is usable
+ * and it is not switched off for phones (lib/route-gates). The page itself is not built otherwise,
+ * however the person got there: a menu, a button, a notification or a link.
+ */
+export function MobileConfigGate({ route, children }: { route: string; children: ReactElement }) {
+  // Pages without a rule are passed straight on.
+  return route.split('/')[0] in ROUTE_RULES ? <RuledPage route={route}>{children}</RuledPage> : children;
+}
 
-  if (!module) return <>{children}</>;
-  if (response && [401, 403].includes(response.status ?? 0)) return <Blocked />;
-  if (query.data) {
-    const entry = query.data.modules[module];
-    return entry?.usable ? <>{children}</> : <Blocked module={entry} />;
-  }
-  if (query.isPending && query.fetchStatus === 'fetching') {
+/** For a navigator's `screenLayout`: every one of its screens goes through the gate. */
+export function gateScreenLayout({ route, children }: { route: { name: string }; children: ReactElement }) {
+  return <MobileConfigGate route={route.name}>{children}</MobileConfigGate>;
+}
+
+function RuledPage({ route, children }: { route: string; children: ReactElement }) {
+  const query = useMobileConfig({ passive: true });
+  const phoneOff = usePhoneOff();
+  const status = (query.error as { response?: { status?: number } } | null)?.response?.status;
+  const state = gateFor(route, {
+    config: query.data,
+    phoneOff,
+    loading: query.isPending && query.fetchStatus === 'fetching',
+    refused: configRefused(status, !!query.data),
+  });
+
+  if (state.kind === 'open') return children;
+  if (state.kind === 'switched-off') return <NotOnThisPhone />;
+  if (state.kind === 'loading') {
     return (
       <Screen>
         <EmptyState icon="hourglass-outline" message="Loading…" />
       </Screen>
     );
   }
-  // The config could not be loaded and none is saved (for example offline on a
-  // fresh install). The API still enforces modules, so let the screen render:
-  // it shows its own offline state, and receipts/issues can still be queued.
-  return <>{children}</>;
-}
-
-function Blocked({ module }: { module?: ModuleBlock }) {
   return (
-    <Screen>
-      <EmptyState
-        icon={module?.blockedBy === 'plan' ? 'rocket-outline' : 'lock-closed-outline'}
-        title={module?.blockedBy === 'plan' ? 'Upgrade to use this' : undefined}
-        message={moduleBlockedMessage(module)}
-      />
-    </Screen>
+    <Unavailable
+      title={state.module?.blockedBy === 'plan' ? 'Not in your plan' : undefined}
+      message={moduleBlockedMessage(state.module)}
+    />
   );
 }

@@ -53,13 +53,13 @@ describe('access state from server errors', () => {
 
 describe('blocked module messages', () => {
   it('names the plan that includes it', () => {
-    expect(moduleBlockedMessage({ usable: false, blockedBy: 'plan', requiredPlan: 'PLUS', label: 'Dispatch' })).toBe('Dispatch is part of the Plus plan. Upgrade on the website to use it.');
+    expect(moduleBlockedMessage({ usable: false, blockedBy: 'plan', requiredPlan: 'PLUS', label: 'Dispatch' })).toBe('Dispatch is part of the Plus plan. Plans are bought on our website.');
     expect(moduleBlockedMessage({ usable: false, blockedBy: 'plan', requiredPlan: 'PRO', label: 'Serial numbers' })).toContain('Pro plan');
   });
   it('uses the Starter and Growth names for a 2027 workspace, and the legacy names when the version is unknown', () => {
     const plus = { usable: false, blockedBy: 'plan', requiredPlan: 'PLUS', label: 'Dispatch' };
     const pro = { usable: false, blockedBy: 'plan', requiredPlan: 'PRO', label: 'Serial numbers' };
-    expect(moduleBlockedMessage(plus, '2027')).toBe('Dispatch is part of the Growth plan. Upgrade on the website to use it.');
+    expect(moduleBlockedMessage(plus, '2027')).toBe('Dispatch is part of the Growth plan. Plans are bought on our website.');
     expect(moduleBlockedMessage(pro, '2027')).toContain('Starter plan');
     expect(moduleBlockedMessage(plus, 'legacy')).toContain('Plus plan');
     expect(moduleBlockedMessage(plus, null)).toContain('Plus plan');
@@ -87,6 +87,15 @@ describe('client headers', () => {
   it('tells the server this build sends a reason for every stock count difference', () => {
     expect(CLIENT_CAPABILITIES).toContain('stocktake-reasons');
     expect(buildClientHeaders({ deviceId: 'abc-123-def', capabilities: CLIENT_CAPABILITIES })['X-Client-Capabilities']).toBe('onboarding,stocktake-reasons');
+  });
+  it('sends the build’s version and the kind of phone', () => {
+    expect(buildClientHeaders({ deviceId: 'abc-123-def', appVersion: '1.0.0+4', platform: 'android' })).toEqual({
+      'X-Client': 'mobile-app',
+      'X-Device-Id': 'abc-123-def',
+      'X-App-Version': '1.0.0+4',
+      'X-App-Platform': 'android',
+    });
+    expect(buildClientHeaders({ deviceId: 'abc-123-def', appVersion: null })).not.toHaveProperty('X-App-Version');
   });
   it('drops an empty device name', () => {
     expect(buildClientHeaders({ deviceId: 'abc-123-def', deviceName: '  ' })).not.toHaveProperty('X-Device-Name');

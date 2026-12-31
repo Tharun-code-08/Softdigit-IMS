@@ -1,6 +1,6 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
-import Constants from 'expo-constants';
+import { appVersion } from '@/lib/app-info';
 import { AppBar } from './AppBar';
 import { ListGroup } from './ListGroup';
 import { Badge, Button, IconCircle, ListRow, Screen } from './ui';
@@ -8,6 +8,7 @@ import { confirmAlert } from './ConfirmSheet';
 import { switchApp, useLinkFilter, useOtherApps } from '@/hooks/use-apps';
 import { useSupportUnread } from '@/hooks/use-support';
 import { useAssistantStatus } from '@/hooks/use-assistant';
+import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 import { badgeText } from '@/lib/support-chat';
 import { phoneApp, type PhoneAppId } from '@/lib/apps/manifest';
 import { useAuthStore } from '@/store/authStore';
@@ -27,6 +28,7 @@ export function AppMore({ app }: { app: PhoneAppId }) {
   const support = useSupportUnread();
   const supportBadge = badgeText(support.data);
   const assistant = useAssistantStatus();
+  const assistantOff = usePhoneSwitchedOff('assistant');
   // Inventory's Transactions have their own tab; Accounting shows every section here.
   const sections = phoneApp(app).sections.filter((s) => !(app === 'inventory' && s.id === 'transactions'));
   const initial = (user?.name ?? '?').trim().charAt(0).toUpperCase();
@@ -62,11 +64,11 @@ export function AppMore({ app }: { app: PhoneAppId }) {
         </ListGroup>
 
         <ListGroup>
-          {assistant.data?.switchedOff ? null : (
+          {assistant.data?.switchedOff || assistantOff ? null : (
             <ListRow
               left={<IconCircle name="sparkles-outline" tone="primary" size={36} />}
               title="Ask AI"
-              subtitle="Ask questions, send a bill or a sheet, approve what it prepares"
+              subtitle="Ask about your shop or make a draft"
               onPress={() => router.push('/assistant' as Href)}
             />
           )}
@@ -112,7 +114,7 @@ export function AppMore({ app }: { app: PhoneAppId }) {
         })}
 
         <Button label="Sign out" variant="secondary" icon="log-out-outline" onPress={signOut} />
-        <Text style={styles.version}>{`Version ${Constants.expoConfig?.version ?? '0.0.1'}`}</Text>
+        <Text style={styles.version}>{`Version ${appVersion() ?? 'unknown'}`}</Text>
       </ScrollView>
     </Screen>
   );

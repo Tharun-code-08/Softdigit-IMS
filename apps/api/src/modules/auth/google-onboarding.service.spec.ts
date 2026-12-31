@@ -52,6 +52,10 @@ describe('Google-first sign-in and sign-up', () => {
       await expect(service.start({ purpose: 'login' })).resolves.toBeDefined();
       expect(prisma.signupIntent.create).toHaveBeenCalledTimes(1);
     });
+    it('is off too when the setting arrives as a boolean, as the validated configuration gives it', async () => {
+      const { service } = setup({}, { SIGNUP_ENABLED: false });
+      await expect(service.start({})).rejects.toThrow('disabled');
+    });
     it('validates the invitation before an INVITE round trip', async () => {
       const { service, prisma, invites } = setup();
       await expect(service.start({ purpose: 'invite' })).rejects.toThrow('Invitation link');

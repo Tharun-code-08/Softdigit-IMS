@@ -3,6 +3,16 @@ export type OfflineOperation = {
   path: '/goods-receipts' | '/goods-issues'; payload: Record<string, unknown>;
   state: 'pending' | 'conflict' | 'done'; error?: string; result?: unknown;
 };
+/**
+ * The stamp a queued document carries: the workspace's settings as they were when it was saved. The
+ * phone's switched-off sections are left out, so turning one on or off does not send receipts and
+ * issues back for review.
+ */
+export function configFingerprint(config: object): string {
+  const { phoneOff: _switches, ...rules } = config as Record<string, unknown>;
+  return JSON.stringify(rules);
+}
+
 export type QueueStorage = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<unknown> };
 
 /** Serialized durable writes; only document intents, never inventory balances. */
@@ -53,7 +63,8 @@ export class OfflineQueue {
           catch (error) {
             const status = (error as { response?: { status?: number } }).response?.status;
             row.error = error instanceof Error ? error.message : 'Sync failed';
-            if (status && status >= 400 && status < 500 && status !== 408 && status !== 429) row.state = 'conflict';
+            // 426: this build is too old. The document waits and goes once the app is updated.
+            if (status && status >= 400 && status < 500 && status !== 408 && status !== 426 && status !== 429) row.state = 'conflict';
             await this.storage.setItem(this.key, JSON.stringify(rows));
             if (row.state === 'pending') break; // uncertain result: retain the same idempotency key
           }

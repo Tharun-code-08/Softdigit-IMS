@@ -11,6 +11,8 @@ import { getSignInOptions, signupStart, signupStartPhone, signupVerifyEmail, sig
 import { codeIsSpent, codeProblem, phoneErrorMessage, phoneProblem, resendWait, tenDigits } from '@/lib/auth/phone-sign-in-rules';
 import { emailProblem, nameProblem } from '@/lib/welcome-rules';
 import { extractApiError } from '@/lib/envelope';
+import { NotOnThisPhone } from '@/components/Unavailable';
+import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 import { spacing } from '@/theme';
 
 type Step = 'details' | 'email' | 'phone' | 'sms';
@@ -45,6 +47,7 @@ export default function CreateAccountScreen() {
   const verifying = useRef(false);
   const [googleOn, setGoogleOn] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
+  const signUpOff = usePhoneSwitchedOff('sign-up');
 
   useEffect(() => {
     void getSignInOptions().then((o) => setGoogleOn(o.google)).catch(() => setGoogleOn(false));
@@ -142,6 +145,8 @@ export default function CreateAccountScreen() {
     setSpent(false);
     setBlocked(null);
   };
+
+  if (signUpOff) return <NotOnThisPhone exit={{ label: 'Back to sign in', href: '/(auth)/sign-in' as Href }} />;
 
   if (blocked) {
     return (

@@ -8,6 +8,8 @@ import { googleConfirmSignup } from '@/lib/session';
 import { goAfterGoogle } from '@/lib/auth/google-sign-in';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useSignInStore } from '@/store/signInStore';
+import { NotOnThisPhone } from '@/components/Unavailable';
+import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 import { spacing } from '@/theme';
 
 /**
@@ -18,8 +20,10 @@ export default function GoogleSignupScreen() {
   const step = useSignInStore((s) => s.googleStep);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const signUpOff = usePhoneSwitchedOff('sign-up');
 
   if (!step || step.next !== 'signup-offer') return <Redirect href={'/(auth)/sign-in' as Href} />;
+  if (signUpOff) return <NotOnThisPhone exit={{ label: 'Back to sign in', href: '/(auth)/sign-in' as Href }} />;
   const email = step.user?.email ?? 'this Google account';
 
   const back = () => {

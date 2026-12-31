@@ -1,3 +1,5 @@
+import { planRefusalMessage } from '@/lib/plan-wording';
+
 export function unwrapData<T>(payload: unknown): T {
   if (!payload || typeof payload !== 'object') return payload as T;
   const envelope = payload as { data?: T };
@@ -9,6 +11,7 @@ export function unwrapData<T>(payload: unknown): T {
 export function extractApiError(error: unknown): string | undefined {
   const ax = error as { response?: { data?: { error?: { message?: string }; message?: string } }; message?: string };
   return (
+    planRefusalMessage(ax?.response?.data) ??
     ax?.response?.data?.error?.message ??
     ax?.response?.data?.message ??
     undefined

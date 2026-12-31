@@ -1,7 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { ReasonedChangeDto } from '../platform/platform-change.dto';
+import { PHONE_SECTIONS } from '../platform-notifications/phone-switches';
 
 export { ReasonedChangeDto };
 
@@ -105,6 +106,28 @@ export class AddReleaseDto extends ReasonedChangeDto {
   @MinLength(3)
   @MaxLength(1000)
   notes!: string;
+}
+
+export class PhoneSwitchDto {
+  @ApiProperty({ enum: [...PHONE_SECTIONS] })
+  @IsIn(PHONE_SECTIONS)
+  section!: string;
+
+  @ApiPropertyOptional({ example: '2.4.0', description: 'Off for builds older than this; empty for every build' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  below?: string | null;
+}
+
+/** The sections of the phone app that are off. The list replaces the stored one: a section left out is on again. */
+export class PhoneSwitchesDto extends ReasonedChangeDto {
+  @ApiProperty({ type: [PhoneSwitchDto] })
+  @IsArray()
+  @ArrayMaxSize(PHONE_SECTIONS.length)
+  @ValidateNested({ each: true })
+  @Type(() => PhoneSwitchDto)
+  switches!: PhoneSwitchDto[];
 }
 
 /** The lowest app versions still served; empty for no minimum. */

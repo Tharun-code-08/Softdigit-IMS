@@ -1,4 +1,5 @@
 import { PHONE_APPS, type PhoneAppId, type PhoneLink } from './manifest';
+import { isSwitchedOff } from '@/lib/phone-switches';
 
 /** What the resolver needs from `/me/config` (absent until it has loaded once). */
 export type AppsConfig = {
@@ -9,18 +10,19 @@ export type AppsConfig = {
 export type LinkContext = {
   config: AppsConfig;
   can: (permission: string) => boolean;
-  features: Record<string, boolean>;
+  /** The sections switched off for this phone. */
+  phoneOff?: readonly string[];
 };
 
 /**
  * Whether a link shows (mobile 2.1): its module is usable (a module the server reports as not
- * usable hides it; before the config has loaded the API still guards every page), its feature is
- * on and the person holds its permission.
+ * usable hides it; before the config has loaded the API still guards every page), it is not
+ * switched off for phones and the person holds its permission.
  */
 export function linkVisible(link: PhoneLink, ctx: LinkContext): boolean {
   const mod = link.module ? ctx.config?.modules?.[link.module] : undefined;
   if (mod && !mod.usable) return false;
-  if (link.feature && !ctx.features[link.feature]) return false;
+  if (link.phoneSwitch && isSwitchedOff(ctx.phoneOff ?? [], link.phoneSwitch)) return false;
   if (link.permission && !ctx.can(link.permission)) return false;
   return true;
 }

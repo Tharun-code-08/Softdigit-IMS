@@ -69,6 +69,7 @@ export type PlatformAuditAction =
   | 'platform_ops_pager_test'
   | 'platform_release_add'
   | 'platform_min_versions_set'
+  | 'platform_phone_switches_set'
   | 'platform_refund_record'
   | 'platform_credit_note_issue'
   | 'platform_paid_period_change'

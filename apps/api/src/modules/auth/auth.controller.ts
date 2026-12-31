@@ -662,8 +662,8 @@ export class AuthController {
     summary: 'Mobile: rotate refresh token and return new access token',
     description: 'Accepts refresh token in JSON body. No CSRF cookie required.',
   })
-  @ApiResponse({ status: 401, description: 'Sign in again. The HR app also hears why, on the phone of the sign-in: ACCESS_ENDED, PHONE_SIGNED_OUT or SIGNED_OUT.' })
-  @ApiResponse({ status: 403, description: 'The company is suspended, or two-step verification has to be set up first. The HR app keeps its refresh token and sends it again later.' })
+  @ApiResponse({ status: 401, description: 'Sign in again. A phone app also hears why, on the phone of the sign-in: ACCESS_ENDED, SIGNED_OUT or, in the HR app, PHONE_SIGNED_OUT.' })
+  @ApiResponse({ status: 403, description: 'The company is suspended, or two-step verification has to be set up first. A phone app keeps its refresh token and may send it again later.' })
   async mobileRefresh(@Req() req: Request, @Body() dto: MobileRefreshDto) {
     const ctx = { ...this.mobileCtx(req), idleMs: dto.idleMs };
     const result = await this.auth.refreshFromToken(dto.refreshToken, ctx);

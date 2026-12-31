@@ -94,6 +94,8 @@ export type ChatMessage = {
   outcome: ChatOutcome;
   turnId: string | null;
   createdAt: string;
+  /** A question that was asked again: when the latest attempt began. */
+  askedAt?: string;
   /** Your thumbs up or down, on assistant replies. */
   feedback?: ReplyFeedback | null;
   /** Photos this reply read (kept 30 days): the reading number and how many photos. */
@@ -111,7 +113,7 @@ export type ChatMessage = {
 };
 /** Which chats the history shows. */
 export type ChatFilter = 'all' | 'app' | 'whatsapp';
-export type FeedbackReason = 'wrong_numbers' | 'didnt_answer' | 'too_long' | 'other';
+export type FeedbackReason = 'wrong_numbers' | 'didnt_answer' | 'too_long' | 'other' | 'harmful';
 export type ReplyFeedback = { value: 'up' | 'down'; reason: FeedbackReason | null };
 export type ChatDetail = {
   chat: { id: string; title: string; source?: ChatSource; readOnly?: boolean };

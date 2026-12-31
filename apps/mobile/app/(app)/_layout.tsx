@@ -1,10 +1,12 @@
+import { useEffect } from 'react';
 import { Redirect, Stack, type Href } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useAuthStore } from '@/store/authStore';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { useNotificationSetup, useNotificationListener } from '@/hooks/use-notifications';
 import { colors } from '@/theme';
-import { MobileConfigGate } from '@/components/MobileConfigGate';
+import { gateScreenLayout } from '@/components/MobileConfigGate';
+import { syncWarehouseQueue } from '@/lib/warehouse-queue';
 import { useQueryLifecycle } from '@/lib/query-lifecycle';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { ReadOnlyBanner } from '@/components/ReadOnlyBanner';
@@ -14,12 +16,24 @@ import { needsSetup, setupRoute } from '@/lib/auth/start-route';
 import { useAppLockNotices } from '@/hooks/use-app-lock-notices';
 import { useAddNumberPrompt } from '@/hooks/use-add-number-prompt';
 
-function NotificationInitializer() {
+/** What runs while someone is signed in, outside the page gates. */
+function SignedInJobs() {
   useNotificationSetup();
   useNotificationListener();
   useAppLockNotices();
   useAddNumberPrompt();
+  useQueuedDocumentSync();
   return null;
+}
+
+/** Sends the receipts and issues saved while there was no signal. */
+function useQueuedDocumentSync() {
+  useEffect(() => {
+    const sync = () => { void syncWarehouseQueue().catch(() => undefined); };
+    sync();
+    const timer = setInterval(sync, 15000);
+    return () => clearInterval(timer);
+  }, []);
 }
 
 export default function AppLayout() {
@@ -38,10 +52,11 @@ export default function AppLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ErrorBoundary>
-        <MobileConfigGate>
-          <NotificationInitializer />
-          {/* Navigation lives in the bottom tabs and the More tab; sections push onto this stack. */}
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+        <>
+          <SignedInJobs />
+          {/* Navigation lives in the bottom tabs and the More tab; sections push onto this stack. Every
+              page is checked as it opens (module, phone switches), however the person got there. */}
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} screenLayout={gateScreenLayout}>
             <Stack.Screen name="(tabs)" options={{ title: 'Home' }} />
             {/* Single-file routes have no stack of their own, so they take this stack's header. */}
             <Stack.Screen name="notifications" options={{ ...sectionRootOptions, title: 'Notifications', headerShown: true }} />
@@ -55,7 +70,7 @@ export default function AppLayout() {
           <OfflineBanner />
           <ServiceNoticeBanner />
           <ReadOnlyBanner />
-        </MobileConfigGate>
+        </>
       </ErrorBoundary>
     </GestureHandlerRootView>
   );

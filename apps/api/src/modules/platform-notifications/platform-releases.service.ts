@@ -5,9 +5,15 @@ import { currentRelease } from '../../common/config/config-compatibility';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OutsideChecksService } from './outside-checks.service';
+import { parsePhoneSwitches, phoneSwitchRows, type PhoneSwitches } from './phone-switches';
 
 export const MIN_VERSIONS_KEY = 'platform.min_app_versions';
+export const PHONE_SWITCHES_KEY = 'platform.phone_app_switches';
 export type MinVersions = { android: string | null; ios: string | null; desktop: string | null };
+/** What the server holds a phone build to: the minimum versions and the switched-off sections. */
+export type PhoneRules = { min: MinVersions; switches: PhoneSwitches };
+/** How long a phone request may be answered from the last read; a change made on this server is seen at once. */
+const PHONE_RULES_TTL_MS = 30_000;
 const SEMVER = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 
 /** Reads the stored minimum versions leniently (anything not x.y.z is "no minimum"). */
@@ -38,11 +44,14 @@ export function compareVersions(a: string, b: string) {
 /**
  * Release 12 "Releases & backups": the releases the API has run (each start records APP_VERSION / APP_COMMIT_SHA),
  * the last database backup and restore drill (from the backup scripts' status file), the phone app versions in use,
- * and the minimum app versions (a setting the apps read; below it they ask the person to update).
+ * the minimum app versions (a setting the apps read; below it they ask the person to update), and the sections of the
+ * phone app that are switched off.
  */
 @Injectable()
 export class PlatformReleasesService implements OnApplicationBootstrap {
   private readonly logger = new Logger(PlatformReleasesService.name);
+  private cachedRules: { at: number; rules: Promise<PhoneRules> } | null = null;
+  private lastRules: PhoneRules = { min: parseMinVersions(null), switches: {} };
 
   constructor(
     private readonly prisma: PrismaService,
@@ -91,6 +100,38 @@ export class PlatformReleasesService implements OnApplicationBootstrap {
     return tx.systemSetting.upsert({ where: { key: MIN_VERSIONS_KEY }, create: { key: MIN_VERSIONS_KEY, value: json, createdById: adminId, updatedById: adminId }, update: { value: json, updatedById: adminId } });
   }
 
+  async phoneSwitches(): Promise<PhoneSwitches> {
+    const row = await this.sys(() => this.prisma.systemSetting.findUnique({ where: { key: PHONE_SWITCHES_KEY }, select: { value: true } }));
+    return parsePhoneSwitches(row?.value);
+  }
+
+  savePhoneSwitches(tx: Prisma.TransactionClient, value: PhoneSwitches, adminId: string) {
+    const json = value as unknown as Prisma.InputJsonValue;
+    return tx.systemSetting.upsert({ where: { key: PHONE_SWITCHES_KEY }, create: { key: PHONE_SWITCHES_KEY, value: json, createdById: adminId, updatedById: adminId }, update: { value: json, updatedById: adminId } });
+  }
+
+  /**
+   * The rules for phone requests, read once for many of them. Never rejects: when the settings cannot be read, the last
+   * ones read stand (none at first), and they are asked for again after the same pause.
+   */
+  phoneRules(now = Date.now()): Promise<PhoneRules> {
+    if (this.cachedRules && now - this.cachedRules.at < PHONE_RULES_TTL_MS) return this.cachedRules.rules;
+    const rules = Promise.all([this.minVersions(), this.phoneSwitches()]).then(
+      ([min, switches]) => (this.lastRules = { min, switches }),
+      (error: Error) => {
+        this.logger.warn(`Phone app settings not read: ${error.message}`);
+        return this.lastRules;
+      },
+    );
+    this.cachedRules = { at: now, rules };
+    return rules;
+  }
+
+  /** After a change is saved, so the next phone request reads it. */
+  forgetPhoneRules() {
+    this.cachedRules = null;
+  }
+
   /** Phone app versions on devices used in the last 30 days, and how many are below the minimum. */
   async appVersions(min: MinVersions, now = new Date()) {
     const since = new Date(now.getTime() - 30 * 86_400_000);
@@ -109,11 +150,12 @@ export class PlatformReleasesService implements OnApplicationBootstrap {
   }
 
   async overview(now = new Date()) {
-    const [releases, backups, min, heartbeat] = await Promise.all([
+    const [releases, backups, min, heartbeat, switches] = await Promise.all([
       this.sys(() => this.prisma.platformRelease.findMany({ orderBy: { firstSeenAt: 'desc' }, take: 30 })),
       this.outside.backupStatus(),
       this.minVersions(),
       this.outside.heartbeatState(),
+      this.phoneSwitches(),
     ]);
     return {
       running: currentRelease(),
@@ -125,6 +167,7 @@ export class PlatformReleasesService implements OnApplicationBootstrap {
         restoreDrillAgeDays: backups.lastRestoreDrillAt ? Math.floor((now.getTime() - backups.lastRestoreDrillAt.getTime()) / 86_400_000) : null,
       },
       minimumVersions: min,
+      phoneSwitches: phoneSwitchRows(switches),
       apps: await this.appVersions(min, now),
       heartbeat,
       sites: await this.outside.sites(now),

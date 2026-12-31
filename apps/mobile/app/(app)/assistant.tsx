@@ -1,299 +1,400 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Stack } from 'expo-router';
-import * as DocumentPicker from 'expo-document-picker';
-import * as ImagePicker from 'expo-image-picker';
-import { Button, Card, KeyboardAvoider, Muted, Screen } from '@/components/ui';
+import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
+import { AllowanceRing } from '@/components/assistant/AllowanceRing';
+import { DraftCard } from '@/components/assistant/DraftCard';
+import { Action, MessageRow, UserBubble } from '@/components/assistant/MessageRow';
+import { OutgoingStatus, Working } from '@/components/assistant/TurnStatus';
 import { SelectSheet } from '@/components/SelectSheet';
-import { useAskAssistant, useAssistantDraft, useAssistantStatus, useAttachToAssistant, useDecideDraft, type PickedFile } from '@/hooks/use-assistant';
-import { ASSISTANT_SUGGESTIONS, attachedTurn, boldSegments, fileKind, fileProblem, mimeFor, type AssistantDraft, type AssistantTurn } from '@/lib/assistant';
+import { showToast } from '@/components/Toast';
+import { Button, Card, IconButton, KeyboardAvoider, Muted, Screen } from '@/components/ui';
+import { useAssistantChat, useAssistantChats, useAssistantStatus, useAssistantUsage, useDecideDraft, useRateReply, useSendQuestion } from '@/hooks/use-assistant';
+import { useSupportUnread } from '@/hooks/use-support';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { newIdempotencyKey } from '@/lib/idempotency';
-import { isOnline } from '@/lib/network';
+import {
+  ASSISTANT_SUGGESTIONS,
+  indiaDay,
+  limitReachedWords,
+  phoneText,
+  plainText,
+  QUESTION_MAX,
+  REPORT_REASONS,
+  shownDraft,
+  websitePage,
+  type ChatMessage,
+  type ReportReason,
+} from '@/lib/assistant';
+import { chatRows, findSent, hasLivePending, hasNewReply, nextStaleAt, type ChatRow } from '@/lib/assistant-turn';
+import { useIsOnline } from '@/lib/network';
 import { useAssistantStore } from '@/store/assistantStore';
 import { colors, radius, spacing, typography } from '@/theme';
 
-/** Text with **bold** pieces, as styled Text (never markup). */
-function Formatted({ text, style }: { text: string; style?: object }) {
-  return (
-    <Text style={[styles.body, style]}>
-      {boldSegments(text).map((part, i) => (
-        <Text key={i} style={part.bold ? styles.bold : undefined}>
-          {part.text}
-        </Text>
-      ))}
-    </Text>
-  );
-}
-
-/** A draft with Approve and Cancel. Approving a payment asks the phone to confirm it's you first. */
-function DraftCard({ draft, busy, onApprove, onCancel }: { draft: AssistantDraft; busy: 'approve' | 'cancel' | null; onApprove: () => void; onCancel: () => void }) {
-  return (
-    <Card style={styles.draft}>
-      <Text style={styles.draftLabel}>{`Draft #${draft.taskNumber} · waiting for you`}</Text>
-      <Formatted text={draft.summary} />
-      <View style={styles.draftButtons}>
-        <View style={styles.flex}>
-          <Button label="Approve" icon={draft.stepUp ? 'finger-print-outline' : 'checkmark'} onPress={onApprove} loading={busy === 'approve'} disabled={busy !== null} />
-        </View>
-        <View style={styles.flex}>
-          <Button label="Cancel" variant="secondary" onPress={onCancel} loading={busy === 'cancel'} disabled={busy !== null} />
-        </View>
-      </View>
-      <Muted style={styles.small}>
-        {draft.stepUp ? 'This records money. You’ll confirm it’s you before it’s saved.' : 'Nothing is saved until you approve. Ask in the chat to change it.'}
-      </Muted>
-    </Card>
-  );
-}
-
-const ATTACH_OPTIONS = [
-  { value: 'camera', label: 'Take a photo', description: 'A bill, an order list or a price list' },
-  { value: 'library', label: 'Choose a photo' },
-  { value: 'file', label: 'Choose a file', description: 'Excel, CSV or PDF' },
-];
+const NEW_CHAT = 'new';
+const statusOf = (err: unknown) => (err as { response?: { status?: number } } | null)?.response?.status;
 
 /**
- * Ask AI on the phone (AI-6): the same assistant as the website, as the signed-in user. It answers from the
- * company's data and drafts changes; each draft is a card, and nothing changes until Approve. Files work as in
- * the website: a spreadsheet goes through Data import, a photo or PDF is read and turned into a draft.
+ * Ask AI on the phone: the same saved chats as the website, as the signed-in user. It answers from the company's data
+ * and drafts changes; nothing changes until Approve. A question is answered even if the phone goes away, so a lost
+ * request is looked up again rather than shown as an error. Reading photos and files, and checking long lists, are
+ * on the website for now. Opened with a `page` param (a phone path), questions say what the person was looking at.
  */
 export default function AssistantScreen() {
-  const { turns, add, clear } = useAssistantStore();
-  const [text, setText] = useState('');
-  const [picking, setPicking] = useState(false);
-  const [attaching, setAttaching] = useState<string | null>(null);
-  const listRef = useRef<FlatList<AssistantTurn>>(null);
+  const params = useLocalSearchParams<{ page?: string | string[] }>();
+  const page = websitePage(params.page);
+  const online = useIsOnline();
   const status = useAssistantStatus();
-  const pending = useAssistantDraft();
-  const ask = useAskAssistant();
-  const decide = useDecideDraft();
-  const attachFile = useAttachToAssistant();
-  const unavailable = status.data?.available === false;
+  const support = useSupportUnread();
   const switchedOff = status.data?.switchedOff === true;
-  const readsDocuments = status.data?.readsDocuments === true;
-  const draft = pending.data && pending.data.status === 'WAITING_APPROVAL' ? pending.data : null;
-  const busy = ask.isPending || attaching !== null;
-  const options = useMemo(() => (readsDocuments ? ATTACH_OPTIONS : ATTACH_OPTIONS.filter((o) => o.value === 'file').map((o) => ({ ...o, description: 'Excel or CSV' }))), [readsDocuments]);
+  const unavailable = status.data?.available === false;
+  const ready = !status.isPending && !switchedOff;
+
+  const activeId = useAssistantStore((s) => s.activeId);
+  const resumed = useAssistantStore((s) => s.resumed);
+  const draftText = useAssistantStore((s) => s.draftText);
+  const outgoing = useAssistantStore((s) => s.outgoing);
+  const keys = useAssistantStore((s) => s.keys);
+  const setDraftText = useAssistantStore((s) => s.setDraftText);
+  const openChat = useAssistantStore((s) => s.openChat);
+
+  const usage = useAssistantUsage(ready);
+  const chats = useAssistantChats(ready);
+  const chat = useAssistantChat(activeId, ready);
+  const { send, resend } = useSendQuestion();
+  const decide = useDecideDraft();
+  const rate = useRateReply();
+  const [pickingChat, setPickingChat] = useState(false);
+  const [reporting, setReporting] = useState<string | null>(null);
+  const listRef = useRef<FlatList<ChatRow>>(null);
+  const [tick, setTick] = useState(0);
+  /** The last message when a wait for an answer began; null while nothing is awaited. */
+  const awaitedAfter = useRef<{ lastId: string | null } | null>(null);
+
+  const detail = activeId ? chat.data : undefined;
+  const messages = useMemo(() => detail?.messages ?? [], [detail]);
+  const draft = shownDraft(detail?.draft);
+  const rows = chatRows(messages, outgoing, activeId, Date.now());
+  const limitReached = usage.data?.state === 'reached';
+  /** After a start of the app, the latest chat is being fetched. */
+  const choosing = ready && !resumed && !chats.isError;
+  const loading = status.isPending || choosing || (ready && !!activeId && chat.isPending);
+  const answering = hasLivePending(messages, Date.now());
+  // Nothing is sent into a chat that has not loaded: its messages are how a lost question is told from an old one.
+  const busy = loading || (!!activeId && !detail) || answering || (!!outgoing && outgoing.phase !== 'failed');
+  const canSend = !!draftText.trim() && !busy && online && !unavailable;
+  /** A question asked in another chat is still being answered. */
+  const busyElsewhere = !!outgoing && outgoing.phase !== 'failed' && outgoing.chatId !== activeId;
+
+  // Nothing else redraws the screen when a pending question gets too old to wait for: Try again appears then.
+  useEffect(() => {
+    const at = nextStaleAt(messages, Date.now());
+    if (at === null) return;
+    const timer = setTimeout(() => setTick((n) => n + 1), Math.max(0, at - Date.now()) + 500);
+    return () => clearTimeout(timer);
+  }, [messages, tick]);
+
+  // The first visit after the app started opens the latest chat, so an answer still being written is there.
+  useEffect(() => {
+    if (resumed || !chats.data) return;
+    openChat(activeId ?? (outgoing ? null : (chats.data.chats[0]?.id ?? null)));
+  }, [resumed, chats.data, activeId, outgoing, openChat]);
+
+  // A chat deleted on another device.
+  const gone = !!activeId && statusOf(chat.error) === 404;
+  useEffect(() => {
+    if (gone) openChat(null);
+  }, [gone, openChat]);
+
+  // The saved chat already shows the question on its way (a reload found it first): the chat takes it from here.
+  useEffect(() => {
+    if (!outgoing || outgoing.chatId !== activeId) return;
+    const store = useAssistantStore.getState();
+    if (outgoing.turnId) {
+      // Try again that failed here, though the saved chat now has an answer from it.
+      if (outgoing.phase === 'failed' && hasNewReply(messages, outgoing.turnId, outgoing.knownIds)) store.setOutgoing(null);
+      return;
+    }
+    const saved = findSent(messages, outgoing);
+    if (!saved || (saved.outcome === 'pending' && outgoing.phase !== 'failed')) return;
+    if (saved.turnId) store.rememberKey(saved.turnId, outgoing.clientKey);
+    store.setOutgoing(null);
+  }, [messages, outgoing, activeId]);
+
+  // Say a new answer aloud once: only one that was being waited for, not the history of an opened chat.
+  const awaiting = answering || decide.isPending || (!!outgoing && outgoing.chatId === activeId && outgoing.phase !== 'failed');
+  useEffect(() => {
+    const last = messages[messages.length - 1];
+    if (awaiting) {
+      awaitedAfter.current ??= { lastId: last?.id ?? null };
+      return;
+    }
+    const waited = awaitedAfter.current;
+    awaitedAfter.current = null;
+    if (waited && last?.role === 'assistant' && last.id !== waited.lastId) AccessibilityInfo.announceForAccessibility(plainText(phoneText(last.text)));
+  }, [awaiting, messages]);
 
   useEffect(() => {
     const t = setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 50);
     return () => clearTimeout(t);
-  }, [turns.length, draft?.id, busy]);
+  }, [rows.length, messages.length, draft?.id, outgoing?.phase]);
 
-  async function send(question: string) {
-    const message = question.trim();
-    if (!message || busy) return;
-    if (!isOnline()) return void Alert.alert('You’re offline', 'Connect to the internet to ask.');
-    const history = useAssistantStore.getState().turns;
-    setText('');
-    add({ role: 'user', text: message });
-    try {
-      const reply = await ask.mutateAsync({ message, history });
-      add({ role: 'assistant', text: reply.reply, ...(reply.sig ? { sig: reply.sig } : {}) });
-    } catch (err) {
-      add({ role: 'assistant', text: getApiErrorMessage(err, 'The assistant could not answer. Check your connection and try again.') });
-    }
+  /** The person opens another chat: what it already holds is not a new answer. */
+  function switchTo(chatId: string | null) {
+    if (chatId !== activeId) awaitedAfter.current = null;
+    openChat(chatId);
+  }
+
+  function ask(question: string) {
+    const text = question.trim();
+    if (!text || busy || !online || unavailable) return;
+    if (text === draftText.trim()) setDraftText('');
+    send({ text, page });
+  }
+
+  /** The key of a turn sent from this phone is known; without it the question goes back in the box. */
+  function tryAgain(turnId: string | null) {
+    const question = messages.find((m) => m.role === 'user' && m.turnId === turnId);
+    if (!turnId || !question) return;
+    const clientKey = keys[turnId];
+    if (clientKey) send({ text: question.text, page, retry: { turnId, clientKey } });
+    else setDraftText(question.text);
+  }
+
+  function retryAction(turnId: string | null, isLast: boolean) {
+    if (!turnId || limitReached || unavailable || busy || !online) return null;
+    if (keys[turnId]) return <Action label="Try again" onPress={() => tryAgain(turnId)} />;
+    return isLast ? <Action label="Ask again" accessibilityLabel="Put this question back in the box" onPress={() => tryAgain(turnId)} /> : null;
   }
 
   async function decideDraft(how: 'approve' | 'cancel') {
-    if (!draft) return;
-    if (!isOnline()) return void Alert.alert('You’re offline', 'Connect to the internet and try again.');
+    if (!draft || !activeId || !online) return;
     try {
-      const outcome = await decide.mutateAsync({ id: draft.id, how });
-      add({ role: 'assistant', text: outcome.reply });
+      const result = await decide.mutateAsync({ chatId: activeId, draftId: draft.id, how });
+      if (result.kind === 'replied') {
+        if (!result.decision.message) Alert.alert('Ask AI', plainText(result.decision.reply));
+      } else if (result.lost === 'waiting') {
+        Alert.alert('Not confirmed', 'The server did not reply, and the draft is still waiting. Check your connection and try again.');
+      } else if (result.lost !== 'decided') {
+        Alert.alert('Not known yet', 'The server did not reply. Open Ask AI again in a moment to see the result before doing it another way.');
+      }
     } catch (err) {
       Alert.alert(how === 'approve' ? 'Not approved' : 'Not cancelled', getApiErrorMessage(err, 'That did not go through. Try again.'));
     }
   }
 
-  async function pick(source: string) {
-    setPicking(false);
-    let file: (PickedFile & { size?: number | null }) | null = null;
-    if (source === 'file') {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: readsDocuments ? ['text/csv', 'text/comma-separated-values', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/pdf', 'image/*'] : ['text/csv', 'text/comma-separated-values', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
-        copyToCacheDirectory: true,
-        multiple: false,
-      });
-      const asset = result.canceled ? null : result.assets[0];
-      if (asset) file = { uri: asset.uri, name: asset.name, type: mimeFor(asset.name, asset.mimeType), size: asset.size };
-    } else {
-      const permission = source === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) {
-        return void Alert.alert('No access', source === 'camera' ? 'Allow the camera in your phone’s settings to take a photo.' : 'Allow photos in your phone’s settings to pick one.');
-      }
-      const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.7, exif: false };
-      const result = source === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
-      const asset = result.canceled ? null : result.assets[0];
-      if (asset) {
-        const type = asset.mimeType ?? 'image/jpeg';
-        file = { uri: asset.uri, name: asset.fileName ?? `photo.${type.split('/')[1] ?? 'jpg'}`, type, size: asset.fileSize };
-      }
-    }
-    if (file) await sendFile(file);
+  function feedback(messageId: string, value: 'up' | 'down' | null, reason?: ReportReason) {
+    if (!activeId) return;
+    rate.mutate(
+      { chatId: activeId, messageId, value, reason },
+      {
+        onSuccess: () => {
+          if (reason) showToast('Report sent. Thank you.');
+        },
+        onError: (err) => showToast(getApiErrorMessage(err, 'That was not saved. Try again.'), 'error'),
+      },
+    );
   }
 
-  async function sendFile(file: PickedFile & { size?: number | null }) {
-    const problem = fileProblem({ name: file.name, size: file.size, mimeType: file.type }, readsDocuments);
-    if (problem) return void Alert.alert('Can’t send that file', problem);
-    if (!isOnline()) return void Alert.alert('You’re offline', 'Connect to the internet to send a file.');
-    const note = text.trim().slice(0, 500);
-    setText('');
-    add({ role: 'user', text: attachedTurn(file.name, note) });
-    setAttaching(file.name);
-    try {
-      const reply = await attachFile.mutateAsync({ file: { uri: file.uri, name: file.name, type: file.type }, note, key: newIdempotencyKey() });
-      if ('kind' in reply) {
-        add({ role: 'assistant', text: reply.reply, ...(reply.sig ? { sig: reply.sig } : {}) });
-      } else if (reply.status === 'draft' && reply.draft) {
-        add({ role: 'assistant', text: `I checked ${file.name}. Approve the card below to add it, or Cancel.` });
-      } else if (reply.status === 'checking') {
-        add({ role: 'assistant', text: `${file.name} is still being checked. You can follow it in Data import on the website.` });
-      } else {
-        add({ role: 'assistant', text: reply.link ? `${reply.reply}\n\nYou can see every row in Data import on the website.` : reply.reply });
-      }
-    } catch (err) {
-      add({ role: 'assistant', text: getApiErrorMessage(err, 'The file could not be sent. Check your connection and try again.') });
-    } finally {
-      setAttaching(null);
+  function renderRow({ item, index }: { item: ChatRow; index: number }) {
+    if (item.kind === 'outgoing') {
+      return (
+        <View style={styles.turn}>
+          <UserBubble text={item.outgoing.text} faded={item.outgoing.phase === 'failed'} />
+          <OutgoingStatus outgoing={item.outgoing} online={online} onRetry={limitReached || !online ? undefined : resend} />
+        </View>
+      );
     }
+    if (item.kind === 'status') {
+      const { turnId } = item.outgoing;
+      return <OutgoingStatus outgoing={item.outgoing} online={online} onRetry={turnId && !limitReached && online ? () => tryAgain(turnId) : undefined} />;
+    }
+    if (item.kind === 'waiting') return <Working online={online} />;
+    if (item.kind === 'stale') {
+      return (
+        <View style={styles.after}>
+          <Muted style={styles.small}>No answer came for this.</Muted>
+          {retryAction(item.message.turnId, index === rows.length - 1)}
+        </View>
+      );
+    }
+    const message: ChatMessage = item.message;
+    const again = message.role === 'assistant' && message.outcome === 'failed' ? retryAction(message.turnId, index === rows.length - 1) : null;
+    return (
+      <View style={styles.turn}>
+        <MessageRow message={message} onRate={(value) => feedback(message.id, message.feedback?.value === value ? null : value)} onReport={() => setReporting(message.id)} />
+        {again ? <View style={styles.after}>{again}</View> : null}
+      </View>
+    );
+  }
+
+  if (switchedOff) {
+    return (
+      <Screen>
+        <Stack.Screen options={{ title: 'Ask AI', headerRight: () => null }} />
+        <Card>
+          <Text style={styles.body}>The AI assistant is turned off for your workspace.</Text>
+        </Card>
+        {support.data?.available ? <Button label="Contact support" icon="chatbubbles-outline" onPress={() => router.push('/support' as Href)} /> : null}
+      </Screen>
+    );
   }
 
   const header = (
     <View style={styles.intro}>
       {unavailable ? (
         <Card style={styles.notice}>
-          <Text style={styles.noticeText}>
-            {switchedOff
-              ? 'The AI assistant is turned off for your workspace. For help, use Contact support.'
-              : `The assistant isn’t set up yet. An administrator needs to add the AI provider key on the server.${'\n'}You can still send an Excel or CSV file to import.`}
-          </Text>
+          <Text style={styles.noticeText}>The assistant isn’t set up yet. An administrator needs to finish setting it up.</Text>
         </Card>
       ) : null}
-      {turns.length === 0 ? (
+      {loading ? (
+        <View style={styles.loading}>
+          <ActivityIndicator color={colors.primary} />
+          <Muted>Loading…</Muted>
+        </View>
+      ) : null}
+      {activeId && chat.isError && !gone && !detail ? (
+        <View style={styles.intro}>
+          <Text style={styles.error} accessibilityRole="alert">
+            {getApiErrorMessage(chat.error, 'This chat could not be loaded.')}
+          </Text>
+          <Button label="Try again" variant="secondary" onPress={() => void chat.refetch()} />
+        </View>
+      ) : null}
+      {!loading && !activeId && !outgoing ? (
         <>
           <Muted>Ask about your stock, sales, purchases or how to do something. I can also prepare orders, receipts, payments and new products for you to approve.</Muted>
-          <Muted style={styles.introLine}>
-            {readsDocuments ? 'Tap the paperclip to send a photo of a bill, an order list, or an Excel, CSV or PDF file.' : 'Tap the paperclip to send an Excel or CSV file of products, suppliers, customers or opening stock.'}
-          </Muted>
-          {!unavailable
-            ? ASSISTANT_SUGGESTIONS.map((s) => (
-                <Pressable key={s} onPress={() => void send(s)} disabled={busy} style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]} accessibilityRole="button">
-                  <Text style={styles.suggestionText}>{s}</Text>
+          <Muted>To have a photo, a file or a long list read, use the website.</Muted>
+          {unavailable
+            ? null
+            : ASSISTANT_SUGGESTIONS.map((s) => (
+                <Pressable key={s} onPress={() => ask(s)} disabled={busy || !online} style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]} accessibilityRole="button">
+                  <Text style={styles.body}>{s}</Text>
                 </Pressable>
-              ))
-            : null}
+              ))}
         </>
       ) : null}
     </View>
   );
 
-  const footer = (
-    <View>
-      {draft ? <DraftCard draft={draft} busy={decide.isPending ? (decide.variables?.how ?? null) : null} onApprove={() => void decideDraft('approve')} onCancel={() => void decideDraft('cancel')} /> : null}
-      {busy ? (
-        <View style={styles.thinking} accessibilityRole="progressbar" accessibilityLabel={attaching ? `${fileKind(attaching) === 'spreadsheet' ? 'Checking' : 'Reading'} ${attaching}` : 'Thinking'}>
-          <ActivityIndicator color={colors.primary} />
-          <Muted>{attaching ? `${fileKind(attaching) === 'spreadsheet' ? 'Checking' : 'Reading'} ${attaching}…` : 'Thinking…'}</Muted>
-        </View>
-      ) : null}
-    </View>
-  );
+  const footer = draft ? (
+    <DraftCard
+      draft={draft}
+      busy={decide.isPending && decide.variables?.draftId === draft.id ? decide.variables.how : null}
+      disabled={!online || busy}
+      onApprove={() => void decideDraft('approve')}
+      onCancel={() => void decideDraft('cancel')}
+    />
+  ) : undefined;
+
+  const chatOptions = [{ value: NEW_CHAT, label: 'New chat' }, ...(chats.data?.chats ?? []).map((c) => ({ value: c.id, label: c.title, description: indiaDay(c.updatedAt) }))];
 
   return (
-    <Screen>
+    <Screen style={styles.screen}>
       <Stack.Screen
         options={{
           title: 'Ask AI',
-          headerRight: () =>
-            turns.length ? (
-              <Pressable onPress={clear} disabled={busy} accessibilityRole="button" accessibilityLabel="Start a new chat" hitSlop={8}>
-                <Text style={styles.newChat}>New chat</Text>
-              </Pressable>
-            ) : null,
+          headerRight: () => (
+            <View style={styles.headerActions}>
+              {usage.data ? <AllowanceRing usage={usage.data} /> : null}
+              <IconButton
+                icon="time-outline"
+                variant="plain"
+                accessibilityLabel="Your chats"
+                onPress={() => {
+                  setPickingChat(true);
+                  void chats.refetch();
+                }}
+              />
+              <IconButton icon="create-outline" variant="plain" accessibilityLabel="Start a new chat" onPress={() => switchTo(null)} />
+            </View>
+          ),
         }}
       />
-      <KeyboardAvoider resetKey={picking}>
+      <KeyboardAvoider resetKey={pickingChat || !!reporting}>
         <FlatList
           ref={listRef}
-          data={turns}
-          keyExtractor={(_, i) => String(i)}
+          data={rows}
+          keyExtractor={(row) => row.key}
           contentContainerStyle={styles.list}
           ListHeaderComponent={header}
           ListFooterComponent={footer}
           keyboardShouldPersistTaps="handled"
-          renderItem={({ item }) => (
-            <View style={[styles.row, item.role === 'user' ? styles.rowUser : styles.rowAssistant]}>
-              <View style={[styles.bubble, item.role === 'user' ? styles.bubbleUser : styles.bubbleAssistant]}>
-                {item.role === 'user' ? <Text style={[styles.body, styles.userText]}>{item.text}</Text> : <Formatted text={item.text} />}
-              </View>
-            </View>
-          )}
+          renderItem={renderRow}
         />
+        {usage.data && limitReached ? (
+          <Text style={styles.limit} accessibilityRole="alert">
+            {limitReachedWords(usage.data)}
+          </Text>
+        ) : null}
+        {busyElsewhere ? <Muted style={styles.busyLine}>Finishing your last question…</Muted> : null}
         <View style={styles.composer}>
-          <Pressable onPress={() => setPicking(true)} disabled={busy || switchedOff} style={({ pressed }) => [styles.iconButton, pressed && styles.pressed, (busy || switchedOff) && styles.disabled]} accessibilityRole="button" accessibilityLabel={readsDocuments ? 'Send a photo or a file' : 'Send an Excel or CSV file'}>
-            <Ionicons name="attach" size={22} color={colors.text} />
-          </Pressable>
           <TextInput
-            value={text}
-            onChangeText={setText}
-            placeholder={switchedOff ? 'AI is turned off' : unavailable ? 'The assistant is not set up yet' : 'Ask about stock, sales, purchases…'}
+            value={draftText}
+            onChangeText={setDraftText}
+            placeholder={unavailable ? 'The assistant is not set up yet' : 'Ask about stock, sales, purchases…'}
             placeholderTextColor={colors.muted}
             editable={!unavailable}
             multiline
-            maxLength={2000}
+            maxLength={QUESTION_MAX}
             style={styles.input}
             accessibilityLabel="Ask the AI assistant"
           />
           <Pressable
-            onPress={() => void send(text)}
-            disabled={!text.trim() || busy || unavailable}
-            style={({ pressed }) => [styles.sendButton, pressed && styles.pressedPrimary, (!text.trim() || busy || unavailable) && styles.disabled]}
+            onPress={() => ask(draftText)}
+            disabled={!canSend}
+            style={({ pressed }) => [styles.sendButton, pressed && styles.pressedPrimary, !canSend && styles.disabled]}
             accessibilityRole="button"
             accessibilityLabel="Send"
+            accessibilityState={{ disabled: !canSend, busy }}
           >
             <Ionicons name="send" size={18} color={colors.onPrimary} />
           </Pressable>
         </View>
-        <Text style={styles.footnote}>AI can make mistakes. Nothing changes until you press Approve.</Text>
+        <Text style={styles.footnote}>AI answer: check it before you approve.</Text>
       </KeyboardAvoider>
-      <SelectSheet visible={picking} title="Send to Ask AI" options={options} value="" onSelect={(v) => void pick(v)} onClose={() => setPicking(false)} />
+      <SelectSheet
+        visible={pickingChat}
+        title="Your chats"
+        options={chatOptions}
+        value={activeId ?? NEW_CHAT}
+        onSelect={(id) => switchTo(id === NEW_CHAT ? null : id)}
+        onClose={() => setPickingChat(false)}
+      />
+      <SelectSheet
+        visible={!!reporting}
+        title="Report this answer"
+        options={REPORT_REASONS}
+        value=""
+        onSelect={(reason) => {
+          if (reporting) feedback(reporting, 'down', reason as ReportReason);
+        }}
+        onClose={() => setReporting(null)}
+      />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
+  screen: { padding: 0 },
   list: { padding: spacing.base, gap: spacing.sm },
-  intro: { gap: spacing.sm, marginBottom: spacing.sm },
-  introLine: { marginBottom: spacing.xs },
-  notice: { backgroundColor: colors.warningLight },
+  intro: { gap: spacing.sm },
+  turn: { gap: spacing.xs },
+  after: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  small: { fontSize: typography.size.xs },
+  busyLine: { fontSize: typography.size.xs, paddingHorizontal: spacing.base, paddingVertical: spacing.xs },
+  loading: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  headerActions: { flexDirection: 'row', alignItems: 'center' },
+  notice: { backgroundColor: colors.warningLight, marginBottom: 0 },
   noticeText: { color: colors.text, fontSize: typography.size.sm },
   suggestion: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, paddingVertical: spacing.md, paddingHorizontal: spacing.base, backgroundColor: colors.card },
-  suggestionText: { color: colors.text, fontSize: typography.size.base },
-  row: { flexDirection: 'row' },
-  rowUser: { justifyContent: 'flex-end' },
-  rowAssistant: { justifyContent: 'flex-start' },
-  bubble: { maxWidth: '86%', borderRadius: radius.xl, paddingVertical: spacing.sm, paddingHorizontal: spacing.md },
-  bubbleUser: { backgroundColor: colors.primary },
-  bubbleAssistant: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
-  body: { color: colors.text, fontSize: typography.size.base, lineHeight: typography.size.base * typography.lineHeight.normal },
-  userText: { color: colors.onPrimary },
-  bold: { fontWeight: typography.weight.semibold },
-  draft: { borderColor: colors.primary, borderWidth: 1, backgroundColor: colors.primaryLight, gap: spacing.sm, marginTop: spacing.sm },
-  draftLabel: { color: colors.primaryText, fontSize: typography.size.xs, fontWeight: typography.weight.semibold, textTransform: 'uppercase', letterSpacing: 0.5 },
-  draftButtons: { flexDirection: 'row', gap: spacing.sm },
-  small: { fontSize: typography.size.xs },
-  thinking: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm },
+  body: { color: colors.text, fontSize: typography.size.base },
+  error: { color: colors.danger, fontSize: typography.size.sm },
+  limit: { color: colors.text, fontSize: typography.size.sm, backgroundColor: colors.warningLight, paddingHorizontal: spacing.base, paddingVertical: spacing.sm },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm, paddingHorizontal: spacing.base, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.card },
-  iconButton: { width: 44, height: 44, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   input: { flex: 1, minHeight: 44, maxHeight: 120, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: colors.text, fontSize: typography.size.base, backgroundColor: colors.bg },
   sendButton: { width: 44, height: 44, borderRadius: radius.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   pressed: { backgroundColor: colors.pressed },
   pressedPrimary: { backgroundColor: colors.primaryDark },
   disabled: { opacity: 0.5 },
-  newChat: { color: colors.primaryText, fontSize: typography.size.base, fontWeight: typography.weight.medium },
   footnote: { fontSize: typography.size.xs, color: colors.muted, textAlign: 'center', paddingVertical: spacing.xs, backgroundColor: colors.card },
 });

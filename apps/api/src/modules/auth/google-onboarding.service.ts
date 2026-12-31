@@ -81,7 +81,8 @@ export class GoogleOnboardingService {
     @Optional() private readonly accountEmails?: AccountEmailsService) {}
 
   private signupsEnabled() {
-    return !['false', '0'].includes(this.config.get<string>('SIGNUP_ENABLED') ?? '');
+    // Start-up validation turns the setting into a real boolean, so it is compared as text.
+    return !['false', '0'].includes(String(this.config.get('SIGNUP_ENABLED') ?? ''));
   }
 
   private purposeOf(dto: { purpose?: Purpose; loginOnly?: boolean }): SignupPurpose {

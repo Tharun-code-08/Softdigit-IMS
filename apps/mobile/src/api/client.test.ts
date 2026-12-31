@@ -16,6 +16,7 @@ vi.mock('@/lib/auth/client-identity', () => ({
 import { api, refreshSessionOnce } from './client';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { useAccessStore } from '@/store/accessStore';
+import { useAppGateStore } from '@/store/appGateStore';
 import { useLockStore } from '@/store/lockStore';
 import { DEFAULT_LOCK_SETTINGS } from '@/lib/auth/app-lock-rules';
 
@@ -162,6 +163,70 @@ describe('expired access token handling', () => {
     await expect(api.get('/products')).rejects.toMatchObject({ response: { status: 500 } });
 
     expect(mocks.clearLocalSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('a build the server no longer serves', () => {
+  const tooOld = { status: 426, data: { success: false, error: { code: 'APP_TOO_OLD', details: { minVersion: '2.0.0' } } } };
+
+  beforeEach(() => {
+    useAppGateStore.setState({ minimumVersion: null, refused: false, phoneOff: [] });
+  });
+
+  it('asks for the update and keeps the sign-in', async () => {
+    serve(() => tooOld);
+    await expect(api.get('/products')).rejects.toMatchObject({ response: { status: 426 } });
+    expect(useAppGateStore.getState()).toMatchObject({ refused: true, minimumVersion: '2.0.0' });
+    expect(mocks.clearLocalSession).not.toHaveBeenCalled();
+    expect(useAuthStore.getState().refreshToken).toBe('old-refresh');
+  });
+
+  it('does the same when the refresh is what gets refused', async () => {
+    serve((config) => (config.url === '/auth/mobile/refresh' ? tooOld : { status: 401 }));
+    await expect(api.get('/products')).rejects.toBeDefined();
+    expect(useAppGateStore.getState().refused).toBe(true);
+    expect(mocks.clearLocalSession).not.toHaveBeenCalled();
+    expect(useAuthStore.getState().refreshToken).toBe('old-refresh');
+  });
+});
+
+describe('a refused refresh', () => {
+  beforeEach(() => {
+    useAccessStore.setState({ readOnlySince: null, signedOutReason: null });
+  });
+
+  const refusal = (status: number, code: string, message = 'Why.') => ({ status, data: { success: false, error: { code, message } } });
+
+  it('sends the same token again after a conflict', async () => {
+    let attempts = 0;
+    const calls = serve(() => {
+      attempts += 1;
+      return attempts === 1 ? refusal(409, 'CONFLICT') : { status: 200, data: refreshed };
+    });
+    await expect(refreshSessionOnce()).resolves.toBe('new-access');
+    expect(calls.map((c) => c.url)).toEqual(['/auth/mobile/refresh', '/auth/mobile/refresh']);
+  });
+
+  it('keeps the sign-in when the conflict does not pass', async () => {
+    const calls = serve((config) => (config.url === '/auth/mobile/refresh' ? refusal(409, 'CONFLICT') : { status: 401 }));
+    await expect(api.get('/products')).rejects.toBeDefined();
+    expect(calls.filter((c) => c.url === '/auth/mobile/refresh')).toHaveLength(3);
+    expect(mocks.clearLocalSession).not.toHaveBeenCalled();
+    expect(useAuthStore.getState().refreshToken).toBe('old-refresh');
+  });
+
+  it.each(['SIGNED_OUT', 'ACCESS_ENDED'])('shows the server’s words when it ends the sign-in (%s)', async (code) => {
+    serve((config) => (config.url === '/auth/mobile/refresh' ? refusal(401, code, 'You were signed out from another device.') : { status: 401 }));
+    await expect(api.get('/products')).rejects.toBeDefined();
+    expect(mocks.clearLocalSession).toHaveBeenCalledTimes(1);
+    expect(useAccessStore.getState().signedOutReason).toBe('You were signed out from another device.');
+  });
+
+  it('gives no reason when the server gives none', async () => {
+    serve((config) => (config.url === '/auth/mobile/refresh' ? refusal(401, 'UNAUTHORIZED', 'Unauthorized') : { status: 401 }));
+    await expect(api.get('/products')).rejects.toBeDefined();
+    expect(mocks.clearLocalSession).toHaveBeenCalledTimes(1);
+    expect(useAccessStore.getState().signedOutReason).toBeNull();
   });
 });
 

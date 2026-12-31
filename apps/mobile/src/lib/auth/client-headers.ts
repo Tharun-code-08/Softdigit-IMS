@@ -2,7 +2,8 @@
  * Headers that tell the API this is the phone app (mobile roadmap A1/P1). With them the
  * server gives the app its own session rules: the sign-in slides 60 days from each use
  * (at most 180 days), the workspace idle rule does not sign the phone out, one session per
- * phone, and a refresh only works from this phone. Sent on every request, refresh included.
+ * phone, and a refresh only works from this phone. They also carry the build's version, which the
+ * server uses to refuse builds that are too old. Sent on every request, refresh included.
  */
 export const CLIENT_NAME = 'mobile-app';
 
@@ -15,7 +16,14 @@ export const CLIENT_NAME = 'mobile-app';
  */
 export const CLIENT_CAPABILITIES: readonly string[] = ['onboarding', 'stocktake-reasons'];
 
-export type ClientIdentity = { deviceId: string; deviceName?: string | null; capabilities?: readonly string[] };
+export type ClientIdentity = {
+  deviceId: string;
+  deviceName?: string | null;
+  capabilities?: readonly string[];
+  /** "1.0.0+123". */
+  appVersion?: string | null;
+  platform?: 'android' | 'ios';
+};
 
 export function buildClientHeaders(identity: ClientIdentity): Record<string, string> {
   const headers: Record<string, string> = { 'X-Client': CLIENT_NAME, 'X-Device-Id': identity.deviceId };
@@ -23,5 +31,7 @@ export function buildClientHeaders(identity: ClientIdentity): Record<string, str
   // Encoded: header values must be plain ASCII, device names often are not.
   if (name) headers['X-Device-Name'] = encodeURIComponent(name.slice(0, 100));
   if (identity.capabilities?.length) headers['X-Client-Capabilities'] = identity.capabilities.join(',');
+  if (identity.appVersion) headers['X-App-Version'] = identity.appVersion;
+  if (identity.platform) headers['X-App-Platform'] = identity.platform;
   return headers;
 }

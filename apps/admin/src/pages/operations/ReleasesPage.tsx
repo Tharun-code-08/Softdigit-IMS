@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { monitoringApi, type AppVersionsPart, type MinVersions, type ReleasesView } from '@/lib/monitoring-api';
 import { bytes, when } from '@/lib/ops-api';
+import { PhoneSwitches } from './PhoneSwitches';
 
 function Versions({ label, part, minimum }: { label: string; part: AppVersionsPart; minimum: string | null }) {
   return (
@@ -29,7 +30,7 @@ function Versions({ label, part, minimum }: { label: string; part: AppVersionsPa
 
 /**
  * Release 12: what is running and when it shipped, the last database backup and restore drill, the outside heartbeat
- * and website checks, phone app versions in use, and the minimum app versions.
+ * and website checks, phone app versions in use, the minimum app versions, and the phone app sections switched off.
  */
 export function ReleasesPage() {
   const qc = useQueryClient();
@@ -129,6 +130,8 @@ export function ReleasesPage() {
         </Section>
       )}
 
+      {d && <PhoneSwitches stored={d.phoneSwitches} />}
+
       {d && (
         <Section
           title="Releases"
@@ -200,6 +203,7 @@ export function ReleasesPage() {
           onCancel={() => setSavingMin(false)}
         >
           <p className="text-sm text-slate-700">People on an older app are asked to update before they can go on. Check the counts above first.</p>
+          <p className="text-sm text-slate-700">With an Android or iPhone minimum set, a phone build that reports no version is asked to update too; the counts leave those out.</p>
         </ReasonedAction>
       )}
     </div>

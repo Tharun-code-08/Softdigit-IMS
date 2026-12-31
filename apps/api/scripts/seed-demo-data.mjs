@@ -219,6 +219,25 @@ async function ensureProducts(plants, locations) {
   return out;
 }
 
+/** A well-formed EAN-13 in India's range (890), for scanning on a phone. */
+function ean13(serial) {
+  const digits = `890${String(serial).padStart(9, '0')}`;
+  const sum = [...digits].reduce((total, d, i) => total + Number(d) * (i % 2 ? 3 : 1), 0);
+  return `${digits}${(10 - (sum % 10)) % 10}`;
+}
+
+async function ensureBarcodes(products) {
+  for (const [i, p] of PRODUCTS.entries()) {
+    const product = products.get(p.productCode);
+    const have = rows(await call('GET', `/barcodes/products/${product.id}`));
+    const isNew = !have.some((row) => row.barcodeType === 'EAN13');
+    if (isNew) {
+      await step(`barcode ${p.productCode}`, () => call('POST', `/barcodes/products/${product.id}`, { barcodeValue: ean13(100001 + i), barcodeType: 'EAN13', isPrimary: true }));
+    }
+    note('barcode', p.productCode, isNew);
+  }
+}
+
 // ---------------------------------------------------------------- documents
 
 async function findTagged(path, key) {
@@ -375,15 +394,12 @@ async function ensurePosSales(hq, products, customers) {
     const existing = await findTaggedInvoice(hq.id, sale.key);
     if (existing) { note('POS sale', `${existing.invoiceNumber} (${sale.method})`, false); results.push(existing); continue; }
     const lines = sale.lines.map(([code, quantity]) => ({ productId: products.get(code).id, quantity }));
-    const total = sale.lines.reduce((sum, [code, qty]) => {
-      const p = PRODUCTS.find((x) => x.productCode === code);
-      return sum + p.sellingPrice * qty * (1 + p.gstRate / 100);
-    }, 0);
+    const basket = { shopId: hq.id, customerId: customers.get(sale.customer).id, lines };
+    // The server works out the total: prices may or may not include GST, depending on the company's setting.
+    const preview = await step(`POS total ${sale.key}`, () => call('POST', '/pos/sales/preview', basket));
     const result = await step(`POS sale ${sale.key}`, () => call('POST', '/pos/sales', {
-      shopId: hq.id,
-      customerId: customers.get(sale.customer).id,
-      lines,
-      payments: [{ method: sale.method, amount: Math.round(total * 100) / 100 }],
+      ...basket,
+      payments: [{ method: sale.method, amount: Number(preview.totals.totalValue) }],
       remarks: `Counter sale ${tag(sale.key)}`,
     }));
     const invoice = result?.invoice ?? result;
@@ -499,18 +515,20 @@ async function main() {
   console.log(`[demo] Seeding ${API_URL}`);
   await login();
   const plants = await ensurePlants();
+  // The sign-ins first, so that they exist even if a later step stops.
+  await ensureUsers(plants);
   const [hq, chennai] = plants;
   const locations = await ensureLocations(plants);
   const suppliers = await ensureSuppliers();
   const customers = await ensureCustomers(hq);
   const products = await ensureProducts(plants, locations);
+  await ensureBarcodes(products);
   const receipt = await ensurePurchaseOrderAndReceipt(hq, locations, products, suppliers);
   await ensureGoodsIssue(hq, products);
   await ensureTransfer(hq, chennai, locations, products);
   const posInvoices = await ensurePosSales(hq, products, customers);
   await ensureCreditSaleAndPayment(hq, products, customers);
   await ensureReturns(hq, products, customers, posInvoices, receipt);
-  await ensureUsers(plants);
   console.log(`[demo] Done: ${created.length} created, ${skipped.length} already there.`);
 }
 

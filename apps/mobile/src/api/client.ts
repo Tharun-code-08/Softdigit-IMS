@@ -5,7 +5,9 @@ import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { saveSession } from '@/lib/secure-storage';
 import { clearLocalSession } from '@/lib/session-cleanup';
 import { clientIdentityHeaders } from '@/lib/auth/client-identity';
-import { accessStateFromError } from '@/lib/auth/access-state';
+import { accessStateFromError, signOutReason } from '@/lib/auth/access-state';
+import { tooOldRefusal } from '@/lib/app-version';
+import { useAppGateStore } from '@/store/appGateStore';
 import { useAccessStore } from '@/store/accessStore';
 import { currentAppLockHeader } from '@/store/lockStore';
 
@@ -21,12 +23,12 @@ export function getApiOrigin(): string {
   return configured.replace(/\/$/, '');
 }
 
-/** The website (EXPO_PUBLIC_WEB_URL, else the API origin), for steps finished there. */
+/** The website (EXPO_PUBLIC_WEB_URL, else the live app), for the pages the phone opens there. */
 export function getWebOrigin(): string {
   const configured =
     process.env.EXPO_PUBLIC_WEB_URL?.trim() ||
     (Constants.expoConfig?.extra as { webUrl?: string } | undefined)?.webUrl?.trim();
-  return (configured || getApiOrigin()).replace(/\/$/, '');
+  return (configured || 'https://app.softdigitconsulting.com').replace(/\/$/, '');
 }
 
 function apiBaseUrl(): string {
@@ -116,10 +118,34 @@ function setRequestAuthorization(config: InternalAxiosRequestConfig | undefined,
   (config.headers as { Authorization?: string }).Authorization = `Bearer ${accessToken}`;
 }
 
+/** Waits before the same refresh token is sent again after a 409 (another use of it was still being handled). */
+const REFRESH_CONFLICT_WAITS_MS = [300, 1_000];
+
+/**
+ * The refresh request. A 409 does not end the sign-in: the same token is sent again. A token whose
+ * answer was lost is simply sent again by the next refresh, so nothing is kept for that here.
+ */
+async function postRefresh(refreshToken: string) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await api.post('/auth/mobile/refresh', { refreshToken });
+    } catch (error) {
+      const response = (error as { response?: { status?: number; data?: unknown } }).response;
+      if (response?.status !== 409 || attempt >= REFRESH_CONFLICT_WAITS_MS.length) {
+        // When the server says why it ended the sign-in, the sign-in screen shows it.
+        const reason = signOutReason(response?.status, response?.data);
+        if (reason) useAccessStore.getState().setSignedOutReason(reason);
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, REFRESH_CONFLICT_WAITS_MS[attempt]));
+    }
+  }
+}
+
 async function refreshAccessToken(): Promise<string | null> {
   const refreshToken = useAuthStore.getState().refreshToken;
   if (!refreshToken) return null;
-  const res = await api.post('/auth/mobile/refresh', { refreshToken });
+  const res = await postRefresh(refreshToken);
   const refreshed = extractMobileAuthPayload(res.data);
   if (!refreshed) return null;
   applyAccessToken(refreshed.accessToken);
@@ -209,6 +235,9 @@ api.interceptors.response.use(
   async (error) => {
     const status = error.response?.status;
     const original = error.config as InternalAxiosRequestConfig & { __isRetry?: boolean; __stepUpRetry?: boolean };
+    // This build is too old: the update screen covers the app. The sign-in stays.
+    const tooOld = tooOldRefusal(status, error.response?.data);
+    if (tooOld) useAppGateStore.getState().refuse(tooOld.minimumVersion);
     await applyAccessState(status, error.response?.data).catch(() => undefined);
 
     if (original && !original.__stepUpRetry && stepUpHandler && isStepUpRequired(status, error.response?.data)) {

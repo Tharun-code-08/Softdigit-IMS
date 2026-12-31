@@ -50,6 +50,8 @@ export type ChatMessageView = {
   outcome: 'pending' | 'complete' | 'blocked' | 'failed' | 'stopped';
   turnId: string | null;
   createdAt: string;
+  /** A question that was asked again: when the latest attempt began. Whether it is still being answered counts from here. */
+  askedAt?: string;
   /** The person's thumbs up or down on an assistant reply. */
   feedback?: FeedbackView | null;
   /** Photos the reply read: the reading number and how many photos are still kept (30 days). */
@@ -83,6 +85,7 @@ const MESSAGE_SELECT = {
   outcome: true,
   turnId: true,
   createdAt: true,
+  payload: true,
   feedback: { select: { value: true, reason: true } },
 } satisfies Prisma.MessageSelect;
 type MessageRow = Prisma.MessageGetPayload<{ select: typeof MESSAGE_SELECT }>;
@@ -104,7 +107,15 @@ export function likePattern(text: string): string {
   return `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
+/** When a question's latest attempt began (`payload.askedAt`), if it was asked again. */
+function askedAtOf(payload: unknown): Date | null {
+  const value = payload && typeof payload === 'object' ? (payload as { askedAt?: unknown }).askedAt : null;
+  const at = typeof value === 'string' ? new Date(value) : null;
+  return at && !Number.isNaN(at.getTime()) ? at : null;
+}
+
 export function toMessageView(row: MessageRow): ChatMessageView {
+  const askedAt = row.direction === MessageDirection.IN ? askedAtOf(row.payload) : null;
   return {
     id: row.id,
     role: row.direction === MessageDirection.IN ? 'user' : 'assistant',
@@ -113,6 +124,7 @@ export function toMessageView(row: MessageRow): ChatMessageView {
     outcome: (row.outcome ?? AssistantOutcome.COMPLETE).toLowerCase() as ChatMessageView['outcome'],
     turnId: row.turnId,
     createdAt: row.createdAt.toISOString(),
+    ...(askedAt ? { askedAt: askedAt.toISOString() } : {}),
     ...(row.direction === MessageDirection.OUT ? { feedback: toFeedbackView(row.feedback) } : {}),
   };
 }
@@ -256,7 +268,7 @@ export class AssistantChatsService {
       where: { conversationId: chat.id },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: CHAT_MESSAGES_LIMIT,
-      select: { ...MESSAGE_SELECT, type: true, payload: true, status: true, waMessageId: true },
+      select: { ...MESSAGE_SELECT, type: true, status: true, waMessageId: true },
     });
     const kept = await this.keptPhotos(user, rows.map((r) => r.payload));
     const wa = chat.source === 'whatsapp';
@@ -503,14 +515,16 @@ export class AssistantChatsService {
         if (where.deletedAt || !where.title) throw new NotFoundException({ code: 'CHAT_NOT_FOUND', message: 'That chat was not found.' });
         const own: OwnChat = { id: where.id, title: where.title, linkId, deletedAt: null };
         const turnId = existing.turnId ?? randomUUID();
-        const stale = Date.now() - existing.createdAt.getTime() > STALE_TURN_MS;
+        const stale = Date.now() - (askedAtOf(existing.payload) ?? existing.createdAt).getTime() > STALE_TURN_MS;
         if (existing.outcome === AssistantOutcome.PENDING && !stale) return { state: 'in_progress', chat: own, turnId };
         if (existing.outcome === AssistantOutcome.PENDING || existing.outcome === AssistantOutcome.FAILED) {
           // Asked again: the failed reply goes, the question waits for a new one under the same turn.
           await tx.message.deleteMany({ where: { conversationId: own.id, turnId, direction: MessageDirection.OUT } });
+          // This attempt's time goes beside the question; createdAt stays, since the order of the chat depends on it.
+          const kept = existing.payload && typeof existing.payload === 'object' && !Array.isArray(existing.payload) ? existing.payload : {};
           const again = await tx.message.update({
             where: { id: existing.id },
-            data: { outcome: AssistantOutcome.PENDING, turnId },
+            data: { outcome: AssistantOutcome.PENDING, turnId, payload: { ...kept, askedAt: new Date().toISOString() } as Prisma.InputJsonValue },
             select: MESSAGE_SELECT,
           });
           return { state: 'retry', chat: own, turnId, userMessage: toMessageView(again) };

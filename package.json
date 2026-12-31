@@ -88,6 +88,7 @@
     "prisma": true,
     "puppeteer": true,
     "unrs-resolver": true,
-    "@scarf/scarf": false
+    "@scarf/scarf": false,
+    "@sentry/cli": false
   }
 }

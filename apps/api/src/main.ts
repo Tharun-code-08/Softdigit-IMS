@@ -181,7 +181,7 @@ async function bootstrap() {
   app.use(cookieParser(cookieSecret && cookieSecret.length > 0 ? cookieSecret : undefined));
 
   app.use(
-    requestContextMiddleware(({ req, res, requestId, traceparent, startedAt, userId, shopId }) => {
+    requestContextMiddleware(({ req, res, requestId, traceparent, startedAt, userId, shopId, client, appVersion }) => {
       // Emit one structured JSON log line per HTTP request. The NestJS
       // logger pipeline serialises each call via its own formatter, so we
       // pre-stringify to keep the payload as a single JSON object that can
@@ -197,6 +197,8 @@ async function bootstrap() {
           latencyMs: Date.now() - startedAt,
           userId,
           shopId,
+          // Phone apps only: which one, and which build.
+          ...(client ? { client, appVersion } : {}),
         }),
       );
     }),

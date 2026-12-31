@@ -52,6 +52,8 @@ export async function getPushToken(): Promise<string | null> {
 }
 
 export async function registerPushToken(): Promise<void> {
+  // The phone and its app version first: the permission question below may wait, or be refused.
+  await registerDevice();
   try {
     if (!Device.isDevice) return;
     const permissionGranted = await requestNotificationPermissions();
@@ -60,7 +62,7 @@ export async function registerPushToken(): Promise<void> {
     const token = await getPushToken();
     if (!token) return; // Expo Go / simulator — push unavailable, skip silently.
 
-    // Registers the device with its push token (POST /devices/register).
+    // Adds the push token to the registration (POST /devices/register).
     await registerDevice(token);
   } catch {
     // Non-critical — ignore silently.

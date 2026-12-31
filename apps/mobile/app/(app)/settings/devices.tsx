@@ -104,8 +104,8 @@ export default function ActiveDevicesScreen() {
         ) : devices.length === 0 ? (
           <Card>
             <Muted>
-              No devices are registered for notifications. A device appears here once notifications
-              are allowed on it; this phone may have them turned off or unavailable.
+              No devices are registered yet. A phone appears here after it has been signed in
+              to the app.
             </Muted>
           </Card>
         ) : (

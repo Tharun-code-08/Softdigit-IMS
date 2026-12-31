@@ -41,16 +41,16 @@ function overtaken(client: SessionClient | null) {
 }
 
 describe('a renewal that another one overtakes', () => {
-  it('starts again in the HR app, and never ends the sign-in', async () => {
-    const { prisma, renew } = overtaken('hr-app');
+  it.each(['hr-app', 'mobile-app'] as const)('starts again in a phone app, and never ends the sign-in (%s)', async (client) => {
+    const { prisma, renew } = overtaken(client);
     await expect(renew()).rejects.toBeInstanceOf(ConflictException);
     expect(prisma.session.updateMany).toHaveBeenCalledTimes(5);
     for (const [{ data }] of prisma.session.updateMany.mock.calls) expect(data.revokedAt).toBeUndefined();
     expect(prisma.session.update).not.toHaveBeenCalled();
   });
 
-  it.each(['mobile-app', null] as const)('ends the sign-in everywhere else, as before (%s)', async (client) => {
-    const { prisma, renew } = overtaken(client);
+  it('ends the sign-in on the website and the desktop app, as before', async () => {
+    const { prisma, renew } = overtaken(null);
     await expect(renew()).rejects.toThrow(new UnauthorizedException('Refresh token already used'));
     expect(prisma.session.updateMany).toHaveBeenCalledTimes(1);
     expect(Object.keys(prisma.session.updateMany.mock.calls[0][0].data)).not.toContain('previousRefreshHash');

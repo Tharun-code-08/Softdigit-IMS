@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
-import { features } from '@/lib/feature-flags';
+import { usePhoneOff } from '@/hooks/use-phone-switches';
 import { phoneApp, section, type PhoneAppId, type PhoneLink } from '@/lib/apps/manifest';
 import { linkVisible, otherApps, redirectFrom, usableApps } from '@/lib/apps/resolve';
 import { setLastApp } from '@/lib/apps/last-app';
@@ -14,11 +14,12 @@ export function useUsableApps(): PhoneAppId[] {
   return useMemo(() => usableApps(config.data), [config.data]);
 }
 
-/** A link filter: module usable, feature on, permission held. */
+/** A link filter: module usable, not switched off for phones, permission held. */
 export function useLinkFilter(): (link: PhoneLink) => boolean {
   const config = useMobileConfig();
   const user = useAuthStore((s) => s.user);
-  return (link) => linkVisible(link, { config: config.data, can: (p) => hasPermission(user, p), features });
+  const phoneOff = usePhoneOff();
+  return (link) => linkVisible(link, { config: config.data, can: (p) => hasPermission(user, p), phoneOff });
 }
 
 /** The visible links of one section of an app. */

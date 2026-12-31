@@ -1,13 +1,10 @@
-import { Redirect, Stack } from 'expo-router';
-import { features } from '@/lib/feature-flags';
+import { Stack } from 'expo-router';
 import { colors } from '@/theme';
 import { sectionRootOptions } from '@/components/HeaderButtons';
 
 export const unstable_settings = { initialRouteName: 'index' };
 
 export default function StockCountLayout() {
-  if (!features.mobileStockCount) return <Redirect href="/(app)/(tabs)" />;
-
   return (
     <Stack
       screenOptions={{

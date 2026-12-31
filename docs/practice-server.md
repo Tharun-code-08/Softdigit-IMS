@@ -1,0 +1,61 @@
+# The practice server
+
+One small AWS machine with made-up data. Test builds of the phone app talk to it, so trying a change never writes
+into a real shop. It is separate from production: its own machine, database, keys and address.
+
+## What it is
+
+| Part | Choice |
+|---|---|
+| Machine | t3a.medium (2 CPU, 4 GB, 8 GB swap), Ubuntu 24.04, 30 GB, Mumbai |
+| Web address | An AWS CloudFront address with HTTPS; no DNS record is needed |
+| Database, queue | PostgreSQL 15 and Redis 7 on the same machine |
+| Mode | `NODE_ENV=staging`: emails are captured, not sent; sign-in codes are one private test code |
+| Outgoing calls | The API can reach nothing outside the machine (no SMS, mail, WhatsApp, payments or AI) |
+| Access | No SSH. Commands go through AWS Systems Manager. Only our web address is served |
+| Cost | About $24 a month while it runs (machine about $18, disk about $3, fixed address about $4), before tax |
+
+Stopping it (`stop`) leaves about $6 a month for the disk and the address. A $30 monthly budget, over the costs
+tagged `Project=softdigit-practice`, sends alerts at $27 and $30 to the same people as the test budget. Taxes such
+as GST are billed on top and are not in the tagged costs. The `Project` cost allocation tag must stay active in the
+billing settings, or the budget sees nothing.
+
+## Using it
+
+Run from any worktree of this repository. The AWS command line needs the profile `softdigit`
+(or `PRACTICE_AWS_PROFILE`).
+
+| Command | What it does |
+|---|---|
+| `node scripts/practice-server/run.mjs setup` | Creates what is missing. Safe to run again |
+| `node scripts/practice-server/run.mjs deploy` | Builds the last commit on the server and starts it (about 15 to 30 minutes) |
+| `node scripts/practice-server/run.mjs deploy <branch or commit>` | The same for another commit |
+| `node scripts/practice-server/run.mjs deploy <ref> --reset` | Starts from an empty database with new demo data (use it when going back to older code) |
+| `node scripts/practice-server/run.mjs seed` | Adds demo data that is missing |
+| `node scripts/practice-server/run.mjs status` | Address, state and health |
+| `node scripts/practice-server/run.mjs logs` | The end of the API log |
+| `node scripts/practice-server/run.mjs stop` / `start` | Switch the machine off and on |
+| `node scripts/practice-server/run.mjs remove --yes` | Deletes everything it made |
+
+While a deploy runs, the machine may use more CPU than it earns (a few cents); afterwards it goes back to never
+billing for extra CPU.
+
+## Signing in
+
+The demo sign-ins are made once and kept in the Parameter Store, never in this repository:
+
+    aws ssm get-parameter --name /softdigit/practice/logins --with-decryption --profile softdigit --region ap-south-1 --query Parameter.Value --output text
+
+In Git Bash, put `MSYS_NO_PATHCONV=1` in front. It holds the owner's email and password, the password of the other
+demo users (`manager@softdigit-demo.test`, `staff.chennai@softdigit-demo.test`, `staff.bengaluru@softdigit-demo.test`)
+and the test code that mobile-number sign-in accepts.
+
+## A phone test build
+
+The build must be given the practice address as both `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_WEB_URL` (see
+`apps/mobile/RELEASE.md`). A test build without them does not build.
+
+## Not there yet
+
+- AI chat and photo reading: they cost money per question, so they stay off until a key and a monthly cap are set.
+- Push notifications, real SMS, real email and payments: off on purpose.
