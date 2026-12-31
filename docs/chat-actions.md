@@ -123,4 +123,4 @@ Rules to keep:
 - "Start fresh" closes the conversation. Nothing before it is read again.
 - Confirming a purchase order and recording a payment ask for a fingerprint in the app. WhatsApp explains that and never does it.
 
-`test/whatsapp-*.e2e-spec.ts` run messages as shopkeepers write them through the real tools and a real database (`test/whatsapp-cases/`, all made up). With `WHATSAPP_REAL_AI=1` and a chat provider in the environment they also go to the real model, which costs money. When a person reports a message that went wrong, add its shape there first, never its real names or prices.
+`test/whatsapp-*.e2e-spec.ts` run messages as shopkeepers write them through the real tools and a real database (`test/whatsapp-cases/`, all made up). `npm run test:aws -- --real-ai` sends whole messages to the real model, which costs money. When a person reports a message that went wrong, add its shape there first, never its real names or prices.

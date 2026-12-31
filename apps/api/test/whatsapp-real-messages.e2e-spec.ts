@@ -5,17 +5,15 @@ import { E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { BILLS, CUSTOMERS, NEW_GOODS, NOT_THE_SAME, PRODUCTS, REFUSALS, SUPPLIERS, WHILE_WAITING, type BillCase } from './whatsapp-cases/cases';
 import { PLACES } from './whatsapp-cases/finding';
 import { asSystem, anyText, WhatsAppShop } from './whatsapp-cases/harness';
-import { MESSAGES } from './whatsapp-cases/messages';
 
 /**
  * Can a shopkeeper finish the job on WhatsApp? Real messages (whatsapp-cases/) through the real tools, the real draft and
  * approval flow, the real bill checks and a real database.
  *
  * Without a model: each case makes the call a model that understood the message makes, so a failure is ours, not the AI's.
- * With WHATSAPP_REAL_AI=1 and a chat provider in the environment, whole messages also go to the real model (it costs money).
+ * The real model has its own files: whatsapp-ai-*.e2e-spec.ts.
  */
 const describeDb = E2E_DB_ENABLED ? describe : describe.skip;
-const describeAi = E2E_DB_ENABLED && process.env.WHATSAPP_REAL_AI === '1' ? describe : describe.skip;
 const shop = new WhatsAppShop({ products: PRODUCTS, suppliers: SUPPLIERS, customers: CUSTOMERS });
 const call = shop.call.bind(shop);
 const say = shop.say.bind(shop);
@@ -248,30 +246,4 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
       });
     }
   });
-});
-
-describeAi('WhatsApp with the real AI model (e2e)', () => {
-  jest.setTimeout(240_000);
-  beforeAll(() => {
-    shop.orchestrator().provider = shop.realProvider;
-    if (!shop.realProvider.isConfigured()) throw new Error('WHATSAPP_REAL_AI=1 needs a chat provider in the environment (AI_PROVIDER, AI_MODEL and its key).');
-  });
-
-  for (const c of MESSAGES) {
-    it(`${c.id}: ${c.said.join(' > ').replace(/\s+/g, ' ')}`, async () => {
-      await shop.freshChat();
-      let reply = '';
-      for (const said of c.said) reply = await say(said, 90_000);
-      const task = await shop.waiting();
-      const payload = (task?.payload ?? {}) as Record<string, unknown>;
-      const lines = [payload.items, payload.lines].flatMap((l) => (Array.isArray(l) ? (l as Array<Record<string, unknown>>) : []));
-      const drafted = Object.fromEntries(Object.keys(c.draft?.lines ?? {}).map((code) => {
-        const line = lines.find((l) => l.productId === id(code));
-        return [code, line ? Number(line.quantity ?? line.orderQty) : null];
-      }));
-      expect({ reply, type: c.draft ? (task?.type ?? 'no draft') : '', drafted }).toEqual({ reply: anyText(), type: c.draft ? expect.stringMatching(c.draft.type) : '', drafted: c.draft?.lines ?? {} });
-      if (c.reply) expect(reply).toMatch(c.reply);
-      if (c.never) expect(reply).not.toMatch(c.never);
-    });
-  }
 });

@@ -1,8 +1,8 @@
 import type { AiConversationRequest } from '../src/modules/agent-platform/ai/provider/ai-provider.interface';
 import { REPLIES } from '../src/modules/agent-platform/ai/ai-orchestrator.service';
 import { E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { BLOCKS, CANTEEN, CANTEEN_NAMES, CANTEEN_SUPPLIERS, FAILED_REPLIES, FRESH_START, TAUGHT_NAMES, TWO_ORDERS, UNITS, type Block } from './whatsapp-cases/canteen';
-import { asSystem, sleep, anyText, WhatsAppShop, type ToolOutcome } from './whatsapp-cases/harness';
+import { BLOCKS, CANTEEN, CANTEEN_NAMES, CANTEEN_SUPPLIERS, FAILED_REPLIES, FRESH_START, TAUGHT_NAMES, UNITS, type Block } from './whatsapp-cases/canteen';
+import { sleep, anyText, WhatsAppShop, type ToolOutcome } from './whatsapp-cases/harness';
 
 /**
  * A canteen that pastes whole documents, in Tamil and English (whatsapp-cases/canteen.ts). In real chats like these the model
@@ -11,7 +11,6 @@ import { asSystem, sleep, anyText, WhatsAppShop, type ToolOutcome } from './what
  * and a message that names everything must become a draft.
  */
 const describeDb = E2E_DB_ENABLED ? describe : describe.skip;
-const describeAi = E2E_DB_ENABLED && process.env.WHATSAPP_REAL_AI === '1' ? describe : describe.skip;
 const shop = new WhatsAppShop({ products: CANTEEN, suppliers: CANTEEN_SUPPLIERS, customers: ['Staff Mess'] });
 
 beforeAll(async () => {
@@ -179,40 +178,5 @@ describeDb('WhatsApp: a canteen that pastes whole documents (e2e)', () => {
     for (let i = 0; i < 200 && (await shop.replies()).length < before + 2; i += 1) await sleep(100);
     const said = (await shop.replies()).slice(before).map((m) => m.body ?? '');
     expect({ count: said.length, refused: said.filter((s) => /still being answered/i.test(s)) }).toEqual({ count: 2, refused: [] });
-  });
-});
-
-describeAi('WhatsApp canteen with the real AI model (e2e)', () => {
-  jest.setTimeout(300_000);
-  beforeAll(() => {
-    shop.orchestrator().provider = shop.realProvider;
-    if (!shop.realProvider.isConfigured()) throw new Error('WHATSAPP_REAL_AI=1 needs a chat provider in the environment (AI_PROVIDER, AI_MODEL and its key).');
-  });
-  const drafted = async (block: Block) => quantities((await shop.waiting())?.payload, Object.keys(block.lines));
-
-  for (const block of BLOCKS) {
-    it(`${block.id}`, async () => {
-      await shop.freshChat();
-      const reply = await shop.say(block.text, 90_000);
-      expect({ reply, drafted: await drafted(block) }).toEqual({ reply: anyText(), drafted: block.lines });
-    });
-    it(`${block.id}, after two failed replies in the chat`, async () => {
-      await shop.freshChat();
-      await asSystem(() =>
-        shop.prisma.message.createMany({
-          data: [0, 1].flatMap((i) => [
-            { conversationId: shop.conversation.id, direction: 'IN' as const, body: 'Do a draft', createdAt: new Date(Date.now() - 60_000 + i * 2000) },
-            { conversationId: shop.conversation.id, direction: 'OUT' as const, body: REPLIES.noDraftMade, createdAt: new Date(Date.now() - 59_000 + i * 2000) },
-          ]),
-        }),
-      );
-      const reply = await shop.say(block.text, 90_000);
-      expect({ reply, drafted: await drafted(block) }).toEqual({ reply: anyText(), drafted: block.lines });
-    });
-  }
-  it('two orders in one message', async () => {
-    await shop.freshChat();
-    const reply = await shop.say(TWO_ORDERS, 90_000);
-    expect({ reply, first: shop.holds(await shop.waiting(), 'MLK-02') }).toEqual({ reply: expect.stringMatching(/second|both|two|2/i), first: true });
   });
 });

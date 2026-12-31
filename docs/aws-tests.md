@@ -9,6 +9,7 @@ pull request; nobody needs this command to open one.
 | `npm run test:aws` | the last commit, as GitHub would see it |
 | `npm run test:aws -- --with-changes` | the files as they are now, also what is not committed |
 | `npm run test:aws -- --only=e2e,types-api --specs=whatsapp` | only these jobs, and only spec files with that in their path (`--unit=` does the same for unit tests). A quick look while working; run all of them before a push |
+| `npm run test:aws -- --real-ai` | the WhatsApp messages of `test/whatsapp-cases/messages.ts` through the real chat model, as production does (`--real-ai=few`: two of each file). It costs AI money, counted against the same limit; each file stops at $1. What the model did for each message is in `e2e/real-ai-*.jsonl` |
 | `npm run test:aws -- --full-price` | the same, on a machine that AWS cannot take back in the middle |
 | `npm run test:aws -- --try-stops` | that each of the three stops below ends a machine |
 | `npm run test:aws -- --image` | nothing: it makes a new saved image. Do this when "installing packages" shows up in each run |
@@ -30,6 +31,8 @@ You need the AWS command line with the profile `softdigit` (or `TEST_AWS_PROFILE
 ## What keeps it safe
 
 - The machine accepts no connection. It can read its own code package and write its own results, nothing else.
+- For `--real-ai` its role may ask one model (`deepseek.v3.2`) in one region. The pass is made on the machine, ends within the hour,
+  and is never stored with the results. No key is copied to it.
 - It knows only invented data, and refuses code that contains a `.env` file.
 - It is no GitHub runner: in a public repository, a stranger's pull request could then run code on it.
 - Three things end it: the end of the tests, a clock on the machine, and a check outside it every ten minutes.

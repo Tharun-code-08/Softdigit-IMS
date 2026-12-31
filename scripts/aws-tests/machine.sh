@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs every check of .github/workflows on one big machine, side by side, and stores the result.
 # Started as root by run.mjs. Needs: RUN (its folder in the bucket), BUCKET, GROUPS_E2E.
+# REAL_AI (all or few) sends the WhatsApp messages of the tests to the real chat model, through this machine's own role.
 # ONLY (job names with commas) and SPECS (part of a spec file's path) make it a quick look at some of the checks.
 #
 # Each job sees its own copy of the code at the same path (an overlay in memory), so no job disturbs another.
@@ -133,6 +134,28 @@ for name in "${names[@]}"; do
 done
 docker start pg-main >/dev/null
 for p in $(seq 5500 "$((5500 + i - 1))"); do wait_for "$p"; done
+
+# A pass for one model that ends within the hour. It stays on this machine: the job environments are not stored with the results.
+if [ -n "${REAL_AI:-}" ]; then
+  export BEDROCK_REGION=ap-south-1 AI_MODEL=deepseek.v3.2
+  asked=$SECONDS
+  if ! pass=$(eval "$(aws configure export-credentials --format env)" && node "$CODE/scripts/aws-tests/bedrock-pass.mjs" 2>"$OUT/real-ai.log"); then
+    record real-ai false "$((SECONDS - asked))"
+    exit 1
+  fi
+  for g in $(seq 1 "$GROUPS_E2E"); do
+    cat >>"/jobs/e2e-$g.env" <<ENV
+AI_PROVIDER=openai
+AI_API_KEY='$pass'
+AI_BASE_URL=https://bedrock-runtime.$BEDROCK_REGION.amazonaws.com/openai/v1
+AI_MODEL=$AI_MODEL
+AI_MODEL_PRICES='{"$AI_MODEL":{"input":620000,"output":1850000}}'
+AI_USER_MONTHLY_COST_CENTS=1000
+WHATSAPP_REAL_AI=$REAL_AI
+WHATSAPP_REAL_AI_REPORT=$OUT/e2e
+ENV
+  done
+fi
 
 phase 'testing'
 chown runner:runner /tests "$OUT/e2e"
