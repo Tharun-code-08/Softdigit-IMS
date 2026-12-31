@@ -149,8 +149,30 @@ export type SetupDocument = {
   features: Record<CrmFeature, boolean>;
   whatsapp: { shopId: string | null; askBranch: boolean };
   scoring: Scoring;
+  pipelines: SetupPipeline[];
+  lostReasons: SetupLostReason[];
 };
-export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads';
+export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals';
+
+export type StageKind = 'OPEN' | 'WON' | 'LOST';
+export type SetupStage = { key: string; name: string; kind: StageKind; chance: number; active: boolean };
+export type SetupPipeline = { key: string; name: string; active: boolean; stages: SetupStage[] };
+export type SetupLostReason = { key: string; name: string; active: boolean };
+
+export type Deal = {
+  id: string; title: string; pipelineKey: string; stageKey: string; stageKind: StageKind; value: string | null; expectedOn: string | null;
+  lostReason: string | null; lostNote: string | null; stageAt: string; closedAt: string | null; createdAt: string; leadId: string | null; nextFollowUpAt: string | null;
+  owner: Named | null; shop: Named; contact: { id: string; name: string; phone: string | null; organisation: string | null };
+};
+export type DealItem = { id: string; productId: string | null; name: string; quantity: string; price: string | null };
+export type DealEvent = { id: string; type: 'CREATED' | 'STAGE' | 'CHANGED'; stageName: string; stageKind: StageKind; fromStageKey: string | null; chance: number; data: { fields?: string; owner?: string | null }; actor: string | null; createdAt: string };
+export type DealDetail = Deal & { items: DealItem[]; events: DealEvent[] };
+export type DealColumn = { key: string; name: string; kind: StageKind; chance: number; active: boolean; count: number; value: string | null; deals: Deal[] };
+export type DealBoard = { pipeline: { key: string; name: string }; stages: DealColumn[] };
+export type DealFilters = { q?: string; ownerId?: string; shopId?: string; pipeline?: string; closed?: boolean };
+/** What a deal is made with or changed to; only what is named changes. */
+export type DealInput = { title?: string; expectedOn?: string | null; value?: number | null; items?: { productId: string; quantity: number; price: number | null }[] };
+export type DealMove = { id: string; stageKey: string; lostReason?: string; lostNote?: string };
 
 export type FormContent = {
   language: string;

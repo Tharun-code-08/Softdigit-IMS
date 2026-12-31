@@ -72,7 +72,7 @@ describe('the CRM tab of a customer', () => {
       '2How does the AI score a lead?',
       '3When is a lead qualified?',
       '4Who receives which lead?',
-      '5What are the sales stages?Step 4',
+      '5What are the sales stages?',
       '6Which automations run?Step 5',
       '7Which reports does the manager see?Step 4',
       '8What happens when a lead becomes a customer?',
@@ -107,7 +107,7 @@ describe('the CRM tab of a customer', () => {
 
   it('has no controls for what comes in a later step', async () => {
     const { u } = await open();
-    for (const [name, step] of [[/sales stages/, 4], [/automations/, 5], [/reports/, 4]] as const) {
+    for (const [name, step] of [[/automations/, 5], [/reports/, 4]] as const) {
       await u.click(question(name));
       const editor = screen.getByRole('region', { name });
       expect(editor).toHaveTextContent(`Works from step ${step}.`);
@@ -255,7 +255,22 @@ describe('editing and saving', () => {
     expect(toggle('Leads, follow-ups and new customers')).toBeChecked();
     await u.click(toggle('Export leads to a file'));
     await u.click(button('Save draft'));
-    expect(save.mock.calls[0][2].features).toEqual({ import: true, export: false, aiScore: false, aiChat: false, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false });
+    expect(save.mock.calls[0][2].features).toEqual({ import: true, export: false, aiScore: false, aiChat: false, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false });
+  });
+
+  it('changes the sales stages and why a sale is lost', async () => {
+    const { u } = await open();
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));
+    await u.click(question(/sales stages/));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Chance of New, in percent' }), { target: { value: '20' } });
+    await u.type(screen.getByRole('textbox', { name: 'New stage' }), 'Visit done');
+    await u.click(button('Add a stage'));
+    await u.type(screen.getByRole('textbox', { name: 'New reason' }), 'Too slow');
+    await u.click(button('Add a reason'));
+    await u.click(button('Save draft'));
+    const sent = save.mock.calls[0][2];
+    expect(sent.pipelines[0].stages.map((one) => [one.key, one.kind, one.chance])).toEqual([['new', 'OPEN', 20], ['quoted', 'OPEN', 40], ['visit_done', 'OPEN', 50], ['won', 'WON', 100], ['lost', 'LOST', 0]]);
+    expect(sent.lostReasons.at(-1)).toEqual({ key: 'too_slow', name: 'Too slow', active: true });
   });
 
   it('saves what the AI is told, what it marks and what a sign is worth', async () => {

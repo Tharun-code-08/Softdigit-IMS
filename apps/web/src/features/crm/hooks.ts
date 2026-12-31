@@ -5,7 +5,7 @@ import { apiData } from '@/lib/api-data';
 import { getApiErrorCode } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
 import type {
-  Agreed, BoardColumn, CallOutcome, CheckAnswer, ColumnMap, CustomerMatch, Dashboard, GivenAway, ImportBatch, ImportCheck, ImportChoices, ImportResult, Lead,
+  Agreed, BoardColumn, CallOutcome, CheckAnswer, ColumnMap, CustomerMatch, Dashboard, Deal, DealBoard, DealDetail, DealFilters, DealInput, DealMove, GivenAway, ImportBatch, ImportCheck, ImportChoices, ImportResult, Lead,
   LeadChanges, LeadDetail, LeadFilters, LeadQuotation, MyDay, Named, NewLead, OrganisationRow, Page, Permission, PersonRow, ReadFile, Setup, SetupChanges, Summary, VerifyResult,
 } from './types';
 
@@ -120,6 +120,28 @@ export function useSellableProducts(shopId: string, enabled: boolean) {
   return useQuery({ queryKey: key('products', shopId), queryFn: async () => (await fetchAllProducts({ shopId, isActive: true })).filter((one) => !one.isTemplate), enabled, staleTime: 5 * 60_000 });
 }
 
+export function useDeals({ closed, ...filters }: DealFilters, page: number, enabled = true) {
+  const key = useCrmKey();
+  const params = { ...filters, closed: closed ? 'true' : undefined, page, limit: 25 };
+  return useQuery({ queryKey: key('deals', params), queryFn: () => get<Page<Deal>>('/crm/deals', params), placeholderData: keepPreviousData, enabled });
+}
+
+export function useDealBoard({ q, ownerId, shopId, pipeline }: DealFilters, enabled = true) {
+  const key = useCrmKey();
+  const params = { q, ownerId, shopId, pipeline };
+  return useQuery({ queryKey: key('deal-board', params), queryFn: () => get<DealBoard>('/crm/deals/board', params), placeholderData: keepPreviousData, enabled });
+}
+
+export function useDeal(id: string) {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('deal', id), queryFn: () => get<DealDetail>(`/crm/deals/${id}`), retry: (count, error) => !isNotFound(error) && count < 2 });
+}
+
+export function useLeadDeals(leadId: string) {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('lead-deals', leadId), queryFn: () => get<Deal[]>(`/crm/leads/${leadId}/deals`) });
+}
+
 export function useImports() {
   const key = useCrmKey();
   return useQuery({ queryKey: key('imports'), queryFn: () => get<ImportBatch[]>('/crm/imports') });
@@ -158,6 +180,10 @@ function useWrite<I, O>(send: (input: I) => Promise<O>, alsoStale: string[] = []
   });
 }
 
+export const useCreateDeal = (leadId: string) => useWrite((deal: DealInput) => post<DealDetail>(`/crm/leads/${leadId}/deals`, deal));
+export const useChangeDeal = (id: string) => useWrite((changes: DealInput) => patch<DealDetail>(`/crm/deals/${id}`, changes));
+export const useMoveDeal = () => useWrite(({ id, ...to }: DealMove) => post<DealDetail>(`/crm/deals/${id}/stage`, to));
+export const useGiveDeal = () => useWrite(({ id, ownerId }: { id: string; ownerId: string | null }) => post<DealDetail | GivenAway>(`/crm/deals/${id}/owner`, { ownerId }));
 export const useCreateLead = () => useWrite((lead: NewLead) => post<LeadDetail | GivenAway>('/crm/leads', lead));
 export const useUpdateLead = (id: string) => useWrite((changes: LeadChanges) => patch<LeadDetail>(`/crm/leads/${id}`, changes));
 export const useGiveLead = () => useWrite(({ id, ownerId }: { id: string; ownerId: string | null }) => post<LeadDetail | GivenAway>(`/crm/leads/${id}/owner`, { ownerId }));

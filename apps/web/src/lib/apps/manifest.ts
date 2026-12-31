@@ -106,6 +106,7 @@ export const APP_MANIFEST: AppManifest[] = [
         links: [
           // The import opens from the list, so it is a page of the list and not a tab of its own.
           { id: 'crm-leads', label: 'Leads', hint: 'People who asked about something, and what comes next', path: '/crm/leads', matches: ['/crm/import'], module: 'crm', permission: 'crm_lead:read', keywords: ['enquiry', 'inquiry', 'prospect', 'walk-in', 'import leads'], actions: [{ label: 'Add lead', path: '/crm/leads/new' }] },
+          { id: 'crm-deals', label: 'Deals', hint: 'Sales in progress, stage by stage', path: '/crm/deals', module: 'crm', permission: 'crm_lead:read', keywords: ['pipeline', 'opportunity', 'sales funnel'] },
         ],
       },
       { id: 'crm-people', title: 'People', icon: 'customers', links: [{ id: 'crm-people', label: 'People', hint: 'Everybody who has a lead', path: '/crm/people', module: 'crm', permission: 'crm_lead:read', keywords: ['contact', 'phone', 'merge'] }] },

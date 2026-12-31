@@ -32,7 +32,12 @@ export function setupFixture(over: Partial<CrmSetup> = {}): CrmSetup {
     ownerMay: ['statuses', 'sources', 'fields', 'assignment'],
     scoring: { points: { saidNeed: 20, saidBudget: 20, saidWhen: 15, soon: 25, business: 10, askedPrice: 10, onlyLooking: -20 }, hotFrom: 60, warmFrom: 30 },
     ai: { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4, firstTemplate: null },
-    features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false },
+    features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false },
+    pipelines: [{ key: 'sales', name: 'Sales', active: true, stages: [
+      { key: 'new', name: 'New', kind: 'OPEN', chance: 10, active: true }, { key: 'quoted', name: 'Quoted', kind: 'OPEN', chance: 40, active: true },
+      { key: 'won', name: 'Won', kind: 'WON', chance: 100, active: true }, { key: 'lost', name: 'Lost', kind: 'LOST', chance: 0, active: true },
+    ] }],
+    lostReasons: [{ key: 'price', name: 'Price too high', active: true }],
     whatsapp: { shopId: null, askBranch: false },
     ...over,
   };
