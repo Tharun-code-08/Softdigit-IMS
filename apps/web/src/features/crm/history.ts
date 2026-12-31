@@ -2,6 +2,17 @@ import type { Activity, LeadEvent, Setup, TimelineEntry } from './types';
 import { whenText } from './when';
 import { OUTCOMES } from './words';
 
+/** What happened to a quotation, by the state it was told in. */
+export const QUOTED: Record<string, (number: string) => string> = {
+  SENT: (number) => `Quotation ${number} was sent`,
+  ACCEPTED: (number) => `The customer accepted quotation ${number}`,
+  USER_REQUESTED: (number) => `The customer asked for a better price on quotation ${number}`,
+  REFUSED: (number) => `The customer said no to quotation ${number}`,
+  CANCELLED: (number) => `Quotation ${number} was cancelled`,
+  CONVERTED: (number) => `Quotation ${number} became an order`,
+  EXPIRED: (number) => `Quotation ${number} ran out`,
+};
+
 export type HistoryItem = {
   id: string;
   icon: 'call' | 'note' | 'follow-up' | 'person' | 'added' | 'status' | 'customer' | 'quotation' | 'change';
@@ -50,7 +61,7 @@ function ofEvent(one: LeadEvent, setup: Setup | undefined): Pick<HistoryItem, 'i
     case 'UNDO': return { icon: 'status', title: 'Status taken back', text: '' };
     case 'CHANGED': return { icon: 'change', title: 'Details changed', text: fieldNames(setup, text(data.fields)) };
     case 'CONVERTED': return { icon: 'customer', title: 'Made a customer', text: [text(data.customer), text(data.code) && `(${text(data.code)})`].filter(Boolean).join(' ') };
-    case 'QUOTATION': return { icon: 'quotation', title: `Quotation ${text(data.number)}`, text: '' };
+    case 'QUOTATION': return { icon: 'quotation', title: QUOTED[text(data.state)]?.(text(data.number)) ?? `Quotation ${text(data.number)}`, text: '' };
     case 'MERGED': return { icon: 'person', title: 'Two people merged', text: `${text(data.from)} into ${text(data.into)}` };
     default: return { icon: 'change', title: 'Changed', text: '' };
   }

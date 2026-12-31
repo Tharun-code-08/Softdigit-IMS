@@ -4193,6 +4193,8 @@ model SalesQuotationHeader {
   updatedById            String?              @map("updated_by") @db.Uuid
   /// The CRM deal it was made for. No relation: a deal that is gone is simply not found.
   crmDealId              String?              @map("crm_deal_id") @db.Uuid
+  /// The CRM lead it was made from, only when no deal was: what happens to it is told to one of the two.
+  crmLeadId              String?              @map("crm_lead_id") @db.Uuid
   /// Credited with the order made from it, before the customer's own sales person.
   salesPersonId          String?              @map("sales_person_id") @db.Uuid
   /// The customer said no on the portal. The status is then CANCELLED.
@@ -4208,6 +4210,7 @@ model SalesQuotationHeader {
   @@index([shopId, quoteDate])
   @@index([customerId])
   @@index([crmDealId])
+  @@index([crmLeadId])
   @@index([status])
   @@index([shopId, createdAt])
 

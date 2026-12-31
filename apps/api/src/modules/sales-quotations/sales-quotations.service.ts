@@ -27,7 +27,7 @@ import { baseCurrencyForShop } from '../../common/utils/base-currency';
 import { pricingColumns, storedPricing, type LinePricing } from '../pricing/line-pricing';
 import { LinePricingService } from '../pricing/line-pricing.service';
 import { OutboxService } from '../../common/event-platform/outbox.service';
-import { tellDeal, withDealNews } from './deal-news';
+import { tellCrm, withCrmNews } from './deal-news';
 
 @Injectable()
 export class SalesQuotationsService {
@@ -242,12 +242,12 @@ export class SalesQuotationsService {
     return { shopId, quoteDate, lines, total };
   }
 
-  async create(user: RequestUser, dto: CreateSalesQuotationDto, deal?: { crmDealId: string; salesPersonId: string | null }) {
+  async create(user: RequestUser, dto: CreateSalesQuotationDto, crm?: { crmDealId?: string; crmLeadId?: string; salesPersonId?: string | null }) {
     const { shopId, quoteDate, lines, total } = await this.workOut(user, dto);
     const key = dto.idempotencyKey?.trim() || undefined;
     const scope = `sales-quotation:create:company:${requireCompanyId(user)}`;
     const { idempotencyKey: _key, ...payload } = dto;
-    const fingerprint = idempotencyFingerprint(deal ? { ...payload, crmDealId: deal.crmDealId } : payload);
+    const fingerprint = idempotencyFingerprint(crm ? { ...payload, crmDealId: crm.crmDealId, crmLeadId: crm.crmLeadId } : payload);
 
     return this.prisma.$transaction(async (tx) => {
       // A retry with the same key (the first answer lost on the way) returns the quotation it made.
@@ -278,7 +278,7 @@ export class SalesQuotationsService {
           remarks: dto.remarks ?? null,
           totalValue: total,
           createdById: user.id,
-          ...(deal ? { crmDealId: deal.crmDealId, salesPersonId: deal.salesPersonId } : {}),
+          ...crm,
           items: {
             create: lines.map((line) => ({
               ...line,
@@ -375,7 +375,7 @@ export class SalesQuotationsService {
     const whatsAppTo = await this.whatsAppOnly(row);
     const delivery = whatsAppTo ? null : await this.emailQuotation(user, row, { portalToken }, DocumentEmailTrigger.MANUAL);
 
-    const updated = await withDealNews(this.prisma, this.outbox, row.crmDealId, (db) =>
+    const updated = await withCrmNews(this.prisma, this.outbox, row, (db) =>
       db.salesQuotationHeader.update({
         where: { id },
         data: {
@@ -439,7 +439,7 @@ export class SalesQuotationsService {
       ? null
       : await this.emailQuotation(user, row, { portalToken, isRevision: true }, DocumentEmailTrigger.RESEND);
 
-    const updated = await withDealNews(this.prisma, this.outbox, row.crmDealId, (db) =>
+    const updated = await withCrmNews(this.prisma, this.outbox, row, (db) =>
       db.salesQuotationHeader.update({
         where: { id },
         data: {
@@ -475,7 +475,7 @@ export class SalesQuotationsService {
       );
     }
 
-    return withDealNews(this.prisma, this.outbox, row.crmDealId, (db) =>
+    return withCrmNews(this.prisma, this.outbox, row, (db) =>
       db.salesQuotationHeader.update({
         where: { id },
         data: { status: SalesQuotationStatus.CANCELLED, updatedById: user.id },
@@ -492,7 +492,7 @@ export class SalesQuotationsService {
     if (row.status !== SalesQuotationStatus.SENT) {
       throw new BadRequestException('Only sent quotations can be accepted');
     }
-    return withDealNews(this.prisma, this.outbox, row.crmDealId, (db) =>
+    return withCrmNews(this.prisma, this.outbox, row, (db) =>
       db.salesQuotationHeader.update({
         where: { id },
         data: { status: SalesQuotationStatus.ACCEPTED, updatedById: user.id },
@@ -627,7 +627,7 @@ export class SalesQuotationsService {
           salesOrder: { select: { id: true, soNumber: true, status: true } },
         },
       });
-      await tellDeal(this.outbox, tx, converted);
+      await tellCrm(this.outbox, tx, converted);
       return converted;
     });
   }

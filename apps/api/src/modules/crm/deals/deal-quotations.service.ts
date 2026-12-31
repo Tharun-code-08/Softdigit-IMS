@@ -17,7 +17,7 @@ import { moveIn, skipped } from './deal-move';
 
 type Tx = Prisma.TransactionClient;
 /** News of a quotation as it arrives from the event platform. */
-export type QuotationNews = { companyId: string; eventId: string; dealId: string; quotationId: string; number: string; status: string; total: string };
+export type QuotationNews = { companyId: string; eventId: string; dealId: string | null; leadId?: string | null; quotationId: string; number: string; status: string; total: string };
 
 const DAY = 86_400_000;
 /** States in which the quotation's total is what the deal is worth. */
@@ -104,9 +104,11 @@ export class DealQuotationsService {
 
   /** Writes what happened to a quotation into its deal, and moves the deal to won when it became an order. */
   async apply(news: QuotationNews): Promise<void> {
+    const dealId = news.dealId;
+    if (!dealId) return this.applyToLead(news);
     const { document: setup } = await this.setups.live(news.companyId);
     await this.prisma.$transaction(async (tx) => {
-      const deal = await this.lock(tx, news.dealId);
+      const deal = await this.lock(tx, dealId);
       if (!deal || deal.companyId !== news.companyId) return;
       const quotation = await tx.salesQuotationHeader.findFirst({ where: { id: news.quotationId, crmDealId: deal.id }, include: { salesOrder: { select: { soNumber: true } } } });
       if (!quotation) return;
@@ -125,13 +127,32 @@ export class DealQuotationsService {
     });
   }
 
-  /** Writes into each deal that a sent quotation of it has run out. Run by the clock: nothing sends it. */
+  /** A quotation made from a lead with no deal: what happened goes into the lead's history. */
+  private async applyToLead(news: QuotationNews): Promise<void> {
+    const leadId = news.leadId;
+    if (!leadId) return;
+    await this.prisma.$transaction(async (tx) => {
+      if ((await tx.salesQuotationHeader.count({ where: { id: news.quotationId, crmLeadId: leadId } })) === 0) return;
+      await this.tellLead(tx, news.companyId, leadId, news.eventId, { quotationId: news.quotationId, number: news.number, state: news.status, total: news.total });
+    });
+  }
+
+  /** One line in the lead's history, once for each piece of news, however often it arrives. */
+  private async tellLead(tx: Tx, companyId: string, leadId: string, sourceKey: string, data: { quotationId: string; number: string; state: string; total: string }): Promise<boolean> {
+    await tx.$queryRaw`SELECT 1 FROM crm_leads WHERE id = ${leadId}::uuid FOR UPDATE`;
+    if ((await tx.crmLead.count({ where: { id: leadId, companyId } })) === 0) return false;
+    if ((await tx.crmLeadEvent.count({ where: { leadId, type: 'QUOTATION', data: { path: ['sourceKey'], equals: sourceKey } } })) > 0) return false;
+    await addEvent(tx, { id: leadId, companyId }, 'QUOTATION', null, { data: { ...data, sourceKey } });
+    return true;
+  }
+
+  /** Writes into the deal or the lead of each sent quotation that it has run out. Run by the clock: nothing sends it. */
   async expire(now = new Date()): Promise<number> {
     const due = await TenantContext.runWithSystemAccess(() =>
       this.prisma.salesQuotationHeader.findMany({
         // A month back is plenty for an hourly run, and keeps old ones out of the way.
-        where: { crmDealId: { not: null }, status: SalesQuotationStatus.SENT, validUntil: { lt: now, gte: new Date(now.getTime() - 31 * DAY) } },
-        select: { id: true, crmDealId: true, quoteNumber: true, validUntil: true, totalValue: true, shop: { select: { companyId: true } } },
+        where: { OR: [{ crmDealId: { not: null } }, { crmLeadId: { not: null } }], status: SalesQuotationStatus.SENT, validUntil: { lt: now, gte: new Date(now.getTime() - 31 * DAY) } },
+        select: { id: true, crmDealId: true, crmLeadId: true, quoteNumber: true, validUntil: true, totalValue: true, shop: { select: { companyId: true } } },
         orderBy: { validUntil: 'desc' }, take: 2000,
       }),
     );
@@ -143,9 +164,11 @@ export class DealQuotationsService {
         if (row.validUntil! >= (await companyToday(this.prisma, companyId, now))) return 0;
         const { document: setup } = await this.setups.live(companyId);
         return this.prisma.$transaction(async (tx) => {
-          const deal = await this.lock(tx, row.crmDealId!);
-          const day = row.validUntil!.toISOString().slice(0, 10);
-          return deal && (await addDealEvent(tx, setup, deal, 'QUOTATION', null, { sourceKey: `expired:${row.id}:${day}`, data: { quotationId: row.id, number: row.quoteNumber, state: 'EXPIRED', total: row.totalValue?.toString() ?? '' } })) ? 1 : 0;
+          const sourceKey = `expired:${row.id}:${row.validUntil!.toISOString().slice(0, 10)}`;
+          const data = { quotationId: row.id, number: row.quoteNumber, state: 'EXPIRED', total: row.totalValue?.toString() ?? '' };
+          if (!row.crmDealId) return (await this.tellLead(tx, companyId, row.crmLeadId!, sourceKey, data)) ? 1 : 0;
+          const deal = await this.lock(tx, row.crmDealId);
+          return deal && (await addDealEvent(tx, setup, deal, 'QUOTATION', null, { sourceKey, data })) ? 1 : 0;
         });
       });
     }

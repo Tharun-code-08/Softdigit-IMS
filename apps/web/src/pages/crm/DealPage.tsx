@@ -16,6 +16,7 @@ import { StageSelect, stageName, stagesOf, useStageMove } from '@/features/crm/d
 import { isGivenAway, isNotFound, useChangeDeal, useDeal, useGiveDeal, useSetup, useShopPeople } from '@/features/crm/hooks';
 import type { DealDetail, DealEvent, Setup } from '@/features/crm/types';
 import { plainDayText, whenText } from '@/features/crm/when';
+import { QUOTED } from '@/features/crm/history';
 import { useDocumentTitleOverride } from '@/hooks/use-document-title-override';
 import { getApiErrorMessage } from '@/lib/api-error';
 
@@ -150,16 +151,6 @@ function said(event: DealEvent, deal: DealDetail, setup: Setup | undefined): str
   if (event.data.owner !== undefined) return event.data.owner ? `${actor} gave it to ${event.data.owner}` : `${actor} left it with nobody`;
   return `${actor} changed ${(event.data.fields ?? '').split(', ').map((field) => WORDS[field] ?? field).join(', ')}`;
 }
-
-const QUOTED: Record<string, (number: string) => string> = {
-  SENT: (number) => `Quotation ${number} was sent`,
-  ACCEPTED: (number) => `The customer accepted quotation ${number}`,
-  USER_REQUESTED: (number) => `The customer asked for a better price on quotation ${number}`,
-  REFUSED: (number) => `The customer said no to quotation ${number}`,
-  CANCELLED: (number) => `Quotation ${number} was cancelled`,
-  CONVERTED: (number) => `Quotation ${number} became an order`,
-  EXPIRED: (number) => `Quotation ${number} ran out`,
-};
 
 function quoted(event: DealEvent, actor: string): string {
   const { state = '', number = '', total } = event.data;

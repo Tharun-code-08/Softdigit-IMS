@@ -96,7 +96,7 @@ export class ConvertService {
     const productIds = [...new Set(dto.items.map((item) => item.productId))];
     if ((await this.prisma.product.count({ where: { id: { in: productIds }, companyId: row.companyId } })) !== productIds.length) throw new BadRequestException('A product of this quotation does not exist');
     const deal = await this.dealQuotations.onlyOpenDeal(setup, row.id);
-    const quotation = await this.quotations.create(user, { ...dto, customerId, shopId: row.shopId }, deal ? await this.dealQuotations.linkFor(setup, deal) : undefined);
+    const quotation = await this.quotations.create(user, { ...dto, customerId, shopId: row.shopId }, deal ? await this.dealQuotations.linkFor(setup, deal) : { crmLeadId: row.id });
     if (deal) await this.dealQuotations.made(setup, deal.id, quotation, user.id);
     const known = await this.prisma.crmLeadEvent.count({ where: { leadId: id, type: 'QUOTATION', data: { path: ['quotationId'], equals: quotation.id } } });
     if (known === 0) await addEvent(this.prisma, row, 'QUOTATION', user.id, { data: { quotationId: quotation.id, number: quotation.quoteNumber, total: String(quotation.totalValue ?? '') } });
