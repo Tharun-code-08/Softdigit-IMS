@@ -5,6 +5,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import type { LeadFilterDto } from '../leads/leads.dto';
 import { calculated } from '../leads/calculated';
+import { REF_TYPES, refNames } from '../leads/field-refs';
 import { LEAD_ROW, LeadsService, leadJson } from '../leads/leads.service';
 
 export const MOST_EXPORTED = 10_000;
@@ -42,12 +43,17 @@ export class CrmDashboardService {
     }
     const name = (list: { key: string; name: string }[], key: string) => list.find((one) => one.key === key)?.name ?? key;
     const time = (date: Date | null) => date?.toISOString() ?? '';
+    const refs = await refNames(this.prisma, setup, scope.companyId, rows.map((row) => leadJson(row, hidden).answers));
     await this.audit.logTenant(user, { action: AuditAction.EXPORT, entityType: 'crm_lead', metadata: { rows: rows.length } });
     return [
       ['Name', 'Company', 'Phone', 'Email', 'City', 'Needs', 'Quantity', ...money('Budget'), 'Needed by', 'Status', 'Source', 'Owner', 'Shop', 'Next follow-up', 'Added', ...fields.map((one) => one.label)],
       ...rows.map((row) => ({ ...leadJson(row, hidden), worked: calculated(setup, row, hidden) })).map((one) => [
         one.name, one.organisation, one.phone, one.email, one.city, one.need, one.quantity, ...money(one.budget), one.neededBy, name(setup.statuses, one.statusKey), name(setup.sources, one.sourceKey), one.owner?.name ?? '', one.shop?.name ?? '', time(one.nextFollowUpAt), time(one.createdAt),
-        ...fields.map((field) => String((field.type === 'calculated' ? one.worked[field.key] : one.answers[field.key]) ?? '')),
+        ...fields.map((field) => {
+          const value = String((field.type === 'calculated' ? one.worked[field.key] : one.answers[field.key]) ?? '');
+          // Of a person, a product or a file the file says the name, not the id.
+          return (REF_TYPES as readonly string[]).includes(field.type) ? (refs.get(value)?.name ?? '') : value;
+        }),
       ].map((cell) => cell ?? '')),
     ];
   }

@@ -98,6 +98,21 @@ describe('hidden fields (e2e)', () => {
     expect(file.indexOf('Seats twenty')).toBeLessThan(file.indexOf('Seats hundred'));
   });
 
+  it('takes a person, a product or a file of the lead, and shows their names', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const field = (key: string, label: string, type: string) => ({ key, label, type, choices: [], active: true });
+    await crm.publish({ features: STARTER_SETUP.features, fields: [field('helper', 'Helper', 'person'), field('wants', 'Wants', 'product'), field('drawing', 'Drawing', 'file')] });
+    const { companyId } = crm.owner;
+    const product = await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, () => crm.prisma.product.create({ data: { companyId, productCode: 'CH-9', description: 'Office chair', uom: 'NOS', category: 'Chairs', purchasePrice: 100, sellingPrice: 150 } }));
+    const nobody = '00000000-0000-4000-8000-000000000009';
+    for (const answers of [{ helper: nobody }, { wants: nobody }, { drawing: nobody }, { helper: 'Priya' }]) await crm.call(crm.owner.token, 'patch', `/crm/leads/${lead.id}`, 400, { answers });
+    await crm.call(crm.owner.token, 'patch', `/crm/leads/${lead.id}`, 200, { answers: { helper: priya.id, wants: product.id } });
+    expect((await crm.call(crm.owner.token, 'get', `/crm/leads/${lead.id}`, 200)).refs).toEqual({ helper: { name: expect.stringContaining('Priya') }, wants: { name: 'CH-9 · Office chair' } });
+    const file = (await crm.send(crm.owner.token, 'get', '/crm/leads/export').expect(200)).text;
+    expect(file).toContain('CH-9 · Office chair');
+    expect(file).not.toContain(product.id);
+  });
+
   it('refuses to write them, and leaves what is there', async () => {
     if (!E2E_DB_ENABLED) return;
     for (const body of [{ budget: 1 }, { answers: { margin: 'x' } }]) expect(await crm.call(priya.token, 'patch', `/crm/leads/${lead.id}`, 403, body)).toMatchObject({ code: 'FIELD_HIDDEN' });

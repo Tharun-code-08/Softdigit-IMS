@@ -5,7 +5,7 @@ import { answerKeys, keyFromName, MOST, NAME_LENGTH, removedAt, replacedAt } fro
 import { HiddenEditor } from './HiddenEditor';
 import { AddByName, inputClass, RemoveButton, Row, Rows, Switch, WordList, type EditorProps } from './parts';
 
-const TYPES: Record<CrmFieldType, string> = { text: 'Text', number: 'Number', date: 'Date', yes_no: 'Yes or no', choice: 'Choice from a list', money: 'Amount of money', phone: 'Phone number', email: 'Email address', link: 'Web address', calculated: 'Worked out from other fields' };
+const TYPES: Record<CrmFieldType, string> = { text: 'Text', number: 'Number', date: 'Date', yes_no: 'Yes or no', choice: 'Choice from a list', money: 'Amount of money', phone: 'Phone number', email: 'Email address', link: 'Web address', calculated: 'Worked out from other fields', person: 'Team member', product: 'Product', file: 'File of the lead' };
 
 export function FieldsEditor({ setup, live, change, ...rest }: EditorProps) {
   const { fields } = setup;

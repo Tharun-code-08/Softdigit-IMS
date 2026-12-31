@@ -11,16 +11,35 @@ import { formatMoney } from '@/lib/format-money';
 import { Facts, Panel } from '../components/bits';
 import { OwnFields, answersFrom, typedFrom } from '../components/OwnFields';
 import { useUpdateLead } from '../hooks';
+import { recordCommentsApi } from '@/api/record-comments';
 import type { LeadChanges, LeadDetail, Setup } from '../types';
 import { plainDayText } from '../when';
 import { answerText, ownFields, sourceName } from '../words';
 import { OwnerField } from './OwnerField';
+
+/** Saves a file of the lead, under its own name. */
+async function openFile(leadId: string, commentId: string, fileId: string, name: string) {
+  try {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await recordCommentsApi.download('crm/leads', leadId, commentId, fileId));
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  } catch (error) {
+    toast.error(getApiErrorMessage(error, 'Could not get the file'));
+  }
+}
 
 export function NeedCard({ lead, setup, mayWrite }: { lead: LeadDetail; setup: Setup | undefined; mayWrite: boolean }) {
   const [editing, setEditing] = useState(false);
   const own = ownFields(setup?.document).map((field) => {
     const text = answerText(lead.answers[field.key]);
     if (!text) return { label: field.label, value: text };
+    if (field.type === 'person' || field.type === 'product') return { label: field.label, value: lead.refs?.[field.key]?.name ?? 'No longer there' };
+    if (field.type === 'file') {
+      const file = lead.refs?.[field.key];
+      return { label: field.label, value: file?.commentId ? <button type="button" className="underline" onClick={() => void openFile(lead.id, file.commentId!, text, file.name)}>{file.name}</button> : 'No longer there' };
+    }
     if (field.type === 'date') return { label: field.label, value: plainDayText(text) };
     if (field.type === 'money') return { label: field.label, value: formatMoney(Number(text)) };
     // Only an http address becomes a link: an old answer may be anything.
@@ -83,7 +102,7 @@ function NeedForm({ lead, setup, onClose }: { lead: LeadDetail; setup: Setup | u
         <div className="space-y-1.5"><Label htmlFor={`${id}-quantity`}>Quantity</Label><Input {...field('quantity')} maxLength={60} /></div>
         {setup?.hiddenFields?.includes('budget') ? null : <div className="space-y-1.5"><Label htmlFor={`${id}-budget`}>Budget</Label><Input {...field('budget')} inputMode="numeric" placeholder="₹" /></div>}
         <div className="space-y-1.5"><Label htmlFor={`${id}-neededBy`}>Needed by</Label><Input {...field('neededBy')} type="date" /></div>
-        <OwnFields document={setup?.document} value={answers} onChange={setAnswers} />
+        <OwnFields document={setup?.document} value={answers} onChange={setAnswers} shopId={lead.shop?.id ?? null} leadId={lead.id} />
       </div>
       <FormErrorBanner message={problem} />
       <div className="flex justify-end gap-2">

@@ -260,6 +260,23 @@ describe('the lead page', () => {
     expect(screen.queryByLabelText('Margin')).not.toBeInTheDocument();
   });
 
+  it('shows the names behind a person and a product, and offers the files of the lead to choose', async () => {
+    const doc = setup();
+    const field = (key: string, label: string, type: 'person' | 'product' | 'file') => ({ key, label, type, choices: [], active: true });
+    answerGet(api.get, answers({
+      '/crm/setup': { ...doc, document: { ...doc.document, fields: [field('helper', 'Helper', 'person'), field('wants', 'Wants', 'product'), field('drawing', 'Drawing', 'file')] } },
+      [`${LEAD}/comments`]: [{ id: 'c-1', source: 'RECORD', author: { id: ME, name: 'Priya S' }, body: null, createdAt: '2026-12-29T05:00:00Z', deleted: null, canDelete: true, files: [{ id: 'f-1', key: 'f-1', name: 'plan.pdf', size: 10, state: 'READY', preview: 'pdf' }] }],
+    }));
+    now = detail({ answers: { helper: 'u-arun', wants: 'p-chair' }, refs: { helper: { name: 'Arun M' }, wants: { name: 'CH-1 · Office chair' } } });
+    open();
+    await loaded();
+    expect(await screen.findByText('CH-1 · Office chair')).toBeInTheDocument();
+    fireEvent.click(button('Edit what they need'));
+    choose(screen.getByLabelText('Drawing'), 'plan.pdf');
+    fireEvent.click(button('Save'));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith(LEAD, { answers: { drawing: 'f-1' } }));
+  });
+
   it('takes back a change the program made by itself', async () => {
     now = detail({ timeline: [{ kind: 'EVENT', id: 'e-label', type: 'CHANGED', at: new Date(2026, 11, 29, 10).toISOString(), by: null, fromStatusKey: null, toStatusKey: null, rule: 'Automation: VIP', undone: false, canUndo: true, data: { fields: 'labels' } }] });
     api.post.mockResolvedValue(ok(detail()));

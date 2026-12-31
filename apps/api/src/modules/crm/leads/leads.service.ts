@@ -19,6 +19,7 @@ import { FACT_STATUS, type CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import { cleanAnswers } from './answers';
 import { calculated } from './calculated';
+import { assertRefs, refsOf } from './field-refs';
 import { inOrder, rangeEnd, rangedField, rangedValue, within } from './lead-ranges';
 import { Assigner, assignees, teamOf } from './lead-assignment';
 import { openQuestions, statusOf } from './lead-status';
@@ -222,6 +223,7 @@ export class LeadsService {
     return {
       ...leadJson(row, hidden),
       answers: { ...leadJson(row, hidden).answers, ...calculated(setup, row, hidden) },
+      refs: await refsOf(this.prisma, setup, scope.companyId, leadJson(row, hidden).answers),
       // The AI's words may repeat what is hidden.
       judgement: judgement && hidden.size > 0 ? { ...judgement, reason: '', facts: { ...(judgement.facts as object), ...(hidden.has('budget') ? { budget: null } : {}) } } : judgement,
       questions: openQuestions(setup, answersOf(row)).filter((one) => !hidden.has(one.key)),
@@ -272,6 +274,7 @@ export class LeadsService {
     if (!source) throw new BadRequestException('Choose where the lead came from');
     const answers = cleanAnswers(setup, dto.answers ?? {});
     if (dto.gstin && !dto.organisation) throw new BadRequestException(NO_COMPANY);
+    await assertRefs(this.prisma, setup, { companyId: scope.companyId, shopId, id: null }, answers);
     const owner = await this.ownerOnCreate(scope, setup, shopId, dto);
     const now = new Date();
 
@@ -358,6 +361,7 @@ export class LeadsService {
     assertShown(hidden, [...(dto.budget === undefined ? [] : ['budget']), ...Object.keys(dto.answers ?? {})]);
     if (dto.name === null || dto.name === '') throw new BadRequestException('Type a name');
     const answers = dto.answers ? cleanAnswers(setup, dto.answers) : undefined;
+    if (answers) await assertRefs(this.prisma, setup, { companyId: scope.companyId, shopId: row.shopId, id }, answers);
     const { name, phone, email, organisation, city, gstin, ...own } = dto;
     await this.prisma.$transaction(async (tx) => {
       await lockPerson(tx, row.personId);

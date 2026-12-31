@@ -88,6 +88,8 @@ export type Activity = {
 export type TimelineEntry = LeadEvent | Activity;
 
 export type LeadDetail = Lead & {
+  /** Names behind the answers that are ids, by field key. */
+  refs?: Record<string, { name: string; commentId?: string }>;
   judgement?: Judgement | null;
   questions: { key: string; label: string; needed: boolean; answered: boolean }[];
   permissions: Permission[];
@@ -131,7 +133,7 @@ export type Dashboard = Summary & {
 export type SetupStatus = { key: string; name: string; kind: StatusKind; active: boolean };
 export type SetupSource = { key: string; name: string; active: boolean };
 export type SetupQuestion = { key: string; label: string; needed: boolean; ask?: string };
-export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice' | 'money' | 'phone' | 'email' | 'link' | 'calculated';
+export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice' | 'money' | 'phone' | 'email' | 'link' | 'calculated' | 'person' | 'product' | 'file';
 export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; formula?: string; active: boolean };
 export type SetupRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
 export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations';

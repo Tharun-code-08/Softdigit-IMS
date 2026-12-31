@@ -23,7 +23,7 @@ export const questionSchema = z.strictObject({ key, label: name, needed: z.boole
 export const fieldSchema = z.strictObject({
   key,
   label: name,
-  type: z.enum(['text', 'number', 'date', 'yes_no', 'choice', 'money', 'phone', 'email', 'link', 'calculated']),
+  type: z.enum(['text', 'number', 'date', 'yes_no', 'choice', 'money', 'phone', 'email', 'link', 'calculated', 'person', 'product', 'file']),
   choices: z.array(z.string().trim().min(1).max(60)).max(30).default([]),
   /** Only of a calculated field: numbers, + - * / and brackets over number fields, money fields and `budget`. */
   formula: z.string().trim().max(200).optional(),
@@ -167,6 +167,8 @@ export const crmSetupSchema = z
     if (!setup.pipelines.some((one) => one.active)) problem('pipelines', 'Keep at least one pipeline on');
     if (!setup.lostReasons.some((one) => one.active)) problem('lostReasons', 'Keep at least one reason for a lost sale on');
     if (!setup.dealApproverId && setup.pipelines.some((pipeline) => pipeline.active && pipeline.stages.some((one) => one.active && one.needs.approval))) problem('dealApproverId', 'Name who approves deals');
+    // Chosen from a list on the screen: nobody can answer them in words.
+    for (const field of setup.fields) if (['person', 'product', 'file'].includes(field.type) && setup.questions.some((one) => one.key === field.key)) problem('questions', `"${field.label}" is chosen from a list, so it cannot be asked`);
     const counted = new Set(['BUDGET', ...setup.fields.filter((one) => one.type === 'number' || one.type === 'money').map((one) => one.key.toUpperCase())]);
     for (const field of setup.fields.filter((one) => one.type === 'calculated')) {
       if (setup.questions.some((one) => one.key === field.key)) problem('questions', `"${field.label}" is worked out, so it cannot be asked`);

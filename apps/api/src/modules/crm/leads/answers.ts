@@ -3,6 +3,7 @@ import { partyEmail, partyPhone } from '../../../common/utils/casual-parties';
 import { BUILTIN_QUESTIONS, type CrmSetup } from '../setup/crm-setup.schema';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MONEY = /^\d{1,13}(\.\d{1,2})?$/;
 
 /** Only http and https: the screens make a link of it. */
@@ -19,6 +20,10 @@ export function cleanAnswers(setup: Pick<CrmSetup, 'questions' | 'fields'>, inpu
     const wrong = (what: string) => new BadRequestException(`${label}: ${what}`);
     if (raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === '')) clean[key] = null;
     else if (field?.type === 'calculated') throw wrong('it is worked out and cannot be typed');
+    else if (field?.type === 'person' || field?.type === 'product' || field?.type === 'file') {
+      if (typeof raw !== 'string' || !ID.test(raw)) throw wrong('choose from the list');
+      clean[key] = raw.toLowerCase();
+    }
     else if (field?.type === 'number') {
       const value = Number(raw);
       if (typeof raw === 'boolean' || !Number.isFinite(value)) throw wrong('type a number');

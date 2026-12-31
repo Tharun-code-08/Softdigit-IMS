@@ -74,6 +74,7 @@ export function SourcesEditor({ value, onChange }: Editor<SetupSource[]>) {
 const TYPES: { value: FieldType; label: string }[] = [
   { value: 'text', label: 'Text' }, { value: 'number', label: 'Number' }, { value: 'date', label: 'Date' }, { value: 'yes_no', label: 'Yes or no' }, { value: 'choice', label: 'One of a list' },
   { value: 'money', label: 'Amount of money' }, { value: 'phone', label: 'Phone number' }, { value: 'email', label: 'Email address' }, { value: 'link', label: 'Web address' }, { value: 'calculated', label: 'Worked out' },
+  { value: 'person', label: 'Team member' }, { value: 'product', label: 'Product' }, { value: 'file', label: 'File of the lead' },
 ];
 
 /** `live`: keys that are published. Their type stays, because leads hold answers of it. */
