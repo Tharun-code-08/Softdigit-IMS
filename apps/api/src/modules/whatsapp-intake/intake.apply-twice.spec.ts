@@ -61,7 +61,7 @@ async function setup() {
   };
   const supplierBills = { createFromGoodsReceipt: jest.fn(async () => ({ id: 'bill-1', billNumber: 'SB-0001' })) };
   const suppliers = { create: jest.fn() };
-  const applier = new IntakeApplyService(prisma as never, suppliers as never, goodsReceipts as never, supplierBills as never, {} as never, {} as never);
+  const applier = new IntakeApplyService(prisma as never, suppliers as never, goodsReceipts as never, supplierBills as never, {} as never, {} as never, {} as never);
   const user = { id: USER, companyId: COMPANY, shopId: SHOP, permissions: ['*'], role: 'ADMIN', tenantShopIds: [SHOP] };
   const senders = { requestUser: jest.fn(async () => user) };
   // The re-check just before applying finds the same thing: nothing to fix.

@@ -16,6 +16,13 @@ export type ManualChoices = {
   storageLocationId?: string | null;
   customerId?: string | null;
   invoiceId?: string | null;
+  /** The supplier on the bill is a new one, even though another looks alike. */
+  newSupplier?: boolean;
+  /** By line index: add the product with the bill. */
+  newProducts?: boolean[];
+  /** The person said to record the bill without a number, or as its lines add up. */
+  noInvoiceNumber?: boolean;
+  acceptTotals?: boolean;
   /** Visiting card: create a new customer even though one looks alike. */
   createNew?: boolean;
 };
@@ -24,7 +31,7 @@ export type PurchaseBillMatches = {
   kind: 'PURCHASE_BILL';
   shopId: string | null;
   supplier: PartyMatch & { createName: string | null };
-  lines: Array<ProductMatch & { uom: string | null; gstRate: number | null }>;
+  lines: Array<ProductMatch & { uom: string | null; gstRate: number | null; /** Added as a new product when the bill is applied. */ createProduct?: boolean }>;
   storageLocationId: string | null;
   totals: { subtotal: number; tax: number; total: number };
 };
@@ -67,25 +74,28 @@ export class IntakeEvaluateService {
     const [products, aliases, suppliers] = await Promise.all([
       this.prisma.product.findMany({
         where: { companyId: ctx.companyId, isActive: true, isTemplate: false },
-        select: { id: true, productCode: true, description: true, uom: true, gstRate: true },
+        select: { id: true, productCode: true, description: true, uom: true, gstRate: true, expiryTracking: true, barcodes: { select: { barcode: true } } },
         take: 20_000,
       }),
       this.prisma.whatsAppIntakeProductAlias.findMany({ where: { companyId: ctx.companyId }, select: { supplierKey: true, aliasKey: true, productId: true } }),
       this.prisma.supplier.findMany({ where: { companyId: ctx.companyId, isActive: true }, select: { id: true, supplierName: true, taxId: true, phone: true } }),
     ]);
-    const candidates = products.map((p) => ({ ...p, gstRate: Number(p.gstRate) }));
+    const candidates = products.map((p) => ({ ...p, gstRate: Number(p.gstRate), barcodes: p.barcodes.map((b) => b.barcode) }));
+    const needsExpiry = new Set(products.filter((p) => p.expiryTracking === 'MANDATORY').map((p) => p.id));
+    settle(issues, manual);
 
     let supplier: PurchaseBillMatches['supplier'];
     const chosenSupplier = manual.supplierId ? suppliers.find((s) => s.id === manual.supplierId) : undefined;
     if (chosenSupplier) {
+      for (const issue of issues) if (issue.code === 'supplier_missing') issue.severity = 'warning';
       supplier = { id: chosenSupplier.id, score: 1, method: 'manual', suggestions: [{ id: chosenSupplier.id, score: 1, label: chosenSupplier.supplierName }], createName: null };
     } else {
       const found = matchParty(data.supplier, suppliers.map((s) => ({ id: s.id, name: s.supplierName, gstin: s.taxId, phone: s.phone })));
       // No supplier on record: one is created from the bill (a near-miss is left to a person instead).
-      const creates = !found.id && !found.suggestions.length && Boolean(data.supplier.name);
+      const creates = !found.id && (manual.newSupplier === true || !found.suggestions.length) && Boolean(data.supplier.name);
       supplier = { ...found, createName: creates ? data.supplier.name : null };
-      if (!found.id && !creates) {
-        issues.push({ code: 'supplier_unmatched', severity: 'error', message: `Pick the supplier: "${data.supplier.name ?? data.supplier.gstin}" looks like more than one on record.` });
+      if (!found.id && !creates && data.supplier.name) {
+        issues.push({ code: 'supplier_unmatched', severity: 'error', message: `Pick the supplier: "${data.supplier.name}" looks like one on record.` });
       }
     }
 
@@ -96,13 +106,15 @@ export class IntakeEvaluateService {
         ? { productId: product.id, score: 1, method: 'manual', suggestions: [] }
         : matchProduct(line, candidates, aliases, supplier.id ?? '');
       const picked = candidates.find((p) => p.id === match.productId);
-      if (!match.productId) {
+      const createProduct = !match.productId && manual.newProducts?.[index] === true;
+      if (createProduct) match.score = 1;
+      if (!match.productId && !createProduct) {
         issues.push({ code: 'product_unmatched', severity: 'error', line: index + 1, message: `Line ${index + 1}: pick the product for "${line.name}".` });
       }
-      if (!line.expiry) {
-        issues.push({ code: 'expiry_missing', severity: 'error', line: index + 1, message: `Line ${index + 1}: goods receipts need an expiry date; add it.` });
+      if (!line.expiry && match.productId && needsExpiry.has(match.productId)) {
+        issues.push({ code: 'expiry_missing', severity: 'error', line: index + 1, message: `Line ${index + 1}: ${line.name} needs its expiry date.` });
       }
-      return { ...match, uom: picked?.uom ?? null, gstRate: line.taxRate ?? picked?.gstRate ?? null };
+      return { ...match, uom: picked?.uom ?? null, gstRate: line.taxRate ?? picked?.gstRate ?? null, ...(createProduct ? { createProduct } : {}) };
     });
 
     const shopId = ctx.shopId;
@@ -124,11 +136,11 @@ export class IntakeEvaluateService {
     }
 
     const totals = billTotals(data);
-    const scores = [supplier.createName ? 1 : supplier.score, ...lines.map((l) => l.score)];
+    const scores = [supplier.createName || !data.supplier.name ? 1 : supplier.score, ...lines.map((l) => l.score)];
     const confidence = Math.min(...scores);
-    const items = data.lines.map((l, i) => `${l.quantity} x ${productLabel(candidates, lines[i].productId) ?? l.name}`);
+    const items = data.lines.map((l, i) => `${l.quantity} x ${productLabel(candidates, lines[i].productId) ?? `${l.name}${lines[i].createProduct ? ' (new product)' : ''}`}`);
     const summary =
-      `Stock IN: ${shorten(items)}. Bill ${data.invoiceNumber ?? '(no number)'} ${rupees(data.grandTotal ?? totals.total)}` +
+      `Stock IN: ${shorten(items)}. Bill ${data.invoiceNumber ?? '(no number)'} ${rupees(manual.acceptTotals ? totals.total : (data.grandTotal ?? totals.total))}` +
       ` from ${chosenSupplier?.supplierName ?? suppliers.find((s) => s.id === supplier.id)?.supplierName ?? `${data.supplier.name ?? 'an unknown supplier'} (new supplier)`}.`;
     return {
       matches: { kind: 'PURCHASE_BILL', shopId, supplier, lines, storageLocationId, totals },
@@ -230,6 +242,14 @@ export class IntakeEvaluateService {
       ? `Update customer ${customers.find((c) => c.id === existing.id)?.customerName}: fill in the missing details from the card.`
       : `New customer: ${data.name}${data.phone ? `, ${data.phone}` : ''}${gstin}${data.city ? `, ${data.city}` : ''}.`;
     return { matches: { kind: 'VISITING_CARD', shopId: ctx.shopId, existing }, issues, confidence, summary };
+  }
+}
+
+/** What the person already decided is not a stop any more: the issue stays, as a note. */
+function settle(issues: IntakeIssue[], manual: ManualChoices): void {
+  for (const issue of issues) {
+    if (manual.noInvoiceNumber && issue.code === 'invoice_number_missing') issue.severity = 'warning';
+    if (manual.acceptTotals && ['subtotal_mismatch', 'tax_mismatch', 'total_mismatch'].includes(issue.code)) issue.severity = 'warning';
   }
 }
 

@@ -115,11 +115,21 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
       expect(shown(told, 'pen')).toEqual(expect.arrayContaining(['PEN01', 'BUL09']));
     });
 
-    it('adding the new product does not throw away the order that waits', async () => {
-      const waiting = (await call('create_purchase_order', order([{ product_query: 'Blue Pen', quantity: 10 }]))).task!;
-      await call('create_product', { description: 'Camlin Kit', selling_price: 90 });
-      const after = await asSystem(() => shop.prisma.agentTask.findUniqueOrThrow({ where: { id: waiting.id }, select: { status: true } }));
-      expect(after.status).toBe('WAITING_APPROVAL');
+    it('the new product is added inside the order, with its price, and both are made by one approval', async () => {
+      await shop.freshChat();
+      await call('create_purchase_order', order([{ product_query: 'Blue Pen', quantity: 10 }, { product_query: 'Camlin Kit', quantity: 5, rate: 70 }]));
+      const added = await say('add it as new');
+      const priced = await say('90');
+      const reply = await say('approve');
+      const made = await asSystem(() => shop.prisma.product.findFirst({ where: { companyId: shop.ctx.companyId, description: 'Camlin Kit' }, select: { productCode: true, sellingPrice: true } }));
+      expect({ added, priced, reply, code: made?.productCode, price: Number(made?.sellingPrice ?? 0) }).toEqual({ added: anyText(), priced: anyText(), reply: expect.stringMatching(/PO|Purchase order/), code: expect.stringMatching(/\S/), price: 90 });
+    });
+
+    it('the open product is settled by typing its code', async () => {
+      await shop.freshChat();
+      await call('create_purchase_order', order([{ product_query: 'Blue Pen', quantity: 10 }, { product_query: 'neela scale', quantity: 5 }]));
+      const reply = await say('RUL01');
+      expect({ reply, settled: holds(await shop.waiting(), 'RUL01') }).toEqual({ reply: anyText(), settled: true });
     });
 
     for (const place of ['purchase order', 'sales order', 'stock question']) {

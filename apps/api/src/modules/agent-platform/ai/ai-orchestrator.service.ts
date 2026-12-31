@@ -1119,6 +1119,7 @@ export class AiOrchestratorService {
         await meter.finish({ toolDurationMs: toolDurationMs || null, durationMs: Date.now() - turnStartedAt, failed: true });
         return { status: 'failure', reply: REPLIES.failure, ...(readings.length ? { readings } : {}) };
       }
+      const named = await this.productsIn(user, userMessage);
       let result: AiConversationResult;
       try {
         result = await this.converse(provider, {
@@ -1126,7 +1127,7 @@ export class AiOrchestratorService {
           system: `${conversationId ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}
 ${readings.length ? `\n${READING_SECTION}` : ''}${crmSection(tools)}
 Today's date: ${businessToday()}.
-${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? `\n\n${pendingDraftNote(pendingDraft)}` : ''}`,
+${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? `\n\n${pendingDraftNote(pendingDraft)}` : ''}${productsNote(named)}`,
           maxTokens: this.maxTokens(),
           history: history.slice(-IN_APP_HISTORY_LIMIT),
           userMessage: modelMessage,
@@ -1146,7 +1147,7 @@ ${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? 
                 onReset: voidText,
               }
             : {}),
-        }, { offersDrafts: tools.some((t) => t.confirmationRequired), madeDraft: () => drafted, onRetry: voidText });
+        }, { offersDrafts: tools.some((t) => t.confirmationRequired), madeDraft: () => drafted, onRetry: voidText, instead: () => knownProductsReply(named) });
       } catch (err) {
         if (err instanceof TurnBudgetExceeded || (stream?.signal.aborted && isAbort(err))) this.health.abandon('ai_provider', admission);
         else this.health.recordFailure('ai_provider', admission);
@@ -1334,7 +1335,7 @@ ${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? 
   private converse(
     provider: AiProvider,
     request: AiConversationRequest,
-    check: { offersDrafts: boolean; madeDraft: () => boolean; onRetry?: () => void },
+    check: Parameters<typeof runWithDraftGuard>[2],
   ): Promise<AiConversationResult> {
     return runWithDraftGuard(provider, request, check, () => this.logger.warn('A reply described a draft that no tool made; asking the model once more'));
   }

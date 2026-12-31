@@ -12,14 +12,16 @@ export type SalesRequest =
 const NUM = String.raw`([a-z]{0,6}-?\d{1,10})`;
 const MARK = String.raw`\s*(?:no\.?|number|#)?\s*`;
 const INVOICE_WORD = String.raw`invoice`;
+/** An invoice's number with the word before it, or a number that says it is one ("INV-00042"). */
+const INVOICE_NO = String.raw`(?:${INVOICE_WORD}\s*(?:no\.?|number|#)?\s*([a-z]{0,6}-?\d{1,10})|(inv[-/ ]?\d{1,10}))`;
 const ORDER_WORD = String.raw`(?:so|sales\s+orders?)`;
 
 const INVOICE_ORDER = new RegExp(`^(?:(?:please|pls)\\s+)?(?:(?:create|make|raise)\\s+)?(?:an?\\s+)?${INVOICE_WORD}\\s+(?:for\\s+|of\\s+)?(?:the\\s+)?${ORDER_WORD}${MARK}[-]?\\s*${NUM}$`, 'i');
 const INVOICE_ORDER_BARE = new RegExp(`^(?:(?:please|pls)\\s+)?(?:(?:create|make|raise)\\s+)?(?:an?\\s+)?${INVOICE_WORD}\\s+(?:for\\s+|of\\s+|from\\s+)?(?:a\\s+|the\\s+)?sales\\s+orders?$`, 'i');
 const CONFIRM_ORDER = new RegExp(`^(?:(?:please|pls)\\s+)?confirm\\s+(?:the\\s+)?${ORDER_WORD}${MARK}[-]?\\s*${NUM}$`, 'i');
-const STATUS_A = new RegExp(`^(?:payment\\s+(?:status|history)|payments?|status)\\s+(?:of|for|on)\\s+(?:the\\s+)?${INVOICE_WORD}${MARK}${NUM}$`, 'i');
-const STATUS_B = new RegExp(`^(?:has|is|was)\\s+(?:the\\s+)?${INVOICE_WORD}${MARK}${NUM}\\s+(?:been\\s+)?paid$`, 'i');
-const STATUS_C = new RegExp(`^${INVOICE_WORD}${MARK}${NUM}\\s+(?:payment\\s+)?(?:status|history|payments?)$`, 'i');
+const STATUS_A = new RegExp(`^(?:payment\\s+(?:status|history)|payments?|status)\\s+(?:of|for|on)\\s+(?:the\\s+)?${INVOICE_NO}$`, 'i');
+const STATUS_B = new RegExp(`^(?:has|is|was)\\s+(?:the\\s+)?${INVOICE_NO}\\s+(?:been\\s+)?paid$`, 'i');
+const STATUS_C = new RegExp(`^${INVOICE_NO}\\s+(?:payment\\s+)?(?:status|history|payments?)$`, 'i');
 
 /**
  * Understood in code, with no assistant call, and only in these short shapes, so a question the assistant can answer ("how much
@@ -36,6 +38,7 @@ export function parseSalesRequest(text: string): SalesRequest | null {
   const confirm = CONFIRM_ORDER.exec(t);
   if (confirm?.[1]) return { type: 'confirm-order', number: confirm[1] };
   const status = STATUS_A.exec(t) ?? STATUS_B.exec(t) ?? STATUS_C.exec(t);
-  if (status?.[1]) return { type: 'payment-status', number: status[1] };
+  const number = status?.[1] ?? status?.[2];
+  if (number) return { type: 'payment-status', number };
   return null;
 }

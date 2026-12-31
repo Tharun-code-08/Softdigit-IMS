@@ -38,7 +38,7 @@ type SoResult = { id?: string; soNumber?: string; totalValue?: unknown };
 
 type CustomerRow = {
   id: string;
-  customerCode?: string;
+  customerCode?: string | null;
   customerName?: string;
   shopId?: string | null;
 };
@@ -158,7 +158,7 @@ export class SalesWriteToolsService implements OnModuleInit {
       },
       describe: (result) => {
         const so = result as SoResult;
-        return `✅ Sales order *${so.soNumber}* created as a draft (total ${money(so.totalValue)}). You can confirm and fulfill it under Sales in the ERP.`;
+        return `✅ Sales order *${so.soNumber}* created as a draft (total ${money(so.totalValue)}). It is a draft until you confirm it.`;
       },
     });
 

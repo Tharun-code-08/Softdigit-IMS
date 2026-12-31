@@ -52,7 +52,7 @@ export const DOCUMENT_REQUESTS: Array<{ said: string; finds: 'po' | 'so' | 'gr' 
   { said: 'send invoice for aasha', finds: 'invoice' },
   { said: 'last invoice bill send me', finds: 'invoice' },
   { said: 'last invoice send me', finds: 'invoice' },
-  { said: 'last bill bhejo', finds: 'invoice' },
+  { said: 'last sales bill bhejo', finds: 'invoice' },
   { said: 'invoice copy venum', finds: 'invoice' },
   { said: 'payment status of {invoice}', finds: 'invoice' },
   { said: 'has {invoice} been paid?', finds: 'invoice' },

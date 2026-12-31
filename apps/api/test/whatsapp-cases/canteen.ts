@@ -46,11 +46,14 @@ export const CANTEEN_NAMES: NameCase[] = [
   ...as('English part of a mixed name', 'MLK-02', 'FCM Milk', 'FCM'),
   ...as('English part of a mixed name', 'MLK-01', 'SM Milk'),
   ...as('word order', 'MLK-02', 'FCM பால்'),
-  ...as('English for a Tamil name', 'MLK-03', 'Curd'),
-  ...as('English for a Tamil name', 'BIS-01', 'Biscuit'),
-  ...as('English for a Tamil name', 'VEG-02', 'Tomato'),
-  ...as('Tamil in English letters', 'VEG-02', 'thakkali'),
-  ...as('Tamil in English letters', 'SPI-01', 'kadugu'),
+];
+
+/** Another language's word for a product on file: nothing in the name says so. Asked once, and known after the draft is approved. */
+export const TAUGHT_NAMES: Array<{ said: string; wants: string }> = [
+  { said: 'Curd', wants: 'MLK-03' },
+  { said: 'Biscuit', wants: 'BIS-01' },
+  { said: 'thakkali', wants: 'VEG-02' },
+  { said: 'kadugu', wants: 'SPI-01' },
 ];
 
 /** The unit as written, for a product kept in `VEG-02` kg, `MLK-01` l and `VEG-08` pieces. */

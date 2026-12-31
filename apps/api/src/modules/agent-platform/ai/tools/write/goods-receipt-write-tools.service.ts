@@ -219,7 +219,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       describe: (result) => {
         const gr = result as GrResult;
         const total = (gr.items ?? []).reduce((sum, line) => sum + Number(line.lineValue ?? 0), 0);
-        return `✅ Goods receipt *${gr.grNumber}* created as a draft (total ${money(total)}). Post it under Goods Receipts in the ERP to update stock.`;
+        return `✅ Goods receipt *${gr.grNumber}* created as a draft (total ${money(total)}). Tap *Post to stock* to add the goods to your stock.`;
       },
     });
 
@@ -275,8 +275,12 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     if ('clarify' in po) return po;
 
     if (po.status !== 'CONFIRMED') {
+      // Confirming an order asks for a fingerprint in the app, so it is never done from a chat message.
       return {
-        clarify: `PO ${po.poNumber} is ${po.status} — only CONFIRMED purchase orders can be received. Tell the user.`,
+        clarify:
+          po.status === 'DRAFT'
+            ? `${po.poNumber} is still a draft, so goods cannot be received against it yet: it has to be confirmed first in the app (Purchase orders, open ${po.poNumber}, Confirm), which asks for a fingerprint or PIN. Tell the person, and offer to receive the goods now without the order (create_goods_receipt with supplier ${po.supplier} and the same items).`
+            : `${po.poNumber} is ${String(po.status).toLowerCase()}, so nothing can be received against it. Tell the person.`,
       };
     }
 

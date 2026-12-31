@@ -159,3 +159,12 @@ export class ProductFinderService {
     );
   }
 }
+
+/** A product's id from what a model gave as one: the id itself, or the code or name of the product meant. */
+export async function productIdOf(finder: ProductFinderService | null, user: RequestUser, value: unknown): Promise<string | undefined> {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  if (looksLikeShopId(value) || !finder) return value.trim();
+  const found = (await finder.open(user, { retiredToo: true })).find({ product_query: value });
+  if (isNotFound(found)) throw new ToolRefusal(found.clarify);
+  return found.id;
+}

@@ -20,11 +20,16 @@ import { lineBase } from './intake-checks';
 import type { CardMatches, IntakeMatches, PaymentMatches, PurchaseBillMatches } from './intake-evaluate.service';
 import { aliasKey, phoneKey } from '../../common/matching/name-matching';
 import type { PaymentReceiptData, PurchaseBillData, VisitingCardData } from './intake.schemas';
+import { CreateProductDto } from '../products/dto/create-product.dto';
+import { ProductsService } from '../products/products.service';
 
 /** What applying made, step by step; saved after every step so a retry carries on instead of repeating it. */
 export type AppliedRefs = {
   supplierId?: string;
   supplierCreated?: boolean;
+  /** By line index: products added with the bill. */
+  productIds?: Record<number, string>;
+  productCodes?: string[];
   goodsReceiptId?: string;
   goodsReceiptNumber?: string;
   goodsReceiptPosted?: boolean;
@@ -68,6 +73,7 @@ export class IntakeApplyService {
     private readonly supplierBills: SupplierBillsService,
     private readonly payments: PaymentsService,
     private readonly customers: CustomersService,
+    private readonly products: ProductsService,
   ) {}
 
   /** The permissions a person needs to apply this document (the same as the screens' routes). */
@@ -78,6 +84,7 @@ export class IntakeApplyService {
       if (!has('goods_receipt:create')) return 'goods_receipt:create';
       const m = input.matches as PurchaseBillMatches;
       if (!m.supplier.id && !has('supplier:write')) return 'supplier:write';
+      if (m.lines.some((l) => !l.productId && l.createProduct) && !has('product:write')) return 'product:write';
       if (!billing) return 'shop:write or billing:write';
       return null;
     }
@@ -104,7 +111,7 @@ export class IntakeApplyService {
     const m = input.matches as PurchaseBillMatches;
     const refs: AppliedRefs = { ...input.appliedRefs };
     if (!m.shopId || !m.storageLocationId) throw new IntakeApplyError('There is no store or storage area to receive the goods into.');
-    if (m.lines.some((l) => !l.productId)) throw new IntakeApplyError('Every line needs a product before the bill can be applied.');
+    if (m.lines.some((l) => !l.productId && !l.createProduct)) throw new IntakeApplyError('Every line needs a product before the bill can be applied.');
 
     // 1. The supplier: the matched one, or a new one from the bill.
     if (!refs.supplierId) {
@@ -129,6 +136,31 @@ export class IntakeApplyService {
     const supplier = await this.prisma.supplier.findFirst({ where: { id: refs.supplierId, companyId: input.companyId }, select: { supplierName: true } });
     if (!supplier) throw new IntakeApplyError('The supplier is no longer on record.');
 
+    // 1b. The products the bill brings that were not on file, kept by line so a retry does not add them twice.
+    const productIds = m.lines.map((l, i) => l.productId ?? refs.productIds?.[i] ?? null);
+    for (const [i, line] of m.lines.entries()) {
+      if (productIds[i] || !line.createProduct) continue;
+      const paper = data.lines[i];
+      const cost = Math.round((lineBase(paper) / (paper.quantity ?? 1)) * 100) / 100;
+      const dto = await validateAsDto(CreateProductDto, {
+        productCode: 'AUTO',
+        description: paper.name.slice(0, 200),
+        category: 'General',
+        uom: paper.unit?.trim() || 'pcs',
+        purchasePrice: cost,
+        // The bill does not say what it sells for: the cost, until someone sets the price.
+        sellingPrice: cost,
+        ...(line.gstRate !== null ? { gstRate: line.gstRate } : {}),
+        ...(paper.hsn && /^\d{4}(\d{2}){0,2}$/.test(paper.hsn) ? { hsnCode: paper.hsn } : {}),
+        plants: [{ shopId: m.shopId, storageLocationId: m.storageLocationId, openingStock: 0 }],
+      });
+      const product = (await this.products.create(user, dto, { generateCode: true })) as unknown as { id: string; productCode: string };
+      productIds[i] = product.id;
+      refs.productIds = { ...refs.productIds, [i]: product.id };
+      refs.productCodes = [...(refs.productCodes ?? []), product.productCode];
+      await onStep(refs, `Product ${product.productCode} created`);
+    }
+
     // 2. The goods receipt (stock in once posted), dated as the bill so a retry on another day sends the same request.
     const grDate = data.invoiceDate ?? toDate(input.createdAt);
     if (!refs.goodsReceiptId) {
@@ -140,7 +172,7 @@ export class IntakeApplyService {
         ...(data.invoiceNumber ? { supplierRef: data.invoiceNumber } : {}),
         remarks: `From a WhatsApp photo of bill ${data.invoiceNumber ?? ''}`.trim(),
         items: data.lines.map((line, i) => ({
-          productId: m.lines[i].productId,
+          productId: productIds[i],
           quantity: line.quantity,
           uom: m.lines[i].uom ?? line.unit ?? 'EA',
           purchaseRate: Math.round((lineBase(line) / (line.quantity ?? 1)) * 100) / 100,
@@ -168,7 +200,7 @@ export class IntakeApplyService {
       const items = await this.prisma.goodsReceiptItem.findMany({ where: { grHeaderId: refs.goodsReceiptId }, select: { id: true, productId: true, quantity: true } });
       const unused = [...items];
       const lines = data.lines.map((line, i) => {
-        const at = unused.findIndex((it) => it.productId === m.lines[i].productId && Math.abs(Number(it.quantity) - (line.quantity ?? 0)) < 0.0005);
+        const at = unused.findIndex((it) => it.productId === productIds[i] && Math.abs(Number(it.quantity) - (line.quantity ?? 0)) < 0.0005);
         const item = at >= 0 ? unused.splice(at, 1)[0] : null;
         return item && m.lines[i].gstRate !== null ? { grItemId: item.id, gstRate: m.lines[i].gstRate } : null;
       });
@@ -186,7 +218,7 @@ export class IntakeApplyService {
       await onStep(refs, `Supplier bill ${bill.billNumber} created`);
     }
 
-    await this.learnAliases(input.companyId, refs.supplierId!, data, m);
+    await this.learnAliases(input.companyId, refs.supplierId!, data, productIds, m);
     return refs;
   }
 
@@ -264,9 +296,9 @@ export class IntakeApplyService {
   }
 
   /** Remembers each bill name as the product it was applied as, so the next bill from this supplier matches it. */
-  private async learnAliases(companyId: string, supplierId: string, data: PurchaseBillData, m: PurchaseBillMatches): Promise<void> {
+  private async learnAliases(companyId: string, supplierId: string, data: PurchaseBillData, productIds: Array<string | null>, m: PurchaseBillMatches): Promise<void> {
     for (const [i, line] of data.lines.entries()) {
-      const productId = m.lines[i]?.productId;
+      const productId = productIds[i];
       const key = aliasKey(line.name);
       if (!productId || !key || m.lines[i].method === 'code' || m.lines[i].method === 'barcode') continue;
       await this.prisma.whatsAppIntakeProductAlias

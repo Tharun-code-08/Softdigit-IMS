@@ -106,7 +106,7 @@ export class WhatsAppShop {
   }
 
   replies() {
-    return asSystem(() => this.prisma.message.findMany({ where: { conversation: { userChannelLinkId: this.link.id }, direction: MessageDirection.OUT }, orderBy: { createdAt: 'asc' }, select: { body: true } }));
+    return asSystem(() => this.prisma.message.findMany({ where: { conversation: { userChannelLinkId: this.link.id }, direction: MessageDirection.OUT }, orderBy: { createdAt: 'asc' }, select: { body: true, payload: true } }));
   }
   /** Sends a message as Meta's webhook does, without waiting for the answer. */
   send(text: string): Promise<void> {

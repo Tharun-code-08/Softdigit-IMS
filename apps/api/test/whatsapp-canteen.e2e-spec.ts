@@ -1,7 +1,7 @@
 import type { AiConversationRequest } from '../src/modules/agent-platform/ai/provider/ai-provider.interface';
 import { REPLIES } from '../src/modules/agent-platform/ai/ai-orchestrator.service';
 import { E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { BLOCKS, CANTEEN, CANTEEN_NAMES, CANTEEN_SUPPLIERS, FAILED_REPLIES, FRESH_START, TWO_ORDERS, UNITS, type Block } from './whatsapp-cases/canteen';
+import { BLOCKS, CANTEEN, CANTEEN_NAMES, CANTEEN_SUPPLIERS, FAILED_REPLIES, FRESH_START, TAUGHT_NAMES, TWO_ORDERS, UNITS, type Block } from './whatsapp-cases/canteen';
 import { asSystem, sleep, anyText, WhatsAppShop, type ToolOutcome } from './whatsapp-cases/harness';
 
 /**
@@ -64,6 +64,20 @@ describeDb('WhatsApp: a canteen that pastes whole documents (e2e)', () => {
   it('the same name under two codes: both are shown', async () => {
     const { told } = await shop.call(...PLACES['purchase order']!('வெங்காயம்'));
     expect(shop.shown(told, 'வெங்காயம்')).toEqual(expect.arrayContaining(['VEG-01', 'SPI-20']));
+  });
+
+  describe('a name in another language is asked once, then known', () => {
+    for (const { said: name, wants } of TAUGHT_NAMES) {
+      it(`"${name}" is ${shop.nameOf(wants)}`, async () => {
+        await shop.freshChat();
+        const order = () => shop.call('create_purchase_order', { supplier: 'Anbu Milk', items: [{ product_query: name, quantity: 10, rate: 5 }] });
+        await order();
+        const settled = await shop.say(wants);
+        const reply = await shop.say('approve');
+        const { told, task } = await order();
+        expect({ settled, reply, told, known: shop.holds(task, wants) }).toEqual({ settled: anyText(), reply: anyText(), told: anyText(), known: true });
+      });
+    }
   });
 
   describe('takes the unit as it is written', () => {

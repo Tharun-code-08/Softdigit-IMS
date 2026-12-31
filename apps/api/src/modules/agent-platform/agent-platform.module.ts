@@ -161,6 +161,7 @@ import { SummarizationService } from './ai/summarization.service';
 import { PartyFinderService } from './ai/tools/party-finder.service';
 import { ProductFinderService } from './ai/tools/product-finder.service';
 import { PastedDocumentService } from './reading/pasted-document.service';
+import { LearnedNamesService } from './reading/learned-names.service';
 
 /**
  * Agent Platform — conversational AI over messaging channels.
@@ -305,6 +306,7 @@ import { PastedDocumentService } from './reading/pasted-document.service';
     ReadingDraftService,
     TypedReadingService,
     PastedDocumentService,
+    LearnedNamesService,
     SpeechToTextService,
     VoiceNoteService,
     TextToSpeechService,

@@ -46,6 +46,8 @@ export type DraftChoice = { id: string; label: string };
 export type DraftLine = {
   /** The product was picked from close names by a second look: the person is asked to check it. */
   guessed?: boolean;
+  /** A person said which product the name means: worth remembering once the draft is approved. */
+  picked?: true;
   /** The line's number on the paper (crossed-out lines keep theirs). */
   index: number;
   /** The name shown (English). For a new product, the name it is created with. */
@@ -547,6 +549,7 @@ export function applyDraftEdits(draft: ReadingDraft, edits: DraftEdit[], today: 
         const line = lineOf(next, edit.line);
         line.productId = edit.productId;
         line.label = edit.label;
+        line.picked = true;
         delete line.guessed;
         // What is known about the product picked before is filled in again by whoever applies the edit.
         delete line.problem;

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Inject, Optional } from '@nestjs/common';
 import { Prisma, type UserChannelLink } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
 import { holdsPermission } from '@/common/auth/permission-catalog';
@@ -11,6 +11,10 @@ import { AgentTaskService, type AgentTaskWithSteps } from './agent-task.service'
 import { TaskExecutorService, type ExecutionOutcome } from './task-executor.service';
 import { toolErrorForModel } from '../ai/tools/tool-errors';
 import { AiSettingsService } from '../settings/ai-settings.service';
+import { LearnedNamesService } from '../reading/learned-names.service';
+import type { ReadingDraft } from '../reading/reading-draft';
+
+const isListDraft = (payload: unknown): payload is ReadingDraft => Boolean(payload && typeof payload === 'object' && (payload as { reading?: unknown }).reading === true);
 
 export const TASK_REPLIES = {
   accountInactive:
@@ -64,6 +68,7 @@ export class TaskFlowService {
     private readonly registry: ToolRegistry,
     private readonly settings: AiSettingsService,
     private readonly modules: ModuleAccessService,
+    @Optional() @Inject(LearnedNamesService) private readonly names: LearnedNamesService | null = null,
   ) {}
 
   /**
@@ -216,6 +221,7 @@ export class TaskFlowService {
       }
       const transitioned = await this.tasks.complete(task.id, outcome.result);
       if (!transitioned) return this.unsavedOutcome(task, outcome, 'The task status changed before its completion could be saved.');
+      if (isListDraft(task.payload)) await this.names?.learn(task.companyId, task.payload);
       return { ok: true, reply: outcome.reply, result: outcome.result };
     } catch (err) {
       this.logger.warn(`Task ${task.id} execution or finalization failed: ${err instanceof Error ? err.message : String(err)}`);

@@ -40,9 +40,10 @@ describeDb('WhatsApp, every area (e2e)', () => {
       numbers.po = made?.poNumber ?? '';
       expect({ poReply, made: Boolean(made) }).toEqual({ poReply: anyText(), made: true });
     });
-    it('receives that order', async () => {
-      const { told, task } = await call('receive_purchase_order', { po_number: numbers.po });
-      expect({ told: told.slice(0, 300), drafted: Boolean(task) }).toEqual({ told: anyText(), drafted: true });
+    it('says why that order cannot be received yet, and what can be done instead', async () => {
+      // Confirming an order asks for a fingerprint in the app, on purpose: WhatsApp never does it.
+      const { told } = await call('receive_purchase_order', { po_number: numbers.po });
+      expect(told).toMatch(/draft[\s\S]*confirm[\s\S]*without the order/i);
     });
     it('receives goods with no order, and posts them to stock', async () => {
       const before = await stock();
@@ -116,7 +117,8 @@ describeDb('WhatsApp, every area (e2e)', () => {
         const count = (await shop.replies()).length;
         await say(said);
         await sleep(300);
-        const reply = (await shop.replies()).slice(count).map((m) => m.body ?? '').join('\n');
+        // A list to pick from has its rows beside the text.
+        const reply = (await shop.replies()).slice(count).map((m) => `${m.body ?? ''} ${JSON.stringify(m.payload ?? '')}`).join('\n');
         // Left to the AI is no answer here: it has no tool that sends a document.
         expect({ reply: reply.slice(0, 300), byAi: shop.asked.length > before, found: reply.includes(wanted) }).toEqual({ reply: anyText(), byAi: false, found: true });
       });
@@ -264,7 +266,6 @@ describeDb('WhatsApp, every area (e2e)', () => {
       ['the customer name spelt another way', () => paid({ payer: payer('Aasha Store') })],
       ['only the payer’s phone', () => paid({ payer: payer(null, '9876543310') })],
       ['no reference number', () => paid({ reference: null })],
-      ['more than what is due', () => paid({ amount: 99999 })],
       ['a payer who is not a customer', () => paid({ payer: payer('Somebody Else') })],
     ];
     for (const [id, data] of RECEIPTS) {
@@ -272,6 +273,9 @@ describeDb('WhatsApp, every area (e2e)', () => {
         expect(await read('PAYMENT_RECEIPT', data())).not.toMatch(/whatsapp-inbox/);
       });
     }
+    it('payment: more than what is due is explained, never recorded', async () => {
+      expect(await read('PAYMENT_RECEIPT', paid({ amount: 99999 }))).toMatch(/more than/);
+    });
     const CARDS: Array<[string, Record<string, unknown>]> = [
       ['a new customer', card({})],
       ['no phone number', card({ name: 'Vel Traders', phone: null })],

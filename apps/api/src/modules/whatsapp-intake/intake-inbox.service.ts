@@ -280,6 +280,10 @@ export class IntakeInboxService {
     if (manual.storageLocationId !== undefined) out.storageLocationId = uuid(manual.storageLocationId);
     if (Array.isArray(manual.lineProducts)) out.lineProducts = manual.lineProducts.slice(0, 200).map(uuid);
     if (manual.createNew !== undefined) out.createNew = Boolean(manual.createNew);
+    if (manual.newSupplier !== undefined) out.newSupplier = Boolean(manual.newSupplier);
+    if (manual.noInvoiceNumber !== undefined) out.noInvoiceNumber = Boolean(manual.noInvoiceNumber);
+    if (manual.acceptTotals !== undefined) out.acceptTotals = Boolean(manual.acceptTotals);
+    if (Array.isArray(manual.newProducts)) out.newProducts = manual.newProducts.slice(0, 200).map(Boolean);
     return out;
   }
 

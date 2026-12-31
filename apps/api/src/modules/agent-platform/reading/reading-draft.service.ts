@@ -15,7 +15,7 @@ import { GoodsIssuesService } from '@/modules/goods-issues/goods-issues.service'
 import { GoodsIssueReturnsService } from '@/modules/goods-issues/goods-issue-returns.service';
 import { allocateReturn, isWrittenOff } from '@/modules/goods-issues/goods-issue-return-allocation';
 import { toStockIssueLines } from '@/modules/units/unit-conversion';
-import { GOODS_ISSUE_TYPES } from '../ai/tools/write/goods-issue-write-tools.service';
+import { GOODS_ISSUE_TYPES } from '../ai/tools/write/goods-issue-usage';
 import { ProductsService } from '@/modules/products/products.service';
 import { PurchaseOrdersService } from '@/modules/purchase-orders/purchase-orders.service';
 import { companyPricesIncludeTax } from '@/common/gst/prices-include-tax';
@@ -498,7 +498,7 @@ export class ReadingDraftService implements OnModuleInit {
       describe: (result) => {
         const po = result as { poNumber?: string; totalValue?: unknown };
         const total = Number(po.totalValue ?? 0);
-        return `✅ Purchase order *${po.poNumber}* created (total ₹${Number.isFinite(total) ? total.toLocaleString('en-IN') : String(po.totalValue)}). You can find it under Purchase Orders.`;
+        return `✅ Purchase order *${po.poNumber}* created (total ₹${Number.isFinite(total) ? total.toLocaleString('en-IN') : String(po.totalValue)}).`;
       },
     });
     this.executor.registerRunner({
@@ -621,7 +621,7 @@ export class ReadingDraftService implements OnModuleInit {
         const so = result as { id?: string; soNumber?: string };
         if (!so?.id || !so?.soNumber) throw new Error('SO creation returned an unexpected result shape');
       },
-      describe: (result) => `✅ Sales order *${(result as { soNumber?: string }).soNumber}* created as a draft. You can confirm and fulfil it under Sales.`,
+      describe: (result) => `✅ Sales order *${(result as { soNumber?: string }).soNumber}* created as a draft. Confirm it when it is final.`,
     });
     this.executor.registerRunner({
       name: STEP_QUOTE,

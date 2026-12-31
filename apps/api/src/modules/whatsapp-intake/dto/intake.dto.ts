@@ -35,6 +35,11 @@ export class ManualChoicesDto {
   /** By line: a product id, or null for none (anything else is dropped by the service). */
   @IsOptional() @IsArray() @ArrayMaxSize(200) lineProducts?: Array<string | null>;
   @IsOptional() @IsBoolean() createNew?: boolean;
+  @IsOptional() @IsBoolean() newSupplier?: boolean;
+  /** By line: add the product with the bill. */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) newProducts?: boolean[];
+  @IsOptional() @IsBoolean() noInvoiceNumber?: boolean;
+  @IsOptional() @IsBoolean() acceptTotals?: boolean;
 }
 
 export class CorrectIntakeDocumentDto {

@@ -18,7 +18,7 @@ type InvoiceResult = { id?: string; invoiceNumber?: string; totalValue?: unknown
 
 type CustomerRow = {
   id: string;
-  customerCode?: string;
+  customerCode?: string | null;
   customerName?: string;
   shopId?: string | null;
 };
@@ -117,7 +117,7 @@ export class InvoiceWriteToolsService implements OnModuleInit {
         const invoice = result as InvoiceResult;
         return (
           `✅ Invoice *${invoice.invoiceNumber}* issued (total ${money(invoice.totalValue)}). ` +
-          'If invoice emails are enabled, the customer has been emailed a copy. Manage it under Invoices in the ERP.'
+          'If invoice emails are enabled, the customer has been emailed a copy.'
         );
       },
     });

@@ -128,7 +128,7 @@ export class PurchaseWriteToolsService implements OnModuleInit {
       },
       describe: (result) => {
         const po = result as PoResult;
-        return `✅ Purchase order *${po.poNumber}* created (total ${money(po.totalValue)}). You can find it under Purchase Orders in the ERP.`;
+        return `✅ Purchase order *${po.poNumber}* created (total ${money(po.totalValue)}).`;
       },
     });
   }

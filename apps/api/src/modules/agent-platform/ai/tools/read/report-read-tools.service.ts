@@ -1,10 +1,12 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleInit, Inject, Optional } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
 import { GstSummaryService } from '@/modules/reports/gst-summary.service';
 import { ReportsService } from '@/modules/reports/reports.service';
 import { SubscriptionService } from '@/modules/billing/subscription.service';
 import { ToolRegistry } from '../tool-registry';
 import { fitForModel } from './fit-for-model';
+import { PartyFinderService } from '../party-finder.service';
+import { ProductFinderService, productIdOf } from '../product-finder.service';
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
 const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
@@ -33,7 +35,16 @@ export class ReportReadToolsService implements OnModuleInit {
     private readonly reports: ReportsService,
     private readonly gst: GstSummaryService,
     private readonly subscriptions: SubscriptionService,
+    @Optional() @Inject(ProductFinderService) private readonly finder: ProductFinderService | null = null,
+    @Optional() @Inject(PartyFinderService) private readonly parties: PartyFinderService | null = null,
   ) {}
+
+  /** The customer's name as it is on file, when what was said means one ("aasha store", a phone number); else the words as said. */
+  private async customerName(user: RequestUser, said: string | undefined): Promise<string | undefined> {
+    if (!said || !this.parties) return said;
+    const found = await this.parties.customer(user, said);
+    return 'clarify' in found ? said : found.customerName;
+  }
 
   /** The report page's Plus-only gate (enterprise reports), for the tools that mirror it. */
   private async requirePlus(user: RequestUser): Promise<void> {
@@ -59,7 +70,7 @@ export class ReportReadToolsService implements OnModuleInit {
         fitForModel(
           await this.reports.customerAging(user, {
             shop_id: str(input.shop_id),
-            customer_name: str(input.customer_name),
+            customer_name: await this.customerName(user, str(input.customer_name)),
             show_overdue_only: bool(input.overdue_only),
             sort_by: 'overdueAmount',
             limit: 25,
@@ -125,7 +136,7 @@ export class ReportReadToolsService implements OnModuleInit {
       featureFlag: 'stock',
       handler: async ({ user }, input) =>
         fitForModel(
-          await this.reports.stockLedger(user, str(input.product_id), str(input.date_from), str(input.date_to), str(input.shop_id), {
+          await this.reports.stockLedger(user, await productIdOf(this.finder, user, input.product_id), str(input.date_from), str(input.date_to), str(input.shop_id), {
             page: 1,
             limit: 40,
           }),
@@ -151,7 +162,7 @@ export class ReportReadToolsService implements OnModuleInit {
               shop_id: str(input.shop_id),
               gr_number: str(input.gr_number),
               status: str(input.status),
-              product_id: str(input.product_id),
+              product_id: await productIdOf(this.finder, user, input.product_id),
             },
             { page: 1, limit: 40 },
           ),
