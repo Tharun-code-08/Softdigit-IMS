@@ -65,7 +65,7 @@
     "decode-uri-component": "0.5.1",
     "fast-uri": "^3.1.9",
     "image-size": "^2.0.4",
-    "js-yaml@^4.0.0": "^4.3.2",
+    "js-yaml@^4.0.0": "^4.3.3",
     "multer": "^2.5.0",
     "node-forge": "^1.6.0",
     "postcss": "^8.5.32",
@@ -75,8 +75,10 @@
     "uuid@^8.3.2": "^11.1.1",
     "cross-spawn@^7.0.0": "^7.1.2",
     "effect": "3.22.5",
-    "ws@^7.5.10": "^7.5.14",
-    "terser": "^5.51.4"
+    "ws@^7.5.10": "^7.5.16",
+    "terser": "^5.51.4",
+    "minimatch@^11.0.0": "^11.0.25",
+    "mysql2": "^3.25.0"
   },
   "allowScripts": {
     "@parcel/watcher": true,
