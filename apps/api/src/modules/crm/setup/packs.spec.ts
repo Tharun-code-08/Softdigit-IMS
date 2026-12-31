@@ -3,7 +3,8 @@ import { mergePack } from './pack-merge';
 import { PACKS, packAt } from './packs';
 
 const apply = (current: CrmSetup, key: string) => mergePack(current, packAt(current.pack, current.packVersion), packAt(key, 99));
-const copy = (setup: CrmSetup): CrmSetup => structuredClone(setup);
+// Not structuredClone: under Jest its objects have other prototypes, and count as different.
+const copy = (setup: CrmSetup): CrmSetup => JSON.parse(JSON.stringify(setup)) as CrmSetup;
 const find = <T extends { key: string }>(list: T[], key: string) => list.find((one) => one.key === key);
 const names = (setup: CrmSetup) => setup.pipelines[0]!.stages.filter((one) => one.active).map((one) => one.name);
 

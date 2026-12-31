@@ -1,5 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
-import type { CrmSetup } from '../src/modules/crm/setup/crm-setup.schema';
+import { STARTER_SETUP, type CrmSetup } from '../src/modules/crm/setup/crm-setup.schema';
 import { PACK_LIST } from '../src/modules/crm/setup/packs';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -51,11 +51,8 @@ describe('CRM packs (e2e)', () => {
     return { leadId: lead.id as string, dealId: deal.id as string };
   };
 
-  it.each([
-    ['retail', 'brand_wanted', 'visit'],
-    ['wholesale', 'shop_type', 'sample'],
-    ['manufacturing', 'material', 'specification'],
-  ])('sets up a %s shop that works from lead to customer', async (pack, field, stageKey) => {
+  // Not it.each: the test kit gives only plain tests their access to the database.
+  for (const [pack, field, stageKey] of [['retail', 'brand_wanted', 'visit'], ['wholesale', 'shop_type', 'sample'], ['manufacturing', 'material', 'specification']] as const) it(`sets up a ${pack} shop that works from lead to customer`, async () => {
     if (!E2E_DB_ENABLED) return;
     const { crm, seller } = await demo();
     expect((await platformOf(crm)('get', '', 200)).packs).toEqual(PACK_LIST);
@@ -83,13 +80,15 @@ describe('CRM packs (e2e)', () => {
   it('takes a setup back with one action, and loses no lead or deal', async () => {
     if (!E2E_DB_ENABLED) return;
     const { crm, seller } = await demo();
+    // Going back brings the features of that version too, so deals are on before the pack.
+    await crm.publish({ features: { ...STARTER_SETUP.features, deals: true } });
     await use(crm, 'manufacturing', (setup) => ({ hidden: [...setup.hidden, { key: 'material', roles: ['SALES'] }] }));
     const owner = crm.owner.token;
     const lead = await crm.lead(owner, { answers: { material: 'Steel' } });
     const deal = await crm.call(owner, 'post', `/crm/leads/${lead.id}/deals`, 201, { value: 5000 });
     await crm.call(owner, 'post', `/crm/deals/${deal.id}/stage`, 200, { stageKey: 'specification' });
 
-    await platformOf(crm)('post', '/go-back', 200, { version: 0, reason: 'The wrong kind of business' });
+    await platformOf(crm)('post', '/go-back', 200, { version: 1, reason: 'The wrong kind of business' });
 
     const { live } = await platformOf(crm)('get', '', 200);
     expect(live.document).toMatchObject({ pack: 'retail_starter', packVersion: 1 });
