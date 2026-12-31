@@ -303,7 +303,9 @@ describe('CRM automations (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     // The four of a quotation are with the quotations (`crm-deal-quotes`).
     const heard: TriggerType[] = ['lead_created', 'lead_assigned', 'status_changed', 'message_received', 'form_sent', 'no_answer', 'follow_up_late', 'date_reached', 'deal_stage'];
-    await publish(heard.map((type) => auto(`on_${type}`, type, [label(type)], { trigger: { type, to: type === 'date_reached' ? 'needed_by' : '' } })), { features: { ...on, deals: true, inbox: true }, whatsapp: { ...STARTER_SETUP.whatsapp, shopId: crm.shopA } });
+    // The date a lead needs it by, and the date a deal is expected on.
+    const expected = auto('on_expected_on', 'date_reached', [label('expected_on')], { trigger: { type: 'date_reached', to: 'expected_on' } });
+    await publish([...heard.map((type) => auto(`on_${type}`, type, [label(type)], { trigger: { type, to: type === 'date_reached' ? 'needed_by' : '' } })), expected], { features: { ...on, deals: true, inbox: true }, whatsapp: { ...STARTER_SETUP.whatsapp, shopId: crm.shopA } });
     const phone = `9${digits(9)}`;
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
     const one = await lead({ phone, neededBy: today });
@@ -313,12 +315,13 @@ describe('CRM automations (e2e)', () => {
     await crm.call(priya.token, 'post', `/crm/leads/${one.id}/follow-ups`, 200, { dueAt: new Date(Date.now() + 60_000).toISOString() });
     const deal = await crm.call(priya.token, 'post', `/crm/leads/${one.id}/deals`, 201, {});
     await crm.call(priya.token, 'post', `/crm/deals/${deal.id}/stage`, 200, { stageKey: 'quoted' });
+    await crm.call(priya.token, 'patch', `/crm/deals/${deal.id}`, 200, { expectedOn: today });
     // As the intake leaves a form once it has made or found the lead.
     await db(() => crm.prisma.crmSubmission.create({ data: { companyId: crm.owner.companyId, formId: randomUUID(), shopId: crm.shopA, via: 'FORM', externalId: randomUUID(), data: {}, state: 'DONE', leadId: one.id, processedAt: new Date() } }));
     await writesIn(phone, 'Hello');
     await settle();
     await tick(5 * 60_000);
-    expect([...(await stored(one.id)).labels].sort()).toEqual([...heard].sort());
+    expect([...(await stored(one.id)).labels].sort()).toEqual([...heard, 'expected_on'].sort());
   });
 
   it('does not repeat a call to another system that got no answer', async () => {
