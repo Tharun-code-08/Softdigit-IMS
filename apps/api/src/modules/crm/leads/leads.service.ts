@@ -20,7 +20,7 @@ import { CrmSetupService } from '../setup/crm-setup.service';
 import { cleanAnswers } from './answers';
 import { calculated } from './calculated';
 import { assertRefs, refsOf } from './field-refs';
-import { inOrder, rangeEnd, rangedField, rangedValue, within } from './lead-ranges';
+import { MOST_WORKED, columnOrder, inOrder, rangeEnd, rangedField, rangedValue, storedRange, within } from './lead-ranges';
 import { Assigner, assignees, teamOf } from './lead-assignment';
 import { openQuestions, statusOf } from './lead-status';
 import { changedSince, emptied, keysOf, plannedByProgram, touches, undoOf, withoutUndo, type Undo } from './take-back';
@@ -148,34 +148,49 @@ export class LeadsService {
     if (filter.by) {
       const field = rangedField(setup, hidden, filter.by);
       const [min, max] = [rangeEnd(field, filter.min), rangeEnd(field, filter.max)];
-      // Compared here, in the field's own kind: the database would compare the stored answers as text.
       if (min !== undefined || max !== undefined) {
-        const rows = await this.prisma.crmLead.findMany({ where: { AND: [...and] }, select: RANGED });
-        and.push({ id: { in: rows.filter((row) => within(rangedValue(setup, row, field, timeZone, hidden), min, max)).map((row) => row.id) } });
+        if (!field.worked) and.push(storedRange(field, min, max, timeZone));
+        else {
+          const rows = await this.workedOut({ AND: [...and] });
+          and.push({ id: { in: rows.filter((row) => within(rangedValue(setup, row, field, timeZone, hidden), min, max)).map((row) => row.id) } });
+        }
       }
     }
     return { where: { AND: and }, scope, setup, hidden };
   }
 
-  /** The ids of all the leads that fit, in the asked order; null when the usual order is asked for. */
-  async sorted(companyId: string, where: Prisma.CrmLeadWhereInput, setup: CrmSetup, hidden: Hidden, filter: LeadFilterDto): Promise<string[] | null> {
+  /** What a worked-out value is compared over: all the leads that fit, if they are not too many to read. */
+  private async workedOut(where: Prisma.CrmLeadWhereInput) {
+    const rows = await this.prisma.crmLead.findMany({ where, select: RANGED, take: MOST_WORKED + 1 });
+    if (rows.length > MOST_WORKED) throw new BadRequestException('Too many leads for this. Narrow the list first, for example by status.');
+    return rows;
+  }
+
+  /**
+   * The asked order of the leads that fit. A lead's own figures and days are ordered by the database; a company's field
+   * is not a column, so those leads are ordered here and given as ids. Null when the usual order is asked for.
+   */
+  async sorted(companyId: string, where: Prisma.CrmLeadWhereInput, setup: CrmSetup, hidden: Hidden, filter: LeadFilterDto): Promise<{ orderBy: Prisma.CrmLeadOrderByWithRelationInput[] } | { ids: string[] } | null> {
     if (!filter.sort) return null;
     const field = rangedField(setup, hidden, filter.sort);
+    const order = filter.order ?? 'desc';
+    const orderBy = columnOrder(field, order);
+    if (orderBy) return { orderBy };
     const timeZone = (await companyTimeZone(this.prisma, companyId)) ?? DEFAULT_TIME_ZONE;
-    const rows = await this.prisma.crmLead.findMany({ where, select: RANGED });
-    return inOrder(rows.map((row) => ({ id: row.id, createdAt: row.createdAt, value: rangedValue(setup, row, field, timeZone, hidden) })), filter.order ?? 'desc').map((row) => row.id);
+    const rows = await this.workedOut(where);
+    return { ids: inOrder(rows.map((row) => ({ id: row.id, createdAt: row.createdAt, value: rangedValue(setup, row, field, timeZone, hidden) })), order).map((row) => row.id) };
   }
 
   async list(user: RequestUser, query: LeadListDto) {
     const { where, scope, setup, hidden } = await this.where(user, query);
     const [page, limit] = [query.page ?? 1, query.limit ?? 25];
-    const ids = await this.sorted(scope.companyId, where, setup, hidden, query);
-    if (ids) {
-      const wanted = ids.slice((page - 1) * limit, page * limit);
+    const asked = await this.sorted(scope.companyId, where, setup, hidden, query);
+    if (asked && 'ids' in asked) {
+      const wanted = asked.ids.slice((page - 1) * limit, page * limit);
       const found = new Map((await this.prisma.crmLead.findMany({ where: { AND: [where, { id: { in: wanted } }] }, include: LEAD_ROW })).map((row) => [row.id, row]));
-      return { items: wanted.flatMap((id) => (found.has(id) ? [leadJson(found.get(id)!, hidden)] : [])), total: ids.length, page, limit };
+      return { items: wanted.flatMap((id) => (found.has(id) ? [leadJson(found.get(id)!, hidden)] : [])), total: asked.ids.length, page, limit };
     }
-    const orderBy: Prisma.CrmLeadOrderByWithRelationInput[] = query.view === 'today' || query.view === 'overdue' ? [{ nextFollowUpAt: 'asc' }, { id: 'asc' }] : [{ createdAt: 'desc' }, { id: 'desc' }];
+    const orderBy: Prisma.CrmLeadOrderByWithRelationInput[] = asked?.orderBy ?? (query.view === 'today' || query.view === 'overdue' ? [{ nextFollowUpAt: 'asc' }, { id: 'asc' }] : [{ createdAt: 'desc' }, { id: 'desc' }]);
     const [rows, total] = await Promise.all([this.prisma.crmLead.findMany({ where, include: LEAD_ROW, orderBy, skip: (page - 1) * limit, take: limit }), this.prisma.crmLead.count({ where })]);
     return { items: rows.map((row) => leadJson(row, hidden)), total, page, limit };
   }

@@ -1,11 +1,12 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { calendarDateIn, toDateOnly } from '../../../common/utils/business-date';
+import type { Prisma } from '@prisma/client';
+import { calendarDateIn, startOfDayIn, toDateOnly } from '../../../common/utils/business-date';
 import type { Hidden } from '../access/hidden-fields';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { calculated } from './calculated';
 
 /** What the list can be sorted by and narrowed to a range of: a lead's own figures and dates, and the company's. */
-export type Ranged = { key: string; kind: 'number' | 'date' };
+export type Ranged = { key: string; kind: 'number' | 'date'; worked?: boolean };
 export type RangedLead = { id: string; budget: unknown; neededBy: Date | null; createdAt: Date; answers: unknown };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -15,7 +16,7 @@ const BUILT_IN: Ranged[] = [{ key: 'budget', kind: 'number' }, { key: 'needed_by
 export function rangedField(setup: Pick<CrmSetup, 'fields'>, hidden: Hidden, key: string): Ranged {
   if (hidden.has(key)) throw new ForbiddenException({ code: 'FIELD_HIDDEN', message: 'Your role cannot sort or filter by this field' });
   const own = setup.fields.find((one) => one.key === key && one.active && ['number', 'money', 'date', 'calculated'].includes(one.type));
-  const found = BUILT_IN.find((one) => one.key === key) ?? (own ? { key, kind: own.type === 'date' ? ('date' as const) : ('number' as const) } : undefined);
+  const found = BUILT_IN.find((one) => one.key === key) ?? (own ? { key, kind: own.type === 'date' ? ('date' as const) : ('number' as const), worked: own.type === 'calculated' } : undefined);
   if (!found) throw new BadRequestException(`The list cannot be sorted or filtered by "${key.slice(0, 40)}"`);
   return found;
 }
@@ -43,6 +44,27 @@ export function rangeEnd(field: Ranged, raw: string | undefined): number | strin
   const value = Number(text);
   if (!Number.isFinite(value)) throw new BadRequestException('Type a number');
   return value;
+}
+
+/** Worked-out values exist in no column, so they are compared here; more leads than this are not. */
+export const MOST_WORKED = 20_000;
+
+/** The order the database can give by itself: of a lead's own figures and days. Null for a company's field. */
+export function columnOrder(field: Ranged, order: 'asc' | 'desc'): Prisma.CrmLeadOrderByWithRelationInput[] | null {
+  const first: Prisma.CrmLeadOrderByWithRelationInput | null =
+    field.key === 'budget' ? { budget: { sort: order, nulls: 'last' } } : field.key === 'needed_by' ? { neededBy: { sort: order, nulls: 'last' } } : field.key === 'created' ? { createdAt: order } : null;
+  return first ? [first, { createdAt: 'desc' }, { id: 'asc' }] : null;
+}
+
+/** A range of a column or of a stored answer, as the database is asked for it. Numbers are compared as numbers there. */
+export function storedRange(field: Ranged, min: number | string | undefined, max: number | string | undefined, timeZone: string): Prisma.CrmLeadWhereInput {
+  if (field.key === 'budget') return { budget: { gte: min, lte: max } };
+  if (field.key === 'needed_by') return { neededBy: { gte: min === undefined ? undefined : new Date(min), lte: max === undefined ? undefined : new Date(max) } };
+  if (field.key === 'created') {
+    const after = max === undefined ? undefined : new Date(Date.parse(String(max)) + 86_400_000).toISOString().slice(0, 10);
+    return { createdAt: { gte: min === undefined ? undefined : startOfDayIn(String(min), timeZone), lt: after === undefined ? undefined : startOfDayIn(after, timeZone) } };
+  }
+  return { AND: [...(min === undefined ? [] : [{ answers: { path: [field.key], gte: min } }]), ...(max === undefined ? [] : [{ answers: { path: [field.key], lte: max } }])] };
 }
 
 export const within = (value: number | string | null, min: number | string | undefined, max: number | string | undefined) => value !== null && (min === undefined || value >= min) && (max === undefined || value <= max);

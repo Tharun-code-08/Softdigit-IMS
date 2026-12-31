@@ -30,7 +30,7 @@ export function answersFrom(document: SetupDocument | undefined, typed: TypedAns
 }
 
 /** The fields the company added in its CRM settings. */
-export function OwnFields({ document, value, onChange, shopId, leadId }: { document: SetupDocument | undefined; value: TypedAnswers; onChange: (value: TypedAnswers) => void; shopId: string | null; leadId?: string }) {
+export function OwnFields({ document, value, onChange, shopId, leadId, refs }: { document: SetupDocument | undefined; value: TypedAnswers; onChange: (value: TypedAnswers) => void; shopId: string | null; leadId?: string; refs?: Record<string, { name: string }> }) {
   const id = useId();
   return (
     <>
@@ -38,7 +38,7 @@ export function OwnFields({ document, value, onChange, shopId, leadId }: { docum
         const set = (text: string) => onChange({ ...value, [field.key]: text });
         const common = { id: `${id}-${field.key}`, value: value[field.key] ?? '' };
         const choices = field.type === 'yes_no' ? [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] : field.choices.map((one) => ({ value: one, label: one }));
-        const pick = { ...common, label: field.label, shopId, onChange: set };
+        const pick = { ...common, label: field.label, shopId, onChange: set, current: refs?.[field.key]?.name };
         const Picked = field.type === 'person' || field.type === 'product' ? PICKED[field.type] : null;
         return (
           <div key={field.key} className="space-y-1.5">

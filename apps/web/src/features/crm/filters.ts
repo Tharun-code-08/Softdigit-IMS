@@ -44,4 +44,5 @@ export function writeListState({ board, filters, page }: ListState): Record<stri
   return Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => Boolean(entry[1])));
 }
 
-export const hasFilters = (filters: LeadFilters) => Object.values(filters).some(Boolean);
+/** An order is no filter, and neither is a range with no end typed yet. */
+export const hasFilters = ({ sort, order, by, ...filters }: LeadFilters) => Object.values(filters).some(Boolean);

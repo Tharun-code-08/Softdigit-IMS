@@ -6,12 +6,15 @@ import { useCrmAccess } from '../access';
 import { useSellableProducts, useShopPeople } from '../hooks';
 
 /** The fields whose answer is chosen from something: a team member, a product, or a file attached to the lead. */
-type Props = { id: string; label: string; value: string; onChange: (value: string) => void; shopId: string | null };
+type Props = { id: string; label: string; value: string; onChange: (value: string) => void; shopId: string | null; current?: string };
 
-export function PersonInput({ id, value, onChange, shopId }: Props) {
+export function PersonInput({ id, value, onChange, shopId, current }: Props) {
   const access = useCrmAccess();
   const { people } = useShopPeople(shopId ? [shopId] : access.shops.slice(0, 5).map((one) => one.id));
-  return <ChoiceSelect id={id} value={value} emptyLabel="Not known" options={people.map((one) => ({ value: one.id, label: one.name }))} onValueChange={onChange} />;
+  const options = people.map((one) => ({ value: one.id, label: one.name }));
+  // Who may not give leads away sees only themselves in the list: the colleague chosen before stays shown.
+  if (value && current && !options.some((one) => one.value === value)) options.push({ value, label: current });
+  return <ChoiceSelect id={id} value={value} emptyLabel="Not known" options={options} onValueChange={onChange} />;
 }
 
 export function ProductInput({ id, label, value, onChange, shopId }: Props) {

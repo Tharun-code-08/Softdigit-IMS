@@ -277,7 +277,7 @@ export class ChatDeskService {
           if (lead.neededBy || !DAY.test(value) || Number.isNaN(Date.parse(value))) continue;
           data.neededBy = new Date(value);
         } else {
-          if ((BUILTIN_QUESTIONS as readonly string[]).includes(key) || !setup.questions.some((one) => one.key === key) || own[key]) continue;
+          if ((BUILTIN_QUESTIONS as readonly string[]).includes(key) || !setup.questions.some((one) => one.key === key) || (own[key] !== undefined && own[key] !== null && own[key] !== '')) continue;
           // A field with a type may answer the question: what does not fit the type is not written.
           const typed = fitting(setup, key, value);
           if (typed === null) continue;

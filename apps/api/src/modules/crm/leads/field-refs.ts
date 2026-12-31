@@ -18,7 +18,9 @@ export async function assertRefs(prisma: PrismaService, setup: Setup, lead: { co
   const given = (type: (typeof REF_TYPES)[number]) => refFields(setup, type).flatMap((field) => (typeof answers[field.key] === 'string' ? [{ field, id: answers[field.key] as string }] : []));
   const people = given('person');
   if (people.length > 0) {
-    const able = new Set((await holders(prisma, lead.companyId, lead.shopId, lead.shopId ? 'crm_lead:write' : 'crm_lead:company')).map((one) => one.id));
+    // A lead that no shop has yet may name somebody of any shop.
+    const shops = lead.shopId ? [lead.shopId] : (await prisma.shop.findMany({ where: { companyId: lead.companyId, isActive: true }, select: { id: true } })).map((one) => one.id);
+    const able = new Set((await Promise.all(shops.map((shop) => holders(prisma, lead.companyId, shop, 'crm_lead:write')))).flatMap((people) => people.map((one) => one.id)));
     for (const { field, id } of people) if (!able.has(id)) throw new BadRequestException(`${field.label}: choose somebody who works leads here`);
   }
   for (const { field, id } of given('product')) {

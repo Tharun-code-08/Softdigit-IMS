@@ -102,7 +102,7 @@ function NeedForm({ lead, setup, onClose }: { lead: LeadDetail; setup: Setup | u
         <div className="space-y-1.5"><Label htmlFor={`${id}-quantity`}>Quantity</Label><Input {...field('quantity')} maxLength={60} /></div>
         {setup?.hiddenFields?.includes('budget') ? null : <div className="space-y-1.5"><Label htmlFor={`${id}-budget`}>Budget</Label><Input {...field('budget')} inputMode="numeric" placeholder="₹" /></div>}
         <div className="space-y-1.5"><Label htmlFor={`${id}-neededBy`}>Needed by</Label><Input {...field('neededBy')} type="date" /></div>
-        <OwnFields document={setup?.document} value={answers} onChange={setAnswers} shopId={lead.shop?.id ?? null} leadId={lead.id} />
+        <OwnFields document={setup?.document} value={answers} onChange={setAnswers} shopId={lead.shop?.id ?? null} leadId={lead.id} refs={lead.refs} />
       </div>
       <FormErrorBanner message={problem} />
       <div className="flex justify-end gap-2">
