@@ -20,7 +20,7 @@ import { CrmSetupService } from '../setup/crm-setup.service';
 import { cleanAnswers } from './answers';
 import { Assigner, assignees, teamOf } from './lead-assignment';
 import { openQuestions, statusOf } from './lead-status';
-import { changedSince, emptied, undoOf, withoutUndo, type Undo } from './take-back';
+import { changedSince, emptied, plannedByProgram, undoOf, withoutUndo, type Undo } from './take-back';
 import { scoreOf } from './temperature';
 import { addEvent, answersOf, applyFact, judgeAgain, lockLead, qualifyIfReady, refreshFollowUp, setStatus } from './lead-store';
 import type { CheckPersonDto, CreateLeadDto, LeadFilterDto, LeadListDto, MergePeopleDto, PermissionDto, SetStatusDto, ChangeLeadDto } from './leads.dto';
@@ -200,7 +200,7 @@ export class LeadsService {
       steps: Object.fromEntries([...events].reverse().filter((one) => one.toStatusKey && !one.undoneAt).map((one) => [one.toStatusKey, one.createdAt])),
       timeline: [
         ...events.map((one) => ({ kind: 'EVENT' as const, id: one.id, type: one.type, at: one.createdAt, by: by(one.actor), fromStatusKey: one.fromStatusKey, toStatusKey: one.toStatusKey, rule: one.rule, undone: one.undoneAt !== null, data: withoutUndo(one.data), canUndo: undoOf(one) !== undefined })),
-        ...activities.map((one) => ({ kind: 'ACTIVITY' as const, id: one.id, type: one.type, at: one.createdAt, by: by(one.createdBy), outcome: one.outcome, body: one.body, dueAt: one.dueAt, doneAt: one.doneAt })),
+        ...activities.map((one) => ({ kind: 'ACTIVITY' as const, id: one.id, type: one.type, at: one.createdAt, by: by(one.createdBy), outcome: one.outcome, body: one.body, dueAt: one.dueAt, doneAt: one.doneAt, canUndo: plannedByProgram(one) })),
       ].sort((a, b) => b.at.getTime() - a.at.getTime()),
     };
   }
@@ -438,6 +438,14 @@ export class LeadsService {
     await this.prisma.$transaction(async (tx) => {
       const lead = await this.lockVisible(tx, scope, id);
       const line = await tx.crmLeadEvent.findFirst({ where: { id: eventId, leadId: id } });
+      // A follow-up an automation planned has no line of its own: it is taken away again.
+      const planned = line ? null : await tx.crmActivity.findFirst({ where: { id: eventId, leadId: id } });
+      if (planned && plannedByProgram(planned)) {
+        await tx.crmActivity.delete({ where: { id: eventId } });
+        await refreshFollowUp(tx, id);
+        await addEvent(tx, lead, 'UNDO', scope.userId, { data: { what: 'task' } });
+        return;
+      }
       const undo = line ? undoOf(line) : undefined;
       if (!line || !undo) throw new ConflictException({ code: 'NOTHING_TO_UNDO', message: 'There is nothing to take back' });
       await tx.crmLeadEvent.update({ where: { id: eventId }, data: { undoneAt: new Date() } });

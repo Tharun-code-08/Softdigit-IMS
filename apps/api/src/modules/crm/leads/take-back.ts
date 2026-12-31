@@ -11,6 +11,9 @@ type Line = { data: unknown; undoneAt: Date | null };
 
 export const undoOf = (line: Line): Undo | undefined => (line.undoneAt ? undefined : (line.data as { undo?: Undo } | null)?.undo);
 
+/** A follow-up an automation planned and nobody has done yet. Done, it may count as work done. */
+export const plannedByProgram = (one: { type: string; runId: string | null; doneAt: Date | null }) => one.type === 'FOLLOW_UP' && one.runId !== null && !one.doneAt;
+
 /** The history line as the screen gets it: what is kept for taking back stays on the server. */
 export function withoutUndo(data: Prisma.JsonValue): Prisma.JsonValue {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return data;

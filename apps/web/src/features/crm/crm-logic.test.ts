@@ -56,6 +56,12 @@ describe('the history', () => {
       event('made', 'CHANGED', at(12, 29, 9), { data: { fields: 'labels' }, canUndo: true }),
     ], setup());
     expect(items.map((one) => [one.title, one.canUndo])).toEqual([['Label taken back', false], ['Details changed', true]]);
+    const said = historyOf([
+      event('label', 'CHANGED', at(12, 29, 8), { data: { fields: 'labels', label: 'VIP' } }),
+      event('points', 'CHANGED', at(12, 29, 7), { data: { fields: 'points', points: -20 } }),
+      event('ai', 'CHANGED', at(12, 29, 6), { data: { fields: 'budget', ai: true } }),
+    ], setup());
+    expect(said.map((one) => one.title)).toEqual(['Label added: VIP', 'Points -20', 'Filled in by the AI']);
   });
 
   it('says what happened to a quotation made without a deal', () => {

@@ -327,21 +327,21 @@ describe('CRM automations (e2e)', () => {
   it('takes back what an automation did, once, and starts nothing by doing so', async () => {
     if (!E2E_DB_ENABLED) return;
     const kavin = await crm.person('Kavin');
-    await publish([auto('all', 'lead_created', [label('vip'), { kind: 'do', action: 'points', points: 30 }, { kind: 'do', action: 'assign', to: kavin.id }])]);
+    await publish([auto('all', 'lead_created', [label('vip'), { kind: 'do', action: 'points', points: 30 }, { kind: 'do', action: 'task', title: 'Call them', inMinutes: 60 }, { kind: 'do', action: 'assign', to: kavin.id }])]);
     const [one, moved] = [await lead(), await lead()];
     await settle();
     const get = (id: string) => crm.call(crm.owner.token, 'get', `/crm/leads/${id}`, 200);
     const undo = (id: string, line: Json, status: number) => crm.call(crm.owner.token, 'post', `/crm/leads/${id}/history/${line.id}/undo`, status);
-    const lines = async (id: string) => ((await get(id)).timeline as Json[]).filter((line) => line.canUndo && line.rule === 'Automation: all');
+    const lines = async (id: string) => ((await get(id)).timeline as Json[]).filter((line) => line.canUndo && (line.rule === 'Automation: all' || line.kind === 'ACTIVITY'));
     const did = await lines(one.id);
-    expect(did).toHaveLength(3);
+    expect(did).toHaveLength(4);
     // What is kept for taking back stays on the server.
-    expect(did.every((line) => line.data.undo === undefined)).toBe(true);
+    expect(did.every((line) => line.data?.undo === undefined)).toBe(true);
     const statusBefore = (await get(one.id)).undo;
     const started = (await runs(one.id)).length;
     for (const line of did) await undo(one.id, line, 200);
     await settle();
-    expect(await stored(one.id)).toMatchObject({ labels: [], addedPoints: 0, points: null, temperature: null, ownerId: priya.id });
+    expect(await stored(one.id)).toMatchObject({ labels: [], addedPoints: 0, points: null, temperature: null, ownerId: priya.id, activities: [], nextFollowUpAt: null });
     expect((await runs(one.id)).length).toBe(started);
     // The status is taken back on its own: what else was taken back does not stand in its way.
     expect((await get(one.id)).undo).toEqual(statusBefore);

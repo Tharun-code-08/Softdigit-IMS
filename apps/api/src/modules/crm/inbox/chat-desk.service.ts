@@ -282,7 +282,7 @@ export class ChatDeskService {
         ...(filled.includes('needed_by') ? { neededBy: changed.neededBy!.toISOString().slice(0, 10) } : {}),
         ...(asked.length > 0 ? { answers: Object.fromEntries(asked.map((key) => [key, theirs[key]!])) } : {}),
       };
-      await addEvent(tx, lead, 'CHANGED', null, { data: { fields: filled.map((key) => (key === 'needed_by' ? 'neededBy' : key)).join(', '), undo: { filled: wrote } } });
+      await addEvent(tx, lead, 'CHANGED', null, { data: { fields: filled.map((key) => (key === 'needed_by' ? 'neededBy' : key)).join(', '), ai: true, undo: { filled: wrote } } });
       await tx.crmPeriod.update({ where: { id: periodId }, data: { aiFilled: { push: filled } } });
       await qualifyIfReady(tx, setup, changed, null);
       return filled;

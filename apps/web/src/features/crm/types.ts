@@ -82,6 +82,8 @@ export type Activity = {
   body: string | null;
   dueAt: string | null;
   doneAt: string | null;
+  /** A follow-up an automation planned, still to be done. */
+  canUndo?: boolean;
 };
 export type TimelineEntry = LeadEvent | Activity;
 
