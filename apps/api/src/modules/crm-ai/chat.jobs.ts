@@ -20,7 +20,7 @@ export class CrmChatScheduler implements OnApplicationBootstrap {
       await removeStaleJobSchedulers(this.queue, [JOB_ID]);
       await this.queue.upsertJobScheduler(JOB_ID, { every: 10_000 }, { name: JOB_ID, data: {}, opts: { removeOnComplete: { count: 10 }, removeOnFail: { age: 7 * 86_400 } } });
     } catch (error) {
-      this.logger.error(`The AI\'s answers in CRM chats were not scheduled: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.error(`The AI's answers in CRM chats were not scheduled: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 }
