@@ -12,6 +12,8 @@ const who = (deal: Deal) => deal.contact.organisation ?? deal.contact.name;
 
 type BoardProps = {
   columns: DealColumn[];
+  /** The list of one stage, which the figures of a column open. */
+  listOf: (stage: string) => string;
   setup: Setup | undefined;
   mayWrite: boolean;
   moving: boolean;
@@ -19,7 +21,7 @@ type BoardProps = {
 };
 
 /** One column per stage. A card is dragged to another column, or moved with its stage choice. */
-export function DealBoardView({ columns, setup, mayWrite, moving, onMove }: BoardProps) {
+export function DealBoardView({ columns, setup, mayWrite, moving, onMove, listOf }: BoardProps) {
   const drop = (event: DragEvent, stageKey: string) => {
     event.preventDefault();
     const id = event.dataTransfer.getData('text/plain');
@@ -32,8 +34,8 @@ export function DealBoardView({ columns, setup, mayWrite, moving, onMove }: Boar
         {columns.map((column) => (
           <section key={column.key} aria-label={`${column.name}, ${column.count}`} className="w-64 flex-1 shrink-0 rounded-xl border border-border bg-muted/40 p-2.5"
             onDragOver={mayWrite ? (event) => event.preventDefault() : undefined} onDrop={mayWrite ? (event) => drop(event, column.key) : undefined}>
-            <h2 className="mb-2 flex items-center justify-between px-1 text-sm font-semibold">{column.name}<span className="font-normal text-muted-foreground">{column.count}</span></h2>
-            {column.value === null ? null : <p className="mb-2 px-1 text-xs tabular-nums text-muted-foreground">{money(column.value)}</p>}
+            <h2 className="mb-2 flex items-center justify-between px-1 text-sm font-semibold">{column.name}<Link to={listOf(column.key)} aria-label={`All ${column.count} in ${column.name}`} className="font-normal text-muted-foreground underline underline-offset-4">{column.count}</Link></h2>
+            {column.value === null ? null : <p className="mb-2 px-1 text-xs tabular-nums text-muted-foreground"><Link to={listOf(column.key)} className="underline underline-offset-4">{money(column.value)}</Link></p>}
             <ul className="space-y-2">
               {column.deals.map((deal) => (
                 <li key={deal.id} draggable={mayWrite} onDragStart={(event) => event.dataTransfer.setData('text/plain', deal.id)} className="space-y-2 rounded-lg border border-border bg-card p-3 text-sm">
@@ -50,7 +52,7 @@ export function DealBoardView({ columns, setup, mayWrite, moving, onMove }: Boar
                 </li>
               ))}
             </ul>
-            {column.count > column.deals.length ? <p className="mt-2 px-1 text-xs text-muted-foreground">The newest {column.deals.length} are shown. The list has all of them.</p> : null}
+            {column.count > column.deals.length ? <p className="mt-2 px-1 text-xs text-muted-foreground">The newest {column.deals.length} are shown. <Link to={listOf(column.key)} className="underline underline-offset-4">See all {column.count}</Link></p> : null}
           </section>
         ))}
       </div>

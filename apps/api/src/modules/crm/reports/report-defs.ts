@@ -7,7 +7,7 @@ import type { ReportKey } from './report-keys';
 /** The records behind one figure. The figure is counted from this filter, and the same filter lists them. */
 export type Cell = { of: 'leads'; where: Prisma.CrmLeadWhereInput } | { of: 'deals'; where: Prisma.CrmDealWhereInput; sum?: 'value' | 'weighted' };
 export type ReportRow = { key: string; label: string; money?: boolean; cells: Record<string, Cell> };
-/** `ratio` is a share of two other columns, in percent, and opens nothing. */
+/** `ratio` is a share of two other columns, in percent. It opens the records of the first of the two. */
 export type Column = { key: string; label: string; money?: boolean; ratio?: [string, string]; /** Left out while deals are switched off. */ deals?: boolean };
 export type ReportContext = {
   prisma: PrismaService;
@@ -56,6 +56,12 @@ const OPEN_LEADS: Prisma.CrmLeadWhereInput = { statusKind: { notIn: [CrmStatusKi
 const COUNT_AND_VALUE: Column[] = [{ key: 'count', label: 'Deals' }, { key: 'value', label: 'Worth', money: true }];
 const WITH_WEIGHTED: Column[] = [...COUNT_AND_VALUE, { key: 'weighted', label: 'Worth × chance', money: true }];
 const moneyCells = (ctx: ReportContext, where: Prisma.CrmDealWhereInput) => ({ count: deals(ctx, where), value: deals(ctx, where, 'value'), weighted: deals(ctx, where, 'weighted') });
+
+/** Owners by id, as their names. */
+async function namesOf(prisma: PrismaService, owners: (string | null)[]): Promise<(owner: string | null) => string> {
+  const people = new Map((await prisma.user.findMany({ where: { id: { in: owners.flatMap((one) => one ?? []) } }, select: { id: true, name: true, email: true } })).map((one) => [one.id, one.name ?? one.email]));
+  return (owner) => (owner ? (people.get(owner) ?? 'Unknown') : 'Unassigned');
+}
 
 /** The stages of every pipeline, named after the pipeline when there are several. */
 const stages = (setup: CrmSetup) => setup.pipelines.flatMap((pipeline) => pipeline.stages.map((stage) => ({ pipeline, stage, label: (name: string) => (setup.pipelines.length > 1 ? `${pipeline.name} · ${name}` : name) })));
@@ -212,11 +218,11 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
         ctx.setup.features.deals ? ctx.prisma.crmDeal.groupBy({ by: ['ownerId'], where: { AND: [ctx.deals, won] }, _count: { _all: true }, orderBy: { ownerId: 'asc' } }) : [],
       ]);
       const owners = [...new Set([...fromAdded, ...fromLate, ...fromWon].map((one) => one.ownerId))];
-      const people = new Map((await ctx.prisma.user.findMany({ where: { id: { in: owners.flatMap((one) => one ?? []) } }, select: { id: true, name: true, email: true } })).map((one) => [one.id, one.name ?? one.email]));
+      const name = await namesOf(ctx.prisma, owners);
       return owners
         .map((ownerId) => ({
           key: ownerId ?? 'none',
-          label: ownerId ? (people.get(ownerId) ?? 'Unknown') : 'Unassigned',
+          label: name(ownerId),
           cells: {
             added: leads(ctx, added, { ownerId }),
             contacted: leads(ctx, added, { ownerId }, { firstContactAt: { not: null } }),
@@ -257,6 +263,23 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
         age('quarter', '31 to 90 days', { gte: before(90), lt: before(30) }),
         age('older', 'More than 90 days', { lt: before(90) }),
       ];
+    },
+  },
+  followups: {
+    title: 'Follow-ups',
+    formula: 'Open leads with a follow-up due today or already late, as they stand today, for whoever owns them now.',
+    periodic: false,
+    deals: false,
+    columns: [{ key: 'today', label: 'Today' }, { key: 'late', label: 'Overdue' }],
+    rows: async (ctx) => {
+      const starts = startOfDayIn(ctx.today, ctx.timeZone);
+      const ends = startOfDayIn(plus(ctx.today, 1), ctx.timeZone);
+      const due = (nextFollowUpAt: Prisma.DateTimeFilter) => ({ ...OPEN_LEADS, nextFollowUpAt });
+      const owners = (await ctx.prisma.crmLead.groupBy({ by: ['ownerId'], where: { AND: [ctx.leads, due({ lt: ends })] }, _count: { _all: true }, orderBy: { ownerId: 'asc' } })).map((one) => one.ownerId);
+      const name = await namesOf(ctx.prisma, owners);
+      return owners
+        .map((ownerId) => ({ key: ownerId ?? 'none', label: name(ownerId), cells: { today: leads(ctx, due({ gte: starts, lt: ends }), { ownerId }), late: leads(ctx, due({ lt: starts }), { ownerId }) } as Record<string, Cell> }))
+        .sort((a, b) => a.label.localeCompare(b.label));
     },
   },
 };

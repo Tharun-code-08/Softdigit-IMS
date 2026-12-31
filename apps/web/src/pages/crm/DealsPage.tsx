@@ -24,7 +24,7 @@ export function DealsPage() {
   const [params, setParams] = useSearchParams();
   const list = params.get('view') === 'list';
   const page = Number(params.get('page')) || 1;
-  const asked: DealFilters = { q: params.get('q') ?? undefined, ownerId: params.get('owner') ?? undefined, shopId: params.get('shop') ?? undefined, pipeline: params.get('pipeline') ?? undefined, closed: params.get('closed') === '1' };
+  const asked: DealFilters = { q: params.get('q') ?? undefined, ownerId: params.get('owner') ?? undefined, shopId: params.get('shop') ?? undefined, pipeline: params.get('pipeline') ?? undefined, stage: params.get('stage') ?? undefined, closed: params.get('closed') === '1' };
 
   /** Sets what is in the address; '' takes it out. Anything but a page change goes back to page 1. */
   const set = (changes: Record<string, string>, replace = false) =>
@@ -55,6 +55,16 @@ export function DealsPage() {
   const board = useDealBoard(filters, on && !list);
   const rows = useDeals(filters, page, on && list);
   const move = useStageMove(setup.data);
+  /** The list of one stage, over what the board is filtered to. */
+  const listOf = (stage: string) => {
+    const next = new URLSearchParams(params);
+    next.delete('page');
+    next.set('view', 'list');
+    next.set('stage', stage);
+    if (filters.pipeline) next.set('pipeline', filters.pipeline);
+    return `/crm/deals?${next}`;
+  };
+  const stageName = pipelines.flatMap((one) => one.stages).find((one) => one.key === filters.stage)?.name ?? filters.stage;
   const managesPeople = access.manage || access.company;
   const people = useShopPeople(filters.shopId ? [filters.shopId] : access.shops.slice(0, MOST_SHOPS).map((one) => one.id), on && managesPeople);
   const manyShops = access.shops.length > 1 || access.company;
@@ -77,11 +87,12 @@ export function DealsPage() {
               {manyShops ? (
                 <ChoiceSelect aria-label="Shop" className="w-40" value={filters.shopId ?? ''} emptyLabel="All shops" onValueChange={(value) => set({ shop: value, owner: '' })} options={access.shops.map((one) => ({ value: one.id, label: one.name }))} />
               ) : null}
+              {list && filters.stage ? <Button type="button" variant="outline" size="sm" onClick={() => set({ stage: '' })}>Only {stageName}. Show all stages</Button> : null}
               {list ? (
                 <span className="flex items-center gap-2"><Switch id="crm-deals-closed" checked={filters.closed === true} onCheckedChange={(value) => set({ closed: value ? '1' : '' })} /><Label htmlFor="crm-deals-closed">Also won and lost</Label></span>
               ) : null}
               <div className="erp-view-switch m-wide" role="group" aria-label="Show as">
-                <button type="button" aria-pressed={!list} onClick={() => set({ view: '' })}>Board</button>
+                <button type="button" aria-pressed={!list} onClick={() => set({ view: '', stage: '' })}>Board</button>
                 <button type="button" aria-pressed={list} onClick={() => set({ view: 'list' })}>List</button>
               </div>
             </div>
@@ -97,7 +108,7 @@ export function DealsPage() {
             </QueryState>
           ) : (
             <QueryState query={board} what="board" isEmpty={(all) => all.stages.every((one) => one.count === 0)} empty={nothing}>
-              {(all) => <DealBoardView columns={all.stages} setup={setup.data} mayWrite={access.write} moving={move.moving} onMove={move.moveTo} />}
+              {(all) => <DealBoardView columns={all.stages} setup={setup.data} mayWrite={access.write} moving={move.moving} onMove={move.moveTo} listOf={listOf} />}
             </QueryState>
           )}
         </>

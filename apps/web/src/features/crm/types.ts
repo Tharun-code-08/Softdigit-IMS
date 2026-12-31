@@ -205,7 +205,7 @@ export type DealQuotation = { id: string; number: string; status: string; total:
 export type DealDetail = Deal & { items: DealItem[]; events: DealEvent[]; quotations: DealQuotation[]; approval: { stageKey: string; approver: string | null; mine: boolean } | null };
 export type DealColumn = { key: string; name: string; kind: StageKind; chance: number; active: boolean; count: number; value: string | null; deals: Deal[] };
 export type DealBoard = { pipeline: { key: string; name: string }; stages: DealColumn[] };
-export type DealFilters = { q?: string; ownerId?: string; shopId?: string; pipeline?: string; closed?: boolean };
+export type DealFilters = { q?: string; ownerId?: string; shopId?: string; pipeline?: string; stage?: string; closed?: boolean };
 /** What a deal is made with or changed to; only what is named changes. */
 export type DealInput = { pipelineKey?: string; title?: string; expectedOn?: string | null; value?: number | null; items?: { productId: string; quantity: number; price: number | null }[] };
 export type DealMove = { id: string; stageKey: string; lostReason?: string; lostNote?: string };
@@ -337,11 +337,13 @@ export type QuickReply = { id: string; title: string; body: string; shopId: stri
 
 // ── reports ─────────────────────────────────────────────────────────────────
 
-export type ReportKey = 'month' | 'funnel' | 'money' | 'won_lost' | 'lost_reasons' | 'expected' | 'sources' | 'conversion' | 'salesperson' | 'first_answer' | 'lead_age';
+export type ReportKey = 'month' | 'funnel' | 'money' | 'won_lost' | 'lost_reasons' | 'expected' | 'sources' | 'conversion' | 'salesperson' | 'first_answer' | 'lead_age' | 'followups';
 export type ReportInfo = { key: ReportKey; title: string; formula: string; periodic: boolean };
 export type Report = {
   key: ReportKey; title: string; formula: string; from: string | null; to: string | null; asOf: string; note: string | null;
-  columns: { key: string; label: string; money: boolean; opens: boolean }[];
+  /** A share opens the records of the column named in `behind`. */
+  columns: { key: string; label: string; money: boolean; opens: boolean; behind?: string }[];
+  noteOpens?: { row: string; column: string } | null;
   rows: { key: string; label: string; money: boolean; values: Record<string, number | null> }[];
 };
 export type ReportRecords = { total: number; page: number; limit: number } & ({ of: 'leads'; items: Lead[] } | { of: 'deals'; items: Deal[] });

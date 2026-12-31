@@ -91,6 +91,10 @@ describe('CRM reports (e2e)', () => {
     const answers = await report(own, 'first_answer');
     expect(values(answers)).toEqual({ answered: { leads: 1 }, waiting: { leads: 1 } });
     expect(answers.note).toMatch(/^Average time to the first talk/);
+    expect(answers.noteOpens).toEqual({ row: 'answered', column: 'leads' });
+    expect((await report(own, 'sources')).columns.at(-1)).toMatchObject({ key: 'rate', opens: true, behind: 'converted' });
+    // Priya has one call back planned for today.
+    expect(values(await report(own, 'followups'))[priya.id]).toMatchObject({ today: 1, late: 0 });
     expect(values(await report(own, 'lead_age')).week.leads).toBe(2);
     expect((await report(own, 'won_lost', 200, `?from=${inDays(-60)}&to=${inDays(-30)}`)).rows.map((one: Json) => one.values.count)).toEqual([0, 0]);
     await report(own, 'won_lost', 400, `?from=${today}&to=${inDays(-1)}`);

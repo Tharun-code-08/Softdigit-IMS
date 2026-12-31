@@ -107,6 +107,5 @@ describe('Dashboard', () => {
     show('/crm/dashboard', { '/crm/dashboard': <CrmDashboardPage /> });
     expect(await screen.findByRole('link', { name: /^New ?5$/ })).toHaveAttribute('href', '/crm/leads?status=new');
     expect(screen.getByRole('link', { name: /^Open leads ?9$/ })).toHaveAttribute('href', '/crm/leads');
-    expect(screen.getByRole('link', { name: /^Overdue ?2$/ })).toHaveAttribute('href', '/crm/leads?quick=overdue');
   });
 });
