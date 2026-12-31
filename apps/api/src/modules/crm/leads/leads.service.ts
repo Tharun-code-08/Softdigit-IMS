@@ -6,6 +6,7 @@ import { OutboxService } from '../../../common/event-platform/outbox.service';
 import { phoneKey } from '../../../common/matching/name-matching';
 import type { RequestUser } from '../../../common/types/request-user';
 import { DEFAULT_TIME_ZONE, calendarDateIn, startOfDayIn, toDateOnly } from '../../../common/utils/business-date';
+import { isValidGstin } from '../../../common/utils/gstin';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { companyTimeZone } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -19,7 +20,7 @@ import { CrmSetupService } from '../setup/crm-setup.service';
 import { cleanAnswers } from './answers';
 import { Assigner, assignees, teamOf } from './lead-assignment';
 import { openQuestions, statusOf } from './lead-status';
-import { addEvent, answersOf, applyFact, lockLead, qualifyIfReady, refreshFollowUp, setStatus } from './lead-store';
+import { addEvent, answersOf, applyFact, judgeAgain, lockLead, qualifyIfReady, refreshFollowUp, setStatus } from './lead-store';
 import type { CheckPersonDto, CreateLeadDto, LeadFilterDto, LeadListDto, MergePeopleDto, PermissionDto, SetStatusDto, ChangeLeadDto } from './leads.dto';
 
 export const LEAD_ROW = {
@@ -28,6 +29,8 @@ export const LEAD_ROW = {
   shop: { select: { id: true, shopName: true } },
 } satisfies Prisma.CrmLeadInclude;
 type LeadRow = Prisma.CrmLeadGetPayload<{ include: typeof LEAD_ROW }>;
+
+const NO_COMPANY = 'Type the company name for this GSTIN';
 
 const day = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
 
@@ -41,6 +44,7 @@ export function leadJson(row: LeadRow) {
     city: row.contact.city,
     organisation: row.contact.organisation?.name ?? null,
     gstin: row.contact.organisation?.gstin ?? null,
+    gstinWrong: Boolean(row.contact.organisation?.gstin) && !isValidGstin(row.contact.organisation?.gstin),
     customerId: row.customerId ?? row.contact.customerId,
     need: row.need,
     productGroup: row.productGroup,
@@ -63,6 +67,7 @@ export function leadJson(row: LeadRow) {
     temperature: row.temperature,
     points: row.points,
     marks: row.marks,
+    labels: row.labels,
     verify: row.verify,
   };
 }
@@ -228,6 +233,7 @@ export class LeadsService {
     const source = setup.sources.find((one) => one.key === dto.sourceKey && one.active);
     if (!source) throw new BadRequestException('Choose where the lead came from');
     const answers = cleanAnswers(setup, dto.answers ?? {});
+    if (dto.gstin && !dto.organisation) throw new BadRequestException(NO_COMPANY);
     const owner = await this.ownerOnCreate(scope, setup, shopId, dto);
     const now = new Date();
 
@@ -309,7 +315,7 @@ export class LeadsService {
     const { scope, setup, row } = await this.visible(user, id);
     if (dto.name === null || dto.name === '') throw new BadRequestException('Type a name');
     const answers = dto.answers ? cleanAnswers(setup, dto.answers) : undefined;
-    const { name, phone, email, organisation, city, ...own } = dto;
+    const { name, phone, email, organisation, city, gstin, ...own } = dto;
     await this.prisma.$transaction(async (tx) => {
       await lockPerson(tx, row.personId);
       const lead = await this.lockVisible(tx, scope, id);
@@ -325,8 +331,16 @@ export class LeadsService {
       if (city !== undefined) contact.city = city;
       if (organisation !== undefined) contact.organisationId = await organisationOf(tx, scope.companyId, lead.shopId, { organisation, city: city ?? row.contact.city });
       if (Object.keys(contact).length > 0) await tx.crmContact.update({ where: { id: lead.contactId }, data: contact });
+      // Typed on purpose, so it replaces what the company had: `organisationOf` only fills an empty one.
+      if (gstin !== undefined) {
+        const of = contact.organisationId !== undefined ? (contact.organisationId as string | null) : (row.contact.organisation?.id ?? null);
+        if (of) await tx.crmOrganisation.update({ where: { id: of }, data: { gstin } });
+        else if (gstin) throw new BadRequestException(NO_COMPANY);
+        await judgeAgain(tx, setup, id);
+      }
       const changed = await tx.crmLead.update({ where: { id }, data });
-      const fields = [...Object.keys(own).filter((key) => key !== 'answers' && dto[key as keyof ChangeLeadDto] !== undefined), ...Object.keys(answers ?? {}), ...Object.keys(contact).filter((key) => key !== 'phoneDigits').map((key) => (key === 'organisationId' ? 'organisation' : key))];
+      const fields = [...Object.keys(own).filter((key) => key !== 'answers' && dto[key as keyof ChangeLeadDto] !== undefined), ...Object.keys(answers ?? {}), ...Object.keys(contact).filter((key) => key !== 'phoneDigits')
+        .map((key) => (key === 'organisationId' ? 'organisation' : key)), ...(gstin !== undefined ? ['gstin'] : [])];
       if (fields.length > 0) await addEvent(tx, lead, 'CHANGED', user.id, { data: { fields: fields.join(', ') } });
       await qualifyIfReady(tx, setup, changed, user.id);
     });

@@ -38,6 +38,8 @@ describe('the deals page', () => {
     expect(first).toHaveTextContent('₹30,000');
     expect(within(first).getByRole('link', { name: /Twenty chairs/ })).toHaveAttribute('href', '/crm/deals/d-chairs');
     expect(await stage(/^Quoted, 0/)).toBeInTheDocument();
+    // The figures of a column open the list of exactly that stage.
+    expect(within(first).getByRole('link', { name: 'All 1 in New' })).toHaveAttribute('href', '/crm/deals?view=list&stage=new&pipeline=sales');
   });
 
   it('moves a deal by choosing a stage, and by dragging it there', async () => {

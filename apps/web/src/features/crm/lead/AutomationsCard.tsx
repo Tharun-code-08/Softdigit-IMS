@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
@@ -7,7 +8,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { Panel } from '../components/bits';
-import { useLeadRuns, useRunAction, useTestAutomation } from '../hooks';
+import { useFailedRuns, useLeadRuns, useRunAction, useTestAutomation } from '../hooks';
 import type { AutomationRun, RunState, Setup } from '../types';
 import { whenText } from '../when';
 
@@ -15,7 +16,7 @@ const STATE: Record<RunState, [string, BadgeProps['variant']]> = {
   RUNNING: ['Running', 'info'], WAITING: ['Waiting', 'secondary'], APPROVAL: ['Waiting for a yes', 'warning'], DONE: ['Done', 'success'], STOPPED: ['Stopped', 'outline'], FAILED: ['Failed', 'destructive'],
 };
 
-function Run({ run, mayWrite }: { run: AutomationRun; mayWrite: boolean }) {
+function Run({ run, mayWrite, withLead }: { run: AutomationRun; mayWrite: boolean; withLead?: boolean }) {
   const act = useRunAction(run.leadId);
   const [label, tone] = STATE[run.state];
   const open = run.state === 'RUNNING' || run.state === 'WAITING' || run.state === 'APPROVAL';
@@ -28,6 +29,7 @@ function Run({ run, mayWrite }: { run: AutomationRun; mayWrite: boolean }) {
         <span className="min-w-0 flex-1 font-medium">{run.name}</span>
         <Badge variant={tone}>{label}</Badge>
       </div>
+      {withLead ? <Link to={`/crm/leads/${run.leadId}`} className="block font-semibold hover:underline">{run.leadName}</Link> : null}
       <p className="text-xs text-muted-foreground">Started {whenText(run.createdAt)}{run.resumeAt ? ` · goes on ${whenText(run.resumeAt)}` : ''}</p>
       {run.steps.length > 0 ? (
         <ol className="list-decimal space-y-0.5 pl-5">
@@ -68,6 +70,17 @@ function TryOne({ leadId, setup }: { leadId: string; setup: Setup }) {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** What automations could not do, so that nobody has to open lead after lead to find it. */
+export function FailedRuns({ mayWrite }: { mayWrite: boolean }) {
+  const runs = useFailedRuns();
+  if (!runs.data?.length) return null;
+  return (
+    <Panel title="Automations that failed">
+      <ul className="space-y-3 text-sm">{runs.data.map((run) => <Run key={run.id} run={run} mayWrite={mayWrite} withLead />)}</ul>
+    </Panel>
   );
 }
 

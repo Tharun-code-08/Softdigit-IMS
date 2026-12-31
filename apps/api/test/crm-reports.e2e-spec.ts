@@ -34,7 +34,9 @@ describe('CRM reports (e2e)', () => {
     const move = (id: string, body: Json) => crm.call(priya.token, 'post', `/crm/deals/${id}/stage`, 200, body);
     const [first, second] = [await lead(), await lead({ sourceKey: 'referral' })];
     await crm.call(priya.token, 'post', `/crm/leads/${first.id}/calls`, 200, { outcome: 'INTERESTED' });
-    await crm.call(priya.token, 'post', `/crm/leads/${second.id}/follow-ups`, 200, { dueAt: new Date(Date.now() + 3_600_000).toISOString(), note: 'Secret call back' });
+    await crm.call(priya.token, 'post', `/crm/leads/${second.id}/follow-ups`, 200, { dueAt: new Date(Date.now() + 60_000).toISOString(), note: 'Secret call back' });
+    // And one that was due two days ago.
+    await TenantContext.run({ companyId: crm.owner.companyId, inRLSTx: false, systemAccess: false }, async () => crm.prisma.crmLead.update({ where: { id: first.id }, data: { nextFollowUpAt: new Date(Date.now() - 2 * 86_400_000) } }));
     await deal(first.id, { value: 99111, expectedOn: inDays(40) });
     const quoted = await deal(first.id, { value: 5000 });
     await move(quoted.id, { stageKey: 'quoted' });
@@ -62,9 +64,11 @@ describe('CRM reports (e2e)', () => {
         const found = await report(who, key);
         for (const row of found.rows) {
           for (const column of found.columns.filter((one: Json) => one.opens)) {
-            const list = await records(who, key, row.key, column.key);
-            const figure = row.values[column.key];
-            if (!column.money && !row.money) expect({ key, row: row.key, column: column.key, total: list.total }).toEqual({ key, row: row.key, column: column.key, total: figure });
+            // A share opens the records of the column behind it.
+            const of = column.behind ?? column.key;
+            const list = await records(who, key, row.key, of);
+            const figure = row.values[of];
+            if (!column.money && !row.money) expect({ key, row: row.key, column: of, total: list.total }).toEqual({ key, row: row.key, column: of, total: figure });
             else if (column.key !== 'weighted') expect(list.items.reduce((sum: number, one: Json) => sum + Number(one.value ?? 0), 0)).toBe(figure);
             opened += list.total;
           }
@@ -72,6 +76,14 @@ describe('CRM reports (e2e)', () => {
       }
     }
     expect(opened).toBeGreaterThan(20);
+    // The counts on the deal board are the counts of the list each column opens.
+    for (const who of [crm.owner.token, priya.token, arun.token]) {
+      const board = await crm.call(who, 'get', '/crm/deals/board', 200);
+      for (const stage of board.stages) {
+        const list = await crm.call(who, 'get', `/crm/deals?pipeline=${board.pipeline.key}&stage=${stage.key}`, 200);
+        expect({ stage: stage.key, total: list.total }).toEqual({ stage: stage.key, total: stage.count });
+      }
+    }
   });
 
   it('counts what was done', async () => {
@@ -91,6 +103,10 @@ describe('CRM reports (e2e)', () => {
     const answers = await report(own, 'first_answer');
     expect(values(answers)).toEqual({ answered: { leads: 1 }, waiting: { leads: 1 } });
     expect(answers.note).toMatch(/^Average time to the first talk/);
+    expect(answers.noteOpens).toEqual({ row: 'answered', column: 'leads' });
+    expect((await report(own, 'sources')).columns.at(-1)).toMatchObject({ key: 'rate', opens: true, behind: 'converted' });
+    // Priya has one call back planned for today and one that is overdue.
+    expect(values(await report(own, 'followups'))[priya.id]).toMatchObject({ today: 1, late: 1 });
     expect(values(await report(own, 'lead_age')).week.leads).toBe(2);
     expect((await report(own, 'won_lost', 200, `?from=${inDays(-60)}&to=${inDays(-30)}`)).rows.map((one: Json) => one.values.count)).toEqual([0, 0]);
     await report(own, 'won_lost', 400, `?from=${today}&to=${inDays(-1)}`);
@@ -105,7 +121,7 @@ describe('CRM reports (e2e)', () => {
       for (const key of REPORT_KEYS) {
         const found = await report(who, key);
         expect(JSON.stringify(found)).not.toMatch(/Secret|99111|Priya/);
-        for (const row of found.rows) for (const column of found.columns.filter((one: Json) => one.opens)) expect(JSON.stringify(await records(who, key, row.key, column.key))).not.toMatch(/Secret|99111/);
+        for (const row of found.rows) for (const column of found.columns.filter((one: Json) => one.opens)) expect(JSON.stringify(await records(who, key, row.key, column.behind ?? column.key))).not.toMatch(/Secret|99111/);
       }
     }
     // Only a report's own columns list anything.
@@ -178,7 +194,7 @@ describe('CRM reports (e2e)', () => {
   it('puts follow-ups and expected deals on a calendar', async () => {
     if (!E2E_DB_ENABLED) return;
     const calendar = (as: string, month: string) => crm.call(as, 'get', `/crm/calendar?month=${month}`, 200);
-    const now = await calendar(priya.token, new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + 3_600_000)).slice(0, 7));
+    const now = await calendar(priya.token, new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + 60_000)).slice(0, 7));
     expect(now.followUps).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Secret Person', note: 'Secret call back', done: false, owner: 'Priya' })]));
     expect((await calendar(priya.token, inDays(40).slice(0, 7))).deals).toEqual([expect.objectContaining({ value: '99111', day: inDays(40) })]);
     expect(JSON.stringify(await calendar(arun.token, now.month))).not.toMatch(/Secret/);

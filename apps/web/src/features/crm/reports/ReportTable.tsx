@@ -16,6 +16,11 @@ export const HowCounted = ({ report }: { report: Report }) => (
 /** The figures of one report. Each opens the records it was counted from. */
 export function ReportTable({ report }: { report: Report }) {
   const [behind, setBehind] = useState<Behind | null>(null);
+  const open = (row: Report['rows'][number], key: string) => {
+    const label = report.columns.find((one) => one.key === key)?.label ?? key;
+    setBehind({ from: report.from ?? undefined, to: report.to ?? undefined, report: report.key, row: row.key, column: key, title: `${row.label}: ${label}` });
+  };
+  const noted = report.noteOpens && report.rows.find((row) => row.key === report.noteOpens?.row);
   if (report.rows.length === 0) return <p className="text-sm text-muted-foreground">Nothing to count yet.</p>;
   return (
     <>
@@ -29,11 +34,11 @@ export function ReportTable({ report }: { report: Report }) {
               <TableCell>{row.label}</TableCell>
               {report.columns.map((column) => {
                 const value = row.values[column.key] ?? null;
-                const text = value === null ? '–' : column.money || row.money ? formatMoney(value) : column.opens ? String(value) : `${value}%`;
+                const text = value === null ? '–' : column.money || row.money ? formatMoney(value) : column.behind ? `${value}%` : String(value);
                 return (
                   <TableCell key={column.key} className="text-right tabular-nums">
                     {column.opens && value ? (
-                      <button type="button" className="rounded underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${row.label}, ${column.label}: ${text}`} onClick={() => setBehind({ from: report.from ?? undefined, to: report.to ?? undefined, report: report.key, row: row.key, column: column.key, title: `${row.label}: ${column.label}` })}>{text}</button>
+                      <button type="button" className="rounded underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${row.label}, ${column.label}: ${text}`} onClick={() => open(row, column.behind ?? column.key)}>{text}</button>
                     ) : text}
                   </TableCell>
                 );
@@ -42,7 +47,11 @@ export function ReportTable({ report }: { report: Report }) {
           ))}
         </TableBody>
       </Table>
-      {report.note ? <p className="mt-2 text-sm text-muted-foreground">{report.note}</p> : null}
+      {report.note ? (
+        <p className="mt-2 text-sm text-muted-foreground">
+          {noted ? <button type="button" className="rounded text-left underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" onClick={() => open(noted, report.noteOpens!.column)}>{report.note}</button> : report.note}
+        </p>
+      ) : null}
       {behind ? <Records key={`${behind.row} ${behind.column}`} behind={behind} onClose={() => setBehind(null)} /> : null}
     </>
   );

@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { answerGet, ok, setup, show, signIn } from '@/features/crm/test-kit';
 import { choose } from '@/test/choose';
 import type { Automation, AutomationRun } from '../types';
-import { AutomationsCard } from './AutomationsCard';
+import { AutomationsCard, FailedRuns } from './AutomationsCard';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn() }));
 vi.mock('@/api/client', () => ({ api }));
@@ -31,6 +31,14 @@ describe('automations on a lead', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'It was sent: go on' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/automation-runs/r1/retry', { sent: true }));
     expect(screen.getByText('WhatsApp did not answer')).toBeInTheDocument();
+  });
+
+  it('lists what failed on any lead, with the way to it', async () => {
+    answerGet(api.get, { '/crm/automation-runs': [failed] });
+    show('/day', { '/day': <FailedRuns mayWrite /> });
+    expect(await screen.findByRole('link', { name: 'Meena S' })).toHaveAttribute('href', '/crm/leads/l1');
+    expect(api.get).toHaveBeenCalledWith('/crm/automation-runs', { params: { state: 'FAILED' } });
+    expect(screen.getByRole('button', { name: 'It did not go: send again' })).toBeInTheDocument();
   });
 
   it('shows no buttons to somebody who may only read', async () => {

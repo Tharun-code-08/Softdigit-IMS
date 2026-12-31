@@ -18,7 +18,7 @@ function apiError(status: number, error: { code: string; message: string }) {
 const setupChanged = () => apiError(409, { code: 'SETUP_CHANGED', message: 'Somebody changed the setup in the meantime. Load it again.' });
 
 /** What a write answers: the state without the shops and the customer groups. */
-function written({ shops: _shops, customerGroups: _groups, templates: _templates, connections: _connections, ...state }: SetupOverview): SetupState {
+function written({ shops: _shops, customerGroups: _groups, templates: _templates, connections: _connections, aiUse: _aiUse, ...state }: SetupOverview): SetupState {
   return state;
 }
 const drafted = (document: CrmSetup, over: Partial<NonNullable<SetupState['draft']>> = {}) => ({ document, revision: 1, basedOn: 0, changes: [{ question: 'When is a lead qualified?', live: 'Need is clear', draft: 'Need is clear; Who decides' }], ...over });
@@ -332,6 +332,14 @@ describe('editing and saving', () => {
     const sent = save.mock.calls[0][2];
     expect(sent.pipelines[0].stages.map((one) => [one.key, one.needs.quotation, one.needs.approval])).toEqual([['new', false, false], ['quoted', true, false], ['won', false, true], ['lost', false, false]]);
     expect(sent.dealApproverId).toEqual(expect.any(String));
+  });
+
+  it('lists what the AI did and cost this month, shop by shop', async () => {
+    const { u } = await open(overviewFixture({ aiUse: [{ shop: 'T Nagar', checks: 12, costMicros: 42_000 }, { shop: 'No shop yet', checks: 1, costMicros: 300 }] }));
+    await u.click(question(/AI score a lead/));
+    const panel = screen.getByRole('region', { name: /AI score a lead/ });
+    expect(panel).toHaveTextContent('T Nagar12 checks$0.04');
+    expect(panel).toHaveTextContent('No shop yet1 check< $0.01');
   });
 
   it('saves what the AI is told, what it marks and what a sign is worth', async () => {

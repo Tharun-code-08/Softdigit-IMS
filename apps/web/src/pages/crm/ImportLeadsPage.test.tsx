@@ -13,7 +13,7 @@ const downloadCsv = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/csv', async (original) => ({ ...(await original<typeof import('@/lib/csv')>()), downloadCsv }));
 
 const read = { fileName: 'fair.xlsx', rows: 5, headers: ['Visitor name', 'Mobile', 'Stand staff'], columns: ['name', 'phone', null], firstRow: ['Ganesh', '9000011122', 'Arun'] };
-const row = (at: number, more: object = {}) => ({ row: at, name: 'Ganesh', phone: '9000011122', email: null, organisation: null, city: null, need: 'Table', productGroup: null, quantity: null, budget: null, problem: null, known: false, ...more });
+const row = (at: number, more: object = {}) => ({ row: at, name: 'Ganesh', phone: '9000011122', email: null, organisation: null, city: null, need: 'Table', gstin: null, productGroup: null, quantity: null, budget: null, problem: null, known: false, ...more });
 const bad = row(4, { name: '=cmd', phone: '90000 1', problem: 'Phone number is not a mobile number' });
 const checked = { rows: 5, fresh: 3, known: 1, errors: 1, sample: [row(2), row(3, { known: true }), bad], problems: [bad] };
 const batch = { id: 'b-1', fileName: 'fair.xlsx', shopId: SHOP.id, rows: 5, added: 4, known: 1, skipped: 1, createdAt: '2026-12-29T04:00:00.000Z', takenBackAt: null };
@@ -136,7 +136,7 @@ describe('importing leads', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Download the 1 row' }));
     const [name, csv] = downloadCsv.mock.calls[0] as [string, string];
     expect(name).toBe('leads-to-repair.csv');
-    expect(csv.split('\r\n')).toEqual(['Name,Phone,Email,Company,City,Needs,Product group,Quantity,Budget,Row in your file,Problem', "'=cmd,90000 1,,,,Table,,,,4,Phone number is not a mobile number"]);
+    expect(csv.split('\r\n')).toEqual(['Name,Phone,Email,Company,GSTIN,City,Needs,Product group,Quantity,Budget,Row in your file,Problem', "'=cmd,90000 1,,,,,Table,,,,4,Phone number is not a mobile number"]);
   });
 
   it('says why a file cannot be read', async () => {

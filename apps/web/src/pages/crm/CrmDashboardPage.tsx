@@ -21,32 +21,23 @@ export function CrmDashboardPage() {
   );
 }
 
+/** The counts by status, always there. Follow-ups and the rest are boxes the shop chooses and orders. */
 function Today({ data }: { data: Dashboard }) {
   const most = Math.max(1, ...data.statuses.map((one) => one.leads));
-  const waits = [['Open leads', data.open, '/crm/leads'], ['Follow-ups today', data.today, '/crm/leads?quick=today'], ['Overdue', data.overdue, '/crm/leads?quick=overdue']] as const;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Panel title="All leads by status">
-        <ul className="space-y-2.5 text-sm">
-          {data.statuses.map((one) => (
-            <li key={one.key}>
-              <Link to={`/crm/leads?status=${one.key}`} className="grid grid-cols-[8rem_minmax(0,1fr)_2.5rem] items-center gap-3">
-                <span className="truncate" title={one.name}>{one.name}</span>
-                <span aria-hidden="true" className="h-2 rounded-full bg-muted"><span className="block h-2 rounded-full bg-primary" style={{ width: `${(one.leads / most) * 100}%` }} /></span>
-                <span className="text-right tabular-nums">{one.leads}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </Panel>
-      <Panel title="Work that waits">
-        <ul className="grid grid-cols-2 gap-3 text-sm">
-          {waits.map(([label, value, to]) => (
-            <li key={label}><Link to={to} className="block rounded-lg bg-muted/60 p-3"><span className="block text-muted-foreground">{label}</span><span className="text-xl font-semibold tabular-nums">{value}</span></Link></li>
-          ))}
-        </ul>
-      </Panel>
-    </div>
+    <Panel title="All leads by status" action={<Link to="/crm/leads" className="text-sm underline underline-offset-4">Open leads <span className="font-semibold tabular-nums">{data.open}</span></Link>}>
+      <ul className="space-y-2.5 text-sm">
+        {data.statuses.map((one) => (
+          <li key={one.key}>
+            <Link to={`/crm/leads?status=${one.key}`} className="grid grid-cols-[8rem_minmax(0,1fr)_2.5rem] items-center gap-3">
+              <span className="truncate" title={one.name}>{one.name}</span>
+              <span aria-hidden="true" className="h-2 rounded-full bg-muted"><span className="block h-2 rounded-full bg-primary" style={{ width: `${(one.leads / most) * 100}%` }} /></span>
+              <span className="text-right tabular-nums">{one.leads}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }
 

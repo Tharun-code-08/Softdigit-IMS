@@ -13,7 +13,7 @@ import type { CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import type { QuoteDealDto } from './deals.dto';
 import { addDealEvent } from './deal-events';
-import { moveIn } from './deal-move';
+import { moveIn, skipped } from './deal-move';
 
 type Tx = Prisma.TransactionClient;
 /** News of a quotation as it arrives from the event platform. */
@@ -118,7 +118,10 @@ export class DealQuotationsService {
       const first = await addDealEvent(tx, setup, changed, 'QUOTATION', null, { sourceKey: news.eventId, data: { quotationId: news.quotationId, number: news.number, state: news.status, total: news.total } });
       if (!first || news.status !== SalesQuotationStatus.CONVERTED || !quotation.salesOrder || changed.stageKind !== CrmStageKind.OPEN) return;
       const won = setup.pipelines.find((one) => one.key === changed.pipelineKey)?.stages.find((one) => one.active && one.kind === CrmStageKind.WON);
-      if (won) await moveIn(tx, setup, changed, won, null, { data: { automatic: true, order: quotation.salesOrder.soNumber } });
+      if (!won) return;
+      // The order is a fact, so the deal is won; what the stage asks for and was not there is written down.
+      const missing = await skipped(tx, changed, won);
+      await moveIn(tx, setup, changed, won, null, { data: { automatic: true, order: quotation.salesOrder.soNumber, ...(missing ? { missing } : {}) } });
     });
   }
 

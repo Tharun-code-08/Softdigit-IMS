@@ -7,6 +7,7 @@ import { Calendar, Phone } from '@/components/ui/icons';
 import { useCrmAccess } from '@/features/crm/access';
 import { StatusPill } from '@/features/crm/components/bits';
 import { useMyDay, useSetup } from '@/features/crm/hooks';
+import { FailedRuns } from '@/features/crm/lead/AutomationsCard';
 import type { Lead, MyDay } from '@/features/crm/types';
 import { agoText, isOverdue, longToday, timeText, whenText } from '@/features/crm/when';
 import { sourceName, telLink } from '@/features/crm/words';
@@ -34,6 +35,7 @@ export function MyDayPage() {
           </div>
         )}
       </QueryState>
+      {setup.data?.document.features.automations ? <div className="mt-6 max-w-2xl"><FailedRuns mayWrite={access.write} /></div> : null}
     </AppLayout>
   );
 }

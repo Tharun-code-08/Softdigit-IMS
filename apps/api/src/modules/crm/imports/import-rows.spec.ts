@@ -14,6 +14,11 @@ describe('reading a list of leads', () => {
   it('reads a row', () => {
     expect(read('Ganesh Kumar', '90000 11122', 'GK Traders', 'Office table', '₹45,000', 'Chennai', 'Arun')).toMatchObject({ row: 2, name: 'Ganesh Kumar', phone: '90000 11122', budget: '45000', problem: null });
   });
+  it('takes the GSTIN of the company', () => {
+    const columns = guessColumns(['Name', 'Phone', 'Company', 'GST No']);
+    expect(columns).toEqual(['name', 'phone', 'organisation', 'gstin']);
+    expect(readRow(['A', '9000012345', 'GK', ' 33abcde1234f1z5 '], columns, 2)).toMatchObject({ gstin: '33ABCDE1234F1Z5', problem: null });
+  });
   it('says what is wrong', () => {
     expect(read('Prakash', '90000 1').problem).toBe('Phone number is not a mobile number');
     expect(read('', '9000066677').problem).toBe('Name is missing');

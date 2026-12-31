@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { EmptyState, PageHeader, QueryState } from '@/components/shared';
 import { CommentsPanel } from '@/components/comments/CommentsPanel';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { FileText, Leads, Lock, Phone } from '@/components/ui/icons';
@@ -123,6 +124,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
         <StatusLine lead={lead} setup={setup} />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           {lead.closedReason ? <span>Closed: {lead.closedReason}</span> : null}
+          {lead.labels?.map((label) => <Badge key={label} variant="secondary">{label}</Badge>)}
           {lead.undo ? (
             <span className="flex flex-wrap items-center gap-2">
               <span className="text-muted-foreground">{lead.undo.rule}, so the status became {statusName(setup, lead.statusKey)}.</span>
@@ -143,7 +145,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
             {on?.aiScore ? <ScoreCard lead={lead} mayWrite={access.write} onMistake={() => setChanging(true)} /> : null}
             <NeedCard lead={lead} setup={setup} mayWrite={access.write} />
             <QualifyCard lead={lead} />
-            <PersonCard lead={lead} mayWrite={access.write} />
+            <PersonCard lead={lead} mayWrite={access.write} askGstin={setup?.document.conversion.askGstin ?? false} />
             <FromForm leadId={lead.id} />
             {lead.knownElsewhere ? (
               <Notice title="Already known in the company"><span className="flex gap-2"><Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span>Another shop has a contact with this number. Details stay with that shop. Ask a manager to link them.</span></span></Notice>

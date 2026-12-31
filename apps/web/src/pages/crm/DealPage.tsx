@@ -64,6 +64,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
       {byOrder ? (
         <p role="status" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-muted px-4 py-3 text-sm">
           Order {byOrder.data.order} moved this deal to {byOrder.stageName}.
+          {byOrder.data.missing ? ` It was not stopped for ${byOrder.data.missing}.` : ''}
           {access.write ? <Button type="button" size="sm" variant="outline" className="ml-auto" disabled={move.moving} onClick={() => move.moveTo(deal, byOrder.fromStageKey!)}>Undo</Button> : null}
         </p>
       ) : null}
@@ -141,7 +142,7 @@ function said(event: DealEvent, deal: DealDetail, setup: Setup | undefined): str
       : `${actor} did not approve the move${event.data.reason ? `: ${event.data.reason}` : ''}`;
   }
   if (event.type === 'STAGE') {
-    if (event.data.automatic) return `It moved to ${event.stageName}, because order ${event.data.order} was made`;
+    if (event.data.automatic) return `It moved to ${event.stageName}, because order ${event.data.order} was made${event.data.missing ? `, without ${event.data.missing}` : ''}`;
     if (event.data.approved) return `${actor} approved the move to ${event.stageName}`;
     const from = stagesOf(setup, deal.pipelineKey).find((one) => one.key === event.fromStageKey)?.name ?? event.fromStageKey;
     return `${actor} moved it from ${from} to ${event.stageName}`;

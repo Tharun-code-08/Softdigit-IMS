@@ -28,10 +28,10 @@ const NO_SHOP = 'none';
 const NOT_BY_HAND = 'excel_import';
 
 type Typed = {
-  phone: string; name: string; need: string; organisation: string; email: string; city: string; productGroup: string; budget: string; neededBy: string;
+  phone: string; name: string; need: string; organisation: string; gstin: string; email: string; city: string; productGroup: string; budget: string; neededBy: string;
   agreed: boolean[]; followUp: DayTime; answers: TypedAnswers;
 };
-const empty = (): Typed => ({ phone: '', name: '', need: '', organisation: '', email: '', city: '', productGroup: '', budget: '', neededBy: '', agreed: CONSENT.map(() => false), followUp: plannedFor(dayFromToday(1)), answers: {} });
+const empty = (): Typed => ({ phone: '', name: '', need: '', organisation: '', gstin: '', email: '', city: '', productGroup: '', budget: '', neededBy: '', agreed: CONSENT.map(() => false), followUp: plannedFor(dayFromToday(1)), answers: {} });
 
 const digits = (text: string) => text.replace(/\D/g, '');
 const looksLikeEmail = (text: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text);
@@ -85,7 +85,7 @@ function AddLeadForm({ onClose }: { onClose: () => void }) {
     const text = (value: string) => value.trim() || undefined;
     const answers = answersFrom(document, typed.answers);
     const lead: NewLead = {
-      name, phone: text(typed.phone), email: text(typed.email), organisation: text(typed.organisation), city: text(typed.city), need: text(typed.need), productGroup: text(typed.productGroup),
+      name, phone: text(typed.phone), email: text(typed.email), organisation: text(typed.organisation), gstin: text(typed.organisation) ? text(typed.gstin) : undefined, city: text(typed.city), need: text(typed.need), productGroup: text(typed.productGroup),
       budget: budget ? Number(budget) : undefined, neededBy: typed.neededBy || undefined, answers: Object.keys(answers).length > 0 ? answers : undefined,
       sourceKey: sourceKey!, shopId, owner: shopId ? owner : 'rule',
       agreed: CONSENT.filter((_, i) => typed.agreed[i]).map(({ channel, purpose }) => ({ channel, purpose })),
@@ -158,6 +158,7 @@ function AddLeadForm({ onClose }: { onClose: () => void }) {
         <summary className="cursor-pointer text-sm font-medium">More details</summary>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5"><Label htmlFor={`${id}-organisation`}>Company</Label><Input {...field('organisation')} maxLength={150} /></div>
+          {document?.conversion.askGstin && typed.organisation.trim() ? <div className="space-y-1.5"><Label htmlFor={`${id}-gstin`}>GSTIN</Label><Input {...field('gstin')} maxLength={15} /></div> : null}
           <div className="space-y-1.5"><Label htmlFor={`${id}-email`}>Email</Label><Input {...field('email')} type="email" maxLength={254} /></div>
           <div className="space-y-1.5"><Label htmlFor={`${id}-city`}>City</Label><Input {...field('city')} maxLength={100} /></div>
           <div className="space-y-1.5"><Label htmlFor={`${id}-productGroup`}>Product group</Label><Input {...field('productGroup')} maxLength={100} /></div>

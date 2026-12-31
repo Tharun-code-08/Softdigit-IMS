@@ -39,6 +39,7 @@ export class CrmReportsService {
   async run(user: RequestUser, key: string, period: Period = {}) {
     const { report, ctx, rows } = await this.build(user, key, period);
     const values = await Promise.all(rows.map((row) => this.values(ctx.setup, row)));
+    const note = key === 'first_answer' ? await this.averageAnswer(rows[0]!.cells.leads!) : null;
     const columns = report.columns.filter((column) => !column.deals || ctx.setup.features.deals);
     return {
       key: key as ReportKey,
@@ -47,7 +48,7 @@ export class CrmReportsService {
       from: report.periodic ? ctx.fromDay : null,
       to: report.periodic ? ctx.toDay : null,
       asOf: ctx.today,
-      columns: columns.map((column) => ({ key: column.key, label: column.label, money: column.money === true, opens: column.ratio === undefined })),
+      columns: columns.map((column) => ({ key: column.key, label: column.label, money: column.money === true, opens: true, ...(column.ratio ? { behind: column.ratio[0] } : {}) })),
       rows: rows.map((row, i) => ({
         key: row.key,
         label: row.label,
@@ -58,7 +59,9 @@ export class CrmReportsService {
           return [column.key, whole! > 0 ? Math.round((part! / whole!) * 1000) / 10 : null];
         })),
       })),
-      note: key === 'first_answer' ? await this.averageAnswer(rows[0]!.cells.leads!) : null,
+      note,
+      // The leads the average is over.
+      noteOpens: note ? { row: 'answered', column: 'leads' } : null,
     };
   }
 

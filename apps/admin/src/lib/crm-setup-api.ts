@@ -43,7 +43,7 @@ export type CrmAutomation = { key: string; name: string; active: boolean; trigge
 export type CrmWorkingHours = { days: number[]; from: string; to: string; holidays: string[] };
 export type AutomationSample = { source: string; status: string; temperature: string; city: string; product_group: string; budget: number | null; owner: string; label: string[]; replied: boolean };
 export type AutomationPreview = { starts: boolean; because: string[]; steps: string[] };
-export type CrmReportKey = 'month' | 'funnel' | 'money' | 'won_lost' | 'lost_reasons' | 'expected' | 'sources' | 'conversion' | 'salesperson' | 'first_answer' | 'lead_age';
+export type CrmReportKey = 'month' | 'funnel' | 'money' | 'won_lost' | 'lost_reasons' | 'expected' | 'sources' | 'conversion' | 'salesperson' | 'first_answer' | 'lead_age' | 'followups';
 /** What the AI can see in an enquiry, and what each is worth (apps/api .../setup/crm-setup.schema.ts). */
 export type AiSignal = 'saidNeed' | 'saidBudget' | 'saidWhen' | 'soon' | 'business' | 'askedPrice' | 'onlyLooking';
 export type CrmScoring = { points: Record<AiSignal, number>; hotFrom: number; warmFrom: number };
@@ -92,8 +92,10 @@ export type SetupState = {
   versions: SetupVersion[];
 };
 export type CustomerGroup = { id: string; name: string };
+/** What the AI did for one shop this month. */
+export type AiUse = { shop: string; checks: number; costMicros: number };
 /** `customerGroups`: the ones a new customer can be put into. `templates`: the messages the AI may write first. */
-export type SetupOverview = SetupState & { shops: CrmShop[]; customerGroups: CustomerGroup[]; templates: { id: string; title: string }[]; connections: string[] };
+export type SetupOverview = SetupState & { shops: CrmShop[]; customerGroups: CustomerGroup[]; templates: { id: string; title: string }[]; connections: string[]; aiUse: AiUse[] };
 
 export type SampleLead = { shopId?: string; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string; answers?: Record<string, string> };
 export type SampleResult = { goesTo: string[] | null; rule: number | null; qualified: boolean; missing: string[] };

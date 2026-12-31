@@ -58,6 +58,7 @@ export class ConvertService {
       if (lead.statusKind === CrmStatusKind.CONVERTED) return;
       const customerId = dto.customerId ? await this.known(row.shopId!, dto.customerId) : await this.make(user, row, setup.conversion, dto.customerName, gstin);
       await tx.crmContact.update({ where: { id: lead.contactId }, data: { customerId } });
+      if (dto.gstin && gstin && row.contact.organisation) await tx.crmOrganisation.update({ where: { id: row.contact.organisation.id }, data: { gstin } });
       const linked = await tx.crmLead.update({ where: { id }, data: { customerId, convertedAt: new Date() } });
       const customer = await tx.customer.findUniqueOrThrow({ where: { id: customerId }, select: { customerName: true, customerCode: true } });
       await addEvent(tx, lead, 'CONVERTED', user.id, { data: { customerId, customer: customer.customerName, code: customer.customerCode } });

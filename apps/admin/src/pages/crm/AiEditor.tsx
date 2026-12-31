@@ -1,6 +1,7 @@
 import { Select } from '@/components/ui/Select';
 import type { CrmAi, AiSignal } from '@/lib/crm-setup-api';
 import { AI_SIGNALS } from '@/lib/crm-setup-editing';
+import { usd } from '@/lib/overview-api';
 import { inputClass, InWords, Row, Rows, Switch, type EditorProps } from './parts';
 
 const MARKS: { key: keyof CrmAi['marks']; label: string; note: string }[] = [
@@ -12,7 +13,7 @@ const MARKS: { key: keyof CrmAi['marks']; label: string; note: string }[] = [
 const read = (text: string) => (text.trim() === '' ? Number.NaN : Number(text));
 const show = (value: number) => (Number.isNaN(value) ? '' : value);
 
-export function AiEditor({ setup, templates, change }: EditorProps) {
+export function AiEditor({ setup, templates, aiUse, change }: EditorProps) {
   const { ai, scoring, features } = setup;
   const set = (patch: Partial<CrmAi>) => change('ai', { ...ai, ...patch });
   const number = (label: string, value: number, onChange: (to: number) => void, note?: string) => (
@@ -48,6 +49,19 @@ export function AiEditor({ setup, templates, change }: EditorProps) {
       <h3 className="mt-5 text-sm font-semibold text-slate-900">How much may it do?</h3>
       <Rows>{number('AI checks in a month, at most', ai.monthlyRuns, (monthlyRuns) => set({ monthlyRuns }), 'A lead checked again after a new message counts again. Over this, a new lead shows as not judged')}</Rows>
       <InWords>The AI reads the enquiry and says what it sees. The points decide Hot, Warm or Cold. It changes no status and sends nothing.</InWords>
+
+      <h3 className="mt-5 text-sm font-semibold text-slate-900">Used this month, by shop</h3>
+      {aiUse.length === 0 ? (
+        <InWords>Nothing yet this month.</InWords>
+      ) : (
+        <Rows>
+          {aiUse.map((one) => (
+            <Row key={one.shop} title={one.shop} note={`${one.checks} ${one.checks === 1 ? 'check' : 'checks'}`}>
+              <span className="text-sm tabular-nums text-slate-900">{usd(one.costMicros)}</span>
+            </Row>
+          ))}
+        </Rows>
+      )}
 
       {features.aiChat && (
         <>

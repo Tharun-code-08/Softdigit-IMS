@@ -7,6 +7,7 @@ export const IMPORT_TARGETS = [
   { key: 'phone', label: 'Phone', aliases: ['phone', 'mobile', 'mobile number', 'phone number', 'contact number', 'whatsapp', 'whatsapp number', 'mobile no', 'phone no'] },
   { key: 'email', label: 'Email', aliases: ['email', 'e-mail', 'email address', 'mail'] },
   { key: 'organisation', label: 'Company', aliases: ['company', 'firm', 'organisation', 'organization', 'company name', 'firm name', 'business', 'shop name'] },
+  { key: 'gstin', label: 'GSTIN', aliases: ['gstin', 'gst', 'gst no', 'gst number', 'gstin no', 'gstin number'] },
   { key: 'city', label: 'City', aliases: ['city', 'town', 'place', 'location'] },
   { key: 'need', label: 'What they need', aliases: ['need', 'needs', 'interested in', 'requirement', 'enquiry', 'inquiry', 'product', 'remarks', 'notes'] },
   { key: 'productGroup', label: 'Product group', aliases: ['product group', 'category', 'product category'] },
@@ -16,7 +17,7 @@ export const IMPORT_TARGETS = [
 export type ImportTarget = (typeof IMPORT_TARGETS)[number]['key'];
 /** One entry per column of the file; null leaves the column out. */
 export type ColumnMap = (ImportTarget | null)[];
-export type ImportedRow = { row: number; name: string; phone: string | null; email: string | null; organisation: string | null; city: string | null; need: string; productGroup: string | null; quantity: string | null; budget: string | null };
+export type ImportedRow = { row: number; name: string; phone: string | null; email: string | null; organisation: string | null; gstin: string | null; city: string | null; need: string; productGroup: string | null; quantity: string | null; budget: string | null };
 export type ReadRow = ImportedRow & { problem: string | null };
 
 const tidy = (text: string) => text.trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -41,7 +42,7 @@ export function headingRow(rows: readonly string[][]): number | null {
   return best.at < 0 ? null : best.at;
 }
 
-const LONGEST: Readonly<Record<Exclude<ImportTarget, 'budget'>, number>> = { name: 150, phone: 30, email: 254, organisation: 150, city: 100, need: 2000, productGroup: 100, quantity: 60 };
+const LONGEST: Readonly<Record<Exclude<ImportTarget, 'budget'>, number>> = { name: 150, phone: 30, email: 254, organisation: 150, gstin: 20, city: 100, need: 2000, productGroup: 100, quantity: 60 };
 
 /** One line of the file, with the first thing that is wrong with it. `row` is its number in Excel. */
 export function readRow(cells: readonly string[], map: ColumnMap, row: number): ReadRow {
@@ -53,7 +54,7 @@ export function readRow(cells: readonly string[], map: ColumnMap, row: number): 
   const email = of('email').toLowerCase();
   const budget = of('budget').replace(/[₹,\s]|rs\.?/gi, '');
   const read: ImportedRow = {
-    row, name: of('name') || of('organisation'), phone: phone || null, email: email || null, organisation: of('organisation') || null, city: of('city') || null,
+    row, name: of('name') || of('organisation'), phone: phone || null, email: email || null, organisation: of('organisation') || null, gstin: of('gstin').toUpperCase() || null, city: of('city') || null,
     need: of('need'), productGroup: of('productGroup') || null, quantity: of('quantity') || null, budget: budget || null,
   };
   const long = (Object.keys(LONGEST) as (keyof typeof LONGEST)[]).find((key) => (read[key]?.length ?? 0) > LONGEST[key]);

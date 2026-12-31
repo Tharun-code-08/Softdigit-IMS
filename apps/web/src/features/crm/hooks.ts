@@ -246,13 +246,19 @@ export function useLeadRuns(leadId: string) {
   return useQuery({ queryKey: key('runs', leadId), queryFn: () => get<AutomationRun[]>(`/crm/leads/${leadId}/automation-runs`) });
 }
 
+/** The runs that stopped with an error, over all the leads this person may see. */
+export function useFailedRuns() {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('runs', 'failed'), queryFn: () => get<AutomationRun[]>('/crm/automation-runs', { state: 'FAILED' }) });
+}
+
 /** Stops a run, or lets a failed one go on. The lead may have changed with it. */
 export function useRunAction(leadId: string) {
   const key = useCrmKey();
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, action, sent }: { id: string; action: 'stop' | 'retry'; sent?: boolean }) => post<AutomationRun>(`/crm/automation-runs/${id}/${action}`, sent ? { sent } : {}),
-    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: key('runs', leadId) }), client.invalidateQueries({ queryKey: key('lead', leadId) })]),
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: key('runs') }), client.invalidateQueries({ queryKey: key('lead', leadId) })]),
   });
 }
 

@@ -13,6 +13,8 @@ export type Lead = {
   city: string | null;
   organisation: string | null;
   gstin: string | null;
+  gstinWrong?: boolean;
+  labels?: string[];
   customerId: string | null;
   need: string;
   productGroup: string | null;
@@ -196,14 +198,14 @@ export type Deal = {
 export type DealItem = { id: string; productId: string | null; name: string; quantity: string; price: string | null; stock?: string | null };
 export type DealEvent = {
   id: string; type: 'CREATED' | 'STAGE' | 'CHANGED' | 'QUOTATION' | 'APPROVAL'; stageName: string; stageKind: StageKind; fromStageKey: string | null; chance: number;
-  data: { fields?: string; owner?: string | null; state?: string; number?: string; total?: string; automatic?: boolean; order?: string; approved?: boolean; to?: string; approver?: string; reason?: string };
+  data: { fields?: string; owner?: string | null; state?: string; number?: string; total?: string; automatic?: boolean; order?: string; missing?: string; approved?: boolean; to?: string; approver?: string; reason?: string };
   actor: string | null; createdAt: string;
 };
 export type DealQuotation = { id: string; number: string; status: string; total: string | null; validUntil: string | null; refused: boolean; expired: boolean; order: { id: string; number: string; status: string } | null };
 export type DealDetail = Deal & { items: DealItem[]; events: DealEvent[]; quotations: DealQuotation[]; approval: { stageKey: string; approver: string | null; mine: boolean } | null };
 export type DealColumn = { key: string; name: string; kind: StageKind; chance: number; active: boolean; count: number; value: string | null; deals: Deal[] };
 export type DealBoard = { pipeline: { key: string; name: string }; stages: DealColumn[] };
-export type DealFilters = { q?: string; ownerId?: string; shopId?: string; pipeline?: string; closed?: boolean };
+export type DealFilters = { q?: string; ownerId?: string; shopId?: string; pipeline?: string; stage?: string; closed?: boolean };
 /** What a deal is made with or changed to; only what is named changes. */
 export type DealInput = { pipelineKey?: string; title?: string; expectedOn?: string | null; value?: number | null; items?: { productId: string; quantity: number; price: number | null }[] };
 export type DealMove = { id: string; stageKey: string; lostReason?: string; lostNote?: string };
@@ -259,6 +261,7 @@ export type NewLead = {
   phone?: string;
   email?: string;
   organisation?: string;
+  gstin?: string;
   city?: string;
   need?: string;
   productGroup?: string;
@@ -271,12 +274,12 @@ export type NewLead = {
   agreed: Agreed[];
   followUpAt?: string;
 };
-export type LeadChanges = Partial<Record<'name' | 'phone' | 'email' | 'organisation' | 'city' | 'need' | 'productGroup' | 'quantity' | 'neededBy', string | null>> & {
+export type LeadChanges = Partial<Record<'name' | 'phone' | 'email' | 'organisation' | 'gstin' | 'city' | 'need' | 'productGroup' | 'quantity' | 'neededBy', string | null>> & {
   budget?: number | null;
   answers?: Record<string, Answer>;
 };
 
-export type ImportTarget = 'name' | 'phone' | 'email' | 'organisation' | 'city' | 'need' | 'productGroup' | 'quantity' | 'budget';
+export type ImportTarget = 'name' | 'phone' | 'email' | 'organisation' | 'gstin' | 'city' | 'need' | 'productGroup' | 'quantity' | 'budget';
 export type ColumnMap = (ImportTarget | null)[];
 export type ReadFile = { fileName: string; rows: number; headers: string[]; columns: ColumnMap; firstRow: string[] };
 export type ImportRow = Record<Exclude<ImportTarget, 'name' | 'need'>, string | null> & { row: number; name: string; need: string; problem: string | null; known: boolean };
@@ -334,11 +337,13 @@ export type QuickReply = { id: string; title: string; body: string; shopId: stri
 
 // ── reports ─────────────────────────────────────────────────────────────────
 
-export type ReportKey = 'month' | 'funnel' | 'money' | 'won_lost' | 'lost_reasons' | 'expected' | 'sources' | 'conversion' | 'salesperson' | 'first_answer' | 'lead_age';
+export type ReportKey = 'month' | 'funnel' | 'money' | 'won_lost' | 'lost_reasons' | 'expected' | 'sources' | 'conversion' | 'salesperson' | 'first_answer' | 'lead_age' | 'followups';
 export type ReportInfo = { key: ReportKey; title: string; formula: string; periodic: boolean };
 export type Report = {
   key: ReportKey; title: string; formula: string; from: string | null; to: string | null; asOf: string; note: string | null;
-  columns: { key: string; label: string; money: boolean; opens: boolean }[];
+  /** A share opens the records of the column named in `behind`. */
+  columns: { key: string; label: string; money: boolean; opens: boolean; behind?: string }[];
+  noteOpens?: { row: string; column: string } | null;
   rows: { key: string; label: string; money: boolean; values: Record<string, number | null> }[];
 };
 export type ReportRecords = { total: number; page: number; limit: number } & ({ of: 'leads'; items: Lead[] } | { of: 'deals'; items: Deal[] });

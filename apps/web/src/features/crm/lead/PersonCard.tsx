@@ -17,19 +17,21 @@ const FIELDS = [
   { name: 'phone', label: 'Phone', max: 30, type: 'tel' },
   { name: 'email', label: 'Email', max: 254, type: 'email' },
   { name: 'organisation', label: 'Company', max: 150, type: 'text' },
+  { name: 'gstin', label: 'GSTIN', max: 15, type: 'text' },
   { name: 'city', label: 'City', max: 100, type: 'text' },
 ] as const;
 type Field = (typeof FIELDS)[number]['name'];
 
-export function PersonCard({ lead, mayWrite }: { lead: LeadDetail; mayWrite: boolean }) {
+export function PersonCard({ lead, mayWrite, askGstin = false }: { lead: LeadDetail; mayWrite: boolean; askGstin?: boolean }) {
   const [editing, setEditing] = useState(false);
   return (
     <Panel title="Person" action={mayWrite && !editing ? <Button type="button" size="sm" variant="ghost" aria-label="Edit the person" onClick={() => setEditing(true)}>Edit</Button> : null}>
-      {editing ? <PersonForm lead={lead} onClose={() => setEditing(false)} /> : (
+      {editing ? <PersonForm lead={lead} askGstin={askGstin || Boolean(lead.gstin)} onClose={() => setEditing(false)} /> : (
         <Facts rows={[
           { label: 'Phone', value: lead.phone, missing: 'Not known' },
           { label: 'Email', value: lead.email, missing: 'Not known' },
           { label: 'Company', value: lead.organisation },
+          ...(lead.gstin ? [{ label: 'GSTIN', value: lead.gstinWrong ? `${lead.gstin} (check it: this is not a valid GSTIN)` : lead.gstin }] : []),
           { label: 'City', value: lead.city },
         ]} />
       )}
@@ -38,7 +40,7 @@ export function PersonCard({ lead, mayWrite }: { lead: LeadDetail; mayWrite: boo
   );
 }
 
-function PersonForm({ lead, onClose }: { lead: LeadDetail; onClose: () => void }) {
+function PersonForm({ lead, askGstin, onClose }: { lead: LeadDetail; askGstin: boolean; onClose: () => void }) {
   const id = useId();
   const update = useUpdateLead(lead.id);
   const before = Object.fromEntries(FIELDS.map(({ name }) => [name, lead[name] ?? ''])) as Record<Field, string>;
@@ -59,7 +61,7 @@ function PersonForm({ lead, onClose }: { lead: LeadDetail; onClose: () => void }
   };
   return (
     <form onSubmit={save} className="space-y-3" noValidate>
-      {FIELDS.map(({ name, label, max, type }) => (
+      {FIELDS.filter(({ name }) => name !== 'gstin' || (askGstin && typed.organisation.trim())).map(({ name, label, max, type }) => (
         <div key={name} className="space-y-1.5">
           <Label htmlFor={`${id}-${name}`}>{label}</Label>
           <Input id={`${id}-${name}`} type={type} maxLength={max} value={typed[name]} onChange={(e) => setTyped((now) => ({ ...now, [name]: e.target.value }))} />

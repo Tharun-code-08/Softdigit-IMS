@@ -225,4 +225,23 @@ describe('CRM deals and quotations (e2e)', () => {
       await crm.publish({ features: on });
     }
   });
+
+  it('wins a deal for an order that exists, and writes down what the stage asked for and did not get', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const stages = STARTER_SETUP.pipelines[0]!.stages;
+    await crm.publish({ features: on, dealApproverId: crm.owner.user.id, pipelines: [{ ...STARTER_SETUP.pipelines[0]!, stages: stages.map((one) => (one.key === 'won' ? { ...one, needs: { ...one.needs, expectedOn: true, approval: true } } : one)) }] });
+    try {
+      const { dealId } = await quotable();
+      const made = await quote(dealId);
+      await send(made.id);
+      await until(dealId, (one) => states(one).includes('SENT'));
+      expect((await portal(made.id, 'accept')).status).toBe(201);
+      await until(dealId, (one) => states(one).includes('ACCEPTED'));
+      await crm.call(crm.owner.token, 'post', `/sales-quotations/${made.id}/convert-to-sales-order`, 201);
+      const deal = await until(dealId, (one) => one.stageKind === 'WON');
+      expect(deal.events.filter((one: Json) => one.type === 'STAGE').at(-1)).toMatchObject({ data: { automatic: true, missing: 'the date you expect it by and an approval' } });
+    } finally {
+      await crm.publish({ features: on });
+    }
+  });
 });

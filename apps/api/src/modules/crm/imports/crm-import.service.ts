@@ -228,9 +228,16 @@ export class CrmImportService {
 
     // Organisations and contacts of the shop.
     const names = [...new Map(rows.filter((one) => one.organisation).map((one) => [one.organisation!.toLowerCase(), one.organisation!])).entries()];
-    const orgs = new Map((await tx.crmOrganisation.findMany({ where: { companyId, shopId }, select: { id: true, name: true } })).map((one) => [one.name.toLowerCase(), one.id]));
-    const newOrgs = names.filter(([key]) => !orgs.has(key)).map(([key, name]) => { const id = randomUUID(); orgs.set(key, id); return { id, companyId, shopId, name }; });
+    const known = await tx.crmOrganisation.findMany({ where: { companyId, shopId }, select: { id: true, name: true, gstin: true } });
+    const orgs = new Map(known.map((one) => [one.name.toLowerCase(), one.id]));
+    const gstins = new Map([...rows].reverse().filter((one) => one.organisation && one.gstin).map((one) => [one.organisation!.toLowerCase(), one.gstin!]));
+    const newOrgs = names.filter(([key]) => !orgs.has(key)).map(([key, name]) => { const id = randomUUID(); orgs.set(key, id); return { id, companyId, shopId, name, gstin: gstins.get(key) ?? null }; });
     await tx.crmOrganisation.createMany({ data: newOrgs });
+    // A file fills an empty GSTIN and never replaces one.
+    for (const one of known) {
+      const gstin = one.gstin ? undefined : gstins.get(one.name.toLowerCase());
+      if (gstin) await tx.crmOrganisation.update({ where: { id: one.id }, data: { gstin } });
+    }
     // Who gets which row, then the relationships: a contact is used again only when that person works with it already
     // (see `reusable`), so a list never opens a colleague's words to somebody else.
     const assigner = new Assigner(tx, companyId, setup);

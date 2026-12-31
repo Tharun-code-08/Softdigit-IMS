@@ -55,6 +55,18 @@ describe('leads (e2e)', () => {
     expect(lead.timeline.filter((one: Json) => one.type === 'STATUS').map((one: Json) => one.toStatusKey).reverse()).toEqual(['assigned', 'attempting', 'contacted', 'qualified', 'converted']);
   });
 
+  it('keeps the GSTIN of a company, says when it looks wrong, and lets it be corrected', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const company = `GK Traders ${Math.random()}`;
+    await crm.call(priya.token, 'post', '/crm/leads', 400, { name: 'No company', phone: '9000012399', sourceKey: 'walk_in', gstin: '33ABCDE1234F1Z5' });
+    let lead = await crm.lead(priya.token, { organisation: company, gstin: ' 33abcde1234f1z5 ' });
+    expect(lead).toMatchObject({ organisation: company, gstin: '33ABCDE1234F1Z5', gstinWrong: true });
+    lead = await crm.call(priya.token, 'patch', `/crm/leads/${lead.id}`, 200, { gstin: '27AAPFU0939F1ZV' });
+    expect(lead).toMatchObject({ gstin: '27AAPFU0939F1ZV', gstinWrong: false });
+    lead = await crm.call(priya.token, 'patch', `/crm/leads/${lead.id}`, 200, { gstin: null });
+    expect(lead).toMatchObject({ gstin: null, gstinWrong: false });
+  });
+
   it('answers alone never make a lead contacted or qualified', async () => {
     if (!E2E_DB_ENABLED) return;
     const lead = await crm.lead(priya.token, { budget: 5000, neededBy: '2027-02-01' });
