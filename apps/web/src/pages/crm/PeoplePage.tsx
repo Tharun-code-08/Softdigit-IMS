@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { DataTablePagination, EmptyState, FormErrorBanner, PageHeader, QueryState, SearchInput } from '@/components/shared';
@@ -8,14 +8,35 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Users } from '@/components/ui/icons';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useCrmAccess } from '@/features/crm/access';
-import { StatusPill } from '@/features/crm/components/bits';
+import { Chips, StatusPill } from '@/features/crm/components/bits';
 import { useMergePeople, usePeople, useSetup } from '@/features/crm/hooks';
 import type { PersonRow } from '@/features/crm/types';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { getApiErrorMessage } from '@/lib/api-error';
 
-/** Everybody with a lead this person may see. */
+// Most people never open these: they are fetched when somebody does.
+const Groups = lazy(() => import('@/features/crm/campaigns/Groups'));
+const Campaigns = lazy(() => import('@/features/crm/campaigns/Campaigns'));
+const VIEWS = [{ value: 'people', label: 'People' }, { value: 'groups', label: 'Customer groups' }, { value: 'campaigns', label: 'Campaigns' }] as const;
+type View = (typeof VIEWS)[number]['value'];
+const SAYS: Record<View, string> = { people: 'Everybody who has a lead', groups: 'Groups that keep themselves up to date', campaigns: 'One WhatsApp message to customers who agreed to offers' };
+
 export function PeoplePage() {
+  const { manage } = useCrmAccess();
+  const on = useSetup().data?.document.features.campaigns === true && manage;
+  const [params, setParams] = useSearchParams();
+  const view = (on && VIEWS.find((one) => one.value === params.get('view'))?.value) || 'people';
+  return (
+    <AppLayout>
+      <PageHeader title="People" description={SAYS[view]} />
+      {on ? <Chips quiet className="mb-4" label="Show" options={VIEWS} value={view} onChange={(next) => setParams(next === 'people' ? {} : { view: next }, { replace: true })} /> : null}
+      {view === 'people' ? <Everybody /> : <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading…</p>}>{view === 'groups' ? <Groups /> : <Campaigns />}</Suspense>}
+    </AppLayout>
+  );
+}
+
+/** Everybody with a lead this person may see. */
+function Everybody() {
   const access = useCrmAccess();
   const setup = useSetup();
   const [search, setSearch] = useState('');
@@ -33,8 +54,7 @@ export function PeoplePage() {
   const sameShop = first?.shop?.id === second?.shop?.id;
 
   return (
-    <AppLayout>
-      <PageHeader title="People" description="Everybody who has a lead" />
+    <>
       <SearchInput className="mb-4 max-w-md" value={search} onChange={setSearch} placeholder="Search name, phone, email or company" ariaLabel="Search people" isSearching={people.isFetching && Boolean(q)} />
       {chosen.length > 0 ? (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/60 px-3 py-2 text-sm" role="status">
@@ -74,7 +94,7 @@ export function PeoplePage() {
       <Dialog open={merging && chosen.length === 2} onOpenChange={setMerging}>
         <DialogContent>{merging && chosen.length === 2 ? <MergeForm two={[first, second]} onClose={() => setMerging(false)} onMerged={() => { setMerging(false); setChosen([]); }} /> : null}</DialogContent>
       </Dialog>
-    </AppLayout>
+    </>
   );
 }
 

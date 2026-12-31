@@ -818,6 +818,9 @@ model Company {
   crmLeadEvents         CrmLeadEvent[]
   crmSetupVersions      CrmSetupVersion[]
   crmReports            CrmReport[]
+  crmSegments           CrmSegment[]
+  crmCampaigns          CrmCampaign[]
+  crmCampaignRecipients CrmCampaignRecipient[]
   crmImports            CrmImport[]
   crmConversations      CrmConversation[]
   crmPeriods            CrmPeriod[]
@@ -1268,6 +1271,8 @@ model Shop {
   crmImports       CrmImport[]
   crmPeriods       CrmPeriod[]
   crmDeals         CrmDeal[]
+  crmSegments      CrmSegment[]
+  crmCampaigns     CrmCampaign[]
 
   @@index([gstRegistrationId])
   @@index([companyId, shopName])
@@ -4159,6 +4164,7 @@ model Customer {
   serialNumbers SerialNumber[]
   crmContacts CrmContact[]
   crmLeads    CrmLead[]
+  crmCampaignRecipients CrmCampaignRecipient[]
 
 
   @@unique([shopId, customerCode])
@@ -17255,7 +17261,8 @@ model CrmWaTemplate {
   createdById    String?  @map("created_by_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company   Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  campaigns CrmCampaign[]
 
   @@unique([companyId, wabaId, name, language])
   @@map("crm_wa_templates")
@@ -17543,6 +17550,99 @@ model CrmAutomationRun {
   @@index([dealId])
   @@index([companyId, createdAt])
   @@map("crm_automation_runs")
+}
+
+/// A group of a shop's customers, described and not listed: who is in it is worked out each time (#1098).
+model CrmSegment {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  shopId      String   @map("shop_id") @db.Uuid
+  name        String
+  definition  Json
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company   Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop      Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  campaigns CrmCampaign[]
+
+  @@index([companyId, shopId])
+  @@map("crm_segments")
+}
+
+/// One approved WhatsApp message to a group of customers who agreed to offers.
+model CrmCampaign {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @map("company_id") @db.Uuid
+  shopId       String    @map("shop_id") @db.Uuid
+  name         String
+  segmentId    String?   @map("segment_id") @db.Uuid
+  templateId   String?   @map("template_id") @db.Uuid
+  /// For how many days after the message a sale counts as its result.
+  windowDays   Int       @default(30) @map("window_days")
+  /// DRAFT | RUNNING | STOPPED | DONE
+  state        String    @default("DRAFT")
+  stopReason   String?   @map("stop_reason")
+  /// What the group was when it was approved, what a message cost, and how many people were on the list.
+  definition   Json?
+  rate         Decimal?  @db.Decimal(10, 4)
+  people       Int?
+  approvedById String?   @map("approved_by_id") @db.Uuid
+  approvedAt   DateTime? @map("approved_at") @db.Timestamptz(6)
+  finishedAt   DateTime? @map("finished_at") @db.Timestamptz(6)
+  createdById  String?   @map("created_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company    Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop       Shop                   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  segment    CrmSegment?            @relation(fields: [segmentId], references: [id], onDelete: SetNull)
+  template   CrmWaTemplate?         @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  recipients CrmCampaignRecipient[]
+
+  @@index([companyId, shopId, createdAt])
+  @@index([state])
+  @@map("crm_campaigns")
+}
+
+/// One number on the list of a campaign, fixed when it is approved. It is written to at most once.
+model CrmCampaignRecipient {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  campaignId  String    @map("campaign_id") @db.Uuid
+  shopId      String    @map("shop_id") @db.Uuid
+  customerId  String?   @map("customer_id") @db.Uuid
+  name        String
+  /// The number in E.164.
+  address     String
+  /// QUEUED | SENDING | SENT | SKIPPED | FAILED | UNKNOWN
+  state       String    @default("QUEUED")
+  note        String?
+  /// The message as this person got it.
+  body        String?
+  claimedAt   DateTime? @map("claimed_at") @db.Timestamptz(6)
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz(6)
+  /// Meta's message id.
+  externalId  String?   @map("external_id")
+  deliveredAt DateTime? @map("delivered_at") @db.Timestamptz(6)
+  readAt      DateTime? @map("read_at") @db.Timestamptz(6)
+  answeredAt  DateTime? @map("answered_at") @db.Timestamptz(6)
+  /// They asked for no more messages in answer to it.
+  stoppedAt   DateTime? @map("stopped_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company  Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  campaign CrmCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  customer Customer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@unique([campaignId, address])
+  @@unique([companyId, externalId])
+  @@index([campaignId, state])
+  @@index([companyId, address, sentAt])
+  @@index([companyId, claimedAt])
+  @@index([customerId, sentAt])
+  @@map("crm_campaign_recipients")
 }
 
 /// A report a company built from the CRM's fixed lists of fields (#1097).

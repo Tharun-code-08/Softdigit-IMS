@@ -1,0 +1,158 @@
+import { useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
+import { QueryState } from '@/components/shared';
+import { ChoiceSelect } from '@/components/shared/choice-select';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useConfirm } from '@/hooks/use-confirm';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { useCrmAccess } from '../access';
+import { Notice, Panel } from '../components/bits';
+import { useChoices, useCount, useRemoveSegment, useSaveSegment, useSegments } from './hooks';
+import type { Choices, Condition, Segment } from './types';
+import { conditionInWords, splitWords, whyWithout } from './words';
+
+const KINDS: { value: Condition['kind']; label: string }[] = [
+  { value: 'bought', label: 'What they bought' }, { value: 'spent', label: 'How much they bought for' }, { value: 'city', label: 'City' },
+  { value: 'group', label: 'Customer group' }, { value: 'points', label: 'Points of their lead' }, { value: 'field', label: 'A field of the customer' },
+];
+const FRESH: Record<Condition['kind'], (choices: Choices) => Condition> = {
+  bought: () => ({ kind: 'bought', category: '', days: 180, not: false }),
+  spent: () => ({ kind: 'spent', atLeast: 100_000, days: 365 }),
+  city: () => ({ kind: 'city', anyOf: [] }),
+  group: (choices) => ({ kind: 'group', ids: choices.groups.slice(0, 1).map((one) => one.id) }),
+  points: () => ({ kind: 'points', atLeast: 60 }),
+  field: (choices) => ({ kind: 'field', key: choices.fields[0]?.key ?? '', anyOf: [] }),
+};
+const NO_CHOICES: Choices = { categories: [], groups: [], fields: [] };
+const whole = (text: string) => Math.max(0, Math.round(Number(text) || 0));
+
+/** Groups of customers, each only a description: who is in one is worked out every time. */
+export default function Groups() {
+  const list = useSegments();
+  const access = useCrmAccess();
+  const remove = useRemoveSegment();
+  const { confirm, confirmDialog } = useConfirm();
+  /** null: looking; 'new' or a group: writing that one. */
+  const [editing, setEditing] = useState<'new' | Segment | null>(null);
+  const drop = async (group: Segment) => {
+    if (!(await confirm({ title: `Delete ${group.name}?`, description: 'Customers stay as they are. Campaigns that were sent keep their list.', confirmLabel: 'Delete', variant: 'destructive' }))) return;
+    remove.mutate(group.id, { onError: (error) => toast.error(getApiErrorMessage(error, 'Could not delete it')) });
+  };
+  if (editing) return <GroupForm group={editing === 'new' ? null : editing} onDone={() => setEditing(null)} />;
+  return (
+    <div className="space-y-4">
+      <Button type="button" size="sm" onClick={() => setEditing('new')}>New group</Button>
+      <QueryState query={list} what="groups" rows={3} cols={2} isEmpty={(data) => data.length === 0} empty={<p className="text-sm text-muted-foreground">No group yet. For example: bought in the last year, but not in the last 90 days.</p>}>
+        {(data) => (
+          <ul className="space-y-3">
+            {data.map((group) => (
+              <li key={group.id} className="rounded-xl border border-border bg-card p-4 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-semibold">{group.name}</h2>
+                  {access.shops.length > 1 ? <span className="text-muted-foreground">{access.shops.find((shop) => shop.id === group.shopId)?.name}</span> : null}
+                  <Button type="button" size="sm" variant="ghost" className="ml-auto" aria-label={`Change ${group.name}`} onClick={() => setEditing(group)}>Change</Button>
+                  <Button type="button" size="sm" variant="ghost" aria-label={`Delete ${group.name}`} onClick={() => void drop(group)}>Delete</Button>
+                </div>
+                <Described group={group} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </QueryState>
+      {confirmDialog}
+    </div>
+  );
+}
+
+function Described({ group }: { group: Segment }) {
+  const choices = useChoices(group.definition.all.some((one) => one.kind === 'group' || one.kind === 'field') ? group.shopId : '');
+  return <ul className="mt-1 list-disc pl-5 text-muted-foreground">{group.definition.all.map((one, at) => <li key={at}>{conditionInWords(one, choices.data)}</li>)}</ul>;
+}
+
+function GroupForm({ group, onDone }: { group: Segment | null; onDone: () => void }) {
+  const access = useCrmAccess();
+  const save = useSaveSegment();
+  const count = useCount();
+  const [name, setName] = useState(group?.name ?? '');
+  const [shopId, setShopId] = useState(group?.shopId ?? access.homeShopId ?? '');
+  const [all, setAll] = useState<Condition[]>(group?.definition.all ?? [FRESH.bought(NO_CHOICES)]);
+  const choices = useChoices(shopId).data ?? NO_CHOICES;
+  const change = (next: Condition[]) => { setAll(next); count.reset(); };
+  const put = (at: number, one: Condition) => change(all.map((old, i) => (i === at ? one : old)));
+  const kinds = KINDS.filter(({ value }) => (value !== 'group' || choices.groups.length > 0) && (value !== 'field' || choices.fields.length > 0));
+  // Something typed half is not sent: the server would refuse it.
+  const ready = all.length > 0 && all.every((one) => ('anyOf' in one ? one.anyOf.length > 0 : 'ids' in one ? one.ids.length > 0 : 'days' in one ? one.days > 0 : true));
+  const failed = (error: unknown, fallback: string) => toast.error(getApiErrorMessage(error, fallback));
+  const send = (event: FormEvent) => {
+    event.preventDefault();
+    save.mutate({ id: group?.id, name: name.trim(), shopId, definition: { all } }, { onSuccess: () => { toast.success('Saved'); onDone(); }, onError: (error) => failed(error, 'Could not save the group') });
+  };
+  return (
+    <Panel title={group ? 'Change the group' : 'New group'}>
+      <form className="space-y-4" onSubmit={send}>
+        <label className="block text-sm font-medium"><span className="mb-1 block">Name</span><Input maxLength={80} value={name} placeholder="Not seen for 90 days" onChange={(event) => setName(event.target.value)} /></label>
+        {!group && access.shops.length > 1 ? <ChoiceSelect aria-label="Shop" value={shopId} onValueChange={(next) => { setShopId(next); count.reset(); }} options={access.shops.map((one) => ({ value: one.id, label: one.name }))} /> : null}
+        <fieldset className="space-y-3">
+          <legend className="mb-2 text-sm font-medium">A customer belongs to it when all of this is true</legend>
+          {all.map((one, at) => (
+            <div key={at} className="space-y-2 rounded-xl border border-border p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <ChoiceSelect aria-label={`Kind of condition ${at + 1}`} value={one.kind} onValueChange={(kind) => put(at, FRESH[kind as Condition['kind']](choices))} options={kinds} />
+                {all.length > 1 ? <Button type="button" size="sm" variant="ghost" className="ml-auto" aria-label={`Remove condition ${at + 1}`} onClick={() => change(all.filter((_, i) => i !== at))}>Remove</Button> : null}
+              </div>
+              <ConditionFields n={at + 1} one={one} choices={choices} onChange={(next) => put(at, next)} />
+            </div>
+          ))}
+          {all.length < 10 ? <Button type="button" size="sm" variant="outline" onClick={() => change([...all, FRESH.bought(choices)])}>Add a condition</Button> : null}
+        </fieldset>
+        {count.data ? (
+          <Notice title={`${count.data.customers} customers, ${count.data.people} may be written to`}>
+            {whyWithout(count.data).map((why) => <p key={why}>{why}</p>)}
+            {count.data.first.length > 0 ? <p className="text-muted-foreground">For example: {count.data.first.join(', ')}</p> : null}
+          </Notice>
+        ) : null}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" loading={save.isPending} disabled={!name.trim() || !shopId || !ready}>Save</Button>
+          <Button type="button" variant="outline" loading={count.isPending} disabled={!shopId || !ready} onClick={() => count.mutate({ shopId, definition: { all } }, { onError: (error) => failed(error, 'Could not count them') })}>Count them</Button>
+          <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+function ConditionFields({ n, one, choices, onChange }: { n: number; one: Condition; choices: Choices; onChange: (next: Condition) => void }) {
+  const days = 'days' in one ? <label className="flex items-center gap-2 text-sm">in the last <Input type="number" min={1} max={3650} className="w-24" aria-label={`Days, condition ${n}`} value={one.days || ''} onChange={(event) => onChange({ ...one, days: Math.min(3650, whole(event.target.value)) })} /> days</label> : null;
+  switch (one.kind) {
+    case 'bought':
+      return (
+        <div className="flex flex-wrap items-center gap-2">
+          <ChoiceSelect aria-label={`Bought or not, condition ${n}`} value={one.not ? 'not' : 'yes'} onValueChange={(value) => onChange({ ...one, not: value === 'not' })} options={[{ value: 'yes', label: 'Bought' }, { value: 'not', label: 'Did not buy' }]} />
+          <ChoiceSelect aria-label={`Category, condition ${n}`} value={one.category || 'any'} onValueChange={(value) => onChange({ ...one, category: value === 'any' ? '' : value })} options={[{ value: 'any', label: 'anything' }, ...choices.categories.filter((category) => category !== 'any').map((category) => ({ value: category, label: category }))]} />
+          {days}
+        </div>
+      );
+    case 'spent':
+      return <div className="flex flex-wrap items-center gap-2"><label className="flex items-center gap-2 text-sm">₹ <Input type="number" min={1} className="w-36" aria-label={`Amount, condition ${n}`} value={one.atLeast || ''} onChange={(event) => onChange({ ...one, atLeast: whole(event.target.value) })} /> or more</label>{days}</div>;
+    case 'points':
+      return <label className="flex items-center gap-2 text-sm"><Input type="number" className="w-24" aria-label={`Points, condition ${n}`} value={one.atLeast} onChange={(event) => onChange({ ...one, atLeast: Math.max(-1000, Math.min(1000, Math.round(Number(event.target.value) || 0))) })} /> points or more</label>;
+    case 'group':
+      return <ChoiceSelect aria-label={`Customer group, condition ${n}`} value={one.ids[0] ?? ''} onValueChange={(id) => onChange({ ...one, ids: [id] })} options={choices.groups.map((group) => ({ value: group.id, label: group.name }))} />;
+    case 'city':
+      return <Words label={`Cities, condition ${n}`} words={one.anyOf} onChange={(anyOf) => onChange({ ...one, anyOf })} />;
+    case 'field':
+      return (
+        <div className="flex flex-wrap items-center gap-2">
+          <ChoiceSelect aria-label={`Field, condition ${n}`} value={one.key} onValueChange={(key) => onChange({ ...one, key })} options={choices.fields.map((field) => ({ value: field.key, label: field.name }))} />
+          <Words label={`Values, condition ${n}`} words={one.anyOf} onChange={(anyOf) => onChange({ ...one, anyOf })} />
+        </div>
+      );
+  }
+}
+
+/** Kept as typed, so that a comma does not vanish while somebody writes. */
+function Words({ label, words, onChange }: { label: string; words: string[]; onChange: (words: string[]) => void }) {
+  const [text, setText] = useState(words.join(', '));
+  return <Input aria-label={label} value={text} placeholder="One or more, with commas" onChange={(event) => { setText(event.target.value); onChange(splitWords(event.target.value).slice(0, 30)); }} />;
+}

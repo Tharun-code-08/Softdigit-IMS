@@ -178,7 +178,7 @@ export type SetupDocument = {
   ownerMay: SetupPart[];
   /** What of the CRM is on for this company. */
   features: Record<CrmFeature, boolean>;
-  whatsapp: { shopId: string | null; askBranch: boolean };
+  whatsapp: { shopId: string | null; askBranch: boolean; campaignRate: number | null; campaignsADay: number };
   scoring: Scoring;
   pipelines: SetupPipeline[];
   lostReasons: SetupLostReason[];
@@ -190,7 +190,7 @@ export type SetupDocument = {
   dashboardBoxes: ReportKey[];
   automations: Automation[];
 };
-export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations' | 'reportBuilder';
+export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns';
 
 export type StageKind = 'OPEN' | 'WON' | 'LOST';
 /** What a deal must have before it may enter the stage. */

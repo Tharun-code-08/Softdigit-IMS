@@ -82,7 +82,7 @@ describe('the CRM inbox (e2e)', () => {
     crm = await crmCompany(app);
     [priya, arun, meera] = [await crm.person('Priya'), await crm.person('Arun'), await crm.person('Meera', crm.shopB)];
     number = await connect(crm);
-    await inboxOn(crm, { assignment: [{ shopIds: [crm.shopA], cities: [], productGroups: [], userIds: [priya.id] }], whatsapp: { shopId: crm.shopA, askBranch: false } });
+    await inboxOn(crm, { assignment: [{ shopIds: [crm.shopA], cities: [], productGroups: [], userIds: [priya.id] }], whatsapp: { ...STARTER_SETUP.whatsapp, shopId: crm.shopA } });
   });
   afterAll(async () => {
     for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
@@ -178,7 +178,7 @@ describe('the CRM inbox (e2e)', () => {
       if (!E2E_DB_ENABLED) return;
       const other = await crmCompany(app);
       const theirs = await connect(other);
-      await inboxOn(other, { whatsapp: { shopId: null, askBranch: true } });
+      await inboxOn(other, { whatsapp: { ...STARTER_SETUP.whatsapp, askBranch: true } });
       const from = somebody();
       const before = sent.length;
       await writes(from, 'Do you have beds?', 'Sita', theirs);

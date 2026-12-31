@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { RequestMethod } from '@nestjs/common';
 import { AutomationsController } from '../src/modules/crm/automations/automations.controller';
+import { CampaignsController } from '../src/modules/crm/campaigns/campaigns.controller';
 import { CrmController } from '../src/modules/crm/crm.controller';
 import { SavedReportsController } from '../src/modules/crm/report-builder/saved-reports.controller';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
@@ -78,6 +79,12 @@ const AUTOMATION_ROUTES = ['GET automation-runs', 'GET automations/choices', 'GE
 /** Saved reports (#1097) are read with the reader's own rights. Tested in crm-saved-reports. */
 const SAVED_REPORT_ROUTES = ['DELETE :id', 'GET /', 'GET :id/export', 'GET :id/run', 'GET fields', 'GET recipients', 'PATCH :id', 'POST /', 'POST preview'];
 
+/** Groups of customers and campaigns (#1098): only for whoever manages the shop. Tested in crm-campaigns. */
+const CAMPAIGN_ROUTES = [
+  'DELETE campaigns/:id', 'DELETE segments/:id', 'GET campaigns', 'GET campaigns/:id/preview', 'GET campaigns/:id/result', 'GET segments', 'GET segments/choices', 'PATCH campaigns/:id', 'PATCH segments/:id',
+  'POST campaigns', 'POST campaigns/:id/approve', 'POST campaigns/:id/restart', 'POST campaigns/:id/stop', 'POST segments', 'POST segments/count',
+];
+
 /** With the features on whose routes are in the table: a switched-off one answers 403 before anything is looked up. */
 const WITH_SCORING = { ...STARTER_SETUP.features, aiScore: true };
 
@@ -111,6 +118,7 @@ describe('who reaches which lead (e2e)', () => {
     expect(routesOf(LeadCommentsController).sort()).toEqual(Object.keys(COMMENTS).sort());
     expect(routesOf(AutomationsController).sort()).toEqual(AUTOMATION_ROUTES);
     expect(routesOf(SavedReportsController).sort()).toEqual(SAVED_REPORT_ROUTES);
+    expect(routesOf(CampaignsController).sort()).toEqual(CAMPAIGN_ROUTES);
   });
 
   it.each([...Object.entries(ONE_LEAD), ...Object.entries(COMMENTS)])('%s: a lead of a colleague, of another shop and of another company is not found', async (_route, { path, body }) => {

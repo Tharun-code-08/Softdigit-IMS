@@ -63,11 +63,18 @@ const STARTING_LOST_REASONS = [['price', 'Price too high'], ['elsewhere', 'Bough
  * The inbox and every other way strangers reach the CRM are off until SoftDigit switches them on, because it keeps what strangers write.
  */
 const on = z.boolean().default(true);
-export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), aiScore: z.boolean().default(false), aiChat: z.boolean().default(false), deals: z.boolean().default(false), automations: z.boolean().default(false), reportBuilder: z.boolean().default(false) });
-const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, aiScore: false, aiChat: false, deals: false, automations: false, reportBuilder: false };
+export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), aiScore: z.boolean().default(false), aiChat: z.boolean().default(false), deals: z.boolean().default(false), automations: z.boolean().default(false), reportBuilder: z.boolean().default(false), campaigns: z.boolean().default(false) });
+const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, aiScore: false, aiChat: false, deals: false, automations: false, reportBuilder: false, campaigns: false };
 /** Where a new chat goes when the company has several shops, and whether the person is asked which branch. */
-export const whatsappSchema = z.strictObject({ shopId: uuid.nullable().default(null), askBranch: z.boolean().default(false) });
-const NO_WHATSAPP_CHOICE: z.infer<typeof whatsappSchema> = { shopId: null, askBranch: false };
+export const whatsappSchema = z.strictObject({
+  shopId: uuid.nullable().default(null),
+  askBranch: z.boolean().default(false),
+  /** What Meta charges for one campaign message, in rupees. SoftDigit sets it; without it no campaign can be sent. */
+  campaignRate: z.number().min(0).max(1000).nullable().default(null),
+  /** People campaigns may write to in 24 hours. Meta starts a new business at 250 and raises it. */
+  campaignsADay: z.number().int().min(1).max(100_000).default(250),
+});
+const NO_WHATSAPP_CHOICE: z.infer<typeof whatsappSchema> = { shopId: null, askBranch: false, campaignRate: null, campaignsADay: 250 };
 
 /** What the AI looks for in an enquiry. The shop says what each is worth. */
 export const AI_SIGNALS = {

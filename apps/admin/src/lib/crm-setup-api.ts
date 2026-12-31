@@ -68,7 +68,7 @@ export type CrmSetup = {
   shopSeesAll: boolean;
   ownerMay: OwnerMay[];
   features: Record<CrmFeature, boolean>;
-  whatsapp: { shopId: string | null; askBranch: boolean };
+  whatsapp: { shopId: string | null; askBranch: boolean; campaignRate: number | null; campaignsADay: number };
   scoring: CrmScoring;
   ai: CrmAi;
   pipelines: CrmPipeline[];
@@ -82,7 +82,7 @@ export type CrmSetup = {
 };
 
 /** What of the CRM can be switched off for a company. */
-export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations' | 'reportBuilder';
+export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns';
 
 export type SetupChange = { question: string; live: string; draft: string };
 /** `basedOn` is the live version the draft was last checked against. */
