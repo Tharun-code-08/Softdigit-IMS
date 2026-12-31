@@ -16999,6 +16999,13 @@ enum CrmPeriodState {
   RESOLVED
 }
 
+/// The AI in a chat: answering, switched off by staff, or passed on to a person.
+enum CrmAiState {
+  ON
+  OFF
+  HANDED
+}
+
 enum CrmMessageDirection {
   IN
   OUT
@@ -17054,6 +17061,18 @@ model CrmPeriod {
   leadId         String?        @map("lead_id") @db.Uuid
   state          CrmPeriodState @default(OPEN)
   labels         String[]       @default([])
+  /// Empty: the AI never took part in this chat.
+  aiState        CrmAiState?    @map("ai_state")
+  /// Since when: what staff did after this takes the AI out again.
+  aiSince        DateTime?      @map("ai_since") @db.Timestamptz(6)
+  /// Why it was passed on, and what is known.
+  aiNote         String?        @map("ai_note")
+  /// When the AI is to look at the chat next: to write, or to pass it on for want of an answer.
+  aiDueAt        DateTime?      @map("ai_due_at") @db.Timestamptz(6)
+  /// How often the AI has asked.
+  aiAsked        Int            @default(0) @map("ai_asked")
+  /// Questions the AI filled in: what staff take out again is not filled in a second time.
+  aiFilled       String[]       @default([]) @map("ai_filled")
   /// The first message of the person that nobody has answered.
   waitingSince   DateTime?      @map("waiting_since") @db.Timestamptz(6)
   lastMessageAt  DateTime       @default(now()) @map("last_message_at") @db.Timestamptz(6)
@@ -17074,6 +17093,7 @@ model CrmPeriod {
   @@index([companyId, ownerId, state])
   @@index([conversationId])
   @@index([leadId])
+  @@index([aiDueAt])
   @@map("crm_periods")
 }
 
@@ -17093,6 +17113,7 @@ model CrmMessage {
   status         CrmMessageStatus
   error          String?
   sentById       String?             @map("sent_by_id") @db.Uuid
+  byAi           Boolean             @default(false) @map("by_ai")
   /// When it was said: Meta's time for what came in.
   at             DateTime            @db.Timestamptz(6)
   mediaId        String?             @map("media_id")

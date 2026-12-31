@@ -26,6 +26,7 @@ import type { HandOverDto, InboxListDto, QuickReplyDto, SendFileDto, SendTemplat
 import { filled } from './template-text';
 import { WaCaptureService } from './wa-capture.service';
 import { windowEnds, windowOpen } from './wa-payload';
+import { assertFeature } from '../setup/crm-features';
 
 const ROW = {
   contact: { select: { id: true, name: true, phone: true, customerId: true } },
@@ -78,6 +79,8 @@ function messageJson(message: CrmMessage & { sentBy?: string | null }) {
     error: message.error,
     at: message.at,
     by: message.sentBy ?? null,
+    /** Written by the AI. */
+    byAi: message.byAi,
     file: message.mediaId || message.storageKey ? { name: message.fileName, type: message.mediaType, size: message.sizeBytes } : null,
   };
 }
@@ -211,6 +214,8 @@ export class InboxService {
       manages: managesShop(scope, row.shopId),
       earlier: earlier.length === 0 ? null : { shared: row.sharesEarlier, mayShare: scope.company || earlier.every((one) => managesShop(scope, one.shopId)) },
       orders: orders.map((one) => ({ ...one, totalValue: one.totalValue?.toString() ?? null })),
+      // The note repeats the lead's answers: not for somebody who may not see the lead.
+      ai: row.aiState ? { state: row.aiState, note: row.leadId ? row.aiNote : null } : null,
       statusName: row.lead ? (setup.statuses.find((one) => one.key === row.lead!.statusKey)?.name ?? row.lead.statusKey) : null,
     };
   }
@@ -272,7 +277,9 @@ export class InboxService {
   /** We wrote: nobody waits, the chat has an owner, and the lead was tried. */
   private async answered(user: RequestUser, row: Row, setup: CrmSetup): Promise<void> {
     const mine = !row.ownerId && row.shopId && (await assignees(this.prisma, row.companyId, row.shopId)).some((one) => one.id === user.id);
-    await this.prisma.crmPeriod.update({ where: { id: row.id }, data: { waitingSince: null, lastMessageAt: new Date(), ...(mine ? { ownerId: user.id } : {}) } });
+    // Staff answered: the AI is quiet from here on.
+    const quiet = row.aiState === 'ON' || row.aiState === 'HANDED' ? { aiState: 'OFF' as const, aiDueAt: null } : {};
+    await this.prisma.crmPeriod.update({ where: { id: row.id }, data: { waitingSince: null, lastMessageAt: new Date(), ...quiet, ...(mine ? { ownerId: user.id } : {}) } });
     if (!row.leadId) return;
     await this.prisma.$transaction(async (tx) => {
       const lead = await lockLead(tx, row.leadId!);
@@ -388,6 +395,17 @@ export class InboxService {
         if (locked.ownerId !== ownerId) await this.leads.giveIn(tx, setup, locked, ownerId, user.id);
       }
     });
+    return { id };
+  }
+
+  /** A person takes the chat over from the AI, or gives it back. */
+  async ai(user: RequestUser, id: string, on: boolean) {
+    const { setup, row } = await this.current(user, id);
+    assertFeature(setup, 'aiChat');
+    const open = row.lead && row.lead.statusKind !== CrmStatusKind.CLOSED && row.lead.statusKind !== CrmStatusKind.CONVERTED;
+    if (on && (row.conversation.channel !== 'WHATSAPP' || !row.shopId || !open)) throw new BadRequestException('The AI answers open enquiries on WhatsApp only');
+    const now = new Date();
+    await this.prisma.crmPeriod.update({ where: { id }, data: on ? { aiState: 'ON', aiSince: now, aiDueAt: now, aiNote: null, aiAsked: 0 } : { aiState: 'OFF', aiDueAt: null } });
     return { id };
   }
 

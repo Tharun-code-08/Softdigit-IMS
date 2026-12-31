@@ -10,6 +10,7 @@ import { QUIET_MS, addEvent, applyFact, dueForAi, judgeAgain, qualifyIfReady } f
 import { LeadsService } from '../leads/leads.service';
 import { findOrMakeContact, findOrMakePerson, lockPerson } from '../people/same-person';
 import { FACT_STATUS, type CrmSetup } from '../setup/crm-setup.schema';
+import { chatArrived } from './chat-state';
 import { clean, type ReadMessage } from './wa-payload';
 
 type Tx = Prisma.TransactionClient;
@@ -101,6 +102,7 @@ export class ArrivalService {
     }
     if (!period.contactId) period = await this.contactFor(tx, setup, period, personId, arriving);
     const told = quiet ? false : await this.leadFor(tx, setup, period, personId, arriving);
+    if (!quiet) await chatArrived(tx, setup, period.id);
     if (firstWaiting && !told) await this.tell(tx, companyId, period.id, isNew || reopened);
     const ask = isNew && !period.shopId && setup.whatsapp.askBranch && shops.length > 1 && !quiet;
     // Nothing is sent to somebody who said stop, not even a question.

@@ -15,7 +15,8 @@ const uuid = z.string().uuid();
 export const statusSchema = z.strictObject({ key, name, kind: z.enum(CrmStatusKind), active: z.boolean() });
 export const sourceSchema = z.strictObject({ key, name, active: z.boolean() });
 /** An answer a lead needs before it counts as qualified. `builtin` ones read a column of the lead. */
-export const questionSchema = z.strictObject({ key, label: name, needed: z.boolean() });
+/** `ask` is how the AI is to ask it; without one, a plain question is made of the name. */
+export const questionSchema = z.strictObject({ key, label: name, needed: z.boolean(), ask: z.string().trim().max(200).optional() });
 export const fieldSchema = z.strictObject({
   key,
   label: name,
@@ -37,8 +38,8 @@ export const ruleSchema = z.strictObject({
  * The inbox and every other way strangers reach the CRM are off until SoftDigit switches them on, because it keeps what strangers write.
  */
 const on = z.boolean().default(true);
-export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), aiScore: z.boolean().default(false) });
-const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, aiScore: false };
+export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), aiScore: z.boolean().default(false), aiChat: z.boolean().default(false) });
+const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, aiScore: false, aiChat: false };
 /** Where a new chat goes when the company has several shops, and whether the person is asked which branch. */
 export const whatsappSchema = z.strictObject({ shopId: uuid.nullable().default(null), askBranch: z.boolean().default(false) });
 const NO_WHATSAPP_CHOICE: z.infer<typeof whatsappSchema> = { shopId: null, askBranch: false };
@@ -68,8 +69,12 @@ export const aiSchema = z.strictObject({
   about: z.string().trim().max(1000),
   marks: z.strictObject({ company: z.boolean(), mistake: z.boolean(), junk: z.boolean() }),
   monthlyRuns: z.number().int().min(0).max(100_000),
+  /** After this many questions the chat goes to a person. */
+  askLimit: z.number().int().min(1).max(20).default(6),
+  /** As long as this without an answer, too. Under 24 hours, while a person can still write freely. */
+  quietHours: z.number().int().min(1).max(22).default(4),
 });
-const STARTING_AI: z.infer<typeof aiSchema> = { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000 };
+const STARTING_AI: z.infer<typeof aiSchema> = { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4 };
 
 export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring'] as const;
 export type OwnerMay = (typeof OWNER_MAY)[number];
@@ -141,7 +146,7 @@ export const INSTAGRAM_SOURCE = { key: 'instagram', name: 'Instagram', active: t
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
   const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
-  return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: setup.ai ?? STARTING_AI };
+  return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai } };
 };
 
 /** Keys that leads may already use and that the new version no longer has. */
