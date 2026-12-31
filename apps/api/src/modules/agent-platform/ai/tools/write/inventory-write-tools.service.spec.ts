@@ -1,6 +1,7 @@
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { InventoryWriteToolsService } from './inventory-write-tools.service';
+import { finderOver } from '../finders.testing';
 
 const user = {
   id: 'u1',
@@ -41,9 +42,9 @@ function buildHarness() {
     registry,
     executor as never,
     tasks as never,
-    products as never,
     shops as never,
     damaged as never,
+    finderOver(products),
   );
   service.onModuleInit();
   const tool = registry.get('inventory.write_off')!;

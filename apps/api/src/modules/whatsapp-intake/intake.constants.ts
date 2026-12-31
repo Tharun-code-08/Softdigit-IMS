@@ -50,14 +50,15 @@ export const DOC_TYPE_OPTIONS: ReadonlyArray<{ type: WhatsAppIntakeDocType; titl
  * Two more rows in the same list for staff: a handwritten or printed list the assistant reads line by line (matching
  * your products, in English, Tamil or Hindi) and turns into a purchase order or new products.
  */
-export type ReadAction = 'po' | 'products' | 'count' | 'return';
+export type ReadAction = 'po' | 'products' | 'count' | 'return' | 'sale';
 export const READ_OPTIONS: ReadonlyArray<{ action: 'po' | 'products'; title: string; description: string; label: string; caption: string }> = [
   { action: 'po', title: 'Order list → make PO', description: 'A handwritten or printed order', label: 'order list', caption: 'make a purchase order' },
   { action: 'products', title: 'Product / price list', description: 'Add the items as products', label: 'product list', caption: 'add these as new products' },
 ];
 
 /** Types the document engine cannot read, which the assistant can: their own menu row sends a staff photo to it. */
-export const TYPE_READS: Partial<Record<WhatsAppIntakeDocType, 'count' | 'return'>> = {
+export const TYPE_READS: Partial<Record<WhatsAppIntakeDocType, 'count' | 'return' | 'sale'>> = {
+  SALES_BILL: 'sale',
   STOCK_COUNT: 'count',
   RETURN: 'return',
 };
@@ -67,6 +68,7 @@ export const READ_WORDS: Record<ReadAction, { label: string; caption: string }> 
   po: { label: 'order list', caption: 'make a purchase order' },
   products: { label: 'product list', caption: 'add these as new products' },
   count: { label: 'stock count sheet', caption: 'record this as a stock count' },
+  sale: { label: 'sales bill or order', caption: 'make a sales order for this customer' },
   return: { label: 'return note', caption: 'this is a goods return note' },
 };
 
@@ -83,7 +85,7 @@ export const DOC_TYPE_LABEL: Record<WhatsAppIntakeDocType, string> = {
   STOCK_COUNT: 'Stock count sheet',
 };
 
-/** Interactive ids: wi:type:<TYPE>, wi:ok:<docId>, wi:edit:<docId>, wi:no:<docId>. */
+/** Interactive ids: wi:type:<TYPE>, wi:ok:<docId>, wi:edit:<docId>, wi:no:<docId>, and an answer to a question (intake-questions.ts). */
 export const CHOICE_PREFIX = 'wi:';
 
 export function typeChoiceId(type: WhatsAppIntakeDocType): string {
@@ -133,6 +135,7 @@ export function photoIntent(text: string | null | undefined): { read: ReadAction
   if (/\b(receipts?|payments?|paid)\b/i.test(t)) return { type: 'PAYMENT_RECEIPT' };
   if (/\b(stock\s*-?\s*(count|take)|stocktake|physical\s+(count|stock))\b/i.test(t)) return { read: 'count' };
   if (/\b(goods|sales|purchase|customer|supplier|stock)\s+returns?\b|\breturn\s+(note|slip)\b/i.test(t)) return { read: 'return' };
+  if (/\bsales?\s+(?:orders?|bills?)\b/i.test(t)) return { read: 'sale' };
   if (/\b(po|purchase\s+orders?|order\s+list|indent|order\s+these|to\s+order)\b/i.test(t)) return { read: 'po' };
   if (/\b(products?|items?|price\s*list|rate\s*list|catalog(ue)?|new\s+stock\s+list)\b/i.test(t)) return { read: 'products' };
   if (/\b(bills?|invoices?)\b/i.test(t)) return { type: 'PURCHASE_BILL' };

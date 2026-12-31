@@ -101,9 +101,9 @@ const ctx = { user, companyId: 'c1', conversationId: 'conv-1' };
 describe('ReadingDraftService: making a draft from a reading', () => {
   it('registers its tools and step runners', () => {
     const h = build();
-    const tools = ['draft_po_from_reading', 'draft_products_from_reading', 'draft_sales_order_from_reading', 'draft_quotation_from_reading', 'draft_stocktake_from_reading', 'draft_opening_stock_from_reading', 'draft_price_change_from_reading', 'draft_customer_return_from_reading', 'draft_delivery_note_from_reading', 'draft_supplier_return_from_reading', 'draft_supplier_bill_from_reading', 'edit_draft'];
+    const tools = ['draft_po_from_reading', 'draft_goods_receipt_from_reading', 'draft_products_from_reading', 'draft_sales_order_from_reading', 'draft_quotation_from_reading', 'draft_stocktake_from_reading', 'draft_opening_stock_from_reading', 'draft_price_change_from_reading', 'draft_customer_return_from_reading', 'draft_delivery_note_from_reading', 'draft_supplier_return_from_reading', 'draft_supplier_bill_from_reading', 'edit_draft'];
     expect(tools.map((n) => h.registry.get(n)?.confirmationRequired)).toEqual(tools.map(() => true));
-    expect([...h.runners.keys()]).toEqual(['reading.create_products', 'reading.create_supplier', 'reading.create_po', 'reading.create_stocktake', 'reading.submit_stocktake', 'reading.create_goods_issue', 'reading.create_gi_return', 'reading.receive_goods', 'reading.post_receipt', 'reading.create_customer_return', 'reading.create_delivery_note', 'reading.create_supplier_return', 'reading.create_supplier_bill', 'reading.set_stock', 'reading.set_prices', 'reading.create_customer', 'reading.create_so', 'reading.create_quotation']);
+    expect([...h.runners.keys()]).toEqual(['reading.create_products', 'reading.create_supplier', 'reading.create_po', 'reading.create_gr', 'reading.create_stocktake', 'reading.submit_stocktake', 'reading.create_goods_issue', 'reading.create_gi_return', 'reading.receive_goods', 'reading.post_receipt', 'reading.create_customer_return', 'reading.create_delivery_note', 'reading.create_supplier_return', 'reading.create_supplier_bill', 'reading.set_stock', 'reading.set_prices', 'reading.create_customer', 'reading.create_so', 'reading.create_quotation']);
   });
 
   it('binds each final reading task to its business module, but not draft editing', () => {
@@ -425,14 +425,14 @@ describe('ReadingDraftService: a goods issue from a GI slip', () => {
     await expect(h.service.createFromReading(user, 'c1', 'conv-1', 7, 'goods_issue', {})).rejects.toThrow('may not issue stock');
   });
 
-  it('approval creates and posts the issue with the written unit and the chosen purpose, keyed to the step', async () => {
+  it('approval creates and posts the issue in the product’s own unit, with the chosen purpose, keyed to the step', async () => {
     const h = setup(2);
     const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', {});
     const draft = task.payload as unknown as ReadingDraft;
     draft.asks![0]!.chosen = { id: 'Production', label: 'Production' };
     const runner = h.runners.get('reading.create_goods_issue')!;
     const out = await runner.run(giUser, draft as never, { id: 't1', taskNumber: 12 } as never, { order: 0 } as never, {});
-    expect(h.goodsIssues.create).toHaveBeenCalledWith(giUser, expect.objectContaining({ shopId: 'shop-1', issueType: 'Production', items: [{ productId: 'p-rice', quantity: 400, uom: 'g' }] }), 'agent-task:t1:0');
+    expect(h.goodsIssues.create).toHaveBeenCalledWith(giUser, expect.objectContaining({ shopId: 'shop-1', issueType: 'Production', items: [{ productId: 'p-rice', quantity: 0.4, uom: 'KG' }] }), 'agent-task:t1:0');
     expect(h.goodsIssues.post).toHaveBeenCalledWith(giUser, 'gi1', 'agent-task:t1:0');
     expect(() => runner.verify!(out)).not.toThrow();
     expect(() => runner.verify!({ id: 'gi1', status: 'DRAFT' })).toThrow('POSTED');
@@ -513,7 +513,7 @@ describe('ReadingDraftService: unused stock returned from a slip', () => {
     const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {});
     const runner = h.runners.get('reading.create_gi_return')!;
     const out = await runner.run(giUser, task.payload as never, { id: 't1', taskNumber: 12 } as never, { order: 0 } as never, {});
-    expect(h.goodsIssueReturns.create).toHaveBeenCalledWith(giUser, expect.objectContaining({ shopId: 'shop-1', source: 'WHATSAPP', items: [{ productId: 'p-rice', quantity: 400, uom: 'g', condition: 'GOOD', giNumber: 'GI-00001' }] }), 'agent-task:t1:0');
+    expect(h.goodsIssueReturns.create).toHaveBeenCalledWith(giUser, expect.objectContaining({ shopId: 'shop-1', source: 'WHATSAPP', items: [{ productId: 'p-rice', quantity: 0.4, uom: 'KG', condition: 'GOOD', giNumber: 'GI-00001' }] }), 'agent-task:t1:0');
     expect(h.goodsIssueReturns.post).toHaveBeenCalledWith(giUser, 'gir1', 'agent-task:t1:0');
     expect(() => runner.verify!(out)).not.toThrow();
     expect(() => runner.verify!({ id: 'gir1', status: 'DRAFT' })).toThrow('POSTED');

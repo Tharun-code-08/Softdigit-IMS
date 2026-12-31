@@ -29,7 +29,10 @@ export class BedrockToolsProvider implements AiProvider {
   }
 
   async runConversation(request: AiConversationRequest): Promise<AiConversationResult> {
-    const messages: Message[] = [...turnsToMessages(request.history), { role: 'user', content: [{ text: request.userMessage }] }];
+    // Converse wants the roles to alternate, so an earlier message that got no reply is read together with this one.
+    const earlier = turnsToMessages(request.history);
+    const unanswered = earlier.at(-1)?.role === 'user' ? earlier.pop()!.content ?? [] : [];
+    const messages: Message[] = [...earlier, { role: 'user', content: [...unanswered, { text: request.userMessage }] }];
     const system = [{ text: request.operatorNote ? `${request.system}\n\n${request.operatorNote}` : request.system }];
     const toolConfig = request.tools.length
       ? { tools: request.tools.map((t) => ({ toolSpec: { name: t.name, description: t.description, inputSchema: { json: t.inputSchema as never } } })) }
@@ -118,7 +121,5 @@ function turnsToMessages(history: AiConversationRequest['history']): Message[] {
     else out.push({ role: turn.role, content: [{ text }] });
   }
   while (out.length && out[0]!.role !== 'user') out.shift();
-  // The next message is the user's own, so a history ending on the user's turn is merged into it by the caller's order.
-  if (out.length && out[out.length - 1]!.role === 'user') out.pop();
   return out;
 }
