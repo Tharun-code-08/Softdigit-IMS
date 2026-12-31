@@ -101,9 +101,9 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     producer: 'SalesQuotationsService, QuotationPortalService',
     consumers: ['crm-deal-quotations'],
     classification: EventClassification.OPERATIONAL,
-    payloadSchema: { dealId: UUID, quotationId: UUID, number: { type: 'string' }, status: { type: 'string' }, total: { type: 'string' } },
+    payloadSchema: { dealId: { type: 'uuid', optional: true }, leadId: { type: 'uuid', optional: true }, quotationId: UUID, number: { type: 'string' }, status: { type: 'string' }, total: { type: 'string' } },
     retention: 'standard',
-    description: 'A quotation made for a CRM deal was sent, answered, cancelled or turned into an order.',
+    description: 'A quotation made for a CRM deal, or for a lead with no deal, was sent, answered, cancelled or turned into an order.',
   },
   {
     eventType: 'purchase-order.created',

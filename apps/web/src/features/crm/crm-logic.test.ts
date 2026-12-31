@@ -50,6 +50,14 @@ describe('the address of the list', () => {
 describe('the history', () => {
   const event = (id: string, type: string, moment: string, more: object = {}): TimelineEntry => ({ kind: 'EVENT', id, type, at: moment, by: 'Priya S', fromStatusKey: null, toStatusKey: null, rule: null, undone: false, data: {}, ...more });
 
+  it('says what happened to a quotation made without a deal', () => {
+    const items = historyOf([
+      event('told', 'QUOTATION', at(12, 29, 10), { data: { number: 'SQT-2', state: 'ACCEPTED' } }),
+      event('made', 'QUOTATION', at(12, 29, 9), { data: { number: 'SQT-2' } }),
+    ], setup());
+    expect(items.map((one) => one.title)).toEqual(['The customer accepted quotation SQT-2', 'Quotation SQT-2']);
+  });
+
   it('shows a status the program set on the call that caused it, and one set by hand on its own', () => {
     const items = historyOf([
       event('hand', 'STATUS', at(12, 29, 10), { toStatusKey: 'nurturing' }),

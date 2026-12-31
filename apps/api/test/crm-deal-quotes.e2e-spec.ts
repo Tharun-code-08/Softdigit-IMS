@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import request = require('supertest');
 import { TenantContext } from '../src/common/tenant/tenant-context';
+import type { Automation, TriggerType } from '../src/modules/crm/automations/automation.schema';
+import { AutomationTriggers } from '../src/modules/crm/automations/automation-triggers.service';
 import { DealQuotationsService } from '../src/modules/crm/deals/deal-quotations.service';
 import { STARTER_SETUP, type CrmSetup } from '../src/modules/crm/setup/crm-setup.schema';
 import { QUOTATION_STATUS_EVENT } from '../src/modules/sales-quotations/deal-news';
@@ -146,16 +148,80 @@ describe('CRM deals and quotations (e2e)', () => {
     expect(deal.quotations[0]).toMatchObject({ id: second.id, expired: true });
   });
 
-  it('leaves quotations without a deal as they were', async () => {
-    if (!E2E_DB_ENABLED) return;
-    const lead = await crm.lead(priya.token, { name: 'Plain Buyer', email: 'plain@example.com' });
+  /** A quotation made on the lead page of a lead that is a customer and has no deal. */
+  async function lone(): Promise<{ leadId: string; make: () => Promise<Json> }> {
+    const tag = Math.random().toString(36).slice(2, 10);
+    const lead = await crm.lead(priya.token, { name: `Lone ${tag}`, email: `lone-${tag}@example.com` });
     await crm.call(priya.token, 'post', `/crm/leads/${lead.id}/convert`, 200, {});
-    const plain = await crm.call(priya.token, 'post', `/crm/leads/${lead.id}/quotations`, 201, { items: [{ productId: crm.owner.productId, quantity: 1, unitPrice: 100 }] });
+    const items = [{ productId: crm.owner.productId, quantity: 1, unitPrice: 100 }];
+    return { leadId: lead.id, make: () => crm.call(priya.token, 'post', `/crm/leads/${lead.id}/quotations`, 201, { items }) };
+  }
+  const told = async (leadId: string) => (await crm.prisma.crmLeadEvent.findMany({ where: { leadId, type: 'QUOTATION' }, orderBy: { createdAt: 'asc' } })).flatMap((one) => (one.data as { state?: string }).state ?? []);
+  /** Waits for what the relay and the worker write. */
+  async function eventually(done: () => Promise<boolean>): Promise<void> {
+    for (let turn = 0; turn < 150; turn += 1) {
+      await settleRelay(app, crm.owner.companyId);
+      if (await done()) return;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    throw new Error('It never happened');
+  }
+
+  it('tells the lead what happens to a quotation made without a deal, and nothing of one made outside the CRM', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { leadId, make } = await lone();
+    const plain = await make();
     await send(plain.id);
+    await eventually(async () => (await told(leadId)).includes('SENT'));
+    // Only a deal can be refused: there is nowhere to keep the refusal otherwise.
     expect((await portal(plain.id, '')).body).toMatchObject({ canDecline: false });
     expect((await portal(plain.id, 'decline')).status).toBe(400);
     expect((await portal(plain.id, 'accept')).status).toBe(201);
-    expect(await crm.prisma.outboxEvent.count({ where: { eventType: QUOTATION_STATUS_EVENT, aggregateId: plain.id } })).toBe(0);
+    await eventually(async () => (await told(leadId)).includes('ACCEPTED'));
+    expect(await told(leadId)).toEqual(['SENT', 'ACCEPTED']);
+    // The lead's page still lists it once.
+    expect((await crm.call(priya.token, 'get', `/crm/leads/${leadId}/quotations`, 200)).map((one: Json) => one.id)).toEqual([plain.id]);
+
+    const { customerId } = await crm.prisma.salesQuotationHeader.findUniqueOrThrow({ where: { id: plain.id } });
+    const outside = await crm.call(crm.owner.token, 'post', '/sales-quotations', 201, { customerId, shopId: crm.shopA, items: [{ productId: crm.owner.productId, quantity: 1, unitPrice: 100 }] });
+    await send(outside.id);
+    expect(await crm.prisma.outboxEvent.count({ where: { eventType: QUOTATION_STATUS_EVENT, aggregateId: outside.id } })).toBe(0);
+  });
+
+  it('starts automations for a quotation with or without a deal, and once', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const heard: TriggerType[] = ['quotation_sent', 'quotation_accepted', 'quotation_expired', 'order_created'];
+    const automations = heard.map((type): Automation => ({ key: type, name: type, active: true, trigger: { type, to: '' }, when: [], steps: [{ kind: 'do', action: 'label', label: type }], activeSince: null }));
+    await crm.publish({ features: { ...on, automations: true }, automations });
+    try {
+      const { leadId, make } = await lone();
+      const first = await make();
+      await send(first.id);
+      expect((await portal(first.id, 'accept')).status).toBe(201);
+      await crm.call(crm.owner.token, 'post', `/sales-quotations/${first.id}/convert-to-sales-order`, 201);
+      const second = await make();
+      await send(second.id);
+      await crm.prisma.salesQuotationHeader.update({ where: { id: second.id }, data: { validUntil: new Date(Date.now() - 3 * 86_400_000) } });
+      const quotations = app.get(DealQuotationsService, { strict: false });
+      await quotations.expire();
+      await quotations.expire();
+      const labels = async (id: string) => (await crm.prisma.crmLead.findUniqueOrThrow({ where: { id } })).labels;
+      const sweep = () => app.get(AutomationTriggers, { strict: false }).company(crm.owner.companyId, new Date(Date.now() + 1_000));
+      await eventually(async () => { await sweep(); return (await labels(leadId)).length === heard.length; });
+      expect([...(await labels(leadId))].sort()).toEqual([...heard].sort());
+      expect((await told(leadId)).filter((state) => state === 'EXPIRED')).toHaveLength(1);
+
+      // With a deal the news goes to the deal, and starts the automation from there only.
+      const withDeal = await quotable();
+      const made = await quote(withDeal.dealId);
+      await send(made.id);
+      await eventually(async () => { await sweep(); return (await labels(withDeal.leadId)).includes('quotation_sent'); });
+      await sweep();
+      expect(await crm.prisma.crmAutomationRun.count({ where: { leadId: withDeal.leadId, automationKey: 'quotation_sent' } })).toBe(1);
+      expect(await told(withDeal.leadId)).toEqual([]);
+    } finally {
+      await crm.publish({ features: on, automations: [] });
+    }
   });
 
   it('lets whoever works the deal quote and send, without seeing the lead', async () => {
