@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ChoiceSelect, type Choice } from '@/components/shared/choice-select';
 import { Button } from '@/components/ui/button';
 import { ArrowDown, ArrowUp, Trash2 } from '@/components/ui/icons';
@@ -13,12 +14,19 @@ const UNITS: Choice[] = [{ value: '1440', label: 'days' }, { value: '60', label:
 
 /** A time typed as a number with its unit, kept in minutes. */
 function Duration({ minutes, label, onChange }: { minutes: number; label: string; onChange: (minutes: number) => void }) {
-  const size = minutes >= 1440 && minutes % 1440 === 0 ? 1440 : minutes >= 60 && minutes % 60 === 0 ? 60 : 1;
+  // The unit stays as it was while the number is typed anew: "2 days" emptied and typed as 3 is 3 days.
+  const [picked, setPicked] = useState<number | null>(null);
+  const fits = minutes >= 1440 && minutes % 1440 === 0 ? 1440 : minutes >= 60 && minutes % 60 === 0 ? 60 : 1;
+  const size = picked && minutes % picked === 0 ? picked : fits;
   const count = minutes / size;
+  const change = (next: number, unit: number) => {
+    setPicked(unit);
+    onChange(next * unit);
+  };
   return (
     <span className="flex items-center gap-2">
-      <Input type="number" min={0} aria-label={label} className="w-20" value={count} onChange={(e) => onChange(Math.round(Number(e.target.value) * size))} />
-      <ChoiceSelect aria-label={`${label}, unit`} className="w-28" value={String(size)} onValueChange={(unit) => onChange(Math.max(count, 1) * Number(unit))} options={UNITS} />
+      <Input type="number" min={0} aria-label={label} className="w-20" value={count} onChange={(e) => change(Math.round(Number(e.target.value)), size)} />
+      <ChoiceSelect aria-label={`${label}, unit`} className="w-28" value={String(size)} onValueChange={(unit) => change(Math.max(count, 1), Number(unit))} options={UNITS} />
     </span>
   );
 }
@@ -149,7 +157,7 @@ export function AutomationsEditor({ value, setup, onChange }: { value: Automatio
                 {isSimple(one) ? <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${name}`} onClick={() => onChange(value.filter((other) => other.key !== one.key))}><Trash2 aria-hidden="true" /></Button> : null}
               </div>
               {isSimple(one) ? <Simple automation={one} setup={setup} choices={choices} onChange={change} />
-                : <p className="text-sm text-muted-foreground">{TRIGGERS[one.trigger.type]}. SoftDigit set this one up with choices inside it: you can switch it on or off, and ask us to change it.</p>}
+                : <p className="text-sm text-muted-foreground">{TRIGGERS[one.trigger.type]}. SoftDigit set this one up: you can switch it on or off, and ask us to change it.</p>}
             </li>
           );
         })}

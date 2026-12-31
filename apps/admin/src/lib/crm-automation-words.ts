@@ -1,4 +1,4 @@
-import type { CrmActionStep, CrmAutomation, CrmConditionField, CrmStep, CrmTriggerType } from './crm-setup-api';
+import type { CrmActionStep, CrmAutomation, CrmCondition, CrmConditionField, CrmStep, CrmTriggerType } from './crm-setup-api';
 
 /** The words of an automation, its ready-made starts, and what the API would refuse. */
 export const TRIGGERS: Record<CrmTriggerType, string> = {
@@ -77,7 +77,10 @@ export const automationOf = (key: string, ready: Ready | null, name: string): Cr
 
 const everyStep = (steps: CrmStep[]): CrmStep[] => steps.flatMap((step) => (step.kind === 'if' ? [step, ...everyStep(step.then), ...everyStep(step.otherwise)] : [step]));
 
+const half = (one: CrmCondition) => one.is !== 'empty' && one.is !== 'filled' && (one.value.trim() === '' || (one.is === 'at_least' && !Number.isFinite(Number(one.value))));
+
 function unfinished(step: CrmStep): boolean {
+  if (step.kind === 'if') return step.all.some(half);
   if (step.kind === 'wait' || step.kind === 'wait_reply') return !Number.isInteger(step.minutes) || step.minutes < 1 || step.minutes > 86_400;
   if (step.kind !== 'do') return false;
   if (step.action === 'status') return !step.statusKey;
@@ -100,6 +103,7 @@ export function automationProblems(automations: CrmAutomation[]): string[] {
       one.steps.length === 0 && `"${name}" has no step.`,
       steps.length > 30 && `"${name}" has more than 30 steps.`,
       steps.some(unfinished) && `Fill in every step of "${name}".`,
+      one.when.some(half) && `Fill in every condition of "${name}".`,
     ].filter((problem): problem is string => problem !== false);
   });
 }

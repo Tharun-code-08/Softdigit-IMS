@@ -109,6 +109,8 @@ describe('CRM automations (e2e)', () => {
     // A lead of another shop: its runs are not there for this person.
     await crm.call(meera.token, 'get', `/crm/leads/${halted.id}/automation-runs`, 404);
     await crm.call(meera.token, 'post', `/crm/automation-runs/${id}/stop`, 404);
+    await crm.call(meera.token, 'post', `/crm/automation-runs/${id}/retry`, 404, {});
+    expect(await crm.call(meera.token, 'get', '/crm/automation-runs', 200)).toEqual([]);
     expect(await crm.call(priya.token, 'post', `/crm/automation-runs/${id}/stop`, 200)).toMatchObject({ state: 'STOPPED', reason: 'Stopped by Priya' });
     await tick(2 * HOUR);
     expect(await runs(goes.id)).toMatchObject([{ state: 'DONE' }]);
@@ -272,6 +274,12 @@ describe('CRM automations (e2e)', () => {
     expect(await runs(one.id)).toMatchObject([{ state: 'FAILED', steps: [{ what: 'webhook', state: 'UNSURE' }] }]);
     expect(calls.mock.calls.filter(([spec]) => spec.params?.connection === 'hook')).toHaveLength(1);
     calls.mockRestore();
+  });
+
+  it('refuses half a condition', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const half = auto('half', 'lead_created', [label('x')], { when: [{ field: 'source', is: 'not', value: '' }] });
+    await expect(publish([half])).rejects.toThrow(/Give every condition a value/);
   });
 
   it('shows what an automation would do for a lead, without doing it', async () => {

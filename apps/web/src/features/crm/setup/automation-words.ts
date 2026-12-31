@@ -1,4 +1,4 @@
-import type { ActionStep, Automation, AutomationStep, ConditionField, TriggerType } from '../types';
+import type { ActionStep, Automation, AutomationStep, Condition, ConditionField, TriggerType } from '../types';
 
 export const TRIGGERS: Record<TriggerType, string> = {
   lead_created: 'A new lead arrives',
@@ -25,7 +25,9 @@ export type OnlyField = keyof typeof ONLY;
 
 /** Whether the owner's form can show all of it. A choice, a second condition or a rarer step is SoftDigit's. */
 export function isSimple({ when, steps, trigger }: Automation): boolean {
-  if (when.length > 1 || (when[0] && !(when[0].field in (ONLY satisfies Partial<Record<ConditionField, string>>)))) return false;
+  // "is not" shown as "is" would say the opposite: only the test the form itself makes.
+  const shown = (one: Condition) => one.field in (ONLY satisfies Partial<Record<ConditionField, string>>) && one.is === (one.field === 'budget' ? 'at_least' : 'equals');
+  if (when.length > 1 || (when[0] && !shown(when[0]))) return false;
   if (trigger.type === 'deal_stage' || (trigger.type === 'date_reached' && trigger.to !== 'needed_by')) return false;
   return steps.every((step) => (step.kind === 'do' ? step.action in STEPS : step.kind === 'wait' || step.kind === 'wait_reply'));
 }
@@ -49,8 +51,11 @@ const filled = (step: ActionStep): boolean => {
   return true;
 };
 
+export const conditionsFilled = (conditions: Condition[]): boolean =>
+  conditions.every((one) => one.is === 'empty' || one.is === 'filled' || (one.value.trim() !== '' && (one.is !== 'at_least' || Number.isFinite(Number(one.value)))));
+
 export const everyStepFilled = (steps: AutomationStep[]): boolean =>
-  steps.every((step) => (step.kind === 'do' ? filled(step) : step.kind === 'if' ? everyStepFilled(step.then) && everyStepFilled(step.otherwise) : step.kind === 'stop' || step.minutes >= 1));
+  steps.every((step) => (step.kind === 'do' ? filled(step) : step.kind === 'if' ? conditionsFilled(step.all) && everyStepFilled(step.then) && everyStepFilled(step.otherwise) : step.kind === 'stop' || step.minutes >= 1));
 
 export const READY: { name: string; trigger: TriggerType; steps: AutomationStep[] }[] = [
   { name: 'Call a new lead within an hour', trigger: 'lead_created', steps: [{ kind: 'do', action: 'task', title: 'Call the new lead', inMinutes: 60 }] },

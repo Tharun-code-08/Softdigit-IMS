@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import { choiceOf, newStep, STEP_NAMES, type StepChoice } from '@/lib/crm-automation-words';
 import type { CrmActionStep, CrmSetup, CrmStep } from '@/lib/crm-setup-api';
@@ -16,12 +17,19 @@ const UNITS = [
 
 /** A time typed as a number with its unit, kept in minutes. */
 export function Duration({ minutes, label, onChange }: { minutes: number; label: string; onChange: (minutes: number) => void }) {
-  const [size] = UNITS.find(([size]) => minutes >= size && minutes % size === 0) ?? UNITS[2];
+  // The unit stays as it was while the number is typed anew: "2 days" emptied and typed as 3 is 3 days.
+  const [picked, setPicked] = useState<number | null>(null);
+  const [fits] = UNITS.find(([unit]) => minutes >= unit && minutes % unit === 0) ?? UNITS[2];
+  const size = picked && minutes % picked === 0 ? picked : fits;
   const count = minutes / size;
+  const change = (next: number, unit: number) => {
+    setPicked(unit);
+    onChange(next * unit);
+  };
   return (
     <span className="flex items-center gap-1">
-      <input type="number" min={0} aria-label={label} value={count} onChange={(event) => onChange(Math.round(Number(event.target.value) * size))} className={`${inputClass} !w-20`} />
-      <Select aria-label={`${label}: unit`} value={size} onChange={(event) => onChange(Math.max(count, 1) * Number(event.target.value))} className="w-28">
+      <input type="number" min={0} aria-label={label} value={count} onChange={(event) => change(Math.round(Number(event.target.value)), size)} className={`${inputClass} !w-20`} />
+      <Select aria-label={`${label}: unit`} value={size} onChange={(event) => change(Math.max(count, 1), Number(event.target.value))} className="w-28">
         {UNITS.map(([value, word]) => (
           <option key={value} value={value}>
             {word}

@@ -34,8 +34,8 @@ function TriggerTo({ automation, setup, onChange }: { automation: CrmAutomation;
 }
 
 /** What this automation would do for a made-up lead, saved or not. */
-function TryIt({ companyId, setup, automation }: { companyId: string; setup: CrmSetup; automation: CrmAutomation }) {
-  const [sample, setSample] = useState<AutomationSample>({ source: setup.sources[0]?.key ?? '', status: 'new', city: '', budget: null, replied: false });
+function TryIt({ companyId, setup, automation, people }: { companyId: string; setup: CrmSetup; automation: CrmAutomation; people: Choices['people'] }) {
+  const [sample, setSample] = useState<AutomationSample>({ source: setup.sources[0]?.key ?? '', status: 'new', temperature: '', city: '', product_group: '', budget: null, owner: '', label: [], replied: false });
   const trial = useMutation({
     mutationFn: async (tried: { setup: CrmSetup; sample: AutomationSample }) => ({ ...tried, result: await crmSetupApi.tryAutomation(companyId, tried.setup, automation.key, tried.sample) }),
   });
@@ -55,6 +55,29 @@ function TryIt({ companyId, setup, automation }: { companyId: string; setup: Crm
         </Select>
         <input aria-label={`${automation.name}: sample city`} placeholder="City" value={sample.city} maxLength={80} onChange={(event) => change({ city: event.target.value })} className={`${inputClass} !w-32`} />
         <input type="number" min={0} aria-label={`${automation.name}: sample budget`} placeholder="Budget" value={sample.budget ?? ''} onChange={(event) => change({ budget: event.target.value === '' ? null : Number(event.target.value) })} className={`${inputClass} !w-28`} />
+        <Select aria-label={`${automation.name}: sample status`} value={sample.status} onChange={(event) => change({ status: event.target.value })} className="w-40">
+          {setup.statuses.map((one) => (
+            <option key={one.key} value={one.key}>
+              {one.name}
+            </option>
+          ))}
+        </Select>
+        <Select aria-label={`${automation.name}: sample temperature`} value={sample.temperature} onChange={(event) => change({ temperature: event.target.value })} className="w-32">
+          <option value="">Not scored</option>
+          <option value="HOT">Hot</option>
+          <option value="WARM">Warm</option>
+          <option value="COLD">Cold</option>
+        </Select>
+        <Select aria-label={`${automation.name}: sample owner`} value={sample.owner} onChange={(event) => change({ owner: event.target.value })} className="w-40">
+          <option value="">No owner</option>
+          {people.map((one) => (
+            <option key={one.id} value={one.id}>
+              {one.name}
+            </option>
+          ))}
+        </Select>
+        <input aria-label={`${automation.name}: sample product group`} placeholder="Product group" value={sample.product_group} maxLength={100} onChange={(event) => change({ product_group: event.target.value })} className={`${inputClass} !w-36`} />
+        <input aria-label={`${automation.name}: sample label`} placeholder="Label" value={sample.label[0] ?? ''} maxLength={40} onChange={(event) => change({ label: event.target.value ? [event.target.value] : [] })} className={`${inputClass} !w-28`} />
         <label className="flex items-center gap-1.5 text-sm text-slate-700">
           <input type="checkbox" checked={sample.replied} onChange={(event) => change({ replied: event.target.checked })} />
           They answered
@@ -108,7 +131,7 @@ function Automation({ companyId, automation, setup, choices, onChange, onRemove 
       </div>
       <p className="mb-1 mt-3 text-xs font-semibold uppercase text-slate-500">Then</p>
       <StepList steps={automation.steps} name={name} depth={1} setup={setup} choices={choices} onChange={(steps) => change({ steps })} />
-      <TryIt companyId={companyId} setup={setup} automation={automation} />
+      <TryIt companyId={companyId} setup={setup} automation={automation} people={choices.people} />
     </section>
   );
 }

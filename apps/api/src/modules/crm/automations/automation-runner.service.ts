@@ -138,7 +138,7 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     if (step.kind === 'if') {
       const replied = await repliedSince(tx, run.leadId, run.waitingSince ?? run.createdAt);
       const yes = step.all.every((one) => holds(one, factsOf(lead, replied)));
-      await this.write(tx, here, 'if', 'DONE', `${yes ? 'Yes' : 'No'}: ${step.all.map(inWords).join(' and ')}`);
+      await this.write(tx, here, 'if', 'DONE', `${yes ? 'Yes' : 'No'}: ${step.all.map((one) => inWords(one)).join(' and ')}`);
       await tx.crmAutomationRun.update({ where: { id: run.id }, data: { at: `${at}.${yes ? 'then' : 'otherwise'}.0`, seq: { increment: 1 }, state: 'RUNNING' } });
       return 'AGAIN';
     }

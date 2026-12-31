@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { RequestMethod } from '@nestjs/common';
+import { AutomationsController } from '../src/modules/crm/automations/automations.controller';
 import { CrmController } from '../src/modules/crm/crm.controller';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { LeadCommentsController } from '../src/modules/record-comments/record-comments.controller';
@@ -69,6 +70,9 @@ const ELSEWHERE: Record<string, string> = {
   'POST imports/:id/take-back': 'crm-import',
 };
 
+/** The automations (#1095) have their own controller: whoever may see a run's lead sees the run. Tested in crm-automations. */
+const AUTOMATION_ROUTES = ['GET automation-runs', 'GET automations/choices', 'GET leads/:id/automation-runs', 'POST automation-runs/:id/retry', 'POST automation-runs/:id/stop', 'POST automations/test'];
+
 /** With the features on whose routes are in the table: a switched-off one answers 403 before anything is looked up. */
 const WITH_SCORING = { ...STARTER_SETUP.features, aiScore: true };
 
@@ -100,6 +104,7 @@ describe('who reaches which lead (e2e)', () => {
   it('knows every route of the CRM', () => {
     expect(routesOf(CrmController).sort()).toEqual([...Object.keys(ONE_LEAD), ...Object.keys(LISTS), ...Object.keys(ELSEWHERE)].sort());
     expect(routesOf(LeadCommentsController).sort()).toEqual(Object.keys(COMMENTS).sort());
+    expect(routesOf(AutomationsController).sort()).toEqual(AUTOMATION_ROUTES);
   });
 
   it.each([...Object.entries(ONE_LEAD), ...Object.entries(COMMENTS)])('%s: a lead of a colleague, of another shop and of another company is not found', async (_route, { path, body }) => {

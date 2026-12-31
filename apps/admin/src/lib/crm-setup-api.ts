@@ -41,7 +41,7 @@ export type CrmStep =
 export type CrmAutomation = { key: string; name: string; active: boolean; trigger: { type: CrmTriggerType; to: string }; when: CrmCondition[]; steps: CrmStep[]; activeSince: string | null };
 /** `days`: 0 is Sunday. */
 export type CrmWorkingHours = { days: number[]; from: string; to: string; holidays: string[] };
-export type AutomationSample = { source: string; status: string; city: string; budget: number | null; replied: boolean };
+export type AutomationSample = { source: string; status: string; temperature: string; city: string; product_group: string; budget: number | null; owner: string; label: string[]; replied: boolean };
 export type AutomationPreview = { starts: boolean; because: string[]; steps: string[] };
 export type CrmReportKey = 'month' | 'funnel' | 'money' | 'won_lost' | 'lost_reasons' | 'expected' | 'sources' | 'conversion' | 'salesperson' | 'first_answer' | 'lead_age';
 /** What the AI can see in an enquiry, and what each is worth (apps/api .../setup/crm-setup.schema.ts). */

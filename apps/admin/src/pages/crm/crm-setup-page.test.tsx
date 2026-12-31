@@ -122,6 +122,18 @@ describe('the CRM tab of a customer', () => {
 });
 
 describe('editing and saving', () => {
+  it('keeps the unit of a wait while its number is typed anew', async () => {
+    const { u } = await open();
+    await u.click(question(/automations run/));
+    await choose(screen.getByRole('combobox', { name: 'Add an automation' }), 'Follow up on a quotation');
+    const time = screen.getByRole('spinbutton', { name: 'Follow up on a quotation, step 1: time' });
+    expect(time).toHaveValue(2);
+    fireEvent.change(time, { target: { value: '' } });
+    fireEvent.change(time, { target: { value: '3' } });
+    expect(time).toHaveValue(3);
+    expect(screen.getByRole('combobox', { name: 'Follow up on a quotation, step 1: time: unit' })).toHaveTextContent('days');
+  });
+
   it('chooses which reports staff see and which are boxes, in order', async () => {
     const { u } = await open();
     const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));

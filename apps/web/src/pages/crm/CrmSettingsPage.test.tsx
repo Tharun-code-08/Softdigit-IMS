@@ -198,6 +198,22 @@ describe('automations', () => {
     expect(body.changes.automations[0]).toMatchObject({ key: 'follow_up_on_a_quotation', active: true, trigger: { type: 'quotation_sent', to: '' }, steps: [{ kind: 'wait' }, { action: 'task' }, { action: 'label', label: 'chased' }] });
   });
 
+  it('keeps the unit of a wait while its number is typed anew, and leaves "is not" to SoftDigit', async () => {
+    const steps = [{ kind: 'wait' as const, minutes: 2880, workingHours: false }];
+    const plain = { key: 'plain', name: 'Plain', active: true, activeSince: null, trigger: { type: 'lead_created' as const, to: '' }, when: [], steps };
+    const not = { ...plain, key: 'not', name: 'Not walk-in', when: [{ field: 'source' as const, is: 'not' as const, value: 'walk_in' }] };
+    live = setup({ features: { ...setup().document.features, automations: true }, automations: [plain, not] }, ['automations']);
+    answerGet(api.get, { '/crm/setup': () => live, '/crm/automations/choices': { people: [], templates: [], connections: [] } });
+    open();
+    const panel = await part('Automations');
+    const time = within(panel).getByRole('spinbutton', { name: 'step 1 of Plain, time' });
+    type(time, '');
+    type(time, '3');
+    expect(time).toHaveValue(3);
+    expect(within(panel).getByRole('combobox', { name: 'step 1 of Plain, time, unit' })).toHaveTextContent('days');
+    expect(within(panel).queryByRole('combobox', { name: 'Which leads Not walk-in is for' })).not.toBeInTheDocument();
+  });
+
   it('only switches what has choices inside it, and hides all of it while the feature is off', async () => {
     const rich = { key: 'rich', name: 'With choices', active: true, activeSince: null, trigger: { type: 'lead_created' as const, to: '' }, when: [], steps: [{ kind: 'if' as const, all: [{ field: 'city' as const, is: 'equals' as const, value: 'Salem' }], then: [], otherwise: [] }] };
     live = setup({ features: { ...setup().document.features, automations: true }, automations: [rich] }, ['automations']);

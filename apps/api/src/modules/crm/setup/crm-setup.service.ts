@@ -191,8 +191,8 @@ export class CrmSetupService {
   }
 
   private async names(companyId: string): Promise<Names> {
-    const [shops, groups] = await Promise.all([this.people(companyId), this.prisma.customerGroup.findMany({ where: { companyId }, select: { id: true, name: true } })]);
-    return new Map([...shops.flatMap((shop) => [[shop.id, shop.name] as const, ...shop.people.map((one) => [one.id, one.name] as const)]), ...groups.map((one) => [one.id, one.name] as const)]);
+    const [shops, groups, messages] = await Promise.all([this.people(companyId), this.prisma.customerGroup.findMany({ where: { companyId }, select: { id: true, name: true } }), this.prisma.crmWaTemplate.findMany({ where: { companyId }, select: { id: true, title: true } })]);
+    return new Map([...shops.flatMap((shop) => [[shop.id, shop.name] as const, ...shop.people.map((one) => [one.id, one.name] as const)]), ...groups.map((one) => [one.id, one.name] as const), ...messages.map((one) => [one.id, one.title] as const)]);
   }
 
   // ── inside ────────────────────────────────────────────────────────────────

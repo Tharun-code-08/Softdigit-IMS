@@ -23,11 +23,18 @@ export type TriggerType = keyof typeof AUTOMATION_TRIGGERS;
 
 /** What a condition reads of the lead. */
 export const CONDITION_FIELDS = ['source', 'status', 'temperature', 'city', 'product_group', 'budget', 'owner', 'label', 'replied'] as const;
-export const conditionSchema = z.strictObject({
-  field: z.enum(CONDITION_FIELDS),
-  is: z.enum(['equals', 'not', 'at_least', 'empty', 'filled']),
-  value: z.string().trim().max(100).default(''),
-});
+export const conditionSchema = z
+  .strictObject({
+    field: z.enum(CONDITION_FIELDS),
+    is: z.enum(['equals', 'not', 'at_least', 'empty', 'filled']),
+    value: z.string().trim().max(100).default(''),
+  })
+  // Half a condition would never be true, or with "not" nearly always.
+  .superRefine((one, ctx) => {
+    if (one.is === 'empty' || one.is === 'filled') return;
+    if (!one.value) ctx.addIssue({ code: 'custom', path: ['value'], message: 'Give every condition a value' });
+    else if (one.is === 'at_least' && (one.field !== 'budget' || !Number.isFinite(Number(one.value)))) ctx.addIssue({ code: 'custom', path: ['value'], message: 'Only a budget can be "at least", with a number' });
+  });
 export type Condition = z.infer<typeof conditionSchema>;
 
 const key = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, 'Use small letters, digits and _');

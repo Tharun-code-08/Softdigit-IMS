@@ -1,5 +1,5 @@
 import type { SetupChanges, SetupDocument, SetupPart } from '../types';
-import { everyStepFilled } from './automation-words';
+import { conditionsFilled, everyStepFilled } from './automation-words';
 
 export const PARTS: { part: SetupPart; title: string; hint: string }[] = [
   { part: 'statuses', title: 'Status names and order', hint: 'Use your own words. The program still moves a lead by itself, for example after an answered call.' },
@@ -34,7 +34,7 @@ export function draftProblem(draft: Draft): string | null {
   if (draft.fields.some((one) => !one.label.trim())) return 'Give every field a name';
   const bare = draft.fields.find((one) => one.type === 'choice' && one.choices.length === 0);
   if (bare) return `Type the choices of "${bare.label}"`;
-  const unfinished = draft.automations.find((one) => !one.name.trim() || one.steps.length === 0 || !everyStepFilled(one.steps));
+  const unfinished = draft.automations.find((one) => !one.name.trim() || one.steps.length === 0 || !conditionsFilled(one.when) || !everyStepFilled(one.steps));
   if (unfinished) return `Fill in every step of "${unfinished.name || 'the automation without a name'}"`;
   const nobody = draft.assignment.findIndex((rule) => rule.userIds.length === 0);
   return nobody >= 0 ? `Choose who gets the leads of rule ${nobody + 1}` : null;
