@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader, QueryState } from '@/components/shared';
@@ -35,6 +35,7 @@ export function CrmReportsPage() {
   return (
     <AppLayout>
       <PageHeader title="Reports" description="Every number opens the records it was counted from" />
+      {setup.data?.document.features.reportBuilder ? <p className="mb-3 text-sm"><Link to="/crm/report-builder" className="text-primary hover:underline">Your own reports</Link></p> : null}
       {off ? <SwitchedOff what="Reports" /> : (
         <QueryState query={list} what="reports" rows={6} cols={3} isEmpty={(data) => data.length === 0} empty={<p className="text-sm text-muted-foreground">No report is shared with you.</p>}>
           {(data) => <Reports list={data} mayExport={setup.data?.document.features.export === true} />}

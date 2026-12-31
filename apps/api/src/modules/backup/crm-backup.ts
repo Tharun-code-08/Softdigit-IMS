@@ -23,6 +23,7 @@ export const CRM_LIMITS = {
   crmDeals: 100_000,
   crmDealItems: 300_000,
   crmDealEvents: 300_000,
+  crmReports: 500,
 } as const;
 export type CrmEntity = keyof typeof CRM_LIMITS;
 const ENTITIES = Object.keys(CRM_LIMITS) as CrmEntity[];
@@ -31,7 +32,7 @@ export type CrmBackup = Record<CrmEntity, Row[]>;
 
 type Table = { findMany(args: unknown): Promise<(Row & { id: string })[]>; createMany(args: { data: Row[] }): Promise<unknown>; update(args: unknown): Promise<unknown> };
 const table = (db: object, entity: CrmEntity): Table => {
-  const model = { crmSetupVersions: 'crmSetupVersion', crmPeople: 'crmPerson', crmContactPoints: 'crmContactPoint', crmContactPermissions: 'crmContactPermission', crmOrganisations: 'crmOrganisation', crmContacts: 'crmContact', crmImports: 'crmImport', crmLeads: 'crmLead', crmActivities: 'crmActivity', crmLeadEvents: 'crmLeadEvent', crmLeadScores: 'crmLeadScore', crmDeals: 'crmDeal', crmDealItems: 'crmDealItem', crmDealEvents: 'crmDealEvent' }[entity];
+  const model = { crmSetupVersions: 'crmSetupVersion', crmPeople: 'crmPerson', crmContactPoints: 'crmContactPoint', crmContactPermissions: 'crmContactPermission', crmOrganisations: 'crmOrganisation', crmContacts: 'crmContact', crmImports: 'crmImport', crmLeads: 'crmLead', crmActivities: 'crmActivity', crmLeadEvents: 'crmLeadEvent', crmLeadScores: 'crmLeadScore', crmDeals: 'crmDeal', crmDealItems: 'crmDealItem', crmDealEvents: 'crmDealEvent', crmReports: 'crmReport' }[entity];
   return (db as Record<string, Table>)[model];
 };
 
@@ -84,6 +85,11 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
   await add('crmSetupVersions', list('crmSetupVersions').map((row) => ({
     version: Number(row.version), basedOn: Number(row.basedOn ?? 0), state: row.state, revision: Number(row.revision ?? 1), reason: row.reason ?? null, document: movedSetup(row.document as Row, shops, members),
     createdById: member(row.createdById), publishedById: member(row.publishedById), publishedAt: day(row.publishedAt), createdAt: day(row.createdAt) ?? new Date(),
+  })));
+
+  // A saved report comes back without its emails: nothing is sent until somebody sets it again.
+  await add('crmReports', list('crmReports').map((row) => ({
+    name: row.name, definition: row.definition, sharedRoles: row.sharedRoles ?? [], onDashboard: row.onDashboard === true, createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
   })));
 
   await add('crmPeople', list('crmPeople').map((row) => ({ id: people.get(String(row.id)), createdAt: day(row.createdAt) ?? new Date() })));

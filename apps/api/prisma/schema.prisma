@@ -816,6 +816,7 @@ model Company {
   crmActivities         CrmActivity[]
   crmLeadEvents         CrmLeadEvent[]
   crmSetupVersions      CrmSetupVersion[]
+  crmReports            CrmReport[]
   crmImports            CrmImport[]
   crmConversations      CrmConversation[]
   crmPeriods            CrmPeriod[]
@@ -17520,6 +17521,31 @@ model CrmAutomationRun {
   @@index([dealId])
   @@index([companyId, createdAt])
   @@map("crm_automation_runs")
+}
+
+/// A report a company built from the CRM's fixed lists of fields (#1097).
+model CrmReport {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @map("company_id") @db.Uuid
+  name         String
+  definition   Json
+  /// Roles that may open it, beside whoever made it and whoever may change the CRM setup.
+  sharedRoles  String[]  @default([]) @map("shared_roles")
+  onDashboard  Boolean   @default(false) @map("on_dashboard")
+  /// How often and to whom it is emailed. Null: not sent.
+  schedule     Json?
+  nextSendAt   DateTime? @map("next_send_at") @db.Timestamptz(6)
+  lastSentAt   DateTime? @map("last_sent_at") @db.Timestamptz(6)
+  lastSendNote String?   @map("last_send_note")
+  createdById  String?   @map("created_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+  @@index([nextSendAt])
+  @@map("crm_reports")
 }
 
 /// What one step of a run did, or why it did not.

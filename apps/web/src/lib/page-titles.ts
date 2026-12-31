@@ -70,6 +70,7 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/crm/organisations': { page: 'Organisations', module: 'CRM' },
   '/crm/dashboard': { page: 'Dashboard', module: 'CRM' },
   '/crm/reports': { page: 'Reports', module: 'CRM' },
+  '/crm/report-builder': { page: 'Your reports', module: 'CRM' },
   '/crm/calendar': { page: 'Calendar', module: 'CRM' },
   '/crm/settings': { page: 'CRM settings', module: 'CRM' },
   '/rfqs': { page: 'RFQs', module: 'Procurement' },

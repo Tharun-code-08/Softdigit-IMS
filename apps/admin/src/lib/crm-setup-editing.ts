@@ -66,6 +66,7 @@ export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
   { key: 'metaLeads', label: 'Leads from Facebook and Instagram forms', note: 'The company connects its Facebook Page. Needs Lead forms on. Off until you switch it on' },
   { key: 'deals', label: 'Deals and sales stages', note: 'Staff follow each sale stage by stage, from offer to won or lost. Off until you switch it on' },
   { key: 'automations', label: 'Automations', note: 'The program follows up, gives leads away and sends approved messages by itself. Off until you switch it on' },
+  { key: 'reportBuilder', label: 'Report builder', note: 'Managers build their own reports, put them on the dashboard and have them emailed. Off until you switch it on' },
 ];
 
 export const PART_LABEL: Record<SetupPart, string> = {

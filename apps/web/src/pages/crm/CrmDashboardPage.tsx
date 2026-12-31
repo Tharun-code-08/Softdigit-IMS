@@ -3,6 +3,7 @@ import { AppLayout } from '@/components/AppLayout';
 import { PageHeader, QueryState } from '@/components/shared';
 import { Panel } from '@/features/crm/components/bits';
 import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
+import { SavedBoxes } from '@/features/crm/builder/SavedBoxes';
 import { useDashboard, useSetup } from '@/features/crm/hooks';
 import { DashboardBoxes } from '@/features/crm/reports/DashboardBoxes';
 import type { Dashboard } from '@/features/crm/types';
@@ -17,6 +18,7 @@ export function CrmDashboardPage() {
       <PageHeader title="Dashboard" description="Over the leads and deals you may see" />
       {off ? <SwitchedOff what="The dashboard" /> : <QueryState query={dashboard} what="dashboard" rows={8} cols={3} isEmpty={() => false}>{(data) => <Today data={data} />}</QueryState>}
       {!off && setup.data ? <DashboardBoxes setup={setup.data} /> : null}
+      {!off && setup.data?.document.features.reportBuilder ? <SavedBoxes /> : null}
     </AppLayout>
   );
 }
