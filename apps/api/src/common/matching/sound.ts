@@ -17,20 +17,15 @@ export const isIndic = (word: string): boolean => {
 
 /** `hard`: a "g" before e or i as in "giri", not as in "agency". */
 function ofLatin(word: string, hard = false): string {
-  let out = '';
-  for (let i = 0; i < word.length; i++) {
-    const [c, next] = [word[i]!, word[i + 1] ?? ''];
-    if ('aeiou'.includes(c)) out += i ? '.' : 'A';
-    else if (next === 'h' && 'psc'.includes(c)) {
-      out += c === 'p' ? 'P' : 'S';
-      i++;
-    } else if (c === 'g' && (hard || next === 'g' || word[i - 1] === 'g')) out += 'K';
-    else if (c === 'c' || c === 'g') out += 'eiy'.includes(next) && next ? 'S' : 'K';
-    else if (c === 'x') out += 'KS';
-    else if (c === 'y') out += '.';
-    else out += LATIN[c] ?? '';
-  }
-  return out;
+  return word.replace(/ph|[sc]h|[a-z]/g, (c, at: number) => {
+    const next = word[at + c.length] ?? '';
+    if (c.length === 2) return c === 'ph' ? 'P' : 'S';
+    if ('aeiou'.includes(c)) return at ? '.' : 'A';
+    if (c === 'g' && (hard || next === 'g' || word[at - 1] === 'g')) return 'K';
+    if (c === 'c' || c === 'g') return next && 'eiy'.includes(next) ? 'S' : 'K';
+    if (c === 'x') return 'KS';
+    return c === 'y' ? '.' : (LATIN[c] ?? '');
+  });
 }
 
 function ofIndic(word: string): string {
@@ -53,7 +48,8 @@ const consonants = (raw: string) => raw.replace(/([A-Z])\1+/g, '$1').replace(/\.
 
 const KNOWN = new Map<string, string>();
 /** The sound of a word in English, Hindi or Tamil letters; empty when it has none (a figure, another script). */
-export function soundKey(word: string): string {
+export function soundKey(whole: string): string {
+  const word = whole.slice(0, 60);
   const known = KNOWN.get(word);
   if (known !== undefined) return known;
   const raw = isIndic(word) ? ofIndic(word.normalize('NFC')) : /^[a-z]+$/.test(word) ? ofLatin(word) : '';

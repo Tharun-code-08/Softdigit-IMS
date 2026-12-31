@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { MessageDirection, type AgentTask, type Conversation, type UserChannelLink } from '@prisma/client';
 import type { RequestUser } from '../../src/common/types/request-user';
@@ -190,7 +191,7 @@ export class WhatsAppShop {
     for (const [i, supplierName] of this.setup.suppliers.entries()) await this.post('suppliers', { supplierCode: `WS${i}-${tag}`, supplierName, phone: `+9198765432${10 + i}` });
     for (const [i, customerName] of this.setup.customers.entries()) await this.post('customers', { customerCode: `WC${i}-${tag}`, customerName, phone: `+9198765433${10 + i}`, shopId: ctx.shopId });
 
-    const phoneNumber = `9199${Math.floor(Math.random() * 1e8).toString().padStart(8, '0')}`;
+    const phoneNumber = `9199${randomInt(1e8).toString().padStart(8, '0')}`;
     await asSystem(async () => {
       this.link = await prisma.userChannelLink.create({ data: { userId: ctx.user.id, companyId: ctx.companyId, channel: 'WHATSAPP', phoneNumber, status: 'ACTIVE', verifiedAt: new Date() } });
       this.conversation = await prisma.conversation.create({ data: { companyId: ctx.companyId, userChannelLinkId: this.link.id, lastMessageAt: new Date() } });
