@@ -88,6 +88,41 @@ describe('Payments while usage is being counted (e2e)', () => {
     });
   });
 
+  /**
+   * What a count does to its company's row when it takes it. The lease keeps the app's own counter away from the
+   * company, so that only the test changes the row.
+   */
+  const takenByACount = (companyId: string) => {
+    const taken = { claimId: randomUUID(), leaseExpiresAt: new Date(Date.now() + 3_600_000) };
+    return prisma.tenantUsageSnapshot.upsert({ where: { companyId }, create: { companyId, ...taken }, update: taken });
+  };
+  const recordedBeside = (companyId: string) => prisma.tenantUsageEvent.count({ where: { companyId, eventKey: { startsWith: 'beside:' } } });
+
+  it('records events of the same moment while the company is being counted', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { companyId } = await seedWorkflowMasterData(app);
+    await sys(async () => {
+      await takenByACount(companyId);
+      const payment = await recorder(companyId);
+      const job = await recorder(companyId);
+      await job();
+      await payment();
+      expect(await recordedBeside(companyId)).toBe(2);
+    });
+  });
+
+  it('records an event although a count takes the company while the transaction runs', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { companyId } = await seedWorkflowMasterData(app);
+    await sys(async () => {
+      await takenByACount(companyId);
+      const payment = await recorder(companyId);
+      await takenByACount(companyId);
+      await payment();
+      expect(await recordedBeside(companyId)).toBe(1);
+    });
+  });
+
   const invoiceOf = async (ctx: WorkflowContext) => {
     const api = authed(app, ctx.token);
     const today = todayDateString();
