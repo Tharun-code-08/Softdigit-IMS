@@ -14,6 +14,7 @@ import { LeadBoard, LeadTable } from '@/features/crm/components/LeadList';
 import { SavedViews } from '@/features/crm/components/SavedViews';
 import { exportLeads } from '@/features/crm/export-leads';
 import { QUICK, hasFilters, readListState, writeListState } from '@/features/crm/filters';
+import { SortAndRange } from '@/features/crm/components/SortAndRange';
 import { isGivenAway, useBoard, useGiveLead, useLeads, useSetup, useShopPeople, useSummary } from '@/features/crm/hooks';
 import type { Lead, LeadFilters, QuickView, Temperature } from '@/features/crm/types';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
@@ -133,6 +134,7 @@ export function LeadsPage({ adding = false }: { adding?: boolean }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Chips<QuickView | '' | 'verify'> quiet label="Which leads" options={on?.aiScore ? [...QUICK, { value: 'verify', label: 'Check by call' }] : QUICK} value={filters.verify ? 'verify' : (filters.quick ?? '')}
             onChange={(value) => only({ quick: value && value !== 'verify' ? value : undefined, verify: value === 'verify' || undefined })} />
+          <SortAndRange setup={setup.data} filters={filters} sortable={!board} onChange={only} />
           <SavedViews now={writeListState({ board, filters, page: 1 })} canSave={board || hasFilters(filters)} onOpen={(saved) => setParams(Object.fromEntries(Object.entries(saved).map(([name, value]) => [name, String(value ?? '')])))} />
         </div>
       </Card>

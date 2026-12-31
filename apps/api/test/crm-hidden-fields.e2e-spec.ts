@@ -75,6 +75,29 @@ describe('hidden fields (e2e)', () => {
     await expect(crm.publish({ features: STARTER_SETUP.features, fields: [field('colour', 'Colour', 'text'), field('bad', 'Bad', 'calculated', 'colour * 2')] })).rejects.toThrow();
   });
 
+  it('sorts and narrows by the value as a number or a day, and never by a hidden field', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await crm.publish({
+      features: STARTER_SETUP.features,
+      fields: [{ key: 'seats', label: 'Seats', type: 'number', choices: [], active: true }, { key: 'visit', label: 'Visit on', type: 'date', choices: [], active: true }],
+      hidden: [{ key: 'seats', roles: ['SALES'] }],
+    });
+    const lead2 = (name: string, seats: number | null, visit: string) => crm.lead(crm.owner.token, { name, budget: seats === null ? undefined : seats * 10, answers: { ...(seats === null ? {} : { seats }), visit } });
+    await lead2('Seats twenty', 20, '2027-01-05');
+    await lead2('Seats hundred', 100, '2027-02-05');
+    await lead2('Seats unknown', null, '2027-03-05');
+    const names = async (query: string) => (await crm.call(crm.owner.token, 'get', `/crm/leads?q=Seats&${query}`, 200)).items.map((one: Json) => one.name);
+    expect(await names('sort=seats&order=asc')).toEqual(['Seats twenty', 'Seats hundred', 'Seats unknown']);
+    expect(await names('sort=seats&order=desc')).toEqual(['Seats hundred', 'Seats twenty', 'Seats unknown']);
+    expect(await names('sort=budget&order=asc&limit=1&page=2')).toEqual(['Seats hundred']);
+    expect(await names('by=seats&min=50&sort=seats')).toEqual(['Seats hundred']);
+    expect(await names('by=visit&max=2027-02-05&sort=visit&order=asc')).toEqual(['Seats twenty', 'Seats hundred']);
+    for (const query of ['by=seats&min=1', 'sort=seats', 'sort=budget']) await crm.call(priya.token, 'get', `/crm/leads?${query}`, query === 'sort=budget' ? 200 : 403);
+    for (const query of ['sort=colour', 'by=seats&min=many', 'by=visit&min=soon']) await crm.call(crm.owner.token, 'get', `/crm/leads?${query}`, 400);
+    const file = (await crm.send(crm.owner.token, 'get', '/crm/leads/export?q=Seats&sort=seats&order=asc').expect(200)).text;
+    expect(file.indexOf('Seats twenty')).toBeLessThan(file.indexOf('Seats hundred'));
+  });
+
   it('refuses to write them, and leaves what is there', async () => {
     if (!E2E_DB_ENABLED) return;
     for (const body of [{ budget: 1 }, { answers: { margin: 'x' } }]) expect(await crm.call(priya.token, 'patch', `/crm/leads/${lead.id}`, 403, body)).toMatchObject({ code: 'FIELD_HIDDEN' });

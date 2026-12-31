@@ -30,11 +30,16 @@ export class CrmDashboardService {
 
   /** The filtered list as rows for a file, newest first. Written to the audit trail. */
   async exportRows(user: RequestUser, filter: LeadFilterDto) {
-    const { where, setup, hidden } = await this.leads.where(user, filter);
+    const { where, scope, setup, hidden } = await this.leads.where(user, filter);
+    const ids = (await this.leads.sorted(scope.companyId, where, setup, hidden, filter))?.slice(0, MOST_EXPORTED);
     // A hidden field has no column: an empty one would still tell its name.
     const fields = setup.fields.filter((one) => !hidden.has(one.key));
     const money = <T,>(cell: T) => (hidden.has('budget') ? [] : [cell]);
-    const rows = await this.prisma.crmLead.findMany({ where, include: LEAD_ROW, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: MOST_EXPORTED });
+    const rows = await this.prisma.crmLead.findMany({ where: ids ? { AND: [where, { id: { in: ids } }] } : where, include: LEAD_ROW, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: MOST_EXPORTED });
+    if (ids) {
+      const at = new Map(ids.map((id, index) => [id, index]));
+      rows.sort((a, b) => at.get(a.id)! - at.get(b.id)!);
+    }
     const name = (list: { key: string; name: string }[], key: string) => list.find((one) => one.key === key)?.name ?? key;
     const time = (date: Date | null) => date?.toISOString() ?? '';
     await this.audit.logTenant(user, { action: AuditAction.EXPORT, entityType: 'crm_lead', metadata: { rows: rows.length } });

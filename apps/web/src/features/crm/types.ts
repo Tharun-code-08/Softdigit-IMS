@@ -260,7 +260,7 @@ export type CustomerMatch = { id: string; customerCode: string; customerName: st
 export type LeadQuotation = { id: string; quoteNumber: string; status: string; totalValue: string | null; quoteDate: string; validUntil: string | null };
 
 export type QuickView = 'mine' | 'unassigned' | 'today' | 'overdue';
-export type LeadFilters = { quick?: QuickView; q?: string; status?: string; source?: string; ownerId?: string; shopId?: string; closed?: boolean; temperature?: Temperature; verify?: boolean };
+export type LeadFilters = { quick?: QuickView; q?: string; status?: string; source?: string; ownerId?: string; shopId?: string; closed?: boolean; temperature?: Temperature; verify?: boolean; by?: string; min?: string; max?: string; sort?: string; order?: 'asc' | 'desc' };
 
 export type NewLead = {
   name: string;

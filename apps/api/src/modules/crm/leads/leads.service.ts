@@ -19,6 +19,7 @@ import { FACT_STATUS, type CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import { cleanAnswers } from './answers';
 import { calculated } from './calculated';
+import { inOrder, rangeEnd, rangedField, rangedValue, within } from './lead-ranges';
 import { Assigner, assignees, teamOf } from './lead-assignment';
 import { openQuestions, statusOf } from './lead-status';
 import { changedSince, emptied, keysOf, plannedByProgram, touches, undoOf, withoutUndo, type Undo } from './take-back';
@@ -37,6 +38,9 @@ type LeadRow = Prisma.CrmLeadGetPayload<{ include: typeof LEAD_ROW }>;
 const NO_COMPANY = 'Type the company name for this GSTIN';
 
 const day = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
+
+/** What a range or a sort needs of a lead. */
+const RANGED = { id: true, budget: true, neededBy: true, createdAt: true, answers: true } satisfies Prisma.CrmLeadSelect;
 
 /** `hidden` is what the person asking may not see. */
 export function leadJson(row: LeadRow, hidden: Hidden) {
@@ -140,12 +144,36 @@ export class LeadsService {
       const contact: Prisma.CrmContactWhereInput[] = [{ name: has }, { email: has }, { phone: has }, { organisation: { name: has } }, ...(number.length >= 5 ? [{ phoneDigits: { contains: number } }] : [])];
       and.push({ OR: [{ need: has }, { contact: { OR: contact } }] });
     }
+    if (filter.by) {
+      const field = rangedField(setup, hidden, filter.by);
+      const [min, max] = [rangeEnd(field, filter.min), rangeEnd(field, filter.max)];
+      // Compared here, in the field's own kind: the database would compare the stored answers as text.
+      if (min !== undefined || max !== undefined) {
+        const rows = await this.prisma.crmLead.findMany({ where: { AND: [...and] }, select: RANGED });
+        and.push({ id: { in: rows.filter((row) => within(rangedValue(setup, row, field, timeZone, hidden), min, max)).map((row) => row.id) } });
+      }
+    }
     return { where: { AND: and }, scope, setup, hidden };
   }
 
+  /** The ids of all the leads that fit, in the asked order; null when the usual order is asked for. */
+  async sorted(companyId: string, where: Prisma.CrmLeadWhereInput, setup: CrmSetup, hidden: Hidden, filter: LeadFilterDto): Promise<string[] | null> {
+    if (!filter.sort) return null;
+    const field = rangedField(setup, hidden, filter.sort);
+    const timeZone = (await companyTimeZone(this.prisma, companyId)) ?? DEFAULT_TIME_ZONE;
+    const rows = await this.prisma.crmLead.findMany({ where, select: RANGED });
+    return inOrder(rows.map((row) => ({ id: row.id, createdAt: row.createdAt, value: rangedValue(setup, row, field, timeZone, hidden) })), filter.order ?? 'desc').map((row) => row.id);
+  }
+
   async list(user: RequestUser, query: LeadListDto) {
-    const { where, hidden } = await this.where(user, query);
+    const { where, scope, setup, hidden } = await this.where(user, query);
     const [page, limit] = [query.page ?? 1, query.limit ?? 25];
+    const ids = await this.sorted(scope.companyId, where, setup, hidden, query);
+    if (ids) {
+      const wanted = ids.slice((page - 1) * limit, page * limit);
+      const found = new Map((await this.prisma.crmLead.findMany({ where: { AND: [where, { id: { in: wanted } }] }, include: LEAD_ROW })).map((row) => [row.id, row]));
+      return { items: wanted.flatMap((id) => (found.has(id) ? [leadJson(found.get(id)!, hidden)] : [])), total: ids.length, page, limit };
+    }
     const orderBy: Prisma.CrmLeadOrderByWithRelationInput[] = query.view === 'today' || query.view === 'overdue' ? [{ nextFollowUpAt: 'asc' }, { id: 'asc' }] : [{ createdAt: 'desc' }, { id: 'desc' }];
     const [rows, total] = await Promise.all([this.prisma.crmLead.findMany({ where, include: LEAD_ROW, orderBy, skip: (page - 1) * limit, take: limit }), this.prisma.crmLead.count({ where })]);
     return { items: rows.map((row) => leadJson(row, hidden)), total, page, limit };

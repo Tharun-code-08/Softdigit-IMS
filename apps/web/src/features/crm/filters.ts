@@ -29,13 +29,18 @@ export function readListState(params: URLSearchParams): ListState {
       closed: params.get('closed') === 'true' || undefined,
       temperature: (['HOT', 'WARM', 'COLD'] as const).find((one) => one === params.get('score')),
       verify: params.get('verify') === 'true' || undefined,
+      by: text('by'),
+      min: text('min'),
+      max: text('max'),
+      sort: text('sort'),
+      order: (['asc', 'desc'] as const).find((one) => one === params.get('order')),
     },
     page: Math.max(1, Math.floor(Number(params.get('page'))) || 1),
   };
 }
 
 export function writeListState({ board, filters, page }: ListState): Record<string, string> {
-  const params = { view: board ? 'board' : undefined, quick: filters.quick, q: filters.q, status: filters.status, source: filters.source, owner: filters.ownerId, shop: filters.shopId, closed: filters.closed ? 'true' : undefined, score: filters.temperature, verify: filters.verify ? 'true' : undefined, page: page > 1 ? String(page) : undefined };
+  const params = { view: board ? 'board' : undefined, quick: filters.quick, q: filters.q, status: filters.status, source: filters.source, owner: filters.ownerId, shop: filters.shopId, closed: filters.closed ? 'true' : undefined, score: filters.temperature, verify: filters.verify ? 'true' : undefined, by: filters.by, min: filters.min, max: filters.max, sort: filters.sort, order: filters.order, page: page > 1 ? String(page) : undefined };
   return Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => Boolean(entry[1])));
 }
 

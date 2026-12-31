@@ -52,6 +52,11 @@ export class LeadFilterDto {
   @ApiPropertyOptional({ description: 'Also converted and closed leads' }) @IsOptional() @Transform(yes) @IsBoolean() closed?: boolean;
   @ApiPropertyOptional({ enum: ['HOT', 'WARM', 'COLD'] }) @IsOptional() @IsIn(['HOT', 'WARM', 'COLD']) temperature?: 'HOT' | 'WARM' | 'COLD';
   @ApiPropertyOptional({ description: 'Only those to verify by call' }) @IsOptional() @Transform(yes) @IsBoolean() verify?: boolean;
+  @ApiPropertyOptional({ description: 'What `min` and `max` are about: budget, needed_by, created, or a number, money, date or worked-out field' }) @IsOptional() @IsString() @MaxLength(40) by?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(20) min?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(20) max?: string;
+  @ApiPropertyOptional({ description: 'Sort by one of the same' }) @IsOptional() @IsString() @MaxLength(40) sort?: string;
+  @ApiPropertyOptional({ enum: ['asc', 'desc'] }) @IsOptional() @IsIn(['asc', 'desc']) order?: 'asc' | 'desc';
 }
 export class LeadListDto extends LeadFilterDto {
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10_000) page?: number;
