@@ -29,16 +29,19 @@ export class CrmDashboardService {
 
   /** The filtered list as rows for a file, newest first. Written to the audit trail. */
   async exportRows(user: RequestUser, filter: LeadFilterDto) {
-    const { where, setup } = await this.leads.where(user, filter);
+    const { where, setup, hidden } = await this.leads.where(user, filter);
+    // A hidden field has no column: an empty one would still tell its name.
+    const fields = setup.fields.filter((one) => !hidden.has(one.key));
+    const money = <T,>(cell: T) => (hidden.has('budget') ? [] : [cell]);
     const rows = await this.prisma.crmLead.findMany({ where, include: LEAD_ROW, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: MOST_EXPORTED });
     const name = (list: { key: string; name: string }[], key: string) => list.find((one) => one.key === key)?.name ?? key;
     const time = (date: Date | null) => date?.toISOString() ?? '';
     await this.audit.logTenant(user, { action: AuditAction.EXPORT, entityType: 'crm_lead', metadata: { rows: rows.length } });
     return [
-      ['Name', 'Company', 'Phone', 'Email', 'City', 'Needs', 'Quantity', 'Budget', 'Needed by', 'Status', 'Source', 'Owner', 'Shop', 'Next follow-up', 'Added', ...setup.fields.map((one) => one.label)],
-      ...rows.map(leadJson).map((one) => [
-        one.name, one.organisation, one.phone, one.email, one.city, one.need, one.quantity, one.budget, one.neededBy, name(setup.statuses, one.statusKey), name(setup.sources, one.sourceKey), one.owner?.name ?? '', one.shop?.name ?? '', time(one.nextFollowUpAt), time(one.createdAt),
-        ...setup.fields.map((field) => String(one.answers[field.key] ?? '')),
+      ['Name', 'Company', 'Phone', 'Email', 'City', 'Needs', 'Quantity', ...money('Budget'), 'Needed by', 'Status', 'Source', 'Owner', 'Shop', 'Next follow-up', 'Added', ...fields.map((one) => one.label)],
+      ...rows.map((row) => leadJson(row, hidden)).map((one) => [
+        one.name, one.organisation, one.phone, one.email, one.city, one.need, one.quantity, ...money(one.budget), one.neededBy, name(setup.statuses, one.statusKey), name(setup.sources, one.sourceKey), one.owner?.name ?? '', one.shop?.name ?? '', time(one.nextFollowUpAt), time(one.createdAt),
+        ...fields.map((field) => String(one.answers[field.key] ?? '')),
       ].map((cell) => cell ?? '')),
     ];
   }

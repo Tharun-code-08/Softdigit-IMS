@@ -14,6 +14,7 @@ import { assignees, ruleFor } from '../leads/lead-assignment';
 import { isQualified, openQuestions } from '../leads/lead-status';
 import { changesBetween, type Names } from './setup-changes';
 import { FACT_STATUS, MOST_OWNER_FIELDS, STARTER_SETUP, changedKinds, changedStageKinds, changedTypes, crmSetupSchema, lostKeys, storedSetup, type CrmSetup, type OwnerMay } from './crm-setup.schema';
+import { hiddenFor, shownSetup } from '../access/hidden-fields';
 import { allowanceMonthStart } from '../../agent-platform/ai/usage/india-time';
 
 type Db = Prisma.TransactionClient | PrismaService;
@@ -40,7 +41,8 @@ export class CrmSetupService {
   /** What the shop's own pages need, with what this person may change. */
   async forUser(user: RequestUser) {
     const live = await this.live(requireCompanyId(user));
-    return { ...live, mayChange: user.permissions.includes('crm_config:write') ? live.document.ownerMay : [] };
+    const hidden = hiddenFor(live.document, user);
+    return { ...live, document: shownSetup(live.document, hidden), hiddenFields: [...hidden], mayChange: user.permissions.includes('crm_config:write') ? live.document.ownerMay : [] };
   }
 
   /** The owner's everyday changes: only the parts SoftDigit opened, live at once as a new version. */

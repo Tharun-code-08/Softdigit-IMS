@@ -253,7 +253,7 @@ export type Submission = {
   id: string; at: string; via: 'FORM' | 'HOOK' | 'GOOGLE' | 'META'; form: string; name: string; phone: string | null; email: string | null; city: string | null;
   message: string | null; answers: { question: string; answer: string }[]; agreed: string[]; campaign: string | null; files: { id: string; name: string; size: number }[]; filesLost: number;
 };
-export type Setup = { version: number; document: SetupDocument; publishedAt: string | null; mayChange: SetupPart[] };
+export type Setup = { version: number; document: SetupDocument; publishedAt: string | null; mayChange: SetupPart[]; hiddenFields?: string[] };
 export type SetupChanges = Partial<Pick<SetupDocument, SetupPart>>;
 
 export type CustomerMatch = { id: string; customerCode: string; customerName: string; phone: string | null; email: string | null; taxId: string | null; isActive: boolean };

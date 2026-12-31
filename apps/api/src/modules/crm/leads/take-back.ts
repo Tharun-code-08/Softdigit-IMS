@@ -21,6 +21,11 @@ export function withoutUndo(data: Prisma.JsonValue): Prisma.JsonValue {
   return shown;
 }
 
+/** The fields the AI filled, by the keys a setup hides them by. */
+export const keysOf = (filled: Filled): string[] => [...(filled.budget === undefined ? [] : ['budget']), ...Object.keys(filled.answers ?? {})];
+/** Whether taking this back would change a field the person may not see. */
+export const touches = (undo: Undo, hidden: ReadonlySet<string>) => 'filled' in undo && keysOf(undo.filled).some((key) => hidden.has(key));
+
 export const changedSince = () => new ConflictException({ code: 'CHANGED_SINCE', message: 'Somebody changed this since. Change it on the lead itself.' });
 
 /** Empties what the AI filled in, only while the lead still says exactly that. */

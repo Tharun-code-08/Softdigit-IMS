@@ -1,0 +1,30 @@
+import { ForbiddenException } from '@nestjs/common';
+import type { RequestUser } from '../../../common/types/request-user';
+import type { CrmSetup } from '../setup/crm-setup.schema';
+
+/**
+ * The fields a person neither sees nor changes, by their role. The only place that decides it: every answer of the CRM
+ * that carries a lead's values takes this set (`leadJson` will not build without it). Whoever may change the CRM setup
+ * sees everything. Words a person or the AI typed freely (need, notes, comments) cannot be policed this way.
+ */
+export type Hidden = ReadonlySet<string>;
+
+export function hiddenFor(setup: Pick<CrmSetup, 'hidden'>, user: RequestUser): Hidden {
+  if (user.permissions.includes('crm_config:write')) return new Set();
+  return new Set(setup.hidden.filter((one) => (one.roles as readonly string[]).includes(user.role)).map((one) => one.key));
+}
+
+/** The answers without the ones the person may not see. */
+export const shownAnswers = (answers: Record<string, unknown>, hidden: Hidden): Record<string, unknown> =>
+  hidden.size === 0 ? answers : Object.fromEntries(Object.entries(answers).filter(([key]) => !hidden.has(key)));
+
+/** The setup as this person's screens get it: a hidden field is not offered, and its name is not told. */
+export function shownSetup(setup: CrmSetup, hidden: Hidden): CrmSetup {
+  if (hidden.size === 0) return setup;
+  return { ...setup, fields: setup.fields.filter((one) => !hidden.has(one.key)), questions: setup.questions.filter((one) => !hidden.has(one.key)), hidden: [] };
+}
+
+/** Nobody writes into a field they may not see. */
+export function assertShown(hidden: Hidden, keys: string[]): void {
+  if (keys.some((key) => hidden.has(key))) throw new ForbiddenException({ code: 'FIELD_HIDDEN', message: 'Your role cannot change one of these fields' });
+}

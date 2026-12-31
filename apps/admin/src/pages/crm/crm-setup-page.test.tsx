@@ -197,6 +197,19 @@ describe('editing and saving', () => {
     expect(within(list()).queryByText('Changed')).not.toBeInTheDocument();
   });
 
+  it('hides a field from a role, and shows it again', async () => {
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));
+    const { u } = await open();
+    await u.click(question(/Which fields does a lead have/));
+    await u.click(screen.getByText('Budget'));
+    await u.click(screen.getByRole('checkbox', { name: 'Hide Budget from Sales' }));
+    expect(screen.getByText('Hidden from Sales')).toBeInTheDocument();
+    await u.click(button('Save draft'));
+    expect(save.mock.calls[0][2].hidden).toEqual([{ key: 'budget', roles: ['SALES'] }]);
+    await u.click(screen.getByRole('checkbox', { name: 'Hide Budget from Sales' }));
+    expect(screen.getByText('Everybody sees it')).toBeInTheDocument();
+  });
+
   it('adds, renames and switches off sources; only one that never went live can be removed', async () => {
     const { u } = await open();
     const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));

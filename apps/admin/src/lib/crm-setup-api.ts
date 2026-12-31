@@ -1,3 +1,4 @@
+import type { HiddenRole } from './crm-hidden';
 import { api, unwrap } from './api';
 
 export type CrmStatusKind = 'NEW' | 'WORKING' | 'QUALIFIED' | 'CONVERTED' | 'CLOSED';
@@ -57,6 +58,8 @@ export type CrmSetup = {
   sources: CrmSource[];
   questions: CrmQuestion[];
   fields: CrmField[];
+  /** `budget`, a question or a field, and the roles that neither see nor change it. */
+  hidden: { key: string; roles: HiddenRole[] }[];
   assignment: CrmRule[];
   conversion: CrmConversion;
   shopSeesAll: boolean;

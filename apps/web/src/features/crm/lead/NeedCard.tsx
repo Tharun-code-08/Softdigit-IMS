@@ -29,7 +29,7 @@ export function NeedCard({ lead, setup, mayWrite }: { lead: LeadDetail; setup: S
           { label: 'Needs', value: lead.need, missing: 'Not known' },
           { label: 'Product group', value: lead.productGroup },
           { label: 'Quantity', value: lead.quantity, missing: 'Not known' },
-          { label: 'Budget', value: lead.budget === null ? null : formatMoney(Number(lead.budget)), missing: 'Not known' },
+          ...(setup?.hiddenFields?.includes('budget') ? [] : [{ label: 'Budget', value: lead.budget === null ? null : formatMoney(Number(lead.budget)), missing: 'Not known' }]),
           { label: 'Needed by', value: lead.neededBy && plainDayText(lead.neededBy), missing: 'Not known' },
           ...own,
           { label: 'Source', value: sourceName(setup, lead.sourceKey) },
@@ -76,7 +76,7 @@ function NeedForm({ lead, setup, onClose }: { lead: LeadDetail; setup: Setup | u
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5"><Label htmlFor={`${id}-productGroup`}>Product group</Label><Input {...field('productGroup')} maxLength={100} /></div>
         <div className="space-y-1.5"><Label htmlFor={`${id}-quantity`}>Quantity</Label><Input {...field('quantity')} maxLength={60} /></div>
-        <div className="space-y-1.5"><Label htmlFor={`${id}-budget`}>Budget</Label><Input {...field('budget')} inputMode="numeric" placeholder="₹" /></div>
+        {setup?.hiddenFields?.includes('budget') ? null : <div className="space-y-1.5"><Label htmlFor={`${id}-budget`}>Budget</Label><Input {...field('budget')} inputMode="numeric" placeholder="₹" /></div>}
         <div className="space-y-1.5"><Label htmlFor={`${id}-neededBy`}>Needed by</Label><Input {...field('neededBy')} type="date" /></div>
         <OwnFields document={setup?.document} value={answers} onChange={setAnswers} />
       </div>

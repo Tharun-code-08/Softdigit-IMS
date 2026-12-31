@@ -127,7 +127,7 @@ export class InboxService {
   }
 
   private async visible(user: RequestUser, id: string): Promise<{ scope: CrmScope; setup: CrmSetup; row: Row }> {
-    const { scope, setup } = await this.open(user);
+    const { scope, setup, hidden } = await this.open(user);
     const row = await this.prisma.crmPeriod.findFirst({ where: { AND: [visiblePeriods(scope), { id }] }, include: ROW });
     if (!row) throw notFound();
     return { scope, setup, row: (await this.withOwnLeads(scope, [row]))[0] };
@@ -227,7 +227,7 @@ export class InboxService {
       earlier: earlier.length === 0 ? null : { shared: row.sharesEarlier, mayShare: scope.company || earlier.every((one) => managesShop(scope, one.shopId)) },
       orders: orders.map((one) => ({ ...one, totalValue: one.totalValue?.toString() ?? null })),
       // The note repeats the lead's answers: not for somebody who may not see the lead.
-      ai: row.aiState ? { state: row.aiState, note: row.leadId ? row.aiNote : null } : null,
+      ai: row.aiState ? { state: row.aiState, note: row.leadId && hidden.size === 0 ? row.aiNote : null } : null,
       statusName: row.lead ? (setup.statuses.find((one) => one.key === row.lead!.statusKey)?.name ?? row.lead.statusKey) : null,
     };
   }

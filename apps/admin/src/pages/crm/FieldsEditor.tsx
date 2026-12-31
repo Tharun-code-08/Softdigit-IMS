@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import type { CrmFieldType } from '@/lib/crm-setup-api';
 import { answerKeys, keyFromName, MOST, NAME_LENGTH, removedAt, replacedAt } from '@/lib/crm-setup-editing';
+import { HiddenEditor } from './HiddenEditor';
 import { AddByName, inputClass, RemoveButton, Row, Rows, Switch, WordList, type EditorProps } from './parts';
 
 const TYPES: Record<CrmFieldType, string> = { text: 'Text', number: 'Number', date: 'Date', yes_no: 'Yes or no', choice: 'Choice from a list' };
 
-export function FieldsEditor({ setup, live, change }: EditorProps) {
+export function FieldsEditor({ setup, live, change, ...rest }: EditorProps) {
   const { fields } = setup;
   const [type, setType] = useState<CrmFieldType>('text');
   return (
@@ -51,6 +52,7 @@ export function FieldsEditor({ setup, live, change }: EditorProps) {
         </label>
       </AddByName>
       <p className="mt-2 text-xs text-slate-500">The type cannot be changed later. Add a new field and switch the old one off.</p>
+      <HiddenEditor setup={setup} live={live} change={change} {...rest} />
     </>
   );
 }

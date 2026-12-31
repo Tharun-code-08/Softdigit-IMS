@@ -20,7 +20,8 @@ import { CrmSetupService } from '../setup/crm-setup.service';
 import { cleanAnswers } from './answers';
 import { Assigner, assignees, teamOf } from './lead-assignment';
 import { openQuestions, statusOf } from './lead-status';
-import { changedSince, emptied, plannedByProgram, undoOf, withoutUndo, type Undo } from './take-back';
+import { changedSince, emptied, keysOf, plannedByProgram, touches, undoOf, withoutUndo, type Undo } from './take-back';
+import { assertShown, hiddenFor, shownAnswers, type Hidden } from '../access/hidden-fields';
 import { scoreOf } from './temperature';
 import { addEvent, answersOf, applyFact, judgeAgain, lockLead, qualifyIfReady, refreshFollowUp, setStatus } from './lead-store';
 import type { CheckPersonDto, CreateLeadDto, LeadFilterDto, LeadListDto, MergePeopleDto, PermissionDto, SetStatusDto, ChangeLeadDto } from './leads.dto';
@@ -36,7 +37,8 @@ const NO_COMPANY = 'Type the company name for this GSTIN';
 
 const day = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
 
-export function leadJson(row: LeadRow) {
+/** `hidden` is what the person asking may not see. */
+export function leadJson(row: LeadRow, hidden: Hidden) {
   return {
     id: row.id,
     contactId: row.contactId,
@@ -51,9 +53,9 @@ export function leadJson(row: LeadRow) {
     need: row.need,
     productGroup: row.productGroup,
     quantity: row.quantity,
-    budget: row.budget?.toString() ?? null,
+    budget: hidden.has('budget') ? null : (row.budget?.toString() ?? null),
     neededBy: day(row.neededBy),
-    answers: row.answers as Record<string, unknown>,
+    answers: shownAnswers(row.answers as Record<string, unknown>, hidden),
     statusKey: row.statusKey,
     statusKind: row.statusKind,
     statusAt: row.statusAt,
@@ -87,19 +89,19 @@ export class LeadsService {
     private readonly audit: AuditService,
   ) {}
 
-  /** The person's scope and the live setup: the start of every CRM request. */
-  async open(user: RequestUser): Promise<{ scope: CrmScope; setup: CrmSetup }> {
+  /** The person's scope, the live setup and what is hidden from them: the start of every CRM request. */
+  async open(user: RequestUser): Promise<{ scope: CrmScope; setup: CrmSetup; hidden: Hidden }> {
     const companyId = requireCompanyId(user);
     const [{ document }, team] = await Promise.all([this.setups.live(companyId), teamOfLeader(this.prisma, companyId, user.id)]);
-    return { scope: crmScope(user, document, team), setup: document };
+    return { scope: crmScope(user, document, team), setup: document, hidden: hiddenFor(document, user) };
   }
 
   /** The lead, when this person may see it. */
   async visible(user: RequestUser, id: string) {
-    const { scope, setup } = await this.open(user);
+    const { scope, setup, hidden } = await this.open(user);
     const row = await this.prisma.crmLead.findFirst({ where: { AND: [visibleLeads(scope), { id }] }, include: LEAD_ROW });
     if (!row) throw leadNotFound();
-    return { scope, setup, row };
+    return { scope, setup, row, hidden };
   }
 
   /** The lead, kept from others until the transaction ends, when this person may still see it. */
@@ -112,8 +114,8 @@ export class LeadsService {
 
   // ── lists ─────────────────────────────────────────────────────────────────
 
-  async where(user: RequestUser, filter: LeadFilterDto): Promise<{ where: Prisma.CrmLeadWhereInput; scope: CrmScope; setup: CrmSetup }> {
-    const { scope, setup } = await this.open(user);
+  async where(user: RequestUser, filter: LeadFilterDto): Promise<{ where: Prisma.CrmLeadWhereInput; scope: CrmScope; setup: CrmSetup; hidden: Hidden }> {
+    const { scope, setup, hidden } = await this.open(user);
     const timeZone = (await companyTimeZone(this.prisma, scope.companyId)) ?? DEFAULT_TIME_ZONE;
     const today = toDateOnly(calendarDateIn(new Date(), timeZone));
     const start = startOfDayIn(day(today)!, timeZone);
@@ -137,27 +139,27 @@ export class LeadsService {
       const contact: Prisma.CrmContactWhereInput[] = [{ name: has }, { email: has }, { phone: has }, { organisation: { name: has } }, ...(number.length >= 5 ? [{ phoneDigits: { contains: number } }] : [])];
       and.push({ OR: [{ need: has }, { contact: { OR: contact } }] });
     }
-    return { where: { AND: and }, scope, setup };
+    return { where: { AND: and }, scope, setup, hidden };
   }
 
   async list(user: RequestUser, query: LeadListDto) {
-    const { where } = await this.where(user, query);
+    const { where, hidden } = await this.where(user, query);
     const [page, limit] = [query.page ?? 1, query.limit ?? 25];
     const orderBy: Prisma.CrmLeadOrderByWithRelationInput[] = query.view === 'today' || query.view === 'overdue' ? [{ nextFollowUpAt: 'asc' }, { id: 'asc' }] : [{ createdAt: 'desc' }, { id: 'desc' }];
     const [rows, total] = await Promise.all([this.prisma.crmLead.findMany({ where, include: LEAD_ROW, orderBy, skip: (page - 1) * limit, take: limit }), this.prisma.crmLead.count({ where })]);
-    return { items: rows.map(leadJson), total, page, limit };
+    return { items: rows.map((row) => leadJson(row, hidden)), total, page, limit };
   }
 
   /** The open leads by status: the newest 50 of each, with how many there are. */
   async board(user: RequestUser, filter: LeadFilterDto) {
-    const { where, setup } = await this.where(user, { ...filter, status: undefined, closed: false });
+    const { where, setup, hidden } = await this.where(user, { ...filter, status: undefined, closed: false });
     const columns = setup.statuses.filter((one) => one.kind !== CrmStatusKind.CLOSED && one.kind !== CrmStatusKind.CONVERTED);
     const counts = new Map((await this.prisma.crmLead.groupBy({ by: ['statusKey'], where, _count: { _all: true } })).map((row) => [row.statusKey, row._count._all]));
     // A status that was switched off stays a column while leads have it.
     return Promise.all(
       columns
         .filter((one) => one.active || counts.has(one.key))
-        .map(async (one) => ({ ...one, total: counts.get(one.key) ?? 0, items: (await this.prisma.crmLead.findMany({ where: { AND: [where, { statusKey: one.key }] }, include: LEAD_ROW, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 50 })).map(leadJson) })),
+        .map(async (one) => ({ ...one, total: counts.get(one.key) ?? 0, items: (await this.prisma.crmLead.findMany({ where: { AND: [where, { statusKey: one.key }] }, include: LEAD_ROW, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 50 })).map((row) => leadJson(row, hidden)) })),
     );
   }
 
@@ -176,7 +178,7 @@ export class LeadsService {
   // ── one lead ──────────────────────────────────────────────────────────────
 
   async get(user: RequestUser, id: string) {
-    const { scope, setup, row } = await this.visible(user, id);
+    const { scope, setup, row, hidden } = await this.visible(user, id);
     const [events, activities, permissions, others, knownElsewhere, judgement] = await Promise.all([
       this.prisma.crmLeadEvent.findMany({ where: { leadId: id }, orderBy: { createdAt: 'desc' }, take: 200, include: { actor: { select: { name: true, email: true } } } }),
       this.prisma.crmActivity.findMany({ where: { leadId: id }, orderBy: { createdAt: 'desc' }, take: 200, include: { createdBy: { select: { name: true, email: true } } } }),
@@ -189,9 +191,10 @@ export class LeadsService {
     // Something else taken back is no status.
     const lastStatus = events.find((one) => one.type === 'STATUS' || (one.type === 'UNDO' && one.toStatusKey));
     return {
-      ...leadJson(row),
-      judgement,
-      questions: openQuestions(setup, answersOf(row)),
+      ...leadJson(row, hidden),
+      // The AI's words may repeat what is hidden.
+      judgement: judgement && hidden.size > 0 ? { ...judgement, reason: '', facts: { ...(judgement.facts as object), ...(hidden.has('budget') ? { budget: null } : {}) } } : judgement,
+      questions: openQuestions(setup, answersOf(row)).filter((one) => !hidden.has(one.key)),
       permissions,
       knownElsewhere,
       otherLeads: others,
@@ -199,7 +202,7 @@ export class LeadsService {
       undo: lastStatus?.type === 'STATUS' && lastStatus.rule && lastStatus.toStatusKey === row.statusKey && row.statusKind !== CrmStatusKind.CONVERTED ? { statusKey: lastStatus.fromStatusKey, rule: lastStatus.rule } : null,
       steps: Object.fromEntries([...events].reverse().filter((one) => one.toStatusKey && !one.undoneAt).map((one) => [one.toStatusKey, one.createdAt])),
       timeline: [
-        ...events.map((one) => ({ kind: 'EVENT' as const, id: one.id, type: one.type, at: one.createdAt, by: by(one.actor), fromStatusKey: one.fromStatusKey, toStatusKey: one.toStatusKey, rule: one.rule, undone: one.undoneAt !== null, data: withoutUndo(one.data), canUndo: undoOf(one) !== undefined })),
+        ...events.map((one) => ({ kind: 'EVENT' as const, id: one.id, type: one.type, at: one.createdAt, by: by(one.actor), fromStatusKey: one.fromStatusKey, toStatusKey: one.toStatusKey, rule: one.rule, undone: one.undoneAt !== null, data: withoutUndo(one.data), canUndo: undoOf(one) !== undefined && !touches(undoOf(one)!, hidden) })),
         ...activities.map((one) => ({ kind: 'ACTIVITY' as const, id: one.id, type: one.type, at: one.createdAt, by: by(one.createdBy), outcome: one.outcome, body: one.body, dueAt: one.dueAt, doneAt: one.doneAt, canUndo: plannedByProgram(one) })),
       ].sort((a, b) => b.at.getTime() - a.at.getTime()),
     };
@@ -212,7 +215,7 @@ export class LeadsService {
 
   /** What the Add lead form says while the number is typed. */
   async check(user: RequestUser, { phone, email, shopId }: CheckPersonDto) {
-    const { scope } = await this.open(user);
+    const { scope, hidden } = await this.open(user);
     const shop = shopId ?? (scope.shopIds.length === 1 ? scope.shopIds[0] : null);
     if (shop) assertCrmShop(scope, shop);
     const nothing = { valid: false, leads: [], colleague: false, knownElsewhere: false };
@@ -226,11 +229,12 @@ export class LeadsService {
       this.prisma.crmLead.count({ where: { companyId: scope.companyId, ...mine } }),
       this.knownElsewhere(scope, personId, shop),
     ]);
-    return { valid: true, leads: leads.map(leadJson), colleague: all > leads.length, knownElsewhere };
+    return { valid: true, leads: leads.map((row) => leadJson(row, hidden)), colleague: all > leads.length, knownElsewhere };
   }
 
   async create(user: RequestUser, dto: CreateLeadDto) {
-    const { scope, setup } = await this.open(user);
+    const { scope, setup, hidden } = await this.open(user);
+    assertShown(hidden, [...(dto.budget === undefined ? [] : ['budget']), ...Object.keys(dto.answers ?? {})]);
     const shopId = dto.shopId === undefined ? (scope.shopIds.length === 1 ? scope.shopIds[0] : (user.shopId ?? null)) : dto.shopId;
     if (shopId) assertCrmShop(scope, shopId);
     else if (!scope.company) throw new BadRequestException('Choose a shop');
@@ -320,7 +324,8 @@ export class LeadsService {
   }
 
   async update(user: RequestUser, id: string, dto: ChangeLeadDto) {
-    const { scope, setup, row } = await this.visible(user, id);
+    const { scope, setup, row, hidden } = await this.visible(user, id);
+    assertShown(hidden, [...(dto.budget === undefined ? [] : ['budget']), ...Object.keys(dto.answers ?? {})]);
     if (dto.name === null || dto.name === '') throw new BadRequestException('Type a name');
     const answers = dto.answers ? cleanAnswers(setup, dto.answers) : undefined;
     const { name, phone, email, organisation, city, gstin, ...own } = dto;
@@ -434,7 +439,7 @@ export class LeadsService {
 
   /** Takes back one change the program made by itself, while the lead still holds what it wrote. */
   async takeBack(user: RequestUser, id: string, eventId: string) {
-    const { scope, setup } = await this.visible(user, id);
+    const { scope, setup, hidden } = await this.visible(user, id);
     await this.prisma.$transaction(async (tx) => {
       const lead = await this.lockVisible(tx, scope, id);
       const line = await tx.crmLeadEvent.findFirst({ where: { id: eventId, leadId: id } });
@@ -449,6 +454,7 @@ export class LeadsService {
       }
       const undo = line ? undoOf(line) : undefined;
       if (!line || !undo) throw new ConflictException({ code: 'NOTHING_TO_UNDO', message: 'There is nothing to take back' });
+      if ('filled' in undo) assertShown(hidden, keysOf(undo.filled));
       await tx.crmLeadEvent.update({ where: { id: eventId }, data: { undoneAt: new Date() } });
       await this.restore(tx, scope, setup, lead, undo);
     });

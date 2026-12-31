@@ -234,6 +234,16 @@ describe('the lead page', () => {
     expect(api.post).toHaveBeenCalledWith(`${LEAD}/permissions`, { agreed: [{ channel: 'WHATSAPP', purpose: 'PROMOTION' }], given: false, proof: undefined });
   });
 
+  it('does not ask for or show a budget that is hidden from the person', async () => {
+    answerGet(api.get, answers({ '/crm/setup': { ...setup(), hiddenFields: ['budget'] } }));
+    open();
+    await loaded();
+    await screen.findByText('Walk-in');
+    expect(screen.queryByText('Budget')).not.toBeInTheDocument();
+    fireEvent.click(button('Edit what they need'));
+    expect(screen.queryByLabelText('Budget')).not.toBeInTheDocument();
+  });
+
   it('takes back a change the program made by itself', async () => {
     now = detail({ timeline: [{ kind: 'EVENT', id: 'e-label', type: 'CHANGED', at: new Date(2026, 11, 29, 10).toISOString(), by: null, fromStatusKey: null, toStatusKey: null, rule: 'Automation: VIP', undone: false, canUndo: true, data: { fields: 'labels' } }] });
     api.post.mockResolvedValue(ok(detail()));

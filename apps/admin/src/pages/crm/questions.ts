@@ -21,7 +21,7 @@ export type SetupQuestion = { id: string; number?: number; title: string; text: 
 export const SETUP_QUESTIONS: SetupQuestion[] = [
   { id: 'sources', number: 1, title: 'Which lead sources are on?', text: 'Staff see only the sources that are on.', parts: ['sources'], Editor: SourcesEditor },
   { id: 'statuses', title: 'Which statuses are there?', text: 'The steps a lead goes through, in the order staff see them.', parts: ['statuses'], Editor: StatusesEditor },
-  { id: 'fields', title: 'Which fields does a lead have?', text: 'Extra answers this shop keeps about a lead.', parts: ['fields'], Editor: FieldsEditor },
+  { id: 'fields', title: 'Which fields does a lead have?', text: 'Extra answers this shop keeps about a lead.', parts: ['fields', 'hidden'], Editor: FieldsEditor },
   { id: 'ai', number: 2, title: 'How does the AI score a lead?', text: 'What the AI is told, which leads it sends to a call, and what counts as Hot.', parts: ['ai', 'scoring'], Editor: AiEditor },
   { id: 'qualified', number: 3, title: 'When is a lead qualified?', text: 'A lead becomes Qualified when every answer that is on is filled in.', parts: ['questions'], Editor: QualifiedEditor },
   { id: 'rules', number: 4, title: 'Who receives which lead?', text: 'The first rule that fits is used.', parts: ['assignment'], Editor: RulesEditor },

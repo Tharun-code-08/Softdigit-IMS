@@ -35,6 +35,10 @@ export const ruleSchema = z.strictObject({
   userIds: z.array(uuid).min(1).max(50),
 });
 
+/** Roles a field can be hidden from. The owner and admins always see everything. */
+export const HIDE_FROM = ['INVENTORY_MANAGER', 'PURCHASE_MANAGER', 'SALES', 'EMPLOYEE', 'WAREHOUSE_STAFF', 'VIEWER', 'SHOP_USER', 'ACCOUNTANT'] as const;
+export const hiddenSchema = z.strictObject({ key, roles: z.array(z.enum(HIDE_FROM)).min(1).max(HIDE_FROM.length) });
+
 /** What a deal must have before it can be moved into a stage. */
 export const NO_NEEDS = { value: false, expectedOn: false, products: false, quotation: false, approval: false };
 const needsSchema = z.strictObject({ value: z.boolean(), expectedOn: z.boolean(), products: z.boolean(), quotation: z.boolean(), approval: z.boolean() });
@@ -120,6 +124,8 @@ export const crmSetupSchema = z
     sources: z.array(sourceSchema).min(1).max(40),
     questions: z.array(questionSchema).max(20),
     fields: z.array(fieldSchema).max(50),
+    /** `budget`, a field or a question of the shop's own, and the roles that neither see nor change it. */
+    hidden: z.array(hiddenSchema).max(70).default([]),
     assignment: z.array(ruleSchema).max(50),
     conversion: z.strictObject({ keepSalesPerson: z.boolean(), askGstin: z.boolean(), startQuotation: z.boolean(), customerGroupId: uuid.nullable() }),
     /** Everybody in a shop sees all its leads. */
@@ -158,6 +164,9 @@ export const crmSetupSchema = z
     if (!setup.pipelines.some((one) => one.active)) problem('pipelines', 'Keep at least one pipeline on');
     if (!setup.lostReasons.some((one) => one.active)) problem('lostReasons', 'Keep at least one reason for a lost sale on');
     if (!setup.dealApproverId && setup.pipelines.some((pipeline) => pipeline.active && pipeline.stages.some((one) => one.active && one.needs.approval))) problem('dealApproverId', 'Name who approves deals');
+    // One left over from a field that is gone does nothing, and hides it again should the field come back.
+    for (const one of setup.hidden) if (one.key === 'need' || one.key === 'needed_by') problem('hidden', 'The need and the delivery date are always shown');
+    if (!unique(setup.hidden)) problem('hidden', 'A field is listed twice');
     // Answers to questions and fields are stored together on the lead.
     const both = setup.fields.find((field) => setup.questions.some((one) => one.key === field.key));
     if (both) problem('fields', `"${both.label}" has the same key as a question`);
@@ -188,7 +197,7 @@ export const INSTAGRAM_SOURCE = { key: 'instagram', name: 'Instagram', active: t
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
   const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
-  return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
+  return { ...setup, sources, hidden: setup.hidden ?? [], features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
 };
 
 /** Keys that leads may already use and that the new version no longer has. */
@@ -247,6 +256,7 @@ export const STARTER_SETUP: CrmSetup = {
     { key: 'needed_by', label: 'Delivery date given', needed: true },
     { key: 'decision_maker', label: 'Who decides', needed: false },
   ],
+  hidden: [],
   fields: [],
   assignment: [],
   conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
