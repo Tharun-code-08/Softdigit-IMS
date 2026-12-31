@@ -1,5 +1,6 @@
 import { CrmStageKind, CrmStatusKind } from '@prisma/client';
 import { z } from 'zod';
+import { REPORT_KEYS } from '../reports/report-keys';
 
 /**
  * The CRM setup of one company: which statuses, sources, questions and fields it has, when a lead is
@@ -129,6 +130,8 @@ export const crmSetupSchema = z
     ai: aiSchema.default(STARTING_AI),
     pipelines: z.array(pipelineSchema).min(1).max(10).default(STARTING_PIPELINES),
     lostReasons: z.array(lostReasonSchema).min(1).max(30).default(STARTING_LOST_REASONS),
+    /** The reports people who do not see the whole company may open. */
+    staffReports: z.array(z.enum(REPORT_KEYS)).default([...REPORT_KEYS]),
     /** Who says yes to a move into a stage that needs approval. */
     dealApproverId: uuid.nullable().default(null),
   })
@@ -179,7 +182,7 @@ export const INSTAGRAM_SOURCE = { key: 'instagram', name: 'Instagram', active: t
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
   const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
-  return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
+  return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, staffReports: setup.staffReports ?? [...REPORT_KEYS], lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
 };
 
 /** Keys that leads may already use and that the new version no longer has. */
@@ -247,6 +250,7 @@ export const STARTER_SETUP: CrmSetup = {
   pipelines: STARTING_PIPELINES,
   lostReasons: STARTING_LOST_REASONS,
   dealApproverId: null,
+  staffReports: [...REPORT_KEYS],
   whatsapp: NO_WHATSAPP_CHOICE,
   scoring: STARTING_SCORING,
   ai: STARTING_AI,

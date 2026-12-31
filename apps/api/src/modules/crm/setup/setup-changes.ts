@@ -1,3 +1,4 @@
+import { REPORTS } from '../reports/report-defs';
 import { FEATURE_NAME, type CrmFeatureKey } from './crm-features';
 import { AI_SIGNALS, type AiSignal, type CrmSetup } from './crm-setup.schema';
 
@@ -54,6 +55,7 @@ const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
     })),
     ...(dealApproverId ? [`Approved by ${names.get(dealApproverId) ?? 'somebody who left'}`] : []),
   ] : [])],
+  ['Which reports do managers and salespeople see?', ({ staffReports }) => staffReports.map((key) => REPORTS[key].title)],
   ['Why can a sale be lost?', ({ features, lostReasons }) => (features.deals ? lostReasons.filter((one) => one.active).map((one) => one.name) : [])],
   ['What may the shop owner change?', (s) => Object.entries(PART).filter(([part]) => (s.ownerMay as string[]).includes(part)).map(([, label]) => label)],
 ];

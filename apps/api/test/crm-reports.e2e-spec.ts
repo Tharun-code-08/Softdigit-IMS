@@ -1,78 +1,152 @@
-import type { INestApplication } from '@nestjs/common';
-import type { Response } from 'supertest';
-import { ConfigDraftService } from '../src/common/config/config-draft.service';
-import { ConfigPublishService } from '../src/common/config/config-publish.service';
+import { RequestMethod, type INestApplication } from '@nestjs/common';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { CrmReportsController } from '../src/modules/crm/reports/crm-reports.controller';
+import { REPORT_KEYS } from '../src/modules/crm/reports/report-keys';
+import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
+import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { authed, todayDateString, uniqueCode, unwrap } from './helpers/e2e-http';
-import { seedWorkflowMasterData } from './helpers/workflow-fixture';
 
-type SalesRow = { key: string | null; name: string; path: string; invoices: number; beforeTax: number; total: number };
+const on = { ...STARTER_SETUP.features, deals: true };
 
-/** B2.2c: sales by customer group, territory and sales person, and commission earned as invoices are paid. */
-describe('customer group reports (e2e)', () => {
+/** CRM step 4C (#1094): every figure opens the records behind it, and nobody is shown what they may not see. */
+describe('CRM reports (e2e)', () => {
   let app: INestApplication;
-  jest.setTimeout(240_000);
+  let crm: CrmCompany;
+  let priya: Person;
+  let arun: Person;
+  let meera: Person;
+  jest.setTimeout(300_000);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const inDays = (days: number) => new Date(Date.parse(`${today}T00:00:00.000Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
     app = await createE2eApp();
+    crm = await crmCompany(app);
+    await crm.publish({ features: on });
+    [priya, arun, meera] = [await crm.person('Priya'), await crm.person('Arun'), await crm.person('Meera', crm.shopB)];
+
+    const lead = (more: Json = {}) => crm.lead(priya.token, { name: 'Secret Person', organisation: 'Secret Traders', need: 'Secret order', ...more });
+    const deal = (leadId: string, body: Json) => crm.call(priya.token, 'post', `/crm/leads/${leadId}/deals`, 201, body);
+    const move = (id: string, body: Json) => crm.call(priya.token, 'post', `/crm/deals/${id}/stage`, 200, body);
+    const [first, second] = [await lead(), await lead({ sourceKey: 'referral' })];
+    await crm.call(priya.token, 'post', `/crm/leads/${first.id}/calls`, 200, { outcome: 'INTERESTED' });
+    await crm.call(priya.token, 'post', `/crm/leads/${second.id}/follow-ups`, 200, { dueAt: new Date(Date.now() + 3_600_000).toISOString(), note: 'Secret call back' });
+    await deal(first.id, { value: 99111, expectedOn: inDays(40) });
+    const quoted = await deal(first.id, { value: 5000 });
+    await move(quoted.id, { stageKey: 'quoted' });
+    await move((await deal(second.id, { value: 7000 })).id, { stageKey: 'won' });
+    await move((await deal(second.id, { value: 3000 })).id, { stageKey: 'lost', lostReason: 'price' });
+    await crm.lead(arun.token, { name: 'Arun Buyer' });
+  });
+  afterAll(async () => { if (app) await app.close(); });
+
+  const report = (as: string, key: string, status = 200, query = '') => crm.call(as, 'get', `/crm/reports/${key}${query}`, status);
+  const records = (as: string, key: string, row: string, column: string, status = 200) => crm.call(as, 'get', `/crm/reports/${key}/records?row=${encodeURIComponent(row)}&column=${column}`, status);
+  const values = (found: Json) => Object.fromEntries(found.rows.map((one: Json) => [one.key, one.values]));
+
+  it('knows every route', () => {
+    const proto = CrmReportsController.prototype as unknown as Record<string, object>;
+    const routes = Object.getOwnPropertyNames(proto).filter((name) => name !== 'constructor' && Reflect.hasMetadata(PATH_METADATA, proto[name])).map((name) => `${Reflect.getMetadata(METHOD_METADATA, proto[name]) === RequestMethod.GET ? 'GET' : '?'} ${Reflect.getMetadata(PATH_METADATA, proto[name])}`);
+    expect(routes.sort()).toEqual(['GET calendar', 'GET reports', 'GET reports/:key', 'GET reports/:key/export', 'GET reports/:key/records']);
   });
 
-  afterAll(async () => {
-    if (app) await app.close();
-  });
-
-  const ok = <T>(res: Response): T => {
-    if (res.status >= 300) throw new Error(`${res.request.method} ${res.request.url} → ${res.status}: ${JSON.stringify(res.body)}`);
-    return unwrap<T>(res.body);
-  };
-
-  it('totals invoiced sales by group, territory and sales person, and pays commission on what is paid', async () => {
+  it('opens every figure to as many records as it counts, for the owner and for a salesperson', async () => {
     if (!E2E_DB_ENABLED) return;
-    const ctx = await seedWorkflowMasterData(app);
-    const api = authed(app, ctx.token);
-    await app.get(ConfigDraftService).create({ companyId: ctx.companyId, moduleKey: 'crm-groups', enabled: true, actorId: ctx.user.id });
-    await app.get(ConfigPublishService).publish({ companyId: ctx.companyId, expectedBaseVersion: 0, actorId: ctx.user.id });
+    let opened = 0;
+    for (const who of [crm.owner.token, priya.token, arun.token]) {
+      for (const key of REPORT_KEYS) {
+        const found = await report(who, key);
+        for (const row of found.rows) {
+          for (const column of found.columns.filter((one: Json) => one.opens)) {
+            const list = await records(who, key, row.key, column.key);
+            const figure = row.values[column.key];
+            if (!column.money) expect({ key, row: row.key, column: column.key, total: list.total }).toEqual({ key, row: row.key, column: column.key, total: figure });
+            else if (column.key !== 'weighted') expect(list.items.reduce((sum: number, one: Json) => sum + Number(one.value ?? 0), 0)).toBe(figure);
+            opened += list.total;
+          }
+        }
+      }
+    }
+    expect(opened).toBeGreaterThan(20);
+  });
 
-    const all = ok<{ id: string }>(await api.post('/api/v1/crm/customer-groups').send({ name: 'All customers', isGroup: true }));
-    const chains = ok<{ id: string }>(await api.post('/api/v1/crm/customer-groups').send({ name: 'Retail chains', parentId: all.id }));
-    const north = ok<{ id: string }>(await api.post('/api/v1/crm/territories').send({ name: 'North' }));
-    const asha = ok<{ id: string }>(await api.post('/api/v1/crm/sales-persons').send({ name: 'Asha', commissionRate: 5 }));
-    const tag = uniqueCode('RP');
-    const chain = ok<{ id: string }>(await api.post('/api/v1/customers').send({ customerName: `Chain ${tag}`, shopId: ctx.shopId, customerGroupId: chains.id, territoryId: north.id, salesPersonId: asha.id }));
-    const plain = ok<{ id: string }>(await api.post('/api/v1/customers').send({ customerName: `Plain ${tag}`, shopId: ctx.shopId }));
+  it('counts what was done', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const own = priya.token;
+    expect(values(await report(own, 'funnel'))).toMatchObject({ 'sales:new': { reached: 4 }, 'sales:quoted': { reached: 1 }, 'sales:won': { reached: 1 }, 'sales:lost': { reached: 1 } });
+    expect(values(await report(own, 'won_lost'))).toEqual({ won: { count: 1, value: 7000 }, lost: { count: 1, value: 3000 } });
+    expect(values(await report(own, 'lost_reasons'))).toEqual({ price: { count: 1, value: 3000 } });
+    // New is 10 % and Quoted 40 % in the starting setup.
+    expect(values(await report(own, 'money'))).toMatchObject({ 'sales:new': { count: 1, value: 99111, weighted: 9911.1 }, 'sales:quoted': { count: 1, value: 5000, weighted: 2000 } });
+    const expected = await report(own, 'expected');
+    expect(expected.rows.reduce((sum: number, one: Json) => sum + one.values.count, 0)).toBe(2);
+    expect(values(expected).none).toMatchObject({ count: 1, value: 5000 });
+    expect(values(await report(own, 'sources'))).toMatchObject({ walk_in: { added: 1, converted: 0, rate: 0 }, referral: { added: 1 } });
+    expect(values(await report(own, 'salesperson'))[priya.id]).toMatchObject({ added: 2, contacted: 1, won: 1, wonValue: 7000 });
+    const answers = await report(own, 'first_answer');
+    expect(values(answers)).toEqual({ answered: { leads: 1 }, waiting: { leads: 1 } });
+    expect(answers.note).toMatch(/^Average time to the first talk/);
+    expect(values(await report(own, 'lead_age')).week.leads).toBe(2);
+    expect((await report(own, 'won_lost', 200, `?from=${inDays(-60)}&to=${inDays(-30)}`)).rows.map((one: Json) => one.values.count)).toEqual([0, 0]);
+    await report(own, 'won_lost', 400, `?from=${today}&to=${inDays(-1)}`);
+    await report(own, 'nothing', 404);
+  });
 
-    const today = todayDateString();
-    const invoice = (customerId: string, unitPrice: number) =>
-      api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId, invoiceDate: today, items: [{ productId: ctx.productId, quantity: 1, unitPrice, gstRate: 0 }] });
-    const big = ok<{ id: string; totalValue: string }>(await invoice(chain.id, 1000));
-    ok(await invoice(chain.id, 200));
-    ok(await invoice(plain.id, 300));
-    // Half of the 1000 invoice is paid.
-    ok(await api.post('/api/v1/payments').send({ invoiceId: big.id, amount: 500, method: 'NEFT' }));
+  it('shows nobody what they may not see, on the page, behind a figure or in a file', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const other = await crmCompany(app);
+    await other.publish({ features: on });
+    for (const who of [arun.token, meera.token, other.owner.token]) {
+      for (const key of REPORT_KEYS) {
+        const found = await report(who, key);
+        expect(JSON.stringify(found)).not.toMatch(/Secret|99111|Priya/);
+        for (const row of found.rows) for (const column of found.columns.filter((one: Json) => one.opens)) expect(JSON.stringify(await records(who, key, row.key, column.key))).not.toMatch(/Secret|99111/);
+      }
+    }
+    // A row that is Priya's, asked for by name, holds nothing for Arun.
+    await records(arun.token, 'salesperson', priya.id, 'added', 404);
+    // Exporting is a right of its own, and its file holds the same figures.
+    await crm.call(arun.token, 'get', '/crm/reports/won_lost/export', 403);
+    const file = await crm.send(crm.owner.token, 'get', '/crm/reports/won_lost/export');
+    expect(file.status).toBe(200);
+    expect(file.text).toContain('Won,1,7000');
+    expect((await crm.send(other.owner.token, 'get', '/crm/reports/won_lost/export')).text).toContain('Won,0,0');
+  });
 
-    const byGroup = ok<{ rows: SalesRow[]; totals: { invoices: number; beforeTax: number } }>(await api.get('/api/v1/crm/reports/sales').query({ by: 'group', from: today, to: today }));
-    expect(byGroup.rows).toEqual([
-      expect.objectContaining({ key: chains.id, path: 'All customers › Retail chains', invoices: 2, beforeTax: 1200 }),
-      expect.objectContaining({ key: null, name: 'No group', invoices: 1, beforeTax: 300 }),
-    ]);
-    expect(byGroup.totals).toMatchObject({ invoices: 3, beforeTax: 1500 });
-    const byPerson = ok<{ rows: SalesRow[] }>(await api.get('/api/v1/crm/reports/sales').query({ by: 'sales-person', from: today, to: today }));
-    expect(byPerson.rows.map((r) => [r.name, r.beforeTax])).toEqual([
-      ['Asha', 1200],
-      ['No sales person', 300],
-    ]);
-    const byTerritory = ok<{ rows: SalesRow[] }>(await api.get('/api/v1/crm/reports/sales').query({ by: 'territory', from: today, to: today }));
-    expect(byTerritory.rows.find((r) => r.key === north.id)).toMatchObject({ invoices: 2, beforeTax: 1200 });
+  it('keeps the past as it was when a stage is renamed or switched off', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const before = await report(priya.token, 'funnel');
+    const pipeline = STARTER_SETUP.pipelines[0]!;
+    await crm.publish({ features: on, pipelines: [{ ...pipeline, stages: pipeline.stages.map((one) => (one.key === 'quoted' ? { ...one, name: 'Price given', chance: 55, active: false } : one)) }] });
+    try {
+      expect((await report(priya.token, 'funnel')).rows).toEqual(before.rows);
+    } finally {
+      await crm.publish({ features: on, pipelines: STARTER_SETUP.pipelines });
+    }
+  });
 
-    // Commission: 5% of the value before tax, earned on what is paid (half of the 1000, none of the 200).
-    const commission = ok<{ people: { salesPersonName: string; commission: number; earned: number; invoices: number }[]; invoices: { invoiceId: string; paidShare: number; earned: number }[] }>(
-      await api.get('/api/v1/crm/reports/commission').query({ from: today, to: today }),
-    );
-    expect(commission.people).toEqual([expect.objectContaining({ salesPersonName: 'Asha', invoices: 2, commission: 60, earned: 25 })]);
-    expect(commission.invoices.find((i) => i.invoiceId === big.id)).toMatchObject({ paidShare: 0.5, earned: 25 });
+  it('shows managers and salespeople only the reports the setup names', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await crm.publish({ features: on, staffReports: ['funnel'] });
+    try {
+      expect((await crm.call(priya.token, 'get', '/crm/reports', 200)).map((one: Json) => one.key)).toEqual(['funnel']);
+      expect((await crm.call(crm.owner.token, 'get', '/crm/reports', 200)).map((one: Json) => one.key)).toEqual([...REPORT_KEYS]);
+      expect((await report(priya.token, 'won_lost', 403)).code).toBe('REPORT_NOT_SHARED');
+      await records(priya.token, 'won_lost', 'won', 'count', 403);
+      await report(crm.owner.token, 'won_lost');
+    } finally {
+      await crm.publish({ features: on });
+    }
+  });
 
-    expect((await api.get('/api/v1/crm/reports/sales').query({ by: 'colour', from: today, to: today })).status).toBe(400);
-    expect((await api.get('/api/v1/crm/reports/sales').query({ by: 'group', from: '2026-12-31', to: '2026-01-01' })).status).toBe(400);
+  it('puts follow-ups and expected deals on a calendar', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const calendar = (as: string, month: string) => crm.call(as, 'get', `/crm/calendar?month=${month}`, 200);
+    const now = await calendar(priya.token, new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + 3_600_000)).slice(0, 7));
+    expect(now.followUps).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Secret Person', note: 'Secret call back', done: false, owner: 'Priya' })]));
+    expect((await calendar(priya.token, inDays(40).slice(0, 7))).deals).toEqual([expect.objectContaining({ value: '99111', day: inDays(40) })]);
+    expect(JSON.stringify(await calendar(arun.token, now.month))).not.toMatch(/Secret/);
+    expect(JSON.stringify(await calendar(arun.token, inDays(40).slice(0, 7)))).not.toMatch(/99111/);
   });
 });

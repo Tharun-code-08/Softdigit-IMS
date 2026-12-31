@@ -475,6 +475,8 @@ const TOOL_STATUS: Record<string, string> = {
   find_leads: 'Looking through the leads…',
   lead_details: 'Looking up the lead…',
   my_follow_ups: 'Checking your follow-ups…',
+  find_deals: 'Looking through the deals…',
+  sales_report: 'Working out the report…',
 };
 
 /** What the assistant is told about leads, when it may read them. */
