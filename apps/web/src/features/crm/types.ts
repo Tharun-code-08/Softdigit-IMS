@@ -190,7 +190,7 @@ export type SetupDocument = {
   dashboardBoxes: ReportKey[];
   automations: Automation[];
 };
-export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns' | 'care';
+export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns' | 'care' | 'insights';
 
 export type StageKind = 'OPEN' | 'WON' | 'LOST';
 /** What a deal must have before it may enter the stage. */

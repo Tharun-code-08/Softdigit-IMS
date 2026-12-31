@@ -69,6 +69,7 @@ export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
   { key: 'reportBuilder', label: 'Report builder', note: 'Managers build their own reports, put them on the dashboard and have them emailed. Off until you switch it on' },
   { key: 'campaigns', label: 'WhatsApp campaigns', note: 'Groups of customers, and one approved message to those of them who agreed to offers. Needs the inbox and the price of a message. Off until you switch it on' },
   { key: 'care', label: 'After the sale', note: 'Reminders of warranty, service, renewal and buying again, feedback, complaints and referrals. Off until you switch it on' },
+  { key: 'insights', label: 'Estimates from past sales', note: 'Sales of the month, customers who may be leaving and what a new one is worth, each beside how good the estimate was. Off until you switch it on' },
 ];
 
 export const PART_LABEL: Record<SetupPart, string> = {

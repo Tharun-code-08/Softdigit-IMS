@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
@@ -14,6 +14,7 @@ import { exportReport, useReport, useReportList, type Period } from '@/features/
 import { HowCounted, ReportTable } from '@/features/crm/reports/ReportTable';
 import type { ReportInfo } from '@/features/crm/types';
 
+const Insights = lazy(() => import('@/features/crm/insights/Insights'));
 const PERIODS = [{ value: 'month', label: 'This month' }, { value: 'last', label: 'Last month' }, { value: 'three', label: 'Last 3 months' }, { value: 'year', label: 'Since April' }] as const;
 type PeriodKey = (typeof PERIODS)[number]['value'];
 
@@ -35,16 +36,20 @@ export function CrmReportsPage() {
   const [params, setParams] = useSearchParams();
   const fixed = features?.dashboard !== false;
   const builder = features?.reportBuilder === true;
-  const own = builder && (!fixed || params.get('view') === 'own');
-  const list = useReportList(fixed && !own);
+  const access = useCrmAccess();
+  const estimates = features?.insights === true && access.manage;
+  const views = [...(fixed ? [{ value: 'sales', label: 'Sales reports' }] : []), ...(builder ? [{ value: 'own', label: 'Your own reports' }] : []), ...(estimates ? [{ value: 'estimates', label: 'Estimates' }] : [])];
+  const view = views.find((one) => one.value === params.get('view'))?.value ?? views[0]?.value ?? 'none';
+  const own = view === 'own';
+  const list = useReportList(view === 'sales');
   return (
     <AppLayout>
-      <PageHeader title="Reports" description={own ? 'Reports you put together. Everyone sees only what they may see.' : 'Every number opens the records it was counted from'} />
-      {builder && fixed ? (
-        <Chips quiet className="mb-3" label="Kind of report" options={[{ value: 'sales', label: 'Sales reports' }, { value: 'own', label: 'Your own reports' }]} value={own ? 'own' : 'sales'}
-          onChange={(value) => setParams(value === 'own' ? { view: 'own' } : {}, { replace: true })} />
+      <PageHeader title="Reports" description={own ? 'Reports you put together. Everyone sees only what they may see.' : view === 'estimates' ? 'What the past suggests, and how good that was so far' : 'Every number opens the records it was counted from'} />
+      {views.length > 1 ? (
+        <Chips quiet className="mb-3" label="Kind of report" options={views} value={view}
+          onChange={(value) => setParams(value === 'sales' ? {} : { view: value }, { replace: true })} />
       ) : null}
-      {own ? <OwnReports deals={features?.deals === true} mayExport={features?.export === true} /> : !fixed ? <SwitchedOff what="Reports" /> : (
+      {own ? <OwnReports deals={features?.deals === true} mayExport={features?.export === true} /> : view === 'estimates' ? <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading…</p>}><Insights /></Suspense> : view === 'none' ? <SwitchedOff what="Reports" /> : (
         <QueryState query={list} what="reports" rows={6} cols={3} isEmpty={(data) => data.length === 0} empty={<p className="text-sm text-muted-foreground">No report is shared with you.</p>}>
           {(data) => <Reports list={data} mayExport={features?.export === true} />}
         </QueryState>

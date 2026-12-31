@@ -6,6 +6,7 @@ import { CampaignsController } from '../src/modules/crm/campaigns/campaigns.cont
 import { CareController } from '../src/modules/crm/care/care.controller';
 import { CrmController } from '../src/modules/crm/crm.controller';
 import { SavedReportsController } from '../src/modules/crm/report-builder/saved-reports.controller';
+import { InsightsController } from '../src/modules/crm/insights/insights.controller';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { LeadCommentsController } from '../src/modules/record-comments/record-comments.controller';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
@@ -127,6 +128,8 @@ describe('who reaches which lead (e2e)', () => {
     expect(routesOf(SavedReportsController).sort()).toEqual(SAVED_REPORT_ROUTES);
     expect(routesOf(CampaignsController).sort()).toEqual(CAMPAIGN_ROUTES);
     expect(routesOf(CareController).sort()).toEqual(CARE_ROUTES);
+    // Figures of one shop, for whoever manages it. Tested in crm-insights.
+    expect(routesOf(InsightsController)).toEqual(['GET /']);
   });
 
   it.each([...Object.entries(ONE_LEAD), ...Object.entries(COMMENTS)])('%s: a lead of a colleague, of another shop and of another company is not found', async (_route, { path, body }) => {
