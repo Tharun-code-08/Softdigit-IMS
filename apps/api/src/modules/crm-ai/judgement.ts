@@ -26,7 +26,7 @@ const judgementSchema = z.object({
 export type Judgement = z.infer<typeof judgementSchema>;
 
 /** A number to ring or an address to write to says who somebody is, and judging needs neither. */
-const anonymous = (text: string) => text.replace(/[^\s@<>]+@[^\s@<>]+\.[A-Za-z]{2,}/g, '[email]').replace(/\+?\d(?:[\s-]?\d){9,}/g, '[number]');
+export const anonymous = (text: string) => text.replace(/[^\s@<>]+@[^\s@<>]+\.[A-Za-z]{2,}/g, '[email]').replace(/\+?\d(?:[\s-]?\d){9,}/g, '[number]');
 
 /** The model's answer, or null when it is not the shape that was asked for. */
 export function parseJudgement(text: string): Judgement | null {
