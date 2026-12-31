@@ -110,6 +110,8 @@ const PricingPage = lazyPage(() => import('@/pages/PricingPage'), 'PricingPage')
 const CrmPage = lazyPage(() => import('@/pages/CrmPage'), 'CrmPage');
 const MyDayPage = lazyPage(() => import('@/pages/crm/MyDayPage'), 'MyDayPage');
 const InboxPage = lazyPage(() => import('@/pages/crm/InboxPage'), 'InboxPage');
+const DealsPage = lazyPage(() => import('@/pages/crm/DealsPage'), 'DealsPage');
+const DealPage = lazyPage(() => import('@/pages/crm/DealPage'), 'DealPage');
 const TemplatesPage = lazyPage(() => import('@/pages/crm/TemplatesPage'), 'TemplatesPage');
 const FormsPage = lazyPage(() => import('@/pages/crm/FormsPage'), 'FormsPage');
 const LeadsPage = lazyPage(() => import('@/pages/crm/LeadsPage'), 'LeadsPage');
@@ -844,6 +846,8 @@ export function AppRoutes() {
           <Route path="/crm" element={<Protected module={null}><OldCrmAddress /></Protected>} />
           <Route path="/crm/my-day" element={<LeadsRoute><MyDayPage /></LeadsRoute>} />
           <Route path="/crm/inbox" element={<LeadsRoute><InboxPage /></LeadsRoute>} />
+          <Route path="/crm/deals" element={<LeadsRoute><DealsPage /></LeadsRoute>} />
+          <Route path="/crm/deals/:id" element={<LeadsRoute><DealPage /></LeadsRoute>} />
           <Route path="/crm/inbox/:id" element={<LeadsRoute><InboxPage /></LeadsRoute>} />
           <Route path="/crm/templates" element={<LeadsRoute><TemplatesPage /></LeadsRoute>} />
           <Route path="/crm/forms" element={<LeadsRoute><FormsPage /></LeadsRoute>} />

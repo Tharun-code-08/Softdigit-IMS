@@ -6,7 +6,7 @@ export type SetupEdits = Partial<CrmSetup>;
 export type SetupProblem = { part: SetupPart; message: string };
 
 /** As in the API's schema. */
-export const MOST = { statuses: 30, sources: 40, questions: 20, fields: 50, assignment: 50, choices: 30, cities: 50, productGroups: 50 } as const;
+export const MOST = { statuses: 30, sources: 40, questions: 20, fields: 50, assignment: 50, choices: 30, cities: 50, productGroups: 50, pipelines: 10, stages: 20, lostReasons: 30 } as const;
 export const NAME_LENGTH = 60;
 export const REASON_LENGTH = { min: 3, max: 500 } as const;
 
@@ -45,6 +45,7 @@ export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
   { key: 'hooks', label: 'Leads from other systems', note: 'A secret address per form that another program sends leads to. Off until you switch it on' },
   { key: 'googleLeads', label: 'Leads from Google Ads forms', note: 'Google sends the leads of its ad forms. Off until you switch it on' },
   { key: 'metaLeads', label: 'Leads from Facebook and Instagram forms', note: 'The company connects its Facebook Page. Needs Lead forms on. Off until you switch it on' },
+  { key: 'deals', label: 'Deals and sales stages', note: 'Staff follow each sale stage by stage, from offer to won or lost. Off until you switch it on' },
 ];
 
 export const PART_LABEL: Record<SetupPart, string> = {
@@ -61,6 +62,8 @@ export const PART_LABEL: Record<SetupPart, string> = {
   whatsapp: 'New WhatsApp chats',
   scoring: "What the AI's points are worth",
   ai: 'What the AI is told and marks',
+  pipelines: 'Sales stages',
+  lostReasons: 'Why a sale is lost',
 };
 
 /** Statuses the program sets by itself: they can be renamed and moved, not switched off. */
@@ -180,6 +183,8 @@ export function withLiveEntries(document: CrmSetup, live: CrmSetup): CrmSetup {
     sources: complete(document.sources, live.sources),
     questions: complete(document.questions, live.questions),
     fields: complete(document.fields, live.fields, (row, liveRow) => (row.type === liveRow.type ? row : { ...row, type: liveRow.type, choices: liveRow.choices })),
+    pipelines: complete(document.pipelines, live.pipelines, (row, liveRow) => ({ ...row, stages: complete(row.stages, liveRow.stages, (stage, liveStage) => (stage.kind === liveStage.kind ? stage : { ...stage, kind: liveStage.kind })) })),
+    lostReasons: complete(document.lostReasons, live.lostReasons),
   };
 }
 
@@ -269,6 +274,14 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
     if (rule.userIds.length === 0) add('assignment', `Rule ${i + 1}: choose who receives the lead.`);
     if (rulePeople(rule, shops).some((one) => one.name === null)) add('assignment', `Rule ${i + 1} names somebody who cannot work leads any more. Remove them.`);
   });
+  if (blank(setup.pipelines.flatMap((one) => [one.name, ...one.stages.map((stage) => stage.name)]))) add('pipelines', 'Give every pipeline and stage a name.');
+  if (!setup.pipelines.some((one) => one.active)) add('pipelines', 'Keep at least one pipeline on.');
+  for (const pipeline of setup.pipelines) {
+    for (const [kind, word] of [['OPEN', 'open'], ['WON', 'won'], ['LOST', 'lost']] as const) if (!pipeline.stages.some((one) => one.active && one.kind === kind)) add('pipelines', `Keep a stage on in "${pipeline.name}" for a deal that is ${word}.`);
+    for (const stage of pipeline.stages) if (!Number.isInteger(stage.chance) || stage.chance < 0 || stage.chance > 100) add('pipelines', `Type the chance of "${stage.name}" as a whole number up to 100.`);
+  }
+  if (blank(setup.lostReasons.map((one) => one.name))) add('lostReasons', 'Give every reason a name.');
+  if (!setup.lostReasons.some((one) => one.active)) add('lostReasons', 'Keep at least one reason on.');
   const { points, hotFrom, warmFrom } = setup.scoring;
   const whole = (value: number, from: number, to: number) => Number.isInteger(value) && value >= from && value <= to;
   if (!Object.values(points).every((one) => whole(one, -100, 100))) add('scoring', 'Give each sign a whole number from -100 to 100.');

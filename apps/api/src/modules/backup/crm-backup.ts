@@ -20,6 +20,9 @@ export const CRM_LIMITS = {
   crmActivities: 300_000,
   crmLeadEvents: 300_000,
   crmLeadScores: 300_000,
+  crmDeals: 100_000,
+  crmDealItems: 300_000,
+  crmDealEvents: 300_000,
 } as const;
 export type CrmEntity = keyof typeof CRM_LIMITS;
 const ENTITIES = Object.keys(CRM_LIMITS) as CrmEntity[];
@@ -28,7 +31,7 @@ export type CrmBackup = Record<CrmEntity, Row[]>;
 
 type Table = { findMany(args: unknown): Promise<(Row & { id: string })[]>; createMany(args: { data: Row[] }): Promise<unknown>; update(args: unknown): Promise<unknown> };
 const table = (db: object, entity: CrmEntity): Table => {
-  const model = { crmSetupVersions: 'crmSetupVersion', crmPeople: 'crmPerson', crmContactPoints: 'crmContactPoint', crmContactPermissions: 'crmContactPermission', crmOrganisations: 'crmOrganisation', crmContacts: 'crmContact', crmImports: 'crmImport', crmLeads: 'crmLead', crmActivities: 'crmActivity', crmLeadEvents: 'crmLeadEvent', crmLeadScores: 'crmLeadScore' }[entity];
+  const model = { crmSetupVersions: 'crmSetupVersion', crmPeople: 'crmPerson', crmContactPoints: 'crmContactPoint', crmContactPermissions: 'crmContactPermission', crmOrganisations: 'crmOrganisation', crmContacts: 'crmContact', crmImports: 'crmImport', crmLeads: 'crmLead', crmActivities: 'crmActivity', crmLeadEvents: 'crmLeadEvent', crmLeadScores: 'crmLeadScore', crmDeals: 'crmDeal', crmDealItems: 'crmDealItem', crmDealEvents: 'crmDealEvent' }[entity];
   return (db as Record<string, Table>)[model];
 };
 
@@ -67,7 +70,7 @@ const day = (value: unknown) => (value ? new Date(String(value)) : null);
  * Puts the CRM of a file into an empty company, with new ids. Shops and customers have theirs already.
  * Somebody who is not a member of the company owns and wrote nothing in it. Returns the new id of each lead.
  */
-export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string, payload: Partial<CrmBackup>, { shops, customers }: { shops: Ids; customers: Ids }): Promise<Map<string, string>> {
+export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string, payload: Partial<CrmBackup>, { shops, customers, products }: { shops: Ids; customers: Ids; products: Ids }): Promise<Map<string, string>> {
   const list = (entity: CrmEntity) => payload[entity] ?? [];
   const newIds = (entity: CrmEntity) => new Map(list(entity).map((row) => [String(row.id), randomUUID() as string]));
   const [people, points, organisations, contacts, imports, leads] = (['crmPeople', 'crmContactPoints', 'crmOrganisations', 'crmContacts', 'crmImports', 'crmLeads'] as const).map(newIds);
@@ -135,6 +138,20 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
   }));
   await add('crmLeadScores', list('crmLeadScores').filter(ofLead).map((row) => ({
     leadId: to(leadIds, row.leadId), temperature: row.temperature, points: Number(row.points), reason: row.reason, signals: row.signals, facts: row.facts, marks: row.marks ?? [], model: row.model, promptVersion: row.promptVersion, createdAt: day(row.createdAt) ?? new Date(),
+  })));
+
+  const keptDeals = list('crmDeals').filter((row) => to(shops, row.shopId) && contactIds.has(String(row.contactId)));
+  const dealIds = new Map(keptDeals.map((row) => [String(row.id), randomUUID() as string]));
+  await add('crmDeals', keptDeals.map((row) => ({
+    id: dealIds.get(String(row.id)), shopId: to(shops, row.shopId), contactId: to(contacts, row.contactId), leadId: to(leadIds, row.leadId), ownerId: member(row.ownerId), title: row.title,
+    pipelineKey: row.pipelineKey, stageKey: row.stageKey, stageKind: row.stageKind, value: row.value ?? null, expectedOn: day(row.expectedOn), lostReason: row.lostReason ?? null, lostNote: row.lostNote ?? null,
+    stageAt: day(row.stageAt) ?? new Date(), closedAt: day(row.closedAt), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
+  })));
+  const ofDeal = (row: Row) => dealIds.has(String(row.dealId));
+  await add('crmDealItems', list('crmDealItems').filter(ofDeal).map((row) => ({ dealId: to(dealIds, row.dealId), productId: to(products, row.productId), name: row.name, quantity: row.quantity, price: row.price ?? null, position: Number(row.position ?? 0) })));
+  await add('crmDealEvents', list('crmDealEvents').filter((row) => ofDeal(row) && to(shops, row.shopId)).map((row) => ({
+    dealId: to(dealIds, row.dealId), type: row.type, pipelineKey: row.pipelineKey, fromStageKey: row.fromStageKey ?? null, stageKey: row.stageKey, stageName: row.stageName, stageKind: row.stageKind, chance: Number(row.chance),
+    value: row.value ?? null, shopId: to(shops, row.shopId), ownerId: member(row.ownerId), data: row.data ?? {}, actorId: member(row.actorId), createdAt: day(row.createdAt) ?? new Date(),
   })));
   return leadIds;
 }

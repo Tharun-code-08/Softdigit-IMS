@@ -126,6 +126,7 @@ export class CrmImportService {
         activities: { none: {} },
         // Somebody who wrote in is more than a line of a list.
         periods: { none: {} },
+        deals: { none: {} },
         // The import wrote its events in the first milliseconds; everything later was done by somebody.
         events: { none: { createdAt: { gt: new Date(batch.createdAt.getTime() + 10) } } },
       };

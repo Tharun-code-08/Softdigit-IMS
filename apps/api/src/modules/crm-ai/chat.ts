@@ -96,7 +96,11 @@ export function unsafeReply(reply: string, said: string[]): string | null {
 export function safeReply(reply: string, said: string[], askedPrice: boolean): string | null {
   if (unsafeReply(reply, said) !== null) return null;
   const asks = reply.split(/(?<=[.!?])\s+|\n+/).map((one) => one.trim()).filter((one) => one.endsWith('?')).join(' ');
-  return !asks || (askedPrice && AGREES.test(asks)) ? null : asks;
+  if (!AGREES.test(asks)) return asks || null;
+  if (askedPrice) return null;
+  // The model does not always notice a price question, so a yes before a question is dropped whatever it says.
+  const rest = asks.replace(/^[^,;:—–]*[,;:—–]\s*/, '');
+  return rest !== asks && rest && !AGREES.test(rest) ? rest : null;
 }
 
 const plain = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();

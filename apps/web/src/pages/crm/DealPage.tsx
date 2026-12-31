@@ -1,0 +1,175 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { toast } from 'sonner';
+import { AppLayout } from '@/components/AppLayout';
+import { EmptyState, PageHeader, QueryErrorLine, QueryState } from '@/components/shared';
+import { ChoiceSelect } from '@/components/shared/choice-select';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Leads } from '@/components/ui/icons';
+import { useCrmAccess } from '@/features/crm/access';
+import { Due, Facts, Panel } from '@/features/crm/components/bits';
+import { DealForm, type DealValues } from '@/features/crm/deals/DealForm';
+import { money } from '@/features/crm/deals/DealList';
+import { StageSelect, stageName, stagesOf, useStageMove } from '@/features/crm/deals/StageMove';
+import { isGivenAway, isNotFound, useChangeDeal, useDeal, useGiveDeal, useSetup, useShopPeople } from '@/features/crm/hooks';
+import type { DealDetail, DealEvent, Setup } from '@/features/crm/types';
+import { plainDayText, whenText } from '@/features/crm/when';
+import { useDocumentTitleOverride } from '@/hooks/use-document-title-override';
+import { getApiErrorMessage } from '@/lib/api-error';
+
+export function DealPage() {
+  const { id = '' } = useParams();
+  const deal = useDeal(id);
+  const setup = useSetup();
+  useDocumentTitleOverride(deal.data?.title);
+  // Also when an older answer is still here: the deal was given to somebody else.
+  const gone = deal.isError && isNotFound(deal.error);
+  return (
+    <AppLayout>
+      {gone ? (
+        <EmptyState icon={Leads} title="Deal not found" description="It is gone, or it belongs to somebody else now." action={<Button asChild variant="outline"><Link to="/crm/deals">Back to the deals</Link></Button>} />
+      ) : (
+        <QueryState query={deal} what="deal" rows={8} cols={2} isEmpty={() => false}>{(data) => <DealView key={data.id} deal={data} setup={setup.data} />}</QueryState>
+      )}
+    </AppLayout>
+  );
+}
+
+function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined }) {
+  const access = useCrmAccess();
+  const move = useStageMove(setup);
+  const [changing, setChanging] = useState(false);
+  const who = deal.contact.organisation ?? deal.contact.name;
+  const reason = setup?.document.lostReasons.find((one) => one.key === deal.lostReason)?.name ?? deal.lostReason;
+
+  return (
+    <>
+      <PageHeader title={deal.title} description={who} breadcrumbs={[{ label: 'CRM', href: '/crm/my-day' }, { label: 'Deals', href: '/crm/deals' }, { label: deal.title }]}>
+        {access.write ? <StageSelect deal={deal} setup={setup} label="Stage" disabled={move.moving} onMove={move.moveTo} className="w-44" /> : null}
+        {access.write ? <Button variant="outline" onClick={() => setChanging(true)}>Change the deal</Button> : null}
+      </PageHeader>
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-4">
+          <Panel title="The deal" action={deal.leadId ? <Button asChild size="sm" variant="ghost"><Link to={`/crm/leads/${deal.leadId}`}>Open the lead</Link></Button> : undefined}>
+            <div className="space-y-3">
+              <Facts rows={[
+                { label: 'Stage', value: stageName(setup, deal) },
+                { label: 'Lost because', value: reason ? [reason, deal.lostNote].filter(Boolean).join(': ') : '' },
+                { label: 'Worth', value: money(deal.value), missing: 'not said' },
+                { label: 'Expected by', value: deal.expectedOn ? plainDayText(deal.expectedOn) : '', missing: 'not said' },
+                { label: 'Next follow-up', value: deal.nextFollowUpAt ? <Due at={deal.nextFollowUpAt} /> : '' },
+                { label: 'Person', value: [deal.contact.name, deal.contact.phone].filter(Boolean).join(', ') },
+                { label: 'Company', value: deal.contact.organisation },
+                { label: 'Shop', value: deal.shop.name },
+              ]} />
+              <DealOwner deal={deal} />
+            </div>
+          </Panel>
+          <Panel title="Products">
+            {deal.items.length === 0 ? <p className="text-sm text-muted-foreground">No products on this deal yet.</p> : (
+              <ul className="divide-y divide-border text-sm">
+                {deal.items.map((one) => (
+                  <li key={one.id} className="flex flex-wrap items-center gap-x-3 py-2 first:pt-0 last:pb-0">
+                    <span className="font-medium">{one.name}</span>
+                    <span className="text-muted-foreground">{Number(one.quantity)}{one.price === null ? '' : ` × ${money(one.price)}`}</span>
+                    <span className="ml-auto tabular-nums">{one.price === null ? '' : money(String(Number(one.price) * Number(one.quantity)))}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </div>
+        <div className="min-w-0">
+          <Panel title="What happened">
+            <ol className="space-y-3 text-sm">
+              {[...deal.events].reverse().map((event) => (
+                <li key={event.id}>
+                  <p>{said(event, deal, setup)}</p>
+                  <p className="text-xs text-muted-foreground">{whenText(event.createdAt)}</p>
+                </li>
+              ))}
+            </ol>
+          </Panel>
+        </div>
+      </div>
+
+      <Dialog open={changing} onOpenChange={setChanging}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Change the deal</DialogTitle>
+            <DialogDescription>For {who}.</DialogDescription>
+          </DialogHeader>
+          {changing ? <ChangeDeal deal={deal} onClose={() => setChanging(false)} /> : null}
+        </DialogContent>
+      </Dialog>
+      {move.dialog}
+    </>
+  );
+}
+
+const WORDS: Record<string, string> = { title: 'the name', expectedOn: 'the expected date', value: 'the worth', items: 'the products' };
+
+function said(event: DealEvent, deal: DealDetail, setup: Setup | undefined): string {
+  const actor = event.actor ?? 'Somebody';
+  if (event.type === 'CREATED') return `${actor} made this deal in ${event.stageName}`;
+  if (event.type === 'STAGE') {
+    const from = stagesOf(setup, deal.pipelineKey).find((one) => one.key === event.fromStageKey)?.name ?? event.fromStageKey;
+    return `${actor} moved it from ${from} to ${event.stageName}`;
+  }
+  if (event.data.owner !== undefined) return event.data.owner ? `${actor} gave it to ${event.data.owner}` : `${actor} left it with nobody`;
+  return `${actor} changed ${(event.data.fields ?? '').split(', ').map((field) => WORDS[field] ?? field).join(', ')}`;
+}
+
+function ChangeDeal({ deal, onClose }: { deal: DealDetail; onClose: () => void }) {
+  const change = useChangeDeal(deal.id);
+  const [was] = useState<DealValues>(() => ({ title: deal.title, expectedOn: deal.expectedOn ?? '', value: deal.value === null ? '' : String(Number(deal.value)), items: deal.items }));
+  return (
+    <DealForm shopId={deal.shop.id} was={was} start={was} saving={change.isPending} onCancel={onClose}
+      onSave={(changes, failed) => {
+        if (Object.keys(changes).length === 0) return onClose();
+        change.mutate(changes, {
+          onSuccess: () => { toast.success('Deal saved'); onClose(); },
+          onError: (error) => failed(getApiErrorMessage(error, 'Could not save the deal')),
+        });
+      }} />
+  );
+}
+
+/** Who works the deal: taken while it is free, given to others by a manager. The server has the last word. */
+function DealOwner({ deal }: { deal: DealDetail }) {
+  const access = useCrmAccess();
+  const navigate = useNavigate();
+  const give = useGiveDeal();
+  const [choosing, setChoosing] = useState(false);
+  const people = useShopPeople([deal.shop.id], choosing);
+  const giveTo = (ownerId: string | null) =>
+    give.mutate({ id: deal.id, ownerId }, {
+      onSuccess: (answer) => {
+        setChoosing(false);
+        if (isGivenAway(answer)) {
+          toast.success('The deal was given away. You no longer see it.');
+          navigate('/crm/deals');
+        } else toast.success(answer.owner ? `${answer.owner.id === access.userId ? 'You have' : `${answer.owner.name} has`} this deal now` : 'The deal is unassigned now');
+      },
+      onError: (error) => toast.error(getApiErrorMessage(error, 'Could not give the deal')),
+    });
+  return (
+    <div className="space-y-2 text-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span><span className="text-muted-foreground">Owner: </span>{deal.owner?.name ?? 'Unassigned'}</span>
+        {!deal.owner && access.write ? <Button type="button" size="sm" variant="outline" loading={give.isPending} onClick={() => giveTo(access.userId)}>Take it</Button> : null}
+        {access.write && access.manage ? <Button type="button" size="sm" variant="ghost" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>Change owner</Button> : null}
+      </div>
+      {choosing ? (
+        people.failed ? <QueryErrorLine error={people.failed} what="people of this shop" /> : (
+          <ChoiceSelect aria-label="New owner" value={deal.owner?.id ?? ''} emptyLabel="Unassigned" disabled={people.loading || give.isPending} onValueChange={(to) => giveTo(to || null)}
+            options={people.people.map((one) => ({ value: one.id, label: one.name }))} />
+        )
+      ) : null}
+    </div>
+  );
+}
+
+export default DealPage;

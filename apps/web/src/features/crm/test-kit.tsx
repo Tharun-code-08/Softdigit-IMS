@@ -4,7 +4,7 @@ import { render } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { Mock } from 'vitest';
 import { useAuthStore } from '@/store/authStore';
-import type { Lead, LeadDetail, Setup } from './types';
+import type { Deal, DealDetail, Lead, LeadDetail, Setup } from './types';
 
 /** Made-up answers of the CRM API for the tests of its pages, and the frame they are shown in. */
 
@@ -37,7 +37,12 @@ export const setup = (more: Partial<Setup['document']> = {}, mayChange: Setup['m
     shopSeesAll: false,
     ownerMay: [],
     scoring: { points: { saidNeed: 20, saidBudget: 20, saidWhen: 15, soon: 25, business: 10, askedPrice: 10, onlyLooking: -20 }, hotFrom: 60, warmFrom: 30 },
-    features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false },
+    features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false },
+    pipelines: [{ key: 'sales', name: 'Sales', active: true, stages: [
+      { key: 'new', name: 'New', kind: 'OPEN', chance: 10, active: true }, { key: 'quoted', name: 'Quoted', kind: 'OPEN', chance: 40, active: true },
+      { key: 'won', name: 'Won', kind: 'WON', chance: 100, active: true }, { key: 'lost', name: 'Lost', kind: 'LOST', chance: 0, active: true },
+    ] }],
+    lostReasons: [{ key: 'price', name: 'Price too high', active: true }, { key: 'other', name: 'Other', active: true }],
     whatsapp: { shopId: null, askBranch: false },
     ...more,
   },
@@ -56,6 +61,19 @@ export const detail = (more: Partial<LeadDetail> = {}): LeadDetail => ({
   knownElsewhere: false, otherLeads: [], manages: false, undo: null,
   steps: { new: '2026-12-28T04:42:00.000Z', contacted: '2026-12-29T04:00:00.000Z' },
   timeline: [], ...more,
+});
+
+export const deal = (more: Partial<Deal> = {}): Deal => ({
+  id: 'd-chairs', title: 'Twenty chairs', pipelineKey: 'sales', stageKey: 'new', stageKind: 'OPEN', value: '30000', expectedOn: '2027-01-15', lostReason: null, lostNote: null,
+  stageAt: '2026-12-29T04:00:00.000Z', closedAt: null, createdAt: '2026-12-29T04:00:00.000Z', leadId: 'l-ravi', nextFollowUpAt: null,
+  owner: { id: ME, name: 'Priya S' }, shop: SHOP, contact: { id: 'c-ravi', name: 'Ravi Kumar', phone: '+91 90000 12345', organisation: 'Sri Lakshmi Interiors' }, ...more,
+});
+
+export const dealDetail = (more: Partial<DealDetail> = {}): DealDetail => ({
+  ...deal(),
+  items: [{ id: 'i-1', productId: 'p-chair', name: 'Office chair', quantity: '20', price: '1500' }],
+  events: [{ id: 'e-1', type: 'CREATED', stageName: 'New', stageKind: 'OPEN', fromStageKey: null, chance: 10, data: {}, actor: 'Priya S', createdAt: '2026-12-29T04:00:00.000Z' }],
+  ...more,
 });
 
 export const page = <T,>(items: T[], total = items.length) => ({ items, total, page: 1, limit: 25 });

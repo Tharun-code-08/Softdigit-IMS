@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { ME, SALES_RIGHTS, SHOP, answerGet, detail, ok, refusal, setup, show, signIn } from '@/features/crm/test-kit';
+import { ME, SALES_RIGHTS, SHOP, answerGet, deal, detail, ok, refusal, setup, show, signIn } from '@/features/crm/test-kit';
 import type { LeadDetail } from '@/features/crm/types';
 import { choose } from '@/test/choose';
 import { pickProduct } from '@/test/product-picker';
@@ -44,6 +44,34 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('the lead page', () => {
+  it('asks which way of selling when the company has more than one', async () => {
+    const on = setup({ features: { ...setup().document.features, deals: true } });
+    const service = { key: 'service', name: 'Service', active: true, stages: on.document.pipelines[0]!.stages };
+    answerGet(api.get, answers({ '/crm/setup': setup({ features: on.document.features, pipelines: [...on.document.pipelines, service] }), [`${LEAD}/deals`]: [] }));
+    api.post.mockResolvedValue(ok(deal({ id: 'd-new' })));
+    open();
+    await loaded();
+    fireEvent.click(await within(await screen.findByRole('region', { name: 'Deals' })).findByRole('button', { name: 'Add a deal' }));
+    const dialog = await screen.findByRole('dialog');
+    choose(within(dialog).getByRole('combobox', { name: 'Pipeline' }), 'Service');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(`${LEAD}/deals`, { title: '20 office chairs', pipelineKey: 'service' }));
+  });
+
+  it('lists the deals of the lead and makes a new one without typing the person again', async () => {
+    answerGet(api.get, answers({ '/crm/setup': setup({ features: { ...setup().document.features, deals: true } }), [`${LEAD}/deals`]: [deal()] }));
+    api.post.mockResolvedValue(ok(deal({ id: 'd-new' })));
+    open();
+    await loaded();
+    const panel = await screen.findByRole('region', { name: 'Deals' });
+    expect(await within(panel).findByRole('link', { name: 'Twenty chairs' })).toHaveAttribute('href', '/crm/deals/d-chairs');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Add a deal' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Name of the deal')).toHaveValue('20 office chairs');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(`${LEAD}/deals`, { title: '20 office chairs' }));
+  });
+
   it('shows where the lead is, what is missing and who may be contacted', async () => {
     open();
     await loaded();

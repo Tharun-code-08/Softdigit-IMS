@@ -10,6 +10,7 @@ import { WhatsAppEditor } from './WhatsAppEditor';
 import { QualifiedEditor } from './QualifiedEditor';
 import { RulesEditor } from './RulesEditor';
 import { SourcesEditor } from './SourcesEditor';
+import { StagesEditor } from './StagesEditor';
 import { StatusesEditor } from './StatusesEditor';
 
 type Common = { id: string; number?: number; title: string; text: string };
@@ -23,7 +24,7 @@ export const SETUP_QUESTIONS: SetupQuestion[] = [
   { id: 'ai', number: 2, title: 'How does the AI score a lead?', text: 'What the AI is told, which leads it sends to a call, and what counts as Hot.', parts: ['ai', 'scoring'], Editor: AiEditor },
   { id: 'qualified', number: 3, title: 'When is a lead qualified?', text: 'A lead becomes Qualified when every answer that is on is filled in.', parts: ['questions'], Editor: QualifiedEditor },
   { id: 'rules', number: 4, title: 'Who receives which lead?', text: 'The first rule that fits is used.', parts: ['assignment'], Editor: RulesEditor },
-  { id: 'stages', number: 5, title: 'What are the sales stages?', text: 'The steps of a deal, from offer to won or lost.', step: 4, later: 'Deals and their stages are set here.' },
+  { id: 'stages', number: 5, title: 'What are the sales stages?', text: 'The steps of a deal, from offer to won or lost, and why a sale can be lost.', parts: ['pipelines', 'lostReasons'], Editor: StagesEditor },
   { id: 'automations', number: 6, title: 'Which automations run?', text: 'What the program does by itself.', step: 5, later: 'Ready automations are switched on here.' },
   { id: 'reports', number: 7, title: 'Which reports does the manager see?', text: 'The boxes and reports on the first page.', step: 4, later: 'Until then every manager sees the first dashboard.' },
   { id: 'conversion', number: 8, title: 'What happens when a lead becomes a customer?', text: 'When staff press Convert or create the first quotation.', parts: ['conversion'], Editor: ConversionEditor },

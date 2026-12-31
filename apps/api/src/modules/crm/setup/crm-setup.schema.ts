@@ -1,4 +1,4 @@
-import { CrmStatusKind } from '@prisma/client';
+import { CrmStageKind, CrmStatusKind } from '@prisma/client';
 import { z } from 'zod';
 
 /**
@@ -33,13 +33,23 @@ export const ruleSchema = z.strictObject({
   userIds: z.array(uuid).min(1).max(50),
 });
 
+const stageSchema = z.strictObject({ key, name, kind: z.enum(CrmStageKind), chance: z.number().int().min(0).max(100), active: z.boolean() });
+/** A way of selling: its stages in order. A deal stays in its pipeline. */
+export const pipelineSchema = z.strictObject({ key, name, active: z.boolean(), stages: z.array(stageSchema).min(3).max(20) });
+export const lostReasonSchema = z.strictObject({ key, name, active: z.boolean() });
+const stage = (stageKey: string, label: string, kind: CrmStageKind, chance: number) => ({ key: stageKey, name: label, kind, chance, active: true });
+const STARTING_PIPELINES: z.infer<typeof pipelineSchema>[] = [
+  { key: 'sales', name: 'Sales', active: true, stages: [stage('new', 'New', 'OPEN', 10), stage('quoted', 'Quoted', 'OPEN', 40), stage('negotiation', 'Negotiation', 'OPEN', 70), stage('won', 'Won', 'WON', 100), stage('lost', 'Lost', 'LOST', 0)] },
+];
+const STARTING_LOST_REASONS = [['price', 'Price too high'], ['elsewhere', 'Bought elsewhere'], ['not_needed', 'Not needed any more'], ['cannot_supply', 'We could not supply'], ['silent', 'Stopped answering'], ['other', 'Other']].map(([reasonKey, label]) => ({ key: reasonKey, name: label, active: true }));
+
 /**
  * Which features are on. A setup from before a feature came has no entry for it: the parts of step 1 are then on.
  * The inbox and every other way strangers reach the CRM are off until SoftDigit switches them on, because it keeps what strangers write.
  */
 const on = z.boolean().default(true);
-export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), aiScore: z.boolean().default(false), aiChat: z.boolean().default(false) });
-const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, aiScore: false, aiChat: false };
+export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), aiScore: z.boolean().default(false), aiChat: z.boolean().default(false), deals: z.boolean().default(false) });
+const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, aiScore: false, aiChat: false, deals: false };
 /** Where a new chat goes when the company has several shops, and whether the person is asked which branch. */
 export const whatsappSchema = z.strictObject({ shopId: uuid.nullable().default(null), askBranch: z.boolean().default(false) });
 const NO_WHATSAPP_CHOICE: z.infer<typeof whatsappSchema> = { shopId: null, askBranch: false };
@@ -114,10 +124,19 @@ export const crmSetupSchema = z
     whatsapp: whatsappSchema.default(NO_WHATSAPP_CHOICE),
     scoring: scoringSchema.default(STARTING_SCORING),
     ai: aiSchema.default(STARTING_AI),
+    pipelines: z.array(pipelineSchema).min(1).max(10).default(STARTING_PIPELINES),
+    lostReasons: z.array(lostReasonSchema).min(1).max(30).default(STARTING_LOST_REASONS),
   })
   .superRefine((setup, ctx) => {
     const problem = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
-    for (const list of ['statuses', 'sources', 'questions', 'fields'] as const) if (!unique(setup[list])) problem(list, 'Two entries have the same key');
+    for (const list of ['statuses', 'sources', 'questions', 'fields', 'pipelines', 'lostReasons'] as const) if (!unique(setup[list])) problem(list, 'Two entries have the same key');
+    for (const pipeline of setup.pipelines) {
+      if (!unique(pipeline.stages)) problem('pipelines', `Two stages of "${pipeline.name}" have the same key`);
+      for (const kind of ['OPEN', 'WON', 'LOST'] as const) if (!pipeline.stages.some((one) => one.active && one.kind === kind)) problem('pipelines', `"${pipeline.name}" needs a stage that is ${{ OPEN: 'open', WON: 'won', LOST: 'lost' }[kind]}`);
+      for (const one of pipeline.stages) if ((one.kind === 'WON' && one.chance !== 100) || (one.kind === 'LOST' && one.chance !== 0)) problem('pipelines', `A won stage is certain and a lost one is not: check "${one.name}"`);
+    }
+    if (!setup.pipelines.some((one) => one.active)) problem('pipelines', 'Keep at least one pipeline on');
+    if (!setup.lostReasons.some((one) => one.active)) problem('lostReasons', 'Keep at least one reason for a lost sale on');
     // Answers to questions and fields are stored together on the lead.
     const both = setup.fields.find((field) => setup.questions.some((one) => one.key === field.key));
     if (both) problem('fields', `"${both.label}" has the same key as a question`);
@@ -148,14 +167,29 @@ export const INSTAGRAM_SOURCE = { key: 'instagram', name: 'Instagram', active: t
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
   const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
-  return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai } };
+  return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: setup.pipelines ?? STARTING_PIPELINES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
 };
 
 /** Keys that leads may already use and that the new version no longer has. */
 export function lostKeys(before: CrmSetup, after: CrmSetup): string[] {
-  return (['statuses', 'sources', 'questions', 'fields'] as const).flatMap((list) =>
+  const lost = (['statuses', 'sources', 'questions', 'fields', 'pipelines', 'lostReasons'] as const).flatMap((list) =>
     before[list].filter((row) => !after[list].some((one) => one.key === row.key)).map((row) => `${list}: ${row.key}`),
   );
+  return [...lost, ...stagesBoth(before, after).flatMap(({ pipeline, was, now }) => (now ? [] : [`stages: ${pipeline}.${was.key}`]))];
+}
+
+type Stage = CrmSetup['pipelines'][number]['stages'][number];
+/** Each stage of a pipeline that is still there, with what became of it. */
+function stagesBoth(before: CrmSetup, after: CrmSetup): { pipeline: string; was: Stage; now?: Stage }[] {
+  return before.pipelines.flatMap((pipeline) => {
+    const next = after.pipelines.find((one) => one.key === pipeline.key);
+    return next ? pipeline.stages.map((was) => ({ pipeline: pipeline.key, was, now: next.stages.find((one) => one.key === was.key) })) : [];
+  });
+}
+
+/** A stage that would turn from open into won, or the like, under deals that stand in it. */
+export function changedStageKinds(before: CrmSetup, after: CrmSetup): string[] {
+  return stagesBoth(before, after).flatMap(({ pipeline, was, now }) => (now && now.kind !== was.kind ? [`${pipeline}.${was.key}`] : []));
 }
 
 /** A status whose kind would change under leads that have it. */
@@ -198,6 +232,8 @@ export const STARTER_SETUP: CrmSetup = {
   shopSeesAll: false,
   ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring'],
   features: DEFAULT_FEATURES,
+  pipelines: STARTING_PIPELINES,
+  lostReasons: STARTING_LOST_REASONS,
   whatsapp: NO_WHATSAPP_CHOICE,
   scoring: STARTING_SCORING,
   ai: STARTING_AI,

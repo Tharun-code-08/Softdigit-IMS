@@ -7,6 +7,11 @@ export type CrmQuestion = { key: string; label: string; needed: boolean; ask?: s
 export type CrmFieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice';
 export type CrmField = { key: string; label: string; type: CrmFieldType; choices: string[]; active: boolean };
 /** All conditions that are filled in must fit. The people get the leads in turn. */
+export type CrmStageKind = 'OPEN' | 'WON' | 'LOST';
+export type CrmStage = { key: string; name: string; kind: CrmStageKind; chance: number; active: boolean };
+/** A way of selling: its stages in order. A deal stays in its pipeline. */
+export type CrmPipeline = { key: string; name: string; active: boolean; stages: CrmStage[] };
+export type CrmLostReason = { key: string; name: string; active: boolean };
 export type CrmRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
 export type CrmConversion = { keepSalesPerson: boolean; askGstin: boolean; startQuotation: boolean; customerGroupId: string | null };
 export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring';
@@ -31,10 +36,12 @@ export type CrmSetup = {
   whatsapp: { shopId: string | null; askBranch: boolean };
   scoring: CrmScoring;
   ai: CrmAi;
+  pipelines: CrmPipeline[];
+  lostReasons: CrmLostReason[];
 };
 
 /** What of the CRM can be switched off for a company. */
-export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads';
+export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals';
 
 export type SetupChange = { question: string; live: string; draft: string };
 /** `basedOn` is the live version the draft was last checked against. */

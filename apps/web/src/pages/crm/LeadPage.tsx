@@ -11,6 +11,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { useCrmAccess } from '@/features/crm/access';
 import { Avatar, Notice, Panel, StatusPill } from '@/features/crm/components/bits';
 import { isNotFound, useLead, useSetup, useUndo } from '@/features/crm/hooks';
+import { LeadDeals } from '@/features/crm/deals/LeadDeals';
 import { CallForm } from '@/features/crm/lead/CallForm';
 import { ConvertDialog } from '@/features/crm/lead/ConvertDialog';
 import { FromForm } from '@/features/crm/lead/FromForm';
@@ -146,6 +147,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
             {lead.knownElsewhere ? (
               <Notice title="Already known in the company"><span className="flex gap-2"><Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span>Another shop has a contact with this number. Details stay with that shop. Ask a manager to link them.</span></span></Notice>
             ) : null}
+            {on?.deals ? <LeadDeals lead={lead} setup={setup} mayWrite={access.write} /> : null}
             {on?.quotations ? <Quotations leadId={lead.id} mayQuote={access.quote} /> : null}
             {on?.comments ? <Card className="min-w-0 p-4"><CommentsPanel kind="crm/leads" recordId={lead.id} /></Card> : null}
             {lead.otherLeads.length > 0 ? (
