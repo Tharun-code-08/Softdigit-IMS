@@ -16817,7 +16817,8 @@ model CrmLead {
   createdById     String?       @map("created_by_id") @db.Uuid
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
-  /// From the latest judgement (CrmLeadScore) and what automations added. None: neither, which is not Cold.
+  /// From the latest judgement (CrmLeadScore) and what automations added. None: not judged and not yet Warm by
+  /// its points, which is not Cold.
   /// A score never changes the status.
   temperature     CrmTemperature?
   points          Int?

@@ -106,7 +106,7 @@ describe('CRM AI scoring of leads (e2e)', () => {
     try {
       const id = await arrived(crm);
       await sweep();
-      expect(await detail(crm, id)).toMatchObject({ points: 10, addedPoints: 10, temperature: 'COLD', judgement: null });
+      expect(await detail(crm, id)).toMatchObject({ points: 10, addedPoints: 10, temperature: null, judgement: null });
       await judge();
       expect(await detail(crm, id)).toMatchObject({ points: 75, addedPoints: 10, temperature: 'HOT' });
       await crm.call(crm.owner.token, 'post', `/crm/leads/${id}/calls`, 200, { outcome: 'NO_ANSWER' });
