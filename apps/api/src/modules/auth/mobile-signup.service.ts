@@ -54,7 +54,8 @@ export class MobileSignupService {
   ) {}
 
   private signupsEnabled() {
-    return !['false', '0'].includes(this.config.get<string>('SIGNUP_ENABLED') ?? '');
+    // Start-up validation turns the setting into a real boolean, so it is compared as text.
+    return !['false', '0'].includes(String(this.config.get('SIGNUP_ENABLED') ?? ''));
   }
 
   private system<T>(work: () => Promise<T>) {
