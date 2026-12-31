@@ -25,7 +25,7 @@ export const FILE_LIMITS = { files: MOST_FILES, fileSize: MOST_FILE_BYTES, field
 /** What is taken, and the ending its name gets: by the content, not by what the stranger called it. */
 const FILE_TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
 /** How many one form takes in an hour, by door. More than this is not a busy shop. */
-const MOST_AN_HOUR: Record<CrmSubmissionVia, number> = { FORM: 200, HOOK: 500, GOOGLE: 1000 };
+const MOST_AN_HOUR: Record<Exclude<CrmSubmissionVia, 'META'>, number> = { FORM: 200, HOOK: 500, GOOGLE: 1000 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const hashOf = (secret: string) => createHash('sha256').update(secret).digest('hex');
@@ -68,11 +68,16 @@ export class PublicFormsService {
 
   private async open(publicKey: string, feature: CrmFeatureKey): Promise<CrmForm> {
     const form = publicKey.length > 64 ? null : await TenantContext.runWithSystemAccess(async () => await this.prisma.crmForm.findUnique({ where: { publicKey } }));
-    if (!form?.active || (await isCompanySuspended(this.prisma, form.companyId)) || !(await this.modules.isEnabled(form.companyId, null, 'crm'))) throw notOpen();
-    if (!(await this.in(form.companyId, () => this.prisma.shop.count({ where: { id: form.shopId, companyId: form.companyId, isActive: true } })))) throw notOpen();
-    const { document } = await this.in(form.companyId, () => this.setups.live(form.companyId));
-    if (!document.features[feature]) throw notOpen();
+    if (!form?.active || !(await this.takes(form.companyId, form.shopId, feature))) throw notOpen();
     return form;
+  }
+
+  /** Whether a company takes what comes in through this door for this shop. */
+  async takes(companyId: string, shopId: string, feature: CrmFeatureKey): Promise<boolean> {
+    if ((await isCompanySuspended(this.prisma, companyId)) || !(await this.modules.isEnabled(companyId, null, 'crm'))) return false;
+    if (!(await this.in(companyId, () => this.prisma.shop.count({ where: { id: shopId, companyId, isActive: true } })))) return false;
+    const { document } = await this.in(companyId, () => this.setups.live(companyId));
+    return document.features[feature];
   }
 
   /** Only the texts of now: an older set is never picked by the sender. */

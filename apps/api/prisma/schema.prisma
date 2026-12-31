@@ -827,6 +827,7 @@ model Company {
   crmFormVersions       CrmFormVersion[]
   crmSubmissions        CrmSubmission[]
   crmSubmissionFiles    CrmSubmissionFile[]
+  crmMetaPages          CrmMetaPage[]
 
 
   @@index([companyName])
@@ -17125,8 +17126,9 @@ model CrmForm {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  company  Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  versions CrmFormVersion[]
+  company   Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  versions  CrmFormVersion[]
+  metaPages CrmMetaPage[]
 
   @@unique([companyId, waCode])
   @@map("crm_forms")
@@ -17149,7 +17151,7 @@ model CrmFormVersion {
   @@map("crm_form_versions")
 }
 
-/// What came in through a form or another system, as it was typed. Saved first, worked through afterwards.
+/// What came in through a form, another system or an ad form. Saved first, worked through afterwards.
 model CrmSubmission {
   id          String             @id @default(uuid()) @db.Uuid
   companyId   String             @map("company_id") @db.Uuid
@@ -17198,6 +17200,30 @@ enum CrmSubmissionVia {
   FORM
   HOOK
   GOOGLE
+  META
+}
+
+/// A Facebook Page whose lead forms feed the CRM (#1092). A Page belongs to one company only.
+model CrmMetaPage {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyId     String   @map("company_id") @db.Uuid
+  pageId        String   @unique @map("page_id")
+  name          String
+  /// Encrypted via common/crypto/secret-cipher.ts (never plaintext).
+  accessToken   String   @map("access_token")
+  /// The lead form that says which shop, source and campaign a lead of this Page gets. None: nothing is taken.
+  formId        String?  @map("form_id") @db.Uuid
+  /// What Meta said the last time it refused.
+  lastError     String?  @map("last_error")
+  connectedById String?  @map("connected_by_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  form    CrmForm? @relation(fields: [formId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@map("crm_meta_pages")
 }
 
 enum CrmSubmissionState {

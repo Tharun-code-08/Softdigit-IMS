@@ -134,7 +134,7 @@ export type SetupDocument = {
   features: Record<CrmFeature, boolean>;
   whatsapp: { shopId: string | null; askBranch: boolean };
 };
-export type CrmFeature = 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads';
+export type CrmFeature = 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads';
 
 export type FormContent = {
   language: string;
@@ -160,8 +160,17 @@ export type LeadForms = {
   sources: { key: string; name: string }[];
   forms: LeadForm[];
 };
+export type MetaPage = {
+  id: string; pageId: string; name: string; formId: string | null; lastError: string | null; received: number; waiting: number; failed: number; tests: number;
+};
+export type MetaPages = {
+  /** What Meta's sign-in needs; none when the server is not set up for lead ads. */
+  login: { appId: string; configId: string } | null;
+  forms: { id: string; name: string }[];
+  pages: MetaPage[];
+};
 export type Submission = {
-  id: string; at: string; via: 'FORM' | 'HOOK' | 'GOOGLE'; form: string; name: string; phone: string | null; email: string | null; city: string | null;
+  id: string; at: string; via: 'FORM' | 'HOOK' | 'GOOGLE' | 'META'; form: string; name: string; phone: string | null; email: string | null; city: string | null;
   message: string | null; answers: { question: string; answer: string }[]; agreed: string[]; campaign: string | null; files: { id: string; name: string; size: number }[]; filesLost: number;
 };
 export type Setup = { version: number; document: SetupDocument; publishedAt: string | null; mayChange: SetupPart[] };

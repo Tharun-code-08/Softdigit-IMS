@@ -13,6 +13,7 @@ const EXEMPT: Record<string, string> = {
   // Identity, billing, platform and personal routes (spec §9.1).
   AuthController: 'sign-in and session',
   PublicFormsController: 'no sign-in: the service checks that the form is open and the company has the CRM on',
+  PublicMetaController: 'no sign-in: a signed call from Meta; the service checks that the Page’s company has the CRM on',
   GoogleOnboardingController: 'public sign-up before a company exists',
   StepUpController: 'sign-in security: confirming it is you on the phone (mobile A10)',
   HrAccessController: 'sign-in security: opening the HR pages with a code, which must work when they are locked',

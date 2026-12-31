@@ -14,6 +14,7 @@ export const FEATURE_NAME = {
   forms: 'Lead forms',
   hooks: 'Leads from other systems',
   googleLeads: 'Leads from Google Ads forms',
+  metaLeads: 'Leads from Facebook and Instagram forms',
 } as const;
 export type CrmFeatureKey = keyof typeof FEATURE_NAME;
 

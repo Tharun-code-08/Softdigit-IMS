@@ -8,6 +8,7 @@ import { useCrmAccess } from '@/features/crm/access';
 import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
 import { FormEditor } from '@/features/crm/forms/FormEditor';
 import { useForms } from '@/features/crm/forms/hooks';
+import { MetaPages } from '@/features/crm/forms/MetaPages';
 import { Share } from '@/features/crm/forms/Share';
 import { useSetup } from '@/features/crm/hooks';
 import type { LeadForm } from '@/features/crm/types';
@@ -22,7 +23,8 @@ const counted = (form: LeadForm) => [`${form.received} received`, form.waiting ?
 
 function Forms() {
   const forms = useForms();
-  const { shops } = useCrmAccess();
+  const { shops, company } = useCrmAccess();
+  const metaLeads = useSetup().data?.document.features.metaLeads;
   /** null: closed. 'new' or the form being changed. */
   const [open, setOpen] = useState<LeadForm | 'new' | null>(null);
   const data = forms.data;
@@ -53,6 +55,7 @@ function Forms() {
           </ul>
         )}
       </QueryState>
+      {metaLeads && company ? <MetaPages /> : null}
       {open && data ? <FormEditor data={data} shops={shops} form={open === 'new' ? null : open} onClose={() => setOpen(null)} /> : null}
     </AppLayout>
   );

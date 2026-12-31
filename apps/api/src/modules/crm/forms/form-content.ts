@@ -52,6 +52,11 @@ export type Typed = {
   textVersion: number | null;
   /** Files that were sent and could not be kept. */
   filesLost?: number;
+  /** A lead of a Facebook or Instagram form: the Page it came in on, and which of the two it was. */
+  metaPage?: string;
+  platform?: 'facebook' | 'instagram';
+  /** Only Meta's notice is here; the lead itself is still to be asked for. */
+  unread?: boolean;
 };
 
 // The database refuses a nul character, and other control characters have no place in a name or a sentence.

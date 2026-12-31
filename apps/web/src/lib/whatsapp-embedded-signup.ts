@@ -5,43 +5,7 @@
  * number ids (a message event). Both are needed; the server exchanges the code.
  */
 
-const SDK_URL = 'https://connect.facebook.net/en_US/sdk.js';
-const GRAPH_VERSION = 'v23.0';
-
-type FacebookLoginResponse = { authResponse?: { code?: string } | null; status?: string };
-type FacebookSdk = {
-  init: (options: Record<string, unknown>) => void;
-  login: (callback: (response: FacebookLoginResponse) => void, options: Record<string, unknown>) => void;
-};
-
-declare global {
-  interface Window {
-    FB?: FacebookSdk;
-    fbAsyncInit?: () => void;
-  }
-}
-
-let sdkPromise: Promise<FacebookSdk> | null = null;
-let initialisedFor: string | null = null;
-
-function loadSdk(): Promise<FacebookSdk> {
-  if (window.FB) return Promise.resolve(window.FB);
-  if (sdkPromise) return sdkPromise;
-  sdkPromise = new Promise<FacebookSdk>((resolve, reject) => {
-    window.fbAsyncInit = () => (window.FB ? resolve(window.FB) : reject(new Error('Meta sign-up did not load')));
-    const script = document.createElement('script');
-    script.src = SDK_URL;
-    script.async = true;
-    script.defer = true;
-    script.crossOrigin = 'anonymous';
-    script.onerror = () => {
-      sdkPromise = null;
-      reject(new Error('Meta sign-up could not be loaded. Check your connection or ad blocker and try again.'));
-    };
-    document.body.appendChild(script);
-  });
-  return sdkPromise;
-}
+import { facebookSdk } from './facebook-sdk';
 
 export type EmbeddedSignupResult = { code: string; wabaId: string; phoneNumberId: string; mode: 'CLOUD' | 'COEXISTENCE' };
 
@@ -84,11 +48,7 @@ export function parseSessionMessage(raw: unknown): SessionInfo {
  * Business app (coexistence); otherwise the number moves to the Cloud API.
  */
 export async function runEmbeddedSignup(options: { appId: string; configId: string; keepBusinessApp: boolean }): Promise<EmbeddedSignupResult> {
-  const fb = await loadSdk();
-  if (initialisedFor !== options.appId) {
-    fb.init({ appId: options.appId, autoLogAppEvents: true, xfbml: false, version: GRAPH_VERSION });
-    initialisedFor = options.appId;
-  }
+  const fb = await facebookSdk(options.appId);
 
   return new Promise<EmbeddedSignupResult>((resolve, reject) => {
     let code: string | null = null;

@@ -18,6 +18,8 @@ export type MetaTokenInfo = {
   appId: string | null;
   /** Business accounts the token may manage, from its granular scopes (empty when none are listed). */
   wabaIds: string[];
+  /** Facebook Pages the token was given, from the same list. */
+  pageIds: string[];
   scopes: string[];
 };
 
@@ -26,6 +28,8 @@ export type MetaPhoneNumber = { id: string; displayPhoneNumber: string; verified
 export type MetaTemplate = { id: string; name: string; status: string; language: string; category?: string; rejectedReason: string | null };
 
 const TIMEOUT_MS = 30_000;
+/** A lead is asked for by the sweep every company shares, so it does not wait as long. */
+const LEAD_TIMEOUT_MS = 10_000;
 
 /**
  * The few Graph API calls connecting a workspace's own WhatsApp number needs (Meta Embedded
@@ -86,12 +90,14 @@ export class MetaGraphClient {
     };
     const data = body.data ?? {};
     const wabaIds = new Set<string>();
+    const pageIds = new Set<string>();
     for (const scope of data.granular_scopes ?? []) {
+      if (scope.scope?.startsWith('pages_')) for (const id of scope.target_ids ?? []) pageIds.add(String(id));
       if (scope.scope === 'whatsapp_business_management' || scope.scope === 'whatsapp_business_messaging') {
         for (const id of scope.target_ids ?? []) wabaIds.add(String(id));
       }
     }
-    return { isValid: data.is_valid === true, appId: data.app_id ? String(data.app_id) : null, wabaIds: [...wabaIds], scopes: data.scopes ?? [] };
+    return { isValid: data.is_valid === true, appId: data.app_id ? String(data.app_id) : null, wabaIds: [...wabaIds], pageIds: [...pageIds], scopes: data.scopes ?? [] };
   }
 
   async listPhoneNumbers(wabaId: string, token: string): Promise<MetaPhoneNumber[]> {
@@ -236,15 +242,51 @@ export class MetaGraphClient {
     });
   }
 
+  /** The Facebook Pages a sign-in gave access to, each with its own token. For lead ads (CRM). */
+  async listPages(token: string): Promise<Array<{ id: string; name: string; token: string }>> {
+    const url = new URL(`${this.baseUrl()}/me/accounts`);
+    url.searchParams.set('fields', 'id,name,access_token');
+    url.searchParams.set('limit', '100');
+    const body = (await this.request('GET', url, token)) as { data?: Array<{ id?: string; name?: string; access_token?: string }> };
+    return (body.data ?? []).flatMap((row) => (row.id && row.access_token ? [{ id: String(row.id), name: String(row.name ?? row.id), token: row.access_token }] : []));
+  }
+
+  /** One Page and its token, for a sign-in whose Pages are not listed under the person. */
+  async getPage(pageId: string, token: string): Promise<{ id: string; name: string; token: string } | null> {
+    const url = new URL(`${this.baseUrl()}/${encodeURIComponent(pageId)}`);
+    url.searchParams.set('fields', 'name,access_token');
+    const body = (await this.request('GET', url, token)) as { name?: string; access_token?: string };
+    return body.access_token ? { id: pageId, name: String(body.name ?? pageId), token: body.access_token } : null;
+  }
+
+  /** From now on Meta tells the app's webhook of each new lead of the Page. */
+  async subscribePageLeads(pageId: string, pageToken: string): Promise<void> {
+    const url = new URL(`${this.baseUrl()}/${encodeURIComponent(pageId)}/subscribed_apps`);
+    url.searchParams.set('subscribed_fields', 'leadgen');
+    await this.request('POST', url, pageToken);
+  }
+
+  async unsubscribePage(pageId: string, pageToken: string): Promise<void> {
+    await this.request('DELETE', new URL(`${this.baseUrl()}/${encodeURIComponent(pageId)}/subscribed_apps`), pageToken);
+  }
+
+  /** What a person filled into a Facebook or Instagram lead form. */
+  async getLead(leadId: string, pageToken: string): Promise<{ platform?: unknown; campaign_name?: unknown; field_data?: unknown }> {
+    const url = new URL(`${this.baseUrl()}/${encodeURIComponent(leadId)}`);
+    url.searchParams.set('fields', 'id,created_time,field_data,platform,campaign_name');
+    return (await this.request('GET', url, pageToken, undefined, {}, LEAD_TIMEOUT_MS)) as { platform?: unknown; campaign_name?: unknown; field_data?: unknown };
+  }
+
   private async request(
     method: 'GET' | 'POST' | 'DELETE',
     url: URL,
     token?: string,
     body?: unknown,
     extraHeaders: Record<string, string> = {},
+    timeoutMs = TIMEOUT_MS,
   ): Promise<unknown> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const raw = body instanceof FormData || Buffer.isBuffer(body);
       const res = await fetch(url, {
