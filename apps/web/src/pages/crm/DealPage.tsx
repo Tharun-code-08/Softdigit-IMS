@@ -11,6 +11,7 @@ import { useCrmAccess } from '@/features/crm/access';
 import { Due, Facts, Panel } from '@/features/crm/components/bits';
 import { DealForm, type DealValues } from '@/features/crm/deals/DealForm';
 import { money } from '@/features/crm/deals/DealList';
+import { DealQuotations } from '@/features/crm/deals/DealQuotations';
 import { StageSelect, stageName, stagesOf, useStageMove } from '@/features/crm/deals/StageMove';
 import { isGivenAway, isNotFound, useChangeDeal, useDeal, useGiveDeal, useSetup, useShopPeople } from '@/features/crm/hooks';
 import type { DealDetail, DealEvent, Setup } from '@/features/crm/types';
@@ -42,6 +43,10 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
   const [changing, setChanging] = useState(false);
   const who = deal.contact.organisation ?? deal.contact.name;
   const reason = setup?.document.lostReasons.find((one) => one.key === deal.lostReason)?.name ?? deal.lostReason;
+  const nameOf = (key: string | null) => stagesOf(setup, deal.pipelineKey).find((one) => one.key === key)?.name ?? key ?? '';
+  // The last move, when nobody made it: an order did, and it can be taken back.
+  const last = [...deal.events].reverse().find((event) => event.type === 'STAGE');
+  const byOrder = deal.stageKind === 'WON' && last?.data.automatic && last.fromStageKey ? last : null;
 
   return (
     <>
@@ -49,6 +54,19 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
         {access.write ? <StageSelect deal={deal} setup={setup} label="Stage" disabled={move.moving} onMove={move.moveTo} className="w-44" /> : null}
         {access.write ? <Button variant="outline" onClick={() => setChanging(true)}>Change the deal</Button> : null}
       </PageHeader>
+
+      {deal.approval ? (
+        <p role="status" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-muted px-4 py-3 text-sm">
+          Waiting for {deal.approval.mine ? 'you' : deal.approval.approver} to approve the move to {nameOf(deal.approval.stageKey)}.
+          {deal.approval.mine ? <Button asChild size="sm" variant="outline" className="ml-auto"><Link to="/approvals">Open Approvals</Link></Button> : null}
+        </p>
+      ) : null}
+      {byOrder ? (
+        <p role="status" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-muted px-4 py-3 text-sm">
+          Order {byOrder.data.order} moved this deal to {byOrder.stageName}.
+          {access.write ? <Button type="button" size="sm" variant="outline" className="ml-auto" disabled={move.moving} onClick={() => move.moveTo(deal, byOrder.fromStageKey!)}>Undo</Button> : null}
+        </p>
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-4">
@@ -74,12 +92,14 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
                   <li key={one.id} className="flex flex-wrap items-center gap-x-3 py-2 first:pt-0 last:pb-0">
                     <span className="font-medium">{one.name}</span>
                     <span className="text-muted-foreground">{Number(one.quantity)}{one.price === null ? '' : ` × ${money(one.price)}`}</span>
+                    {one.stock === null || one.stock === undefined ? null : <span className={Number(one.stock) < Number(one.quantity) ? 'text-destructive' : 'text-muted-foreground'}>{Number(one.stock)} in stock</span>}
                     <span className="ml-auto tabular-nums">{one.price === null ? '' : money(String(Number(one.price) * Number(one.quantity)))}</span>
                   </li>
                 ))}
               </ul>
             )}
           </Panel>
+          <DealQuotations deal={deal} setup={setup} />
         </div>
         <div className="min-w-0">
           <Panel title="What happened">
@@ -114,12 +134,36 @@ const WORDS: Record<string, string> = { title: 'the name', expectedOn: 'the expe
 function said(event: DealEvent, deal: DealDetail, setup: Setup | undefined): string {
   const actor = event.actor ?? 'Somebody';
   if (event.type === 'CREATED') return `${actor} made this deal in ${event.stageName}`;
+  if (event.type === 'QUOTATION') return quoted(event, actor);
+  if (event.type === 'APPROVAL') {
+    return event.data.state === 'asked'
+      ? `${actor} asked ${event.data.approver} to approve moving it to ${event.data.to}`
+      : `${actor} did not approve the move${event.data.reason ? `: ${event.data.reason}` : ''}`;
+  }
   if (event.type === 'STAGE') {
+    if (event.data.automatic) return `It moved to ${event.stageName}, because order ${event.data.order} was made`;
+    if (event.data.approved) return `${actor} approved the move to ${event.stageName}`;
     const from = stagesOf(setup, deal.pipelineKey).find((one) => one.key === event.fromStageKey)?.name ?? event.fromStageKey;
     return `${actor} moved it from ${from} to ${event.stageName}`;
   }
   if (event.data.owner !== undefined) return event.data.owner ? `${actor} gave it to ${event.data.owner}` : `${actor} left it with nobody`;
   return `${actor} changed ${(event.data.fields ?? '').split(', ').map((field) => WORDS[field] ?? field).join(', ')}`;
+}
+
+const QUOTED: Record<string, (number: string) => string> = {
+  SENT: (number) => `Quotation ${number} was sent`,
+  ACCEPTED: (number) => `The customer accepted quotation ${number}`,
+  USER_REQUESTED: (number) => `The customer asked for a better price on quotation ${number}`,
+  REFUSED: (number) => `The customer said no to quotation ${number}`,
+  CANCELLED: (number) => `Quotation ${number} was cancelled`,
+  CONVERTED: (number) => `Quotation ${number} became an order`,
+  EXPIRED: (number) => `Quotation ${number} ran out`,
+};
+
+function quoted(event: DealEvent, actor: string): string {
+  const { state = '', number = '', total } = event.data;
+  if (state === 'MADE') return `${actor} made quotation ${number}${total ? ` for ${money(total)}` : ''}`;
+  return QUOTED[state]?.(number) ?? `Quotation ${number} changed`;
 }
 
 function ChangeDeal({ deal, onClose }: { deal: DealDetail; onClose: () => void }) {

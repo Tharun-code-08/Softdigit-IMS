@@ -36,7 +36,7 @@ FIELDS.crmLeadEvents = ['id', 'leadId', 'type', 'fromStatusKey', 'toStatusKey', 
 FIELDS.crmLeadScores = ['id', 'leadId', 'temperature', 'points', 'reason', 'signals', 'facts', 'marks', 'model', 'promptVersion', 'createdAt'];
 FIELDS.crmDeals = ['id', 'shopId', 'contactId', 'leadId', 'ownerId', 'title', 'pipelineKey', 'stageKey', 'stageKind', 'value', 'expectedOn', 'lostReason', 'lostNote', 'stageAt', 'closedAt', 'createdById', 'createdAt'];
 FIELDS.crmDealItems = ['id', 'dealId', 'productId', 'name', 'quantity', 'price', 'position'];
-FIELDS.crmDealEvents = ['id', 'dealId', 'type', 'pipelineKey', 'fromStageKey', 'stageKey', 'stageName', 'stageKind', 'chance', 'value', 'shopId', 'ownerId', 'data', 'actorId', 'createdAt'];
+FIELDS.crmDealEvents = ['id', 'dealId', 'type', 'pipelineKey', 'fromStageKey', 'stageKey', 'stageName', 'stageKind', 'chance', 'value', 'shopId', 'ownerId', 'data', 'actorId', 'sourceKey', 'createdAt'];
 const SECRET_KEY = /password|secret|token|credential|private.?key|api.?key|smtp|encrypted|authorization|session/i;
 function scrub(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(scrub);

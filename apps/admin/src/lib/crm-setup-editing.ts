@@ -64,6 +64,7 @@ export const PART_LABEL: Record<SetupPart, string> = {
   ai: 'What the AI is told and marks',
   pipelines: 'Sales stages',
   lostReasons: 'Why a sale is lost',
+  dealApproverId: 'Who approves deals',
 };
 
 /** Statuses the program sets by itself: they can be renamed and moved, not switched off. */
@@ -276,6 +277,7 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
   });
   if (blank(setup.pipelines.flatMap((one) => [one.name, ...one.stages.map((stage) => stage.name)]))) add('pipelines', 'Give every pipeline and stage a name.');
   if (!setup.pipelines.some((one) => one.active)) add('pipelines', 'Keep at least one pipeline on.');
+  if (!setup.dealApproverId && setup.pipelines.some((one) => one.active && one.stages.some((stage) => stage.active && stage.needs.approval))) add('dealApproverId', 'Name who approves deals.');
   for (const pipeline of setup.pipelines) {
     for (const [kind, word] of [['OPEN', 'open'], ['WON', 'won'], ['LOST', 'lost']] as const) if (!pipeline.stages.some((one) => one.active && one.kind === kind)) add('pipelines', `Keep a stage on in "${pipeline.name}" for a deal that is ${word}.`);
     for (const stage of pipeline.stages) if (!Number.isInteger(stage.chance) || stage.chance < 0 || stage.chance > 100) add('pipelines', `Type the chance of "${stage.name}" as a whole number up to 100.`);

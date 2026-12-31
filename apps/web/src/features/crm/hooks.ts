@@ -184,6 +184,9 @@ export const useCreateDeal = (leadId: string) => useWrite((deal: DealInput) => p
 export const useChangeDeal = (id: string) => useWrite((changes: DealInput) => patch<DealDetail>(`/crm/deals/${id}`, changes));
 export const useMoveDeal = () => useWrite(({ id, ...to }: DealMove) => post<DealDetail>(`/crm/deals/${id}/stage`, to));
 export const useGiveDeal = () => useWrite(({ id, ownerId }: { id: string; ownerId: string | null }) => post<DealDetail | GivenAway>(`/crm/deals/${id}/owner`, { ownerId }));
+export const useQuoteDeal = (id: string) => useWrite(() => post<{ id: string; number: string; total: string | null }>(`/crm/deals/${id}/quotations`, {}), ['sales-quotations']);
+export const useSendDealQuotation = (id: string) =>
+  useWrite((quotationId: string) => post<{ id: string; status: string; emailDelivery: { to: string } | null; whatsappDelivery?: { to: string } | null }>(`/crm/deals/${id}/quotations/${quotationId}/send`), ['sales-quotations']);
 export const useCreateLead = () => useWrite((lead: NewLead) => post<LeadDetail | GivenAway>('/crm/leads', lead));
 export const useUpdateLead = (id: string) => useWrite((changes: LeadChanges) => patch<LeadDetail>(`/crm/leads/${id}`, changes));
 export const useGiveLead = () => useWrite(({ id, ownerId }: { id: string; ownerId: string | null }) => post<LeadDetail | GivenAway>(`/crm/leads/${id}/owner`, { ownerId }));

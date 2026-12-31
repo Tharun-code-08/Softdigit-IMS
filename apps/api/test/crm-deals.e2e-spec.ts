@@ -17,6 +17,8 @@ const ONE: Record<string, { path: (ids: Json) => string; body?: Json }> = {
   'PATCH deals/:id': { path: (ids) => `/crm/deals/${ids.dealId}`, body: { title: 'Mine now' } },
   'POST deals/:id/stage': { path: (ids) => `/crm/deals/${ids.dealId}/stage`, body: { stageKey: 'won' } },
   'POST deals/:id/owner': { path: (ids) => `/crm/deals/${ids.dealId}/owner`, body: { ownerId: null } },
+  'POST deals/:id/quotations': { path: (ids) => `/crm/deals/${ids.dealId}/quotations`, body: {} },
+  'POST deals/:id/quotations/:quotationId/send': { path: (ids) => `/crm/deals/${ids.dealId}/quotations/${NEVER}/send`, body: {} },
 };
 const LISTS: Record<string, string> = { 'GET deals': '/crm/deals?closed=true&q=Secret', 'GET deals/board': '/crm/deals/board' };
 

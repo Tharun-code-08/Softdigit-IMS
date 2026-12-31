@@ -1,12 +1,17 @@
-import type { CrmPipeline, CrmStage } from '@/lib/crm-setup-api';
-import { keyFromName, MOST, moved, NAME_LENGTH, removedAt, replacedAt } from '@/lib/crm-setup-editing';
+import { Select } from '@/components/ui/Select';
+import type { CrmPipeline, CrmStage, CrmStageNeed } from '@/lib/crm-setup-api';
+import { keyFromName, MOST, moved, NAME_LENGTH, peopleOf, removedAt, replacedAt } from '@/lib/crm-setup-editing';
 import { AddByName, inputClass, MoveButtons, RemoveButton, Row, Rows, Switch, type EditorProps } from './parts';
 
 const KIND = { OPEN: 'Being worked on', WON: 'The sale is won', LOST: 'The sale is lost' } as const;
+const NEEDS: Record<CrmStageNeed, string> = { value: 'What it is worth', expectedOn: 'Expected date', products: 'Products', quotation: 'A quotation', approval: 'Approval' };
+const NO_NEEDS: CrmStage['needs'] = { value: false, expectedOn: false, products: false, quotation: false, approval: false };
 
 /** The pipelines with their stages, and why a sale can be lost. What deals may use is switched off, never removed. */
-export function StagesEditor({ setup, live, change }: EditorProps) {
-  const { pipelines, lostReasons } = setup;
+export function StagesEditor({ setup, live, shops, change }: EditorProps) {
+  const { pipelines, lostReasons, dealApproverId } = setup;
+  const people = peopleOf(shops);
+  const asksApproval = pipelines.some((pipeline) => pipeline.stages.some((one) => one.needs.approval));
   return (
     <>
       {pipelines.map((pipeline, i) => (
@@ -20,9 +25,24 @@ export function StagesEditor({ setup, live, change }: EditorProps) {
         full={pipelines.length >= MOST.pipelines}
         onAdd={(name) => change('pipelines', [...pipelines, {
           key: keyFromName(name, pipelines.map((one) => one.key), 'pipeline'), name, active: true,
-          stages: [{ key: 'new', name: 'New', kind: 'OPEN', chance: 10, active: true }, { key: 'won', name: 'Won', kind: 'WON', chance: 100, active: true }, { key: 'lost', name: 'Lost', kind: 'LOST', chance: 0, active: true }],
+          stages: [{ key: 'new', name: 'New', kind: 'OPEN', chance: 10, active: true, needs: NO_NEEDS }, { key: 'won', name: 'Won', kind: 'WON', chance: 100, active: true, needs: NO_NEEDS }, { key: 'lost', name: 'Lost', kind: 'LOST', chance: 0, active: true, needs: NO_NEEDS }],
         }])}
       />
+
+      {(asksApproval || dealApproverId) && (
+        <label className="mt-6 block text-sm font-medium text-slate-900">
+          Who approves deals
+          <Select value={dealApproverId ?? ''} onChange={(event) => change('dealApproverId', event.target.value || null)} className="mt-1 block w-full sm:w-72">
+            <option value="">Choose a person</option>
+            {dealApproverId && !people.some((one) => one.id === dealApproverId) && <option value={dealApproverId}>Somebody who cannot work leads any more</option>}
+            {people.map((one) => (
+              <option key={one.id} value={one.id}>
+                {one.name}
+              </option>
+            ))}
+          </Select>
+        </label>
+      )}
 
       <h3 className="mb-1 mt-6 text-sm font-semibold text-slate-900">Why can a sale be lost?</h3>
       <Rows>
@@ -50,9 +70,14 @@ function Pipeline({ pipeline, live, onChange, onRemove }: { pipeline: CrmPipelin
   /** A new stage is an open one, placed before the sale is won. */
   const add = (name: string) => {
     const at = stages.findIndex((one) => one.kind !== 'OPEN');
-    const stage: CrmStage = { key: keyFromName(name, stages.map((one) => one.key), 'stage'), name, kind: 'OPEN', chance: 50, active: true };
+    const stage: CrmStage = { key: keyFromName(name, stages.map((one) => one.key), 'stage'), name, kind: 'OPEN', chance: 50, active: true, needs: NO_NEEDS };
     set(at < 0 ? [...stages, stage] : [...stages.slice(0, at), stage, ...stages.slice(at)]);
   };
+  // Where a deal starts: nothing can stand between it and being made.
+  const first = stages.find((one) => one.active && one.kind === 'OPEN')?.key;
+  /** What may be asked before a stage, and what is ticked already (so that it can be taken off). */
+  const askable = (stage: CrmStage) =>
+    (Object.keys(NEEDS) as CrmStageNeed[]).filter((need) => stage.needs[need] || (stage.kind !== 'LOST' && !(stage.key === first && (need === 'quotation' || need === 'approval'))));
   return (
     <section aria-label={pipeline.name || 'Pipeline'} className="mb-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -75,6 +100,18 @@ function Pipeline({ pipeline, live, onChange, onRemove }: { pipeline: CrmPipelin
               {!live?.stages.some((one) => one.key === stage.key) && <RemoveButton name={name} onClick={() => set(removedAt(stages, i))} />}
               <MoveButtons name={name} first={i === 0} last={i === stages.length - 1} onMove={(by) => set(moved(stages, i, by))} />
               <Switch on={stage.active} label={name} onChange={(active) => set(replacedAt(stages, i, { ...stage, active }))} />
+              {askable(stage).length > 0 && (
+                <fieldset className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                  <legend className="sr-only">Needed before {name}</legend>
+                  <span aria-hidden="true" className="text-slate-500">Needed first:</span>
+                  {askable(stage).map((need) => (
+                    <label key={need} className="flex items-center gap-1">
+                      <input type="checkbox" checked={stage.needs[need]} onChange={(e) => set(replacedAt(stages, i, { ...stage, needs: { ...stage.needs, [need]: e.target.checked } }))} />
+                      {NEEDS[need]}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
             </Row>
           );
         })}

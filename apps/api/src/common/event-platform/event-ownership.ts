@@ -84,6 +84,17 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     description: 'Somebody wrote to the company on WhatsApp and waits for an answer.',
   },
   {
+    eventType: 'sales-quotation.status-changed',
+    eventVersion: 1,
+    ownerModule: 'sales-quotations',
+    producer: 'SalesQuotationsService, QuotationPortalService',
+    consumers: ['crm-deal-quotations'],
+    classification: EventClassification.OPERATIONAL,
+    payloadSchema: { dealId: UUID, quotationId: UUID, number: { type: 'string' }, status: { type: 'string' }, total: { type: 'string' } },
+    retention: 'standard',
+    description: 'A quotation made for a CRM deal was sent, answered, cancelled or turned into an order.',
+  },
+  {
     eventType: 'purchase-order.created',
     eventVersion: 1,
     ownerModule: 'purchase-orders',

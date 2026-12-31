@@ -13,6 +13,8 @@ export const SHOP = { id: 's-chennai', name: 'Chennai branch' };
 export const OTHER_SHOP = { id: 's-madurai', name: 'Madurai branch' };
 export const SALES_RIGHTS = ['crm_lead:read', 'crm_lead:write', 'crm_lead:convert', 'crm_lead:quote'];
 
+const NO_NEEDS = { value: false, expectedOn: false, products: false, quotation: false, approval: false };
+
 export const setup = (more: Partial<Setup['document']> = {}, mayChange: Setup['mayChange'] = []): Setup => ({
   version: 3,
   publishedAt: null,
@@ -39,11 +41,12 @@ export const setup = (more: Partial<Setup['document']> = {}, mayChange: Setup['m
     scoring: { points: { saidNeed: 20, saidBudget: 20, saidWhen: 15, soon: 25, business: 10, askedPrice: 10, onlyLooking: -20 }, hotFrom: 60, warmFrom: 30 },
     features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false },
     pipelines: [{ key: 'sales', name: 'Sales', active: true, stages: [
-      { key: 'new', name: 'New', kind: 'OPEN', chance: 10, active: true }, { key: 'quoted', name: 'Quoted', kind: 'OPEN', chance: 40, active: true },
-      { key: 'won', name: 'Won', kind: 'WON', chance: 100, active: true }, { key: 'lost', name: 'Lost', kind: 'LOST', chance: 0, active: true },
+      { key: 'new', name: 'New', kind: 'OPEN', chance: 10, active: true, needs: NO_NEEDS }, { key: 'quoted', name: 'Quoted', kind: 'OPEN', chance: 40, active: true, needs: NO_NEEDS },
+      { key: 'won', name: 'Won', kind: 'WON', chance: 100, active: true, needs: NO_NEEDS }, { key: 'lost', name: 'Lost', kind: 'LOST', chance: 0, active: true, needs: NO_NEEDS },
     ] }],
     lostReasons: [{ key: 'price', name: 'Price too high', active: true }, { key: 'other', name: 'Other', active: true }],
     whatsapp: { shopId: null, askBranch: false },
+    dealApproverId: null,
     ...more,
   },
 });
@@ -73,6 +76,8 @@ export const dealDetail = (more: Partial<DealDetail> = {}): DealDetail => ({
   ...deal(),
   items: [{ id: 'i-1', productId: 'p-chair', name: 'Office chair', quantity: '20', price: '1500' }],
   events: [{ id: 'e-1', type: 'CREATED', stageName: 'New', stageKind: 'OPEN', fromStageKey: null, chance: 10, data: {}, actor: 'Priya S', createdAt: '2026-12-29T04:00:00.000Z' }],
+  quotations: [],
+  approval: null,
   ...more,
 });
 

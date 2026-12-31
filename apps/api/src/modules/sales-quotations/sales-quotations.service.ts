@@ -26,6 +26,8 @@ import type { DocumentEmailSendResult } from '../document-email/document-email.t
 import { baseCurrencyForShop } from '../../common/utils/base-currency';
 import { pricingColumns, storedPricing, type LinePricing } from '../pricing/line-pricing';
 import { LinePricingService } from '../pricing/line-pricing.service';
+import { OutboxService } from '../../common/event-platform/outbox.service';
+import { tellDeal, withDealNews } from './deal-news';
 
 @Injectable()
 export class SalesQuotationsService {
@@ -42,6 +44,8 @@ export class SalesQuotationsService {
     private readonly audit: AuditService,
     /** Customer documents on the workspace's own WhatsApp number; absent in hand-built unit tests. */
     @Optional() private readonly documentWhatsApp?: DocumentWhatsAppService,
+    /** Tells the CRM about the quotations of its deals; absent in hand-built unit tests. */
+    @Optional() private readonly outbox?: OutboxService,
   ) {}
 
   /** `pricing`: each line's rate and pricing columns (B2.1c), from LinePricingService. */
@@ -238,12 +242,12 @@ export class SalesQuotationsService {
     return { shopId, quoteDate, lines, total };
   }
 
-  async create(user: RequestUser, dto: CreateSalesQuotationDto) {
+  async create(user: RequestUser, dto: CreateSalesQuotationDto, deal?: { crmDealId: string; salesPersonId: string | null }) {
     const { shopId, quoteDate, lines, total } = await this.workOut(user, dto);
     const key = dto.idempotencyKey?.trim() || undefined;
     const scope = `sales-quotation:create:company:${requireCompanyId(user)}`;
     const { idempotencyKey: _key, ...payload } = dto;
-    const fingerprint = idempotencyFingerprint(payload);
+    const fingerprint = idempotencyFingerprint(deal ? { ...payload, crmDealId: deal.crmDealId } : payload);
 
     return this.prisma.$transaction(async (tx) => {
       // A retry with the same key (the first answer lost on the way) returns the quotation it made.
@@ -274,6 +278,7 @@ export class SalesQuotationsService {
           remarks: dto.remarks ?? null,
           totalValue: total,
           createdById: user.id,
+          ...(deal ? { crmDealId: deal.crmDealId, salesPersonId: deal.salesPersonId } : {}),
           items: {
             create: lines.map((line) => ({
               ...line,
@@ -370,22 +375,24 @@ export class SalesQuotationsService {
     const whatsAppTo = await this.whatsAppOnly(row);
     const delivery = whatsAppTo ? null : await this.emailQuotation(user, row, { portalToken }, DocumentEmailTrigger.MANUAL);
 
-    const updated = await this.prisma.salesQuotationHeader.update({
-      where: { id },
-      data: {
-        status: SalesQuotationStatus.SENT,
-        portalToken,
-        customerRequestedTotal: null,
-        customerRequestNote: null,
-        customerRespondedAt: null,
-        updatedById: user.id,
-      },
-      include: {
-        customer: true,
-        shop: { select: { id: true, shopName: true, shopNumber: true, companyId: true } },
-        items: { include: { product: true } },
-      },
-    });
+    const updated = await withDealNews(this.prisma, this.outbox, row.crmDealId, (db) =>
+      db.salesQuotationHeader.update({
+        where: { id },
+        data: {
+          status: SalesQuotationStatus.SENT,
+          portalToken,
+          customerRequestedTotal: null,
+          customerRequestNote: null,
+          customerRespondedAt: null,
+          updatedById: user.id,
+        },
+        include: {
+          customer: true,
+          shop: { select: { id: true, shopName: true, shopNumber: true, companyId: true } },
+          items: { include: { product: true } },
+        },
+      }),
+    );
 
     await this.documentWhatsApp?.queueAuto(user.id, 'sales-quotation', id);
     return this.withEmailDelivery(updated, delivery, whatsAppTo);
@@ -432,22 +439,24 @@ export class SalesQuotationsService {
       ? null
       : await this.emailQuotation(user, row, { portalToken, isRevision: true }, DocumentEmailTrigger.RESEND);
 
-    const updated = await this.prisma.salesQuotationHeader.update({
-      where: { id },
-      data: {
-        status: SalesQuotationStatus.SENT,
-        portalToken,
-        customerRequestedTotal: null,
-        customerRequestNote: null,
-        customerRespondedAt: null,
-        updatedById: user.id,
-      },
-      include: {
-        customer: true,
-        shop: { select: { id: true, shopName: true, shopNumber: true, companyId: true } },
-        items: { include: { product: true } },
-      },
-    });
+    const updated = await withDealNews(this.prisma, this.outbox, row.crmDealId, (db) =>
+      db.salesQuotationHeader.update({
+        where: { id },
+        data: {
+          status: SalesQuotationStatus.SENT,
+          portalToken,
+          customerRequestedTotal: null,
+          customerRequestNote: null,
+          customerRespondedAt: null,
+          updatedById: user.id,
+        },
+        include: {
+          customer: true,
+          shop: { select: { id: true, shopName: true, shopNumber: true, companyId: true } },
+          items: { include: { product: true } },
+        },
+      }),
+    );
 
     // The revised quotation goes on WhatsApp too when the shop sends quotations there.
     const revisedTo = whatsAppTo ?? (await this.documentWhatsApp?.deliverableTo('sales-quotation', id)) ?? null;
@@ -466,14 +475,16 @@ export class SalesQuotationsService {
       );
     }
 
-    return this.prisma.salesQuotationHeader.update({
-      where: { id },
-      data: { status: SalesQuotationStatus.CANCELLED, updatedById: user.id },
-      include: {
-        customer: true,
-        items: { include: { product: true } },
-      },
-    });
+    return withDealNews(this.prisma, this.outbox, row.crmDealId, (db) =>
+      db.salesQuotationHeader.update({
+        where: { id },
+        data: { status: SalesQuotationStatus.CANCELLED, updatedById: user.id },
+        include: {
+          customer: true,
+          items: { include: { product: true } },
+        },
+      }),
+    );
   }
 
   async accept(user: RequestUser, id: string) {
@@ -481,14 +492,16 @@ export class SalesQuotationsService {
     if (row.status !== SalesQuotationStatus.SENT) {
       throw new BadRequestException('Only sent quotations can be accepted');
     }
-    return this.prisma.salesQuotationHeader.update({
-      where: { id },
-      data: { status: SalesQuotationStatus.ACCEPTED, updatedById: user.id },
-      include: {
-        customer: true,
-        items: { include: { product: true } },
-      },
-    });
+    return withDealNews(this.prisma, this.outbox, row.crmDealId, (db) =>
+      db.salesQuotationHeader.update({
+        where: { id },
+        data: { status: SalesQuotationStatus.ACCEPTED, updatedById: user.id },
+        include: {
+          customer: true,
+          items: { include: { product: true } },
+        },
+      }),
+    );
   }
 
   async convertToSalesOrder(user: RequestUser, id: string) {
@@ -538,8 +551,8 @@ export class SalesQuotationsService {
           soNumber,
           orderDate,
           customerId: row.customerId,
-          // B2.2: the customer's sales person is credited with the order.
-          salesPersonId: row.customer.salesPersonId,
+          // B2.2: the sales person of the deal it was quoted for is credited, else the customer's.
+          salesPersonId: row.salesPersonId ?? row.customer.salesPersonId,
           shopId: row.shopId,
           status: SalesOrderStatus.DRAFT,
           // Explicit currency: the column defaults to USD, which is wrong for an INR tenant.
@@ -601,7 +614,7 @@ export class SalesQuotationsService {
         tx,
       );
 
-      return tx.salesQuotationHeader.update({
+      const converted = await tx.salesQuotationHeader.update({
         where: { id },
         data: {
           status: SalesQuotationStatus.CONVERTED,
@@ -614,6 +627,8 @@ export class SalesQuotationsService {
           salesOrder: { select: { id: true, soNumber: true, status: true } },
         },
       });
+      await tellDeal(this.outbox, tx, converted);
+      return converted;
     });
   }
 }

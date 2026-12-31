@@ -24,7 +24,14 @@ export function useStageMove(setup: Setup | undefined) {
   const move = useMoveDeal();
   const [losing, setLosing] = useState<{ deal: Deal; stageKey: string } | null>(null);
   const send = (to: DealMove, saved: () => void = () => {}) =>
-    move.mutate(to, { onSuccess: () => { saved(); toast.success('Deal moved'); }, onError: (error) => toast.error(getApiErrorMessage(error, 'Could not move the deal')) });
+    move.mutate(to, {
+      onSuccess: (deal) => {
+        saved();
+        // A stage that somebody has to approve keeps the deal where it is.
+        toast.success(deal?.approval?.stageKey === to.stageKey ? 'Sent for approval' : 'Deal moved');
+      },
+      onError: (error) => toast.error(getApiErrorMessage(error, 'Could not move the deal')),
+    });
   const moveTo = (deal: Deal, stageKey: string) => {
     const stage = stagesOf(setup, deal.pipelineKey).find((one) => one.key === stageKey);
     if (!stage || stageKey === deal.stageKey) return;

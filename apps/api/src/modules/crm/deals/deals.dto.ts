@@ -23,6 +23,11 @@ export class CreateDealDto extends ChangeDealDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() ownerId?: string;
 }
 
+export class QuoteDealDto {
+  @ApiPropertyOptional() @IsOptional() @IsDateString({ strict: true }) validUntil?: string;
+  @ApiPropertyOptional() @IsOptional() @Transform(trimmed) @IsString() @MaxLength(1000) remarks?: string;
+}
+
 export class MoveDealDto {
   @ApiProperty() @IsString() @MaxLength(40) stageKey!: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(40) lostReason?: string;

@@ -1,8 +1,9 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, CrmSetupState, Prisma } from '@prisma/client';
+import { AuditAction, CrmSetupState, Prisma, MembershipStatus } from '@prisma/client';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { ModuleAccessService } from '../../../common/config/module-access.service';
 import { AuditService } from '../../audit/audit.service';
 import { assignableNode } from '../../crm-groups/crm-nodes';
 import { assignees, ruleFor } from '../leads/lead-assignment';
@@ -22,6 +23,7 @@ export class CrmSetupService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly modules: ModuleAccessService,
   ) {}
 
   /** The setup leads follow now: the newest published one, or the starter pack. */
@@ -185,6 +187,10 @@ export class CrmSetupService {
       const able = new Set((await this.people(companyId)).flatMap((shop) => shop.people.map((one) => one.id)));
       if (userIds.some((id) => !able.has(id))) throw new BadRequestException('A rule names a person who cannot work leads');
     }
+    if (next.dealApproverId && (await this.prisma.companyMembership.count({ where: { companyId, userId: next.dealApproverId, status: MembershipStatus.ACTIVE } })) === 0) throw new BadRequestException('The person who approves deals is not in this company');
+    // Whoever approves does it on the Approvals page.
+    const asksApproval = next.pipelines.some((pipeline) => pipeline.active && pipeline.stages.some((one) => one.active && one.needs.approval));
+    if (asksApproval && !(await this.modules.isEnabled(companyId, null, 'approvals'))) throw new BadRequestException('Switch Approvals on for this company before a stage asks for approval');
     if (next.whatsapp.shopId && (await this.prisma.shop.count({ where: { companyId, id: next.whatsapp.shopId } })) === 0) throw new BadRequestException('The shop for new WhatsApp chats is not in this company');
     if (next.conversion.customerGroupId) await assignableNode(this.prisma, companyId, 'customerGroup', next.conversion.customerGroupId);
   }

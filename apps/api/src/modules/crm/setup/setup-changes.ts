@@ -6,6 +6,7 @@ export type SetupChange = { question: string; live: string; draft: string };
 export type Names = ReadonlyMap<string, string>;
 
 const FIELD_TYPE = { text: 'text', number: 'number', date: 'date', yes_no: 'yes or no', choice: 'choice' } as const;
+const NEEDS = { value: 'what it is worth', expectedOn: 'a date', products: 'products', quotation: 'a quotation', approval: 'an approval' } as const;
 const PART = { statuses: 'Status names and order', sources: 'Lead sources', fields: 'Simple fields', assignment: 'Who receives which lead', questions: 'When a lead is qualified', scoring: 'What the AI\'s points are worth' } as const;
 
 function ruleInWords(rule: CrmSetup['assignment'][number], names: Names): string {
@@ -46,6 +47,13 @@ const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
     ...questions.flatMap((one) => (one.needed && one.ask ? [`Asks "${one.ask}"`] : [])),
   ] : [])],
   ['Which sales stages are there?', ({ features, pipelines }) => (features.deals ? pipelines.filter((one) => one.active).map((one) => `${one.name}: ${one.stages.filter((stage) => stage.active).map((stage) => `${stage.name} (${stage.chance}%)`).join(', ')}`) : [])],
+  ['What must a deal have before a stage?', ({ features, pipelines, dealApproverId }, names) => (features.deals ? [
+    ...pipelines.filter((one) => one.active).flatMap((one) => one.stages.flatMap((stage) => {
+      const asked = (Object.keys(NEEDS) as (keyof typeof NEEDS)[]).filter((need) => stage.active && stage.needs[need]).map((need) => NEEDS[need]);
+      return asked.length > 0 ? [`${one.name}, ${stage.name}: ${asked.join(', ')}`] : [];
+    })),
+    ...(dealApproverId ? [`Approved by ${names.get(dealApproverId) ?? 'somebody who left'}`] : []),
+  ] : [])],
   ['Why can a sale be lost?', ({ features, lostReasons }) => (features.deals ? lostReasons.filter((one) => one.active).map((one) => one.name) : [])],
   ['What may the shop owner change?', (s) => Object.entries(PART).filter(([part]) => (s.ownerMay as string[]).includes(part)).map(([, label]) => label)],
 ];

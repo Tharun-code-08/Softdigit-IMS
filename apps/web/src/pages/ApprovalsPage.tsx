@@ -57,9 +57,10 @@ const BOXES: { key: ApprovalBox; label: string }[] = [
   { key: 'all', label: 'All' },
 ];
 
-const TYPES = ['GOODS_RECEIPT', 'PURCHASE_ORDER', 'INVENTORY_ADJUSTMENT', 'MATERIAL_REQUEST', 'JOURNAL_ENTRY', 'PAYMENT_ENTRY', 'RFQ', 'SALES_QUOTATION', 'WAREHOUSE_TRANSFER', 'INVOICE_DUNNING'];
+const TYPES = ['GOODS_RECEIPT', 'PURCHASE_ORDER', 'INVENTORY_ADJUSTMENT', 'MATERIAL_REQUEST', 'JOURNAL_ENTRY', 'PAYMENT_ENTRY', 'RFQ', 'SALES_QUOTATION', 'WAREHOUSE_TRANSFER', 'INVOICE_DUNNING', 'CRM_DEAL'];
 
-const typeLabel = (type: string) => (type === 'INVENTORY_ADJUSTMENT' ? 'Stock count' : formatType(type));
+const TYPE_NAMES: Record<string, string> = { INVENTORY_ADJUSTMENT: 'Stock count', CRM_DEAL: 'Sales deal' };
+const typeLabel = (type: string) => TYPE_NAMES[type] ?? formatType(type);
 
 function formatAmount(amount?: number | null): string {
   if (amount == null) return '—';

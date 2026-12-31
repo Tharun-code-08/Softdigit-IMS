@@ -3,6 +3,8 @@ import type { CrmSetup, CrmShop, CrmStatusKind, SetupOverview } from '@/lib/crm-
 const status = (key: string, name: string, kind: CrmStatusKind) => ({ key, name, kind, active: true });
 const source = (key: string, name: string) => ({ key, name, active: true });
 
+const NO_NEEDS = { value: false, expectedOn: false, products: false, quotation: false, approval: false };
+
 /** The API's starter pack (apps/api/src/modules/crm/setup/crm-setup.schema.ts, STARTER_SETUP). */
 export function setupFixture(over: Partial<CrmSetup> = {}): CrmSetup {
   return {
@@ -34,11 +36,12 @@ export function setupFixture(over: Partial<CrmSetup> = {}): CrmSetup {
     ai: { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4, firstTemplate: null },
     features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false },
     pipelines: [{ key: 'sales', name: 'Sales', active: true, stages: [
-      { key: 'new', name: 'New', kind: 'OPEN', chance: 10, active: true }, { key: 'quoted', name: 'Quoted', kind: 'OPEN', chance: 40, active: true },
-      { key: 'won', name: 'Won', kind: 'WON', chance: 100, active: true }, { key: 'lost', name: 'Lost', kind: 'LOST', chance: 0, active: true },
+      { key: 'new', name: 'New', kind: 'OPEN', chance: 10, active: true, needs: NO_NEEDS }, { key: 'quoted', name: 'Quoted', kind: 'OPEN', chance: 40, active: true, needs: NO_NEEDS },
+      { key: 'won', name: 'Won', kind: 'WON', chance: 100, active: true, needs: NO_NEEDS }, { key: 'lost', name: 'Lost', kind: 'LOST', chance: 0, active: true, needs: NO_NEEDS },
     ] }],
     lostReasons: [{ key: 'price', name: 'Price too high', active: true }],
     whatsapp: { shopId: null, askBranch: false },
+    dealApproverId: null,
     ...over,
   };
 }

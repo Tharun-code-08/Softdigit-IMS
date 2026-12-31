@@ -6,6 +6,7 @@ import { isValidGstin } from '../../../common/utils/gstin';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CustomersService } from '../../customers/customers.service';
 import { SalesQuotationsService } from '../../sales-quotations/sales-quotations.service';
+import { DealQuotationsService } from '../deals/deal-quotations.service';
 import { lockPerson } from '../people/same-person';
 import { applyFact, addEvent } from '../leads/lead-store';
 import { LeadsService } from '../leads/leads.service';
@@ -23,6 +24,7 @@ export class ConvertService {
     private readonly leads: LeadsService,
     private readonly customers: CustomersService,
     private readonly quotations: SalesQuotationsService,
+    private readonly dealQuotations: DealQuotationsService,
   ) {}
 
   /** Customers of the lead's shop with the same phone, email or GSTIN. Nothing of another shop, not even that there is one. */
@@ -87,12 +89,14 @@ export class ConvertService {
   }
 
   async quote(user: RequestUser, id: string, dto: LeadQuotationDto) {
-    const { row } = await this.leads.visible(user, id);
+    const { row, setup } = await this.leads.visible(user, id);
     const customerId = row.customerId ?? row.contact.customerId;
     if (!row.shopId || !customerId) throw new BadRequestException({ code: 'NOT_A_CUSTOMER', message: 'Make the lead a customer first. A quotation needs one.' });
     const productIds = [...new Set(dto.items.map((item) => item.productId))];
     if ((await this.prisma.product.count({ where: { id: { in: productIds }, companyId: row.companyId } })) !== productIds.length) throw new BadRequestException('A product of this quotation does not exist');
-    const quotation = await this.quotations.create(user, { ...dto, customerId, shopId: row.shopId });
+    const deal = await this.dealQuotations.onlyOpenDeal(setup, row.id);
+    const quotation = await this.quotations.create(user, { ...dto, customerId, shopId: row.shopId }, deal ? await this.dealQuotations.linkFor(setup, deal) : undefined);
+    if (deal) await this.dealQuotations.made(setup, deal.id, quotation, user.id);
     const known = await this.prisma.crmLeadEvent.count({ where: { leadId: id, type: 'QUOTATION', data: { path: ['quotationId'], equals: quotation.id } } });
     if (known === 0) await addEvent(this.prisma, row, 'QUOTATION', user.id, { data: { quotationId: quotation.id, number: quotation.quoteNumber, total: String(quotation.totalValue ?? '') } });
     return { id: quotation.id, quoteNumber: quotation.quoteNumber, status: quotation.status, totalValue: String(quotation.totalValue ?? '') };

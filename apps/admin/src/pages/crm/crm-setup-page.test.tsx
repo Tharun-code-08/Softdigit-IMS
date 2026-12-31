@@ -273,6 +273,22 @@ describe('editing and saving', () => {
     expect(sent.lostReasons.at(-1)).toEqual({ key: 'too_slow', name: 'Too slow', active: true });
   });
 
+  it('sets what a deal must have before a stage, and who approves', async () => {
+    const { u } = await open();
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));
+    await u.click(question(/sales stages/));
+    const before = (stage: string) => within(screen.getByRole('group', { name: `Needed before ${stage}` }));
+    expect(before('New').queryByRole('checkbox', { name: 'Approval' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Needed before Lost' })).toBeNull();
+    await u.click(before('Quoted').getByRole('checkbox', { name: 'A quotation' }));
+    await u.click(before('Won').getByRole('checkbox', { name: 'Approval' }));
+    await choose(screen.getByLabelText('Who approves deals'), 'Priya S');
+    await u.click(button('Save draft'));
+    const sent = save.mock.calls[0][2];
+    expect(sent.pipelines[0].stages.map((one) => [one.key, one.needs.quotation, one.needs.approval])).toEqual([['new', false, false], ['quoted', true, false], ['won', false, true], ['lost', false, false]]);
+    expect(sent.dealApproverId).toEqual(expect.any(String));
+  });
+
   it('saves what the AI is told, what it marks and what a sign is worth', async () => {
     const { u } = await open();
     const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));

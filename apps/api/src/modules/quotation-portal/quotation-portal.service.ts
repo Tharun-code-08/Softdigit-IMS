@@ -1,7 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma, SalesQuotationStatus } from '@prisma/client';
 import { ModuleAccessService } from '../../common/config/module-access.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { OutboxService } from '../../common/event-platform/outbox.service';
+import { withDealNews } from '../sales-quotations/deal-news';
 import { asMoney, roundMoney } from '../../common/utils/money';
 import { RequestQuotationRevisionDto } from './dto/request-quotation-revision.dto';
 
@@ -20,6 +22,7 @@ export class QuotationPortalService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly modules: ModuleAccessService,
+    @Optional() private readonly outbox?: OutboxService,
   ) {}
 
   private async findByToken(portalToken: string) {
@@ -50,6 +53,9 @@ export class QuotationPortalService {
       customer: row.customer,
       shop: { shopName: row.shop.shopName, shopNumber: row.shop.shopNumber },
       canRespond,
+      // Saying no outright is offered where a sales person follows the quotation up (a CRM deal).
+      canDecline: canRespond && !!row.crmDealId,
+      declined: !!row.refusedAt,
       items: row.items.map((item) => ({
         id: item.id,
         productCode: item.product.productCode,
@@ -82,22 +88,24 @@ export class QuotationPortalService {
   }
 
   /** Moves a SENT quotation to its next status; a concurrent answer gets a clear error. */
-  private async respond(id: string, data: Prisma.SalesQuotationHeaderUpdateManyMutationInput) {
-    const claimed = await this.prisma.salesQuotationHeader.updateMany({
-      where: { id, status: SalesQuotationStatus.SENT },
-      data,
+  private respond(row: { id: string; crmDealId: string | null }, data: Prisma.SalesQuotationHeaderUpdateManyMutationInput) {
+    return withDealNews(this.prisma, this.outbox, row.crmDealId, async (db) => {
+      const claimed = await db.salesQuotationHeader.updateMany({
+        where: { id: row.id, status: SalesQuotationStatus.SENT },
+        data,
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException('This quotation is no longer awaiting your response');
+      }
+      return db.salesQuotationHeader.findUniqueOrThrow({ where: { id: row.id }, include: quoteInclude });
     });
-    if (claimed.count === 0) {
-      throw new BadRequestException('This quotation is no longer awaiting your response');
-    }
-    return this.prisma.salesQuotationHeader.findUniqueOrThrow({ where: { id }, include: quoteInclude });
   }
 
   async accept(portalToken: string) {
     const row = await this.findByToken(portalToken);
     this.assertAwaitingResponse(row);
 
-    const updated = await this.respond(row.id, {
+    const updated = await this.respond(row, {
       status: SalesQuotationStatus.ACCEPTED,
       customerRespondedAt: new Date(),
       customerRequestedTotal: null,
@@ -122,7 +130,7 @@ export class QuotationPortalService {
       );
     }
 
-    const updated = await this.respond(row.id, {
+    const updated = await this.respond(row, {
       status: SalesQuotationStatus.USER_REQUESTED,
       customerRequestedTotal: requested,
       customerRequestNote: dto.note?.trim() || null,
@@ -134,5 +142,15 @@ export class QuotationPortalService {
         'Your pricing feedback has been submitted. Our team will review your request and may send you a revised quotation.',
       quotation: this.toPortalView(updated),
     };
+  }
+
+  /** The customer says no. It is closed like a cancelled one, and remembered as refused. */
+  async decline(portalToken: string) {
+    const row = await this.findByToken(portalToken);
+    if (!row.crmDealId) throw new BadRequestException('This quotation cannot be declined here');
+    this.assertAwaitingResponse(row);
+    const now = new Date();
+    const updated = await this.respond(row, { status: SalesQuotationStatus.CANCELLED, refusedAt: now, customerRespondedAt: now });
+    return { message: 'Thank you for telling us.', quotation: this.toPortalView(updated) };
   }
 }

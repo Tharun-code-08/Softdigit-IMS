@@ -33,11 +33,14 @@ export const ruleSchema = z.strictObject({
   userIds: z.array(uuid).min(1).max(50),
 });
 
-const stageSchema = z.strictObject({ key, name, kind: z.enum(CrmStageKind), chance: z.number().int().min(0).max(100), active: z.boolean() });
+/** What a deal must have before it can be moved into a stage. */
+export const NO_NEEDS = { value: false, expectedOn: false, products: false, quotation: false, approval: false };
+const needsSchema = z.strictObject({ value: z.boolean(), expectedOn: z.boolean(), products: z.boolean(), quotation: z.boolean(), approval: z.boolean() });
+const stageSchema = z.strictObject({ key, name, kind: z.enum(CrmStageKind), chance: z.number().int().min(0).max(100), active: z.boolean(), needs: needsSchema.default(NO_NEEDS) });
 /** A way of selling: its stages in order. A deal stays in its pipeline. */
 export const pipelineSchema = z.strictObject({ key, name, active: z.boolean(), stages: z.array(stageSchema).min(3).max(20) });
 export const lostReasonSchema = z.strictObject({ key, name, active: z.boolean() });
-const stage = (stageKey: string, label: string, kind: CrmStageKind, chance: number) => ({ key: stageKey, name: label, kind, chance, active: true });
+const stage = (stageKey: string, label: string, kind: CrmStageKind, chance: number) => ({ key: stageKey, name: label, kind, chance, active: true, needs: NO_NEEDS });
 const STARTING_PIPELINES: z.infer<typeof pipelineSchema>[] = [
   { key: 'sales', name: 'Sales', active: true, stages: [stage('new', 'New', 'OPEN', 10), stage('quoted', 'Quoted', 'OPEN', 40), stage('negotiation', 'Negotiation', 'OPEN', 70), stage('won', 'Won', 'WON', 100), stage('lost', 'Lost', 'LOST', 0)] },
 ];
@@ -126,6 +129,8 @@ export const crmSetupSchema = z
     ai: aiSchema.default(STARTING_AI),
     pipelines: z.array(pipelineSchema).min(1).max(10).default(STARTING_PIPELINES),
     lostReasons: z.array(lostReasonSchema).min(1).max(30).default(STARTING_LOST_REASONS),
+    /** Who says yes to a move into a stage that needs approval. */
+    dealApproverId: uuid.nullable().default(null),
   })
   .superRefine((setup, ctx) => {
     const problem = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
@@ -134,9 +139,16 @@ export const crmSetupSchema = z
       if (!unique(pipeline.stages)) problem('pipelines', `Two stages of "${pipeline.name}" have the same key`);
       for (const kind of ['OPEN', 'WON', 'LOST'] as const) if (!pipeline.stages.some((one) => one.active && one.kind === kind)) problem('pipelines', `"${pipeline.name}" needs a stage that is ${{ OPEN: 'open', WON: 'won', LOST: 'lost' }[kind]}`);
       for (const one of pipeline.stages) if ((one.kind === 'WON' && one.chance !== 100) || (one.kind === 'LOST' && one.chance !== 0)) problem('pipelines', `A won stage is certain and a lost one is not: check "${one.name}"`);
+      // Nothing may stand between a deal and being made, or being given up.
+      const first = pipeline.stages.find((one) => one.active && one.kind === 'OPEN');
+      for (const one of pipeline.stages) {
+        if (one.kind === 'LOST' && Object.values(one.needs).some(Boolean)) problem('pipelines', `Nothing can be asked before "${one.name}": it is how a sale is lost`);
+        if (one === first && (one.needs.quotation || one.needs.approval)) problem('pipelines', `"${one.name}" is where a deal starts: it cannot need a quotation or an approval`);
+      }
     }
     if (!setup.pipelines.some((one) => one.active)) problem('pipelines', 'Keep at least one pipeline on');
     if (!setup.lostReasons.some((one) => one.active)) problem('lostReasons', 'Keep at least one reason for a lost sale on');
+    if (!setup.dealApproverId && setup.pipelines.some((pipeline) => pipeline.active && pipeline.stages.some((one) => one.active && one.needs.approval))) problem('dealApproverId', 'Name who approves deals');
     // Answers to questions and fields are stored together on the lead.
     const both = setup.fields.find((field) => setup.questions.some((one) => one.key === field.key));
     if (both) problem('fields', `"${both.label}" has the same key as a question`);
@@ -167,7 +179,7 @@ export const INSTAGRAM_SOURCE = { key: 'instagram', name: 'Instagram', active: t
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
   const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
-  return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: setup.pipelines ?? STARTING_PIPELINES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
+  return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
 };
 
 /** Keys that leads may already use and that the new version no longer has. */
@@ -234,6 +246,7 @@ export const STARTER_SETUP: CrmSetup = {
   features: DEFAULT_FEATURES,
   pipelines: STARTING_PIPELINES,
   lostReasons: STARTING_LOST_REASONS,
+  dealApproverId: null,
   whatsapp: NO_WHATSAPP_CHOICE,
   scoring: STARTING_SCORING,
   ai: STARTING_AI,
