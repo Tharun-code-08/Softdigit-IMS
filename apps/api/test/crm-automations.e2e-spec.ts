@@ -78,6 +78,18 @@ describe('CRM automations (e2e)', () => {
     await app.close();
   });
 
+  /** A WhatsApp message from this number, as Meta delivers it; returns once it is saved. */
+  async function writesIn(phone: string, text: string): Promise<void> {
+    const count = () => db(() => crm.prisma.crmMessage.count({ where: { companyId: crm.owner.companyId, direction: 'IN' } }));
+    const before = await count();
+    const message = { id: `wamid.${randomUUID()}`, from: `91${phone}`, type: 'text', text: { body: text }, timestamp: String(Math.floor(Date.now() / 1000)) };
+    const body = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: { metadata: { phone_number_id: number }, contacts: [{ wa_id: message.from, profile: { name: 'Ravi' } }], messages: [message] } }] }] });
+    const signature = `sha256=${createHmac('sha256', APP_SECRET).update(body).digest('hex')}`;
+    expect((await request(app.getHttpServer()).post('/api/v1/agent-platform/whatsapp/webhook').set('Content-Type', 'application/json').set('x-hub-signature-256', signature).send(body)).status).toBe(200);
+    // The message is saved after the answer to Meta.
+    for (let tries = 0; tries < 100 && (await count()) === before; tries += 1) await new Promise((done) => setTimeout(done, 100));
+  }
+
   it('acts once on a new lead that fits, and says which way it went', async () => {
     if (!E2E_DB_ENABLED) return;
     await publish([auto('walk', 'lead_created', [
@@ -182,12 +194,7 @@ describe('CRM automations (e2e)', () => {
     expect(await runs(unasked.id)).toMatchObject([{ steps: [{ what: 'message', state: 'SKIPPED', note: 'No permission for service messages on record' }] }]);
     expect(await runs(agreed.id)).toMatchObject([{ state: 'WAITING', waitingFor: 'reply' }]);
 
-    const message = { id: `wamid.${randomUUID()}`, from: `91${phones[0]}`, type: 'text', text: { body: 'Yes please' }, timestamp: String(Math.floor(Date.now() / 1000)) };
-    const body = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: { metadata: { phone_number_id: number }, contacts: [{ wa_id: message.from, profile: { name: 'Ravi' } }], messages: [message] } }] }] });
-    const signature = `sha256=${createHmac('sha256', APP_SECRET).update(body).digest('hex')}`;
-    expect((await request(app.getHttpServer()).post('/api/v1/agent-platform/whatsapp/webhook').set('Content-Type', 'application/json').set('x-hub-signature-256', signature).send(body)).status).toBe(200);
-    // The message is saved after the answer to Meta.
-    for (let tries = 0; tries < 100 && (await db(() => crm.prisma.crmMessage.count({ where: { companyId: crm.owner.companyId, direction: 'IN' } }))) === 0; tries += 1) await new Promise((done) => setTimeout(done, 100));
+    await writesIn(phones[0]!, 'Yes please');
     await settle();
     expect(await runs(agreed.id)).toMatchObject([{ state: 'DONE' }]);
     expect((await stored(agreed.id)).labels).toEqual(['answered']);
@@ -290,6 +297,28 @@ describe('CRM automations (e2e)', () => {
     await crm.call(priya.token, 'post', `/crm/deals/${deal.id}/stage`, 200, { stageKey: 'quoted' });
     await settle();
     expect((await stored(one.id)).labels).toEqual(['quoted']);
+  });
+
+  it('starts for each thing an automation can wait for, quotations aside', async () => {
+    if (!E2E_DB_ENABLED) return;
+    // The four of a quotation are with the quotations (`crm-deal-quotes`).
+    const heard: TriggerType[] = ['lead_created', 'lead_assigned', 'status_changed', 'message_received', 'form_sent', 'no_answer', 'follow_up_late', 'date_reached', 'deal_stage'];
+    await publish(heard.map((type) => auto(`on_${type}`, type, [label(type)], { trigger: { type, to: type === 'date_reached' ? 'needed_by' : '' } })), { features: { ...on, deals: true, inbox: true } });
+    const phone = `9${digits(9)}`;
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    const one = await lead({ phone, neededBy: today });
+    await crm.call(crm.owner.token, 'post', `/crm/leads/${one.id}/owner`, 200, { ownerId: null });
+    await crm.call(crm.owner.token, 'post', `/crm/leads/${one.id}/owner`, 200, { ownerId: priya.id });
+    await crm.call(priya.token, 'post', `/crm/leads/${one.id}/calls`, 200, { outcome: 'NO_ANSWER' });
+    await crm.call(priya.token, 'post', `/crm/leads/${one.id}/follow-ups`, 200, { dueAt: new Date(Date.now() + 60_000).toISOString() });
+    const deal = await crm.call(priya.token, 'post', `/crm/leads/${one.id}/deals`, 201, {});
+    await crm.call(priya.token, 'post', `/crm/deals/${deal.id}/stage`, 200, { stageKey: 'quoted' });
+    // As the intake leaves a form once it has made or found the lead.
+    await db(() => crm.prisma.crmSubmission.create({ data: { companyId: crm.owner.companyId, formId: randomUUID(), shopId: crm.shopA, via: 'FORM', externalId: randomUUID(), data: {}, state: 'DONE', leadId: one.id, processedAt: new Date() } }));
+    await writesIn(phone, 'Hello');
+    await settle();
+    await tick(5 * 60_000);
+    expect([...(await stored(one.id)).labels].sort()).toEqual([...heard].sort());
   });
 
   it('does not repeat a call to another system that got no answer', async () => {

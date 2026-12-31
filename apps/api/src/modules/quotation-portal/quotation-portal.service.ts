@@ -3,7 +3,7 @@ import { Prisma, SalesQuotationStatus } from '@prisma/client';
 import { ModuleAccessService } from '../../common/config/module-access.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OutboxService } from '../../common/event-platform/outbox.service';
-import { withDealNews } from '../sales-quotations/deal-news';
+import { withCrmNews } from '../sales-quotations/deal-news';
 import { asMoney, roundMoney } from '../../common/utils/money';
 import { RequestQuotationRevisionDto } from './dto/request-quotation-revision.dto';
 
@@ -88,8 +88,8 @@ export class QuotationPortalService {
   }
 
   /** Moves a SENT quotation to its next status; a concurrent answer gets a clear error. */
-  private respond(row: { id: string; crmDealId: string | null }, data: Prisma.SalesQuotationHeaderUpdateManyMutationInput) {
-    return withDealNews(this.prisma, this.outbox, row.crmDealId, async (db) => {
+  private respond(row: { id: string; crmDealId: string | null; crmLeadId: string | null }, data: Prisma.SalesQuotationHeaderUpdateManyMutationInput) {
+    return withCrmNews(this.prisma, this.outbox, row, async (db) => {
       const claimed = await db.salesQuotationHeader.updateMany({
         where: { id: row.id, status: SalesQuotationStatus.SENT },
         data,

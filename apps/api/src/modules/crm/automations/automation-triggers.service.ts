@@ -109,6 +109,9 @@ export class AutomationTriggers {
       if (event.type === 'CREATED') is.push({ type: 'lead_created' });
       if (event.type === 'OWNER' && (event.data as { to?: string | null }).to) is.push({ type: 'lead_assigned' });
       if (event.type === 'STATUS') is.push({ type: 'status_changed', to: event.toStatusKey ?? undefined });
+      // Only of a quotation with no deal: one of a deal is told on the deal.
+      const told = event.type === 'QUOTATION' ? QUOTATION_NEWS[String((event.data as { state?: string }).state)] : undefined;
+      if (told) is.push({ type: told });
       return is.length ? { is, sourceKey: `event:${id}`, leadId: event.leadId, at: event.createdAt, runId: event.runId } : null;
     }
     if (table === 'crm_deal_events') {
