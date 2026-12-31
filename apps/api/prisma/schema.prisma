@@ -16143,12 +16143,13 @@ enum AssistantFeedbackValue {
   DOWN
 }
 
-/// Why a reply was not helpful: a fixed list, no free text (nothing the person types is kept with feedback).
+/// Why a reply was not helpful, or why it is reported: a fixed list, no free text (nothing the person types is kept with feedback).
 enum AssistantFeedbackReason {
   WRONG_NUMBERS
   DIDNT_ANSWER
   TOO_LONG
   OTHER
+  HARMFUL
 }
 
 /// A person's thumbs up or down on one assistant reply. Platform admins see totals only, never the reply.

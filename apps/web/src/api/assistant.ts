@@ -111,7 +111,7 @@ export type ChatMessage = {
 };
 /** Which chats the history shows. */
 export type ChatFilter = 'all' | 'app' | 'whatsapp';
-export type FeedbackReason = 'wrong_numbers' | 'didnt_answer' | 'too_long' | 'other';
+export type FeedbackReason = 'wrong_numbers' | 'didnt_answer' | 'too_long' | 'other' | 'harmful';
 export type ReplyFeedback = { value: 'up' | 'down'; reason: FeedbackReason | null };
 export type ChatDetail = {
   chat: { id: string; title: string; source?: ChatSource; readOnly?: boolean };

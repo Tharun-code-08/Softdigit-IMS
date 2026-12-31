@@ -22,7 +22,7 @@ export class FeedbackDto {
   @IsIn(FEEDBACK_VALUES)
   value!: FeedbackValue | null;
 
-  @ApiPropertyOptional({ enum: FEEDBACK_REASONS, nullable: true, description: 'Why it did not help (thumbs down only)' })
+  @ApiPropertyOptional({ enum: FEEDBACK_REASONS, nullable: true, description: 'Why it did not help, or why it is reported (thumbs down only)' })
   @IsOptional()
   @IsIn(FEEDBACK_REASONS)
   reason?: FeedbackReason | null;
@@ -51,7 +51,7 @@ export class AssistantFeedbackController {
   constructor(private readonly feedback: AssistantFeedbackService) {}
 
   @Put(':id/feedback')
-  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Throttle({ global: { limit: 60, ttl: 60_000 } })
   @ApiOperation({ summary: 'Rate a reply: up, down (with an optional reason), or null to remove' })
   async set(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: FeedbackDto): Promise<{ feedback: FeedbackView | null }> {
     if (!user.companyId) throw new ForbiddenException('Select a company to use the assistant.');

@@ -18,6 +18,7 @@ const summary: FeedbackSummary & { companyId?: string } = {
     { reason: 'didnt_answer', count: 2 },
     { reason: 'too_long', count: 1 },
     { reason: 'other', count: 0 },
+    { reason: 'harmful', count: 0 },
   ],
   byModel: [{ model: 'deepseek-chat', up: 30, down: 10 }],
   byPrompt: [{ promptVersion: '2026-12a', up: 30, down: 10 }],
@@ -43,6 +44,7 @@ describe('Assistant feedback page', () => {
     expect(rate).toHaveTextContent('75%');
     expect(screen.getByText('Ratings').closest('div')).toHaveTextContent('40');
     expect(screen.getByText('Wrong numbers')).toBeInTheDocument();
+    expect(screen.getByText('Harmful or offensive')).toBeInTheDocument();
     expect(screen.getByText('8 of 10 gave a reason')).toBeInTheDocument();
     expect(screen.getByText('deepseek-chat')).toBeInTheDocument();
     expect(screen.getByText('2026-12a')).toBeInTheDocument();

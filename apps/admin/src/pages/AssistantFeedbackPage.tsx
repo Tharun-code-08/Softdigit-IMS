@@ -10,7 +10,7 @@ export type FeedbackSummary = {
   to: string;
   totals: Split;
   daily: Array<{ date: string } & Split>;
-  reasons: Array<{ reason: 'wrong_numbers' | 'didnt_answer' | 'too_long' | 'other'; count: number }>;
+  reasons: Array<{ reason: 'wrong_numbers' | 'didnt_answer' | 'too_long' | 'other' | 'harmful'; count: number }>;
   byModel: Array<{ model: string } & Split>;
   byPrompt: Array<{ promptVersion: string } & Split>;
 };
@@ -21,6 +21,7 @@ const REASON_LABEL: Record<FeedbackSummary['reasons'][number]['reason'], string>
   didnt_answer: "Didn't answer the question",
   too_long: 'Too long',
   other: 'Something else',
+  harmful: 'Harmful or offensive',
 };
 /** Series colours: checked for colour-blind separation; orange is light on white, so every figure is also in text. */
 const UP = '#257de0';

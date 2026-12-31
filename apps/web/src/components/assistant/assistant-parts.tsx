@@ -86,6 +86,7 @@ export const FEEDBACK_REASONS: Array<[FeedbackReason, string]> = [
   ['didnt_answer', 'Didn’t answer'],
   ['too_long', 'Too long'],
   ['other', 'Something else'],
+  ['harmful', 'Harmful or offensive'],
 ];
 
 const actionButton =
