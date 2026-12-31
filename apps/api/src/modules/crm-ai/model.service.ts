@@ -14,9 +14,9 @@ const TIMEOUT_MS = 20_000;
 export type Question<T> = {
   companyId: string;
   shopId: string | null;
-  leadId: string;
+  leadId: string | null;
   /** For the limits and the cost per shop. */
-  kind: 'JUDGE' | 'CHAT';
+  kind: 'JUDGE' | 'CHAT' | 'ASSIST';
   model: string;
   system: string;
   user: string;
@@ -72,7 +72,7 @@ export class CrmModelService {
         answer = parse(result.text);
       } catch (error) {
         this.health.recordFailure('ai_provider', admission);
-        this.logger.warn(`The model did not answer for lead ${leadId}: ${error instanceof Error ? error.message : String(error)}`);
+        this.logger.warn(`The model did not answer a ${kind} question for company ${companyId}: ${error instanceof Error ? error.message : String(error)}`);
         away = true;
       }
       await this.count({ companyId, shopId, leadId, kind, model }, calls, answer === null);

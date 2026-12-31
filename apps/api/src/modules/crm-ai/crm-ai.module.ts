@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { TenantConfigModule } from '../../common/config/config.module';
 import { AgentPlatformModule } from '../agent-platform/agent-platform.module';
 import { CrmModule } from '../crm/crm.module';
+import { CrmAssistController } from './assist.controller';
 import { CRM_AI_CHAT_QUEUE, CrmChatProcessor, CrmChatScheduler } from './chat.jobs';
 import { CrmChatService } from './chat.service';
 import { CRM_AI_QUEUE, CrmJudgeProcessor, CrmJudgeScheduler } from './judge.jobs';
@@ -15,6 +16,7 @@ import { CrmModelService } from './model.service';
  */
 @Module({
   imports: [AgentPlatformModule, CrmModule, TenantConfigModule, BullModule.registerQueue({ name: CRM_AI_QUEUE }, { name: CRM_AI_CHAT_QUEUE })],
+  controllers: [CrmAssistController],
   providers: [CrmModelService, CrmJudgeService, CrmJudgeScheduler, CrmJudgeProcessor, CrmChatService, CrmChatScheduler, CrmChatProcessor],
 })
 export class CrmAiModule {}
