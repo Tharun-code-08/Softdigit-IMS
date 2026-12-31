@@ -13,6 +13,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import { readDefinition } from './report-definition';
 import { reportFile } from './report-file';
+import { LIMITS } from './report-limits';
 import { nextSend, type Schedule, scheduleSchema } from './report-schedule';
 import { SavedReportsService } from './saved-reports.service';
 
@@ -75,8 +76,10 @@ export class ReportSendsService {
     if (!account || !account.isActive || account.deletedAt || !hasRealEmail(account.email)) return false;
     const user = await resolveRequestUser(this.prisma, account, companyId);
     if (!user || !holdsPermission(user.permissions, 'crm_lead:read') || !holdsPermission(user.permissions, 'crm_lead:export') || !this.reports.mayOpen(user, report)) return false;
-    const { table, asOf } = await this.reports.work(user, readDefinition(report.definition));
-    const file = await reportFile(schedule.format, report.name, asOf, table);
+    const { asOf, file } = await this.reports.slot(LIMITS.sendWaitMs, async () => {
+      const { table, asOf } = await this.reports.work(user, readDefinition(report.definition));
+      return { asOf, file: await reportFile(schedule.format, report.name, asOf, table) };
+    });
     const line = `"${report.name}" as on ${asOf} is attached. It shows what you may see in the CRM.`;
     await this.mail.sendTenantMail(
       companyId,

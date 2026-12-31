@@ -11,8 +11,10 @@ export const LIMITS = {
   pdfLines: 2_000,
   /** The database stops a read that takes longer. */
   timeoutMs: 8_000,
-  /** Reports worked out at the same time. */
+  /** Reports worked out at the same time; the others wait their turn, a screen this long, an email longer. */
   atOnce: 4,
+  waitMs: 20_000,
+  sendWaitMs: 120_000,
   /** Saved reports of one company. */
   saved: 100,
 };

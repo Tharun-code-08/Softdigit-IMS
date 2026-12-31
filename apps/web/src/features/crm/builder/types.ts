@@ -18,7 +18,8 @@ export type Schedule = { every: 'day' | 'week' | 'month'; hour: number; weekday:
 export type SavedReport = {
   id: string;
   name: string;
-  definition: Definition;
+  /** Only for who may change the report. */
+  definition?: Definition;
   onDashboard: boolean;
   mayChange: boolean;
   sharedRoles?: string[];

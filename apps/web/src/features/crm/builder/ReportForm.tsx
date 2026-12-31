@@ -62,10 +62,12 @@ export function ReportForm({ report, deals, maySchedule, onDone }: { report: Sav
   const figures = choices(fields.filter((one) => one.kind === 'number'));
   const failed = (error: unknown, fallback: string) => toast.error(getApiErrorMessage(error, fallback));
 
+  // A column that was switched off since has no tick to take it away with, so it is left out.
+  const known = (): Definition => (fields.length ? { ...definition, columns: definition.columns.filter((key) => fields.some((one) => one.key === key)) } : definition);
   const submit = () =>
     save.mutate(
       // A schedule is sent only when this person may set one; otherwise what is there stays.
-      { id: report?.id, name: name.trim(), definition, sharedRoles, onDashboard, ...(maySchedule ? { schedule } : {}) },
+      { id: report?.id, name: name.trim(), definition: known(), sharedRoles, onDashboard, ...(maySchedule ? { schedule } : {}) },
       { onSuccess: (saved) => { toast.success('Report saved'); onDone(saved.id); }, onError: (error) => failed(error, 'Could not save the report') },
     );
 
@@ -147,7 +149,7 @@ export function ReportForm({ report, deals, maySchedule, onDone }: { report: Sav
 
         <div className="flex flex-wrap gap-2">
           <Button type="button" loading={save.isPending} disabled={!name.trim() || (schedule !== null && maySchedule && schedule.recipients.length === 0)} onClick={submit}>Save</Button>
-          <Button type="button" variant="outline" loading={preview.isPending} onClick={() => preview.mutate(definition, { onError: (error) => failed(error, 'Could not show the report') })}>Preview</Button>
+          <Button type="button" variant="outline" loading={preview.isPending} onClick={() => preview.mutate(known(), { onError: (error) => failed(error, 'Could not show the report') })}>Preview</Button>
           <Button type="button" variant="ghost" onClick={() => onDone(report?.id)}>Cancel</Button>
         </div>
         {preview.data ? <WorkedTable worked={preview.data} most={20} /> : null}

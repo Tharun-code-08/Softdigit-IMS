@@ -50,7 +50,7 @@ function Builder({ reports, deals, mayExport }: { reports: SavedReport[]; deals:
         {reports.length > 0 ? <Chips quiet label="Report" options={reports.map((one) => ({ value: one.id, label: one.name }))} value={chosen!.id} onChange={(id) => setParams({ report: id }, { replace: true })} /> : null}
         {access.manage ? <Button type="button" size="sm" className="ml-auto" onClick={() => setEditing('new')}>New report</Button> : null}
       </div>
-      {chosen ? <Shown key={chosen.id} report={chosen} exports={exports} mayChange={access.manage && chosen.mayChange} onEdit={() => setEditing(chosen.id)} /> : <p className="text-sm text-muted-foreground">No report yet.</p>}
+      {chosen ? <Shown key={chosen.id} report={chosen} exports={exports} mayChange={access.manage && chosen.mayChange && chosen.definition !== undefined} onEdit={() => setEditing(chosen.id)} /> : <p className="text-sm text-muted-foreground">No report yet.</p>}
     </div>
   );
 }

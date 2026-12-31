@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, type CrmReport, MembershipStatus, Prisma, RoleName } from '@prisma/client';
+import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
 import { DEFAULT_TIME_ZONE, calendarDateIn, startOfDayIn, toDateOnly } from '../../../common/utils/business-date';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
@@ -12,7 +13,7 @@ import { LEAD_ROW, LeadsService, leadJson } from '../leads/leads.service';
 import { assertFeature } from '../setup/crm-features';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { type Definition, daysOf, readDefinition, type Table, tabulate, usable } from './report-definition';
-import { type Dataset, dealRecord, leadRecord, type ReportRecord, reportFields } from './report-fields';
+import { type Dataset, dealRecord, isHidden, leadRecord, type ReportRecord, reportFields } from './report-fields';
 import { type Format, reportFile } from './report-file';
 import { LIMITS, timed } from './report-limits';
 import { nextSend, type Schedule, scheduleSchema } from './report-schedule';
@@ -28,6 +29,7 @@ const TOO_MANY = 'There are too many records for one report. Choose fewer days.'
 @Injectable()
 export class SavedReportsService {
   private running = 0;
+  private readonly waiting: (() => void)[] = [];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -41,7 +43,7 @@ export class SavedReportsService {
   }
 
   private mayChange(user: RequestUser, report: Pick<CrmReport, 'createdById'>): boolean {
-    return report.createdById === user.id || user.permissions.includes('crm_config:write');
+    return report.createdById === user.id || holdsPermission(user.permissions, 'crm_config:write');
   }
 
   private async open(user: RequestUser) {
@@ -70,7 +72,7 @@ export class SavedReportsService {
     const { setup, hidden } = await this.open(user);
     const rows = await this.prisma.crmReport.findMany({ where: { companyId: requireCompanyId(user), ...(dashboard ? { onDashboard: true } : {}) }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: LIMITS.saved });
     // One that this person cannot run is not listed, so its box does not stand on their dashboard either.
-    return rows.filter((row) => this.mayOpen(user, row) && this.runs(user, row, setup, hidden)).map((row) => this.json(user, row));
+    return rows.filter((row) => this.mayOpen(user, row) && this.runs(user, row, setup, hidden)).map((row) => this.json(user, row, hidden));
   }
 
   private runs(user: RequestUser, row: CrmReport, setup: CrmSetup, hidden: ReadonlySet<string>): boolean {
@@ -85,17 +87,23 @@ export class SavedReportsService {
     }
   }
 
-  private json(user: RequestUser, row: CrmReport) {
+  private json(user: RequestUser, row: CrmReport, hidden: ReadonlySet<string>) {
     const mine = this.mayChange(user, row);
     return {
       id: row.id,
       name: row.name,
-      definition: row.definition as unknown as Definition,
       onDashboard: row.onDashboard,
       mayChange: mine,
-      // To whom it goes is for those who may change it.
-      ...(mine ? { sharedRoles: row.sharedRoles, schedule: row.schedule as Schedule | null, lastSentAt: row.lastSentAt, lastSendNote: row.lastSendNote } : {}),
+      // What it is made of and to whom it goes are for those who may change it: the names in it can name a hidden field.
+      ...(mine ? { definition: this.shownDefinition(row.definition, hidden), sharedRoles: row.sharedRoles, schedule: row.schedule as Schedule | null, lastSentAt: row.lastSentAt, lastSendNote: row.lastSendNote } : {}),
     };
+  }
+
+  /** Without the columns its reader may not see. One hidden anywhere else keeps the report out of their list altogether. */
+  private shownDefinition(stored: unknown, hidden: ReadonlySet<string>): Definition {
+    const definition = stored as Definition;
+    const period = isHidden(hidden, definition.period.field) ? { ...definition.period, field: 'added' } : definition.period;
+    return { ...definition, columns: definition.columns.filter((key) => !isHidden(hidden, key)), period };
   }
 
   private async find(user: RequestUser, id: string): Promise<CrmReport> {
@@ -121,7 +129,7 @@ export class SavedReportsService {
     if (dto.schedule === null) Object.assign(data, { schedule: Prisma.DbNull, nextSendAt: null });
     else if (dto.schedule !== undefined) {
       assertFeature(setup, 'export');
-      if (!user.permissions.includes('crm_lead:export')) throw new ForbiddenException('Sending a report needs the right to export');
+      if (!holdsPermission(user.permissions, 'crm_lead:export')) throw new ForbiddenException('Sending a report needs the right to export');
       const read = scheduleSchema.safeParse(dto.schedule);
       if (!read.success) throw new BadRequestException('Choose how often, at what hour and to whom');
       const recipients = [...new Set(read.data.recipients)];
@@ -131,24 +139,25 @@ export class SavedReportsService {
       const timeZone = (await companyTimeZone(this.prisma, scope.companyId)) ?? DEFAULT_TIME_ZONE;
       Object.assign(data, { schedule, nextSendAt: nextSend(schedule, new Date(), timeZone), lastSendNote: null });
     }
-    return data;
+    return { data, hidden };
   }
 
   async create(user: RequestUser, dto: SaveReportDto) {
-    const data = await this.data(user, dto);
+    const { data, hidden } = await this.data(user, dto);
     const companyId = requireCompanyId(user);
     if ((await this.prisma.crmReport.count({ where: { companyId } })) >= LIMITS.saved) throw new BadRequestException(`A company keeps at most ${LIMITS.saved} reports`);
     const row = await this.prisma.crmReport.create({ data: { ...(data as { name: string; definition: Prisma.InputJsonValue }), companyId, createdById: user.id } });
     await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'crm_report', entityId: row.id, metadata: { name: row.name } });
-    return this.json(user, row);
+    return this.json(user, row, hidden);
   }
 
   async change(user: RequestUser, id: string, dto: SaveReportDto) {
     const held = await this.find(user, id);
     if (!this.mayChange(user, held)) throw new ForbiddenException('Only whoever made this report, or the owner, changes it');
-    const row = await this.prisma.crmReport.update({ where: { id: held.id }, data: await this.data(user, dto) });
+    const { data, hidden } = await this.data(user, dto);
+    const row = await this.prisma.crmReport.update({ where: { id: held.id }, data });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'crm_report', entityId: row.id, metadata: { name: row.name, sharedRoles: row.sharedRoles } });
-    return this.json(user, row);
+    return this.json(user, row, hidden);
   }
 
   async remove(user: RequestUser, id: string) {
@@ -163,11 +172,12 @@ export class SavedReportsService {
   async run(user: RequestUser, id: string) {
     await this.open(user);
     const row = await this.find(user, id);
-    return this.shown(await this.work(user, readDefinition(row.definition)), row.name);
+    return this.shown(await this.slot(LIMITS.waitMs, () => this.work(user, readDefinition(row.definition))), row.name);
   }
 
   async preview(user: RequestUser, definition: unknown) {
-    return this.shown(await this.work(user, readDefinition(definition)), 'Preview');
+    const read = readDefinition(definition);
+    return this.shown(await this.slot(LIMITS.waitMs, () => this.work(user, read)), 'Preview');
   }
 
   /** A screen shows the first lines of a long list, and says how many there are. */
@@ -180,14 +190,45 @@ export class SavedReportsService {
     const { setup } = await this.open(user);
     assertFeature(setup, 'export');
     const row = await this.find(user, id);
-    const { table, asOf } = await this.work(user, readDefinition(row.definition));
-    const file = await reportFile(format, row.name, asOf, table);
+    const { table, file } = await this.slot(LIMITS.waitMs, async () => {
+      const { table, asOf } = await this.work(user, readDefinition(row.definition));
+      return { table, file: await reportFile(format, row.name, asOf, table) };
+    });
     await this.audit.logTenant(user, { action: AuditAction.EXPORT, entityType: 'crm_report', entityId: row.id, metadata: { format, rows: table.rows.length } });
     return file;
   }
 
   private assertDataset(setup: CrmSetup, dataset: Dataset): void {
     if (dataset === 'deals') assertFeature(setup, 'deals');
+  }
+
+  /**
+   * Working out a report and making its file happen a few at a time, so that they never crowd out the rest of the
+   * program. The others wait their turn, and are refused only after waiting.
+   */
+  async slot<T>(waitMs: number, job: () => Promise<T>): Promise<T> {
+    if (this.running < LIMITS.atOnce) this.running += 1;
+    else {
+      await new Promise<void>((resolve, reject) => {
+        const go = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          this.waiting.splice(this.waiting.indexOf(go), 1);
+          reject(new HttpException('Other reports are being worked out. Try again in a moment.', 429));
+        }, waitMs);
+        this.waiting.push(go);
+      });
+    }
+    try {
+      return await job();
+    } finally {
+      // The place goes straight to the next in line.
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.running -= 1;
+    }
   }
 
   /** The table of one definition, over exactly what this person may see. */
@@ -197,17 +238,11 @@ export class SavedReportsService {
     const fields = reportFields(setup, definition.dataset, hidden);
     // Refused before anything is read.
     usable(definition, fields, hidden);
-    if (this.running >= LIMITS.atOnce) throw new HttpException('Other reports are being worked out. Try again in a moment.', 429);
-    this.running += 1;
-    try {
-      const timeZone = (await companyTimeZone(this.prisma, scope.companyId)) ?? DEFAULT_TIME_ZONE;
-      const asOf = toDateOnly(calendarDateIn(new Date(), timeZone)).toISOString().slice(0, 10);
-      const days = daysOf(definition.period.range, asOf);
-      const records = definition.dataset === 'leads' ? await this.leadRecords(scope, setup, hidden, definition, days, timeZone) : await this.dealRecords(scope, setup, definition, days, timeZone);
-      return { table: tabulate(definition, records, fields, hidden, asOf), asOf, chart: definition.chart, days };
-    } finally {
-      this.running -= 1;
-    }
+    const timeZone = (await companyTimeZone(this.prisma, scope.companyId)) ?? DEFAULT_TIME_ZONE;
+    const asOf = toDateOnly(calendarDateIn(new Date(), timeZone)).toISOString().slice(0, 10);
+    const days = daysOf(definition.period.range, asOf);
+    const records = definition.dataset === 'leads' ? await this.leadRecords(scope, setup, hidden, definition, days, timeZone) : await this.dealRecords(scope, setup, definition, days, timeZone);
+    return { table: tabulate(definition, records, fields, hidden, asOf), asOf, chart: definition.chart, days };
   }
 
   /** The chosen days, as the database can narrow them: instants of whole days for a time, dates for a date. */

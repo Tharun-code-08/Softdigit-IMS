@@ -3,7 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import { rolePermissionsKey } from '../src/common/auth/role-permissions';
 import { MailService } from '../src/common/mail/mail.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
-import { LIMITS, timed } from '../src/modules/crm/report-builder/report-limits';
+import { LIMITS } from '../src/modules/crm/report-builder/report-limits';
 import { ReportSendsService } from '../src/modules/crm/report-builder/report-sends.service';
 import { STARTER_SETUP, type CrmSetup } from '../src/modules/crm/setup/crm-setup.schema';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
@@ -97,6 +97,23 @@ describe('saved reports (e2e)', () => {
     expect(await crm.call(priya.token, 'get', '/crm/saved-reports?dashboard=true', 200)).toEqual([]);
   });
 
+  it('is changed by who made it and by who looks after the CRM, by nobody else, and six can be read at once', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const crm = await crmCompany(app);
+    const { companyId } = crm.owner;
+    await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, () =>
+      crm.prisma.systemSetting.create({ data: { key: rolePermissionsKey(companyId), value: { SALES: ['crm_lead:read', 'crm_lead:write', 'crm_lead:manage'] } } }),
+    );
+    await crm.publish({ features: ON });
+    const [priya, arun] = [await crm.person('Priya'), await crm.person('Arun')];
+    await leadFor(crm, priya, 'One');
+    const report = await crm.call(priya.token, 'post', '/crm/saved-reports', 201, { name: 'Hers', definition: list(), sharedRoles: ['SALES'] });
+    await crm.call(arun.token, 'patch', `/crm/saved-reports/${report.id}`, 403, { name: 'His', definition: list() });
+    await crm.call(arun.token, 'delete', `/crm/saved-reports/${report.id}`, 403);
+    expect((await crm.call(crm.owner.token, 'patch', `/crm/saved-reports/${report.id}`, 200, { name: 'Looked after', definition: list() })).mayChange).toBe(true);
+    await Promise.all(Array.from({ length: 6 }, () => run(crm, crm.owner.token, report.id)));
+  });
+
   it('adds up by group, and refuses a report that is not one of the fixed shapes', async () => {
     if (!E2E_DB_ENABLED) return;
     const { crm, priya, arun } = await company();
@@ -134,7 +151,10 @@ describe('saved reports (e2e)', () => {
     expect(hers.rows).toEqual([['Ravi']]);
     for (const id of [sums.id, narrowed.id]) expect((await run(crm, priya.token, id, 403)).code).toBe('FIELD_HIDDEN');
     // Neither stands in her list, so no box of it stands on her dashboard.
-    expect((await crm.call(priya.token, 'get', '/crm/saved-reports', 200)).map((one: Json) => one.id)).toEqual([columns.id]);
+    const herList = await crm.call(priya.token, 'get', '/crm/saved-reports', 200);
+    expect(herList.map((one: Json) => one.id)).toEqual([columns.id]);
+    // Nor do the names of what is hidden come with the one she may open.
+    expect(JSON.stringify(herList)).not.toMatch(/margin|budget/i);
     const fields = (await crm.call(priya.token, 'get', '/crm/saved-reports/fields?dataset=leads', 200)).map((one: Json) => one.key);
     expect(fields).toContain('name');
     expect(fields).not.toEqual(expect.arrayContaining(['budget']));
@@ -222,13 +242,23 @@ describe('saved reports (e2e)', () => {
       expect((await run(crm, crm.owner.token, report.id, 400)).message).toMatch(/too many records/);
       LIMITS.records = before.records;
       LIMITS.atOnce = 0;
+      LIMITS.waitMs = 0;
       await run(crm, crm.owner.token, report.id, 429);
+      Object.assign(LIMITS, before);
+      // A read that is kept waiting stands for a slow one: the database ends it.
+      LIMITS.timeoutMs = 300;
+      await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, () =>
+        crm.prisma.$transaction(
+          async (tx) => {
+            await tx.$executeRaw`LOCK TABLE crm_leads IN ACCESS EXCLUSIVE MODE`;
+            expect((await run(crm, crm.owner.token, report.id, 400)).message).toMatch(/takes too long/);
+          },
+          { timeout: 30_000 },
+        ),
+      );
     } finally {
       Object.assign(LIMITS, before);
     }
-    await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => {
-      await expect(timed(crm.prisma, 100, (tx) => tx.$executeRaw`SELECT pg_sleep(3)`)).rejects.toThrow(/takes too long/);
-    });
     await run(crm, crm.owner.token, report.id);
   });
 });
