@@ -70,6 +70,7 @@ const EXPLICIT: Record<string, PlanFeatureRequirement> = {
   // The point of sale lives in the invoicing module but starts at Pro.
   PosController: { feature: 'pos', reads: false },
   PosDaySummaryController: { feature: 'pos', reads: false },
+  PosMenuController: { feature: 'pos', reads: false },
   PosProfilesController: { feature: 'pos', reads: false },
   PosShiftsController: { feature: 'pos', reads: false },
   SecretVaultController: { feature: 'integrations', reads: false },

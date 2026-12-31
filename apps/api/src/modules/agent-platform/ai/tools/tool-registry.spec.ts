@@ -89,6 +89,20 @@ describe('ToolRegistry', () => {
     expect(visible.map((t) => t.name)).toEqual(['stock_tool']);
   });
 
+  it('offers a tool of something that can be off only while it is on, and asks once for all its tools', async () => {
+    const registry = new ToolRegistry();
+    const [on, off, broken] = [jest.fn().mockResolvedValue(true), jest.fn().mockResolvedValue(false), jest.fn().mockRejectedValue(new Error('database'))];
+    registry.register(tool({ name: 'always' }));
+    registry.register(tool({ name: 'on_1', available: on }));
+    registry.register(tool({ name: 'on_2', available: on }));
+    registry.register(tool({ name: 'off', available: off }));
+    registry.register(tool({ name: 'unknown', available: broken }));
+    registry.register(tool({ name: 'not_allowed', available: on, requiredPermission: 'report:view' }));
+
+    expect((await registry.offeredTo(user([]), {})).map((t) => t.name)).toEqual(['always', 'on_1', 'on_2']);
+    expect(on).toHaveBeenCalledTimes(1);
+  });
+
   it('maps tools to provider definitions without handlers', () => {
     const registry = new ToolRegistry();
     registry.register(tool({ name: 'a' }));

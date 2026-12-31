@@ -11,6 +11,9 @@ import { CreateProductDto } from '@/modules/products/dto/create-product.dto';
 import { UpdateProductDto } from '@/modules/products/dto/update-product.dto';
 import { validateAsDto } from '../../../tasks/validate-payload';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
+import { ToolRefusal } from '../tool-refusal';
+import { ProductFinderService, isNotFound, type NotFound } from '../product-finder.service';
+import { saidNumber } from '../said-values';
 
 const CREATE_PRODUCT = 'catalog.create_product';
 const UPDATE_PRODUCT = 'catalog.update_product';
@@ -130,6 +133,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
     private readonly tasks: AgentTaskService,
     private readonly products: ProductsService,
     private readonly prisma: PrismaService,
+    private readonly finder: ProductFinderService,
   ) {}
 
   onModuleInit(): void {
@@ -142,7 +146,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
         'or location) and the person is offered them; in the web app ask for the price first. Never ask for a product code (the ' +
         "next code of the company's series is given on approval unless the user gives one), and do not ask for " +
         'category or purchase price: pass them when the user says them or they are obvious from the name. The ' +
-        'product starts with zero stock — stock is added later via a goods receipt. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
+        'product starts with zero stock unless the user says how many are in the shop (opening_stock); goods bought later come in with a goods receipt. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -157,6 +161,8 @@ export class CatalogWriteToolsService implements OnModuleInit {
           hsn_code: { type: 'string' },
           shop_id: { type: 'string', description: "Warehouse to assign the product to, as the user names it (defaults to the user's shop)" },
           storage_location: { type: 'string', description: 'Storage location in that warehouse, as the user names it' },
+          opening_stock: { type: 'number', minimum: 0, description: 'How many are in the shop now, only when the user says so ("50 pieces in stock")' },
+          same_name_ok: { type: 'boolean', description: 'Only after the user said they want a second product with a name that is already there' },
         },
         required: ['description'],
       },
@@ -323,23 +329,33 @@ export class CatalogWriteToolsService implements OnModuleInit {
     const productCode = String(input.product_code ?? '').trim().toUpperCase();
     const description = String(input.description ?? '').trim();
     const category = String(input.category ?? '').trim() || 'General';
-    if (!description) throw new Error('description (the product name) is required');
+    if (!description) throw new ToolRefusal('description (the product name) is required');
     // An empty value is not a price of zero: the person is asked for it.
     const sellingGiven = input.selling_price !== undefined && input.selling_price !== null && input.selling_price !== '';
-    const sellingPrice = sellingGiven ? Number(input.selling_price) : Number.NaN;
+    const sellingPrice = sellingGiven ? (saidNumber(input.selling_price) ?? Number.NaN) : Number.NaN;
     // On WhatsApp a missing detail is asked for under the draft, to tap or type; elsewhere the model asks first.
     const fillable = Boolean(ctx.linkId) && typeof input.warehouse_label !== 'string';
     const noPrice = !sellingGiven && fillable;
-    if (!noPrice && (!Number.isFinite(sellingPrice) || sellingPrice < 0)) throw new Error('selling_price must be ≥ 0. Ask the user for the selling price.');
+    if (!noPrice && (!Number.isFinite(sellingPrice) || sellingPrice < 0)) throw new ToolRefusal('selling_price must be ≥ 0. Ask the user for the selling price.');
     const buyGiven = input.purchase_price !== undefined && input.purchase_price !== null && input.purchase_price !== '';
-    const purchasePrice = buyGiven ? Number(input.purchase_price) : noPrice ? 0 : sellingPrice;
-    if (!Number.isFinite(purchasePrice) || purchasePrice < 0) throw new Error('purchase_price must be ≥ 0');
+    const purchasePrice = buyGiven ? (saidNumber(input.purchase_price) ?? Number.NaN) : noPrice ? 0 : sellingPrice;
+    if (!Number.isFinite(purchasePrice) || purchasePrice < 0) throw new ToolRefusal('purchase_price must be ≥ 0');
 
     const existing = productCode ? await this.findByCode(ctx.user, productCode) : null;
     if (existing) {
       return {
         clarify: `Product code ${productCode} already exists (${existing.description}). Ask the user for a different code, or whether they meant to update the existing product.`,
       };
+    }
+
+    // The same name again is nearly always the product they have: asked about, so the list does not fill up with doubles.
+    if (input.same_name_ok !== true) {
+      const same = (await this.finder.open(ctx.user, { retiredToo: true })).sameName(description);
+      if (same) {
+        return {
+          clarify: `${same.description} (${same.productCode}) is already in the product list${same.isActive === false ? ', switched off' : ''}. Tell the person and ask what they want: ${same.isActive === false ? 'switch it on again (update_product with is_active true)' : 'change that product (update_product)'}, or a second product with the same name (create_product with same_name_ok true).`,
+        };
+      }
     }
 
     // The WhatsApp form already checked its warehouse and location; what the model gives is looked up here.
@@ -350,8 +366,8 @@ export class CatalogWriteToolsService implements OnModuleInit {
     const warehouseLabel = place ? place.warehouse : input.warehouse_label;
     const locationLabel = place ? place.storageLabel : input.storage_location_label;
     const openingGiven = input.opening_stock !== undefined && input.opening_stock !== null && input.opening_stock !== '';
-    const openingStock = openingGiven ? Number(input.opening_stock) : 0;
-    if (!Number.isFinite(openingStock) || openingStock < 0) throw new Error('opening_stock must be ≥ 0');
+    const openingStock = openingGiven ? (saidNumber(input.opening_stock) ?? Number.NaN) : 0;
+    if (!Number.isFinite(openingStock) || openingStock < 0) throw new ToolRefusal('opening_stock must be ≥ 0');
     const storageLocationId = place ? place.storageLocationId : typeof input.storage_location_id === 'string' && input.storage_location_id.trim() ? input.storage_location_id.trim() : undefined;
     const label = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
     const payload: CreateProductPayload = {
@@ -451,8 +467,8 @@ export class CatalogWriteToolsService implements OnModuleInit {
         changes[dtoKey] = Boolean(value);
         described.push(`${value ? 'Activate' : 'Deactivate'} the product`);
       } else if (inputKey === 'selling_price' || inputKey === 'purchase_price' || inputKey === 'gst_rate') {
-        const num = Number(value);
-        if (!Number.isFinite(num) || num < 0) throw new Error(`${inputKey} must be a number ≥ 0`);
+        const num = saidNumber(value) ?? Number.NaN;
+        if (!Number.isFinite(num) || num < 0) throw new ToolRefusal(`${inputKey} must be a number ≥ 0`);
         changes[dtoKey] = num;
         const current = inputKey === 'selling_price' ? product.sellingPrice : inputKey === 'purchase_price' ? product.purchasePrice : product.gstRate;
         described.push(
@@ -468,7 +484,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       }
     }
     if (Object.keys(changes).length === 0) {
-      throw new Error('No changes given — provide at least one field to update (e.g. selling_price)');
+      throw new ToolRefusal('No changes given — provide at least one field to update (e.g. selling_price)');
     }
 
     const label = `${product.description ?? 'product'}${product.productCode ? ` (${product.productCode})` : ''}`;
@@ -596,32 +612,11 @@ export class CatalogWriteToolsService implements OnModuleInit {
     }
   }
 
-  private async resolveProduct(
-    user: RequestUser,
-    input: Record<string, unknown>,
-  ): Promise<ProductRow | { clarify: string; candidates?: unknown[] }> {
-    if (typeof input.product_id === 'string' && input.product_id.trim()) {
-      const product = (await this.products.get(user, input.product_id.trim())) as unknown as ProductRow;
-      if (!product?.id) throw new Error('Product could not be resolved');
-      return product;
-    }
-    const query = String(input.product_query ?? '').trim();
-    if (!query) throw new Error('product_id or product_query is required');
-    const found = await this.products.list(user, { search: query, limit: 5 });
-    const candidates = found.data as unknown as ProductRow[];
-    if (candidates.length === 0) {
-      return { clarify: `No product matches "${query}". Ask the user for the exact product name or code.` };
-    }
-    const exact = candidates.filter(
-      (c) => c.productCode?.toLowerCase() === query.toLowerCase() || c.description?.toLowerCase() === query.toLowerCase(),
-    );
-    if (candidates.length > 1 && exact.length !== 1) {
-      return {
-        clarify: `Multiple products match "${query}". Ask the user which one they mean.`,
-        candidates: candidates.map((c) => ({ id: c.id, productCode: c.productCode, description: c.description })),
-      };
-    }
-    return exact[0] ?? candidates[0];
+  /** The product to change or remove, switched-off ones too, read whole: the draft shows what each value is now. */
+  private async resolveProduct(user: RequestUser, input: Record<string, unknown>): Promise<ProductRow | NotFound> {
+    const found = (await this.finder.open(user, { retiredToo: true })).find(input);
+    if (isNotFound(found)) return found;
+    return (await this.products.get(user, found.id)) as unknown as ProductRow;
   }
 
   /**
@@ -640,7 +635,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       select: { id: true, shopName: true, shopNumber: true },
       orderBy: { shopName: 'asc' },
     });
-    if (!shops.length) throw new Error('No warehouse/shop is accessible for this account');
+    if (!shops.length) throw new ToolRefusal('No warehouse/shop is accessible for this account');
     const wanted = said(input.shop_id);
     const home = shops.find((s) => s.id === user.shopId);
     // With no home warehouse and several to choose from, none is picked for them when they can tap one.
@@ -666,7 +661,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
 
   private resolveShopId(user: RequestUser, requested: unknown): string {
     const shopId = (typeof requested === 'string' && requested.trim()) || user.shopId || accessibleShopIds(user)[0];
-    if (!shopId) throw new Error('No warehouse/shop is accessible for this account');
+    if (!shopId) throw new ToolRefusal('No warehouse/shop is accessible for this account');
     return shopId;
   }
 }

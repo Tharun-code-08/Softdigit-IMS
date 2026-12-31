@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_MENU, loadMenu, menuItemProblem, menuLineName, saveMenu } from './canteen-menu';
+import { DEFAULT_MENU, localMenu, menuItemProblem, menuLineName } from './canteen-menu';
 
 const memory = () => {
   const store = new Map<string, string>();
@@ -13,13 +13,25 @@ describe('canteen menu', () => {
     expect(DEFAULT_MENU.find((i) => i.id === 'packed-rice')).toMatchObject({ price: 24.87, portion: '350 g' });
   });
 
-  it('keeps a changed menu per company, and falls back to the default on bad data', () => {
+  const vadai = (price: number) => [{ id: 'x', name: 'Vadai', portion: '', price }];
+  const place = (companyId: string, shopId: string) => ({ companyId, shopId });
+
+  it('reads the menu this browser kept for the branch, and falls back to the default on bad data', () => {
     const storage = memory();
-    saveMenu('c1', [{ id: 'x', name: 'Vadai', portion: '', price: 8.5 }], storage);
-    expect(loadMenu('c1', storage)).toEqual([{ id: 'x', name: 'Vadai', portion: '', price: 8.5 }]);
-    expect(loadMenu('c2', storage)).toHaveLength(15);
-    storage.setItem('pos-canteen-menu:c3', '{not json');
-    expect(loadMenu('c3', storage)).toHaveLength(15);
+    storage.setItem('pos-canteen-menu:c1:s1', JSON.stringify(vadai(8.5)));
+    expect(localMenu(place('c1', 's1'), storage)).toEqual(vadai(8.5));
+    expect(localMenu(place('c1', 's2'), storage)).toEqual(DEFAULT_MENU);
+    expect(localMenu(place('c2', 's1'), storage)).toEqual(DEFAULT_MENU);
+    storage.setItem('pos-canteen-menu:c3:s1', '{not json');
+    expect(localMenu(place('c3', 's1'), storage)).toHaveLength(15);
+  });
+
+  it('reads the menu the company had before branches had their own, unless the branch has one', () => {
+    const storage = memory();
+    storage.setItem('pos-canteen-menu:c1', JSON.stringify(vadai(8.5)));
+    storage.setItem('pos-canteen-menu:c1:s1', JSON.stringify(vadai(12)));
+    expect(localMenu(place('c1', 's1'), storage)).toEqual(vadai(12));
+    expect(localMenu(place('c1', 's2'), storage)).toEqual(vadai(8.5));
   });
 
   it('names a line with its portion and checks a new item', () => {

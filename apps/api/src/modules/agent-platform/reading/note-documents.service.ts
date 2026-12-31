@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { DocumentStatus, ReturnStatus, SalesOrderStatus, SupplierBillStatus, SupplierReturnReasonCode } from '@prisma/client';
 import { ModuleAccessService } from '@/common/config/module-access.service';
 import type { RequestUser } from '@/common/types/request-user';
@@ -7,7 +7,9 @@ import { GoodsReceiptsService } from '@/modules/goods-receipts/goods-receipts.se
 import { ReturnsService } from '@/modules/returns/returns.service';
 import { SupplierBillsService } from '@/modules/supplier-bills/supplier-bills.service';
 import { PrismaService } from '@/prisma/prisma.service';
-import { activeLines, type DraftAsk, type DraftChoice, type DraftLine, type ReadingDraft } from './reading-draft';
+import { activeLines, ownProductsOnly, type DraftAsk, type DraftChoice, type DraftLine, type ReadingDraft } from './reading-draft';
+import { perUnitMoney } from '@/modules/units/stock-unit';
+import { stockQuantity, stockRate } from './draft-units';
 
 const REASONS: DraftChoice[] = [
   { id: SupplierReturnReasonCode.DAMAGED, label: 'Damaged' },
@@ -38,7 +40,7 @@ const wanted = (draft: ReadingDraft) =>
   totals(
     activeLines(draft).filter((l) => l.productId),
     (l) => l.productId!,
-    (l) => l.quantity ?? 0,
+    stockQuantity,
   );
 
 const covers = (have: Map<string, number>, want: Map<string, number>) => want.size > 0 && [...want].every(([id, qty]) => (have.get(id) ?? 0) >= qty);
@@ -66,7 +68,7 @@ export class NoteDocumentsService {
     const companyId = user.companyId!;
     const customerNote = draft.action === 'customer_return' || draft.action === 'delivery_note';
     const supplierNote = draft.action === 'supplier_return' || draft.action === 'supplier_bill';
-    if (draft.action === 'add_products' || draft.action === 'purchase_order') return this.newProductLocation(draft);
+    if (!ownProductsOnly(draft.action)) return this.newProductLocation(draft);
     if (!customerNote && !supplierNote) return;
     if (customerNote && draft.customer?.name && !draft.customer.id) {
       const found = await this.prisma.customer.findFirst({
@@ -141,13 +143,15 @@ export class NoteDocumentsService {
       const shop = await this.prisma.shop.findFirst({ where: { id: warehouse.chosen.id }, select: { id: true, shopNumber: true, shopName: true } });
       if (shop) draft.shop = { id: shop.id, number: shop.shopNumber, name: shop.shopName };
     }
-    if (!activeLines(draft).some((l) => l.isNew)) return;
+    // Goods received always go somewhere; an order only asks where to keep what is new.
+    const received = draft.action === 'goods_receipt';
+    if (!received && !activeLines(draft).some((l) => l.isNew)) return;
     const locations = await this.prisma.storageLocation.findMany({ where: { shopId: draft.shop.id, isActive: true }, select: { code: true, name: true }, orderBy: { code: 'asc' } });
     if (locations.length === 0) return;
     const options = locations.map((l) => ({ id: l.code, label: l.name ?? l.code }));
     // The only location needs no choosing: it is filled in, and shown.
     const chosen = options.find((o) => o.id === before) ?? (options.length === 1 ? options[0]! : null);
-    draft.asks = [...(warehouse ? [warehouse] : []), { field: 'location', label: 'Storage location', question: 'Where should the new products be stored?', none: '', options, chosen }];
+    draft.asks = [...(warehouse ? [warehouse] : []), { field: 'location', label: 'Storage location', question: received ? 'Where should these goods be stored?' : 'Where should the new products be stored?', none: '', options, chosen }];
   }
 
   /**
@@ -193,7 +197,7 @@ export class NoteDocumentsService {
   private async billFields(draft: ReadingDraft, goodsReceiptId: string) {
     const receipt = await this.prisma.goodsReceiptHeader.findUniqueOrThrow({ where: { id: goodsReceiptId }, include: { items: true } });
     // Only where the bill's price differs from what the goods were received at.
-    const price = new Map(activeLines(draft).filter((l) => l.productId && l.rate !== null && !l.rateFromCatalog).map((l) => [l.productId!, l.rate!]));
+    const price = new Map(activeLines(draft).filter((l) => l.productId && l.rate !== null && !l.rateFromCatalog).map((l) => [l.productId!, stockRate(l)]));
     const lineCosts = receipt.items
       .filter((i) => price.has(i.productId) && price.get(i.productId) !== Number(i.purchaseRate))
       .map((i) => ({ grItemId: i.id, unitCost: price.get(i.productId)! }));
@@ -221,7 +225,7 @@ export class NoteDocumentsService {
       if (product.isSerialised || product.expiryTracking === 'MANDATORY') line.problem = 'needs serial numbers or a batch and expiry date: receive it on the Goods receipts page';
       else if (line.rate === null) {
         const price = Number(product.purchasePrice);
-        if (price > 0) Object.assign(line, { rate: price, rateFromCatalog: true });
+        if (price > 0) Object.assign(line, { rate: perUnitMoney(price * (line.rateFactor ?? 1)), rateFromCatalog: true });
         else line.problem = 'the price is missing';
       }
     }
@@ -323,7 +327,7 @@ export class NoteDocumentsService {
       customerId: draft.customer!.id!,
       returnDate: draft.poDate,
       reason: `From photo reading #${draft.readingNumber}`,
-      items: activeLines(draft).map((l) => ({ productId: l.productId!, quantity: l.quantity!, unitPrice: l.rate!, ...(l.unit ? { uom: l.unit } : {}) })),
+      items: activeLines(draft).map((l) => ({ productId: l.productId!, quantity: stockQuantity(l), unitPrice: stockRate(l), ...(l.stock?.unit || l.unit ? { uom: l.stock?.unit ?? l.unit } : {}) })),
     } as never);
   }
 
@@ -373,10 +377,28 @@ export class NoteDocumentsService {
       grDate: draft.poDate,
       supplierName: draft.supplier.name!,
       remarks: `From photo reading #${draft.readingNumber}`,
-      items: lines.map((l) => ({ productId: l.productId!, quantity: l.quantity!, uom: uoms.get(l.productId!) || 'NOS', purchaseRate: l.rate!, storageLocationId, expiryDate: draft.poDate })),
+      items: lines.map((l) => ({ productId: l.productId!, quantity: l.quantity!, uom: l.stock ? l.unit! : uoms.get(l.productId!) || 'NOS', purchaseRate: l.rate!, storageLocationId })),
       idempotencyKey: key,
     } as never)) as { id: string; grNumber: string };
     return { id: receipt.id, grNumber: receipt.grNumber };
+  }
+
+  /** Goods received from a typed or photographed list, with no bill: a receipt saved as a draft, posted to stock by its own approval. */
+  async receiveList(user: RequestUser, draft: ReadingDraft, made: Array<{ index: number; productId: string }>, key: string): Promise<{ id: string; grNumber: string }> {
+    if (!user.permissions.includes('goods_receipt:create')) throw new ForbiddenException('You do not have permission to receive goods.');
+    const code = this.chosen(draft, 'location');
+    const location = await this.prisma.storageLocation.findFirst({ where: { shopId: draft.shop.id, code, isActive: true }, select: { id: true } });
+    if (!location) throw new ConflictException('That storage location is not active any more. Choose another.');
+    const lines = activeLines(draft).map((l) => ({ ...l, productId: l.productId ?? made.find((m) => m.index === l.index)?.productId ?? null }));
+    const uoms = new Map((await this.prisma.product.findMany({ where: { id: { in: lines.flatMap((l) => (l.productId ? [l.productId] : [])) } }, select: { id: true, uom: true } })).map((p) => [p.id, p.uom]));
+    return (await this.goodsReceipts.create(user, {
+      shopId: draft.shop.id,
+      grDate: draft.poDate,
+      supplierName: draft.supplier.name!,
+      ...(draft.remarks ? { remarks: draft.remarks } : {}),
+      items: lines.map((l) => ({ productId: l.productId!, quantity: l.quantity!, uom: l.stock ? l.unit! : uoms.get(l.productId!) || 'NOS', purchaseRate: l.rate!, storageLocationId: location.id, ...(l.batch ? { batchNumber: l.batch } : {}), ...(l.expiry ? { expiryDate: l.expiry } : {}) })),
+      idempotencyKey: key,
+    } as never)) as { id: string; grNumber: string };
   }
 
   /** Step 2: a receipt made above is posted, which puts the goods into stock. */
@@ -400,7 +422,7 @@ export class NoteDocumentsService {
     const free = rows.map((r) => ({ ...r }));
     const out = new Map<string, number>();
     for (const line of lines) {
-      let need = line.quantity!;
+      let need = stockQuantity(line);
       for (const row of free) {
         if (need <= 0 || row.productId !== line.productId || row.left <= 0) continue;
         const take = Math.min(need, row.left);

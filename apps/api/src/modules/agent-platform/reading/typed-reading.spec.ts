@@ -54,7 +54,7 @@ describe('TypedReadingService', () => {
     store.save.mockClear();
     const number = await service.saveTyped({ user: ctx.user as never, companyId: 'c1', conversationId: 'conv1', action: 'purchase_order', lines: typedLines([{ name: 'Basmati rice 5kg', quantity: 10, unit: 'bags', rate: 380 }]), party: 'Anand Foods', date: null });
     expect(number).toBe(42);
-    expect(matcher.match).toHaveBeenCalledWith('c1', { reading: expect.objectContaining({ kind: 'PURCHASE_ORDER', party: expect.objectContaining({ name: 'Anand Foods', role: 'supplier' }) }), truncated: false });
+    expect(matcher.match).toHaveBeenCalledWith('c1', { reading: expect.objectContaining({ kind: 'PURCHASE_ORDER', party: expect.objectContaining({ name: 'Anand Foods', role: 'supplier' }) }), truncated: false }, { typed: true });
     expect(store.save).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'c1', userId: 'u1', conversationId: 'conv1', turnId: null, source: 'WHATSAPP', images: [], model: 'typed', costMicros: 0 }));
   });
 

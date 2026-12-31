@@ -52,7 +52,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'SalesQuotationHeader', 'SalesQuotationItem', 'SalesOrderHeader', 'SalesOrderItem',
     'DeliveryNote', 'DeliveryNoteItem',
     'CustomerReturn', 'CustomerReturnItem',
-    'PosProfile', 'PosShift',
+    'PosProfile', 'PosShift', 'PosMenu',
     // HR and payroll
     'Department', 'Employee', 'SalaryComponent', 'EmployeeSalaryStructureLine',
     'PayrollRun', 'Payslip', 'PayslipLine', 'EmployeeSecret', 'HrBankAccount', 'HrHistory', 'HrOwnerAlert', 'HrWaitingMessage', 'HrOpenedNotice', 'HrSilentTopic', 'HrPushPhone',

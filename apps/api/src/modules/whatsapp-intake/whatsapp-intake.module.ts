@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { StorageModule } from '../../common/storage/storage.module';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { AgentPlatformModule } from '../agent-platform/agent-platform.module';
+import { ProductsModule } from '../products/products.module';
 import { CustomersModule } from '../customers/customers.module';
 import { GoodsReceiptsModule } from '../goods-receipts/goods-receipts.module';
 import { PaymentsModule } from '../payments/payments.module';
@@ -35,6 +36,7 @@ import { IntakeService } from './intake.service';
     SupplierBillsModule,
     PaymentsModule,
     CustomersModule,
+    ProductsModule,
     BullModule.registerQueue({ name: WHATSAPP_INTAKE_QUEUE }),
   ],
   controllers: [IntakeController],

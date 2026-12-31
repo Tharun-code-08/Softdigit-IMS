@@ -11,6 +11,8 @@ import { DraftEditError, type DraftAction, type DraftEdit, type ReadingDraft } f
 import { ReadingDraftService, isReadingDraft } from './reading-draft.service';
 import { parseChoice } from './photo-intent';
 import { draftBlockers } from './reading-draft';
+import { matchProduct, type ProductCandidate } from '@/common/matching/name-matching';
+import { namedCorrection, openLineAnswer } from './draft-answers';
 
 const RETRY_WORD = /^\s*retry\s*$/i;
 /** A task that stopped with an error can be carried on for this long. */
@@ -48,9 +50,24 @@ export class ListDraftChatService {
       return { body: EDIT_HELP, buttons: draftButtons(pending.taskNumber, this.blocked(pending)), prompt: 'Send a change, or tap a button.' };
     }
 
-    const steps = parseCorrections(text, pending.payload.action);
+    const steps = parseCorrections(text, pending.payload.action) ?? namedCorrection(pending.payload, text) ?? (await this.answered(link.companyId, pending.payload, text));
     if (!steps) return null;
     return this.correct(link, pending, steps);
+  }
+
+  /** A product code or name (or several, one per line) answering the lines still open; nothing is loaded when none is. */
+  private async answered(companyId: string, draft: ReadingDraft, text: string): Promise<DraftEdit[] | null> {
+    if (!draft.lines.some((l) => !l.removed && !l.productId && !l.isNew)) return null;
+    return openLineAnswer(draft, text, await this.catalogue(companyId));
+  }
+
+  private async catalogue(companyId: string): Promise<ProductCandidate[]> {
+    const rows = await this.prisma.product.findMany({
+      where: { companyId, isActive: true, isTemplate: false },
+      select: { id: true, productCode: true, description: true, uom: true, barcodes: { select: { barcode: true } } },
+      take: 20_000,
+    });
+    return rows.map((r) => ({ ...r, gstRate: 0, barcodes: r.barcodes.map((b) => b.barcode) }));
   }
 
   private blocked(task: AgentTaskWithSteps): boolean {
@@ -113,16 +130,11 @@ export class ListDraftChatService {
     }
   }
 
-  /** The one product this name means: an exact name, or the only product whose name contains it. */
+  /** The one product this name or code means, however it is spelt; null when none or several do. */
   private async productNamed(companyId: string, text: string): Promise<{ id: string; label: string } | null> {
-    const name = text.trim();
-    const rows = await this.prisma.product.findMany({
-      where: { companyId, isActive: true, isTemplate: false, description: { contains: name, mode: 'insensitive' } },
-      select: { id: true, description: true, productCode: true },
-      take: 6,
-    });
-    const exact = rows.filter((r) => r.description.toLowerCase() === name.toLowerCase());
-    const pick = exact.length === 1 ? exact[0] : rows.length === 1 ? rows[0] : null;
-    return pick ? { id: pick.id, label: pick.description } : null;
+    const products = await this.catalogue(companyId);
+    const match = matchProduct({ name: text }, products, []);
+    const pick = products.find((p) => p.id === (match.productId ?? match.onlyFit));
+    return pick ? { id: pick.id, label: `${pick.description} (${pick.productCode})` } : null;
   }
 }

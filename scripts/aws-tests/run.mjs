@@ -2,17 +2,20 @@
 //
 //   npm run test:aws                     tests the last commit of this branch, pushed or not
 //   npm run test:aws -- --with-changes   tests the files as they are now, also what is not committed
+//   npm run test:aws -- --only=e2e,types-api --specs=whatsapp   some checks only: a quick look, never the gate
+//   npm run test:aws -- --real-ai        the WhatsApp messages through the real chat model (--real-ai=few for a try, --real-ai=po-hindi,po-tamil for these three times); costs AI money
 //   npm run test:aws -- --image          makes a new saved image (after many package updates)
 //   npm run test:aws -- --try-stops      proves on three small machines that each stop works
 //
 // See docs/aws-tests.md. Settings live in the Parameter Store of the AWS account, not here: this repository is public.
 import { execFileSync, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { budget, costOf, monthOf } from './cost.mjs';
+import { MOST_FOR_AI, budget, costOf, monthOf } from './cost.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // The checkout the command is called in, which may be another worktree than the one of this file.
@@ -21,6 +24,20 @@ const LABEL = 'softdigit-tests';
 const PARAMETER = '/softdigit/tests/config';
 const profile = process.env.TEST_AWS_PROFILE ?? 'softdigit';
 const args = new Set(process.argv.slice(2));
+/** The value of --name=value; only plain words, because it ends up in a script on the machine. */
+const option = (name) => {
+  const value = [...args].find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3) ?? '';
+  if (value && !/^[\w,./-]+$/.test(value)) throw new Error(`--${name} takes words and commas only.`);
+  return value;
+};
+/** "all", "few" or the names of some messages when the real chat model is asked; then only its own spec files run, unless others are named. */
+const realAi = args.has('--real-ai') ? 'all' : option('real-ai');
+/** Dollars each of the five files may spend on the model: a few chosen messages need far less than all of them. */
+const aiPerFile = Number(option('ai-per-file')) || (realAi === 'all' ? MOST_FOR_AI / 5 : 0.3);
+if (!(aiPerFile > 0 && aiPerFile <= MOST_FOR_AI / 5)) throw new Error(`--ai-per-file is more than 0 and at most ${MOST_FOR_AI / 5}.`);
+const mostForAi = realAi ? aiPerFile * 5 : 0;
+const only = option('only') || (realAi ? 'e2e' : '');
+const specs = option('specs') || (realAi ? 'whatsapp-ai' : '');
 const temp = mkdtempSync(join(tmpdir(), 'aws-tests-'));
 
 function aws(...command) {
@@ -173,22 +190,29 @@ function explain(folder, job) {
   return telling.length > 0 ? [...new Set(telling)].slice(0, 40) : lines.slice(-15);
 }
 
+/** Dollars the real model took, from what each spec file wrote down. */
+function askedModel(folder) {
+  const reports = readdirSync(join(folder, 'e2e'), { withFileTypes: true }).filter((one) => /^real-ai-.*\.jsonl$/.test(one.name));
+  const lines = reports.flatMap((one) => readFileSync(join(folder, 'e2e', one.name), 'utf8').trim().split('\n'));
+  return lines.reduce((sum, line) => sum + JSON.parse(line).dollars, 0);
+}
+
 async function test() {
   const runs = runsOfMonth();
-  const { spent, fits } = budget({ runs, hourly: config.hourly, limit: config.limit, fixed: config.fixed });
+  const { spent, fits } = budget({ runs, hourly: config.hourly, limit: config.limit, fixed: config.fixed, ai: mostForAi });
   console.log(`This month: ${runs.length} runs, about ${dollars(spent)} of ${dollars(config.limit)}.`);
   if (!fits) throw new Error('No machine was started: this run could pass the monthly limit.');
 
-  const run = `${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}-${git(['rev-parse', '--short', 'HEAD'])}`;
+  const run = `${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}-${git(['rev-parse', '--short', 'HEAD'])}-${randomBytes(2).toString('hex')}`;
   upload(pack(), `input/${run}/repo.tar.gz`);
   uploadScript('machine.sh', run);
   let status = null;
   let entry;
   for (const spot of args.has('--full-price') ? [false] : [true, false]) {
     const attempt = { run: spot ? run : `${run}-f` };
-    const started = launch({ run, image: config.image, type: config.machine, script: 'machine.sh', spot, env: `RUN=${run} BUCKET=${config.bucket} GROUPS_E2E=${config.groups}`, minutes: config.minutes });
+    const started = launch({ run, image: config.image, type: config.machine, script: 'machine.sh', spot, env: `RUN=${run} BUCKET=${config.bucket} GROUPS_E2E=${config.groups} REAL_AI='${realAi}' REAL_AI_LIMIT=${aiPerFile} ONLY='${only}' SPECS='${specs}' UNIT_SPECS='${option('unit')}'`, minutes: config.minutes });
     if (!started) continue;
-    entry = { ...attempt, machine: config.machine, spot, startedAt: started.LaunchTime, hourly: spot ? spotPrice(config.machine, started.Placement.AvailabilityZone) : config.hourly };
+    entry = { ...attempt, machine: config.machine, spot, startedAt: started.LaunchTime, hourly: spot ? spotPrice(config.machine, started.Placement.AvailabilityZone) : config.hourly, ...(realAi ? { ai: mostForAi } : {}) };
     note(entry);
     const stop = () => {
       end(started.InstanceId);
@@ -214,9 +238,14 @@ async function test() {
   const folder = join(root, 'test-results', 'aws', run);
   mkdirSync(folder, { recursive: true });
   execFileSync('aws', ['s3', 'cp', '--only-show-errors', '--recursive', `${bucket}/runs/${run}/results/`, folder, '--profile', profile]);
+  if (realAi) {
+    entry.ai = askedModel(folder);
+    note(entry);
+    console.log(`\nThe AI model took about ${dollars(entry.ai)}.`);
+  }
   const failed = status.jobs.filter((job) => !job.passed);
   for (const job of failed) console.log(`\n${job.name}\n${explain(folder, job).map((line) => `  ${line}`).join('\n')}`);
-  console.log(`\n${failed.length === 0 ? 'Everything passed' : `${failed.length} of ${status.jobs.length} jobs failed`} in ${time(status.seconds)}, for about ${dollars(costOf(entry))}. Logs: ${folder}`);
+  console.log(`\n${failed.length === 0 ? (only || specs ? 'These checks passed (a quick look: run all of them before a push)' : 'Everything passed') : `${failed.length} of ${status.jobs.length} jobs failed`} in ${time(status.seconds)}, for about ${dollars(costOf(entry))}. Logs: ${folder}`);
   process.exitCode = failed.length === 0 ? 0 : 1;
 }
 

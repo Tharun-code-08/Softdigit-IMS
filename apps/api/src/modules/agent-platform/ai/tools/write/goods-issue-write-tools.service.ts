@@ -11,12 +11,15 @@ import { TaskExecutorService } from '../../../tasks/task-executor.service';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { businessToday } from '../business-date';
 import { GOODS_ISSUE_TYPES, usageReason } from './goods-issue-usage';
+import { ToolRefusal } from '../tool-refusal';
+import { ProductFinderService, type FoundProduct } from '../product-finder.service';
+import { allFound, notUsable, readLines, toTyped } from '../order-lines';
+import { TypedReadingService } from '../../../reading/typed-reading.service';
+import { stockUnitWord } from '@/modules/units/unit-words';
 
 const CREATE_GOODS_ISSUE = 'inventory.create_goods_issue';
 export { GOODS_ISSUE_TYPES };
 const MAX_LINES = 50;
-
-type ProductRow = { id: string; productCode?: string; description?: string; uom?: string };
 
 /** `quantity`/`uom` are in the product's stock unit (what leaves the store); `written` is what the person wrote ("400 g"). */
 type GoodsIssueLine = { productId: string; productLabel: string; quantity: number; uom: string; written?: string };
@@ -50,6 +53,8 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
     private readonly shops: ShopsService,
     private readonly goodsIssues: GoodsIssuesService,
     private readonly prisma: PrismaService,
+    private readonly finder: ProductFinderService,
+    private readonly typed: TypedReadingService,
   ) {}
 
   onModuleInit(): void {
@@ -57,8 +62,8 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
       name: 'create_goods_issue',
       id: CREATE_GOODS_ISSUE,
       description:
-        'Draft a goods issue: stock leaving a store for production, maintenance, a sales order, a transfer, damage or ' +
-        'another reason. This REDUCES stock when approved. It does NOT change anything now — the user must approve. ' +
+        'Draft a goods issue: stock leaving a store for own use, production, maintenance, a transfer, damage or ' +
+        'another reason. NOT for goods sold or sent to a customer: that is create_sales_order. This REDUCES stock when approved. It does NOT change anything now — the user must approve. ' +
         `issue_type is one of: ${GOODS_ISSUE_TYPES.join(', ')} ("Others" needs other_reason). Take the type from the person's words and never ask for it: office, staff, own or personal use, sample, gift, charity = Others with other_reason as they said (or Usage for ordinary use); toot, kharab, damaged = Damage; repair = Maintenance. Ask only when the words give no hint at all. ` +
         'items: up to 50 lines of product_query (the name or code as the person wrote it: the app finds the product, so never look it up first; product_id only when you already have it) plus quantity AND unit exactly as written by the person ' +
         '("400 g" is quantity 400, unit g: never convert it yourself; where the company converts kg and g the system does it, elsewhere a unit the product is not kept in is refused). If the person wrote no unit, leave it out (the own unit of the product is used) and never ask for it. Use write_off_stock instead ' +
@@ -135,7 +140,7 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
     }
     const issueType = String(input.issue_type ?? '').trim();
     if (!(GOODS_ISSUE_TYPES as readonly string[]).includes(issueType)) {
-      throw new Error(`issue_type must be one of: ${GOODS_ISSUE_TYPES.join(', ')}`);
+      throw new ToolRefusal(`issue_type must be one of: ${GOODS_ISSUE_TYPES.join(', ')}. Use "Usage" for kitchen, office or own use, and "Others" with other_reason for anything else.`);
     }
     // Usage fills its own reason (what and when), as on the web; Others must say why.
     const typedReason = typeof input.other_reason === 'string' ? input.other_reason.trim() : '';
@@ -144,21 +149,17 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
       return { clarify: 'Issue type "Others" needs a reason. Ask the user why the stock is being issued.' };
     }
     const rawItems = Array.isArray(input.items) ? (input.items as Array<Record<string, unknown>>) : [];
-    if (rawItems.length === 0) throw new Error('items must list at least one product and quantity');
-    if (rawItems.length > MAX_LINES) throw new Error(`A goods issue can have at most ${MAX_LINES} lines`);
+    if (rawItems.length === 0) throw new ToolRefusal('items must list at least one product and quantity');
+    if (rawItems.length > MAX_LINES) throw new ToolRefusal(`A goods issue can have at most ${MAX_LINES} lines`);
 
     const shopId = this.resolveShopId(ctx.user, input.shop_id);
-    const entered: Array<GoodsIssueLine & { unit: string }> = [];
-    for (const [index, item] of rawItems.entries()) {
-      const quantity = Number(item?.quantity);
-      if (!Number.isFinite(quantity) || quantity <= 0) throw new Error(`Line ${index + 1}: quantity must be a positive number`);
-      const product = await this.resolveProduct(ctx.user, shopId, item ?? {});
-      if ('clarify' in product) return { ...product, line: index + 1 };
-      const unit = typeof item?.unit === 'string' ? item.unit.trim() : '';
-      entered.push({ productId: product.id, productLabel: this.label(product), quantity, uom: unit || product.uom || 'NOS', unit });
-    }
+    const read = readLines(await this.finder.open(ctx.user, { shopId }), rawItems);
+    const stuck = notUsable(read);
+    if (stuck) return stuck;
+    if (!allFound(read)) return this.typed.draftOpen(ctx, 'goods_issue', { lines: toTyped(read, 'rate'), party: null, shopId, reason: issueType === 'Others' ? 'Usage' : issueType, remarks: [otherReason, typeof input.remarks === 'string' ? input.remarks.trim() : ''].filter(Boolean).join('. ') || undefined });
+    const entered: Array<GoodsIssueLine & { unit: string }> = read.map(({ quantity, unit, found }) => ({ productId: found.id, productLabel: this.label(found), quantity, uom: unit || found.uom || 'NOS', unit: unit ?? '' }));
     // What leaves the store is counted in each product's own unit: on the Guest house template 400 g of a product kept in kg is 0.4 kg; elsewhere a unit the product is not kept in is refused.
-    const converted = await toStockIssueLines(this.prisma, ctx.companyId, entered, { strict: true });
+    const converted = await toStockIssueLines(this.prisma, ctx.companyId, entered, { strict: true, word: stockUnitWord });
     const lines: GoodsIssueLine[] = converted.map((line, i) => {
       const { unit, ...rest } = entered[i]!;
       return { ...rest, quantity: line.quantity, uom: line.uom, ...(unit && unit.toUpperCase() !== line.uom.toUpperCase() ? { written: `${entered[i]!.quantity} ${unit}` } : {}) };
@@ -237,42 +238,13 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
     }
   }
 
-  private async resolveProduct(
-    user: RequestUser,
-    shopId: string,
-    input: Record<string, unknown>,
-  ): Promise<ProductRow | { clarify: string; candidates?: unknown[] }> {
-    if (typeof input.product_id === 'string' && input.product_id.trim()) {
-      const product = (await this.products.get(user, input.product_id.trim())) as unknown as ProductRow;
-      if (!product?.id) throw new Error('Product could not be resolved');
-      return product;
-    }
-    const query = String(input.product_query ?? '').trim();
-    if (!query) throw new Error('Each line needs product_id or product_query');
-    const found = await this.products.list(user, { search: query, shop_id: shopId, limit: 5 });
-    const candidates = found.data as unknown as ProductRow[];
-    if (candidates.length === 0) {
-      return { clarify: `No product matches "${query}" in this store. Ask the user for the exact product name or code.` };
-    }
-    const exact = candidates.filter(
-      (c) => c.productCode?.toLowerCase() === query.toLowerCase() || c.description?.toLowerCase() === query.toLowerCase(),
-    );
-    if (candidates.length > 1 && exact.length !== 1) {
-      return {
-        clarify: `Multiple products match "${query}". Ask the user which one they mean.`,
-        candidates: candidates.map((c) => ({ id: c.id, productCode: c.productCode, description: c.description })),
-      };
-    }
-    return exact[0] ?? candidates[0];
-  }
-
-  private label(product: ProductRow): string {
+  private label(product: FoundProduct): string {
     return `${product.description ?? 'product'}${product.productCode ? ` (${product.productCode})` : ''}`;
   }
 
   private resolveShopId(user: RequestUser, requested: unknown): string {
     const shopId = (typeof requested === 'string' && requested.trim()) || user.shopId || accessibleShopIds(user)[0];
-    if (!shopId) throw new Error('No warehouse/shop is accessible for this account');
+    if (!shopId) throw new ToolRefusal('No warehouse/shop is accessible for this account');
     return shopId;
   }
 

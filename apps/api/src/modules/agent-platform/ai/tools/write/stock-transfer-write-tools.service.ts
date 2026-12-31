@@ -1,12 +1,15 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
-import { ProductsService } from '@/modules/products/products.service';
 import { ShopsService } from '@/modules/shops/shops.service';
 import { StockTransfersService } from '@/modules/stock-transfers/stock-transfers.service';
 import { AgentTaskService } from '../../../tasks/agent-task.service';
 import { TaskExecutorService } from '../../../tasks/task-executor.service';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
-import { businessToday } from '../business-date';
+import { ToolRefusal } from '../tool-refusal';
+import { ProductFinderService } from '../product-finder.service';
+import { allFound, askAll, readLines, stockLines } from '../order-lines';
+import { documentDate } from '../said-values';
+import { looksLikeShopId } from '../shop-ref';
 
 const CREATE_ST = 'inventory.create_stock_transfer';
 const POST_ST = 'inventory.post_stock_transfer';
@@ -15,13 +18,6 @@ type StResult = { id?: string; transferNumber?: string; items?: unknown[] };
 
 type StDetail = { id: string; transferNumber?: string; status?: string; fromShop?: { shopName?: string | null } | null; toShop?: { shopName?: string | null } | null; items?: Array<{ quantity: unknown; uom?: string | null; product?: { description?: string | null; productCode?: string | null } | null }> };
 
-type ProductRow = {
-  id: string;
-  productCode?: string;
-  description?: string;
-  uom?: string;
-};
-
 type ShopRow = { id: string; shopName?: string; name?: string };
 
 type ResolvedLine = {
@@ -29,6 +25,7 @@ type ResolvedLine = {
   label: string;
   quantity: number;
   uom: string;
+  shown: string;
 };
 
 /**
@@ -44,9 +41,9 @@ export class StockTransferWriteToolsService implements OnModuleInit {
     private readonly registry: ToolRegistry,
     private readonly executor: TaskExecutorService,
     private readonly tasks: AgentTaskService,
-    private readonly products: ProductsService,
     private readonly shops: ShopsService,
     private readonly stockTransfers: StockTransfersService,
+    private readonly finder: ProductFinderService,
   ) {}
 
   onModuleInit(): void {
@@ -78,7 +75,7 @@ export class StockTransferWriteToolsService implements OnModuleInit {
                 product_id: { type: 'string' },
                 product_query: { type: 'string', description: 'Product name or code when id is unknown' },
                 quantity: { type: 'number', exclusiveMinimum: 0 },
-                uom: { type: 'string', description: 'Unit of measure (defaults to the product UOM)' },
+                uom: { type: 'string', description: 'The unit written next to the quantity (kg, g, box, pkt, pcs, கிலோ...). Copy it as written and never convert it; leave it out when the person gave none' },
               },
               required: ['quantity'],
             },
@@ -138,7 +135,7 @@ export class StockTransferWriteToolsService implements OnModuleInit {
         const lineCount = Array.isArray(st.items) ? st.items.length : '?';
         return (
           `✅ Stock transfer *${st.transferNumber}* created as a draft (${lineCount} line${lineCount === 1 ? '' : 's'}). ` +
-          'Post it under Stock Transfers in the ERP to move the stock.'
+          'Tap *Post transfer* to move the stock.'
         );
       },
     });
@@ -173,7 +170,7 @@ export class StockTransferWriteToolsService implements OnModuleInit {
       transfer = (await this.stockTransfers.get(ctx.user, input.transfer_id.trim())) as unknown as StDetail;
     } else {
       const query = String(input.transfer_number ?? '').trim().toLowerCase();
-      if (!query) throw new Error('transfer_id or transfer_number is required');
+      if (!query) throw new ToolRefusal('transfer_id or transfer_number is required');
       const found = (await this.stockTransfers.list(ctx.user, { take: 50 } as never)) as { data?: Array<{ id: string; transferNumber?: string }> };
       const match = (found.data ?? []).find((row) => row.transferNumber?.toLowerCase() === query);
       if (!match) return { clarify: `No recent stock transfer is numbered "${input.transfer_number}". Ask the user for the exact number.` };
@@ -226,17 +223,16 @@ export class StockTransferWriteToolsService implements OnModuleInit {
       return { clarify: 'Source and destination warehouses must be different shops. Ask the user which two warehouses to transfer between.' };
     }
 
-    const transferDate = this.resolveTransferDate(input.transfer_date);
+    const transferDate = documentDate(input.transfer_date, 'The transfer date');
 
     const rawItems = Array.isArray(input.items) ? (input.items as Record<string, unknown>[]) : [];
-    if (rawItems.length === 0) throw new Error('At least one item is required');
+    if (rawItems.length === 0) throw new ToolRefusal('At least one item is required');
 
-    const lines: ResolvedLine[] = [];
-    for (const raw of rawItems) {
-      const resolved = await this.resolveLine(ctx.user, fromShop.id, raw);
-      if ('clarify' in resolved) return resolved;
-      lines.push(resolved);
-    }
+    const read = readLines(await this.finder.open(ctx.user, { shopId: fromShop.id }), rawItems);
+    if (!allFound(read)) return askAll(read);
+    const settled = stockLines(read);
+    if ('clarify' in settled) return settled;
+    const lines: ResolvedLine[] = settled.map((l) => ({ productId: l.found.id, label: l.label, quantity: l.quantity, uom: l.stock.unit, shown: l.shown }));
 
     const payload = {
       fromShopId: fromShop.id,
@@ -287,7 +283,7 @@ export class StockTransferWriteToolsService implements OnModuleInit {
     notes?: string;
   }): string {
     const linesList = draft.lines.map(
-      (l) => `- ${l.quantity} ${l.uom} × ${l.label}`,
+      (l) => `- ${l.shown} × ${l.label}`,
     );
     return [
       `🔄 *Stock transfer draft*`,
@@ -318,6 +314,8 @@ export class StockTransferWriteToolsService implements OnModuleInit {
   ): Promise<ShopRow | { clarify: string; candidates?: unknown[] }> {
     if (typeof id === 'string' && id.trim()) {
       const found = shops.find((s) => s.id === id.trim());
+      // A name put where the id belongs is still a name.
+      if (!found && !looksLikeShopId(id)) return this.resolveShop(shops, undefined, id, role);
       if (!found) return { clarify: `The ${role} shop id "${id}" was not found in your accessible shops. Ask the user which shop to use.` };
       return found;
     }
@@ -351,61 +349,4 @@ export class StockTransferWriteToolsService implements OnModuleInit {
     return shop.shopName ?? shop.name ?? shop.id;
   }
 
-  private async resolveLine(
-    user: RequestUser,
-    shopId: string,
-    raw: Record<string, unknown>,
-  ): Promise<ResolvedLine | { clarify: string; candidates?: unknown[] }> {
-    const quantity = Number(raw.quantity);
-    if (!Number.isFinite(quantity) || quantity <= 0) {
-      throw new Error('Each item needs a positive quantity');
-    }
-
-    let product: ProductRow | null = null;
-    if (typeof raw.product_id === 'string' && raw.product_id.trim()) {
-      product = (await this.products.get(user, raw.product_id.trim())) as unknown as ProductRow;
-    } else {
-      const query = String(raw.product_query ?? '').trim();
-      if (!query) throw new Error('Each item needs product_id or product_query');
-      const found = await this.products.list(user, { search: query, shop_id: shopId, limit: 5 });
-      const candidates = (found.data as unknown as ProductRow[]);
-      if (candidates.length === 0) {
-        return { clarify: `No product matches "${query}". Ask the user for the exact product name or code.` };
-      }
-      const exact = candidates.filter(
-        (c) =>
-          c.productCode?.toLowerCase() === query.toLowerCase() ||
-          c.description?.toLowerCase() === query.toLowerCase(),
-      );
-      if (candidates.length > 1 && exact.length !== 1) {
-        return {
-          clarify: `Multiple products match "${query}". Ask the user which one they mean.`,
-          candidates: candidates.map((c) => ({ id: c.id, productCode: c.productCode, description: c.description })),
-        };
-      }
-      product = exact[0] ?? candidates[0];
-    }
-    if (!product?.id) throw new Error('Product could not be resolved');
-
-    const uom =
-      (typeof raw.uom === 'string' && raw.uom.trim()) ||
-      product.uom?.trim() ||
-      'UNIT';
-
-    return {
-      productId: product.id,
-      label: `${product.description ?? 'product'}${product.productCode ? ` (${product.productCode})` : ''}`,
-      quantity,
-      uom,
-    };
-  }
-
-  private resolveTransferDate(requested: unknown): string {
-    const today = businessToday();
-    if (typeof requested !== 'string' || !requested.trim()) return today;
-    const date = requested.trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('transfer_date must be YYYY-MM-DD');
-    if (date > today) throw new Error('transfer_date cannot be in the future');
-    return date;
-  }
 }

@@ -1,11 +1,13 @@
 /**
  * What a failing tool may say back to the model (and so, sooner or later, to a person). The
- * business refusals a tool throws on purpose are written for people and pass through; anything
+ * business refusals a tool throws on purpose (ToolRefusal, or a Nest exception) are written for people and pass through; anything
  * else — a Prisma error with table and constraint names, a stack line, a stack of ids — is
  * replaced by a general line. The full error is logged where it happened.
  */
 
 const BUSINESS_ERRORS = new Set([
+  'ToolRefusal',
+  'DraftEditError',
   'ForbiddenException',
   'NotFoundException',
   'BadRequestException',

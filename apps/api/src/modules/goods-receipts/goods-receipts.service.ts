@@ -573,12 +573,14 @@ export class GoodsReceiptsService {
       }
 
       const validLocations = await this.activeLocations(tx, fresh.shopId, fresh.items);
+      // As for opening stock: an expiry date is needed only where the product says its expiry dates are required.
+      const dated = new Set((await tx.product.findMany({ where: { id: { in: fresh.items.map((i) => i.productId) }, expiryTracking: 'MANDATORY' }, select: { id: true } })).map((p) => p.id));
       for (const line of fresh.items) {
         if (!line.storageLocationId) {
           throw new BadRequestException('Storage location is required on each line before posting');
         }
-        if (!line.expiryDate) {
-          throw new BadRequestException('Expiry date is required on each line before posting');
+        if (!line.expiryDate && dated.has(line.productId)) {
+          throw new BadRequestException('Expiry date is required before posting for products whose expiry dates are tracked');
         }
         if (!validLocations.has(line.storageLocationId)) {
           throw new BadRequestException('Invalid storage location for this plant');

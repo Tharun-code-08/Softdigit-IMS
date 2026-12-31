@@ -155,6 +155,32 @@ describe('tenant usage PostgreSQL concurrency', () => {
     expect(isWriteConflict(await besideAnother().catch((error: unknown) => error))).toBe(true);
     await besideAnother();
   });
+  it('asks for a new count when a recorded event is processed, not in the transaction that recorded it', async () => {
+    const { companyId } = await fixture();
+    const row = () => db.tenantUsageSnapshot.findUniqueOrThrow({ where: { companyId } });
+    const record = (category: 'api' | 'transaction') => db.$transaction(
+      (tx) => usage.record({ companyId, eventKey: `count:${randomUUID()}`, category, metric: 'probe', dimensions: {} }, tx),
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+    await usage.markSnapshotDirty(companyId);
+    // As a finished count leaves it.
+    await db.tenantUsageSnapshot.update({ where: { companyId }, data: { dirty: false } });
+    const before = await row();
+    await record('transaction');
+    expect(await row()).toEqual(before);
+    await drainUsage();
+    expect(await row()).toMatchObject({ dirty: true, generation: before.generation + 1n });
+    // A count that is running has to hear of it too: it may have read what was there before.
+    await db.tenantUsageSnapshot.update({ where: { companyId }, data: { claimId: randomUUID() } });
+    await record('transaction');
+    await drainUsage();
+    expect(await row()).toMatchObject({ dirty: true, generation: before.generation + 2n });
+    // Requests of the API change nothing that a count reads.
+    await db.tenantUsageSnapshot.update({ where: { companyId }, data: { claimId: null, dirty: false } });
+    await record('api');
+    await drainUsage();
+    expect(await row()).toMatchObject({ dirty: false, generation: before.generation + 2n });
+  });
   it('keeps a count away until the write that asked for it has ended', async () => {
     const { companyId } = await fixture();
     // The way a count takes its companies.
