@@ -44,6 +44,8 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown | ((row: Record<stri
   // The session user reports their onboarding stage (Google-first onboarding,
   // PR 1). DONE for an existing user with nothing left to set up.
   { field: 'onboardingStage', value: 'DONE', on: (row) => 'permissions' in row && 'isPlatformAdmin' in row },
+  // The customer list names each customer's shop, for pickers.
+  { field: 'shop', value: (row) => ({ shopName: (row.shop as { shopName?: unknown } | null)?.shopName }), on: (row) => 'customerCode' in row },
   // Customers carry payment terms, a credit limit and a shipping address (#433). Null until set.
   { field: 'creditLimit', value: null, on: (row) => 'customerCode' in row },
   { field: 'paymentTerms', value: null, on: (row) => 'customerCode' in row },
