@@ -116,9 +116,12 @@ Rules to keep:
 - A list draft keeps what was written and is worked out again on every change (`settleUnits`), so quantity, unit and rate always go together. A record kept in stock units takes `stockQuantity` and `stockRate`.
 - A test of a new document approves it and reads the saved quantity and money back (`test/whatsapp-quantities.e2e-spec.ts`): a right-looking draft is not enough.
 - "ok" approves only as an answer to the draft itself, and never a draft that changed after it was sent.
+- Names in other letters ("ब्लू पेन", "kadugu") are matched by their sound (`common/matching/sound.ts`), without vowels: a likeness. It is told to the model as what may be meant, and the draft says "Read by sound, please check".
+- One chat has one draft. A second one in the same turn is refused (`ai/second-draft.ts`), and the app itself says that a part of the message is not drafted.
+- What the model must not do is checked by what it did (`runWithDraftGuard`: nothing looked up, a product on file not shown), not only by its words, which come in any language.
 - Never make up an expiry date. Only products marked as needing one are asked about.
 - Never pick another size or colour. The matcher suggests it; a person takes it.
-- What the message names is looked up before the model is asked (`productsNote`), and our own failure replies are left out of the history: a model that reads them repeats them.
+- What the message names is looked up before the model is asked (`productsNote`), and the assistant's earlier failures are left out of the history and the summary (`withoutFailures`): a model that reads them repeats them.
 - A reply that says a product is not there, with nothing looked up, is asked again, then answered by the app.
 - "Start fresh" closes the conversation. Nothing before it is read again.
 - Confirming a purchase order and recording a payment ask for a fingerprint in the app. WhatsApp explains that and never does it.

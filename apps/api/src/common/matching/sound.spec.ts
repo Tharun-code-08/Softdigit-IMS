@@ -1,4 +1,4 @@
-import { matchParty, matchProduct, partiesNamed, productsHinted, productsNamed, type ProductCandidate } from './name-matching';
+import { matchParty, matchProduct, namedBySound, partiesNamed, productsHinted, productsNamed, productsSounded, type ProductCandidate } from './name-matching';
 import { soundKey, soundsAlike } from './sound';
 
 const shop: ProductCandidate[] = [
@@ -28,8 +28,13 @@ describe('words by their sound', () => {
     }
   });
   it('finds what a message names, in any of these letters', () => {
-    expect(productsNamed('कुमार एजेंसीज़ से 40 ब्लू पेन मंगवाओ', shop).map((p) => p.id)).toEqual(['PEN01']);
-    expect(productsNamed('kadugu stock evlo', shop).map((p) => p.id)).toEqual(['SPI-01']);
+    const sounded = (text: string) => productsSounded(text, shop).map((s) => [s.said, s.product.id]);
+    expect(sounded('कुमार एजेंसीज़ से 40 ब्लू पेन मंगवाओ')).toEqual([['ब्लू पेन', 'PEN01']]);
+    expect(sounded('kadugu stock evlo')).toEqual([['kadugu', 'SPI-01']]);
+    expect([sounded('blue pen and கடுகு'), sounded('what is new today')]).toEqual([[], []]);
+    // Never told as a fact: a sound leaves the vowels out.
+    expect(productsNamed('कुमार एजेंसीज़ से 40 ब्लू पेन मंगवाओ', shop)).toEqual([]);
+    expect([namedBySound('कुमार एजेंसीज़ से 40', 'Kumar Agencies'), namedBySound('order from kumar', 'Kumar Agencies')]).toEqual([true, false]);
     expect(productsNamed('good morning, what is new today?', shop)).toEqual([]);
     expect(partiesNamed('குமார் ஏஜென்சீஸிடம் 40 ப்ளூ பென் ஆர்டர் செய்', parties).map((p) => p.id)).toEqual(['Kumar Agencies']);
     expect(partiesNamed('Anbu Milk kitta 40 ltr FCM milk order podu', parties).map((p) => p.id)).toEqual(['Anbu Milk']);

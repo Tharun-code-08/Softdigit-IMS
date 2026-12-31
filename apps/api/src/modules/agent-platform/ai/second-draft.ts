@@ -7,6 +7,9 @@ const subject = (call: AiToolCall): string => {
   return `${call.name}:${String(first ?? '').trim().toLowerCase()}`;
 };
 
+/** The list tool, adding products. */
+export const isProductList = (call: AiToolCall): boolean => call.name === 'draft_stock_change_from_message' && call.input?.action === 'add_products';
+
 /** The products of a call, whatever their quantities: the same ones again are a correction too. */
 const goods = (call: AiToolCall): string => {
   const items = call.input?.items ?? call.input?.lines;
@@ -22,7 +25,18 @@ export function secondDraft(made: AiToolCall | null, call: AiToolCall): string |
   if (made.name === 'create_product' && call.name === 'create_product') {
     return 'Tool failed: one create_product call drafts one product, and a second one replaces the first. Draft all the products of this message together: call draft_stock_change_from_message once with action add_products and one line for each, with its name and, as rate, its selling price ("Camlin Eraser 5" is name Camlin Eraser, rate 5).';
   }
-  // The list that replaces single products drafted before it.
-  if (made.name === 'create_product') return null;
+  // The list of products takes the place of the single one drafted before it; nothing else may.
+  if (made.name === 'create_product' && isProductList(call)) return null;
   return 'Tool failed: a draft was just made in this turn, and another would replace it. Tell the person this draft comes first, name what is left from their message, and say you will draft it once they approved or cancelled this one.';
+}
+
+/**
+ * Goods for a customer drafted as a stock issue would leave with no order, invoice or customer on them. Refused only while the model
+ * can draft the sale instead; the issue type "Sales Order" is for stock leaving against an order that exists.
+ */
+export function saleNotIssue(call: AiToolCall, offered: ReadonlySet<string>): string | null {
+  const i = call.input ?? {};
+  if (call.name !== 'create_goods_issue' || i.issue_type !== 'Sales Order' || !offered.has('create_sales_order')) return null;
+  if (/\bSO[-\s]?\d/i.test(`${String(i.remarks ?? '')} ${String(i.other_reason ?? '')}`)) return null;
+  return 'Tool failed: goods for a customer are a sale. Call create_sales_order with that customer and these items. The type "Sales Order" is only for stock leaving against an order that exists: write its number (SO-...) in remarks.';
 }

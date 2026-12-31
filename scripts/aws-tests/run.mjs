@@ -33,7 +33,8 @@ const option = (name) => {
 /** "all", "few" or the names of some messages when the real chat model is asked; then only its own spec files run, unless others are named. */
 const realAi = args.has('--real-ai') ? 'all' : option('real-ai');
 /** Dollars each of the five files may spend on the model: a few chosen messages need far less than all of them. */
-const aiPerFile = realAi === 'all' ? MOST_FOR_AI / 5 : 0.3;
+const aiPerFile = Number(option('ai-per-file')) || (realAi === 'all' ? MOST_FOR_AI / 5 : 0.3);
+if (!(aiPerFile > 0 && aiPerFile <= MOST_FOR_AI / 5)) throw new Error(`--ai-per-file is more than 0 and at most ${MOST_FOR_AI / 5}.`);
 const mostForAi = realAi ? aiPerFile * 5 : 0;
 const only = option('only') || (realAi ? 'e2e' : '');
 const specs = option('specs') || (realAi ? 'whatsapp-ai' : '');

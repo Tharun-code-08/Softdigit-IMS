@@ -70,7 +70,7 @@ export class SalesWriteToolsService implements OnModuleInit {
         'Draft a sales order for the user to approve. This does NOT create the SO — it creates a pending draft; ' +
         'the user must reply "approve" before anything is created. Provide customer_id (preferred) or an exact ' +
         'customer_query (name or code). Each item needs product_query (the name or code as the person wrote it: the app finds the product, so never look it up first), or product_id when you already have it, plus quantity. unit_price is optional and defaults to the ' +
-        "product's selling price. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.",
+        "product's selling price. An order may be taken ahead of stock: never check stock first or ask because of it, the draft says what is there. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.",
       inputSchema: {
         type: 'object',
         properties: {

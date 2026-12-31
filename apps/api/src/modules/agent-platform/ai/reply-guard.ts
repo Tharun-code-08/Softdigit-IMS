@@ -30,6 +30,7 @@ const NOT_ON_FILE = [
   /\bexact\s+(?:product\s+)?(?:name|code)\b/i,
   /\bproduct\s+names?\s+or\s+codes?\b/i,
   /\b(?:is|are)\s*(?:n['’]t|\s+not)\s+(?:in|on)\s+(?:your|the)\s+(?:product|catalog|list|stock)/i,
+  /\b(?:products?|items?|it|they)\s+(?:was|were|is|are|has|have)?\s*(?:not|n['’]t)\s+(?:been\s+)?found\b/i,
   /கிடைக்கவில்லை|காணவில்லை|பட்டியலில்\s+இல்லை|नहीं\s+मिल|(?:सूची|लिस्ट)\s+में\s+नहीं|\bnah[iī]n?\s+mil/i,
 ];
 export const saysNotOnFile = (text: string): boolean => NOT_ON_FILE.some((pattern) => pattern.test(text));
@@ -44,6 +45,15 @@ const FAILED_REPLY = [
   /^Sorry, I could not come up with an answer\b/i,
 ];
 export const isFailedReply = (text: string): boolean => FAILED_REPLY.some((pattern) => pattern.test(text.trim()));
+
+/**
+ * The chat without the assistant's own failures. A model reads "I couldn't find Blue Pen" in an earlier reply and says it again
+ * instead of looking: most failed answers on production came about like that. The latest reply stays, since the person may be
+ * answering it, and so does all the person wrote and every reply that shows a draft.
+ */
+export function withoutFailures<T extends { role: string; text: string }>(turns: T[]): T[] {
+  return turns.filter((turn, i) => turn.role === 'user' || !(isFailedReply(turn.text) || (i < turns.length - 1 && !/Draft #\d/.test(turn.text) && saysNotOnFile(turn.text))));
+}
 
 /** Asking for approval in words only the draft a tool made may use. */
 const ASKS_APPROVAL = /\bdraft\s*#\s*\d+|\b(?:reply|type|say|tap|send)\s+(?:with\s+)?["“*_]*approve\b["”*_]*(?=\s+(?:to|and)\b|\s*(?:[.!\n]|$))/i;

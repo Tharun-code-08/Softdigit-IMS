@@ -99,13 +99,7 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
       confirmationRequired: true,
       costLevel: 'low',
       auditRequired: true,
-      handler: (ctx, input) => {
-        // Stock leaves at once, with no order, invoice or customer on it: sending goods to a customer is a sale.
-        if (input.issue_type === 'Sales Order' && !/\bSO[-\s]?\d/i.test(`${String(input.remarks ?? '')} ${String(input.other_reason ?? '')}`)) {
-          throw new ToolRefusal('Goods for a customer are a sale: call create_sales_order with that customer and these items. The type "Sales Order" is only for stock leaving against an order that exists: write its number (SO-...) in remarks.');
-        }
-        return this.draft(ctx, input);
-      },
+      handler: (ctx, input) => this.draft(ctx, input),
     });
 
     this.executor.registerRunner({

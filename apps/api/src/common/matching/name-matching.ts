@@ -341,16 +341,34 @@ export function productsNamed(text: string, products: readonly ProductCandidate[
       for (let to = from; to < Math.min(words.length, from + 6); to++) {
         key += words[to];
         if (key.length >= 3) take(index.byKey.get(key));
-        // The full name of one product in other letters ("ब्लू पेन"), three sounds at least.
-        const span = words.slice(from, to + 1);
-        const alike = index.bySound.get(span.map(soundKey).join(' ')) ?? [];
-        const sounded = alike.filter((e) => e.words.every((w, i) => w === span[i] || soundsAlike(w, span[i]!)));
-        if (sounded.length === 1 && span.map(soundKey).join('').length >= 3) take(sounded);
       }
     }
     if (found.size >= 80) break;
   }
   return [...found.values()];
+}
+
+/**
+ * Products whose full name a message has in other letters: "ब्लू पेन" for Blue Pen, "kadugu" for கடுகு. A likeness, not a certainty
+ * (vowels are not compared), so whoever uses it shows the words beside the product.
+ */
+export function productsSounded(text: string, products: readonly ProductCandidate[]): Array<{ said: string; product: ProductCandidate }> {
+  const index = indexOf(products);
+  const found = new Map<string, { said: string; product: ProductCandidate }>();
+  for (const line of text.split('\n').slice(0, 200)) {
+    const words = nameWords(line).slice(0, 60);
+    const sounds = words.map(soundKey);
+    for (let from = 0; from < words.length; from++) {
+      for (let to = from; to < Math.min(words.length, from + 6) && sounds[to]; to++) {
+        const span = words.slice(from, to + 1);
+        // Three sounds at least: with fewer, too many words are alike.
+        if (sounds.slice(from, to + 1).join('').length < 3 || span.every((w) => ASKING.has(w))) continue;
+        const alike = (index.bySound.get(sounds.slice(from, to + 1).join(' ')) ?? []).filter((e) => e.words.join(' ') !== span.join(' ') && e.words.every((w, i) => w === span[i] || soundsAlike(w, span[i]!)));
+        if (alike.length === 1) found.set(alike[0]!.product.id, { said: span.join(' '), product: alike[0]!.product });
+      }
+    }
+  }
+  return [...found.values()].slice(0, 20);
 }
 
 /** Words of a message that ask for something and name nothing, though a product may have them in its name ("Old Stock Candle"). */
@@ -446,6 +464,12 @@ export function matchParty(party: { name: string | null; gstin: string | null; p
   const tie = (scored[1] && best && best.score - scored[1].score < 0.03) || (best && best.score < 1 && fits.length > 1);
   if (best && best.score >= AUTO_MATCH && !tie) return { id: best.c.id, score: round(best.score), method: 'name', suggestions };
   return { id: null, score: best ? round(Math.min(best.score, 0.89)) : 0, method: 'none', suggestions, fits: fits.length, ...(fits.length === 1 ? { onlyFit: fits[0]!.c.id } : {}) };
+}
+
+/** Whether a party's name stands in the message only in other letters, so it was found by its sound. */
+export function namedBySound(text: string, name: string): boolean {
+  const said = new Set(normalizeName(text.slice(0, 4000)).split(' '));
+  return partyWords(name).some((w) => !TRADE_WORDS.has(w) && !said.has(w));
 }
 
 /** The parties a whole message names: every word of the name that tells it apart stands in the message, in any letters. */

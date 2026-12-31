@@ -73,8 +73,8 @@ export const MESSAGES: MessageCase[] = [
   m('po-plural', 'order 40 blue pens from kumar agencies', { draft: { type: PO, lines: { PEN01: 40 } } }),
   m('po-hinglish', 'kumar agencies se 40 blue pen mangwao', { draft: { type: PO, lines: { PEN01: 40 } } }),
   m('po-tanglish', 'kumar agencies kitta irundhu blue pen 40 vangu', { draft: { type: PO, lines: { PEN01: 40 } } }),
-  m('po-hindi', 'कुमार एजेंसीज़ से 40 ब्लू पेन मंगवाओ', { draft: { type: PO, lines: { PEN01: 40 } } }),
-  m('po-tamil', 'குமார் ஏஜென்சீஸிடம் 40 ப்ளூ பென் ஆர்டர் செய்', { draft: { type: PO, lines: { PEN01: 40 } } }),
+  m('po-hindi', 'कुमार एजेंसीज़ से 40 ब्लू पेन मंगवाओ', { reply: /please check/i, draft: { type: PO, lines: { PEN01: 40 } } }),
+  m('po-tamil', 'குமார் ஏஜென்சீஸிடம் 40 ப்ளூ பென் ஆர்டர் செய்', { reply: /please check/i, draft: { type: PO, lines: { PEN01: 40 } } }),
   m('po-typo', 'ordr 12 colget toothpaste frm kumar agencies', { draft: { type: PO, lines: { COL10: 12 } } }),
   m('po-many', 'PO Kumar Agencies\n10 blue pen\n5 steel ruler\n20 tata salt\n6 maggi', { draft: { type: PO, lines: { PEN01: 10, RUL01: 5, SLT01: 20, MAG70: 6 } } }),
   m('po-dozen', '2 dozen maggi order from Kumar Agencies', { draft: { type: PO, lines: { MAG70: 24 } } }),
@@ -89,6 +89,7 @@ export const MESSAGES: MessageCase[] = [
   m('po-add-line', ['Order 40 blue pen from Kumar Agencies', 'also 5 steel ruler'], { draft: { type: PO, lines: { PEN01: 40, RUL01: 5 } } }),
   m('po-remove-line', ['Order 40 blue pen and 5 steel ruler from Kumar Agencies', 'remove the ruler'], { draft: { type: PO, lines: { PEN01: 40 } } }),
   m('po-two-suppliers', 'order 10 blue pen from Kumar Agencies and 5 steel ruler from Sri Balaji Traders', { draft: { type: PO, lines: { PEN01: 10, RUL01: null } }, reply: /balaji/i }),
+  m('po-and-product', 'add product Camlin Eraser price 5 and order 20 blue pen from Kumar Agencies', { reply: /not on this draft|next|then|after|once/i }),
   m('po-box', 'order 2 box blue pen from Kumar Agencies', { reply: /how many|in (?:one|a|each) box/i }),
   // Goods the shop does not have yet
   m('new-in-order', 'order 10 blue pen and 20 nataraj pencil from Kumar Agencies', { draft: { type: PO, lines: { PEN01: 10 } }, reply: /nataraj/i }),
@@ -150,6 +151,6 @@ export const CANTEEN_TALK: MessageCase[] = [
   m('talk-stock-between', ['தக்காளி 20 கிலோ order Local Purchase', 'கடுகு stock?'], { draft: { type: PO, lines: { 'VEG-02': 20 } }, reply: /கடுகு|SPI-01/ }),
   m('talk-do-a-draft', 'Do a draft', { reply: /what|which|who|tell me|supplier|\?/i }),
   m('talk-new-item', '5 kg பீட்ரூட் order from Local Purchase', { reply: /பீட்ரூட்|beetroot/i }),
-  m('talk-tanglish-names', 'thakkali 20 kg, kadugu 2 kg order from Local Purchase', { draft: { type: PO, lines: { 'VEG-02': 20, 'SPI-01': 2 } } }),
+  m('talk-tanglish-names', 'thakkali 20 kg, kadugu 2 kg order from Local Purchase', { reply: /please check/i, draft: { type: PO, lines: { 'VEG-02': 20, 'SPI-01': 2 } } }),
   m('talk-voice-style', ['sir naalaikku milk order 60 litre FCM 20 litre SM anbu milk kitta sollidunga', 'MLK-02\nMLK-01'], { draft: { type: PO, lines: { 'MLK-02': 60, 'MLK-01': 20 } } }),
 ];
