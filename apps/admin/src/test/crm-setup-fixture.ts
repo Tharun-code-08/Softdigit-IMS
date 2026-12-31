@@ -58,5 +58,5 @@ export const SHOPS: CrmShop[] = [
 
 /** A customer nobody has changed yet. */
 export function overviewFixture(over: Partial<SetupOverview> = {}): SetupOverview {
-  return { live: { version: 0, document: setupFixture(), publishedAt: null }, draft: null, versions: [], shops: SHOPS, customerGroups: [], templates: [], connections: [], ...over };
+  return { live: { version: 0, document: setupFixture(), publishedAt: null }, draft: null, versions: [], shops: SHOPS, customerGroups: [], templates: [], connections: [], aiUse: [], ...over };
 }

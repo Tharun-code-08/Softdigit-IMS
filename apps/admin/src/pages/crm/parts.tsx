@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 import { useId, useState, type ReactNode } from 'react';
 import { buttonClass } from '@/components/ui/button';
-import type { CrmSetup, CrmShop, CustomerGroup } from '@/lib/crm-setup-api';
+import type { CrmSetup, CrmShop, CustomerGroup, AiUse } from '@/lib/crm-setup-api';
 import { nameProblem, NAME_LENGTH, type SetupPart } from '@/lib/crm-setup-editing';
 
 /** What every editor gets: the setup as it stands on the page, the one the shop works with, and a way to change a part. */
@@ -14,6 +14,8 @@ export type EditorProps = {
   shops: CrmShop[];
   customerGroups: CustomerGroup[];
   templates: { id: string; title: string }[];
+  /** What the AI did this month, by shop. */
+  aiUse: AiUse[];
   change: <P extends SetupPart>(part: P, value: CrmSetup[P]) => void;
 };
 

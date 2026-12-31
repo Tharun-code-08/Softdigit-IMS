@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import { TenantContext } from '../src/common/tenant/tenant-context';
 import { STARTER_SETUP, type CrmSetup } from '../src/modules/crm/setup/crm-setup.schema';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -35,6 +36,13 @@ describe('CRM setup (e2e)', () => {
     const start = await platform('get', '', 200);
     expect(start).toMatchObject({ live: { version: 0, document: { pack: 'retail_starter' } }, draft: null });
     expect(start.shops.find((one: Json) => one.id === crm.shopA).people.map((one: Json) => one.name)).toEqual(expect.arrayContaining(['Arun', 'Priya']));
+    expect(start.aiUse).toEqual([]);
+    // Two checks for a shop and one for a lead that has none yet, then what the month cost, shop by shop.
+    const run = (shopId: string | null, costMicros: number) => ({ companyId: crm.owner.companyId, shopId, kind: 'JUDGE', model: 'counted', costMicros });
+    const inCompany = <T>(work: () => Promise<T>) => TenantContext.run({ companyId: crm.owner.companyId, inRLSTx: false, systemAccess: false }, work);
+    await inCompany(async () => crm.prisma.crmAiRun.createMany({ data: [run(crm.shopA, 700), run(crm.shopA, 500), run(null, 300)] }));
+    expect((await platform('get', '', 200)).aiUse).toEqual([{ shop: expect.any(String), checks: 2, costMicros: 1200 }, { shop: 'No shop yet', checks: 1, costMicros: 300 }]);
+    await inCompany(async () => crm.prisma.crmAiRun.deleteMany({ where: { companyId: crm.owner.companyId, model: 'counted' } }));
     // No approved WhatsApp message yet: nothing the AI could write first.
     expect(start.templates).toEqual([]);
 

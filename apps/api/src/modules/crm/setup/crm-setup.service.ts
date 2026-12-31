@@ -14,6 +14,7 @@ import { assignees, ruleFor } from '../leads/lead-assignment';
 import { isQualified, openQuestions } from '../leads/lead-status';
 import { changesBetween, type Names } from './setup-changes';
 import { FACT_STATUS, MOST_OWNER_FIELDS, STARTER_SETUP, changedKinds, changedStageKinds, changedTypes, crmSetupSchema, lostKeys, storedSetup, type CrmSetup, type OwnerMay } from './crm-setup.schema';
+import { allowanceMonthStart } from '../../agent-platform/ai/usage/india-time';
 
 type Db = Prisma.TransactionClient | PrismaService;
 export type LiveSetup = { version: number; document: CrmSetup; publishedAt: Date | null };
@@ -154,6 +155,15 @@ export class CrmSetupService {
   /** Approved WhatsApp messages without blanks: the ones the AI may write first. */
   templates(companyId: string) {
     return this.prisma.crmWaTemplate.findMany({ where: { companyId, status: 'APPROVED', variables: { isEmpty: true } }, select: { id: true, title: true }, orderBy: { title: 'asc' } });
+  }
+
+  /** What the AI did this month for each shop, and what it cost SoftDigit. */
+  async aiUse(companyId: string, now = new Date()) {
+    const rows = await this.prisma.crmAiRun.groupBy({ by: ['shopId'], where: { companyId, createdAt: { gte: allowanceMonthStart(now) } }, _count: { _all: true }, _sum: { costMicros: true }, orderBy: { shopId: 'asc' } });
+    const names = new Map((await this.prisma.shop.findMany({ where: { companyId }, select: { id: true, shopName: true } })).map((one) => [one.id, one.shopName]));
+    return rows
+      .map((one) => ({ shop: one.shopId ? (names.get(one.shopId) ?? 'A shop that is gone') : 'No shop yet', checks: one._count._all, costMicros: Number(one._sum.costMicros ?? 0) }))
+      .sort((a, b) => b.checks - a.checks || a.shop.localeCompare(b.shop));
   }
 
   /** The saved connections an automation can call. */
