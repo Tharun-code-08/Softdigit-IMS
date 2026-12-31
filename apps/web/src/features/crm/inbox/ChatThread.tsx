@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn';
 import { Notice } from '../components/bits';
 import type { Chat, ChatMessage } from '../types';
 import { whenText } from '../when';
+import { AiTools, Translation, useAiOn } from './AiTools';
 import { fetchChatFile, useAddNote, useQuickReplies, useSendFile, useSendText } from './hooks';
 import { SendApproved } from './SendApproved';
 
@@ -49,6 +50,7 @@ function FileLink({ chatId, message }: { chatId: string; message: ChatMessage })
 }
 
 function Bubble({ chatId, message }: { chatId: string; message: ChatMessage }) {
+  const ai = useAiOn();
   const note = message.direction === 'NOTE';
   const out = message.direction === 'OUT';
   return (
@@ -56,9 +58,10 @@ function Bubble({ chatId, message }: { chatId: string; message: ChatMessage }) {
       {note ? <p className="text-xs font-semibold">Note, only staff see it</p> : null}
       {message.file ? <FileLink chatId={chatId} message={message} /> : null}
       {message.body ? <p className="whitespace-pre-wrap wrap-anywhere">{message.body}</p> : null}
+      {ai && message.body && !note ? <Translation chatId={chatId} messageId={message.id} text={message.body} /> : null}
       {!message.body && !message.file ? <p className="text-muted-foreground">A {message.kind} we cannot show</p> : null}
       <p className={cn('mt-1 text-right text-xs', message.status === 'FAILED' || message.status === 'UNKNOWN' ? 'text-destructive' : 'text-muted-foreground')}>
-        {[message.by, whenText(message.at), out ? TICKS[message.status] : null].filter(Boolean).join(' · ')}
+        {[message.byAi ? 'AI' : message.by, whenText(message.at), out ? TICKS[message.status] : null].filter(Boolean).join(' · ')}
       </p>
       {message.error ? <p className="text-xs text-destructive">{message.error}</p> : null}
     </li>
@@ -90,6 +93,7 @@ function Composer({ chat }: { chat: Chat }) {
       {chat.blocked ? <Notice warn>{BLOCKED[chat.blocked]}</Notice> : null}
       {chat.blocked === 'WINDOW_OVER' ? <SendApproved chat={chat} /> : null}
       {left ? <p className="text-xs text-muted-foreground">{left}</p> : null}
+      <AiTools chat={chat} onReply={free ? (suggested) => { setText(suggested); key.current = crypto.randomUUID(); } : null} />
       {free && quick.data?.length ? (
         <div className="flex flex-wrap gap-1.5">
           {quick.data.map((reply) => <Button key={reply.id} type="button" size="sm" variant="outline" onClick={() => setText(reply.body)}>{reply.title}</Button>)}

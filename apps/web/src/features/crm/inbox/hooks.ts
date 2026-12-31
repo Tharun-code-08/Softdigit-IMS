@@ -60,6 +60,9 @@ export const useChatLabels = (id: string) => useWrite(async (labels: string[]) =
 export const useHandOver = (id: string) => useWrite((input: { shopId: string; note?: string }) => post(`/crm/inbox/${id}/handover`, input));
 export const useShareEarlier = (id: string) => useWrite((share: boolean) => post(`/crm/inbox/${id}/share`, { share }));
 export const useMakeLead = (id: string) => useWrite(() => post(`/crm/inbox/${id}/lead`));
+export const useChatAi = (id: string) => useWrite((on: boolean) => post(`/crm/inbox/${id}/ai`, { on }));
+/** A summary, a reply to look at, or a translation. Nothing is sent, so nothing is asked for again. */
+export const useAssist = (id: string) => useMutation({ mutationFn: (input: { kind: 'summary' } | { kind: 'reply' } | { kind: 'translate'; messageId: string; to: 'en' | 'ta' }) => post<{ text: string }>(`/crm/inbox/${id}/assist`, input) });
 export const useAddQuickReply = () => useWrite((input: { title: string; body: string }) => post('/crm/inbox/quick-replies', input));
 export const useRemoveQuickReply = () => useWrite(async (replyId: string) => apiData(await api.delete(`/crm/inbox/quick-replies/${replyId}`)));
 
