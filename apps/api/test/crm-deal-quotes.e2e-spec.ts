@@ -51,7 +51,9 @@ describe('CRM deals and quotations (e2e)', () => {
 
   /** A deal of two of the product at 100, made from a lead with an email, and the lead made a customer. */
   async function quotable(value?: number): Promise<{ leadId: string; dealId: string }> {
-    const lead = await crm.lead(priya.token, { email: `buyer-${Math.random().toString(36).slice(2, 10)}@example.com` });
+    // A shop has no two customers of one name.
+    const tag = Math.random().toString(36).slice(2, 10);
+    const lead = await crm.lead(priya.token, { name: `Buyer ${tag}`, email: `buyer-${tag}@example.com` });
     const made = await crm.call(priya.token, 'post', `/crm/leads/${lead.id}/deals`, 201, { items: [{ productId: crm.owner.productId, quantity: 2, price: 100 }], ...(value ? { value } : {}) });
     await crm.call(priya.token, 'post', `/crm/leads/${lead.id}/convert`, 200, {});
     return { leadId: lead.id, dealId: made.id };
@@ -146,7 +148,7 @@ describe('CRM deals and quotations (e2e)', () => {
 
   it('leaves quotations without a deal as they were', async () => {
     if (!E2E_DB_ENABLED) return;
-    const lead = await crm.lead(priya.token, { email: 'plain@example.com' });
+    const lead = await crm.lead(priya.token, { name: 'Plain Buyer', email: 'plain@example.com' });
     await crm.call(priya.token, 'post', `/crm/leads/${lead.id}/convert`, 200, {});
     const plain = await crm.call(priya.token, 'post', `/crm/leads/${lead.id}/quotations`, 201, { items: [{ productId: crm.owner.productId, quantity: 1, unitPrice: 100 }] });
     await send(plain.id);
