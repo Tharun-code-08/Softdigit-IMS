@@ -122,6 +122,22 @@ describe('the CRM tab of a customer', () => {
 });
 
 describe('editing and saving', () => {
+  it('adds what the AI drew from a description, switched off, or says why it drew nothing', async () => {
+    const { u } = await open();
+    const automation = { key: 'call_soon', name: 'Call soon', active: false, activeSince: null, trigger: { type: 'lead_created' as const, to: '' }, when: [], steps: [{ kind: 'do' as const, action: 'task' as const, title: 'Call them', inMinutes: 60 }] };
+    const drafting = vi.spyOn(crmSetupApi, 'draftAutomation').mockResolvedValueOnce({ automation, reason: null }).mockResolvedValueOnce({ automation: null, reason: 'There is no approved message.' });
+    await u.click(question(/automations run/));
+    const words = screen.getByRole('textbox', { name: 'Describe an automation in words' });
+    await u.type(words, 'Call every new lead soon');
+    await u.click(button('Draft it with AI'));
+    expect(await screen.findByRole('region', { name: 'Call soon' })).toBeInTheDocument();
+    expect(drafting.mock.calls[0][2]).toBe('Call every new lead soon');
+
+    await u.type(words, 'Greet them on WhatsApp');
+    await u.click(button('Draft it with AI'));
+    expect(await screen.findByText('There is no approved message.')).toBeInTheDocument();
+  });
+
   it('keeps the unit of a wait while its number is typed anew', async () => {
     const { u } = await open();
     await u.click(question(/automations run/));

@@ -136,6 +136,33 @@ function Automation({ companyId, automation, setup, choices, onChange, onRemove 
   );
 }
 
+/** Said in words, drawn by the AI, checked by a person: it arrives switched off and unsaved. */
+function Describe({ companyId, setup, onDraft }: { companyId: string; setup: CrmSetup; onDraft: (automation: CrmAutomation) => void }) {
+  const [words, setWords] = useState('');
+  const draft = useMutation({
+    mutationFn: () => crmSetupApi.draftAutomation(companyId, setup, words.trim()),
+    onSuccess: ({ automation }) => {
+      if (!automation) return;
+      onDraft(automation);
+      setWords('');
+    },
+  });
+  return (
+    <div className="mt-4">
+      <textarea aria-label="Describe an automation in words" placeholder="When a new lead from Instagram arrives, give it to the right person and remind them after two hours" rows={2} maxLength={1000} value={words} onChange={(event) => setWords(event.target.value)} className={inputClass} />
+      <button type="button" disabled={draft.isPending || words.trim().length < 10} onClick={() => draft.mutate()} className={`mt-2 ${buttonClass('secondary', 'sm')}`}>
+        {draft.isPending ? 'Drafting…' : 'Draft it with AI'}
+      </button>
+      {draft.isError && <InlineError error={draft.error} />}
+      {draft.data && (
+        <p role="status" className="mt-2 text-sm text-slate-700">
+          {draft.data.automation ? `Drafted “${draft.data.automation.name}”, switched off. Check every step before you switch it on.` : draft.data.reason}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function WorkingHours({ hours, onChange }: { hours: CrmWorkingHours; onChange: (hours: CrmWorkingHours) => void }) {
   const [holidays, setHolidays] = useState(hours.holidays.join(', '));
   return (
@@ -198,6 +225,9 @@ export function AutomationsEditor({ companyId, setup, shops, templates, connecti
             </option>
           ))}
         </Select>
+      )}
+      {automations.length < MOST.automations && (
+        <Describe companyId={companyId} setup={setup} onDraft={(drawn) => change('automations', [...automations, { ...drawn, key: keyFromName(drawn.name, automations.map((one) => one.key), 'auto'), active: false }])} />
       )}
       <WorkingHours hours={setup.workingHours} onChange={(hours) => change('workingHours', hours)} />
     </>

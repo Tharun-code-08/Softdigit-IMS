@@ -122,6 +122,11 @@ export const crmSetupApi = {
     const res = await api.post(`${path(companyId)}/go-back`, { version, reason });
     return unwrap<SetupState>(res.data);
   },
+  /** An automation drawn from a description, switched off; or why none was drawn. Saves nothing. */
+  async draftAutomation(companyId: string, document: CrmSetup, words: string): Promise<{ automation: CrmAutomation | null; reason: string | null }> {
+    const res = await api.post(`${path(companyId)}/draft-automation`, { document, words });
+    return unwrap<{ automation: CrmAutomation | null; reason: string | null }>(res.data);
+  },
   /** What one automation would do for a made-up lead. Writes and sends nothing. */
   async tryAutomation(companyId: string, document: CrmSetup, automationKey: string, sample: AutomationSample): Promise<AutomationPreview> {
     const res = await api.post(`${path(companyId)}/try-automation`, { document, automationKey, sample });

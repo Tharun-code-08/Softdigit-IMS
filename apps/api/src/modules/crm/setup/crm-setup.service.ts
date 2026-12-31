@@ -185,6 +185,11 @@ export class CrmSetupService {
     return this.previewAutomation(companyId, setup, automation, facts);
   }
 
+  /** What the AI draws an automation from: the document being edited, and what it may name. */
+  async draftContext(companyId: string, document: unknown) {
+    return { setup: this.read(document), choices: await this.automationChoices(companyId) };
+  }
+
   /** Groups a new customer can be put into. */
   customerGroups(companyId: string) {
     return this.prisma.customerGroup.findMany({ where: { companyId, isActive: true, isGroup: false }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
