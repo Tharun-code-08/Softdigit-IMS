@@ -347,6 +347,12 @@ describe('CRM automations (e2e)', () => {
     expect((await get(one.id)).undo).toEqual(statusBefore);
     expect(await undo(one.id, did[0]!, 409)).toMatchObject({ code: 'NOTHING_TO_UNDO' });
 
+    // Somebody moved the follow-up since: that stays.
+    const task = (await lines(moved.id)).find((line) => line.kind === 'ACTIVITY')!;
+    await crm.call(crm.owner.token, 'patch', `/crm/follow-ups/${task.id}`, 200, { dueAt: '2027-02-01T10:00:00Z' });
+    expect(await undo(moved.id, task, 409)).toMatchObject({ code: 'CHANGED_SINCE' });
+    expect((await stored(moved.id)).activities).toHaveLength(1);
+
     // Somebody gave the lead on since: that stays.
     await crm.call(crm.owner.token, 'post', `/crm/leads/${moved.id}/owner`, 200, { ownerId: priya.id });
     const given = (await lines(moved.id)).find((line) => line.type === 'OWNER')!;

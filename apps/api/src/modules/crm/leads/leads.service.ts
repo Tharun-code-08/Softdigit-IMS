@@ -440,6 +440,7 @@ export class LeadsService {
       const line = await tx.crmLeadEvent.findFirst({ where: { id: eventId, leadId: id } });
       // A follow-up an automation planned has no line of its own: it is taken away again.
       const planned = line ? null : await tx.crmActivity.findFirst({ where: { id: eventId, leadId: id } });
+      if (planned?.changedAt) throw changedSince();
       if (planned && plannedByProgram(planned)) {
         await tx.crmActivity.delete({ where: { id: eventId } });
         await refreshFollowUp(tx, id);

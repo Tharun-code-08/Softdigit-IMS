@@ -16932,6 +16932,8 @@ model CrmActivity {
   runId String? @map("run_id") @db.Uuid
   /// Null until the automations have looked at it.
   autoSeenAt DateTime? @map("auto_seen_at") @db.Timestamptz(6)
+  /// Set when a person moved it or ticked it off. From then on it is theirs, not the automation's.
+  changedAt   DateTime?       @map("changed_at") @db.Timestamptz(6)
   createdById String?         @map("created_by_id") @db.Uuid
   createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
 
