@@ -186,7 +186,20 @@ describe('durable ingestion and aggregation transaction boundaries', () => {
     expect(findUniqueOrThrow).toHaveBeenLastCalledWith({ where: { companyId_eventKey: { companyId, eventKey: 'workflow-operation' } } });
     await expect(service.record({ ...value, quantity: 2 })).rejects.toMatchObject({ status: 409 });
     await expect(service.record({ ...value, durationMs: 1 })).rejects.toMatchObject({ status: 409 });
-    expect(dirty).toHaveBeenCalledTimes(1);
+    // Recording does not touch the row that asks for a new count: in a payment's transaction that can refuse the payment.
+    expect(dirty).not.toHaveBeenCalled();
+  });
+  it('asks once per batch for a new count of the companies whose events are not API requests', async () => {
+    const event = { companyId, category: 'transaction', metric: 'emitted_events', quantity: 1n, durationMs: 0, dimensions: {}, occurredAt: new Date('2026-11-12T10:25:00Z') };
+    const other = '44444444-4444-4444-8444-444444444444';
+    const requests = '55555555-5555-4555-8555-555555555555';
+    const events = [{ ...event, id: 'e1', companyId: other }, { ...event, id: 'e2' }, { ...event, id: 'e3' }, { ...event, id: 'e4', companyId: requests, category: 'api' }];
+    const tx = { $queryRaw: jest.fn().mockResolvedValue(events.map(({ id }) => ({ id }))), $executeRaw: jest.fn(), tenantUsageEvent: { findMany: jest.fn().mockResolvedValue(events), updateMany: jest.fn() } };
+    const service = new TenantUsageService({ $transaction: (work: (client: typeof tx) => unknown) => work(tx) } as never, new ConfigService(), {} as never);
+    await service.aggregateBatch();
+    const asked = tx.$executeRaw.mock.calls.filter(([sql]) => sql.strings.join('').includes('tenant_usage_snapshots'));
+    expect(asked).toHaveLength(1);
+    expect(asked[0][0].values).toEqual([companyId, other].sort());
   });
   it('claims a bounded batch and writes grouped aggregates and processed markers on the same transaction client', async () => {
     const event = { id: 'e1', companyId, category: 'api', metric: 'requests', quantity: 1n, durationMs: 15, dimensions: { method: 'GET', operationId: 'a'.repeat(64), attemptId: '22222222-2222-4222-8222-222222222222' }, occurredAt: new Date('2026-11-12T10:25:00Z') };
