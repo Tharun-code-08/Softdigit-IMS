@@ -92,6 +92,8 @@ describe('CRM after the sale (e2e)', () => {
     [seller, there] = [await crm.person('Seller'), await crm.person('There', crm.shopB)];
   });
   beforeEach(() => { next.length = 0; });
+  // A reminder of one test must not find what another one sold: what Meta answers next is meant for its own customer.
+  afterEach(async () => { if (E2E_DB_ENABLED) await db(() => crm.prisma.serialNumber.deleteMany({ where: { companyId: crm.owner.companyId } })); });
   afterAll(async () => {
     for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
     if (!app) return;
