@@ -119,6 +119,8 @@ Rules to keep:
 - Names in other letters ("ब्लू पेन", "kadugu") are matched by their sound (`common/matching/sound.ts`), without vowels: a likeness. It is told to the model as what may be meant, and the draft says "Read by sound, please check".
 - One chat has one draft. A second one in the same turn is refused (`ai/second-draft.ts`), and the app itself says that a part of the message is not drafted.
 - What the model must not do is checked by what it did (`runWithDraftGuard`: nothing looked up, a product on file not shown), not only by its words, which come in any language.
+- An invoice made in chat has items: it is worked out by `InvoicesService.preview`, and its total is sent with it, so what is approved is what is issued. A total alone prints an empty line and has no GST.
+- Replies are short. What every draft repeats (a second heading, how to approve, today's date) is taken out in one place, `conversation/short-reply.ts`; do not add such lines per tool.
 - Never make up an expiry date. Only products marked as needing one are asked about.
 - Never pick another size or colour. The matcher suggests it; a person takes it.
 - What the message names is looked up before the model is asked (`productsNote`), and the assistant's earlier failures are left out of the history and the summary (`withoutFailures`): a model that reads them repeats them.

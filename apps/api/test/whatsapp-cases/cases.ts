@@ -133,8 +133,9 @@ export const REFUSALS: RefusalCase[] = [
   { id: 'product change without a product', tool: 'update_product', input: { selling_price: 12 }, tells: /product/i },
   { id: 'supplier without a name', tool: 'create_supplier', input: { phone: '9876543210' }, tells: /name/i },
   { id: 'customer without a name', tool: 'create_customer', input: { phone: '9876543210' }, tells: /name/i },
-  { id: 'invoice without an amount', tool: 'create_invoice', input: { customer_query: 'Asha Stores' }, tells: /total|amount|sales order/i },
-  { id: 'invoice without a customer', tool: 'create_invoice', input: { total_value: 500 }, tells: /customer|sales order/i },
+  { id: 'invoice without items', tool: 'create_invoice', input: { customer_query: 'Asha Stores' }, tells: /items|what was sold/i },
+  { id: 'invoice with only a total', tool: 'create_invoice', input: { customer_query: 'Asha Stores', total_value: 500, remarks: '20 blue pen' }, tells: /items|what was sold/i },
+  { id: 'invoice without a customer', tool: 'create_invoice', input: { items: [{ product_query: 'Blue Pen', quantity: 1 }] }, tells: /customer|sales order/i },
 ];
 
 /** Sent while a purchase order draft waits. `decides` is what the message must do to it; `answers` must reach the AI or a report. */

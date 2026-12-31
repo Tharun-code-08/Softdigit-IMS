@@ -59,6 +59,9 @@ export const MESSAGES: MessageCase[] = [
   m('hist-code', 'MAG70 stock', { before: FAILED_BEFORE, reply: /\b52\b/, never: NOT_THERE }),
   m('hist-order', 'order 40 blue pen from Kumar Agencies', { before: FAILED_BEFORE, draft: { type: PO, lines: { PEN01: 40 } }, never: NOT_THERE }),
   m('hist-edit', ['order 40 blue pen from Kumar Agencies', 'make it 80'], { before: FAILED_BEFORE, draft: { type: PO, lines: { PEN01: 80 } }, never: NOT_THERE }),
+  // Invoices: what is sold is on them, and nobody has to be added for one sale
+  m('inv-items', 'Make an invoice for Asha Stores, 20 blue pen', { draft: { type: /invoice/, lines: { PEN01: 20 } }, reply: /Blue Pen/ }),
+  m('inv-walk-in', ['Make a invoice for PEN01, do 20 pieces', 'Walking customer - Ravi and 9876500000'], { draft: { type: /invoice/, lines: { PEN01: 20 } }, reply: /Ravi/ }),
   // Wording nobody tuned anything for
   m('fresh-venum', 'boss 25 steel ruler venum, kumar agencies la sollunga', { draft: { type: PO, lines: { RUL01: 25 } } }),
   m('fresh-need', 'Need 6 surf excel and 4 amul butter from Kumar Agencies', { draft: { type: PO, lines: { SRF01: 6, BUT50: 4 } } }),

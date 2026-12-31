@@ -6,7 +6,6 @@ import {
   documentPdfFilename,
   formatDocumentCurrency,
   formatDocumentDate,
-  formatDocumentMoney,
 } from '../document-pdf.formatters';
 import { buildCommercialInvoiceHtml } from '../templates/commercial-invoice.template';
 import {
@@ -75,7 +74,7 @@ export async function buildInvoicePdfViewModel(
       code: item.product?.productCode ?? 'SERVICE',
       description: [item.description, item.hsnCode ? `HSN: ${item.hsnCode}` : null].filter(Boolean).join(' | '),
       // B3.1c: a line entered in another unit prints as entered (2 BOX at 600); its amounts are the stored ones.
-      qty: item.entryUom ? `${formatDocumentMoney(Number(item.entryQuantity))} ${item.entryUom}` : `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
+      qty: item.entryUom ? `${formatQty(Number(item.entryQuantity))} ${item.entryUom}` : `${formatQty(Number(item.quantity))} ${item.uom}`,
       unitPrice: formatDocumentCurrency(Number(item.entryUom ? item.entryRate : item.unitPrice), currency),
       extra: `${formatDocumentCurrency(gst, currency)}${rate}`,
       amount: formatDocumentCurrency(Number(item.lineValue), currency),
@@ -106,7 +105,7 @@ export async function buildInvoicePdfViewModel(
               item.description ?? item.product?.description ?? '—',
               hsn ? `HSN: ${hsn}` : null,
             ].filter(Boolean).join(' | '),
-            qty: item.entryUom ? `${formatDocumentMoney(Number(item.entryQuantity))} ${item.entryUom}` : `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
+            qty: item.entryUom ? `${formatQty(Number(item.entryQuantity))} ${item.entryUom}` : `${formatQty(Number(item.quantity))} ${item.uom}`,
             unitPrice: formatDocumentCurrency(Number(item.entryUom ? item.entryRate : item.unitPrice), currency),
             extra: `${formatDocumentCurrency(Number(item.taxAmount), currency)}${taxRatePct}`,
             amount: formatDocumentCurrency(Number(item.lineValue), currency),
@@ -115,7 +114,8 @@ export async function buildInvoicePdfViewModel(
       : [
           {
             code: '—',
-            description: 'Invoice total (no line detail)',
+            // An invoice made with only an amount: what it was for, when that was written.
+            description: invoice.remarks?.trim() || 'Amount as agreed',
             qty: '1',
             unitPrice: formatDocumentCurrency(Number(invoice.totalValue), currency),
             extra: formatDocumentCurrency(Number(invoice.taxAmount), currency),
@@ -297,7 +297,7 @@ function startOfDay(date: Date): number {
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
 }
 
-/** A quantity as printed on the commercial form: 500, 2.5 (no trailing zeros). */
+/** A quantity as printed: 500, 2.5 (no trailing zeros). */
 function formatQty(value: number): string {
   return Number.isFinite(value) ? String(Number(value.toFixed(3))) : '0';
 }
