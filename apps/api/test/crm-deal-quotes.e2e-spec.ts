@@ -207,12 +207,13 @@ describe('CRM deals and quotations (e2e)', () => {
       await quotations.expire();
       const labels = async (id: string) => (await crm.prisma.crmLead.findUniqueOrThrow({ where: { id } })).labels;
       const sweep = () => app.get(AutomationTriggers, { strict: false }).company(crm.owner.companyId, new Date(Date.now() + 1_000));
-      await eventually(async () => { await sweep(); return (await labels(leadId)).length === heard.length; });
+      // Two quotations were sent, so five runs: the news of the second sending may come after every label is there.
+      const started = () => crm.prisma.crmAutomationRun.findMany({ where: { leadId }, select: { automationKey: true } });
+      await eventually(async () => { await sweep(); return (await started()).length > heard.length && (await labels(leadId)).length === heard.length; });
       expect([...(await labels(leadId))].sort()).toEqual([...heard].sort());
       expect((await told(leadId)).filter((state) => state === 'EXPIRED')).toHaveLength(1);
-      // Two quotations were sent, each other thing happened once.
-      const started = await crm.prisma.crmAutomationRun.findMany({ where: { leadId }, select: { automationKey: true } });
-      expect(started.map((run) => run.automationKey).sort()).toEqual(['order_created', 'quotation_accepted', 'quotation_expired', 'quotation_sent', 'quotation_sent']);
+      // Each other thing happened once.
+      expect((await started()).map((run) => run.automationKey).sort()).toEqual(['order_created', 'quotation_accepted', 'quotation_expired', 'quotation_sent', 'quotation_sent']);
 
       // With a deal the news goes to the deal, and starts the automation from there only.
       const withDeal = await quotable();
