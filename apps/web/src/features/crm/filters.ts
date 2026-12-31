@@ -45,4 +45,5 @@ export function writeListState({ board, filters, page }: ListState): Record<stri
 }
 
 /** An order is no filter, and neither is a range with no end typed yet. */
-export const hasFilters = ({ sort, order, by, ...filters }: LeadFilters) => Object.values(filters).some(Boolean);
+const NOT_A_FILTER: readonly string[] = ['sort', 'order', 'by'];
+export const hasFilters = (filters: LeadFilters) => Object.entries(filters).some(([name, value]) => !NOT_A_FILTER.includes(name) && Boolean(value));
