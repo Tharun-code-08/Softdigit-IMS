@@ -9,6 +9,12 @@ test('a run costs its time, and at least a minute', () => {
   assert.equal(costOf(run(0)).toFixed(4), '0.0100');
 });
 
+test('what the AI model took counts with the run, and before it starts', () => {
+  assert.equal(costOf({ ...run(30), ai: 1.2 }).toFixed(2), '1.50');
+  assert.equal(budget({ runs: [], hourly: 1, limit: 8, fixed: 2, ai: 5 }).fits, true);
+  assert.equal(budget({ runs: [], hourly: 1, limit: 7, fixed: 2, ai: 5 }).fits, false);
+});
+
 test('a run whose end nobody saw counts as the longest possible one', () => {
   assert.equal(costOf({ startedAt: '2026-12-30T10:00:00Z', hourly: 0.89 }), 0.89);
 });

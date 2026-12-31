@@ -12,6 +12,22 @@ const APPROVE_RE =
 const REJECT_RE =
   /^(?:reject|rejected|no|cancel|cancelled|canceled|stop|discard|dismiss|never mind|nevermind|❌)(?:\s+(?:it|that|task))?(?:\s*#?\d+)?\s*[.!]*$/i;
 
+/**
+ * The same said in Hindi, Tamil or a few more words of English. The whole message must be this: "haan 20 kar do" is a change, not a yes.
+ * Taken only while a complete draft waits and the last message asked for its approval (see `TaskFlowService.decide`).
+ */
+const APPROVE_WORDS =
+  /^(?:(?:ok|okay|yes|haan|ha|han|sari|seri|theek hai|thik hai|done|fine|good|correct|super|perfect|approve|confirm|go ahead|ஓகே|சரி|ஆமா|ஆமாம்|हाँ|हां|ठीक है)(?:\s+(?:sir|bro|da|pa|ji|boss|please|pls|approve|approved|confirm|panni?du|pannu|pannunga|kar do|kardo|karo|do it|it|this|all))*)\s*[.!👍✅]*$/iu;
+const REJECT_WORDS =
+  /^(?:(?:no|nahi|nahin|vendam|venda|வேண்டாம்|नहीं|do(?:n['’]?t| not) (?:want|need)|not needed|nahi chahiye|delete|remove|cancel|discard|drop|rehne do|vidu|leave it)(?:\s+(?:sir|bro|da|pa|ji|it|this|that|all|draft|order|please|pls|thanks|chahiye|kar do|kardo|panni?du))*)\s*[.!]*$/iu;
+
+export function parseSpokenDecision(text: string): ApprovalDecision | null {
+  const said = (text ?? '').trim().replace(/\s+/g, ' ');
+  if (!said || said.length > 40) return null;
+  if (REJECT_WORDS.test(said)) return 'reject';
+  return APPROVE_WORDS.test(said) ? 'approve' : null;
+}
+
 export function parseDecision(text: string): ApprovalDecision | null {
   const trimmed = (text ?? '').trim();
   if (!trimmed) return null;

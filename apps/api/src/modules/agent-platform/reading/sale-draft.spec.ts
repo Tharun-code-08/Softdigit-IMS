@@ -55,13 +55,12 @@ describe('a sales order or quotation draft from a reading', () => {
     expect(draftSummary(draft)).toContain('Quotation draft');
   });
 
-  it('will not sell what is not in the shop, or add it as a new product', () => {
-    const draft = buildReadingDraft({ ...base, action: 'sales_order', addNewProducts: true, matched: reading([line(1, null, 60)]) });
+  it('sells a new product only when the person may add one, and says so', () => {
+    expect(buildReadingDraft({ ...base, action: 'sales_order', addNewProducts: true, canCreateProducts: true, matched: reading([line(1, null, 60)]) })).toMatchObject({ lines: [{ isNew: true }], requires: ['product:write'] });
+    const draft = buildReadingDraft({ ...base, action: 'sales_order', addNewProducts: true, canCreateProducts: false, matched: reading([line(1, null, 60)]) });
     expect(draft.lines[0]!.isNew).toBe(false);
     expect(draft.requires).toEqual([]);
     expect(draftBlockers(draft).map((b) => b.text).join()).toContain('leave it out');
-    expect(() => applyDraftEdits(draft, [{ op: 'add_new_products' }], '2026-12-12')).toThrow(/already in your shop/);
-    expect(() => applyDraftEdits(draft, [{ op: 'make_new', line: 1, value: true }], '2026-12-12')).toThrow(/already in your shop/);
   });
 
   it('needs a customer, and takes a change of customer as a new one', () => {

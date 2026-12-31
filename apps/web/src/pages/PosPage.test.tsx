@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { DEFAULT_MENU, type MenuItem } from '@/lib/canteen-menu';
 import { PosPage } from './PosPage';
 
 // The till charges what the server will: the price plus GST and cess (pos.service), or the sale is refused.
@@ -23,7 +25,23 @@ vi.mock('@/hooks/use-variants', async (importOriginal) => ({
   useProductVariants: () => ({ data: { productId: 'p-tee', isTemplate: true, template: null, values: [], variants: [teeVariant('v-s', 'S', '200'), teeVariant('v-m', 'M', '220')] } }),
 }));
 
-vi.mock('@/api/client', () => ({ api: { post: (...args: unknown[]) => post(...args) } }));
+// The server's canteen menus, one per branch, refusing a save made on an older version as the API does.
+type SavedMenu = { items: MenuItem[]; version: number };
+const menuServer = { menus: new Map<string, SavedMenu>(), saves: 0, down: false, refuse: false };
+const branchOf = (url: string) => url.replace('/pos/menu/', '');
+const menuGet = async (url: string) => {
+  if (menuServer.down) throw new Error('Network Error');
+  return { data: { success: true, data: structuredClone(menuServer.menus.get(branchOf(url)) ?? null) } };
+};
+const menuPut = async (url: string, body: { items: MenuItem[]; expectedVersion: number }) => {
+  menuServer.saves += 1;
+  if (menuServer.refuse) throw { response: { status: 500, data: { message: 'Not saved' } } };
+  if ((menuServer.menus.get(branchOf(url))?.version ?? 0) !== body.expectedVersion) throw { response: { status: 409, data: {} } };
+  const saved = { items: structuredClone(body.items), version: body.expectedVersion + 1 };
+  menuServer.menus.set(branchOf(url), saved);
+  return { data: { success: true, data: structuredClone(saved) } };
+};
+vi.mock('@/api/client', () => ({ api: { post: (...args: unknown[]) => post(...args), get: (url: string) => menuGet(url), put: (url: string, body: never) => menuPut(url, body) } }));
 const productMeta: { total?: number } = {};
 vi.mock('@/hooks/use-products', () => ({ useProducts: (filters: unknown) => { productFilters.push(filters); return { data: { items: products, meta: productMeta.total ? { total: productMeta.total } : undefined }, isLoading: false, isFetching: false }; } }));
 // The company's business template: none (the standard till) unless a test switches on the Guest house one.
@@ -46,7 +64,8 @@ vi.mock('@/hooks/use-pos-shifts', () => ({
   useCloseShift: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock('@/lib/pos-receipt', () => ({ printReceipt: vi.fn(() => true) }));
-vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1', shopId: 's-1' } }) }));
+const authState = { shopId: 's-1' };
+vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1', shopId: authState.shopId } }) }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 const moduleState = { serials: false };
@@ -58,7 +77,8 @@ vi.mock('@/hooks/use-serial-numbers', async (importOriginal) => ({
 }));
 
 const toastError = vi.fn();
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: (...args: unknown[]) => toastError(...args) } }));
+const toastInfo = vi.fn();
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), info: (...args: unknown[]) => toastInfo(...args), error: (...args: unknown[]) => toastError(...args) } }));
 
 // A walk-in sale needs the buyer's name: these tests sell to one named "Ravi" unless told otherwise.
 const renderPage = (walkInName: string | null = 'Ravi') => {
@@ -336,23 +356,46 @@ describe('PosPage totals', () => {
 describe('PosPage on the Guest house template', () => {
   beforeEach(() => {
     templateState.template = 'guest-house';
+    authState.shopId = 's-1';
     post.mockReset();
     toastError.mockReset();
+    toastInfo.mockReset();
+    Object.assign(menuServer, { menus: new Map(), saves: 0, down: false, refuse: false });
     post.mockResolvedValue({ data: { data: { invoice: { id: 'inv-1', invoiceNumber: 'INV-1' } } } });
     profileState.profiles = [];
     shiftState.shifts = [];
     localStorage.clear();
   });
 
-  const renderMenu = () =>
-    render(
-      <MemoryRouter>
-        <PosPage />
-      </MemoryRouter>,
-    );
+  const openTill = () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const till = () => <QueryClientProvider client={client}><MemoryRouter><PosPage /></MemoryRouter></QueryClientProvider>;
+    const view = render(till());
+    const workIn = async (shopId: string) => {
+      authState.shopId = shopId;
+      view.rerender(till());
+      await screen.findByTestId('pos-canteen-menu');
+    };
+    const refresh = () => act(() => client.refetchQueries({ queryKey: ['pos-menu'] }));
+    return { ...view, workIn, refresh };
+  };
+  const renderMenu = async () => {
+    const till = openTill();
+    await screen.findByTestId('pos-canteen-menu');
+    return till;
+  };
+  const tea = () => screen.getByRole('button', { name: /^Tea/ });
+  const priceOnServer = (shopId: string, id = 'tea') => menuServer.menus.get(shopId)?.items.find((item) => item.id === id)?.price;
+  const menuWith = (id: string, price: number) => DEFAULT_MENU.map((item) => (item.id === id ? { ...item, price } : item));
+  const typePrice = (label: string, value: string) => {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fireEvent.blur(screen.getByLabelText(label));
+  };
+  const editMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Edit menu' }));
+  const doneEditing = () => fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
   it('shows only the canteen menu, not the products, and sells at the executive price with no GST', async () => {
-    renderMenu();
+    await renderMenu();
     expect(screen.getByTestId('pos-canteen-menu')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Cotton shirt/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Tea/ }));
@@ -369,7 +412,7 @@ describe('PosPage on the Guest house template', () => {
   });
 
   it('takes a walk-in sale with no name or mobile number, and the parcel timing from the clock', async () => {
-    renderMenu();
+    await renderMenu();
     expect(screen.getByLabelText("Customer's name (optional)")).not.toBeRequired();
     fireEvent.click(screen.getByRole('button', { name: /^Coffee/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
@@ -381,7 +424,7 @@ describe('PosPage on the Guest house template', () => {
   });
 
   it('sends the parcel timing the cashier picks by hand', async () => {
-    renderMenu();
+    await renderMenu();
     fireEvent.change(screen.getByLabelText('Timing'), { target: { value: 'lunch' } });
     expect(screen.getByTestId('pos-parcel-status')).toHaveTextContent('Picked by hand: Lunch.');
     fireEvent.click(screen.getByRole('button', { name: /^Meals/ }));
@@ -390,8 +433,8 @@ describe('PosPage on the Guest house template', () => {
     expect(post.mock.calls[0][1]).toMatchObject({ remarks: 'POS sale · Lunch (12:30 PM – 1:30 PM)' });
   });
 
-  it('shows each cart item on one line with only its name, quantity and price', () => {
-    renderMenu();
+  it('shows each cart item on one line with only its name, quantity and price', async () => {
+    await renderMenu();
     fireEvent.click(screen.getByRole('button', { name: /^Idly/ }));
     const line = screen.getByTestId('pos-service-line');
     expect(line).toHaveTextContent('Idly');
@@ -414,7 +457,7 @@ describe('PosPage on the Guest house template', () => {
   });
 
   it('sells a typed item with no GST', async () => {
-    renderMenu();
+    await renderMenu();
     fireEvent.click(screen.getByRole('button', { name: 'Other item' }));
     fireEvent.change(screen.getByLabelText('Service description'), { target: { value: 'Parcel cover' } });
     fireEvent.change(screen.getByLabelText('Price for Parcel cover'), { target: { value: '2' } });
@@ -423,15 +466,124 @@ describe('PosPage on the Guest house template', () => {
     expect(post.mock.calls[0][1].lines).toEqual([expect.objectContaining({ quantity: 1, service: expect.objectContaining({ description: 'Parcel cover', unitPrice: 2, gstRate: 0 }) })]);
   });
 
-  it('adds a new item to the menu and keeps it', () => {
-    const { unmount } = renderMenu();
+  it('adds a new item to the menu and keeps it', async () => {
+    const { unmount } = await renderMenu();
     fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
     fireEvent.change(screen.getByLabelText('New item name'), { target: { value: 'Vadai' } });
     fireEvent.change(screen.getByLabelText('New item price'), { target: { value: '8.5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(screen.getByRole('button', { name: /^Vadai/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Vadai/ })).toBeInTheDocument();
     unmount();
-    renderMenu();
+    // Another computer: nothing of the menu is kept in this browser.
+    localStorage.clear();
+    await renderMenu();
     expect(screen.getByRole('button', { name: /^Vadai/ })).toHaveTextContent('₹8.50');
+  });
+
+  it('changes a price only in the branch it was edited in', async () => {
+    const { workIn } = await renderMenu();
+    editMenu();
+    typePrice('Price of Tea', '12');
+    await waitFor(() => expect(priceOnServer('s-1')).toBe(12));
+
+    // The other branch opens on its own price, also when the menu was still being edited.
+    await workIn('s-2');
+    expect(tea()).toHaveTextContent('₹7.07');
+    editMenu();
+    expect(screen.getByLabelText('Price of Tea')).toHaveValue(7.07);
+    typePrice('Price of Tea', '9');
+    await waitFor(() => expect(priceOnServer('s-2')).toBe(9));
+
+    await workIn('s-1');
+    expect(tea()).toHaveTextContent('₹12.00');
+    expect(priceOnServer('s-1')).toBe(12);
+  });
+
+  it('shares this computer’s menu only when asked to', async () => {
+    localStorage.setItem('pos-canteen-menu:u-1', JSON.stringify(menuWith('tea', 10)));
+    await renderMenu();
+    expect(tea()).toHaveTextContent('₹10.00');
+    expect(menuServer.saves).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Share this menu' }));
+    await waitFor(() => expect(screen.queryByTestId('pos-menu-share')).not.toBeInTheDocument());
+    expect(priceOnServer('s-1')).toBe(10);
+  });
+
+  it('takes the menu another computer shared first, instead of replacing it', async () => {
+    await renderMenu();
+    menuServer.menus.set('s-1', { items: menuWith('tea', 15), version: 1 });
+    fireEvent.click(screen.getByRole('button', { name: 'Share this menu' }));
+    await waitFor(() => expect(tea()).toHaveTextContent('₹15.00'));
+    expect(menuServer.menus.get('s-1')?.version).toBe(1);
+    expect(toastInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a price changed on another computer, and keeps it when a change is made here', async () => {
+    menuServer.menus.set('s-1', { items: [...DEFAULT_MENU], version: 1 });
+    const { refresh } = await renderMenu();
+    expect(screen.queryByTestId('pos-menu-share')).not.toBeInTheDocument();
+    menuServer.menus.set('s-1', { items: menuWith('tea', 8), version: 2 });
+    await refresh();
+    await waitFor(() => expect(tea()).toHaveTextContent('₹8.00'));
+
+    // Changed again elsewhere while the prices are open here: both changes stay.
+    editMenu();
+    await act(async () => {});
+    menuServer.menus.set('s-1', { items: menuWith('tea', 9), version: 3 });
+    typePrice('Price of Coffee', '20');
+    await waitFor(() => expect(priceOnServer('s-1', 'coffee')).toBe(20));
+    expect(priceOnServer('s-1')).toBe(9);
+    doneEditing();
+    await waitFor(() => expect(tea()).toHaveTextContent('₹9.00'));
+  });
+
+  it('saves nothing when a price box is left as it was, and saves quick changes one after another', async () => {
+    await renderMenu();
+    editMenu();
+    fireEvent.focus(screen.getByLabelText('Price of Tea'));
+    fireEvent.blur(screen.getByLabelText('Price of Tea'));
+    typePrice('Price of Tea', '');
+    expect(screen.getByLabelText('Price of Tea')).toHaveValue(7.07);
+    await act(async () => {});
+    expect(menuServer.saves).toBe(0);
+
+    typePrice('Price of Tea', '12');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Coffee from the menu' }));
+    await waitFor(() => expect(menuServer.menus.get('s-1')?.version).toBe(2));
+    expect(priceOnServer('s-1')).toBe(12);
+    expect(priceOnServer('s-1', 'coffee')).toBeUndefined();
+  });
+
+  it('puts the saved price back when a change could not be saved', async () => {
+    await renderMenu();
+    editMenu();
+    menuServer.refuse = true;
+    typePrice('Price of Tea', '12');
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByLabelText('Price of Tea')).toHaveValue(7.07));
+  });
+
+  it('shows no prices when the menu cannot be loaded, until it can', async () => {
+    menuServer.down = true;
+    openTill();
+    expect(await screen.findByText('The menu could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Tea/ })).not.toBeInTheDocument();
+    menuServer.down = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: /^Tea/ })).toBeInTheDocument();
+  });
+
+  it('takes menu items out of the cart when the branch changes, and keeps typed items', async () => {
+    const { workIn } = await renderMenu();
+    fireEvent.click(tea());
+    fireEvent.click(screen.getByRole('button', { name: 'Other item' }));
+    fireEvent.change(screen.getByLabelText('Service description'), { target: { value: 'Parcel cover' } });
+    expect(screen.getAllByTestId('pos-service-line')).toHaveLength(2);
+    expect(toastInfo).not.toHaveBeenCalled();
+
+    await workIn('s-2');
+    expect(screen.getAllByTestId('pos-service-line')).toHaveLength(1);
+    expect(screen.getByLabelText('Service description')).toHaveValue('Parcel cover');
+    expect(toastInfo).toHaveBeenCalledTimes(1);
   });
 });

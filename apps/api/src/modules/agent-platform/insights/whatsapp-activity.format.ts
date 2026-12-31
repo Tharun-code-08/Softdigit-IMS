@@ -37,6 +37,7 @@ export const DRAFT_LABELS: Record<string, string> = {
   'purchase.receive_po': 'Goods receipt',
   'purchase.create_gr': 'Goods receipt',
   'purchase.post_gr': 'Post receipt',
+  'reading.gr': 'Goods receipt',
   'reading.so': 'Sales order',
   'sales.create_so': 'Sales order',
   'sales.confirm_so': 'Confirm order',

@@ -1,6 +1,7 @@
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { StockTransferWriteToolsService } from './stock-transfer-write-tools.service';
+import { finderOver } from '../finders.testing';
 
 const user = {
   id: 'u1',
@@ -55,9 +56,9 @@ function buildHarness() {
     registry,
     executor as never,
     tasks as never,
-    products as never,
     shops as never,
     stockTransfers as never,
+    finderOver(products),
   );
   service.onModuleInit();
   const tool = registry.get('inventory.create_stock_transfer')!;
@@ -160,7 +161,7 @@ describe('StockTransferWriteToolsService — create_stock_transfer tool', () => 
       to_shop_id: 'shop-2',
       items: [{ product_query: 'led', quantity: 5, uom: 'PCS' }],
     })) as { clarify?: string; candidates?: unknown[] };
-    expect(result.clarify).toMatch(/Multiple products/);
+    expect(result.clarify).toMatch(/Several products are close/);
     expect(result.candidates).toHaveLength(2);
   });
 

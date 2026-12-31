@@ -66,6 +66,8 @@ export type AgentTool = {
   handler: (ctx: AgentToolContext, input: Record<string, unknown>) => Promise<unknown>;
 };
 
+const NO_STORE = /^\s*(?:default|(?:my|own|home|this|current)(?:\s+(?:store|shop|warehouse))?|unknown|null|none|n\/a)?\s*$/i;
+
 /**
  * Declarative tool registry — adding an assistant capability is registering a
  * tool, never an `if/else` in the orchestrator. Tools map 1:1 onto existing
@@ -93,6 +95,11 @@ export class ToolRegistry {
   async resolveShopRefs(tool: AgentTool, user: RequestUser, input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const value = input.shop_id;
     const takesShop = Boolean((tool.inputSchema.properties as Record<string, unknown> | undefined)?.shop_id);
+    // "default", "my store": no store was named, so the person's own is used, as when it is left out.
+    if (takesShop && typeof value === 'string' && NO_STORE.test(value)) {
+      const { shop_id: _none, ...rest } = input;
+      return rest;
+    }
     if (!this.shopResolver || !takesShop || typeof value !== 'string' || !value.trim() || looksLikeShopId(value)) return input;
     return { ...input, shop_id: await this.shopResolver(user, value) };
   }

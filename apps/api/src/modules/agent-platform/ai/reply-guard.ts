@@ -24,8 +24,42 @@ const DONE: RegExp[] = [
 /** The made-up reason for a record that cannot be found. */
 const EXCUSE = /\b(?:index(?:ing)?|sync(?:ing|hroni[sz]ation)?|cache|caching|propagation)\s+delay\b/i;
 
+/** "I couldn't find SPC-009 in your product list", "give me the exact product name or code": true only when it was looked up. */
+const NOT_ON_FILE = [
+  /\b(?:couldn['’]?t|could not|can['’]?t|cannot|unable to|didn['’]?t)\s+(?:find|locate|see)\b/i,
+  /\bexact\s+(?:product\s+)?(?:name|code)\b/i,
+  /\bproduct\s+names?\s+or\s+codes?\b/i,
+  /\b(?:is|are)\s*(?:n['’]t|\s+not)\s+(?:in|on)\s+(?:your|the)\s+(?:product|catalog|list|stock)/i,
+  /\b(?:products?|items?|it|they)\s+(?:was|were|is|are|has|have)?\s*(?:not|n['’]t)\s+(?:been\s+)?found\b/i,
+  /கிடைக்கவில்லை|காணவில்லை|பட்டியலில்\s+இல்லை|नहीं\s+मिल|(?:सूची|लिस्ट)\s+में\s+नहीं|\bnah[iī]n?\s+mil/i,
+];
+export const saysNotOnFile = (text: string): boolean => NOT_ON_FILE.some((pattern) => pattern.test(text));
+
+/** The assistant's own words for "it did not work". A model that reads them in the chat repeats them instead of doing the work. */
+const FAILED_REPLY = [
+  /^I have not made or changed a draft yet\b/i,
+  /^I haven[’']t made a draft, so there is nothing to approve\b/i,
+  /^I could not look that up just now\b/i,
+  /^Your previous question is still being answered\b/i,
+  /^⚠️ Sorry, I could not process that\b/i,
+  /^Sorry, I could not come up with an answer\b/i,
+];
+export const isFailedReply = (text: string): boolean => FAILED_REPLY.some((pattern) => pattern.test(text.trim()));
+
+/**
+ * The chat without the assistant's own failures. A model reads "I couldn't find Blue Pen" in an earlier reply and says it again
+ * instead of looking: most failed answers on production came about like that. The latest reply stays, since the person may be
+ * answering it, and so does all the person wrote and every reply that shows a draft.
+ */
+export function withoutFailures<T extends { role: string; text: string }>(turns: T[]): T[] {
+  return turns.filter((turn, i) => turn.role === 'user' || !(isFailedReply(turn.text) || (i < turns.length - 1 && !/Draft #\d/.test(turn.text) && saysNotOnFile(turn.text))));
+}
+
 /** Asking for approval in words only the draft a tool made may use. */
 const ASKS_APPROVAL = /\bdraft\s*#\s*\d+|\b(?:reply|type|say|tap|send)\s+(?:with\s+)?["“*_]*approve\b["”*_]*(?=\s+(?:to|and)\b|\s*(?:[.!\n]|$))/i;
+
+/** The same in Hindi, Hinglish or Tamil: "अप्रूव करें", "approve kar do", "அப்ரூவ் செய்யுங்கள்". */
+const ASKS_APPROVAL_INDIC = /(?:अप्रूव|मंज़ूर|मंजूर|स्वीकृत)\s+(?:करें|करो|कीजिए|कीजिये|कर\s+(?:दें|दो|दीजिए))|(?:அப்ரூவ்|ஒப்புதல்)\s+(?:செய்|அளி|கொடு|பண்ணு)|அங்கீகரிக்கவும்|\bapprove\s+(?:kar|karo|karen|karein|kare|kijiye|pannu\w*|pannunga|seyya\w*)\b/i;
 
 const sentences = (text: string): string[] => text.split(/\n+|(?<=[.!?])\s+/).filter(Boolean);
 
@@ -48,6 +82,9 @@ const DRAFT_MADE: RegExp[] = [
 /** "draft tayyar hai", "ड्राफ्ट तैयार है", "order ban gaya", "வரைவு தயார்": a draft said to be made, in Hindi, Hinglish or Tamil. */
 const DRAFT_WORD = /(?:draft|ड्राफ्ट|ड्राफ़्ट|order|ऑर्डर|आर्डर|पर्चेज़|purchase|receipt|रसीद|issue|வரைவு|ஆர்டர்)/i;
 const READY_WORD = /(?:tayyar|taiyar|tayar|ban\s+gaya|bana\s+(?:diya|di)|ready\s+(?:hai|ho\s+gaya)|तैयार|बन\s+गया|बना\s+(?:दिया|दी)|தயார்|தயாராக)/i;
+/** The word draft itself with any word for done: "ड्राफ्ट कर दिया है", "draft panniten". (An order "ho gaya" may be one that was looked up.) */
+const DRAFT_ITSELF = /(?:draft|ड्राफ्ट|ड्राफ़्ट|வரைவு|டிராஃப்ட்|டிராப்ட்)/i;
+const DONE_WORD = /(?:kar\s+(?:diya|di)\b|ho\s+gaya|pann?itt?en|रेडी|कर\s+(?:दिया|दी)|हो\s+गया|ரெடி|செய்து\s*விட்டேன்|செய்யப்பட்டது|உருவாக்கப்பட்டது|உருவாக்கி\s*விட்டேன்)/i;
 /** Says what has not happened or would not: "nahi", "agar", "jab tak", "bina". */
 const NOT_A_CLAIM_INDIC = /(?:\bnahi\b|\bnahin\b|\bagar\b|\bjab\s+tak\b|\bbina\b|\bmat\b|नहीं|नही|अगर|जब\s+तक|बिना|இல்லை|என்றால்)/i;
 
@@ -58,7 +95,7 @@ const NOT_A_CLAIM_INDIC = /(?:\bnahi\b|\bnahin\b|\bagar\b|\bjab\s+tak\b|\bbina\b
 export function claimsDraftMade(text: string): boolean {
   return sentences(text).some((s) => {
     if (!NOT_A_CLAIM.test(s) && DRAFT_MADE.some((pattern) => pattern.test(s))) return true;
-    return DRAFT_WORD.test(s) && READY_WORD.test(s) && !NOT_A_CLAIM_INDIC.test(s) && !NOT_A_CLAIM.test(s);
+    return ((DRAFT_WORD.test(s) && READY_WORD.test(s)) || (DRAFT_ITSELF.test(s) && DONE_WORD.test(s))) && !NOT_A_CLAIM_INDIC.test(s) && !NOT_A_CLAIM.test(s);
   });
 }
 
@@ -141,7 +178,7 @@ export function asksWhichStore(text: string): boolean {
 }
 
 export function asksForApproval(text: string): boolean {
-  return ASKS_APPROVAL.test(text);
+  return ASKS_APPROVAL.test(text) || sentences(text).some((s) => ASKS_APPROVAL_INDIC.test(s) && !NOT_A_CLAIM_INDIC.test(s) && !NOT_A_CLAIM.test(s));
 }
 
 /** "approve all", "yes approve task 23", "confirm these 57 items": an approval, however it is worded. */

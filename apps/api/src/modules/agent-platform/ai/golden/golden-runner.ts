@@ -32,9 +32,9 @@ export function goldenToolDefs(draft = false) {
   new ReportReadToolsService(registry, none, none, none).onModuleInit();
   if (draft) {
     const executor = { registerRunner: () => undefined } as never;
-    new PurchaseWriteToolsService(registry, executor, none, none, none, none, none, none).onModuleInit();
-    new GoodsIssueWriteToolsService(registry, executor, none, none, none, none, none).onModuleInit();
-    new GoodsReceiptWriteToolsService(registry, executor, none, none, none, none, none, none).onModuleInit();
+    new PurchaseWriteToolsService(registry, executor, none, none, none, none, none, none, none, none).onModuleInit();
+    new GoodsIssueWriteToolsService(registry, executor, none, none, none, none, none, none, none).onModuleInit();
+    new GoodsReceiptWriteToolsService(registry, executor, none, none, none, none, none, none, none, none, none).onModuleInit();
     new StockTransferWriteToolsService(registry, executor, none, none, none, none).onModuleInit();
     new InventoryWriteToolsService(registry, executor, none, none, none, none).onModuleInit();
   }

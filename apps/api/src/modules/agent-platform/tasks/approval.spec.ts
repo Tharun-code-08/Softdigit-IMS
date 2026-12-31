@@ -1,4 +1,4 @@
-import { parseDecision } from './approval';
+import { parseDecision, parseSpokenDecision } from './approval';
 
 describe('parseDecision', () => {
   const cases: Array<[string, ReturnType<typeof parseDecision>]> = [
@@ -37,5 +37,15 @@ describe('parseDecision', () => {
 
   it.each(cases)('parses %j → %s', (text, expected) => {
     expect(parseDecision(text)).toBe(expected);
+  });
+});
+
+describe('parseSpokenDecision', () => {
+  it('knows yes and no in everyday English, Hindi and Tamil', () => {
+    for (const said of ['ok approve', 'yes please', 'haan', 'haan kar do', 'theek hai', 'sari', 'ok da', 'done', 'சரி', 'ठीक है']) expect([said, parseSpokenDecision(said)]).toEqual([said, 'approve']);
+    for (const said of ["don't want", 'nahi chahiye', 'vendam', 'delete this', 'வேண்டாம்']) expect([said, parseSpokenDecision(said)]).toEqual([said, 'reject']);
+  });
+  it('takes nothing that says more than that', () => {
+    for (const said of ['haan 20 kar do', 'ok but change the supplier', 'no blue pen', 'delete line 2', 'done with stock?', 'remove eraser', 'super glue 5', '']) expect([said, parseSpokenDecision(said)]).toEqual([said, null]);
   });
 });
