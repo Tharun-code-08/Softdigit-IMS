@@ -23,6 +23,7 @@ const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
   ['Which statuses are there?', (s) => s.statuses.filter((one) => one.active).map((one) => one.name)],
   ['When is a lead qualified?', (s) => s.questions.filter((one) => one.needed).map((one) => one.label)],
   ['Which other answers can be given?', (s) => s.questions.filter((one) => !one.needed).map((one) => one.label)],
+  ['What does the lead page show to each role?', (s) => s.layouts.map((one) => `${one.role}: ${one.cards.join(', ')}`)],
   ['Which fields are hidden from some roles?', (s) => s.hidden.map((one) => `${s.fields.find((field) => field.key === one.key)?.label ?? one.key}: ${one.roles.join(', ')}`)],
   ['Which fields does a lead have?', (s) => s.fields.filter((one) => one.active).map((one) => `${one.label} (${one.type === 'choice' ? one.choices.join(' / ') : one.type === 'calculated' ? `${FIELD_TYPE[one.type]}: ${one.formula ?? ''}` : FIELD_TYPE[one.type]})`)],
   ['Who receives which lead?', (s, names) => s.assignment.map((rule, i) => `${i + 1}. ${ruleInWords(rule, names)}`)],

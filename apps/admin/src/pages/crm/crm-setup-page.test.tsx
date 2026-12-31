@@ -197,6 +197,20 @@ describe('editing and saving', () => {
     expect(within(list()).queryByText('Changed')).not.toBeInTheDocument();
   });
 
+  it('gives a role its own lead page: cards off and in another order, and back', async () => {
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));
+    const { u } = await open();
+    await u.click(question(/What does the lead page show/));
+    await u.click(screen.getByText('Sales'));
+    await u.click(button('Set a page for Sales'));
+    await u.click(screen.getByRole('checkbox', { name: 'Show AI score to Sales' }));
+    await u.click(button('Move Qualification up for Sales'));
+    await u.click(button('Save draft'));
+    expect(save.mock.calls[0][2].layouts).toEqual([{ role: 'SALES', cards: ['qualify', 'need', 'person', 'form', 'deals', 'quotations', 'automations', 'comments', 'others'] }]);
+    await u.click(button('Back to the usual page for Sales'));
+    expect(screen.getByRole('button', { name: 'Set a page for Sales' })).toBeInTheDocument();
+  });
+
   it('hides a field from a role, and shows it again', async () => {
     const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));
     const { u } = await open();

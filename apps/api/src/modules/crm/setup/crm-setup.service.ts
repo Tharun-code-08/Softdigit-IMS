@@ -42,7 +42,7 @@ export class CrmSetupService {
   async forUser(user: RequestUser) {
     const live = await this.live(requireCompanyId(user));
     const hidden = hiddenFor(live.document, user);
-    return { ...live, document: shownSetup(live.document, hidden), hiddenFields: [...hidden], mayChange: user.permissions.includes('crm_config:write') ? live.document.ownerMay : [] };
+    return { ...live, document: shownSetup(live.document, hidden), hiddenFields: [...hidden], pageCards: live.document.layouts.find((one) => one.role === user.role)?.cards ?? null, mayChange: user.permissions.includes('crm_config:write') ? live.document.ownerMay : [] };
   }
 
   /** The owner's everyday changes: only the parts SoftDigit opened, live at once as a new version. */

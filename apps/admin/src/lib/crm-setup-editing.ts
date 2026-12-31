@@ -75,6 +75,7 @@ export const PART_LABEL: Record<SetupPart, string> = {
   questions: 'When a lead is qualified',
   fields: 'Fields',
   hidden: 'Who must not see a field',
+  layouts: 'The lead page of each role',
   assignment: 'Who receives which lead',
   conversion: 'What happens when a lead becomes a customer',
   shopSeesAll: 'Who sees the leads of a shop',

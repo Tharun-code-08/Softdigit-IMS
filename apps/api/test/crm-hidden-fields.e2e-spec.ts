@@ -108,6 +108,16 @@ describe('a company\'s own fields (e2e)', () => {
     expect(file.indexOf('Seats twenty')).toBeLessThan(file.indexOf('Seats hundred'));
   });
 
+  it('gives a role its own lead page, which brings no hidden field back', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { crm, priya } = await company({ fields: [field('margin', 'Margin asked', 'text')], hidden: forSales('margin'), layouts: [{ role: 'SALES', cards: ['need', 'comments'] }] });
+    const seen = await crm.call(priya.token, 'get', '/crm/setup', 200);
+    expect(seen.pageCards).toEqual(['need', 'comments']);
+    expect(JSON.stringify(seen.document.fields)).not.toContain('margin');
+    expect((await crm.call(crm.owner.token, 'get', '/crm/setup', 200)).pageCards).toBeNull();
+    await expect(crm.publish({ layouts: [{ role: 'SALES', cards: ['need', 'need'] }] })).rejects.toThrow(/listed twice/);
+  });
+
   it('takes a person, a product or a file of the lead, and shows their names', async () => {
     if (!E2E_DB_ENABLED) return;
     const { crm, priya } = await company({ fields: [field('helper', 'Helper', 'person'), field('wants', 'Wants', 'product'), field('drawing', 'Drawing', 'file')] });

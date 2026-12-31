@@ -41,6 +41,9 @@ export const ruleSchema = z.strictObject({
 /** Roles a field can be hidden from. The owner and admins always see everything. */
 export const HIDE_FROM = ['INVENTORY_MANAGER', 'PURCHASE_MANAGER', 'SALES', 'EMPLOYEE', 'WAREHOUSE_STAFF', 'VIEWER', 'SHOP_USER', 'ACCOUNTANT'] as const;
 export const hiddenSchema = z.strictObject({ key, roles: z.array(z.enum(HIDE_FROM)).min(1).max(HIDE_FROM.length) });
+/** The cards of the lead page's side column. A layout only arranges them: what a role may see is `hidden`'s to say. */
+export const PAGE_CARDS = ['score', 'need', 'qualify', 'person', 'form', 'deals', 'quotations', 'automations', 'comments', 'others'] as const;
+export const layoutSchema = z.strictObject({ role: z.enum(['OWNER', 'ADMIN', ...HIDE_FROM]), cards: z.array(z.enum(PAGE_CARDS)).max(PAGE_CARDS.length) });
 
 /** What a deal must have before it can be moved into a stage. */
 export const NO_NEEDS = { value: false, expectedOn: false, products: false, quotation: false, approval: false };
@@ -129,6 +132,7 @@ export const crmSetupSchema = z
     fields: z.array(fieldSchema).max(50),
     /** `budget`, a field or a question of the shop's own, and the roles that neither see nor change it. */
     hidden: z.array(hiddenSchema).max(70).default([]),
+    layouts: z.array(layoutSchema).max(10).default([]),
     assignment: z.array(ruleSchema).max(50),
     conversion: z.strictObject({ keepSalesPerson: z.boolean(), askGstin: z.boolean(), startQuotation: z.boolean(), customerGroupId: uuid.nullable() }),
     /** Everybody in a shop sees all its leads. */
@@ -182,6 +186,8 @@ export const crmSetupSchema = z
     // One left over from a field that is gone does nothing, and hides it again should the field come back.
     for (const one of setup.hidden) if (one.key === 'need' || one.key === 'needed_by') problem('hidden', 'The need and the delivery date are always shown');
     if (!unique(setup.hidden)) problem('hidden', 'A field is listed twice');
+    if (new Set(setup.layouts.map((one) => one.role)).size !== setup.layouts.length) problem('layouts', 'A role has two pages');
+    if (setup.layouts.some((one) => new Set(one.cards).size !== one.cards.length)) problem('layouts', 'A card is listed twice');
     // Answers to questions and fields are stored together on the lead.
     const both = setup.fields.find((field) => setup.questions.some((one) => one.key === field.key));
     if (both) problem('fields', `"${both.label}" has the same key as a question`);
@@ -212,7 +218,7 @@ export const INSTAGRAM_SOURCE = { key: 'instagram', name: 'Instagram', active: t
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
   const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
-  return { ...setup, sources, hidden: setup.hidden ?? [], features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
+  return { ...setup, sources, hidden: setup.hidden ?? [], layouts: setup.layouts ?? [], features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
 };
 
 /** Keys that leads may already use and that the new version no longer has. */
@@ -272,6 +278,7 @@ export const STARTER_SETUP: CrmSetup = {
     { key: 'decision_maker', label: 'Who decides', needed: false },
   ],
   hidden: [],
+  layouts: [],
   fields: [],
   assignment: [],
   conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },

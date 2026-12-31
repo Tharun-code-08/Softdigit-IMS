@@ -277,6 +277,14 @@ describe('the lead page', () => {
     await waitFor(() => expect(api.patch).toHaveBeenCalledWith(LEAD, { answers: { drawing: 'f-1' } }));
   });
 
+  it('shows the cards of the page the role has', async () => {
+    answerGet(api.get, answers({ '/crm/setup': { ...setup(), pageCards: ['person'] } }));
+    open();
+    await loaded();
+    expect(await screen.findByRole('button', { name: 'Edit the person' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit what they need' })).not.toBeInTheDocument();
+  });
+
   it('takes back a change the program made by itself', async () => {
     now = detail({ timeline: [{ kind: 'EVENT', id: 'e-label', type: 'CHANGED', at: new Date(2026, 11, 29, 10).toISOString(), by: null, fromStatusKey: null, toStatusKey: null, rule: 'Automation: VIP', undone: false, canUndo: true, data: { fields: 'labels' } }] });
     api.post.mockResolvedValue(ok(detail()));

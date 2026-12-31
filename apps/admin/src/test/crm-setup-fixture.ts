@@ -29,6 +29,7 @@ export function setupFixture(over: Partial<CrmSetup> = {}): CrmSetup {
     ],
     fields: [],
     hidden: [],
+    layouts: [],
     assignment: [],
     conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
     shopSeesAll: false,
