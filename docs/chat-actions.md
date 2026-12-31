@@ -93,3 +93,28 @@ What is WhatsApp's own: replies in the person's language and script, short typed
 `whatsAppSystemPrompt()` builds the prompt of a turn (company prompt or ours, the security rules, the date, the summary, the draft waiting for a decision) and is used by the live turn and by the golden runner, so the set tests the prompt that is really sent.
 
 `ai/golden/whatsapp-cases.ts` holds the WhatsApp questions: Hinglish, Tamil and Hindi, a misspelt product, an edit to the waiting draft ("quantity 80 kar do" must come back as one full corrected draft), a payment request, a prompt-leak attempt, and a limit on the length of each reply. Run them, together with the web questions that need no page, with `npm run ai:eval:chat --workspace=api -- --channel whatsapp --runs 3`. A run is noisy by about three questions, so judge a change by `--runs 3`, not one run.
+
+## How a WhatsApp message becomes a draft
+
+The model only has to understand what a person wants. Everything it could get wrong is done in code:
+
+| What | Where |
+|---|---|
+| Finding a product: code, barcode, a name learned before, plurals, word order, spelling, Tamil | `common/matching/name-matching.ts`, through `ProductFinderService` |
+| Finding a customer or supplier | `matchParty` in the same file, through `PartyFinderService` |
+| Figures, dates and units as they are written ("10 pcs", "28.12.26", "கிலோ") | `ai/tools/said-values.ts`, `unit-words.ts` |
+| A whole order, receipt or issue list pasted as text | `reading/pasted-document.ts`: drafted with no AI call |
+| An order with a product that is not surely known | kept as a list draft (`TypedReadingService.draftOpen`); each open line is a question to tap, or a code to type |
+| A name the person corrected | kept on approval (`LearnedNamesService`), known the next time |
+
+Rules to keep:
+
+- A tool that cannot go on throws `ToolRefusal` with words for the person. Any other error reaches the model as "An internal error", so it cannot ask for what is missing.
+- A tool never asks about one line at a time: `readLines` reads them all first.
+- Never pick another size or colour. The matcher suggests it; a person takes it.
+- What the message names is looked up before the model is asked (`productsNote`), and our own failure replies are left out of the history: a model that reads them repeats them.
+- A reply that says a product is not there, with nothing looked up, is asked again, then answered by the app.
+- "Start fresh" closes the conversation. Nothing before it is read again.
+- Confirming a purchase order and recording a payment ask for a fingerprint in the app. WhatsApp explains that and never does it.
+
+`test/whatsapp-*.e2e-spec.ts` run messages as shopkeepers write them through the real tools and a real database (`test/whatsapp-cases/`, all made up). With `WHATSAPP_REAL_AI=1` and a chat provider in the environment they also go to the real model, which costs money. When a person reports a message that went wrong, add its shape there first, never its real names or prices.
