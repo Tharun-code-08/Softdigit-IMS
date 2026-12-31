@@ -39,7 +39,8 @@ export default function CustomerReturnDetailScreen() {
               await post.mutateAsync(ret.id);
               showToast('Return posted. Stock updated.');
             } catch (err) {
-              const end = await settleAction(err, async () => (await query.refetch()).data?.status === 'POSTED');
+              // The refetch here reads the whole list of returns, so this one is picked out of it.
+              const end = await settleAction(err, async () => (await query.refetch()).data?.find((r) => r.id === ret.id)?.status === 'POSTED');
               if (end === 'done') showToast('Return posted. Stock updated.');
               else if (end === 'unknown') Alert.alert('Not known yet', NOT_KNOWN_WORDS);
               else Alert.alert('Not posted', getApiErrorMessage(err, 'Could not post this return.'));
