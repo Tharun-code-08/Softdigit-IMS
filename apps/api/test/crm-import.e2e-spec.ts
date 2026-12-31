@@ -56,6 +56,8 @@ describe('importing leads (e2e)', () => {
     const [first, again] = [await send('', 200, wanted), await send('', 200, wanted)];
     expect(first).toMatchObject({ rows: 6, added: 4, known: 1, skipped: 2, owners: [{ name: 'Priya', leads: 4 }] });
     expect(again.id).toBe(first.id);
+    // An imported list sets no automation off.
+    expect(await crm.prisma.crmLeadEvent.count({ where: { lead: { importId: first.id }, autoSeenAt: null } })).toBe(0);
     await send('', 409, wanted, csv(ROWS.slice(0, 2)));
     const leads = await crm.prisma.crmLead.findMany({ where: { importId: first.id }, include: { contact: { include: { organisation: true } } } });
     expect(leads).toHaveLength(4);

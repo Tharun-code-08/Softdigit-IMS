@@ -5,6 +5,7 @@ import type { Queue } from 'bullmq';
 import request = require('supertest');
 import { encryptSecret, getSmtpCredentialsKey } from '../src/common/crypto/secret-cipher';
 import { TenantContext } from '../src/common/tenant/tenant-context';
+import { ActionRegistry } from '../src/common/workflow-engine/plugins/action-registry';
 import { AUTOMATION_QUEUE } from '../src/modules/crm/automations/automation.jobs';
 import type { Automation, Step, TriggerType } from '../src/modules/crm/automations/automation.schema';
 import { AutomationTriggers } from '../src/modules/crm/automations/automation-triggers.service';
@@ -186,6 +187,91 @@ describe('CRM automations (e2e)', () => {
     expect((await stored(agreed.id)).labels).toEqual(['answered']);
     await tick(2 * HOUR);
     expect((await stored(quiet.id)).labels).toEqual(['silent']);
+  });
+
+  it('sends a second message when the first gets no answer, and then asks a person to call', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const noReply = (steps: Step[]): Step => ({ kind: 'if', all: [{ field: 'replied', is: 'equals', value: 'no' }], then: steps, otherwise: [] });
+    await publish([auto('instagram', 'lead_created', [
+      { kind: 'do', action: 'message', templateId: template },
+      { kind: 'wait_reply', minutes: 60, workingHours: false },
+      noReply([{ kind: 'do', action: 'message', templateId: template }, { kind: 'wait_reply', minutes: 60, workingHours: false }, noReply([{ kind: 'do', action: 'task', title: 'Call them', inMinutes: 0 }])]),
+    ], { when: [{ field: 'source', is: 'equals', value: 'instagram' }] })], { features: { ...on, inbox: true } });
+    const phone = `9${digits(9)}`;
+    const one = await lead({ phone, sourceKey: 'instagram' });
+    await crm.call(priya.token, 'post', `/crm/leads/${one.id}/permissions`, 200, { given: true, agreed: [{ channel: 'WHATSAPP', purpose: 'SERVICE' }] });
+    await settle();
+    // A message of theirs from before the question is no answer to it.
+    const period = await db(() => crm.prisma.crmPeriod.findFirstOrThrow({ where: { leadId: one.id } }));
+    await db(() => crm.prisma.crmMessage.create({ data: { companyId: crm.owner.companyId, conversationId: period.conversationId, periodId: period.id, direction: 'IN', status: 'READ', body: 'Earlier', externalId: `wamid.${randomUUID()}`, at: new Date(Date.now() - HOUR), createdAt: new Date(Date.now() - HOUR) } }));
+    await settle();
+    expect(await runs(one.id)).toMatchObject([{ state: 'WAITING', waitingFor: 'reply' }]);
+    for (const later of [2 * HOUR, 4 * HOUR]) { await tick(later); await tick(later); }
+    expect(templates.filter((sent) => sent.to === `91${phone}`)).toHaveLength(2);
+    expect(await runs(one.id)).toMatchObject([{ state: 'DONE' }]);
+    expect((await stored(one.id)).activities.map((item) => item.body)).toContain('Call them');
+  });
+
+  it('asks again for permission right before it writes', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await publish([auto('later', 'lead_created', [wait(60), { kind: 'do', action: 'message', templateId: template }])], { features: { ...on, inbox: true } });
+    const phone = `9${digits(9)}`;
+    const one = await lead({ phone });
+    const agreed = [{ channel: 'WHATSAPP', purpose: 'SERVICE' }];
+    await crm.call(priya.token, 'post', `/crm/leads/${one.id}/permissions`, 200, { given: true, agreed });
+    await settle();
+    await crm.call(priya.token, 'post', `/crm/leads/${one.id}/permissions`, 200, { given: false, agreed });
+    await tick(2 * HOUR);
+    expect(templates.filter((sent) => sent.to === `91${phone}`)).toEqual([]);
+    expect((await runs(one.id))[0].steps.at(-1)).toMatchObject({ what: 'message', state: 'SKIPPED' });
+  });
+
+  it('keeps what was on through a later publish, and stops when the CRM is switched off', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const automations = [auto('later', 'lead_created', [wait(60), label('late')])];
+    await publish(automations);
+    const one = await lead();
+    // Published again before the sweep came round: the lead still counts.
+    await publish(automations);
+    await settle();
+    expect(await runs(one.id)).toMatchObject([{ state: 'WAITING' }]);
+    await setModule(app, crm.owner, 'crm', false);
+    await tick(2 * HOUR);
+    await setModule(app, crm.owner, 'crm', true);
+    expect(await runs(one.id)).toMatchObject([{ state: 'STOPPED', reason: 'The CRM is switched off' }]);
+  });
+
+  it('does not let a late follow-up make late follow-ups for ever', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await publish([auto('late', 'follow_up_late', [{ kind: 'do', action: 'task', title: 'Again', inMinutes: 0 }])]);
+    const one = await lead({ followUpAt: new Date(Date.now() + 60_000).toISOString() });
+    for (const minutes of [2, 3, 4, 5]) await tick(minutes * 60_000);
+    expect((await runs(one.id)).map((run) => [run.state, run.reason])).toEqual([['DONE', null], ['STOPPED', 'It would have started itself again']]);
+  });
+
+  it('acts when a deal reaches a stage', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await publish([auto('quoted', 'deal_stage', [label('quoted')], { trigger: { type: 'deal_stage', to: 'quoted' } })], { features: { ...on, deals: true } });
+    const one = await lead();
+    const deal = await crm.call(priya.token, 'post', `/crm/leads/${one.id}/deals`, 201, {});
+    await settle();
+    expect(await runs(one.id)).toEqual([]);
+    await crm.call(priya.token, 'post', `/crm/deals/${deal.id}/stage`, 200, { stageKey: 'quoted' });
+    await settle();
+    expect((await stored(one.id)).labels).toEqual(['quoted']);
+  });
+
+  it('does not repeat a call to another system that got no answer', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await db(() => crm.prisma.integrationConnection.create({ data: { companyId: crm.owner.companyId, name: 'hook', baseUrl: 'https://hooks.example.com' } }));
+    const calls = jest.spyOn(app.get(ActionRegistry, { strict: false }), 'execute').mockResolvedValue({ performed: false, detail: 'webhook: timed out', retryable: true });
+    await publish([auto('tell', 'lead_created', [{ kind: 'do', action: 'webhook', connection: 'hook', path: '' }])]);
+    const one = await lead();
+    await settle();
+    await tick(2 * HOUR);
+    expect(await runs(one.id)).toMatchObject([{ state: 'FAILED', steps: [{ what: 'webhook', state: 'UNSURE' }] }]);
+    expect(calls.mock.calls.filter(([spec]) => spec.params?.connection === 'hook')).toHaveLength(1);
+    calls.mockRestore();
   });
 
   it('shows a refusal, and tries again only when a person says so', async () => {

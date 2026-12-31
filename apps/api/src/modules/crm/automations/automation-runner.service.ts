@@ -3,12 +3,13 @@ import { ApprovalStatus, ApprovalType, CrmMessageDirection, CrmSetupState, CrmSt
 import { OutboxService } from '../../../common/event-platform/outbox.service';
 import { companyTimeZone } from '../../../common/utils/tenant-today';
 import { ActionRegistry } from '../../../common/workflow-engine/plugins/action-registry';
+import { ModuleAccessService } from '../../../common/config/module-access.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { type ApprovalDecisionContext, type ApprovalDecisionHandler, ApprovalHandlerRegistry } from '../../approvals/services/approval-handler.registry';
 import { ApprovalService } from '../../approvals/services/approval.service';
 import { ChatDeskService } from '../inbox/chat-desk.service';
 import { Assigner, assignees } from '../leads/lead-assignment';
-import { addEvent, refreshFollowUp, setStatus } from '../leads/lead-store';
+import { addEvent, lockLead, refreshFollowUp, setStatus } from '../leads/lead-store';
 import { LeadsService } from '../leads/leads.service';
 import { storedSetup, type CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
@@ -67,6 +68,7 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     private readonly outbox: OutboxService,
     private readonly approvals: ApprovalService,
     private readonly handlers: ApprovalHandlerRegistry,
+    private readonly modules: ModuleAccessService,
   ) {}
 
   onModuleInit(): void {
@@ -113,11 +115,14 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
       return 'STOP';
     }
 
+    if (!(await this.modules.isEnabled(run.companyId, null, 'crm'))) return this.end(tx, run, 'STOPPED', 'The CRM is switched off');
     const live = await this.setups.live(run.companyId, tx);
     if (!live.document.features.automations) return this.end(tx, run, 'STOPPED', 'Automations are switched off');
     if (!live.document.automations.some((one) => one.key === run.automationKey && one.active)) return this.end(tx, run, 'STOPPED', 'This automation is switched off');
     const { setup, automation } = await this.pinned(tx, run, live);
     if (!automation) return this.end(tx, run, 'STOPPED', 'This automation is gone');
+    // Staff who change the lead at this moment go first or wait.
+    await lockLead(tx, run.leadId);
     const lead = await tx.crmLead.findUniqueOrThrow({ where: { id: run.leadId }, include: LEAD_FOR_RUN });
     if (lead.statusKind === CrmStatusKind.CLOSED && lead.statusAt > run.createdAt) return this.end(tx, run, 'STOPPED', 'The lead was closed');
 
@@ -287,7 +292,9 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     const today = await this.prisma.crmAutomationStep.count({ where: { what: 'message', state: 'DONE', createdAt: { gte: new Date(now.getTime() - 86_400_000) }, run: { leadId: run.leadId } } });
     if (today >= MOST_MESSAGES_A_DAY) return { state: 'SKIPPED' as const, note: `This lead had ${MOST_MESSAGES_A_DAY} automatic messages in the last day` };
     const { templateId } = step as Extract<ActionStep, { action: 'message' }>;
-    const sent = await automationOrigin.run(run.id, () => this.chats.sendForAutomation(setup, lead, templateId, `auto:${stepId}`, greeting, now));
+    // A second message of this run, or one a person sends again, is no second greeting.
+    const first = greeting && (await this.prisma.crmAutomationStep.count({ where: { runId: run.id, what: 'message', id: { not: stepId }, state: { not: 'SKIPPED' } } })) === 0;
+    const sent = await automationOrigin.run(run.id, () => this.chats.sendForAutomation(setup, lead, templateId, `auto:${stepId}`, first, now));
     if (sent.status === 'SENT') return { state: 'DONE' as const, note: sent.note };
     if (sent.status === 'SKIPPED') return { state: 'SKIPPED' as const, note: sent.note };
     // A clear refusal is not repeated by itself: WhatsApp would refuse the same message again.
@@ -301,9 +308,15 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     const body = { event: 'crm.automation', automation: automation.key, lead: { id: lead.id, name: plain(lead.contact.name), phone: plain(lead.contact.phone), email: plain(lead.contact.email), status: lead.statusKey, source: lead.sourceKey } };
     const result = await this.actions.execute(
       { type: 'webhook', params: { connection: step.connection, ...(step.path ? { path: step.path } : {}), body } },
-      { companyId: run.companyId, nodeKey: run.at, workflowKey: `crm:${automation.key}`, workflowVersion: run.setupVersion, correlationId: stepId, shopId: lead.shopId ?? undefined },
+      { companyId: run.companyId, nodeKey: run.at, workflowKey: `crm:${automation.key}`, workflowVersion: run.setupVersion, correlationId: `${run.id}:${run.at}`, shopId: lead.shopId ?? undefined },
     );
-    return result.performed ? { state: 'DONE' as const, note: result.detail.slice(0, 300) } : { state: 'FAILED' as const, note: result.detail.slice(0, 300), retry: result.retryable === true };
+    const note = result.detail.slice(0, 300);
+    if (result.performed) return { state: 'DONE' as const, note };
+    const status = Number(/^webhook: HTTP (\d+)/.exec(result.detail)?.[1] ?? 0);
+    // Only these are sure not to have arrived: it was never sent, or the other side said "later".
+    const unsent = status === 429 || /^webhook: (oauth|could not read)/.test(result.detail);
+    if (result.retryable && !unsent) return { state: 'UNSURE' as const, note: `It may or may not have arrived (${note})` };
+    return { state: 'FAILED' as const, note, retry: result.retryable === true };
   }
 
   /** A person stops a run. What is being sent at this moment still arrives. */

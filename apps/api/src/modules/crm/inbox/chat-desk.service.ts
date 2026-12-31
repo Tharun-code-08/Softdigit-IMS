@@ -11,6 +11,7 @@ import { BUILTIN_QUESTIONS, type CrmSetup } from '../setup/crm-setup.schema';
 import { ArrivalService } from './arrival.service';
 import { OVER, staffSince } from './chat-state';
 import { filled } from './template-text';
+import { personWith, pointsOf } from '../people/same-person';
 import { TemplatesService } from './templates.service';
 
 /** While a chat is being answered nobody else takes it; after a crash it comes up again. */
@@ -166,11 +167,13 @@ export class ChatDeskService {
     if (!template || template.status !== 'APPROVED' || template.variables.length > 0 || account.businessAccountId !== template.wabaId) return skipped('The message is not approved for this number any more');
 
     const open = await this.prisma.crmPeriod.findFirst({ where: { companyId, leadId: lead.id, endedAt: null, conversation: { channel: 'WHATSAPP', account: account.phoneNumberId } }, include: { conversation: true }, orderBy: { lastMessageAt: 'desc' } });
-    const phone = open ? null : await this.prisma.crmContactPoint.findFirst({ where: { companyId, personId: lead.personId, kind: 'PHONE' }, orderBy: { createdAt: 'asc' } });
-    const address = open?.conversation.address ?? phone?.value;
-    if (!address) return skipped('The lead has no phone number');
+    const contact = open ? null : await this.prisma.crmContact.findUnique({ where: { id: lead.contactId }, select: { phone: true } });
+    const address = open?.conversation.address ?? pointsOf({ phone: contact?.phone })[0]?.value;
+    if (!address) return skipped('The lead has no mobile number');
 
-    const [answering, service, offers] = await this.permissions.mayContact(companyId, lead.shopId, lead.personId, [{ channel: 'WHATSAPP', purpose: 'ENQUIRY' }, { channel: 'WHATSAPP', purpose: 'SERVICE' }, { channel: 'WHATSAPP', purpose: 'PROMOTION' }], open?.conversation.lastInboundAt ?? null, now);
+    // Asked for whoever has the number now, so that no correction of a lead takes a stop away.
+    const personId = (await personWith(this.prisma, companyId, [{ kind: 'PHONE', value: address }])) ?? lead.personId;
+    const [answering, service, offers] = await this.permissions.mayContact(companyId, lead.shopId, personId, [{ channel: 'WHATSAPP', purpose: 'ENQUIRY' }, { channel: 'WHATSAPP', purpose: 'SERVICE' }, { channel: 'WHATSAPP', purpose: 'PROMOTION' }], open?.conversation.lastInboundAt ?? null, now);
     const fresh = await this.templates.asOfNow(template, account.accessToken());
     if (fresh.status !== 'APPROVED') return skipped('WhatsApp has not approved this message');
     if (answering.state === 'NO') return skipped('This person asked for no more messages');
@@ -185,10 +188,10 @@ export class ChatDeskService {
       const before = await tx.crmMessage.findFirst({ where: { companyId, clientKey } });
       if (before) return { before };
       const where = { companyId_channel_account_address: { companyId, channel: 'WHATSAPP' as const, account: account.phoneNumberId, address } };
-      const conversation = (await tx.crmConversation.findUnique({ where })) ?? (await tx.crmConversation.create({ data: { companyId, channel: 'WHATSAPP', account: account.phoneNumberId, address, personId: lead.personId } }));
+      const conversation = (await tx.crmConversation.findUnique({ where })) ?? (await tx.crmConversation.create({ data: { companyId, channel: 'WHATSAPP', account: account.phoneNumberId, address, personId } }));
       let period = await tx.crmPeriod.findFirst({ where: { conversationId: conversation.id, endedAt: null } });
       // The number is in a chat of another enquiry or shop: its history is not this lead's.
-      if (period && ((period.leadId && period.leadId !== lead.id) || (period.shopId && period.shopId !== lead.shopId))) return { skip: 'This number is in a chat about something else' };
+      if (period && (period.leadId !== lead.id || (period.shopId && period.shopId !== lead.shopId))) return { skip: 'This number is in a chat that is not about this lead' };
       if (period?.aiState === CrmAiState.ON) return { skip: 'The AI is talking with them' };
       period ??= await tx.crmPeriod.create({ data: { companyId, conversationId: conversation.id, shopId: lead.shopId, leadId: lead.id, contactId: lead.contactId, ownerId: lead.ownerId, startedAt: now, lastMessageAt: now } });
       // Somebody who was written to already is not greeted a second time.

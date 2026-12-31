@@ -109,7 +109,6 @@ export class AutomationTriggers {
       if (event.type === 'CREATED') is.push({ type: 'lead_created' });
       if (event.type === 'OWNER' && (event.data as { to?: string | null }).to) is.push({ type: 'lead_assigned' });
       if (event.type === 'STATUS') is.push({ type: 'status_changed', to: event.toStatusKey ?? undefined });
-      if (event.type === 'CONVERTED') is.push({ type: 'status_changed', to: 'converted' });
       return is.length ? { is, sourceKey: `event:${id}`, leadId: event.leadId, at: event.createdAt, runId: event.runId } : null;
     }
     if (table === 'crm_deal_events') {
@@ -129,7 +128,8 @@ export class AutomationTriggers {
       const message = await tx.crmMessage.findUniqueOrThrow({ where: { id }, include: { period: { select: { leadId: true } } } });
       const leadId = message.period.leadId;
       if (message.direction !== 'IN' || !leadId) return null;
-      await tx.crmAutomationRun.updateMany({ where: { leadId, state: 'WAITING', waitingFor: 'reply' }, data: { resumeAt: message.createdAt } });
+      // Only an answer: one that came before the question does not end the wait.
+      await tx.crmAutomationRun.updateMany({ where: { leadId, state: 'WAITING', waitingFor: 'reply', waitingSince: { lt: message.createdAt } }, data: { resumeAt: message.createdAt } });
       return { is: [{ type: 'message_received' }], sourceKey: `message:${id}`, leadId, at: message.createdAt };
     }
     const form = await tx.crmSubmission.findUniqueOrThrow({ where: { id } });
@@ -142,7 +142,9 @@ export class AutomationTriggers {
     // Nothing from before it was switched on.
     if (news.at < new Date(automation.activeSince!)) return;
     const lead = await tx.crmLead.findFirst({ where: { id: news.leadId, companyId }, include: LEAD_FOR_RUN });
-    if (!lead || (lead.statusKind === CrmStatusKind.CLOSED && type !== 'status_changed')) return;
+    if (!lead) return;
+    // A closed lead is left alone, except by what waits for exactly that status.
+    if (lead.statusKind === CrmStatusKind.CLOSED && !(type === 'status_changed' && news.is.some((one) => one.to === lead.statusKey))) return;
     if (!automation.when.every((one) => holds(one, factsOf(lead, false)))) return;
     const origin = news.runId ? await tx.crmAutomationRun.findUnique({ where: { id: news.runId }, select: { chain: true, automationKey: true } }) : null;
     const chain = origin ? [...origin.chain, origin.automationKey] : [];
