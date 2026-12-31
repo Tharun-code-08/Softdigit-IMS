@@ -125,7 +125,10 @@ export class CrmSetupService {
       questions: kept(old.questions, live.document.questions, (one) => ({ ...one, needed: false })),
       pipelines: kept(old.pipelines, live.document.pipelines, (one) => ({ ...one, active: false })).map((pipeline) => {
         const now = live.document.pipelines.find((one) => one.key === pipeline.key);
-        return now ? { ...pipeline, stages: kept(pipeline.stages, now.stages, (one) => ({ ...one, active: false })) } : pipeline;
+        if (!now) return pipeline;
+        // Open ones stay before won and lost, where they belong should they be switched on again.
+        const stages = kept(pipeline.stages, now.stages, (one) => ({ ...one, active: false }));
+        return { ...pipeline, stages: [...stages.filter((one) => one.kind === 'OPEN'), ...stages.filter((one) => one.kind !== 'OPEN')] };
       }),
       lostReasons: kept(old.lostReasons, live.document.lostReasons, (one) => ({ ...one, active: false })),
       // What came later stays hidden from whom it was, so that switching it on again shows it to nobody new.

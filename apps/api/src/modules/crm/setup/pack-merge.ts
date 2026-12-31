@@ -37,19 +37,24 @@ const keys = (list: Keyed[]) => list.map((one) => one.key);
 function mergeList<T extends Keyed>(current: T[], base: T[], next: T[], how: How<T>): T[] {
   const same = how.same ?? isDeepStrictEqual;
   const [mine, before, theirs] = [byKey(current), byKey(base), byKey(next)];
-  const merged = current.map((one) => {
+  const back: T[] = [];
+  const merged = current.flatMap((one) => {
     const was = before.get(one.key);
     const now = theirs.get(one.key);
     if (was && same(one, was)) return now ? how.take(one, now) : how.off(one);
     // The pack's own entry, switched off when another pack took its place: it comes back with its pack.
-    if (!was && now && same(one, how.off(now))) return how.take(one, now);
+    if (!was && now && !same(one, now) && same(one, how.off(now))) {
+      back.push(how.take(one, now));
+      return [];
+    }
     if (now && !same(one, now)) how.left?.(one);
     return one;
   });
   // What the pack gave before and the shop took away is not brought back.
   const added = next.filter((one) => !mine.has(one.key) && !before.has(one.key) && !how.taken?.has(one.key));
   const order = keys(next);
-  for (const one of added) slot(merged, one, order);
+  // In the pack's order, so that each finds the one before it. Going back may have left them at the end.
+  for (const one of [...back, ...added].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))) slot(merged, one, order);
   return merged;
 }
 

@@ -40,6 +40,15 @@ describe('packs', () => {
     }
   });
 
+  it('puts its stages back in their place after the setup was taken back', () => {
+    const used = apply(STARTER_SETUP, 'manufacturing').document.pipelines[0]!.stages;
+    const taken = copy(STARTER_SETUP);
+    const { stages } = taken.pipelines[0]!;
+    // As going back leaves them: what came later at the end, switched off.
+    stages.push(...used.filter((one) => !stages.some((had) => had.key === one.key)).map((one) => ({ ...one, active: false })));
+    expect(names(apply(taken, 'manufacturing').document)).toEqual(names(packAt('manufacturing', 99)));
+  });
+
   it('keeps what the shop changed, and says so', () => {
     const mine = copy(apply(STARTER_SETUP, 'retail').document);
     find(mine.fields, 'brand_wanted')!.label = 'Which company';

@@ -146,6 +146,7 @@ function GoBackDialog({ overview, busy, error, onCancel, onConfirm }: { overview
       <p className="mt-3">
         The shop works with it at once, as version {live.version + 1}. Leads that exist keep their status and owner. Sources, statuses, fields and questions added since then stay, switched off.
       </p>
+      <p className="mt-2">Features go back too: one that was off then, such as Deals, is off again and its pages are hidden. Nothing in it is deleted.</p>
       {draft && <p className="mt-2">The draft stays. Check it and save it again before you publish it.</p>}
     </ConfirmDialog>
   );
