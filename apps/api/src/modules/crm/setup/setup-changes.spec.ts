@@ -6,6 +6,12 @@ describe('what a draft changes', () => {
     const turned = { ...STARTER_SETUP, conversion: Object.fromEntries(Object.entries(STARTER_SETUP.conversion).reverse()) as typeof STARTER_SETUP.conversion, ownerMay: [...STARTER_SETUP.ownerMay].reverse(), ai: { ...STARTER_SETUP.ai, marks: Object.fromEntries(Object.entries(STARTER_SETUP.ai.marks).reverse()) as typeof STARTER_SETUP.ai.marks } };
     expect(changesBetween(STARTER_SETUP, turned)).toEqual([]);
   });
+  it('shows how the AI chats, only where the AI chat is on', () => {
+    const on = { ...STARTER_SETUP, features: { ...STARTER_SETUP.features, aiChat: true } };
+    const draft = { ...on, questions: on.questions.map((one) => (one.key === 'need' ? { ...one, ask: 'What do you need?' } : one)), ai: { ...on.ai, askLimit: 4, firstTemplate: 't1' } };
+    expect(changesBetween(on, draft)).toEqual([{ question: 'How does the AI chat?', live: 'A person after 6 questions; or after 4 hours without an answer; Does not write first', draft: 'A person after 4 questions; or after 4 hours without an answer; Writes first to form leads; Asks "What do you need?"' }]);
+    expect(changesBetween(STARTER_SETUP, { ...STARTER_SETUP, ai: { ...STARTER_SETUP.ai, askLimit: 4 } })).toEqual([]);
+  });
   it('speaks in names', () => {
     const draft = { ...STARTER_SETUP, assignment: [{ shopIds: ['s1'], cities: [], productGroups: [], userIds: ['u1', 'u2'] }] };
     expect(changesBetween(STARTER_SETUP, draft, new Map([['s1', 'Chennai'], ['u1', 'Priya'], ['u2', 'Arun']]))).toEqual([{ question: 'Who receives which lead?', live: 'Nothing', draft: '1. Chennai to Priya and Arun, in turn' }]);

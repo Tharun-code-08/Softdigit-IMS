@@ -10,6 +10,7 @@ export type EditorProps = {
   live: CrmSetup;
   shops: CrmShop[];
   customerGroups: CustomerGroup[];
+  templates: { id: string; title: string }[];
   change: <P extends SetupPart>(part: P, value: CrmSetup[P]) => void;
 };
 

@@ -3,7 +3,7 @@ import { api, unwrap } from './api';
 export type CrmStatusKind = 'NEW' | 'WORKING' | 'QUALIFIED' | 'CONVERTED' | 'CLOSED';
 export type CrmStatus = { key: string; name: string; kind: CrmStatusKind; active: boolean };
 export type CrmSource = { key: string; name: string; active: boolean };
-export type CrmQuestion = { key: string; label: string; needed: boolean };
+export type CrmQuestion = { key: string; label: string; needed: boolean; ask?: string };
 export type CrmFieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice';
 export type CrmField = { key: string; label: string; type: CrmFieldType; choices: string[]; active: boolean };
 /** All conditions that are filled in must fit. The people get the leads in turn. */
@@ -14,7 +14,7 @@ export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'quest
 export type AiSignal = 'saidNeed' | 'saidBudget' | 'saidWhen' | 'soon' | 'business' | 'askedPrice' | 'onlyLooking';
 export type CrmScoring = { points: Record<AiSignal, number>; hotFrom: number; warmFrom: number };
 /** What only SoftDigit sets about the AI. */
-export type CrmAi = { about: string; marks: { company: boolean; mistake: boolean; junk: boolean }; monthlyRuns: number };
+export type CrmAi = { about: string; marks: { company: boolean; mistake: boolean; junk: boolean }; monthlyRuns: number; askLimit: number; quietHours: number; firstTemplate: string | null };
 
 /** One customer's CRM setup. The API refuses any property it does not know, so nothing of the page may be kept in it. */
 export type CrmSetup = {
@@ -34,7 +34,7 @@ export type CrmSetup = {
 };
 
 /** What of the CRM can be switched off for a company. */
-export type CrmFeature = 'aiScore' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads';
+export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads';
 
 export type SetupChange = { question: string; live: string; draft: string };
 /** `basedOn` is the live version the draft was last checked against. */
@@ -50,8 +50,8 @@ export type SetupState = {
   versions: SetupVersion[];
 };
 export type CustomerGroup = { id: string; name: string };
-/** `customerGroups`: the ones a new customer can be put into. */
-export type SetupOverview = SetupState & { shops: CrmShop[]; customerGroups: CustomerGroup[] };
+/** `customerGroups`: the ones a new customer can be put into. `templates`: the messages the AI may write first. */
+export type SetupOverview = SetupState & { shops: CrmShop[]; customerGroups: CustomerGroup[]; templates: { id: string; title: string }[] };
 
 export type SampleLead = { shopId?: string; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string; answers?: Record<string, string> };
 export type SampleResult = { goesTo: string[] | null; rule: number | null; qualified: boolean; missing: string[] };

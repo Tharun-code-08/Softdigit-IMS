@@ -31,6 +31,7 @@ export const AI_SIGNALS: Record<AiSignal, string> = {
 };
 
 export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
+  { key: 'aiChat', label: 'AI answering new enquiries', note: 'The AI answers new WhatsApp enquiries, asks your questions and passes them to staff. It costs AI money and needs the WhatsApp inbox. Off until you switch it on' },
   { key: 'aiScore', label: 'AI scoring of leads', note: 'New enquiries are marked Hot, Warm or Cold, and doubtful ones go to a call list. It costs AI money. Off until you switch it on' },
   { key: 'import', label: 'Import leads from a file' },
   { key: 'export', label: 'Export leads to a file' },
@@ -274,6 +275,8 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
   if (!whole(hotFrom, 1, 700) || !whole(warmFrom, 0, 700)) add('scoring', 'Type where Hot and Warm start as whole numbers.');
   else if (warmFrom > hotFrom) add('scoring', 'Warm has to start below Hot.');
   if (!whole(setup.ai.monthlyRuns, 0, 100_000)) add('ai', 'Type the AI checks a month as a whole number up to 100000.');
+  if (!whole(setup.ai.askLimit, 1, 20)) add('ai', 'Type the questions before a person takes over as a number from 1 to 20.');
+  if (!whole(setup.ai.quietHours, 1, 22)) add('ai', 'Type the hours without an answer as a number from 1 to 22.');
   const { customerGroupId } = setup.conversion;
   if (customerGroupId && !customerGroups.some((one) => one.id === customerGroupId)) add('conversion', 'New customers are put in a group that can no longer be used. Choose another one.');
   return problems;

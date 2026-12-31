@@ -35,6 +35,8 @@ describe('CRM setup (e2e)', () => {
     const start = await platform('get', '', 200);
     expect(start).toMatchObject({ live: { version: 0, document: { pack: 'retail_starter' } }, draft: null });
     expect(start.shops.find((one: Json) => one.id === crm.shopA).people.map((one: Json) => one.name)).toEqual(expect.arrayContaining(['Arun', 'Priya']));
+    // No approved WhatsApp message yet: nothing the AI could write first.
+    expect(start.templates).toEqual([]);
 
     const document: CrmSetup = { ...STARTER_SETUP, assignment: [rule({ shopIds: [crm.shopA] }, priya.id, arun.id)] as CrmSetup['assignment'] };
     const drafted = await platform('put', '/draft', 200, { revision: 0, basedOn: 0, document });

@@ -39,6 +39,12 @@ const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
     `Up to ${ai.monthlyRuns} AI checks a month`,
     ...(ai.about ? [`The shop sells: ${ai.about}`] : []),
   ]],
+  ['How does the AI chat?', ({ features, ai, questions }) => (features.aiChat ? [
+    `A person after ${ai.askLimit} questions`,
+    `or after ${ai.quietHours} hours without an answer`,
+    ai.firstTemplate ? 'Writes first to form leads' : 'Does not write first',
+    ...questions.flatMap((one) => (one.needed && one.ask ? [`Asks "${one.ask}"`] : [])),
+  ] : [])],
   ['What may the shop owner change?', (s) => Object.entries(PART).filter(([part]) => (s.ownerMay as string[]).includes(part)).map(([, label]) => label)],
 ];
 

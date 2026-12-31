@@ -130,7 +130,7 @@ export type Dashboard = Summary & {
 
 export type SetupStatus = { key: string; name: string; kind: StatusKind; active: boolean };
 export type SetupSource = { key: string; name: string; active: boolean };
-export type SetupQuestion = { key: string; label: string; needed: boolean };
+export type SetupQuestion = { key: string; label: string; needed: boolean; ask?: string };
 export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice';
 export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; active: boolean };
 export type SetupRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };

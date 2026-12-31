@@ -31,8 +31,8 @@ export function setupFixture(over: Partial<CrmSetup> = {}): CrmSetup {
     shopSeesAll: false,
     ownerMay: ['statuses', 'sources', 'fields', 'assignment'],
     scoring: { points: { saidNeed: 20, saidBudget: 20, saidWhen: 15, soon: 25, business: 10, askedPrice: 10, onlyLooking: -20 }, hotFrom: 60, warmFrom: 30 },
-    ai: { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000 },
-    features: { aiScore: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false },
+    ai: { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4, firstTemplate: null },
+    features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false },
     whatsapp: { shopId: null, askBranch: false },
     ...over,
   };
@@ -46,5 +46,5 @@ export const SHOPS: CrmShop[] = [
 
 /** A customer nobody has changed yet. */
 export function overviewFixture(over: Partial<SetupOverview> = {}): SetupOverview {
-  return { live: { version: 0, document: setupFixture(), publishedAt: null }, draft: null, versions: [], shops: SHOPS, customerGroups: [], ...over };
+  return { live: { version: 0, document: setupFixture(), publishedAt: null }, draft: null, versions: [], shops: SHOPS, customerGroups: [], templates: [], ...over };
 }
