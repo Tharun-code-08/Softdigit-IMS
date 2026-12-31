@@ -1,5 +1,6 @@
 import { ProductsService } from '../src/modules/products/products.service';
 import { GoodsReceiptsService } from '../src/modules/goods-receipts/goods-receipts.service';
+import { buildInvoicePdfViewModel, loadInvoiceForPdf } from '../src/common/pdf/builders/invoice.builder';
 import { E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, unwrap } from './helpers/e2e-http';
 import { anyText, asSystem, WhatsAppShop } from './whatsapp-cases/harness';
@@ -125,6 +126,19 @@ describeDb('WhatsApp: what is saved (e2e)', () => {
     await approve(undefined, task?.summary ?? '');
     const row = async (code: string) => Number((await asSystem(() => shop.prisma.salesOrderItem.findFirstOrThrow({ where: { productId: shop.id(code) }, orderBy: { createdAt: 'desc' } }))).quantity);
     expect([await row('BIS01'), await row('SUG01')]).toEqual([24, 0.5]);
+  });
+
+  it('an invoice has its items, GST and buyer, and prints them', async () => {
+    await asSystem(() => shop.prisma.product.update({ where: { id: shop.id('BIS01') }, data: { gstRate: 18, hsnCode: '1905' } }));
+    const { task } = await shop.call('create_invoice', { walk_in_name: 'Ravi', walk_in_phone: '9876500000', items: [{ product_query: 'Biscuit', quantity: 20 }, { product_query: 'SUG01', quantity: 500, unit: 'g' }, { description: 'Delivery', quantity: 1, unit_price: 50 }] });
+    expect(task?.summary).toContain('Ravi, 9876500000');
+    await approve(undefined, '');
+    const made = await asSystem(() => shop.prisma.invoiceHeader.findFirstOrThrow({ where: { shopId: shop.ctx.shopId }, orderBy: { createdAt: 'desc' }, include: { items: { orderBy: { lineNo: 'asc' } } } }));
+    // 20 at 15 with 18% GST, half a kilo at 50, and the delivery.
+    expect([made.walkInName, made.items.map((i) => [i.description, Number(i.quantity), Number(i.lineValue)]), Number(made.taxAmount), Number(made.totalValue)]).toEqual(['Ravi', [['Biscuit', 20, 354], ['Sugar', 0.5, 25], ['Delivery', 1, 50]], 54, 429]);
+    const page = await asSystem(async () => buildInvoicePdfViewModel(shop.prisma, await loadInvoiceForPdf(shop.prisma, made.id)));
+    expect(page.partyName).toBe('Ravi');
+    expect(page.lines.map((l) => [l.code, l.qty, l.description])).toEqual([['BIS01', '20 pcs', 'Biscuit | HSN: 1905'], ['SUG01', '0.5 kg', 'Sugar'], ['SERVICE', expect.stringMatching(/^1 /), 'Delivery']]);
   });
 
   it('a write-off of 500 g takes half a kilo, and stock without an expiry date can leave', async () => {

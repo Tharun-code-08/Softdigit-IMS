@@ -36,6 +36,8 @@ import { parseDecision, parseSpokenDecision, decisionTaskNumber } from '../tasks
 import { DraftChoiceService } from '../choices/draft-choice.service';
 import { nextChoice, parseTap } from '../choices/draft-choices';
 import { APPROVAL_WORDS, NOTHING_WAITING, asksForApproval, lastTaskNote } from '../ai/reply-guard';
+import { businessToday } from '../ai/tools/business-date';
+import { shortReply } from './short-reply';
 import { documentOfTask, followUpOfTask } from '../tasks/task-documents';
 import { parseChoice } from '../reading/photo-intent';
 import { ListDraftChatService } from '../reading/list-draft-chat.service';
@@ -334,8 +336,8 @@ export class ConversationService {
   }
 
   /** A draft still missing something asks for it under the reply, to tap, instead of Approve. */
-  private withChoices(conversationId: string, reply: OutboundReply): Promise<OutboundReply> | OutboundReply {
-    return this.choices ? this.choices.offer(conversationId, reply) : reply;
+  private async withChoices(conversationId: string, reply: OutboundReply): Promise<OutboundReply> {
+    return shortReply(this.choices ? await this.choices.offer(conversationId, reply) : reply, businessToday());
   }
 
   /** One person's messages are answered one after the other, in the order they came: two sent at once are both answered. */
@@ -654,6 +656,8 @@ export class ConversationService {
    */
   private postProcessAiReply(text: string, drafted?: { taskNumber: number; payload: unknown } | null): OutboundReply {
     if (drafted)                return { body: text, buttons: pendingButtons(drafted) };
+    // A question waits for its answer: "Revenue" and "Snapshot" under it are only in the way.
+    if (/[?？]/.test(text))      return { body: text };
     if (SNAPSHOT_RE.test(text)) return { body: text, buttons: SNAPSHOT_BUTTONS };
     if (INVOICE_RE.test(text))  return { body: text, buttons: INVOICE_BUTTONS };
     if (SALES_RE.test(text))    return { body: text, buttons: SALES_BUTTONS };

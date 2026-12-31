@@ -1,7 +1,7 @@
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { InvoiceWriteToolsService } from './invoice-write-tools.service';
-import { partiesOver } from '../finders.testing';
+import { finderOver, partiesOver } from '../finders.testing';
 
 const user = {
   id: 'u1',
@@ -31,6 +31,8 @@ const confirmedSo = {
   customer: acme,
 };
 
+const bulb = { id: 'p1', productCode: 'ELEC0001', description: 'LED Bulb 9W', uom: 'PCS', sellingPrice: 100 };
+
 function buildHarness() {
   const registry = new ToolRegistry();
   const executor = { registerRunner: jest.fn() };
@@ -50,6 +52,12 @@ function buildHarness() {
   };
   const invoices = {
     create: jest.fn().mockResolvedValue({ id: 'inv1', invoiceNumber: 'INV-1', totalValue: 450 }),
+    // 18% on every line, as the server would work it out.
+    preview: jest.fn(async (_user: unknown, dto: { items: Array<{ productId?: string; description?: string; quantity: number; uom?: string; unitPrice?: number }> }) => {
+      const lines = dto.items.map((i) => ({ description: i.description ?? 'LED Bulb 9W', quantity: i.quantity, uom: i.uom ?? 'PCS', unitPrice: i.unitPrice ?? 100, taxableValue: i.quantity * (i.unitPrice ?? 100), lineValue: i.quantity * (i.unitPrice ?? 100) * 1.18 }));
+      const taxable = lines.reduce((sum, l) => sum + l.taxableValue, 0);
+      return { lines, totals: { totalValue: taxable * 1.18, taxAmount: taxable * 0.18, discountAmount: 0 }, pricesIncludeTax: false, creditLimitWarning: null };
+    }),
   };
 
   const service = new InvoiceWriteToolsService(
@@ -61,6 +69,7 @@ function buildHarness() {
     invoices as never,
     { assertTrialDocumentCap: jest.fn().mockResolvedValue(undefined) } as never,
     partiesOver({ customers }),
+    finderOver({ list: jest.fn().mockResolvedValue({ data: [bulb] }) }),
   );
   service.onModuleInit();
   const tool = registry.get('sales.create_invoice')!;
@@ -81,34 +90,34 @@ describe('InvoiceWriteToolsService — create_invoice tool', () => {
     );
   });
 
-  it('drafts a task (never issues the invoice) and warns that approval issues + may email', async () => {
+  it('drafts the items with their GST and never issues the invoice', async () => {
     const h = buildHarness();
-    const result = (await h.tool.handler(ctx, {
-      customer_id: 'cust-1',
-      total_value: 1200,
-    })) as { task_number: number; status: string; summary: string };
-
+    const result = (await h.tool.handler(ctx, { customer_id: 'cust-1', items: [{ product_query: 'ELEC0001', quantity: 20 }] })) as { task_number: number; summary: string };
     expect(h.invoices.create).not.toHaveBeenCalled();
     expect(result.task_number).toBe(700);
-    expect(result.status).toBe('WAITING_APPROVAL');
-    expect(result.summary).toContain('ISSUES this invoice immediately');
-    expect(result.summary).toContain('emailed a copy automatically');
-    expect(result.summary).toContain('₹1,200');
+    expect(result.summary).toContain('- 20 PCS × LED Bulb 9W @ ₹100 = ₹2,000');
+    expect(result.summary).toContain('GST: ₹360');
+    expect(result.summary).toContain('*Total: ₹2,360*');
+    expect(result.summary).toContain('issues it at once');
+    // The total is sent with the items, so a price that changes before the approval stops the invoice instead of changing it.
+    expect(h.tasks.createDraft).toHaveBeenCalledWith(expect.objectContaining({ type: 'sales.create_invoice', payload: expect.objectContaining({ customerId: 'cust-1', totalValue: 2360, items: [{ productId: 'p1', quantity: 20 }] }) }));
+  });
 
-    expect(h.tasks.createDraft).toHaveBeenCalledWith(
-      expect.objectContaining({
-        companyId: 'c1',
-        conversationId: 'conv-1',
-        requestedById: 'u1',
-        type: 'sales.create_invoice',
-        steps: ['sales.create_invoice'],
-        payload: expect.objectContaining({
-          shopId: 'shop-1',
-          customerId: 'cust-1',
-          totalValue: 1200,
-        }),
-      }),
-    );
+  it('bills a walk-in buyer by name and phone, with no customer to add first', async () => {
+    const h = buildHarness();
+    const result = (await h.tool.handler(ctx, { walk_in_name: 'Ravi', walk_in_phone: '9876500000', items: [{ product_query: 'bulb', quantity: 1, unit_price: 90 }] })) as { summary: string };
+    expect(result.summary).toContain('Customer: Ravi, 9876500000 (walk-in)');
+    const { payload } = h.tasks.createDraft.mock.calls[0][0] as { payload: Record<string, unknown> };
+    expect(payload).toMatchObject({ walkIn: true, walkInName: 'Ravi', walkInPhone: '9876500000', items: [{ productId: 'p1', quantity: 1, unitPrice: 90 }] });
+    expect(payload).not.toHaveProperty('customerId');
+  });
+
+  it('takes a service with its price, and asks for what it does not know', async () => {
+    const h = buildHarness();
+    await h.tool.handler(ctx, { customer_id: 'cust-1', items: [{ description: 'Installation', quantity: 1, unit_price: 500 }] });
+    expect((h.tasks.createDraft.mock.calls[0][0] as { payload: { items: unknown[] } }).payload.items).toEqual([{ description: 'Installation', quantity: 1, unitPrice: 500 }]);
+    await expect(h.tool.handler(ctx, { customer_id: 'cust-1', items: [{ description: 'Installation', quantity: 1 }] })).rejects.toThrow(/how much/);
+    expect(await h.tool.handler(ctx, { customer_id: 'cust-1', items: [{ product_query: 'bulb', quantity: 2, unit: 'box' }] })).toMatchObject({ clarify: expect.stringContaining('how many PCS are in one box') });
   });
 
   it('invoices a sales order by id — customer, total, and shop default from the order', async () => {
@@ -158,19 +167,18 @@ describe('InvoiceWriteToolsService — create_invoice tool', () => {
     h.customers.list.mockResolvedValue({ data: [apex, { ...apex, id: 'cust-3', customerName: 'Apex Traders', customerCode: 'CUST03' }] });
     const result = (await h.tool.handler(ctx, {
       customer_query: 'apex',
-      total_value: 100,
+      items: [{ product_query: 'bulb', quantity: 1 }],
     })) as { clarify?: string; candidates?: unknown[] };
     expect(result.clarify).toMatch(/Several customers are close/);
     expect(result.candidates).toHaveLength(2);
     expect(h.tasks.createDraft).not.toHaveBeenCalled();
   });
 
-  it('requires total_value without a sales order, and a customer reference', async () => {
+  it('never makes an invoice of only a total, and needs a customer', async () => {
     const h = buildHarness();
-    await expect(h.tool.handler(ctx, { customer_id: 'cust-1' })).rejects.toThrow(/amount is missing/);
-    await expect(h.tool.handler(ctx, { total_value: 100 })).rejects.toThrow(
-      /who the invoice is for/,
-    );
+    await expect(h.tool.handler(ctx, { customer_id: 'cust-1', total_value: 43090.4, remarks: '20 pieces of ELEC0001' })).rejects.toThrow(/items are missing/);
+    await expect(h.tool.handler(ctx, { items: [{ product_query: 'bulb', quantity: 1 }] })).rejects.toThrow(/who the invoice is for/);
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
   });
 
   it('rejects future invoice dates, due dates before the invoice date, and missing context', async () => {
@@ -220,11 +228,11 @@ describe('InvoiceWriteToolsService — create_invoice tool', () => {
 describe('InvoiceWriteToolsService — a customer chosen by id (the WhatsApp form)', () => {
   it('names the customer in the draft, read as this person, and keeps the chosen warehouse', async () => {
     const h = buildHarness();
-    const out = (await h.service.draftInvoiceFromForm(ctx, { customer_id: 'cust-1', shop_id: 'shop-1', total_value: 1200, due_date: '2099-01-31', remarks: 'Net 30' })) as { summary: string };
+    const out = (await h.service.draftInvoiceFromForm(ctx, { customer_id: 'cust-1', shop_id: 'shop-1', total_value: 1200, due_date: '2099-01-31', remarks: 'Repair work' })) as { summary: string };
     const payload = (h.tasks.createDraft.mock.calls[0][0] as { payload: Record<string, unknown> }).payload;
-    expect(payload).toMatchObject({ shopId: 'shop-1', customerId: 'cust-1', totalValue: 1200, dueDate: '2099-01-31', remarks: 'Net 30' });
+    expect(payload).toMatchObject({ shopId: 'shop-1', customerId: 'cust-1', dueDate: '2099-01-31', remarks: 'Repair work', items: [{ description: 'Repair work', quantity: 1, unitPrice: 1200 }] });
     expect(out.summary).toContain('Acme Traders (CUST01)');
-    expect(out.summary).toContain('ISSUES this invoice immediately');
+    expect(out.summary).toContain('issues it at once');
   });
 
   it('a customer this person cannot see is asked about, not drafted for', async () => {
