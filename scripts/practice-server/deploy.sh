@@ -141,7 +141,7 @@ chown practice:practice "$BASE/seed.mjs"
 
 if [ "$MODE" = seed ]; then
   seed
-  say done
+  say 'done'
   exit 0
 fi
 
@@ -263,4 +263,4 @@ fi
 
 # Keep the running release and the one before it.
 find "$BASE/releases" -mindepth 1 -maxdepth 1 | sort | head -n -2 | xargs -r rm -rf
-say done
+say 'done'

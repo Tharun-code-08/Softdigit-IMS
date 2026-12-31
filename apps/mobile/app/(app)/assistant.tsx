@@ -279,7 +279,7 @@ export default function AssistantScreen() {
       onApprove={() => void decideDraft('approve')}
       onCancel={() => void decideDraft('cancel')}
     />
-  ) : null;
+  ) : undefined;
 
   const chatOptions = [{ value: NEW_CHAT, label: 'New chat' }, ...(chats.data?.chats ?? []).map((c) => ({ value: c.id, label: c.title, description: indiaDay(c.updatedAt) }))];
 
