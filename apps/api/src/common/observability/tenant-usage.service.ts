@@ -47,10 +47,8 @@ export class TenantUsageService implements OnModuleInit {
     // A new event is what was just written, so it is not read again. In a serializable transaction, such as a payment's,
     // that read was enough to refuse it: PostgreSQL may find the event by going through all events of the company, and
     // then counts it as having read those that others are recording at the same moment.
-    if (inserted.count) {
-      if (value.category !== 'api') await this.markSnapshotDirty(value.companyId, db);
-      return id;
-    }
+    // The count of the company is asked for by aggregateBatch, not here: see there.
+    if (inserted.count) return id;
     const row = await db.tenantUsageEvent.findUniqueOrThrow({ where: { companyId_eventKey: { companyId: value.companyId, eventKey: value.eventKey } } });
     if (row.category !== value.category || row.metric !== value.metric || row.quantity !== BigInt(value.quantity) || row.durationMs !== value.durationMs || canonical(row.dimensions as Record<string, unknown>) !== canonical(value.dimensions)) throw new ConflictException('Usage event key reused with different accounting data');
     return row.id;
@@ -88,13 +86,16 @@ export class TenantUsageService implements OnModuleInit {
   }
 
   /**
-   * Asks for a new count of the company. Every write comes by here, often inside its own transaction, so a row that
-   * already asks stays as it is: a new version of it each time made writes of the same moment refuse each other. Only a
-   * count that is running has to hear of it again. PostgreSQL locks the row either way, and a count skips locked rows,
-   * so it still waits for a write that has not ended.
+   * Asks for a new count of one or more companies. A row that already asks stays as it is: a new version of it each time
+   * made writes of the same moment refuse each other. Only a count that is running has to hear of it again. PostgreSQL
+   * locks the row either way, and a count skips locked rows, so it still waits for a write that has not ended.
+   *
+   * Never call this inside a serializable transaction of a user's work, such as a payment. The counter changes this row
+   * when it takes and ends a count, and PostgreSQL then refuses such a transaction.
    */
-  markSnapshotDirty(companyId: string, db: Prisma.TransactionClient = this.prisma) {
-    return db.$executeRaw(Prisma.sql`INSERT INTO tenant_usage_snapshots AS s(company_id,updated_at) VALUES (${companyId}::uuid,now())
+  markSnapshotDirty(companyIds: string | string[], db: Prisma.TransactionClient = this.prisma) {
+    const rows = [companyIds].flat().map((companyId) => Prisma.sql`(${companyId}::uuid,now())`);
+    return db.$executeRaw(Prisma.sql`INSERT INTO tenant_usage_snapshots AS s(company_id,updated_at) VALUES ${Prisma.join(rows)}
       ON CONFLICT(company_id) DO UPDATE SET dirty=true,generation=s.generation+1,updated_at=now() WHERE NOT s.dirty OR s.claim_id IS NOT NULL`);
   }
 
@@ -104,6 +105,11 @@ export class TenantUsageService implements OnModuleInit {
       const claimed = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`SELECT id FROM tenant_usage_events WHERE processed_at IS NULL ORDER BY occurred_at,id FOR UPDATE SKIP LOCKED LIMIT 200`);
       if (!claimed.length) return 0;
       const events = await tx.tenantUsageEvent.findMany({ where: { id: { in: claimed.map((row) => row.id) } } });
+      // What was recorded asks for a new count of its company here, a moment later, and not where it is recorded. There it
+      // is often a payment's transaction, which would meet a row that the counter changes. Requests of the API change
+      // nothing that a count reads. The same order every time, so two workers cannot lock these rows the other way round.
+      const changed = [...new Set(events.filter((event) => event.category !== 'api').map((event) => event.companyId))].sort();
+      if (changed.length) await this.markSnapshotDirty(changed, tx);
       // One row per aggregate, then one statement for all of them, whatever the number of events.
       const groups = new Map<string, { companyId: string; bucket: Date; category: string; metric: string; dimensionKey: string; dimensions: string; quantity: bigint; events: number; durationMs: bigint }>();
       for (const event of events) {

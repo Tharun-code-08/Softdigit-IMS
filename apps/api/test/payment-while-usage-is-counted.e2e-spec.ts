@@ -75,8 +75,6 @@ describe('Payments while usage is being counted (e2e)', () => {
       });
       await prisma.tenantUsageEvent.deleteMany({ where: { companyId } });
       await prisma.$executeRaw`ANALYZE tenant_usage_events`;
-      // As in daily use: the company already asks for a new count, so nobody changes that row.
-      await usage.markSnapshotDirty(companyId);
       const payment = await recorder(companyId);
       const second = await recorder(companyId);
       const first = await recorder(companyId);
