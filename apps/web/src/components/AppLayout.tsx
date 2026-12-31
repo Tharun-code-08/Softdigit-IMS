@@ -338,7 +338,7 @@ function FullLayout({ children, active }: AppLayoutProps) {
                     )}
                   </div>
                   <div className="hidden text-left md:block">
-                    <div className="max-w-40 truncate text-sm font-medium leading-tight text-foreground dark:text-slate-100">{user?.name}</div>
+                    <div className="truncate text-sm font-medium leading-tight text-foreground dark:text-slate-100">{user?.name}</div>
                     <div className="text-xs text-muted-foreground dark:text-muted-foreground">{(user?.workspaces?.length ?? 0) > 1 ? activeWorkspace(user?.workspaces)?.companyName ?? roleDisplayLabel(user?.role) : roleDisplayLabel(user?.role)}</div>
                   </div>
                   <ChevronDown className="hidden h-4 w-4 text-muted-foreground md:block" aria-hidden="true" />
