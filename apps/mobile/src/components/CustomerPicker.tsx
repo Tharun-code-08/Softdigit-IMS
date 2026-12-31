@@ -1,22 +1,27 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { EmptyState, Input, Muted } from '@/components/ui';
-import { useCustomersInfinite, type Customer } from '@/hooks/use-master-data';
+import { useCustomerChoices } from '@/hooks/use-customer-choices';
+import type { Customer } from '@/hooks/use-master-data';
 import { useDebounce } from '@/hooks/use-debounce';
+import { offeredCustomers } from '@/lib/customer-choice';
 import { colors, spacing, typography } from '@/theme';
 
-/** Search box plus a short result list for choosing one customer in a form. */
-export function CustomerPicker({ onPick }: { onPick: (customer: Customer) => void }) {
+/**
+ * Search box plus a short result list for choosing one customer in a form. Each row names the
+ * customer's shop; switched-off customers are not offered. `shopId` keeps to one shop (the till).
+ */
+export function CustomerPicker({ onPick, shopId }: { onPick: (customer: Customer) => void; shopId?: string }) {
   const [search, setSearch] = useState('');
   const term = useDebounce(search, 350).trim();
-  const query = useCustomersInfinite(term);
-  const items = useMemo(() => (query.data?.pages[0]?.items ?? []).slice(0, 8), [query.data]);
+  const query = useCustomerChoices(term, shopId);
+  const items = offeredCustomers(query.data ?? []);
 
   return (
     <View>
       <Input placeholder="Search customers by name or code" value={search} onChangeText={setSearch} autoCorrect={false} />
-      {query.isError ? (
+      {query.isError && !query.data ? (
         <Muted style={styles.error}>Could not load customers.</Muted>
       ) : items.length === 0 ? (
         <EmptyState message={query.isFetching ? 'Searching…' : term ? 'No customers match.' : 'No customers yet.'} />
@@ -35,7 +40,7 @@ export function CustomerPicker({ onPick }: { onPick: (customer: Customer) => voi
             <Ionicons name="person-outline" size={24} color={colors.primary} />
             <View style={styles.text}>
               <Text style={styles.name}>{item.customerName}</Text>
-              <Muted>{[item.customerCode, item.phone].filter(Boolean).join(' · ')}</Muted>
+              <Muted>{[item.customerCode, item.phone, item.shop?.shopName].filter(Boolean).join(' · ')}</Muted>
             </View>
           </Pressable>
         ))

@@ -4,7 +4,7 @@ import { router, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { PermissionGate } from '@/components/PermissionGate';
 import { stockStatus, resolveProductStock, useProductsInfinite, type Product } from '@/hooks/use-products';
-import { useDashboard } from '@/hooks/use-dashboard';
+import { useProductCategories } from '@/hooks/use-catalogue';
 import { lookupBarcode } from '@/hooks/use-barcodes';
 import { ListFooterLoader } from '@/components/ListFooterLoader';
 import { ListSkeleton } from '@/components/ListSkeleton';
@@ -38,8 +38,8 @@ export default function ProductsScreen() {
   const [category, setCategory] = useState('');
   const [stock, setStock] = useState<'' | StockFilter>('');
   const [scannerOpen, setScannerOpen] = useState(false);
-  // Category names come with the dashboard summary (already cached for Home).
-  const categories = useDashboard().data?.categoryBreakdown ?? [];
+  // The company's own category list, as on the product form.
+  const categories = useProductCategories(hasPermission(user, 'product:read')).data ?? [];
   const filters = useMemo(
     () => ({
       search: search.trim() || undefined,
@@ -92,7 +92,7 @@ export default function ProductsScreen() {
         <FilterChips
           value={category}
           onChange={setCategory}
-          options={[{ value: '', label: 'All categories' }, ...categories.map((c) => ({ value: c.category, label: c.category }))]}
+          options={[{ value: '', label: 'All categories' }, ...categories.map((c) => ({ value: c, label: c }))]}
         />
       ) : null}
     </View>

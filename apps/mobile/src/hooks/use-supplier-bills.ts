@@ -5,7 +5,7 @@ import { grKeys } from '@/lib/query-keys';
 import { fetchPage } from '@/hooks/use-master-data';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
 import type { BillItem } from '@/lib/documents/bill-lines';
-export { billToPay } from '@/lib/documents/bill-lines';
+export { billSupplierName, billToPay } from '@/lib/documents/bill-lines';
 
 export type SupplierBillStatus = 'DRAFT' | 'ISSUED' | 'PARTIALLY_PAID' | 'PAID' | 'VOID';
 
@@ -24,6 +24,8 @@ export type SupplierBill = {
   supplierInvoiceDate: string | null;
   supplier: { id: string; supplierCode?: string | null; supplierName: string } | null;
   goodsReceiptId: string | null;
+  /** The order it came from; a one-time seller's name is kept there. */
+  purchaseOrder?: { oneTimeSupplierName?: string | null } | null;
   /** Detail only. */
   taxableValue?: number;
   totalCgst?: number;
@@ -57,6 +59,7 @@ export function toSupplierBill(r: Record<string, unknown>): SupplierBill {
     supplierInvoiceDate: (r.supplierInvoiceDate as string) ?? null,
     supplier: (r.supplier as SupplierBill['supplier']) ?? null,
     goodsReceiptId: (r.goodsReceiptId as string) ?? null,
+    purchaseOrder: (r.purchaseOrder as SupplierBill['purchaseOrder']) ?? null,
     taxableValue: r.taxableValue === undefined ? undefined : num(r.taxableValue),
     totalCgst: r.totalCgst === undefined ? undefined : num(r.totalCgst),
     totalSgst: r.totalSgst === undefined ? undefined : num(r.totalSgst),

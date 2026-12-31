@@ -1,5 +1,6 @@
 /**
- * What a failed save means for a money document sent with an idempotency key (mobile 2.4).
+ * What a failed save means for a money document sent with an idempotency key (mobile 2.4). New and converted
+ * screens use `hooks/use-save-once`, which also asks the server about a save it does not know the end of.
  *
  * - refused: the server answered no (4xx). Nothing was saved; the person fixes the form and saves again.
  * - unknown: no answer, or the server failed (5xx). It may have been saved. The form is held as it was and saving
@@ -8,7 +9,11 @@
 export type SaveOutcome = 'refused' | 'unknown';
 
 export function saveOutcome(error: unknown): SaveOutcome {
-  const status = (error as { response?: { status?: number } } | null)?.response?.status;
+  const response = (error as { response?: { status?: number; data?: { error?: { code?: string } } } } | null)?.response;
+  const status = response?.status;
+  // Still being worked on, or the key already holds a save: the key must be kept, never replaced.
+  const code = response?.data?.error?.code;
+  if (code === 'SAVE_IN_PROGRESS' || code === 'IDEMPOTENCY_KEY_REUSED' || status === 408) return 'unknown';
   return typeof status === 'number' && status >= 400 && status < 500 ? 'refused' : 'unknown';
 }
 

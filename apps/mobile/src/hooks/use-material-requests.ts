@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { approvalKeys, poKeys } from '@/lib/query-keys';
+import { idempotencyHeaders } from '@/lib/save-once';
 
 export type MaterialRequestStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'ORDERED' | 'CANCELLED';
 
@@ -18,7 +19,7 @@ export type MaterialRequest = {
   approvalAssigneeId?: string | null;
   rejectionReason?: string | null;
   shop?: { id: string; shopName: string } | null;
-  items?: { id: string; quantity: string | number; orderedQty?: string | number; product: { id: string; productCode: string; description: string; uom: string } }[];
+  items?: { id: string; quantity: string | number; orderedQuantity?: string | number; product: { id: string; productCode: string; description: string; uom: string } }[];
   purchaseOrders?: { id: string; poNumber: string; status: string; supplier: string }[];
 };
 
@@ -59,12 +60,12 @@ export function useApprovers(enabled: boolean) {
 
 export type MaterialRequestBody = { shopId: string; purpose: 'PURCHASE' | 'TRANSFER'; requiredBy?: string; notes?: string; items: { productId: string; quantity: number; notes?: string }[] };
 
-/** Saves a draft request; the key makes a retry return the request it already made (A17). */
+/** Saves a draft request; the key makes a retry return the request it already made. */
 export function useCreateMaterialRequest() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ key, body }: { key: string; body: MaterialRequestBody }) =>
-      unwrapData<MaterialRequest>((await api.post('/material-requests', body, { headers: { 'x-idempotency-key': key } })).data),
+      unwrapData<MaterialRequest>((await api.post('/material-requests', body, { headers: idempotencyHeaders(key) })).data),
     onSuccess: () => void qc.invalidateQueries({ queryKey: mrKeys.all }),
   });
 }

@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { Button, Muted, Screen, Title, colors } from '@/components/ui';
+import { Button, Muted, Screen, Title, colors, KeyboardAvoider } from '@/components/ui';
 import { CodeInput } from '@/components/CodeInput';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { describeError } from '@/lib/errors';
 import { useStepUpRequest } from '@/lib/auth/step-up';
+import { codeWays, type StepUpOptions } from '@/lib/auth/step-up-rules';
 import { spacing } from '@/theme';
 
-type Options = { deviceKey: boolean; authenticator: boolean; emailMasked: string };
 type Sent = { ticket: string; emailMasked: string; testMode: boolean };
+
+/** The server's refusal of an emailed code for an account that has an authenticator app. */
+const needsAuthenticator = (error: unknown) => describeError(error).code === 'STEP_UP_USE_AUTHENTICATOR';
 
 /**
  * "Confirm it's you" with a code (mobile roadmap P10), when this phone has no key or the fingerprint
@@ -18,29 +22,51 @@ type Sent = { ticket: string; emailMasked: string; testMode: boolean };
  * The action that asked for it continues once the code is accepted.
  */
 export default function StepUpScreen() {
-  const [options, setOptions] = useState<Options | null>(null);
+  const [options, setOptions] = useState<StepUpOptions | null>(null);
   const [sent, setSent] = useState<Sent | null>(null);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const finished = useRef(false);
 
-  const finish = (token: string | null) => {
-    if (finished.current) return;
+  /** Answers the action that asked, once. */
+  const settle = (token: string | null): boolean => {
+    if (finished.current) return false;
     finished.current = true;
     useStepUpRequest.getState().waiting?.resolve(token);
     useStepUpRequest.getState().set(null);
-    if (router.canGoBack()) router.back();
+    return true;
   };
 
+  const finish = (token: string | null) => {
+    if (settle(token) && router.canGoBack()) router.back();
+  };
+
+  async function loadOptions() {
+    setError(null);
+    try {
+      setOptions(unwrapData<StepUpOptions>((await api.get('/me/step-up')).data));
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Could not load the ways to confirm. Try again.'));
+    }
+  }
+
   useEffect(() => {
-    void api
-      .get('/me/step-up')
-      .then((res) => setOptions(unwrapData<Options>(res.data)))
-      .catch((err) => setError(getApiErrorMessage(err, 'Could not load the ways to confirm. Try again.')));
-    // Leaving the screen any other way cancels the action that asked.
-    return () => finish(null);
+    void loadOptions();
+    // Leaving the screen any other way cancels the action that asked. It has already left, so
+    // nothing more is closed.
+    return () => void settle(null);
+    // Once, when the screen opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** The account has an authenticator after all: back to its code. */
+  async function backToTheApp(message: string) {
+    setSent(null);
+    setCode('');
+    await loadOptions();
+    setError(message);
+  }
 
   async function emailCode() {
     setError(null);
@@ -48,7 +74,9 @@ export default function StepUpScreen() {
     try {
       setSent(unwrapData<Sent>((await api.post('/me/step-up/email/start')).data));
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Could not send the code. Try again.'));
+      const message = getApiErrorMessage(err, 'Could not send the code. Try again.');
+      if (needsAuthenticator(err)) await backToTheApp(message);
+      else setError(message);
     } finally {
       setBusy(false);
     }
@@ -64,21 +92,26 @@ export default function StepUpScreen() {
       finish(pass?.token ?? null);
     } catch (err) {
       setCode('');
-      setError(getApiErrorMessage(err, 'That code is not correct.'));
+      const message = getApiErrorMessage(err, 'That code is not correct.');
+      if (needsAuthenticator(err)) await backToTheApp(message);
+      else setError(message);
     } finally {
       setBusy(false);
     }
   }
 
-  const useAuthenticator = Boolean(options?.authenticator) && !sent;
+  const ways = options ? codeWays(options) : null;
+  const useAuthenticator = Boolean(ways?.authenticator) && !sent;
 
   return (
     <Screen>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+      <KeyboardAvoider>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
           <Title style={styles.title}>Confirm it’s you</Title>
-          {!options ? (
-            error ? null : (
+          {!options || !ways ? (
+            error ? (
+              <Button label="Try again" variant="secondary" onPress={() => void loadOptions()} />
+            ) : (
               <View style={styles.loading}>
                 <ActivityIndicator size="large" color={colors.primary} />
               </View>
@@ -88,9 +121,11 @@ export default function StepUpScreen() {
               <Muted style={styles.gap}>Enter the 6-digit code from your authenticator app to continue.</Muted>
               <CodeInput testID="step-up-code" accessibilityLabel="Authenticator code" value={code} onChangeText={setCode} onComplete={(v) => void submit(v)} autoFocus />
               <Button label="Continue" size="lg" loading={busy} onPress={() => void submit()} />
-              <Pressable onPress={() => void emailCode()} hitSlop={8} accessibilityRole="link" style={styles.link}>
-                <Text style={styles.linkText}>{`Email a code to ${options.emailMasked} instead`}</Text>
-              </Pressable>
+              {ways.email ? (
+                <Pressable onPress={() => void emailCode()} hitSlop={8} accessibilityRole="link" style={styles.link}>
+                  <Text style={styles.linkText}>{`Email a code to ${options.emailMasked} instead`}</Text>
+                </Pressable>
+              ) : null}
             </>
           ) : sent ? (
             <>
@@ -102,11 +137,13 @@ export default function StepUpScreen() {
                 <Text style={styles.linkText}>Send a new code</Text>
               </Pressable>
             </>
-          ) : (
+          ) : ways.email ? (
             <>
               <Muted style={styles.gap}>{`This phone can’t confirm with your fingerprint right now. We’ll email a code to ${options.emailMasked}.`}</Muted>
               <Button label="Email me a code" size="lg" loading={busy} onPress={() => void emailCode()} />
             </>
+          ) : (
+            <Muted style={styles.gap}>This phone can’t confirm it right now. Do this on the website.</Muted>
           )}
           {error ? (
             <Text style={styles.error} accessibilityRole="alert">
@@ -117,7 +154,7 @@ export default function StepUpScreen() {
             <Text style={styles.linkText}>Cancel</Text>
           </Pressable>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Screen>
   );
 }

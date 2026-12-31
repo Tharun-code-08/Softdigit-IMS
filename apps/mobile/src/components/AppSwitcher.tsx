@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppModal } from '@/components/AppModal';
 import { IconCircle } from '@/components/ui';
 import { switchApp, useUsableApps } from '@/hooks/use-apps';
 import { phoneApp, type PhoneAppId } from '@/lib/apps/manifest';
@@ -35,7 +36,7 @@ export function AppSwitcher({ current }: { current: PhoneAppId }) {
         <Text style={styles.chipText}>{phoneApp(current).title}</Text>
         <Ionicons name="chevron-down" size={14} color={colors.primaryText} />
       </Pressable>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <AppModal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setOpen(false)} accessibilityLabel="Close">
           <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]}>
             <Text style={styles.title} accessibilityRole="header">Switch app</Text>
@@ -65,7 +66,7 @@ export function AppSwitcher({ current }: { current: PhoneAppId }) {
             })}
           </View>
         </Pressable>
-      </Modal>
+      </AppModal>
     </>
   );
 }

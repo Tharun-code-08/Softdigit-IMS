@@ -1,32 +1,13 @@
-import type { AxiosError } from 'axios';
 import { getApiOrigin } from '@/api/client';
-import { planRefusalMessage } from '@/lib/plan-wording';
+import { describeError } from '@/lib/errors';
 
-type ApiErrorBody = {
-  error?: { message?: string };
-  message?: string;
-};
-
-export function getApiErrorMessage(error: unknown, fallback = 'Something went wrong'): string {
-  if (!error || typeof error !== 'object') return fallback;
-  const ax = error as AxiosError<ApiErrorBody>;
-
-  if (!ax.response && (ax.code === 'ERR_NETWORK' || ax.message === 'Network Error')) {
-    if (!__DEV__) return 'Cannot reach the server. Check your internet connection and try again.';
-    const origin = getApiOrigin();
-    const hint =
-      origin.includes('localhost') || origin.includes('127.0.0.1')
-        ? ' On a physical phone, set EXPO_PUBLIC_API_URL in apps/mobile/.env to your PC LAN IP (e.g. http://192.168.x.x:3000), not localhost.'
-        : ` Trying ${origin}/api/v1 — ensure npm run dev:api is running and Windows Firewall allows port 3000.`;
-    return `Cannot reach the API.${hint}`;
-  }
-
-  const data = ax.response?.data;
-  // A refusal about the plan: the phone's own words, not the website's ask to upgrade.
-  const plan = planRefusalMessage(data);
-  if (plan) return plan;
-  if (data?.error?.message) return data.error.message;
-  if (typeof data?.message === 'string') return data.message;
-  if (ax.message) return ax.message;
-  return fallback;
+/**
+ * A failed request in words for a person (see lib/errors). Screens with fields use `describeError`
+ * instead, for the message of each field.
+ */
+export function getApiErrorMessage(error: unknown, fallback = 'Something went wrong. Please try again.'): string {
+  const refusal = describeError(error, fallback);
+  // In development, say where the app was trying to reach: the usual cause is a wrong address.
+  if (__DEV__ && refusal.noAnswer) return `${refusal.message} (${getApiOrigin()}/api/v1)`;
+  return refusal.message;
 }

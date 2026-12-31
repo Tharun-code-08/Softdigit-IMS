@@ -10,6 +10,7 @@ import { useDamagedStock, usePostDamagedStock } from '@/hooks/use-stock-movement
 import { useShops } from '@/hooks/use-shops';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
+import { NOT_KNOWN_WORDS, settleAction } from '@/lib/action-outcome';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate } from '@/lib/format';
 import { showToast } from '@/components/Toast';
@@ -42,7 +43,10 @@ export default function DamagedStockDetailScreen() {
               await post.mutateAsync(report.id);
               showToast('Damage report posted. Stock updated.');
             } catch (err) {
-              Alert.alert('Not posted', getApiErrorMessage(err, 'Could not post this report.'));
+              const end = await settleAction(err, async () => (await query.refetch()).data?.status === 'POSTED');
+              if (end === 'done') showToast('Damage report posted. Stock updated.');
+              else if (end === 'unknown') Alert.alert('Not known yet', NOT_KNOWN_WORDS);
+              else Alert.alert('Not posted', getApiErrorMessage(err, 'Could not post this report.'));
             }
           },
         },

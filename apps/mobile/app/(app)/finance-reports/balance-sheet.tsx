@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { AccountTree } from '@/components/AccountTree';
 import { ErrorState } from '@/components/ErrorState';
 import { FilterChips } from '@/components/FilterChips';
-import { Button, Card, Input, Muted, Screen, Subtitle } from '@/components/ui';
+import { Button, Card, Input, Muted, Screen, Subtitle, KeyboardAvoider } from '@/components/ui';
 import { useBalanceSheet } from '@/hooks/use-finance-reports';
 import { useFiscalYearStart, useMoney } from '@/hooks/use-party-money';
 import { buildTree, combine, isBalanced, isZero } from '@/lib/report-rules';
@@ -41,6 +41,7 @@ export default function BalanceSheetScreen() {
 
   return (
     <Screen style={styles.screen}>
+      <KeyboardAvoider>
       <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
         <FilterChips
           options={[{ value: 'today', label: 'Today' }, { value: 'date', label: 'Pick a date' }]}
@@ -87,6 +88,7 @@ export default function BalanceSheetScreen() {
           </>
         ) : null}
       </ScrollView>
+      </KeyboardAvoider>
     </Screen>
   );
 }

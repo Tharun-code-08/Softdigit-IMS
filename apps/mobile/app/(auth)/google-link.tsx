@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, router, type Href } from 'expo-router';
-import { Button, Input, Muted, Screen, Title, colors } from '@/components/ui';
+import { Button, Input, Muted, Screen, Title, colors, KeyboardAvoider } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
 import { googleLink } from '@/lib/session';
 import { goAfterGoogle } from '@/lib/auth/google-sign-in';
@@ -50,8 +50,8 @@ export default function GoogleLinkScreen() {
 
   return (
     <Screen style={{ justifyContent: 'center' }}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView keyboardShouldPersistTaps="handled">
+      <KeyboardAvoider>
+        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled">
           <View style={styles.brand}>
             <AppLogo height={48} />
           </View>
@@ -90,7 +90,7 @@ export default function GoogleLinkScreen() {
             <Text style={styles.linkText}>Back to sign in</Text>
           </Pressable>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Screen>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, StyleSheet, Text, View } from 'react-native';
+import { AppModal } from '@/components/AppModal';
 import { Button, Input, Subtitle } from '@/components/ui';
 import { showToast } from '@/components/Toast';
 import { useRejectApproval } from '@/hooks/use-approvals';
@@ -33,8 +34,8 @@ export function RejectApprovalSheet({ approval, onClose, onRejected }: { approva
   }
 
   return (
-    <Modal visible={approval !== null} transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.backdrop}>
+    <AppModal visible={approval !== null} transparent animationType="fade" onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior="padding" style={styles.backdrop}>
         <View style={styles.card}>
           <Subtitle>Reject {approval ? approvalTitle(approval) : ''}</Subtitle>
           <Input placeholder="Reason for rejection" value={reason} onChangeText={(v) => { setReason(v); if (error) setError(null); }} autoFocus multiline accessibilityLabel="Reason for rejection" />
@@ -45,7 +46,7 @@ export function RejectApprovalSheet({ approval, onClose, onRejected }: { approva
           </View>
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </AppModal>
   );
 }
 

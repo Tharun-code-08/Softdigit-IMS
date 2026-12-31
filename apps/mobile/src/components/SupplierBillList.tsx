@@ -8,7 +8,7 @@ import { ListFooterLoader } from './ListFooterLoader';
 import { StatusBadge } from './StatusBadge';
 import { FilterChips } from './FilterChips';
 import { EmptyState, IconCircle, ListRow } from './ui';
-import { billToPay, useSupplierBillsInfinite, type SupplierBillStatus } from '@/hooks/use-supplier-bills';
+import { billSupplierName, billToPay, useSupplierBillsInfinite, type SupplierBillStatus } from '@/hooks/use-supplier-bills';
 import { formatDate, formatMoney } from '@/lib/format';
 import { spacing } from '@/theme';
 
@@ -46,7 +46,7 @@ export function SupplierBillList() {
                 <Link href={`/supplier-bills/${item.id}` as Href} asChild>
                   <ListRow
                     left={<IconCircle name="document-text-outline" tone="default" size={40} />}
-                    title={`${item.billNumber} · ${item.supplier?.supplierName ?? 'Supplier'}`}
+                    title={`${item.billNumber} · ${billSupplierName(item)}`}
                     subtitle={[formatDate(item.billDate), formatMoney(item.totalValue, item.currency), toPay > 0 && item.status !== 'VOID' ? `to pay ${formatMoney(toPay, item.currency)}` : null]
                       .filter(Boolean)
                       .join(' · ')}

@@ -5,41 +5,48 @@ import { Ionicons } from '@expo/vector-icons';
 import { DetailField } from '@/components/DetailField';
 import { InvoiceChase } from '@/components/InvoiceChase';
 import { Button, Card, Muted, Screen } from '@/components/ui';
+import { useInvoicePayments } from '@/hooks/use-invoice-payments';
 import { useInvoice } from '@/hooks/use-master-data';
 import { formatMoney } from '@/lib/format';
 import { colors, spacing, typography } from '@/theme';
 
-/** After a till sale (mobile 3.1, S1): the invoice number, the change, and the receipt to share or email. */
+/** After a till sale: the invoice number, the change, and the receipt to share or email. */
 export default function ReceiptScreen() {
-  const params = useLocalSearchParams<{ invoiceId?: string; number?: string; total?: string; change?: string }>();
+  const params = useLocalSearchParams<{ invoiceId?: string; change?: string }>();
   const invoiceId = params.invoiceId ?? '';
   const invoice = useInvoice(invoiceId).data;
+  const payments = useInvoicePayments(invoiceId).data ?? [];
   const change = params.change ? Number(params.change) : null;
+  // Only the server's bill says what was sold and for how much: a link brings the id alone.
+  const number = invoice?.invoiceNumber ?? '';
+  const total = invoice?.totalValue;
 
   return (
     <Screen>
       <ScrollView>
         <Card style={styles.done}>
           <Ionicons name="checkmark-circle" size={48} color={colors.success} />
-          <Text style={styles.title}>{`Sale ${params.number ?? ''} complete`}</Text>
-          <Text style={styles.total}>{formatMoney(Number(params.total ?? 0))}</Text>
-          {change !== null && change > 0 ? <Text style={styles.change}>{`Change to give: ${formatMoney(change)}`}</Text> : null}
+          <Text style={styles.title}>{number ? `Sale ${number} complete` : 'Sale complete'}</Text>
+          {total !== undefined ? <Text style={styles.total}>{formatMoney(total, invoice?.currency)}</Text> : null}
+          {change !== null && change > 0 ? <Text style={styles.change}>{`Change to give: ${formatMoney(change, invoice?.currency)}`}</Text> : null}
         </Card>
         {invoice ? (
           <>
             <Card>
               <DetailField label="Customer" value={invoice.walkInName ?? invoice.customer?.customerName ?? '—'} />
               {invoice.walkInPhone ? <DetailField label="Mobile" value={invoice.walkInPhone} /> : null}
-              {(invoice.payments ?? []).map((p) => (
-                <DetailField key={p.id} label={p.method ? methodLabel(p.method) : 'Payment'} value={formatMoney(p.amount, invoice.currency)} />
-              ))}
+              {payments
+                .filter((p) => !p.reversed)
+                .map((p) => (
+                  <DetailField key={p.id} label={[p.method ? methodLabel(p.method) : 'Payment', p.reference].filter(Boolean).join(' · ')} value={formatMoney(p.amount, invoice.currency)} />
+                ))}
             </Card>
             <InvoiceChase invoice={{ id: invoice.id, invoiceNumber: invoice.invoiceNumber, status: invoice.status }} balance={0} />
           </>
         ) : (
           <Muted>Loading the receipt…</Muted>
         )}
-        <Button label="New sale" icon="add" onPress={() => router.replace('/pos' as Href)} />
+        <Button label="New sale" icon="add" onPress={() => (router.canGoBack() ? router.back() : router.replace('/pos' as Href))} />
         {invoiceId ? <Button label="Open the invoice" variant="ghost" onPress={() => router.push(`/invoices/${invoiceId}` as Href)} /> : null}
       </ScrollView>
     </Screen>

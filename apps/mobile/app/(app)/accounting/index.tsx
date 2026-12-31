@@ -4,6 +4,11 @@ import { router, type Href } from 'expo-router';
 import { AppBar } from '@/components/AppBar';
 import { ListGroup } from '@/components/ListGroup';
 import { ErrorState } from '@/components/ErrorState';
+import { JobButtons } from '@/components/JobButtons';
+import { StaleNotice } from '@/components/StaleNotice';
+import { useLinkFilter } from '@/hooks/use-apps';
+import { ACCOUNTING_JOBS } from '@/lib/home-jobs';
+import { canMakeBills } from '@/lib/permissions';
 import { Card, EmptyState, IconCircle, ListRow, Muted, Screen } from '@/components/ui';
 import { useFinanceOverview } from '@/hooks/use-finance-overview';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
@@ -20,7 +25,10 @@ import { colors, spacing, typography } from '@/theme';
 export default function AccountingHome() {
   const query = useFinanceOverview();
   const config = useMobileConfig();
-  const role = useAuthStore((s) => s.user?.role);
+  const user = useAuthStore((s) => s.user);
+  const role = user?.role;
+  const visibleLink = useLinkFilter();
+  const jobs = canMakeBills(user) ? ACCOUNTING_JOBS.filter(visibleLink) : [];
   const currency = config.data?.regional?.currency ?? 'INR';
   const money = (v: string | null | undefined) => formatMoney(v ?? 0, currency);
   const o = query.data;
@@ -30,14 +38,16 @@ export default function AccountingHome() {
     <Screen style={styles.screen}>
       <AppBar title="Accounting" subtitle={o?.asOf ? `As of ${formatDate(o.asOf)}` : undefined} app="accounting" />
       <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
+        <JobButtons jobs={jobs} />
         {query.isPending ? (
           <View style={styles.loading}><ActivityIndicator color={colors.primary} /></View>
-        ) : query.isError || !o ? (
+        ) : !o ? (
           <ErrorState message="Could not load the accounting summary." onRetry={() => query.refetch()} />
         ) : isEmpty(o) && !setupNote(null) ? (
           <EmptyState icon="calculator-outline" message="Nothing to show here for your role yet." />
         ) : (
           <>
+            {query.isError ? <StaleNotice onRetry={() => void query.refetch()} /> : null}
             {o.receivables ? <SideCard title="To receive" icon="arrow-down-circle-outline" side={o.receivables} money={money} settledLabel="Collected this month" route={tileRoute('receive')} /> : null}
             {o.payables ? <SideCard title="To pay" icon="arrow-up-circle-outline" side={o.payables} money={money} settledLabel="Paid this month" route={tileRoute('pay')} /> : null}
 

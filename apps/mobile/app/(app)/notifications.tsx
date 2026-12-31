@@ -38,7 +38,7 @@ export default function NotificationsScreen() {
       {
         text: 'Delete',
         style: 'destructive',
-        onPress: () => remove.mutate(item.id, { onError: (err) => showToast(getApiErrorMessage(err, 'Could not delete it. Try again.')) }),
+        onPress: () => remove.mutate(item.id, { onError: (err) => showToast(getApiErrorMessage(err, 'Could not delete it. Try again.'), 'error') }),
       },
     ]);
   }
@@ -59,7 +59,7 @@ export default function NotificationsScreen() {
           variant="secondary"
           size="sm"
           loading={markAll.isPending}
-          onPress={() => markAll.mutate(undefined, { onError: (err) => showToast(getApiErrorMessage(err, 'Could not mark them read. Try again.')) })}
+          onPress={() => markAll.mutate(undefined, { onError: (err) => showToast(getApiErrorMessage(err, 'Could not mark them read. Try again.'), 'error') })}
         />
       ) : null}
 

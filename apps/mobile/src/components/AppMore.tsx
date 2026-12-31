@@ -4,7 +4,7 @@ import { appVersion } from '@/lib/app-info';
 import { AppBar } from './AppBar';
 import { ListGroup } from './ListGroup';
 import { Badge, Button, IconCircle, ListRow, Screen } from './ui';
-import { confirmAlert } from './ConfirmSheet';
+import { requestSignOut } from './SignOutSheet';
 import { switchApp, useLinkFilter, useOtherApps } from '@/hooks/use-apps';
 import { useSupportUnread } from '@/hooks/use-support';
 import { useAssistantStatus } from '@/hooks/use-assistant';
@@ -12,7 +12,6 @@ import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 import { badgeText } from '@/lib/support-chat';
 import { phoneApp, type PhoneAppId } from '@/lib/apps/manifest';
 import { useAuthStore } from '@/store/authStore';
-import { logoutSession } from '@/lib/session';
 import { humanizeCode } from '@/lib/format';
 import { colors, spacing, typography } from '@/theme';
 
@@ -33,17 +32,8 @@ export function AppMore({ app }: { app: PhoneAppId }) {
   const sections = phoneApp(app).sections.filter((s) => !(app === 'inventory' && s.id === 'transactions'));
   const initial = (user?.name ?? '?').trim().charAt(0).toUpperCase();
 
-  function signOut() {
-    confirmAlert('Sign out', 'Leave this session? Anything not yet sent stays saved on this device.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Sign out',
-        style: 'destructive',
-        onPress: () => {
-          void logoutSession().then(() => router.replace('/(auth)/sign-in' as Href));
-        },
-      },
-    ]);
+  async function signOut() {
+    if (await requestSignOut()) router.replace('/(auth)/sign-in' as Href);
   }
 
   return (
@@ -113,7 +103,7 @@ export function AppMore({ app }: { app: PhoneAppId }) {
           );
         })}
 
-        <Button label="Sign out" variant="secondary" icon="log-out-outline" onPress={signOut} />
+        <Button label="Sign out" variant="secondary" icon="log-out-outline" onPress={() => void signOut()} />
         <Text style={styles.version}>{`Version ${appVersion() ?? 'unknown'}`}</Text>
       </ScrollView>
     </Screen>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { swapped, transferBody, transferProblem, type TransferFormValues, type TransferLineDraft } from './stock-transfer-form';
+import { swapped, transferBody, transferProblem, transferWarning, type TransferFormValues, type TransferLineDraft } from './stock-transfer-form';
 
 const line = (over: Partial<TransferLineDraft> = {}): TransferLineDraft => ({ productId: 'p1', label: 'RICE1 — Basmati', uom: 'KG', quantity: '3', available: 10, ...over });
 const values = (over: Partial<TransferFormValues> = {}): TransferFormValues => ({
@@ -25,9 +25,11 @@ describe('what must be fixed before saving, in the web’s words', () => {
     expect(transferProblem(values({ transferDate: '2026-12-19' }), '2026-12-18')).toBe('Transfer date cannot be in the future');
   });
 
-  it('refuses more than the source plant holds', () => {
-    expect(transferProblem(values({ lines: [line({ quantity: '11' })] }), '2026-12-18')).toBe('RICE1 — Basmati: only 10 KG available to send.');
-    expect(transferProblem(values(), '2026-12-18')).toBeNull();
+  it('warns, without refusing, when the phone shows less than is being sent', () => {
+    const over = values({ lines: [line({ quantity: '11' })] });
+    expect(transferProblem(over, '2026-12-18')).toBeNull();
+    expect(transferWarning(over)).toBe('RICE1 — Basmati: this phone shows 10 KG to send.');
+    expect(transferWarning(values())).toBeNull();
   });
 });
 

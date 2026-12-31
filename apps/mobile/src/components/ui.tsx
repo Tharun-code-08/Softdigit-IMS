@@ -3,6 +3,7 @@ import { forwardRef } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
+  Platform,
   Pressable,
   SafeAreaView,
   StyleSheet,
@@ -16,14 +17,54 @@ import {
   type TextInputInstance,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors as themeColors, radius, spacing, typography } from '@/theme';
 
 export const colors = themeColors;
 
-export function Screen({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
+/** Set inside a screen that already makes room for the keyboard, so that nothing pads twice. */
+const KeyboardRoom = React.createContext(false);
+
+/**
+ * A page's outer view.
+ *
+ * With `footer` (forms and document pages) the main action stays at the bottom of the screen, above
+ * the keyboard and Android's navigation bar, while the content scrolls behind it: pass the content's
+ * ScrollView as children and the button (with any message about it) as `footer`.
+ */
+export function Screen({
+  children,
+  style,
+  footer,
+  resetKey,
+  aboveTabBar,
+}: {
+  children: React.ReactNode;
+  style?: ViewStyle;
+  footer?: React.ReactNode;
+  /** The page sits above a tab bar, which already clears the navigation bar. */
+  aboveTabBar?: boolean;
+  /** The open flag of a modal that takes the keyboard (the scanner): see KeyboardAvoider. */
+  resetKey?: unknown;
+}) {
+  const insets = useSafeAreaInsets();
+  if (footer === undefined) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
+        <View style={[styles.screen, style]}>{children}</View>
+      </SafeAreaView>
+    );
+  }
+  // The safe area view does nothing on Android; on iOS it has already kept clear of the bottom.
+  const below = Platform.OS === 'android' && !aboveTabBar ? insets.bottom : 0;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
-      <View style={[styles.screen, style]}>{children}</View>
+      <KeyboardAvoider resetKey={resetKey}>
+        <KeyboardRoom.Provider value>
+          <View style={[styles.screen, styles.aboveFooter, style]}>{children}</View>
+          {footer ? <View style={[styles.footer, { paddingBottom: spacing.md + below }]}>{footer}</View> : null}
+        </KeyboardRoom.Provider>
+      </KeyboardAvoider>
     </SafeAreaView>
   );
 }
@@ -40,6 +81,7 @@ export function Screen({ children, style }: { children: React.ReactNode; style?:
  * whenever `resetKey` changes, so callers pass their modal's open flag.
  */
 export function KeyboardAvoider({ children, resetKey }: { children: React.ReactNode; resetKey?: unknown }) {
+  const handled = React.useContext(KeyboardRoom);
   const [padding, setPadding] = React.useState(0);
 
   React.useEffect(() => {
@@ -55,7 +97,7 @@ export function KeyboardAvoider({ children, resetKey }: { children: React.ReactN
     if (!Keyboard.isVisible()) setPadding(0);
   }, [resetKey]);
 
-  return <View style={{ flex: 1, paddingBottom: padding }}>{children}</View>;
+  return <View style={{ flex: 1, paddingBottom: handled ? 0 : padding }}>{children}</View>;
 }
 
 export function Card({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
@@ -409,6 +451,15 @@ export const ListRow = forwardRef<
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg, padding: spacing.base },
+  aboveFooter: { paddingBottom: 0 },
+  footer: {
+    gap: spacing.xs,
+    paddingHorizontal: spacing.base,
+    paddingTop: spacing.sm,
+    backgroundColor: colors.card,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.lg,

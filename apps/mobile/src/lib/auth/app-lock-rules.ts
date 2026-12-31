@@ -57,20 +57,41 @@ export function appLockHeader(settings: Pick<LockSettings, 'enabled'>, canLock: 
   return lockActive(settings, canLock) ? 'on' : 'off';
 }
 
-/** Lock when coming back to the app after at least the chosen time in the background. */
+/** How far the phone's clock may move against the app's own running clock before it counts as changed. */
+export const CLOCK_SLACK_MS = 30_000;
+
+/**
+ * Lock when coming back to the app after at least the chosen time in the background. The phone's
+ * clock can be changed by hand, so the app's own running clock (`ranFrom`/`ranTo`, which only goes
+ * forward) is read beside it.
+ */
 export function shouldLockOnReturn(input: {
   backgroundedAt: number | null;
   now: number;
   lockAfterMinutes: number;
   active: boolean;
+  ranFrom?: number | null;
+  ranTo?: number | null;
 }): boolean {
   if (!input.active || input.backgroundedAt === null) return false;
-  return input.now - input.backgroundedAt >= input.lockAfterMinutes * 60_000;
+  const limit = input.lockAfterMinutes * 60_000;
+  const away = input.now - input.backgroundedAt;
+  // The clock was set back: how long the person was away is not known.
+  if (away < 0) return true;
+  if (typeof input.ranFrom === 'number' && typeof input.ranTo === 'number') {
+    const ran = input.ranTo - input.ranFrom;
+    if (ran >= limit || ran - away > CLOCK_SLACK_MS) return true;
+  }
+  return away >= limit;
+}
+
+/** Whether the app is locked right now: asked for, and the lock can work on this phone. */
+export function lockShowing(state: { locked: boolean; settings: Pick<LockSettings, 'enabled'>; canLock: boolean }): boolean {
+  return state.locked && lockActive(state.settings, state.canLock);
 }
 
 export type UnlockOutcome = { success: true } | { success: false; error?: string };
 
-/** What to show after an unlock attempt (expo-local-authentication result). */
 /**
  * Whether the recent-apps picture is hidden: only for a signed-in app whose lock is on. With the
  * lock off (the person's choice, e.g. a team that shares screenshots) the picture and screenshots
@@ -83,6 +104,7 @@ export function previewShouldHide(state: { signedIn: boolean; ready: boolean; ac
   return state.signedIn && state.ready && state.active;
 }
 
+/** What to show after an unlock attempt (expo-local-authentication result). */
 export function unlockMessage(result: UnlockOutcome): string | null {
   if (result.success) return null;
   switch (result.error) {

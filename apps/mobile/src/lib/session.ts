@@ -3,11 +3,10 @@ import { clearSession, loadSession, saveSession } from '@/lib/secure-storage';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { clearLocalSession, clearWorkspaceChat } from '@/lib/session-cleanup';
 import { useAccessStore } from '@/store/accessStore';
-import { cleanUpLegacySignIn } from '@/lib/auth/legacy-cleanup';
+import { clearEmailHint, cleanUpLegacySignIn } from '@/lib/auth/legacy-cleanup';
 import { initAppLock } from '@/lib/auth/app-lock';
 import { useLockStore } from '@/store/lockStore';
 import { clearQueryCache } from '@/lib/query-client';
-import { warehouseQueue } from '@/lib/warehouse-queue';
 import { unregisterCurrentDevice } from '@/lib/device-info';
 import { extractMfaChallenge, type MfaChallenge, type MfaFactor } from '@/lib/mfa';
 import { deviceTokenHeaders, setDeviceToken } from '@/lib/auth/device-token';
@@ -17,6 +16,10 @@ import { extractGoogleStep, type GoogleStep } from '@/lib/auth/google-rules';
 import { setPhoneWorkspace, useWorkspaceChoice } from '@/lib/auth/workspace-choice';
 import { clearStepUp, registerStepUpKey } from '@/lib/auth/step-up';
 import { needsSetup } from '@/lib/auth/start-route';
+import { whenUnlocked } from '@/lib/auth/lock-wait';
+import { removePersonalData } from '@/lib/auth/sign-out-data';
+import type { UnsentChoice } from '@/lib/auth/sign-out-rules';
+import { useSignInStore } from '@/store/signInStore';
 
 export type { MfaChallenge } from '@/lib/mfa';
 
@@ -86,9 +89,9 @@ async function storeSignedInSession(payload: unknown, options: { fresh?: boolean
   const auth = extractMobileAuthPayload(payload);
   if (!auth) throw new Error('Unexpected login response');
   useWorkspaceChoice.getState().setPending(options.fresh !== false);
-  // The person just proved who they are: unlock before the session appears, so the lock
-  // screen never flashes up (and asks for a fingerprint) on a fresh sign-in.
-  useLockStore.getState().unlock();
+  // A new sign-in opens behind the phone's own unlock (where the app lock is on), set before the
+  // session appears so that nothing shows first. Moving workspace leaves the lock as it is.
+  if (options.fresh !== false) useLockStore.getState().signedIn();
   useAuthStore.getState().setSession(auth.accessToken, auth.refreshToken, auth.user);
   useAccessStore.getState().setSignedOutReason(null);
   // The server remembers this phone after a full sign-in (number sign-ins skip the email code).
@@ -99,7 +102,10 @@ async function storeSignedInSession(payload: unknown, options: { fresh?: boolean
   // Right after a full sign-in this phone may register its step-up key without a code (P10). Not
   // while a set-up step is pending: the server only allows set-up then; the two-step set-up
   // screen registers it once that is done (P12).
-  if (options.fresh !== false && !needsSetup(auth.user)) void registerStepUpKey(auth.user.id);
+  // The key may ask for a fingerprint of its own, so it waits for the unlock to be done with.
+  if (options.fresh !== false && !needsSetup(auth.user)) {
+    void whenUnlocked().then((open) => (open ? registerStepUpKey(auth.user.id) : undefined));
+  }
   // Device + push registration runs from useNotificationSetup once the
   // authenticated app shell mounts (it needs a push token).
 }
@@ -337,17 +343,13 @@ export async function googleLinkStart(returnUrl: string): Promise<{ beginUrl: st
 }
 
 /**
- * Moves this session to another workspace the person belongs to. Refused while the phone
- * still holds documents it has not sent: they belong to the current workspace. Cached
- * data of the old workspace is dropped; the caller sends the user back to the start.
+ * Moves this session to another workspace the person belongs to. Documents not yet sent stay with
+ * the workspace they were made in (lib/warehouse-queue) and go when it is open again. Cached data
+ * and the chats of the old workspace are dropped; the caller sends the user back to the start.
  */
 export async function switchWorkspace(companyId: string): Promise<void> {
   const { user, refreshToken } = useAuthStore.getState();
   if (!user || !refreshToken) throw new Error('Sign in again to switch workspaces.');
-  const unsent = (await warehouseQueue.list()).filter((row) => row.owner.startsWith(`${user.id}:`) && row.state !== 'done');
-  if (unsent.length > 0) {
-    throw new Error(`This phone has ${unsent.length} document${unsent.length === 1 ? '' : 's'} not sent yet. Send or review them in Sync status before switching.`);
-  }
   const res = await api.post('/auth/mobile/workspaces/switch', { companyId, refreshToken });
   await clearQueryCache();
   clearWorkspaceChat();
@@ -393,8 +395,12 @@ export async function joinInvite(token: string): Promise<void> {
   await setPhoneWorkspace(user.id, useAuthStore.getState().user?.companyId);
 }
 
-export async function logoutSession(): Promise<void> {
-  const { refreshToken, accessToken } = useAuthStore.getState();
+/**
+ * A sign-out the person asked for: the session ends and their forms, sent documents and files leave
+ * the phone. What the server has not answered for is kept for them unless they chose to delete it.
+ */
+export async function logoutSession(options: { unsent?: UnsentChoice } = {}): Promise<void> {
+  const { refreshToken, accessToken, user } = useAuthStore.getState();
   // Remove this handset's push registration first, while still authenticated,
   // so the next user on this phone does not get this account's notifications.
   if (accessToken) await unregisterCurrentDevice();
@@ -406,8 +412,34 @@ export async function logoutSession(): Promise<void> {
     // ignore revoke errors
   }
   // The server forgets this phone's step-up key on sign-out; the phone forgets it too.
-  await clearStepUp(useAuthStore.getState().user?.id);
+  await clearStepUp(user?.id);
   applyAccessToken(null);
+  // Before the sign-in screen appears, so it does not fill in who just left.
+  await clearEmailHint();
+  useSignInStore.getState().clear();
   // Cached company data and notifications belong to the user signing out.
   await clearLocalSession();
+  await removePersonalData(user?.id, options.unsent ?? 'keep');
+}
+
+/**
+ * The last step of "Forgot password": the phone app's own route sets the password and signs in, or
+ * hands back the two-step challenge. The server has then ended the account's earlier sign-ins.
+ */
+export async function completePasswordReset(email: string, otp: string, newPassword: string): Promise<LoginResult> {
+  const res = await api.post('/auth/mobile/password-reset/complete', { email, otp, newPassword }, { headers: await deviceTokenHeaders() });
+  const challenge = extractMfaChallenge(res.data);
+  // Settings opens this screen too: whoever is signed in here goes before the new sign-in.
+  const before = useAuthStore.getState().user;
+  if (before && before.email.toLowerCase() !== email.toLowerCase()) {
+    await logoutSession();
+  } else if (before) {
+    // The same account: its sign-in on the server is already over.
+    await clearStepUp(before.id);
+    applyAccessToken(null);
+    await clearLocalSession();
+  }
+  if (challenge) return { status: 'mfa-required', challenge };
+  await storeSignedInSession(res.data);
+  return { status: 'signed-in' };
 }

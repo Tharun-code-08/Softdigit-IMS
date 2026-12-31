@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRemembered, roleLabel, workspaceAfterSignIn, type ChoiceWorkspace } from './workspace-rules';
+import { parseRemembered, roleLabel, waitingByCompany, workspaceAfterSignIn, type ChoiceWorkspace } from './workspace-rules';
 import { inviteView, newPasswordProblem, parsePendingInvite, PENDING_INVITE_MS, validInviteToken } from './invite-rules';
 
 const ws = (id: string, active = false): ChoiceWorkspace => ({ companyId: id, companyName: `Co ${id}`, role: 'SALES', active });
@@ -62,5 +62,19 @@ describe('Invitations in the phone app (mobile P8)', () => {
     expect(newPasswordProblem('nonumbers!!', 'nonumbers!!')).toContain('one number');
     expect(newPasswordProblem('Good-pass-2026', 'Good-pass-2025')).toBe('The two passwords are not the same.');
     expect(newPasswordProblem('Good-pass-2026', 'Good-pass-2026')).toBeNull();
+  });
+});
+
+describe('documents waiting on the phone', () => {
+  it("are counted by the workspace they were made in, and only this person's", () => {
+    const rows = [
+      { owner: 'u1:s1', state: 'pending', companyId: 'A' },
+      { owner: 'u1:s1', state: 'conflict', companyId: 'A' },
+      { owner: 'u1:s1', state: 'done', companyId: 'A' },
+      { owner: 'u1:s2', state: 'pending', companyId: 'B' },
+      { owner: 'u2:s1', state: 'pending', companyId: 'A' },
+      { owner: 'u1:s1', state: 'pending' },
+    ];
+    expect(waitingByCompany(rows, 'u1')).toEqual({ A: 2, B: 1 });
   });
 });

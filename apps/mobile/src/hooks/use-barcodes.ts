@@ -3,7 +3,10 @@ import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { productKeys } from '@/lib/query-keys';
 import { queryClient } from '@/lib/query-client';
+import { fetchProduct, productKeys as productCacheKeys } from '@/hooks/use-products';
+import { scanAdds, type ScanAdd, type ScanLookup } from '@/lib/scan-add';
 import { findSavedProductByCode, isNetworkError } from '@/lib/saved-products';
+import { idempotencyHeaders } from '@/lib/save-once';
 
 /** Product shape returned by GET /barcodes/lookup (LOOKUP_PRODUCT_SELECT on the API). */
 export type ScannedProduct = {
@@ -16,11 +19,11 @@ export type ScannedProduct = {
   sellingPrice: number;
   isActive: boolean;
   isSerialised?: boolean;
+  isTemplate?: boolean;
+  gstRate?: number | string;
 };
 
-export type BarcodeLookupResult =
-  | { found: true; barcode: string; duplicate: boolean; product: ScannedProduct }
-  | { found: false; barcode: string; duplicate: boolean; policy?: 'AUTO_CREATE' | 'ASK' | 'REJECT' };
+export type BarcodeLookupResult = ScanLookup<ScannedProduct>;
 
 /**
  * Resolve a scanned code to a product. The server normalizes the code, logs
@@ -44,6 +47,28 @@ export async function lookupBarcode(code: string, shopId?: string): Promise<Barc
     }
     throw err;
   }
+}
+
+/** Whether the product only groups sizes or colours: the scan answer does not say, its page does. */
+async function isVariantParent(productId: string): Promise<boolean> {
+  try {
+    const product = await queryClient.fetchQuery({ queryKey: productCacheKeys.detail(productId), queryFn: () => fetchProduct(productId), staleTime: 5 * 60_000 });
+    return !!product.isTemplate;
+  } catch {
+    // No signal: let the scan through, the server checks the document.
+    return false;
+  }
+}
+
+/**
+ * Looks a scanned code up and says what it adds to a document (lib/scan-add). Use this on every screen
+ * that scans onto lines: pack barcodes add their pieces; variant parents and switched-off products
+ * are refused.
+ */
+export async function scanForDocument(code: string, shopId?: string): Promise<ScanAdd<ScannedProduct>> {
+  const result = await lookupBarcode(code, shopId);
+  if (result.duplicate || !result.found || !result.product.isActive) return scanAdds(result);
+  return scanAdds(result, result.product.isTemplate ?? (await isVariantParent(result.product.id)));
 }
 
 /** Attach an additional barcode to an existing product (multi-barcode support). */
@@ -72,23 +97,21 @@ export type QuickCreateProductPayload = {
   purchasePrice: number;
   sellingPrice: number;
   shopId: string;
+  /** Left out, the server suggests it from the name and category. */
+  gstRate?: number;
 };
 
 /** Minimal product creation for the scan-intake flow (no opening stock). */
 export function useQuickCreateProduct() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: QuickCreateProductPayload) => {
-      const res = await api.post('/products', {
-        productCode: payload.productCode,
-        description: payload.description,
-        uom: payload.uom,
-        category: payload.category,
-        purchasePrice: payload.purchasePrice,
-        sellingPrice: payload.sellingPrice,
-        isActive: true,
-        plants: [{ shopId: payload.shopId, openingStock: 0, minStockLevel: 0 }],
-      });
+    mutationFn: async ({ key, body }: { key: string; body: QuickCreateProductPayload }) => {
+      const { shopId, ...product } = body;
+      const res = await api.post(
+        '/products',
+        { ...product, isActive: true, plants: [{ shopId, openingStock: 0, minStockLevel: 0 }] },
+        { headers: idempotencyHeaders(key) },
+      );
       return unwrapData(res.data) as ScannedProduct;
     },
     onSuccess: () => {

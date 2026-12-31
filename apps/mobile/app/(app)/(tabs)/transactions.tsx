@@ -21,7 +21,7 @@ export default function TransactionsScreen() {
 
   return (
     <Screen style={styles.screen}>
-      <AppBar title="Transactions" subtitle="Issues, receipts, transfers and counts" />
+      <AppBar title="Transactions" />
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={dashboard.isRefetching} onRefresh={() => void dashboard.refetch()} />}

@@ -1,0 +1,73 @@
+import { Alert, StyleSheet, Text, View } from 'react-native';
+import { router, type Href } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { Button } from '@/components/ui';
+import { savedRoute, type UnknownSave } from '@/lib/save-once';
+import { colors, radius, spacing, typography } from '@/theme';
+
+type Props = {
+  save: {
+    unknown: UnknownSave<unknown> | null;
+    busy: boolean;
+    check: () => unknown;
+    resend: () => unknown;
+    startNew: () => unknown;
+  };
+  /** What is being saved, in one or two words: "payment", "sale", "receipt". */
+  what: string;
+};
+
+/**
+ * "Not known yet", the same on every form: ask the server, send the same save again, or start a new
+ * one after a warning. Renders nothing while the save's end is known. Put it where the save button
+ * was (the footer), and hide that button.
+ */
+export function UnknownSavePanel({ save, what }: Props) {
+  const { unknown, busy } = save;
+  if (!unknown) return null;
+
+  const used = unknown.why === 'key-used';
+  const route = unknown.found ? savedRoute(unknown.found.kind, unknown.found.id) : null;
+  const explain =
+    used
+      ? `Something was already saved from this form, and it is not what you see here. Look at it before saving this ${what} again.`
+      : unknown.why === 'in-progress'
+        ? `The server is still working on this ${what}. Check again in a moment.`
+        : `We couldn’t tell whether this ${what} was saved. The form is held so that it is not saved twice.`;
+
+  function warnThenStartNew() {
+    Alert.alert(
+      `Start a new ${what}?`,
+      used
+        ? `What was saved before stays as it is. The form keeps what you see, to be saved as a new ${what}.`
+        : `The first one may already be saved. A new one can record the same ${what} twice. Check first, or look for it in the list.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Start a new one', style: 'destructive', onPress: () => void save.startNew() },
+      ],
+    );
+  }
+
+  return (
+    <View style={styles.panel} accessibilityRole="alert" accessibilityLiveRegion="polite" testID="unknown-save">
+      <View style={styles.head}>
+        <Ionicons name="help-circle" size={20} color={colors.warning} />
+        <Text style={styles.title}>Not known yet</Text>
+      </View>
+      <Text style={styles.text}>{explain}</Text>
+      {unknown.note ? <Text style={styles.note}>{unknown.note}</Text> : null}
+      {route ? <Button label="Open what was saved" onPress={() => router.push(route as Href)} disabled={busy} /> : null}
+      {unknown.canResend ? <Button label="Save again" onPress={() => void save.resend()} disabled={busy} loading={busy} /> : null}
+      <Button label="Check" variant={unknown.canResend || route ? 'secondary' : 'primary'} onPress={() => void save.check()} disabled={busy} loading={busy && !unknown.canResend} />
+      <Button label="Start a new one" variant="ghost" size="sm" onPress={warnThenStartNew} disabled={busy} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  panel: { gap: spacing.xs, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.warningLight },
+  head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  title: { fontSize: typography.size.md, fontWeight: '700', color: colors.text },
+  text: { fontSize: typography.size.base, color: colors.text, lineHeight: 20 },
+  note: { fontSize: typography.size.sm, color: colors.textSecondary },
+});

@@ -37,13 +37,14 @@ export function useShops() {
 }
 
 /**
- * With only one active shop and none chosen yet, chooses it: the shop chips are shown only when there is a choice,
- * so without this an owner seeing all warehouses could never pick one (and could not add products).
+ * With only one active shop, chooses it: the shop chips are shown only when there is a choice, so without this
+ * an owner seeing all warehouses could never pick one, and a shop kept in a draft that is no longer offered
+ * could not be changed.
  */
 export function useSoleShop(shops: Shop[], current: string | undefined, choose: (shopId: string) => void): void {
   const sole = shops.length === 1 ? shops[0].id : '';
   useEffect(() => {
-    if (sole && !current) choose(sole);
+    if (sole && current !== sole) choose(sole);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sole, current]);
 }

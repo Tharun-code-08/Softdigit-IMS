@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppModal } from '@/components/AppModal';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
 import { Button, Input, Muted } from '@/components/ui';
 import { useSerialsInStock } from '@/hooks/use-serials';
@@ -39,7 +40,8 @@ export function SerialPicker({
   const [scanning, setScanning] = useState(false);
   const needed = serialsNeeded(quantity);
   const stock = useSerialsInStock(productId, shopId, visible && mode === 'out');
-  const inStock = useMemo(() => (mode === 'out' ? new Set(stock.data ?? []) : undefined), [mode, stock.data]);
+  // Until the list has come (loading, offline, failed) nothing is refused here: the server checks.
+  const inStock = useMemo(() => (mode === 'out' && stock.data ? new Set(stock.data) : undefined), [mode, stock.data]);
 
   function add(code: string) {
     const r = addSerial(value, code, needed, inStock);
@@ -51,7 +53,7 @@ export function SerialPicker({
   const choices = mode === 'out' ? (stock.data ?? []).filter((s) => !value.includes(s) && (!typed.trim() || s.toLowerCase().includes(typed.trim().toLowerCase()))).slice(0, 50) : [];
 
   return (
-    <Modal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={onClose}>
+    <AppModal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
       <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.base }]} accessibilityViewIsModal>
         <Text style={styles.title}>{label}</Text>
@@ -114,7 +116,7 @@ export function SerialPicker({
           add(code);
         }}
       />
-    </Modal>
+    </AppModal>
   );
 }
 

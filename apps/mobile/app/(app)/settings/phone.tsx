@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Badge, Button, Card, IconCircle, Input, Muted, Screen, colors } from '@/components/ui';
+import { Badge, Button, Card, IconCircle, Input, KeyboardAvoider, Muted, Screen, colors } from '@/components/ui';
 import { CodeInput } from '@/components/CodeInput';
 import { getPhoneStatus, removePhone, startAddPhone, startChangePhone, verifyAddPhone, verifyChangePhone, type PhoneStatus } from '@/lib/session';
 import { confirmAlert } from '@/components/ConfirmSheet';
@@ -98,6 +98,7 @@ export default function PhoneNumberScreen() {
 
   return (
     <Screen>
+      <KeyboardAvoider>
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <Card style={styles.row}>
           <IconCircle name="call-outline" tone={status.phone ? 'success' : 'default'} size={40} />
@@ -190,6 +191,7 @@ export default function PhoneNumberScreen() {
           </>
         )}
       </ScrollView>
+      </KeyboardAvoider>
     </Screen>
   );
 }

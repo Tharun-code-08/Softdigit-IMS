@@ -13,6 +13,7 @@ import { Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/compone
 import { useApprovers, useMaterialRequest, useMaterialRequestAction } from '@/hooks/use-material-requests';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate } from '@/lib/format';
+import { canCancelRequest, leftToOrder } from '@/lib/material-request';
 import { isOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
@@ -34,7 +35,7 @@ export default function MaterialRequestScreen() {
   const [choosing, setChoosing] = useState(false);
   const [ordering, setOrdering] = useState(false);
   const options = (approvers.data ?? []).filter((a) => a.id !== request?.requestedById).map((a) => ({ value: a.id, label: a.name }));
-  const canOrder = request?.status === 'APPROVED' && request.purpose === 'PURCHASE' && hasPermission(user, 'purchase_order:create');
+  const canOrder = request?.status === 'APPROVED' && request.purpose === 'PURCHASE' && leftToOrder(request.items) && hasPermission(user, 'purchase_order:create');
 
   async function run(action: Parameters<typeof act.mutateAsync>[0], done: string) {
     if (!isOnline()) return void Alert.alert('You’re offline', 'This works only while connected.');
@@ -68,7 +69,7 @@ export default function MaterialRequestScreen() {
             </Card>
             <Subtitle>Products</Subtitle>
             {(request.items ?? []).map((item) => (
-              <ListRow key={item.id} title={`${item.product.productCode} — ${item.product.description}`} subtitle={`${Number(item.quantity)} ${item.product.uom}${item.orderedQty ? ` · ${Number(item.orderedQty)} ordered` : ''}`} />
+              <ListRow key={item.id} title={`${item.product.productCode} — ${item.product.description}`} subtitle={`${Number(item.quantity)} ${item.product.uom}${Number(item.orderedQuantity ?? 0) > 0 ? ` · ${Number(item.orderedQuantity)} ordered` : ''}`} />
             ))}
 
             {canWrite && editable ? (
@@ -78,7 +79,7 @@ export default function MaterialRequestScreen() {
                 <Button label="Send for approval" icon="paper-plane-outline" loading={act.isPending} disabled={!options.length} onPress={() => setChoosing(true)} />
               )
             ) : null}
-            {request.status === 'PENDING_APPROVAL' ? <Muted>Waiting for the approver to decide it in Approvals.</Muted> : null}
+            {request.status === 'PENDING_APPROVAL' ? <Muted>Waiting for the approver to decide it in Approvals. To cancel it, ask the approver to reject it first.</Muted> : null}
             {canOrder ? (
               ordering ? (
                 <>
@@ -89,7 +90,7 @@ export default function MaterialRequestScreen() {
                 <Button label="Turn into a purchase order" icon="document-text-outline" onPress={() => setOrdering(true)} />
               )
             ) : null}
-            {canWrite && (editable || request.status === 'PENDING_APPROVAL') ? (
+            {canWrite && canCancelRequest(request.status) ? (
               <Button
                 label="Cancel request"
                 variant="danger"

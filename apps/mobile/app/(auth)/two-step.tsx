@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, router, type Href } from 'expo-router';
-import { Button, Input, Muted, Screen, Title, colors } from '@/components/ui';
+import { Button, Input, Muted, Screen, Title, colors, KeyboardAvoider } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
 import { completeMfaLogin } from '@/lib/session';
 import { api } from '@/api/client';
@@ -96,8 +96,8 @@ export default function TwoStepScreen() {
 
   return (
     <Screen style={{ justifyContent: 'center' }}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      <KeyboardAvoider>
+        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <View style={styles.brand}>
             <AppLogo height={56} />
           </View>
@@ -198,7 +198,7 @@ export default function TwoStepScreen() {
             <Text style={styles.muted}>Back to sign in</Text>
           </Pressable>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Screen>
   );
 }

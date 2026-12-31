@@ -2,6 +2,8 @@
  * Adding a product on the phone: what is typed, checked in plain words, and the request the server takes
  * (POST /products). The server checks again (unique code, HSN, GST rate, plan limits).
  */
+import { GST_RATES } from '@/lib/gst';
+
 export type ProductForm = {
   name: string;
   code: string;
@@ -9,6 +11,7 @@ export type ProductForm = {
   category: string;
   sellingPrice: string;
   purchasePrice: string;
+  /** Empty: none is sent, and the server suggests one from the name and category. */
   gstRate: string;
   hsnCode: string;
   openingStock: string;
@@ -19,10 +22,9 @@ export type ProductForm = {
   expiryDate: string;
 };
 
-export const emptyProduct: ProductForm = { name: '', code: '', unit: 'pcs', category: '', sellingPrice: '', purchasePrice: '', gstRate: '18', hsnCode: '', openingStock: '0', minStock: '', batchNumber: 'OPENING', expiryDate: '' };
+export const emptyProduct: ProductForm = { name: '', code: '', unit: 'pcs', category: '', sellingPrice: '', purchasePrice: '', gstRate: '', hsnCode: '', openingStock: '0', minStock: '', batchNumber: 'OPENING', expiryDate: '' };
 
 export const UNITS = ['pcs', 'kg', 'g', 'ltr', 'ml', 'm', 'box', 'pack', 'dozen'] as const;
-export const PRODUCT_GST_RATES = ['0', '5', '12', '18', '28'] as const;
 
 /** A code from the name: "Blue gel pen 0.5" → "BLUE-GEL-PEN-05" (letters, digits and dashes, at most 30). */
 export function suggestCode(name: string): string {
@@ -55,12 +57,12 @@ export type ProductBody = {
   category: string;
   sellingPrice: number;
   purchasePrice: number;
-  gstRate: number;
+  gstRate?: number;
   hsnCode?: string;
   plants: { shopId: string; openingStock: number; minStockLevel?: number; batchNumber?: string; expiryDate?: string }[];
 };
 
-export function productBody(form: ProductForm, shopId: string): { body: ProductBody; problem: null } | { body: null; problem: string } {
+export function productBody(form: ProductForm, shopId: string, rates: readonly string[] = GST_RATES): { body: ProductBody; problem: null } | { body: null; problem: string } {
   const name = form.name.trim().replace(/\s+/g, ' ');
   if (name.length < 2) return { body: null, problem: 'Enter the product name.' };
   const code = (form.code.trim() || suggestCode(name)).toUpperCase();
@@ -73,8 +75,7 @@ export function productBody(form: ProductForm, shopId: string): { body: ProductB
   if (selling === null || !Number.isFinite(selling)) return { body: null, problem: 'Enter the selling price (at most 2 decimals).' };
   const purchase = amount(form.purchasePrice);
   if (purchase !== null && !Number.isFinite(purchase)) return { body: null, problem: 'Enter the purchase price as a number.' };
-  const gst = Number(form.gstRate);
-  if (!PRODUCT_GST_RATES.includes(form.gstRate as (typeof PRODUCT_GST_RATES)[number])) return { body: null, problem: 'Choose the GST rate.' };
+  if (form.gstRate && !rates.includes(form.gstRate)) return { body: null, problem: 'Choose the GST rate.' };
   const hsn = form.hsnCode.trim();
   if (hsn && !/^\d{4}(\d{2}){0,2}$/.test(hsn)) return { body: null, problem: 'The HSN code is 4, 6 or 8 digits.' };
   if (!shopId) return { body: null, problem: 'Choose the shop.' };
@@ -97,7 +98,7 @@ export function productBody(form: ProductForm, shopId: string): { body: ProductB
       category,
       sellingPrice: selling,
       purchasePrice: purchase ?? 0,
-      gstRate: gst,
+      ...(form.gstRate ? { gstRate: Number(form.gstRate) } : {}),
       ...(hsn ? { hsnCode: hsn } : {}),
       plants: [{ shopId, openingStock: opening, ...(min !== null ? { minStockLevel: min } : {}), ...(opening > 0 && batch ? { batchNumber: batch } : {}), ...(opening > 0 && expiry ? { expiryDate: expiry } : {}) }],
     },

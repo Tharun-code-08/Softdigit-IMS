@@ -4,7 +4,6 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Linking,
-  Modal,
   Pressable,
   StyleSheet,
   Text,
@@ -16,7 +15,9 @@ import {
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppModal } from '@/components/AppModal';
 import { Button } from '@/components/ui';
+import { isLocked } from '@/store/lockStore';
 import { colors, spacing, typography } from '@/theme';
 
 /** Same code scanned again within this window is ignored (camera re-fires + accidental re-aim). */
@@ -109,7 +110,8 @@ export function BarcodeScanner({
   /** `manual` entries skip the per-code cooldown: typing the same code twice is deliberate. */
   const handleScan = async ({ data }: { data: string }, manual = false) => {
     const code = data?.trim();
-    if (!code || lockedRef.current) return;
+    // Behind the app lock nothing is read: a scan adds to a document or saves a count.
+    if (!code || lockedRef.current || isLocked()) return;
 
     const now = Date.now();
     if (!manual) {
@@ -152,7 +154,7 @@ export function BarcodeScanner({
         : 'rgba(0,0,0,0.65)';
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={close}>
+    <AppModal visible={visible} animationType="slide" onRequestClose={close}>
       <KeyboardAvoidingView style={styles.container} behavior="padding">
         <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
           <View style={styles.headerText}>
@@ -276,7 +278,7 @@ export function BarcodeScanner({
           {continuous ? <Button label="Done scanning" onPress={close} /> : null}
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </AppModal>
   );
 }
 

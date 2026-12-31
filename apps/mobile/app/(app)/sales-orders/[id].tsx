@@ -17,6 +17,7 @@ import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { useAuthStore } from '@/store/authStore';
 import { canMakeBills, hasPermission } from '@/lib/permissions';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { saveOutcome } from '@/lib/documents/save-outcome';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { Button, Card, ListRow, Muted, Screen, Title } from '@/components/ui';
 import { spacing } from '@/theme';
@@ -75,7 +76,10 @@ export default function SalesOrderDetailScreen() {
             showToast(`Invoice ${invoice.invoiceNumber} made`);
             router.push(`/invoices/${invoice.id}` as Href);
           } catch (err) {
-            Alert.alert('No invoice made', getApiErrorMessage(err));
+            if (saveOutcome(err) === 'refused') return void Alert.alert('No invoice made', getApiErrorMessage(err));
+            // The same key is used again, so asking once more cannot make a second invoice.
+            void query.refetch();
+            Alert.alert('Not confirmed', 'We couldn’t tell whether the invoice was made. Look at the order’s invoices, or tap “Invoice this order” again: it is not made twice.');
           }
         },
       },

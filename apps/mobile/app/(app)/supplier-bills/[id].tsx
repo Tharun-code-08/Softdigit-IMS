@@ -10,7 +10,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
 import { recordPaymentRoute, useCanRecordPayment } from '@/hooks/use-record-payment';
 import { isPayable } from '@/lib/payment-form';
-import { billToPay, useSupplierBill } from '@/hooks/use-supplier-bills';
+import { billSupplierName, billToPay, useSupplierBill } from '@/hooks/use-supplier-bills';
 import { formatDate, formatMoney } from '@/lib/format';
 
 /** A supplier bill: what it charges, what is still owed, its lines and PDF (mobile 2.4, Q3). */
@@ -55,7 +55,7 @@ export default function SupplierBillScreen() {
               <Button
                 label="Pay this bill"
                 icon="cash-outline"
-                onPress={() => router.push(recordPaymentRoute('supplier', { id: bill.id, number: bill.billNumber, open: billToPay(bill).toFixed(2) }, bill.supplier?.supplierName) as never)}
+                onPress={() => router.push(recordPaymentRoute('supplier', bill.id) as never)}
               />
             ) : null}
 
@@ -84,7 +84,7 @@ export default function SupplierBillScreen() {
               <>
                 <Subtitle>Supplier</Subtitle>
                 <Link href={`/suppliers/${bill.supplier.id}` as Href} asChild>
-                  <ListRow title={bill.supplier.supplierName} subtitle={bill.supplier.supplierCode ?? ''} />
+                  <ListRow title={billSupplierName(bill)} subtitle={bill.purchaseOrder?.oneTimeSupplierName ? 'One-time supplier' : (bill.supplier.supplierCode ?? '')} />
                 </Link>
               </>
             ) : null}

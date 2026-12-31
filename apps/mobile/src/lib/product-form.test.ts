@@ -11,10 +11,17 @@ describe('product form', () => {
 
   it('sends the product with its shop, opening stock and low-stock level', () => {
     expect(productBody(form, 's1')).toEqual({
-      body: { productCode: 'BLUE-GEL-PEN-05', description: 'Blue gel pen 0.5', uom: 'pcs', category: 'Stationery', sellingPrice: 20, purchasePrice: 12.5, gstRate: 18, hsnCode: '9608', plants: [{ shopId: 's1', openingStock: 50, minStockLevel: 10, batchNumber: 'OPENING', expiryDate: '2030-12-31' }] },
+      body: { productCode: 'BLUE-GEL-PEN-05', description: 'Blue gel pen 0.5', uom: 'pcs', category: 'Stationery', sellingPrice: 20, purchasePrice: 12.5, hsnCode: '9608', plants: [{ shopId: 's1', openingStock: 50, minStockLevel: 10, batchNumber: 'OPENING', expiryDate: '2030-12-31' }] },
       problem: null,
     });
     expect(productBody({ ...form, code: 'pen-1', purchasePrice: '', minStock: '', hsnCode: '' }, 's1').body).toMatchObject({ productCode: 'PEN-1', purchasePrice: 0, plants: [{ shopId: 's1', openingStock: 50 }] });
+  });
+
+  it('sends a GST rate only when one is picked, from any the server accepts', () => {
+    expect(productBody(form, 's1').body).not.toHaveProperty('gstRate');
+    expect(productBody({ ...form, gstRate: '0.25' }, 's1').body).toMatchObject({ gstRate: 0.25 });
+    expect(productBody({ ...form, gstRate: '40' }, 's1', ['40']).body).toMatchObject({ gstRate: 40 });
+    expect(productBody({ ...form, gstRate: '40' }, 's1', ['5']).problem).toMatch(/GST/);
   });
 
   it('names what to fix', () => {

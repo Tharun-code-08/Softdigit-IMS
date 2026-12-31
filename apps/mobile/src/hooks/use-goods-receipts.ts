@@ -1,10 +1,13 @@
-import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { usePagedList } from '@/hooks/use-paged-list';
 import { unwrapData } from '@/lib/envelope';
 import { grKeys, poKeys, productKeys, dashboardKeys, alertKeys } from '@/lib/query-keys';
 import { PAGE_SIZE, QUERY_STALE_TIME } from '@/lib/constants';
 import type { CursorPageMeta } from '@/types/documents';
-import { createWarehouseIntent } from '@/lib/warehouse-queue';
+import { createWarehouseIntent, type IntentOptions } from '@/lib/warehouse-queue';
+import { documentOf } from '@/lib/offline-queue';
+import type { ReceiptBody } from '@/lib/receipt-form';
 
 export type GoodsReceiptItem = {
   id: string;
@@ -91,7 +94,8 @@ function normalizeGRList(payload: unknown): GRListResult {
         ? (envelope as any).items
         : [];
   const items = (rows as unknown[]).map(normalizeGR);
-  const meta = (envelope as any)?.meta ?? {};
+  // Paging sits beside the rows, so it is read from the whole answer.
+  const meta = (payload as any)?.meta ?? (envelope as any)?.meta ?? {};
   return {
     items,
     meta: {
@@ -120,23 +124,16 @@ export function useGoodsReceipts(filters: GRFilters = {}) {
   });
 }
 
-/** Paged GR list: each page follows the previous page's cursor. */
-export function useGoodsReceiptsInfinite(filters: Omit<GRFilters, 'cursor'> = {}) {
-  return useInfiniteQuery({
-    queryKey: [...grKeys.list(filters), 'infinite'],
-    initialPageParam: undefined as string | undefined,
-    queryFn: async ({ pageParam }) => {
-      const params: Record<string, string | number> = {};
-      params.take = filters.take ?? PAGE_SIZE;
-      if (filters.shopId) params.shop_id = filters.shopId;
-      if (filters.status) params.status = filters.status;
-      if (filters.dateFrom) params.date_from = filters.dateFrom;
-      if (filters.dateTo) params.date_to = filters.dateTo;
-      if (pageParam) params.cursor = pageParam;
-      const res = await api.get('/goods-receipts', { params });
-      return normalizeGRList(res.data);
-    },
-    getNextPageParam: (last) => last.meta.nextCursor ?? undefined,
+/** The receipt list, page by page to the end. */
+export function useGoodsReceiptList(filters: Omit<GRFilters, 'cursor'> = {}) {
+  return usePagedList({
+    queryKey: [...grKeys.list(filters), 'pages'],
+    path: '/goods-receipts',
+    params: { shop_id: filters.shopId, status: filters.status, date_from: filters.dateFrom, date_to: filters.dateTo },
+    pageSize: filters.take ?? PAGE_SIZE,
+    sizeParam: 'take',
+    map: normalizeGR,
+    rowId: (gr) => gr.id,
     staleTime: QUERY_STALE_TIME.lists,
   });
 }
@@ -152,32 +149,6 @@ export function useGoodsReceipt(id: string) {
   });
 }
 
-export type CreateGRLine = {
-  productId: string;
-  quantity: number;
-  uom: string;
-  purchaseRate: number;
-  storageLocationId: string;
-  batchNumber?: string;
-  serialNumber?: string;
-  /** Mobile 3.4: one new serial per unit of a serial-numbered product. */
-  serialNumbers?: string[];
-  expiryDate?: string;
-};
-
-export type CreateGRPayload = {
-  grDate: string;
-  shopId: string;
-  purchaseOrderId?: string;
-  receiptType: 'FULL' | 'PARTIAL';
-  receiptSource: 'PURCHASE_ORDER' | 'OUTSIDE';
-  inwardShift?: 'DAY_SHIFT' | 'NIGHT_SHIFT' | null;
-  supplierName: string;
-  supplierRef?: string;
-  remarks?: string;
-  items: CreateGRLine[];
-};
-
 /** Sum of quantity x rate over the lines; used when the header total is missing or zero. */
 function sumLineValues(items: unknown): number {
   if (!Array.isArray(items)) return 0;
@@ -188,12 +159,13 @@ function sumLineValues(items: unknown): number {
   }, 0);
 }
 
+/** Saves a receipt through the phone's queue, and posts it when asked (see lib/warehouse-queue). */
 export function useCreateGoodsReceipt() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ idempotencyKey, ...payload }: CreateGRPayload & { idempotencyKey?: string }) => {
-      const data = await createWarehouseIntent('/goods-receipts', payload, idempotencyKey);
-      return normalizeGR(unwrapData(data));
+    mutationFn: async ({ idempotencyKey, post, form, replaces, ...payload }: ReceiptBody & IntentOptions & { idempotencyKey?: string }) => {
+      const saved = await createWarehouseIntent('/goods-receipts', payload, idempotencyKey, { post, form, replaces });
+      return { ...saved, documentNumber: documentOf(saved.answer).number };
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: grKeys.lists() });

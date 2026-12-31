@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
 import { nativeVersion } from '@/lib/app-info';
 import { router, type Href } from 'expo-router';
-import { Button, Input, Muted, Screen, colors } from '@/components/ui';
+import { Button, Input, Muted, Screen, colors, KeyboardAvoider } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
 import { GoogleButton } from '@/components/GoogleButton';
 import { getApiOrigin } from '@/api/client';
@@ -106,8 +106,8 @@ export default function SignInScreen() {
 
   return (
     <Screen style={{ justifyContent: 'center' }}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      <KeyboardAvoider>
+        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <View style={styles.brand}>
             <AppLogo height={64} />
             <Text style={styles.welcome}>Welcome back</Text>
@@ -223,7 +223,7 @@ export default function SignInScreen() {
           <Text style={styles.footer}>{`Secure sign-in · v${nativeVersion() ?? 'unknown'}`}</Text>
           {__DEV__ ? <Text style={styles.dev}>API: {getApiOrigin()}/api/v1</Text> : null}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Screen>
   );
 }

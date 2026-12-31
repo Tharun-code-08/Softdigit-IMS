@@ -1,4 +1,4 @@
-import { planRefusalMessage } from '@/lib/plan-wording';
+import { serverWords } from '@/lib/errors';
 
 export function unwrapData<T>(payload: unknown): T {
   if (!payload || typeof payload !== 'object') return payload as T;
@@ -7,13 +7,7 @@ export function unwrapData<T>(payload: unknown): T {
   return payload as T;
 }
 
-/** Extract a human-readable message from an Axios error response. */
+/** The server's words about a refusal, or undefined when it did not answer (see lib/errors). */
 export function extractApiError(error: unknown): string | undefined {
-  const ax = error as { response?: { data?: { error?: { message?: string }; message?: string } }; message?: string };
-  return (
-    planRefusalMessage(ax?.response?.data) ??
-    ax?.response?.data?.error?.message ??
-    ax?.response?.data?.message ??
-    undefined
-  );
+  return serverWords(error);
 }

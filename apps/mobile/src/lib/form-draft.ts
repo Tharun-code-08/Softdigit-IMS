@@ -1,7 +1,7 @@
 /**
  * Saves an in-progress form to device storage so a killed app, a crash or a
  * back press does not lose scanned lines. One draft per form per signed-in
- * user; drafts older than a week are dropped.
+ * user and company; drafts older than a week are dropped.
  */
 export type DraftStorage = {
   getItem(key: string): Promise<string | null>;
@@ -13,8 +13,26 @@ type Envelope<T> = { v: 1; savedAt: number; data: T };
 
 export const DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-export function draftKey(form: string, userId: string | null | undefined): string | null {
-  return userId ? `form-draft:${form}:${userId}` : null;
+/** The user id stays last: a sign-out finds a person's drafts by it (lib/auth/sign-out-rules). */
+export function draftKey(form: string, user: { id?: string; companyId?: string | null } | null | undefined): string | null {
+  return user?.id ? `form-draft:${user.companyId ?? 'none'}:${form}:${user.id}` : null;
+}
+
+/** Where an earlier version kept the same draft, without the company. */
+function earlierKey(key: string): string | null {
+  const [kind, company, ...rest] = key.split(':');
+  // With no company known yet the draft stays where it is, to be moved once it is.
+  return kind === 'form-draft' && company !== 'none' && rest.length >= 2 ? [kind, ...rest].join(':') : null;
+}
+
+/** A draft an earlier version kept moves under the company's key the first time its form opens. */
+async function moveEarlierDraft(storage: DraftStorage, key: string): Promise<string | null> {
+  const from = earlierKey(key);
+  const raw = from ? await storage.getItem(from) : null;
+  if (!from || !raw) return null;
+  await storage.setItem(key, raw);
+  await storage.removeItem(from);
+  return raw;
 }
 
 export async function loadDraft<T>(
@@ -23,7 +41,7 @@ export async function loadDraft<T>(
   now: number = Date.now(),
 ): Promise<T | null> {
   try {
-    const raw = await storage.getItem(key);
+    const raw = (await storage.getItem(key)) ?? (await moveEarlierDraft(storage, key));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<Envelope<T>>;
     if (parsed?.v !== 1 || typeof parsed.savedAt !== 'number' || parsed.data === undefined) {

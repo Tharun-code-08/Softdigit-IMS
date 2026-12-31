@@ -10,6 +10,7 @@ import { useCustomerReturn, usePostCustomerReturn } from '@/hooks/use-customer-r
 import { useShops } from '@/hooks/use-shops';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
+import { NOT_KNOWN_WORDS, settleAction } from '@/lib/action-outcome';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { showToast } from '@/components/Toast';
@@ -38,7 +39,10 @@ export default function CustomerReturnDetailScreen() {
               await post.mutateAsync(ret.id);
               showToast('Return posted. Stock updated.');
             } catch (err) {
-              Alert.alert('Not posted', getApiErrorMessage(err, 'Could not post this return.'));
+              const end = await settleAction(err, async () => (await query.refetch()).data?.status === 'POSTED');
+              if (end === 'done') showToast('Return posted. Stock updated.');
+              else if (end === 'unknown') Alert.alert('Not known yet', NOT_KNOWN_WORDS);
+              else Alert.alert('Not posted', getApiErrorMessage(err, 'Could not post this return.'));
             }
           },
         },

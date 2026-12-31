@@ -12,6 +12,7 @@ import { useCanMakeEwayBill } from '@/hooks/use-eway-bills';
 import { invoiceFromKey, useInvoiceFrom } from '@/hooks/use-invoice-from';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { saveOutcome } from '@/lib/documents/save-outcome';
 import { formatDate } from '@/lib/format';
 import { isOnline } from '@/lib/network';
 import { canMakeBills, hasPermission } from '@/lib/permissions';
@@ -65,7 +66,10 @@ export default function DeliveryNoteScreen() {
       showToast(`Invoice ${made.invoiceNumber} made`);
       router.push(`/invoices/${made.id}` as Href);
     } catch (err) {
-      Alert.alert('No invoice made', getApiErrorMessage(err));
+      if (saveOutcome(err) === 'refused') return void Alert.alert('No invoice made', getApiErrorMessage(err));
+      // The same key is used again, so asking once more cannot make a second invoice.
+      void query.refetch();
+      Alert.alert('Not confirmed', 'We couldn’t tell whether the invoice was made. Look at the delivery’s invoices, or tap “Invoice this delivery” again: it is not made twice.');
     }
   }
 

@@ -43,7 +43,9 @@ export default function GoodsReceiptDetailScreen() {
             await postGr.mutateAsync(id);
             showToast('Goods receipt posted. Stock updated.');
           } catch (err) {
-            Alert.alert('Not posted', getApiErrorMessage(err));
+            const said = getApiErrorMessage(err);
+            // The phone cannot change a saved draft: a missing date is added on the website.
+            Alert.alert('Not posted', /expiry date is required/i.test(said) ? `${said}. Add the date to this draft on the website, then post it.` : said);
           }
         },
       },

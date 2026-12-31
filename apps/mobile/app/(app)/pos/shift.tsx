@@ -6,7 +6,7 @@ import { api } from '@/api/client';
 import { DetailField } from '@/components/DetailField';
 import { showToast } from '@/components/Toast';
 import { Button, Card, EmptyState, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
-import { posKeys, useShifts, useTills } from '@/hooks/use-pos';
+import { posKeys, refreshTillPreview, useShifts, useTills } from '@/hooks/use-pos';
 import { formatMoney } from '@/lib/format';
 import { isOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
@@ -31,7 +31,11 @@ export default function ShiftScreen() {
   const [opening, setOpening] = useState('');
   const [counted, setCounted] = useState('');
   const [reason, setReason] = useState('');
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: posKeys.all });
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: posKeys.all });
+    // The till stays open underneath: whether it needs a shift is asked again.
+    void refreshTillPreview(queryClient);
+  };
 
   const open = useMutation({
     mutationFn: async () => (await api.post('/pos/shifts', { shopId, ...(tillId ? { posProfileId: tillId } : {}), openingCash: Number(opening || 0) })).data,

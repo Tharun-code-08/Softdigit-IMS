@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { approvalKeys, notificationKeys } from '@/lib/query-keys';
+import { idempotencyHeaders } from '@/lib/save-once';
 import type { ApprovalComment, ApprovalRequest } from '@/lib/approval-rules';
 
 export type { ApprovalRequest, ApprovalType } from '@/lib/approval-rules';
@@ -47,14 +48,25 @@ export function useApprovalComments(id: string | undefined) {
   });
 }
 
-export function useAddApprovalComment(id: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (comment: string) => {
-      await api.post(`/approvals/${id}/comments`, { comment });
-    },
-    onSuccess: () => qc.invalidateQueries({ queryKey: approvalKeys.comments(id) }),
-  });
+/** A comment under its key: sending it again does not add it twice (hooks/use-save-once). */
+export async function sendApprovalComment(id: string, comment: string, key: string): Promise<void> {
+  await api.post(`/approvals/${id}/comments`, { comment }, { headers: idempotencyHeaders(key) });
+}
+
+/**
+ * Sends a decision. An answer that did not come back, or a request decided meanwhile, is looked
+ * up: if it already stands as asked, that is the outcome.
+ */
+async function decide(id: string, wanted: ApprovalRequest['status'], send: () => Promise<unknown>): Promise<void> {
+  try {
+    await send();
+  } catch (error) {
+    const now = await api
+      .get(`/approvals/${id}`)
+      .then((res) => unwrapData<ApprovalRequest>(res.data))
+      .catch(() => null);
+    if (now?.status !== wanted) throw error;
+  }
 }
 
 /** A decision also changes the notifications (the requester's, and this person's count). */
@@ -70,19 +82,16 @@ function useAfterDecision() {
 export function useApproveApproval() {
   const after = useAfterDecision();
   return useMutation({
-    mutationFn: async (id: string) => {
-      await api.post(`/approvals/${id}/approve`, {});
-    },
-    onSuccess: after,
+    mutationFn: (id: string) => decide(id, 'APPROVED', () => api.post(`/approvals/${id}/approve`, {})),
+    onSettled: after,
   });
 }
 
 export function useRejectApproval() {
   const after = useAfterDecision();
   return useMutation({
-    mutationFn: async ({ id, rejectionReason }: { id: string; rejectionReason: string }) => {
-      await api.post(`/approvals/${id}/reject`, { rejectionReason });
-    },
-    onSuccess: after,
+    mutationFn: ({ id, rejectionReason }: { id: string; rejectionReason: string }) =>
+      decide(id, 'REJECTED', () => api.post(`/approvals/${id}/reject`, { rejectionReason })),
+    onSettled: after,
   });
 }

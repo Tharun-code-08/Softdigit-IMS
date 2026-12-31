@@ -1,21 +1,25 @@
 import { useMemo, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { Link, router, Stack, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { SearchBar } from '@/components/SearchBar';
-import { ListSkeleton } from '@/components/ListSkeleton';
-import { ErrorState } from '@/components/ErrorState';
 import { StatusBadge } from '@/components/StatusBadge';
-import { usePurchaseOrdersInfinite, type POFilters } from '@/hooks/use-purchase-orders';
+import { usePurchaseOrderList, type POFilters, type PurchaseOrder } from '@/hooks/use-purchase-orders';
+import { savedOrderTotals } from '@/lib/po-form';
+import { parsePoRemarks } from '@/lib/po-document';
+import { PagedList } from '@/components/PagedList';
 import { useAuthStore } from '@/store/authStore';
 import { defaultShopId } from '@/lib/shop-scope';
-import { Button, EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
+import { Button, ListRow, Screen, IconCircle } from '@/components/ui';
 import { hasPermission } from '@/lib/permissions';
 import { formatDate, formatMoney } from '@/lib/format';
 import { spacing } from '@/theme';
 import { FilterChips } from '@/components/FilterChips';
 
 const STATUS_TABS = ['ALL', 'DRAFT', 'CONFIRMED', 'CANCELLED'] as const;
+
+/** The same amount the order's own page shows, GST included. */
+const grossTotal = (po: PurchaseOrder) => savedOrderTotals(po.items, parsePoRemarks(po.remarks).document, po.totalValue).grossTotal;
 
 export default function PurchaseOrdersScreen() {
   const user = useAuthStore((s) => s.user);
@@ -33,8 +37,7 @@ export default function PurchaseOrdersScreen() {
     }),
     [search, shopId, statusFilter],
   );
-  const query = usePurchaseOrdersInfinite(filters);
-  const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
+  const list = usePurchaseOrderList(filters);
 
   return (
     <PermissionGate permission="purchase_order:read">
@@ -45,33 +48,21 @@ export default function PurchaseOrdersScreen() {
       <Screen style={styles.screen}>
         <SearchBar placeholder="Search PO number or supplier…" onSearch={setSearch} />
         <FilterChips options={[...STATUS_TABS]} value={statusFilter} onChange={(v) => setStatusFilter(v as typeof statusFilter)} />
-        {query.isLoading ? (
-          <ListSkeleton />
-        ) : query.isError ? (
-          <ErrorState message="Could not load purchase orders." onRetry={() => query.refetch()} />
-        ) : (
-          <FlatList
-            data={items}
-            // Load the next page as the user scrolls.
-            onEndReached={() => {
-              if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
-            }}
-            onEndReachedThreshold={0.5}
-            keyExtractor={(item) => item.id}
-            refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />}
-            ListEmptyComponent={<EmptyState message="No purchase orders found." icon="document-text-outline" />}
-            renderItem={({ item }) => (
-              <Link href={`/purchase-orders/${item.id}`} asChild>
-                <ListRow
-                  left={<IconCircle name="document-text-outline" tone="default" size={40} />}
-                  title={`${item.poNumber} · ${item.oneTimeSupplierName ? `${item.oneTimeSupplierName} (one-time)` : item.supplier}`}
-                  subtitle={`${formatDate(item.poDate)} · ${formatMoney(item.totalValue, item.currency)}`}
-                  right={<StatusBadge status={item.status} />}
-                />
-              </Link>
-            )}
-          />
-        )}
+        <PagedList
+          list={list}
+          failedMessage="Could not load purchase orders."
+          empty={{ message: 'No purchase orders found.', icon: 'document-text-outline' }}
+          renderItem={(item) => (
+            <Link href={`/purchase-orders/${item.id}`} asChild>
+              <ListRow
+                left={<IconCircle name="document-text-outline" tone="default" size={40} />}
+                title={`${item.poNumber} · ${item.oneTimeSupplierName ? `${item.oneTimeSupplierName} (one-time)` : item.supplier}`}
+                subtitle={`${formatDate(item.poDate)} · ${formatMoney(grossTotal(item), item.currency)}`}
+                right={<StatusBadge status={item.status} />}
+              />
+            </Link>
+          )}
+        />
       </Screen>
     </PermissionGate>
   );

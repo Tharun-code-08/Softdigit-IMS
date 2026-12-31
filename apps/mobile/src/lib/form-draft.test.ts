@@ -16,9 +16,18 @@ function memoryStorage() {
 }
 
 describe('form drafts', () => {
-  it('scopes the key to the form and the signed-in user', () => {
-    expect(draftKey('goods-issue', 'u1')).toBe('form-draft:goods-issue:u1');
+  it('scopes the key to the company, the form and the signed-in user', () => {
+    expect(draftKey('goods-issue', { id: 'u1', companyId: 'c1' })).toBe('form-draft:c1:goods-issue:u1');
+    expect(draftKey('goods-issue', { id: 'u1', companyId: 'c2' })).toBe('form-draft:c2:goods-issue:u1');
     expect(draftKey('goods-issue', null)).toBeNull();
+  });
+
+  it('moves a draft an earlier version kept, once, to the company that opens the form', async () => {
+    const { storage, data } = memoryStorage();
+    await saveDraft(storage, 'form-draft:credit-note:inv-1:u1', { reason: 'x' });
+    expect(await loadDraft(storage, draftKey('credit-note:inv-1', { id: 'u1', companyId: 'c1' })!)).toEqual({ reason: 'x' });
+    expect([...data.keys()]).toEqual(['form-draft:c1:credit-note:inv-1:u1']);
+    expect(await loadDraft(storage, draftKey('credit-note:inv-1', { id: 'u1', companyId: 'c2' })!)).toBeNull();
   });
 
   it('round-trips a saved draft', async () => {

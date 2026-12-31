@@ -1,29 +1,168 @@
-export type OfflineOperation = {
-  id: string; owner: string; shopId: string; config: string;
-  path: '/goods-receipts' | '/goods-issues'; payload: Record<string, unknown>;
-  state: 'pending' | 'conflict' | 'done'; error?: string; result?: unknown;
-};
 /**
- * The stamp a queued document carries: the workspace's settings as they were when it was saved. The
- * phone's switched-off sections are left out, so turning one on or off does not send receipts and
- * issues back for review.
+ * Receipts and issues kept on the phone until the server has them. Only what was entered is kept,
+ * never a stock figure. Each row keeps one key (its id), so sending it again cannot make a second
+ * document; a row that asked for posting is posted once it is saved, under a key that is the same on
+ * every try. A refused row keeps what the server said, to be corrected or deleted.
+ *
+ * No native imports: tested in offline-queue.test.ts. The app uses lib/warehouse-queue.
+ */
+import { describeError, type FieldErrors } from '@/lib/errors';
+import { classifySaveError } from '@/lib/save-once';
+
+export type QueuePath = '/goods-receipts' | '/goods-issues';
+
+export type QueueRefusal = { message: string; status?: number; code?: string; fields: FieldErrors; reference?: string };
+
+export type OfflineOperation = {
+  /** The save's key. */
+  id: string;
+  /** "person:shop"; the person is the part before the colon. */
+  owner: string;
+  shopId: string;
+  /** The rules it was saved under (see `stamp`). */
+  config: string;
+  path: QueuePath;
+  payload: Record<string, unknown>;
+  /** A deleted row is 'done' with `discardedAt`, so nothing still waits for it. */
+  state: 'pending' | 'conflict' | 'done';
+  error?: string;
+  /** The server's answer to the save. */
+  result?: unknown;
+  /** The company it was saved in; rows of an earlier build have none until the shop shows which. */
+  companyId?: string;
+  /** 'module': `config` holds only that section's rules. Absent: all the settings (an earlier build). */
+  stamp?: 'module';
+  /** Post it once it is saved ("Save & Post"). */
+  post?: boolean;
+  documentId?: string;
+  documentNumber?: string;
+  posted?: boolean;
+  /** It is saved as a draft, because posting it was refused: why. */
+  postError?: string;
+  refusal?: QueueRefusal;
+  /** A send of this key ended without an answer: the server may already hold it. */
+  unanswered?: boolean;
+  /** The form as it was, to open it again. */
+  form?: unknown;
+  savedAt?: number;
+  discardedAt?: number;
+};
+
+export type QueueStorage = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<unknown> };
+
+export type QueueRules = { config: string; stamp: 'module' };
+
+export type QueueIo = {
+  /** Sends the document; returns the server's answer. */
+  create: (row: OfflineOperation) => Promise<unknown>;
+  /** Posts the saved document, under the same key on every try. */
+  post: (row: OfflineOperation) => Promise<unknown>;
+  /** Whether the saved document is posted already (asked after a refused post). */
+  isPosted: (row: OfflineOperation) => Promise<boolean>;
+};
+
+export const RULES_CHANGED_WORDS = 'The settings for this changed. Open it, check it and send it again.';
+/** A deleted document stays listed this long. */
+export const DISCARDED_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * The whole settings as an earlier build stamped a queued document. The phone's switched-off sections
+ * are left out, so turning one on or off does not send receipts and issues back for review.
  */
 export function configFingerprint(config: object): string {
   const { phoneOff: _switches, ...rules } = config as Record<string, unknown>;
   return JSON.stringify(rules);
 }
 
-export type QueueStorage = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<unknown> };
+/** The same text for the same content, whatever order the names come in. */
+const stable = (value: unknown): string =>
+  JSON.stringify(value, (_name, part: unknown) =>
+    part && typeof part === 'object' && !Array.isArray(part)
+      ? Object.fromEntries(Object.entries(part as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : part,
+  );
+
+/** What matters to a queued document: that section's own rules, and whether serial numbers are on. */
+export function moduleStamp(config: object, path: QueuePath): string {
+  const modules = (config as { modules?: Record<string, { usable?: boolean; config?: unknown } | undefined> }).modules;
+  const module = modules?.[path.slice(1)];
+  return stable({ usable: module?.usable === true, config: module?.config ?? null, serials: modules?.serials?.usable === true });
+}
+
+/** Whether a row was saved under the rules in force now. */
+export function sameRules(row: Pick<OfflineOperation, 'config' | 'stamp' | 'path'>, config: object): boolean {
+  if (row.stamp === 'module') return row.config === moduleStamp(config, row.path);
+  try {
+    return moduleStamp(JSON.parse(row.config) as object, row.path) === moduleStamp(config, row.path);
+  } catch {
+    return false;
+  }
+}
+
+/** What a failed send means for the queue. */
+export type SendFate =
+  /** No word from the server, or it can take nothing just now: stop here and keep them all. */
+  | 'stop'
+  /** This one waits; the ones behind it are still tried. */
+  | 'wait'
+  /** The server said no. */
+  | 'refused'
+  /** The key already holds a save with other contents. */
+  | 'key-used';
+
+export function sendFate(error: unknown): SendFate {
+  const { status } = describeError(error);
+  // Signed out, too old a build or too many tries: nothing else will get through either.
+  if (status === undefined || status === 401 || status === 426 || status === 429) return 'stop';
+  const { end } = classifySaveError(error, false);
+  if (end === 'key-used') return 'key-used';
+  return end === 'unknown' ? 'wait' : 'refused';
+}
+
+function refusalOf(error: unknown): QueueRefusal {
+  const { message, status, code, fields, reference } = describeError(error, 'Could not be sent.');
+  return { message, fields, ...(status !== undefined ? { status } : {}), ...(code ? { code } : {}), ...(reference ? { reference } : {}) };
+}
+
+/** The saved document's id and number, from the server's answer. */
+export function documentOf(result: unknown): { id?: string; number?: string } {
+  const outer = result as { data?: unknown } | null | undefined;
+  const doc = (outer?.data ?? outer) as { id?: unknown; grNumber?: unknown; giNumber?: unknown } | null | undefined;
+  const number = doc?.grNumber ?? doc?.giNumber;
+  return {
+    ...(typeof doc?.id === 'string' ? { id: doc.id } : {}),
+    ...(typeof number === 'string' ? { number } : {}),
+  };
+}
+
+export const isUnsent = (row: Pick<OfflineOperation, 'state'>): boolean => row.state === 'pending' || row.state === 'conflict';
+
+/** This person's rows of this company. */
+export function rowsOf(userId: string, companyId: string): (row: OfflineOperation) => boolean {
+  return (row) => row.owner.startsWith(`${userId}:`) && row.companyId === companyId;
+}
+
+/** What this person sees while in this company: its rows, and earlier rows whose company is not known yet. */
+export function visibleRows(rows: OfflineOperation[], userId: string, companyId: string): OfflineOperation[] {
+  return rows.filter((row) => row.owner.startsWith(`${userId}:`) && (!row.companyId || row.companyId === companyId));
+}
+
+/** Documents of this person waiting in another of their companies. */
+export function unsentElsewhere(rows: OfflineOperation[], userId: string, companyId: string): number {
+  return rows.filter((row) => isUnsent(row) && row.owner.startsWith(`${userId}:`) && !!row.companyId && row.companyId !== companyId).length;
+}
 
 /** Serialized durable writes; only document intents, never inventory balances. */
 export class OfflineQueue {
   private tail: Promise<unknown> = Promise.resolve();
-  constructor(private storage: QueueStorage, private key: string) {}
+  constructor(private storage: QueueStorage, private key: string, private now: () => number = Date.now) {}
+
   private serial<T>(work: () => Promise<T>): Promise<T> {
     const next = this.tail.then(work, work);
     this.tail = next.catch(() => undefined);
     return next;
   }
+
   async list(): Promise<OfflineOperation[]> {
     const raw = await this.storage.getItem(this.key);
     if (!raw) return [];
@@ -31,47 +170,198 @@ export class OfflineQueue {
     if (!Array.isArray(rows)) throw new Error('Offline queue is damaged; retain storage for recovery');
     return rows as OfflineOperation[];
   }
-  enqueue(operation: OfflineOperation) {
-    return this.serial(async () => {
-      const existing = await this.list();
-      if (existing.some((row) => row.id === operation.id)) throw new Error('Operation already queued');
-      // Bound completed history without ever evicting unresolved work.
-      const rows = [...existing.filter((row) => row.state !== 'done'), ...existing.filter((row) => row.state === 'done').slice(-50)];
-      if (rows.length >= 500) throw new Error('Offline queue full; reconcile existing operations first');
-      rows.push(JSON.parse(JSON.stringify(operation)));
-      await this.storage.setItem(this.key, JSON.stringify(rows));
-    });
+
+  private write(rows: OfflineOperation[]): Promise<unknown> {
+    return this.storage.setItem(this.key, JSON.stringify(rows));
   }
-  retry(id: string, owner: string, config: string) {
+
+  /** Changes one row of this person's; throws when there is no such row. */
+  private change(id: string, mine: (row: OfflineOperation) => boolean, apply: (row: OfflineOperation) => void) {
     return this.serial(async () => {
       const rows = await this.list();
-      const row = rows.find((item) => item.id === id && item.owner === owner);
-      if (!row || row.state !== 'conflict') throw new Error('Conflict not found');
-      row.config = config; row.state = 'pending'; delete row.error;
-      await this.storage.setItem(this.key, JSON.stringify(rows));
+      const row = rows.find((item) => item.id === id && mine(item));
+      if (!row) throw new Error('That document is no longer on this phone.');
+      apply(row);
+      await this.write(rows);
     });
   }
-  sync(owner: string, config: string, send: (operation: OfflineOperation) => Promise<unknown>) {
+
+  /** Adds a row. With `replaces`, the refused row it corrects is taken out in the same write. */
+  enqueue(operation: OfflineOperation, options: { replaces?: string } = {}) {
+    return this.serial(async () => {
+      let existing = await this.list();
+      if (existing.some((row) => row.id === operation.id)) throw new Error('Operation already queued');
+      if (options.replaces) {
+        const old = existing.find((row) => row.id === options.replaces);
+        if (old && (old.documentId || old.state === 'pending' || old.state === 'done')) {
+          throw new Error('That document is being sent or is saved already. Open Sync status.');
+        }
+        existing = existing.filter((row) => row.id !== options.replaces);
+      }
+      // Bound what is finished without ever evicting unresolved work.
+      const unsent = existing.filter(isUnsent);
+      const done = existing.filter((row) => row.state === 'done' && !row.discardedAt).slice(-50);
+      const deleted = existing.filter((row) => row.discardedAt && this.now() - row.discardedAt < DISCARDED_KEPT_MS);
+      const rows = [...unsent, ...done, ...deleted];
+      if (unsent.length >= 500) throw new Error('Offline queue full; reconcile existing operations first');
+      rows.push(JSON.parse(JSON.stringify(operation)) as OfflineOperation);
+      await this.write(rows);
+    });
+  }
+
+  /** Puts a refused row back in line, under the rules in force now. */
+  sendAgain(id: string, mine: (row: OfflineOperation) => boolean, rules: QueueRules) {
+    return this.change(id, mine, (row) => {
+      if (row.state !== 'conflict') throw new Error('Conflict not found');
+      row.state = 'pending';
+      row.config = rules.config;
+      row.stamp = rules.stamp;
+      delete row.error;
+      delete row.refusal;
+    });
+  }
+
+  /** Deletes a refused row. The screen first makes sure the server does not hold it. */
+  discard(id: string, mine: (row: OfflineOperation) => boolean) {
+    return this.change(id, mine, (row) => {
+      if (row.state !== 'conflict' || row.documentId) throw new Error('Only a document that needs fixing can be deleted.');
+      row.state = 'done';
+      row.discardedAt = this.now();
+      delete row.form;
+      delete row.refusal;
+    });
+  }
+
+  /** Takes a row off the phone: one the server refused while its form is still open (the form holds what was typed). */
+  remove(id: string) {
+    return this.serial(async () => {
+      const rows = await this.list();
+      await this.write(rows.filter((row) => row.id !== id));
+    });
+  }
+
+  /** Takes every matching row off the phone, whatever became of it (at sign-out); how many went. */
+  removeWhere(match: (row: OfflineOperation) => boolean): Promise<number> {
+    return this.serial(async () => {
+      const rows = await this.list();
+      const kept = rows.filter((row) => !match(row));
+      if (kept.length !== rows.length) await this.write(kept);
+      return rows.length - kept.length;
+    });
+  }
+
+  /** The server turned out to hold it. One that asked for posting goes back in line to be posted. */
+  markSaved(id: string, mine: (row: OfflineOperation) => boolean, documentId: string) {
+    return this.change(id, mine, (row) => {
+      row.documentId = documentId;
+      row.state = row.post ? 'pending' : 'done';
+      delete row.error;
+      delete row.refusal;
+      delete row.form;
+    });
+  }
+
+  /** Gives rows of an earlier build to the company whose shop they are for. */
+  adopt(userId: string, companyId: string, shopIds: ReadonlySet<string>) {
     return this.serial(async () => {
       const rows = await this.list();
       for (const row of rows) {
-        if (row.owner !== owner || row.state !== 'pending') continue;
-        if (row.config !== config) {
-          row.state = 'conflict'; row.error = 'Configuration changed. Review before retrying.';
-        } else {
-          try { row.result = await send(row); row.state = 'done'; delete row.error; }
-          catch (error) {
-            const status = (error as { response?: { status?: number } }).response?.status;
-            row.error = error instanceof Error ? error.message : 'Sync failed';
-            // 426: this build is too old. The document waits and goes once the app is updated.
-            if (status && status >= 400 && status < 500 && status !== 408 && status !== 426 && status !== 429) row.state = 'conflict';
-            await this.storage.setItem(this.key, JSON.stringify(rows));
-            if (row.state === 'pending') break; // uncertain result: retain the same idempotency key
-          }
+        if (!row.companyId && row.owner.startsWith(`${userId}:`) && shopIds.has(row.shopId)) row.companyId = companyId;
+      }
+      await this.write(rows);
+    });
+  }
+
+  /** Sends what is waiting, oldest first, and posts what asked for it. */
+  sync(mine: (row: OfflineOperation) => boolean, config: object, io: QueueIo) {
+    return this.serial(async () => {
+      const rows = await this.list();
+      for (const row of rows) {
+        if (row.state !== 'pending' || !mine(row)) continue;
+        if (!row.documentId) {
+          const sent = await this.sendOne(row, config, io, () => this.write(rows));
+          await this.write(rows);
+          if (sent === 'stop') break;
+          if (sent !== 'post') continue;
         }
-        await this.storage.setItem(this.key, JSON.stringify(rows));
+        const posted = await this.postOne(row, io);
+        await this.write(rows);
+        if (posted === 'stop') break;
       }
       return rows;
     });
+  }
+
+  private async sendOne(row: OfflineOperation, config: object, io: QueueIo, keep: () => Promise<unknown>): Promise<'stop' | 'next' | 'post'> {
+    if (!sameRules(row, config)) {
+      row.state = 'conflict';
+      row.error = RULES_CHANGED_WORDS;
+      row.refusal = { message: RULES_CHANGED_WORDS, code: 'RULES_CHANGED', fields: {} };
+      return 'next';
+    }
+    // Written before it leaves: an app closed mid-send must not come back thinking nothing went out.
+    const unansweredBefore = row.unanswered === true;
+    row.unanswered = true;
+    await keep();
+    let result: unknown;
+    try {
+      result = await io.create(row);
+    } catch (error) {
+      const fate = sendFate(error);
+      const refusal = refusalOf(error);
+      row.error = refusal.message;
+      if (fate === 'refused' || fate === 'key-used') {
+        row.state = 'conflict';
+        row.refusal = refusal;
+        // A clean refusal of the only send: nothing was saved under this key.
+        if (fate === 'refused' && !unansweredBefore) delete row.unanswered;
+        return 'next';
+      }
+      // Not known: it keeps its key and is sent again.
+      return fate === 'stop' ? 'stop' : 'next';
+    }
+    delete row.unanswered;
+    const document = documentOf(result);
+    row.result = result;
+    if (document.id) row.documentId = document.id;
+    if (document.number) row.documentNumber = document.number;
+    delete row.error;
+    delete row.refusal;
+    delete row.form;
+    if (row.post && row.documentId) {
+      // Kept before posting, so that a closed app only has the post left to do.
+      return 'post';
+    }
+    row.state = 'done';
+    return 'next';
+  }
+
+  private async postOne(row: OfflineOperation, io: QueueIo): Promise<'stop' | 'next'> {
+    try {
+      await io.post(row);
+      row.posted = true;
+    } catch (error) {
+      const fate = sendFate(error);
+      const refusal = refusalOf(error);
+      row.error = refusal.message;
+      if (fate === 'stop') return 'stop';
+      if (fate === 'wait') return 'next';
+      let posted: boolean;
+      try {
+        posted = await io.isPosted(row);
+      } catch (checkError) {
+        const check = sendFate(checkError);
+        if (check === 'stop') return 'stop';
+        if (check !== 'refused') return 'next';
+        // The draft can no longer be read (deleted, or not allowed): the row is finished, with the reason.
+        posted = false;
+      }
+      // It is in the books as a draft: said so, and posted from its own page.
+      if (posted) row.posted = true;
+      else row.postError = refusal.message;
+    }
+    delete row.error;
+    row.state = 'done';
+    return 'next';
   }
 }

@@ -1,9 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { invoiceKeys, productKeys } from '@/lib/query-keys';
+import { idempotencyHeaders } from '@/lib/save-once';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
-import type { TillLine, TillPayment } from '@/lib/pos/till';
+import type { TillDraft, TillLine, TillPayment } from '@/lib/pos/till';
 
 export type Till = {
   id: string;
@@ -85,17 +86,41 @@ export type SalePreview = {
 
 export type CompletedSale = { invoice: { id: string; invoiceNumber: string; totalValue: string | number; walkInName?: string | null; walkInPhone?: string | null; customer?: { customerName?: string; email?: string | null } | null } };
 
+/** Exactly what `POST /pos/sales` takes; kept with the save's key until the server answers. */
+export type SaleRequest = SaleBody & { payments: TillPayment[]; amountReceived?: number };
+
+/** A sale sent to the server, with what the screen shows of it while its end is not known. */
+export type HeldSale = {
+  request: SaleRequest;
+  /** The cart it was made from, to put it back if the server will not take it. */
+  form: TillDraft;
+  summary: {
+    total: number;
+    currency: string | null;
+    customer: string;
+    lines: { label: string; quantity: string }[];
+    change: number | null;
+  };
+};
+
 /** Completes the sale; the key makes a retry return the sale already made. */
-export function useCompleteSale() {
+export async function postSale(request: SaleRequest, key: string): Promise<CompletedSale> {
+  return unwrapData<CompletedSale>((await api.post('/pos/sales', request, { headers: idempotencyHeaders(key) })).data);
+}
+
+/** The till's preview says whether a shift is needed and what is in stock: asked again after either may have changed. */
+export function refreshTillPreview(queryClient: QueryClient): Promise<void> {
+  return queryClient.invalidateQueries({ queryKey: ['document-preview', '/pos/sales/preview'] });
+}
+
+/** Everything a sale changes. */
+export function useRefreshAfterSale() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ key, body, payments }: { key: string; body: SaleBody; payments: TillPayment[] }) =>
-      unwrapData<CompletedSale>((await api.post('/pos/sales', { ...body, payments }, { headers: { 'x-idempotency-key': key } })).data),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: posKeys.all });
-      void queryClient.invalidateQueries({ queryKey: invoiceKeys.all });
-      void queryClient.invalidateQueries({ queryKey: productKeys.all });
-      void queryClient.invalidateQueries({ queryKey: ['finance-overview'] });
-    },
-  });
+  return () => {
+    void refreshTillPreview(queryClient);
+    void queryClient.invalidateQueries({ queryKey: posKeys.all });
+    void queryClient.invalidateQueries({ queryKey: invoiceKeys.all });
+    void queryClient.invalidateQueries({ queryKey: productKeys.all });
+    void queryClient.invalidateQueries({ queryKey: ['finance-overview'] });
+  };
 }

@@ -4,6 +4,9 @@ import { router, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '@/store/authStore';
 import { useUnreadCount } from '@/hooks/use-notifications';
+import { useShops } from '@/hooks/use-shops';
+import { companyName, contextLine, shopLabel } from '@/lib/context-line';
+import { Ionicons } from '@expo/vector-icons';
 import { IconButton } from '@/components/ui';
 import { AppSwitcher } from '@/components/AppSwitcher';
 import type { PhoneAppId } from '@/lib/apps/manifest';
@@ -19,6 +22,7 @@ export function AppBar({
   subtitle,
   actions,
   app = 'inventory',
+  shopChoice,
 }: {
   title: string;
   /** The app this screen belongs to: shown above the title as the app switcher (mobile 2.1). */
@@ -27,11 +31,16 @@ export function AppBar({
   subtitle?: ReactNode;
   /** Extra actions before the bell, e.g. an icon button. */
   actions?: ReactNode;
+  /** A screen with its own shop choice: the picked shop ('' for all), and how to change it. */
+  shopChoice?: { id: string; onPress: () => void };
 }) {
   const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
   const unread = useUnreadCount().data ?? 0;
   const initial = (user?.name ?? '?').trim().charAt(0).toUpperCase();
+  const shops = useShops().data ?? [];
+  // Which company and shop this is, on every main screen.
+  const context = contextLine(companyName(user), shopLabel(user, shops, shopChoice?.id));
 
   return (
     <View style={[styles.bar, { paddingTop: insets.top + spacing.sm }]}>
@@ -40,6 +49,18 @@ export function AppBar({
         <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
           {title}
         </Text>
+        {!context ? null : shopChoice ? (
+          <Pressable onPress={shopChoice.onPress} hitSlop={8} style={styles.contextButton} accessibilityRole="button" accessibilityLabel={`${context}. Change warehouse`}>
+            <Text style={[styles.context, styles.shrink]} numberOfLines={1}>
+              {context}
+            </Text>
+            <Ionicons name="chevron-down" size={14} color={colors.muted} />
+          </Pressable>
+        ) : (
+          <Text style={styles.context} numberOfLines={1} testID="context-line">
+            {context}
+          </Text>
+        )}
         {typeof subtitle === 'string' ? (
           <Text style={styles.subtitle} numberOfLines={1}>
             {subtitle}
@@ -84,6 +105,9 @@ const styles = StyleSheet.create({
   titleWrap: { flex: 1, marginRight: spacing.sm },
   title: { fontSize: typography.size['2xl'], fontWeight: '700', color: colors.text },
   subtitle: { fontSize: typography.size.sm, color: colors.muted, marginTop: 2 },
+  context: { fontSize: typography.size.sm, color: colors.textSecondary, fontWeight: '600', marginTop: 2 },
+  contextButton: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', maxWidth: '100%', minHeight: 24 },
+  shrink: { flexShrink: 1 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   avatar: {
     width: 36,

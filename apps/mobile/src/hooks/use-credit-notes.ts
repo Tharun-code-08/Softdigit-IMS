@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { invoiceKeys } from '@/lib/query-keys';
+import { idempotencyHeaders } from '@/lib/save-once';
 import type { SaleItem } from '@/lib/documents/sale-lines';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
 
@@ -95,7 +96,7 @@ export function useCreateCreditNote() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ key, body }: { key: string; body: CreditNoteBody }) =>
-      toCreditNote(unwrapData<Record<string, unknown>>((await api.post('/credit-notes', body, { headers: { 'x-idempotency-key': key } })).data)),
+      toCreditNote(unwrapData<Record<string, unknown>>((await api.post('/credit-notes', body, { headers: idempotencyHeaders(key) })).data)),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: creditNoteKeys.all });
       void queryClient.invalidateQueries({ queryKey: invoiceKeys.all });

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
-import { Button, Input, Muted, Screen, Title, colors } from '@/components/ui';
+import { Button, Input, Muted, Screen, Title, colors, KeyboardAvoider } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
 import { GoogleButton } from '@/components/GoogleButton';
-import { acceptInvite, getInvitePreview, joinInvite, logoutSession, type InvitePreview } from '@/lib/session';
+import { acceptInvite, getInvitePreview, joinInvite, type InvitePreview } from '@/lib/session';
+import { requestSignOut } from '@/components/SignOutSheet';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { clearPendingInvite, savePendingInvite } from '@/lib/auth/pending-invite';
 import { inviteView, newPasswordProblem, PASSWORD_HELP, validInviteToken } from '@/lib/auth/invite-rules';
@@ -83,7 +84,7 @@ export default function InviteScreen() {
 
   return (
     <Screen>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+      <KeyboardAvoider>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
           <View style={styles.brand}>
             <AppLogo height={48} />
@@ -112,7 +113,7 @@ export default function InviteScreen() {
               {view === 'other-account' ? (
                 <>
                   <Muted style={styles.gap}>{`You are signed in as ${signedInEmail}. Sign out, then open the invitation again to join with ${preview.email}.`}</Muted>
-                  <Button label="Sign out" variant="secondary" size="lg" loading={busy} onPress={() => void run(async () => { await savePendingInvite(token); await logoutSession(); })} />
+                  <Button label="Sign out" variant="secondary" size="lg" loading={busy} onPress={() => void requestSignOut({ before: () => savePendingInvite(token) })} />
                 </>
               ) : null}
 
@@ -162,7 +163,7 @@ export default function InviteScreen() {
             </>
           )}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Screen>
   );
 }

@@ -29,6 +29,16 @@ export function requestItems(lines: RequestLine[]): { items: RequestItem[]; prob
   return { items, problem: null };
 }
 
+/** The server's rule, as on the web: a request waiting for approval or already ordered can't be cancelled. */
+export function canCancelRequest(status: string): boolean {
+  return status === 'DRAFT' || status === 'REJECTED' || status === 'APPROVED';
+}
+
+/** Whether anything on the request has not been ordered yet. */
+export function leftToOrder(items: ReadonlyArray<{ quantity: string | number; orderedQuantity?: string | number }> | undefined): boolean {
+  return (items ?? []).some((item) => Number(item.quantity) > Number(item.orderedQuantity ?? 0));
+}
+
 /** The first thing to fix on the whole form, or null: the shop first, then the lines. */
 export function requestProblem(shopId: string, lines: RequestLine[]): string | null {
   if (!shopId) return 'Choose the shop the goods are for';

@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet, Text } from 'react-native';
 import { router, type Href } from 'expo-router';
-import { Button, Card, Input, Muted, Screen, Subtitle, colors } from '@/components/ui';
+import { Button, Card, Input, Muted, Screen, Subtitle, colors, KeyboardAvoider } from '@/components/ui';
 import { confirmAlert } from '@/components/ConfirmSheet';
 import { changePassword } from '@/lib/session';
 import { newPasswordProblem, PASSWORD_HELP } from '@/lib/auth/invite-rules';
@@ -50,7 +50,7 @@ export default function PasswordScreen() {
 
   return (
     <Screen>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+      <KeyboardAvoider>
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           <Subtitle>Change password</Subtitle>
           <Card style={styles.card}>
@@ -68,7 +68,7 @@ export default function PasswordScreen() {
             <Button label="Set a password by email" variant="secondary" onPress={() => router.push({ pathname: '/(auth)/forgot-password', params: { email } } as never)} />
           </Card>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Screen>
   );
 }

@@ -4,6 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radius, spacing, typography } from '@/theme';
 import { haptics } from '@/lib/haptics';
+import { lockShowing } from '@/lib/auth/app-lock-rules';
+import { isLocked, useLockStore } from '@/store/lockStore';
 
 /**
  * Branded confirmation sheet instead of the system dialog:
@@ -28,6 +30,8 @@ const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
 export function confirmAction(options: ConfirmOptions): Promise<boolean> {
+  // Nothing is asked under the app lock.
+  if (isLocked()) return Promise.resolve(false);
   // A second request replaces (and declines) one still open.
   pending?.resolve(false);
   return new Promise((resolve) => {
@@ -78,6 +82,11 @@ function close(ok: boolean) {
   emit();
   current?.resolve(ok);
 }
+
+// A question left open when the app locks is declined, so it is not still waiting afterwards.
+useLockStore.subscribe((state) => {
+  if (pending && lockShowing(state)) close(false);
+});
 
 export function ConfirmHost() {
   const request = useSyncExternalStore(
