@@ -134,7 +134,7 @@ export type SetupQuestion = { key: string; label: string; needed: boolean; ask?:
 export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice';
 export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; active: boolean };
 export type SetupRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
-export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring';
+export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes';
 export type SetupDocument = {
   pack: string;
   statuses: SetupStatus[];
@@ -153,6 +153,10 @@ export type SetupDocument = {
   lostReasons: SetupLostReason[];
   /** Who approves a move that asks for it. */
   dealApproverId: string | null;
+  /** The reports people who do not see the whole company may open. */
+  staffReports: ReportKey[];
+  /** The reports shown as boxes on the dashboard, in this order. */
+  dashboardBoxes: ReportKey[];
 };
 export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals';
 
@@ -306,3 +310,20 @@ export type Chat = ChatRow & {
 export type ChatSummary = { mine: number; unassigned: number; waiting: number; sentThisMonth: number };
 export type Template = { id: string; title: string; language: string; category: 'UTILITY' | 'MARKETING'; body: string; variables: string[]; status: string; rejectedReason: string | null };
 export type QuickReply = { id: string; title: string; body: string; shopId: string | null };
+
+// ── reports ─────────────────────────────────────────────────────────────────
+
+export type ReportKey = 'month' | 'funnel' | 'money' | 'won_lost' | 'lost_reasons' | 'expected' | 'sources' | 'conversion' | 'salesperson' | 'first_answer' | 'lead_age';
+export type ReportInfo = { key: ReportKey; title: string; formula: string; periodic: boolean };
+export type Report = {
+  key: ReportKey; title: string; formula: string; from: string | null; to: string | null; asOf: string; note: string | null;
+  columns: { key: string; label: string; money: boolean; opens: boolean }[];
+  rows: { key: string; label: string; money: boolean; values: Record<string, number | null> }[];
+};
+export type ReportRecords = { total: number; page: number; limit: number } & ({ of: 'leads'; items: Lead[] } | { of: 'deals'; items: Deal[] });
+export type CrmCalendar = {
+  month: string;
+  timeZone: string;
+  followUps: { id: string; leadId: string; day: string; dueAt: string; done: boolean; name: string; note: string | null; owner: string | null }[];
+  deals: { id: string; day: string; title: string; value: string | null; owner: string | null }[];
+};

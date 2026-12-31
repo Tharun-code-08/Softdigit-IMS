@@ -120,6 +120,8 @@ const ImportLeadsPage = lazyPage(() => import('@/pages/crm/ImportLeadsPage'), 'I
 const PeoplePage = lazyPage(() => import('@/pages/crm/PeoplePage'), 'PeoplePage');
 const OrganisationsPage = lazyPage(() => import('@/pages/crm/OrganisationsPage'), 'OrganisationsPage');
 const CrmDashboardPage = lazyPage(() => import('@/pages/crm/CrmDashboardPage'), 'CrmDashboardPage');
+const CrmReportsPage = lazyPage(() => import('@/pages/crm/CrmReportsPage'), 'CrmReportsPage');
+const CrmCalendarPage = lazyPage(() => import('@/pages/crm/CrmCalendarPage'), 'CrmCalendarPage');
 const CrmSettingsPage = lazyPage(() => import('@/pages/crm/CrmSettingsPage'), 'CrmSettingsPage');
 const CompaniesPage = lazyPage(() => import('@/pages/CompaniesPage'), 'CompaniesPage');
 const PlantsPage = lazyPage(() => import('@/pages/PlantsPage'), 'PlantsPage');
@@ -858,6 +860,8 @@ export function AppRoutes() {
           <Route path="/crm/people" element={<LeadsRoute><PeoplePage /></LeadsRoute>} />
           <Route path="/crm/organisations" element={<LeadsRoute><OrganisationsPage /></LeadsRoute>} />
           <Route path="/crm/dashboard" element={<LeadsRoute><CrmDashboardPage /></LeadsRoute>} />
+          <Route path="/crm/reports" element={<LeadsRoute><CrmReportsPage /></LeadsRoute>} />
+          <Route path="/crm/calendar" element={<LeadsRoute><CrmCalendarPage /></LeadsRoute>} />
           <Route path="/crm/settings" element={<LeadsRoute permission="crm_config:write"><CrmSettingsPage /></LeadsRoute>} />
           <Route path="/profile" element={<Navigate to="/settings" replace />} />
           <Route path="*" element={worksOnlyForHr(user) ? <Navigate to="/hr" replace /> : <NotFoundPage />} />

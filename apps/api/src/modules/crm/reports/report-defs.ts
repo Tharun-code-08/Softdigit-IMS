@@ -6,7 +6,7 @@ import type { ReportKey } from './report-keys';
 
 /** The records behind one figure. The figure is counted from this filter, and the same filter lists them. */
 export type Cell = { of: 'leads'; where: Prisma.CrmLeadWhereInput } | { of: 'deals'; where: Prisma.CrmDealWhereInput; sum?: 'value' | 'weighted' };
-export type ReportRow = { key: string; label: string; cells: Record<string, Cell> };
+export type ReportRow = { key: string; label: string; money?: boolean; cells: Record<string, Cell> };
 /** `ratio` is a share of two other columns, in percent, and opens nothing. */
 export type Column = { key: string; label: string; money?: boolean; ratio?: [string, string] };
 export type ReportContext = {
@@ -38,6 +38,12 @@ const day = (date: Date) => date.toISOString().slice(0, 10);
 const plus = (from: string, days: number) => day(new Date(Date.parse(`${from}T00:00:00.000Z`) + days * DAY));
 /** The first day of the month `months` after the month of `from`. */
 const month = (from: string, months: number) => day(new Date(Date.UTC(Number(from.slice(0, 4)), Number(from.slice(5, 7)) - 1 + months, 1)));
+/** The same day one month before, or the last day of that month when it is shorter. */
+const monthBefore = (of: string) => {
+  const first = month(of, -1);
+  const last = Number(plus(month(of, 0), -1).slice(8));
+  return `${first.slice(0, 8)}${String(Math.min(Number(of.slice(8)), last)).padStart(2, '0')}`;
+};
 const monthName = (first: string) => new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${first}T00:00:00.000Z`));
 const date = (of: string) => new Date(`${of}T00:00:00.000Z`);
 /** Instants of whole days, both ends included. */
@@ -55,6 +61,28 @@ const moneyCells = (ctx: ReportContext, where: Prisma.CrmDealWhereInput) => ({ c
 const stages = (setup: CrmSetup) => setup.pipelines.flatMap((pipeline) => pipeline.stages.map((stage) => ({ pipeline, stage, label: (name: string) => (setup.pipelines.length > 1 ? `${pipeline.name} · ${name}` : name) })));
 
 export const REPORTS: Record<ReportKey, ReportDef> = {
+  month: {
+    title: 'Against the month before',
+    formula: 'Leads added, leads made customers and deals won on the chosen days, against the same days one month earlier.',
+    periodic: true,
+    deals: false,
+    columns: [{ key: 'now', label: 'These days' }, { key: 'before', label: 'A month earlier' }],
+    rows: async (ctx) => {
+      const days = { now: between(ctx), before: between(ctx, monthBefore(ctx.fromDay), monthBefore(ctx.toDay)) };
+      const both = (cell: (range: ReturnType<typeof between>) => Cell) => ({ now: cell(days.now), before: cell(days.before) });
+      const won = (closedAt: ReturnType<typeof between>) => ({ stageKind: CrmStageKind.WON, closedAt });
+      return [
+        { key: 'added', label: 'New leads', cells: both((createdAt) => leads(ctx, { createdAt })) },
+        { key: 'converted', label: 'Became customers', cells: both((convertedAt) => leads(ctx, { convertedAt })) },
+        ...(ctx.setup.features.deals
+          ? [
+              { key: 'won', label: 'Deals won', cells: both((closedAt) => deals(ctx, won(closedAt))) },
+              { key: 'worth', label: 'Worth won', money: true, cells: both((closedAt) => deals(ctx, won(closedAt), 'value')) },
+            ]
+          : []),
+      ];
+    },
+  },
   funnel: {
     title: 'Sales funnel',
     formula: 'Deals that came into each stage on the chosen days, each deal counted once in a stage. A deal can skip a stage.',

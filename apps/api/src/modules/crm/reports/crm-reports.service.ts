@@ -48,6 +48,7 @@ export class CrmReportsService {
       rows: rows.map((row, i) => ({
         key: row.key,
         label: row.label,
+        money: row.money === true,
         values: Object.fromEntries(report.columns.map((column) => {
           if (!column.ratio) return [column.key, values[i]![column.key] ?? 0];
           const [part, whole] = column.ratio.map((of) => values[i]![of] ?? 0);

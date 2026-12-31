@@ -7,7 +7,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Notice } from '../components/bits';
-import type { AiSignal, FieldType, Named, Scoring, SetupField, SetupQuestion, SetupRule, SetupSource, SetupStatus } from '../types';
+import { REPORT_NAMES, reportName } from '../reports/names';
+import type { AiSignal, FieldType, Named, ReportKey, Scoring, SetupField, SetupQuestion, SetupRule, SetupSource, SetupStatus } from '../types';
 import { AI_SIGNALS } from '../words';
 import { MOST_FIELDS, moved, newKey, wordsOf } from './draft';
 
@@ -178,5 +179,24 @@ export function RulesEditor({ value, onChange, shops, people }: Editor<SetupRule
       <p className="mt-3 text-sm text-muted-foreground">Nothing fits: the lead waits under Unassigned, where the managers see it.</p>
       <Button type="button" variant="outline" className="mt-3" onClick={() => { onChange([...value, { shopIds: [], cities: [], productGroups: [], userIds: [] }]); setIds([...ids, next]); setNext(next + 1); }}><Plus aria-hidden="true" /> Add a rule</Button>
     </>
+  );
+}
+
+/** Which reports are boxes on the dashboard, and in which order. */
+export function BoxesEditor({ value, onChange }: Editor<ReportKey[]>) {
+  const rows = [...value, ...REPORT_NAMES.map((one) => one.key).filter((key) => !value.includes(key))];
+  return (
+    <ul className="space-y-2">
+      {rows.map((key) => {
+        const at = value.indexOf(key);
+        return (
+          <li key={key} className="flex items-center gap-3">
+            <Switch aria-label={`${reportName(key)} on the dashboard`} checked={at >= 0} onCheckedChange={(on) => onChange(on ? [...value, key] : value.filter((one) => one !== key))} />
+            <span className="min-w-0 flex-1 text-sm">{reportName(key)}</span>
+            {at >= 0 ? <Order name={reportName(key)} at={at} last={value.length - 1} onMove={(by) => onChange(moved(value, at, by))} /> : null}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

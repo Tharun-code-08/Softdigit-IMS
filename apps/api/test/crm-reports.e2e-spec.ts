@@ -61,7 +61,7 @@ describe('CRM reports (e2e)', () => {
           for (const column of found.columns.filter((one: Json) => one.opens)) {
             const list = await records(who, key, row.key, column.key);
             const figure = row.values[column.key];
-            if (!column.money) expect({ key, row: row.key, column: column.key, total: list.total }).toEqual({ key, row: row.key, column: column.key, total: figure });
+            if (!column.money && !row.money) expect({ key, row: row.key, column: column.key, total: list.total }).toEqual({ key, row: row.key, column: column.key, total: figure });
             else if (column.key !== 'weighted') expect(list.items.reduce((sum: number, one: Json) => sum + Number(one.value ?? 0), 0)).toBe(figure);
             opened += list.total;
           }
@@ -74,6 +74,7 @@ describe('CRM reports (e2e)', () => {
   it('counts what was done', async () => {
     if (!E2E_DB_ENABLED) return;
     const own = priya.token;
+    expect(values(await report(own, 'month'))).toMatchObject({ added: { now: 2, before: 0 }, won: { now: 1, before: 0 }, worth: { now: 7000, before: 0 } });
     expect(values(await report(own, 'funnel'))).toMatchObject({ 'sales:new': { reached: 4 }, 'sales:quoted': { reached: 1 }, 'sales:won': { reached: 1 }, 'sales:lost': { reached: 1 } });
     expect(values(await report(own, 'won_lost'))).toEqual({ won: { count: 1, value: 7000 }, lost: { count: 1, value: 3000 } });
     expect(values(await report(own, 'lost_reasons'))).toEqual({ price: { count: 1, value: 3000 } });
@@ -138,6 +139,15 @@ describe('CRM reports (e2e)', () => {
     } finally {
       await crm.publish({ features: on });
     }
+  });
+
+  it('lets the owner choose the boxes of the dashboard, each once', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const change = async (dashboardBoxes: string[], status = 200) => crm.call(crm.owner.token, 'patch', '/crm/setup', status, { version: (await crm.call(crm.owner.token, 'get', '/crm/setup', 200)).version, changes: { dashboardBoxes } });
+    await change(['money', 'month']);
+    expect((await crm.call(priya.token, 'get', '/crm/setup', 200)).document.dashboardBoxes).toEqual(['money', 'month']);
+    await change(['money', 'money'], 400);
+    await crm.call(priya.token, 'patch', '/crm/setup', 403, { version: 1, changes: { dashboardBoxes: [] } });
   });
 
   it('puts follow-ups and expected deals on a calendar', async () => {

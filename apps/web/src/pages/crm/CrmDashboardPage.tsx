@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Chips, Panel } from '@/features/crm/components/bits';
 import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
 import { useDashboard, useSetup } from '@/features/crm/hooks';
+import { DashboardBoxes } from '@/features/crm/reports/DashboardBoxes';
 import type { Compared, Dashboard } from '@/features/crm/types';
 import { count } from '@/features/crm/words';
 
@@ -21,6 +22,7 @@ export function CrmDashboardPage() {
     <AppLayout>
       <PageHeader title="Dashboard" description={`The last ${days} days, over the leads you may see`}><Chips quiet label="Period" options={PERIODS} value={days} onChange={setDays} /></PageHeader>
       {off ? <SwitchedOff what="The dashboard" /> : <QueryState query={dashboard} what="dashboard" rows={8} cols={3} isEmpty={() => false}>{(data) => <Figures data={data} />}</QueryState>}
+      {!off && setup.data ? <DashboardBoxes setup={setup.data} /> : null}
     </AppLayout>
   );
 }

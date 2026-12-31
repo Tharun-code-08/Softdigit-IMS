@@ -107,7 +107,7 @@ describe('the CRM tab of a customer', () => {
 
   it('has no controls for what comes in a later step', async () => {
     const { u } = await open();
-    for (const [name, step] of [[/automations/, 5], [/reports/, 4]] as const) {
+    for (const [name, step] of [[/automations/, 5]] as const) {
       await u.click(question(name));
       const editor = screen.getByRole('region', { name });
       expect(editor).toHaveTextContent(`Works from step ${step}.`);
@@ -117,6 +117,18 @@ describe('the CRM tab of a customer', () => {
 });
 
 describe('editing and saving', () => {
+  it('chooses which reports staff see and which are boxes, in order', async () => {
+    const { u } = await open();
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));
+    await u.click(question(/reports does the manager see/));
+    await u.click(toggle('Staff see Money expected'));
+    await u.click(toggle('Money by stage on the dashboard'));
+    await u.click(button('Move Money by stage up'));
+    await u.click(button('Save draft'));
+    expect(save.mock.calls[0]![2].dashboardBoxes).toEqual(['month', 'money', 'funnel']);
+    expect(save.mock.calls[0]![2].staffReports).not.toContain('expected');
+  });
+
   it('saves the edited part with revision 0, marks it Changed, and keeps the shops', async () => {
     const { u } = await open();
     const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));

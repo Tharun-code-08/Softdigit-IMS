@@ -8,7 +8,7 @@ import { useCrmAccess } from '@/features/crm/access';
 import { Panel } from '@/features/crm/components/bits';
 import { useChangeSetup, useSetup, useShopPeople } from '@/features/crm/hooks';
 import { PARTS, changedParts, draftOf, draftProblem } from '@/features/crm/setup/draft';
-import { FieldsEditor, QuestionsEditor, RulesEditor, ScoringEditor, SourcesEditor, StatusesEditor } from '@/features/crm/setup/parts';
+import { BoxesEditor, FieldsEditor, QuestionsEditor, RulesEditor, ScoringEditor, SourcesEditor, StatusesEditor } from '@/features/crm/setup/parts';
 import type { Setup, SetupPart } from '@/features/crm/types';
 import { count } from '@/features/crm/words';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
@@ -64,12 +64,13 @@ function SettingsForm({ setup, onStartAgain }: { setup: Setup; onStartAgain: () 
       ? <FormErrorBanner message={getApiErrorMessage(people.failed, 'Could not load the people of your shops.')} />
       : people.loading ? <p className="text-sm text-muted-foreground">Loading the people of your shops…</p>
         : <RulesEditor value={draft.assignment} shops={access.shops} people={people.people} onChange={(assignment) => setDraft((now) => ({ ...now, assignment }))} />,
+    dashboardBoxes: <BoxesEditor value={draft.dashboardBoxes} onChange={(dashboardBoxes) => setDraft((now) => ({ ...now, dashboardBoxes }))} />,
     scoring: <ScoringEditor value={draft.scoring} onChange={(scoring) => setDraft((now) => ({ ...now, scoring }))} />,
   };
 
   return (
     <div className="space-y-4">
-      {PARTS.filter(({ part }) => setup.mayChange.includes(part) && (part !== 'scoring' || setup.document.features.aiScore)).map(({ part, title, hint }) => (
+      {PARTS.filter(({ part }) => setup.mayChange.includes(part) && (part !== 'scoring' || setup.document.features.aiScore) && (part !== 'dashboardBoxes' || setup.document.features.dashboard)).map(({ part, title, hint }) => (
         <Panel key={part} title={title}><p className="mb-4 -mt-2 text-sm text-muted-foreground">{hint}</p>{editors[part]}</Panel>
       ))}
       <FormErrorBanner message={problem} />

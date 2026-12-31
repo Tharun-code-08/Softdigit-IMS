@@ -47,6 +47,8 @@ export const setup = (more: Partial<Setup['document']> = {}, mayChange: Setup['m
     lostReasons: [{ key: 'price', name: 'Price too high', active: true }, { key: 'other', name: 'Other', active: true }],
     whatsapp: { shopId: null, askBranch: false },
     dealApproverId: null,
+    staffReports: [],
+    dashboardBoxes: [],
     ...more,
   },
 });
