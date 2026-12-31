@@ -9,6 +9,7 @@ import { InboxService } from '../crm/inbox/inbox.service';
 import { CrmFeature, CrmFeatureGuard } from '../crm/setup/crm-feature.guard';
 import { assertFeature } from '../crm/setup/crm-features';
 import { assistPrompt, parseAssist, unsafeReply, type AssistKind } from './chat';
+import { masked } from './judgement';
 import { CrmModelService } from './model.service';
 
 export class ChatAssistDto {
@@ -46,13 +47,14 @@ export class CrmAssistController {
 
     const model = (await this.models.hasRoom(chat.companyId, chat.setup.ai.monthlyRuns, new Date())) ? await this.models.ready(chat.companyId) : null;
     if (!model) throw unavailable();
-    const prompt = assistPrompt(kind, kind === 'translate' ? { message: message!, to: to! } : { shopName: chat.shopName, messages: said });
+    const hidden = masked(message ?? '');
+    const prompt = assistPrompt(kind, kind === 'translate' ? { message: hidden.text, to: to! } : { shopName: chat.shopName, messages: said });
     const { answer } = await this.models.ask({ companyId: chat.companyId, shopId: chat.shopId, leadId: null, kind: 'ASSIST', model, ...prompt, maxTokens: 800, attempts: 1, parse: parseAssist });
     if (!answer) throw unavailable();
     // A suggestion keeps to what the AI itself may say: a price is for a person to write.
     if (kind === 'reply' && unsafeReply(answer, [...said.map((one) => one.text), chat.setup.ai.about, chat.shopName]) !== null) {
       throw new ConflictException({ code: 'AI_UNSAFE', message: 'The suggestion said something only the shop may say. Please write this reply yourself.' });
     }
-    return { text: answer };
+    return { text: kind === 'translate' ? hidden.restore(answer) : answer };
   }
 }

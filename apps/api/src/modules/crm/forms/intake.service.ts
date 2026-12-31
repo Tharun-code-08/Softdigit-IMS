@@ -169,7 +169,8 @@ export class IntakeService {
     await this.ticked(tx, row, form, typed, personId, theirs);
     // Only somebody new who ticked WhatsApp themselves; never from an ad system.
     const phone = theirs.find((one) => one.kind === 'PHONE');
-    if (made && phone && (row.via === 'FORM' || row.via === 'HOOK') && typed.ticks.some((tick) => tick.channel === 'WHATSAPP')) await this.chats.openForForm(tx, setup, leadId, phone.value);
+    const ticked = typed.ticks.filter((tick) => tick.channel === 'WHATSAPP').map((tick) => tick.purpose);
+    if (made && phone && (row.via === 'FORM' || row.via === 'HOOK') && ticked.length > 0) await this.chats.openForForm(tx, setup, leadId, phone.value, ticked);
     await tx.crmSubmission.update({ where: { id }, data: { ...done, personId, leadId } });
   }
 

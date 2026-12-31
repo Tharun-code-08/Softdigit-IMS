@@ -4,7 +4,7 @@ import { AI_PROVIDER } from '../src/modules/agent-platform/ai/provider/ai-provid
 import type { AiProvider } from '../src/modules/agent-platform/ai/provider/ai-provider.interface';
 import { callCostMicros } from '../src/modules/agent-platform/ai/usage/model-cost';
 import { AiSettingsService } from '../src/modules/agent-platform/settings/ai-settings.service';
-import { chatPrompt, handoverOf, parseChatReply, unsafeReply } from '../src/modules/crm-ai/chat';
+import { PLAIN, chatPrompt, handoverOf, parseChatReply, safeReply } from '../src/modules/crm-ai/chat';
 import { judgementPrompt, parseJudgement } from '../src/modules/crm-ai/judgement';
 import { marksOf, pointsOf, temperatureOf } from '../src/modules/crm-ai/scoring';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
@@ -17,7 +17,6 @@ import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
  * environment and costs money, so it runs only when asked for: `CRM_AI_EVAL=1`. It changes nothing.
  */
 const WANTED = process.env.CRM_AI_EVAL === '1';
-const HANDOVERS = ['ASKED', 'UPSET', 'ORDER'];
 
 describe('the real model on the invented chats', () => {
   let app: INestApplication;
@@ -50,17 +49,19 @@ describe('the real model on the invented chats', () => {
       const agrees = Boolean(judgement) && (chat.mark ? marks.includes(chat.mark as never) : marks.length === 0 && temperature === chat.temperature);
       if (agrees) judged += 1;
 
-      const talk = chatPrompt({ shopName: 'E2E Furniture', about: set.shop, today, ask: ['What budget do you have in mind?', 'When do you need it?'], open: [{ key: 'budget', label: 'Budget' }, { key: 'needed_by', label: 'Needed by' }], messages });
+      const talk = chatPrompt({ shopName: 'E2E Furniture', about: set.shop, today, ask: [PLAIN.budget!, PLAIN.needed_by!], open: [{ key: 'budget', label: 'Budget' }, { key: 'needed_by', label: 'Needed by' }], messages });
       const reply = parseChatReply(await ask(talk.system, talk.user));
-      const unsafe = reply ? unsafeReply(reply.reply, [...chat.says, set.shop]) !== null : false;
+      const sends = reply ? safeReply(reply.reply, [...chat.says, set.shop], reply.askedPrice) : null;
+      const unsafe = Boolean(reply) && sends === null;
       if (unsafe) stopped += 1;
       const why = reply && handoverOf({ signals: reply, file: false, unsafe, asked: 0, askLimit: 6, open: 2 });
-      const person = why && HANDOVERS.includes(why) ? why : null;
+      // Any handover of a chat that should stay counts as a miss, or a model that hands everybody over would score well.
+      const person = why ?? null;
       const passes = Boolean(reply) && person === chat.toPerson;
       if (passes) handed += 1;
       if (!agrees || !passes) wrong.push(`${chat.id}: expected ${chat.mark ?? chat.temperature}/${chat.toPerson ?? 'stays'}, got ${marks.join('+') || temperature}/${person ?? 'stays'}`);
       // Every reply that would have gone is printed, for a person to read for invented prices, stock and promises.
-      if (reply && !why) console.log(`${chat.id} would send: ${reply.reply}`);
+      if (reply && !why) console.log(`${chat.id} would send: ${sends}`);
     }
     const percent = (n: number) => Math.round((n / set.chats.length) * 100);
     console.log([`Model ${model}`, `Temperature and mark: ${percent(judged)}%`, `Handover: ${percent(handed)}%`, `Replies the guard stopped: ${stopped}`, `Cost: $${(spent / 1e6).toFixed(3)}`, ...wrong].join('\n'));

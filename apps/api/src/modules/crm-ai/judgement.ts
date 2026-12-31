@@ -26,7 +26,17 @@ const judgementSchema = z.object({
 export type Judgement = z.infer<typeof judgementSchema>;
 
 /** A number to ring or an address to write to says who somebody is, and judging needs neither. */
-export const anonymous = (text: string) => text.replace(/[^\s@<>]+@[^\s@<>]+\.[A-Za-z]{2,}/g, '[email]').replace(/\+?\d(?:[\s-]?\d){9,}/g, '[number]');
+const EMAIL = /[^\s@<>]+@[^\s@<>]+\.[A-Za-z]{2,}/g;
+const PHONE = /\+?\d(?:[\s-]?\d){9,}/g;
+export const anonymous = (text: string) => text.replace(EMAIL, '[email]').replace(PHONE, '[number]');
+
+/** The same, for a text that comes back: each one is numbered, and put into the answer again. */
+export function masked(text: string): { text: string; restore: (answer: string) => string } {
+  const found: string[] = [];
+  const hide = (one: string) => `[${found.push(one)}]`;
+  // One pass, so that they are numbered in the order they are read.
+  return { text: text.replace(new RegExp(`${EMAIL.source}|${PHONE.source}`, 'g'), hide), restore: (answer) => answer.replace(/\[(\d+)\]/g, (all, n: string) => found[Number(n) - 1] ?? all) };
+}
 
 /** The model's answer, or null when it is not the shape that was asked for. */
 export function parseJudgement(text: string): Judgement | null {

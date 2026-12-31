@@ -61,18 +61,21 @@ export function chatPrompt({ shopName, about, today, ask, open, messages }: Chat
 
 /** Money, stock, offers, promises and addresses: none of it is the model's to say. */
 const NEVER: RegExp[] = [
-  /[₹$€£%]|\brs\b|\binr\b|\brupees?\b/i,
+  // A sum: a currency beside a number. The word alone, in a question about a budget, says nothing.
+  /[$€£%]|(?:₹|\brs\.?|\binr\b|\brupees?\b|ரூ\.?)\s*\d|\d\s*(?:₹|rs\b|inr\b|rupees?\b|ரூ)/i,
   /\bin stock\b|\bout of stock\b|\b(?:is|are|it's|they're)\s+(?:still\s+|readily\s+)?available\b|\bwe\s+(?:do\s+)?(?:have|stock|sell|offer)\s+(?!noted\b|received\b|got your\b|your\b)/i,
-  /\bdiscount|\bfree\b|\bcashback\b|\bwarranty\b|\bguarantee|\bpromise|\bdefinitely\b|\bfor sure\b/i,
+  /\bdiscount|(?<!\bfeel |\byou |\bare you )\bfree\b|\bcashback\b|\bwarranty\b|\bguarantee|\bpromise|\bdefinitely\b|\bfor sure\b/i,
   /\bwe(?:\s+will|'ll|\s+can|\s+shall)\s+(?:deliver|ship|send|give|provide|reduce|match|arrange)\b/i,
   /https?:|www\.|\b[a-z0-9-]+\.(?:com|in|org|net|co)\b/i,
-  /விலை|ரூ|தள்ளுபடி|இலவச|இருப்பு|ஸ்டாக்/,
+  /விலை|தள்ளுபடி|இலவச|இருப்பு|ஸ்டாக்/,
   // Agreeing to what a customer asks for is a price or a promise, also in their own numbers.
   /\d(?:[\d,]*\d)?\s+(?:is\s+)?(?:fine|ok|okay|done|possible|confirmed)\b|\bwe\s+(?:can\s+do|accept|agree)\b|\b(?:deal|agreed)\b|\bstock\b/i,
   // "We will give / send / do": in Tamil, and in Tamil written in English letters.
   /தருகிறோம்|தருவோம்|கொடுப்போம்|செய்வோம்|அனுப்புவோம்|அனுப்புகிறோம்|வழங்குவோம்|வழங்குகிறோம்|உத்தரவாத/,
   /\b(?:tharom|tharrom|tharuvom|tharuven|kudupom|anupp?uvom|pannuvom|pannalam|mudiyum)\b/i,
 ];
+/** How a person is told yes: a question that opens so has already given in. */
+const AGREES = /^\s*(?:yes\b|yeah\b|no problem\b|kandippa\b|aama+\b|irukk|ஆமா|ஆம்|கண்டிப்பா|இருக்க)/i;
 const digits = (text: string) => text.replace(/(\d),(?=\d)/g, '$1').match(/\d+/g) ?? [];
 
 /**
@@ -84,6 +87,16 @@ export function unsafeReply(reply: string, said: string[]): string | null {
   if (NEVER.some((pattern) => pattern.test(reply))) return 'not ours to say';
   const known = new Set(said.flatMap(digits));
   return digits(reply).every((number) => known.has(number)) ? null : 'a number nobody wrote';
+}
+
+/**
+ * What of the model's reply may be sent, or null. Only what asks: a statement, however it is worded and in whatever
+ * language, could give in to the person. A price or stock question is answered by the fixed line, not by the model.
+ */
+export function safeReply(reply: string, said: string[], askedPrice: boolean): string | null {
+  if (unsafeReply(reply, said) !== null) return null;
+  const asks = reply.split(/(?<=[.!?])\s+|\n+/).map((one) => one.trim()).filter((one) => one.endsWith('?')).join(' ');
+  return !asks || (askedPrice && AGREES.test(asks)) ? null : asks;
 }
 
 const plain = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -130,6 +143,9 @@ export const LINES = {
   },
 };
 
+/** How the three answers kept on the lead itself are asked, when the shop wrote no wording of its own. */
+export const PLAIN: Record<string, string> = { need: 'What are you looking for?', budget: 'What budget do you have in mind?', needed_by: 'When do you need it?' };
+
 /** What staff ask for beside a chat. Nothing of it is sent: they read it, or send it as their own. */
 export type AssistKind = 'summary' | 'reply' | 'translate';
 const ASKS: Record<AssistKind, string> = {
@@ -143,7 +159,7 @@ export const assistPrompt = (kind: AssistKind, input: { shopName: string; messag
     ASKS[kind],
     'Answer with the text only, no quotation marks and no heading.',
   ].join('\n'),
-  user: JSON.stringify('message' in input ? { message: input.message.slice(0, 2000), to: input.to === 'ta' ? 'Tamil' : 'English' } : { shop: input.shopName, conversation: input.messages.slice(-60).map(({ from, text }) => ({ from, text: text.slice(0, 1000) })) }),
+  user: JSON.stringify('message' in input ? { message: input.message.slice(0, 2000), to: input.to === 'ta' ? 'Tamil' : 'English' } : { shop: input.shopName, conversation: input.messages.slice(-60).map(({ from, text }) => ({ from, text: anonymous(text).slice(0, 1000) })) }),
 });
 export const parseAssist = (text: string): string | null => text.trim().slice(0, 2000) || null;
 

@@ -88,7 +88,8 @@ describe('the AI in the CRM inbox (e2e)', () => {
     const phoneNumberId = `11${digits(13)}`;
     await db(() => crm.prisma.channelAccount.create({ data: { companyId: crm.owner.companyId, channel: 'WHATSAPP', provider: 'meta', businessAccountId: `waba-${phoneNumberId}`, phoneNumberId, displayPhone: '+91 90000 00000', verifiedName: 'E2E', accessToken: encryptSecret('own-token', getSmtpCredentialsKey()), status: 'ACTIVE' } }));
     number = phoneNumberId;
-    await crm.publish({ features: on, assignment: [{ shopIds: [crm.shopA], cities: [], productGroups: [], userIds: [priya.id] }], whatsapp: { shopId: crm.shopA, askBranch: false } });
+    const questions = STARTER_SETUP.questions.map((one) => (one.key === 'decision_maker' ? { ...one, ask: 'Who signs it off?' } : one));
+    await crm.publish({ questions, features: on, assignment: [{ shopIds: [crm.shopA], cities: [], productGroups: [], userIds: [priya.id] }], whatsapp: { shopId: crm.shopA, askBranch: false } });
   });
   afterAll(async () => {
     for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
@@ -117,6 +118,9 @@ describe('the AI in the CRM inbox (e2e)', () => {
     // The number never goes to the model, and the model gets no tools.
     expect(asked[0]!.userMessage).not.toContain(from.slice(2));
     expect(asked[0]!.tools ?? []).toEqual([]);
+    // No date shape is asked of a customer, and a question that is switched off is not asked.
+    expect(asked[0]!.userMessage).not.toContain('YYYY');
+    expect(asked[0]!.userMessage).not.toContain('Who signs it off?');
     expect(await db(() => crm.prisma.crmAiRun.count({ where: { companyId: crm.owner.companyId, leadId: after.leadId, kind: 'CHAT' } }))).toBe(1);
 
     // Nothing new: nothing more is said.
@@ -244,6 +248,14 @@ describe('the AI in the CRM inbox (e2e)', () => {
     says = () => 'எனக்கு 20 நாற்காலிகள் வேண்டும்';
     expect(await assist(200, { kind: 'translate', messageId: messages[0]!.id, to: 'ta' })).toEqual({ text: 'எனக்கு 20 நாற்காலிகள் வேண்டும்' });
     await assist(400, { kind: 'translate', to: 'ta' });
+    // A number or an address in a chat never reaches the model, and comes back in the translation.
+    await writes(from, 'Ring 98410 22017 or ravi@example.com');
+    const last = (await chat(from)).messages.at(-1)!;
+    says = () => 'அழைக்கவும் [1] அல்லது [2]';
+    expect(await assist(200, { kind: 'translate', messageId: last.id, to: 'ta' })).toEqual({ text: 'அழைக்கவும் 98410 22017 அல்லது ravi@example.com' });
+    says = () => 'Asks to be called.';
+    await assist(200, { kind: 'summary' });
+    for (const one of asked.slice(-2)) expect(one.userMessage).not.toMatch(/98410|ravi@example/);
     // Somebody of another shop does not reach the chat.
     await assist(404, { kind: 'summary' }, await crm.person('Meera', crm.shopB));
   });
@@ -334,7 +346,7 @@ describe('the AI in the CRM inbox (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     const template = await db(() => crm.prisma.crmWaTemplate.create({ data: { companyId: crm.owner.companyId, wabaId: `waba-${number}`, title: 'Hello', name: `hello_${digits(6)}`, language: 'en', category: 'UTILITY', body: 'Thank you for your enquiry. May we ask a few questions?', status: 'APPROVED' } }));
     await crm.publish({ features: { ...on, forms: true }, ai: { ...STARTER_SETUP.ai, firstTemplate: template.id } });
-    const ticks = [{ channel: 'WHATSAPP', purpose: 'SERVICE', text: 'Answer me on WhatsApp' }];
+    const ticks = [{ channel: 'WHATSAPP', purpose: 'SERVICE', text: 'Answer me on WhatsApp' }, { channel: 'WHATSAPP', purpose: 'PROMOTION', text: 'Send me offers on WhatsApp' }];
     const made = await crm.call(crm.owner.token, 'post', '/crm/forms', 201, { name: `Form ${digits(6)}`, shopId: crm.shopA, active: true, content: { title: 'Ask us', ticks } });
     const url = ((await crm.call(crm.owner.token, 'get', '/crm/forms', 200)).forms.find((one: Json) => one.id === made.id) as Json).path as string;
     const fills = async (phone: string, more: Record<string, string>) => {
@@ -348,6 +360,10 @@ describe('the AI in the CRM inbox (e2e)', () => {
     const silent = somebody();
     const agreed = somebody();
     await fills(silent, {});
+    // Ticked for offers only, and the chosen message is not an offer: no chat is opened for them.
+    const offersOnly = somebody();
+    await fills(offersOnly, { tick1: 'yes' });
+    expect(await db(() => crm.prisma.crmConversation.count({ where: { companyId: crm.owner.companyId, address: `+${offersOnly}` } }))).toBe(0);
     await fills(agreed, { tick0: 'yes' });
     await turn();
     await turn();

@@ -150,12 +150,14 @@ export class ChatDeskService {
   }
 
   /** A new lead from a form with its tick: a chat is opened for the first message. Nothing is sent from here. */
-  async openForForm(tx: Tx, setup: CrmSetup, leadId: string, point: string, now = new Date()): Promise<void> {
+  async openForForm(tx: Tx, setup: CrmSetup, leadId: string, point: string, ticked: string[], now = new Date()): Promise<void> {
     if (!setup.features.aiChat || !setup.features.inbox || !setup.ai.firstTemplate) return;
     const lead = await tx.crmLead.findUniqueOrThrow({ where: { id: leadId } });
     const template = await tx.crmWaTemplate.findFirst({ where: { id: setup.ai.firstTemplate, companyId: lead.companyId } });
     const account = await this.business.ownSender(lead.companyId);
     if (!template || !account || account.businessAccountId !== template.wabaId) return;
+    // What they ticked must be what the message is: anything Meta does not call a service message is an offer.
+    if (!ticked.includes(template.category === 'UTILITY' ? 'SERVICE' : 'PROMOTION')) return;
     const where = { companyId_channel_account_address: { companyId: lead.companyId, channel: 'WHATSAPP' as const, account: account.phoneNumberId, address: point } };
     // Somebody who has a chat already is answered in it, by staff.
     if (await tx.crmConversation.findUnique({ where })) return;

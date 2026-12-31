@@ -13,7 +13,7 @@ import { openQuestions } from '../crm/leads/lead-status';
 import { answersOf } from '../crm/leads/lead-store';
 import type { CrmSetup } from '../crm/setup/crm-setup.schema';
 import { CrmSetupService } from '../crm/setup/crm-setup.service';
-import { LINES, chatPrompt, handoverOf, languageOf, noteOf, parseChatReply, quoted, unsafeReply, type Why } from './chat';
+import { LINES, PLAIN, chatPrompt, handoverOf, languageOf, noteOf, parseChatReply, quoted, safeReply, type Why } from './chat';
 import { CrmModelService } from './model.service';
 
 const PER_TURN = 20;
@@ -21,8 +21,6 @@ const PER_TURN = 20;
 const CHAT_A_DAY = 30;
 const HOUR = 3_600_000;
 const OVER: CrmStatusKind[] = [CrmStatusKind.CLOSED, CrmStatusKind.CONVERTED];
-/** How the three answers kept on the lead itself are asked, when the shop wrote no wording of its own. */
-const PLAIN: Record<string, string> = { need: 'What are you looking for?', budget: 'What budget do you have in mind?', needed_by: 'When do you need it? (as a date YYYY-MM-DD)' };
 const WRITTEN = ['text', 'button', 'interactive'];
 
 type Chat = NonNullable<Awaited<ReturnType<ChatDeskService['open']>>>;
@@ -103,7 +101,7 @@ export class CrmChatService {
     if (!model) return pass('FAILED');
 
     const unfilled = openQuestions(setup, answersOf(lead)).filter((one) => !one.answered && !chat.aiFilled.includes(one.key));
-    const asked = setup.questions.filter((one) => unfilled.some((open) => open.key === one.key) && (one.needed || one.ask));
+    const asked = setup.questions.filter((one) => unfilled.some((open) => open.key === one.key) && one.needed);
     const today = toDateOnly(calendarDateIn(now, (await companyTimeZone(this.prisma, companyId)) ?? DEFAULT_TIME_ZONE)).toISOString().slice(0, 10);
     const prompt = chatPrompt({
       shopName: chat.shop.shopName,
@@ -120,14 +118,15 @@ export class CrmChatService {
     const filled = await this.desk.fill(setup, id, lead.id, quoted(answer.answers, said, unfilled.map((one) => one.key)));
     const still = asked.filter((one) => !filled.includes(one.key)).length;
     const ours = [setup.ai.about, chat.shop.shopName, ...setup.questions.flatMap((one) => [one.label, one.ask ?? ''])];
-    const why = handoverOf({ signals: answer, file: false, unsafe: still > 0 && unsafeReply(answer.reply, [...said, ...ours]) !== null, asked: chat.aiAsked, askLimit: setup.ai.askLimit, open: still });
+    const reply = safeReply(answer.reply, [...said, ...ours], answer.askedPrice);
+    const why = handoverOf({ signals: answer, file: false, unsafe: still > 0 && reply === null, asked: chat.aiAsked, askLimit: setup.ai.askLimit, open: still });
     if (why) {
       const sent = await say([intro, answer.askedPrice && lines.price, lines.handover]);
       if (sent === 'OVERTAKEN') return;
       if (sent === 'SENT') await this.desk.answered(setup, id, lead.id);
       return pass(why);
     }
-    const sent = await say([intro, answer.askedPrice && lines.price, answer.reply]);
+    const sent = await say([intro, answer.askedPrice && lines.price, reply]);
     if (sent === 'OVERTAKEN') return;
     if (sent !== 'SENT') return pass(sent === 'UNKNOWN' ? 'UNKNOWN' : 'FAILED');
     await this.desk.answered(setup, id, lead.id);

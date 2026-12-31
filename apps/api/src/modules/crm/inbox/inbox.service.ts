@@ -190,7 +190,7 @@ export class InboxService {
       row.shopId ? this.prisma.shop.findUnique({ where: { id: row.shopId }, select: { shopName: true } }) : null,
     ]);
     // The one to translate may be older than these.
-    const picked = messageId ? await this.prisma.crmMessage.findFirst({ where: { companyId: scope.companyId, id: messageId, ...this.shown(row) }, select: { body: true } }) : null;
+    const picked = messageId ? await this.prisma.crmMessage.findFirst({ where: { companyId: scope.companyId, id: messageId, direction: { not: 'NOTE' }, ...this.shown(row) }, select: { body: true } }) : null;
     return { picked, setup, companyId: scope.companyId, shopId: row.shopId, ended: row.endedAt !== null, shopName: shop?.shopName ?? '', messages: messages.reverse() };
   }
 
