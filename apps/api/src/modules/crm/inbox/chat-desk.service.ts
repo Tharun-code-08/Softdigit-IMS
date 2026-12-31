@@ -184,7 +184,7 @@ export class ChatDeskService {
     const body = filled(fresh.body, []);
     const made = await this.prisma.$transaction(async (tx) => {
       // One chat per number: it is made, or found, under a lock of the number.
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`crm-chat:${companyId}:${address}`}, 0))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`crm-chat:${companyId}:${address}`}, 0))`;
       const before = await tx.crmMessage.findFirst({ where: { companyId, clientKey } });
       if (before) return { before };
       const where = { companyId_channel_account_address: { companyId, channel: 'WHATSAPP' as const, account: account.phoneNumberId, address } };

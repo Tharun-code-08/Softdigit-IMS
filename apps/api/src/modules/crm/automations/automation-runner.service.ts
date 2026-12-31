@@ -265,7 +265,7 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     let result: { state: 'DONE' | 'SKIPPED' | 'FAILED' | 'UNSURE'; note: string; retry?: boolean };
     try {
       const greeting = automation.trigger.type === 'lead_created' || automation.trigger.type === 'form_sent';
-      result = step.action === 'message' ? await this.message(run, step, setup, stepId, greeting, now) : await this.webhook(run, automation, step as Extract<ActionStep, { action: 'webhook' }>, stepId);
+      result = step.action === 'message' ? await this.message(run, step, setup, stepId, greeting, now) : await this.webhook(run, automation, step as Extract<ActionStep, { action: 'webhook' }>);
     } catch (error) {
       this.logger.warn(`Step ${stepId} of run ${run.id}: ${error instanceof Error ? error.message : String(error)}`);
       result = { state: 'UNSURE', note: 'No answer came back: it may or may not have gone' };
@@ -301,7 +301,7 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     return { state: sent.status === 'FAILED' ? ('FAILED' as const) : ('UNSURE' as const), note: sent.note };
   }
 
-  private async webhook(run: CrmAutomationRun, automation: Automation, step: Extract<ActionStep, { action: 'webhook' }>, stepId: string) {
+  private async webhook(run: CrmAutomationRun, automation: Automation, step: Extract<ActionStep, { action: 'webhook' }>) {
     const lead = await this.prisma.crmLead.findUniqueOrThrow({ where: { id: run.leadId }, include: LEAD_FOR_RUN });
     // Braces would be read as fields to fill in.
     const plain = (text: string | null) => (text ?? '').replace(/[{}]/g, '');
