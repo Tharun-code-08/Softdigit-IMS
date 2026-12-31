@@ -303,7 +303,7 @@ describe('CRM automations (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     // The four of a quotation are with the quotations (`crm-deal-quotes`).
     const heard: TriggerType[] = ['lead_created', 'lead_assigned', 'status_changed', 'message_received', 'form_sent', 'no_answer', 'follow_up_late', 'date_reached', 'deal_stage'];
-    await publish(heard.map((type) => auto(`on_${type}`, type, [label(type)], { trigger: { type, to: type === 'date_reached' ? 'needed_by' : '' } })), { features: { ...on, deals: true, inbox: true } });
+    await publish(heard.map((type) => auto(`on_${type}`, type, [label(type)], { trigger: { type, to: type === 'date_reached' ? 'needed_by' : '' } })), { features: { ...on, deals: true, inbox: true }, whatsapp: { ...STARTER_SETUP.whatsapp, shopId: crm.shopA } });
     const phone = `9${digits(9)}`;
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
     const one = await lead({ phone, neededBy: today });
