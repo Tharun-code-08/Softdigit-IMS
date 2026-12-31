@@ -7,6 +7,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { MetaGraphClient, MetaGraphError } from '../../whatsapp-business/meta-graph.client';
 import { WhatsAppBusinessService } from '../../whatsapp-business/whatsapp-business.service';
 import { nextWorkingMoment } from '../automations/working-hours';
+import { unsent } from '../care/care-kinds';
 import { ContactPermissionService } from '../contact/contact-permission.service';
 import { filled } from '../inbox/template-text';
 import { TemplatesService } from '../inbox/templates.service';
@@ -191,7 +192,8 @@ export class CampaignSender {
       // Staff take it over, and a rule whose messages cannot be sent stops writing.
       await this.prisma.crmCampaignRecipient.updateMany({ where: { id: row.id, state: 'SENT' }, data: { state: 'FAILED', sentAt: null, note: reason } });
       if (kind === 'stopped') await this.stopped(row);
-      const item = await this.prisma.crmCareItem.update({ where: { id: row.careItemId }, data: { state: 'TASK', note: `The message did not arrive: ${reason}` } });
+      const item = await this.prisma.crmCareItem.findUniqueOrThrow({ where: { id: row.careItemId } });
+      await this.prisma.crmCareItem.updateMany({ where: { id: item.id, state: 'SENT' }, data: { state: unsent(item.kind, kind === 'stopped'), note: `The message did not arrive: ${reason}` } });
       if ((again || kind === 'unknown') && item.ruleId) await this.prisma.crmCareRule.updateMany({ where: { id: item.ruleId, active: true }, data: { active: false, stopReason: `WhatsApp: ${reason}`.slice(0, 300) } });
       return;
     }

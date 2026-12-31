@@ -16,10 +16,13 @@ import { timed } from '../report-builder/report-limits';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { dueFor } from './care-due';
-import { CARE_KINDS, CARE_LIMITS, LINK_DAYS, type CareKind } from './care-kinds';
+import { CARE_LIMITS, LATE_DAYS, LINK_DAYS, purposeOf, unsent } from './care-kinds';
 
 const ITEM = { rule: { include: { template: true, shop: { select: { shopName: true } } } }, customer: { select: { customerName: true, phone: true } } } satisfies Prisma.CrmCareItemInclude;
 type Item = Prisma.CrmCareItemGetPayload<{ include: typeof ITEM }>;
+/** What it is about is over, or it waited through a pause or behind a full day: a message now would only puzzle. */
+const late = (item: Pick<Item, 'kind' | 'aboutDate' | 'createdAt'>, now: Date, today: Date) =>
+  ((item.kind === 'WARRANTY' || item.kind === 'RENEWAL') && item.aboutDate !== null && item.aboutDate < today) || item.createdAt.getTime() < now.getTime() - LATE_DAYS * 86_400_000;
 export const hashOfToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
 /**
@@ -65,7 +68,7 @@ export class CareSweep {
           if (found.length > 0) await this.prisma.crmCareItem.createMany({ data: found.map((one) => ({ companyId, shopId: rule.shopId, ruleId: rule.id, kind: rule.kind, customerId: one.customerId, about: one.about.slice(0, 200), aboutDate: one.aboutDate, sourceKey: one.key })), skipDuplicates: true });
         }
         const atWork = nextWorkingMoment(now, setup.workingHours, timeZone).getTime() <= now.getTime();
-        await this.settle(companyId, setup, atWork, now);
+        await this.settle(companyId, setup, atWork, now, today);
       } catch (error) {
         this.logger.error(`Care after the sale was not worked on for ${companyId}: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -74,14 +77,14 @@ export class CareSweep {
 
   /** Nobody knows whether these went: they are not sent again, and staff can ask. */
   private async hung(companyId: string, now: Date): Promise<void> {
-    const rows = await this.prisma.crmCareItem.findMany({ where: { companyId, state: 'SENDING', updatedAt: { lt: new Date(now.getTime() - CARE_LIMITS.hungMs) } }, select: { id: true } });
-    for (const { id } of rows) {
+    const rows = await this.prisma.crmCareItem.findMany({ where: { companyId, state: 'SENDING', updatedAt: { lt: new Date(now.getTime() - CARE_LIMITS.hungMs) } }, select: { id: true, kind: true } });
+    for (const { id, kind } of rows) {
       await this.prisma.crmCampaignRecipient.updateMany({ where: { careItemId: id, state: 'SENDING' }, data: { state: 'UNKNOWN' } });
-      await this.prisma.crmCareItem.updateMany({ where: { id, state: 'SENDING' }, data: { state: 'TASK', note: 'A message may or may not have gone' } });
+      await this.prisma.crmCareItem.updateMany({ where: { id, state: 'SENDING' }, data: { state: unsent(kind), note: 'A message may or may not have gone' } });
     }
   }
 
-  private async settle(companyId: string, setup: CrmSetup, atWork: boolean, now: Date): Promise<void> {
+  private async settle(companyId: string, setup: CrmSetup, atWork: boolean, now: Date, today: Date): Promise<void> {
     const waiting = await this.prisma.crmCareItem.findMany({ where: { companyId, state: 'WAITING', OR: [{ ruleId: null }, { rule: { active: true } }] }, include: ITEM, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: CARE_LIMITS.found });
     if (waiting.length === 0) return;
     const account = setup.features.inbox ? await this.business.ownSender(companyId) : null;
@@ -90,7 +93,7 @@ export class CareSweep {
     const asked = new Map<string, CrmWaTemplate>();
     for (const item of waiting) {
       const address = item.customer.phone ? toE164(item.customer.phone) : null;
-      const why = await this.cannot(item, setup, account, address);
+      const why = late(item, now, today) ? 'It waited too long to be sent' : await this.cannot(item, setup, account, address);
       if (why) {
         await this.pass(item, why);
         continue;
@@ -101,6 +104,13 @@ export class CareSweep {
       asked.set(stored.id, template);
       if (template.status !== 'APPROVED') {
         await this.pass(item, 'WhatsApp does not approve the message any more');
+        continue;
+      }
+      // Meta may have filed it as an offer since: then a yes to service messages is not enough any more.
+      const purpose = purposeOf(item.kind, template.category);
+      const refused = purpose === purposeOf(item.kind, stored.category) ? null : await this.sender.notAllowed({ companyId, shopId: item.shopId, address: address! }, purpose);
+      if (refused) {
+        await this.pass(item, refused);
         continue;
       }
       left -= 1;
@@ -115,13 +125,12 @@ export class CareSweep {
     if (!setup.features.inbox) return 'The WhatsApp inbox is switched off';
     if (!account || account.businessAccountId !== item.rule.template.wabaId) return 'No WhatsApp number is connected for this message';
     if (!address) return 'No mobile number';
-    return this.sender.notAllowed({ companyId: item.companyId, shopId: item.shopId, address }, CARE_KINDS[item.kind as CareKind].purpose);
+    return this.sender.notAllowed({ companyId: item.companyId, shopId: item.shopId, address }, purposeOf(item.kind, item.rule.template.category));
   }
 
-  /** Over to staff. Nobody is phoned only to be asked for an opinion, nor after a stop. */
+  /** Over to staff, or to nobody. */
   private async pass(item: CrmCareItem, note: string): Promise<void> {
-    const quiet = item.kind === 'FEEDBACK' || note.startsWith('Asked for no more');
-    await this.prisma.crmCareItem.updateMany({ where: { id: item.id, state: 'WAITING' }, data: { state: quiet ? 'SKIPPED' : 'TASK', note } });
+    await this.prisma.crmCareItem.updateMany({ where: { id: item.id, state: 'WAITING' }, data: { state: unsent(item.kind, note.startsWith('Asked for no more')), note } });
   }
 
   /** False when this round should end. */
@@ -151,7 +160,7 @@ export class CareSweep {
       return true;
     }
     if (result.went === 'unknown') {
-      await settle('TASK', 'A message may or may not have gone');
+      await settle(unsent(item.kind), 'A message may or may not have gone');
       return false;
     }
     const { kind, reason } = result;
@@ -160,10 +169,10 @@ export class CareSweep {
       return false;
     }
     if (kind === 'person' || kind === 'stopped') {
-      await settle(kind === 'stopped' || item.kind === 'FEEDBACK' ? 'SKIPPED' : 'TASK', reason);
+      await settle(unsent(item.kind, kind === 'stopped'), reason);
       return true;
     }
-    await settle(item.kind === 'FEEDBACK' ? 'SKIPPED' : 'TASK', reason);
+    await settle(unsent(item.kind), reason);
     await this.prisma.crmCareRule.updateMany({ where: { id: item.ruleId!, active: true }, data: { active: false, stopReason: `WhatsApp: ${reason}`.slice(0, 300) } });
     return false;
   }

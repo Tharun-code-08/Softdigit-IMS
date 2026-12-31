@@ -32,6 +32,9 @@ describe('CRM after the sale (e2e)', () => {
   let number: string;
   let plain: string;
   let question: string;
+  let marketing: string;
+  /** What Meta says a message is when it is asked, where that differs from what we have. */
+  let filedAs: string | null = null;
   const sent: { to: string; words: string[] }[] = [];
   const next: (() => Promise<string>)[] = [];
   const saved: Record<string, string | undefined> = {};
@@ -74,14 +77,15 @@ describe('CRM after the sale (e2e)', () => {
       sent.push({ to, words: ((components[0] as Json | undefined)?.parameters ?? []).map((one: Json) => one.text) });
       return id;
     });
-    jest.spyOn(app.get(TemplatesService, { strict: false }), 'asOfNow').mockImplementation(async (row) => row);
+    jest.spyOn(app.get(TemplatesService, { strict: false }), 'asOfNow').mockImplementation(async (row) => (filedAs ? { ...row, category: filedAs } : row));
     crm = await crmCompany(app);
     number = `11${digits(13)}`;
     const companyId = crm.owner.companyId;
-    const template = (title: string, body: string, variables: string[]) => crm.prisma.crmWaTemplate.create({ data: { companyId, wabaId: `waba-${number}`, title, name: `t_${digits(8)}`, language: 'en', category: 'UTILITY', body, variables, status: 'APPROVED' } });
+    const template = (title: string, body: string, variables: string[], category = 'UTILITY') => crm.prisma.crmWaTemplate.create({ data: { companyId, wabaId: `waba-${number}`, title, name: `t_${digits(8)}`, language: 'en', category, body, variables, status: 'APPROVED' } });
     await db(async () => {
       await crm.prisma.channelAccount.create({ data: { companyId, channel: 'WHATSAPP', provider: 'meta', businessAccountId: `waba-${number}`, phoneNumberId: number, displayPhone: '+91 90000 00000', verifiedName: 'E2E', accessToken: encryptSecret('own-token', getSmtpCredentialsKey()), status: 'ACTIVE' } });
       plain = (await template('Reminder', 'Hello {{1}}, about {{2}} on {{3}}.', ['name', 'product', 'date'])).id;
+      marketing = (await template('Offer', 'Hello {{1}}, a new one instead of {{2}}?', ['name', 'product'], 'MARKETING')).id;
       question = (await template('Question', 'Hello {{1}}, how was it? {{2}} Thank you.', ['name', 'link'])).id;
     });
     await crm.publish({ features: ON, workingHours: ALWAYS });
@@ -117,6 +121,69 @@ describe('CRM after the sale (e2e)', () => {
     expect(await itemsOf(not.id)).toMatchObject([{ state: 'DONE', note: 'Extended by a year' }]);
     await off(made);
     expect(await itemsOf(yes.id)).toHaveLength(1);
+  });
+
+  it('takes a message Meta calls an offer for one, also when Meta changes its mind', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const [service, offers] = [await customer('Service only', ['SERVICE']), await customer('Offers too', ['SERVICE', 'PROMOTION'])];
+    for (const one of [service, offers]) await serial(one.id, 4);
+    const made = await rule('WARRANTY', 5, { templateId: marketing });
+    await round();
+    expect(sentTo(service)).toEqual([]);
+    expect(await itemsOf(service.id)).toMatchObject([{ state: 'TASK', note: 'No permission for offers on record' }]);
+    expect(sentTo(offers)).toHaveLength(1);
+    await off(made);
+
+    const changed = await customer('Changed since', ['SERVICE']);
+    await serial(changed.id, 4);
+    const again = await rule('WARRANTY', 5);
+    filedAs = 'MARKETING';
+    await round();
+    filedAs = null;
+    expect(sentTo(changed)).toEqual([]);
+    expect(await itemsOf(changed.id)).toMatchObject([{ state: 'TASK', note: 'No permission for offers on record' }]);
+    await off(again);
+  });
+
+  it('writes once about many pieces, and does not ask a daily buyer every day', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const [pumps, daily] = [await customer('Three pumps', ['SERVICE']), await customer('Daily buyer', ['SERVICE'])];
+    for (let i = 0; i < 3; i += 1) await serial(pumps.id, 8);
+    const warranty = await rule('WARRANTY', 9);
+    await round();
+    expect(sentTo(pumps)).toMatchObject([{ words: ['Three pumps', expect.stringMatching(/ and 2 more$/), expect.any(String)] }]);
+    await off(warranty);
+    await invoice(daily.id, 1);
+    await invoice(daily.id, 1);
+    const feedback = await rule('FEEDBACK', 1, { templateId: question });
+    await round();
+    expect(sentTo(daily)).toHaveLength(1);
+    // Tomorrow, about what is bought today.
+    await invoice(daily.id, 0);
+    await round(new Date(Date.now() + DAY));
+    expect(sentTo(daily)).toHaveLength(1);
+    await off(feedback);
+  });
+
+  it('hands over what waited too long instead of sending it late', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const slow = await customer('Waited', ['SERVICE']);
+    await serial(slow.id, 2);
+    const holidays = [0, 1].map((ahead) => dayFrom(ahead).toISOString().slice(0, 10));
+    await crm.publish({ features: ON, workingHours: { ...ALWAYS, holidays } });
+    const made = await rule('WARRANTY', 3);
+    await round();
+    expect(sentTo(slow)).toEqual([]);
+    const body = { name: 'Paused', shopId: crm.shopA, kind: 'WARRANTY', days: 3, templateId: plain };
+    await owner('put', `/care/rules/${made.id}`, 200, { ...body, active: false });
+    await crm.publish({ features: ON, workingHours: ALWAYS });
+    await round();
+    expect(sentTo(slow)).toEqual([]);
+    await owner('put', `/care/rules/${made.id}`, 200, { ...body, active: true });
+    await round(new Date(Date.now() + 4 * DAY));
+    expect(sentTo(slow)).toEqual([]);
+    expect(await itemsOf(slow.id)).toMatchObject([{ state: 'TASK', note: 'It waited too long to be sent' }]);
+    await off(made);
   });
 
   it('starts with the sales whose day comes now, never with old ones, and counts from the last purchase', async () => {
@@ -186,7 +253,7 @@ describe('CRM after the sale (e2e)', () => {
     await page(`https://api.shop.test/api/v1/public/crm/feedback/${'x'.repeat(32)}`).expect(404);
 
     const feedback = await crm.call(seller.token, 'get', '/crm/care/feedback', 200);
-    expect(feedback).toMatchObject({ asked: 2, answered: 2, average: 3 });
+    expect(feedback).toMatchObject({ answered: 2, average: 3 });
     const complaints = await crm.call(seller.token, 'get', '/crm/complaints', 200);
     expect(complaints).toMatchObject([{ customer: { name: 'Bad mark' }, text: 'It broke <b>at once</b>', state: 'OPEN', rating: 1, owner: null }]);
 

@@ -1,6 +1,6 @@
 import { Prisma, type CrmCareRule } from '@prisma/client';
 import { withLine } from '../campaigns/segment-query';
-import { LATE_DAYS, type CareKind } from './care-kinds';
+import { ASK_AGAIN_DAYS, LATE_DAYS, type CareKind } from './care-kinds';
 
 export type Due = { key: string; customerId: string; about: string; aboutDate: Date | null };
 
@@ -24,13 +24,16 @@ export function dueFor(tx: Prisma.TransactionClient, rule: CrmCareRule, today: D
   const sale = Prisma.sql`i.shop_id = ${rule.shopId}::uuid AND i.status NOT IN ('DRAFT', 'VOID') AND i.kind = 'INVOICE' AND NOT i.is_opening AND i.credited_value < i.total_value`;
   const ofCategory = rule.category ? Prisma.sql`AND ${withLine(rule.category)}` : Prisma.empty;
 
+  // One message for all that ends or was bought on one day, however many pieces it was.
+  const more = Prisma.sql`CASE WHEN count(*) > 1 THEN ' and ' || (count(*) - 1) || ' more' ELSE '' END`;
   switch (rule.kind as CareKind) {
     case 'WARRANTY':
       return take(Prisma.sql`
-        SELECT s.id::text || ':' || s.warranty_end::text AS key, s.customer_id, p.description || ' (' || s.serial || ')' AS about, s.warranty_end AS about_date
+        SELECT s.customer_id::text || ':' || s.warranty_end::text AS key, s.customer_id, min(p.description || ' (' || s.serial || ')') || ${more} AS about, s.warranty_end AS about_date
         FROM serial_numbers s JOIN products p ON p.id = s.product_id
         WHERE s.company_id = ${rule.companyId}::uuid AND s.status = 'SOLD' AND s.customer_id IS NOT NULL AND s.warranty_end >= ${day(today)}::date AND s.warranty_end <= ${plus(today, rule.days)}::date
-          AND (${rule.category}::text = '' OR lower(p.category) = lower(${rule.category}))`);
+          AND (${rule.category}::text = '' OR lower(p.category) = lower(${rule.category}))
+        GROUP BY s.customer_id, s.warranty_end`);
     case 'RENEWAL':
       return take(Prisma.sql`
         SELECT s.id::text || ':' || s.end_date::text AS key, s.customer_id, s.subscription_number AS about, s.end_date AS about_date
@@ -42,9 +45,16 @@ export function dueFor(tx: Prisma.TransactionClient, rule: CrmCareRule, today: D
         SELECT i.customer_id::text || ':' || max(i.invoice_date)::text AS key, i.customer_id, ${rule.category || 'your last purchase'}::text AS about, max(i.invoice_date) AS about_date
         FROM invoice_header i WHERE ${sale} ${ofCategory}
         GROUP BY i.customer_id HAVING max(i.invoice_date) >= ${from}::date AND max(i.invoice_date) <= ${to}::date`);
+    case 'FEEDBACK':
+      return take(Prisma.sql`
+        SELECT DISTINCT ON (i.customer_id) i.id::text AS key, i.customer_id, i.invoice_number AS about, i.invoice_date AS about_date
+        FROM invoice_header i WHERE ${sale} AND i.invoice_date >= ${from}::date AND i.invoice_date <= ${to}::date ${ofCategory}
+          AND NOT EXISTS (SELECT 1 FROM crm_care_items had WHERE had.rule_id = ${rule.id}::uuid AND had.customer_id = i.customer_id AND had.created_at >= ${plus(today, -ASK_AGAIN_DAYS)}::date)
+        ORDER BY i.customer_id, i.invoice_date DESC, i.id`);
     default:
       return take(Prisma.sql`
-        SELECT i.id::text AS key, i.customer_id, i.invoice_number AS about, i.invoice_date AS about_date
-        FROM invoice_header i WHERE ${sale} AND i.invoice_date >= ${from}::date AND i.invoice_date <= ${to}::date ${ofCategory}`);
+        SELECT i.customer_id::text || ':' || i.invoice_date::text AS key, i.customer_id, min(i.invoice_number) || ${more} AS about, i.invoice_date AS about_date
+        FROM invoice_header i WHERE ${sale} AND i.invoice_date >= ${from}::date AND i.invoice_date <= ${to}::date ${ofCategory}
+        GROUP BY i.customer_id, i.invoice_date`);
   }
 }
