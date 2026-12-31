@@ -12,7 +12,7 @@ import { TenantContext } from '../../../common/tenant/tenant-context';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { CrmFeatureKey } from '../setup/crm-features';
 import { CrmSetupService } from '../setup/crm-setup.service';
-import { formContentSchema, typedEmail, typedPhone, typedText, type FormContent, type Typed } from './form-content';
+import { formContentSchema, isAsked, typedEmail, typedPhone, typedText, type FormContent, type Typed } from './form-content';
 import type { FormView, PageValues } from './form-page';
 import { IntakeService, type TakenFile } from './intake.service';
 
@@ -130,6 +130,8 @@ export class PublicFormsService {
     if (!phone && !email) return again(content.askEmail ? 'Please give a phone number or an email address.' : 'Please give a phone number.');
     const answers: Typed['answers'] = [];
     for (const [i, question] of content.questions.entries()) {
+      // What was not asked is neither needed nor kept.
+      if (!isAsked(question, body)) continue;
       const answer = typedText(body[`q${i}`], 300);
       if (question.required && !answer) return again(`Please answer: ${question.label}`);
       if (answer && question.choices.length > 0 && !question.choices.includes(answer)) return again(`Please choose: ${question.label}`);

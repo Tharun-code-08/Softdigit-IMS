@@ -6,7 +6,8 @@ import { toE164 } from '../../../common/otp/phone';
  * A version is never changed, so what a visitor agreed to is the text they saw.
  */
 const line = (most: number) => z.string().trim().min(1).max(most);
-const question = z.strictObject({ label: line(120), choices: z.array(line(60)).max(20).default([]), required: z.boolean().default(false) });
+/** `showIf`: asked only when an earlier question, one with choices and no condition of its own, was answered with `is`. */
+const question = z.strictObject({ label: line(120), choices: z.array(line(60)).max(20).default([]), required: z.boolean().default(false), showIf: z.strictObject({ question: z.number().int().min(0).max(9), is: line(60) }).optional() });
 /** One tick for one channel and purpose. Never ticked by the form. */
 const tick = z.strictObject({ channel: z.enum(['WHATSAPP', 'PHONE', 'EMAIL', 'SMS']), purpose: z.enum(['PROMOTION', 'SERVICE']), text: line(300) });
 
@@ -34,9 +35,19 @@ export const formContentSchema = z
     questions: z.array(question).max(10).default([]),
     ticks: z.array(tick).max(6).default([]),
   })
-  .refine((content) => new Set(content.ticks.map((one) => `${one.channel}:${one.purpose}`)).size === content.ticks.length, { path: ['ticks'], message: 'One tick for each channel and purpose' });
+  .refine((content) => new Set(content.ticks.map((one) => `${one.channel}:${one.purpose}`)).size === content.ticks.length, { path: ['ticks'], message: 'One tick for each channel and purpose' })
+  .superRefine(({ questions }, ctx) => {
+    questions.forEach((one, i) => {
+      if (!one.showIf) return;
+      const on = one.showIf.question < i ? questions[one.showIf.question] : undefined;
+      if (!on || on.showIf || !on.choices.includes(one.showIf.is)) ctx.addIssue({ code: 'custom', path: ['questions', i], message: `"${one.label}" can only depend on an answer to choose from, of a question above it that is always asked` });
+    });
+  });
 
 export type FormContent = z.infer<typeof formContentSchema>;
+
+/** Whether a question is asked, given what was sent. */
+export const isAsked = (question: FormContent['questions'][number], sent: Record<string, unknown>): boolean => !question.showIf || typedText(sent[`q${question.showIf.question}`], 300) === question.showIf.is;
 
 /** What somebody typed or another system sent, ready to be kept. */
 export type Typed = {

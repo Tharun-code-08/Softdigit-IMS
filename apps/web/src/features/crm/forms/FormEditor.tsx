@@ -16,7 +16,7 @@ const PURPOSES = [{ value: 'PROMOTION', label: 'Offers' }, { value: 'SERVICE', l
 const LABELS: FormContent['labels'] = { name: 'Your name', phone: 'Phone number', email: 'Email', city: 'City', message: 'What do you need?', files: 'Photos or a PDF (optional)' };
 const LABEL_OF: Record<keyof FormContent['labels'], string> = { name: 'Name box', phone: 'Phone box', email: 'Email box', city: 'City box', message: 'Message box', files: 'Files box' };
 
-type Question = { label: string; choices: string; required: boolean };
+type Question = { label: string; choices: string; required: boolean; showIf?: { question: number; is: string } };
 type Tick = FormContent['ticks'][number];
 type Content = Omit<FormContent, 'questions'> & { questions: Question[] };
 
@@ -34,13 +34,27 @@ function nextTick(ticks: Tick[]): Tick | null {
   return null;
 }
 
+const choicesOf = (question: Question) => question.choices.split(',').map((choice) => choice.trim()).filter(Boolean);
+/** The answers a question can depend on: those of the questions above it that are always asked. */
+const answersAbove = (questions: Question[], at: number) =>
+  questions.slice(0, at).flatMap((one, i) => (one.label.trim() && !one.showIf ? choicesOf(one).map((is, nth) => ({ value: `${i}:${nth}`, question: i, is, label: `When "${one.label}" is "${is}"` })) : []));
+
+/** Empty rows are left out, so a condition is pointed at where its question ends up. One on an answer that is gone is dropped. */
+function sentQuestions(questions: Question[]) {
+  const kept = questions.map((one, at) => ({ one, at })).filter(({ one }) => one.label.trim());
+  return kept.map(({ one, at }) => {
+    const on = one.showIf && answersAbove(questions, at).find((answer) => answer.question === one.showIf!.question && answer.is === one.showIf!.is);
+    return { ...one, choices: choicesOf(one), showIf: on ? { question: kept.findIndex((each) => each.at === on.question), is: on.is } : undefined };
+  });
+}
+
 /** As the server takes it: rows and words left empty are dropped, so that its own words stand there. */
 const asSent = (content: Content): object => ({
   ...content,
   button: content.button.trim() || undefined,
   thanks: content.thanks.trim() || undefined,
   labels: Object.fromEntries(Object.entries(content.labels).filter(([, words]) => words.trim())),
-  questions: content.questions.filter((one) => one.label.trim()).map((one) => ({ ...one, choices: one.choices.split(',').map((choice) => choice.trim()).filter(Boolean) })),
+  questions: sentQuestions(content.questions),
   ticks: content.ticks.filter((one) => one.text.trim()),
 });
 
@@ -57,6 +71,25 @@ const Check = ({ label, checked, onChange, disabled }: { label: string; checked:
     {label}
   </label>
 );
+
+function WhenAsked({ questions, at, onChange }: { questions: Question[]; at: number; onChange: (showIf: Question['showIf']) => void }) {
+  const answers = answersAbove(questions, at);
+  const { showIf } = questions[at];
+  // A question others depend on is always asked.
+  if (answers.length === 0 || questions.some((one) => one.showIf?.question === at)) return null;
+  const chosen = answers.find((one) => one.question === showIf?.question && one.is === showIf.is);
+  return (
+    <ChoiceSelect
+      aria-label={`When question ${at + 1} is asked`}
+      value={chosen?.value ?? 'always'}
+      onValueChange={(value) => {
+        const next = answers.find((one) => one.value === value);
+        onChange(next && { question: next.question, is: next.is });
+      }}
+      options={[{ value: 'always', label: 'Always asked' }, ...answers]}
+    />
+  );
+}
 
 type Props = { data: LeadForms; shops: { id: string; name: string }[]; form: LeadForm | null; onClose: () => void };
 
@@ -86,6 +119,8 @@ function Fields({ data, shops, form, onClose }: Props) {
   const setQuestion = (at: number, changes: Partial<Question>) => set({ questions: content.questions.map((one, i) => (i === at ? { ...one, ...changes } : one)) });
   const setTick = (at: number, changes: Partial<Tick>) => set({ ticks: content.ticks.map((one, i) => (i === at ? { ...one, ...changes } : one)) });
   const added = nextTick(content.ticks);
+  const removeQuestion = (at: number) =>
+    set({ questions: content.questions.filter((_, i) => i !== at).map((one) => (!one.showIf || one.showIf.question < at ? one : { ...one, showIf: one.showIf.question === at ? undefined : { ...one.showIf, question: one.showIf.question - 1 } })) });
   const send = (event: FormEvent) => {
     event.preventDefault();
     save.mutate({ id: form?.id, name: name.trim(), shopId, sourceKey, campaign: campaign.trim(), active, content: asSent(content) }, {
@@ -118,9 +153,10 @@ function Fields({ data, shops, form, onClose }: Props) {
         <div key={at} className="space-y-2 rounded-xl border border-border p-4">
           <Input aria-label={`Question ${at + 1}`} maxLength={120} value={question.label} placeholder="Question" onChange={(event) => setQuestion(at, { label: event.target.value })} />
           <Input aria-label={`Answers to choose from, question ${at + 1}`} value={question.choices} placeholder="Answers to choose from, with commas (or leave empty)" onChange={(event) => setQuestion(at, { choices: event.target.value })} />
+          <WhenAsked questions={content.questions} at={at} onChange={(showIf) => setQuestion(at, { showIf })} />
           <div className="flex items-center justify-between gap-2">
             <Check label="Must be answered" checked={question.required} onChange={(required) => setQuestion(at, { required })} />
-            <Button type="button" size="sm" variant="ghost" onClick={() => set({ questions: content.questions.filter((_, i) => i !== at) })}>Remove</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => removeQuestion(at)}>Remove</Button>
           </div>
         </div>
       ))}

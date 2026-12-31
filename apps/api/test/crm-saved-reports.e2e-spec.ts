@@ -8,6 +8,7 @@ import { ReportSendsService } from '../src/modules/crm/report-builder/report-sen
 import { STARTER_SETUP, type CrmSetup } from '../src/modules/crm/setup/crm-setup.schema';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+import { grLineItem, todayDateString } from './helpers/e2e-http';
 
 const ON = { ...STARTER_SETUP.features, reportBuilder: true };
 const list = (more: Json = {}): Json => ({ dataset: 'leads', columns: ['name', 'owner'], filters: [], period: { field: 'added', range: 'all' }, group: null, across: null, measure: { how: 'count', of: null }, chart: 'none', ...more });
@@ -260,5 +261,37 @@ describe('saved reports (e2e)', () => {
       Object.assign(LIMITS, before);
     }
     await run(crm, crm.owner.token, report.id);
+  });
+
+  it('leaves the counter free: a sale goes through while more reports are stuck than may run at once', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { crm, companyId, priya } = await company();
+    await leadFor(crm, priya, 'One');
+    const report = await save(crm, { name: 'All', definition: list() });
+    const { token, shopId, productId, storageLocationId, customerId } = crm.owner;
+    const received = await crm.call(token, 'post', '/goods-receipts', 201, { grDate: todayDateString(), shopId, supplierName: 'Supplier', items: [grLineItem({ productId, storageLocationId, quantity: 5, purchaseRate: 30 })] });
+    await crm.call(token, 'post', `/goods-receipts/${received.id}/post`, 201);
+    const sale = (amount: number) => crm.send(token, 'post', '/pos/sales').send({ shopId, customerId, lines: [{ productId, quantity: 1 }], payments: [{ method: 'CASH', amount }] });
+    // The first call says what the payment must be.
+    const total = Number(JSON.stringify((await sale(0.01)).body).match(/invoice total \(([\d.]+)\)/)?.[1]);
+
+    let finished = 0;
+    const reports: Promise<unknown>[] = [];
+    await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, () =>
+      crm.prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`LOCK TABLE crm_leads IN ACCESS EXCLUSIVE MODE`;
+          for (let i = 0; i < LIMITS.atOnce + 4; i += 1) reports.push(run(crm, token, report.id).finally(() => { finished += 1; }));
+          // Long enough for the first ones to reach the database and stand there.
+          await new Promise((done) => setTimeout(done, 500));
+          const sold = await sale(total);
+          expect({ status: sold.status, body: sold.body }).toMatchObject({ status: 201 });
+          expect(finished).toBe(0);
+        },
+        { timeout: 30_000 },
+      ),
+    );
+    // Those that had to wait are worked out after all.
+    await Promise.all(reports);
   });
 });

@@ -71,6 +71,7 @@ export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
 
 export const PART_LABEL: Record<SetupPart, string> = {
   pack: 'Starter pack',
+  packVersion: 'Version of the pack',
   statuses: 'Statuses',
   sources: 'Lead sources',
   questions: 'When a lead is qualified',

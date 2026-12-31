@@ -39,7 +39,7 @@ export type FormView = {
  * These pages are shown inside other people's websites, so they alone may be framed. They run nothing but the check
  * that a person is there, load nothing else, and send only to this server.
  */
-function send(res: Response, status: number, language: string, title: string, body: (nonce: string) => string) {
+function send(res: Response, status: number, language: string, title: string, body: (nonce: string) => string, css = '') {
   const nonce = randomBytes(16).toString('base64');
   res.removeHeader('X-Frame-Options');
   res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'nonce-${nonce}'; script-src ${TURNSTILE}; frame-src ${TURNSTILE}; form-action 'self'; base-uri 'none'; frame-ancestors *`);
@@ -52,7 +52,7 @@ function send(res: Response, status: number, language: string, title: string, bo
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${escapeHtml(title)}</title>
-<style nonce="${nonce}">${STYLE}</style>
+<style nonce="${nonce}">${STYLE}${css}</style>
 </head>
 <body><main>${body(nonce)}</main></body>
 </html>`);
@@ -62,6 +62,20 @@ function send(res: Response, status: number, language: string, title: string, bo
 export const sendMessagePage = (res: Response, status: number, language: string, title: string, message: string) =>
   send(res, status, language, title, () => `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>`);
 
+/**
+ * Shows a conditional question only while its answer is chosen, without any script. Only positions go into the style,
+ * never the company's words. A browser that cannot do this shows the question always, and the server ignores it.
+ */
+function conditions(questions: FormContent['questions']): string {
+  const rules = questions.flatMap((question, i) => {
+    if (!question.showIf) return [];
+    // The first option is the empty one, and positions count from 1.
+    const at = questions[question.showIf.question]!.choices.indexOf(question.showIf.is) + 2;
+    return `#w${i}{display:none}form:has(select[name=q${question.showIf.question}] option:nth-child(${at}):checked) #w${i}{display:block}`;
+  });
+  return rules.length > 0 ? `@supports selector(:has(*)){${rules.join('')}}` : '';
+}
+
 export function sendFormPage(res: Response, status: number, view: FormView) {
   const { content, values = {} } = view;
   const { labels } = content;
@@ -69,10 +83,12 @@ export function sendFormPage(res: Response, status: number, view: FormView) {
   const field = (name: string, label: string, type: string, more: string) => `<label>${escapeHtml(label)}<input type="${type}" name="${name}" value="${value(name)}" ${more}></label>`;
   const questions = content.questions.map((question, i) => {
     const name = `q${i}`;
-    const required = question.required ? 'required' : '';
-    if (question.choices.length === 0) return field(name, question.label, 'text', `maxlength="300" ${required}`);
+    // One that may be hidden is never "required" to the browser: it would stop the sending of a form nobody can see it on.
+    const required = question.required && !question.showIf ? 'required' : '';
+    const wrapped = (html: string) => (question.showIf ? `<div id="w${i}">${html}</div>` : html);
+    if (question.choices.length === 0) return wrapped(field(name, question.label, 'text', `maxlength="300" ${required}`));
     const options = question.choices.map((choice) => `<option${values[name] === choice ? ' selected' : ''}>${escapeHtml(choice)}</option>`).join('');
-    return `<label>${escapeHtml(question.label)}<select name="${name}" ${required}><option value=""></option>${options}</select></label>`;
+    return wrapped(`<label>${escapeHtml(question.label)}<select name="${name}" ${required}><option value=""></option>${options}</select></label>`);
   });
   const ticks = content.ticks.map((tick, i) => `<label class="tick"><input type="checkbox" name="tick${i}" value="yes"${values[`tick${i}`] ? ' checked' : ''}><span>${escapeHtml(tick.text)}</span></label>`);
 
@@ -96,5 +112,5 @@ ${ticks.join('')}
 <div class="check"><div class="cf-turnstile" data-sitekey="${escapeHtml(view.siteKey)}"></div></div>
 <button type="submit">${escapeHtml(content.button)}</button>
 </form>
-<script src="${TURNSTILE}/turnstile/v0/api.js" async defer></script>`);
+<script src="${TURNSTILE}/turnstile/v0/api.js" async defer></script>`, conditions(content.questions));
 }

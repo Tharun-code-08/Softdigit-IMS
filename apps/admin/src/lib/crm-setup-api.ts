@@ -55,6 +55,7 @@ export type CrmAi = { about: string; marks: { company: boolean; mistake: boolean
 /** One customer's CRM setup. The API refuses any property it does not know, so nothing of the page may be kept in it. */
 export type CrmSetup = {
   pack: string;
+  packVersion: number;
   statuses: CrmStatus[];
   sources: CrmSource[];
   questions: CrmQuestion[];
@@ -99,8 +100,10 @@ export type SetupState = {
 export type CustomerGroup = { id: string; name: string };
 /** What the AI did for one shop this month. */
 export type AiUse = { shop: string; checks: number; costMicros: number };
+/** A filled-in setup for a kind of business. */
+export type CrmPack = { key: string; name: string; version: number };
 /** `customerGroups`: the ones a new customer can be put into. `templates`: the messages the AI may write first. */
-export type SetupOverview = SetupState & { shops: CrmShop[]; customerGroups: CustomerGroup[]; templates: { id: string; title: string }[]; connections: string[]; aiUse: AiUse[] };
+export type SetupOverview = SetupState & { shops: CrmShop[]; customerGroups: CustomerGroup[]; templates: { id: string; title: string }[]; connections: string[]; aiUse: AiUse[]; packs: CrmPack[] };
 
 export type SampleLead = { shopId?: string; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string; answers?: Record<string, string> };
 export type SampleResult = { goesTo: string[] | null; rule: number | null; qualified: boolean; missing: string[] };
@@ -138,6 +141,11 @@ export const crmSetupApi = {
   async tryAutomation(companyId: string, document: CrmSetup, automationKey: string, sample: AutomationSample): Promise<AutomationPreview> {
     const res = await api.post(`${path(companyId)}/try-automation`, { document, automationKey, sample });
     return unwrap<AutomationPreview>(res.data);
+  },
+  /** A pack laid on a setup: what the shop changed stays, and is named in `kept`. Saves nothing. */
+  async applyPack(companyId: string, document: CrmSetup, pack: string): Promise<{ document: CrmSetup; kept: string[] }> {
+    const res = await api.post(`${path(companyId)}/apply-pack`, { document, pack });
+    return unwrap<{ document: CrmSetup; kept: string[] }>(res.data);
   },
   /** Where made-up leads would go. Saves nothing. */
   async try(companyId: string, document: CrmSetup, samples: SampleLead[]): Promise<SampleResult[]> {

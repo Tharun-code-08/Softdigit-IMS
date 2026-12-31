@@ -18,7 +18,7 @@ function apiError(status: number, error: { code: string; message: string }) {
 const setupChanged = () => apiError(409, { code: 'SETUP_CHANGED', message: 'Somebody changed the setup in the meantime. Load it again.' });
 
 /** What a write answers: the state without the shops and the customer groups. */
-function written({ shops: _shops, customerGroups: _groups, templates: _templates, connections: _connections, aiUse: _aiUse, ...state }: SetupOverview): SetupState {
+function written({ shops: _shops, customerGroups: _groups, templates: _templates, connections: _connections, aiUse: _aiUse, packs: _packs, ...state }: SetupOverview): SetupState {
   return state;
 }
 const drafted = (document: CrmSetup, over: Partial<NonNullable<SetupState['draft']>> = {}) => ({ document, revision: 1, basedOn: 0, changes: [{ question: 'When is a lead qualified?', live: 'Need is clear', draft: 'Need is clear; Who decides' }], ...over });
@@ -558,6 +558,29 @@ describe('publishing', () => {
     expect(publish).toHaveBeenCalledWith('c1', 6, 'a sked by phone');
     expect(await screen.findByText('Version 4 is live. The shop works with it now.')).toBeInTheDocument();
     expect(screen.getByText('No draft')).toBeInTheDocument();
+  });
+
+  it('puts a pack on the page, says what the shop keeps, and saves nothing by itself', async () => {
+    const packs = [{ key: 'retail_starter', name: 'Starter', version: 1 }, { key: 'wholesale', name: 'Wholesale', version: 1 }];
+    const { u } = await open(overviewFixture({ packs }));
+    const field = { key: 'credit_days', label: 'Credit days asked', type: 'number' as const, choices: [], active: true };
+    const applyPack = vi.spyOn(crmSetupApi, 'applyPack').mockResolvedValue({ document: setupFixture({ pack: 'wholesale', fields: [field] }), kept: ['Source: Shop visit'] });
+    const saveDraft = vi.spyOn(crmSetupApi, 'saveDraft').mockResolvedValue(written(overviewFixture()));
+    await u.click(button('Use a pack'));
+    const dialog = screen.getByRole('dialog', { name: 'Use a pack' });
+    await choose(within(dialog).getByLabelText('Kind of business'), 'wholesale');
+    await u.click(within(dialog).getByRole('button', { name: 'Use this pack' }));
+    expect(applyPack).toHaveBeenCalledWith('c1', expect.objectContaining({ pack: 'retail_starter' }), 'wholesale');
+    expect(await screen.findByText(/Kept as the shop has it: Source: Shop visit\./)).toBeInTheDocument();
+    expect(screen.getByText('Not saved yet: Starter pack, Fields.')).toBeInTheDocument();
+    expect(saveDraft).not.toHaveBeenCalled();
+    await u.click(button('Save draft'));
+    expect(saveDraft.mock.calls[0][2]).toMatchObject({ pack: 'wholesale', fields: [field] });
+  });
+
+  it('says when the pack in use has a newer version', async () => {
+    await open(overviewFixture({ packs: [{ key: 'retail_starter', name: 'Starter', version: 2 }] }));
+    expect(screen.getByText('A newer version is there')).toBeInTheDocument();
   });
 
   it('goes back to a chosen version with a reason', async () => {

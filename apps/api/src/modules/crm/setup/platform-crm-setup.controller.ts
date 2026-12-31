@@ -7,6 +7,7 @@ import { TenantContext } from '../../../common/tenant/tenant-context';
 import type { RequestUser } from '../../../common/types/request-user';
 import { PlatformAdminGuard } from '../../platform/platform-admin.guard';
 import { CrmSetupService } from './crm-setup.service';
+import { PACK_LIST } from './packs';
 
 const uuid = new ParseUUIDPipe();
 const reason = z.string().trim().min(3, 'Say why').max(500);
@@ -17,6 +18,8 @@ const trySchema = z.strictObject({
   document: z.unknown(),
   samples: z.array(z.strictObject({ shopId: z.string().uuid().nullish(), city: z.string().max(80).optional(), productGroup: z.string().max(100).optional(), need: z.string().max(500).optional(), budget: z.string().max(20).optional(), neededBy: z.string().max(10).optional(), answers: z.record(z.string().max(40), z.string().max(500)).optional() })).max(10),
 });
+
+const packSchema = z.strictObject({ document: z.unknown(), pack: z.string().max(40) });
 
 const tryAutomationSchema = z.strictObject({
   document: z.unknown(),
@@ -49,7 +52,7 @@ export class PlatformCrmSetupController {
   @Get()
   @ApiOperation({ summary: 'The live setup, the draft with its changes, the versions, and who can be given leads' })
   overview(@Param('companyId', uuid) companyId: string) {
-    return this.as(companyId, async () => ({ ...(await this.setups.overview(companyId)), shops: await this.setups.people(companyId), customerGroups: await this.setups.customerGroups(companyId), templates: await this.setups.templates(companyId), connections: await this.setups.connections(companyId), aiUse: await this.setups.aiUse(companyId) }));
+    return this.as(companyId, async () => ({ ...(await this.setups.overview(companyId)), shops: await this.setups.people(companyId), customerGroups: await this.setups.customerGroups(companyId), templates: await this.setups.templates(companyId), connections: await this.setups.connections(companyId), aiUse: await this.setups.aiUse(companyId), packs: PACK_LIST }));
   }
 
   @Put('draft')
@@ -61,6 +64,14 @@ export class PlatformCrmSetupController {
   @Delete('draft')
   discard(@Param('companyId', uuid) companyId: string, @Query('revision', ParseIntPipe) revision: number) {
     return this.as(companyId, () => this.setups.discardDraft(companyId, revision));
+  }
+
+  @Post('apply-pack')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'A pack laid on a setup, keeping what the shop changed. Nothing is saved' })
+  applyPack(@Param('companyId', uuid) companyId: string, @Body() body: unknown) {
+    const { document, pack } = read(packSchema, body);
+    return this.as(companyId, async () => this.setups.applyPack(document, pack));
   }
 
   @Post('try')

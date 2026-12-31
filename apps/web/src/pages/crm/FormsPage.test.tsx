@@ -58,6 +58,24 @@ describe('lead forms', () => {
     });
   });
 
+  it('keeps a condition on its question when one above is removed', async () => {
+    const questions = [{ label: 'Colour', choices: ['Red'], required: false }, { label: 'Size', choices: ['Small', 'Big'], required: false }, { label: 'Which lift?', choices: [], required: false, showIf: { question: 1, is: 'Big' } }];
+    now = forms({ forms: [{ ...forms().forms[0], content: { ...content, questions } }] });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Change Website enquiry' }));
+    // Only a question under one with choices can depend on it, and one that is depended on stays always asked.
+    expect(screen.queryByLabelText('When question 1 is asked')).toBeNull();
+    expect(screen.queryByLabelText('When question 2 is asked')).toBeNull();
+    expect(screen.getByLabelText('When question 3 is asked')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalled());
+    expect(api.put.mock.calls[0][1].content.questions).toEqual([
+      { label: 'Size', choices: ['Small', 'Big'], required: false },
+      { label: 'Which lift?', choices: [], required: false, showIf: { question: 0, is: 'Big' } },
+    ]);
+  });
+
   it('says why a form cannot be opened without the spam check', async () => {
     now = forms({ protection: false, forms: [] });
     open();

@@ -21,6 +21,7 @@ export const setup = (more: Partial<Setup['document']> = {}, mayChange: Setup['m
   mayChange,
   document: {
     pack: 'retail_starter',
+    packVersion: 1,
     statuses: [
       { key: 'new', name: 'New', kind: 'NEW', active: true },
       { key: 'assigned', name: 'Assigned', kind: 'WORKING', active: true },
