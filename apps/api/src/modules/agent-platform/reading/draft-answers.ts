@@ -1,25 +1,33 @@
 import { matchProduct, type ProductCandidate } from '@/common/matching/name-matching';
 import { activeLines, ownProductsOnly, type DraftEdit, type DraftLine, type ReadingDraft } from './reading-draft';
 import { saidNumber } from '../ai/tools/said-values';
+import { isUnitWord } from '@/modules/units/unit-words';
 
 /**
  * Changes to a waiting list said by the product's name ("blue pen 20", "remove eraser", "eraser vendam"), beside the ones said by
  * line number (draft-corrections.ts). Pure; null when the message is not surely one of these.
  */
 const NUM = String.raw`(?:₹|rs\.?\s*)?(\d[\d,]*(?:\.\d+)?)`;
-const TAIL = String.raw`(?:\s*(?:pcs|nos|kg|kgs|g|l|ltr|litre|box|pkt|கிலோ|லிட்டர்))?(?:\s+(?:kar\s*do|kardo|karo|podu|panni?du|please|pls|only|mattum))*`;
+const UNIT = String.raw`(?:\s*(?!(?:kar|kardo|karo|podu|panni?du|please|pls|only|mattum)\b)([\p{L}\p{M}]{1,15}))?`;
+const TAIL = String.raw`(?:\s+(?:kar\s*do|kardo|karo|podu|panni?du|please|pls|only|mattum))*`;
 const REMOVE = [/^(?:remove|delete|drop|leave\s+out|skip|take\s+out)\s+(?:the\s+)?(.{2,60})$/i, /^(.{2,60}?)\s+(?:vendam|venda|வேண்டாம்|nahi(?:\s+chahiye)?|hatao|hata\s+do|remove|not\s+needed)$/i];
-const BY_LINE = new RegExp(`^(?:line\\s*)?(\\d{1,3})\\s+(?:ka|ku|la|to)\\s+${NUM}${TAIL}$`, 'iu');
+const BY_LINE = new RegExp(`^(?:line\\s*)?(\\d{1,3})\\s+(?:ka|ku|la|to)\\s+${NUM}${UNIT}${TAIL}$`, 'iu');
 const RATE = new RegExp(`^(.{2,60}?)\\s+(?:rate|price|cost|vilai|daam)\\s*(?:is|=|:|to)?\\s*${NUM}${TAIL}$`, 'iu');
-const QUANTITY = new RegExp(`^(.{2,60}?)\\s+(?:qty|quantity|=|:|to|is|ka|ku)?\\s*${NUM}${TAIL}$`, 'iu');
+const QUANTITY = new RegExp(`^(.{2,60}?)\\s+(?:qty|quantity|=|:|to|is|ka|ku)?\\s*${NUM}${UNIT}${TAIL}$`, 'iu');
 
 function lineNamed(draft: ReadingDraft, said: string): DraftLine | null {
   const lines = activeLines(draft);
   const pool: ProductCandidate[] = lines.map((l) => ({ id: String(l.index), productCode: /\(([^()]+)\)\s*$/.exec(l.label ?? '')?.[1] ?? '', description: (l.label ?? l.name).replace(/\s*\([^()]+\)\s*$/, ''), uom: '', gstRate: 0 }));
   const match = matchProduct({ name: said }, pool, []);
-  // Among a few lines the closest one is meant, as long as it is the only close one.
-  const id = match.productId ?? match.onlyFit ?? (match.suggestions.length === 1 ? match.suggestions[0]!.productId : null);
+  // Every word said must be on the line, give or take a slip: "red pen" is not the blue pen, even when it is the only pen here.
+  const id = match.productId ?? match.onlyFit ?? match.closest;
   return lines.find((l) => String(l.index) === id) ?? null;
+}
+
+/** The quantity, with the unit said behind it; null when the word behind it is no unit (the message says something else). */
+function quantityEdits(line: number, value: string, unit: string | undefined): DraftEdit[] | null {
+  if (unit && !isUnitWord(unit)) return null;
+  return [{ op: 'set', line, field: 'quantity', value: saidNumber(value)! }, ...(unit ? [{ op: 'set' as const, line, field: 'unit' as const, value: unit }] : [])];
 }
 
 export function namedCorrection(draft: ReadingDraft, text: string): DraftEdit[] | null {
@@ -31,14 +39,14 @@ export function namedCorrection(draft: ReadingDraft, text: string): DraftEdit[] 
     if (named) return [{ op: 'remove', line: named.index }];
   }
   const byLine = BY_LINE.exec(said);
-  if (byLine && activeLines(draft).some((l) => l.index === Number(byLine[1]))) return [{ op: 'set', line: Number(byLine[1]), field: 'quantity', value: saidNumber(byLine[2])! }];
+  if (byLine && activeLines(draft).some((l) => l.index === Number(byLine[1]))) return quantityEdits(Number(byLine[1]), byLine[2]!, byLine[3]);
   const rate = RATE.exec(said);
   const rated = rate && lineNamed(draft, rate[1]!);
   if (rated) return [{ op: 'set', line: rated.index, field: draft.action === 'price_change' ? 'sellingPrice' : 'rate', value: saidNumber(rate[2])! }];
   const quantity = QUANTITY.exec(said);
   const counted = quantity && lineNamed(draft, quantity[1]!);
   // "blue pen 20": the figure may belong to the name ("atta 5"), so a name that holds it is left to the assistant.
-  if (counted && !(counted.label ?? counted.name).includes(quantity[2]!)) return [{ op: 'set', line: counted.index, field: 'quantity', value: saidNumber(quantity[2])! }];
+  if (counted && !(counted.label ?? counted.name).includes(quantity[2]!)) return quantityEdits(counted.index, quantity[2]!, quantity[3]);
   return null;
 }
 

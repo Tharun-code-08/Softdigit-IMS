@@ -128,6 +128,11 @@ describe('products as people write them', () => {
 describe('parties as people write them', () => {
   const parties = ['Kumar Agencies', 'Asha Stores', 'Sri Balaji Traders', 'Sri Balaji Trading Co'].map((name, i) => ({ id: name, name, gstin: null, phone: `98765433${10 + i}` }));
   const found = (name: string) => matchParty({ name, gstin: null, phone: null }, parties);
+  it('does not take another trade for the same party', () => {
+    const match = found('Kumar Traders');
+    expect([match.id, match.onlyFit]).toEqual([null, undefined]);
+    expect(match.suggestions[0]?.id).toBe('Kumar Agencies');
+  });
   it('knows a party with an address, a title, a slip or by phone', () => {
     for (const [said, wanted] of [['Kumar Agencies - ABC, Main Road, Madurai', 'Kumar Agencies'], ['M/s Asha Stores', 'Asha Stores'], ['Kumar Agency', 'Kumar Agencies'], ['aasha store', 'Asha Stores'], ['kumar', 'Kumar Agencies'], ['9876543311', 'Asha Stores']]) {
       const match = found(said!);

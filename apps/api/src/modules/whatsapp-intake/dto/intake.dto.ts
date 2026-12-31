@@ -38,6 +38,7 @@ export class ManualChoicesDto {
   @IsOptional() @IsBoolean() newSupplier?: boolean;
   /** By line: add the product with the bill. */
   @IsOptional() @IsArray() @ArrayMaxSize(200) newProducts?: boolean[];
+  @IsOptional() @IsArray() @ArrayMaxSize(200) linePacks?: Array<number | null>;
   @IsOptional() @IsBoolean() noInvoiceNumber?: boolean;
   @IsOptional() @IsBoolean() acceptTotals?: boolean;
 }

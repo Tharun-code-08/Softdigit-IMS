@@ -5,6 +5,7 @@ import { requireCompanyId, shopIdsForUser } from '@/common/utils/shop-scope';
 import { SERVICE_PLACEHOLDER_WHERE } from '@/modules/products/products.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { looksLikeShopId } from './shop-ref';
+import { UNIT_FACTS, type UnitFacts } from '@/modules/units/stock-unit';
 import { ToolRefusal } from './tool-refusal';
 
 /** A product as the drafting tools need it. */
@@ -18,7 +19,8 @@ export type FoundProduct = {
   sellingPrice: unknown;
   isActive: boolean;
   plants: Array<{ shopId: string }>;
-};
+  expiryTracking?: string;
+} & UnitFacts;
 export type ProductCandidateView = { id: string; productCode: string; description: string };
 /** Not surely one product: what to tell the model, and the products it may be (best first). */
 export type NotFound = { clarify: string; candidates?: ProductCandidateView[]; /** The product is known, but cannot be used here as it is. */ known?: true };
@@ -140,7 +142,7 @@ export class ProductFinderService {
       this.prisma.product.findMany({
         where: { companyId, isTemplate: false, NOT: SERVICE_PLACEHOLDER_WHERE, plants: { some: scope } },
         select: {
-          id: true, productCode: true, description: true, uom: true, category: true, purchasePrice: true, sellingPrice: true, isActive: true,
+          id: true, productCode: true, description: true, ...UNIT_FACTS, category: true, purchasePrice: true, sellingPrice: true, isActive: true, expiryTracking: true,
           plants: { where: scope, select: { shopId: true } },
           barcodes: { select: { barcode: true } },
         },

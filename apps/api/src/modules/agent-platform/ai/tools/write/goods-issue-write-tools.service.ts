@@ -15,7 +15,7 @@ import { ToolRefusal } from '../tool-refusal';
 import { ProductFinderService, type FoundProduct } from '../product-finder.service';
 import { allFound, notUsable, readLines, toTyped } from '../order-lines';
 import { TypedReadingService } from '../../../reading/typed-reading.service';
-import { stockUnitWord } from '../unit-words';
+import { stockUnitWord } from '@/modules/units/unit-words';
 
 const CREATE_GOODS_ISSUE = 'inventory.create_goods_issue';
 export { GOODS_ISSUE_TYPES };

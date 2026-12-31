@@ -29,6 +29,8 @@ export type ProductMatch = {
 };
 /** A choice list on WhatsApp has ten rows; two are kept for "add it" and "leave it out". */
 const MAX_SUGGESTIONS = 8;
+/** How many products are compared letter by letter with one name. */
+const CLOSE_LOOK = 200;
 
 /**
  * Lower case, "&" as "and", letters and digits only, single spaces. Letters of any script count (Tamil and Hindi names
@@ -119,7 +121,7 @@ export function nameWords(raw: string | null | undefined): string[] {
     .replace(/(\p{L}\p{M}*)(?=\d)/gu, '$1 ')
     .split(' ')
     .filter((w) => w && !FILLER.has(w))
-    .map((w) => UNIT_WORDS[w] ?? (/^[a-z]{4,}s$/.test(w) && !/(ss|us|is)$/.test(w) ? w.slice(0, -1) : w));
+    .map((w) => UNIT_WORDS[w] ?? (/^[a-z]{3,}s$/.test(w) && !/(ss|us|is)$/.test(w) ? w.slice(0, -1) : w));
 }
 
 const compact = (raw: string) => raw.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
@@ -174,7 +176,8 @@ function wordSimilarity(a: string, b: string): number {
   if (isFigure(a) || isFigure(b)) return 0;
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
   if (short.length >= 3 && long.startsWith(short)) return a.length <= b.length && short.length >= 4 ? 0.9 : 0.6;
-  if (short.length < 3) return 0;
+  // Too different in length to come near the least that counts.
+  if (short.length < 3 || short.length < long.length * 0.42) return 0;
   const edits = editDistance(a, b);
   const byEdits = 1 - edits / long.length;
   return Math.max(byEdits, dice(a, b)) >= 0.6 ? Math.max(byEdits, dice(a, b)) : 0;
@@ -291,11 +294,14 @@ export function matchProduct(
   const has = (entry: Entry, word: string) => entry.words.some((w) => w === word || (word.length >= 4 && !isFigure(word) && w.startsWith(word)));
   const { scores, alike } = wordScores(said, index);
   const fits = [...scores.keys()].filter((e) => said.every((w) => has(e, w)));
+  const fitting = new Set(fits);
   const reordered = fits.filter((e) => e.words.length === said.length && [...e.words].sort().join(' ') === [...said].sort().join(' '));
   if (reordered.length === 1) return sure(reordered[0]!, 0.97, 'name');
 
-  const scored = [...scores]
-    .map(([entry, words]) => ({ entry, likeness: nameSimilarity(line.name, entry.product.description), words, fits: fits.includes(entry) }))
+  // Letter-by-letter likeness is slow: only for the best by their words, which hold every product worth offering.
+  const nearest = scores.size <= CLOSE_LOOK ? [...scores] : [...scores].sort((a, b) => b[1] - a[1]).slice(0, CLOSE_LOOK);
+  const scored = nearest
+    .map(([entry, words]) => ({ entry, likeness: nameSimilarity(line.name, entry.product.description), words, fits: fitting.has(entry) }))
     .map((s) => ({ ...s, score: s.fits ? Math.max(0.89, s.likeness) : Math.max(s.likeness, Math.min(s.words, 0.89)) }))
     .filter((s) => s.score >= SUGGEST_MATCH)
     .sort((a, b) => b.score - a.score || b.likeness - a.likeness);
@@ -392,7 +398,7 @@ export function matchParty(party: { name: string | null; gstin: string | null; p
       const forward = covered(said, words);
       // The same name in both directions is a match; a name that only holds the other is a suggestion.
       const score = words.join('') === key ? 1 : Math.min(forward, (forward + covered(words, said)) / 2);
-      return { c, score, fits: said.every((w) => words.some((o) => o === w || wordSimilarity(w, o) >= 0.75 || (TRADE_WORDS.has(o) && (TRADE_WORDS.has(w) || wordSimilarity(w, o) > 0)))) || words.every((o) => said.includes(o)) };
+      return { c, score, fits: said.every((w) => words.some((o) => o === w || wordSimilarity(w, o) >= 0.75 || (TRADE_WORDS.has(o) && wordSimilarity(w, o) > 0))) || words.every((o) => said.includes(o)) };
     })
     .sort((a, b) => b.score - a.score);
   const near = scored.filter((s) => s.score >= SUGGEST_MATCH || s.fits);

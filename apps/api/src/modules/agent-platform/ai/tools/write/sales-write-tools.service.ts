@@ -11,9 +11,9 @@ import { SubscriptionService } from '@/modules/billing/subscription.service';
 import { ToolRefusal } from '../tool-refusal';
 import { ProductFinderService } from '../product-finder.service';
 import { PartyFinderService } from '../party-finder.service';
-import { allFound, notUsable, readLines, toTyped } from '../order-lines';
+import { allFound, notUsable, readLines, settleLines, toTyped, type SettledLine } from '../order-lines';
 import { TypedReadingService } from '../../../reading/typed-reading.service';
-import { saidDate, saidNumber } from '../said-values';
+import { saidDate } from '../said-values';
 
 const CREATE_SO = 'sales.create_so';
 const CONFIRM_SO = 'sales.confirm_so';
@@ -23,13 +23,6 @@ type DraftLineInput = {
   product_query?: unknown;
   quantity?: unknown;
   unit_price?: unknown;
-};
-
-type ResolvedLine = {
-  productId: string;
-  label: string;
-  quantity: number;
-  unitPrice: number;
 };
 
 type ConfirmableSo = { id: string; soNumber?: string; status?: string; totalValue?: unknown; customer?: { customerName?: string | null } | null; items?: Array<{ quantity: unknown; product?: { description?: string | null } | null }> };
@@ -96,6 +89,7 @@ export class SalesWriteToolsService implements OnModuleInit {
                 product_id: { type: 'string' },
                 product_query: { type: 'string', description: 'Product name or code, used when product_id is unknown' },
                 quantity: { type: 'number', exclusiveMinimum: 0 },
+                unit: { type: 'string', description: 'The unit written next to the quantity (kg, g, box, pkt, pcs, கிலோ...). Copy it as written and never convert it; leave it out when the person gave none' },
                 unit_price: { type: 'number', minimum: 0, description: 'Unit price in ₹' },
               },
               required: ['quantity'],
@@ -244,14 +238,10 @@ export class SalesWriteToolsService implements OnModuleInit {
     const read = readLines(await this.finder.open(ctx.user, { shopId }), rawItems);
     const stuck = notUsable(read);
     if (stuck) return stuck;
-    if (!allFound(read)) return this.typed.draftOpen(ctx, 'sales_order', { lines: toTyped(read, 'unit_price'), party: customer.customerName ?? null, date: orderDate, shopId, remarks: typeof input.remarks === 'string' ? input.remarks : undefined });
-    const lines: ResolvedLine[] = read.map(({ raw, quantity, found }) => {
-      const unitPrice = saidNumber(raw.unit_price) ?? Number(found.sellingPrice);
-      if (!Number.isFinite(unitPrice) || unitPrice < 0) throw new ToolRefusal(`There is no valid price for ${found.description}. Ask the person for the price.`);
-      return { productId: found.id, label: `${found.description} (${found.productCode})`, quantity, unitPrice };
-    });
+    const lines = allFound(read) ? settleLines(read, { field: 'unit_price', own: (p) => p.sellingPrice }) : null;
+    if (!lines) return this.typed.draftOpen(ctx, 'sales_order', { lines: toTyped(read, 'unit_price'), party: customer.customerName ?? null, date: orderDate, shopId, remarks: typeof input.remarks === 'string' ? input.remarks : undefined });
 
-    const total = lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
+    const total = lines.reduce((sum, line) => sum + line.quantity * line.rate, 0);
     const shopName = await this.shopName(ctx.user, shopId);
     const payload = {
       shopId,
@@ -262,7 +252,7 @@ export class SalesWriteToolsService implements OnModuleInit {
       ...(typeof input.remarks === 'string' && input.remarks.trim()
         ? { remarks: input.remarks.trim() }
         : {}),
-      items: lines.map(({ productId, quantity, unitPrice }) => ({ productId, quantity, unitPrice })),
+      items: lines.map(({ found, quantity, rate, uom }) => ({ productId: found.id, quantity, unitPrice: rate, ...(uom ? { uom } : {}) })),
     };
 
     const task = await this.tasks.createDraft({
@@ -297,12 +287,12 @@ export class SalesWriteToolsService implements OnModuleInit {
     shopName: string;
     orderDate: string;
     expectedDate?: string;
-    lines: ResolvedLine[];
+    lines: SettledLine[];
     total: number;
     remarks?: string;
   }): string {
     const lines = draft.lines.map(
-      (l) => `- ${l.quantity} × ${l.label} @ ${money(l.unitPrice)} = ${money(l.quantity * l.unitPrice)}`,
+      (l) => `- ${l.shown} × ${l.label} @ ${money(l.rate)} = ${money(l.quantity * l.rate)}`,
     );
     return [
       `🧾 *Sales order draft*`,

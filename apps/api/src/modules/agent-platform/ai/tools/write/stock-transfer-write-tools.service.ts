@@ -7,10 +7,9 @@ import { TaskExecutorService } from '../../../tasks/task-executor.service';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { ToolRefusal } from '../tool-refusal';
 import { ProductFinderService } from '../product-finder.service';
-import { allFound, askAll, readLines } from '../order-lines';
+import { allFound, askAll, readLines, stockLines } from '../order-lines';
 import { documentDate } from '../said-values';
 import { looksLikeShopId } from '../shop-ref';
-import { stockUnitWord } from '../unit-words';
 
 const CREATE_ST = 'inventory.create_stock_transfer';
 const POST_ST = 'inventory.post_stock_transfer';
@@ -26,6 +25,7 @@ type ResolvedLine = {
   label: string;
   quantity: number;
   uom: string;
+  shown: string;
 };
 
 /**
@@ -75,7 +75,7 @@ export class StockTransferWriteToolsService implements OnModuleInit {
                 product_id: { type: 'string' },
                 product_query: { type: 'string', description: 'Product name or code when id is unknown' },
                 quantity: { type: 'number', exclusiveMinimum: 0 },
-                uom: { type: 'string', description: 'Unit of measure (defaults to the product UOM)' },
+                uom: { type: 'string', description: 'The unit written next to the quantity (kg, g, box, pkt, pcs, கிலோ...). Copy it as written and never convert it; leave it out when the person gave none' },
               },
               required: ['quantity'],
             },
@@ -230,12 +230,9 @@ export class StockTransferWriteToolsService implements OnModuleInit {
 
     const read = readLines(await this.finder.open(ctx.user, { shopId: fromShop.id }), rawItems);
     if (!allFound(read)) return askAll(read);
-    const lines: ResolvedLine[] = read.map(({ quantity, unit, found }) => ({
-      productId: found.id,
-      label: `${found.description} (${found.productCode})`,
-      quantity,
-      uom: unit ? stockUnitWord(unit, found.uom) : found.uom?.trim() || 'UNIT',
-    }));
+    const settled = stockLines(read);
+    if ('clarify' in settled) return settled;
+    const lines: ResolvedLine[] = settled.map((l) => ({ productId: l.found.id, label: l.label, quantity: l.quantity, uom: l.stock.unit, shown: l.shown === String(l.quantity) ? `${l.quantity} ${l.stock.unit}` : l.shown }));
 
     const payload = {
       fromShopId: fromShop.id,
@@ -286,7 +283,7 @@ export class StockTransferWriteToolsService implements OnModuleInit {
     notes?: string;
   }): string {
     const linesList = draft.lines.map(
-      (l) => `- ${l.quantity} ${l.uom} × ${l.label}`,
+      (l) => `- ${l.shown} × ${l.label}`,
     );
     return [
       `🔄 *Stock transfer draft*`,

@@ -52,9 +52,11 @@ import {
 import { SuppliersService } from '@/modules/suppliers/suppliers.service';
 import { NoteDocumentsService } from './note-documents.service';
 import { ReadingStoreService } from './reading-store.service';
-import { matchParty } from '@/common/matching/name-matching';
+import { matchParty, normalizeName } from '@/common/matching/name-matching';
 import { ToolRefusal } from '../ai/tools/tool-refusal';
-import { stockUnitWord } from '../ai/tools/unit-words';
+import { stockUnitWord } from '@/modules/units/unit-words';
+import { UNIT_FACTS } from '@/modules/units/stock-unit';
+import { settleUnits, settlesUnits, stockQuantity } from './draft-units';
 
 const PO_TYPE = 'reading.po';
 const PRODUCTS_TYPE = 'reading.add_products';
@@ -445,7 +447,7 @@ export class ReadingDraftService implements OnModuleInit {
               properties: {
                 op: { type: 'string', enum: ['set', 'remove', 'restore', 'use_product', 'make_new', 'confirm', 'add_new_products', 'selling_price_same_as_purchase', 'record_opening_stock', 'header'] },
                 line: { type: 'integer', description: 'The line number in the draft' },
-                field: { type: 'string', description: 'set: quantity, rate, sellingPrice, unit or name. header: date, remarks, supplier, customer, approver, document or reason' },
+                field: { type: 'string', description: 'set: quantity, rate, sellingPrice, unit, name, pack (how many of the stock unit are in one box) or expiry. header: date, remarks, supplier, customer, approver, document or reason' },
                 value: { description: 'The new value' },
                 productId: { type: 'string', description: 'use_product: the product to use' },
                 label: { type: 'string', description: 'use_product: its name' },
@@ -562,7 +564,7 @@ export class ReadingDraftService implements OnModuleInit {
       blockers: (payload) => blockersOf(payload),
       run: async (user, payload) => {
         const draft = payload as unknown as ReadingDraft;
-        return this.products.setStockOnHand(user, draft.shop.id, activeLines(draft).map((l) => ({ productId: l.productId!, quantity: l.quantity! })), `From photo reading #${draft.readingNumber}`);
+        return this.products.setStockOnHand(user, draft.shop.id, activeLines(draft).map((l) => ({ productId: l.productId!, quantity: stockQuantity(l) })), `From photo reading #${draft.readingNumber}`);
       },
       verify: (result) => {
         if (typeof (result as { changed?: unknown })?.changed !== 'number') throw new Error('Setting the stock returned an unexpected result');
@@ -748,7 +750,7 @@ export class ReadingDraftService implements OnModuleInit {
           for (const line of activeLines(draft)) {
             const item = session.items.find((i) => i.productId === line.productId);
             if (!item) throw new Error(`Line ${line.index} (${line.name}) is not part of count ${sessionNumber}`);
-            await this.stocktakes.updateItem(user, id, item.id, { countedQty: line.quantity! });
+            await this.stocktakes.updateItem(user, id, item.id, { countedQty: stockQuantity(line) });
           }
           await this.stocktakes.submit(user, id);
         }
@@ -782,6 +784,16 @@ export class ReadingDraftService implements OnModuleInit {
       if (mayWrite.get(m.role.id)) allowed.push({ id: m.user.id, label: m.user.name });
     }
     return allowed;
+  }
+
+  /** Every line in its product's own units, at its own price where none was given (see `settleUnits`). */
+  private async settle(draft: ReadingDraft): Promise<void> {
+    if (!settlesUnits(draft.action)) return;
+    const ids = [...new Set(draft.lines.flatMap((l) => (l.productId ? [l.productId] : [])))];
+    if (!ids.length) return;
+    const rows = await this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, ...UNIT_FACTS, purchasePrice: true, sellingPrice: true, expiryTracking: true } });
+    const priceOf = (p: (typeof rows)[number]) => (isSale(draft.action) || draft.action === 'customer_return' ? p.sellingPrice : p.purchasePrice);
+    settleUnits(draft, new Map(rows.map((p) => [p.id, { uom: p.uom, units: p.units, expiryTracking: p.expiryTracking, price: priceOf(p) == null ? null : Number(priceOf(p)) }])));
   }
 
   /** Fills in what only the database knows about each line's product: what it is now, and why it cannot be changed here. */
@@ -930,7 +942,7 @@ export class ReadingDraftService implements OnModuleInit {
     }
     if (!draft.supplier.id) {
       const found = await this.supplierNamed(user.companyId!, name);
-      if (found) draft.supplier = { ...draft.supplier, id: found.id, name: found.name };
+      if (found) draft.supplier = { ...draft.supplier, id: found.id, name: found.name, ...(normalizeName(found.name) === normalizeName(name) ? {} : { said: name.slice(0, 60) }) };
     }
     draft.supplier.create = draft.action === 'purchase_order' && !draft.supplier.id && (await this.mayAddSuppliers(user, draft.shop.id));
   }
@@ -998,6 +1010,7 @@ export class ReadingDraftService implements OnModuleInit {
       shopId: typeof input.shop_id === 'string' ? input.shop_id : undefined,
       remarks: typeof input.remarks === 'string' ? input.remarks : undefined,
       priceIs: input.price_is === 'selling' || input.price_is === 'purchase' ? input.price_is : undefined,
+      ...(Array.isArray(input.received) ? { received: input.received as Array<{ batch?: string; expiry?: string }> } : {}),
       ...(typeof input.reason === 'string' ? { choices: { reason: input.reason } } : {}),
     });
     const blockers = draftBlockers(task.payload as unknown as ReadingDraft);
@@ -1017,7 +1030,7 @@ export class ReadingDraftService implements OnModuleInit {
     conversationId: string,
     number: number,
     action: DraftAction,
-    options: { supplier?: string; customer?: string; /** The customer is this record (checked by the caller): the draft says it is on file instead of "new". */ customerId?: string; addNewProducts?: boolean; shopId?: string; remarks?: string; paymentTerms?: string; priceIs?: 'selling' | 'purchase'; /** What a live form already asked, so the chat does not ask it again: a goods issue's purpose, a supplier return's receipt and reason. */ choices?: { reason?: string; document?: string; documentLabel?: string } },
+    options: { supplier?: string; customer?: string; /** The customer is this record (checked by the caller): the draft says it is on file instead of "new". */ customerId?: string; addNewProducts?: boolean; shopId?: string; remarks?: string; paymentTerms?: string; priceIs?: 'selling' | 'purchase'; /** The batch and expiry given for goods received, by line. */ received?: Array<{ batch?: string; expiry?: string }>; /** What a live form already asked, so the chat does not ask it again: a goods issue's purpose, a supplier return's receipt and reason. */ choices?: { reason?: string; document?: string; documentLabel?: string } },
   ): Promise<AgentTaskWithSteps> {
     const reading = await this.store.findByNumber(companyId, number);
     // Only the person who sent the photo drafts from it.
@@ -1055,12 +1068,19 @@ export class ReadingDraftService implements OnModuleInit {
       paymentTerms: options.paymentTerms ?? null,
       priceIs: options.priceIs,
     });
+    // Taken for someone on file under another spelling: said on the draft, so a wrong one is seen.
+    const wrote = reading.matched.party?.name?.trim();
+    const other = (name: string | null | undefined) => (wrote && name && normalizeName(wrote) !== normalizeName(name) ? { said: wrote.slice(0, 60) } : {});
+    if (draft.supplier.id && !options.supplier) Object.assign(draft.supplier, other(draft.supplier.name));
+    if (draft.customer?.id && !options.customer) Object.assign(draft.customer, other(draft.customer.name));
     if (options.customerId && draft.customer) draft.customer = { ...draft.customer, id: options.customerId };
     if (reading.imageCount === 0) draft.typed = true;
     if (action === 'add_products' && !canCreateProducts) throw new ToolRefusal('This person may not add products');
     const writes = user.permissions.includes('shop:write') || (action === 'supplier_bill' && user.permissions.includes('billing:write'));
     if ((isCustomerDoc(action) || isSupplierDoc(action)) && !writes) throw new ToolRefusal('This person may not make sales documents');
     if ((action === 'opening_stock' || action === 'price_change') && !canCreateProducts) throw new ToolRefusal('This person may not change products');
+    for (const line of draft.lines) Object.assign(line, options.received?.[line.index - 1]);
+    await this.settle(draft);
     await this.annotate(draft);
     await this.annotateSupplier(user, draft);
     await this.documents.annotate(user, draft);
@@ -1123,6 +1143,7 @@ export class ReadingDraftService implements OnModuleInit {
       throw new ForbiddenException({ code: 'PRODUCT_WRITE_REQUIRED', message: 'You may not add new products.' });
     }
     const next = applyDraftEdits(draft, edits, businessToday());
+    await this.settle(next);
     if (edits.some((e) => e.op === 'use_product') || next.action === 'goods_issue') await this.annotate(next);
     await this.annotateSupplier(user, next);
     // What can be chosen depends on the party and the lines, which may just have changed.
@@ -1168,7 +1189,7 @@ export class ReadingDraftService implements OnModuleInit {
       const productId = l.productId ?? newIds.get(l.index) ?? null;
       if (!productId) throw new ToolRefusal(`Line ${l.index} (${l.name}) has no product`);
       if (l.quantity === null || l.rate === null) throw new ToolRefusal(`Line ${l.index} (${l.name}) has no ${l.quantity === null ? 'quantity' : 'rate'}`);
-      return { productId, orderQty: l.quantity, rate: l.rate };
+      return { productId, orderQty: l.quantity, rate: l.rate, ...(l.stock ? { uom: l.unit! } : {}) };
     });
     if (!items.length) throw new NotFoundException('There are no lines to order');
     const supplierId = supplier?.supplierId ?? draft.supplier.id ?? undefined;
@@ -1231,7 +1252,7 @@ function saleItems(draft: ReadingDraft, made: CreatedProducts | undefined) {
   const items = activeLines(draft).map((l) => {
     const productId = l.productId ?? newIds.get(l.index);
     if (!productId || l.quantity === null || l.rate === null) throw new ToolRefusal(`Line ${l.index} (${l.name}) is not complete`);
-    return { productId, quantity: l.quantity, unitPrice: l.rate };
+    return { productId, quantity: l.quantity, unitPrice: l.rate, ...(l.stock ? { uom: l.unit! } : {}) };
   });
   if (!items.length) throw new NotFoundException('There are no lines to sell');
   return items;

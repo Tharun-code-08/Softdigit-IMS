@@ -10,10 +10,10 @@ import { SubscriptionService } from '@/modules/billing/subscription.service';
 import { ReportsService } from '@/modules/reports/reports.service';
 import { ToolRefusal } from '../tool-refusal';
 import { ProductFinderService } from '../product-finder.service';
-import { PartyFinderService } from '../party-finder.service';
-import { allFound, notUsable, readLines, toTyped } from '../order-lines';
+import { PartyFinderService, nameAndSaid } from '../party-finder.service';
+import { allFound, notUsable, readLines, settleLines, toTyped, type SettledLine } from '../order-lines';
 import { TypedReadingService } from '../../../reading/typed-reading.service';
-import { documentDate, saidNumber } from '../said-values';
+import { documentDate } from '../said-values';
 
 const CREATE_PO = 'purchase.create_po';
 /** What a model writes when it has no supplier: "To be specified", "TBD", "unknown", "?". */
@@ -26,13 +26,6 @@ type DraftLineInput = {
   product_query?: unknown;
   quantity?: unknown;
   rate?: unknown;
-};
-
-type ResolvedLine = {
-  productId: string;
-  label: string;
-  orderQty: number;
-  rate: number;
 };
 
 type PoResult = { id?: string; poNumber?: string; totalValue?: unknown };
@@ -91,6 +84,7 @@ export class PurchaseWriteToolsService implements OnModuleInit {
                 product_id: { type: 'string' },
                 product_query: { type: 'string', description: 'Product name or code, used when product_id is unknown' },
                 quantity: { type: 'number', exclusiveMinimum: 0, description: 'The number the person said. If they gave no number, do not call this tool and never use 1 or any default: ask how many.' },
+                unit: { type: 'string', description: 'The unit written next to the quantity (kg, g, box, pkt, pcs, கிலோ...). Copy it as written and never convert it; leave it out when the person gave none' },
                 rate: { type: 'number', minimum: 0, description: 'Unit price in ₹' },
               },
               required: ['quantity'],
@@ -167,14 +161,10 @@ export class PurchaseWriteToolsService implements OnModuleInit {
     const read = readLines(await this.finder.open(ctx.user, { shopId }), rawItems);
     const stuck = notUsable(read);
     if (stuck) return stuck;
-    if (!allFound(read)) return this.typed.draftOpen(ctx, 'purchase_order', { lines: toTyped(read, 'rate'), party: supplier, date: poDate, shopId, remarks: typeof input.remarks === 'string' ? input.remarks : undefined });
-    const lines: ResolvedLine[] = read.map(({ raw, quantity, found }) => {
-      const rate = saidNumber(raw.rate) ?? Number(found.purchasePrice);
-      if (!Number.isFinite(rate) || rate < 0) throw new ToolRefusal(`There is no valid price for ${found.description}. Ask the person for the rate.`);
-      return { productId: found.id, label: `${found.description} (${found.productCode})`, orderQty: quantity, rate };
-    });
+    const lines = allFound(read) ? settleLines(read, { field: 'rate', own: (p) => p.purchasePrice }) : null;
+    if (!lines) return this.typed.draftOpen(ctx, 'purchase_order', { lines: toTyped(read, 'rate'), party: supplier, date: poDate, shopId, remarks: typeof input.remarks === 'string' ? input.remarks : undefined });
 
-    const total = lines.reduce((sum, line) => sum + line.orderQty * line.rate, 0);
+    const total = lines.reduce((sum, line) => sum + line.quantity * line.rate, 0);
     const shopName = await this.shopName(ctx.user, shopId);
     const payload = {
       shopId,
@@ -183,7 +173,7 @@ export class PurchaseWriteToolsService implements OnModuleInit {
       ...(typeof input.remarks === 'string' && input.remarks.trim()
         ? { remarks: input.remarks.trim() }
         : {}),
-      items: lines.map(({ productId, orderQty, rate }) => ({ productId, orderQty, rate })),
+      items: lines.map(({ found, quantity, rate, uom }) => ({ productId: found.id, orderQty: quantity, rate, ...(uom ? { uom } : {}) })),
     };
 
     const task = await this.tasks.createDraft({
@@ -193,7 +183,7 @@ export class PurchaseWriteToolsService implements OnModuleInit {
       originTurnId: ctx.turnId,
       type: CREATE_PO,
       payload,
-      summary: this.buildSummary({ supplier, shopName, poDate, lines, total, remarks: payload.remarks }),
+      summary: this.buildSummary({ supplier: nameAndSaid(supplier, said), shopName, poDate, lines, total, remarks: payload.remarks }),
       steps: [CREATE_PO],
     });
 
@@ -209,12 +199,12 @@ export class PurchaseWriteToolsService implements OnModuleInit {
     supplier: string;
     shopName: string;
     poDate: string;
-    lines: ResolvedLine[];
+    lines: SettledLine[];
     total: number;
     remarks?: string;
   }): string {
     const lines = draft.lines.map(
-      (l) => `- ${l.orderQty} × ${l.label} @ ${money(l.rate)} = ${money(l.orderQty * l.rate)}`,
+      (l) => `- ${l.shown} × ${l.label} @ ${money(l.rate)} = ${money(l.quantity * l.rate)}`,
     );
     return [
       `📝 *Purchase order draft*`,

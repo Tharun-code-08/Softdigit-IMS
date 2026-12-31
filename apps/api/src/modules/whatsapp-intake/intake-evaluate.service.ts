@@ -3,6 +3,7 @@ import { InvoiceStatus, WhatsAppIntakeDocType } from '@prisma/client';
 import { isValidGstin } from '../../common/utils/gstin';
 import { PrismaService } from '../../prisma/prisma.service';
 import { supplierInvoiceKey } from '../supplier-bills/supplier-bill-lines';
+import { UNIT_FACTS, inStockUnit, unitQuestion } from '../units/stock-unit';
 import { AUTO_MATCH, SUGGEST_MATCH } from './intake.constants';
 import { billTotals, checkPaymentReceipt, checkPurchaseBill, checkVisitingCard, close, hasErrors, lineBase, rupees, type IntakeIssue } from './intake-checks';
 import { matchParty, matchProduct, type PartyMatch, type ProductMatch } from '../../common/matching/name-matching';
@@ -20,6 +21,8 @@ export type ManualChoices = {
   newSupplier?: boolean;
   /** By line index: add the product with the bill. */
   newProducts?: boolean[];
+  /** By line index: how many of the product's own unit are in one of the bill's (12 in a box). */
+  linePacks?: Array<number | null>;
   /** The person said to record the bill without a number, or as its lines add up. */
   noInvoiceNumber?: boolean;
   acceptTotals?: boolean;
@@ -31,7 +34,7 @@ export type PurchaseBillMatches = {
   kind: 'PURCHASE_BILL';
   shopId: string | null;
   supplier: PartyMatch & { createName: string | null };
-  lines: Array<ProductMatch & { uom: string | null; gstRate: number | null; /** Added as a new product when the bill is applied. */ createProduct?: boolean }>;
+  lines: Array<ProductMatch & { uom: string | null; gstRate: number | null; /** Added as a new product when the bill is applied. */ createProduct?: boolean; /** What the bill's quantity is multiplied by to be in `uom` (grams of a product kept in kilos), and the line in the stock unit. */ factor?: number; stockQuantity?: number; /** The bill's unit is not one the product is known in. */ unitAsk?: { ask: 'pack' | 'quantity'; written: string; unit: string } }>;
   storageLocationId: string | null;
   totals: { subtotal: number; tax: number; total: number };
 };
@@ -48,6 +51,10 @@ export type IntakeMatches = (PurchaseBillMatches | PaymentMatches | CardMatches)
 export type Evaluation = { matches: IntakeMatches; issues: IntakeIssue[]; confidence: number; summary: string };
 
 type Context = { companyId: string; shopId: string | null; senderCustomerId: string | null; today?: Date };
+
+/** "10", or "2 Box = 24 pcs" where the stock goes up by another figure than the bill shows. */
+const amountText = (line: { quantity: number | null; unit?: string | null }, match: PurchaseBillMatches['lines'][number]): string =>
+  match.stockQuantity !== undefined && match.stockQuantity !== line.quantity ? `${line.quantity} ${line.unit ?? ''} = ${match.stockQuantity}` : `${line.quantity}`;
 
 const money = (v: unknown) => Number(v ?? 0);
 
@@ -74,7 +81,7 @@ export class IntakeEvaluateService {
     const [products, aliases, suppliers] = await Promise.all([
       this.prisma.product.findMany({
         where: { companyId: ctx.companyId, isActive: true, isTemplate: false },
-        select: { id: true, productCode: true, description: true, uom: true, gstRate: true, expiryTracking: true, barcodes: { select: { barcode: true } } },
+        select: { id: true, productCode: true, description: true, ...UNIT_FACTS, gstRate: true, expiryTracking: true, barcodes: { select: { barcode: true } } },
         take: 20_000,
       }),
       this.prisma.whatsAppIntakeProductAlias.findMany({ where: { companyId: ctx.companyId }, select: { supplierKey: true, aliasKey: true, productId: true } }),
@@ -114,7 +121,12 @@ export class IntakeEvaluateService {
       if (!line.expiry && match.productId && needsExpiry.has(match.productId)) {
         issues.push({ code: 'expiry_missing', severity: 'error', line: index + 1, message: `Line ${index + 1}: ${line.name} needs its expiry date.` });
       }
-      return { ...match, uom: picked?.uom ?? null, gstRate: line.taxRate ?? picked?.gstRate ?? null, ...(createProduct ? { createProduct } : {}) };
+      // What the bill's quantity is in the product's own unit: "2 Box" of something kept in pieces is not 2 pieces.
+      const facts = products.find((p) => p.id === picked?.id);
+      const got = facts && line.quantity !== null && line.quantity > 0 ? inStockUnit(facts, line.quantity, line.unit, manual.linePacks?.[index]) : null;
+      if (got?.how === 'ask') issues.push({ code: 'unit_unclear', severity: 'error', line: index + 1, message: `Line ${index + 1} (${line.name}): ${unitQuestion(got)}` });
+      const units = !got ? {} : got.how === 'ask' ? { unitAsk: { ask: got.ask, written: got.written, unit: got.unit } } : { factor: got.how === 'converted' ? got.factor : 1, stockQuantity: got.how === 'unit' ? got.stock.quantity : got.quantity };
+      return { ...match, uom: got?.how === 'unit' ? got.unit : (picked?.uom ?? null), ...units, gstRate: line.taxRate ?? picked?.gstRate ?? null, ...(createProduct ? { createProduct } : {}) };
     });
 
     const shopId = ctx.shopId;
@@ -138,7 +150,7 @@ export class IntakeEvaluateService {
     const totals = billTotals(data);
     const scores = [supplier.createName || !data.supplier.name ? 1 : supplier.score, ...lines.map((l) => l.score)];
     const confidence = Math.min(...scores);
-    const items = data.lines.map((l, i) => `${l.quantity} x ${productLabel(candidates, lines[i].productId) ?? `${l.name}${lines[i].createProduct ? ' (new product)' : ''}`}`);
+    const items = data.lines.map((l, i) => `${amountText(l, lines[i]!)} x ${productLabel(candidates, lines[i].productId) ?? `${l.name}${lines[i].createProduct ? ' (new product)' : ''}`}`);
     const summary =
       `Stock IN: ${shorten(items)}. Bill ${data.invoiceNumber ?? '(no number)'} ${rupees(manual.acceptTotals ? totals.total : (data.grandTotal ?? totals.total))}` +
       ` from ${chosenSupplier?.supplierName ?? suppliers.find((s) => s.id === supplier.id)?.supplierName ?? `${data.supplier.name ?? 'an unknown supplier'} (new supplier)`}.`;

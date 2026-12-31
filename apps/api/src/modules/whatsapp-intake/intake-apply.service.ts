@@ -56,6 +56,9 @@ export class IntakeApplyError extends Error {}
 
 const toDate = (d: Date) => d.toISOString().slice(0, 10);
 
+/** The bill's quantity in the unit it is received in. */
+const received = (line: { quantity: number | null }, match: { factor?: number }): number => Math.round((line.quantity ?? 1) * (match.factor ?? 1) * 1000) / 1000;
+
 /**
  * Applies a confirmed document through the services the screens use, so every rule they enforce (permissions aside,
  * which are checked here as the routes would) applies here too: stock moves only when a goods receipt is posted, a
@@ -154,7 +157,9 @@ export class IntakeApplyService {
         ...(paper.hsn && /^\d{4}(\d{2}){0,2}$/.test(paper.hsn) ? { hsnCode: paper.hsn } : {}),
         plants: [{ shopId: m.shopId, storageLocationId: m.storageLocationId, openingStock: 0 }],
       });
-      const product = (await this.products.create(user, dto, { generateCode: true })) as unknown as { id: string; productCode: string };
+      // A try that stopped right after adding it: the same product, not a second one.
+      const made = await this.prisma.product.findFirst({ where: { companyId: input.companyId, description: dto.description, createdAt: { gte: input.createdAt } }, select: { id: true, productCode: true } });
+      const product = made ?? (await this.products.create(user, dto, { generateCode: true })) as unknown as { id: string; productCode: string };
       productIds[i] = product.id;
       refs.productIds = { ...refs.productIds, [i]: product.id };
       refs.productCodes = [...(refs.productCodes ?? []), product.productCode];
@@ -173,9 +178,9 @@ export class IntakeApplyService {
         remarks: `From a WhatsApp photo of bill ${data.invoiceNumber ?? ''}`.trim(),
         items: data.lines.map((line, i) => ({
           productId: productIds[i],
-          quantity: line.quantity,
+          quantity: received(line, m.lines[i]!),
           uom: m.lines[i].uom ?? line.unit ?? 'EA',
-          purchaseRate: Math.round((lineBase(line) / (line.quantity ?? 1)) * 100) / 100,
+          purchaseRate: Math.round((lineBase(line) / received(line, m.lines[i]!)) * 100) / 100,
           ...(line.batch ? { batchNumber: line.batch } : {}),
           ...(line.expiry ? { expiryDate: line.expiry } : {}),
           storageLocationId: m.storageLocationId,
@@ -200,7 +205,7 @@ export class IntakeApplyService {
       const items = await this.prisma.goodsReceiptItem.findMany({ where: { grHeaderId: refs.goodsReceiptId }, select: { id: true, productId: true, quantity: true } });
       const unused = [...items];
       const lines = data.lines.map((line, i) => {
-        const at = unused.findIndex((it) => it.productId === productIds[i] && Math.abs(Number(it.quantity) - (line.quantity ?? 0)) < 0.0005);
+        const at = unused.findIndex((it) => it.productId === productIds[i] && Math.abs(Number(it.quantity) - (m.lines[i]!.stockQuantity ?? line.quantity ?? 0)) < 0.0005);
         const item = at >= 0 ? unused.splice(at, 1)[0] : null;
         return item && m.lines[i].gstRate !== null ? { grItemId: item.id, gstRate: m.lines[i].gstRate } : null;
       });

@@ -1,5 +1,5 @@
 import { documentDate, saidDate, saidExpiry, saidNumber, saidUnit } from './said-values';
-import { stockUnitWord } from './unit-words';
+import { stockUnitWord } from '@/modules/units/unit-words';
 
 describe('figures and dates as people write them', () => {
   it('reads numbers with units, commas and rupee signs', () => {

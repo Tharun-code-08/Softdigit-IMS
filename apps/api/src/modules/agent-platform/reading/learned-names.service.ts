@@ -16,8 +16,11 @@ export class LearnedNamesService {
   /** Never fails the approval it follows: the document is already made. */
   async learn(companyId: string, draft: ReadingDraft): Promise<void> {
     for (const line of namesToLearn(draft)) {
-      const key = aliasKey(line.written || line.name);
+      const said = (line.written || line.name).trim();
+      const key = aliasKey(said);
       try {
+        // The full name of another product stays that product's: a one-off change must not turn every later "milk" into curd.
+        if (await this.prisma.product.findFirst({ where: { companyId, id: { not: line.productId! }, description: { equals: said, mode: 'insensitive' } }, select: { id: true } })) continue;
         await this.prisma.whatsAppIntakeProductAlias.upsert({
           where: { companyId_supplierKey_aliasKey: { companyId, supplierKey: '', aliasKey: key } },
           create: { companyId, supplierKey: '', aliasKey: key, productId: line.productId! },

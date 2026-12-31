@@ -1,7 +1,7 @@
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { InvoiceWriteToolsService } from './invoice-write-tools.service';
-import { finderOver, partiesOver } from '../finders.testing';
+import { partiesOver } from '../finders.testing';
 
 const user = {
   id: 'u1',

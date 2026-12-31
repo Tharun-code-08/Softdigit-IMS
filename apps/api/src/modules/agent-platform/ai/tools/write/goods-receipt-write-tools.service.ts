@@ -11,12 +11,11 @@ import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { businessToday } from '../business-date';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { ToolRefusal } from '../tool-refusal';
-import { ProductFinderService } from '../product-finder.service';
-import { PartyFinderService } from '../party-finder.service';
-import { allFound, askAll, notUsable, readLines, toTyped } from '../order-lines';
+import { ProductFinderService, isNotFound } from '../product-finder.service';
+import { PartyFinderService, nameAndSaid } from '../party-finder.service';
+import { allFound, askAll, notUsable, readLines, settleLines, toTyped } from '../order-lines';
 import { TypedReadingService } from '../../../reading/typed-reading.service';
-import { documentDate, saidExpiry, saidNumber } from '../said-values';
-import { stockUnitWord } from '../unit-words';
+import { documentDate, saidExpiry } from '../said-values';
 
 const CREATE_GR = 'purchase.create_gr';
 const RECEIVE_PO = 'purchase.receive_po';
@@ -38,6 +37,8 @@ type ResolvedLine = {
   quantity: number;
   purchaseRate: number;
   uom: string;
+  /** The quantity as the person checks it, when it was written in another unit. */
+  shown?: string;
   batchNumber?: string;
   expiryDate?: string;
 };
@@ -58,6 +59,7 @@ type GrResult = {
 };
 
 type ProductRow = {
+  expiryTracking?: string;
   id: string;
   productCode?: string;
   description?: string;
@@ -152,9 +154,9 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
                 product_query: { type: 'string', description: 'Product name or code, used when product_id is unknown' },
                 quantity: { type: 'number', exclusiveMinimum: 0 },
                 purchase_rate: { type: 'number', minimum: 0, description: 'Unit cost in ₹' },
-                uom: { type: 'string', description: 'Unit of measure (defaults to the product UoM)' },
+                uom: { type: 'string', description: 'The unit written next to the quantity (kg, g, box, pkt, pcs, கிலோ...). Copy it as written and never convert it; leave it out when the person gave none' },
                 batch_number: { type: 'string' },
-                expiry_date: { type: 'string', description: 'Expiry date YYYY-MM-DD (required before the GR can be posted)' },
+                expiry_date: { type: 'string', description: 'Expiry date YYYY-MM-DD (needed only for products whose expiry dates are tracked, before the GR can be posted)' },
               },
               required: ['quantity'],
             },
@@ -303,6 +305,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     if ('clarify' in location) return location;
 
     const lines: ResolvedLine[] = [];
+    const undated: string[] = [];
     for (const item of po.items) {
       const remaining = remainingByProduct.get(item.productId);
       if (!remaining || remaining <= 0) continue;
@@ -310,6 +313,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       try {
         const product = (await this.products.get(ctx.user, item.productId)) as unknown as ProductRow;
         if (product?.uom) uom = product.uom;
+        if (product?.expiryTracking === 'MANDATORY') undated.push(product.description ?? 'a product');
       } catch {
         // keep default
       }
@@ -321,6 +325,8 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         uom,
       });
     }
+    // Never a made-up date: it would be stock that expires the day it came.
+    if (undated.length) return { clarify: `${undated.join(', ')} cannot be received without an expiry date. Ask the person for it, then receive each product with create_goods_receipt (purchase_order_id, quantities, expiry_date).` };
     if (lines.length === 0) {
       return { clarify: `PO ${po.poNumber} has no receivable lines. Tell the user.` };
     }
@@ -341,8 +347,6 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         uom: line.uom,
         purchaseRate: line.purchaseRate,
         storageLocationId: location.id,
-        // Posting needs an expiry on every line: start at the receipt date.
-        expiryDate: grDate,
       })),
     };
 
@@ -416,7 +420,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         purchaseRate: Number(item.rate),
         uom,
         ...(want.batchNumber ? { batchNumber: want.batchNumber } : {}),
-        expiryDate: want.expiryDate ?? grDate,
+        ...(want.expiryDate ? { expiryDate: want.expiryDate } : {}),
       });
     }
     if (lines.length === 0) return { clarify: 'Nothing was given to receive.' };
@@ -440,7 +444,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         purchaseRate: l.purchaseRate,
         storageLocationId: chosen.id,
         ...(l.batchNumber ? { batchNumber: l.batchNumber } : {}),
-        expiryDate: l.expiryDate,
+        ...(l.expiryDate ? { expiryDate: l.expiryDate } : {}),
       })),
     };
     const total = lines.reduce((sum, l) => sum + l.quantity * l.purchaseRate, 0);
@@ -564,13 +568,18 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     if (stuck) return stuck;
     // Received against an order, a line has to be one of the order's: it is asked about, not kept open.
     const againstOrder = typeof input.purchase_order_id === 'string' && Boolean(input.purchase_order_id.trim());
-    if (!allFound(read)) return againstOrder ? askAll(read) : this.typed.draftOpen(ctx, 'goods_receipt', { lines: toTyped(read, 'purchase_rate'), party: supplierName, date: grDate, shopId, remarks: typeof input.remarks === 'string' ? input.remarks : undefined });
-    const lines: ResolvedLine[] = read.map(({ raw, quantity, unit, found }) => {
-      const purchaseRate = saidNumber(raw.purchase_rate) ?? Number(found.purchasePrice);
-      if (!Number.isFinite(purchaseRate) || purchaseRate < 0) throw new ToolRefusal(`There is no valid cost for ${found.description}. Ask the person for the purchase rate.`);
-      const batchNumber = typeof raw.batch_number === 'string' && raw.batch_number.trim() ? raw.batch_number.trim() : undefined;
-      const expiryDate = this.resolveExpiryDate(raw.expiry_date);
-      return { productId: found.id, label: `${found.description} (${found.productCode})`, quantity, uom: unit ? stockUnitWord(unit, found.uom) : found.uom?.trim() || 'UNIT', purchaseRate, ...(batchNumber ? { batchNumber } : {}), ...(expiryDate ? { expiryDate } : {}) };
+    if (againstOrder && !allFound(read)) return askAll(read);
+    // A date that cannot be read is said at once; one that is missing is asked about on the draft.
+    const expiries = read.map((l) => this.resolveExpiryDate(l.raw.expiry_date));
+    const undated = read.some((l, i) => !isNotFound(l.found) && l.found.expiryTracking === 'MANDATORY' && !expiries[i]);
+    const settled = allFound(read) && !undated ? settleLines(read, { field: 'purchase_rate', own: (p) => p.purchasePrice }) : null;
+    if (!settled) {
+      if (againstOrder) return { clarify: undated ? 'A product here cannot be received without its expiry date. Ask the person for it.' : "Ask the person for the quantity and price in each product's own unit." };
+      return this.typed.draftOpen(ctx, 'goods_receipt', { lines: toTyped(read, 'purchase_rate'), party: supplierName, date: grDate, shopId, remarks: typeof input.remarks === 'string' ? input.remarks : undefined });
+    }
+    const lines: ResolvedLine[] = settled.map((l, i) => {
+      const batchNumber = typeof l.raw.batch_number === 'string' && l.raw.batch_number.trim() ? l.raw.batch_number.trim() : undefined;
+      return { productId: l.found.id, label: l.label, quantity: l.quantity, uom: l.uom ?? l.stock.unit, ...(l.shown === String(l.quantity) ? {} : { shown: l.shown }), purchaseRate: l.rate, ...(batchNumber ? { batchNumber } : {}), ...(expiries[i] ? { expiryDate: expiries[i] } : {}) };
     });
 
     const total = lines.reduce((sum, line) => sum + line.quantity * line.purchaseRate, 0);
@@ -594,8 +603,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         purchaseRate: line.purchaseRate,
         storageLocationId: location.id,
         ...(line.batchNumber ? { batchNumber: line.batchNumber } : {}),
-        // Posting needs an expiry on every line: start at the receipt date unless one was given.
-        expiryDate: line.expiryDate ?? grDate,
+        ...(line.expiryDate ? { expiryDate: line.expiryDate } : {}),
       })),
     };
 
@@ -607,7 +615,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       type: CREATE_GR,
       payload,
       summary: this.buildSummary({
-        supplierName,
+        supplierName: nameAndSaid(supplierName, said),
         shopName,
         locationLabel: location.code ?? location.name ?? location.id,
         grDate,
@@ -639,7 +647,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
   }): string {
     const lines = draft.lines.map(
       (l) =>
-        `- ${l.quantity} ${l.uom} × ${l.label} @ ${money(l.purchaseRate)} = ${money(l.quantity * l.purchaseRate)}${l.batchNumber ? ` (batch ${l.batchNumber})` : ''}${l.expiryDate && l.expiryDate !== draft.grDate ? ` (expires ${l.expiryDate})` : ''}`,
+        `- ${l.shown ?? `${l.quantity} ${l.uom}`} × ${l.label} @ ${money(l.purchaseRate)} = ${money(l.quantity * l.purchaseRate)}${l.batchNumber ? ` (batch ${l.batchNumber})` : ''}${l.expiryDate ? ` (expires ${l.expiryDate})` : ''}`,
     );
     return [
       `📦 *Goods receipt draft*`,

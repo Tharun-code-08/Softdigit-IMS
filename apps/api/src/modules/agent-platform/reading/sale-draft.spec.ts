@@ -61,8 +61,6 @@ describe('a sales order or quotation draft from a reading', () => {
     expect(draft.lines[0]!.isNew).toBe(false);
     expect(draft.requires).toEqual([]);
     expect(draftBlockers(draft).map((b) => b.text).join()).toContain('leave it out');
-    expect(() => applyDraftEdits(draft, [{ op: 'add_new_products' }], '2026-12-12')).toThrow(/already in your shop/);
-    expect(() => applyDraftEdits(draft, [{ op: 'make_new', line: 1, value: true }], '2026-12-12')).toThrow(/already in your shop/);
   });
 
   it('needs a customer, and takes a change of customer as a new one', () => {

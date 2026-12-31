@@ -46,6 +46,21 @@ describe('parsePastedDocument', () => {
     expect(parsePastedDocument(one(1, 'MLK-01') + one(2, 'MLK-02'))).toMatchObject({ more: 1, lines: [{ code: 'MLK-01' }] });
   });
 
+  it('reads units, prices and packs as they are meant', () => {
+    const one = (line: string) => parsePastedDocument(['PURCHASE ORDER', 'Supplier: Kumar', line].join('\n'))?.lines[0];
+    expect(one('Biscuit - 10 Box x 180 Pkt = 1800 Pkt')).toMatchObject({ quantity: 1800, unit: 'Pkt', rate: null });
+    expect(one('Biscuit - 10 Box x 180 Pkt')).toMatchObject({ quantity: 1800, unit: 'Pkt', rate: null });
+    expect(one('Milk - 60 Ltr x ₹71 = ₹4,260')).toMatchObject({ quantity: 60, unit: 'Ltr', rate: 71 });
+    expect(one('Sugar - 500 g - ₹45/kg')).toMatchObject({ quantity: 0.5, unit: 'kg', rate: 45 });
+    expect(one('Sugar - 500 g x ₹45 = ₹22.50')).toMatchObject({ quantity: 0.5, unit: 'kg', rate: 45 });
+    expect(one('Rice 10 kg ₹45')).toMatchObject({ name: 'Rice', quantity: 10, unit: 'kg', rate: 45 });
+  });
+  it('never drops a line of goods in silence: the whole message goes to the assistant', () => {
+    for (const line of ['Rice - 10 kg - urgent', 'Biscuit - 10 Box - ₹4/Pkt', 'Biscuit - 10 Box x 180 Pkt = 1700 Pkt']) expect([line, parsePastedDocument(['PURCHASE ORDER', 'Supplier: Kumar', 'Sugar - 5 kg', line].join('\n'))]).toEqual([line, null]);
+  });
+  it('keeps the unit, batch and expiry given on lines of their own', () => {
+    expect(parsePastedDocument(['PURCHASE INWARD', 'Supplier: Kumar', 'Product: Syrup', 'Quantity: 5', 'Unit: Box', 'Batch: B7', 'Expiry: 12/2027'].join('\n'))?.lines).toEqual([expect.objectContaining({ quantity: 5, unit: 'Box', batch: 'B7', expiry: '2027-12-31' })]);
+  });
   it('leaves to the assistant whatever is not surely a whole document', () => {
     for (const text of [
       'order 40 blue pen from Kumar Agencies',

@@ -10,7 +10,7 @@ import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { SubscriptionService } from '@/modules/billing/subscription.service';
 import { ToolRefusal } from '../tool-refusal';
 import { PartyFinderService } from '../party-finder.service';
-import { documentDate, saidDate, saidNumber } from '../said-values';
+import { documentDate, saidDate } from '../said-values';
 
 const CREATE_INVOICE = 'sales.create_invoice';
 

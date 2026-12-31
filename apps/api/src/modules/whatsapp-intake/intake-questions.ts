@@ -9,7 +9,7 @@ import type { ExtractedData, PurchaseBillData } from './intake.schemas';
  * answer kept as the same choice the Inbox page makes (`ManualChoices`), so both ways lead to the same record. Pure. A problem no
  * tap can settle (a bill entered twice, more paid than is due) has no question here: it is said in words.
  */
-export type FixField = 'supplier' | 'product' | 'customer' | 'invoice' | 'card' | 'number' | 'total';
+export type FixField = 'supplier' | 'product' | 'customer' | 'invoice' | 'card' | 'number' | 'total' | 'pack';
 export type FixAnswer = { field: FixField; line: number; value: string };
 export type FixQuestion = { text: string; options: Array<{ id: string; title: string; description?: string }> };
 /** Records a question may offer beyond the close matches: the caller loads them. */
@@ -17,11 +17,13 @@ export type FixRecords = { suppliers: Array<{ id: string; name: string }>; custo
 
 const NEW = 'new';
 const YES = 'yes';
+/** What a box or a bag usually holds: with "as it stands", nine rows of a WhatsApp list. */
+const PACK_SIZES = [6, 10, 12, 20, 24, 25, 48, 50];
 const cut = (text: string, n: number) => (text.length <= n ? text : `${text.slice(0, n - 1).trimEnd()}…`);
 
 export const fixChoiceId = (documentId: string, answer: FixAnswer): string => `${CHOICE_PREFIX}fix:${documentId}:${answer.field}:${answer.line}:${answer.value}`;
 
-const FIX = /^wi:fix:([0-9a-f-]{36}):(supplier|product|customer|invoice|card|number|total):(\d{1,3}):(new|yes|[0-9a-f-]{36})$/i;
+const FIX = /^wi:fix:([0-9a-f-]{36}):(supplier|product|customer|invoice|card|number|total|pack):(\d{1,3}):(new|yes|\d{1,4}|[0-9a-f-]{36})$/i;
 export function parseFix(id: string): { documentId: string; answer: FixAnswer } | null {
   const m = FIX.exec(id);
   return m ? { documentId: m[1]!, answer: { field: m[2] as FixField, line: Number(m[3]), value: m[4]!.toLowerCase() } } : null;
@@ -51,6 +53,17 @@ export function nextFix(documentId: string, data: ExtractedData, matches: Intake
       return {
         text: `Line ${line}: “${cut(said.name, 80)}” (${said.quantity} × ${rupees(said.rate ?? 0)}) is not in your products by that name. Which one is it?${open.length > 1 ? ` (${open.length - 1} more after this)` : ''}`,
         options: [...m.lines[line - 1]!.suggestions.slice(0, 8).map((s) => option('product', line, s.productId, s.label)), option('product', line, NEW, '➕ Add as new product')],
+      };
+    }
+    // Two boxes on the bill, a product kept in pieces: the usual sizes to tap, or the bill's figure as it stands.
+    const unclear = errors.find((i) => i.code === 'unit_unclear')?.line;
+    const ask = unclear ? m.lines[unclear - 1]?.unitAsk : undefined;
+    if (unclear && ask) {
+      const said = bill.lines[unclear - 1]!;
+      const asIs = option('pack', unclear, '1', `It is ${said.quantity} ${ask.unit}`);
+      return {
+        text: `Line ${unclear}: “${cut(said.name, 60)}”, ${said.quantity} ${ask.written}. You keep it in ${ask.unit}. ${ask.ask === 'pack' ? `How many ${ask.unit} are in one ${ask.written}?` : `Is it ${said.quantity} ${ask.unit}? If not, correct the line in the app.`}`,
+        options: ask.ask === 'pack' ? [asIs, ...PACK_SIZES.map((n) => option('pack', unclear, String(n), `${n} in one ${ask.written}`))] : [asIs],
       };
     }
     if (first('invoice_number_missing')) return { text: 'The bill has no invoice number that could be read. Record it without one?', options: [option('number', 0, YES, 'Yes, without a number')] };
@@ -86,6 +99,11 @@ export function withFix(manual: ManualChoices, answer: FixAnswer, lines: number)
       if (answer.line < 1 || answer.line > lines) return manual;
       const at = <T>(list: T[] | undefined, value: T, blank: T): T[] => Array.from({ length: lines }, (_, i) => (i === answer.line - 1 ? value : (list?.[i] ?? blank)));
       return { ...manual, lineProducts: at(manual.lineProducts, id, null), newProducts: at(manual.newProducts, answer.value === NEW, false) };
+    }
+    case 'pack': {
+      const pack = Number(answer.value);
+      if (answer.line < 1 || answer.line > lines || !Number.isInteger(pack) || pack < 1) return manual;
+      return { ...manual, linePacks: Array.from({ length: lines }, (_, i) => (i === answer.line - 1 ? pack : (manual.linePacks?.[i] ?? null))) };
     }
     case 'customer':
       return { ...manual, customerId: id };

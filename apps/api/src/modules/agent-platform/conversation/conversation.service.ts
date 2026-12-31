@@ -32,7 +32,7 @@ import { AssistantFilesService, type FileReply } from '../assistant/assistant-fi
 import { isSpreadsheet } from '../assistant/attachment-inspection';
 import { MediaError, WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
 import { IMPORT_UPLOAD_HARD_LIMIT } from '@/modules/data-import/import-multer.options';
-import { parseDecision, parseSpokenDecision } from '../tasks/approval';
+import { parseDecision, parseSpokenDecision, decisionTaskNumber } from '../tasks/approval';
 import { DraftChoiceService } from '../choices/draft-choice.service';
 import { nextChoice, parseTap } from '../choices/draft-choices';
 import { APPROVAL_WORDS, NOTHING_WAITING, asksForApproval, lastTaskNote } from '../ai/reply-guard';
@@ -99,6 +99,10 @@ const MEDIA_REPLY =
 const LINK_COMMAND_REGEX = /^LINK\s+((?:V1-)?[A-Z0-9]{6,12})$/i;
 /** Anything that starts with "LINK": someone trying to link, so a failed try gets help instead of silence. */
 const LINK_ATTEMPT_REGEX = /^LINK\b/i;
+
+/** Whether a message shows the draft or asks for its approval; not one that answers something else and only adds that it waits. */
+const aboutDraft = (body: string, taskNumber: number): boolean =>
+  !/is still waiting for you\.\s*$/.test(body) && (body.includes(`#${taskNumber}`) || /reply \*approve\*|before approving/i.test(body) || asksForApproval(body));
 
 /**
  * A link try that did not work. The same words for every reason (wrong, used or expired code,
@@ -232,6 +236,8 @@ export class ConversationService {
     }
 
     let answered = false;
+    let chat = conversation;
+    const queued = this.turns.has(link.userId);
     void this.inTurn(link.userId, () => this.links
       .touchLastSeen(link)
       // A tap or a message sent while the last question is still being answered waits for it, rather than being told
@@ -239,13 +245,24 @@ export class ConversationService {
       .then(() => this.waitForEarlierTurn(link.userId))
       // The webhook runs with system access to find the sender's company. The turn itself runs inside that company
       // with row-level security on, as the file path does, so an answer or an approval can only touch its own data.
-      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.buildReply(link, conversation, inbound.text, inboundMessage.id).then((reply) => this.withChoices(conversation.id, reply))))
+      .then(async () => {
+        // The turn before this one may have closed the chat ("start fresh"): this message then belongs to the new one.
+        if (queued) chat = await this.movedOn(link, conversation, inboundMessage.id);
+      })
+      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.buildReply(link, chat, inbound.text, inboundMessage.id, inboundMessage.createdAt).then((reply) => this.withChoices(chat.id, reply))))
       .then(async (reply) => {
-        await this.queueReply(conversation, reply);
+        await this.queueReply(chat, reply);
         answered = true;
       })
-      .then(() => this.summarization.maybeSummarize(conversation.id, link.companyId))
-      .catch((err: Error) => this.turnFailed(conversation, link.id, err, answered)));
+      .then(() => this.summarization.maybeSummarize(chat.id, link.companyId))
+      .catch((err: Error) => this.turnFailed(chat, link.id, err, answered)));
+  }
+
+  /** The person's open chat, with the message moved into it when the one it was saved in has been closed since. */
+  private async movedOn(link: UserChannelLink, conversation: Conversation, messageId: string): Promise<Conversation> {
+    const current = await this.getOrCreateActiveConversation(link);
+    if (current.id !== conversation.id) await this.prisma.message.update({ where: { id: messageId }, data: { conversationId: current.id } });
+    return current;
   }
 
   /**
@@ -457,6 +474,7 @@ export class ConversationService {
     conversation: Conversation,
     typedText: string,
     inboundMessageId: string,
+    sentAt?: Date,
   ): Promise<OutboundReply> {
     let rawText = typedText;
     // 1. Notification preference commands — must execute before intent/AI.
@@ -493,7 +511,14 @@ export class ConversationService {
     // 2. Task pending — approve/cancel takes priority.
     const pending = readOnlyTap ? null : await this.tasks.findPending(conversation.id);
     if (pending) {
-      const decision = await this.taskFlow.decide(link, pending, await this.decisionWords(conversation.id, pending, rawText));
+      const said = parseDecision(rawText);
+      // Sent before the draft was as it is now ("80 kar do", then "ok" before the reply came): it approves nothing the person has not seen.
+      if ((said ?? parseSpokenDecision(rawText)) === 'approve' && sentAt && sentAt < pending.updatedAt) {
+        return { body: `This changed after you sent “${rawText.slice(0, 20)}”, so nothing is approved yet. Please check it:\n\n${this.taskFlow.pendingReminder(pending)}`, buttons: pendingButtons(pending) };
+      }
+      const words = await this.decisionWords(conversation.id, pending, rawText);
+      if (words === null && said === 'approve') return { body: this.taskFlow.pendingReminder(pending), buttons: pendingButtons(pending) };
+      const decision = words === null ? null : await this.taskFlow.decide(link, pending, words);
       if (decision) {
         // Refused because something is still missing: the buttons to fill it in come with the reason.
         if (parseDecision(rawText) === 'approve' && (nextChoice(pending) || (isReadingDraft(pending.payload) && draftBlockers(pending.payload as unknown as ReadingDraft).length > 0))) return { body: decision.reply, buttons: pendingButtons(pending) };
@@ -595,16 +620,19 @@ export class ConversationService {
   }
 
   /**
-   * "haan", "sari", "vendam": taken as approve or cancel when it can only mean the waiting draft, that is when nothing is missing
-   * on it and the assistant has not asked something else since.
+   * The decision a message makes about the waiting draft, as the words that decide it. "approve", "cancel" and a tapped button
+   * (which names the draft) always do. "ok", "no", "haan", "super" do only as an answer to the draft itself: after "pen stock" was
+   * answered, "ok" thanks for the answer, and must not post the goods issue that waits behind it. Null: not a decision.
    */
-  private async decisionWords(conversationId: string, pending: { taskNumber: number; type: string; payload: unknown; updatedAt: Date }, text: string): Promise<string> {
-    const spoken = parseDecision(text) ? null : parseSpokenDecision(text);
-    if (!spoken) return text;
-    if (spoken === 'approve' && (nextChoice(pending) || (isReadingDraft(pending.payload) && draftBlockers(pending.payload).length > 0))) return text;
+  private async decisionWords(conversationId: string, pending: { taskNumber: number; type: string; payload: unknown; updatedAt: Date }, text: string): Promise<string | null> {
+    const plain = parseDecision(text);
+    if (plain && (/^(?:approve|confirm|reject|cancel|discard|dismiss)/i.test(text.trim()) || decisionTaskNumber(text) !== null)) return text;
+    const said = plain ?? parseSpokenDecision(text);
+    if (!said) return text;
+    if (!plain && said === 'approve' && (nextChoice(pending) || (isReadingDraft(pending.payload) && draftBlockers(pending.payload).length > 0))) return text;
     const last = await this.prisma.message.findFirst({ where: { conversationId, direction: MessageDirection.OUT }, orderBy: { createdAt: 'desc' }, select: { body: true, createdAt: true } });
-    const askedElse = last && last.createdAt > pending.updatedAt && /[?？]/.test(last.body ?? '') && !/approve/i.test(last.body ?? '');
-    return askedElse ? text : spoken === 'approve' ? 'approve' : 'cancel';
+    if (last && last.createdAt > pending.updatedAt && !aboutDraft(last.body ?? '', pending.taskNumber)) return plain ? null : text;
+    return plain ? text : said === 'approve' ? 'approve' : 'cancel';
   }
 
   /**

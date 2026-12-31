@@ -10,7 +10,7 @@ import { businessToday } from '../business-date';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { ToolRefusal } from '../tool-refusal';
 import { ProductFinderService, isNotFound, type FoundProduct } from '../product-finder.service';
-import { readLines } from '../order-lines';
+import { allFound, readLines, stockLines } from '../order-lines';
 
 const WRITE_OFF = 'inventory.write_off';
 
@@ -71,7 +71,8 @@ export class InventoryWriteToolsService implements OnModuleInit {
         properties: {
           product_id: { type: 'string' },
           product_query: { type: 'string', description: 'Product name or code, used when product_id is unknown' },
-          quantity: { type: 'number', exclusiveMinimum: 0, description: 'Units to remove from stock' },
+          quantity: { type: 'number', exclusiveMinimum: 0, description: 'The number the person said' },
+          unit: { type: 'string', description: 'The unit written next to the quantity (kg, g, box, pkt, pcs, கிலோ...). Copy it as written and never convert it; leave it out when the person gave none' },
           reason: { type: 'string', description: 'Why the stock is being written off (damaged, lost, expired…)' },
           shop_id: { type: 'string', description: "Warehouse/shop id (defaults to the user's shop)" },
           remarks: { type: 'string' },
@@ -138,8 +139,10 @@ export class InventoryWriteToolsService implements OnModuleInit {
     }
     const shopId = this.resolveShopId(ctx.user, input.shop_id);
     const [line] = readLines(await this.finder.open(ctx.user, { shopId }), [input]);
-    if (isNotFound(line!.found)) return line!.found;
-    const { found: product, quantity } = { found: line!.found, quantity: line!.quantity };
+    if (!allFound([line!])) return line!.found;
+    const settled = stockLines([line! as Parameters<typeof stockLines>[0][number]]);
+    if ('clarify' in settled) return settled;
+    const { found: product, quantity, shown } = settled[0]!;
     const reason = String(input.reason ?? '').trim();
     if (!reason) throw new ToolRefusal('The reason is missing. Ask why the stock is written off: damaged, expired or lost.');
 
@@ -165,7 +168,7 @@ export class InventoryWriteToolsService implements OnModuleInit {
       summary: [
         `🗑️ *Stock write-off draft*`,
         `Product: ${payload.productLabel}`,
-        `Quantity: ${quantity}${product.uom ? ` ${product.uom}` : ''}`,
+        `Quantity: ${shown === String(quantity) ? `${quantity}${product.uom ? ` ${product.uom}` : ''}` : shown}`,
         `Warehouse: ${shopName}`,
         `Reason: ${reason}`,
         '',

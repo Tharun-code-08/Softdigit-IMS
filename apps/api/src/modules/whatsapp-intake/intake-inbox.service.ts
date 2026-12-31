@@ -283,6 +283,7 @@ export class IntakeInboxService {
     if (manual.newSupplier !== undefined) out.newSupplier = Boolean(manual.newSupplier);
     if (manual.noInvoiceNumber !== undefined) out.noInvoiceNumber = Boolean(manual.noInvoiceNumber);
     if (manual.acceptTotals !== undefined) out.acceptTotals = Boolean(manual.acceptTotals);
+    if (Array.isArray(manual.linePacks)) out.linePacks = manual.linePacks.slice(0, 200).map((n) => (typeof n === 'number' && n > 0 && n <= 100_000 ? n : null));
     if (Array.isArray(manual.newProducts)) out.newProducts = manual.newProducts.slice(0, 200).map(Boolean);
     return out;
   }

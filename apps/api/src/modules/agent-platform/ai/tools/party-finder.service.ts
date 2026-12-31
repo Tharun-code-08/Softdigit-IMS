@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { matchParty, type PartyCandidate } from '@/common/matching/name-matching';
+import { matchParty, normalizeName, type PartyCandidate } from '@/common/matching/name-matching';
 import type { RequestUser } from '@/common/types/request-user';
 import { requireCompanyId, shopIdsForUser } from '@/common/utils/shop-scope';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -35,6 +35,11 @@ export class PartyFinderService {
     });
     return pickSupplier(said, rows);
   }
+}
+
+/** The name on file, and what the person wrote when that is another name: a wrong one is then seen before it is approved. */
+export function nameAndSaid(name: string, said: string): string {
+  return normalizeName(name) === normalizeName(said) || !normalizeName(said) ? name : `${name} (you wrote “${said.slice(0, 60)}”)`;
 }
 
 type Contact = { phone?: string | null; taxId?: string | null };

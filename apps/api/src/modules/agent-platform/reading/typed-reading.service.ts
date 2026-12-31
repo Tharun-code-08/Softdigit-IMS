@@ -68,7 +68,7 @@ const GROUPS: ReadonlyArray<{ name: string; flag: AgentFeatureFlag; permission: 
   },
 ];
 
-export type TypedLine = { name: string; quantity: number | null; unit: string | null; rate: number | null; code: string | null };
+export type TypedLine = { name: string; quantity: number | null; unit: string | null; rate: number | null; code: string | null; /** Goods received: as the person gave them. */ batch?: string; expiry?: string };
 
 const text = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 const figure = (v: unknown): number | null => {
@@ -203,7 +203,7 @@ export class TypedReadingService implements OnModuleInit {
   async draftOpen(ctx: AgentToolContext, action: DraftAction, input: { lines: TypedLine[]; party: string | null; date?: string | null; shopId?: string; remarks?: string; reason?: string }): Promise<unknown> {
     if (!ctx.conversationId || !ctx.companyId) throw new Error('Drafting is only available in a chat conversation');
     const number = await this.saveTyped({ user: ctx.user, companyId: ctx.companyId, conversationId: ctx.conversationId, turnId: ctx.turnId, action, lines: input.lines, party: input.party, date: input.date ?? null });
-    return this.drafts.draftFromTool(ctx, { reading: number, ...(input.shopId ? { shop_id: input.shopId } : {}), ...(input.remarks ? { remarks: input.remarks } : {}), ...(input.reason ? { reason: input.reason } : {}) }, action);
+    return this.drafts.draftFromTool(ctx, { reading: number, ...(input.shopId ? { shop_id: input.shopId } : {}), ...(input.remarks ? { remarks: input.remarks } : {}), ...(input.reason ? { reason: input.reason } : {}), ...(input.lines.some((l) => l.batch || l.expiry) ? { received: input.lines.map(({ batch, expiry }) => ({ ...(batch ? { batch } : {}), ...(expiry ? { expiry } : {}) })) } : {}) }, action);
   }
 
   /**

@@ -8,6 +8,7 @@ import { ReturnsService } from '@/modules/returns/returns.service';
 import { SupplierBillsService } from '@/modules/supplier-bills/supplier-bills.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { activeLines, ownProductsOnly, type DraftAsk, type DraftChoice, type DraftLine, type ReadingDraft } from './reading-draft';
+import { stockQuantity } from './draft-units';
 
 const REASONS: DraftChoice[] = [
   { id: SupplierReturnReasonCode.DAMAGED, label: 'Damaged' },
@@ -38,7 +39,7 @@ const wanted = (draft: ReadingDraft) =>
   totals(
     activeLines(draft).filter((l) => l.productId),
     (l) => l.productId!,
-    (l) => l.quantity ?? 0,
+    stockQuantity,
   );
 
 const covers = (have: Map<string, number>, want: Map<string, number>) => want.size > 0 && [...want].every(([id, qty]) => (have.get(id) ?? 0) >= qty);
@@ -375,7 +376,7 @@ export class NoteDocumentsService {
       grDate: draft.poDate,
       supplierName: draft.supplier.name!,
       remarks: `From photo reading #${draft.readingNumber}`,
-      items: lines.map((l) => ({ productId: l.productId!, quantity: l.quantity!, uom: uoms.get(l.productId!) || 'NOS', purchaseRate: l.rate!, storageLocationId, expiryDate: draft.poDate })),
+      items: lines.map((l) => ({ productId: l.productId!, quantity: l.quantity!, uom: l.stock ? l.unit! : uoms.get(l.productId!) || 'NOS', purchaseRate: l.rate!, storageLocationId })),
       idempotencyKey: key,
     } as never)) as { id: string; grNumber: string };
     return { id: receipt.id, grNumber: receipt.grNumber };
@@ -394,7 +395,7 @@ export class NoteDocumentsService {
       grDate: draft.poDate,
       supplierName: draft.supplier.name!,
       ...(draft.remarks ? { remarks: draft.remarks } : {}),
-      items: lines.map((l) => ({ productId: l.productId!, quantity: l.quantity!, uom: uoms.get(l.productId!) || 'NOS', purchaseRate: l.rate!, storageLocationId: location.id })),
+      items: lines.map((l) => ({ productId: l.productId!, quantity: l.quantity!, uom: l.stock ? l.unit! : uoms.get(l.productId!) || 'NOS', purchaseRate: l.rate!, storageLocationId: location.id, ...(l.batch ? { batchNumber: l.batch } : {}), ...(l.expiry ? { expiryDate: l.expiry } : {}) })),
       idempotencyKey: key,
     } as never)) as { id: string; grNumber: string };
   }
@@ -420,7 +421,7 @@ export class NoteDocumentsService {
     const free = rows.map((r) => ({ ...r }));
     const out = new Map<string, number>();
     for (const line of lines) {
-      let need = line.quantity!;
+      let need = stockQuantity(line);
       for (const row of free) {
         if (need <= 0 || row.productId !== line.productId || row.left <= 0) continue;
         const take = Math.min(need, row.left);

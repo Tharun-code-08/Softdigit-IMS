@@ -18,6 +18,15 @@ export function saidUnit(quantity: unknown, unit: unknown): string | null {
   return m ? m[1]! : null;
 }
 
+/** A price and what it is for: "₹45/kg" is 45 for a kg, "₹50 per 100 g" is 0.5 for a g; `per` is null when it does not say. */
+export function saidRate(value: unknown): { rate: number | null; per: string | null } {
+  if (typeof value === 'string' && value.length <= 60) {
+    const m = /^\s*(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(?:\/-)?\s*(?:\/|per\b)\s*(\d[\d,]*(?:\.\d+)?)?\s*([\p{L}\p{M}]{1,15})\.?\s*$/iu.exec(value);
+    if (m) return { rate: Number(m[1]!.replace(/,/g, '')) / (m[2] ? Number(m[2].replace(/,/g, '')) || 1 : 1), per: m[3]! };
+  }
+  return { rate: saidNumber(value), per: null };
+}
+
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const iso = (y: number, m: number, d: number): string | null => {
   const at = new Date(Date.UTC(y, m - 1, d));

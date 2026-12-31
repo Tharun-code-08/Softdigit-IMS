@@ -1,5 +1,4 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import type { RequestUser } from '@/common/types/request-user';
 import { CustomersService } from '@/modules/customers/customers.service';
 import { UpdateCustomerDto } from '@/modules/customers/dto/update-customer.dto';
 import { SuppliersService } from '@/modules/suppliers/suppliers.service';

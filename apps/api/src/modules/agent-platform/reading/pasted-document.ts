@@ -1,4 +1,6 @@
-import { saidDate, saidNumber } from '../ai/tools/said-values';
+import { saidDate, saidExpiry, saidNumber, saidRate } from '../ai/tools/said-values';
+import { withRatePer } from '@/modules/units/stock-unit';
+import { isUnitWord, measureRatio, unitSaid } from '@/modules/units/unit-words';
 import type { DraftAction } from './reading-draft';
 import type { TypedLine } from './typed-reading.service';
 
@@ -32,12 +34,15 @@ const HEADINGS: Array<[PastedAction, RegExp]> = [
   ['sales_order', /^sales?\s*orders?$/],
 ];
 
-type Key = 'code' | 'name' | 'quantity' | 'rate' | 'party' | 'customer' | 'date' | 'total' | 'charge' | 'skip';
+type Key = 'code' | 'name' | 'quantity' | 'unit' | 'batch' | 'expiry' | 'rate' | 'party' | 'customer' | 'date' | 'total' | 'charge' | 'skip';
 const KEYS: Array<[Key, RegExp]> = [
   ['code', /^(?:sku|(?:product|item)\s*code|code)$/],
   ['name', /^(?:product|item|product\s*name|item\s*name|particulars?|பொருள்|பொருளின்\s*பெயர்)$/],
   ['quantity', /^(?:quantity|qty|nos|அளவு|எண்ணிக்கை)$/],
   ['rate', /^(?:rate|price|unit\s*price|unit\s*rate|selling\s*price|purchase\s*(?:price|rate)|buying\s*price|cost|விலை)$/],
+  ['unit', /^(?:unit|uom|அலகு)$/],
+  ['batch', /^batch(?:\s*(?:no|number))?$/],
+  ['expiry', /^(?:exp|expiry|expires)(?:\s*(?:date|on))?$/],
   ['party', /^(?:supplier|vendor|supplier\s*name|vendor\s*name|சப்ளையர்)$/],
   ['customer', /^(?:customer|customer\s*name|buyer|வாடிக்கையாளர்)$/],
   ['date', /^(?:date|po\s*date|bill\s*date|order\s*date|தேதி|நாள்)$/],
@@ -45,7 +50,7 @@ const KEYS: Array<[Key, RegExp]> = [
   ['charge', /^.*(?:rent|freight|delivery|transport|loading|cooly|coolie|வாடகை).*$/],
   [
     'skip',
-    /^(?:total(?:\s*(?:amount|qty|quantity|value))?|மொத்தம்|amount|gross|discount|mrp|[cs]?gst.*|igst.*|tax.*|sub\s*total|round\s*off|bill\s*(?:no|number|description)|inv(?:oice)?\s*(?:no|number)|invoice\s*date|document\s*type|to|phone|mobile|செல்|calculation|remarks?|note|category|unit|hsn.*|batch.*|expiry.*|address|gstin)$/,
+    /^(?:total(?:\s*(?:amount|qty|quantity|value))?|மொத்தம்|amount|gross|discount|mrp|[cs]?gst.*|igst.*|tax.*|sub\s*total|round\s*off|bill\s*(?:no|number|description)|inv(?:oice)?\s*(?:no|number)|invoice\s*date|document\s*type|to|phone|mobile|செல்|calculation|remarks?|note|category|hsn.*|mfg.*|address|gstin)$/,
   ],
 ];
 const keyOf = (label: string): Key | null => KEYS.find(([, pattern]) => pattern.test(label))?.[0] ?? null;
@@ -55,14 +60,28 @@ const UNIT = String.raw`[\p{L}\p{M}]{1,15}`;
 const MONEY = String.raw`(?:₹|rs\.?|inr)`;
 const clean = (line: string) => line.replace(/[*_~`]+/g, '').replace(/^\s*(?:[-–•·▪]|\d{1,3}[.)])\s+/, '').replace(/\s+/g, ' ').trim();
 
-type Open = { code: string | null; name: string | null; quantity: number | null; unit: string | null; rate: number | null };
-const blank = (): Open => ({ code: null, name: null, quantity: null, unit: null, rate: null });
+type Open = { code: string | null; name: string | null; quantity: number | null; unit: string | null; rate: number | null; per: string | null; batch?: string; expiry?: string };
+const blank = (): Open => ({ code: null, name: null, quantity: null, unit: null, rate: null, per: null });
 
-/** "10 Box x 180 Pkt = 1800 Pkt" is 1800 Pkt; "30 கிலோ" is 30 கிலோ. */
+const PACKS = new RegExp(`^\\s*(${NUM})\\s*(${UNIT})\\s*[x×*]\\s*(${NUM})\\s*(${UNIT})\\.?\\s*(?:=\\s*(${NUM})\\s*(${UNIT})?\\.?\\s*)?$`, 'iu');
+const num = (raw: string) => Number(raw.replace(/,/g, ''));
+
+/** "10 Box x 180 Pkt = 1800 Pkt" is 1800 Pkt, with or without its sum; "30 கிலோ" is 30 கிலோ. */
 function quantityOf(value: string): { quantity: number; unit: string | null } | null {
+  const packs = PACKS.exec(value);
+  if (packs && isUnitWord(packs[4]!)) {
+    const total = num(packs[1]!) * num(packs[3]!);
+    // Its own sum does not agree: not ours to settle.
+    return packs[5] && Math.abs(num(packs[5]) - total) > 0.001 ? null : { quantity: total, unit: packs[4]! };
+  }
   const text = value.includes('=') ? value.slice(value.lastIndexOf('=') + 1) : value;
   const m = new RegExp(`^\\s*(${NUM})\\s*(${UNIT})?\\.?\\s*$`, 'u').exec(text);
   return m ? { quantity: Number(m[1]!.replace(/,/g, '')), unit: m[2] ?? null } : null;
+}
+/** "₹4.34 / Pkt" is 4.34 for a Pkt. */
+function rateOf(value: string): { rate: number; per: string | null } | null {
+  const { rate, per } = saidRate(value);
+  return rate === null || moneyOf(value) === null ? null : { rate, per };
 }
 /** "₹4.34 / Pkt" is 4.34. */
 function moneyOf(value: string): number | null {
@@ -71,6 +90,33 @@ function moneyOf(value: string): number | null {
 }
 
 const looksLikeCode = (text: string) => /^[A-Za-z]{1,8}[-_/ ]?\d{1,8}[A-Za-z]?$/.test(text);
+
+const TIMES = new RegExp(`^(${NUM}\\s*${UNIT}?)\\s*[x×@]\\s*(${MONEY}?\\s*${NUM}[^=]*?)(?:\\s*=\\s*(.*))?$`, 'iu');
+
+/** A price behind "x", with what it is for: said ("/kg"), or shown by the line's own sum ("500 g x ₹45 = ₹22.50" is 45 a kilo). */
+function priceOf(read: { quantity: number; unit: string | null }, said: string, sum: string | undefined): { rate: number | null; per: string | null } {
+  const price = rateOf(said);
+  if (!price) return { rate: null, per: null };
+  const total = sum === undefined ? null : moneyOf(sum);
+  const big = read.unit ? ['kg', 'l'].find((u) => (measureRatio(u, read.unit!) ?? 1) > 1) : undefined;
+  if (!price.per && big && total !== null && Math.abs((read.quantity * price.rate) / 1000 - total) <= 1) return { rate: price.rate, per: big };
+  return price;
+}
+
+/** The same with no dashes: "Rice 10 kg ₹45", "Sugar 5 kg x 42". Only with a unit that is one, so "Sunrice 5" stays a name. */
+const PLAIN = new RegExp(`^(.*\\p{L}.*?)\\s+(${NUM}\\s*(${UNIT}))\\.?(?:\\s+([x×@])?\\s*(${MONEY}?\\s*${NUM}.*))?$`, 'iu');
+function plainLine(line: string): (Open & { bare: boolean }) | null {
+  const m = PLAIN.exec(line);
+  if (!m || !isUnitWord(m[3]!) || /[:|]/.test(line)) return null;
+  const read = quantityOf(m[2]!);
+  if (!read) return null;
+  const [price, sum] = (m[5] ?? '').split('=');
+  const rate = m[5] ? priceOf(read, price!, sum) : null;
+  if (rate && rate.rate === null) return null;
+  return { ...blank(), name: m[1]!.trim(), ...read, ...(rate ?? {}), bare: Boolean(rate && !m[4] && !rate.per) };
+}
+/** A figure with a unit behind it: a line that has one is about goods. */
+const hasQuantity = (line: string) => [...line.matchAll(new RegExp(`(?<![\\p{L}\\d.])\\d[\\d,.]*\\s*(${UNIT})`, 'giu'))].some((m) => isUnitWord(m[1]!));
 
 /** One product on one line: "DRY-003 - Milk - 60 Ltr x ₹71 = ₹4,260", "கடுகு - 1 Kg - ₹130", "தக்காளி - 113 கிலோ". */
 function productLine(line: string): (Open & { bare: boolean }) | null {
@@ -81,23 +127,24 @@ function productLine(line: string): (Open & { bare: boolean }) | null {
   const names: string[] = [];
   for (const part of parts) {
     if (out.quantity === null) {
-      const times = new RegExp(`^(${NUM}\\s*${UNIT}?)\\s*[x×@]\\s*(${MONEY}?\\s*${NUM}[^=]*?)(?:\\s*=\\s*.*)?$`, 'iu').exec(part);
-      const read = quantityOf(times ? times[1]! : part);
+      const packs = quantityOf(part);
+      const times = packs ? null : TIMES.exec(part);
+      const read = packs ?? (times ? quantityOf(times[1]!) : null);
       if (read && (names.length || out.code)) {
         out.quantity = read.quantity;
         out.unit = read.unit;
-        if (times) out.rate = moneyOf(times[2]!);
+        if (times) Object.assign(out, priceOf(read, times[2]!, times[3]));
         continue;
       }
       names.push(part);
       continue;
     }
-    const price = moneyOf(part);
+    const price = rateOf(part);
     if (price === null) return null;
     // A price with no "x": for one unit, or for the whole line; the total tells which (see below).
     if (out.rate === null) {
-      out.rate = price;
-      out.bare = true;
+      Object.assign(out, price);
+      out.bare = price.per === null;
     }
   }
   out.name = names.join(' - ') || null;
@@ -186,9 +233,18 @@ export function parsePastedDocument(raw: string): PastedDocument | null {
         } else if (key === 'quantity') {
           const read = quantityOf(value);
           if (!read) return null;
-          Object.assign(block(), read);
+          const open = block();
+          Object.assign(open, read, { unit: read.unit ?? open.unit });
+        } else if (key === 'unit') {
+          // The unit on its own line, for the figure above or below it.
+          if (now.open && unitSaid(value)) now.open.unit ??= unitSaid(value);
+        } else if (key === 'batch') {
+          if (now.open && value) now.open.batch = value.slice(0, 60);
+        } else if (key === 'expiry') {
+          const expiry = saidExpiry(value);
+          if (now.open && expiry) now.open.expiry = expiry;
         } else if (key === 'rate') {
-          if (now.open) now.open.rate = moneyOf(value);
+          if (now.open) Object.assign(now.open, rateOf(value) ?? { rate: null, per: null });
         } else if (key === 'party' || key === 'customer') party = value.replace(/[,\s]+$/, '') || party;
         else if (key === 'date') date = saidDate(value.split(/\s+to\s+/i).at(-1)!) ?? date;
         else if (key === 'total') total = moneyOf(value) ?? total;
@@ -205,11 +261,14 @@ export function parsePastedDocument(raw: string): PastedDocument | null {
       party ??= dashParty[2]!.trim();
       continue;
     }
-    const product = productLine(row);
+    const product = productLine(row) ?? plainLine(row);
     if (product) {
       if (!close()) return null;
       lines.push(product);
+      continue;
     }
+    // Goods this cannot read ("Rice - 10 kg - urgent"): the whole message goes to the assistant, never without that line.
+    if (action && hasQuantity(row)) return null;
     // Anything else is talk ("Today Milk Purchase ready sir"): a greeting, an address, a note.
   }
   if (!close() || !action || !lines.length || lines.some((l) => !(l.quantity! > 0))) return null;
@@ -223,11 +282,14 @@ export function parsePastedDocument(raw: string): PastedDocument | null {
     const whole = lines.reduce((sum, l) => sum + (l.rate ?? 0), 0);
     if (!near(each) && near(whole)) for (const l of lines) l.rate = Math.round((l.rate! / l.quantity!) * 10_000) / 10_000;
   }
+  const priced = lines.map((l) => ({ ...l, ...withRatePer({ quantity: l.quantity, unit: l.unit, rate: action === 'goods_issue' ? null : l.rate }, l.per) }));
+  // A price per packet for a quantity in boxes: nothing here can say what the line costs.
+  if (action !== 'goods_issue' && priced.some((l, i) => l.rate === null && lines[i]!.rate !== null)) return null;
   return {
     action,
     party,
     date,
-    lines: lines.map((l) => ({ name: l.name ?? l.code!, code: l.code, quantity: l.quantity, unit: l.unit, rate: action === 'goods_issue' ? null : l.rate })),
+    lines: priced.map((l) => ({ name: l.name ?? l.code!, code: l.code, quantity: l.quantity, unit: l.unit, rate: l.rate, ...(l.batch ? { batch: l.batch } : {}), ...(l.expiry ? { expiry: l.expiry } : {}) })),
     total: stated,
     charges,
     purpose: action === 'goods_issue' ? purposeOf(raw) : null,

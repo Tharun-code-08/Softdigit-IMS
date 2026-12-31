@@ -1,4 +1,8 @@
+import { unitQuestion } from '@/modules/units/stock-unit';
+import { saidExpiry } from '../ai/tools/said-values';
 import { activeLines, isBuying, isCustomerDoc, isSale, isStockFigure, isSupplierDoc, ownProductsOnly, type DraftAsk, type DraftChoice, type DraftEdit, type DraftLine, type ReadingDraft } from './reading-draft';
+
+export type FigureField = 'quantity' | 'rate' | 'sellingPrice' | 'pack';
 
 /**
  * What a draft still needs from the person, one field per thing to fill in, and nothing else. It mirrors `draftBlockers`: every
@@ -13,13 +17,15 @@ export type MissingField =
   /** A choice the draft asks for the whole document (approver, the record it is against, a location, a reason). */
   | { kind: 'ask'; field: DraftAsk['field']; label: string; question: string; options: DraftChoice[] }
   /** A number on a line. `current` is what the paper had, when the reading was unsure of it (the person confirms or corrects it). */
-  | { kind: 'figure'; line: number; name: string; field: 'quantity' | 'rate' | 'sellingPrice'; current: number | null; allowZero: boolean; why: string }
+  | { kind: 'figure'; line: number; name: string; field: FigureField; current: number | null; allowZero: boolean; why: string }
   /** A line that matched no product: pick one of the close ones, leave it out, or (where allowed) add it as a new product. */
   | { kind: 'product'; line: number; name: string; choices: DraftChoice[]; allowNew: boolean; why: string }
   /** A line that cannot go on as it is (inactive, serial-numbered, a repeat of another line): it can only be left out. */
   | { kind: 'leave_out'; line: number; name: string; why: string }
   /** A line's name, missing or not read for sure. */
   | { kind: 'name'; line: number; current: string; why: string }
+  /** Goods received that must have an expiry date. */
+  | { kind: 'expiry'; line: number; name: string; why: string }
   /** What condition returned stock came back in (good, opened, damaged or expired): the slip did not say. */
   | { kind: 'condition'; line: number; name: string; why: string };
 
@@ -77,13 +83,14 @@ export function missingFields(draft: ReadingDraft, options: { canCreateProducts:
       if (field.kind === 'name' && out.some((f) => f.kind === 'name' && f.line === field.line)) return;
       out.push(field);
     };
-    const figure = (field: 'quantity' | 'rate' | 'sellingPrice', why: string, allowZero = false) => add({ kind: 'figure', line: line.index, name: line.label ?? line.name, field, current: currentOf(line, field), allowZero, why });
+    const figure = (field: FigureField, why: string, allowZero = false) => add({ kind: 'figure', line: line.index, name: line.label ?? line.name, field, current: currentOf(line, field), allowZero, why });
 
     for (const doubt of line.doubts) {
       if (doubt.fields.includes('name')) add({ kind: 'name', line: line.index, current: line.name, why: doubt.text });
       if (doubt.fields.includes('quantity')) figure('quantity', doubt.text, isStockFigure(action));
       if (doubt.fields.includes('rate')) figure('rate', doubt.text, true);
     }
+    const unit = () => line.unitAsk && figure(line.unitAsk.ask === 'pack' ? 'pack' : 'quantity', unitQuestion(line.unitAsk));
     if (!line.name.trim()) add({ kind: 'name', line: line.index, current: '', why: 'it has no name' });
 
     if (restricted) {
@@ -93,6 +100,7 @@ export function missingFields(draft: ReadingDraft, options: { canCreateProducts:
       } else if (line.quantity === null || line.quantity < 0 || (!isStockFigure(action) && line.quantity === 0)) {
         figure('quantity', action === 'stocktake' ? 'the counted quantity is missing' : 'the quantity is missing', isStockFigure(action));
       }
+      unit();
       if (action === 'customer_return' && line.rate === null) figure('rate', 'the price is missing', true);
       if (action === 'gi_return' && !line.condition) add({ kind: 'condition', line: line.index, name: line.label ?? line.name, why: 'what condition did it come back in?' });
       if (!line.productId) {
@@ -109,6 +117,8 @@ export function missingFields(draft: ReadingDraft, options: { canCreateProducts:
       continue;
     }
 
+    unit();
+    if (line.needsExpiry) add({ kind: 'expiry', line: line.index, name: line.label ?? line.name, why: 'it needs its expiry date' });
     if (isBuying(action)) {
       if (line.quantity === null || line.quantity <= 0) figure('quantity', 'the quantity is missing');
       if (!line.productId && !line.isNew) add({ kind: 'product', line: line.index, name: line.name, choices: line.suggestions, allowNew: options.canCreateProducts, why: 'not in your products' });
@@ -125,8 +135,8 @@ export function missingFields(draft: ReadingDraft, options: { canCreateProducts:
   return out;
 }
 
-function currentOf(line: DraftLine, field: 'quantity' | 'rate' | 'sellingPrice'): number | null {
-  const v = field === 'quantity' ? line.quantity : field === 'rate' ? line.rate : line.sellingPrice;
+function currentOf(line: DraftLine, field: FigureField): number | null {
+  const v = field === 'pack' ? line.pack : line.unitAsk?.ask === 'quantity' && field === 'quantity' ? null : field === 'quantity' ? line.quantity : field === 'rate' ? line.rate : line.sellingPrice;
   return v === null || v === undefined ? null : v;
 }
 
@@ -156,7 +166,7 @@ export function editsForAnswers(fields: MissingField[], answers: FieldAnswer[]):
       }
       case 'figure': {
         const n = number(raw);
-        const what = field.field === 'quantity' ? 'quantity' : field.field === 'rate' ? 'price' : 'selling price';
+        const what = field.field === 'pack' ? 'number in one' : field.field === 'quantity' ? 'quantity' : field.field === 'rate' ? 'price' : 'selling price';
         if (n === null || (!field.allowZero && n === 0)) problems.push(`Line ${field.line} (${field.name.slice(0, 30)}): give the ${what} as a number${field.allowZero ? '' : ' above zero'}.`);
         else edits.push({ op: 'set', line: field.line, field: field.field, value: n });
         return;
@@ -174,6 +184,11 @@ export function editsForAnswers(fields: MissingField[], answers: FieldAnswer[]):
       case 'leave_out': {
         if (raw === LEAVE_OUT) edits.push({ op: 'remove', line: field.line });
         else if (raw !== KEEP) problems.push(`Line ${field.line} (${field.name.slice(0, 30)}): choose whether to leave it out.`);
+        return;
+      }
+      case 'expiry': {
+        if (!saidExpiry(raw)) problems.push(`Line ${field.line} (${field.name.slice(0, 30)}): give the expiry date, like 31/12/2027 or 12/2027.`);
+        else edits.push({ op: 'set', line: field.line, field: 'expiry', value: raw });
         return;
       }
       case 'condition': {

@@ -1,4 +1,7 @@
 import type { MatchedLine, MatchedReading, ReadingKind } from './reading.types';
+import { editQuantity, editUnit, forgetUnits, stockQuantity } from './draft-units';
+import { unitQuestion } from '@/modules/units/stock-unit';
+import { saidExpiry } from '../ai/tools/said-values';
 import { parseCondition, type ReturnCondition } from '@/modules/goods-issues/goods-issue-return-allocation';
 
 /**
@@ -38,7 +41,7 @@ export const isStockFigure = (action: DraftAction): boolean => action === 'stock
 /** Drafts for a customer: the price on a line is what they pay. */
 export const isSale = (action: DraftAction): boolean => action === 'sales_order' || action === 'quotation';
 
-export type DraftParty = { id: string | null; name: string | null; phone: string | null; gstin: string | null };
+export type DraftParty = { id: string | null; name: string | null; phone: string | null; gstin: string | null; /** What the person wrote, when the name on file is another spelling. */ said?: string };
 
 export type DraftDoubt = { fields: string[]; text: string };
 export type DraftChoice = { id: string; label: string };
@@ -80,6 +83,20 @@ export type DraftLine = {
   back?: { quantity: number; unit: string; outstanding: number; after: number | null } | null;
   /** A sales order's line: what the warehouse has now, read when the draft is made and again after every change. Said, never a blocker: an order may be taken ahead of stock. */
   inStock?: number | null;
+  /** As the person wrote it, when the line is now in the product's own unit ("500 g" of a product kept in KG). */
+  said?: { quantity: number; unit: string | null; factor: number; measure: boolean };
+  /** The line in the stock unit, when it is ordered in another unit of the product (2 BOX is 24 PCS). */
+  stock?: { quantity: number; unit: string };
+  /** How many stock units one of the written unit holds, when the person said so ("12 in a box"). */
+  pack?: number;
+  /** How many stock units `rate` is for, once it is known. */
+  rateFactor?: number;
+  /** The unit written is not one the product is known in: what to ask. */
+  unitAsk?: { ask: 'pack' | 'quantity'; written: string; unit: string };
+  /** Goods received: the batch and expiry the person gave, and whether the product cannot be received without one. */
+  batch?: string | null;
+  expiry?: string | null;
+  needsExpiry?: boolean;
   /** A new product's selling price. */
   sellingPrice: number | null;
   removed: boolean;
@@ -99,7 +116,7 @@ export type ReadingDraft = {
   shop: { id: string; number: string; name: string };
   poDate: string;
   /** `create`: not on file, and approving adds them (a purchase order only). */
-  supplier: { id: string | null; name: string | null; create?: boolean; phone?: string | null; gstin?: string | null };
+  supplier: { id: string | null; name: string | null; /** What the person wrote, when the supplier on file is spelt another way. */ said?: string; create?: boolean; phone?: string | null; gstin?: string | null };
   /** A product list: also record the paper's quantities as the new products' opening stock. */
   openingStock?: boolean;
   /** Who a sales order or quotation is for. With no id, they are added as a new customer when it is approved. */
@@ -123,7 +140,7 @@ export type DraftBlocker = { line: number | null; text: string };
 
 /** A person's (or the assistant's) change to a draft. */
 export type DraftEdit =
-  | { op: 'set'; line: number; field: 'quantity' | 'rate' | 'sellingPrice' | 'unit' | 'name' | 'condition' | 'giRef'; value: number | string }
+  | { op: 'set'; line: number; field: 'quantity' | 'rate' | 'sellingPrice' | 'unit' | 'name' | 'condition' | 'giRef' | 'pack' | 'expiry'; value: number | string }
   | { op: 'remove'; line: number }
   | { op: 'restore'; line: number }
   | { op: 'use_product'; line: number; productId: string; label: string }
@@ -148,7 +165,9 @@ const PRICE_IS_SELLING: ReadonlySet<ReadingKind> = new Set(['PRODUCT_LIST', 'PRI
 const MAX_SUGGESTIONS = 8;
 
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
-const qtyText = (line: DraftLine) => `${line.quantity ?? '?'}${line.unit ? ` ${line.unit}` : ''}`;
+const inUnit = (quantity: number | null, unit: string | null) => `${quantity ?? '?'}${unit ? ` ${unit}` : ''}`;
+/** "10 KG", "500 g = 0.5 KG", "2 BOX (24 PCS)". */
+const qtyText = (line: DraftLine) => `${line.said ? `${inUnit(line.said.quantity, line.said.unit)} = ` : ''}${inUnit(line.quantity, line.unit)}${line.stock ? ` (${inUnit(line.stock.quantity, line.stock.unit)})` : ''}`;
 const FIELD_WORDS: Record<string, string> = { name: 'the name', quantity: 'the quantity', unit: 'the unit', rate: 'the rate', amount: 'the amount' };
 
 function doubtsOf(line: MatchedLine): DraftDoubt[] {
@@ -298,6 +317,8 @@ export function draftBlockers(draft: ReadingDraft): DraftBlocker[] {
     const at = (text: string) => out.push({ line: line.index, text: `Line ${line.index} (${line.name}): ${text}` });
     for (const doubt of line.doubts) at(doubt.text);
     if (!line.name.trim()) at('it has no name');
+    if (line.unitAsk) at(unitQuestion(line.unitAsk));
+    if (line.needsExpiry) at(`needs its expiry date, like “${line.index} expiry 12/2027”`);
     if (isBuying(draft.action)) {
       if (line.quantity === null || line.quantity <= 0) at('the quantity is missing');
       if (!line.productId && !line.isNew) at(notOnFile(draft, line));
@@ -355,6 +376,7 @@ function productBlockers(draft: ReadingDraft, lines: DraftLine[]): DraftBlocker[
     } else if (line.quantity === null || line.quantity < 0 || (!isStockFigure(draft.action) && line.quantity === 0)) {
       at(draft.action === 'stocktake' ? 'the counted quantity is missing' : 'the quantity is missing');
     }
+    if (line.unitAsk) at(unitQuestion(line.unitAsk));
     if (draft.action === 'customer_return' && line.rate === null) at('the price is missing');
     if (draft.action === 'gi_return' && !line.condition) at('what condition did it come back in: good, opened, damaged or expired?');
     if (!line.productId) {
@@ -401,7 +423,7 @@ function returnText(line: DraftLine): string {
 function stockNote(draft: ReadingDraft, line: DraftLine): string {
   if (draft.action !== 'sales_order' || !line.productId || line.inStock === undefined || line.inStock === null) return '';
   const have = Math.round(line.inStock * 10_000) / 10_000;
-  if (line.quantity !== null && line.quantity > have) return have > 0 ? ` ⚠️ only ${have} in stock` : ' ⚠️ none in stock';
+  if (line.quantity !== null && stockQuantity(line) > have) return have > 0 ? ` ⚠️ only ${have} in stock` : ' ⚠️ none in stock';
   return ` (in stock: ${have})`;
 }
 
@@ -419,8 +441,8 @@ export function draftSummary(draft: ReadingDraft): string {
   const asksWarehouse = draft.asks?.some((a) => a.field === 'warehouse');
   if (draft.action === 'add_products' && !asksWarehouse) out.push(`Warehouse: ${draft.shop.name}`);
   if (po) {
-    if (sale) out.push(`Customer: ${draft.customer?.name ?? '(not given)'}${draft.customer?.name ? (draft.customer.id ? ' (on file)' : ' (new: added when you approve)') : ''}`);
-    else out.push(`Supplier: ${draft.supplier.name ?? '(not given)'}${draft.supplier.name ? (draft.supplier.id ? ' (on file)' : draft.supplier.create ? ' (new: added when you approve)' : ' (not on file; the order carries this name)') : ''}`);
+    if (sale) out.push(`Customer: ${draft.customer?.name ?? '(not given)'}${draft.customer?.name ? (draft.customer.id ? (draft.customer.said ? ` (on file; you wrote “${draft.customer.said}”)` : ' (on file)') : ' (new: added when you approve)') : ''}`);
+    else out.push(`Supplier: ${draft.supplier.name ?? '(not given)'}${draft.supplier.name ? (draft.supplier.id ? (draft.supplier.said ? ` (on file; you wrote “${draft.supplier.said}”)` : ' (on file)') : draft.supplier.create ? ' (new: added when you approve)' : ' (not on file; the order carries this name)') : ''}`);
     if (!asksWarehouse) out.push(`Warehouse: ${draft.shop.name}`);
     out.push(`Date: ${draft.poDate}`);
   }
@@ -446,7 +468,7 @@ export function draftSummary(draft: ReadingDraft): string {
     } else if (po) {
       const money = line.quantity !== null && line.rate !== null ? ` × ${rupees(line.rate)} = ${rupees(line.quantity * line.rate)}` : line.rate !== null ? ` × ${rupees(line.rate)}` : '';
       const state = line.isNew ? ' (new product)' : line.productId ? '' : ' (not in your products)';
-      out.push(`${line.index}. ${line.label ?? line.name}${state} — ${qtyText(line)}${money}${line.rateFromCatalog ? ' (your price)' : ''}${stockNote(draft, line)}`);
+      out.push(`${line.index}. ${line.label ?? line.name}${state} — ${qtyText(line)}${money}${line.rateFromCatalog ? ' (your price)' : ''}${line.batch ? `, batch ${line.batch}` : ''}${line.expiry ? `, expires ${line.expiry}` : ''}${stockNote(draft, line)}`);
     } else if (line.productId && !line.isNew) {
       out.push(`${line.index}. ${line.label ?? line.name} — already in your products, left as it is`);
     } else {
@@ -511,12 +533,22 @@ export function applyDraftEdits(draft: ReadingDraft, edits: DraftEdit[], today: 
     switch (edit.op) {
       case 'set': {
         const line = lineOf(next, edit.line);
-        if (edit.field === 'quantity') line.quantity = positive(edit.value, 'The quantity', isStockFigure(next.action));
+        if (edit.field === 'quantity') editQuantity(line, positive(edit.value, 'The quantity', isStockFigure(next.action)));
+        else if (edit.field === 'pack') {
+          line.pack = positive(edit.value, 'The number in one');
+          delete line.unitAsk;
+        } else if (edit.field === 'expiry') {
+          if (next.action !== 'goods_receipt') throw new DraftEditError('Only goods received have an expiry date here.');
+          const expiry = saidExpiry(String(edit.value));
+          if (!expiry) throw new DraftEditError('The expiry date must be a date, like 31/12/2027 or 12/2027.');
+          line.expiry = expiry;
+          delete line.needsExpiry;
+        }
         else if (edit.field === 'rate') {
           line.rate = positive(edit.value, 'The rate', true);
           line.rateFromCatalog = false;
         } else if (edit.field === 'sellingPrice') line.sellingPrice = positive(edit.value, 'The selling price', true);
-        else if (edit.field === 'unit') line.unit = String(edit.value).trim().slice(0, 20) || null;
+        else if (edit.field === 'unit') editUnit(line, String(edit.value).trim().slice(0, 20) || null);
         else if (edit.field === 'condition') {
           const condition = parseCondition(String(edit.value));
           if (!condition) throw new DraftEditError('The condition must be good, opened, damaged or expired.');
@@ -550,9 +582,11 @@ export function applyDraftEdits(draft: ReadingDraft, edits: DraftEdit[], today: 
       }
       case 'use_product': {
         const line = lineOf(next, edit.line);
+        // Said by the person about a name the shop did not know (or only guessed): worth remembering. A change of mind about a known one is not.
+        if (!line.productId || line.guessed) line.picked = true;
+        if (line.productId !== edit.productId) forgetUnits(line);
         line.productId = edit.productId;
         line.label = edit.label;
-        line.picked = true;
         delete line.guessed;
         // What is known about the product picked before is filled in again by whoever applies the edit.
         delete line.problem;
@@ -634,7 +668,7 @@ export function parseDraftEdits(raw: unknown): DraftEdit[] {
     switch (e.op) {
       case 'set': {
         const field = String(e.field);
-        if (!['quantity', 'rate', 'sellingPrice', 'unit', 'name', 'condition', 'giRef'].includes(field)) throw new DraftEditError(`"${field}" cannot be changed.`);
+        if (!['quantity', 'rate', 'sellingPrice', 'unit', 'name', 'condition', 'giRef', 'pack', 'expiry'].includes(field)) throw new DraftEditError(`"${field}" cannot be changed.`);
         if (typeof e.value !== 'number' && typeof e.value !== 'string') throw new DraftEditError('A change needs a value.');
         return { op: 'set', line: line(), field: field as 'quantity', value: e.value };
       }
