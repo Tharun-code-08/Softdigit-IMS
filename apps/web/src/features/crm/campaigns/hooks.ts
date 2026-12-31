@@ -23,7 +23,11 @@ export const useCount = () => useMutation({ mutationFn: async (input: { shopId: 
 export const useSaveSegment = () => useWrite(async ({ id, ...body }: SegmentInput) => apiData<Segment>(await (id ? api.patch(`/crm/segments/${id}`, body) : api.post('/crm/segments', body))));
 export const useRemoveSegment = () => useWrite(async (id: string) => apiData(await api.delete(`/crm/segments/${id}`)));
 
-export const useCampaigns = () => useRead<Campaign[]>('list', '/crm/campaigns');
+/** Read again while one is being sent: it can finish, or be stopped by WhatsApp, while somebody looks. */
+export function useCampaigns() {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('campaigns', 'list'), queryFn: () => get<Campaign[]>('/crm/campaigns'), refetchInterval: ({ state }) => (state.data?.some((one) => one.state === 'RUNNING') ? LIVE_MS : false) });
+}
 export const useSaveCampaign = () => useWrite(async ({ id, ...body }: CampaignInput) => apiData<Campaign>(await (id ? api.patch(`/crm/campaigns/${id}`, body) : api.post('/crm/campaigns', body))));
 export const useRemoveCampaign = () => useWrite(async (id: string) => apiData(await api.delete(`/crm/campaigns/${id}`)));
 export const usePreview = (id: string) => useRead<Preview>('preview', `/crm/campaigns/${id}/preview`, undefined, { retry: false });

@@ -19,7 +19,8 @@ describe('campaign words', () => {
   });
 
   it('knows whom a refusal is about', () => {
-    expect([131050, 131049, 131026, undefined].map(refusalOf)).toEqual(['stopped', 'person', 'person', 'person']);
+    expect([131050, 131049, 131026, 130472].map(refusalOf)).toEqual(['stopped', 'person', 'person', 'person']);
+    expect([undefined, 100, 133010].map(refusalOf)).toEqual(['unknown', 'unknown', 'unknown']);
     expect([130429, 131056].map(refusalOf)).toEqual(['slower', 'slower']);
     expect([131048, 131042, 132015, 190].map(refusalOf)).toEqual(['campaign', 'campaign', 'campaign', 'campaign']);
   });

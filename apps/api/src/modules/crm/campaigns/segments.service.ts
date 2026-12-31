@@ -13,6 +13,7 @@ import type { CountSegmentDto, SegmentDto } from './campaigns.dto';
 import { readSegment, type SegmentDefinition } from './segment-definition';
 
 const FIRST = 10;
+const uses = (row: CrmSegment, fields: ReadonlySet<string>) => (row.definition as SegmentDefinition).all.some((one) => one.kind === 'field' && fields.has(one.key));
 const json = (row: CrmSegment) => ({ id: row.id, name: row.name, shopId: row.shopId, definition: row.definition as SegmentDefinition });
 
 /** Groups of customers that update themselves (#1098). They are of one shop, and for whoever manages it. */
@@ -43,14 +44,22 @@ export class SegmentsService {
   }
 
   async list(user: RequestUser) {
-    const { where } = await this.open(user);
-    return (await this.prisma.crmSegment.findMany({ where, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: CAMPAIGN_LIMITS.segments })).map(json);
+    const { scope, where } = await this.open(user);
+    const kept = await this.keptFrom(user, scope.companyId);
+    const rows = await this.prisma.crmSegment.findMany({ where, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: CAMPAIGN_LIMITS.segments });
+    return rows.filter((row) => !uses(row, kept)).map(json);
+  }
+
+  /** Customer fields this person may not read. A group made of one would tell them who has which value. */
+  private async keptFrom(user: RequestUser, companyId: string): Promise<ReadonlySet<string>> {
+    const rows = await this.prisma.customFieldDefinition.findMany({ where: { companyId, moduleKey: 'customers', NOT: { readRoles: { isEmpty: true } } }, select: { fieldKey: true, readRoles: true } });
+    return new Set(rows.filter((one) => !one.readRoles.includes(user.role)).map((one) => one.fieldKey));
   }
 
   async one(user: RequestUser, id: string): Promise<CrmSegment> {
-    const { where } = await this.open(user);
+    const { scope, where } = await this.open(user);
     const row = await this.prisma.crmSegment.findFirst({ where: { ...where, id } });
-    if (!row) throw new NotFoundException('Group not found');
+    if (!row || uses(row, await this.keptFrom(user, scope.companyId))) throw new NotFoundException('Group not found');
     return row;
   }
 

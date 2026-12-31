@@ -140,7 +140,8 @@ export class CampaignSender {
       if (!refused) {
         // No answer is not a refusal: the message may be on its way.
         await this.prisma.crmCampaignRecipient.updateMany({ where: mine, data: { state: 'UNKNOWN', note: 'WhatsApp did not answer: it may or may not have gone' } });
-        return 'on';
+        // The next one would most likely wait in vain too.
+        return 'rest';
       }
       const reason = (error as Error).message.slice(0, 300);
       const kind = refusalOf(error instanceof MetaGraphError ? error.code : undefined);
@@ -153,12 +154,27 @@ export class CampaignSender {
       }
       await this.prisma.crmCampaignRecipient.updateMany({ where: mine, data: { state: 'FAILED', note: reason } });
       if (kind === 'stopped') await this.stopped(recipient);
-      return 'on';
+      if (kind !== 'unknown') return 'on';
+      await this.halt(recipient.campaignId, `WhatsApp: ${reason}`);
+      return 'halted';
     }
   }
 
+  /**
+   * Meta took a message first and reports later that it did not reach the person. When the fault lies with the number
+   * or the message, the person goes back on the list, and the campaign stops, also one that thought it was done.
+   */
+  async failedLater(row: CrmCampaignRecipient, code: number | undefined, reason: string): Promise<void> {
+    if (row.state !== 'SENT' || row.deliveredAt) return;
+    const kind = refusalOf(code);
+    const again = kind === 'campaign' || kind === 'slower';
+    await this.prisma.crmCampaignRecipient.updateMany({ where: { id: row.id, state: 'SENT' }, data: again ? { state: 'QUEUED', claimedAt: null, sentAt: null, externalId: null, body: null } : { state: 'FAILED', sentAt: null, note: reason } });
+    if (kind === 'stopped') await this.stopped(row);
+    if (again || kind === 'unknown') await this.prisma.crmCampaign.updateMany({ where: { id: row.campaignId, state: { in: ['RUNNING', 'DONE'] } }, data: { state: 'STOPPED', stopReason: `WhatsApp: ${reason}`.slice(0, 300), finishedAt: null } });
+  }
+
   /** Meta says that this person switched our offers off in WhatsApp. That is a stop like any other. */
-  async stopped({ id, companyId, shopId, address }: Pick<CrmCampaignRecipient, 'id' | 'companyId' | 'shopId' | 'address'>): Promise<void> {
+  private async stopped({ id, companyId, shopId, address }: Pick<CrmCampaignRecipient, 'id' | 'companyId' | 'shopId' | 'address'>): Promise<void> {
     const personId = await personWith(this.prisma, companyId, [{ kind: 'PHONE', value: address }]);
     if (personId) await this.permissions.record(this.prisma, { companyId, shopId, personId, actorId: null }, [{ channel: 'WHATSAPP', purpose: 'PROMOTION' }], { given: false, basis: 'PERMISSION', text: 'Switched off offers of this business in WhatsApp', source: 'WhatsApp' });
     await this.prisma.crmCampaignRecipient.update({ where: { id }, data: { stoppedAt: new Date() } });

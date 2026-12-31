@@ -13,7 +13,6 @@ import { IntakeGraph } from '../../whatsapp-intake/intake-graph';
 import { MetaGraphClient } from '../../whatsapp-business/meta-graph.client';
 import { WhatsAppBusinessService } from '../../whatsapp-business/whatsapp-business.service';
 import { CampaignSender } from '../campaigns/campaign-sender.service';
-import { refusalOf } from '../campaigns/campaign-words';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import { ArrivalService } from './arrival.service';
 import { BRANCH_ROW, STATUSES_BEFORE, readMessage, reportedStatus, type ReportedStatus, type WaMessage } from './wa-payload';
@@ -107,11 +106,8 @@ export class WaCaptureService {
     const row = await this.prisma.crmCampaignRecipient.findUnique({ where: { companyId_externalId: { companyId, externalId } } });
     if (!row) return false;
     const now = new Date();
-    if (status === 'FAILED') {
-      // Meta takes a message first and says later that it did not reach the person. It is not sent again.
-      if (row.state === 'SENT' && !row.deliveredAt) await this.prisma.crmCampaignRecipient.update({ where: { id: row.id }, data: { state: 'FAILED', sentAt: null, note: reason } });
-      if (refusalOf(code) === 'stopped' && !row.stoppedAt) await this.campaigns.stopped(row);
-    } else if (status !== 'SENT') {
+    if (status === 'FAILED') await this.campaigns.failedLater(row, code, reason);
+    else if (status !== 'SENT') {
       await this.prisma.crmCampaignRecipient.update({ where: { id: row.id }, data: { deliveredAt: row.deliveredAt ?? now, ...(status === 'READ' ? { readAt: row.readAt ?? now } : {}) } });
     }
     return true;

@@ -105,14 +105,15 @@ export class CampaignsService {
   /** How many people a draft goes to now, what that costs, and what stands in its way. */
   async preview(user: RequestUser, id: string) {
     const { row, setup } = await this.one(user, id);
-    const { audience } = await this.draft(row);
+    const { audience } = await this.draft(user, row);
     return { ...summary(audience), cost: costOf(audience.members.length, setup.whatsapp.campaignRate), aDay: setup.whatsapp.campaignsADay, problem: audience.members.length === 0 ? 'Nobody in this group agreed to offers on WhatsApp' : await this.problem(row, setup) };
   }
 
-  private async draft(row: Row) {
+  private async draft(user: RequestUser, row: Row) {
     if (row.state !== 'DRAFT') throw new ConflictException({ code: 'APPROVED', message: 'It was approved already' });
-    const segment = row.segmentId ? await this.prisma.crmSegment.findUnique({ where: { id: row.segmentId } }) : null;
-    if (!segment) throw new BadRequestException('Its group was deleted. Choose another one.');
+    if (!row.segmentId) throw new BadRequestException('Its group was deleted. Choose another one.');
+    // Also refuses a group made of something this person may not read.
+    const segment = await this.segments.one(user, row.segmentId);
     const definition = readSegment(segment.definition);
     return { definition, audience: await this.audience.of(row.companyId, row.shopId, definition) };
   }
@@ -131,7 +132,7 @@ export class CampaignsService {
   async approve(user: RequestUser, id: string, dto: ApproveDto) {
     this.approver(user);
     const { row, setup } = await this.one(user, id);
-    const { definition, audience } = await this.draft(row);
+    const { definition, audience } = await this.draft(user, row);
     const problem = await this.problem(row, setup);
     if (problem) throw new BadRequestException(problem);
     this.assertBlanks(row.template!);

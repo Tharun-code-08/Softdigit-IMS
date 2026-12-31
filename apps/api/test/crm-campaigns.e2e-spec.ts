@@ -327,6 +327,57 @@ describe('CRM campaigns (e2e)', () => {
     expect(await result(made.id)).toMatchObject({ campaign: { state: 'DONE' }, people: { sent: 1, failed: 2 } });
   });
 
+  it('stops when the fault is not the person, also when Meta says so later', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const all = await people('Faultbury', ['Uma', 'Vani', 'Wasim']);
+    const made = await campaign('Faultbury');
+    await approve(made.id);
+    // Meta is down: one is lost, and the round ends there.
+    next.push(async () => { throw new MetaGraphError('Bad gateway', 502); });
+    await round();
+    expect((await result(made.id)).people).toMatchObject({ unknown: 1, waiting: 2, sent: 0 });
+    // Something nobody has heard of: it would go wrong for the next one too.
+    next.push(async () => { throw new MetaGraphError('Something new', 400, 999_999); });
+    await round();
+    expect(await result(made.id)).toMatchObject({ campaign: { state: 'STOPPED', stopReason: 'WhatsApp: Something new' }, people: { failed: 1, waiting: 1 } });
+    await owner('post', `/campaigns/${made.id}/restart`);
+    await round();
+    await round();
+    expect((await result(made.id)).campaign.state).toBe('DONE');
+    // Taken, and then not delivered because the account is not paid.
+    const reached = all.find((one) => sentTo(one.phone).length === 1)!;
+    const id = sentTo(reached.phone)[0]!.id;
+    await fromMeta({ statuses: [{ id, status: 'failed', errors: [{ code: 131042, message: 'Payment is missing' }] }] }, async () => (await list(made.id)).some((one) => one.state === 'QUEUED'));
+    expect(await result(made.id)).toMatchObject({ campaign: { state: 'STOPPED', stopReason: 'WhatsApp: Payment is missing', finishedAt: null }, people: { waiting: 1, sent: 0 } });
+    await owner('post', `/campaigns/${made.id}/restart`);
+    await round();
+    expect(sentTo(reached.phone)).toHaveLength(2);
+  });
+
+  it('keeps a group made of a field from those who may not read that field', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const companyId = crm.owner.companyId;
+    await db(() => crm.prisma.customFieldDefinition.create({ data: { companyId, moduleKey: 'customers', fieldKey: 'rating', label: 'Rating', fieldType: 'text', readRoles: ['OWNER'], writeRoles: ['OWNER'] } }));
+    const [rated] = await people('Fieldham', ['Xavier']);
+    await db(() => crm.prisma.customer.update({ where: { id: rated!.id }, data: { customFields: { rating: 'Gold' } } }));
+    const definition = { all: [{ kind: 'field', key: 'rating', anyOf: ['gold'] }] };
+    expect(await count(definition.all)).toMatchObject({ customers: 1, people: 1, first: ['Xavier'] });
+    const group = await owner('post', '/segments', 201, { name: 'Gold ones', shopId: crm.shopA, definition });
+    const made = await owner('post', '/campaigns', 201, { name: 'To gold', shopId: crm.shopA, segmentId: group.id, templateId: offer });
+
+    const key = rolePermissionsKey(companyId);
+    const value = { SALES: ['shop:read', 'crm_lead:read', 'crm_lead:write', 'crm_lead:manage'] };
+    await crm.prisma.systemSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
+    const manager = await crm.person('Manager');
+    const theirs = (method: 'get' | 'post' | 'patch' | 'delete', path: string, status: number, body?: Json) => crm.call(manager.token, method, `/crm${path}`, status, body);
+    expect((await theirs('get', '/segments', 200)).map((one: Json) => one.id)).not.toContain(group.id);
+    expect((await theirs('get', `/segments/choices?shopId=${crm.shopA}`, 200)).fields).toEqual([]);
+    await theirs('post', '/segments/count', 400, { shopId: crm.shopA, definition });
+    await theirs('patch', `/segments/${group.id}`, 404, { name: 'Mine', shopId: crm.shopA, definition: { all: [{ kind: 'city', anyOf: ['X'] }] } });
+    await theirs('delete', `/segments/${group.id}`, 404);
+    await theirs('get', `/campaigns/${made.id}/preview`, 404);
+  });
+
   it('shows what came of it: read, answered, stopped, and the invoices, each counted once', async () => {
     if (!E2E_DB_ENABLED) return;
     const [asha, banu, chitra] = await people('Resulton', ['Esha', 'Fathima', 'Gita']);

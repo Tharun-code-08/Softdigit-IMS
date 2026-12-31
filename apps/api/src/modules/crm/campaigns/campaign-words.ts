@@ -11,13 +11,17 @@ export function valuesFor(variables: string[], known: { name: string; shop: stri
 }
 
 /** What a refusal of Meta means for the rest of the campaign (Meta's list of error codes, December 2026). */
-export type Refusal = 'person' | 'stopped' | 'slower' | 'campaign';
+export type Refusal = 'person' | 'stopped' | 'slower' | 'campaign' | 'unknown';
+/** Not on WhatsApp, enough offers for now, part of a trial of Meta. */
+const PERSON = [130472, 131026, 131049];
 const SLOWER = [4, 80007, 130429, 131056];
 const CAMPAIGN = [190, 368, 131031, 131042, 131048, 132001, 132015, 132016];
 export function refusalOf(code: number | undefined): Refusal {
   if (code === 131050) return 'stopped';
   if (code !== undefined && SLOWER.includes(code)) return 'slower';
-  return code !== undefined && CAMPAIGN.includes(code) ? 'campaign' : 'person';
+  if (code !== undefined && CAMPAIGN.includes(code)) return 'campaign';
+  // Whatever is not surely about one person would go wrong for everybody after them too.
+  return code !== undefined && PERSON.includes(code) ? 'person' : 'unknown';
 }
 
 /** Rupees, worked out in ten-thousandths so that no part is lost on the way. */
