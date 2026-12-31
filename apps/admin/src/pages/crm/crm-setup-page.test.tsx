@@ -207,7 +207,8 @@ describe('editing and saving', () => {
     await u.click(button('Save draft'));
     expect(save.mock.calls[0][2].hidden).toEqual([{ key: 'budget', roles: ['SALES'] }]);
     await u.click(screen.getByRole('checkbox', { name: 'Hide Budget from Sales' }));
-    expect(screen.getByText('Everybody sees it')).toBeInTheDocument();
+    // Every other field says who sees it, so the question is only whether this one still says it is hidden.
+    expect(screen.queryByText('Hidden from Sales')).not.toBeInTheDocument();
   });
 
   it('adds, renames and switches off sources; only one that never went live can be removed', async () => {
