@@ -81,6 +81,17 @@ describe('Ask AI: what a draft card allows', () => {
     expect(draftGate(draft({ list: { lines: [] } })).approve).toBe(false);
   });
 
+  it('keeps a change that switches a product off for the website too, and no other product change', () => {
+    const change = (...lines: string[]) => draft({ type: 'catalog.update_product', summary: ['✏️ *Product update draft*', 'Product: LED Panel 20W (ELEC0501)', ...lines].join('\n') });
+    for (const off of [change('- Deactivate the product'), change('- Sell price: ₹450 → ₹899', '- Deactivate the product')]) {
+      const gate = draftGate(off);
+      expect(gate).toMatchObject({ approve: false, cancel: true });
+      expect(gate.note).toContain('website');
+    }
+    expect(draftGate(change('- Activate the product')).approve).toBe(true);
+    expect(draftGate(change('- description: "Old" → "Deactivate the product"')).approve).toBe(true);
+  });
+
   it('offers no button on a list that stopped part way', () => {
     const stopped = draft({ type: 'reading.po', status: 'FAILED', list: {} });
     expect(draftGate(stopped)).toMatchObject({ approve: false, cancel: false });

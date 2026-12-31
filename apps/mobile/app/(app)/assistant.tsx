@@ -25,7 +25,7 @@ import {
   type ChatMessage,
   type ReportReason,
 } from '@/lib/assistant';
-import { chatRows, findSent, hasLivePending, nextStaleAt, type ChatRow } from '@/lib/assistant-turn';
+import { chatRows, findSent, hasLivePending, hasNewReply, nextStaleAt, type ChatRow } from '@/lib/assistant-turn';
 import { useIsOnline } from '@/lib/network';
 import { useAssistantStore } from '@/store/assistantStore';
 import { colors, radius, spacing, typography } from '@/theme';
@@ -107,10 +107,15 @@ export default function AssistantScreen() {
 
   // The saved chat already shows the question on its way (a reload found it first): the chat takes it from here.
   useEffect(() => {
-    if (!outgoing || outgoing.turnId || outgoing.chatId !== activeId) return;
+    if (!outgoing || outgoing.chatId !== activeId) return;
+    const store = useAssistantStore.getState();
+    if (outgoing.turnId) {
+      // Try again that failed here, though the saved chat now has an answer from it.
+      if (outgoing.phase === 'failed' && hasNewReply(messages, outgoing.turnId, outgoing.knownIds)) store.setOutgoing(null);
+      return;
+    }
     const saved = findSent(messages, outgoing);
     if (!saved || (saved.outcome === 'pending' && outgoing.phase !== 'failed')) return;
-    const store = useAssistantStore.getState();
     if (saved.turnId) store.rememberKey(saved.turnId, outgoing.clientKey);
     store.setOutgoing(null);
   }, [messages, outgoing, activeId]);

@@ -8,7 +8,7 @@ Builds are made by Expo's build service (EAS). Run every command from `apps/mobi
 | Profile | What it makes | Server it talks to | Label on screen | Update channel | EAS environment |
 |---|---|---|---|---|---|
 | `development` | A development client, for working on the app | `EXPO_PUBLIC_API_URL`, else the live one | TEST | `development` | development |
-| `test` | An APK to install and try | The practice server: `EXPO_PUBLIC_API_URL` is required | TEST | `test` | preview |
+| `test` | An APK to install and try | The practice server: `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_WEB_URL` are required | TEST | `test` | preview |
 | `robot` | An APK for automated runs | As `test` | TEST | `robot` | preview |
 | `production` | The store bundle; its version code goes up by itself | The live server | none | `production` | production |
 
@@ -17,8 +17,9 @@ eas build --platform android --profile test
 eas build --platform android --profile production
 ```
 
-The store, test and robot builds take `https://` addresses only. A test or robot build without a server
-address stops while it is being built, so that it can never fall back to the live server.
+The store, test and robot builds take `https://` addresses only. A test or robot build without both the server
+and the website address, or with a `softdigitconsulting.com` address (any subdomain) for either, stops while it
+is being built, so that it can never reach the live service. An update published that way does not start.
 
 ## What must be set
 
@@ -27,8 +28,8 @@ value in the repository.
 
 | Name | Needed | What it is |
 |---|---|---|
-| `EXPO_PUBLIC_API_URL` | `preview`: always. `production`: only to use another address than the built-in one | Server address |
-| `EXPO_PUBLIC_WEB_URL` | Only to use another website than the built-in one | Website address for terms, privacy and two-step set-up |
+| `EXPO_PUBLIC_API_URL` | `preview`: always, the practice server. `production`: only to use another address than the built-in one | Server address |
+| `EXPO_PUBLIC_WEB_URL` | `preview`: always, the practice server (it serves the website too). `production`: only to use another website than the built-in one | Website address for terms, privacy and two-step set-up |
 | `EXPO_PUBLIC_SENTRY_DSN` | For crash reports; without it none are sent | Crash service address of the phone app |
 | `SENTRY_ORG`, `SENTRY_PROJECT` | To upload source maps during the build | Crash service organisation and project |
 | `SENTRY_AUTH_TOKEN` | Together with the two above | Token that may upload source maps |

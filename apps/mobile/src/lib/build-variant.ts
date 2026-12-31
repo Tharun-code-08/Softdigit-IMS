@@ -21,10 +21,19 @@ export function showsTestLabel(variant: BuildVariant): boolean {
   return variant !== 'production';
 }
 
+/** softdigitconsulting.com and everything under it are the live service. */
+function isLiveAddress(url: string): boolean {
+  // Read by hand: React Native's own URL does not give the host everywhere.
+  const host = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/?#]*@)?([^/?#:]+)/i.exec(url)?.[1]?.toLowerCase().replace(/\.+$/, '') ?? '';
+  return host === 'softdigitconsulting.com' || host.endsWith('.softdigitconsulting.com');
+}
+
 /**
- * A test or robot build whose code was made without a server address would use the live server's
- * default. Such a build (or an update published without the address) must not start.
+ * A test or robot build works against the practice server only. One whose code was made without the server or the
+ * website address would use the live defaults; such a build (or an update published without them), or one given a live
+ * address, must not start. app.config.ts holds builds to the same rule: keep the two in step.
  */
-export function lacksPracticeServer(variant: BuildVariant, apiUrlFromBuild: string | undefined): boolean {
-  return (variant === 'test' || variant === 'robot') && !apiUrlFromBuild?.trim();
+export function lacksPracticeServer(variant: BuildVariant, apiUrlFromBuild: string | undefined, webUrlFromBuild: string | undefined): boolean {
+  if (variant !== 'test' && variant !== 'robot') return false;
+  return [apiUrlFromBuild, webUrlFromBuild].some((url) => !url?.trim() || isLiveAddress(url.trim()));
 }

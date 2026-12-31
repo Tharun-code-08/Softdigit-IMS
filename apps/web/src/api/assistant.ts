@@ -94,6 +94,8 @@ export type ChatMessage = {
   outcome: ChatOutcome;
   turnId: string | null;
   createdAt: string;
+  /** A question that was asked again: when the latest attempt began. */
+  askedAt?: string;
   /** Your thumbs up or down, on assistant replies. */
   feedback?: ReplyFeedback | null;
   /** Photos this reply read (kept 30 days): the reading number and how many photos. */

@@ -13,7 +13,7 @@ const phoneRules = (min: Partial<MinVersions>) =>
 const context = (headers: Record<string, string>, opts: { path?: string; type?: string } = {}) =>
   ({
     getType: () => opts.type ?? 'http',
-    switchToHttp: () => ({ getRequest: () => ({ headers, path: opts.path ?? '/api/v1/auth/mobile/refresh' }) }),
+    switchToHttp: () => ({ getRequest: () => ({ headers, path: opts.path ?? '/api/v1/auth/mobile/login' }) }),
   }) as unknown as ExecutionContext;
 
 const refusal = (error: unknown) => ({ status: (error as HttpException).getStatus(), ...((error as HttpException).getResponse() as object) });
@@ -88,9 +88,14 @@ describe('AppVersionGuard', () => {
     }
   });
 
-  it('lets an old phone app sign out and ask for the minimum version', async () => {
+  it('lets an old phone app sign out, renew its sign-in for that, and ask for the minimum version', async () => {
     const min = { android: '1.2.0' };
-    for (const path of ['/api/v1/auth/mobile/logout', '/api/v1/app/minimum-version', '/api/v1/app/minimum-version/']) expect(await askPhone({}, min, path)).toBe(true);
-    for (const path of ['/api/v1/auth/mobile/login', '/api/v1/app/minimum-version-x', '/api/v1/me/config']) expect(await askPhone({}, min, path)).toMatchObject({ code: 'APP_TOO_OLD' });
+    for (const path of ['/api/v1/auth/mobile/logout', '/api/v1/auth/mobile/refresh', '/api/v1/auth/mobile/refresh/', '/api/v1/app/minimum-version', '/api/v1/app/minimum-version/'])
+      expect(await askPhone({}, min, path)).toBe(true);
+    for (const path of ['/api/v1/auth/mobile/login', '/api/v1/auth/mobile/refresh-x', '/api/v1/app/minimum-version-x', '/api/v1/me/config']) expect(await askPhone({}, min, path)).toMatchObject({ code: 'APP_TOO_OLD' });
+  });
+
+  it('still refuses an old HR app when it renews its sign-in', () => {
+    expect(ask({ ...HR_APP, 'x-app-version': '0.0.1' }, { path: '/api/v1/auth/mobile/refresh' })).toMatchObject({ code: 'APP_TOO_OLD' });
   });
 });

@@ -8,14 +8,27 @@ const variant = process.env.APP_VARIANT?.trim() ?? '';
 const isTest = variant === 'test' || variant === 'robot';
 const isRelease = isTest || variant === 'production';
 
-// A test or robot build must never fall back to the live server.
+// A test or robot build works against the practice server only: it takes both addresses, never falls back to the live
+// ones and refuses them. src/lib/build-variant.ts checks the same when the app starts: keep the two in step.
 const givenApiUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
-if (isTest && !givenApiUrl) {
-  throw new Error(`EXPO_PUBLIC_API_URL must be set for the ${variant} build (in its EAS environment).`);
+const givenWebUrl = process.env.EXPO_PUBLIC_WEB_URL?.trim();
+// softdigitconsulting.com and everything under it are the live service.
+const isLiveAddress = (url: string) => {
+  const host = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/?#]*@)?([^/?#:]+)/i.exec(url)?.[1]?.toLowerCase().replace(/\.+$/, '') ?? '';
+  return host === 'softdigitconsulting.com' || host.endsWith('.softdigitconsulting.com');
+};
+if (isTest) {
+  for (const [name, url] of [
+    ['EXPO_PUBLIC_API_URL', givenApiUrl],
+    ['EXPO_PUBLIC_WEB_URL', givenWebUrl],
+  ] as const) {
+    if (!url) throw new Error(`${name} must be set for the ${variant} build (in its EAS environment).`);
+    if (isLiveAddress(url)) throw new Error(`${name} names the live service: the ${variant} build takes a practice address only.`);
+  }
 }
 const apiUrl = givenApiUrl || 'https://api.softdigitconsulting.com';
 // The website, for the pages the app opens there (terms, privacy, two-step set-up).
-const webUrl = process.env.EXPO_PUBLIC_WEB_URL?.trim() || 'https://app.softdigitconsulting.com';
+const webUrl = givenWebUrl || 'https://app.softdigitconsulting.com';
 if (isRelease && ![apiUrl, webUrl].every((url) => url.startsWith('https://'))) {
   throw new Error(`The ${variant} build takes https:// addresses only (EXPO_PUBLIC_API_URL, EXPO_PUBLIC_WEB_URL).`);
 }

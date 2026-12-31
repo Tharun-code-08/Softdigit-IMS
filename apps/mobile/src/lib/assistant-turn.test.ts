@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatDetail, ChatMessage, ChatTurnReply } from './assistant';
-import { chatRows, checkDecision, classifySendError, findSent, mergeTurn, nextStaleAt, retryAfterMs, runTurn, STALE_TURN_MS, type Outgoing, type TurnDeps } from './assistant-turn';
+import { chatRows, checkDecision, classifySendError, findSent, hasNewReply, mergeTurn, nextStaleAt, retryAfterMs, runTurn, STALE_TURN_MS, type Outgoing, type TurnDeps } from './assistant-turn';
 
 const NOW = Date.parse('2027-01-01T10:00:00.000Z');
 const QUESTION = 'How are sales this week?';
@@ -89,7 +89,24 @@ describe('Ask AI: the saved chat', () => {
 
   it('replaces the failed answer while a turn is asked again', () => {
     const messages = [message({ outcome: 'failed' }), message({ id: 'm2', role: 'assistant', outcome: 'failed' })];
-    expect(chatRows(messages, turn({ turnId: 't1' }), 'c1', NOW).map((r) => r.kind)).toEqual(['message', 'status']);
+    expect(chatRows(messages, turn({ turnId: 't1', knownIds: ['m1', 'm2'] }), 'c1', NOW).map((r) => r.kind)).toEqual(['message', 'status']);
+  });
+
+  it('shows the answer of a turn asked again, hiding only the replies it already had', () => {
+    const messages = [message(), message({ id: 'm3', role: 'assistant', text: 'Up.' })];
+    const rows = chatRows(messages, turn({ turnId: 't1', knownIds: ['m1', 'm2'], phase: 'failed' }), 'c1', NOW);
+    expect(rows.map((r) => [r.kind, r.key])).toEqual([['message', 'm1'], ['status', 'key-1'], ['message', 'm3']]);
+    expect(hasNewReply(messages, 't1', ['m1', 'm2'])).toBe(true);
+    expect(hasNewReply(messages, 't1', ['m1', 'm3'])).toBe(false);
+    expect(hasNewReply(messages, 't2', [])).toBe(false);
+  });
+
+  it('counts a question asked again from that attempt, not from when it was first asked', () => {
+    const first = new Date(NOW - 3_600_000).toISOString();
+    const again = [message({ outcome: 'pending', createdAt: first, askedAt: new Date(NOW).toISOString() })];
+    expect(chatRows(again, null, 'c1', NOW + 1000).map((r) => r.kind)).toEqual(['message', 'waiting']);
+    expect(nextStaleAt(again, NOW + 1000)).toBe(NOW + STALE_TURN_MS);
+    expect(nextStaleAt([message({ outcome: 'pending', createdAt: first })], NOW)).toBeNull();
   });
 });
 
@@ -139,6 +156,23 @@ describe('Ask AI: one question, to a saved answer', () => {
     const post = vi.fn<TurnDeps['post']>().mockRejectedValueOnce(noReply).mockResolvedValue(reply);
     await expect(runTurn(fake({ post }).deps, turn())).resolves.toMatchObject({ kind: 'answered' });
     expect(post.mock.calls.map(([t]) => t.clientKey)).toEqual(['key-1', 'key-1']);
+  });
+
+  it('sends a lost Try again once more, with the same key, instead of taking the old answer for it', async () => {
+    const before = [message({ outcome: 'failed' }), message({ id: 'old', role: 'assistant', outcome: 'failed' })];
+    const post = vi.fn<TurnDeps['post']>().mockRejectedValueOnce(noReply).mockResolvedValue(reply);
+    const getChat = vi.fn<TurnDeps['getChat']>().mockResolvedValue(detail(before));
+    await expect(runTurn(fake({ post, getChat }).deps, turn({ turnId: 't1', knownIds: ['m1', 'old'] }))).resolves.toMatchObject({ kind: 'answered' });
+    expect(post.mock.calls.map(([t]) => t.clientKey)).toEqual(['key-1', 'key-1']);
+  });
+
+  it('takes a Try again as arrived once the turn waits or has a new reply', async () => {
+    for (const messages of [[message({ outcome: 'pending' })], [message(), message({ id: 'new', role: 'assistant' })]]) {
+      const post = vi.fn<TurnDeps['post']>().mockRejectedValue(noReply);
+      const getChat = vi.fn<TurnDeps['getChat']>().mockResolvedValue(detail(messages));
+      await expect(runTurn(fake({ post, getChat }).deps, turn({ turnId: 't1', knownIds: ['m1', 'old'] }))).resolves.toMatchObject({ kind: 'found' });
+      expect(post).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('says so when the server failed and kept nothing', async () => {

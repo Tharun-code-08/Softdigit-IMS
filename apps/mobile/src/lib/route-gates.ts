@@ -60,9 +60,17 @@ export type GateInput = {
   phoneOff: readonly string[];
   /** The config is being asked for the first time. */
   loading: boolean;
-  /** The server refused to give the config (401 or 403). */
+  /** The server refused to give the config (`configRefused`). */
   refused: boolean;
 };
+
+/**
+ * Whether the answer to the latest request for `/me/config` closes the pages. A 403 does. A 401 does only while none is
+ * saved: with one, it is a renewal that failed in the background, and an open page stays as it is.
+ */
+export function configRefused(status: number | undefined, hasConfig: boolean): boolean {
+  return status === 403 || (status === 401 && !hasConfig);
+}
 
 export function gateFor(routeName: string, input: GateInput): GateState {
   const key = routeName.split('/').filter((part) => part && !part.startsWith('('))[0] ?? '';

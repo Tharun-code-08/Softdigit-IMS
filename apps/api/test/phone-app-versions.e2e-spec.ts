@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
 import { BillingCycle, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import request = require('supertest');
@@ -114,6 +115,27 @@ describe('Phone app: minimum version, switched-off sections, registration (e2e)'
     await options(phone()).expect(200);
   });
 
+  it('signs a build that is too old out on the server, also when its access token has run out', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const signedIn = await signIn('2.0.0');
+    await setAndroidMinimum('2.0.0');
+    // The same access token with its time over.
+    const jwt = new JwtService();
+    const claims = jwt.decode(signedIn.accessToken) as Record<string, unknown>;
+    delete claims.iat;
+    delete claims.exp;
+    const expired = jwt.sign(claims, { secret: process.env.JWT_SECRET!, expiresIn: -10 });
+    const old = (token: string) => ({ ...phone('1.0.0'), Authorization: `Bearer ${token}` });
+    const signOut = (token: string) => http().post('/api/v1/auth/mobile/logout').set(old(token)).send({ refreshToken: signedIn.refreshToken });
+    const renew = (token: string, refreshToken: string) => http().post('/api/v1/auth/mobile/refresh').set(old(token)).send({ refreshToken });
+
+    await signOut(expired).expect(401);
+    const renewed = unwrap<SignedIn>((await renew(expired, signedIn.refreshToken).expect(201)).body);
+    // As the phone does it: the same body again, under the new access token.
+    await signOut(renewed.accessToken).expect(201);
+    await renew(renewed.accessToken, renewed.refreshToken).expect(401);
+  });
+
   it('names the switched-off sections to the phone build that asks, and to no one else', async () => {
     if (!E2E_DB_ENABLED) return;
     const signedIn = await signIn('2.4.0');
@@ -123,6 +145,10 @@ describe('Phone app: minimum version, switched-off sections, registration (e2e)'
     expect(unwrap<object>(web.body)).not.toHaveProperty('phoneOff');
 
     await setSwitches([{ section: 'sign-up' }, { section: 'pos', below: '2.5.0' }]);
+    // An installed build from before versions were sent gets the same answer as the website, field for field.
+    const unversioned = await config(phone()).expect(200);
+    expect(unwrap<object>(unversioned.body)).not.toHaveProperty('phoneOff');
+    expect(unversioned.headers.etag).toBe(web.headers.etag);
     const publicOff = async (query: string, headers: Record<string, string> = {}) => offIn(await http().get(`/api/v1/app/minimum-version${query}`).set(headers).expect(200));
     expect(await publicOff('?version=2.4.0')).toEqual(['pos', 'sign-up']);
     expect(await publicOff('?version=2.5.0%2B7')).toEqual(['sign-up']);

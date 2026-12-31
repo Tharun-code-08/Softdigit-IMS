@@ -39,11 +39,16 @@ export class MeConfigController {
     return body;
   }
 
-  /** The sections switched off for this build of the phone app; undefined for everyone else, whose answer has no such field. */
+  /**
+   * The sections switched off for this build of the phone app; undefined for everyone else, whose answer has no such
+   * field. A build that names no version gets none either: installed builds of that kind compare the whole answer to tell
+   * whether a queued document still fits, so a new field would turn their queued documents into conflicts.
+   */
   private async phoneOff(headers: Record<string, string | string[] | undefined>) {
-    if (readNativeClient(headers).client !== MOBILE_APP_CLIENT) return undefined;
+    const version = readAppVersion(headers);
+    if (version === null || readNativeClient(headers).client !== MOBILE_APP_CLIENT) return undefined;
     const { switches } = await this.releases.phoneRules();
-    return phoneOffFor(switches, readAppVersion(headers));
+    return phoneOffFor(switches, version);
   }
 
   @AllowHrAlone()

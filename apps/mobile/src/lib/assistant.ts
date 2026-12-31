@@ -20,6 +20,8 @@ export type ChatMessage = {
   outcome: ChatOutcome;
   turnId: string | null;
   createdAt: string;
+  /** A question that was asked again: when the latest attempt began. */
+  askedAt?: string;
   feedback?: ReplyFeedback | null;
   /** Answered without the AI: nothing came out of the allowance. */
   instant?: boolean;
@@ -163,17 +165,22 @@ export function websitePage(from: string | string[] | undefined): string | undef
 /** Drafts that issue an invoice, write stock off or remove a product are approved on the website for now. */
 const WEBSITE_ONLY_TYPES = new Set(['sales.create_invoice', 'inventory.write_off', 'catalog.remove_product']);
 const FILE_IMPORT_TYPE = 'data_import.confirm';
+// A product change that switches the product off counts as removing it. The card carries only the words, so this is the
+// server's line in catalog-write-tools.service.ts: change it there too.
+const SWITCHES_PRODUCT_OFF = /^- Deactivate the product$/m;
 
 export type DraftGate = { approve: boolean; cancel: boolean; note: string };
 
 /** What the phone lets a person do with a draft, and the one sentence under its buttons. */
-export function draftGate(draft: Pick<AssistantDraft, 'type' | 'status' | 'stepUp' | 'list'>): DraftGate {
+export function draftGate(draft: Pick<AssistantDraft, 'type' | 'status' | 'stepUp' | 'list' | 'summary'>): DraftGate {
   if (draft.status === 'FAILED') return { approve: false, cancel: false, note: 'This list stopped part way. Carry it on from the website.' };
   if (draft.list !== undefined || draft.type.startsWith('reading.')) {
     return { approve: false, cancel: true, note: 'Lists are checked line by line and approved on the website.' };
   }
   if (draft.type === FILE_IMPORT_TYPE) return { approve: false, cancel: true, note: 'File imports are approved on the website.' };
-  if (WEBSITE_ONLY_TYPES.has(draft.type)) return { approve: false, cancel: true, note: 'This one is approved on the website, not on the phone yet.' };
+  if (WEBSITE_ONLY_TYPES.has(draft.type) || (draft.type === 'catalog.update_product' && SWITCHES_PRODUCT_OFF.test(draft.summary))) {
+    return { approve: false, cancel: true, note: 'This one is approved on the website, not on the phone yet.' };
+  }
   return {
     approve: true,
     cancel: true,

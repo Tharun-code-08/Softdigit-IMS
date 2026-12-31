@@ -24,8 +24,8 @@ import { lacksPracticeServer } from '@/lib/build-variant';
 installGlobalErrorHandlers();
 startCrashReporting();
 
-/** A test build made without a server address would use the live one: it does not start. */
-const noPracticeServer = lacksPracticeServer(currentVariant(), process.env.EXPO_PUBLIC_API_URL);
+/** A test build without a practice server and website address would use the live ones: it does not start. */
+const noPracticeServer = lacksPracticeServer(currentVariant(), process.env.EXPO_PUBLIC_API_URL, process.env.EXPO_PUBLIC_WEB_URL);
 
 /** Navigation colours (headers, drawer, screen backgrounds) from the app's tokens. */
 const navigationTheme: Theme = {

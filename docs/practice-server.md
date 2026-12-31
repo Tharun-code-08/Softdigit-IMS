@@ -52,8 +52,8 @@ and the test code that mobile-number sign-in accepts.
 
 ## A phone test build
 
-The build must be given the practice address as `EXPO_PUBLIC_API_URL` (see `apps/mobile/RELEASE.md`). A test build
-without it does not build.
+The build must be given the practice address as both `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_WEB_URL` (see
+`apps/mobile/RELEASE.md`). A test build without them does not build.
 
 ## Not there yet
 

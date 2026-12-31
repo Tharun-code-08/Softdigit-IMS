@@ -107,10 +107,18 @@ export function findSent(messages: ChatMessage[], turn: Pick<Outgoing, 'text' | 
   return null;
 }
 
+/** A reply to this turn that the chat did not hold when the question was last sent. */
+export function hasNewReply(messages: ChatMessage[], turnId: string, knownIds: string[]): boolean {
+  return messages.some((m) => m.role === 'assistant' && m.turnId === turnId && !knownIds.includes(m.id));
+}
+
+/** When the latest attempt at a saved question began: a question asked again counts from then. */
+const attemptedAt = (message: ChatMessage) => Date.parse(message.askedAt ?? message.createdAt);
+
 /** A saved question the server may still be answering. */
 export function isLivePending(message: ChatMessage, now: number): boolean {
   if (message.role !== 'user' || message.outcome !== 'pending') return false;
-  const at = Date.parse(message.createdAt);
+  const at = attemptedAt(message);
   return Number.isNaN(at) || now - at < STALE_TURN_MS;
 }
 
@@ -120,7 +128,7 @@ export function hasLivePending(messages: ChatMessage[] | undefined, now: number)
 
 /** When the first of the pending questions counts as dead, or null when none is pending. */
 export function nextStaleAt(messages: ChatMessage[], now: number): number | null {
-  const times = messages.filter((m) => isLivePending(m, now)).map((m) => Date.parse(m.createdAt) + STALE_TURN_MS);
+  const times = messages.filter((m) => isLivePending(m, now)).map((m) => attemptedAt(m) + STALE_TURN_MS);
   const known = times.filter((at) => !Number.isNaN(at));
   return known.length ? Math.min(...known) : null;
 }
@@ -165,12 +173,13 @@ export function chatRows(messages: ChatMessage[], outgoing: Outgoing | null, cha
   const rows: ChatRow[] = [];
   for (const message of messages) {
     const retried = again !== null && message.turnId === again.turnId;
-    // The old "not answered" line goes while the turn is asked again.
-    if (retried && message.role === 'assistant') continue;
+    // The old "not answered" line goes while the turn is asked again; a reply that came since is shown.
+    if (retried && message.role === 'assistant' && again.knownIds.includes(message.id)) continue;
     rows.push({ kind: 'message', key: message.id, message });
+    if (message.role !== 'user') continue;
     if (retried) {
       rows.push({ kind: 'status', key: again.clientKey, outgoing: again });
-    } else if (message.role === 'user' && message.outcome === 'pending') {
+    } else if (message.outcome === 'pending') {
       rows.push({ kind: isLivePending(message, now) ? 'waiting' : 'stale', key: `${message.id}-waiting`, message });
     }
   }
@@ -261,7 +270,10 @@ async function lookFor(deps: TurnDeps, turn: Outgoing): Promise<TurnEnd | 'absen
 async function inChat(deps: TurnDeps, turn: Outgoing, chatId: string): Promise<TurnEnd | null> {
   const detail = await deps.getChat(chatId);
   const message = findSent(detail.messages, turn);
-  return message ? { kind: 'found', detail, message } : null;
+  if (!message) return null;
+  // On Try again the question was there already. This attempt arrived only if it is waiting or has a new reply.
+  if (turn.turnId && message.outcome !== 'pending' && !hasNewReply(detail.messages, turn.turnId, turn.knownIds)) return null;
+  return { kind: 'found', detail, message };
 }
 
 /** A question that started a new chat: the lost reply held the chat's id, so look in the newest chats. */

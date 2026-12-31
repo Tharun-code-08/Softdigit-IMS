@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PHONE_APPS } from '@/lib/apps/manifest';
 import { PHONE_SWITCHES } from '@/lib/phone-switches';
-import { gateFor, ROUTE_RULES, type GateInput } from './route-gates';
+import { configRefused, gateFor, ROUTE_RULES, type GateInput } from './route-gates';
 
 const input = (over: Partial<GateInput> = {}): GateInput => ({ config: { modules: {} }, phoneOff: [], loading: false, refused: false, ...over });
 const firstPart = (route: string) => route.split('?')[0].split('/').filter(Boolean)[0] ?? '';
@@ -53,6 +53,14 @@ describe('gateFor', () => {
     expect(gateFor('pos', input({ config: undefined, loading: true }))).toEqual({ kind: 'loading' });
     expect(gateFor('pos', input({ config: undefined }))).toEqual({ kind: 'open' });
     expect(gateFor('pos', input({ refused: true }))).toEqual({ kind: 'blocked' });
+  });
+
+  it('keeps a page open on a 401 while a saved config is there', () => {
+    const config = { modules: { invoices: { usable: true } } };
+    expect(gateFor('pos', input({ config, refused: configRefused(401, true) }))).toEqual({ kind: 'open' });
+    expect(gateFor('pos', input({ config, refused: configRefused(403, true) }))).toEqual({ kind: 'blocked' });
+    expect(gateFor('pos', input({ config: undefined, refused: configRefused(401, false) }))).toEqual({ kind: 'blocked' });
+    for (const status of [undefined, 404, 500]) expect(configRefused(status, false)).toBe(false);
   });
 
   it('leaves Accounting’s tabs to their own checks', () => {

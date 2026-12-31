@@ -465,6 +465,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       if (value === undefined || value === null) continue;
       if (inputKey === 'is_active') {
         changes[dtoKey] = Boolean(value);
+        // The phone app reads the line "Deactivate the product" (apps/mobile/src/lib/assistant.ts): change it there too.
         described.push(`${value ? 'Activate' : 'Deactivate'} the product`);
       } else if (inputKey === 'selling_price' || inputKey === 'purchase_price' || inputKey === 'gst_rate') {
         const num = saidNumber(value) ?? Number.NaN;

@@ -4,7 +4,7 @@ import { EmptyState, Screen } from '@/components/ui';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { usePhoneOff } from '@/hooks/use-phone-switches';
 import { moduleBlockedMessage } from '@/lib/auth/access-state';
-import { gateFor, ROUTE_RULES } from '@/lib/route-gates';
+import { configRefused, gateFor, ROUTE_RULES } from '@/lib/route-gates';
 
 /**
  * Stands in front of a page of the signed-in app: the page opens only while its module is usable
@@ -29,7 +29,7 @@ function RuledPage({ route, children }: { route: string; children: ReactElement 
     config: query.data,
     phoneOff,
     loading: query.isPending && query.fetchStatus === 'fetching',
-    refused: status === 401 || status === 403,
+    refused: configRefused(status, !!query.data),
   });
 
   if (state.kind === 'open') return children;
