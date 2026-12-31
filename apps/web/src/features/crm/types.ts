@@ -130,7 +130,7 @@ export type Dashboard = Summary & {
 
 export type SetupStatus = { key: string; name: string; kind: StatusKind; active: boolean };
 export type SetupSource = { key: string; name: string; active: boolean };
-export type SetupQuestion = { key: string; label: string; needed: boolean };
+export type SetupQuestion = { key: string; label: string; needed: boolean; ask?: string };
 export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice';
 export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; active: boolean };
 export type SetupRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
@@ -150,7 +150,7 @@ export type SetupDocument = {
   whatsapp: { shopId: string | null; askBranch: boolean };
   scoring: Scoring;
 };
-export type CrmFeature = 'aiScore' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads';
+export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads';
 
 export type FormContent = {
   language: string;
@@ -258,6 +258,7 @@ export type ChatMessage = {
   error: string | null;
   at: string;
   by: string | null;
+  byAi?: boolean;
   file: { name: string | null; type: string | null; size: number | null } | null;
 };
 export type Chat = ChatRow & {
@@ -265,6 +266,8 @@ export type Chat = ChatRow & {
   permissions: Permission[];
   windowEndsAt: string | null;
   blocked: 'HANDED_OVER' | 'STOPPED' | 'WINDOW_OVER' | null;
+  /** Whether the AI answers this chat, and what it passed on. */
+  ai?: { state: 'ON' | 'OFF' | 'HANDED'; note: string | null } | null;
   manages: boolean;
   earlier: { shared: boolean; mayShare: boolean } | null;
   orders: { id: string; soNumber: string; orderDate: string; status: string; totalValue: string | null }[];

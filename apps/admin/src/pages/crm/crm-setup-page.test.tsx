@@ -18,7 +18,7 @@ function apiError(status: number, error: { code: string; message: string }) {
 const setupChanged = () => apiError(409, { code: 'SETUP_CHANGED', message: 'Somebody changed the setup in the meantime. Load it again.' });
 
 /** What a write answers: the state without the shops and the customer groups. */
-function written({ shops: _shops, customerGroups: _groups, ...state }: SetupOverview): SetupState {
+function written({ shops: _shops, customerGroups: _groups, templates: _templates, ...state }: SetupOverview): SetupState {
   return state;
 }
 const drafted = (document: CrmSetup, over: Partial<NonNullable<SetupState['draft']>> = {}) => ({ document, revision: 1, basedOn: 0, changes: [{ question: 'When is a lead qualified?', live: 'Need is clear', draft: 'Need is clear; Who decides' }], ...over });
@@ -255,7 +255,7 @@ describe('editing and saving', () => {
     expect(toggle('Leads, follow-ups and new customers')).toBeChecked();
     await u.click(toggle('Export leads to a file'));
     await u.click(button('Save draft'));
-    expect(save.mock.calls[0][2].features).toEqual({ import: true, export: false, aiScore: false, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false });
+    expect(save.mock.calls[0][2].features).toEqual({ import: true, export: false, aiScore: false, aiChat: false, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false });
   });
 
   it('saves what the AI is told, what it marks and what a sign is worth', async () => {
@@ -268,8 +268,23 @@ describe('editing and saving', () => {
     fireEvent.change(screen.getByRole('spinbutton', { name: 'AI checks in a month, at most' }), { target: { value: '500' } });
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Asked the price or whether it is in stock' }), { target: { value: '30' } });
     await u.click(button('Save draft'));
-    expect(save.mock.calls[0][2].ai).toEqual({ about: 'Office furniture', marks: { company: true, mistake: true, junk: false }, monthlyRuns: 500 });
+    expect(save.mock.calls[0][2].ai).toEqual({ about: 'Office furniture', marks: { company: true, mistake: true, junk: false }, monthlyRuns: 500, askLimit: 6, quietHours: 4, firstTemplate: null });
     expect(save.mock.calls[0][2].scoring).toMatchObject({ hotFrom: 60, points: { askedPrice: 30, saidNeed: 20 } });
+  });
+
+  it('sets how the AI chats: how often it asks, how long it waits, its first message and each wording', async () => {
+    const document = setupFixture({ features: { ...setupFixture().features, inbox: true, aiChat: true } });
+    const { u } = await open(overviewFixture({ live: { version: 1, document, publishedAt: '2026-12-10T06:00:00.000Z' }, versions: [VERSIONS[2]], templates: [{ id: 't1', title: 'First hello' }] }));
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, next) => written(overviewFixture({ draft: drafted(next) })));
+    await u.click(question(/AI score a lead/));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Questions before a person takes over' }), { target: { value: '4' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Hours without an answer before a person takes over' }), { target: { value: '8' } });
+    await choose(screen.getByLabelText('First message to a form lead'), 'First hello');
+    await u.click(question(/lead qualified/));
+    await u.type(screen.getByRole('textbox', { name: 'How the AI asks: Need is clear' }), 'What do you need?');
+    await u.click(button('Save draft'));
+    expect(save.mock.calls[0][2].ai).toMatchObject({ askLimit: 4, quietHours: 8, firstTemplate: 't1' });
+    expect(save.mock.calls[0][2].questions[0]).toMatchObject({ key: 'need', ask: 'What do you need?' });
   });
 
   it('does not send a Warm line above the Hot line', async () => {

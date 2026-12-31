@@ -140,6 +140,11 @@ export class CrmSetupService {
     return Promise.all(shops.map(async (shop) => ({ id: shop.id, name: shop.shopName, people: await assignees(this.prisma, companyId, shop.id) })));
   }
 
+  /** Approved WhatsApp messages without blanks: the ones the AI may write first. */
+  templates(companyId: string) {
+    return this.prisma.crmWaTemplate.findMany({ where: { companyId, status: 'APPROVED', variables: { isEmpty: true } }, select: { id: true, title: true }, orderBy: { title: 'asc' } });
+  }
+
   /** Groups a new customer can be put into. */
   customerGroups(companyId: string) {
     return this.prisma.customerGroup.findMany({ where: { companyId, isActive: true, isGroup: false }, select: { id: true, name: true }, orderBy: { name: 'asc' } });

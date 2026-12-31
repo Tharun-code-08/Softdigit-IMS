@@ -214,6 +214,12 @@ export class WhatsAppBusinessService {
     return isSubscriptionEntitled(company) && planAllowsFeature(company.subscriptionPlan, WHATSAPP_DOCUMENTS_FEATURE);
   }
 
+  /** The workspace's own connected number, or null. */
+  async ownSender(companyId: string): Promise<SenderAccount | null> {
+    const own = await this.activeConnection(companyId);
+    return own ? this.fromRow(own) : null;
+  }
+
   private activeConnection(companyId: string) {
     return this.prisma.channelAccount.findFirst({
       where: { companyId, channel: ChatChannel.WHATSAPP, status: ChannelAccountStatus.ACTIVE },

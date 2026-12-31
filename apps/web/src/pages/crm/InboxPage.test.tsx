@@ -143,3 +143,63 @@ describe('the inbox', () => {
     expect(await screen.findByText('The WhatsApp inbox is switched off')).toBeInTheDocument();
   });
 });
+
+describe('the AI in a chat', () => {
+  const withAi = () => answerGet(api.get, { '/crm/setup': setup({ features: { ...setup().document.features, inbox: true, aiChat: true } }), '/crm/inbox': () => page([chat()]), '/crm/inbox/summary': { mine: 1, unassigned: 0, waiting: 1, sentThisMonth: 4 }, '/crm/inbox/p1': () => now, '/crm/inbox/quick-replies': [] });
+
+  it('says that it answers, marks its messages, and is taken over by hand', async () => {
+    now = chat({ ai: { state: 'ON', note: null }, messages: [{ id: 'm2', direction: 'OUT', kind: 'text', body: 'What budget?', status: 'SENT', error: null, at: '2026-12-29T05:05:00.000Z', by: null, byAi: true, file: null }] });
+    withAi();
+    api.post.mockResolvedValue(ok({ id: 'p1' }));
+    open();
+    expect(await thread()).toHaveTextContent(/AI · .*✓ Sent/);
+    expect(await screen.findByText('The AI is answering this chat.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/inbox/p1/ai', { on: false }));
+  });
+
+  it('shows what was handed over, and can be given back', async () => {
+    now = chat({ ai: { state: 'HANDED', note: 'The person asked for a person.\nNeed: Teak table' } });
+    withAi();
+    api.post.mockResolvedValue(ok({ id: 'p1' }));
+    open();
+    expect(await screen.findByText(/The person asked for a person/)).toHaveTextContent('Need: Teak table');
+    fireEvent.click(screen.getByRole('button', { name: 'Let the AI answer' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/inbox/p1/ai', { on: true }));
+  });
+
+  it('gives a summary, and a reply that is only put in the box', async () => {
+    withAi();
+    api.post.mockImplementation(async (_url: string, body: { kind: string }) => ok({ text: body.kind === 'summary' ? 'Asks about a teak table.' : 'We will check and tell you.' }));
+    open();
+    await thread();
+    fireEvent.click(await screen.findByRole('button', { name: 'Summary' }));
+    expect(await screen.findByText('Asks about a teak table.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest a reply' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('We will check and tell you.'));
+    expect(api.post.mock.calls.map(([url]) => url)).toEqual(['/crm/inbox/p1/assist', '/crm/inbox/p1/assist']);
+  });
+
+  it('translates a message into Tamil, and Tamil into English', async () => {
+    now = chat({ messages: [chat().messages[0]!, { id: 'm9', direction: 'IN', kind: 'text', body: 'விலை என்ன?', status: 'RECEIVED', error: null, at: '2026-12-29T05:01:00.000Z', by: null, file: null }] });
+    withAi();
+    api.post.mockImplementation(async (_url: string, body: { to: string }) => ok({ text: body.to === 'ta' ? 'மேசை இருக்கிறதா?' : 'What is the price?' }));
+    open();
+    await thread();
+    const [first, second] = await screen.findAllByRole('button', { name: 'Translate' });
+    fireEvent.click(first!);
+    expect(await screen.findByText('மேசை இருக்கிறதா?')).toBeInTheDocument();
+    fireEvent.click(second!);
+    expect(await screen.findByText('What is the price?')).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledWith('/crm/inbox/p1/assist', { kind: 'translate', messageId: 'm1', to: 'ta' });
+    expect(api.post).toHaveBeenCalledWith('/crm/inbox/p1/assist', { kind: 'translate', messageId: 'm9', to: 'en' });
+  });
+
+  it('shows none of it while the feature is off', async () => {
+    open();
+    await thread();
+    expect(screen.queryByRole('button', { name: 'Summary' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Translate' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Let the AI answer' })).not.toBeInTheDocument();
+  });
+});

@@ -35,7 +35,7 @@ describe('working through what waits, with Meta slow or refusing', () => {
       current = String(companyId).replace('co-', '');
       return { document: {} };
     };
-    const service = new IntakeService(prisma as never, setups as never, {} as never, {} as never, {} as never, {} as never, metaLeads as never, {} as never);
+    const service = new IntakeService(prisma as never, setups as never, {} as never, {} as never, {} as never, {} as never, {} as never, metaLeads as never, {} as never);
     await service.sweep();
     return { asked, done, failed, counted };
   }

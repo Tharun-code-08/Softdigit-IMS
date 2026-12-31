@@ -26,6 +26,7 @@ import type { HandOverDto, InboxListDto, QuickReplyDto, SendFileDto, SendTemplat
 import { filled } from './template-text';
 import { WaCaptureService } from './wa-capture.service';
 import { windowEnds, windowOpen } from './wa-payload';
+import { assertFeature } from '../setup/crm-features';
 
 const ROW = {
   contact: { select: { id: true, name: true, phone: true, customerId: true } },
@@ -78,6 +79,8 @@ function messageJson(message: CrmMessage & { sentBy?: string | null }) {
     error: message.error,
     at: message.at,
     by: message.sentBy ?? null,
+    /** Written by the AI. */
+    byAi: message.byAi,
     file: message.mediaId || message.storageKey ? { name: message.fileName, type: message.mediaType, size: message.sizeBytes } : null,
   };
 }
@@ -179,6 +182,18 @@ export class InboxService {
     return { mine, unassigned, waiting, sentThisMonth: sent };
   }
 
+  /** A chat's words as this person may read them, oldest first, for the AI's help beside the chat. */
+  async words(user: RequestUser, id: string, messageId?: string) {
+    const { scope, setup, row } = await this.visible(user, id);
+    const [messages, shop] = await Promise.all([
+      this.prisma.crmMessage.findMany({ where: { companyId: scope.companyId, direction: { not: 'NOTE' }, status: { not: 'FAILED' }, ...this.shown(row) }, orderBy: [{ at: 'desc' }, { createdAt: 'desc' }], take: 60, select: { id: true, direction: true, body: true } }),
+      row.shopId ? this.prisma.shop.findUnique({ where: { id: row.shopId }, select: { shopName: true } }) : null,
+    ]);
+    // The one to translate may be older than these.
+    const picked = messageId ? await this.prisma.crmMessage.findFirst({ where: { companyId: scope.companyId, id: messageId, direction: { not: 'NOTE' }, ...this.shown(row) }, select: { body: true } }) : null;
+    return { picked, setup, companyId: scope.companyId, shopId: row.shopId, ended: row.endedAt !== null, shopName: shop?.shopName ?? '', messages: messages.reverse() };
+  }
+
   /** The messages of this part, and of the parts before it when a manager shared them. */
   private shown(row: Row): Prisma.CrmMessageWhereInput {
     if (!row.sharesEarlier) return { periodId: row.id };
@@ -211,6 +226,8 @@ export class InboxService {
       manages: managesShop(scope, row.shopId),
       earlier: earlier.length === 0 ? null : { shared: row.sharesEarlier, mayShare: scope.company || earlier.every((one) => managesShop(scope, one.shopId)) },
       orders: orders.map((one) => ({ ...one, totalValue: one.totalValue?.toString() ?? null })),
+      // The note repeats the lead's answers: not for somebody who may not see the lead.
+      ai: row.aiState ? { state: row.aiState, note: row.leadId ? row.aiNote : null } : null,
       statusName: row.lead ? (setup.statuses.find((one) => one.key === row.lead!.statusKey)?.name ?? row.lead.statusKey) : null,
     };
   }
@@ -272,7 +289,9 @@ export class InboxService {
   /** We wrote: nobody waits, the chat has an owner, and the lead was tried. */
   private async answered(user: RequestUser, row: Row, setup: CrmSetup): Promise<void> {
     const mine = !row.ownerId && row.shopId && (await assignees(this.prisma, row.companyId, row.shopId)).some((one) => one.id === user.id);
-    await this.prisma.crmPeriod.update({ where: { id: row.id }, data: { waitingSince: null, lastMessageAt: new Date(), ...(mine ? { ownerId: user.id } : {}) } });
+    // Staff answered: the AI is quiet from here on.
+    const quiet = row.aiState === 'ON' || row.aiState === 'HANDED' ? { aiState: 'OFF' as const, aiDueAt: null } : {};
+    await this.prisma.crmPeriod.update({ where: { id: row.id }, data: { waitingSince: null, lastMessageAt: new Date(), ...quiet, ...(mine ? { ownerId: user.id } : {}) } });
     if (!row.leadId) return;
     await this.prisma.$transaction(async (tx) => {
       const lead = await lockLead(tx, row.leadId!);
@@ -388,6 +407,17 @@ export class InboxService {
         if (locked.ownerId !== ownerId) await this.leads.giveIn(tx, setup, locked, ownerId, user.id);
       }
     });
+    return { id };
+  }
+
+  /** A person takes the chat over from the AI, or gives it back. */
+  async ai(user: RequestUser, id: string, on: boolean) {
+    const { setup, row } = await this.current(user, id);
+    assertFeature(setup, 'aiChat');
+    const open = row.lead && row.lead.statusKind !== CrmStatusKind.CLOSED && row.lead.statusKind !== CrmStatusKind.CONVERTED;
+    if (on && (row.conversation.channel !== 'WHATSAPP' || !row.shopId || !open)) throw new BadRequestException('The AI answers open enquiries on WhatsApp only');
+    const now = new Date();
+    await this.prisma.crmPeriod.update({ where: { id }, data: on ? { aiState: 'ON', aiSince: now, aiDueAt: now, aiNote: null, aiAsked: 0 } : { aiState: 'OFF', aiDueAt: null } });
     return { id };
   }
 

@@ -8,7 +8,7 @@ import { MAX_FILE_BYTES } from '../../../common/record-comments/file-rules';
 import type { RequestUser } from '../../../common/types/request-user';
 import { oneFileUpload } from '../../../common/upload/one-file-upload';
 import { CrmFeature, CrmFeatureGuard } from '../setup/crm-feature.guard';
-import { ChatLabelsDto, ChatNoteDto, ChatOwnerDto, ChatStateDto, HandOverDto, InboxListDto, QuickReplyDto, SendFileDto, SendTemplateDto, SendTextDto, ShareEarlierDto } from './inbox.dto';
+import { ChatLabelsDto, ChatNoteDto, ChatOwnerDto, ChatAiDto, ChatStateDto, HandOverDto, InboxListDto, QuickReplyDto, SendFileDto, SendTemplateDto, SendTextDto, ShareEarlierDto } from './inbox.dto';
 import { InboxService } from './inbox.service';
 
 const uuid = new ParseUUIDPipe();
@@ -110,6 +110,13 @@ export class InboxController {
   @HttpCode(200)
   give(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() { ownerId }: ChatOwnerDto) {
     return this.inbox.give(user, id, ownerId);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Post(':id/ai')
+  @HttpCode(200)
+  ai(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() { on }: ChatAiDto) {
+    return this.inbox.ai(user, id, on);
   }
 
   @RequirePermission('crm_lead:write')

@@ -82,7 +82,7 @@ function OpenChat({ id }: { id: string }) {
         <div className="flex min-w-0 flex-col gap-3 lg:col-span-2 xl:flex-row xl:items-start">
           <Card className="min-w-0 flex-1 overflow-hidden">
             <ChatHead chat={data} />
-            <ChatThread chat={data} />
+            <ChatThread key={data.id} chat={data} />
           </Card>
           <div className="min-w-0 xl:w-64 xl:shrink-0"><ChatSide chat={data} /></div>
         </div>

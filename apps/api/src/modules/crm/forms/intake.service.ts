@@ -7,6 +7,7 @@ import { TenantStorageService } from '../../../common/observability/tenant-stora
 import { AttachmentStorage } from '../../../common/storage/attachment-storage';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { ChatDeskService } from '../inbox/chat-desk.service';
 import { ContactPermissionService } from '../contact/contact-permission.service';
 import { INBOX_QUEUE } from '../inbox/inbox.queue';
 import { clean } from '../inbox/wa-payload';
@@ -55,6 +56,7 @@ export class IntakeService {
     private readonly prisma: PrismaService,
     private readonly setups: CrmSetupService,
     private readonly permissions: ContactPermissionService,
+    private readonly chats: ChatDeskService,
     private readonly leads: LeadsService,
     private readonly storage: AttachmentStorage,
     private readonly accounting: TenantStorageService,
@@ -163,12 +165,16 @@ export class IntakeService {
     // Only what is this person's already (all of it, for somebody new) goes on their contact and permissions.
     const have = await tx.crmContactPoint.findMany({ where: { companyId: row.companyId, personId }, select: { id: true, kind: true, value: true } });
     const theirs = have.filter((one) => points.some((point) => point.kind === one.kind && point.value === one.value));
-    const leadId = await this.leadFor(tx, setup, row, form, typed, personId, theirs);
+    const { leadId, made } = await this.leadFor(tx, setup, row, form, typed, personId, theirs);
     await this.ticked(tx, row, form, typed, personId, theirs);
+    // Only somebody new who ticked WhatsApp themselves; never from an ad system.
+    const phone = theirs.find((one) => one.kind === 'PHONE');
+    const ticked = typed.ticks.filter((tick) => tick.channel === 'WHATSAPP').map((tick) => tick.purpose);
+    if (made && phone && (row.via === 'FORM' || row.via === 'HOOK') && ticked.length > 0) await this.chats.openForForm(tx, setup, leadId, phone.value, ticked);
     await tx.crmSubmission.update({ where: { id }, data: { ...done, personId, leadId } });
   }
 
-  private async leadFor(tx: Tx, setup: CrmSetup, row: CrmSubmission, form: CrmForm, typed: Typed, personId: string, theirs: Point[]): Promise<string> {
+  private async leadFor(tx: Tx, setup: CrmSetup, row: CrmSubmission, form: CrmForm, typed: Typed, personId: string, theirs: Point[]): Promise<{ leadId: string; made: boolean }> {
     const { companyId, shopId } = row;
     const sourceKey = row.via === 'GOOGLE' ? 'google_ads' : row.via === 'META' ? (typed.platform ?? 'facebook') : form.sourceKey;
     const need = clean([typed.message, ...typed.answers.map((one) => `${one.question}: ${one.answer}`)].filter(Boolean).join(' · '), 500);
@@ -189,7 +195,7 @@ export class IntakeService {
       await tx.crmLead.update({ where: { id: open.id }, data: { latestSourceKey: sourceKey, ...(open.enquiryAt < row.createdAt ? { enquiryAt: row.createdAt } : {}) } });
       await addEvent(tx, open, 'ENQUIRED_AGAIN', null, { data });
       await judgeAgain(tx, setup, open.id);
-      return open.id;
+      return { leadId: open.id, made: false };
     }
 
     const contact = await this.contactFor(tx, setup, row, typed, personId, theirs);
@@ -204,7 +210,7 @@ export class IntakeService {
     await addEvent(tx, lead, 'CREATED', null, { toStatusKey: first.key, data });
     const owner = await new Assigner(tx, companyId, setup).ownerFor({ shopId, city: contact.city, productGroup: null });
     if (owner) await this.leads.giveIn(tx, setup, lead, owner.userId, null, owner.rule);
-    return lead.id;
+    return { leadId: lead.id, made: true };
   }
 
   /** The shop's relationship with the person: a kept one is used as it is, never filled in from here. */

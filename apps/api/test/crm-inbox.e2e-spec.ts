@@ -488,6 +488,7 @@ describe('the CRM inbox (e2e)', () => {
       'POST :id/messages': { path: (i) => `/crm/inbox/${i}/messages`, body: { text: 'x', key: '00000000-0000-4000-8000-000000000001' } },
       'POST :id/notes': { path: (i) => `/crm/inbox/${i}/notes`, body: { note: 'x' } },
       'POST :id/owner': { path: (i) => `/crm/inbox/${i}/owner`, body: { ownerId: null } },
+      'POST :id/ai': { path: (i) => `/crm/inbox/${i}/ai`, body: { on: false } },
       'POST :id/state': { path: (i) => `/crm/inbox/${i}/state`, body: { state: 'PENDING' } },
       'PUT :id/labels': { path: (i) => `/crm/inbox/${i}/labels`, body: { labels: [] } },
       'POST :id/lead': { path: (i) => `/crm/inbox/${i}/lead` },

@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Select';
 import type { CrmAi, AiSignal } from '@/lib/crm-setup-api';
 import { AI_SIGNALS } from '@/lib/crm-setup-editing';
 import { inputClass, InWords, Row, Rows, Switch, type EditorProps } from './parts';
@@ -11,7 +12,7 @@ const MARKS: { key: keyof CrmAi['marks']; label: string; note: string }[] = [
 const read = (text: string) => (text.trim() === '' ? Number.NaN : Number(text));
 const show = (value: number) => (Number.isNaN(value) ? '' : value);
 
-export function AiEditor({ setup, change }: EditorProps) {
+export function AiEditor({ setup, templates, change }: EditorProps) {
   const { ai, scoring, features } = setup;
   const set = (patch: Partial<CrmAi>) => change('ai', { ...ai, ...patch });
   const number = (label: string, value: number, onChange: (to: number) => void, note?: string) => (
@@ -47,6 +48,29 @@ export function AiEditor({ setup, change }: EditorProps) {
       <h3 className="mt-5 text-sm font-semibold text-slate-900">How much may it do?</h3>
       <Rows>{number('AI checks in a month, at most', ai.monthlyRuns, (monthlyRuns) => set({ monthlyRuns }), 'A lead checked again after a new message counts again. Over this, a new lead shows as not judged')}</Rows>
       <InWords>The AI reads the enquiry and says what it sees. The points decide Hot, Warm or Cold. It changes no status and sends nothing.</InWords>
+
+      {features.aiChat && (
+        <>
+          <h3 className="mt-5 text-sm font-semibold text-slate-900">When the AI answers on WhatsApp</h3>
+          <Rows>
+            {number('Questions before a person takes over', ai.askLimit, (askLimit) => set({ askLimit }))}
+            {number('Hours without an answer before a person takes over', ai.quietHours, (quietHours) => set({ quietHours }), 'From 1 to 22')}
+          </Rows>
+          <label className="mt-3 block text-sm font-medium text-slate-900">
+            First message to a form lead
+            <Select value={ai.firstTemplate ?? ''} onChange={(event) => set({ firstTemplate: event.target.value || null })} className="mt-1 block w-full sm:w-72">
+              <option value="">Do not write first</option>
+              {ai.firstTemplate && !templates.some((one) => one.id === ai.firstTemplate) && <option value={ai.firstTemplate}>A message that can no longer be used</option>}
+              {templates.map((one) => (
+                <option key={one.id} value={one.id}>
+                  {one.title}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <p className="mt-1 text-xs text-slate-500">Only approved messages without blanks are listed. It goes to somebody new who filled in a form and ticked WhatsApp. Meta charges for it.</p>
+        </>
+      )}
     </>
   );
 }

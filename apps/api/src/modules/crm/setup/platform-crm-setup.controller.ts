@@ -43,7 +43,7 @@ export class PlatformCrmSetupController {
   @Get()
   @ApiOperation({ summary: 'The live setup, the draft with its changes, the versions, and who can be given leads' })
   overview(@Param('companyId', uuid) companyId: string) {
-    return this.as(companyId, async () => ({ ...(await this.setups.overview(companyId)), shops: await this.setups.people(companyId), customerGroups: await this.setups.customerGroups(companyId) }));
+    return this.as(companyId, async () => ({ ...(await this.setups.overview(companyId)), shops: await this.setups.people(companyId), customerGroups: await this.setups.customerGroups(companyId), templates: await this.setups.templates(companyId) }));
   }
 
   @Put('draft')

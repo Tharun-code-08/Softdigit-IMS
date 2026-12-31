@@ -40,6 +40,9 @@ export class HandOverDto {
   /** What the new shop is told about the enquiry; nothing of the chat goes with it. */
   @IsOptional() @Transform(trimmed) @IsString() @MaxLength(500) note?: string;
 }
+export class ChatAiDto {
+  @IsBoolean() on!: boolean;
+}
 export class ShareEarlierDto {
   @IsBoolean() share!: boolean;
 }

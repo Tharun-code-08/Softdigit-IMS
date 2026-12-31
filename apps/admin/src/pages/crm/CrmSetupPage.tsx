@@ -45,7 +45,7 @@ function CrmSetupEditor({ companyId }: { companyId: string }) {
     );
   }
 
-  const { live, draft, shops, customerGroups } = data;
+  const { live, draft, shops, customerGroups, templates } = data;
   const { setup, stale } = view;
   const problems = setupProblems(setup, shops, customerGroups);
   const question = SETUP_QUESTIONS.find((one) => one.id === current)!;
@@ -83,7 +83,7 @@ function CrmSetupEditor({ companyId }: { companyId: string }) {
                 Works from <strong>step {question.step}</strong>. {question.later}
               </InWords>
             ) : (
-              <question.Editor setup={setup} live={live.document} shops={shops} customerGroups={customerGroups} change={crm.change} />
+              <question.Editor setup={setup} live={live.document} shops={shops} customerGroups={customerGroups} templates={templates} change={crm.change} />
             )}
           </section>
 
