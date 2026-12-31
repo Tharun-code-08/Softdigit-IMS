@@ -9,6 +9,7 @@
 //
 // See docs/aws-tests.md. Settings live in the Parameter Store of the AWS account, not here: this repository is public.
 import { execFileSync, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -199,7 +200,7 @@ async function test() {
   console.log(`This month: ${runs.length} runs, about ${dollars(spent)} of ${dollars(config.limit)}.`);
   if (!fits) throw new Error('No machine was started: this run could pass the monthly limit.');
 
-  const run = `${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}-${git(['rev-parse', '--short', 'HEAD'])}`;
+  const run = `${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}-${git(['rev-parse', '--short', 'HEAD'])}-${randomBytes(2).toString('hex')}`;
   upload(pack(), `input/${run}/repo.tar.gz`);
   uploadScript('machine.sh', run);
   let status = null;

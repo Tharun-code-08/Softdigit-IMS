@@ -34,6 +34,7 @@ describe('words by their sound', () => {
     expect(partiesNamed('குமார் ஏஜென்சீஸிடம் 40 ப்ளூ பென் ஆர்டர் செய்', parties).map((p) => p.id)).toEqual(['Kumar Agencies']);
     expect(partiesNamed('Anbu Milk kitta 40 ltr FCM milk order podu', parties).map((p) => p.id)).toEqual(['Anbu Milk']);
     expect(partiesNamed('order from sri balaji', parties)).toHaveLength(2);
+    expect(partiesNamed('5 ruler from Sri Balaji Traders', parties).map((p) => p.id)).toEqual(['Sri Balaji Traders']);
     expect(partiesNamed('milk stock and the store total', parties)).toEqual([]);
   });
 });

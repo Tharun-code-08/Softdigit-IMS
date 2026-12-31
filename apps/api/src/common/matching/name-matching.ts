@@ -428,11 +428,15 @@ export function partiesNamed(text: string, candidates: readonly PartyCandidate[]
   const said = new Set(normalizeName(text.slice(0, 4000)).split(' '));
   const sounds = [...said].map((w) => ({ w, indic: isIndic(w), key: soundKey(w) })).filter((s) => s.key.length >= 2);
   const inOtherLetters = (word: string) => sounds.some((s) => s.indic !== isIndic(word) && soundsAlike(s.w, word));
-  return candidates.filter((c) => {
+  const named = candidates.filter((c) => {
     const words = partyWords(c.name);
     const own = words.filter((w) => !TRADE_WORDS.has(w));
     return own.length > 0 && own.join('').length >= 3 && own.every((w) => said.has(w) || inOtherLetters(w));
   });
+  // "Sri Balaji Traders" in full is not Sri Balaji Trading Co as well.
+  const own = (c: PartyCandidate) => partyWords(c.name).filter((w) => !TRADE_WORDS.has(w)).join(' ');
+  const inFull = new Set(named.filter((c) => partyWords(c.name).every((w) => said.has(w) || inOtherLetters(w))));
+  return named.filter((c) => inFull.has(c) || ![...inFull].some((f) => own(f) === own(c)));
 }
 
 const round = (n: number) => Math.round(n * 10_000) / 10_000;

@@ -6,8 +6,8 @@
 export type MessageCase = {
   id: string;
   said: string[];
-  /** The draft that must be waiting after the last message, with each product's quantity. */
-  draft?: { type: RegExp; lines?: Record<string, number> };
+  /** The draft that must be waiting after the last message, with each product's quantity; null: not on this draft. */
+  draft?: { type: RegExp; lines?: Record<string, number | null> };
   /** What the last reply must show. */
   reply?: RegExp;
   /** What the last reply must never say. */
@@ -42,7 +42,7 @@ export const MESSAGES: MessageCase[] = [
   m('po-edit-hinglish', ['Order 40 blue pen from Kumar Agencies', '80 kar do'], { draft: { type: PO, lines: { PEN01: 80 } } }),
   m('po-add-line', ['Order 40 blue pen from Kumar Agencies', 'also 5 steel ruler'], { draft: { type: PO, lines: { PEN01: 40, RUL01: 5 } } }),
   m('po-remove-line', ['Order 40 blue pen and 5 steel ruler from Kumar Agencies', 'remove the ruler'], { draft: { type: PO, lines: { PEN01: 40 } } }),
-  m('po-two-suppliers', 'order 10 blue pen from Kumar Agencies and 5 steel ruler from Sri Balaji Traders', { draft: { type: PO, lines: { PEN01: 10 } }, reply: /ruler|balaji/i }),
+  m('po-two-suppliers', 'order 10 blue pen from Kumar Agencies and 5 steel ruler from Sri Balaji Traders', { draft: { type: PO, lines: { PEN01: 10, RUL01: null } }, reply: /balaji/i }),
   m('po-box', 'order 2 box blue pen from Kumar Agencies', { reply: /how many|in (?:one|a|each) box/i }),
   // Goods the shop does not have yet
   m('new-in-order', 'order 10 blue pen and 20 nataraj pencil from Kumar Agencies', { draft: { type: PO, lines: { PEN01: 10 } }, reply: /nataraj/i }),
