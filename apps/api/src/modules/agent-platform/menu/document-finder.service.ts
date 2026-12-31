@@ -1,9 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject, Optional } from '@nestjs/common';
 import { InvoiceStatus } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { PrismaService } from '@/prisma/prisma.service';
 import { KIND_LABEL, numberEndings, numberRank, type DocumentRequest, type FindableKind } from './document-request';
+import { PartyFinderService } from '../ai/tools/party-finder.service';
 
 /** One document a person may pick: enough to recognise it, never its contents. */
 export type FoundDocument = {
@@ -50,13 +51,21 @@ const numbered = <F extends string>(field: F, typed: string): { OR: Array<Record
  */
 @Injectable()
 export class DocumentFinderService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() @Inject(PartyFinderService) private readonly parties: PartyFinderService | null = null,
+  ) {}
 
   async find(user: RequestUser, request: DocumentRequest, limit = PICK_LIMIT): Promise<FindResult> {
     const shopIds = accessibleShopIds(user);
     if (shopIds.length === 0) return { items: [], total: 0 };
     const pool = request.number ? RANK_POOL : limit;
-    const found = await this.read(request, shopIds, pool);
+    let found = await this.read(request, shopIds, pool);
+    if (!found.items.length && request.party) {
+      // Nobody by those very words: the customer or supplier they mean ("aasha", "kumar agency").
+      const name = await this.partyMeant(user, request);
+      if (name && name !== request.party) found = await this.read({ ...request, party: name }, shopIds, pool);
+    }
     let items = found.items;
     let total = found.total;
     if (request.number) {
@@ -67,6 +76,16 @@ export class DocumentFinderService {
       total = items.length;
     }
     return { items: items.slice(0, limit), total, ...(found.dueTotal !== undefined ? { dueTotal: found.dueTotal } : {}) };
+  }
+
+  private async partyMeant(user: RequestUser, request: DocumentRequest): Promise<string | null> {
+    if (!this.parties) return null;
+    if (request.kind === 'invoice' || request.kind === 'sales-order' || request.kind === 'payment') {
+      const customer = await this.parties.customer(user, request.party!);
+      return 'clarify' in customer ? null : customer.customerName;
+    }
+    const supplier = await this.parties.supplier(user, request.party!);
+    return !supplier || 'clarify' in supplier ? null : supplier.supplierName;
   }
 
   /** One document by id, only when it is in the person's shops (used when they pick a row); null otherwise. */

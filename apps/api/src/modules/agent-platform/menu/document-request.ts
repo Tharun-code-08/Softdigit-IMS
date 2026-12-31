@@ -38,10 +38,12 @@ const KIND_WORDS: Array<[FindableKind, string]> = [
   ['supplier-bill', String.raw`supplier\s+bills?|purchase\s+bills?|vendor\s+bills?`],
   ['purchase-order', String.raw`purchase\s*orders?|pos?`],
   ['sales-order', String.raw`sales\s*orders?|so`],
-  ['invoice', String.raw`(?:sales\s+|tax\s+)?invoices?|inv`],
+  ['invoice', String.raw`(?:sales\s+|tax\s+)?invoices?(?:\s+bills?)?|sales\s+bills?|inv`],
 ];
 
 const VERB = /^(?:(?:please|pls|kindly)\s+)?(?:(?:can|could|will)\s+you\s+)?(?:send|share|get|give|download|forward|resend|fetch)\s+(?:me\s+)?(?:(?:a|an|the|my|our)\s+)?(?:copy\s+of\s+(?:the\s+)?)?/i;
+/** The asking word at the end, as in Hindi and Tamil: "last invoice bhejo", "invoice copy venum", "last PO send me". */
+const VERB_LAST = /\s+(?:send(?:\s+me|\s+it)?|share|bhejo|bhej\s*do|do|chahiye|dikhao|anuppu(?:nga)?|kudu(?:nga)?|venum|vendum)(?:\s+(?:please|pls|sir|bhai))*\s*[.!?]*$/i;
 const TRAILING = /\s+(?:pdf|copy|file|please|pls|now|thanks|thank\s+you)\s*[.!?]*$/i;
 const NUMBER = String.raw`[A-Za-z]{0,8}[-/]?\d[\w/-]*`;
 const LATEST = String.raw`(?:last|latest|recent|previous|newest)`;
@@ -67,8 +69,10 @@ export function parseDocumentRequest(text: string): DocumentRequest | null {
   if (!rest || rest.length > 120) return null;
   const hadPdfWord = /\bpdf\b/i.test(rest);
   const verb = VERB.exec(rest);
-  if (!verb && !hadPdfWord) return null;
+  const asked = verb ? null : VERB_LAST.exec(rest);
+  if (!verb && !asked && !hadPdfWord) return null;
   if (verb) rest = rest.slice(verb[0].length);
+  if (asked) rest = `latest ${rest.slice(0, asked.index)}`.replace(/^latest (?=(?:the\s+)?(?:last|latest|recent|previous|newest)\b|.*\d)/i, '');
   rest = rest.replace(TRAILING, '').replace(/^(?:pdf|file)\s+of\s+(?:the\s+)?/i, '').trim();
   if (!rest) return null;
 

@@ -93,3 +93,37 @@ What is WhatsApp's own: replies in the person's language and script, short typed
 `whatsAppSystemPrompt()` builds the prompt of a turn (company prompt or ours, the security rules, the date, the summary, the draft waiting for a decision) and is used by the live turn and by the golden runner, so the set tests the prompt that is really sent.
 
 `ai/golden/whatsapp-cases.ts` holds the WhatsApp questions: Hinglish, Tamil and Hindi, a misspelt product, an edit to the waiting draft ("quantity 80 kar do" must come back as one full corrected draft), a payment request, a prompt-leak attempt, and a limit on the length of each reply. Run them, together with the web questions that need no page, with `npm run ai:eval:chat --workspace=api -- --channel whatsapp --runs 3`. A run is noisy by about three questions, so judge a change by `--runs 3`, not one run.
+
+## How a WhatsApp message becomes a draft
+
+The model only has to understand what a person wants. Everything it could get wrong is done in code:
+
+| What | Where |
+|---|---|
+| Finding a product: code, barcode, a name learned before, plurals, word order, spelling, Tamil | `common/matching/name-matching.ts`, through `ProductFinderService` |
+| Finding a customer or supplier | `matchParty` in the same file, through `PartyFinderService` |
+| Figures and dates as they are written ("10 pcs", "₹45/kg", "28.12.26") | `ai/tools/said-values.ts` |
+| Units: "500 g" of a product kept in KG, "2 Box", "கிலோ" | `modules/units/stock-unit.ts`, `unit-words.ts` (goods issues: `toStockIssueLines`, strict) |
+| A whole order, receipt or issue list pasted as text | `reading/pasted-document.ts`: drafted with no AI call |
+| An order with a product that is not surely known | kept as a list draft (`TypedReadingService.draftOpen`); each open line is a question to tap, or a code to type |
+| A name the person corrected | kept on approval (`LearnedNamesService`), known the next time |
+
+Rules to keep:
+
+- A tool that cannot go on throws `ToolRefusal` with words for the person. Any other error reaches the model as "An internal error", so it cannot ask for what is missing.
+- A tool never asks about one line at a time: `readLines` reads them all first.
+- Every quantity goes through `inStockUnit` before it is saved. The document services take a unit they do not know as the product's own, so "500 g" would be 500 KG. Where only the person knows ("2 Box" with no box set up), ask how many are in one.
+- A list draft keeps what was written and is worked out again on every change (`settleUnits`), so quantity, unit and rate always go together. A record kept in stock units takes `stockQuantity` and `stockRate`.
+- A test of a new document approves it and reads the saved quantity and money back (`test/whatsapp-quantities.e2e-spec.ts`): a right-looking draft is not enough.
+- "ok" approves only as an answer to the draft itself, and never a draft that changed after it was sent.
+- Names in other letters ("ब्लू पेन", "kadugu") are matched by their sound (`common/matching/sound.ts`), without vowels: a likeness. It is told to the model as what may be meant, and the draft says "Read by sound, please check".
+- One chat has one draft. A second one in the same turn is refused (`ai/second-draft.ts`), and the app itself says that a part of the message is not drafted.
+- What the model must not do is checked by what it did (`runWithDraftGuard`: nothing looked up, a product on file not shown), not only by its words, which come in any language.
+- Never make up an expiry date. Only products marked as needing one are asked about.
+- Never pick another size or colour. The matcher suggests it; a person takes it.
+- What the message names is looked up before the model is asked (`productsNote`), and the assistant's earlier failures are left out of the history and the summary (`withoutFailures`): a model that reads them repeats them.
+- A reply that says a product is not there, with nothing looked up, is asked again, then answered by the app.
+- "Start fresh" closes the conversation. Nothing before it is read again.
+- Confirming a purchase order and recording a payment ask for a fingerprint in the app. WhatsApp explains that and never does it.
+
+`test/whatsapp-*.e2e-spec.ts` run messages as shopkeepers write them through the real tools and a real database (`test/whatsapp-cases/`, all made up). `npm run test:aws -- --real-ai` sends whole messages to the real model, which costs money. When a person reports a message that went wrong, add its shape there first, never its real names or prices.

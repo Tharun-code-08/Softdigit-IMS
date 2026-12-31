@@ -37,6 +37,7 @@ const BY_TASK_TYPE: Record<string, { kind: DocumentPdfKind; label: string; numbe
   // A goods receipt is made as a draft (from the form, or by asking the assistant); posting it is its own approval, offered as a button.
   'purchase.receive_po': { kind: 'goods-receipt', label: 'Goods receipt', number: 'grNumber', next: POST },
   'purchase.create_gr': { kind: 'goods-receipt', label: 'Goods receipt', number: 'grNumber', next: POST },
+  'reading.gr': { kind: 'goods-receipt', label: 'Goods receipt', number: 'grNumber', next: POST },
   'purchase.post_gr': { kind: 'goods-receipt', label: 'Goods receipt', number: 'grNumber' },
 };
 

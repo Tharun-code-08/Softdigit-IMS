@@ -2,6 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { CatalogWriteToolsService } from './catalog-write-tools.service';
+import { finderOver } from '../finders.testing';
 
 const user = {
   id: 'u1',
@@ -47,7 +48,7 @@ function buildHarness() {
     shop: { findMany: jest.fn().mockResolvedValue([{ id: '11111111-1111-4111-8111-111111111111', shopName: 'Main warehouse', shopNumber: 'HQ-001' }]) },
     storageLocation: { findMany: jest.fn().mockResolvedValue([] as Array<{ id: string; code: string; name: string | null }>) },
   };
-  const service = new CatalogWriteToolsService(registry, executor as never, tasks as never, products as never, prisma as never);
+  const service = new CatalogWriteToolsService(registry, executor as never, tasks as never, products as never, prisma as never, finderOver(products));
   service.onModuleInit();
   const createTool = registry.get('catalog.create_product')!;
   const updateTool = registry.get('catalog.update_product')!;
@@ -251,6 +252,7 @@ describe('CatalogWriteToolsService — remove_product', () => {
 
   it('drafts deactivating a product with stock or history, without changing anything', async () => {
     const h = buildHarness();
+    h.products.list.mockResolvedValue({ data: [panel] });
     const result = (await removeTool(h).handler(ctx, { product_id: 'p9' })) as { summary: string };
     expect(result.summary).toContain('LED Panel 20W (ELEC0501)');
     expect(result.summary).toContain('deactivated instead of deleted');
@@ -264,6 +266,7 @@ describe('CatalogWriteToolsService — remove_product', () => {
 
   it('drafts deleting a product that was never used, and stops when it is already deactivated', async () => {
     const h = buildHarness();
+    h.products.list.mockResolvedValue({ data: [panel] });
     h.products.deletionImpact.mockResolvedValue({ canDelete: true, currentStock: 0 });
     expect(((await removeTool(h).handler(ctx, { product_id: 'p9' })) as { summary: string }).summary).toContain('deleted for good');
     h.products.deletionImpact.mockResolvedValue({ canDelete: false, currentStock: 0 });

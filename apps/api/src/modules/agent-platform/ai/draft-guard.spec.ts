@@ -1,4 +1,4 @@
-import { NO_DRAFT_NOTE, NO_LOOKUP_NOTE, NOT_FROM_TOOLS_NOTE, NO_STORE_QUESTION_NOTE, TRY_THE_TOOL_NOTE, REPLIES, ROMAN_SCRIPT_NOTE, runWithDraftGuard } from './ai-orchestrator.service';
+import { NO_DRAFT_NOTE, NO_LOOKUP_NOTE, NOT_LOOKED_FOR_NOTE, NOT_FROM_TOOLS_NOTE, NO_STORE_QUESTION_NOTE, TRY_THE_TOOL_NOTE, REPLIES, ROMAN_SCRIPT_NOTE, runWithDraftGuard } from './ai-orchestrator.service';
 import type { AiConversationRequest, AiConversationResult, AiProvider } from './provider/ai-provider.interface';
 
 const result = (text: string): AiConversationResult => ({ text, usage: { inputTokens: 10, outputTokens: 5 }, toolCallCount: 0, toolErrorCount: 0, toolRounds: 0 }) as AiConversationResult;
@@ -173,5 +173,63 @@ describe('runWithDraftGuard', () => {
     const noDrafts = providerOf('Kaun sa pen?');
     await runWithDraftGuard(noDrafts.provider, { ...request, userMessage: '50 pen' }, { offersDrafts: false, madeDraft: () => false });
     expect(noDrafts.seen).toHaveLength(1);
+  });
+});
+
+describe('a model that answers without looking', () => {
+  const check = { offersDrafts: true, madeDraft: () => false };
+
+  it('is asked again when it says a product is not there and looked nothing up', async () => {
+    const { provider, seen } = providerOf('I couldn\'t find "SPC-009" in your product list.', 'It is Mustard. How many should I order?');
+    const out = await runWithDraftGuard(provider, { ...request, userMessage: 'SPC-009' }, check);
+    expect(seen[1]!.operatorNote).toContain(NOT_LOOKED_FOR_NOTE);
+    expect(out.text).toContain('Mustard');
+  });
+
+  it('is asked again when it repeats one of our own failure replies', async () => {
+    const { provider, seen } = providerOf(REPLIES.noDraftMade, 'Which supplier is it from?');
+    const out = await runWithDraftGuard(provider, { ...request, userMessage: 'do a draft' }, check);
+    expect(seen).toHaveLength(2);
+    expect(out.text).toBe('Which supplier is it from?');
+  });
+
+  it('is answered by the app when it does so twice and the product is there', async () => {
+    const { provider } = providerOf('I couldn\'t find "SPC-009" in your product list.');
+    const out = await runWithDraftGuard(provider, { ...request, userMessage: 'SPC-009' }, { ...check, instead: () => 'Mustard (SPC-009) is in your products.' });
+    expect(out.text).toBe('Mustard (SPC-009) is in your products.');
+  });
+
+  it('is believed when a tool did look', async () => {
+    const provider = { runConversation: jest.fn(async (r: AiConversationRequest) => (await r.executeTool({ id: '1', name: 'check_stock', input: {} }), result('I could not find that product.'))) } as unknown as AiProvider;
+    const out = await runWithDraftGuard(provider, { ...request, userMessage: 'zebra stock' }, check);
+    expect(provider.runConversation).toHaveBeenCalledTimes(1);
+    expect(out.text).toContain('could not find');
+  });
+});
+
+describe('a request that was talked about instead of done', () => {
+  const ask = (userMessage: string, first: string, namesRecords = false) => {
+    const { provider, seen } = providerOf(first, 'Done.');
+    return runWithDraftGuard(provider, { ...request, userMessage }, { offersDrafts: true, madeDraft: () => false, namesRecords }).then(() => seen.length);
+  };
+  it('is asked again for a list, and for a name on file, in any language', async () => {
+    expect(await ask('add these products\nCamlin Eraser 5\nNataraj Pencil 6', 'I need the selling price of each product.')).toBe(2);
+    expect(await ask('குமார் 40 ப்ளூ பென்', 'ஒரு பென்னின் விலையைச் சொல்லுங்கள்.', true)).toBe(2);
+  });
+  it('is asked again when a product on file is ignored or called missing with nothing looked up, in any language', async () => {
+    const maggi = { offersDrafts: true, madeDraft: () => false, onFile: ['MAG70', 'Maggi Noodles 70g'], instead: () => 'Maggi is there.' };
+    const run = async (...texts: string[]) => {
+      const { provider, seen } = providerOf(...texts);
+      const out = await runWithDraftGuard(provider, { ...request, userMessage: 'மேகி எவ்வளவு இருக்கு' }, maggi);
+      return [seen.length, out.text];
+    };
+    expect(await run('அது பட்டியலில் கிடைக்கவில்லை.', 'Maggi Noodles 70g (MAG70): 0.')).toEqual([2, 'Maggi Noodles 70g (MAG70): 0.']);
+    expect(await run('அது பட்டியலில் கிடைக்கவில்லை.')).toEqual([2, 'Maggi is there.']);
+    // A fair question, asked twice, stays the model's.
+    expect(await run('எந்த கடையில்?')).toEqual([2, 'எந்த கடையில்?']);
+    expect(await run('The code is MAG70.')).toEqual([1, 'The code is MAG70.']);
+  });
+  it('leaves an ordinary answer alone', async () => {
+    expect(await ask('thanks, 5 minutes', 'You are welcome.')).toBe(1);
   });
 });

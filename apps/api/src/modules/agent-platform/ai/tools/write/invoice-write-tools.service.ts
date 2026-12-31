@@ -1,15 +1,16 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
-import { CustomersService } from '@/modules/customers/customers.service';
 import { InvoicesService } from '@/modules/invoices/invoices.service';
 import { SalesOrdersService } from '@/modules/sales-orders/sales-orders.service';
 import { ShopsService } from '@/modules/shops/shops.service';
 import { AgentTaskService } from '../../../tasks/agent-task.service';
 import { TaskExecutorService } from '../../../tasks/task-executor.service';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
-import { businessToday } from '../business-date';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { SubscriptionService } from '@/modules/billing/subscription.service';
+import { ToolRefusal } from '../tool-refusal';
+import { PartyFinderService } from '../party-finder.service';
+import { documentDate, saidDate } from '../said-values';
 
 const CREATE_INVOICE = 'sales.create_invoice';
 
@@ -17,7 +18,7 @@ type InvoiceResult = { id?: string; invoiceNumber?: string; totalValue?: unknown
 
 type CustomerRow = {
   id: string;
-  customerCode?: string;
+  customerCode?: string | null;
   customerName?: string;
   shopId?: string | null;
 };
@@ -52,11 +53,11 @@ export class InvoiceWriteToolsService implements OnModuleInit {
     private readonly registry: ToolRegistry,
     private readonly executor: TaskExecutorService,
     private readonly tasks: AgentTaskService,
-    private readonly customers: CustomersService,
     private readonly shops: ShopsService,
     private readonly salesOrders: SalesOrdersService,
     private readonly invoices: InvoicesService,
     private readonly subscriptions: SubscriptionService,
+    private readonly parties: PartyFinderService,
   ) {}
 
   onModuleInit(): void {
@@ -116,7 +117,7 @@ export class InvoiceWriteToolsService implements OnModuleInit {
         const invoice = result as InvoiceResult;
         return (
           `✅ Invoice *${invoice.invoiceNumber}* issued (total ${money(invoice.totalValue)}). ` +
-          'If invoice emails are enabled, the customer has been emailed a copy. Manage it under Invoices in the ERP.'
+          'If invoice emails are enabled, the customer has been emailed a copy.'
         );
       },
     });
@@ -144,7 +145,7 @@ export class InvoiceWriteToolsService implements OnModuleInit {
     let customerId: string;
     let customerLabel: string;
     if (salesOrder) {
-      if (!salesOrder.customerId) throw new Error('The sales order has no customer to invoice');
+      if (!salesOrder.customerId) throw new ToolRefusal('The sales order has no customer to invoice');
       customerId = salesOrder.customerId;
       customerLabel = salesOrder.customer
         ? this.customerLabel(salesOrder.customer as CustomerRow)
@@ -156,7 +157,7 @@ export class InvoiceWriteToolsService implements OnModuleInit {
       customerLabel = this.customerLabel(customer);
     }
 
-    const invoiceDate = this.resolveInvoiceDate(input.invoice_date);
+    const invoiceDate = documentDate(input.invoice_date, 'The invoice date');
     const dueDate =
       typeof input.due_date === 'string' && input.due_date.trim()
         ? this.resolveDueDate(input.due_date, invoiceDate)
@@ -168,10 +169,10 @@ export class InvoiceWriteToolsService implements OnModuleInit {
     } else if (salesOrder) {
       totalValue = Number(salesOrder.totalValue);
     } else {
-      throw new Error('total_value is required unless a sales order is given');
+      throw new ToolRefusal('The invoice amount is missing. Ask the person for the total, or for the sales order it is for.');
     }
     if (!Number.isFinite(totalValue) || totalValue < 0) {
-      throw new Error('total_value must be a non-negative amount');
+      throw new ToolRefusal('total_value must be a non-negative amount');
     }
 
     const shopName = await this.shopName(ctx.user, shopId);
@@ -273,49 +274,11 @@ export class InvoiceWriteToolsService implements OnModuleInit {
     return so;
   }
 
-  private async resolveCustomer(
-    user: RequestUser,
-    shopId: string,
-    input: Record<string, unknown>,
-  ): Promise<CustomerRow | { clarify: string; candidates?: unknown[] }> {
-    if (typeof input.customer_id === 'string' && input.customer_id.trim()) {
-      const id = input.customer_id.trim();
-      // The name for the summary, read as this person; InvoicesService.create re-validates that the customer belongs to the shop.
-      try {
-        const known = (await this.customers.get(user, id)) as unknown as CustomerRow | null;
-        if (known?.id) return { id, customerName: known.customerName, customerCode: known.customerCode, shopId: known.shopId };
-      } catch {
-        // Not found or not allowed: the invoice service says so at approval, and the draft carries the id.
-      }
-      return { id };
-    }
-    const query = String(input.customer_query ?? '').trim();
-    if (!query) {
-      throw new Error('customer_id, customer_query, or a sales order is required');
-    }
-
-    const found = await this.customers.list(user, { search: query, take: 5 });
-    const candidates = ((found as { data?: unknown[] }).data ?? []) as CustomerRow[];
-    const inShop = candidates.filter((c) => !c.shopId || c.shopId === shopId);
-    if (inShop.length === 0) {
-      return { clarify: `No customer matches "${query}". Ask the user for the exact customer name or code.` };
-    }
-    const exact = inShop.filter(
-      (c) =>
-        c.customerCode?.toLowerCase() === query.toLowerCase() ||
-        c.customerName?.toLowerCase() === query.toLowerCase(),
-    );
-    if (inShop.length > 1 && exact.length !== 1) {
-      return {
-        clarify: `Multiple customers match "${query}". Ask the user which one they mean.`,
-        candidates: inShop.map((c) => ({
-          id: c.id,
-          customerCode: c.customerCode,
-          customerName: c.customerName,
-        })),
-      };
-    }
-    return exact[0] ?? inShop[0];
+  private async resolveCustomer(user: RequestUser, shopId: string, input: Record<string, unknown>): Promise<CustomerRow | { clarify: string; candidates?: unknown[] }> {
+    const id = typeof input.customer_id === 'string' ? input.customer_id.trim() : '';
+    const said = String(input.customer_query ?? '').trim() || id;
+    if (!said) throw new ToolRefusal('No customer or sales order was given. Ask the person who the invoice is for.');
+    return this.parties.customer(user, said, shopId);
   }
 
   private customerLabel(customer: CustomerRow): string {
@@ -326,23 +289,14 @@ export class InvoiceWriteToolsService implements OnModuleInit {
   private resolveShopId(user: RequestUser, requested: unknown): string {
     const shopId =
       (typeof requested === 'string' && requested.trim()) || user.shopId || accessibleShopIds(user)[0];
-    if (!shopId) throw new Error('No warehouse/shop is accessible for this account');
+    if (!shopId) throw new ToolRefusal('No warehouse/shop is accessible for this account');
     return shopId;
   }
 
-  private resolveInvoiceDate(requested: unknown): string {
-    const today = businessToday();
-    if (typeof requested !== 'string' || !requested.trim()) return today;
-    const date = requested.trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('invoice_date must be YYYY-MM-DD');
-    if (date > today) throw new Error('invoice_date cannot be in the future');
-    return date;
-  }
-
   private resolveDueDate(requested: string, invoiceDate: string): string {
-    const date = requested.trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('due_date must be YYYY-MM-DD');
-    if (date < invoiceDate) throw new Error('due_date cannot be before the invoice date');
+    const date = saidDate(requested);
+    if (!date) throw new ToolRefusal(`The due date "${requested.slice(0, 40)}" is not a date. Write it as YYYY-MM-DD.`);
+    if (date < invoiceDate) throw new ToolRefusal('The due date cannot be before the invoice date.');
     return date;
   }
 

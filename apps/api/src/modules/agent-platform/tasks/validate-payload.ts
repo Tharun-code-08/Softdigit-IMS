@@ -1,5 +1,6 @@
 import { plainToInstance, type ClassConstructor } from 'class-transformer';
 import { validate, type ValidationError } from 'class-validator';
+import { ToolRefusal } from '../ai/tools/tool-refusal';
 
 /**
  * Agent runners call services directly with an LLM-built payload, skipping the
@@ -11,7 +12,7 @@ export async function validateAsDto<T extends object>(dto: ClassConstructor<T>, 
   const errors = await validate(instance, { whitelist: true, forbidUnknownValues: false });
   if (errors.length > 0) {
     const messages = errors.flatMap((e) => messagesOf(e));
-    throw new Error(`Invalid draft: ${messages.join('; ')}`);
+    throw new ToolRefusal(`Invalid draft: ${messages.join('; ')}`);
   }
   return instance;
 }

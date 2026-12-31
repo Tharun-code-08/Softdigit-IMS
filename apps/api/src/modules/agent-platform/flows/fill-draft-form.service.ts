@@ -33,7 +33,7 @@ const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n - 1).
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function figureLabel(draft: ReadingDraft, f: Extract<MissingField, { kind: 'figure' }>): string {
-  const word = f.field === 'quantity' ? (draft.action === 'stocktake' ? 'count' : 'quantity') : f.field === 'rate' ? (draft.action === 'purchase_order' ? 'rate' : 'price') : draft.action === 'price_change' ? 'new price' : 'sell price';
+  const word = f.field === 'pack' ? 'in one' : f.field === 'quantity' ? (draft.action === 'stocktake' ? 'count' : 'quantity') : f.field === 'rate' ? (draft.action === 'purchase_order' ? 'rate' : 'price') : draft.action === 'price_change' ? 'new price' : 'sell price';
   return cut(`Line ${f.line} ${word}`, FLOW_LIMITS.label);
 }
 
@@ -121,6 +121,12 @@ export function buildFillForm(draft: ReadingDraft, taskNumber: number, fields: M
         else deferred += 1;
         break;
       }
+      case 'expiry': {
+        const slot = textInput(`Line ${f.line} expiry`, `${cut(f.name, 40)}: like 12/2027`, kept ?? '');
+        if (slot) shown.push({ field: f, slot });
+        else deferred += 1;
+        break;
+      }
       case 'name': {
         const slot = textInput(`Line ${f.line} name`, f.why, kept ?? f.current);
         if (slot) shown.push({ field: f, slot });
@@ -149,9 +155,10 @@ export function typedHelp(taskNumber: number, fields: MissingField[]): string {
   const lines = fields.slice(0, 12).map((f) => {
     if (f.kind === 'party') return `• ${f.why} Type *${f.side} <name>*`;
     if (f.kind === 'ask') return `• ${f.question} Tap *Edit*, or say which.`;
-    if (f.kind === 'figure') return `• Line ${f.line} (${cut(f.name, 30)}): ${f.why}. Type *${f.line} ${f.field === 'quantity' ? 'qty' : f.field === 'rate' ? 'rate' : 'selling'} <number>*`;
+    if (f.kind === 'figure') return `• Line ${f.line} (${cut(f.name, 30)}): ${f.why}. Type *${f.line} ${f.field === 'pack' ? 'pack' : f.field === 'quantity' ? 'qty' : f.field === 'rate' ? 'rate' : 'selling'} <number>*`;
     if (f.kind === 'product') return `• Line ${f.line} (${cut(f.name, 30)}) is not in your products. Type *line ${f.line} is <product name>*, or *remove ${f.line}*`;
     if (f.kind === 'condition') return `• Line ${f.line} (${cut(f.name, 30)}): ${f.why} Type *${f.line} good*, *${f.line} damaged*, *${f.line} expired* or *${f.line} opened* (or *all good*)`;
+    if (f.kind === 'expiry') return `• Line ${f.line} (${cut(f.name, 30)}): ${f.why}. Type *${f.line} expiry 12/2027*`;
     if (f.kind === 'leave_out') return `• Line ${f.line} (${cut(f.name, 30)}): ${f.why}. Type *remove ${f.line}*`;
     return `• Line ${f.line}: ${f.why}. Type *line ${f.line} is <product name>*`;
   });

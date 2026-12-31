@@ -112,11 +112,12 @@ describe('missingFields: one field per thing the person can fill, nothing else',
     expect(fillAndCheck(next).blockers.filter((b) => !/where|location|store/i.test(b.text))).toEqual([]);
   });
 
-  it('a sales order: the customer, a quantity, a price, an unknown product (pick or leave out, never new)', () => {
+  it('a sales order: the customer, a quantity, a price, an unknown product (pick, add when allowed, or leave out)', () => {
     const d = draft('sales_order', 'SALES_ORDER', [line(1, { quantity: null }), line(2, { productId: null, suggestions: [] })], { party: null });
     const fields = missingFields(d, { canCreateProducts: true });
     expect(fields.map((f) => f.kind)).toEqual(['party', 'figure', 'product']);
-    expect(fields[2]).toMatchObject({ allowNew: false, choices: [] });
+    expect(fields[2]).toMatchObject({ allowNew: true, choices: [] });
+    expect(missingFields(d, { canCreateProducts: false })[2]).toMatchObject({ allowNew: false });
     expect(fillAndCheck(d).blockers).toEqual([]);
   });
 

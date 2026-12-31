@@ -193,8 +193,10 @@ export function ListDraftReview({
   saving: boolean;
   onEdit: (edits: DraftListEdit[]) => void;
 }) {
-  // Made for a customer or against a supplier on file: only products already in the shop.
+  // Made for a customer or against a supplier on file.
   const sale = ['sales_order', 'quotation', 'customer_return', 'delivery_note'].includes(list.action);
+  // An order or quotation can bring a new product with it; a return or delivery note cannot.
+  const mayAddNew = !sale || list.action === 'sales_order' || list.action === 'quotation';
   const supplierNote = list.action === 'supplier_return' || list.action === 'supplier_bill';
   // Orders and quotations have quantities, prices, a party and a date; a new-products list has none of those.
   // A stock count or opening stock is quantities only; a price change is prices only.
@@ -296,7 +298,7 @@ export function ListDraftReview({
           {list.blockers.length > 6 && <p className="mt-1">…and {list.blockers.length - 6} more.</p>}
         </div>
       )}
-      {!readOnly && !sale && !supplierNote && !count && !price && (unknown || newWithoutPrice) && (
+      {!readOnly && mayAddNew && !supplierNote && !count && !price && (unknown || newWithoutPrice) && (
         <div className="flex flex-wrap gap-2">
           {unknown && (
             <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => onEdit([{ op: 'add_new_products' }])}>

@@ -10,6 +10,12 @@ import { TaskExecutorService } from '../../../tasks/task-executor.service';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { businessToday } from '../business-date';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
+import { ToolRefusal } from '../tool-refusal';
+import { ProductFinderService, isNotFound } from '../product-finder.service';
+import { PartyFinderService, nameAndSaid } from '../party-finder.service';
+import { allFound, askAll, notUsable, readLines, settleLines, toTyped } from '../order-lines';
+import { TypedReadingService } from '../../../reading/typed-reading.service';
+import { documentDate, saidExpiry } from '../said-values';
 
 const CREATE_GR = 'purchase.create_gr';
 const RECEIVE_PO = 'purchase.receive_po';
@@ -31,6 +37,8 @@ type ResolvedLine = {
   quantity: number;
   purchaseRate: number;
   uom: string;
+  /** The quantity as the person checks it, when it was written in another unit. */
+  shown?: string;
   batchNumber?: string;
   expiryDate?: string;
 };
@@ -51,6 +59,7 @@ type GrResult = {
 };
 
 type ProductRow = {
+  expiryTracking?: string;
   id: string;
   productCode?: string;
   description?: string;
@@ -110,6 +119,9 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     private readonly shops: ShopsService,
     private readonly goodsReceipts: GoodsReceiptsService,
     private readonly purchaseOrders: PurchaseOrdersService,
+    private readonly finder: ProductFinderService,
+    private readonly typed: TypedReadingService,
+    private readonly parties: PartyFinderService,
   ) {}
 
   onModuleInit(): void {
@@ -142,9 +154,9 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
                 product_query: { type: 'string', description: 'Product name or code, used when product_id is unknown' },
                 quantity: { type: 'number', exclusiveMinimum: 0 },
                 purchase_rate: { type: 'number', minimum: 0, description: 'Unit cost in ₹' },
-                uom: { type: 'string', description: 'Unit of measure (defaults to the product UoM)' },
+                uom: { type: 'string', description: 'The unit written next to the quantity (kg, g, box, pkt, pcs, கிலோ...). Copy it as written and never convert it; leave it out when the person gave none' },
                 batch_number: { type: 'string' },
-                expiry_date: { type: 'string', description: 'Expiry date YYYY-MM-DD (required before the GR can be posted)' },
+                expiry_date: { type: 'string', description: 'Expiry date YYYY-MM-DD (needed only for products whose expiry dates are tracked, before the GR can be posted)' },
               },
               required: ['quantity'],
             },
@@ -209,7 +221,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       describe: (result) => {
         const gr = result as GrResult;
         const total = (gr.items ?? []).reduce((sum, line) => sum + Number(line.lineValue ?? 0), 0);
-        return `✅ Goods receipt *${gr.grNumber}* created as a draft (total ${money(total)}). Post it under Goods Receipts in the ERP to update stock.`;
+        return `✅ Goods receipt *${gr.grNumber}* created as a draft (total ${money(total)}). Tap *Post to stock* to add the goods to your stock.`;
       },
     });
 
@@ -265,8 +277,12 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     if ('clarify' in po) return po;
 
     if (po.status !== 'CONFIRMED') {
+      // Confirming an order asks for a fingerprint in the app, so it is never done from a chat message.
       return {
-        clarify: `PO ${po.poNumber} is ${po.status} — only CONFIRMED purchase orders can be received. Tell the user.`,
+        clarify:
+          po.status === 'DRAFT'
+            ? `${po.poNumber} is still a draft, so goods cannot be received against it yet: it has to be confirmed first in the app (Purchase orders, open ${po.poNumber}, Confirm), which asks for a fingerprint or PIN. Tell the person, and offer to receive the goods now without the order (create_goods_receipt with supplier ${po.supplier} and the same items).`
+            : `${po.poNumber} is ${String(po.status).toLowerCase()}, so nothing can be received against it. Tell the person.`,
       };
     }
 
@@ -284,11 +300,12 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       return { clarify: `PO ${po.poNumber} is already fully received — nothing left to receive. Tell the user.` };
     }
 
-    const grDate = this.resolveGrDate(input.gr_date);
+    const grDate = documentDate(input.gr_date, 'The receipt date');
     const location = await this.resolveStorageLocation(ctx.user, po.shopId, input.storage_location);
     if ('clarify' in location) return location;
 
     const lines: ResolvedLine[] = [];
+    const undated: string[] = [];
     for (const item of po.items) {
       const remaining = remainingByProduct.get(item.productId);
       if (!remaining || remaining <= 0) continue;
@@ -296,6 +313,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       try {
         const product = (await this.products.get(ctx.user, item.productId)) as unknown as ProductRow;
         if (product?.uom) uom = product.uom;
+        if (product?.expiryTracking === 'MANDATORY') undated.push(product.description ?? 'a product');
       } catch {
         // keep default
       }
@@ -307,6 +325,8 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         uom,
       });
     }
+    // Never a made-up date: it would be stock that expires the day it came.
+    if (undated.length) return { clarify: `${undated.join(', ')} cannot be received without an expiry date. Ask the person for it, then receive each product with create_goods_receipt (purchase_order_id, quantities, expiry_date).` };
     if (lines.length === 0) {
       return { clarify: `PO ${po.poNumber} has no receivable lines. Tell the user.` };
     }
@@ -327,8 +347,6 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         uom: line.uom,
         purchaseRate: line.purchaseRate,
         storageLocationId: location.id,
-        // Posting needs an expiry on every line: start at the receipt date.
-        expiryDate: grDate,
       })),
     };
 
@@ -379,7 +397,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     for (const row of po.receiptProgress ?? []) remaining.set(row.productId, Number(row.remainingQty));
     if (!po.receiptProgress?.length) for (const item of po.items) remaining.set(item.productId, Number(item.orderQty));
 
-    const grDate = this.resolveGrDate(undefined);
+    const grDate = businessToday();
     const lines: ResolvedLine[] = [];
     for (const want of input.lines) {
       const item = po.items.find((i) => i.productId === want.productId);
@@ -402,7 +420,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         purchaseRate: Number(item.rate),
         uom,
         ...(want.batchNumber ? { batchNumber: want.batchNumber } : {}),
-        expiryDate: want.expiryDate ?? grDate,
+        ...(want.expiryDate ? { expiryDate: want.expiryDate } : {}),
       });
     }
     if (lines.length === 0) return { clarify: 'Nothing was given to receive.' };
@@ -426,7 +444,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         purchaseRate: l.purchaseRate,
         storageLocationId: chosen.id,
         ...(l.batchNumber ? { batchNumber: l.batchNumber } : {}),
-        expiryDate: l.expiryDate,
+        ...(l.expiryDate ? { expiryDate: l.expiryDate } : {}),
       })),
     };
     const total = lines.reduce((sum, l) => sum + l.quantity * l.purchaseRate, 0);
@@ -489,7 +507,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       return gr;
     }
     const query = String(input.gr_number ?? '').trim();
-    if (!query) throw new Error('gr_number or gr_id is required');
+    if (!query) throw new ToolRefusal('gr_number or gr_id is required');
     const found = (await this.goodsReceipts.list(user, { search: query, limit: 10 } as never)) as { data?: Array<{ id: string; grNumber?: string }> };
     const rows = found.data ?? [];
     const match = rows.find((r) => r.grNumber?.toLowerCase() === query.toLowerCase()) ?? (rows.length === 1 ? rows[0] : undefined);
@@ -507,7 +525,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       return po;
     }
     const query = String(input.po_number ?? '').trim();
-    if (!query) throw new Error('po_number or po_id is required');
+    if (!query) throw new ToolRefusal('po_number or po_id is required');
     const found = await this.purchaseOrders.list(user, { search: query, take: 10 } as never);
     const rows = (found as { data?: Array<{ id: string; poNumber?: string }> }).data ?? [];
     const match = rows.find((row) => row.poNumber?.toLowerCase() === query.toLowerCase()) ?? (rows.length === 1 ? rows[0] : undefined);
@@ -530,24 +548,39 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     if (!ctx.conversationId || !ctx.companyId) {
       throw new Error('Goods receipt drafting is only available in a chat conversation');
     }
-    const supplierName = String(input.supplier_name ?? '').trim();
-    if (!supplierName) throw new Error('supplier_name is required');
+    const said = String(input.supplier_name ?? '').trim();
+    if (!said) throw new ToolRefusal('The supplier is missing. Ask the person who the goods came from.');
+    const party = await this.parties.supplier(ctx.user, said);
+    if (party && 'clarify' in party) return party;
+    const supplierName = party?.supplierName ?? said;
 
     const shopId = this.resolveShopId(ctx.user, input.shop_id);
-    const grDate = this.resolveGrDate(input.gr_date);
+    const grDate = documentDate(input.gr_date, 'The receipt date');
 
     const location = await this.resolveStorageLocation(ctx.user, shopId, input.storage_location);
     if ('clarify' in location) return location; // model asks the user to disambiguate
 
     const rawItems = Array.isArray(input.items) ? (input.items as DraftLineInput[]) : [];
-    if (rawItems.length === 0) throw new Error('At least one item is required');
+    if (rawItems.length === 0) throw new ToolRefusal('At least one item is required');
 
-    const lines: ResolvedLine[] = [];
-    for (const raw of rawItems) {
-      const resolved = await this.resolveLine(ctx.user, shopId, raw);
-      if ('clarify' in resolved) return resolved; // model asks the user to disambiguate
-      lines.push(resolved);
+    const read = readLines(await this.finder.open(ctx.user, { shopId }), rawItems);
+    const stuck = notUsable(read);
+    if (stuck) return stuck;
+    // Received against an order, a line has to be one of the order's: it is asked about, not kept open.
+    const againstOrder = typeof input.purchase_order_id === 'string' && Boolean(input.purchase_order_id.trim());
+    if (againstOrder && !allFound(read)) return askAll(read);
+    // A date that cannot be read is said at once; one that is missing is asked about on the draft.
+    const expiries = read.map((l) => this.resolveExpiryDate(l.raw.expiry_date));
+    const undated = read.some((l, i) => !isNotFound(l.found) && l.found.expiryTracking === 'MANDATORY' && !expiries[i]);
+    const settled = allFound(read) && !undated ? settleLines(read, { field: 'purchase_rate', own: (p) => p.purchasePrice }) : null;
+    if (!settled) {
+      if (againstOrder) return { clarify: undated ? 'A product here cannot be received without its expiry date. Ask the person for it.' : "Ask the person for the quantity and price in each product's own unit." };
+      return this.typed.draftOpen(ctx, 'goods_receipt', { lines: toTyped(read, 'purchase_rate'), party: supplierName, date: grDate, shopId, remarks: typeof input.remarks === 'string' ? input.remarks : undefined });
     }
+    const lines: ResolvedLine[] = settled.map((l, i) => {
+      const batchNumber = typeof l.raw.batch_number === 'string' && l.raw.batch_number.trim() ? l.raw.batch_number.trim() : undefined;
+      return { productId: l.found.id, label: l.label, quantity: l.quantity, uom: l.uom ?? l.stock.unit, shown: l.shown, purchaseRate: l.rate, ...(batchNumber ? { batchNumber } : {}), ...(expiries[i] ? { expiryDate: expiries[i] } : {}) };
+    });
 
     const total = lines.reduce((sum, line) => sum + line.quantity * line.purchaseRate, 0);
     const shopName = await this.shopName(ctx.user, shopId);
@@ -570,8 +603,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         purchaseRate: line.purchaseRate,
         storageLocationId: location.id,
         ...(line.batchNumber ? { batchNumber: line.batchNumber } : {}),
-        // Posting needs an expiry on every line: start at the receipt date unless one was given.
-        expiryDate: line.expiryDate ?? grDate,
+        ...(line.expiryDate ? { expiryDate: line.expiryDate } : {}),
       })),
     };
 
@@ -583,7 +615,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       type: CREATE_GR,
       payload,
       summary: this.buildSummary({
-        supplierName,
+        supplierName: nameAndSaid(supplierName, said),
         shopName,
         locationLabel: location.code ?? location.name ?? location.id,
         grDate,
@@ -615,7 +647,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
   }): string {
     const lines = draft.lines.map(
       (l) =>
-        `- ${l.quantity} ${l.uom} × ${l.label} @ ${money(l.purchaseRate)} = ${money(l.quantity * l.purchaseRate)}${l.batchNumber ? ` (batch ${l.batchNumber})` : ''}${l.expiryDate && l.expiryDate !== draft.grDate ? ` (expires ${l.expiryDate})` : ''}`,
+        `- ${l.shown ?? `${l.quantity} ${l.uom}`} × ${l.label} @ ${money(l.purchaseRate)} = ${money(l.quantity * l.purchaseRate)}${l.batchNumber ? ` (batch ${l.batchNumber})` : ''}${l.expiryDate ? ` (expires ${l.expiryDate})` : ''}`,
     );
     return [
       `📦 *Goods receipt draft*`,
@@ -669,95 +701,17 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     };
   }
 
-  private async resolveLine(
-    user: RequestUser,
-    shopId: string,
-    raw: DraftLineInput,
-  ): Promise<ResolvedLine | { clarify: string; candidates?: unknown[] }> {
-    const quantity = Number(raw.quantity);
-    if (!Number.isFinite(quantity) || quantity <= 0) {
-      throw new Error('Each item needs a positive quantity');
-    }
-
-    let product: ProductRow | null = null;
-    if (typeof raw.product_id === 'string' && raw.product_id.trim()) {
-      product = (await this.products.get(user, raw.product_id.trim())) as unknown as ProductRow;
-    } else {
-      const query = String(raw.product_query ?? '').trim();
-      if (!query) throw new Error('Each item needs product_id or product_query');
-      const found = await this.products.list(user, { search: query, shop_id: shopId, limit: 5 });
-      const candidates = found.data as unknown as ProductRow[];
-      if (candidates.length === 0) {
-        return { clarify: `No product matches "${query}". Ask the user for the exact product name or code.` };
-      }
-      const exact = candidates.filter(
-        (c) =>
-          c.productCode?.toLowerCase() === query.toLowerCase() ||
-          c.description?.toLowerCase() === query.toLowerCase(),
-      );
-      if (candidates.length > 1 && exact.length !== 1) {
-        return {
-          clarify: `Multiple products match "${query}". Ask the user which one they mean.`,
-          candidates: candidates.map((c) => ({
-            id: c.id,
-            productCode: c.productCode,
-            description: c.description,
-          })),
-        };
-      }
-      product = exact[0] ?? candidates[0];
-    }
-    if (!product?.id) throw new Error('Product could not be resolved');
-
-    const purchaseRate =
-      raw.purchase_rate !== undefined && raw.purchase_rate !== null
-        ? Number(raw.purchase_rate)
-        : Number(product.purchasePrice);
-    if (!Number.isFinite(purchaseRate) || purchaseRate < 0) {
-      return {
-        clarify: `No valid unit cost for ${product.description ?? product.id}. Ask the user for the purchase rate.`,
-      };
-    }
-
-    const uom =
-      (typeof raw.uom === 'string' && raw.uom.trim()) || product.uom?.trim() || 'UNIT';
-    const batchNumber =
-      typeof raw.batch_number === 'string' && raw.batch_number.trim()
-        ? raw.batch_number.trim()
-        : undefined;
-    const expiryDate = this.resolveExpiryDate(raw.expiry_date);
-
-    return {
-      productId: product.id,
-      label: `${product.description ?? 'product'}${product.productCode ? ` (${product.productCode})` : ''}`,
-      quantity,
-      purchaseRate,
-      uom,
-      ...(batchNumber ? { batchNumber } : {}),
-      ...(expiryDate ? { expiryDate } : {}),
-    };
-  }
-
   private resolveShopId(user: RequestUser, requested: unknown): string {
     const shopId =
       (typeof requested === 'string' && requested.trim()) || user.shopId || accessibleShopIds(user)[0];
-    if (!shopId) throw new Error('No warehouse/shop is accessible for this account');
+    if (!shopId) throw new ToolRefusal('No warehouse/shop is accessible for this account');
     return shopId;
-  }
-
-  private resolveGrDate(requested: unknown): string {
-    const today = businessToday();
-    if (typeof requested !== 'string' || !requested.trim()) return today;
-    const date = requested.trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('gr_date must be YYYY-MM-DD');
-    if (date > today) throw new Error('GR date must not be in the future');
-    return date;
   }
 
   private resolveExpiryDate(requested: unknown): string | undefined {
     if (typeof requested !== 'string' || !requested.trim()) return undefined;
-    const date = requested.trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('expiry_date must be YYYY-MM-DD');
+    const date = saidExpiry(requested);
+    if (!date) throw new ToolRefusal(`The expiry date "${requested.slice(0, 40)}" is not a date. Write it as YYYY-MM-DD.`);
     return date;
   }
 
