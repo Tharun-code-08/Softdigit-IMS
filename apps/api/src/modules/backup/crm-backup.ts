@@ -121,18 +121,20 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
     need: row.need ?? '', productGroup: row.productGroup ?? null, quantity: row.quantity ?? null, budget: row.budget ?? null, neededBy: day(row.neededBy), answers: row.answers ?? {},
     statusKey: row.statusKey, statusKind: row.statusKind, statusAt: day(row.statusAt) ?? new Date(), closedReason: row.closedReason ?? null, ownerId: member(row.ownerId), sourceKey: row.sourceKey, latestSourceKey: row.latestSourceKey, campaign: row.campaign ?? null,
     enquiryAt: day(row.enquiryAt) ?? new Date(), nextFollowUpAt: day(row.nextFollowUpAt), firstContactAt: day(row.firstContactAt), convertedAt: day(row.convertedAt), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
-    temperature: row.temperature ?? null, points: row.points ?? null, marks: row.marks ?? [], verify: row.verify ?? null,
+    temperature: row.temperature ?? null, points: row.points ?? null, marks: row.marks ?? [], labels: row.labels ?? [], verify: row.verify ?? null,
   })));
   for (const row of keptLeads) if (row.previousLeadId && leadIds.has(String(row.previousLeadId))) await tx.crmLead.update({ where: { id: leadIds.get(String(row.id)) }, data: { previousLeadId: to(leadIds, row.previousLeadId) } });
 
   const ofLead = (row: Row) => leadIds.has(String(row.leadId));
+  // What comes back has happened already: no automation may act on it again.
+  const seen = new Date();
   await add('crmActivities', list('crmActivities').filter(ofLead).map((row) => ({
-    leadId: to(leadIds, row.leadId), type: row.type, outcome: row.outcome ?? null, body: row.body ?? null, dueAt: day(row.dueAt), doneAt: day(row.doneAt), remindedAt: day(row.remindedAt), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
+    leadId: to(leadIds, row.leadId), type: row.type, outcome: row.outcome ?? null, body: row.body ?? null, dueAt: day(row.dueAt), doneAt: day(row.doneAt), remindedAt: day(row.remindedAt), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(), autoSeenAt: seen,
   })));
   await add('crmLeadEvents', list('crmLeadEvents').filter(ofLead).map((row) => {
     const data = (row.data ?? {}) as Row;
     return {
-      leadId: to(leadIds, row.leadId), type: row.type, fromStatusKey: row.fromStatusKey ?? null, toStatusKey: row.toStatusKey ?? null, rule: row.rule ?? null, undoneAt: day(row.undoneAt), actorId: member(row.actorId), createdAt: day(row.createdAt) ?? new Date(),
+      leadId: to(leadIds, row.leadId), type: row.type, fromStatusKey: row.fromStatusKey ?? null, toStatusKey: row.toStatusKey ?? null, rule: row.rule ?? null, undoneAt: day(row.undoneAt), actorId: member(row.actorId), createdAt: day(row.createdAt) ?? new Date(), autoSeenAt: seen,
       data: 'customerId' in data ? { ...data, customerId: to(customers, data.customerId) } : data,
     };
   }));
@@ -151,7 +153,7 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
   await add('crmDealItems', list('crmDealItems').filter(ofDeal).map((row) => ({ dealId: to(dealIds, row.dealId), productId: to(products, row.productId), name: row.name, quantity: row.quantity, price: row.price ?? null, position: Number(row.position ?? 0) })));
   await add('crmDealEvents', list('crmDealEvents').filter((row) => ofDeal(row) && to(shops, row.shopId)).map((row) => ({
     dealId: to(dealIds, row.dealId), type: row.type, pipelineKey: row.pipelineKey, fromStageKey: row.fromStageKey ?? null, stageKey: row.stageKey, stageName: row.stageName, stageKind: row.stageKind, chance: Number(row.chance),
-    value: row.value ?? null, shopId: to(shops, row.shopId), ownerId: member(row.ownerId), data: row.data ?? {}, actorId: member(row.actorId), sourceKey: row.sourceKey ?? null, createdAt: day(row.createdAt) ?? new Date(),
+    value: row.value ?? null, shopId: to(shops, row.shopId), ownerId: member(row.ownerId), data: row.data ?? {}, actorId: member(row.actorId), sourceKey: row.sourceKey ?? null, createdAt: day(row.createdAt) ?? new Date(), autoSeenAt: seen,
   })));
   return leadIds;
 }
@@ -171,5 +173,7 @@ function movedSetup(document: Row, shops: Ids, members: ReadonlySet<string>): Ro
   });
   // Customer groups are not in the file.
   const whatsapp = document.whatsapp as { shopId: string | null } | undefined;
-  return { ...document, assignment, conversion: { ...(document.conversion as Row), customerGroupId: null }, ...(whatsapp ? { whatsapp: { ...whatsapp, shopId: (whatsapp.shopId && shops.get(whatsapp.shopId)) || null } } : {}) };
+  // Automations come back switched off: they name people, messages and connections, and they act by themselves.
+  const automations = document.automations as Row[] | undefined;
+  return { ...document, assignment, ...(automations ? { automations: automations.map((one) => ({ ...one, active: false, activeSince: null })) } : {}), conversion: { ...(document.conversion as Row), customerGroupId: null }, ...(whatsapp ? { whatsapp: { ...whatsapp, shopId: (whatsapp.shopId && shops.get(whatsapp.shopId)) || null } } : {}) };
 }

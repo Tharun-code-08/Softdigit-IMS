@@ -54,6 +54,7 @@ const BY_TYPE: Partial<Record<AlertType, string>> = {
   LEAD_ASSIGNED: 'You have a new lead',
   LEAD_FOLLOW_UP_DUE: 'A follow-up is due',
   LEAD_CHAT_WAITING: 'Somebody is waiting for an answer',
+  LEAD_AUTOMATION: 'A lead needs a look',
 };
 
 /**

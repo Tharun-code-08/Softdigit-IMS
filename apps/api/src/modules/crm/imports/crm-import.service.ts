@@ -271,7 +271,7 @@ export class CrmImportService {
         statusKey: status.key, statusKind: status.kind, statusAt: at, ownerId: by?.userId ?? null, teamId: by ? teams.get(by.userId) : null, sourceKey: dto.sourceKey, latestSourceKey: dto.sourceKey, enquiryAt: at, importId: batch.id, createdById: user.id, createdAt: at,
       });
       let step = 0;
-      const event = (type: string, more: object, data: Record<string, string | null>) => events.push({ companyId, leadId: id, type, actorId: user.id, createdAt: new Date(at.getTime() + step++), ...more, data: { importId: batch.id, ...data } });
+      const event = (type: string, more: object, data: Record<string, string | null>) => events.push({ companyId, leadId: id, type, actorId: user.id, createdAt: new Date(at.getTime() + step++), autoSeenAt: at, ...more, data: { importId: batch.id, ...data } });
       event('CREATED', { toStatusKey: first.key }, { source: sourceName, need: one.need.slice(0, 200) });
       if (by) {
         event('OWNER', { rule: by.rule }, { to: nameOf.get(by.userId) ?? null });

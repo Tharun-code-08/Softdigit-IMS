@@ -1,5 +1,6 @@
 import { CrmStageKind, CrmStatusKind } from '@prisma/client';
 import { z } from 'zod';
+import { STARTING_HOURS, automationSchema, workingHoursSchema } from '../automations/automation.schema';
 import { REPORT_KEYS, STARTING_BOXES } from '../reports/report-keys';
 
 /**
@@ -52,8 +53,8 @@ const STARTING_LOST_REASONS = [['price', 'Price too high'], ['elsewhere', 'Bough
  * The inbox and every other way strangers reach the CRM are off until SoftDigit switches them on, because it keeps what strangers write.
  */
 const on = z.boolean().default(true);
-export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), aiScore: z.boolean().default(false), aiChat: z.boolean().default(false), deals: z.boolean().default(false) });
-const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, aiScore: false, aiChat: false, deals: false };
+export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), aiScore: z.boolean().default(false), aiChat: z.boolean().default(false), deals: z.boolean().default(false), automations: z.boolean().default(false) });
+const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, aiScore: false, aiChat: false, deals: false, automations: false };
 /** Where a new chat goes when the company has several shops, and whether the person is asked which branch. */
 export const whatsappSchema = z.strictObject({ shopId: uuid.nullable().default(null), askBranch: z.boolean().default(false) });
 const NO_WHATSAPP_CHOICE: z.infer<typeof whatsappSchema> = { shopId: null, askBranch: false };
@@ -136,10 +137,13 @@ export const crmSetupSchema = z
     dashboardBoxes: z.array(z.enum(REPORT_KEYS)).refine((keys) => new Set(keys).size === keys.length, 'Each box once').default(STARTING_BOXES),
     /** Who says yes to a move into a stage that needs approval. */
     dealApproverId: uuid.nullable().default(null),
+    /** What happens by itself, and when the company is at work. */
+    automations: z.array(automationSchema).max(50).default([]),
+    workingHours: workingHoursSchema.default(STARTING_HOURS),
   })
   .superRefine((setup, ctx) => {
     const problem = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
-    for (const list of ['statuses', 'sources', 'questions', 'fields', 'pipelines', 'lostReasons'] as const) if (!unique(setup[list])) problem(list, 'Two entries have the same key');
+    for (const list of ['statuses', 'sources', 'questions', 'fields', 'pipelines', 'lostReasons', 'automations'] as const) if (!unique(setup[list])) problem(list, 'Two entries have the same key');
     for (const pipeline of setup.pipelines) {
       if (!unique(pipeline.stages)) problem('pipelines', `Two stages of "${pipeline.name}" have the same key`);
       for (const kind of ['OPEN', 'WON', 'LOST'] as const) if (!pipeline.stages.some((one) => one.active && one.kind === kind)) problem('pipelines', `"${pipeline.name}" needs a stage that is ${{ OPEN: 'open', WON: 'won', LOST: 'lost' }[kind]}`);
@@ -184,7 +188,7 @@ export const INSTAGRAM_SOURCE = { key: 'instagram', name: 'Instagram', active: t
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
   const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
-  return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
+  return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
 };
 
 /** Keys that leads may already use and that the new version no longer has. */
@@ -252,6 +256,8 @@ export const STARTER_SETUP: CrmSetup = {
   pipelines: STARTING_PIPELINES,
   lostReasons: STARTING_LOST_REASONS,
   dealApproverId: null,
+  automations: [],
+  workingHours: STARTING_HOURS,
   staffReports: [...REPORT_KEYS],
   dashboardBoxes: STARTING_BOXES,
   whatsapp: NO_WHATSAPP_CHOICE,

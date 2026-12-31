@@ -73,6 +73,17 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     description: 'A planned follow-up of a lead is due now.',
   },
   {
+    eventType: 'crm.automation-notice',
+    eventVersion: 1,
+    ownerModule: 'crm',
+    producer: 'AutomationRunner.act',
+    consumers: ['notification-engine'],
+    classification: EventClassification.OPERATIONAL,
+    payloadSchema: { userId: UUID, leadId: UUID, leadName: { type: 'string' }, text: { type: 'string' } },
+    retention: 'standard',
+    description: 'An automation tells a person something about a lead.',
+  },
+  {
     eventType: 'crm.chat-waiting',
     eventVersion: 1,
     ownerModule: 'crm',
