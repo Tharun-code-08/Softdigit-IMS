@@ -1,20 +1,9 @@
-import type { INestApplication } from '@nestjs/common';
-import { MessageDirection, type AgentTask, type Conversation, type UserChannelLink } from '@prisma/client';
-import type { RequestUser } from '../src/common/types/request-user';
-import { TenantContext } from '../src/common/tenant/tenant-context';
-import { AiOrchestratorService } from '../src/modules/agent-platform/ai/ai-orchestrator.service';
-import type { AiConversationRequest, AiProvider, AiToolCall, AiToolResult } from '../src/modules/agent-platform/ai/provider/ai-provider.interface';
-import { ToolRegistry, type AgentToolContext } from '../src/modules/agent-platform/ai/tools/tool-registry';
-import { ConversationService } from '../src/modules/agent-platform/conversation/conversation.service';
-import { LinkService } from '../src/modules/agent-platform/link/link.service';
-import { IntakeChannelsService } from '../src/modules/whatsapp-intake/intake-channels.service';
+import { ToolRegistry } from '../src/modules/agent-platform/ai/tools/tool-registry';
 import { DOC_TYPE_OPTIONS, PLATFORM_CHANNEL, SUPPORTED_TYPES, TYPE_READS } from '../src/modules/whatsapp-intake/intake.constants';
 import { IntakeService } from '../src/modules/whatsapp-intake/intake.service';
-import { PrismaService } from '../src/prisma/prisma.service';
-import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { authed, unwrap } from './helpers/e2e-http';
-import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
+import { E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { AMBIGUOUS, BILLS, CUSTOMERS, NAMES, NEW_GOODS, NOT_THE_SAME, PRODUCTS, REFUSALS, SUPPLIERS, WHILE_WAITING, type BillCase } from './whatsapp-cases/cases';
+import { asSystem, WhatsAppShop } from './whatsapp-cases/harness';
 import { MESSAGES } from './whatsapp-cases/messages';
 
 /**
@@ -26,146 +15,26 @@ import { MESSAGES } from './whatsapp-cases/messages';
  */
 const describeDb = E2E_DB_ENABLED ? describe : describe.skip;
 const describeAi = E2E_DB_ENABLED && process.env.WHATSAPP_REAL_AI === '1' ? describe : describe.skip;
-const asSystem = <T>(fn: () => PromiseLike<T>) => TenantContext.runWithSystemAccess(async () => await fn());
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-type Dispatch = (ctx: AgentToolContext, call: AiToolCall, offered: ReadonlySet<string>) => Promise<AiToolResult>;
-
-let app: INestApplication;
-let prisma: PrismaService;
-let ctx: WorkflowContext;
-let user: RequestUser;
-let link: UserChannelLink;
-let conversation: Conversation;
-let realProvider: AiProvider;
-let modelCalls = 0;
-let sent = 0;
-const ids = new Map<string, string>();
-const billReplies: string[] = [];
-
-const id = (code: string): string => {
-  const found = ids.get(code);
-  if (!found) throw new Error(`No product ${code} in the test shop`);
-  return found;
-};
-const nameOf = (code: string) => PRODUCTS.find((x) => x.code === code)!.name;
-const orchestrator = () => app.get(AiOrchestratorService) as unknown as { provider: AiProvider; dispatchTool: Dispatch };
-
-/** The product codes a text shows, by code or by the name on file; the words the person sent are not counted. */
-const shown = (text: string, said: string): string[] => {
-  const rest = text.split(`"${said}"`).join(' ').split(JSON.stringify(said).slice(1, -1)).join(' ');
-  return PRODUCTS.filter((x) => rest.includes(x.code) || rest.includes(x.name) || rest.includes(id(x.code))).map((x) => x.code);
-};
-
-/** Calls a tool as the assistant does: same person, same permissions, same store names, same error words. */
-async function call(tool: string, input: Record<string, unknown>): Promise<{ told: string; isError: boolean; task: AgentTask | null }> {
-  const registry = app.get(ToolRegistry);
-  const last = await asSystem(() => prisma.agentTask.findFirst({ where: { companyId: ctx.companyId }, orderBy: { taskNumber: 'desc' }, select: { taskNumber: true } }));
-  const out = await TenantContext.run({ companyId: ctx.companyId, inRLSTx: false, systemAccess: false }, () =>
-    orchestrator().dispatchTool(
-      { user, companyId: ctx.companyId, conversationId: conversation.id, linkId: link.id, turnId: undefined },
-      { id: 'call-1', name: tool, input },
-      new Set(registry.listFor(user, {}).map((t) => t.name)),
-    ),
-  );
-  const task = await asSystem(() =>
-    prisma.agentTask.findFirst({ where: { companyId: ctx.companyId, status: 'WAITING_APPROVAL', taskNumber: { gt: last?.taskNumber ?? 0 } }, orderBy: { taskNumber: 'desc' } }),
-  );
-  return { told: out.content, isError: Boolean(out.isError), task };
-}
-
-const holds = (task: AgentTask | null, code: string) => Boolean(task && JSON.stringify(task.payload).includes(id(code)));
-const replies = () => asSystem(() => prisma.message.findMany({ where: { conversationId: conversation.id, direction: MessageDirection.OUT }, orderBy: { createdAt: 'asc' }, select: { body: true } }));
-
-/** Sends a WhatsApp message and returns the reply. */
-async function say(text: string, waitMs = 20_000): Promise<string> {
-  const before = (await replies()).length;
-  sent += 1;
-  await asSystem(() => app.get(ConversationService).handleInboundText({ waMessageId: `wamid.${link.phoneNumber}.${sent}`, from: link.phoneNumber, text, timestamp: new Date() }));
-  for (let waited = 0; waited < waitMs; waited += 50) {
-    const all = await replies();
-    if (all.length > before) return all.at(-1)!.body ?? '';
-    await sleep(50);
-  }
-  throw new Error(`No reply to "${text}"`);
-}
-
-const stub: AiProvider = {
-  name: 'anthropic',
-  isConfigured: () => true,
-  supportsAttachments: false,
-  runConversation: async (request: AiConversationRequest) => {
-    modelCalls += 1;
-    return { text: 'Okay, noted.', usage: { inputTokens: 1, outputTokens: 1 }, toolCallCount: 0, toolErrorCount: 0, toolRounds: 0, stopReason: 'end_turn', model: request.model };
-  },
-};
-
-async function setUp(): Promise<void> {
-  app = await createE2eApp();
-  prisma = app.get(PrismaService);
-  ctx = await seedWorkflowMasterData(app);
-  const second = await asSystem(async () => {
-    await prisma.shop.update({ where: { id: ctx.shopId }, data: { shopName: 'Main Store' } });
-    return prisma.shop.create({
-      data: { shopNumber: `S2-${ctx.companyId.slice(0, 8)}`, shopName: 'Second Store', address: '3 Side Road', contactPerson: 'Lead', mobile: '+919876500000', email: `second-${ctx.companyId.slice(0, 8)}@e2e.local`, companyId: ctx.companyId, isActive: true },
-    });
-  });
-  const api = authed(app, ctx.token);
-  const post = async (path: string, body: Record<string, unknown>) => {
-    const res = await api.post(`/api/v1/${path}`).send(body);
-    if (res.status >= 300) throw new Error(`Could not set up ${path} ${JSON.stringify(body).slice(0, 200)}: ${res.status} ${JSON.stringify(res.body).slice(0, 600)}`);
-    return unwrap<{ id: string }>(res.body);
-  };
-  const secondLocation = await post('storage-locations', { shopId: second.id, code: 'SHELF', name: 'Shelf' });
-  for (const product of PRODUCTS) {
-    const inSecond = product.store === 'second';
-    const made = await post('products', {
-      productCode: product.code,
-      description: product.name,
-      uom: product.uom,
-      category: product.category,
-      purchasePrice: product.buy,
-      sellingPrice: product.sell,
-      gstRate: 0,
-      plants: [{ shopId: inSecond ? second.id : ctx.shopId, storageLocationId: inSecond ? secondLocation.id : ctx.storageLocationId, openingStock: 0, minStockLevel: 5 }],
-    });
-    ids.set(product.code, made.id);
-    await asSystem(async () => {
-      if (product.barcode) await prisma.productBarcode.create({ data: { productId: made.id, companyId: ctx.companyId, barcode: product.barcode, barcodeType: 'EAN13', isPrimary: true } });
-      if (product.inactive) await prisma.product.update({ where: { id: made.id }, data: { isActive: false } });
-    });
-  }
-  for (const [i, supplierName] of SUPPLIERS.entries()) await post('suppliers', { supplierCode: `WS${i}-${ctx.companyId.slice(0, 6)}`, supplierName, phone: `+9198765432${10 + i}` });
-  for (const [i, customerName] of CUSTOMERS.entries()) await post('customers', { customerCode: `WC${i}-${ctx.companyId.slice(0, 6)}`, customerName, phone: `+9198765433${10 + i}`, shopId: ctx.shopId });
-
-  const phone = `9199${Math.floor(Math.random() * 1e8).toString().padStart(8, '0')}`;
-  await asSystem(async () => {
-    link = await prisma.userChannelLink.create({ data: { userId: ctx.user.id, companyId: ctx.companyId, channel: 'WHATSAPP', phoneNumber: phone, status: 'ACTIVE', verifiedAt: new Date() } });
-    conversation = await prisma.conversation.create({ data: { companyId: ctx.companyId, userChannelLinkId: link.id, lastMessageAt: new Date() } });
-    const built = await app.get(LinkService).buildRequestUser(link);
-    if (!built) throw new Error('The test owner has no WhatsApp user');
-    user = built;
-  });
-  realProvider = orchestrator().provider;
-  jest.spyOn(app.get(IntakeChannelsService), 'send').mockImplementation(async (_company, _channel, _to, message) => {
-    billReplies.push(`${message.text}${'buttons' in message ? ` [${message.buttons.map((b) => b.title).join('] [')}]` : ''}`);
-    return true;
-  });
-}
+const shop = new WhatsAppShop({ products: PRODUCTS, suppliers: SUPPLIERS, customers: CUSTOMERS });
+const call = shop.call.bind(shop);
+const say = shop.say.bind(shop);
+const holds = shop.holds.bind(shop);
+const shown = shop.shown.bind(shop);
+const nameOf = shop.nameOf.bind(shop);
+const id = shop.id.bind(shop);
 
 beforeAll(async () => {
-  if (E2E_DB_ENABLED) await setUp();
+  if (E2E_DB_ENABLED) await shop.open();
 }, 300_000);
 
 afterAll(async () => {
-  jest.restoreAllMocks();
-  await app?.close();
+  await shop.close();
 });
 
 describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
   jest.setTimeout(60_000);
   beforeAll(() => {
-    orchestrator().provider = stub;
+    shop.useModel();
   });
 
   const order = (items: Array<Record<string, unknown>>) => ({ supplier: 'Kumar Agencies', items });
@@ -249,7 +118,7 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
     it('adding the new product does not throw away the order that waits', async () => {
       const waiting = (await call('create_purchase_order', order([{ product_query: 'Blue Pen', quantity: 10 }]))).task!;
       await call('create_product', { description: 'Camlin Kit', selling_price: 90 });
-      const after = await asSystem(() => prisma.agentTask.findUniqueOrThrow({ where: { id: waiting.id }, select: { status: true } }));
+      const after = await asSystem(() => shop.prisma.agentTask.findUniqueOrThrow({ where: { id: waiting.id }, select: { status: true } }));
       expect(after.status).toBe('WAITING_APPROVAL');
     });
 
@@ -263,7 +132,7 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
   });
 
   describe('adds a product with nothing but what the person said', () => {
-    const made = (description: string) => asSystem(() => prisma.product.findFirst({ where: { companyId: ctx.companyId, description }, select: { productCode: true, sellingPrice: true } }));
+    const made = (description: string) => asSystem(() => shop.prisma.product.findFirst({ where: { companyId: shop.ctx.companyId, description }, select: { productCode: true, sellingPrice: true } }));
 
     it('gives the SKU by itself', async () => {
       await call('create_product', { description: 'Camlin Eraser', selling_price: 5 });
@@ -296,7 +165,7 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
       expect(told).toMatch(/already|exists/i);
     });
     it('can take the stock in hand with the product', () => {
-      const properties = app.get(ToolRegistry).get('create_product')!.inputSchema.properties as Record<string, unknown>;
+      const properties = shop.app.get(ToolRegistry).get('create_product')!.inputSchema.properties as Record<string, unknown>;
       expect(Object.keys(properties).join(' ')).toMatch(/stock|quantity/);
     });
     it('three products with one price each need nothing more', async () => {
@@ -327,12 +196,12 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
     for (const c of WHILE_WAITING) {
       it(`"${c.said}" ${c.expect}`, async () => {
         const waiting = (await call('create_purchase_order', order([{ product_query: 'Blue Pen', quantity: 40 }]))).task!;
-        const before = modelCalls;
+        const before = shop.asked.length;
         const reply = await say(c.said);
-        const { status } = await asSystem(() => prisma.agentTask.findUniqueOrThrow({ where: { id: waiting.id }, select: { status: true } }));
+        const { status } = await asSystem(() => shop.prisma.agentTask.findUniqueOrThrow({ where: { id: waiting.id }, select: { status: true } }));
         if (c.expect === 'approves') expect({ reply: reply.slice(0, 160), status }).toEqual({ reply: expect.any(String), status: 'COMPLETED' });
         else if (c.expect === 'cancels') expect({ reply: reply.slice(0, 160), status }).toEqual({ reply: expect.any(String), status: 'CANCELLED' });
-        else expect({ reply: reply.slice(0, 160), heard: modelCalls > before || !/needs your approval/.test(reply) }).toEqual({ reply: expect.any(String), heard: true });
+        else expect({ reply: reply.slice(0, 160), heard: shop.asked.length > before || !/needs your approval/.test(reply) }).toEqual({ reply: expect.any(String), heard: true });
       });
     }
   });
@@ -354,14 +223,14 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
     for (const [n, c] of BILLS.entries()) {
       it(`[${c.why}] ${c.id}`, async () => {
         const doc = await asSystem(() =>
-          prisma.whatsAppIntakeDocument.create({
-            data: { companyId: ctx.companyId, waMessageId: `wamid.bill.${ctx.companyId}.${n}`, channelKey: PLATFORM_CHANNEL, phoneNumber: link.phoneNumber, senderKind: 'STAFF', senderUserId: ctx.user.id, docType: 'PURCHASE_BILL', status: 'EXTRACTED', mediaKey: `tenant-${ctx.companyId}/whatsapp-intake/${n}.jpg`, mediaMime: 'image/jpeg', mediaBytes: 1, extracted: extracted(c, n) },
+          shop.prisma.whatsAppIntakeDocument.create({
+            data: { companyId: shop.ctx.companyId, waMessageId: `wamid.bill.${shop.ctx.companyId}.${n}`, channelKey: PLATFORM_CHANNEL, phoneNumber: shop.link.phoneNumber, senderKind: 'STAFF', senderUserId: shop.ctx.user.id, docType: 'PURCHASE_BILL', status: 'EXTRACTED', mediaKey: `tenant-${shop.ctx.companyId}/whatsapp-intake/${n}.jpg`, mediaMime: 'image/jpeg', mediaBytes: 1, extracted: extracted(c, n) },
           }),
         );
-        billReplies.length = 0;
-        await asSystem(() => app.get(IntakeService).evaluateAndAsk(doc.id, true));
-        expect(billReplies.join('\n')).not.toMatch(/whatsapp-inbox/);
-        expect(billReplies.join('\n')).toMatch(/\[/);
+        shop.billReplies.length = 0;
+        await asSystem(() => shop.app.get(IntakeService).evaluateAndAsk(doc.id, true));
+        expect(shop.billReplies.join('\n')).not.toMatch(/whatsapp-inbox/);
+        expect(shop.billReplies.join('\n')).toMatch(/\[/);
       });
     }
   });
@@ -378,21 +247,16 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
 describeAi('WhatsApp with the real AI model (e2e)', () => {
   jest.setTimeout(240_000);
   beforeAll(() => {
-    orchestrator().provider = realProvider;
-    if (!realProvider.isConfigured()) throw new Error('WHATSAPP_REAL_AI=1 needs a chat provider in the environment (AI_PROVIDER, AI_MODEL and its key).');
+    shop.orchestrator().provider = shop.realProvider;
+    if (!shop.realProvider.isConfigured()) throw new Error('WHATSAPP_REAL_AI=1 needs a chat provider in the environment (AI_PROVIDER, AI_MODEL and its key).');
   });
 
   for (const c of MESSAGES) {
     it(`${c.id}: ${c.said.join(' > ').replace(/\s+/g, ' ')}`, async () => {
-      // A new chat for each case, so one cannot help or spoil the next.
-      await asSystem(async () => {
-        await prisma.agentTask.updateMany({ where: { companyId: ctx.companyId, status: 'WAITING_APPROVAL' }, data: { status: 'CANCELLED' } });
-        await prisma.conversation.updateMany({ where: { companyId: ctx.companyId }, data: { status: 'CLOSED' } });
-        conversation = await prisma.conversation.create({ data: { companyId: ctx.companyId, userChannelLinkId: link.id, lastMessageAt: new Date() } });
-      });
+      await shop.freshChat();
       let reply = '';
       for (const said of c.said) reply = await say(said, 90_000);
-      const task = await asSystem(() => prisma.agentTask.findFirst({ where: { conversationId: conversation.id, status: 'WAITING_APPROVAL' }, orderBy: { taskNumber: 'desc' } }));
+      const task = await shop.waiting();
       const payload = (task?.payload ?? {}) as Record<string, unknown>;
       const lines = [payload.items, payload.lines].flatMap((l) => (Array.isArray(l) ? (l as Array<Record<string, unknown>>) : []));
       const drafted = Object.fromEntries(Object.keys(c.draft?.lines ?? {}).map((code) => {
