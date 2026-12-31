@@ -2,6 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { CatalogWriteToolsService } from './catalog-write-tools.service';
+import { finderOver } from '../finders.testing';
 
 const user = {
   id: 'u1',
@@ -47,7 +48,7 @@ function buildHarness() {
     shop: { findMany: jest.fn().mockResolvedValue([{ id: '11111111-1111-4111-8111-111111111111', shopName: 'Main warehouse', shopNumber: 'HQ-001' }]) },
     storageLocation: { findMany: jest.fn().mockResolvedValue([] as Array<{ id: string; code: string; name: string | null }>) },
   };
-  const service = new CatalogWriteToolsService(registry, executor as never, tasks as never, products as never, prisma as never);
+  const service = new CatalogWriteToolsService(registry, executor as never, tasks as never, products as never, prisma as never, finderOver(products));
   service.onModuleInit();
   const createTool = registry.get('catalog.create_product')!;
   const updateTool = registry.get('catalog.update_product')!;

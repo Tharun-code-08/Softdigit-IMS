@@ -7,7 +7,7 @@ import { GoodsReceiptsService } from '@/modules/goods-receipts/goods-receipts.se
 import { ReturnsService } from '@/modules/returns/returns.service';
 import { SupplierBillsService } from '@/modules/supplier-bills/supplier-bills.service';
 import { PrismaService } from '@/prisma/prisma.service';
-import { activeLines, type DraftAsk, type DraftChoice, type DraftLine, type ReadingDraft } from './reading-draft';
+import { activeLines, ownProductsOnly, type DraftAsk, type DraftChoice, type DraftLine, type ReadingDraft } from './reading-draft';
 
 const REASONS: DraftChoice[] = [
   { id: SupplierReturnReasonCode.DAMAGED, label: 'Damaged' },
@@ -66,7 +66,7 @@ export class NoteDocumentsService {
     const companyId = user.companyId!;
     const customerNote = draft.action === 'customer_return' || draft.action === 'delivery_note';
     const supplierNote = draft.action === 'supplier_return' || draft.action === 'supplier_bill';
-    if (draft.action === 'add_products' || draft.action === 'purchase_order') return this.newProductLocation(draft);
+    if (!ownProductsOnly(draft.action)) return this.newProductLocation(draft);
     if (!customerNote && !supplierNote) return;
     if (customerNote && draft.customer?.name && !draft.customer.id) {
       const found = await this.prisma.customer.findFirst({
@@ -141,13 +141,15 @@ export class NoteDocumentsService {
       const shop = await this.prisma.shop.findFirst({ where: { id: warehouse.chosen.id }, select: { id: true, shopNumber: true, shopName: true } });
       if (shop) draft.shop = { id: shop.id, number: shop.shopNumber, name: shop.shopName };
     }
-    if (!activeLines(draft).some((l) => l.isNew)) return;
+    // Goods received always go somewhere; an order only asks where to keep what is new.
+    const received = draft.action === 'goods_receipt';
+    if (!received && !activeLines(draft).some((l) => l.isNew)) return;
     const locations = await this.prisma.storageLocation.findMany({ where: { shopId: draft.shop.id, isActive: true }, select: { code: true, name: true }, orderBy: { code: 'asc' } });
     if (locations.length === 0) return;
     const options = locations.map((l) => ({ id: l.code, label: l.name ?? l.code }));
     // The only location needs no choosing: it is filled in, and shown.
     const chosen = options.find((o) => o.id === before) ?? (options.length === 1 ? options[0]! : null);
-    draft.asks = [...(warehouse ? [warehouse] : []), { field: 'location', label: 'Storage location', question: 'Where should the new products be stored?', none: '', options, chosen }];
+    draft.asks = [...(warehouse ? [warehouse] : []), { field: 'location', label: 'Storage location', question: received ? 'Where should these goods be stored?' : 'Where should the new products be stored?', none: '', options, chosen }];
   }
 
   /**
@@ -377,6 +379,24 @@ export class NoteDocumentsService {
       idempotencyKey: key,
     } as never)) as { id: string; grNumber: string };
     return { id: receipt.id, grNumber: receipt.grNumber };
+  }
+
+  /** Goods received from a typed or photographed list, with no bill: a receipt saved as a draft, posted to stock by its own approval. */
+  async receiveList(user: RequestUser, draft: ReadingDraft, made: Array<{ index: number; productId: string }>, key: string): Promise<{ id: string; grNumber: string }> {
+    if (!user.permissions.includes('goods_receipt:create')) throw new ForbiddenException('You do not have permission to receive goods.');
+    const code = this.chosen(draft, 'location');
+    const location = await this.prisma.storageLocation.findFirst({ where: { shopId: draft.shop.id, code, isActive: true }, select: { id: true } });
+    if (!location) throw new ConflictException('That storage location is not active any more. Choose another.');
+    const lines = activeLines(draft).map((l) => ({ ...l, productId: l.productId ?? made.find((m) => m.index === l.index)?.productId ?? null }));
+    const uoms = new Map((await this.prisma.product.findMany({ where: { id: { in: lines.flatMap((l) => (l.productId ? [l.productId] : [])) } }, select: { id: true, uom: true } })).map((p) => [p.id, p.uom]));
+    return (await this.goodsReceipts.create(user, {
+      shopId: draft.shop.id,
+      grDate: draft.poDate,
+      supplierName: draft.supplier.name!,
+      ...(draft.remarks ? { remarks: draft.remarks } : {}),
+      items: lines.map((l) => ({ productId: l.productId!, quantity: l.quantity!, uom: uoms.get(l.productId!) || 'NOS', purchaseRate: l.rate!, storageLocationId: location.id })),
+      idempotencyKey: key,
+    } as never)) as { id: string; grNumber: string };
   }
 
   /** Step 2: a receipt made above is posted, which puts the goods into stock. */

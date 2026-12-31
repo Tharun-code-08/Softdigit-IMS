@@ -2,22 +2,17 @@ import { ConflictException, Injectable, OnModuleInit } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
 import { DamagedStockService } from '@/modules/damaged-stock/damaged-stock.service';
-import { ProductsService } from '@/modules/products/products.service';
 import { ShopsService } from '@/modules/shops/shops.service';
 import { AgentTaskService } from '../../../tasks/agent-task.service';
 import { TaskExecutorService } from '../../../tasks/task-executor.service';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { businessToday } from '../business-date';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
+import { ToolRefusal } from '../tool-refusal';
+import { ProductFinderService, isNotFound, type FoundProduct } from '../product-finder.service';
+import { readLines } from '../order-lines';
 
 const WRITE_OFF = 'inventory.write_off';
-
-type ProductRow = {
-  id: string;
-  productCode?: string;
-  description?: string;
-  uom?: string;
-};
 
 type WriteOffPayload = {
   shopId: string;
@@ -56,9 +51,9 @@ export class InventoryWriteToolsService implements OnModuleInit {
     private readonly registry: ToolRegistry,
     private readonly executor: TaskExecutorService,
     private readonly tasks: AgentTaskService,
-    private readonly products: ProductsService,
     private readonly shops: ShopsService,
     private readonly damaged: DamagedStockService,
+    private readonly finder: ProductFinderService,
   ) {}
 
   onModuleInit(): void {
@@ -141,14 +136,12 @@ export class InventoryWriteToolsService implements OnModuleInit {
     if (!ctx.conversationId || !ctx.companyId) {
       throw new Error('Stock write-off drafting is only available in a chat conversation');
     }
-    const quantity = Number(input.quantity);
-    if (!Number.isFinite(quantity) || quantity <= 0) throw new Error('quantity must be a positive number');
-    const reason = String(input.reason ?? '').trim();
-    if (!reason) throw new Error('reason is required');
-
     const shopId = this.resolveShopId(ctx.user, input.shop_id);
-    const product = await this.resolveProduct(ctx.user, shopId, input);
-    if ('clarify' in product) return product;
+    const [line] = readLines(await this.finder.open(ctx.user, { shopId }), [input]);
+    if (isNotFound(line!.found)) return line!.found;
+    const { found: product, quantity } = { found: line!.found, quantity: line!.quantity };
+    const reason = String(input.reason ?? '').trim();
+    if (!reason) throw new ToolRefusal('The reason is missing. Ask why the stock is written off: damaged, expired or lost.');
 
     const damageDate = businessToday();
     const payload: WriteOffPayload = {
@@ -208,42 +201,13 @@ export class InventoryWriteToolsService implements OnModuleInit {
     return row.remarks === undefined || row.remarks === expectedRemarks;
   }
 
-  private async resolveProduct(
-    user: RequestUser,
-    shopId: string,
-    input: Record<string, unknown>,
-  ): Promise<ProductRow | { clarify: string; candidates?: unknown[] }> {
-    if (typeof input.product_id === 'string' && input.product_id.trim()) {
-      const product = (await this.products.get(user, input.product_id.trim())) as unknown as ProductRow;
-      if (!product?.id) throw new Error('Product could not be resolved');
-      return product;
-    }
-    const query = String(input.product_query ?? '').trim();
-    if (!query) throw new Error('product_id or product_query is required');
-    const found = await this.products.list(user, { search: query, shop_id: shopId, limit: 5 });
-    const candidates = found.data as unknown as ProductRow[];
-    if (candidates.length === 0) {
-      return { clarify: `No product matches "${query}". Ask the user for the exact product name or code.` };
-    }
-    const exact = candidates.filter(
-      (c) => c.productCode?.toLowerCase() === query.toLowerCase() || c.description?.toLowerCase() === query.toLowerCase(),
-    );
-    if (candidates.length > 1 && exact.length !== 1) {
-      return {
-        clarify: `Multiple products match "${query}". Ask the user which one they mean.`,
-        candidates: candidates.map((c) => ({ id: c.id, productCode: c.productCode, description: c.description })),
-      };
-    }
-    return exact[0] ?? candidates[0];
-  }
-
-  private label(product: ProductRow): string {
+  private label(product: FoundProduct): string {
     return `${product.description ?? 'product'}${product.productCode ? ` (${product.productCode})` : ''}`;
   }
 
   private resolveShopId(user: RequestUser, requested: unknown): string {
     const shopId = (typeof requested === 'string' && requested.trim()) || user.shopId || accessibleShopIds(user)[0];
-    if (!shopId) throw new Error('No warehouse/shop is accessible for this account');
+    if (!shopId) throw new ToolRefusal('No warehouse/shop is accessible for this account');
     return shopId;
   }
 

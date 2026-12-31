@@ -1,5 +1,5 @@
 import type { OutboundReply, QuickReply } from '../channels/channel-adapter.interface';
-import { CONDITION_CHOICES, missingFields } from '../reading/missing-fields';
+import { ADD_NEW, CONDITION_CHOICES, LEAVE_OUT, missingFields } from '../reading/missing-fields';
 import { DraftEditError, type DraftChoice, type DraftEdit, type ReadingDraft } from '../reading/reading-draft';
 
 /**
@@ -16,7 +16,9 @@ type ProductDraft = { asks?: ProductAsk[]; sellingPrice?: number | null };
 
 export type NextChoice =
   | { kind: 'pick'; field: string; question: string; options: DraftChoice[] }
-  | { kind: 'type'; field: 'price' | 'quantity' | 'rate' | 'sellingPrice'; line?: number; question: string };
+  | { kind: 'type'; field: 'price' | 'quantity' | 'rate' | 'sellingPrice'; line?: number; question: string }
+  /** A name typed in words: who the draft is for. */
+  | { kind: 'name'; field: 'supplier' | 'customer'; question: string };
 
 type Task = { type: string; taskNumber: number; payload: unknown };
 
@@ -34,13 +36,27 @@ export function nextChoice(task: Task): { choice: NextChoice; missing: number } 
     return noPrice ? { choice: { kind: 'type', field: 'price', question: 'What is the selling price? Type just the number.' }, missing } : null;
   }
   if (!isReading(task.payload)) return null;
-  const fields = missingFields(task.payload, { canCreateProducts: false });
+  const fields = missingFields(task.payload, { canCreateProducts: task.payload.mayAddProducts !== false });
   const first = fields[0];
+  if (first?.kind === 'party') return { choice: { kind: 'name', field: first.side, question: first.current ? `${first.why} Type the name.` : `Who is the ${first.side}? Type the name.` }, missing: fields.length };
   if (first?.kind === 'ask') return { choice: { kind: 'pick', field: first.field, question: first.question, options: first.options }, missing: fields.length };
   if (first?.kind === 'condition') {
     const several = fields.filter((f) => f.kind === 'condition').length > 1;
     const options = [...CONDITION_CHOICES.map((c) => ({ id: `${first.line}:${c.id}`, label: c.label })), ...(several ? [{ id: 'all:GOOD', label: 'All left: good' }] : [])];
     return { choice: { kind: 'pick', field: 'condition', question: `Line ${first.line} (${first.name.slice(0, 40)}): what condition did it come back in?`, options }, missing: fields.length };
+  }
+  if (first?.kind === 'product') {
+    const options = [
+      ...first.choices.map((c) => ({ id: `${first.line}:${c.id}`, label: c.label })),
+      ...(first.allowNew ? [{ id: `${first.line}:${ADD_NEW}`, label: '➕ Add as new' }] : []),
+      { id: `${first.line}:${LEAVE_OUT}`, label: 'Leave it out' },
+    ];
+    const left = fields.filter((f) => f.kind === 'product').length;
+    const which = `“${first.name.slice(0, 60)}” is not in your products by that name.`;
+    return { choice: { kind: 'pick', field: 'product', question: `${which} ${first.choices.length ? 'Which one is it?' : first.allowNew ? 'Add it?' : 'Leave it out?'}${left > 1 ? ` (${left - 1} more after this. You can also type the codes, one per line.)` : ' You can also type its code.'}`, options }, missing: fields.length };
+  }
+  if (first?.kind === 'leave_out') {
+    return { choice: { kind: 'pick', field: 'product', question: `Line ${first.line} (${first.name.slice(0, 40)}): ${first.why.slice(0, 200)}. Leave it out?`, options: [{ id: `${first.line}:${LEAVE_OUT}`, label: 'Leave it out' }] }, missing: fields.length };
   }
   if (first?.kind === 'figure') {
     const what = first.field === 'quantity' ? 'quantity' : first.field === 'rate' ? 'price' : 'selling price';
@@ -55,6 +71,19 @@ export function conditionEdits(draft: ReadingDraft, value: string): DraftEdit[] 
   if (!m) throw new DraftEditError('Choose good, opened, damaged or expired.');
   if (m[1] === 'all') return draft.lines.filter((l) => !l.removed && !l.condition).map((l) => ({ op: 'set', line: l.index, field: 'condition', value: m[2]! }));
   return [{ op: 'set', line: Number(m[1]), field: 'condition', value: m[2]! }];
+}
+
+/** A tap on a product for a line ("3:<id>"), on adding it, or on leaving it out, as the edit it means. Only what was offered is taken. */
+export function productEdits(draft: ReadingDraft, value: string): DraftEdit[] {
+  const at = value.indexOf(':');
+  const line = draft.lines.find((l) => l.index === Number(value.slice(0, at)) && !l.removed);
+  const id = value.slice(at + 1);
+  if (at < 1 || !line) throw new DraftEditError('That line is not on this draft any more.');
+  if (id === LEAVE_OUT) return [{ op: 'remove', line: line.index }];
+  if (id === ADD_NEW) return [{ op: 'make_new', line: line.index, value: true }];
+  const choice = line.suggestions.find((c) => c.id === id);
+  if (!choice) throw new DraftEditError('That product is not one of the choices.');
+  return [{ op: 'use_product', line: line.index, productId: choice.id, label: choice.label }];
 }
 
 /** A tap on a choice, or on "More". */
@@ -111,7 +140,7 @@ export function offerChoices(reply: OutboundReply, task: Task, options: { formAv
   const cancel: QuickReply = { id: `cancel #${n}`, title: '❌ Cancel' };
   const base = { body: `${reply.body}\n\n👉 ${choice.question}`, ...(reply.payload ? { payload: reply.payload } : {}) };
   const prompt = cut(choice.question, 1000);
-  if (choice.kind === 'type') return { ...base, buttons: [cancel], prompt };
+  if (choice.kind === 'type' || choice.kind === 'name') return { ...base, buttons: [cancel], prompt };
 
   const all = choice.options;
   const id = (o: DraftChoice) => `pick #${n} ${choice.field} ${o.id}`;

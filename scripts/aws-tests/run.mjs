@@ -2,6 +2,7 @@
 //
 //   npm run test:aws                     tests the last commit of this branch, pushed or not
 //   npm run test:aws -- --with-changes   tests the files as they are now, also what is not committed
+//   npm run test:aws -- --only=e2e,types-api --specs=whatsapp   some checks only: a quick look, never the gate
 //   npm run test:aws -- --image          makes a new saved image (after many package updates)
 //   npm run test:aws -- --try-stops      proves on three small machines that each stop works
 //
@@ -21,6 +22,12 @@ const LABEL = 'softdigit-tests';
 const PARAMETER = '/softdigit/tests/config';
 const profile = process.env.TEST_AWS_PROFILE ?? 'softdigit';
 const args = new Set(process.argv.slice(2));
+/** The value of --name=value; only plain words, because it ends up in a script on the machine. */
+const option = (name) => {
+  const value = [...args].find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3) ?? '';
+  if (value && !/^[\w,./-]+$/.test(value)) throw new Error(`--${name} takes words and commas only.`);
+  return value;
+};
 const temp = mkdtempSync(join(tmpdir(), 'aws-tests-'));
 
 function aws(...command) {
@@ -186,7 +193,7 @@ async function test() {
   let entry;
   for (const spot of args.has('--full-price') ? [false] : [true, false]) {
     const attempt = { run: spot ? run : `${run}-f` };
-    const started = launch({ run, image: config.image, type: config.machine, script: 'machine.sh', spot, env: `RUN=${run} BUCKET=${config.bucket} GROUPS_E2E=${config.groups}`, minutes: config.minutes });
+    const started = launch({ run, image: config.image, type: config.machine, script: 'machine.sh', spot, env: `RUN=${run} BUCKET=${config.bucket} GROUPS_E2E=${config.groups} ONLY='${option('only')}' SPECS='${option('specs')}' UNIT_SPECS='${option('unit')}'`, minutes: config.minutes });
     if (!started) continue;
     entry = { ...attempt, machine: config.machine, spot, startedAt: started.LaunchTime, hourly: spot ? spotPrice(config.machine, started.Placement.AvailabilityZone) : config.hourly };
     note(entry);
@@ -216,7 +223,7 @@ async function test() {
   execFileSync('aws', ['s3', 'cp', '--only-show-errors', '--recursive', `${bucket}/runs/${run}/results/`, folder, '--profile', profile]);
   const failed = status.jobs.filter((job) => !job.passed);
   for (const job of failed) console.log(`\n${job.name}\n${explain(folder, job).map((line) => `  ${line}`).join('\n')}`);
-  console.log(`\n${failed.length === 0 ? 'Everything passed' : `${failed.length} of ${status.jobs.length} jobs failed`} in ${time(status.seconds)}, for about ${dollars(costOf(entry))}. Logs: ${folder}`);
+  console.log(`\n${failed.length === 0 ? (option('only') || option('specs') ? 'These checks passed (a quick look: run all of them before a push)' : 'Everything passed') : `${failed.length} of ${status.jobs.length} jobs failed`} in ${time(status.seconds)}, for about ${dollars(costOf(entry))}. Logs: ${folder}`);
   process.exitCode = failed.length === 0 ? 0 : 1;
 }
 

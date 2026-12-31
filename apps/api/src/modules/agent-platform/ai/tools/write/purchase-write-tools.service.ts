@@ -1,15 +1,19 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
-import { ProductsService } from '@/modules/products/products.service';
 import { PurchaseOrdersService } from '@/modules/purchase-orders/purchase-orders.service';
 import { ShopsService } from '@/modules/shops/shops.service';
 import { AgentTaskService } from '../../../tasks/agent-task.service';
 import { TaskExecutorService } from '../../../tasks/task-executor.service';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
-import { businessToday } from '../business-date';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { SubscriptionService } from '@/modules/billing/subscription.service';
 import { ReportsService } from '@/modules/reports/reports.service';
+import { ToolRefusal } from '../tool-refusal';
+import { ProductFinderService } from '../product-finder.service';
+import { PartyFinderService } from '../party-finder.service';
+import { allFound, notUsable, readLines, toTyped } from '../order-lines';
+import { TypedReadingService } from '../../../reading/typed-reading.service';
+import { documentDate, saidNumber } from '../said-values';
 
 const CREATE_PO = 'purchase.create_po';
 /** What a model writes when it has no supplier: "To be specified", "TBD", "unknown", "?". */
@@ -33,13 +37,6 @@ type ResolvedLine = {
 
 type PoResult = { id?: string; poNumber?: string; totalValue?: unknown };
 
-type ProductRow = {
-  id: string;
-  productCode?: string;
-  description?: string;
-  purchasePrice?: unknown;
-};
-
 function money(value: unknown): string {
   const num = Number(value ?? 0);
   return `₹${Number.isFinite(num) ? num.toLocaleString('en-IN') : String(value)}`;
@@ -58,11 +55,13 @@ export class PurchaseWriteToolsService implements OnModuleInit {
     private readonly registry: ToolRegistry,
     private readonly executor: TaskExecutorService,
     private readonly tasks: AgentTaskService,
-    private readonly products: ProductsService,
     private readonly shops: ShopsService,
     private readonly purchaseOrders: PurchaseOrdersService,
     private readonly subscriptions: SubscriptionService,
     private readonly reports: ReportsService,
+    private readonly finder: ProductFinderService,
+    private readonly typed: TypedReadingService,
+    private readonly parties: PartyFinderService,
   ) {}
 
   onModuleInit(): void {
@@ -141,31 +140,39 @@ export class PurchaseWriteToolsService implements OnModuleInit {
     if (!ctx.conversationId || !ctx.companyId) {
       throw new Error('Purchase drafting is only available in a chat conversation');
     }
-    const supplier = String(input.supplier ?? '').trim();
-    if (!supplier) throw new Error('supplier is required: ask the person which supplier to order from');
+    const said = String(input.supplier ?? '').trim();
+    if (!said) throw new ToolRefusal('supplier is required: ask the person which supplier to order from');
     // A placeholder is not a supplier: the draft would carry a name nobody gave, and the person would approve it.
-    if (PLACEHOLDER_SUPPLIER.test(supplier)) throw new Error('The supplier is not known yet. Ask the person which supplier to order from; never use a placeholder.');
+    if (PLACEHOLDER_SUPPLIER.test(said)) throw new ToolRefusal('The supplier is not known yet. Ask the person which supplier to order from; never use a placeholder.');
+
+    // A supplier on file under a slightly different name is that supplier, not a new one.
+    const party = await this.parties.supplier(ctx.user, said);
+    if (party && 'clarify' in party) return party;
+    const supplier = party?.supplierName ?? said;
 
     const shopId = this.resolveShopId(ctx.user, input.shop_id);
-    const poDate = this.resolvePoDate(input.po_date);
+    const poDate = documentDate(input.po_date, 'The order date');
     const rawItems = Array.isArray(input.items) ? [...(input.items as DraftLineInput[])] : [];
     if (input.from_low_stock === true) {
       const missing = ToolRegistry.missingPermission(ctx.user, { requiredPermission: 'report:view' });
-      if (missing) throw new Error(`Ordering from low stock needs the ${missing} permission, which this person does not have. Ask for the products and quantities instead.`);
+      if (missing) throw new ToolRefusal(`Ordering from low stock needs the ${missing} permission, which this person does not have. Ask for the products and quantities instead.`);
       const low = await this.lowStockLines(ctx.user, shopId, rawItems);
       if (low.length === 0 && rawItems.length === 0) {
         return { clarify: 'Nothing in this store is below its minimum level, so there is nothing to order. Tell the person that.' };
       }
       rawItems.push(...low);
     }
-    if (rawItems.length === 0) throw new Error('At least one item is required (or set from_low_stock)');
+    if (rawItems.length === 0) throw new ToolRefusal('At least one item is required (or set from_low_stock)');
 
-    const lines: ResolvedLine[] = [];
-    for (const raw of rawItems) {
-      const resolved = await this.resolveLine(ctx.user, shopId, raw);
-      if ('clarify' in resolved) return resolved; // model asks the user to disambiguate
-      lines.push(resolved);
-    }
+    const read = readLines(await this.finder.open(ctx.user, { shopId }), rawItems);
+    const stuck = notUsable(read);
+    if (stuck) return stuck;
+    if (!allFound(read)) return this.typed.draftOpen(ctx, 'purchase_order', { lines: toTyped(read, 'rate'), party: supplier, date: poDate, shopId, remarks: typeof input.remarks === 'string' ? input.remarks : undefined });
+    const lines: ResolvedLine[] = read.map(({ raw, quantity, found }) => {
+      const rate = saidNumber(raw.rate) ?? Number(found.purchasePrice);
+      if (!Number.isFinite(rate) || rate < 0) throw new ToolRefusal(`There is no valid price for ${found.description}. Ask the person for the rate.`);
+      return { productId: found.id, label: `${found.description} (${found.productCode})`, orderQty: quantity, rate };
+    });
 
     const total = lines.reduce((sum, line) => sum + line.orderQty * line.rate, 0);
     const shopName = await this.shopName(ctx.user, shopId);
@@ -235,76 +242,13 @@ export class PurchaseWriteToolsService implements OnModuleInit {
       .map((i) => ({ product_id: i.productId, quantity: i.suggestedOrderQty }));
   }
 
-  private async resolveLine(
-    user: RequestUser,
-    shopId: string,
-    raw: DraftLineInput,
-  ): Promise<ResolvedLine | { clarify: string; candidates?: unknown[] }> {
-    const orderQty = Number(raw.quantity);
-    if (!Number.isFinite(orderQty) || orderQty <= 0) {
-      throw new Error('Each item needs a positive quantity');
-    }
-
-    let product: ProductRow | null = null;
-    if (typeof raw.product_id === 'string' && raw.product_id.trim()) {
-      product = (await this.products.get(user, raw.product_id.trim())) as unknown as ProductRow;
-    } else {
-      const query = String(raw.product_query ?? '').trim();
-      if (!query) throw new Error('Each item needs product_id or product_query');
-      const found = await this.products.list(user, { search: query, shop_id: shopId, limit: 5 });
-      const candidates = found.data as unknown as ProductRow[];
-      if (candidates.length === 0) {
-        return { clarify: `No product matches "${query}". Ask the user for the exact product name or code.` };
-      }
-      const exact = candidates.filter(
-        (c) =>
-          c.productCode?.toLowerCase() === query.toLowerCase() ||
-          c.description?.toLowerCase() === query.toLowerCase(),
-      );
-      if (candidates.length > 1 && exact.length !== 1) {
-        return {
-          clarify: `Multiple products match "${query}". Ask the user which one they mean.`,
-          candidates: candidates.map((c) => ({
-            id: c.id,
-            productCode: c.productCode,
-            description: c.description,
-          })),
-        };
-      }
-      product = exact[0] ?? candidates[0];
-    }
-    if (!product?.id) throw new Error('Product could not be resolved');
-
-    const rate = raw.rate !== undefined && raw.rate !== null ? Number(raw.rate) : Number(product.purchasePrice);
-    if (!Number.isFinite(rate) || rate < 0) {
-      return {
-        clarify: `No valid unit price for ${product.description ?? product.id}. Ask the user for the rate.`,
-      };
-    }
-
-    return {
-      productId: product.id,
-      label: `${product.description ?? 'product'}${product.productCode ? ` (${product.productCode})` : ''}`,
-      orderQty,
-      rate,
-    };
-  }
-
   private resolveShopId(user: RequestUser, requested: unknown): string {
     const shopId =
       (typeof requested === 'string' && requested.trim()) || user.shopId || accessibleShopIds(user)[0];
-    if (!shopId) throw new Error('No warehouse/shop is accessible for this account');
+    if (!shopId) throw new ToolRefusal('No warehouse/shop is accessible for this account');
     return shopId;
   }
 
-  private resolvePoDate(requested: unknown): string {
-    const today = businessToday();
-    if (typeof requested !== 'string' || !requested.trim()) return today;
-    const date = requested.trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('po_date must be YYYY-MM-DD');
-    if (date > today) throw new Error('PO date must not be in the future');
-    return date;
-  }
 
   private async shopName(user: RequestUser, shopId: string): Promise<string> {
     try {

@@ -8,6 +8,7 @@ pull request; nobody needs this command to open one.
 |---|---|
 | `npm run test:aws` | the last commit, as GitHub would see it |
 | `npm run test:aws -- --with-changes` | the files as they are now, also what is not committed |
+| `npm run test:aws -- --only=e2e,types-api --specs=whatsapp` | only these jobs, and only spec files with that in their path (`--unit=` does the same for unit tests). A quick look while working; run all of them before a push |
 | `npm run test:aws -- --full-price` | the same, on a machine that AWS cannot take back in the middle |
 | `npm run test:aws -- --try-stops` | that each of the three stops below ends a machine |
 | `npm run test:aws -- --image` | nothing: it makes a new saved image. Do this when "installing packages" shows up in each run |

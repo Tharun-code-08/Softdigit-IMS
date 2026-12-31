@@ -3,7 +3,7 @@ import { DOC_TYPE_OPTIONS, PLATFORM_CHANNEL, SUPPORTED_TYPES, TYPE_READS } from 
 import { IntakeService } from '../src/modules/whatsapp-intake/intake.service';
 import { E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { AMBIGUOUS, BILLS, CUSTOMERS, NAMES, NEW_GOODS, NOT_THE_SAME, PRODUCTS, REFUSALS, SUPPLIERS, WHILE_WAITING, type BillCase } from './whatsapp-cases/cases';
-import { asSystem, WhatsAppShop } from './whatsapp-cases/harness';
+import { asSystem, anyText, WhatsAppShop } from './whatsapp-cases/harness';
 import { MESSAGES } from './whatsapp-cases/messages';
 
 /**
@@ -59,7 +59,7 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
         it(`[${c.why}] "${c.said}" is ${nameOf(c.wants)}`, async () => {
           const { told, task } = await call(...make(c.said));
           if (holds(task, c.wants)) return;
-          expect({ told: told.slice(0, 300), shows: shown(told, c.said) }).toEqual({ told: expect.any(String), shows: expect.arrayContaining([c.wants]) });
+          expect({ told: told.slice(0, 300), shows: shown(told, c.said) }).toEqual({ told: anyText(), shows: expect.arrayContaining([c.wants]) });
         });
       }
     });
@@ -71,7 +71,7 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
           const onDraft = c.fits.filter((code) => holds(task, code));
           // One picked for the person is wrong; the list draft offers all of them on the draft itself.
           if (onDraft.length === 1) throw new Error(`${onDraft[0]} was picked for the person: ${told.slice(0, 200)}`);
-          expect({ told: told.slice(0, 200), shows: [...new Set([...shown(told, c.said), ...onDraft])] }).toEqual({ told: expect.any(String), shows: expect.arrayContaining(c.fits) });
+          expect({ told: told.slice(0, 200), shows: [...new Set([...shown(told, c.said), ...onDraft])] }).toEqual({ told: anyText(), shows: expect.arrayContaining(c.fits) });
         });
       }
     });
@@ -82,7 +82,7 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
       for (const c of NOT_THE_SAME) {
         it(`${place}: "${c.said}"`, async () => {
           const { told, task } = await call(...PLACES[place]!(c.said));
-          expect({ told: told.slice(0, 200), taken: c.never.filter((code) => holds(task, code)) }).toEqual({ told: expect.any(String), taken: [] });
+          expect({ told: told.slice(0, 200), taken: c.never.filter((code) => holds(task, code)) }).toEqual({ told: anyText(), taken: [] });
         });
       }
     }
@@ -99,7 +99,7 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
           const items = [{ product_query: 'Blue Pen', quantity: 10 }, { product_query: goods, quantity: 5 }, { product_query: 'Steel Ruler', quantity: 3 }];
           const [tool, input] = PLACES[place]!(goods);
           const { told, task } = await call(tool, { ...input, items });
-          expect({ told: told.slice(0, 200), kept: holds(task, 'PEN01') && holds(task, 'RUL01'), waits: JSON.stringify(task?.payload ?? '').includes(goods) }).toEqual({ told: expect.any(String), kept: true, waits: true });
+          expect({ told: told.slice(0, 200), kept: holds(task, 'PEN01') && holds(task, 'RUL01'), waits: JSON.stringify(task?.payload ?? '').includes(goods) }).toEqual({ told: anyText(), kept: true, waits: true });
         });
       }
     }
@@ -107,7 +107,7 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
     it('one misspelt line out of ten does not lose the other nine', async () => {
       const items = [...PRODUCTS.slice(0, 9).map((x) => ({ product_query: x.name, quantity: 5 })), { product_query: 'colget toothpaste', quantity: 5 }];
       const { told, task } = await call('create_purchase_order', order(items));
-      expect({ told: told.slice(0, 200), kept: PRODUCTS.slice(0, 9).filter((x) => holds(task, x.code)).length }).toEqual({ told: expect.any(String), kept: 9 });
+      expect({ told: told.slice(0, 200), kept: PRODUCTS.slice(0, 9).filter((x) => holds(task, x.code)).length }).toEqual({ told: anyText(), kept: 9 });
     });
 
     it('two unclear products are asked about together', async () => {
@@ -137,28 +137,28 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
     it('gives the SKU by itself', async () => {
       await call('create_product', { description: 'Camlin Eraser', selling_price: 5 });
       const reply = await say('approve');
-      expect({ reply, code: (await made('Camlin Eraser'))?.productCode }).toEqual({ reply: expect.any(String), code: expect.stringMatching(/\S/) });
+      expect({ reply, code: (await made('Camlin Eraser'))?.productCode }).toEqual({ reply: anyText(), code: expect.stringMatching(/\S/) });
     });
     it('gives the next one its own SKU', async () => {
       await call('create_product', { description: 'Camlin Sharpener', selling_price: 6 });
       const reply = await say('approve');
       const [one, two] = [await made('Camlin Eraser'), await made('Camlin Sharpener')];
-      expect({ reply, different: Boolean(one && two && one.productCode !== two.productCode) }).toEqual({ reply: expect.any(String), different: true });
+      expect({ reply, different: Boolean(one && two && one.productCode !== two.productCode) }).toEqual({ reply: anyText(), different: true });
     });
     it('asks for a missing price and takes the number', async () => {
       await call('create_product', { description: 'Camlin Glue' });
       const asked = await say('25');
       const reply = await say('approve');
-      expect({ asked, reply, price: Number((await made('Camlin Glue'))?.sellingPrice ?? 0) }).toEqual({ asked: expect.any(String), reply: expect.any(String), price: 25 });
+      expect({ asked, reply, price: Number((await made('Camlin Glue'))?.sellingPrice ?? 0) }).toEqual({ asked: anyText(), reply: anyText(), price: 25 });
     });
     it('takes a Tamil name', async () => {
       await call('create_product', { description: 'மஞ்சள் தூள் 100g', selling_price: 40 });
       const reply = await say('approve');
-      expect({ reply, made: Boolean(await made('மஞ்சள் தூள் 100g')) }).toEqual({ reply: expect.any(String), made: true });
+      expect({ reply, made: Boolean(await made('மஞ்சள் தூள் 100g')) }).toEqual({ reply: anyText(), made: true });
     });
     it('can be ordered right after it was added', async () => {
       const { told, task } = await call('create_purchase_order', order([{ product_query: 'Camlin Eraser', quantity: 10 }]));
-      expect({ told: told.slice(0, 200), drafted: Boolean(task) }).toEqual({ told: expect.any(String), drafted: true });
+      expect({ told: told.slice(0, 200), drafted: Boolean(task) }).toEqual({ told: anyText(), drafted: true });
     });
     it('says so when the product is already there under the same name', async () => {
       const { told } = await call('create_product', { description: 'Blue Pen', selling_price: 10 });
@@ -180,7 +180,7 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
     await call('edit_draft', { edits: [{ op: 'use_product', line: 1, productId: id('PEN02'), label: 'Black Pen (PEN02)' }] });
     const reply = await say('approve');
     const { told, task } = await ask();
-    expect({ reply, told: told.slice(0, 300), known: holds(task, 'PEN02') }).toEqual({ reply: expect.any(String), told: expect.any(String), known: true });
+    expect({ reply, told: told.slice(0, 300), known: holds(task, 'PEN02') }).toEqual({ reply: anyText(), told: anyText(), known: true });
   });
 
   describe('tells the AI why a draft could not be made', () => {
@@ -199,9 +199,9 @@ describeDb('WhatsApp: can a shopkeeper finish the job (e2e)', () => {
         const before = shop.asked.length;
         const reply = await say(c.said);
         const { status } = await asSystem(() => shop.prisma.agentTask.findUniqueOrThrow({ where: { id: waiting.id }, select: { status: true } }));
-        if (c.expect === 'approves') expect({ reply: reply.slice(0, 160), status }).toEqual({ reply: expect.any(String), status: 'COMPLETED' });
-        else if (c.expect === 'cancels') expect({ reply: reply.slice(0, 160), status }).toEqual({ reply: expect.any(String), status: 'CANCELLED' });
-        else expect({ reply: reply.slice(0, 160), heard: shop.asked.length > before || !/needs your approval/.test(reply) }).toEqual({ reply: expect.any(String), heard: true });
+        if (c.expect === 'approves') expect({ reply: reply.slice(0, 160), status }).toEqual({ reply: anyText(), status: 'COMPLETED' });
+        else if (c.expect === 'cancels') expect({ reply: reply.slice(0, 160), status }).toEqual({ reply: anyText(), status: 'CANCELLED' });
+        else expect({ reply: reply.slice(0, 160), heard: shop.asked.length > before || !/needs your approval/.test(reply) }).toEqual({ reply: anyText(), heard: true });
       });
     }
   });
@@ -263,7 +263,7 @@ describeAi('WhatsApp with the real AI model (e2e)', () => {
         const line = lines.find((l) => l.productId === id(code));
         return [code, line ? Number(line.quantity ?? line.orderQty) : null];
       }));
-      expect({ reply, type: c.draft ? (task?.type ?? 'no draft') : '', drafted }).toEqual({ reply: expect.any(String), type: c.draft ? expect.stringMatching(c.draft.type) : '', drafted: c.draft?.lines ?? {} });
+      expect({ reply, type: c.draft ? (task?.type ?? 'no draft') : '', drafted }).toEqual({ reply: anyText(), type: c.draft ? expect.stringMatching(c.draft.type) : '', drafted: c.draft?.lines ?? {} });
       if (c.reply) expect(reply).toMatch(c.reply);
       if (c.never) expect(reply).not.toMatch(c.never);
     });

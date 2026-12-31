@@ -21,6 +21,21 @@ type Dispatch = (ctx: AgentToolContext, call: AiToolCall, offered: ReadonlySet<s
 export type ToolOutcome = { told: string; isError: boolean; task: AgentTask | null };
 export type ShopSetup = { products: ShopProduct[]; suppliers: string[]; customers: string[] };
 
+/** Any text, printed in full when the check beside it fails: what the person or the model was told is the first thing to look at. */
+export const anyText = (): string => {
+  let seen = '';
+  return {
+    $$typeof: Symbol.for('jest.asymmetricMatcher'),
+    asymmetricMatch: (value: unknown) => {
+      seen = String(value);
+      return typeof value === 'string';
+    },
+    toString: () => 'Said',
+    getExpectedType: () => 'string',
+    toAsymmetricMatcher: () => `said: ${seen.slice(0, 400)}`,
+  } as unknown as string;
+};
+
 /** A made-up shop on a real database, with one person linked on WhatsApp. */
 export class WhatsAppShop {
   app!: INestApplication;
@@ -91,7 +106,7 @@ export class WhatsAppShop {
   }
 
   replies() {
-    return asSystem(() => this.prisma.message.findMany({ where: { conversationId: this.conversation.id, direction: MessageDirection.OUT }, orderBy: { createdAt: 'asc' }, select: { body: true } }));
+    return asSystem(() => this.prisma.message.findMany({ where: { conversation: { userChannelLinkId: this.link.id }, direction: MessageDirection.OUT }, orderBy: { createdAt: 'asc' }, select: { body: true } }));
   }
   /** Sends a message as Meta's webhook does, without waiting for the answer. */
   send(text: string): Promise<void> {
@@ -104,13 +119,21 @@ export class WhatsAppShop {
     await this.send(text);
     for (let waited = 0; waited < waitMs; waited += 50) {
       const all = await this.replies();
-      if (all.length > before) return all.at(-1)!.body ?? '';
+      if (all.length > before) {
+        await this.followChat();
+        return all.at(-1)!.body ?? '';
+      }
       await sleep(50);
     }
     throw new Error(`No reply to "${text}"`);
   }
+  /** The chat the next message lands in: starting again opens a new one. */
+  private async followChat(): Promise<void> {
+    const current = await asSystem(() => this.prisma.conversation.findFirst({ where: { userChannelLinkId: this.link.id, status: 'ACTIVE' }, orderBy: { createdAt: 'desc' } }));
+    if (current) this.conversation = current;
+  }
   waiting(): Promise<AgentTask | null> {
-    return asSystem(() => this.prisma.agentTask.findFirst({ where: { conversationId: this.conversation.id, status: 'WAITING_APPROVAL' }, orderBy: { taskNumber: 'desc' } }));
+    return asSystem(() => this.prisma.agentTask.findFirst({ where: { conversation: { userChannelLinkId: this.link.id }, status: 'WAITING_APPROVAL' }, orderBy: { taskNumber: 'desc' } }));
   }
   /** A new chat with nothing waiting, so one case cannot help or spoil the next. */
   async freshChat(): Promise<void> {

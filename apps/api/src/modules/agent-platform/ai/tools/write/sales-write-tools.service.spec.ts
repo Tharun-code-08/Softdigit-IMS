@@ -1,6 +1,7 @@
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { SalesWriteToolsService } from './sales-write-tools.service';
+import { finderOver, partiesOver } from '../finders.testing';
 
 const user = {
   id: 'u1',
@@ -52,11 +53,12 @@ function buildHarness() {
     registry,
     executor as never,
     tasks as never,
-    products as never,
-    customers as never,
     shops as never,
     salesOrders as never,
     { assertTrialDocumentCap: jest.fn().mockResolvedValue(undefined) } as never,
+    finderOver(products),
+    { draftOpen: jest.fn().mockResolvedValue({ task_number: 1, summary: 'open lines' }) } as never,
+    partiesOver({ customers }),
   );
   service.onModuleInit();
   const tool = registry.get('sales.create_so')!;

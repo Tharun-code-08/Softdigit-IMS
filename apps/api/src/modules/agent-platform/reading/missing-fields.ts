@@ -1,4 +1,4 @@
-import { activeLines, isCustomerDoc, isSale, isStockFigure, isSupplierDoc, ownProductsOnly, type DraftAsk, type DraftChoice, type DraftEdit, type DraftLine, type ReadingDraft } from './reading-draft';
+import { activeLines, isBuying, isCustomerDoc, isSale, isStockFigure, isSupplierDoc, ownProductsOnly, type DraftAsk, type DraftChoice, type DraftEdit, type DraftLine, type ReadingDraft } from './reading-draft';
 
 /**
  * What a draft still needs from the person, one field per thing to fill in, and nothing else. It mirrors `draftBlockers`: every
@@ -36,17 +36,17 @@ export const ADD_NEW = '__new__';
 export const KEEP = '__keep__';
 
 /** What a price on a line is called, by kind of draft. */
-const priceWord = (draft: ReadingDraft): string => (draft.action === 'purchase_order' ? 'rate' : 'price');
+const priceWord = (draft: ReadingDraft): string => (isBuying(draft.action) ? 'rate' : 'price');
 
 /** The fields a draft still needs, in the order a person would fill them: who, what for, then the lines in order. */
 export function missingFields(draft: ReadingDraft, options: { canCreateProducts: boolean }): MissingField[] {
   const out: MissingField[] = [];
   const action = draft.action;
   const lines = activeLines(draft);
-  const restricted = ownProductsOnly(action) && !isSale(action);
+  const restricted = ownProductsOnly(action);
 
   // Who.
-  if (action === 'purchase_order' && !draft.supplier.name?.trim()) out.push({ kind: 'party', side: 'supplier', current: null, newAllowed: true, why: 'Who is the supplier? The paper does not say.' });
+  if (isBuying(action) && !draft.supplier.name?.trim()) out.push({ kind: 'party', side: 'supplier', current: null, newAllowed: true, why: 'Who is the supplier? The paper does not say.' });
   if (isSale(action) && !draft.customer?.name?.trim()) out.push({ kind: 'party', side: 'customer', current: null, newAllowed: true, why: 'Who is the customer? The paper does not say.' });
   let partyKnown = true;
   if (restricted) {
@@ -109,14 +109,14 @@ export function missingFields(draft: ReadingDraft, options: { canCreateProducts:
       continue;
     }
 
-    if (action === 'purchase_order') {
+    if (isBuying(action)) {
       if (line.quantity === null || line.quantity <= 0) figure('quantity', 'the quantity is missing');
       if (!line.productId && !line.isNew) add({ kind: 'product', line: line.index, name: line.name, choices: line.suggestions, allowNew: options.canCreateProducts, why: 'not in your products' });
       if (line.rate === null) figure('rate', `the ${priceWord(draft)} is missing`, true);
       if (line.isNew && line.sellingPrice === null) figure('sellingPrice', 'a new product needs a selling price', true);
     } else if (isSale(action)) {
       if (line.quantity === null || line.quantity <= 0) figure('quantity', 'the quantity is missing');
-      if (!line.productId) add({ kind: 'product', line: line.index, name: line.name, choices: line.suggestions, allowNew: false, why: 'not in your products' });
+      if (!line.productId && !line.isNew) add({ kind: 'product', line: line.index, name: line.name, choices: line.suggestions, allowNew: options.canCreateProducts, why: 'not in your products' });
       if (line.rate === null) figure('rate', 'the price is missing', true);
     } else if (!line.productId && line.sellingPrice === null) {
       figure('sellingPrice', 'it needs a selling price', true);

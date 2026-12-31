@@ -1,7 +1,5 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
-import { CustomersService } from '@/modules/customers/customers.service';
-import { ProductsService } from '@/modules/products/products.service';
 import { SalesOrdersService } from '@/modules/sales-orders/sales-orders.service';
 import { ShopsService } from '@/modules/shops/shops.service';
 import { AgentTaskService } from '../../../tasks/agent-task.service';
@@ -10,6 +8,12 @@ import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { businessToday } from '../business-date';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { SubscriptionService } from '@/modules/billing/subscription.service';
+import { ToolRefusal } from '../tool-refusal';
+import { ProductFinderService } from '../product-finder.service';
+import { PartyFinderService } from '../party-finder.service';
+import { allFound, notUsable, readLines, toTyped } from '../order-lines';
+import { TypedReadingService } from '../../../reading/typed-reading.service';
+import { saidDate, saidNumber } from '../said-values';
 
 const CREATE_SO = 'sales.create_so';
 const CONFIRM_SO = 'sales.confirm_so';
@@ -31,13 +35,6 @@ type ResolvedLine = {
 type ConfirmableSo = { id: string; soNumber?: string; status?: string; totalValue?: unknown; customer?: { customerName?: string | null } | null; items?: Array<{ quantity: unknown; product?: { description?: string | null } | null }> };
 
 type SoResult = { id?: string; soNumber?: string; totalValue?: unknown };
-
-type ProductRow = {
-  id: string;
-  productCode?: string;
-  description?: string;
-  sellingPrice?: unknown;
-};
 
 type CustomerRow = {
   id: string;
@@ -64,11 +61,12 @@ export class SalesWriteToolsService implements OnModuleInit {
     private readonly registry: ToolRegistry,
     private readonly executor: TaskExecutorService,
     private readonly tasks: AgentTaskService,
-    private readonly products: ProductsService,
-    private readonly customers: CustomersService,
     private readonly shops: ShopsService,
     private readonly salesOrders: SalesOrdersService,
     private readonly subscriptions: SubscriptionService,
+    private readonly finder: ProductFinderService,
+    private readonly typed: TypedReadingService,
+    private readonly parties: PartyFinderService,
   ) {}
 
   onModuleInit(): void {
@@ -189,7 +187,7 @@ export class SalesWriteToolsService implements OnModuleInit {
       so = (await this.salesOrders.get(ctx.user, input.so_id.trim())) as unknown as ConfirmableSo;
     } else {
       const query = String(input.so_number ?? '').trim().toLowerCase();
-      if (!query) throw new Error('so_id or so_number is required');
+      if (!query) throw new ToolRefusal('so_id or so_number is required');
       const found = (await this.salesOrders.list(ctx.user, { status: 'DRAFT', take: 50 } as never)) as { data?: ConfirmableSo[] };
       so = (found.data ?? []).find((row) => row.soNumber?.toLowerCase() === query);
       if (!so) return { clarify: `No draft sales order is numbered "${input.so_number}". Ask the user for the exact number.` };
@@ -241,14 +239,17 @@ export class SalesWriteToolsService implements OnModuleInit {
         : undefined;
 
     const rawItems = Array.isArray(input.items) ? (input.items as DraftLineInput[]) : [];
-    if (rawItems.length === 0) throw new Error('At least one item is required');
+    if (rawItems.length === 0) throw new ToolRefusal('At least one item is required');
 
-    const lines: ResolvedLine[] = [];
-    for (const raw of rawItems) {
-      const resolved = await this.resolveLine(ctx.user, shopId, raw);
-      if ('clarify' in resolved) return resolved; // model asks the user to disambiguate
-      lines.push(resolved);
-    }
+    const read = readLines(await this.finder.open(ctx.user, { shopId }), rawItems);
+    const stuck = notUsable(read);
+    if (stuck) return stuck;
+    if (!allFound(read)) return this.typed.draftOpen(ctx, 'sales_order', { lines: toTyped(read, 'unit_price'), party: customer.customerName ?? null, date: orderDate, shopId, remarks: typeof input.remarks === 'string' ? input.remarks : undefined });
+    const lines: ResolvedLine[] = read.map(({ raw, quantity, found }) => {
+      const unitPrice = saidNumber(raw.unit_price) ?? Number(found.sellingPrice);
+      if (!Number.isFinite(unitPrice) || unitPrice < 0) throw new ToolRefusal(`There is no valid price for ${found.description}. Ask the person for the price.`);
+      return { productId: found.id, label: `${found.description} (${found.productCode})`, quantity, unitPrice };
+    });
 
     const total = lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
     const shopName = await this.shopName(ctx.user, shopId);
@@ -317,40 +318,11 @@ export class SalesWriteToolsService implements OnModuleInit {
     ].join('\n');
   }
 
-  private async resolveCustomer(
-    user: RequestUser,
-    shopId: string,
-    input: Record<string, unknown>,
-  ): Promise<CustomerRow | { clarify: string; candidates?: unknown[] }> {
-    if (typeof input.customer_id === 'string' && input.customer_id.trim()) {
-      // SalesOrdersService.create re-validates that the customer belongs to the shop.
-      return { id: input.customer_id.trim() };
-    }
-    const query = String(input.customer_query ?? '').trim();
-    if (!query) throw new Error('customer_id or customer_query is required');
-
-    const found = await this.customers.list(user, { search: query, take: 5 });
-    const candidates = ((found as { data?: unknown[] }).data ?? []) as CustomerRow[];
-    const inShop = candidates.filter((c) => !c.shopId || c.shopId === shopId);
-    if (inShop.length === 0) {
-      return { clarify: `No customer matches "${query}". Ask the user for the exact customer name or code.` };
-    }
-    const exact = inShop.filter(
-      (c) =>
-        c.customerCode?.toLowerCase() === query.toLowerCase() ||
-        c.customerName?.toLowerCase() === query.toLowerCase(),
-    );
-    if (inShop.length > 1 && exact.length !== 1) {
-      return {
-        clarify: `Multiple customers match "${query}". Ask the user which one they mean.`,
-        candidates: inShop.map((c) => ({
-          id: c.id,
-          customerCode: c.customerCode,
-          customerName: c.customerName,
-        })),
-      };
-    }
-    return exact[0] ?? inShop[0];
+  private async resolveCustomer(user: RequestUser, shopId: string, input: Record<string, unknown>): Promise<CustomerRow | { clarify: string; candidates?: unknown[] }> {
+    const id = typeof input.customer_id === 'string' ? input.customer_id.trim() : '';
+    const said = String(input.customer_query ?? '').trim() || id;
+    if (!said) throw new ToolRefusal('No customer was given. Ask the person who the customer is.');
+    return this.parties.customer(user, said, shopId);
   }
 
   private customerLabel(customer: CustomerRow): string {
@@ -358,76 +330,17 @@ export class SalesWriteToolsService implements OnModuleInit {
     return `${customer.customerName}${customer.customerCode ? ` (${customer.customerCode})` : ''}`;
   }
 
-  private async resolveLine(
-    user: RequestUser,
-    shopId: string,
-    raw: DraftLineInput,
-  ): Promise<ResolvedLine | { clarify: string; candidates?: unknown[] }> {
-    const quantity = Number(raw.quantity);
-    if (!Number.isFinite(quantity) || quantity <= 0) {
-      throw new Error('Each item needs a positive quantity');
-    }
-
-    let product: ProductRow | null = null;
-    if (typeof raw.product_id === 'string' && raw.product_id.trim()) {
-      product = (await this.products.get(user, raw.product_id.trim())) as unknown as ProductRow;
-    } else {
-      const query = String(raw.product_query ?? '').trim();
-      if (!query) throw new Error('Each item needs product_id or product_query');
-      const found = await this.products.list(user, { search: query, shop_id: shopId, limit: 5 });
-      const candidates = found.data as unknown as ProductRow[];
-      if (candidates.length === 0) {
-        return { clarify: `No product matches "${query}". Ask the user for the exact product name or code.` };
-      }
-      const exact = candidates.filter(
-        (c) =>
-          c.productCode?.toLowerCase() === query.toLowerCase() ||
-          c.description?.toLowerCase() === query.toLowerCase(),
-      );
-      if (candidates.length > 1 && exact.length !== 1) {
-        return {
-          clarify: `Multiple products match "${query}". Ask the user which one they mean.`,
-          candidates: candidates.map((c) => ({
-            id: c.id,
-            productCode: c.productCode,
-            description: c.description,
-          })),
-        };
-      }
-      product = exact[0] ?? candidates[0];
-    }
-    if (!product?.id) throw new Error('Product could not be resolved');
-
-    const unitPrice =
-      raw.unit_price !== undefined && raw.unit_price !== null
-        ? Number(raw.unit_price)
-        : Number(product.sellingPrice);
-    if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-      return {
-        clarify: `No valid unit price for ${product.description ?? product.id}. Ask the user for the price.`,
-      };
-    }
-
-    return {
-      productId: product.id,
-      label: `${product.description ?? 'product'}${product.productCode ? ` (${product.productCode})` : ''}`,
-      quantity,
-      unitPrice,
-    };
-  }
-
   private resolveShopId(user: RequestUser, requested: unknown): string {
     const shopId =
       (typeof requested === 'string' && requested.trim()) || user.shopId || accessibleShopIds(user)[0];
-    if (!shopId) throw new Error('No warehouse/shop is accessible for this account');
+    if (!shopId) throw new ToolRefusal('No warehouse/shop is accessible for this account');
     return shopId;
   }
 
   private resolveDate(requested: unknown, field: string): string {
-    const today = businessToday();
-    if (typeof requested !== 'string' || !requested.trim()) return today;
-    const date = requested.trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`${field} must be YYYY-MM-DD`);
+    if (typeof requested !== 'string' || !requested.trim()) return businessToday();
+    const date = saidDate(requested);
+    if (!date) throw new ToolRefusal(`${field} "${requested.slice(0, 40)}" is not a date. Write it as YYYY-MM-DD.`);
     return date;
   }
 

@@ -5,14 +5,13 @@ import { IntakeService } from '../src/modules/whatsapp-intake/intake.service';
 import { E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { CORRECTIONS, CUSTOMER_NAMES, DATES_WRITTEN, DOCUMENT_REQUESTS, MEDIA, MODEL_SLIPS, QUESTIONS, REPORTS, SUPPLIER_NAMES } from './whatsapp-cases/areas';
 import { CUSTOMERS, PRODUCTS, SUPPLIERS } from './whatsapp-cases/cases';
-import { asSystem, sleep, WhatsAppShop } from './whatsapp-cases/harness';
+import { asSystem, sleep, anyText, WhatsAppShop } from './whatsapp-cases/harness';
 
 /** The rest of WhatsApp, area by area (whatsapp-cases/areas.ts), on the real tools and a real database. The model is a stand-in. */
 const describeDb = E2E_DB_ENABLED ? describe : describe.skip;
 const shop = new WhatsAppShop({ products: PRODUCTS, suppliers: SUPPLIERS, customers: CUSTOMERS });
 const call = shop.call.bind(shop);
 const say = shop.say.bind(shop);
-const some = expect.any(String) as string;
 const WEBSITE = /in the ERP|on the website|in the app\b|whatsapp-inbox/i;
 
 beforeAll(async () => {
@@ -39,11 +38,11 @@ describeDb('WhatsApp, every area (e2e)', () => {
       poReply = await say('approve');
       const made = await asSystem(() => shop.prisma.purchaseOrderHeader.findFirst({ where: { shopId: shop.ctx.shopId }, orderBy: { createdAt: 'desc' }, select: { poNumber: true } }));
       numbers.po = made?.poNumber ?? '';
-      expect({ poReply, made: Boolean(made) }).toEqual({ poReply: some, made: true });
+      expect({ poReply, made: Boolean(made) }).toEqual({ poReply: anyText(), made: true });
     });
     it('receives that order', async () => {
       const { told, task } = await call('receive_purchase_order', { po_number: numbers.po });
-      expect({ told: told.slice(0, 300), drafted: Boolean(task) }).toEqual({ told: some, drafted: true });
+      expect({ told: told.slice(0, 300), drafted: Boolean(task) }).toEqual({ told: anyText(), drafted: true });
     });
     it('receives goods with no order, and posts them to stock', async () => {
       const before = await stock();
@@ -53,7 +52,7 @@ describeDb('WhatsApp, every area (e2e)', () => {
       numbers.gr = gr?.grNumber ?? '';
       const { told } = await call('post_goods_receipt', { gr_number: numbers.gr });
       const posted = await say('approve');
-      expect({ grReply, told: told.slice(0, 200), posted, added: (await stock()) - before }).toEqual({ grReply: some, told: some, posted: some, added: 50 });
+      expect({ grReply, told: told.slice(0, 200), posted, added: (await stock()) - before }).toEqual({ grReply: anyText(), told: anyText(), posted: anyText(), added: 50 });
     });
     it('sells, confirms and invoices', async () => {
       await call('create_sales_order', { customer_query: 'Asha Stores', items: [{ ...pen, quantity: 5 }] });
@@ -66,19 +65,19 @@ describeDb('WhatsApp, every area (e2e)', () => {
       const invoiced = await say('approve');
       const invoice = await asSystem(() => shop.prisma.invoiceHeader.findFirst({ where: { shopId: shop.ctx.shopId }, orderBy: { createdAt: 'desc' }, select: { invoiceNumber: true } }));
       numbers.invoice = invoice?.invoiceNumber ?? '';
-      expect({ sold, confirmed, told: told.slice(0, 200), invoiced, made: Boolean(invoice) }).toEqual({ sold: some, confirmed: some, told: some, invoiced: some, made: true });
+      expect({ sold, confirmed, told: told.slice(0, 200), invoiced, made: Boolean(invoice) }).toEqual({ sold: anyText(), confirmed: anyText(), told: anyText(), invoiced: anyText(), made: true });
     });
     it('writes off damaged goods', async () => {
       const before = await stock();
       await call('write_off_stock', { product_query: 'Blue Pen', quantity: 2, reason: 'damaged' });
       const reply = await say('approve');
-      expect({ reply, change: (await stock()) - before }).toEqual({ reply: some, change: -2 });
+      expect({ reply, change: (await stock()) - before }).toEqual({ reply: anyText(), change: -2 });
     });
     it('issues goods', async () => {
       const before = await stock();
       await call('create_goods_issue', { issue_type: 'Production', items: [{ product_query: 'Blue Pen', quantity: 3 }] });
       const reply = await say('approve');
-      expect({ reply, change: (await stock()) - before }).toEqual({ reply: some, change: -3 });
+      expect({ reply, change: (await stock()) - before }).toEqual({ reply: anyText(), change: -3 });
     });
     it('moves goods to the other store', async () => {
       const before = await stock();
@@ -87,13 +86,13 @@ describeDb('WhatsApp, every area (e2e)', () => {
       const transfer = await asSystem(() => shop.prisma.stockTransferHeader.findFirst({ where: { fromShopId: shop.ctx.shopId }, orderBy: { createdAt: 'desc' }, select: { transferNumber: true } }));
       await call('post_stock_transfer', { transfer_number: transfer?.transferNumber });
       const posted = await say('approve');
-      expect({ told: told.slice(0, 200), made, posted, change: (await stock()) - before }).toEqual({ told: some, made: some, posted: some, change: -4 });
+      expect({ told: told.slice(0, 200), made, posted, change: (await stock()) - before }).toEqual({ told: anyText(), made: anyText(), posted: anyText(), change: -4 });
     });
     it('changes a price', async () => {
       await call('update_product', { product_query: 'Steel Ruler', selling_price: 33 });
       const reply = await say('approve');
       const now = await asSystem(() => shop.prisma.product.findUniqueOrThrow({ where: { id: shop.id('RUL01') }, select: { sellingPrice: true } }));
-      expect({ reply, price: Number(now.sellingPrice) }).toEqual({ reply: some, price: 33 });
+      expect({ reply, price: Number(now.sellingPrice) }).toEqual({ reply: anyText(), price: 33 });
     });
     it('adds a customer and a supplier', async () => {
       await call('create_customer', { name: 'New Lakshmi Stores', phone: '9876501234' });
@@ -101,7 +100,7 @@ describeDb('WhatsApp, every area (e2e)', () => {
       await call('create_supplier', { name: 'Mohan Traders', phone: '9876501235' });
       const supplier = await say('approve');
       const found = await asSystem(() => Promise.all([shop.prisma.customer.count({ where: { shop: { companyId: shop.ctx.companyId }, customerName: 'New Lakshmi Stores' } }), shop.prisma.supplier.count({ where: { companyId: shop.ctx.companyId, supplierName: 'Mohan Traders' } })]));
-      expect({ customer, supplier, found }).toEqual({ customer: some, supplier: some, found: [1, 1] });
+      expect({ customer, supplier, found }).toEqual({ customer: anyText(), supplier: anyText(), found: [1, 1] });
     });
     it('no step sends the person to the website', () => {
       expect({ poReply, grReply }).toEqual({ poReply: expect.not.stringMatching(WEBSITE), grReply: expect.not.stringMatching(WEBSITE) });
@@ -119,7 +118,7 @@ describeDb('WhatsApp, every area (e2e)', () => {
         await sleep(300);
         const reply = (await shop.replies()).slice(count).map((m) => m.body ?? '').join('\n');
         // Left to the AI is no answer here: it has no tool that sends a document.
-        expect({ reply: reply.slice(0, 300), byAi: shop.asked.length > before, found: reply.includes(wanted) }).toEqual({ reply: some, byAi: false, found: true });
+        expect({ reply: reply.slice(0, 300), byAi: shop.asked.length > before, found: reply.includes(wanted) }).toEqual({ reply: anyText(), byAi: false, found: true });
       });
     }
   });
@@ -155,7 +154,7 @@ describeDb('WhatsApp, every area (e2e)', () => {
     for (const c of SUPPLIER_NAMES) {
       it(`purchase order to "${c.said}"`, async () => {
         const { told, task } = await call('create_purchase_order', { supplier: c.said, items: [pen] });
-        expect({ told: told.slice(0, 200), supplier: (task?.payload as { supplier?: string } | undefined)?.supplier }).toEqual({ told: some, supplier: c.wants });
+        expect({ told: told.slice(0, 200), supplier: (task?.payload as { supplier?: string } | undefined)?.supplier }).toEqual({ told: anyText(), supplier: c.wants });
       });
     }
     it('one that could be two is asked about', async () => {
@@ -168,13 +167,13 @@ describeDb('WhatsApp, every area (e2e)', () => {
     for (const date of DATES_WRITTEN) {
       it(`purchase order dated "${date}"`, async () => {
         const { told, task } = await call('create_purchase_order', { supplier: 'Kumar Agencies', po_date: date, items: [pen] });
-        expect({ told: told.slice(0, 200), drafted: Boolean(task) }).toEqual({ told: some, drafted: true });
+        expect({ told: told.slice(0, 200), drafted: Boolean(task) }).toEqual({ told: anyText(), drafted: true });
       });
     }
     for (const expiry of ['2028-12-31', '31/12/2028', '12/2028', 'Dec 2028']) {
       it(`goods receipt with expiry "${expiry}"`, async () => {
         const { told, task } = await call('create_goods_receipt', { supplier_name: 'Kumar Agencies', items: [{ ...pen, expiry_date: expiry }] });
-        expect({ told: told.slice(0, 200), drafted: Boolean(task) }).toEqual({ told: some, drafted: true });
+        expect({ told: told.slice(0, 200), drafted: Boolean(task) }).toEqual({ told: anyText(), drafted: true });
       });
     }
   });
@@ -183,7 +182,7 @@ describeDb('WhatsApp, every area (e2e)', () => {
     for (const slip of MODEL_SLIPS) {
       it(slip.id, async () => {
         const { told, task } = await call('create_purchase_order', slip.input);
-        expect({ told: told.slice(0, 200), drafted: shop.holds(task, 'PEN01') }).toEqual({ told: some, drafted: true });
+        expect({ told: told.slice(0, 200), drafted: shop.holds(task, 'PEN01') }).toEqual({ told: anyText(), drafted: true });
       });
     }
     it('an order of 40 lines', async () => {
@@ -196,7 +195,7 @@ describeDb('WhatsApp, every area (e2e)', () => {
     for (const [tool, input] of REPORTS) {
       it(`${tool} ${JSON.stringify(input)}`, async () => {
         const { told, isError } = await call(tool, input);
-        expect({ told: told.slice(0, 200), isError }).toEqual({ told: some, isError: false });
+        expect({ told: told.slice(0, 200), isError }).toEqual({ told: anyText(), isError: false });
       });
     }
   });
@@ -223,14 +222,14 @@ describeDb('WhatsApp, every area (e2e)', () => {
         await call('draft_po_from_reading', { reading: await number() });
         const reply = await say(c.said);
         const line = (await lines())[c.line - 1];
-        expect({ reply: reply.slice(0, 160), value: line?.[c.field] }).toEqual({ reply: some, value: c.value });
+        expect({ reply: reply.slice(0, 160), value: line?.[c.field] }).toEqual({ reply: anyText(), value: c.value });
       });
     }
     it('says it can be added as a new product, and does so when told', async () => {
       await shop.freshChat();
       const { told } = await call('draft_po_from_reading', { reading: await number() });
       const reply = await say('add new products');
-      expect({ told: told.slice(0, 400), reply: reply.slice(0, 200), isNew: (await lines())[1]?.isNew }).toEqual({ told: expect.stringMatching(/new product/i), reply: some, isNew: true });
+      expect({ told: told.slice(0, 400), reply: reply.slice(0, 200), isNew: (await lines())[1]?.isNew }).toEqual({ told: expect.stringMatching(/new product/i), reply: anyText(), isNew: true });
     });
     it('is approved after the new product gets its price', async () => {
       await shop.freshChat();
@@ -238,7 +237,7 @@ describeDb('WhatsApp, every area (e2e)', () => {
       const priced = await say('2 selling 6');
       const reply = await say('approve');
       const made = await asSystem(() => shop.prisma.product.findFirst({ where: { companyId: shop.ctx.companyId, description: 'Nataraj Pencil' }, select: { productCode: true } }));
-      expect({ priced: priced.slice(0, 200), reply: reply.slice(0, 200), code: made?.productCode }).toEqual({ priced: some, reply: some, code: expect.stringMatching(/\S/) });
+      expect({ priced: priced.slice(0, 200), reply: reply.slice(0, 200), code: made?.productCode }).toEqual({ priced: anyText(), reply: anyText(), code: expect.stringMatching(/\S/) });
     });
   });
 

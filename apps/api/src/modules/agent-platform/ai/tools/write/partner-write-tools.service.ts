@@ -8,6 +8,7 @@ import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { CreateSupplierDto } from '@/modules/suppliers/dto/create-supplier.dto';
 import { CreateCustomerDto } from '@/modules/customers/dto/create-customer.dto';
 import { validateAsDto } from '../../../tasks/validate-payload';
+import { ToolRefusal } from '../tool-refusal';
 
 const CREATE_SUPPLIER = 'partner.create_supplier';
 const CREATE_CUSTOMER = 'partner.create_customer';
@@ -173,7 +174,7 @@ export class PartnerWriteToolsService implements OnModuleInit {
       throw new Error('Supplier drafting is only available in a chat conversation');
     }
     const name = String(input.name ?? '').trim();
-    if (!name) throw new Error('name is required');
+    if (!name) throw new ToolRefusal('name is required');
 
     const existing = await this.findSupplier(ctx.user, name);
     if (existing) {
@@ -225,7 +226,7 @@ export class PartnerWriteToolsService implements OnModuleInit {
       throw new Error('Customer drafting is only available in a chat conversation');
     }
     const name = String(input.name ?? '').trim();
-    if (!name) throw new Error('name is required');
+    if (!name) throw new ToolRefusal('name is required');
 
     const existing = await this.findCustomer(ctx.user, name);
     if (existing) {

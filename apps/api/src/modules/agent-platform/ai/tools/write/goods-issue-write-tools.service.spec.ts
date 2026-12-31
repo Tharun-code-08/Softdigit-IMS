@@ -1,6 +1,7 @@
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { GoodsIssueWriteToolsService } from './goods-issue-write-tools.service';
+import { finderOver } from '../finders.testing';
 
 const user = {
   id: 'u1',
@@ -34,7 +35,7 @@ function harness() {
     product: { findMany: jest.fn(async () => [{ id: 'p1', uom: 'PCS', units: [] }]) },
     uom: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
   };
-  const service = new GoodsIssueWriteToolsService(registry, executor as never, tasks as never, products as never, shops as never, goodsIssues as never, prisma as never);
+  const service = new GoodsIssueWriteToolsService(registry, executor as never, tasks as never, products as never, shops as never, goodsIssues as never, prisma as never, finderOver(products), { draftOpen: jest.fn().mockResolvedValue({ task_number: 1, summary: 'open lines' }) } as never);
   service.onModuleInit();
   const tool = registry.get('inventory.create_goods_issue')!;
   const runner = executor.registerRunner.mock.calls[0][0];

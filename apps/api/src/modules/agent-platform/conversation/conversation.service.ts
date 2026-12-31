@@ -32,7 +32,7 @@ import { AssistantFilesService, type FileReply } from '../assistant/assistant-fi
 import { isSpreadsheet } from '../assistant/attachment-inspection';
 import { MediaError, WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
 import { IMPORT_UPLOAD_HARD_LIMIT } from '@/modules/data-import/import-multer.options';
-import { parseDecision } from '../tasks/approval';
+import { parseDecision, parseSpokenDecision } from '../tasks/approval';
 import { DraftChoiceService } from '../choices/draft-choice.service';
 import { nextChoice, parseTap } from '../choices/draft-choices';
 import { APPROVAL_WORDS, NOTHING_WAITING, asksForApproval, lastTaskNote } from '../ai/reply-guard';
@@ -44,6 +44,7 @@ import { isReadingDraft } from '../reading/reading-draft.service';
 import { WhatsAppOutboxService, type WhatsAppSendJob } from './whatsapp-outbox.service';
 import { draftButtons, WhatsAppPhotoService } from './whatsapp-photos.service';
 import { isDuplicateMessageError } from './message-errors';
+import { PastedDocumentService } from '../reading/pasted-document.service';
 
 export type { WhatsAppSendJob };
 
@@ -156,6 +157,9 @@ function taskButtons(taskNumber: number): [QuickReply, QuickReply] {
 const BUSY_WAIT_MS = 90_000;
 const BUSY_POLL_MS = 2_000;
 
+/** "Start up fresh", "new chat", "clear everything": the person wants the chat to forget what went before. */
+const FRESH_START_RE = /^(?:(?:please|pls|ok|let['’]?s)\s+)*(?:start\s*-?\s*(?:up\s*)?(?:fresh|again|over|anew)|fresh\s+start|(?:new|clear|reset)\s+(?:the\s+|this\s+)?(?:chat|conversation)|clear\s+(?:it\s+)?(?:everything|all)(?:\s+up)?|reset|restart)(?:\s+(?:please|pls|now|again))*\s*[.!]*$/i;
+
 /** "approve", "cancel", or a stale button's "approve #12" with nothing waiting. "yes" is left to the AI: it may answer its own question. */
 const BARE_DECISION_RE = /^\s*(approve|cancel)(\s*#\s*\d+)?\s*[.!]*\s*$/i;
 
@@ -194,6 +198,7 @@ export class ConversationService {
     @Optional() @Inject(FlowSessionService) private readonly flowSessions: FlowSessionService | null = null,
     @Optional() @Inject(FlowAnswerService) private readonly flowAnswers: FlowAnswerService | null = null,
     @Optional() @Inject(DraftChoiceService) private readonly choices: DraftChoiceService | null = null,
+    @Optional() @Inject(PastedDocumentService) private readonly pasted: PastedDocumentService | null = null,
   ) {}
 
   async handleInboundText(inbound: InboundText): Promise<void> {
@@ -227,7 +232,7 @@ export class ConversationService {
     }
 
     let answered = false;
-    void this.links
+    void this.inTurn(link.userId, () => this.links
       .touchLastSeen(link)
       // A tap or a message sent while the last question is still being answered waits for it, rather than being told
       // to try again.
@@ -240,7 +245,7 @@ export class ConversationService {
         answered = true;
       })
       .then(() => this.summarization.maybeSummarize(conversation.id, link.companyId))
-      .catch((err: Error) => this.turnFailed(conversation, link.id, err, answered));
+      .catch((err: Error) => this.turnFailed(conversation, link.id, err, answered)));
   }
 
   /**
@@ -302,6 +307,16 @@ export class ConversationService {
   private withChoices(conversationId: string, reply: OutboundReply): Promise<OutboundReply> | OutboundReply {
     return this.choices ? this.choices.offer(conversationId, reply) : reply;
   }
+
+  /** One person's messages are answered one after the other, in the order they came: two sent at once are both answered. */
+  private inTurn(userId: string, turn: () => Promise<unknown>): Promise<void> {
+    const mine = (this.turns.get(userId) ?? Promise.resolve()).then(turn, turn).then(() => undefined, () => undefined);
+    this.turns.set(userId, mine);
+    return mine.finally(() => {
+      if (this.turns.get(userId) === mine) this.turns.delete(userId);
+    });
+  }
+  private readonly turns = new Map<string, Promise<void>>();
 
   /** Waits (up to BUSY_WAIT_MS) while an earlier question of this person is being answered. */
   private async waitForEarlierTurn(userId: string): Promise<void> {
@@ -452,6 +467,9 @@ export class ConversationService {
     // 1b. "usage" / "limit": what is left of the month's AI allowance. No AI call, so it answers even at 100%.
     if (this.usageCommand.detect(rawText)) return this.usageCommand.reply(link);
 
+    // 1b2. Starting again: the draft goes, and so does everything the assistant would read back.
+    if (FRESH_START_RE.test(rawText.trim())) return this.startFresh(conversation);
+
     // 1c. The menu and document retrieval, with no AI call: a tapped menu row or list pick, or "send invoice 42". A row that
     // is a report or a request to draft carries on below as if the person had typed it. Taps are answered even while a draft
     // is waiting, so the menu can always be used to get around.
@@ -468,10 +486,14 @@ export class ConversationService {
     // (Both the fixed report buttons and the typed ones, such as "sales this month" and "top selling this month".)
     const readOnlyTap = menuTap && (matchShortcut(rawText) !== null || parseTextShortcut(rawText) !== null);
 
+    // 1d. A whole order, receipt or issue list pasted as text: drafted in code, whatever waits (a new document replaces it).
+    const document = menuTap ? null : await this.pasted?.draft(link, conversation, rawText);
+    if (document) return { body: `${document.note}\n\n📋 *Draft #${document.task.taskNumber}*\n${document.task.summary}`, buttons: pendingButtons(document.task) };
+
     // 2. Task pending — approve/cancel takes priority.
     const pending = readOnlyTap ? null : await this.tasks.findPending(conversation.id);
     if (pending) {
-      const decision = await this.taskFlow.decide(link, pending, rawText);
+      const decision = await this.taskFlow.decide(link, pending, await this.decisionWords(conversation.id, pending, rawText));
       if (decision) {
         // Refused because something is still missing: the buttons to fill it in come with the reason.
         if (parseDecision(rawText) === 'approve' && (nextChoice(pending) || (isReadingDraft(pending.payload) && draftBlockers(pending.payload as unknown as ReadingDraft).length > 0))) return { body: decision.reply, buttons: pendingButtons(pending) };
@@ -493,17 +515,15 @@ export class ConversationService {
     if (pending) {
       // "approve all the items" is not a plain decision, and never the AI's to act on: the draft and its buttons again.
       if (APPROVAL_WORDS.test(rawText)) return { body: this.taskFlow.pendingReminder(pending), buttons: pendingButtons(pending) };
-      // Only route to AI when the message looks like a modification ("change qty to 5",
-      // "use supplier X instead"). Greetings, thanks, and unrelated messages get the
-      // task reminder so approve/cancel buttons always appear on meaningful context —
-      // never on a generic "Hello again!" that confuses the user into accidental approval.
-      if (this.looksLikeTaskModification(rawText)) {
-        const reply = await this.orchestrator.respond(link, conversation, rawText, inboundMessageId, pending);
-        const body = reply === REPLIES.notConfigured ? this.taskFlow.pendingReminder(pending) : reply;
-        // The turn may have drafted again or changed this draft: the buttons are for what is waiting now.
-        return { body, buttons: pendingButtons((await this.tasks.findPending(conversation.id)) ?? pending) };
-      }
-      return { body: this.taskFlow.pendingReminder(pending), buttons: pendingButtons(pending) };
+      // A greeting or thanks says nothing about the draft: it is shown again. Everything else is heard while the draft waits: a
+      // question is answered from live data or by the AI, a change ("80 kar do", "also 5 rulers") goes to the AI with the draft.
+      if (matchRule(rawText)) return { body: this.taskFlow.pendingReminder(pending), buttons: pendingButtons(pending) };
+      const answered = await this.freeAnswer(link, conversation, rawText);
+      if (answered) return { body: `${answered.body}\n\n⏳ Draft #${pending.taskNumber} is still waiting for you.`, buttons: pendingButtons(pending) };
+      const reply = await this.orchestrator.respond(link, conversation, rawText, inboundMessageId, pending);
+      const body = reply === REPLIES.notConfigured ? this.taskFlow.pendingReminder(pending) : reply;
+      // The turn may have drafted again or changed this draft: the buttons are for what is waiting now.
+      return { body, buttons: pendingButtons((await this.tasks.findPending(conversation.id)) ?? pending) };
     }
 
     // 2b. Nothing is waiting: an "approve", however worded, or a stale button's tap is answered here, not by the AI. A "yes"
@@ -515,17 +535,7 @@ export class ConversationService {
     }
 
     // 3. Free answers (no AI call): greetings and help, tapped questions filled from live data, how-to questions.
-    const free = this.freeAnswers && rawText.trim()
-      ? await this.freeAnswers.tryAnswer({
-          channel: 'WHATSAPP',
-          companyId: link.companyId,
-          userId: link.userId,
-          text: rawText,
-          loadUser: () => this.links.buildRequestUser(link),
-          promptVersion: IN_APP_PROMPT_VERSION,
-          lastReply: matchRule(rawText)?.name === 'thanks' ? await this.lastReply(conversation.id) : null,
-        })
-      : this.intents.match(rawText);
+    const free = await this.freeAnswer(link, conversation, rawText);
     if (free) {
       // A greeting or "help" opens the menu: the same words above it, the eight sections to choose from.
       const rule = matchRule(rawText)?.name;
@@ -546,6 +556,14 @@ export class ConversationService {
     return this.postProcessAiReply(aiText, drafted);
   }
 
+  /** Cancels the waiting draft and closes this conversation: the next message opens a new one, with no history or summary to read. */
+  private async startFresh(conversation: Conversation): Promise<OutboundReply> {
+    const pending = await this.tasks.findPending(conversation.id);
+    if (pending) await this.tasks.cancel(pending.id, 'The person started the chat again');
+    await this.prisma.conversation.update({ where: { id: conversation.id }, data: { status: ConversationStatus.CLOSED } });
+    return { body: `Done, we start fresh.${pending ? ` Draft #${pending.taskNumber} is cancelled.` : ''} Send me an order, a bill or a question.`, buttons: MAIN_BUTTONS };
+  }
+
   private async lastReply(conversationId: string): Promise<string | null> {
     const last = await this.prisma.message.findFirst({
       where: { conversationId, direction: MessageDirection.OUT },
@@ -555,11 +573,37 @@ export class ConversationService {
     return last?.body ?? null;
   }
 
-  /** True when the message is clearly asking to modify a pending draft (not a greeting). */
-  private looksLikeTaskModification(text: string): boolean {
-    return /\b(change|update|modify|edit|make\s+it|set|use|instead|different|wrong|correct|fix|replace|add|remove|with|for|quantity|qty|supplier|customer|price|date|item|product)\b/i.test(
-      text,
+  /** An answer that needs no AI call: a greeting, a tapped or typed question filled from live data, a how-to. */
+  private freeAnswer(link: UserChannelLink, conversation: Conversation, text: string) {
+    if (!this.freeAnswers || !text.trim()) return Promise.resolve(this.intents.match(text));
+    return this.lastReplyForThanks(conversation, text).then((lastReply) =>
+      this.freeAnswers!.tryAnswer({
+        channel: 'WHATSAPP',
+        companyId: link.companyId,
+        userId: link.userId,
+        text,
+        loadUser: () => this.links.buildRequestUser(link),
+        promptVersion: IN_APP_PROMPT_VERSION,
+        lastReply,
+      }),
     );
+  }
+
+  private lastReplyForThanks(conversation: Conversation, text: string): Promise<string | null> {
+    return matchRule(text)?.name === 'thanks' ? this.lastReply(conversation.id) : Promise.resolve(null);
+  }
+
+  /**
+   * "haan", "sari", "vendam": taken as approve or cancel when it can only mean the waiting draft, that is when nothing is missing
+   * on it and the assistant has not asked something else since.
+   */
+  private async decisionWords(conversationId: string, pending: { taskNumber: number; type: string; payload: unknown; updatedAt: Date }, text: string): Promise<string> {
+    const spoken = parseDecision(text) ? null : parseSpokenDecision(text);
+    if (!spoken) return text;
+    if (spoken === 'approve' && (nextChoice(pending) || (isReadingDraft(pending.payload) && draftBlockers(pending.payload).length > 0))) return text;
+    const last = await this.prisma.message.findFirst({ where: { conversationId, direction: MessageDirection.OUT }, orderBy: { createdAt: 'desc' }, select: { body: true, createdAt: true } });
+    const askedElse = last && last.createdAt > pending.updatedAt && /[?？]/.test(last.body ?? '') && !/approve/i.test(last.body ?? '');
+    return askedElse ? text : spoken === 'approve' ? 'approve' : 'cancel';
   }
 
   /**

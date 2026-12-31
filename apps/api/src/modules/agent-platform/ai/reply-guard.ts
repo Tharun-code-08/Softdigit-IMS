@@ -24,6 +24,26 @@ const DONE: RegExp[] = [
 /** The made-up reason for a record that cannot be found. */
 const EXCUSE = /\b(?:index(?:ing)?|sync(?:ing|hroni[sz]ation)?|cache|caching|propagation)\s+delay\b/i;
 
+/** "I couldn't find SPC-009 in your product list", "give me the exact product name or code": true only when it was looked up. */
+const NOT_ON_FILE = [
+  /\b(?:couldn['’]?t|could not|can['’]?t|cannot|unable to|didn['’]?t)\s+(?:find|locate|see)\b/i,
+  /\bexact\s+(?:product\s+)?(?:name|code)\b/i,
+  /\bproduct\s+names?\s+or\s+codes?\b/i,
+  /\b(?:is|are)\s*(?:n['’]t|\s+not)\s+(?:in|on)\s+(?:your|the)\s+(?:product|catalog|list|stock)/i,
+];
+export const saysNotOnFile = (text: string): boolean => NOT_ON_FILE.some((pattern) => pattern.test(text));
+
+/** The assistant's own words for "it did not work". A model that reads them in the chat repeats them instead of doing the work. */
+const FAILED_REPLY = [
+  /^I have not made or changed a draft yet\b/i,
+  /^I haven[’']t made a draft, so there is nothing to approve\b/i,
+  /^I could not look that up just now\b/i,
+  /^Your previous question is still being answered\b/i,
+  /^⚠️ Sorry, I could not process that\b/i,
+  /^Sorry, I could not come up with an answer\b/i,
+];
+export const isFailedReply = (text: string): boolean => FAILED_REPLY.some((pattern) => pattern.test(text.trim()));
+
 /** Asking for approval in words only the draft a tool made may use. */
 const ASKS_APPROVAL = /\bdraft\s*#\s*\d+|\b(?:reply|type|say|tap|send)\s+(?:with\s+)?["“*_]*approve\b["”*_]*(?=\s+(?:to|and)\b|\s*(?:[.!\n]|$))/i;
 

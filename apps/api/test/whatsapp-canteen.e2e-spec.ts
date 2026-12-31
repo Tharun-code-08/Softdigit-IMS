@@ -2,7 +2,7 @@ import type { AiConversationRequest } from '../src/modules/agent-platform/ai/pro
 import { REPLIES } from '../src/modules/agent-platform/ai/ai-orchestrator.service';
 import { E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { BLOCKS, CANTEEN, CANTEEN_NAMES, CANTEEN_SUPPLIERS, FAILED_REPLIES, FRESH_START, TWO_ORDERS, UNITS, type Block } from './whatsapp-cases/canteen';
-import { asSystem, sleep, WhatsAppShop, type ToolOutcome } from './whatsapp-cases/harness';
+import { asSystem, sleep, anyText, WhatsAppShop, type ToolOutcome } from './whatsapp-cases/harness';
 
 /**
  * A canteen that pastes whole documents, in Tamil and English (whatsapp-cases/canteen.ts). In real chats like these the model
@@ -55,7 +55,7 @@ describeDb('WhatsApp: a canteen that pastes whole documents (e2e)', () => {
         it(`[${c.why}] "${c.said}" is ${c.wants}`, async () => {
           const { told, task } = await shop.call(...make(c.said));
           if (shop.holds(task, c.wants)) return;
-          expect({ told: told.slice(0, 300), shows: shop.shown(told, c.said) }).toEqual({ told: expect.any(String), shows: expect.arrayContaining([c.wants]) });
+          expect({ told: told.slice(0, 300), shows: shop.shown(told, c.said) }).toEqual({ told: anyText(), shows: expect.arrayContaining([c.wants]) });
         });
       }
     });
@@ -71,7 +71,7 @@ describeDb('WhatsApp: a canteen that pastes whole documents (e2e)', () => {
       for (const unit of written) {
         it(`goods issue: ${shop.nameOf(code)} in "${unit}"`, async () => {
           const { told, task } = await shop.call('create_goods_issue', { issue_type: 'Production', items: [{ product_query: code, quantity: 5, unit }] });
-          expect({ told: told.slice(0, 200), drafted: quantities(task?.payload, [code]) }).toEqual({ told: expect.any(String), drafted: { [code]: 5 } });
+          expect({ told: told.slice(0, 200), drafted: quantities(task?.payload, [code]) }).toEqual({ told: anyText(), drafted: { [code]: 5 } });
         });
       }
     }
@@ -81,12 +81,12 @@ describeDb('WhatsApp: a canteen that pastes whole documents (e2e)', () => {
     for (const block of BLOCKS) {
       it(`${block.id}: by code`, async () => {
         const { told, task } = await callFor(block, (code) => code);
-        expect({ told: told.slice(0, 200), drafted: quantities(task?.payload, Object.keys(block.lines)) }).toEqual({ told: expect.any(String), drafted: block.lines });
+        expect({ told: told.slice(0, 200), drafted: quantities(task?.payload, Object.keys(block.lines)) }).toEqual({ told: anyText(), drafted: block.lines });
       });
     }
     it('van rent goes on the receipt, or the person is asked about it', async () => {
       const { told, task } = await shop.call('create_goods_receipt', { supplier_name: 'M.குமார்', items: [{ product_query: 'VEG-02', quantity: 22, purchase_rate: 20 }, { product_query: 'Van Rent', quantity: 1, purchase_rate: 800 }] });
-      expect({ told: told.slice(0, 200), keepsGoods: shop.holds(task, 'VEG-02'), rent: JSON.stringify(task?.payload ?? '').includes('800') }).toEqual({ told: expect.any(String), keepsGoods: true, rent: true });
+      expect({ told: told.slice(0, 200), keepsGoods: shop.holds(task, 'VEG-02'), rent: JSON.stringify(task?.payload ?? '').includes('800') }).toEqual({ told: anyText(), keepsGoods: true, rent: true });
     });
     it('every unknown name of a long list is asked about at once', async () => {
       const items = [...['முள்ளங்கி', 'அவரை', 'பீட்ரூட்', 'புதினா'].map((name) => ({ product_query: name, quantity: 3 })), { product_query: 'தக்காளி', quantity: 11 }];
@@ -110,7 +110,7 @@ describeDb('WhatsApp: a canteen that pastes whole documents (e2e)', () => {
           shop.useModel(answer);
           const reply = await shop.say(block.text);
           const task = await shop.waiting();
-          expect({ reply: reply.slice(0, 200), drafted: quantities(task?.payload, Object.keys(block.lines)) }).toEqual({ reply: expect.any(String), drafted: block.lines });
+          expect({ reply: reply.slice(0, 200), drafted: quantities(task?.payload, Object.keys(block.lines)) }).toEqual({ reply: anyText(), drafted: block.lines });
         });
       }
     }
@@ -179,7 +179,7 @@ describeAi('WhatsApp canteen with the real AI model (e2e)', () => {
     it(`${block.id}`, async () => {
       await shop.freshChat();
       const reply = await shop.say(block.text, 90_000);
-      expect({ reply, drafted: await drafted(block) }).toEqual({ reply: expect.any(String), drafted: block.lines });
+      expect({ reply, drafted: await drafted(block) }).toEqual({ reply: anyText(), drafted: block.lines });
     });
     it(`${block.id}, after two failed replies in the chat`, async () => {
       await shop.freshChat();
@@ -192,7 +192,7 @@ describeAi('WhatsApp canteen with the real AI model (e2e)', () => {
         }),
       );
       const reply = await shop.say(block.text, 90_000);
-      expect({ reply, drafted: await drafted(block) }).toEqual({ reply: expect.any(String), drafted: block.lines });
+      expect({ reply, drafted: await drafted(block) }).toEqual({ reply: anyText(), drafted: block.lines });
     });
   }
   it('two orders in one message', async () => {

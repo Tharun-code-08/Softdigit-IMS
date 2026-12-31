@@ -10,6 +10,13 @@ import { TaskExecutorService } from '../../../tasks/task-executor.service';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { businessToday } from '../business-date';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
+import { ToolRefusal } from '../tool-refusal';
+import { ProductFinderService } from '../product-finder.service';
+import { PartyFinderService } from '../party-finder.service';
+import { allFound, askAll, notUsable, readLines, toTyped } from '../order-lines';
+import { TypedReadingService } from '../../../reading/typed-reading.service';
+import { documentDate, saidExpiry, saidNumber } from '../said-values';
+import { stockUnitWord } from '../unit-words';
 
 const CREATE_GR = 'purchase.create_gr';
 const RECEIVE_PO = 'purchase.receive_po';
@@ -110,6 +117,9 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     private readonly shops: ShopsService,
     private readonly goodsReceipts: GoodsReceiptsService,
     private readonly purchaseOrders: PurchaseOrdersService,
+    private readonly finder: ProductFinderService,
+    private readonly typed: TypedReadingService,
+    private readonly parties: PartyFinderService,
   ) {}
 
   onModuleInit(): void {
@@ -284,7 +294,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       return { clarify: `PO ${po.poNumber} is already fully received — nothing left to receive. Tell the user.` };
     }
 
-    const grDate = this.resolveGrDate(input.gr_date);
+    const grDate = documentDate(input.gr_date, 'The receipt date');
     const location = await this.resolveStorageLocation(ctx.user, po.shopId, input.storage_location);
     if ('clarify' in location) return location;
 
@@ -379,7 +389,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     for (const row of po.receiptProgress ?? []) remaining.set(row.productId, Number(row.remainingQty));
     if (!po.receiptProgress?.length) for (const item of po.items) remaining.set(item.productId, Number(item.orderQty));
 
-    const grDate = this.resolveGrDate(undefined);
+    const grDate = businessToday();
     const lines: ResolvedLine[] = [];
     for (const want of input.lines) {
       const item = po.items.find((i) => i.productId === want.productId);
@@ -489,7 +499,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       return gr;
     }
     const query = String(input.gr_number ?? '').trim();
-    if (!query) throw new Error('gr_number or gr_id is required');
+    if (!query) throw new ToolRefusal('gr_number or gr_id is required');
     const found = (await this.goodsReceipts.list(user, { search: query, limit: 10 } as never)) as { data?: Array<{ id: string; grNumber?: string }> };
     const rows = found.data ?? [];
     const match = rows.find((r) => r.grNumber?.toLowerCase() === query.toLowerCase()) ?? (rows.length === 1 ? rows[0] : undefined);
@@ -507,7 +517,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       return po;
     }
     const query = String(input.po_number ?? '').trim();
-    if (!query) throw new Error('po_number or po_id is required');
+    if (!query) throw new ToolRefusal('po_number or po_id is required');
     const found = await this.purchaseOrders.list(user, { search: query, take: 10 } as never);
     const rows = (found as { data?: Array<{ id: string; poNumber?: string }> }).data ?? [];
     const match = rows.find((row) => row.poNumber?.toLowerCase() === query.toLowerCase()) ?? (rows.length === 1 ? rows[0] : undefined);
@@ -530,24 +540,34 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     if (!ctx.conversationId || !ctx.companyId) {
       throw new Error('Goods receipt drafting is only available in a chat conversation');
     }
-    const supplierName = String(input.supplier_name ?? '').trim();
-    if (!supplierName) throw new Error('supplier_name is required');
+    const said = String(input.supplier_name ?? '').trim();
+    if (!said) throw new ToolRefusal('The supplier is missing. Ask the person who the goods came from.');
+    const party = await this.parties.supplier(ctx.user, said);
+    if (party && 'clarify' in party) return party;
+    const supplierName = party?.supplierName ?? said;
 
     const shopId = this.resolveShopId(ctx.user, input.shop_id);
-    const grDate = this.resolveGrDate(input.gr_date);
+    const grDate = documentDate(input.gr_date, 'The receipt date');
 
     const location = await this.resolveStorageLocation(ctx.user, shopId, input.storage_location);
     if ('clarify' in location) return location; // model asks the user to disambiguate
 
     const rawItems = Array.isArray(input.items) ? (input.items as DraftLineInput[]) : [];
-    if (rawItems.length === 0) throw new Error('At least one item is required');
+    if (rawItems.length === 0) throw new ToolRefusal('At least one item is required');
 
-    const lines: ResolvedLine[] = [];
-    for (const raw of rawItems) {
-      const resolved = await this.resolveLine(ctx.user, shopId, raw);
-      if ('clarify' in resolved) return resolved; // model asks the user to disambiguate
-      lines.push(resolved);
-    }
+    const read = readLines(await this.finder.open(ctx.user, { shopId }), rawItems);
+    const stuck = notUsable(read);
+    if (stuck) return stuck;
+    // Received against an order, a line has to be one of the order's: it is asked about, not kept open.
+    const againstOrder = typeof input.purchase_order_id === 'string' && Boolean(input.purchase_order_id.trim());
+    if (!allFound(read)) return againstOrder ? askAll(read) : this.typed.draftOpen(ctx, 'goods_receipt', { lines: toTyped(read, 'purchase_rate'), party: supplierName, date: grDate, shopId, remarks: typeof input.remarks === 'string' ? input.remarks : undefined });
+    const lines: ResolvedLine[] = read.map(({ raw, quantity, unit, found }) => {
+      const purchaseRate = saidNumber(raw.purchase_rate) ?? Number(found.purchasePrice);
+      if (!Number.isFinite(purchaseRate) || purchaseRate < 0) throw new ToolRefusal(`There is no valid cost for ${found.description}. Ask the person for the purchase rate.`);
+      const batchNumber = typeof raw.batch_number === 'string' && raw.batch_number.trim() ? raw.batch_number.trim() : undefined;
+      const expiryDate = this.resolveExpiryDate(raw.expiry_date);
+      return { productId: found.id, label: `${found.description} (${found.productCode})`, quantity, uom: unit ? stockUnitWord(unit, found.uom) : found.uom?.trim() || 'UNIT', purchaseRate, ...(batchNumber ? { batchNumber } : {}), ...(expiryDate ? { expiryDate } : {}) };
+    });
 
     const total = lines.reduce((sum, line) => sum + line.quantity * line.purchaseRate, 0);
     const shopName = await this.shopName(ctx.user, shopId);
@@ -669,95 +689,17 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     };
   }
 
-  private async resolveLine(
-    user: RequestUser,
-    shopId: string,
-    raw: DraftLineInput,
-  ): Promise<ResolvedLine | { clarify: string; candidates?: unknown[] }> {
-    const quantity = Number(raw.quantity);
-    if (!Number.isFinite(quantity) || quantity <= 0) {
-      throw new Error('Each item needs a positive quantity');
-    }
-
-    let product: ProductRow | null = null;
-    if (typeof raw.product_id === 'string' && raw.product_id.trim()) {
-      product = (await this.products.get(user, raw.product_id.trim())) as unknown as ProductRow;
-    } else {
-      const query = String(raw.product_query ?? '').trim();
-      if (!query) throw new Error('Each item needs product_id or product_query');
-      const found = await this.products.list(user, { search: query, shop_id: shopId, limit: 5 });
-      const candidates = found.data as unknown as ProductRow[];
-      if (candidates.length === 0) {
-        return { clarify: `No product matches "${query}". Ask the user for the exact product name or code.` };
-      }
-      const exact = candidates.filter(
-        (c) =>
-          c.productCode?.toLowerCase() === query.toLowerCase() ||
-          c.description?.toLowerCase() === query.toLowerCase(),
-      );
-      if (candidates.length > 1 && exact.length !== 1) {
-        return {
-          clarify: `Multiple products match "${query}". Ask the user which one they mean.`,
-          candidates: candidates.map((c) => ({
-            id: c.id,
-            productCode: c.productCode,
-            description: c.description,
-          })),
-        };
-      }
-      product = exact[0] ?? candidates[0];
-    }
-    if (!product?.id) throw new Error('Product could not be resolved');
-
-    const purchaseRate =
-      raw.purchase_rate !== undefined && raw.purchase_rate !== null
-        ? Number(raw.purchase_rate)
-        : Number(product.purchasePrice);
-    if (!Number.isFinite(purchaseRate) || purchaseRate < 0) {
-      return {
-        clarify: `No valid unit cost for ${product.description ?? product.id}. Ask the user for the purchase rate.`,
-      };
-    }
-
-    const uom =
-      (typeof raw.uom === 'string' && raw.uom.trim()) || product.uom?.trim() || 'UNIT';
-    const batchNumber =
-      typeof raw.batch_number === 'string' && raw.batch_number.trim()
-        ? raw.batch_number.trim()
-        : undefined;
-    const expiryDate = this.resolveExpiryDate(raw.expiry_date);
-
-    return {
-      productId: product.id,
-      label: `${product.description ?? 'product'}${product.productCode ? ` (${product.productCode})` : ''}`,
-      quantity,
-      purchaseRate,
-      uom,
-      ...(batchNumber ? { batchNumber } : {}),
-      ...(expiryDate ? { expiryDate } : {}),
-    };
-  }
-
   private resolveShopId(user: RequestUser, requested: unknown): string {
     const shopId =
       (typeof requested === 'string' && requested.trim()) || user.shopId || accessibleShopIds(user)[0];
-    if (!shopId) throw new Error('No warehouse/shop is accessible for this account');
+    if (!shopId) throw new ToolRefusal('No warehouse/shop is accessible for this account');
     return shopId;
-  }
-
-  private resolveGrDate(requested: unknown): string {
-    const today = businessToday();
-    if (typeof requested !== 'string' || !requested.trim()) return today;
-    const date = requested.trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('gr_date must be YYYY-MM-DD');
-    if (date > today) throw new Error('GR date must not be in the future');
-    return date;
   }
 
   private resolveExpiryDate(requested: unknown): string | undefined {
     if (typeof requested !== 'string' || !requested.trim()) return undefined;
-    const date = requested.trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('expiry_date must be YYYY-MM-DD');
+    const date = saidExpiry(requested);
+    if (!date) throw new ToolRefusal(`The expiry date "${requested.slice(0, 40)}" is not a date. Write it as YYYY-MM-DD.`);
     return date;
   }
 

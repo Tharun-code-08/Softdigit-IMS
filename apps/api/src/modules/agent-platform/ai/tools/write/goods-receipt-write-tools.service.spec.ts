@@ -2,6 +2,7 @@ import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { businessToday } from '../business-date';
 import { GoodsReceiptWriteToolsService } from './goods-receipt-write-tools.service';
+import { finderOver, partiesOver } from '../finders.testing';
 
 const user = {
   id: 'u1',
@@ -65,6 +66,9 @@ function buildHarness() {
     shops as never,
     goodsReceipts as never,
     purchaseOrders as never,
+    finderOver(products),
+    { draftOpen: jest.fn().mockResolvedValue({ task_number: 1, summary: 'open lines' }) } as never,
+    partiesOver({}),
   );
   service.onModuleInit();
   const tool = registry.get('purchase.create_gr')!;

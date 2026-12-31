@@ -158,6 +158,9 @@ import { AiSettingsService } from './settings/ai-settings.service';
 import { NotificationPrefsService } from './notifications/notification-prefs.service';
 import { NotificationCommandService } from './notifications/notification-command.service';
 import { SummarizationService } from './ai/summarization.service';
+import { PartyFinderService } from './ai/tools/party-finder.service';
+import { ProductFinderService } from './ai/tools/product-finder.service';
+import { PastedDocumentService } from './reading/pasted-document.service';
 
 /**
  * Agent Platform — conversational AI over messaging channels.
@@ -243,6 +246,8 @@ import { SummarizationService } from './ai/summarization.service';
     ToolRegistry,
     ReadToolsService,
     ShopRefService,
+    ProductFinderService,
+    PartyFinderService,
     ReportReadToolsService,
     CrmReadToolsService,
     AgentTaskService,
@@ -299,6 +304,7 @@ import { SummarizationService } from './ai/summarization.service';
     ReadingTurnService,
     ReadingDraftService,
     TypedReadingService,
+    PastedDocumentService,
     SpeechToTextService,
     VoiceNoteService,
     TextToSpeechService,

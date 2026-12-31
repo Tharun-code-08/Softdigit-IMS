@@ -192,12 +192,14 @@ const COUNT_UNITS = new Set(['PCS', 'PC', 'NOS', 'NO', 'EA', 'EACH', 'UNIT', 'UN
  * `strict` (the WhatsApp paths) refuses such a unit instead of letting the stock move by the number as written: "400 g"
  * of a kg product would otherwise take 400 kg. The REST path leaves a line as written, as it always did.
  */
-export async function toStockIssueLines<T extends { productId: string; quantity: number; uom?: string | null }>(db: Db, companyId: string, items: T[], options: { strict?: boolean } = {}): Promise<(Omit<T, 'quantity' | 'uom'> & { quantity: number; uom: string })[]> {
+export async function toStockIssueLines<T extends { productId: string; quantity: number; uom?: string | null }>(db: Db, companyId: string, items: T[], options: { strict?: boolean; /** The product's unit when the word written means it ("கிலோ" for KG); asked only about a unit the product does not have. */ word?: (written: string, stockUnit: string) => string } = {}): Promise<(Omit<T, 'quantity' | 'uom'> & { quantity: number; uom: string })[]> {
   const units = await loadProductUnits(db, companyId, items.map((i) => i.productId));
   return items.map((item, index) => {
     const at = `Line ${index + 1}`;
     const info = units.get(item.productId);
-    const entered = item.uom?.trim() || info?.stockUnit || '';
+    const written = item.uom?.trim() || info?.stockUnit || '';
+    const own = !info || unitCode(written) === info.stockCode || info.units.has(unitCode(written));
+    const entered = own || !options.word ? written : options.word(written, info.stockUnit);
     const code = unitCode(entered);
     if (options.strict && info && code && code !== info.stockCode && !info.units.has(code) && !(COUNT_UNITS.has(code) && COUNT_UNITS.has(info.stockCode))) {
       throw new BadRequestException(`${at}: this product is kept in ${info.stockCode || 'its own unit'}, not ${code}. Give the quantity in ${info.stockCode || 'its own unit'}`);

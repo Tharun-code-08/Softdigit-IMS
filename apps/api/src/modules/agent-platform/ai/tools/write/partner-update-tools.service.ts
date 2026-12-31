@@ -8,6 +8,7 @@ import { AgentTaskService } from '../../../tasks/agent-task.service';
 import { TaskExecutorService } from '../../../tasks/task-executor.service';
 import { validateAsDto } from '../../../tasks/validate-payload';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
+import { PartyFinderService } from '../party-finder.service';
 
 export const UPDATE_CUSTOMER = 'partner.update_customer';
 export const UPDATE_SUPPLIER = 'partner.update_supplier';
@@ -30,7 +31,6 @@ const SUPPLIER_FIELDS: Record<string, [string, string]> = {
   ...Object.fromEntries(Object.entries(CUSTOMER_FIELDS).filter(([key]) => key !== 'new_name')),
 };
 
-type Partner = Record<string, unknown> & { id: string };
 type Kind = 'customer' | 'supplier';
 
 const fieldSchema = (fields: Record<string, [string, string]>) =>
@@ -69,6 +69,7 @@ export class PartnerUpdateToolsService implements OnModuleInit {
     private readonly tasks: AgentTaskService,
     private readonly customers: CustomersService,
     private readonly suppliers: SuppliersService,
+    private readonly parties: PartyFinderService,
   ) {}
 
   onModuleInit(): void {
@@ -143,8 +144,8 @@ export class PartnerUpdateToolsService implements OnModuleInit {
     if (!ctx.conversationId || !ctx.companyId) throw new Error('Changes can only be drafted in a chat conversation');
     const query = typeof input[kind] === 'string' ? (input[kind] as string).trim() : '';
     if (!query) return { clarify: `Ask which ${kind} to change (name or code).` };
-    const found = await this.find(ctx.user, kind, query);
-    if (found === 'many') return { clarify: `More than one ${kind} matches "${query}". Ask for the exact name or code.` };
+    const found = kind === 'customer' ? await this.parties.customer(ctx.user, query) : await this.parties.supplier(ctx.user, query);
+    if (found && 'clarify' in found) return found;
     if (!found) return { clarify: `No ${kind} named "${query}" was found. Ask the user to check the name.` };
 
     const current = kind === 'customer' ? await this.customers.get(ctx.user, found.id) : await this.suppliers.get(ctx.user, found.id);
@@ -168,17 +169,5 @@ export class PartnerUpdateToolsService implements OnModuleInit {
       summary: task.summary,
       note: 'Draft created. The user must approve it before anything changes.',
     };
-  }
-
-  /** One customer or supplier by exact name or code. */
-  private async find(user: RequestUser, kind: Kind, query: string): Promise<Partner | 'many' | null> {
-    const result = kind === 'customer' ? await this.customers.list(user, { search: query, take: 10 } as never) : await this.suppliers.list(user, { search: query, take: 10 });
-    const rows = ((result as { data?: Partner[] }).data ?? []) as Partner[];
-    const q = query.toLowerCase();
-    const nameKey = kind === 'customer' ? 'customerName' : 'supplierName';
-    const codeKey = kind === 'customer' ? 'customerCode' : 'supplierCode';
-    const exact = rows.filter((r) => String(r[nameKey] ?? '').toLowerCase() === q || String(r[codeKey] ?? '').toLowerCase() === q);
-    if (exact.length > 1) return 'many';
-    return exact[0] ?? null;
   }
 }

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs every check of .github/workflows on one big machine, side by side, and stores the result.
 # Started as root by run.mjs. Needs: RUN (its folder in the bucket), BUCKET, GROUPS_E2E.
+# ONLY (job names with commas) and SPECS (part of a spec file's path) make it a quick look at some of the checks.
 #
 # Each job sees its own copy of the code at the same path (an overlay in memory), so no job disturbs another.
 # Each group of the API e2e suite has its own PostgreSQL and Redis, as on GitHub.
@@ -26,8 +27,12 @@ record() { # name, passed, seconds
   printf '{"name":"%s","passed":%s,"seconds":%s}\n' "$1" "$2" "$3" >"$OUT/jobs/$1.json"
 }
 
+# Whether this run asks for the job: every one, unless ONLY names some.
+wanted() { [ -z "${ONLY:-}" ] || [[ ",$ONLY," == *",$1,"* ]]; }
+
 # job <name> <layers below, top first> <env file> <command>
 job() {
+  wanted "${1%-[0-9]*}" || return 0
   local name=$1 lower=$2 env=$3 command=$4 start=$SECONDS passed=true
   mkdir -p "/overlay/$name/up" "/overlay/$name/work"
   chown runner:runner "/overlay/$name/up"
@@ -147,7 +152,7 @@ ENV
 
 pids=()
 for g in $(seq 1 "$GROUPS_E2E"); do
-  job "e2e-$g" "$CODE" "/jobs/e2e-$g.env" "npm run test:e2e --workspace=api -- --forceExit --shard=$g/$GROUPS_E2E --json --outputFile=$OUT/e2e/api-e2e-$g.json" &
+  job "e2e-$g" "$CODE" "/jobs/e2e-$g.env" "npm run test:e2e --workspace=api -- --forceExit ${SPECS:+--testPathPatterns ${SPECS//,/ } --passWithNoTests} --shard=$g/$GROUPS_E2E --json --outputFile=$OUT/e2e/api-e2e-$g.json" &
   pids+=($!)
 done
 job database "$CODE" /jobs/main.env "set -e
@@ -169,7 +174,7 @@ job build "$CODE" /jobs/none.env 'NODE_OPTIONS=--max-old-space-size=6144 npm run
 
 # These need the built code: its layer lies on top of the source, and nobody writes to it any more.
 BUILT="/overlay/build/up:$CODE"
-if grep -q '"passed":true' "$OUT/jobs/build.json"; then
+if grep -q '"passed":true' "$OUT/jobs/build.json" 2>/dev/null; then
   job types-api "$BUILT" /jobs/none.env 'NODE_OPTIONS=--max-old-space-size=6144 npx tsc --noEmit -p apps/api/tsconfig.json' &
   pids+=($!)
   job types-web "$BUILT" /jobs/none.env 'npm run typecheck --workspace=web' &
@@ -181,7 +186,7 @@ if grep -q '"passed":true' "$OUT/jobs/build.json"; then
   job admin "$BUILT" /jobs/none.env 'npm run test --workspace=admin' &
   pids+=($!)
   # With coverage, so this one run stands for both unit steps of GitHub.
-  job unit "$BUILT" /jobs/none.env "npm run test:cov --workspace=api -- --maxWorkers=10 --json --outputFile=$OUT/e2e/unit.json" &
+  job unit "$BUILT" /jobs/none.env "npm run test:cov --workspace=api -- --maxWorkers=10 ${UNIT_SPECS:+--testPathPatterns ${UNIT_SPECS//,/ } --coverage=false} --json --outputFile=$OUT/e2e/unit.json" &
   pids+=($!)
   # shellcheck disable=SC2016 # the variables belong to the job
   job browser "$BUILT" /jobs/web.env 'npm run start --workspace=api >/tmp/api.log 2>&1 &
@@ -199,6 +204,8 @@ fi
 wait "${pids[@]}"
 
 phase 'collecting'
+# A quick look runs only some spec files, so there is nothing to count.
+[ -z "${ONLY:-}${SPECS:-}" ] || exit 0
 mkdir -p /tests/groups && cp "$OUT"/e2e/api-e2e-*.json /tests/groups/ 2>/dev/null
 start=$SECONDS passed=true
 (cd "$CODE" && node scripts/check-e2e-groups.mjs /tests/groups "$GROUPS_E2E") >"$OUT/every-spec-ran.log" 2>&1 || passed=false

@@ -7,10 +7,18 @@ import { LinkService } from '../link/link.service';
 import { DraftEditError, draftBlockers, type DraftEdit, type ReadingDraft } from '../reading/reading-draft';
 import { ReadingDraftService, isReadingDraft } from '../reading/reading-draft.service';
 import { AgentTaskService, type AgentTaskWithSteps } from '../tasks/agent-task.service';
-import { CREATE_PRODUCT_TYPE, conditionEdits, nextChoice, offerChoices, parseTap, typedNumber } from './draft-choices';
+import { CREATE_PRODUCT_TYPE, conditionEdits, nextChoice, offerChoices, parseTap, productEdits, typedNumber } from './draft-choices';
 
 /** A reply whose buttons would act on a draft: the ones a missing detail replaces with its own. */
 const DRAFT_BUTTON = /^(?:approve|fill) #(\d+)$/;
+
+/** The supplier or customer typed as an answer ("Local Purchase", "Supplier: Anbu Milk"); null when the message is something else. */
+function partyName(text: string, side: 'supplier' | 'customer'): string | null {
+  const name = text.trim().replace(new RegExp(`^${side}(?:\\s*name)?\\s*(?:is|=|:|-)?\\s*`, 'i'), '').replace(/\s+/g, ' ').replace(/[.,]+$/, '');
+  if (name.length < 2 || name.length > 80 || text.includes('\n') || /[?？]|\d{3,}/.test(name)) return null;
+  // Words that ask for something are for the assistant, not a name.
+  return /^(?:hi|hello|help|menu|do|make|create|add|remove|change|show|send|what|how|who|stock|sales|today|draft|yes|ok)\b/i.test(name) ? null : name;
+}
 
 /** Taps and typed numbers that fill a waiting draft, answered in code with no AI call. */
 @Injectable()
@@ -41,6 +49,10 @@ export class DraftChoiceService {
       return this.fill(link, conversationId, pending, tap.field, tap.value);
     }
     const next = pending ? nextChoice(pending) : null;
+    if (pending && next?.choice.kind === 'name') {
+      const name = partyName(text, next.choice.field);
+      return name ? this.fill(link, conversationId, pending, next.choice.field, name) : null;
+    }
     if (!pending || next?.choice.kind !== 'type') return null;
     const value = typedNumber(text, next.choice.field);
     if (value === null) return null;
@@ -59,7 +71,7 @@ export class DraftChoiceService {
       else {
         if (!isReadingDraft(task.payload)) return { body: 'That cannot be changed here.' };
         const draft = task.payload as unknown as ReadingDraft;
-        const edits: DraftEdit[] = field === 'condition' ? conditionEdits(draft, String(value)) : [line === undefined ? { op: 'header', field: field as 'location', value: String(value) } : { op: 'set', line, field: field as 'quantity', value }];
+        const edits: DraftEdit[] = field === 'condition' ? conditionEdits(draft, String(value)) : field === 'product' ? productEdits(draft, String(value)) : [line === undefined ? { op: 'header', field: field as 'location' | 'supplier' | 'customer', value: String(value) } : { op: 'set', line, field: field as 'quantity', value }];
         await this.drafts.edit(user, task, edits, draft.version);
       }
     } catch (err) {

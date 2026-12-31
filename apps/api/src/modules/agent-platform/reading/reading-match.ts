@@ -32,13 +32,17 @@ function toParty(match: ReturnType<typeof matchParty>, candidates: readonly Part
  * candidates. A line is matched by code, then a name the shop used before (per supplier), then by closest name; a near
  * tie or a low score is left unmatched with suggestions, never guessed.
  */
-export function matchReading(parsed: ParsedReading, candidates: MatchCandidates): MatchedReading {
+export function matchReading(parsed: ParsedReading, candidates: MatchCandidates, options: { typed?: boolean } = {}): MatchedReading {
   const { reading, truncated } = parsed;
   const role = reading.party?.role ?? 'unknown';
   const partyInput = reading.party ? { name: reading.party.name, gstin: reading.party.gstin, phone: reading.party.phone } : null;
   const hasParty = Boolean(partyInput && (partyInput.name || partyInput.gstin || partyInput.phone));
-  const supplier = hasParty && role !== 'customer' ? toParty(matchParty(partyInput!, candidates.suppliers), candidates.suppliers) : null;
-  const customer = hasParty && role !== 'supplier' ? toParty(matchParty(partyInput!, candidates.customers), candidates.customers) : null;
+  const party = (rows: readonly PartyCandidate[]) => {
+    const match = matchParty(partyInput!, rows);
+    return toParty(options.typed && !match.id && match.onlyFit ? { ...match, id: match.onlyFit } : match, rows);
+  };
+  const supplier = hasParty && role !== 'customer' ? party(candidates.suppliers) : null;
+  const customer = hasParty && role !== 'supplier' ? party(candidates.customers) : null;
   const supplierKey = supplier?.id ?? '';
 
   const byId = new Map(candidates.products.map((p) => [p.id, p]));
@@ -46,7 +50,8 @@ export function matchReading(parsed: ParsedReading, candidates: MatchCandidates)
     const found = matchProduct({ name: line.english || line.written, code: line.code }, candidates.products, candidates.aliases, supplierKey);
     // The name as written (a Tamil or Hindi name) may be a name the shop used before.
     const learned = !found.productId && line.written !== line.english ? matchProduct({ name: line.written, code: line.code }, candidates.products, candidates.aliases, supplierKey) : found;
-    const best = learned.productId ? learned : found;
+    const closest = learned.productId ? learned : found;
+    const best = options.typed && !closest.productId && closest.onlyFit ? { ...closest, productId: closest.onlyFit, method: 'name' as const } : closest;
     const product = best.productId ? byId.get(best.productId) : undefined;
     const issues: LineIssue[] = [];
     if (line.unclear.length) issues.push({ code: 'unclear', fields: line.unclear });
