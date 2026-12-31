@@ -74,6 +74,19 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
       deepLink: `/crm/leads/${uuid(p.leadId)}`,
     }),
   },
+  'crm.automation-notice': {
+    module: NotificationModule.CRM,
+    recipient: { kind: 'payloadUser', field: 'userId' },
+    build: (p) => ({
+      alertType: AlertType.LEAD_AUTOMATION,
+      priority: NotificationPriority.NORMAL,
+      title: str(p.leadName, 'A lead'),
+      message: str(p.text, 'Have a look at this lead.'),
+      referenceType: 'crm_lead',
+      referenceId: uuid(p.leadId),
+      deepLink: `/crm/leads/${uuid(p.leadId)}`,
+    }),
+  },
   'crm.chat-waiting': {
     module: NotificationModule.CRM,
     recipient: { kind: 'payloadUser', field: 'userId' },

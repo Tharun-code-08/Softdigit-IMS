@@ -831,6 +831,8 @@ model Company {
   crmAiRuns     CrmAiRun[]
   crmMetaPages          CrmMetaPage[]
   crmDeals              CrmDeal[]
+  crmAutomationRuns     CrmAutomationRun[]
+  crmAutomationSteps    CrmAutomationStep[]
   crmDealItems          CrmDealItem[]
   crmDealEvents         CrmDealEvent[]
 
@@ -4097,6 +4099,7 @@ enum AlertType {
   LEAD_ASSIGNED
   LEAD_FOLLOW_UP_DUE
   LEAD_CHAT_WAITING
+  LEAD_AUTOMATION
 }
 
 model Customer {
@@ -5858,6 +5861,7 @@ enum ApprovalType {
   MATERIAL_REQUEST
   /// CRM step 4: moving a deal into a stage that needs approval; referenceId is the deal.
   CRM_DEAL
+  CRM_AUTOMATION
 }
 
 enum DevicePlatform {
@@ -16814,6 +16818,7 @@ model CrmLead {
   temperature     CrmTemperature?
   points          Int?
   marks           String[]      @default([])
+  labels          String[]      @default([])
   /// Set when a mark puts the lead on Verify by call; what the caller then found.
   verify          CrmVerify?
   /// When the AI is to judge it next. Only set while the company has AI scoring on.
@@ -16834,6 +16839,7 @@ model CrmLead {
   scores       CrmLeadScore[]
   aiRuns       CrmAiRun[]
   deals        CrmDeal[]
+  runs         CrmAutomationRun[]
 
   @@index([aiDueAt])
   @@index([companyId, shopId, statusKind, createdAt])
@@ -16916,6 +16922,10 @@ model CrmActivity {
   dueAt       DateTime?       @map("due_at") @db.Timestamptz(6)
   doneAt      DateTime?       @map("done_at") @db.Timestamptz(6)
   remindedAt  DateTime?       @map("reminded_at") @db.Timestamptz(6)
+  /// The automation run that did this, so one automation cannot start itself again.
+  runId String? @map("run_id") @db.Uuid
+  /// Null until the automations have looked at it.
+  autoSeenAt DateTime? @map("auto_seen_at") @db.Timestamptz(6)
   createdById String?         @map("created_by_id") @db.Uuid
   createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
 
@@ -16942,6 +16952,10 @@ model CrmLeadEvent {
   rule          String?
   data          Json      @default("{}")
   undoneAt      DateTime? @map("undone_at") @db.Timestamptz(6)
+  /// The automation run that did this, so one automation cannot start itself again.
+  runId String? @map("run_id") @db.Uuid
+  /// Null until the automations have looked at it.
+  autoSeenAt DateTime? @map("auto_seen_at") @db.Timestamptz(6)
   actorId       String?   @map("actor_id") @db.Uuid
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
@@ -17137,6 +17151,8 @@ model CrmMessage {
   fileName       String?             @map("file_name")
   storageKey     String?             @map("storage_key")
   sizeBytes      Int?                @map("size_bytes")
+  /// Null until the automations have looked at it.
+  autoSeenAt DateTime? @map("auto_seen_at") @db.Timestamptz(6)
   createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
 
   company      Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -17279,6 +17295,8 @@ model CrmSubmission {
   leadId      String?            @map("lead_id") @db.Uuid
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   processedAt DateTime?          @map("processed_at") @db.Timestamptz(6)
+  /// Null until the automations have looked at it.
+  autoSeenAt DateTime? @map("auto_seen_at") @db.Timestamptz(6)
 
   company Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
   files   CrmSubmissionFile[]
@@ -17382,6 +17400,7 @@ model CrmDeal {
   owner   User?          @relation("CrmDealOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   items   CrmDealItem[]
   events  CrmDealEvent[]
+  runs    CrmAutomationRun[]
 
   @@index([companyId, shopId, stageKind])
   @@index([companyId, pipelineKey, stageKey])
@@ -17433,6 +17452,10 @@ model CrmDealEvent {
   actorId      String?      @map("actor_id") @db.Uuid
   /// What it was written from, so the same news is never written twice.
   sourceKey    String?      @map("source_key")
+  /// The automation run that did this, so one automation cannot start itself again.
+  runId String? @map("run_id") @db.Uuid
+  /// Null until the automations have looked at it.
+  autoSeenAt DateTime? @map("auto_seen_at") @db.Timestamptz(6)
   createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -17443,4 +17466,73 @@ model CrmDealEvent {
   @@index([companyId, createdAt])
   @@index([companyId, pipelineKey, stageKey])
   @@map("crm_deal_events")
+}
+
+/// One automation at work on one record. It reads its steps from the setup version it started on.
+model CrmAutomationRun {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @map("company_id") @db.Uuid
+  automationKey String    @map("automation_key")
+  setupVersion  Int       @map("setup_version")
+  /// lead | deal. The lead is kept besides, for who may see the run.
+  recordType    String    @map("record_type")
+  recordId      String    @map("record_id") @db.Uuid
+  leadId        String    @map("lead_id") @db.Uuid
+  dealId        String?   @map("deal_id") @db.Uuid
+  /// What started it, so the same news starts it once.
+  sourceKey     String    @map("source_key")
+  /// The automations that led here, the first one first.
+  chain         String[]  @default([])
+  /// The place of the next step in the tree of steps, such as "2.then.0".
+  at            String    @default("0")
+  /// RUNNING | WAITING | APPROVAL | DONE | STOPPED | FAILED
+  state         String    @default("RUNNING")
+  resumeAt      DateTime? @map("resume_at") @db.Timestamptz(6)
+  /// time | reply | retry
+  waitingFor    String?   @map("waiting_for")
+  /// From when an answer counts for a wait for a reply.
+  waitingSince  DateTime? @map("waiting_since") @db.Timestamptz(6)
+  approvalId    String?   @unique @map("approval_id") @db.Uuid
+  reason        String?
+  /// How many steps are written down.
+  seq           Int       @default(0)
+  /// Tries of the step it stands on.
+  attempts      Int       @default(0)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lead    CrmLead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  deal    CrmDeal?            @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  steps   CrmAutomationStep[]
+
+  @@unique([companyId, automationKey, sourceKey])
+  @@index([state, resumeAt])
+  @@index([leadId, createdAt])
+  @@index([dealId])
+  @@index([companyId, createdAt])
+  @@map("crm_automation_runs")
+}
+
+/// What one step of a run did, or why it did not.
+model CrmAutomationStep {
+  id         String    @id @default(uuid()) @db.Uuid
+  companyId  String    @map("company_id") @db.Uuid
+  runId      String    @map("run_id") @db.Uuid
+  seq        Int
+  at         String
+  what       String
+  /// CLAIMED | DONE | SKIPPED | FAILED | UNSURE
+  state      String
+  note       String?
+  error      String?
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  company Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  run     CrmAutomationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, seq])
+  @@index([companyId, state])
+  @@map("crm_automation_steps")
 }

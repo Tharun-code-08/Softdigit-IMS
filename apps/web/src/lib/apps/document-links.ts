@@ -27,6 +27,8 @@ const ROUTES: Record<string, (id: string) => string> = {
   MATERIAL_REQUEST: (id) => `/material-requests?record=${encodeURIComponent(id)}`,
   /** CRM step 4: a move of a deal waiting for approval. */
   CRM_DEAL: (id) => `/crm/deals/${encodeURIComponent(id)}`,
+  /** An automation asks for a yes: the reference is its lead. */
+  CRM_AUTOMATION: (id) => `/crm/leads/${encodeURIComponent(id)}`,
 };
 
 /** The page that shows a document, or null for a type with no page (system vouchers, opening entries…). */

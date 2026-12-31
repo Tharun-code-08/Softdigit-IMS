@@ -1,15 +1,16 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, CrmSetupState, Prisma, MembershipStatus } from '@prisma/client';
+import { AuditAction, CrmSetupState, CrmStatusKind, Prisma, MembershipStatus } from '@prisma/client';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { ModuleAccessService } from '../../../common/config/module-access.service';
 import { AuditService } from '../../audit/audit.service';
 import { assignableNode } from '../../crm-groups/crm-nodes';
+import { allSteps, stampAutomations, type Automation } from '../automations/automation.schema';
 import { assignees, ruleFor } from '../leads/lead-assignment';
 import { isQualified, openQuestions } from '../leads/lead-status';
 import { changesBetween, type Names } from './setup-changes';
-import { MOST_OWNER_FIELDS, STARTER_SETUP, changedKinds, changedStageKinds, changedTypes, crmSetupSchema, lostKeys, storedSetup, type CrmSetup, type OwnerMay } from './crm-setup.schema';
+import { FACT_STATUS, MOST_OWNER_FIELDS, STARTER_SETUP, changedKinds, changedStageKinds, changedTypes, crmSetupSchema, lostKeys, storedSetup, type CrmSetup, type OwnerMay } from './crm-setup.schema';
 
 type Db = Prisma.TransactionClient | PrismaService;
 export type LiveSetup = { version: number; document: CrmSetup; publishedAt: Date | null };
@@ -193,11 +194,57 @@ export class CrmSetupService {
     if (asksApproval && !(await this.modules.isEnabled(companyId, null, 'approvals'))) throw new BadRequestException('Switch Approvals on for this company before a stage asks for approval');
     if (next.whatsapp.shopId && (await this.prisma.shop.count({ where: { companyId, id: next.whatsapp.shopId } })) === 0) throw new BadRequestException('The shop for new WhatsApp chats is not in this company');
     if (next.conversion.customerGroupId) await assignableNode(this.prisma, companyId, 'customerGroup', next.conversion.customerGroupId);
+    await this.checkAutomations(companyId, next);
   }
 
-  private async publishVersion(companyId: string, from: number, document: CrmSetup, actorId: string, reason: string, draft?: { id: string; revision: number }): Promise<LiveSetup> {
+  /** What an automation speaks of must be there, and it may not do what only a fact or a person does. */
+  private async checkAutomations(companyId: string, next: CrmSetup): Promise<void> {
+    const on = next.features.automations ? next.automations.filter((one) => one.active) : [];
+    if (on.length === 0) return;
+    const refuse = (automation: Automation, message: string): never => {
+      throw new BadRequestException(`Automation "${automation.name}": ${message}`);
+    };
+    const members = new Set((await this.prisma.companyMembership.findMany({ where: { companyId, status: MembershipStatus.ACTIVE }, select: { userId: true } })).map((one) => one.userId));
+    const workers = new Set((await this.people(companyId)).flatMap((shop) => shop.people.map((one) => one.id)));
+    const stages = next.pipelines.flatMap((pipeline) => pipeline.stages.map((one) => one.key));
+    for (const automation of on) {
+      const { type, to } = automation.trigger;
+      if (type === 'status_changed' && to && !next.statuses.some((one) => one.key === to)) refuse(automation, 'there is no such status');
+      if (type === 'deal_stage' && to && !stages.includes(to)) refuse(automation, 'there is no such stage');
+      if (type === 'date_reached' && to !== 'needed_by' && to !== 'expected_on') refuse(automation, 'choose which date starts it');
+      const steps = allSteps(automation.steps);
+      for (const step of steps) {
+        if (step.kind !== 'do') continue;
+        if (step.action === 'status') {
+          const status = next.statuses.find((one) => one.key === step.statusKey && one.active);
+          if (!status) refuse(automation, 'there is no such status');
+          else if (Object.values(FACT_STATUS).includes(status.key as never) || status.kind === CrmStatusKind.CONVERTED) refuse(automation, `"${status.name}" is set by what happens, not by an automation`);
+          else if (status.kind === CrmStatusKind.CLOSED) refuse(automation, 'a person closes a lead, with the reason');
+        }
+        if (step.action === 'assign' && step.to !== 'rule' && !workers.has(step.to)) refuse(automation, 'the person it gives leads to cannot work them');
+        if (step.action === 'notify' && step.who !== 'owner' && !members.has(step.who)) refuse(automation, 'the person it tells is not in this company');
+        if (step.action === 'approval') {
+          if (!members.has(step.approverId)) refuse(automation, 'the person who approves is not in this company');
+          if (!(await this.modules.isEnabled(companyId, null, 'approvals'))) refuse(automation, 'switch Approvals on for this company first');
+        }
+        if (step.action === 'message') {
+          if (!next.features.inbox) refuse(automation, 'switch the WhatsApp inbox on before it sends a message');
+          const template = await this.prisma.crmWaTemplate.findFirst({ where: { id: step.templateId, companyId } });
+          if (!template || template.status !== 'APPROVED' || template.variables.length > 0) refuse(automation, 'choose an approved message without blanks');
+        }
+        if (step.action === 'webhook' && (await this.prisma.integrationConnection.count({ where: { companyId, name: step.connection } })) === 0) refuse(automation, `there is no saved connection "${step.connection}"`);
+      }
+      // One person must not be greeted twice.
+      const greets = (type === 'lead_created' || type === 'form_sent') && steps.some((step) => step.kind === 'do' && step.action === 'message');
+      if (greets && next.features.aiChat && next.ai.firstTemplate) refuse(automation, 'the AI already writes first to form leads. Take its first message away, or the message from this automation');
+    }
+  }
+
+  private async publishVersion(companyId: string, from: number, content: CrmSetup, actorId: string, reason: string, draft?: { id: string; revision: number }): Promise<LiveSetup> {
     const version = from + 1;
-    const published = { state: CrmSetupState.PUBLISHED, version, reason, publishedById: actorId, publishedAt: new Date(), document: document as unknown as Prisma.InputJsonValue };
+    const publishedAt = new Date();
+    const document = stampAutomations((await this.live(companyId)).document, content, publishedAt);
+    const published = { state: CrmSetupState.PUBLISHED, version, reason, publishedById: actorId, publishedAt, document: document as unknown as Prisma.InputJsonValue };
     try {
       if (draft) {
         // Saved again by somebody while this was being published: look at it first.

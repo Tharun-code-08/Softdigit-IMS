@@ -1,4 +1,5 @@
 import { CrmStatusKind, type CrmLead, type Prisma } from '@prisma/client';
+import { originRunId } from '../automations/automation-origin';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { FACT_RULE, isQualified, statusAfter, statusOf, type Answers, type LeadFact } from './lead-status';
 
@@ -16,7 +17,7 @@ let last = 0;
 const nextMoment = () => new Date((last = Math.max(Date.now(), last + 1)));
 
 export function addEvent(tx: Tx, lead: Pick<CrmLead, 'id' | 'companyId'>, type: string, actorId: string | null, more: { fromStatusKey?: string; toStatusKey?: string; rule?: string; data?: EventData } = {}) {
-  return tx.crmLeadEvent.create({ data: { companyId: lead.companyId, leadId: lead.id, type, actorId, createdAt: nextMoment(), ...more } });
+  return tx.crmLeadEvent.create({ data: { companyId: lead.companyId, leadId: lead.id, type, actorId, createdAt: nextMoment(), runId: originRunId(), ...more } });
 }
 
 /** Writes a status and its event. Every change of a status goes through here. */

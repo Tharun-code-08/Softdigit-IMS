@@ -1,0 +1,237 @@
+import { createHmac, randomUUID } from 'node:crypto';
+import { getQueueToken } from '@nestjs/bullmq';
+import type { INestApplication } from '@nestjs/common';
+import type { Queue } from 'bullmq';
+import request = require('supertest');
+import { encryptSecret, getSmtpCredentialsKey } from '../src/common/crypto/secret-cipher';
+import { TenantContext } from '../src/common/tenant/tenant-context';
+import { AUTOMATION_QUEUE } from '../src/modules/crm/automations/automation.jobs';
+import type { Automation, Step, TriggerType } from '../src/modules/crm/automations/automation.schema';
+import { AutomationTriggers } from '../src/modules/crm/automations/automation-triggers.service';
+import { TemplatesService } from '../src/modules/crm/inbox/templates.service';
+import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
+import { MetaGraphClient, MetaGraphError } from '../src/modules/whatsapp-business/meta-graph.client';
+import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
+import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+import { setModule } from './helpers/module-config';
+
+const APP_SECRET = 'e2e-automation-secret';
+const digits = (length: number) => String(Math.floor(Math.random() * 10 ** length)).padStart(length, '0');
+const HOUR = 3_600_000;
+
+const on = { ...STARTER_SETUP.features, automations: true };
+const auto = (key: string, type: TriggerType, steps: Step[], more: Partial<Automation> = {}): Automation => ({ key, name: key, active: true, trigger: { type, to: '' }, when: [], steps, activeSince: null, ...more });
+const label = (text: string): Step => ({ kind: 'do', action: 'label', label: text });
+const wait = (minutes: number): Step => ({ kind: 'wait', minutes, workingHours: false });
+const status = (statusKey: string): Step => ({ kind: 'do', action: 'status', statusKey });
+
+/** What happens by itself (#1095). Meta is never called. */
+describe('CRM automations (e2e)', () => {
+  let app: INestApplication;
+  let crm: CrmCompany;
+  let priya: Person;
+  let meera: Person;
+  let number: string;
+  let template: string;
+  const templates: Array<{ to: string; name: string }> = [];
+  let refuses = false;
+  const saved: Record<string, string | undefined> = {};
+  jest.setTimeout(240_000);
+
+  const db = <T>(work: () => Promise<T>) => TenantContext.run({ companyId: crm.owner.companyId, inRLSTx: false, systemAccess: false }, async () => await work());
+  /** One round of the sweep for this company, `later` than now. */
+  const tick = (later = 0) => app.get(AutomationTriggers, { strict: false }).company(crm.owner.companyId, new Date(Date.now() + later));
+  /** Several rounds: what an automation does is read in the next one. */
+  const settle = async () => { for (let i = 0; i < 6; i += 1) await tick(1_000); };
+  const runs = async (leadId: string): Promise<Json[]> => (await crm.call(crm.owner.token, 'get', `/crm/leads/${leadId}/automation-runs`, 200)).slice().reverse();
+  const stored = (id: string) => db(() => crm.prisma.crmLead.findUniqueOrThrow({ where: { id }, include: { activities: true } }));
+  const lead = (more: Json = {}) => crm.lead(priya.token, more);
+  const publish = (automations: Automation[], more: Json = {}) => crm.publish({ features: on, automations, ...more });
+
+  beforeAll(async () => {
+    if (!E2E_DB_ENABLED) return;
+    for (const [key, value] of Object.entries({ WHATSAPP_APP_SECRET: APP_SECRET, SMTP_CREDENTIALS_KEY: 'e2e-credentials-key-for-inbox' })) { saved[key] = process.env[key]; process.env[key] = value; }
+    app = await createE2eApp();
+    // The tests turn the sweep by hand.
+    await app.get<Queue>(getQueueToken(AUTOMATION_QUEUE), { strict: false }).pause();
+    jest.spyOn(app.get(MetaGraphClient, { strict: false }), 'sendTemplate').mockImplementation(async (_n, _t, address, name) => {
+      if (refuses) throw new MetaGraphError('This number cannot be written to', 400);
+      templates.push({ to: address, name });
+      return `wamid.tpl-${randomUUID()}`;
+    });
+    jest.spyOn(app.get(TemplatesService, { strict: false }), 'asOfNow').mockImplementation(async (row) => row);
+    crm = await crmCompany(app);
+    await setModule(app, crm.owner, 'approvals', true);
+    [priya, meera] = [await crm.person('Priya'), await crm.person('Meera', crm.shopB)];
+    number = `11${digits(13)}`;
+    await db(() => crm.prisma.channelAccount.create({ data: { companyId: crm.owner.companyId, channel: 'WHATSAPP', provider: 'meta', businessAccountId: `waba-${number}`, phoneNumberId: number, displayPhone: '+91 90000 00000', verifiedName: 'E2E', accessToken: encryptSecret('own-token', getSmtpCredentialsKey()), status: 'ACTIVE' } }));
+    template = (await db(() => crm.prisma.crmWaTemplate.create({ data: { companyId: crm.owner.companyId, wabaId: `waba-${number}`, title: 'Hello', name: `hello_${digits(6)}`, language: 'en', category: 'UTILITY', body: 'Thank you for your enquiry.', status: 'APPROVED' } }))).id;
+  });
+  afterAll(async () => {
+    for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    if (!app) return;
+    await app.get<Queue>(getQueueToken(AUTOMATION_QUEUE), { strict: false }).resume();
+    await app.close();
+  });
+
+  it('acts once on a new lead that fits, and says which way it went', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await publish([auto('walk', 'lead_created', [
+      label('walk in'),
+      { kind: 'if', all: [{ field: 'city', is: 'equals', value: 'Salem' }], then: [{ kind: 'do', action: 'task', title: 'Call Salem', inMinutes: 60 }], otherwise: [status('nurturing')] },
+      { kind: 'do', action: 'notify', who: 'owner', text: 'Have a look' },
+    ], { when: [{ field: 'source', is: 'equals', value: 'walk_in' }] })]);
+    const fits = await lead({ city: 'Salem' });
+    const other = await lead({ sourceKey: 'phone_call' });
+    await settle();
+    await settle();
+    expect(await runs(fits.id)).toMatchObject([{ name: 'walk', state: 'DONE', steps: [
+      { what: 'label', state: 'DONE', note: 'Label: walk in' },
+      { what: 'if', note: 'Yes: City is Salem' },
+      { what: 'task', note: 'Follow-up: Call Salem' },
+      { what: 'notify', note: 'Have a look' },
+    ] }]);
+    expect(await runs(other.id)).toEqual([]);
+    const after = await stored(fits.id);
+    expect(after).toMatchObject({ labels: ['walk in'], statusKey: 'assigned' });
+    expect(after.activities.filter((one) => one.body === 'Call Salem')).toHaveLength(1);
+  });
+
+  it('waits, goes on when the time has come, and can be stopped by a person', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await publish([auto('later', 'lead_created', [wait(60), label('after an hour')])]);
+    const goes = await lead();
+    const halted = await lead();
+    await settle();
+    expect(await runs(goes.id)).toMatchObject([{ state: 'WAITING' }]);
+    const [{ id }] = await runs(halted.id);
+    // A lead of another shop: its runs are not there for this person.
+    await crm.call(meera.token, 'get', `/crm/leads/${halted.id}/automation-runs`, 404);
+    await crm.call(meera.token, 'post', `/crm/automation-runs/${id}/stop`, 404);
+    expect(await crm.call(priya.token, 'post', `/crm/automation-runs/${id}/stop`, 200)).toMatchObject({ state: 'STOPPED', reason: 'Stopped by Priya' });
+    await tick(2 * HOUR);
+    expect(await runs(goes.id)).toMatchObject([{ state: 'DONE' }]);
+    expect((await stored(goes.id)).labels).toEqual(['after an hour']);
+    expect((await stored(halted.id)).labels).toEqual([]);
+  });
+
+  it('does not let automations start each other for ever', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const nurturing = STARTER_SETUP.statuses.find((one) => one.key === 'nurturing')!;
+    const to = (key: string, name: string, from: string) => auto(name, 'status_changed', [status(key)], { trigger: { type: 'status_changed', to: from } });
+    await publish([auto('kick', 'lead_created', [status('nurturing')]), to('warm_up', 'ping', 'nurturing'), to('nurturing', 'pong', 'warm_up')], { statuses: [...STARTER_SETUP.statuses, { ...nurturing, key: 'warm_up', name: 'Warm up' }] });
+    const one = await lead();
+    await settle();
+    await settle();
+    const made = await runs(one.id);
+    expect(made.map((run) => [run.name, run.state])).toEqual([['kick', 'DONE'], ['ping', 'DONE'], ['pong', 'DONE'], ['ping', 'STOPPED']]);
+    expect(made[3].reason).toBe('It would have started itself again');
+    await publish([], { statuses: [...STARTER_SETUP.statuses, { ...nurturing, key: 'warm_up', name: 'Warm up', active: false }] });
+  });
+
+  it('stops what runs when switched off, and starts nothing old when switched on again', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const automations = [auto('later', 'lead_created', [wait(60), label('late')])];
+    await publish(automations);
+    const before = await lead();
+    await settle();
+    await crm.publish({ features: { ...on, automations: false }, automations });
+    const meanwhile = await lead();
+    await tick(2 * HOUR);
+    await crm.call(priya.token, 'get', `/crm/leads/${before.id}/automation-runs`, 403);
+    await publish(automations);
+    await settle();
+    expect(await runs(before.id)).toMatchObject([{ state: 'STOPPED', reason: 'Automations are switched off' }]);
+    expect(await runs(meanwhile.id)).toEqual([]);
+  });
+
+  it('waits for a yes before it goes on', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await publish([auto('ask', 'lead_created', [{ kind: 'do', action: 'approval', approverId: crm.owner.user.id, text: 'Give a discount?' }, label('approved')])]);
+    const one = await lead();
+    await settle();
+    expect(await runs(one.id)).toMatchObject([{ state: 'APPROVAL' }]);
+    expect((await stored(one.id)).labels).toEqual([]);
+    const asked = await db(() => crm.prisma.approvalRequest.findFirstOrThrow({ where: { companyId: crm.owner.companyId, referenceId: one.id, approvalType: 'CRM_AUTOMATION' } }));
+    await crm.call(crm.owner.token, 'post', `/approvals/${asked.id}/approve`, 200, {});
+    await settle();
+    expect(await runs(one.id)).toMatchObject([{ state: 'DONE' }]);
+    expect((await stored(one.id)).labels).toEqual(['approved']);
+  });
+
+  it('writes only with permission, once, and goes on when they answer', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await publish([auto('hello', 'lead_created', [
+      { kind: 'do', action: 'message', templateId: template },
+      { kind: 'wait_reply', minutes: 60, workingHours: false },
+      { kind: 'if', all: [{ field: 'replied', is: 'equals', value: 'yes' }], then: [label('answered')], otherwise: [label('silent')] },
+    ])], { features: { ...on, inbox: true } });
+    const phones = [`9${digits(9)}`, `9${digits(9)}`, `9${digits(9)}`];
+    const [agreed, quiet, unasked] = [await lead({ phone: phones[0] }), await lead({ phone: phones[1] }), await lead({ phone: phones[2] })];
+    for (const one of [agreed, quiet]) await crm.call(priya.token, 'post', `/crm/leads/${one.id}/permissions`, 200, { given: true, agreed: [{ channel: 'WHATSAPP', purpose: 'SERVICE' }] });
+    await settle();
+    await settle();
+    expect(templates.map((one) => one.to).sort()).toEqual([`91${phones[0]}`, `91${phones[1]}`].sort());
+    expect(await runs(unasked.id)).toMatchObject([{ steps: [{ what: 'message', state: 'SKIPPED', note: 'No permission for service messages on record' }] }]);
+    expect(await runs(agreed.id)).toMatchObject([{ state: 'WAITING', waitingFor: 'reply' }]);
+
+    const message = { id: `wamid.${randomUUID()}`, from: `91${phones[0]}`, type: 'text', text: { body: 'Yes please' }, timestamp: String(Math.floor(Date.now() / 1000)) };
+    const body = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: { metadata: { phone_number_id: number }, contacts: [{ wa_id: message.from, profile: { name: 'Ravi' } }], messages: [message] } }] }] });
+    const signature = `sha256=${createHmac('sha256', APP_SECRET).update(body).digest('hex')}`;
+    expect((await request(app.getHttpServer()).post('/api/v1/agent-platform/whatsapp/webhook').set('Content-Type', 'application/json').set('x-hub-signature-256', signature).send(body)).status).toBe(200);
+    // The message is saved after the answer to Meta.
+    for (let tries = 0; tries < 100 && (await db(() => crm.prisma.crmMessage.count({ where: { companyId: crm.owner.companyId, direction: 'IN' } }))) === 0; tries += 1) await new Promise((done) => setTimeout(done, 100));
+    await settle();
+    expect(await runs(agreed.id)).toMatchObject([{ state: 'DONE' }]);
+    expect((await stored(agreed.id)).labels).toEqual(['answered']);
+    await tick(2 * HOUR);
+    expect((await stored(quiet.id)).labels).toEqual(['silent']);
+  });
+
+  it('shows a refusal, and tries again only when a person says so', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await publish([auto('hello', 'lead_created', [{ kind: 'do', action: 'message', templateId: template }, label('greeted')])], { features: { ...on, inbox: true } });
+    const phone = `9${digits(9)}`;
+    const one = await lead({ phone });
+    await crm.call(priya.token, 'post', `/crm/leads/${one.id}/permissions`, 200, { given: true, agreed: [{ channel: 'WHATSAPP', purpose: 'SERVICE' }] });
+    refuses = true;
+    await settle();
+    refuses = false;
+    await settle();
+    const [failed] = await runs(one.id);
+    expect(failed).toMatchObject({ state: 'FAILED', reason: 'This number cannot be written to' });
+    expect(templates.filter((sent) => sent.to === `91${phone}`)).toEqual([]);
+    await crm.call(priya.token, 'post', `/crm/automation-runs/${failed.id}/retry`, 409, { sent: true });
+    expect(await crm.call(priya.token, 'post', `/crm/automation-runs/${failed.id}/retry`, 200, {})).toMatchObject({ state: 'DONE' });
+    expect(templates.filter((sent) => sent.to === `91${phone}`)).toHaveLength(1);
+    expect((await stored(one.id)).labels).toEqual(['greeted']);
+  });
+
+  it('never repeats by itself what may have gone before the program stopped', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await publish([auto('crash', 'lead_created', [wait(60), label('after')])]);
+    const one = await lead();
+    await settle();
+    const [{ id }] = await runs(one.id);
+    // As left behind by a worker that died while sending: written down, not finished, and its time over.
+    await db(() => crm.prisma.crmAutomationStep.create({ data: { companyId: crm.owner.companyId, runId: id, seq: 90, at: '0', what: 'message', state: 'CLAIMED' } }));
+    await db(() => crm.prisma.crmAutomationRun.update({ where: { id }, data: { state: 'RUNNING', resumeAt: new Date(Date.now() - 1_000) } }));
+    await settle();
+    expect(await runs(one.id)).toMatchObject([{ state: 'FAILED' }]);
+    expect((await runs(one.id))[0].steps.at(-1)).toMatchObject({ state: 'UNSURE' });
+    expect(await crm.call(priya.token, 'post', `/crm/automation-runs/${id}/retry`, 200, { sent: true })).toMatchObject({ state: 'DONE' });
+    expect((await stored(one.id)).labels).toEqual(['after']);
+  });
+
+  it('refuses to publish what only a fact or a person may do', async () => {
+    if (!E2E_DB_ENABLED) return;
+    for (const [steps, message] of [
+      [[status('converted')], /set by what happens/],
+      [[status('lost')], /a person closes a lead/],
+      [[{ kind: 'do', action: 'message', templateId: randomUUID() } as Step], /WhatsApp inbox/],
+      [[{ kind: 'do', action: 'webhook', connection: 'nowhere', path: '' } as Step], /no saved connection/],
+    ] as const) {
+      await expect(publish([auto('bad', 'lead_created', [...steps])])).rejects.toThrow(message);
+    }
+  });
+});

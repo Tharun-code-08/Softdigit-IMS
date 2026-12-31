@@ -1,5 +1,5 @@
 import { HttpException, Injectable } from '@nestjs/common';
-import { CrmAiState, type CrmPeriod, type Prisma } from '@prisma/client';
+import { CrmAiState, type CrmLead, type CrmPeriod, type Prisma } from '@prisma/client';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { allowanceDayStart } from '../../agent-platform/ai/usage/india-time';
@@ -10,6 +10,7 @@ import { addEvent, applyFact, lockLead, qualifyIfReady } from '../leads/lead-sto
 import { BUILTIN_QUESTIONS, type CrmSetup } from '../setup/crm-setup.schema';
 import { ArrivalService } from './arrival.service';
 import { OVER, staffSince } from './chat-state';
+import { filled } from './template-text';
 import { TemplatesService } from './templates.service';
 
 /** While a chat is being answered nobody else takes it; after a crash it comes up again. */
@@ -147,6 +148,71 @@ export class ChatDeskService {
     if (today >= FIRST_A_DAY) return 'FAILED';
     const token = account.accessToken();
     return this.send(chat.id, { kind: 'template', body: fresh.body }, () => this.graph.sendTemplate(account.phoneNumberId, token, chat.conversation.address.replace(/\D/g, ''), fresh.name, fresh.language, []));
+  }
+
+  /**
+   * An approved message an automation sends to a lead. Nobody presses anything, so it goes only with a permission on
+   * record for what the message is. `clientKey` names the step: it is written once and posted once.
+   * `UNKNOWN`: WhatsApp gave no answer, or an earlier try stopped half way.
+   */
+  async sendForAutomation(setup: CrmSetup, lead: CrmLead, templateId: string, clientKey: string, greeting: boolean, now: Date): Promise<{ status: 'SENT' | 'SKIPPED' | 'FAILED' | 'UNKNOWN'; note: string }> {
+    const skipped = (note: string) => ({ status: 'SKIPPED' as const, note });
+    const companyId = lead.companyId;
+    if (!setup.features.inbox) return skipped('The WhatsApp inbox is switched off');
+    if (!lead.shopId) return skipped('The lead has no shop yet');
+    const account = await this.business.ownSender(companyId);
+    if (!account) return skipped('No WhatsApp number is connected');
+    const template = await this.prisma.crmWaTemplate.findFirst({ where: { id: templateId, companyId } });
+    if (!template || template.status !== 'APPROVED' || template.variables.length > 0 || account.businessAccountId !== template.wabaId) return skipped('The message is not approved for this number any more');
+
+    const open = await this.prisma.crmPeriod.findFirst({ where: { companyId, leadId: lead.id, endedAt: null, conversation: { channel: 'WHATSAPP', account: account.phoneNumberId } }, include: { conversation: true }, orderBy: { lastMessageAt: 'desc' } });
+    const phone = open ? null : await this.prisma.crmContactPoint.findFirst({ where: { companyId, personId: lead.personId, kind: 'PHONE' }, orderBy: { createdAt: 'asc' } });
+    const address = open?.conversation.address ?? phone?.value;
+    if (!address) return skipped('The lead has no phone number');
+
+    const [answering, service, offers] = await this.permissions.mayContact(companyId, lead.shopId, lead.personId, [{ channel: 'WHATSAPP', purpose: 'ENQUIRY' }, { channel: 'WHATSAPP', purpose: 'SERVICE' }, { channel: 'WHATSAPP', purpose: 'PROMOTION' }], open?.conversation.lastInboundAt ?? null, now);
+    const fresh = await this.templates.asOfNow(template, account.accessToken());
+    if (fresh.status !== 'APPROVED') return skipped('WhatsApp has not approved this message');
+    if (answering.state === 'NO') return skipped('This person asked for no more messages');
+    // Anything Meta does not call a service message is treated as an offer.
+    if ((fresh.category === 'UTILITY' ? service : offers).state !== 'YES') return skipped(`No permission for ${fresh.category === 'UTILITY' ? 'service messages' : 'offers'} on record`);
+
+    const token = account.accessToken();
+    const body = filled(fresh.body, []);
+    const made = await this.prisma.$transaction(async (tx) => {
+      // One chat per number: it is made, or found, under a lock of the number.
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`crm-chat:${companyId}:${address}`}, 0))`;
+      const before = await tx.crmMessage.findFirst({ where: { companyId, clientKey } });
+      if (before) return { before };
+      const where = { companyId_channel_account_address: { companyId, channel: 'WHATSAPP' as const, account: account.phoneNumberId, address } };
+      const conversation = (await tx.crmConversation.findUnique({ where })) ?? (await tx.crmConversation.create({ data: { companyId, channel: 'WHATSAPP', account: account.phoneNumberId, address, personId: lead.personId } }));
+      let period = await tx.crmPeriod.findFirst({ where: { conversationId: conversation.id, endedAt: null } });
+      // The number is in a chat of another enquiry or shop: its history is not this lead's.
+      if (period && ((period.leadId && period.leadId !== lead.id) || (period.shopId && period.shopId !== lead.shopId))) return { skip: 'This number is in a chat about something else' };
+      if (period?.aiState === CrmAiState.ON) return { skip: 'The AI is talking with them' };
+      period ??= await tx.crmPeriod.create({ data: { companyId, conversationId: conversation.id, shopId: lead.shopId, leadId: lead.id, contactId: lead.contactId, ownerId: lead.ownerId, startedAt: now, lastMessageAt: now } });
+      // Somebody who was written to already is not greeted a second time.
+      if (greeting && (await tx.crmMessage.count({ where: { conversationId: conversation.id, direction: 'OUT', status: { not: 'FAILED' } } })) > 0) return { skip: 'They have been written to already' };
+      const message = await tx.crmMessage.create({ data: { companyId, conversationId: conversation.id, periodId: period.id, direction: 'OUT', status: 'SENDING', clientKey, kind: 'template', body, at: now } });
+      return { message, periodId: period.id };
+    });
+    if (made.skip !== undefined) return skipped(made.skip);
+    if (made.before) {
+      if (made.before.status === 'FAILED') return { status: 'FAILED', note: made.before.error ?? 'WhatsApp refused it' };
+      return made.before.status === 'SENDING' || made.before.status === 'UNKNOWN' ? { status: 'UNKNOWN', note: 'It may or may not have gone' } : { status: 'SENT', note: body };
+    }
+
+    let result: { status: 'SENT' | 'FAILED' | 'UNKNOWN'; externalId?: string | null; error?: string };
+    try {
+      result = { status: 'SENT', externalId: await this.graph.sendTemplate(account.phoneNumberId, token, address.replace(/\D/g, ''), fresh.name, fresh.language, []) };
+    } catch (error) {
+      // No answer is not a refusal: the message may be on its way.
+      const refused = (error instanceof MetaGraphError && error.status < 500) || (error instanceof HttpException && error.getStatus() < 500);
+      result = refused ? { status: 'FAILED', error: (error as Error).message.slice(0, 300) } : { status: 'UNKNOWN', error: 'WhatsApp did not answer: it may or may not have gone' };
+    }
+    await this.prisma.crmMessage.update({ where: { id: made.message.id }, data: result });
+    if (result.status !== 'FAILED') await this.answered(setup, made.periodId, lead.id);
+    return { status: result.status, note: result.error ?? body };
   }
 
   /** A new lead from a form with its tick: a chat is opened for the first message. Nothing is sent from here. */
