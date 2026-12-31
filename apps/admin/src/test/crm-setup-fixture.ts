@@ -34,7 +34,9 @@ export function setupFixture(over: Partial<CrmSetup> = {}): CrmSetup {
     ownerMay: ['statuses', 'sources', 'fields', 'assignment'],
     scoring: { points: { saidNeed: 20, saidBudget: 20, saidWhen: 15, soon: 25, business: 10, askedPrice: 10, onlyLooking: -20 }, hotFrom: 60, warmFrom: 30 },
     ai: { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4, firstTemplate: null },
-    features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false },
+    features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false, automations: false },
+    automations: [],
+    workingHours: { days: [1, 2, 3, 4, 5, 6], from: '09:30', to: '19:00', holidays: [] },
     pipelines: [{ key: 'sales', name: 'Sales', active: true, stages: [
       { key: 'new', name: 'New', kind: 'OPEN', chance: 10, active: true, needs: NO_NEEDS }, { key: 'quoted', name: 'Quoted', kind: 'OPEN', chance: 40, active: true, needs: NO_NEEDS },
       { key: 'won', name: 'Won', kind: 'WON', chance: 100, active: true, needs: NO_NEEDS }, { key: 'lost', name: 'Lost', kind: 'LOST', chance: 0, active: true, needs: NO_NEEDS },
@@ -56,5 +58,5 @@ export const SHOPS: CrmShop[] = [
 
 /** A customer nobody has changed yet. */
 export function overviewFixture(over: Partial<SetupOverview> = {}): SetupOverview {
-  return { live: { version: 0, document: setupFixture(), publishedAt: null }, draft: null, versions: [], shops: SHOPS, customerGroups: [], templates: [], ...over };
+  return { live: { version: 0, document: setupFixture(), publishedAt: null }, draft: null, versions: [], shops: SHOPS, customerGroups: [], templates: [], connections: [], ...over };
 }

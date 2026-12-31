@@ -21,6 +21,7 @@ import { NextFollowUp } from '@/features/crm/lead/NextFollowUp';
 import { GiveShop } from '@/features/crm/lead/OwnerField';
 import { PersonCard } from '@/features/crm/lead/PersonCard';
 import { QuotationDialog, Quotations } from '@/features/crm/lead/Quotations';
+import { AutomationsCard } from '@/features/crm/lead/AutomationsCard';
 import { ScoreCard } from '@/features/crm/lead/ScoreCard';
 import { StatusDialog } from '@/features/crm/lead/StatusDialog';
 import { StatusLine } from '@/features/crm/lead/StatusLine';
@@ -149,6 +150,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
             ) : null}
             {on?.deals ? <LeadDeals lead={lead} setup={setup} mayWrite={access.write} /> : null}
             {on?.quotations ? <Quotations leadId={lead.id} mayQuote={access.quote} /> : null}
+            {on?.automations ? <AutomationsCard leadId={lead.id} setup={setup} mayWrite={access.write} /> : null}
             {on?.comments ? <Card className="min-w-0 p-4"><CommentsPanel kind="crm/leads" recordId={lead.id} /></Card> : null}
             {lead.otherLeads.length > 0 ? (
               <Panel title="Other leads of this person">

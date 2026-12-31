@@ -126,7 +126,35 @@ export type SetupQuestion = { key: string; label: string; needed: boolean; ask?:
 export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice';
 export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; active: boolean };
 export type SetupRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
-export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes';
+export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations';
+/** What happens by itself (apps/api .../automations/automation.schema.ts). */
+export type TriggerType = 'lead_created' | 'lead_assigned' | 'status_changed' | 'message_received' | 'form_sent' | 'no_answer' | 'follow_up_late' | 'date_reached' | 'deal_stage' | 'quotation_sent' | 'quotation_accepted' | 'quotation_expired' | 'order_created';
+export type ConditionField = 'source' | 'status' | 'temperature' | 'city' | 'product_group' | 'budget' | 'owner' | 'label' | 'replied';
+export type Condition = { field: ConditionField; is: 'equals' | 'not' | 'at_least' | 'empty' | 'filled'; value: string };
+export type ActionStep =
+  | { kind: 'do'; action: 'assign'; to: string }
+  | { kind: 'do'; action: 'status'; statusKey: string }
+  | { kind: 'do'; action: 'task'; title: string; inMinutes: number }
+  | { kind: 'do'; action: 'notify'; who: string; text: string }
+  | { kind: 'do'; action: 'label'; label: string }
+  | { kind: 'do'; action: 'points'; points: number }
+  | { kind: 'do'; action: 'approval'; approverId: string; text: string }
+  | { kind: 'do'; action: 'message'; templateId: string }
+  | { kind: 'do'; action: 'webhook'; connection: string; path: string };
+export type AutomationStep =
+  | { kind: 'wait'; minutes: number; workingHours: boolean }
+  | { kind: 'wait_reply'; minutes: number; workingHours: boolean }
+  | { kind: 'if'; all: Condition[]; then: AutomationStep[]; otherwise: AutomationStep[] }
+  | { kind: 'stop' }
+  | ActionStep;
+export type Automation = { key: string; name: string; active: boolean; trigger: { type: TriggerType; to: string }; when: Condition[]; steps: AutomationStep[]; activeSince: string | null };
+export type AutomationChoices = { people: Named[]; templates: { id: string; title: string }[]; connections: string[] };
+export type AutomationPreview = { starts: boolean; because: string[]; steps: string[] };
+export type RunState = 'RUNNING' | 'WAITING' | 'APPROVAL' | 'DONE' | 'STOPPED' | 'FAILED';
+export type AutomationRun = {
+  id: string; automationKey: string; name: string; state: RunState; reason: string | null; leadId: string; leadName: string; createdAt: string; resumeAt: string | null; waitingFor: string | null;
+  steps: { what: string; state: string; note: string | null; error: string | null; at: string }[];
+};
 export type SetupDocument = {
   pack: string;
   statuses: SetupStatus[];
@@ -149,8 +177,9 @@ export type SetupDocument = {
   staffReports: ReportKey[];
   /** The reports shown as boxes on the dashboard, in this order. */
   dashboardBoxes: ReportKey[];
+  automations: Automation[];
 };
-export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals';
+export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations';
 
 export type StageKind = 'OPEN' | 'WON' | 'LOST';
 /** What a deal must have before it may enter the stage. */

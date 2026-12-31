@@ -1,0 +1,52 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { answerGet, ok, setup, show, signIn } from '@/features/crm/test-kit';
+import { choose } from '@/test/choose';
+import type { Automation, AutomationRun } from '../types';
+import { AutomationsCard } from './AutomationsCard';
+
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn() }));
+vi.mock('@/api/client', () => ({ api }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), message: vi.fn() }));
+vi.mock('sonner', () => ({ toast }));
+
+const automation: Automation = { key: 'hello', name: 'Say hello', active: true, activeSince: null, trigger: { type: 'lead_created', to: '' }, when: [], steps: [{ kind: 'do', action: 'label', label: 'new' }] };
+const failed: AutomationRun = {
+  id: 'r1', automationKey: 'hello', name: 'Say hello', state: 'FAILED', reason: 'It may or may not have gone', leadId: 'l1', leadName: 'Meena S', createdAt: '2026-12-30T05:00:00.000Z', resumeAt: null, waitingFor: null,
+  steps: [{ what: 'message', state: 'UNSURE', note: null, error: 'WhatsApp did not answer', at: '2026-12-30T05:00:00.000Z' }],
+};
+const live = setup({ automations: [automation] });
+const open = (mayWrite = true) => show('/lead', { '/lead': <AutomationsCard leadId="l1" setup={live} mayWrite={mayWrite} /> });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  signIn({ role: 'OWNER', permissions: ['crm_config:write'] });
+  answerGet(api.get, { '/crm/leads/l1/automation-runs': [failed] });
+});
+
+describe('automations on a lead', () => {
+  it('asks a person what happened to a message nobody knows about', async () => {
+    api.post.mockResolvedValue(ok(failed));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'It was sent: go on' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/automation-runs/r1/retry', { sent: true }));
+    expect(screen.getByText('WhatsApp did not answer')).toBeInTheDocument();
+  });
+
+  it('shows no buttons to somebody who may only read', async () => {
+    signIn({ permissions: ['crm_lead:read'] });
+    open(false);
+    await screen.findByText('Say hello');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('shows what an automation would do without doing it', async () => {
+    api.post.mockResolvedValue(ok({ starts: true, because: [], steps: ['Would add the label new'] }));
+    open();
+    await screen.findByText('WhatsApp did not answer');
+    choose(screen.getByRole('combobox', { name: 'Try an automation on this lead' }), 'Say hello');
+    expect(await screen.findByText('Would add the label new')).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledWith('/crm/automations/test', { leadId: 'l1', automation });
+  });
+});

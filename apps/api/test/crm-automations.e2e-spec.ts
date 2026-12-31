@@ -274,6 +274,26 @@ describe('CRM automations (e2e)', () => {
     calls.mockRestore();
   });
 
+  it('shows what an automation would do for a lead, without doing it', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await publish([], { features: { ...on, inbox: true } });
+    const one = await lead({ city: 'Salem' });
+    const draft = auto('draft', 'lead_created', [label('tried'), wait(60), { kind: 'do', action: 'message', templateId: template }], { when: [{ field: 'city', is: 'equals', value: 'Salem' }] });
+    const sent = templates.length;
+    expect(await crm.call(crm.owner.token, 'post', '/crm/automations/test', 200, { leadId: one.id, automation: draft })).toEqual({
+      starts: true,
+      because: ['Yes: City is Salem'],
+      steps: ['Would add the label tried', 'Would wait 1 hour', 'Would send the WhatsApp message "Hello", if the lead agreed to it'],
+    });
+    await settle();
+    expect(await runs(one.id)).toEqual([]);
+    expect((await stored(one.id)).labels).toEqual([]);
+    expect(templates).toHaveLength(sent);
+    // Salespeople do not change automations.
+    await crm.call(priya.token, 'post', '/crm/automations/test', 403, { leadId: one.id, automation: draft });
+    expect(await crm.call(crm.owner.token, 'get', '/crm/automations/choices', 200)).toMatchObject({ templates: [{ id: template, title: 'Hello' }], people: expect.arrayContaining([expect.objectContaining({ id: priya.id, name: 'Priya' })]) });
+  });
+
   it('shows a refusal, and tries again only when a person says so', async () => {
     if (!E2E_DB_ENABLED) return;
     await publish([auto('hello', 'lead_created', [{ kind: 'do', action: 'message', templateId: template }, label('greeted')])], { features: { ...on, inbox: true } });

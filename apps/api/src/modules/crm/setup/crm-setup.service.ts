@@ -6,7 +6,9 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { ModuleAccessService } from '../../../common/config/module-access.service';
 import { AuditService } from '../../audit/audit.service';
 import { assignableNode } from '../../crm-groups/crm-nodes';
+import { preview, type Preview } from '../automations/automation-preview';
 import { allSteps, stampAutomations, type Automation } from '../automations/automation.schema';
+import type { Facts } from '../automations/automation-steps';
 import { assignees, ruleFor } from '../leads/lead-assignment';
 import { isQualified, openQuestions } from '../leads/lead-status';
 import { changesBetween, type Names } from './setup-changes';
@@ -17,7 +19,7 @@ export type LiveSetup = { version: number; document: CrmSetup; publishedAt: Date
 export type SampleLead = { shopId?: string | null; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string; answers?: Record<string, string> };
 
 /** The parts of the document each everyday right covers. */
-const PART_OF: Readonly<Record<OwnerMay, keyof CrmSetup>> = { statuses: 'statuses', sources: 'sources', fields: 'fields', assignment: 'assignment', questions: 'questions', scoring: 'scoring', dashboardBoxes: 'dashboardBoxes' };
+const PART_OF: Readonly<Record<OwnerMay, keyof CrmSetup>> = { statuses: 'statuses', sources: 'sources', fields: 'fields', assignment: 'assignment', questions: 'questions', scoring: 'scoring', dashboardBoxes: 'dashboardBoxes', automations: 'automations' };
 
 @Injectable()
 export class CrmSetupService {
@@ -151,6 +153,36 @@ export class CrmSetupService {
   /** Approved WhatsApp messages without blanks: the ones the AI may write first. */
   templates(companyId: string) {
     return this.prisma.crmWaTemplate.findMany({ where: { companyId, status: 'APPROVED', variables: { isEmpty: true } }, select: { id: true, title: true }, orderBy: { title: 'asc' } });
+  }
+
+  /** The saved connections an automation can call. */
+  async connections(companyId: string): Promise<string[]> {
+    const rows = await this.prisma.integrationConnection.findMany({ where: { companyId }, select: { name: true }, orderBy: { name: 'asc' } });
+    return rows.map((one) => one.name);
+  }
+
+  /** What an automation shows by name: everybody who can be given leads, the messages and the connections. */
+  async automationChoices(companyId: string) {
+    const [shops, templates, connections] = await Promise.all([this.people(companyId), this.templates(companyId), this.connections(companyId)]);
+    const people = [...new Map(shops.flatMap((shop) => shop.people.map((one) => [one.id, { id: one.id, name: one.name }] as const))).values()].sort((a, b) => a.name.localeCompare(b.name));
+    return { people, templates, connections };
+  }
+
+  /** What one automation would do for a lead like this one. Nothing is written or sent. */
+  async previewAutomation(companyId: string, setup: CrmSetup, automation: Automation, facts: Facts): Promise<Preview> {
+    const { people, templates } = await this.automationChoices(companyId);
+    return preview(automation, facts, setup, {
+      person: (id) => people.find((one) => one.id === id)?.name ?? 'somebody who left',
+      template: (id) => templates.find((one) => one.id === id)?.title ?? 'a message that is gone',
+    });
+  }
+
+  /** The same for a draft in Control Center, which has no lead of the customer to try it on. */
+  async tryAutomation(companyId: string, document: unknown, automationKey: string, facts: Facts): Promise<Preview> {
+    const setup = this.read(document);
+    const automation = setup.automations.find((one) => one.key === automationKey);
+    if (!automation) throw new BadRequestException('There is no such automation');
+    return this.previewAutomation(companyId, setup, automation, facts);
   }
 
   /** Groups a new customer can be put into. */

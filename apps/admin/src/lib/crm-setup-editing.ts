@@ -1,3 +1,4 @@
+import { automationProblems } from './crm-automation-words';
 import type { AiSignal, CrmFeature, CrmQuestion, CrmReportKey, CrmRule, CrmSetup, CrmShop, CrmStatusKind, CustomerGroup, OwnerMay, SampleLead } from './crm-setup-api';
 
 export type SetupPart = keyof CrmSetup;
@@ -6,7 +7,7 @@ export type SetupEdits = Partial<CrmSetup>;
 export type SetupProblem = { part: SetupPart; message: string };
 
 /** As in the API's schema. */
-export const MOST = { statuses: 30, sources: 40, questions: 20, fields: 50, assignment: 50, choices: 30, cities: 50, productGroups: 50, pipelines: 10, stages: 20, lostReasons: 30 } as const;
+export const MOST = { statuses: 30, sources: 40, questions: 20, fields: 50, assignment: 50, choices: 30, cities: 50, productGroups: 50, pipelines: 10, stages: 20, lostReasons: 30, automations: 50, steps: 30, depth: 3, conditions: 5 } as const;
 export const NAME_LENGTH = 60;
 export const REASON_LENGTH = { min: 3, max: 500 } as const;
 
@@ -18,6 +19,7 @@ export const OWNER_PARTS: { part: OwnerMay; label: string }[] = [
   { part: 'questions', label: 'When a lead is qualified' },
   { part: 'scoring', label: 'What each sign in an enquiry is worth' },
   { part: 'dashboardBoxes', label: 'The boxes of the dashboard' },
+  { part: 'automations', label: 'Automations' },
 ];
 
 /** As the server titles them. */
@@ -62,6 +64,7 @@ export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
   { key: 'googleLeads', label: 'Leads from Google Ads forms', note: 'Google sends the leads of its ad forms. Off until you switch it on' },
   { key: 'metaLeads', label: 'Leads from Facebook and Instagram forms', note: 'The company connects its Facebook Page. Needs Lead forms on. Off until you switch it on' },
   { key: 'deals', label: 'Deals and sales stages', note: 'Staff follow each sale stage by stage, from offer to won or lost. Off until you switch it on' },
+  { key: 'automations', label: 'Automations', note: 'The program follows up, gives leads away and sends approved messages by itself. Off until you switch it on' },
 ];
 
 export const PART_LABEL: Record<SetupPart, string> = {
@@ -83,6 +86,8 @@ export const PART_LABEL: Record<SetupPart, string> = {
   dealApproverId: 'Who approves deals',
   staffReports: 'Which reports staff see',
   dashboardBoxes: 'Dashboard boxes',
+  automations: 'Automations',
+  workingHours: 'Working hours',
 };
 
 /** Statuses the program sets by itself: they can be renamed and moved, not switched off. */
@@ -312,6 +317,10 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
   if (!whole(setup.ai.monthlyRuns, 0, 100_000)) add('ai', 'Type the AI checks a month as a whole number up to 100000.');
   if (!whole(setup.ai.askLimit, 1, 20)) add('ai', 'Type the questions before a person takes over as a number from 1 to 20.');
   if (!whole(setup.ai.quietHours, 1, 22)) add('ai', 'Type the hours without an answer as a number from 1 to 22.');
+  for (const problem of automationProblems(setup.automations)) add('automations', problem);
+  const { days, from, to } = setup.workingHours;
+  if (days.length === 0) add('workingHours', 'Tick at least one working day.');
+  if (!from || !to || from >= to) add('workingHours', 'Working hours end after they start.');
   const { customerGroupId } = setup.conversion;
   if (customerGroupId && !customerGroups.some((one) => one.id === customerGroupId)) add('conversion', 'New customers are put in a group that can no longer be used. Choose another one.');
   return problems;

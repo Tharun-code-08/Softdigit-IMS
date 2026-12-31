@@ -1,12 +1,15 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { RequestUser } from '../../../common/types/request-user';
+import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { visibleLeads } from '../access/crm-access';
 import { LeadsService } from '../leads/leads.service';
 import type { CrmSetup } from '../setup/crm-setup.schema';
+import { CrmSetupService } from '../setup/crm-setup.service';
+import { automationSchema } from './automation.schema';
 import { after } from './automation-steps';
-import { AutomationRunner } from './automation-runner.service';
+import { AutomationRunner, factsOf, LEAD_FOR_RUN } from './automation-runner.service';
 
 const WITH_STEPS = { steps: { orderBy: { seq: 'asc' } }, lead: { select: { contact: { select: { name: true } } } } } satisfies Prisma.CrmAutomationRunInclude;
 type Run = Prisma.CrmAutomationRunGetPayload<{ include: typeof WITH_STEPS }>;
@@ -18,6 +21,7 @@ export class AutomationRunsService {
     private readonly prisma: PrismaService,
     private readonly leads: LeadsService,
     private readonly runner: AutomationRunner,
+    private readonly setups: CrmSetupService,
   ) {}
 
   /** The runs of one lead, for whoever may see the lead. */
@@ -25,6 +29,19 @@ export class AutomationRunsService {
     const { setup, row } = await this.leads.visible(user, leadId);
     const runs = await this.prisma.crmAutomationRun.findMany({ where: { companyId: row.companyId, leadId: row.id }, include: WITH_STEPS, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 50 });
     return runs.map((run) => asJson(run, setup));
+  }
+
+  choices(user: RequestUser) {
+    return this.setups.automationChoices(requireCompanyId(user));
+  }
+
+  /** A test run on a lead this person may see, with the live setup. Nothing is written or sent. */
+  async test(user: RequestUser, leadId: string, input: unknown) {
+    const { setup, row } = await this.leads.visible(user, leadId);
+    const parsed = automationSchema.safeParse(input);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0].message);
+    const lead = await this.prisma.crmLead.findUniqueOrThrow({ where: { id: row.id }, include: LEAD_FOR_RUN });
+    return this.setups.previewAutomation(row.companyId, setup, parsed.data, factsOf(lead, false));
   }
 
   /** The latest runs of the leads this person may see. */

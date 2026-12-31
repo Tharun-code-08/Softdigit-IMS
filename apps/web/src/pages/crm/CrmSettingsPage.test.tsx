@@ -179,3 +179,37 @@ describe('what a sign in an enquiry is worth', () => {
     expect(screen.queryByRole('region', { name })).toBeNull();
   });
 });
+
+describe('automations', () => {
+  it('adds a ready one with a step of its own, and sends the automations alone', async () => {
+    live = setup({ features: { ...setup().document.features, automations: true } }, ['automations']);
+    answerGet(api.get, { '/crm/setup': () => live, '/crm/automations/choices': { people: [], templates: [], connections: [] } });
+    open();
+    const panel = await part('Automations');
+    choose(within(panel).getByRole('combobox', { name: 'Add an automation' }), 'Follow up on a quotation');
+    choose(within(panel).getByRole('combobox', { name: 'Add a step to Follow up on a quotation' }), 'Add a label');
+    save();
+    expect(await screen.findByText('Fill in every step of "Follow up on a quotation"')).toBeInTheDocument();
+    type(within(panel).getByRole('textbox', { name: 'step 3 of Follow up on a quotation, label' }), 'chased');
+    save();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('CRM settings saved'));
+    const [, body] = api.patch.mock.calls[0];
+    expect(Object.keys(body.changes)).toEqual(['automations']);
+    expect(body.changes.automations[0]).toMatchObject({ key: 'follow_up_on_a_quotation', active: true, trigger: { type: 'quotation_sent', to: '' }, steps: [{ kind: 'wait' }, { action: 'task' }, { action: 'label', label: 'chased' }] });
+  });
+
+  it('only switches what has choices inside it, and hides all of it while the feature is off', async () => {
+    const rich = { key: 'rich', name: 'With choices', active: true, activeSince: null, trigger: { type: 'lead_created' as const, to: '' }, when: [], steps: [{ kind: 'if' as const, all: [{ field: 'city' as const, is: 'equals' as const, value: 'Salem' }], then: [], otherwise: [] }] };
+    live = setup({ features: { ...setup().document.features, automations: true }, automations: [rich] }, ['automations']);
+    answerGet(api.get, { '/crm/setup': () => live, '/crm/automations/choices': { people: [], templates: [], connections: [] } });
+    const { unmount } = open();
+    const panel = await part('Automations');
+    expect(within(panel).getByRole('switch', { name: 'With choices is on' })).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Remove With choices' })).not.toBeInTheDocument();
+    unmount();
+    live = setup({ automations: [rich] }, ['automations', 'sources']);
+    open();
+    await part('Lead sources');
+    expect(screen.queryByRole('region', { name: 'Automations' })).not.toBeInTheDocument();
+  });
+});

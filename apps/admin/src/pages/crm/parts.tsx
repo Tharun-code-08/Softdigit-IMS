@@ -6,6 +6,9 @@ import { nameProblem, NAME_LENGTH, type SetupPart } from '@/lib/crm-setup-editin
 
 /** What every editor gets: the setup as it stands on the page, the one the shop works with, and a way to change a part. */
 export type EditorProps = {
+  companyId: string;
+  /** Names of the customer's saved connections. */
+  connections: string[];
   setup: CrmSetup;
   live: CrmSetup;
   shops: CrmShop[];

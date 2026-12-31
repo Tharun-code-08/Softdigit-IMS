@@ -18,6 +18,12 @@ const trySchema = z.strictObject({
   samples: z.array(z.strictObject({ shopId: z.string().uuid().nullish(), city: z.string().max(80).optional(), productGroup: z.string().max(100).optional(), need: z.string().max(500).optional(), budget: z.string().max(20).optional(), neededBy: z.string().max(10).optional(), answers: z.record(z.string().max(40), z.string().max(500)).optional() })).max(10),
 });
 
+const tryAutomationSchema = z.strictObject({
+  document: z.unknown(),
+  automationKey: z.string().max(40),
+  sample: z.strictObject({ source: z.string().max(40).default(''), status: z.string().max(40).default(''), temperature: z.string().max(10).default(''), city: z.string().max(80).default(''), product_group: z.string().max(100).default(''), budget: z.number().min(0).nullable().default(null), owner: z.string().max(40).default(''), label: z.array(z.string().max(40)).max(10).default([]), replied: z.boolean().default(false) }),
+});
+
 function read<T>(schema: z.ZodType<T>, body: unknown): T {
   const parsed = schema.safeParse(body);
   if (!parsed.success) throw new BadRequestException(parsed.error.issues[0].message);
@@ -43,7 +49,7 @@ export class PlatformCrmSetupController {
   @Get()
   @ApiOperation({ summary: 'The live setup, the draft with its changes, the versions, and who can be given leads' })
   overview(@Param('companyId', uuid) companyId: string) {
-    return this.as(companyId, async () => ({ ...(await this.setups.overview(companyId)), shops: await this.setups.people(companyId), customerGroups: await this.setups.customerGroups(companyId), templates: await this.setups.templates(companyId) }));
+    return this.as(companyId, async () => ({ ...(await this.setups.overview(companyId)), shops: await this.setups.people(companyId), customerGroups: await this.setups.customerGroups(companyId), templates: await this.setups.templates(companyId), connections: await this.setups.connections(companyId) }));
   }
 
   @Put('draft')
@@ -63,6 +69,14 @@ export class PlatformCrmSetupController {
   try(@Param('companyId', uuid) companyId: string, @Body() body: unknown) {
     const { document, samples } = read(trySchema, body);
     return this.as(companyId, () => this.setups.trySamples(companyId, document, samples));
+  }
+
+  @Post('try-automation')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'What one automation would do for a made-up lead. Nothing is written or sent' })
+  tryAutomation(@Param('companyId', uuid) companyId: string, @Body() body: unknown) {
+    const { document, automationKey, sample } = read(tryAutomationSchema, body);
+    return this.as(companyId, () => this.setups.tryAutomation(companyId, document, automationKey, sample));
   }
 
   @Post('publish')
