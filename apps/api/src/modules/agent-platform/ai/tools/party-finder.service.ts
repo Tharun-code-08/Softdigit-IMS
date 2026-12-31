@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { matchParty, normalizeName, type PartyCandidate } from '@/common/matching/name-matching';
+import { matchParty, normalizeName, partiesNamed, type PartyCandidate } from '@/common/matching/name-matching';
 import type { RequestUser } from '@/common/types/request-user';
 import { requireCompanyId, shopIdsForUser } from '@/common/utils/shop-scope';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -24,6 +24,18 @@ export class PartyFinderService {
       take: 20_000,
     });
     return pickCustomer(said, rows);
+  }
+
+  /** The suppliers and customers a whole message names, of those this person may see. */
+  async namedIn(user: RequestUser, text: string, kinds: { suppliers: boolean; customers: boolean }): Promise<{ suppliers: string[]; customers: string[] }> {
+    const shops = shopIdsForUser(user);
+    const companyId = requireCompanyId(user);
+    const [suppliers, customers] = await Promise.all([
+      kinds.suppliers ? this.prisma.supplier.findMany({ where: { isActive: true, companyId }, select: { id: true, supplierName: true }, take: 20_000 }) : [],
+      kinds.customers ? this.prisma.customer.findMany({ where: { isActive: true, shop: { companyId }, ...(shops?.length ? { shopId: { in: shops } } : {}) }, select: { id: true, customerName: true }, take: 20_000 }) : [],
+    ]);
+    const names = (rows: Array<{ id: string; name: string }>) => [...new Set(partiesNamed(text, rows.map((r) => ({ ...r, gstin: null, phone: null }))).map((p) => p.name))].slice(0, 10);
+    return { suppliers: names(suppliers.map((s) => ({ id: s.id, name: s.supplierName }))), customers: names(customers.map((c) => ({ id: c.id, name: c.customerName }))) };
   }
 
   /** `null`: nobody on file has that name, which is no problem for a document that takes a new supplier's name. */

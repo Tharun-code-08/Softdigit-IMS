@@ -1,3 +1,5 @@
+import { isIndic, soundKey, soundsAlike } from './sound';
+
 /** Matching: at or above this a line is taken as that product; below it a person picks. */
 export const AUTO_MATCH = 0.9;
 /** Below this no product is even suggested. */
@@ -128,7 +130,7 @@ const compact = (raw: string) => raw.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/
 const isFigure = (word: string) => /^\d/.test(word);
 
 type Entry = { product: ProductCandidate; code: string; words: string[]; key: string };
-type Index = { entries: Entry[]; byCode: Map<string, Entry[]>; byBarcode: Map<string, Entry>; byKey: Map<string, Entry[]>; byWord: Map<string, Entry[]>; alike: Map<string, Array<[string, number]>> };
+type Index = { entries: Entry[]; byCode: Map<string, Entry[]>; byBarcode: Map<string, Entry>; byKey: Map<string, Entry[]>; byWord: Map<string, Entry[]>; /** By the sound of the whole name, for a message in other letters. */ bySound: Map<string, Entry[]>; alike: Map<string, Array<[string, number]>> };
 const push = (map: Map<string, Entry[]>, key: string, entry: Entry) => {
   const list = map.get(key);
   if (list) list.push(entry);
@@ -140,7 +142,7 @@ const INDEXES = new WeakMap<readonly ProductCandidate[], Index>();
 function indexOf(products: readonly ProductCandidate[]): Index {
   const known = INDEXES.get(products);
   if (known) return known;
-  const index: Index = { entries: [], byCode: new Map(), byBarcode: new Map(), byKey: new Map(), byWord: new Map(), alike: new Map() };
+  const index: Index = { entries: [], byCode: new Map(), byBarcode: new Map(), byKey: new Map(), byWord: new Map(), bySound: new Map(), alike: new Map() };
   for (const product of products) {
     const words = nameWords(product.description);
     const entry: Entry = { product, code: compact(product.productCode), words, key: words.join('') };
@@ -149,6 +151,8 @@ function indexOf(products: readonly ProductCandidate[]): Index {
     if (entry.key) push(index.byKey, entry.key, entry);
     for (const barcode of product.barcodes ?? []) index.byBarcode.set(compact(barcode), entry);
     for (const word of new Set(words)) push(index.byWord, word, entry);
+    const sounds = words.map(soundKey);
+    if (sounds.length && sounds.every(Boolean)) push(index.bySound, sounds.join(' '), entry);
   }
   INDEXES.set(products, index);
   return index;
@@ -174,6 +178,8 @@ function codesIn(text: string, index: Index): Entry[] {
 function wordSimilarity(a: string, b: string): number {
   if (a === b) return 1;
   if (isFigure(a) || isFigure(b)) return 0;
+  // Written in other letters: alike by sound or not at all.
+  if (isIndic(a) !== isIndic(b)) return soundsAlike(a, b) ? 0.8 : 0;
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
   if (short.length >= 3 && long.startsWith(short)) return a.length <= b.length && short.length >= 4 ? 0.9 : 0.6;
   // Too different in length to come near the least that counts.
@@ -331,6 +337,11 @@ export function productsNamed(text: string, products: readonly ProductCandidate[
       for (let to = from; to < Math.min(words.length, from + 6); to++) {
         key += words[to];
         if (key.length >= 3) take(index.byKey.get(key));
+        // The full name of one product in other letters ("ब्लू पेन"), three sounds at least.
+        const span = words.slice(from, to + 1);
+        const alike = index.bySound.get(span.map(soundKey).join(' ')) ?? [];
+        const sounded = alike.filter((e) => e.words.every((w, i) => w === span[i] || soundsAlike(w, span[i]!)));
+        if (sounded.length === 1 && span.map(soundKey).join('').length >= 3) take(sounded);
       }
     }
     if (found.size >= 80) break;
@@ -410,6 +421,18 @@ export function matchParty(party: { name: string | null; gstin: string | null; p
   const tie = (scored[1] && best && best.score - scored[1].score < 0.03) || (best && best.score < 1 && fits.length > 1);
   if (best && best.score >= AUTO_MATCH && !tie) return { id: best.c.id, score: round(best.score), method: 'name', suggestions };
   return { id: null, score: best ? round(Math.min(best.score, 0.89)) : 0, method: 'none', suggestions, fits: fits.length, ...(fits.length === 1 ? { onlyFit: fits[0]!.c.id } : {}) };
+}
+
+/** The parties a whole message names: every word of the name that tells it apart stands in the message, in any letters. */
+export function partiesNamed(text: string, candidates: readonly PartyCandidate[]): PartyCandidate[] {
+  const said = new Set(normalizeName(text.slice(0, 4000)).split(' '));
+  const sounds = [...said].map((w) => ({ w, indic: isIndic(w), key: soundKey(w) })).filter((s) => s.key.length >= 2);
+  const inOtherLetters = (word: string) => sounds.some((s) => s.indic !== isIndic(word) && soundsAlike(s.w, word));
+  return candidates.filter((c) => {
+    const words = partyWords(c.name);
+    const own = words.filter((w) => !TRADE_WORDS.has(w));
+    return own.length > 0 && own.join('').length >= 3 && own.every((w) => said.has(w) || inOtherLetters(w));
+  });
 }
 
 const round = (n: number) => Math.round(n * 10_000) / 10_000;

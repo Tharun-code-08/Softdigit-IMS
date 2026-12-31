@@ -58,6 +58,15 @@ describe('reply guard', () => {
   });
 });
 
+describe('a draft that was never made, in the person’s language', () => {
+  it.each(['कुमार एजेंसीज़ से 40 ब्लू पेन का पर्चेज़ ऑर्डर ड्राफ्ट कर दिया है। अप्रूव करें।', 'Draft kar diya hai, approve karo', 'வரைவு உருவாக்கப்பட்டது. அப்ரூவ் செய்யுங்கள்'])('knows %j', (text) => {
+    expect([claimsDraftMade(text), asksForApproval(text)]).toEqual([true, true]);
+  });
+  it.each(['Aapka order deliver ho gaya hai', '3 PO अप्रूव के लिए बाकी हैं', 'ऑर्डर #5 डिलीवर हो गया'])('does not take %j for one', (text) => {
+    expect([claimsDraftMade(text), asksForApproval(text)]).toEqual([false, false]);
+  });
+});
+
 describe('claimsDraftMade', () => {
   it.each([
     'Your updated purchase order draft #7 is ready to review: 80 × Blue Pen.',

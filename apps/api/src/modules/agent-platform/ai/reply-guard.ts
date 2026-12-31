@@ -47,6 +47,9 @@ export const isFailedReply = (text: string): boolean => FAILED_REPLY.some((patte
 /** Asking for approval in words only the draft a tool made may use. */
 const ASKS_APPROVAL = /\bdraft\s*#\s*\d+|\b(?:reply|type|say|tap|send)\s+(?:with\s+)?["“*_]*approve\b["”*_]*(?=\s+(?:to|and)\b|\s*(?:[.!\n]|$))/i;
 
+/** The same in Hindi, Hinglish or Tamil: "अप्रूव करें", "approve kar do", "அப்ரூவ் செய்யுங்கள்". */
+const ASKS_APPROVAL_INDIC = /(?:अप्रूव|मंज़ूर|मंजूर|स्वीकृत)\s+(?:करें|करो|कीजिए|कीजिये|कर\s+(?:दें|दो|दीजिए))|(?:அப்ரூவ்|ஒப்புதல்)\s+(?:செய்|அளி|கொடு|பண்ணு)|அங்கீகரிக்கவும்|\bapprove\s+(?:kar|karo|karen|karein|kare|kijiye|pannu\w*|pannunga|seyya\w*)\b/i;
+
 const sentences = (text: string): string[] => text.split(/\n+|(?<=[.!?])\s+/).filter(Boolean);
 
 export function claimsDone(text: string): boolean {
@@ -68,6 +71,9 @@ const DRAFT_MADE: RegExp[] = [
 /** "draft tayyar hai", "ड्राफ्ट तैयार है", "order ban gaya", "வரைவு தயார்": a draft said to be made, in Hindi, Hinglish or Tamil. */
 const DRAFT_WORD = /(?:draft|ड्राफ्ट|ड्राफ़्ट|order|ऑर्डर|आर्डर|पर्चेज़|purchase|receipt|रसीद|issue|வரைவு|ஆர்டர்)/i;
 const READY_WORD = /(?:tayyar|taiyar|tayar|ban\s+gaya|bana\s+(?:diya|di)|ready\s+(?:hai|ho\s+gaya)|तैयार|बन\s+गया|बना\s+(?:दिया|दी)|தயார்|தயாராக)/i;
+/** The word draft itself with any word for done: "ड्राफ्ट कर दिया है", "draft panniten". (An order "ho gaya" may be one that was looked up.) */
+const DRAFT_ITSELF = /(?:draft|ड्राफ्ट|ड्राफ़्ट|வரைவு|டிராஃப்ட்|டிராப்ட்)/i;
+const DONE_WORD = /(?:kar\s+(?:diya|di)\b|ho\s+gaya|pann?itt?en|रेडी|कर\s+(?:दिया|दी)|हो\s+गया|ரெடி|செய்து\s*விட்டேன்|செய்யப்பட்டது|உருவாக்கப்பட்டது|உருவாக்கி\s*விட்டேன்)/i;
 /** Says what has not happened or would not: "nahi", "agar", "jab tak", "bina". */
 const NOT_A_CLAIM_INDIC = /(?:\bnahi\b|\bnahin\b|\bagar\b|\bjab\s+tak\b|\bbina\b|\bmat\b|नहीं|नही|अगर|जब\s+तक|बिना|இல்லை|என்றால்)/i;
 
@@ -78,7 +84,7 @@ const NOT_A_CLAIM_INDIC = /(?:\bnahi\b|\bnahin\b|\bagar\b|\bjab\s+tak\b|\bbina\b
 export function claimsDraftMade(text: string): boolean {
   return sentences(text).some((s) => {
     if (!NOT_A_CLAIM.test(s) && DRAFT_MADE.some((pattern) => pattern.test(s))) return true;
-    return DRAFT_WORD.test(s) && READY_WORD.test(s) && !NOT_A_CLAIM_INDIC.test(s) && !NOT_A_CLAIM.test(s);
+    return ((DRAFT_WORD.test(s) && READY_WORD.test(s)) || (DRAFT_ITSELF.test(s) && DONE_WORD.test(s))) && !NOT_A_CLAIM_INDIC.test(s) && !NOT_A_CLAIM.test(s);
   });
 }
 
@@ -161,7 +167,7 @@ export function asksWhichStore(text: string): boolean {
 }
 
 export function asksForApproval(text: string): boolean {
-  return ASKS_APPROVAL.test(text);
+  return ASKS_APPROVAL.test(text) || sentences(text).some((s) => ASKS_APPROVAL_INDIC.test(s) && !NOT_A_CLAIM_INDIC.test(s) && !NOT_A_CLAIM.test(s));
 }
 
 /** "approve all", "yes approve task 23", "confirm these 57 items": an approval, however it is worded. */

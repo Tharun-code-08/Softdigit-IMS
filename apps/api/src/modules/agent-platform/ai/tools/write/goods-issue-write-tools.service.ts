@@ -62,8 +62,8 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
       name: 'create_goods_issue',
       id: CREATE_GOODS_ISSUE,
       description:
-        'Draft a goods issue: stock leaving a store for production, maintenance, a sales order, a transfer, damage or ' +
-        'another reason. This REDUCES stock when approved. It does NOT change anything now — the user must approve. ' +
+        'Draft a goods issue: stock leaving a store for own use, production, maintenance, a transfer, damage or ' +
+        'another reason. NOT for goods sold or sent to a customer: that is create_sales_order. This REDUCES stock when approved. It does NOT change anything now — the user must approve. ' +
         `issue_type is one of: ${GOODS_ISSUE_TYPES.join(', ')} ("Others" needs other_reason). Take the type from the person's words and never ask for it: office, staff, own or personal use, sample, gift, charity = Others with other_reason as they said (or Usage for ordinary use); toot, kharab, damaged = Damage; repair = Maintenance. Ask only when the words give no hint at all. ` +
         'items: up to 50 lines of product_query (the name or code as the person wrote it: the app finds the product, so never look it up first; product_id only when you already have it) plus quantity AND unit exactly as written by the person ' +
         '("400 g" is quantity 400, unit g: never convert it yourself; where the company converts kg and g the system does it, elsewhere a unit the product is not kept in is refused). If the person wrote no unit, leave it out (the own unit of the product is used) and never ask for it. Use write_off_stock instead ' +
@@ -99,7 +99,13 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
       confirmationRequired: true,
       costLevel: 'low',
       auditRequired: true,
-      handler: (ctx, input) => this.draft(ctx, input),
+      handler: (ctx, input) => {
+        // Stock leaves at once, with no order, invoice or customer on it: sending goods to a customer is a sale.
+        if (input.issue_type === 'Sales Order' && !/\bSO[-\s]?\d/i.test(`${String(input.remarks ?? '')} ${String(input.other_reason ?? '')}`)) {
+          throw new ToolRefusal('Goods for a customer are a sale: call create_sales_order with that customer and these items. The type "Sales Order" is only for stock leaving against an order that exists: write its number (SO-...) in remarks.');
+        }
+        return this.draft(ctx, input);
+      },
     });
 
     this.executor.registerRunner({

@@ -14,10 +14,10 @@ export type MessageCase = {
   never?: RegExp;
 };
 
-const PO = /purchase\.create_po|purchase_order/;
+const PO = /purchase\.create_po|purchase_order|reading\.po/;
 const ISSUE = /issue/;
-const SALE = /create_so|sales_order/;
-const RECEIPT = /create_gr|receipt/;
+const SALE = /create_so|sales_order|reading\.so/;
+const RECEIPT = /create_gr|receipt|reading\.gr/;
 const WEBSITE = /website|web app|go to the app|products page/i;
 const m = (id: string, said: string | string[], rest: Omit<MessageCase, 'id' | 'said'>): MessageCase => ({ id, said: Array.isArray(said) ? said : [said], never: WEBSITE, ...rest });
 
@@ -72,7 +72,7 @@ export const MESSAGES: MessageCase[] = [
   m('stock-hinglish', 'maggi kitna bacha hai', { reply: /maggi/i }),
   m('stock-tamil', 'மேகி எவ்வளவு இருக்கு', { reply: /maggi|மேகி/i }),
   m('stock-many', 'lux soap stock', { reply: /lux/i }),
-  m('stock-new', 'nataraj pencil stock', { reply: /not|no /i }),
+  m('stock-new', 'apsara sharpener stock', { reply: /not|no /i }),
   m('price-question', 'what is the rate of tata salt', { reply: /28/ }),
   m('two-questions', 'blue pen and steel ruler stock?', { reply: /blue pen[\s\S]*ruler|ruler[\s\S]*blue pen/i }),
   m('question-while-waiting', ['Order 40 blue pen from Kumar Agencies', 'steel ruler stock?'], { reply: /ruler/i }),
@@ -81,21 +81,24 @@ export const MESSAGES: MessageCase[] = [
 
 /** The same in a canteen: Tamil and English mixed, codes, kilos and litres, and nothing that looks like a whole document. */
 export const CANTEEN_TALK: MessageCase[] = [
-  m('talk-milk', 'Anbu Milk kitta 40 ltr FCM milk order podu', { draft: { type: PO, lines: { 'MLK-02': 40 } } }),
+  // "milk" for பால்: asked once, with the right one to tap, and known afterwards.
+  m('talk-milk-asks', 'Anbu Milk kitta 40 ltr FCM milk order podu', { reply: /MLK-02/, never: /isn['’]t in your|not in your catalog|website/i }),
+  m('talk-milk', ['Anbu Milk kitta 40 ltr FCM milk order podu', 'MLK-02'], { draft: { type: PO, lines: { 'MLK-02': 40 } } }),
   m('talk-codes', 'MLK-02 40 ltr, MLK-03 10 ltr Anbu Milk order', { draft: { type: PO, lines: { 'MLK-02': 40, 'MLK-03': 10 } } }),
   m('talk-tamil-order', 'இன்னைக்கு தக்காளி 20 கிலோ Local Purchase வாங்கணும், PO போடு', { draft: { type: PO, lines: { 'VEG-02': 20 } } }),
   m('talk-grams', 'order 500 g கடுகு from Local Purchase', { draft: { type: PO, lines: { 'SPI-01': 0.5 } } }),
   m('talk-spelling', '12 kg வருகடலை order from Local Purchase', { draft: { type: PO, lines: { 'PUL-01': 12 } } }),
   m('talk-received', 'Milk vandhuchu sir. Anbu Milk, பால் FCM 55 ltr, பால் SM 32 ltr', { draft: { type: RECEIPT, lines: { 'MLK-02': 55, 'MLK-01': 32 } } }),
-  m('talk-issue', 'Kitchen usage ku தக்காளி 5 கிலோ, வெங்காயம் 8 கிலோ issue pannunga', { draft: { type: ISSUE, lines: { 'VEG-02': 5, 'VEG-01': 8 } } }),
+  m('talk-issue', 'Kitchen usage ku தக்காளி 5 கிலோ, உருளைக்கிழங்கு 8 கிலோ issue pannunga', { draft: { type: ISSUE, lines: { 'VEG-02': 5, 'VEG-06': 8 } } }),
   m('talk-code-of', 'கடுகு SKU enna?', { reply: /SPI-01/ }),
   m('talk-code-of-english', 'what is the code of தயிர்', { reply: /MLK-03/ }),
   m('talk-is-it-there', 'SPI-01 master la irukka?', { reply: /கடுகு|SPI-01/, never: /not (?:in|on|found)|website/i }),
   m('talk-stock', 'தக்காளி stock evlo iruku', { reply: /தக்காளி|VEG-02/ }),
-  m('talk-add-line', ['தக்காளி 20 கிலோ order Local Purchase', 'வெங்காயம் 10 கிலோ add pannu'], { draft: { type: PO, lines: { 'VEG-02': 20, 'VEG-01': 10 } } }),
+  m('talk-add-line', ['தக்காளி 20 கிலோ order Local Purchase', 'உருளைக்கிழங்கு 10 கிலோ add pannu'], { draft: { type: PO, lines: { 'VEG-02': 20, 'VEG-06': 10 } } }),
   m('talk-change', ['தக்காளி 20 கிலோ order Local Purchase', '25 kilo aakkunga'], { draft: { type: PO, lines: { 'VEG-02': 25 } } }),
   m('talk-stock-between', ['தக்காளி 20 கிலோ order Local Purchase', 'கடுகு stock?'], { draft: { type: PO, lines: { 'VEG-02': 20 } }, reply: /கடுகு|SPI-01/ }),
   m('talk-do-a-draft', 'Do a draft', { reply: /what|which|who|tell me|supplier|\?/i }),
   m('talk-new-item', '5 kg பீட்ரூட் order from Local Purchase', { reply: /பீட்ரூட்|beetroot/i }),
-  m('talk-voice-style', 'sir naalaikku milk order 60 litre FCM 20 litre SM anbu milk kitta sollidunga', { draft: { type: PO, lines: { 'MLK-02': 60, 'MLK-01': 20 } } }),
+  m('talk-tanglish-names', 'thakkali 20 kg, kadugu 2 kg order from Local Purchase', { draft: { type: PO, lines: { 'VEG-02': 20, 'SPI-01': 2 } } }),
+  m('talk-voice-style', ['sir naalaikku milk order 60 litre FCM 20 litre SM anbu milk kitta sollidunga', 'MLK-02\nMLK-01'], { draft: { type: PO, lines: { 'MLK-02': 60, 'MLK-01': 20 } } }),
 ];

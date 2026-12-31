@@ -1,0 +1,38 @@
+import { matchParty, matchProduct, partiesNamed, productsNamed, type ProductCandidate } from './name-matching';
+import { soundKey, soundsAlike } from './sound';
+
+const shop: ProductCandidate[] = [
+  ['PEN01', 'Blue Pen'], ['PEN02', 'Black Pen'], ['RUL01', 'Steel Ruler'], ['COL10', 'Colgate Toothpaste 100g'], ['SPI-01', 'கடுகு'], ['VEG-02', 'தக்காளி'], ['VEG-01', 'வெங்காயம்'],
+].map(([productCode, description]) => ({ id: productCode!, productCode: productCode!, description: description!, uom: 'pcs', gstRate: 0 }));
+const parties = ['Kumar Agencies', 'Asha Stores', 'Anbu Milk', 'Sri Balaji Traders', 'Sri Balaji Trading Co'].map((name) => ({ id: name, name, gstin: null, phone: null }));
+
+describe('words by their sound', () => {
+  it.each([['blue', 'ब्लू', 'ப்ளூ'], ['pen', 'पेन', 'பென்'], ['kumar', 'कुमार', 'குமார்'], ['agencies', 'एजेंसीज़', 'ஏஜென்சீஸ்'], ['kadugu', 'कडुगु', 'கடுகு'], ['thakkali', 'थक्कलि', 'தக்காளி']])('%s, %s and %s sound the same', (latin, hindi, tamil) => {
+    expect([soundKey(hindi), soundKey(tamil)]).toEqual([soundKey(latin), soundKey(latin)]);
+  });
+  it('tells other words apart, and never compares two words of one script', () => {
+    expect([soundsAlike('black', 'ब्लू'), soundsAlike('ruler', 'பென்'), soundsAlike('pen', 'pan')]).toEqual([false, false, false]);
+  });
+  it('finds a product written in other letters, as the closest one, to be checked', () => {
+    for (const [said, wants] of [['ब्लू पेन', 'PEN01'], ['ப்ளூ பென்', 'PEN01'], ['kadugu', 'SPI-01'], ['thakkali', 'VEG-02'], ['vengayam', 'VEG-01']]) {
+      const match = matchProduct({ name: said! }, shop, []);
+      expect([said, match.productId, match.closest]).toEqual([said, null, wants]);
+    }
+    expect(matchProduct({ name: 'पेन' }, shop, []).closest).toBeUndefined();
+  });
+  it('finds a supplier written in other letters', () => {
+    for (const said of ['कुमार एजेंसीज़', 'குமார் ஏஜென்சீஸ்', 'குமார் ஏஜென்சீஸிடம்']) {
+      const match = matchParty({ name: said, gstin: null, phone: null }, parties);
+      expect([said, match.id ?? match.onlyFit]).toEqual([said, 'Kumar Agencies']);
+    }
+  });
+  it('finds what a message names, in any of these letters', () => {
+    expect(productsNamed('कुमार एजेंसीज़ से 40 ब्लू पेन मंगवाओ', shop).map((p) => p.id)).toEqual(['PEN01']);
+    expect(productsNamed('kadugu stock evlo', shop).map((p) => p.id)).toEqual(['SPI-01']);
+    expect(productsNamed('good morning, what is new today?', shop)).toEqual([]);
+    expect(partiesNamed('குமார் ஏஜென்சீஸிடம் 40 ப்ளூ பென் ஆர்டர் செய்', parties).map((p) => p.id)).toEqual(['Kumar Agencies']);
+    expect(partiesNamed('Anbu Milk kitta 40 ltr FCM milk order podu', parties).map((p) => p.id)).toEqual(['Anbu Milk']);
+    expect(partiesNamed('order from sri balaji', parties)).toHaveLength(2);
+    expect(partiesNamed('milk stock and the store total', parties)).toEqual([]);
+  });
+});
