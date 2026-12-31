@@ -37,6 +37,8 @@ export type Lead = {
   /** What the AI made of it. None means not judged, which is not Cold. */
   temperature?: Temperature | null;
   points?: number | null;
+  /** Of the points, what automations added or took off. */
+  addedPoints?: number;
   marks?: LeadMark[];
   verify?: VerifyState | null;
 };

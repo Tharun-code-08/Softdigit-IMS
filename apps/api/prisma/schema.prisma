@@ -16817,9 +16817,11 @@ model CrmLead {
   createdById     String?       @map("created_by_id") @db.Uuid
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
-  /// The latest judgement (CrmLeadScore). None: not judged, which is not Cold. An opinion never changes the status.
+  /// From the latest judgement (CrmLeadScore) and what automations added. None: neither, which is not Cold.
+  /// A score never changes the status.
   temperature     CrmTemperature?
   points          Int?
+  addedPoints     Int             @default(0) @map("added_points")
   marks           String[]      @default([])
   labels          String[]      @default([])
   /// Set when a mark puts the lead on Verify by call; what the caller then found.

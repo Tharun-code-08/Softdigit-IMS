@@ -11,6 +11,7 @@ import { ChatDeskService } from '../inbox/chat-desk.service';
 import { Assigner, assignees } from '../leads/lead-assignment';
 import { addEvent, lockLead, refreshFollowUp, setStatus } from '../leads/lead-store';
 import { LeadsService } from '../leads/leads.service';
+import { temperatureOf, totalPoints } from '../leads/temperature';
 import { storedSetup, type CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import type { ActionStep, Automation, Step } from './automation.schema';
@@ -232,8 +233,11 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
       return done(`Label: ${step.label}`);
     }
     if (step.action === 'points') {
-      const points = Math.min(1000, Math.max(0, (lead.points ?? 0) + step.points));
-      await tx.crmLead.update({ where: { id: lead.id }, data: { points } });
+      // Kept apart from the AI's own count, which the next judgement replaces.
+      const addedPoints = Math.min(1000, Math.max(-1000, lead.addedPoints + step.points));
+      const judged = await tx.crmLeadScore.findFirst({ where: { leadId: lead.id }, orderBy: { createdAt: 'desc' }, select: { points: true } });
+      const points = totalPoints(judged?.points ?? null, addedPoints);
+      await tx.crmLead.update({ where: { id: lead.id }, data: { addedPoints, points, temperature: temperatureOf(points, setup.scoring) } });
       await addEvent(tx, lead, 'CHANGED', null, { rule, data: { fields: 'points' } });
       return done(`Points: ${points}`);
     }

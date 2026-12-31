@@ -33,7 +33,7 @@ export function ScoreCard({ lead, mayWrite, onMistake }: { lead: LeadDetail; may
     <Panel title="AI score">
       <div className="space-y-3 text-sm">
         {temperature ? (
-          <p className="flex items-center gap-2"><HeatPill temperature={temperature} /><span className="text-muted-foreground">{lead.points} points</span></p>
+          <p className="flex items-center gap-2"><HeatPill temperature={temperature} /><span className="text-muted-foreground">{lead.points} points{lead.addedPoints ? `, with ${lead.addedPoints > 0 ? '+' : ''}${lead.addedPoints} from automations` : ''}</span></p>
         ) : <p className="text-muted-foreground">Not judged.</p>}
         {judgement ? <p>{judgement.reason}</p> : null}
         {marks.length > 0 ? <ul className="list-disc pl-5 text-destructive">{marks.map((mark) => <li key={mark}>{MARKS[mark]}</li>)}</ul> : null}
@@ -55,7 +55,7 @@ export function ScoreCard({ lead, mayWrite, onMistake }: { lead: LeadDetail; may
             ) : null}
           </div>
         ) : null}
-        {temperature ? <p className="text-xs text-muted-foreground">Judged by AI from the enquiry. It can be wrong: check before you act on it.</p> : null}
+        {judgement ? <p className="text-xs text-muted-foreground">Judged by AI from the enquiry. It can be wrong: check before you act on it.</p> : null}
       </div>
     </Panel>
   );

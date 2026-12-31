@@ -1,5 +1,5 @@
-import type { CrmTemperature } from '@prisma/client';
 import { isValidGstin } from '../../common/utils/gstin';
+import { temperatureOf } from '../crm/leads/temperature';
 import { AI_SIGNALS, type AiSignal, type CrmSetup } from '../crm/setup/crm-setup.schema';
 
 export type Signals = Record<AiSignal, boolean>;
@@ -13,10 +13,7 @@ export function pointsOf(signals: Signals, weights: CrmSetup['scoring']['points'
   return Math.max(0, sum);
 }
 
-export function temperatureOf(points: number, { hotFrom, warmFrom }: Pick<CrmSetup['scoring'], 'hotFrom' | 'warmFrom'>): CrmTemperature {
-  if (points >= hotFrom) return 'HOT';
-  return points >= warmFrom ? 'WARM' : 'COLD';
-}
+export { temperatureOf };
 
 /** What a person should look at before time goes into the lead. A mark never changes its status. */
 export function marksOf(doubts: Doubts, gstin: string | null, on: CrmSetup['ai']['marks']): CrmMark[] {

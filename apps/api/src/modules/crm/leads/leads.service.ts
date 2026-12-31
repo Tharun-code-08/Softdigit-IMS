@@ -66,6 +66,7 @@ export function leadJson(row: LeadRow) {
     createdAt: row.createdAt,
     temperature: row.temperature,
     points: row.points,
+    addedPoints: row.addedPoints,
     marks: row.marks,
     labels: row.labels,
     verify: row.verify,
