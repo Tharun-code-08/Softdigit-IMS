@@ -8,8 +8,8 @@ export type Stage = CrmSetup['pipelines'][number]['stages'][number];
 
 const ASKED = { value: 'what it is worth', expectedOn: 'the date you expect it by', products: 'its products', quotation: 'a quotation' } as const;
 
-/** Refuses a stage that asks for something the deal does not have yet. An approval is asked for separately. */
-export async function assertNeeds(tx: Tx, deal: CrmDeal, stage: Stage): Promise<void> {
+/** What a stage asks for that the deal does not have yet. An approval is asked for separately. */
+async function missingNeeds(tx: Tx, deal: CrmDeal, stage: Stage): Promise<(keyof typeof ASKED)[]> {
   const has = {
     value: async () => deal.value !== null,
     expectedOn: async () => deal.expectedOn !== null,
@@ -18,7 +18,17 @@ export async function assertNeeds(tx: Tx, deal: CrmDeal, stage: Stage): Promise<
   };
   const needs: (keyof typeof ASKED)[] = [];
   for (const need of Object.keys(ASKED) as (keyof typeof ASKED)[]) if (stage.needs[need] && !(await has[need]())) needs.push(need);
+  return needs;
+}
+
+export async function assertNeeds(tx: Tx, deal: CrmDeal, stage: Stage): Promise<void> {
+  const needs = await missingNeeds(tx, deal, stage);
   if (needs.length > 0) throw new ConflictException({ code: 'STAGE_NEEDS', message: `Before "${stage.name}", this deal needs ${needs.map((need) => ASKED[need]).join(' and ')}`, details: { needs } });
+}
+
+/** For a move that cannot be refused, such as by an order that exists already: what to write down as not there. */
+export async function skipped(tx: Tx, deal: CrmDeal, stage: Stage): Promise<string> {
+  return [...(await missingNeeds(tx, deal, stage)).map((need) => ASKED[need]), ...(stage.needs.approval ? ['an approval'] : [])].join(' and ');
 }
 
 /** Closes the request a deal is waiting on, when the deal goes somewhere else. */

@@ -5,6 +5,7 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsEmail, IsEnum, IsIn, 
 
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const emptyIsNone = ({ value }: { value: unknown }) => (typeof value === 'string' && value.trim() === '' ? null : typeof value === 'string' ? value.trim() : value);
+const capital = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toUpperCase() || null : value);
 const yes = ({ value }: { value: unknown }) => value === true || value === 'true' || value === '1';
 
 export class AgreedDto {
@@ -17,6 +18,7 @@ export class CreateLeadDto {
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @Transform(emptyIsNone) @IsString() @MaxLength(30) phone?: string | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @Transform(emptyIsNone) @ValidateIf((_, value) => value !== null) @IsEmail() @MaxLength(254) email?: string | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @Transform(emptyIsNone) @IsString() @MaxLength(150) organisation?: string | null;
+  @ApiPropertyOptional({ nullable: true, description: 'Of the company. Saved also when it does not pass the GSTIN check, which marks the lead' }) @IsOptional() @Transform(capital) @IsString() @MaxLength(20) gstin?: string | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @Transform(emptyIsNone) @IsString() @MaxLength(100) city?: string | null;
   @ApiPropertyOptional() @IsOptional() @Transform(trimmed) @IsString() @MaxLength(2000) need?: string;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @Transform(emptyIsNone) @IsString() @MaxLength(100) productGroup?: string | null;

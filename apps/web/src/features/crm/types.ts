@@ -13,6 +13,8 @@ export type Lead = {
   city: string | null;
   organisation: string | null;
   gstin: string | null;
+  gstinWrong?: boolean;
+  labels?: string[];
   customerId: string | null;
   need: string;
   productGroup: string | null;
@@ -196,7 +198,7 @@ export type Deal = {
 export type DealItem = { id: string; productId: string | null; name: string; quantity: string; price: string | null; stock?: string | null };
 export type DealEvent = {
   id: string; type: 'CREATED' | 'STAGE' | 'CHANGED' | 'QUOTATION' | 'APPROVAL'; stageName: string; stageKind: StageKind; fromStageKey: string | null; chance: number;
-  data: { fields?: string; owner?: string | null; state?: string; number?: string; total?: string; automatic?: boolean; order?: string; approved?: boolean; to?: string; approver?: string; reason?: string };
+  data: { fields?: string; owner?: string | null; state?: string; number?: string; total?: string; automatic?: boolean; order?: string; missing?: string; approved?: boolean; to?: string; approver?: string; reason?: string };
   actor: string | null; createdAt: string;
 };
 export type DealQuotation = { id: string; number: string; status: string; total: string | null; validUntil: string | null; refused: boolean; expired: boolean; order: { id: string; number: string; status: string } | null };
@@ -259,6 +261,7 @@ export type NewLead = {
   phone?: string;
   email?: string;
   organisation?: string;
+  gstin?: string;
   city?: string;
   need?: string;
   productGroup?: string;
@@ -271,12 +274,12 @@ export type NewLead = {
   agreed: Agreed[];
   followUpAt?: string;
 };
-export type LeadChanges = Partial<Record<'name' | 'phone' | 'email' | 'organisation' | 'city' | 'need' | 'productGroup' | 'quantity' | 'neededBy', string | null>> & {
+export type LeadChanges = Partial<Record<'name' | 'phone' | 'email' | 'organisation' | 'gstin' | 'city' | 'need' | 'productGroup' | 'quantity' | 'neededBy', string | null>> & {
   budget?: number | null;
   answers?: Record<string, Answer>;
 };
 
-export type ImportTarget = 'name' | 'phone' | 'email' | 'organisation' | 'city' | 'need' | 'productGroup' | 'quantity' | 'budget';
+export type ImportTarget = 'name' | 'phone' | 'email' | 'organisation' | 'gstin' | 'city' | 'need' | 'productGroup' | 'quantity' | 'budget';
 export type ColumnMap = (ImportTarget | null)[];
 export type ReadFile = { fileName: string; rows: number; headers: string[]; columns: ColumnMap; firstRow: string[] };
 export type ImportRow = Record<Exclude<ImportTarget, 'name' | 'need'>, string | null> & { row: number; name: string; need: string; problem: string | null; known: boolean };

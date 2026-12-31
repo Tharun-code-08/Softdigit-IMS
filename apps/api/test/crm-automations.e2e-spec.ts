@@ -95,6 +95,7 @@ describe('CRM automations (e2e)', () => {
     expect(await runs(other.id)).toEqual([]);
     const after = await stored(fits.id);
     expect(after).toMatchObject({ labels: ['walk in'], statusKey: 'assigned' });
+    expect((await crm.call(priya.token, 'get', `/crm/leads/${fits.id}`, 200)).labels).toEqual(['walk in']);
     expect(after.activities.filter((one) => one.body === 'Call Salem')).toHaveLength(1);
   });
 
