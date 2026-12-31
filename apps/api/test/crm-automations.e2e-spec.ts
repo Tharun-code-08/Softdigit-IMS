@@ -324,6 +324,42 @@ describe('CRM automations (e2e)', () => {
     expect([...(await stored(one.id)).labels].sort()).toEqual([...heard, 'expected_on'].sort());
   });
 
+  it('takes back what an automation did, once, and starts nothing by doing so', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const kavin = await crm.person('Kavin');
+    await publish([auto('all', 'lead_created', [label('vip'), { kind: 'do', action: 'points', points: 30 }, { kind: 'do', action: 'task', title: 'Call them', inMinutes: 60 }, { kind: 'do', action: 'assign', to: kavin.id }])]);
+    const [one, moved] = [await lead(), await lead()];
+    await settle();
+    const get = (id: string) => crm.call(crm.owner.token, 'get', `/crm/leads/${id}`, 200);
+    const undo = (id: string, line: Json, status: number) => crm.call(crm.owner.token, 'post', `/crm/leads/${id}/history/${line.id}/undo`, status);
+    const lines = async (id: string) => ((await get(id)).timeline as Json[]).filter((line) => line.canUndo && (line.rule === 'Automation: all' || line.kind === 'ACTIVITY'));
+    const did = await lines(one.id);
+    expect(did).toHaveLength(4);
+    // What is kept for taking back stays on the server.
+    expect(did.every((line) => line.data?.undo === undefined)).toBe(true);
+    const statusBefore = (await get(one.id)).undo;
+    const started = (await runs(one.id)).length;
+    for (const line of did) await undo(one.id, line, 200);
+    await settle();
+    expect(await stored(one.id)).toMatchObject({ labels: [], addedPoints: 0, points: null, temperature: null, ownerId: priya.id, activities: [], nextFollowUpAt: null });
+    expect((await runs(one.id)).length).toBe(started);
+    // The status is taken back on its own: what else was taken back does not stand in its way.
+    expect((await get(one.id)).undo).toEqual(statusBefore);
+    expect(await undo(one.id, did[0]!, 409)).toMatchObject({ code: 'NOTHING_TO_UNDO' });
+
+    // Somebody moved the follow-up since: that stays.
+    const task = (await lines(moved.id)).find((line) => line.kind === 'ACTIVITY')!;
+    await crm.call(crm.owner.token, 'patch', `/crm/follow-ups/${task.id}`, 200, { dueAt: '2027-02-01T10:00:00Z' });
+    expect(await undo(moved.id, task, 409)).toMatchObject({ code: 'CHANGED_SINCE' });
+    expect((await stored(moved.id)).activities).toHaveLength(1);
+
+    // Somebody gave the lead on since: that stays.
+    await crm.call(crm.owner.token, 'post', `/crm/leads/${moved.id}/owner`, 200, { ownerId: priya.id });
+    const given = (await lines(moved.id)).find((line) => line.type === 'OWNER')!;
+    expect(await undo(moved.id, given, 409)).toMatchObject({ code: 'CHANGED_SINCE' });
+    expect((await stored(moved.id)).ownerId).toBe(priya.id);
+  });
+
   it('does not repeat a call to another system that got no answer', async () => {
     if (!E2E_DB_ENABLED) return;
     await db(() => crm.prisma.integrationConnection.create({ data: { companyId: crm.owner.companyId, name: 'hook', baseUrl: 'https://hooks.example.com' } }));

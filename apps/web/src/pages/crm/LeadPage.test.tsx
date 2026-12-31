@@ -234,6 +234,15 @@ describe('the lead page', () => {
     expect(api.post).toHaveBeenCalledWith(`${LEAD}/permissions`, { agreed: [{ channel: 'WHATSAPP', purpose: 'PROMOTION' }], given: false, proof: undefined });
   });
 
+  it('takes back a change the program made by itself', async () => {
+    now = detail({ timeline: [{ kind: 'EVENT', id: 'e-label', type: 'CHANGED', at: new Date(2026, 11, 29, 10).toISOString(), by: null, fromStatusKey: null, toStatusKey: null, rule: 'Automation: VIP', undone: false, canUndo: true, data: { fields: 'labels' } }] });
+    api.post.mockResolvedValue(ok(detail()));
+    open();
+    await loaded();
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo: Details changed' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(`${LEAD}/history/e-label/undo`, undefined));
+  });
+
   it('closes a lead only with a reason', async () => {
     api.post.mockResolvedValue(ok(detail({ statusKey: 'lost', statusKind: 'CLOSED', closedReason: 'Too far away' })));
     open();

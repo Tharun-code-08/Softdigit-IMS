@@ -12,12 +12,13 @@ import { MARKS, toVerify } from '../words';
 const FOUND: Record<VerifyResult, string> = { INTERESTED: 'Interested', MISTAKE: 'It was a mistake', NO_ANSWER: 'No answer', TRY_AGAIN: 'Try again later' };
 
 /** What the AI made of the lead, and, for a doubtful one, what a call found. It changes no status by itself. */
-export function ScoreCard({ lead, mayWrite, onMistake }: { lead: LeadDetail; mayWrite: boolean; onMistake: () => void }) {
+export function ScoreCard({ lead, judging, mayWrite, onMistake }: { lead: LeadDetail; judging: boolean; mayWrite: boolean; onMistake: () => void }) {
   const verify = useVerifyLead(lead.id);
   const [again, setAgain] = useState<DayTime | null>(null);
   const { judgement, temperature, marks = [] } = lead;
   const open = toVerify(lead.verify);
   const problem = again && followUpProblem(again);
+  const added = lead.addedPoints ? `${lead.addedPoints > 0 ? '+' : ''}${lead.addedPoints}` : '';
 
   const say = (result: VerifyResult, followUpAt?: string) =>
     verify.mutate({ result, ...(followUpAt ? { followUpAt } : {}) }, {
@@ -29,12 +30,15 @@ export function ScoreCard({ lead, mayWrite, onMistake }: { lead: LeadDetail; may
       onError: (error) => toast.error(getApiErrorMessage(error, 'Could not save')),
     });
 
+  // AI scoring off: nothing of a judgement shows, only the shop's own points.
+  if (!judging) return <Panel title="Score"><p className="text-sm">{added} points from automations</p></Panel>;
+
   return (
     <Panel title="AI score">
       <div className="space-y-3 text-sm">
         {temperature ? (
-          <p className="flex items-center gap-2"><HeatPill temperature={temperature} /><span className="text-muted-foreground">{lead.points} points</span></p>
-        ) : <p className="text-muted-foreground">Not judged.</p>}
+          <p className="flex items-center gap-2"><HeatPill temperature={temperature} /><span className="text-muted-foreground">{lead.points} points{added ? `, with ${added} from automations` : ''}</span></p>
+        ) : <p className="text-muted-foreground">Not judged.{added ? ` ${added} points from automations.` : ''}</p>}
         {judgement ? <p>{judgement.reason}</p> : null}
         {marks.length > 0 ? <ul className="list-disc pl-5 text-destructive">{marks.map((mark) => <li key={mark}>{MARKS[mark]}</li>)}</ul> : null}
         {open && mayWrite ? (
@@ -55,7 +59,7 @@ export function ScoreCard({ lead, mayWrite, onMistake }: { lead: LeadDetail; may
             ) : null}
           </div>
         ) : null}
-        {temperature ? <p className="text-xs text-muted-foreground">Judged by AI from the enquiry. It can be wrong: check before you act on it.</p> : null}
+        {judgement ? <p className="text-xs text-muted-foreground">Judged by AI from the enquiry. It can be wrong: check before you act on it.</p> : null}
       </div>
     </Panel>
   );
