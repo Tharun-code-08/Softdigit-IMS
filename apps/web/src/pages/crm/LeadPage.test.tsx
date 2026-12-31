@@ -335,3 +335,51 @@ describe('customer and quotation', () => {
     expect(screen.queryByRole('button', { name: 'Send QT-8' })).toBeNull();
   });
 });
+
+describe('what the AI made of a lead', () => {
+  const scoring = () => setup({ features: { ...setup().document.features, aiScore: true } });
+  const judged = { reason: 'Wants chairs this week', facts: { need: 'chairs', budget: '50000', when: 'this week' }, signals: {}, model: 'm', createdAt: '2026-12-29T04:00:00.000Z' };
+  const card = () => screen.findByRole('region', { name: 'AI score' });
+  beforeEach(() => {
+    now = detail({ temperature: 'WARM', points: 40, marks: ['MISTAKE'], verify: 'PENDING', judgement: judged });
+    answerGet(api.get, answers({ '/crm/setup': scoring() }));
+    api.post.mockImplementation(async () => ok(now));
+  });
+
+  it('shows the score with its reason, and asks what a call to a doubtful lead found', async () => {
+    open();
+    await loaded();
+    const score = await card();
+    expect(score).toHaveTextContent('Warm');
+    expect(score).toHaveTextContent('40 points');
+    expect(score).toHaveTextContent('Wants chairs this week');
+    expect(score).toHaveTextContent('Looks like a mistake');
+    expect(score).toHaveTextContent('can be wrong');
+    fireEvent.click(within(score).getByRole('button', { name: 'No answer' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(`${LEAD}/verify`, { result: 'NO_ANSWER' }));
+  });
+
+  it('asks when to try again, and offers to close a lead that was a mistake', async () => {
+    open();
+    await loaded();
+    const score = await card();
+    fireEvent.click(within(score).getByRole('button', { name: 'Try again later' }));
+    fireEvent.click(within(score).getByRole('button', { name: 'Tomorrow' }));
+    fireEvent.click(within(score).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(`${LEAD}/verify`, { result: 'TRY_AGAIN', followUpAt: expect.stringContaining('2026-12-30') }));
+    fireEvent.click(within(score).getByRole('button', { name: 'It was a mistake' }));
+    expect(await screen.findByRole('dialog', { name: /status/i })).toBeInTheDocument();
+  });
+
+  it('says so when a lead was not judged, and shows nothing while scoring is off', async () => {
+    now = detail({ temperature: null, points: null, marks: [], verify: null, judgement: null });
+    open();
+    await loaded();
+    expect(await card()).toHaveTextContent('Not judged');
+    cleanup();
+    answerGet(api.get, answers());
+    open();
+    await loaded();
+    expect(screen.queryByRole('region', { name: 'AI score' })).toBeNull();
+  });
+});

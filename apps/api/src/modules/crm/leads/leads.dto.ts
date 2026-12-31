@@ -48,6 +48,8 @@ export class LeadFilterDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() ownerId?: string;
   @ApiPropertyOptional({ description: 'A shop, or "none" for the company list' }) @IsOptional() @Matches(/^(none|[0-9a-f-]{36})$/i) shopId?: string;
   @ApiPropertyOptional({ description: 'Also converted and closed leads' }) @IsOptional() @Transform(yes) @IsBoolean() closed?: boolean;
+  @ApiPropertyOptional({ enum: ['HOT', 'WARM', 'COLD'] }) @IsOptional() @IsIn(['HOT', 'WARM', 'COLD']) temperature?: 'HOT' | 'WARM' | 'COLD';
+  @ApiPropertyOptional({ description: 'Only those to verify by call' }) @IsOptional() @Transform(yes) @IsBoolean() verify?: boolean;
 }
 export class LeadListDto extends LeadFilterDto {
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10_000) page?: number;

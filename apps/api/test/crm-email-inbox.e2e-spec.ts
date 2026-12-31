@@ -96,6 +96,14 @@ describe('email in the CRM inbox (e2e)', () => {
     // A stop for mail closes mail.
     await crm.call(priya.token, 'post', `/crm/leads/${lead.id}/permissions`, 200, { given: false, agreed: [{ channel: 'EMAIL', purpose: 'ENQUIRY' }] });
     await crm.call(priya.token, 'post', `/crm/inbox/${chat.id}/messages`, 409, { text: 'Hello?', key: randomUUID() });
+
+    // A further mail on a judged lead's thread: the AI is to look at that lead again.
+    await crm.publish({ features: { ...STARTER_SETUP.features, inbox: true, email: true, aiScore: true } });
+    await db(() => crm.prisma.crmLead.update({ where: { id: lead.id }, data: { aiDueAt: new Date(Date.now() + 86_400_000) } }));
+    await mail(from, 'Re: Bulk chairs', 'We need them next week.');
+    await sweep();
+    expect((await db(() => crm.prisma.crmLead.findUniqueOrThrow({ where: { id: lead.id } }))).aiDueAt!.getTime()).toBeLessThan(Date.now() + 3 * 60_000);
+    await switchOn(crm);
   });
 
   it('answers only the mail of this address, and says so when the mail server refused', async () => {

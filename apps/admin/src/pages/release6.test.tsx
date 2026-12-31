@@ -53,7 +53,7 @@ const report: AiReport = {
     date,
     assistantMicros: 10_000_000,
     supportMicros: 1_000_000,
-    byPurpose: { ASSISTANT: 8_000_000, WHATSAPP: 2_000_000, SUPPORT: 1_000_000 },
+    byPurpose: { ASSISTANT: 8_000_000, WHATSAPP: 2_000_000, SUPPORT: 1_000_000, CRM: 0 },
     turns: 10,
     failed: i === 3 ? 2 : 0,
     timedOut: 0,

@@ -9,7 +9,12 @@ export type CrmField = { key: string; label: string; type: CrmFieldType; choices
 /** All conditions that are filled in must fit. The people get the leads in turn. */
 export type CrmRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
 export type CrmConversion = { keepSalesPerson: boolean; askGstin: boolean; startQuotation: boolean; customerGroupId: string | null };
-export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions';
+export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring';
+/** What the AI can see in an enquiry, and what each is worth (apps/api .../setup/crm-setup.schema.ts). */
+export type AiSignal = 'saidNeed' | 'saidBudget' | 'saidWhen' | 'soon' | 'business' | 'askedPrice' | 'onlyLooking';
+export type CrmScoring = { points: Record<AiSignal, number>; hotFrom: number; warmFrom: number };
+/** What only SoftDigit sets about the AI. */
+export type CrmAi = { about: string; marks: { company: boolean; mistake: boolean; junk: boolean }; monthlyRuns: number };
 
 /** One customer's CRM setup. The API refuses any property it does not know, so nothing of the page may be kept in it. */
 export type CrmSetup = {
@@ -24,10 +29,12 @@ export type CrmSetup = {
   ownerMay: OwnerMay[];
   features: Record<CrmFeature, boolean>;
   whatsapp: { shopId: string | null; askBranch: boolean };
+  scoring: CrmScoring;
+  ai: CrmAi;
 };
 
 /** What of the CRM can be switched off for a company. */
-export type CrmFeature = 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads';
+export type CrmFeature = 'aiScore' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads';
 
 export type SetupChange = { question: string; live: string; draft: string };
 /** `basedOn` is the live version the draft was last checked against. */

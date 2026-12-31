@@ -7,7 +7,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Notice } from '../components/bits';
-import type { FieldType, Named, SetupField, SetupQuestion, SetupRule, SetupSource, SetupStatus } from '../types';
+import type { AiSignal, FieldType, Named, Scoring, SetupField, SetupQuestion, SetupRule, SetupSource, SetupStatus } from '../types';
+import { AI_SIGNALS } from '../words';
 import { MOST_FIELDS, moved, newKey, wordsOf } from './draft';
 
 type Editor<T> = { value: T; onChange: (value: T) => void };
@@ -114,6 +115,27 @@ export function QuestionsEditor({ value, onChange }: Editor<SetupQuestion[]>) {
         </li>
       ))}
     </ul>
+  );
+}
+
+export function ScoringEditor({ value, onChange }: { value: Scoring; onChange: (value: Scoring) => void }) {
+  const id = useId();
+  // An emptied box is not a zero: it stays empty, and the save says so.
+  const read = (text: string) => (text.trim() === '' ? Number.NaN : Number(text));
+  const box = (key: string, label: string, number: number, set: (to: number) => void) => (
+    <div key={key} className="flex items-center justify-between gap-3">
+      <label htmlFor={`${id}-${key}`}>{label}</label>
+      <Input id={`${id}-${key}`} type="number" inputMode="numeric" className="w-24 shrink-0" value={Number.isNaN(number) ? '' : number} onChange={(e) => set(read(e.target.value))} />
+    </div>
+  );
+  return (
+    <div className="grid max-w-xl gap-2 text-sm">
+      {(Object.keys(AI_SIGNALS) as AiSignal[]).map((signal) => box(signal, AI_SIGNALS[signal], value.points[signal], (to) => onChange({ ...value, points: { ...value.points, [signal]: to } })))}
+      <hr className="my-1 border-border" />
+      {box('hotFrom', 'Hot from', value.hotFrom, (hotFrom) => onChange({ ...value, hotFrom }))}
+      {box('warmFrom', 'Warm from', value.warmFrom, (warmFrom) => onChange({ ...value, warmFrom }))}
+      <p className="text-muted-foreground">Below the Warm line a lead is Cold.</p>
+    </div>
   );
 }
 

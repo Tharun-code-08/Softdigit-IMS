@@ -37,13 +37,41 @@ export const ruleSchema = z.strictObject({
  * The inbox and every other way strangers reach the CRM are off until SoftDigit switches them on, because it keeps what strangers write.
  */
 const on = z.boolean().default(true);
-export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false) });
-const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false };
+export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), aiScore: z.boolean().default(false) });
+const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, aiScore: false };
 /** Where a new chat goes when the company has several shops, and whether the person is asked which branch. */
 export const whatsappSchema = z.strictObject({ shopId: uuid.nullable().default(null), askBranch: z.boolean().default(false) });
 const NO_WHATSAPP_CHOICE: z.infer<typeof whatsappSchema> = { shopId: null, askBranch: false };
 
-export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions'] as const;
+/** What the AI looks for in an enquiry. The shop says what each is worth. */
+export const AI_SIGNALS = {
+  saidNeed: 'Said what they need',
+  saidBudget: 'Named a budget',
+  saidWhen: 'Said when they need it',
+  soon: 'Needs it within a month',
+  business: 'Buys for a business',
+  askedPrice: 'Asked the price or whether it is in stock',
+  onlyLooking: 'Is only looking around',
+} as const;
+export type AiSignal = keyof typeof AI_SIGNALS;
+const worth = z.number().int().min(-100).max(100);
+export const scoringSchema = z
+  .strictObject({
+    points: z.strictObject(Object.fromEntries(Object.keys(AI_SIGNALS).map((signal) => [signal, worth])) as Record<AiSignal, typeof worth>),
+    hotFrom: z.number().int().min(1).max(700),
+    warmFrom: z.number().int().min(0).max(700),
+  })
+  .refine((scoring) => scoring.warmFrom <= scoring.hotFrom, { message: 'Warm starts at or below Hot' });
+const STARTING_SCORING: z.infer<typeof scoringSchema> = { points: { saidNeed: 20, saidBudget: 20, saidWhen: 15, soon: 25, business: 10, askedPrice: 10, onlyLooking: -20 }, hotFrom: 60, warmFrom: 30 };
+/** SoftDigit's part: what the shop sells, which doubts are marked, and how many times a month the AI may be asked. */
+export const aiSchema = z.strictObject({
+  about: z.string().trim().max(1000),
+  marks: z.strictObject({ company: z.boolean(), mistake: z.boolean(), junk: z.boolean() }),
+  monthlyRuns: z.number().int().min(0).max(100_000),
+});
+const STARTING_AI: z.infer<typeof aiSchema> = { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000 };
+
+export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring'] as const;
 export type OwnerMay = (typeof OWNER_MAY)[number];
 /** Fields a shop owner may add on their own. */
 export const MOST_OWNER_FIELDS = 10;
@@ -77,6 +105,8 @@ export const crmSetupSchema = z
     ownerMay: z.array(z.enum(OWNER_MAY)),
     features: featuresSchema.default(DEFAULT_FEATURES),
     whatsapp: whatsappSchema.default(NO_WHATSAPP_CHOICE),
+    scoring: scoringSchema.default(STARTING_SCORING),
+    ai: aiSchema.default(STARTING_AI),
   })
   .superRefine((setup, ctx) => {
     const problem = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
@@ -111,7 +141,7 @@ export const INSTAGRAM_SOURCE = { key: 'instagram', name: 'Instagram', active: t
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
   const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
-  return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp } };
+  return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: setup.ai ?? STARTING_AI };
 };
 
 /** Keys that leads may already use and that the new version no longer has. */
@@ -159,7 +189,9 @@ export const STARTER_SETUP: CrmSetup = {
   assignment: [],
   conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
   shopSeesAll: false,
-  ownerMay: ['statuses', 'sources', 'fields', 'assignment'],
+  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring'],
   features: DEFAULT_FEATURES,
   whatsapp: NO_WHATSAPP_CHOICE,
+  scoring: STARTING_SCORING,
+  ai: STARTING_AI,
 };

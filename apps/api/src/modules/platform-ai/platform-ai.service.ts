@@ -243,7 +243,7 @@ export class PlatformAiService {
       const daily = new Map(
         range.dates.map((date) => [
           date,
-          { date, assistantMicros: 0, supportMicros: 0, byPurpose: { ASSISTANT: 0, WHATSAPP: 0, SUPPORT: 0 } as Record<AiUsagePurpose, number>, turns: 0, failed: 0, timedOut: 0, avgLatencyMs: null as number | null, _latSum: 0, _latTurns: 0 },
+          { date, assistantMicros: 0, supportMicros: 0, byPurpose: { ASSISTANT: 0, WHATSAPP: 0, SUPPORT: 0, CRM: 0 } as Record<AiUsagePurpose, number>, turns: 0, failed: 0, timedOut: 0, avgLatencyMs: null as number | null, _latSum: 0, _latTurns: 0 },
         ]),
       );
       for (const row of dayRows) {

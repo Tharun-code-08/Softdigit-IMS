@@ -49,6 +49,12 @@ describe('the CRM in a workspace backup (e2e)', () => {
     const twin = await crm.lead(priya.token, { name: 'Ravi K', phone: second, need: 'A bed' });
     await crm.call(crm.owner.token, 'post', '/crm/people/merge', 200, { keepId: again.contactId, otherId: twin.contactId });
 
+    // What the AI thought of one of them, and the call that is still to be made.
+    await as(crm.owner.companyId, async () => {
+      await crm.prisma.crmLead.update({ where: { id: first.id }, data: { temperature: 'WARM', points: 40, marks: ['MISTAKE'], verify: 'NO_ANSWER' } });
+      await crm.prisma.crmLeadScore.create({ data: { companyId: crm.owner.companyId, leadId: first.id, temperature: 'WARM', points: 40, reason: 'Asked for chairs', signals: { saidNeed: true }, facts: { need: 'chairs', budget: null, when: null }, marks: ['MISTAKE'], model: 'm', promptVersion: 'judge-1' } });
+    });
+
     const payload = await throughFile();
     expect(payload.crmLeads).toHaveLength(3);
     const target = await makeEmpty();
@@ -61,6 +67,8 @@ describe('the CRM in a workspace backup (e2e)', () => {
     expect(chairs).toMatchObject({ statusKey: 'converted', ownerId: null, contact: { name: 'Ravi', phone, organisation: { name: 'Ravi Stores' }, customer: { customerName: expect.any(String) } }, shop: { companyId: target } });
     expect(chairs.budget?.toString()).toBe('45000');
     expect(chairs.id).not.toBe(first.id);
+    expect(chairs).toMatchObject({ temperature: 'WARM', points: 40, marks: ['MISTAKE'], verify: 'NO_ANSWER', aiDueAt: null });
+    expect(await read(() => crm.prisma.crmLeadScore.findMany({ where: { companyId: target } }))).toMatchObject([{ leadId: chairs.id, reason: 'Asked for chairs', signals: { saidNeed: true }, facts: { need: 'chairs' } }]);
     expect(chairs.activities.map((one) => one.type).sort()).toEqual(['CALL', 'FOLLOW_UP']);
     expect(chairs.activities.find((one) => one.type === 'FOLLOW_UP')!.dueAt?.toISOString()).toBe('2027-05-04T10:00:00.000Z');
     expect(chairs.events.find((one) => one.type === 'CONVERTED')!.data).toMatchObject({ customerId: chairs.contact.customer!.id });

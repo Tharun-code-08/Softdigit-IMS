@@ -9,7 +9,7 @@ import { RequirePermission } from '../../common/decorators/require-permission.de
 import type { RequestUser } from '../../common/types/request-user';
 import { oneFileUpload } from '../../common/upload/one-file-upload';
 import { toCsv } from '../data-import/import-files';
-import { ChangeFollowUpDto, PlanFollowUpDto, RecordCallDto, WriteNoteDto } from './activities/activities.dto';
+import { ChangeFollowUpDto, PlanFollowUpDto, RecordCallDto, VerifyLeadDto, WriteNoteDto } from './activities/activities.dto';
 import { ActivitiesService } from './activities/activities.service';
 import { ConvertLeadDto, LeadQuotationDto } from './convert/convert.dto';
 import { ConvertService } from './convert/convert.service';
@@ -256,6 +256,15 @@ export class CrmController {
   @HttpCode(200)
   setPermission(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: PermissionDto) {
     return this.leads.setPermission(user, id, dto);
+  }
+
+  @Post('leads/:id/verify')
+  @HttpCode(200)
+  @CrmFeature('aiScore')
+  @RequirePermission('crm_lead:write')
+  @ApiOperation({ summary: 'What the call to a doubtful lead found' })
+  verify(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: VerifyLeadDto) {
+    return this.activities.verify(user, id, dto);
   }
 
   @RequirePermission('crm_lead:write')

@@ -66,7 +66,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
   ],
   crm: [
     'CrmPerson', 'CrmContactPoint', 'CrmContactPermission', 'CrmOrganisation', 'CrmContact', 'CrmLead', 'CrmActivity', 'CrmLeadEvent',
-    'CrmSetupVersion', 'CrmImport', 'CrmConversation', 'CrmPeriod', 'CrmMessage', 'CrmInbound', 'CrmQuickReply', 'CrmWaTemplate', 'CrmForm', 'CrmFormVersion', 'CrmSubmission', 'CrmSubmissionFile', 'CrmMetaPage',
+    'CrmSetupVersion', 'CrmImport', 'CrmConversation', 'CrmPeriod', 'CrmMessage', 'CrmInbound', 'CrmQuickReply', 'CrmWaTemplate', 'CrmForm', 'CrmFormVersion', 'CrmSubmission', 'CrmSubmissionFile', 'CrmMetaPage', 'CrmLeadScore', 'CrmAiRun',
   ],
   accounting: [
     // Billing documents
@@ -191,7 +191,7 @@ export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
     'modules/opening-balances', 'modules/payments', 'modules/statements', 'modules/store-closing',
     'modules/supplier-bills', 'modules/supplier-payments',
   ],
-  crm: ['modules/crm'],
+  crm: ['modules/crm', 'modules/crm-ai'],
   compliance: ['modules/compliance', 'modules/eway-bills'],
   reports: ['modules/reports', 'modules/export'],
   admin: [

@@ -827,6 +827,8 @@ model Company {
   crmFormVersions       CrmFormVersion[]
   crmSubmissions        CrmSubmission[]
   crmSubmissionFiles    CrmSubmissionFile[]
+  crmLeadScores CrmLeadScore[]
+  crmAiRuns     CrmAiRun[]
   crmMetaPages          CrmMetaPage[]
 
 
@@ -6388,6 +6390,8 @@ enum AiUsagePurpose {
   ASSISTANT
   SUPPORT
   WHATSAPP
+  /// CRM lead scoring (#1093): its own monthly cap per company, not the company's assistant allowance.
+  CRM
 }
 
 /// A channel account we can send/receive through. `companyId = null` is the
@@ -16791,6 +16795,14 @@ model CrmLead {
   createdById     String?       @map("created_by_id") @db.Uuid
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// The latest judgement (CrmLeadScore). None: not judged, which is not Cold. An opinion never changes the status.
+  temperature     CrmTemperature?
+  points          Int?
+  marks           String[]      @default([])
+  /// Set when a mark puts the lead on Verify by call; what the caller then found.
+  verify          CrmVerify?
+  /// When the AI is to judge it next. Only set while the company has AI scoring on.
+  aiDueAt         DateTime?     @map("ai_due_at") @db.Timestamptz(6)
 
   company      Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   shop         Shop?          @relation(fields: [shopId], references: [id], onDelete: Cascade)
@@ -16804,7 +16816,10 @@ model CrmLead {
   activities   CrmActivity[]
   events       CrmLeadEvent[]
   periods      CrmPeriod[]
+  scores       CrmLeadScore[]
+  aiRuns       CrmAiRun[]
 
+  @@index([aiDueAt])
   @@index([companyId, shopId, statusKind, createdAt])
   @@index([companyId, ownerId, nextFollowUpAt])
   @@index([companyId, createdAt])
@@ -16812,6 +16827,65 @@ model CrmLead {
   @@index([contactId])
   @@index([importId])
   @@map("crm_leads")
+}
+
+enum CrmTemperature {
+  HOT
+  WARM
+  COLD
+}
+
+enum CrmVerify {
+  PENDING
+  INTERESTED
+  MISTAKE
+  NO_ANSWER
+  TRY_AGAIN
+}
+
+/// What the AI saw in a lead at one time, and what the shop's points made of it.
+model CrmLeadScore {
+  id            String         @id @default(uuid()) @db.Uuid
+  companyId     String         @map("company_id") @db.Uuid
+  leadId        String         @map("lead_id") @db.Uuid
+  temperature   CrmTemperature
+  points        Int
+  reason        String
+  signals       Json
+  facts         Json
+  marks         String[]       @default([])
+  model         String
+  promptVersion String         @map("prompt_version")
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lead    CrmLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, createdAt])
+  @@index([companyId])
+  @@map("crm_lead_scores")
+}
+
+/// One question to the AI for the CRM, whether it worked or not: the limits are counted from these.
+model CrmAiRun {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  shopId       String?  @map("shop_id") @db.Uuid
+  leadId       String?  @map("lead_id") @db.Uuid
+  kind         String
+  model        String
+  inputTokens  Int      @default(0) @map("input_tokens")
+  outputTokens Int      @default(0) @map("output_tokens")
+  costMicros   BigInt   @default(0) @map("cost_micros")
+  failed       Boolean  @default(false)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lead    CrmLead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, createdAt])
+  @@index([leadId])
+  @@map("crm_ai_runs")
 }
 
 /// What a person did or plans to do for a lead.

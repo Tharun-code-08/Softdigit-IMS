@@ -1,12 +1,12 @@
 import { FEATURE_NAME, type CrmFeatureKey } from './crm-features';
-import type { CrmSetup } from './crm-setup.schema';
+import { AI_SIGNALS, type AiSignal, type CrmSetup } from './crm-setup.schema';
 
 export type SetupChange = { question: string; live: string; draft: string };
 /** Names of the people, shops and customer groups a setup speaks of, by id. */
 export type Names = ReadonlyMap<string, string>;
 
 const FIELD_TYPE = { text: 'text', number: 'number', date: 'date', yes_no: 'yes or no', choice: 'choice' } as const;
-const PART = { statuses: 'Status names and order', sources: 'Lead sources', fields: 'Simple fields', assignment: 'Who receives which lead', questions: 'When a lead is qualified' } as const;
+const PART = { statuses: 'Status names and order', sources: 'Lead sources', fields: 'Simple fields', assignment: 'Who receives which lead', questions: 'When a lead is qualified', scoring: 'What the AI\'s points are worth' } as const;
 
 function ruleInWords(rule: CrmSetup['assignment'][number], names: Names): string {
   const name = (id: string) => names.get(id) ?? 'somebody who left';
@@ -31,6 +31,14 @@ const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
   ['Does everybody in a shop see all its leads?', (s) => [s.shopSeesAll ? 'Yes' : 'No']],
   ['Which features are on?', (s) => (Object.keys(FEATURE_NAME) as CrmFeatureKey[]).filter((one) => s.features[one]).map((one) => FEATURE_NAME[one])],
   ['Where does a new WhatsApp chat go?', (s, names) => [s.whatsapp.shopId ? (names.get(s.whatsapp.shopId) ?? 'a shop that is gone') : 'To the company list', ...(s.whatsapp.askBranch ? ['Ask which branch'] : [])]],
+  ['How does the AI score a lead?', ({ scoring, ai }) => [
+    ...(Object.keys(AI_SIGNALS) as AiSignal[]).map((signal) => `${AI_SIGNALS[signal]}: ${scoring.points[signal]}`),
+    `Hot from ${scoring.hotFrom}`,
+    `Warm from ${scoring.warmFrom}`,
+    `Marks: ${(['company', 'mistake', 'junk'] as const).filter((mark) => ai.marks[mark]).join(', ') || 'none'}`,
+    `Up to ${ai.monthlyRuns} AI checks a month`,
+    ...(ai.about ? [`The shop sells: ${ai.about}`] : []),
+  ]],
   ['What may the shop owner change?', (s) => Object.entries(PART).filter(([part]) => (s.ownerMay as string[]).includes(part)).map(([, label]) => label)],
 ];
 

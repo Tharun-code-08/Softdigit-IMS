@@ -69,7 +69,7 @@ describe('the CRM tab of a customer', () => {
       '1Which lead sources are on?',
       'Which statuses are there?',
       'Which fields does a lead have?',
-      '2What does the AI ask?Step 3',
+      '2How does the AI score a lead?',
       '3When is a lead qualified?',
       '4Who receives which lead?',
       '5What are the sales stages?Step 4',
@@ -107,7 +107,7 @@ describe('the CRM tab of a customer', () => {
 
   it('has no controls for what comes in a later step', async () => {
     const { u } = await open();
-    for (const [name, step] of [[/What does the AI ask/, 3], [/sales stages/, 4], [/automations/, 5], [/reports/, 4]] as const) {
+    for (const [name, step] of [[/sales stages/, 4], [/automations/, 5], [/reports/, 4]] as const) {
       await u.click(question(name));
       const editor = screen.getByRole('region', { name });
       expect(editor).toHaveTextContent(`Works from step ${step}.`);
@@ -255,7 +255,31 @@ describe('editing and saving', () => {
     expect(toggle('Leads, follow-ups and new customers')).toBeChecked();
     await u.click(toggle('Export leads to a file'));
     await u.click(button('Save draft'));
-    expect(save.mock.calls[0][2].features).toEqual({ import: true, export: false, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false });
+    expect(save.mock.calls[0][2].features).toEqual({ import: true, export: false, aiScore: false, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false });
+  });
+
+  it('saves what the AI is told, what it marks and what a sign is worth', async () => {
+    const { u } = await open();
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));
+    await u.click(question(/AI score a lead/));
+    expect(screen.getByRole('region', { name: /AI score a lead/ })).toHaveTextContent('AI scoring is off');
+    await u.type(screen.getByRole('textbox', { name: 'What the shop sells' }), 'Office furniture');
+    await u.click(toggle('Looks like junk'));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'AI checks in a month, at most' }), { target: { value: '500' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Asked the price or whether it is in stock' }), { target: { value: '30' } });
+    await u.click(button('Save draft'));
+    expect(save.mock.calls[0][2].ai).toEqual({ about: 'Office furniture', marks: { company: true, mistake: true, junk: false }, monthlyRuns: 500 });
+    expect(save.mock.calls[0][2].scoring).toMatchObject({ hotFrom: 60, points: { askedPrice: 30, saidNeed: 20 } });
+  });
+
+  it('does not send a Warm line above the Hot line', async () => {
+    const { u } = await open();
+    const save = vi.spyOn(crmSetupApi, 'saveDraft');
+    await u.click(question(/AI score a lead/));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Warm from' }), { target: { value: '90' } });
+    await u.click(button('Save draft'));
+    expect(await screen.findAllByText(/Warm has to start below Hot/)).not.toHaveLength(0);
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('warns before the browser leaves with unsaved edits only', async () => {

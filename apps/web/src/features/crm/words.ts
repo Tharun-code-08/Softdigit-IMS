@@ -1,4 +1,20 @@
-import type { CallOutcome, Lead, Permission, Setup, SetupDocument, StatusKind } from './types';
+import type { AiSignal, CallOutcome, Lead, LeadMark, Permission, Setup, SetupDocument, StatusKind, Temperature, VerifyState } from './types';
+
+export const TEMPERATURES: { value: Temperature; label: string }[] = [{ value: 'HOT', label: 'Hot' }, { value: 'WARM', label: 'Warm' }, { value: 'COLD', label: 'Cold' }];
+export const temperatureName = (value: Temperature) => TEMPERATURES.find((one) => one.value === value)!.label;
+export const MARKS: Record<LeadMark, string> = { COMPANY: 'Company details do not fit', MISTAKE: 'Looks like a mistake', JUNK: 'Looks like junk' };
+/** A doubtful lead that nobody has settled by a call yet. */
+export const toVerify = (state: VerifyState | null | undefined) => state === 'PENDING' || state === 'NO_ANSWER' || state === 'TRY_AGAIN';
+/** What the AI can see in an enquiry, as the server names it (crm-setup.schema.ts). */
+export const AI_SIGNALS: Record<AiSignal, string> = {
+  saidNeed: 'Said what they need',
+  saidBudget: 'Named a budget',
+  saidWhen: 'Said when they need it',
+  soon: 'Needs it within a month',
+  business: 'Buys for a business',
+  askedPrice: 'Asked the price',
+  onlyLooking: 'Is only looking around',
+};
 
 export const OUTCOMES: { value: CallOutcome; label: string }[] = [
   { value: 'INTERESTED', label: 'Interested' },

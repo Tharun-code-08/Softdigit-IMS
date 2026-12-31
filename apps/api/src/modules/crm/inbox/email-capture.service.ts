@@ -7,6 +7,7 @@ import { findOrMakeContact, findOrMakePerson, lockPerson } from '../people/same-
 import { isEmailAddress } from '../people/email-address';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
+import { judgeAgain } from '../leads/lead-store';
 import { ArrivalService } from './arrival.service';
 import { clean } from './wa-payload';
 
@@ -131,6 +132,8 @@ export class EmailCaptureService {
     const reopened = period.state === 'RESOLVED';
     const firstWaiting = !period.waitingSince;
     await tx.crmPeriod.update({ where: { id: period.id }, data: { ...(reopened ? { state: 'OPEN' } : {}), ...(firstWaiting ? { waitingSince: mail.receivedAt } : {}), ...(period.lastMessageAt < mail.receivedAt ? { lastMessageAt: mail.receivedAt } : {}) } });
+    // A mail on a thread that is a lead already: the AI looks at that lead again.
+    if (period.leadId) await judgeAgain(tx, setup, period.leadId);
     if (firstWaiting) await this.arrivals.tell(tx, companyId, period.id, isNew || reopened);
   }
 }

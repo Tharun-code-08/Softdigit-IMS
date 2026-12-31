@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { RequestMethod } from '@nestjs/common';
 import { CrmController } from '../src/modules/crm/crm.controller';
+import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { LeadCommentsController } from '../src/modules/record-comments/record-comments.controller';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -21,6 +22,7 @@ const ONE_LEAD: Record<string, Try> = {
   'POST leads/:id/undo': { path: (l) => `/crm/leads/${l.id}/undo` },
   'POST leads/:id/permissions': { path: (l) => `/crm/leads/${l.id}/permissions`, body: { given: false, agreed: [{ channel: 'WHATSAPP', purpose: 'PROMOTION' }] } },
   'POST leads/:id/calls': { path: (l) => `/crm/leads/${l.id}/calls`, body: { outcome: 'INTERESTED' } },
+  'POST leads/:id/verify': { path: (l) => `/crm/leads/${l.id}/verify`, body: { result: 'INTERESTED' } },
   'POST leads/:id/notes': { path: (l) => `/crm/leads/${l.id}/notes`, body: { note: 'x' } },
   'POST leads/:id/follow-ups': { path: (l) => `/crm/leads/${l.id}/follow-ups`, body: { dueAt: '2027-01-05T10:00:00Z' } },
   'PATCH follow-ups/:id': { path: (l) => `/crm/follow-ups/${l.followUpId}`, body: { done: true } },
@@ -67,6 +69,9 @@ const ELSEWHERE: Record<string, string> = {
   'POST imports/:id/take-back': 'crm-import',
 };
 
+/** With the features on whose routes are in the table: a switched-off one answers 403 before anything is looked up. */
+const WITH_SCORING = { ...STARTER_SETUP.features, aiScore: true };
+
 describe('who reaches which lead (e2e)', () => {
   let app: INestApplication;
   let crm: CrmCompany;
@@ -80,6 +85,7 @@ describe('who reaches which lead (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     app = await createE2eApp();
     crm = await crmCompany(app);
+    await crm.publish({ features: WITH_SCORING });
     [priya, arun, meera] = [await crm.person('Priya'), await crm.person('Arun'), await crm.person('Meera', crm.shopB)];
     hidden = await crm.lead(priya.token, { name: 'Secret Person', organisation: 'Secret Traders', phone: '98111 22233', need: 'Secret order', followUpAt: '2027-01-04T10:00:00Z' });
     hidden.followUpId = hidden.timeline.find((one: Json) => one.type === 'FOLLOW_UP').id;
@@ -115,6 +121,7 @@ describe('who reaches which lead (e2e)', () => {
   it('another company finds nothing, also with the full right', async () => {
     if (!E2E_DB_ENABLED) return;
     const other = await crmCompany(app);
+    await other.publish({ features: WITH_SCORING });
     for (const [route, { path, body }] of [...Object.entries(ONE_LEAD), ...Object.entries(COMMENTS)]) await other.call(other.owner.token, route.toLowerCase().split(' ')[0] as 'get', path(hidden), 404, body);
     for (const path of Object.values(LISTS)) expect(JSON.stringify(await other.call(other.owner.token, 'get', path, 200))).not.toMatch(/Secret|22233/);
     // Not even that the number is known.

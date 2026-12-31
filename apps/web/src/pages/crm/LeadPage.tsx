@@ -20,6 +20,7 @@ import { NextFollowUp } from '@/features/crm/lead/NextFollowUp';
 import { GiveShop } from '@/features/crm/lead/OwnerField';
 import { PersonCard } from '@/features/crm/lead/PersonCard';
 import { QuotationDialog, Quotations } from '@/features/crm/lead/Quotations';
+import { ScoreCard } from '@/features/crm/lead/ScoreCard';
 import { StatusDialog } from '@/features/crm/lead/StatusDialog';
 import { StatusLine } from '@/features/crm/lead/StatusLine';
 import { WorkCard, type WorkTab } from '@/features/crm/lead/WorkCard';
@@ -137,6 +138,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
             <History lead={lead} setup={setup} />
           </div>
           <div className="min-w-0 space-y-4">
+            {on?.aiScore ? <ScoreCard lead={lead} mayWrite={access.write} onMistake={() => setChanging(true)} /> : null}
             <NeedCard lead={lead} setup={setup} mayWrite={access.write} />
             <QualifyCard lead={lead} />
             <PersonCard lead={lead} mayWrite={access.write} />

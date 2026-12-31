@@ -256,3 +256,32 @@ describe('adding a lead', () => {
     expect(form()).toBeInTheDocument();
   });
 });
+
+describe('AI scores in the lead list', () => {
+  const scoring = () => setup({ features: { ...setup().document.features, aiScore: true } });
+
+  it('marks the rows, and filters by score or to those to check by call', async () => {
+    answerGet(api.get, { ...answers(), '/crm/setup': scoring(), '/crm/leads': page([lead({ temperature: 'HOT', verify: 'PENDING', marks: ['JUNK'] })]) });
+    open();
+    const row = (await screen.findByRole('link', { name: 'Ravi Kumar' })).closest('tr')!;
+    await waitFor(() => expect(row).toHaveTextContent('Hot'));
+    expect(row).toHaveTextContent('Check by call');
+    choose(screen.getByRole('combobox', { name: 'AI score' }), 'Cold');
+    await waitFor(() => expect(asked('/crm/leads').at(-1)).toMatchObject({ temperature: 'COLD' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check by call' }));
+    await waitFor(() => expect(asked('/crm/leads').at(-1)).toMatchObject({ verify: 'true', temperature: 'COLD' }));
+    expect(address()).toContain('verify=true');
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    await waitFor(() => expect(asked('/crm/leads').at(-1)).not.toHaveProperty('verify'));
+  });
+
+  it('offers no such filter while scoring is off, and shows no old score', async () => {
+    answerGet(api.get, { ...answers(), '/crm/leads': page([lead({ temperature: 'HOT', verify: 'PENDING' })]) });
+    open();
+    const row = (await screen.findByRole('link', { name: 'Ravi Kumar' })).closest('tr')!;
+    expect(row).not.toHaveTextContent('Hot');
+    expect(row).not.toHaveTextContent('Check by call');
+    expect(screen.queryByRole('combobox', { name: 'AI score' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Check by call' })).toBeNull();
+  });
+});

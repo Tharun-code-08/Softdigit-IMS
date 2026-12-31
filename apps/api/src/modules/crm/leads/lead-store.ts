@@ -55,3 +55,15 @@ export async function refreshFollowUp(tx: Tx, leadId: string): Promise<void> {
   const next = await tx.crmActivity.findFirst({ where: { leadId, type: 'FOLLOW_UP', doneAt: null }, orderBy: { dueAt: 'asc' }, select: { dueAt: true } });
   await tx.crmLead.update({ where: { id: leadId }, data: { nextFollowUpAt: next?.dueAt ?? null } });
 }
+
+/** How long after the last message a chat is judged: several quick messages get one judgement. */
+export const QUIET_MS = 2 * 60_000;
+
+/** A lead that arrived by itself is judged by the AI, while the company has scoring on. */
+export const dueForAi = (setup: Pick<CrmSetup, 'features'>, at: Date) => (setup.features.aiScore ? { aiDueAt: at } : {});
+
+/** Something new came in on a lead the AI is to judge or has judged: it looks again after a quiet spell. */
+export async function judgeAgain(tx: Prisma.TransactionClient, setup: Pick<CrmSetup, 'features'>, leadId: string): Promise<void> {
+  if (!setup.features.aiScore) return;
+  await tx.crmLead.updateMany({ where: { id: leadId, statusKind: { in: ['NEW', 'WORKING', 'QUALIFIED'] }, OR: [{ aiDueAt: { not: null } }, { aiRuns: { some: {} } }] }, data: { aiDueAt: new Date(Date.now() + QUIET_MS) } });
+}

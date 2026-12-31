@@ -19,6 +19,7 @@ export const CRM_LIMITS = {
   crmLeads: 100_000,
   crmActivities: 300_000,
   crmLeadEvents: 300_000,
+  crmLeadScores: 300_000,
 } as const;
 export type CrmEntity = keyof typeof CRM_LIMITS;
 const ENTITIES = Object.keys(CRM_LIMITS) as CrmEntity[];
@@ -27,7 +28,7 @@ export type CrmBackup = Record<CrmEntity, Row[]>;
 
 type Table = { findMany(args: unknown): Promise<(Row & { id: string })[]>; createMany(args: { data: Row[] }): Promise<unknown>; update(args: unknown): Promise<unknown> };
 const table = (db: object, entity: CrmEntity): Table => {
-  const model = { crmSetupVersions: 'crmSetupVersion', crmPeople: 'crmPerson', crmContactPoints: 'crmContactPoint', crmContactPermissions: 'crmContactPermission', crmOrganisations: 'crmOrganisation', crmContacts: 'crmContact', crmImports: 'crmImport', crmLeads: 'crmLead', crmActivities: 'crmActivity', crmLeadEvents: 'crmLeadEvent' }[entity];
+  const model = { crmSetupVersions: 'crmSetupVersion', crmPeople: 'crmPerson', crmContactPoints: 'crmContactPoint', crmContactPermissions: 'crmContactPermission', crmOrganisations: 'crmOrganisation', crmContacts: 'crmContact', crmImports: 'crmImport', crmLeads: 'crmLead', crmActivities: 'crmActivity', crmLeadEvents: 'crmLeadEvent', crmLeadScores: 'crmLeadScore' }[entity];
   return (db as Record<string, Table>)[model];
 };
 
@@ -117,6 +118,7 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
     need: row.need ?? '', productGroup: row.productGroup ?? null, quantity: row.quantity ?? null, budget: row.budget ?? null, neededBy: day(row.neededBy), answers: row.answers ?? {},
     statusKey: row.statusKey, statusKind: row.statusKind, statusAt: day(row.statusAt) ?? new Date(), closedReason: row.closedReason ?? null, ownerId: member(row.ownerId), sourceKey: row.sourceKey, latestSourceKey: row.latestSourceKey, campaign: row.campaign ?? null,
     enquiryAt: day(row.enquiryAt) ?? new Date(), nextFollowUpAt: day(row.nextFollowUpAt), firstContactAt: day(row.firstContactAt), convertedAt: day(row.convertedAt), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
+    temperature: row.temperature ?? null, points: row.points ?? null, marks: row.marks ?? [], verify: row.verify ?? null,
   })));
   for (const row of keptLeads) if (row.previousLeadId && leadIds.has(String(row.previousLeadId))) await tx.crmLead.update({ where: { id: leadIds.get(String(row.id)) }, data: { previousLeadId: to(leadIds, row.previousLeadId) } });
 
@@ -131,6 +133,9 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
       data: 'customerId' in data ? { ...data, customerId: to(customers, data.customerId) } : data,
     };
   }));
+  await add('crmLeadScores', list('crmLeadScores').filter(ofLead).map((row) => ({
+    leadId: to(leadIds, row.leadId), temperature: row.temperature, points: Number(row.points), reason: row.reason, signals: row.signals, facts: row.facts, marks: row.marks ?? [], model: row.model, promptVersion: row.promptVersion, createdAt: day(row.createdAt) ?? new Date(),
+  })));
   return leadIds;
 }
 
