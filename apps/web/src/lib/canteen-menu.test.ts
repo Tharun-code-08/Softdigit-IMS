@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_MENU, loadMenu, menuItemProblem, menuLineName, saveMenu } from './canteen-menu';
+import { DEFAULT_MENU, localMenu, menuItemProblem, menuLineName } from './canteen-menu';
 
 const memory = () => {
   const store = new Map<string, string>();
@@ -14,31 +14,24 @@ describe('canteen menu', () => {
   });
 
   const vadai = (price: number) => [{ id: 'x', name: 'Vadai', portion: '', price }];
+  const place = (companyId: string, shopId: string) => ({ companyId, shopId });
 
-  it('keeps a changed menu per branch, and falls back to the default on bad data', () => {
+  it('reads the menu this browser kept for the branch, and falls back to the default on bad data', () => {
     const storage = memory();
-    saveMenu({ companyId: 'c1', shopId: 's1' }, vadai(8.5), storage);
-    expect(loadMenu({ companyId: 'c1', shopId: 's1' }, storage)).toEqual(vadai(8.5));
-    expect(loadMenu({ companyId: 'c1', shopId: 's2' }, storage)).toEqual(DEFAULT_MENU);
-    expect(loadMenu({ companyId: 'c2', shopId: 's1' }, storage)).toEqual(DEFAULT_MENU);
+    storage.setItem('pos-canteen-menu:c1:s1', JSON.stringify(vadai(8.5)));
+    expect(localMenu(place('c1', 's1'), storage)).toEqual(vadai(8.5));
+    expect(localMenu(place('c1', 's2'), storage)).toEqual(DEFAULT_MENU);
+    expect(localMenu(place('c2', 's1'), storage)).toEqual(DEFAULT_MENU);
     storage.setItem('pos-canteen-menu:c3:s1', '{not json');
-    expect(loadMenu({ companyId: 'c3', shopId: 's1' }, storage)).toHaveLength(15);
+    expect(localMenu(place('c3', 's1'), storage)).toHaveLength(15);
   });
 
-  it('starts each branch from the menu the company had before, then keeps them apart', () => {
+  it('reads the menu the company had before branches had their own, unless the branch has one', () => {
     const storage = memory();
     storage.setItem('pos-canteen-menu:c1', JSON.stringify(vadai(8.5)));
-    expect(loadMenu({ companyId: 'c1', shopId: 's1' }, storage)).toEqual(vadai(8.5));
-    saveMenu({ companyId: 'c1', shopId: 's1' }, vadai(12), storage);
-    expect(loadMenu({ companyId: 'c1', shopId: 's1' }, storage)).toEqual(vadai(12));
-    expect(loadMenu({ companyId: 'c1', shopId: 's2' }, storage)).toEqual(vadai(8.5));
-  });
-
-  it('keeps a menu edited with no branch out of every branch', () => {
-    const storage = memory();
-    saveMenu({ companyId: 'c1', shopId: null }, vadai(12), storage);
-    expect(loadMenu({ companyId: 'c1', shopId: null }, storage)).toEqual(vadai(12));
-    expect(loadMenu({ companyId: 'c1', shopId: 's1' }, storage)).toEqual(DEFAULT_MENU);
+    storage.setItem('pos-canteen-menu:c1:s1', JSON.stringify(vadai(12)));
+    expect(localMenu(place('c1', 's1'), storage)).toEqual(vadai(12));
+    expect(localMenu(place('c1', 's2'), storage)).toEqual(vadai(8.5));
   });
 
   it('names a line with its portion and checks a new item', () => {
