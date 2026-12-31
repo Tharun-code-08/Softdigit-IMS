@@ -136,7 +136,7 @@ describe('importing leads', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Download the 1 row' }));
     const [name, csv] = downloadCsv.mock.calls[0] as [string, string];
     expect(name).toBe('leads-to-repair.csv');
-    expect(csv.split('\r\n')).toEqual(['Name,Phone,Email,Company,City,Needs,Product group,Quantity,Budget,Row in your file,Problem', "'=cmd,90000 1,,,,Table,,,,4,Phone number is not a mobile number"]);
+    expect(csv.split('\r\n')).toEqual(['Name,Phone,Email,Company,GSTIN,City,Needs,Product group,Quantity,Budget,Row in your file,Problem', "'=cmd,90000 1,,,,,Table,,,,4,Phone number is not a mobile number"]);
   });
 
   it('says why a file cannot be read', async () => {
