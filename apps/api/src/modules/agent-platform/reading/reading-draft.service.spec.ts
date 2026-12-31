@@ -425,14 +425,14 @@ describe('ReadingDraftService: a goods issue from a GI slip', () => {
     await expect(h.service.createFromReading(user, 'c1', 'conv-1', 7, 'goods_issue', {})).rejects.toThrow('may not issue stock');
   });
 
-  it('approval creates and posts the issue with the written unit and the chosen purpose, keyed to the step', async () => {
+  it('approval creates and posts the issue in the product’s own unit, with the chosen purpose, keyed to the step', async () => {
     const h = setup(2);
     const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', {});
     const draft = task.payload as unknown as ReadingDraft;
     draft.asks![0]!.chosen = { id: 'Production', label: 'Production' };
     const runner = h.runners.get('reading.create_goods_issue')!;
     const out = await runner.run(giUser, draft as never, { id: 't1', taskNumber: 12 } as never, { order: 0 } as never, {});
-    expect(h.goodsIssues.create).toHaveBeenCalledWith(giUser, expect.objectContaining({ shopId: 'shop-1', issueType: 'Production', items: [{ productId: 'p-rice', quantity: 400, uom: 'g' }] }), 'agent-task:t1:0');
+    expect(h.goodsIssues.create).toHaveBeenCalledWith(giUser, expect.objectContaining({ shopId: 'shop-1', issueType: 'Production', items: [{ productId: 'p-rice', quantity: 0.4, uom: 'KG' }] }), 'agent-task:t1:0');
     expect(h.goodsIssues.post).toHaveBeenCalledWith(giUser, 'gi1', 'agent-task:t1:0');
     expect(() => runner.verify!(out)).not.toThrow();
     expect(() => runner.verify!({ id: 'gi1', status: 'DRAFT' })).toThrow('POSTED');
@@ -513,7 +513,7 @@ describe('ReadingDraftService: unused stock returned from a slip', () => {
     const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {});
     const runner = h.runners.get('reading.create_gi_return')!;
     const out = await runner.run(giUser, task.payload as never, { id: 't1', taskNumber: 12 } as never, { order: 0 } as never, {});
-    expect(h.goodsIssueReturns.create).toHaveBeenCalledWith(giUser, expect.objectContaining({ shopId: 'shop-1', source: 'WHATSAPP', items: [{ productId: 'p-rice', quantity: 400, uom: 'g', condition: 'GOOD', giNumber: 'GI-00001' }] }), 'agent-task:t1:0');
+    expect(h.goodsIssueReturns.create).toHaveBeenCalledWith(giUser, expect.objectContaining({ shopId: 'shop-1', source: 'WHATSAPP', items: [{ productId: 'p-rice', quantity: 0.4, uom: 'KG', condition: 'GOOD', giNumber: 'GI-00001' }] }), 'agent-task:t1:0');
     expect(h.goodsIssueReturns.post).toHaveBeenCalledWith(giUser, 'gir1', 'agent-task:t1:0');
     expect(() => runner.verify!(out)).not.toThrow();
     expect(() => runner.verify!({ id: 'gir1', status: 'DRAFT' })).toThrow('POSTED');
