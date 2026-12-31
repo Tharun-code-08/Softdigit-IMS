@@ -46,7 +46,7 @@ export function DealForm({ shopId, pipelines = [], was, start, saving, onSave, o
   // The worth follows the products while it was their sum; a figure somebody agreed or typed stays.
   const follows = start.value === '' || Number(start.value) === sumOf(sent(linesOf(start.items)));
   const sum = sumOf(sent(lines));
-  const value = typed ?? (follows && sum !== null && JSON.stringify(sent(lines)) !== JSON.stringify(sent(linesOf(start.items))) ? String(sum) : start.value);
+  const value = typed ?? (follows && sum !== null && JSON.stringify(sent(lines)) !== JSON.stringify(sent(linesOf(was.items))) ? String(sum) : start.value);
   const [problem, setProblem] = useState('');
   const set = (lineId: number, change: Partial<Line>) => setLines((now) => now.map((one) => (one.id === lineId ? { ...one, ...change } : one)));
 
