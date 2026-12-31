@@ -3,6 +3,7 @@ import { AiModelRole, AiUsagePurpose, MessageDirection } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import type { AiProvider } from './provider/ai-provider.interface';
 import { AI_PROVIDER } from './provider/ai-provider.token';
+import { withoutFailures } from './reply-guard';
 import { AiSettingsService } from '../settings/ai-settings.service';
 import { PlatformHealthService } from './platform-health.service';
 import { UsageLimitService } from './usage/usage-limit.service';
@@ -57,10 +58,13 @@ export class SummarizationService {
       if (!rows.length) return;
       const sourceWatermark = rows[0]!.createdAt.toISOString();
 
-      const history = rows.reverse().map((r) => ({
-        role: r.direction === MessageDirection.IN ? ('user' as const) : ('assistant' as const),
-        text: r.body ?? '',
-      }));
+      // Without the assistant's failures: a summary that says a product is not there would be believed for the rest of the chat.
+      const history = withoutFailures(
+        rows.reverse().map((r) => ({
+          role: r.direction === MessageDirection.IN ? ('user' as const) : ('assistant' as const),
+          text: r.body ?? '',
+        })),
+      );
 
       const resolved = await this.settings.forCompany(companyId);
       // Summaries use the same paid provider: respect the tenant's quota and

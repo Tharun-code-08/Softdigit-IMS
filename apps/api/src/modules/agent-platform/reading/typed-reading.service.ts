@@ -8,10 +8,12 @@ import { ReadingMatchService } from './reading-match.service';
 import { ReadingStoreService } from './reading-store.service';
 import { parseReading } from './reading.schema';
 import { MAX_READING_LINES, type MatchedReading, type Reading, type ReadingKind } from './reading.types';
+import { ToolRefusal } from '../ai/tools/tool-refusal';
 
 /** What kind of paper a typed list stands in for, so matching and the draft treat it the same way. */
 const KIND_OF: Record<DraftAction, ReadingKind> = {
   purchase_order: 'PURCHASE_ORDER',
+  goods_receipt: 'PURCHASE_ORDER',
   add_products: 'PRODUCT_LIST',
   sales_order: 'SALES_ORDER',
   quotation: 'QUOTATION_REQUEST',
@@ -27,7 +29,7 @@ const KIND_OF: Record<DraftAction, ReadingKind> = {
 };
 
 const CUSTOMER_SIDE: ReadonlySet<DraftAction> = new Set(['sales_order', 'quotation', 'customer_return', 'delivery_note']);
-const SUPPLIER_SIDE: ReadonlySet<DraftAction> = new Set(['purchase_order', 'supplier_return', 'supplier_bill']);
+const SUPPLIER_SIDE: ReadonlySet<DraftAction> = new Set(['purchase_order', 'goods_receipt', 'supplier_return', 'supplier_bill']);
 
 /**
  * The records chat had no tool for (they could only be made from a photo), grouped by the assistant area that may be
@@ -66,7 +68,7 @@ const GROUPS: ReadonlyArray<{ name: string; flag: AgentFeatureFlag; permission: 
   },
 ];
 
-export type TypedLine = { name: string; quantity: number | null; unit: string | null; rate: number | null; code: string | null };
+export type TypedLine = { name: string; quantity: number | null; unit: string | null; rate: number | null; code: string | null; /** Goods received: as the person gave them. */ batch?: string; expiry?: string };
 
 const text = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 const figure = (v: unknown): number | null => {
@@ -186,12 +188,22 @@ export class TypedReadingService implements OnModuleInit {
   async draft(ctx: AgentToolContext, input: Record<string, unknown>, allowed: DraftAction[]): Promise<unknown> {
     if (!ctx.conversationId || !ctx.companyId) throw new Error('Drafting is only available in a chat conversation');
     const action = input.action as DraftAction;
-    if (!allowed.includes(action)) throw new Error(`action must be one of ${allowed.join(', ')}`);
+    if (!allowed.includes(action)) throw new ToolRefusal(`action must be one of ${allowed.join(', ')}`);
     const lines = typedLines(input.lines);
-    if (!lines.length) throw new Error('Give at least one line with the item name');
+    if (!lines.length) throw new ToolRefusal('Give at least one line with the item name');
     const party = text(input.customer, 120) ?? text(input.supplier, 120);
     const number = await this.saveTyped({ user: ctx.user, companyId: ctx.companyId, conversationId: ctx.conversationId, turnId: ctx.turnId, action, lines, party, date: text(input.date, 10) });
     return this.drafts.draftFromTool(ctx, { ...input, reading: number }, action);
+  }
+
+  /**
+   * An order the tools could not draft whole, because a product on it is not surely known: kept as a list draft, so nothing the
+   * person said is lost, and each open line is settled by a tap (one of the close products, a new product, or left out).
+   */
+  async draftOpen(ctx: AgentToolContext, action: DraftAction, input: { lines: TypedLine[]; party: string | null; date?: string | null; shopId?: string; remarks?: string; reason?: string }): Promise<unknown> {
+    if (!ctx.conversationId || !ctx.companyId) throw new Error('Drafting is only available in a chat conversation');
+    const number = await this.saveTyped({ user: ctx.user, companyId: ctx.companyId, conversationId: ctx.conversationId, turnId: ctx.turnId, action, lines: input.lines, party: input.party, date: input.date ?? null });
+    return this.drafts.draftFromTool(ctx, { reading: number, ...(input.shopId ? { shop_id: input.shopId } : {}), ...(input.remarks ? { remarks: input.remarks } : {}), ...(input.reason ? { reason: input.reason } : {}), ...(input.lines.some((l) => l.batch || l.expiry) ? { received: input.lines.map(({ batch, expiry }) => ({ ...(batch ? { batch } : {}), ...(expiry ? { expiry } : {}) })) } : {}) }, action);
   }
 
   /**
@@ -200,7 +212,7 @@ export class TypedReadingService implements OnModuleInit {
    */
   async saveTyped(input: { user: RequestUser; companyId: string; conversationId: string; turnId?: string; action: DraftAction; lines: TypedLine[]; party: string | null; date: string | null }): Promise<number> {
     const reading = typedReading(input.action, input.lines, input.party, input.date);
-    const matched = await this.matcher.match(input.companyId, { reading, truncated: false });
+    const matched = await this.matcher.match(input.companyId, { reading, truncated: false }, { typed: true });
     return this.keep(input, reading, matched);
   }
 
@@ -222,7 +234,7 @@ export class TypedReadingService implements OnModuleInit {
     const reading = typedReading(input.action, input.lines, input.party, input.date);
     const matched = await this.matcher.match(input.companyId, { reading, truncated: false });
     // A line the reading cleaned away would shift every choice after it: refuse rather than attach products to the wrong lines.
-    if (matched.lines.length !== input.lines.length) throw new Error('The order could not be read line by line. Please start the form again.');
+    if (matched.lines.length !== input.lines.length) throw new ToolRefusal('The order could not be read line by line. Please start the form again.');
     const chosen: MatchedReading = {
       ...matched,
       lines: matched.lines.map((line, i) => ({

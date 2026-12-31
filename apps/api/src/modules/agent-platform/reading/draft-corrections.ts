@@ -60,6 +60,13 @@ const RULES: Rule[] = [
     // On a sale the line's price is the rate, whatever the person calls it.
     return [{ op: 'set', line: Number(m[1]), field: action === 'price_change' || (selling && !isSale(action)) ? 'sellingPrice' : 'rate', value: num(m[3]!) }];
   },
+  // "5 pack 12" (12 in one of the unit written), "5 expiry 12/2027"
+  (t) => {
+    const m = new RegExp(`^${LINE}(\\d+)\\s*pack\\s*(?:of|to|=|:|is)?\\s*${NUM}$`, 'i').exec(t);
+    if (m) return [{ op: 'set', line: Number(m[1]), field: 'pack', value: num(m[2]!) }];
+    const date = new RegExp(`^${LINE}(\\d+)\\s*(?:exp|expiry|expires)\\.?\\s*(?:date\\s*)?(?:to|=|:|is)?\\s*(\\S[^\\n]{3,19})$`, 'i').exec(t);
+    return date ? [{ op: 'set', line: Number(date[1]), field: 'expiry', value: date[2]! }] : null;
+  },
   // "5 unit kg"
   (t) => {
     const m = new RegExp(`^${LINE}(\\d+)\\s*unit\\s*(?:to|=|:|is)?\\s*(${WORD})$`, 'iu').exec(t);

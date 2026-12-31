@@ -104,7 +104,9 @@ describe('Assistant free answers (e2e)', () => {
     const turn = await ask(ctx, 'What is the stock of zebra marker?');
     expect(turn.message).toMatchObject({ instant: true, text: expect.stringContaining('Zebra marker') });
     expect((await ask(ctx, 'stock of zebra marker in Pune')).message?.text).toBe('From the model');
-    expect(calls).toHaveLength(1);
+    // Asked twice: this stand-in answers about a product on file without looking it up or naming it.
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.operatorNote).toContain('you looked nothing up this turn');
   });
 
   it("answers from each company's own data, and keeps its counts from other companies", async () => {
