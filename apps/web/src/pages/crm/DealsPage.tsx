@@ -64,7 +64,7 @@ export function DealsPage() {
     if (filters.pipeline) next.set('pipeline', filters.pipeline);
     return `/crm/deals?${next}`;
   };
-  const stageName = pipelines.flatMap((one) => one.stages).find((one) => one.key === filters.stage)?.name ?? filters.stage;
+  const stageName = pipelines.filter((one) => !filters.pipeline || one.key === filters.pipeline).flatMap((one) => one.stages).find((one) => one.key === filters.stage)?.name ?? filters.stage;
   const managesPeople = access.manage || access.company;
   const people = useShopPeople(filters.shopId ? [filters.shopId] : access.shops.slice(0, MOST_SHOPS).map((one) => one.id), on && managesPeople);
   const manyShops = access.shops.length > 1 || access.company;
@@ -79,7 +79,7 @@ export function DealsPage() {
             <div className="m-filters flex flex-wrap items-center gap-3">
               <SearchInput className="m-wide min-w-56 flex-1" value={search} onChange={setSearch} placeholder="Search deal, person or company" ariaLabel="Search deals" isSearching={search.trim() !== inAddress} />
               {pipelines.length > 1 ? (
-                <ChoiceSelect aria-label="Pipeline" className="w-44" value={filters.pipeline ?? ''} emptyLabel={list ? 'All pipelines' : undefined} onValueChange={(value) => set({ pipeline: value })} options={pipelines.map((one) => ({ value: one.key, label: one.name }))} />
+                <ChoiceSelect aria-label="Pipeline" className="w-44" value={filters.pipeline ?? ''} emptyLabel={list ? 'All pipelines' : undefined} onValueChange={(value) => set({ pipeline: value, stage: '' })} options={pipelines.map((one) => ({ value: one.key, label: one.name }))} />
               ) : null}
               {managesPeople ? (
                 <ChoiceSelect aria-label="Owner" className="w-40" value={filters.ownerId ?? ''} emptyLabel="All owners" onValueChange={(value) => set({ owner: value })} options={people.people.map((one) => ({ value: one.id, label: one.name }))} />
