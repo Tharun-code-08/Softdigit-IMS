@@ -83,7 +83,7 @@ describe('the deal page', () => {
     fireEvent.click(await within(region('Quotations')).findByRole('button', { name: 'Make a quotation' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/deals/d-chairs/quotations', {}));
     fireEvent.click(within(region('Quotations')).getByRole('button', { name: 'Send QT-7' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/deals/d-chairs/quotations/q-1/send'));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/deals/d-chairs/quotations/q-1/send', undefined));
   });
 
   it('says why no quotation can be made yet', async () => {
@@ -99,7 +99,7 @@ describe('the deal page', () => {
     now = dealDetail({ approval: { stageKey: 'won', approver: 'Meera', mine: false } });
     open();
     await loaded();
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Waiting for Meera to approve the move to Won.'));
+    expect(await screen.findByText('Waiting for Meera to approve the move to Won.')).toHaveAttribute('role', 'status');
   });
 
   it('takes back a move that an order made', async () => {
@@ -107,7 +107,7 @@ describe('the deal page', () => {
     now = dealDetail({ stageKey: 'won', stageKind: 'WON', closedAt: '2026-12-30T04:00:00.000Z', events: [moved] });
     open();
     await loaded();
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Order SO-12 moved this deal to Won.'));
+    expect(await screen.findByText('Order SO-12 moved this deal to Won.')).toHaveAttribute('role', 'status');
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/deals/d-chairs/stage', { stageKey: 'quoted' }));
   });

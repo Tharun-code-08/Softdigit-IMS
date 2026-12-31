@@ -7,7 +7,7 @@ import { STARTER_SETUP, type CrmSetup } from '../src/modules/crm/setup/crm-setup
 import { QUOTATION_STATUS_EVENT } from '../src/modules/sales-quotations/deal-news';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { unwrap } from './helpers/e2e-http';
+import { grLineItem, todayDateString, unwrap } from './helpers/e2e-http';
 import { setModule } from './helpers/module-config';
 import { settleRelay } from './helpers/relay';
 
@@ -27,8 +27,14 @@ describe('CRM deals and quotations (e2e)', () => {
     await crm.publish({ features: on });
     await setModule(app, crm.owner, 'approvals', true);
     priya = await crm.person('Priya');
-    // There is something to sell: an order reserves it.
-    await crm.prisma.product.update({ where: { id: crm.owner.productId }, data: { currentStock: 100 } });
+    // There is something to sell: an order reserves it. It comes in as goods do, on a goods receipt.
+    const receipt = await crm.call(crm.owner.token, 'post', '/goods-receipts', 201, {
+      grDate: todayDateString(),
+      shopId: crm.shopA,
+      supplierName: 'Stock Supplier',
+      items: [grLineItem({ productId: crm.owner.productId, storageLocationId: crm.owner.storageLocationId, quantity: 100, purchaseRate: 60 })],
+    });
+    await crm.call(crm.owner.token, 'post', `/goods-receipts/${receipt.id}/post`, 201);
   });
   afterAll(async () => { if (app) await app.close(); });
 
