@@ -31,9 +31,6 @@ class SearchPageDto {
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10_000) page?: number;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
 }
-class DashboardDto {
-  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(366) days?: number;
-}
 class MatchesDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(20) gstin?: string;
 }
@@ -109,8 +106,8 @@ export class CrmController {
   @RequirePermission('crm_lead:read')
   @CrmFeature('dashboard')
   @Get('dashboard')
-  dashboard(@CurrentUser() user: RequestUser, @Query() { days }: DashboardDto) {
-    return this.dashboards.dashboard(user, days);
+  dashboard(@CurrentUser() user: RequestUser) {
+    return this.dashboards.dashboard(user);
   }
 
   @RequirePermission('crm_lead:read')

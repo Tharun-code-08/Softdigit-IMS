@@ -5,7 +5,7 @@ import type { CrmSetup } from './crm-setup.schema';
 export const FEATURE_NAME = {
   import: 'Importing leads',
   export: 'Exporting leads',
-  dashboard: 'The CRM dashboard',
+  dashboard: 'The CRM dashboard and reports',
   quotations: 'Quotations from a lead',
   comments: 'Comments and files on leads',
   assistant: 'Leads in the AI assistant',

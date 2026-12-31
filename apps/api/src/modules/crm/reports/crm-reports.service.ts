@@ -1,0 +1,179 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { AuditAction, CrmActivityType, CrmStageKind, Prisma } from '@prisma/client';
+import type { RequestUser } from '../../../common/types/request-user';
+import { DEFAULT_TIME_ZONE, calendarDateIn, startOfDayIn, toDateOnly } from '../../../common/utils/business-date';
+import { companyTimeZone } from '../../../common/utils/tenant-today';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { AuditService } from '../../audit/audit.service';
+import { type CrmScope, visibleDeals, visibleLeads } from '../access/crm-access';
+import { DEAL_ROW, dealJson } from '../deals/deals.service';
+import { LEAD_ROW, LeadsService, leadJson } from '../leads/leads.service';
+import { assertFeature } from '../setup/crm-features';
+import type { CrmSetup } from '../setup/crm-setup.schema';
+import { type Cell, type ReportContext, type ReportRow, REPORTS } from './report-defs';
+import { REPORT_KEYS, type ReportKey } from './report-keys';
+
+export type Period = { from?: string; to?: string };
+const PAGE = 25;
+const DAY = 86_400_000;
+const BATCH = 5_000;
+
+const day = (date: Date) => date.toISOString().slice(0, 10);
+/** The day (YYYY-MM-DD) of an instant in the company's calendar. */
+const dayIn = (instant: Date, timeZone: string) => day(toDateOnly(calendarDateIn(instant, timeZone)));
+
+@Injectable()
+export class CrmReportsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly leads: LeadsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /** The reports this person may open. */
+  async catalog(user: RequestUser) {
+    const { scope, setup } = await this.leads.open(user);
+    return this.shown(scope, setup).map((key) => ({ key, title: REPORTS[key].title, formula: REPORTS[key].formula, periodic: REPORTS[key].periodic }));
+  }
+
+  async run(user: RequestUser, key: string, period: Period = {}) {
+    const { report, ctx, rows } = await this.build(user, key, period);
+    const values = await Promise.all(rows.map((row) => this.values(ctx.setup, row)));
+    const columns = report.columns.filter((column) => !column.deals || ctx.setup.features.deals);
+    return {
+      key: key as ReportKey,
+      title: report.title,
+      formula: report.formula,
+      from: report.periodic ? ctx.fromDay : null,
+      to: report.periodic ? ctx.toDay : null,
+      asOf: ctx.today,
+      columns: columns.map((column) => ({ key: column.key, label: column.label, money: column.money === true, opens: column.ratio === undefined })),
+      rows: rows.map((row, i) => ({
+        key: row.key,
+        label: row.label,
+        money: row.money === true,
+        values: Object.fromEntries(columns.map((column) => {
+          if (!column.ratio) return [column.key, values[i]![column.key] ?? 0];
+          const [part, whole] = column.ratio.map((of) => values[i]![of] ?? 0);
+          return [column.key, whole! > 0 ? Math.round((part! / whole!) * 1000) / 10 : null];
+        })),
+      })),
+      note: key === 'first_answer' ? await this.averageAnswer(rows[0]!.cells.leads!) : null,
+    };
+  }
+
+  /** The leads or deals behind one figure. */
+  async records(user: RequestUser, key: string, query: Period & { row: string; column: string; page?: number }) {
+    const { rows } = await this.build(user, key, query);
+    const cells = rows.find((row) => row.key === query.row)?.cells;
+    // Only a column of the report: a name every object has, such as "constructor", would list without a filter.
+    const cell = cells && Object.prototype.hasOwnProperty.call(cells, query.column) ? cells[query.column] : undefined;
+    if (!cell) throw new NotFoundException('There are no records behind this');
+    const page = query.page ?? 1;
+    const paged = { orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }], skip: (page - 1) * PAGE, take: PAGE };
+    if (cell.of === 'leads') {
+      const [found, total] = await Promise.all([this.prisma.crmLead.findMany({ where: cell.where, include: LEAD_ROW, ...paged }), this.prisma.crmLead.count({ where: cell.where })]);
+      return { of: 'leads' as const, items: found.map(leadJson), total, page, limit: PAGE };
+    }
+    const [found, total] = await Promise.all([this.prisma.crmDeal.findMany({ where: cell.where, include: DEAL_ROW, ...paged }), this.prisma.crmDeal.count({ where: cell.where })]);
+    return { of: 'deals' as const, items: found.map(dealJson), total, page, limit: PAGE };
+  }
+
+  /** The table as rows for a file, with how it was worked out. Written to the audit trail. */
+  async exportRows(user: RequestUser, key: string, period: Period) {
+    const { setup } = await this.leads.open(user);
+    assertFeature(setup, 'export');
+    const report = await this.run(user, key, period);
+    await this.audit.logTenant(user, { action: AuditAction.EXPORT, entityType: 'crm_report', metadata: { report: key, rows: report.rows.length } });
+    return [
+      [report.title],
+      ['How it is counted', report.formula],
+      report.from ? ['Days', `${report.from} to ${report.to}`] : ['As on', report.asOf],
+      [],
+      ['', ...report.columns.map((column) => column.label)],
+      ...report.rows.map((row) => [row.label, ...report.columns.map((column) => String(row.values[column.key] ?? ''))]),
+    ];
+  }
+
+  /** The follow-ups and expected deals of one month, of what this person may see. */
+  async calendar(user: RequestUser, month?: string) {
+    const { scope, setup } = await this.leads.open(user);
+    const timeZone = (await companyTimeZone(this.prisma, scope.companyId)) ?? DEFAULT_TIME_ZONE;
+    const chosen = month ?? dayIn(new Date(), timeZone).slice(0, 7);
+    const first = `${chosen}-01`;
+    const next = day(new Date(Date.UTC(Number(chosen.slice(0, 4)), Number(chosen.slice(5, 7)), 1)));
+    const [followUps, expected] = await Promise.all([
+      this.prisma.crmActivity.findMany({
+        where: { type: CrmActivityType.FOLLOW_UP, dueAt: { gte: startOfDayIn(first, timeZone), lt: startOfDayIn(next, timeZone) }, lead: visibleLeads(scope) },
+        select: { id: true, dueAt: true, doneAt: true, body: true, leadId: true, lead: { select: { contact: { select: { name: true } }, owner: { select: { name: true, email: true } } } } },
+        orderBy: [{ dueAt: 'asc' }, { id: 'asc' }], take: 1000,
+      }),
+      setup.features.deals
+        ? this.prisma.crmDeal.findMany({
+          where: { AND: [visibleDeals(scope), { stageKind: CrmStageKind.OPEN, expectedOn: { gte: new Date(first), lt: new Date(next) } }] },
+          select: { id: true, title: true, expectedOn: true, value: true, owner: { select: { name: true, email: true } } },
+          orderBy: [{ expectedOn: 'asc' }, { id: 'asc' }], take: 500,
+        })
+        : [],
+    ]);
+    const who = (owner: { name: string | null; email: string } | null) => (owner ? (owner.name ?? owner.email) : null);
+    return {
+      month: chosen,
+      timeZone,
+      followUps: followUps.map((one) => ({ id: one.id, leadId: one.leadId, day: dayIn(one.dueAt!, timeZone), dueAt: one.dueAt!, done: one.doneAt !== null, name: one.lead.contact.name, note: one.body, owner: who(one.lead.owner) })),
+      deals: expected.map((one) => ({ id: one.id, day: day(one.expectedOn!), title: one.title, value: one.value?.toString() ?? null, owner: who(one.owner) })),
+    };
+  }
+
+  // ── inside ────────────────────────────────────────────────────────────────
+
+  /** Managers and salespeople see the reports the setup names; whoever sees the whole company sees all. */
+  private shown(scope: CrmScope, setup: CrmSetup): ReportKey[] {
+    return REPORT_KEYS.filter((key) => (scope.company || setup.staffReports.includes(key)) && (!REPORTS[key].deals || setup.features.deals));
+  }
+
+  private async build(user: RequestUser, key: string, period: Period) {
+    const { scope, setup } = await this.leads.open(user);
+    assertFeature(setup, 'dashboard');
+    if (!(REPORT_KEYS as readonly string[]).includes(key)) throw new NotFoundException('There is no such report');
+    if (!this.shown(scope, setup).includes(key as ReportKey)) throw new ForbiddenException({ code: 'REPORT_NOT_SHARED', message: 'This report is not shown to you' });
+    const timeZone = (await companyTimeZone(this.prisma, scope.companyId)) ?? DEFAULT_TIME_ZONE;
+    const today = dayIn(new Date(), timeZone);
+    const toDay = period.to ?? today;
+    const fromDay = period.from ?? `${toDay.slice(0, 7)}-01`;
+    if (fromDay > toDay) throw new BadRequestException('The first day is after the last');
+    if (Date.parse(toDay) - Date.parse(fromDay) > 1100 * DAY) throw new BadRequestException('Choose at most three years');
+    const ctx: ReportContext = { prisma: this.prisma, setup, leads: visibleLeads(scope), deals: visibleDeals(scope), timeZone, fromDay, toDay, today };
+    const report = REPORTS[key as ReportKey];
+    return { report, ctx, rows: await report.rows(ctx) };
+  }
+
+  private async values(setup: CrmSetup, row: ReportRow): Promise<Record<string, number>> {
+    const entries = await Promise.all(Object.entries(row.cells).map(async ([column, cell]) => [column, await this.value(setup, cell)] as const));
+    return Object.fromEntries(entries);
+  }
+
+  private async value(setup: CrmSetup, cell: Cell): Promise<number> {
+    if (cell.of === 'leads') return this.prisma.crmLead.count({ where: cell.where });
+    if (!cell.sum) return this.prisma.crmDeal.count({ where: cell.where });
+    if (cell.sum === 'value') return (await this.prisma.crmDeal.aggregate({ where: cell.where, _sum: { value: true } }))._sum.value?.toNumber() ?? 0;
+    const chance = (pipelineKey: string, stageKey: string) => setup.pipelines.find((one) => one.key === pipelineKey)?.stages.find((one) => one.key === stageKey)?.chance ?? 0;
+    const sums = await this.prisma.crmDeal.groupBy({ by: ['pipelineKey', 'stageKey'], where: cell.where, _sum: { value: true }, orderBy: [{ pipelineKey: 'asc' }, { stageKey: 'asc' }] });
+    return sums.reduce((total, one) => total.plus((one._sum?.value ?? new Prisma.Decimal(0)).times(chance(one.pipelineKey, one.stageKey)).dividedBy(100)), new Prisma.Decimal(0)).toDecimalPlaces(2).toNumber();
+  }
+
+  /** The average time to the first talk, over the leads of the "talked to" row. */
+  private async averageAnswer(cell: Cell): Promise<string | null> {
+    if (cell.of !== 'leads') return null;
+    let [total, count, after] = [0, 0, undefined as string | undefined];
+    for (;;) {
+      const rows = await this.prisma.crmLead.findMany({ where: cell.where, select: { id: true, enquiryAt: true, firstContactAt: true }, orderBy: { id: 'asc' }, take: BATCH, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
+      for (const row of rows) [total, count] = [total + Math.max(0, row.firstContactAt!.getTime() - row.enquiryAt.getTime()), count + 1];
+      if (rows.length < BATCH) break;
+      after = rows[rows.length - 1]!.id;
+    }
+    if (count === 0) return null;
+    const hours = total / count / 3_600_000;
+    return hours < 48 ? `Average time to the first talk: ${Math.round(hours * 10) / 10} hours` : `Average time to the first talk: ${Math.round((hours / 24) * 10) / 10} days`;
+  }
+}

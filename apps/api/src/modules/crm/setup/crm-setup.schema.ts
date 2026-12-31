@@ -1,5 +1,6 @@
 import { CrmStageKind, CrmStatusKind } from '@prisma/client';
 import { z } from 'zod';
+import { REPORT_KEYS, STARTING_BOXES } from '../reports/report-keys';
 
 /**
  * The CRM setup of one company: which statuses, sources, questions and fields it has, when a lead is
@@ -91,7 +92,7 @@ export const aiSchema = z.strictObject({
 });
 const STARTING_AI: z.infer<typeof aiSchema> = { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4, firstTemplate: null };
 
-export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring'] as const;
+export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring', 'dashboardBoxes'] as const;
 export type OwnerMay = (typeof OWNER_MAY)[number];
 /** Fields a shop owner may add on their own. */
 export const MOST_OWNER_FIELDS = 10;
@@ -129,6 +130,10 @@ export const crmSetupSchema = z
     ai: aiSchema.default(STARTING_AI),
     pipelines: z.array(pipelineSchema).min(1).max(10).default(STARTING_PIPELINES),
     lostReasons: z.array(lostReasonSchema).min(1).max(30).default(STARTING_LOST_REASONS),
+    /** The reports people who do not see the whole company may open. */
+    staffReports: z.array(z.enum(REPORT_KEYS)).default([...REPORT_KEYS]),
+    /** The reports shown as boxes on the dashboard, in this order. */
+    dashboardBoxes: z.array(z.enum(REPORT_KEYS)).refine((keys) => new Set(keys).size === keys.length, 'Each box once').default(STARTING_BOXES),
     /** Who says yes to a move into a stage that needs approval. */
     dealApproverId: uuid.nullable().default(null),
   })
@@ -179,7 +184,7 @@ export const INSTAGRAM_SOURCE = { key: 'instagram', name: 'Instagram', active: t
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
   const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
-  return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
+  return { ...setup, sources, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
 };
 
 /** Keys that leads may already use and that the new version no longer has. */
@@ -242,11 +247,13 @@ export const STARTER_SETUP: CrmSetup = {
   assignment: [],
   conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
   shopSeesAll: false,
-  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring'],
+  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes'],
   features: DEFAULT_FEATURES,
   pipelines: STARTING_PIPELINES,
   lostReasons: STARTING_LOST_REASONS,
   dealApproverId: null,
+  staffReports: [...REPORT_KEYS],
+  dashboardBoxes: STARTING_BOXES,
   whatsapp: NO_WHATSAPP_CHOICE,
   scoring: STARTING_SCORING,
   ai: STARTING_AI,

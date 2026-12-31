@@ -7,7 +7,7 @@ describe('the lead tools', () => {
   it('ask whether the CRM is on for the shop of the person, as their pages do', async () => {
     const registry = new ToolRegistry();
     const modules = { isEnabled: jest.fn().mockResolvedValue(false), assertEnabled: jest.fn().mockRejectedValue(new Error('not enabled')) };
-    new CrmReadToolsService(registry, modules as never, {} as never, {} as never).onModuleInit();
+    new CrmReadToolsService(registry, modules as never, {} as never, {} as never, {} as never, {} as never).onModuleInit();
     expect(await registry.offeredTo(user, {})).toEqual([]);
     expect(modules.isEnabled).toHaveBeenCalledWith('c1', 's1', 'crm');
     await expect(registry.get('find_leads')!.handler({ user }, {})).rejects.toThrow('not enabled');

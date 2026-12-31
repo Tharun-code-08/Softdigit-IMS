@@ -18,7 +18,7 @@ type Pipeline = CrmSetup['pipelines'][number];
 /** Cards shown in one column; the column's count and sum are of all its deals. */
 const MOST_CARDS = 50;
 
-const DEAL_ROW = {
+export const DEAL_ROW = {
   owner: { select: { id: true, name: true, email: true } },
   shop: { select: { id: true, shopName: true } },
   contact: { select: { id: true, name: true, phone: true, organisation: { select: { name: true } } } },
@@ -26,7 +26,7 @@ const DEAL_ROW = {
 } satisfies Prisma.CrmDealInclude;
 type Row = Prisma.CrmDealGetPayload<{ include: typeof DEAL_ROW }>;
 
-const dealJson = (row: Row) => ({
+export const dealJson = (row: Row) => ({
   id: row.id,
   title: row.title,
   pipelineKey: row.pipelineKey,

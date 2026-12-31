@@ -38,6 +38,8 @@ const importers: Record<string, () => Promise<unknown>> = {
   '/crm/people': () => import('@/pages/crm/PeoplePage'),
   '/crm/organisations': () => import('@/pages/crm/OrganisationsPage'),
   '/crm/dashboard': () => import('@/pages/crm/CrmDashboardPage'),
+  '/crm/reports': () => import('@/pages/crm/CrmReportsPage'),
+  '/crm/calendar': () => import('@/pages/crm/CrmCalendarPage'),
   '/crm/inbox': () => import('@/pages/crm/InboxPage'),
   '/crm/deals': () => import('@/pages/crm/DealsPage'),
   '/crm/templates': () => import('@/pages/crm/TemplatesPage'),

@@ -99,25 +99,14 @@ describe('Dashboard', () => {
     expect(await screen.findByText('The dashboard is switched off')).toBeInTheDocument();
   });
 
-  it('compares with the time before, and says how the rate is worked out', async () => {
-    const asked: unknown[] = [];
+  it('opens the leads behind each number', async () => {
     answerGet(api.get, {
-      '/crm/dashboard': (params: { days: number }) => {
-        asked.push(params.days);
-        return {
-          days: params.days, open: 9, today: 1, overdue: 2, qualified: 3, newThisWeek: 4, added: { now: 12, before: 15 }, converted: { now: 3, before: 3 }, conversionRate: 25, averageHoursToFirstContact: 0.5,
-          statuses: [{ key: 'new', name: 'New', kind: 'NEW', leads: 5 }], sources: [{ key: 'walk_in', name: 'Walk-in', leads: 8, converted: 2 }], people: [{ id: null, name: 'Unassigned', leads: 4, converted: 0 }],
-        };
-      },
+      '/crm/setup': setup(),
+      '/crm/dashboard': { open: 9, today: 1, overdue: 2, qualified: 3, newThisWeek: 4, statuses: [{ key: 'new', name: 'New', kind: 'NEW', leads: 5 }] },
     });
     show('/crm/dashboard', { '/crm/dashboard': <CrmDashboardPage /> });
-    expect(await screen.findByRole('group', { name: 'New leads' })).toHaveTextContent('123 fewer than the 30 days before (15)');
-    expect(screen.getByRole('group', { name: 'Became customers' })).toHaveTextContent('Same as the 30 days before');
-    expect(screen.getByRole('group', { name: 'Conversion rate' })).toHaveTextContent('25%3 of 12 leads');
-    expect(screen.getByRole('group', { name: 'Time to the first talk' })).toHaveTextContent('30 min');
-    expect(screen.getByText(/of the leads added in the last 30 days, the share that are customers today/)).toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: /By source/ })).getByRole('row', { name: 'Walk-in 8 2 25%' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '7 days' }));
-    await waitFor(() => expect(asked).toEqual([30, 7]));
+    expect(await screen.findByRole('link', { name: /^New ?5$/ })).toHaveAttribute('href', '/crm/leads?status=new');
+    expect(screen.getByRole('link', { name: /^Open leads ?9$/ })).toHaveAttribute('href', '/crm/leads');
+    expect(screen.getByRole('link', { name: /^Overdue ?2$/ })).toHaveAttribute('href', '/crm/leads?quick=overdue');
   });
 });

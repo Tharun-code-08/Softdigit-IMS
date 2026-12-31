@@ -46,15 +46,17 @@ import { LeadsService } from './leads/leads.service';
 import { CrmDashboardService } from './reports/crm-dashboard.service';
 import { CrmFeatureGuard } from './setup/crm-feature.guard';
 import { CrmSetupService } from './setup/crm-setup.service';
+import { CrmReportsController } from './reports/crm-reports.controller';
+import { CrmReportsService } from './reports/crm-reports.service';
 import { PlatformCrmSetupController } from './setup/platform-crm-setup.controller';
 
 /** CRM step 1 (#1091): leads, follow-ups, conversion, import and the setup of a company (module key `crm`, off by default). */
 @Module({
   imports: [ApprovalsModule, AuditModule, CustomersModule, EmailSendersModule, MailInboxModule, MailModule, PlatformModule, SalesQuotationsModule, StorageModule, TenantConfigModule, WhatsAppBusinessModule, BullModule.registerQueue({ name: FOLLOW_UP_QUEUE }, { name: INBOX_QUEUE }, { name: DEAL_QUOTATION_QUEUE })],
-  controllers: [CrmController, DealsController, InboxController, TemplatesController, FormsController, PublicFormsController, MetaPagesController, PublicMetaController, PlatformCrmSetupController],
-  providers: [DealApprovalService, DealQuotationsService, DealQuotationConsumer, DealQuotationProcessor, ChatDeskService, DealsService, CrmFeatureGuard, CrmSetupService, ContactPermissionService, LeadsService, ActivitiesService, ConvertService, CrmImportService, CrmDashboardService, FollowUpReminders, FollowUpScheduler, FollowUpProcessor, ArrivalService, WaCaptureService, InboxService, TemplatesService, EmailCaptureService, EmailSendService, InboxScheduler, InboxProcessor, ClamavScannerService, IntakeService, PublicFormsService, FormsService, MetaLeadReader, MetaPagesService, MetaWebhookService],
+  controllers: [CrmController, DealsController, InboxController, TemplatesController, FormsController, PublicFormsController, MetaPagesController, PublicMetaController, PlatformCrmSetupController, CrmReportsController],
+  providers: [CrmReportsService, DealApprovalService, DealQuotationsService, DealQuotationConsumer, DealQuotationProcessor, ChatDeskService, DealsService, CrmFeatureGuard, CrmSetupService, ContactPermissionService, LeadsService, ActivitiesService, ConvertService, CrmImportService, CrmDashboardService, FollowUpReminders, FollowUpScheduler, FollowUpProcessor, ArrivalService, WaCaptureService, InboxService, TemplatesService, EmailCaptureService, EmailSendService, InboxScheduler, InboxProcessor, ClamavScannerService, IntakeService, PublicFormsService, FormsService, MetaLeadReader, MetaPagesService, MetaWebhookService],
   // Comments on leads and the AI assistant ask here who may see a lead.
   // The WhatsApp webhook hands the messages of a company's own number to the inbox.
-  exports: [LeadsService, ActivitiesService, WaCaptureService, CrmSetupService, ChatDeskService, InboxService, CrmFeatureGuard],
+  exports: [LeadsService, CrmReportsService, DealsService, ActivitiesService, WaCaptureService, CrmSetupService, ChatDeskService, InboxService, CrmFeatureGuard],
 })
 export class CrmModule {}

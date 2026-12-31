@@ -28,6 +28,7 @@ const SECTION_META: Partial<Record<AppId, Record<string, SectionMeta>>> = {
   crm: {
     'crm-my-day': { label: 'My day', icon: Calendar },
     'crm-leads': { label: 'Leads', icon: menuIcons.leads },
+    'crm-calendar': { label: 'Calendar', icon: Calendar },
     'crm-people': { label: 'People', icon: menuIcons.customers },
     'crm-organisations': { label: 'Organisations', icon: Building2 },
     'crm-dashboard': { label: 'Dashboard', icon: BarChart3 },

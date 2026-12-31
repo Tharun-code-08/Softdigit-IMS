@@ -1,4 +1,4 @@
-import type { AiSignal, CrmFeature, CrmQuestion, CrmRule, CrmSetup, CrmShop, CrmStatusKind, CustomerGroup, OwnerMay, SampleLead } from './crm-setup-api';
+import type { AiSignal, CrmFeature, CrmQuestion, CrmReportKey, CrmRule, CrmSetup, CrmShop, CrmStatusKind, CustomerGroup, OwnerMay, SampleLead } from './crm-setup-api';
 
 export type SetupPart = keyof CrmSetup;
 /** Only the parts touched on the page, so loading again keeps them on top of what somebody else saved. */
@@ -17,6 +17,22 @@ export const OWNER_PARTS: { part: OwnerMay; label: string }[] = [
   { part: 'assignment', label: 'Who receives which lead' },
   { part: 'questions', label: 'When a lead is qualified' },
   { part: 'scoring', label: 'What each sign in an enquiry is worth' },
+  { part: 'dashboardBoxes', label: 'The boxes of the dashboard' },
+];
+
+/** As the server titles them. */
+export const REPORTS: { key: CrmReportKey; name: string }[] = [
+  { key: 'month', name: 'Against the month before' },
+  { key: 'funnel', name: 'Sales funnel' },
+  { key: 'money', name: 'Money by stage' },
+  { key: 'won_lost', name: 'Won and lost' },
+  { key: 'lost_reasons', name: 'Why sales were lost' },
+  { key: 'expected', name: 'Money expected' },
+  { key: 'sources', name: 'Where leads come from' },
+  { key: 'conversion', name: 'Leads that became customers' },
+  { key: 'salesperson', name: 'By salesperson' },
+  { key: 'first_answer', name: 'First answer' },
+  { key: 'lead_age', name: 'How old the open leads are' },
 ];
 
 /** As the server names them for the model. */
@@ -65,6 +81,8 @@ export const PART_LABEL: Record<SetupPart, string> = {
   pipelines: 'Sales stages',
   lostReasons: 'Why a sale is lost',
   dealApproverId: 'Who approves deals',
+  staffReports: 'Which reports staff see',
+  dashboardBoxes: 'Dashboard boxes',
 };
 
 /** Statuses the program sets by itself: they can be renamed and moved, not switched off. */
@@ -161,6 +179,8 @@ export function sameValue(a: unknown, b: unknown): boolean {
 export function samePart(part: SetupPart, a: CrmSetup, b: CrmSetup): boolean {
   // A list of rights: which ones, not in which order.
   if (part === 'ownerMay') return sameValue([...a.ownerMay].sort(), [...b.ownerMay].sort());
+  // Which reports staff see has no order; the boxes do.
+  if (part === 'staffReports') return sameValue([...a.staffReports].sort(), [...b.staffReports].sort());
   return sameValue(a[part], b[part]);
 }
 
