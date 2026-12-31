@@ -1,5 +1,6 @@
 import { LAYOUT_ROLES, PAGE_CARDS, type PageCard } from '@/lib/crm-layouts';
-import type { EditorProps } from './parts';
+import { moved } from '@/lib/crm-setup-editing';
+import { MoveButtons, type EditorProps } from './parts';
 
 const ALL = PAGE_CARDS.map((one) => one.card);
 const nameOf = (card: PageCard) => PAGE_CARDS.find((one) => one.card === card)!.label;
@@ -29,16 +30,12 @@ export function LayoutsEditor({ setup, change }: EditorProps) {
                   {listed.map((card) => {
                     const at = own.cards.indexOf(card);
                     return (
-                      <div key={card} className="flex items-center gap-3 text-sm text-slate-700">
-                        <label className="flex items-center gap-1.5">
+                      <div key={card} className="flex items-center gap-2 text-sm text-slate-700">
+                        <label className="flex min-w-0 flex-1 items-center gap-1.5">
                           <input type="checkbox" aria-label={`Show ${nameOf(card)} to ${label}`} checked={at >= 0} onChange={(event) => set(event.target.checked ? [...own.cards, card] : own.cards.filter((one) => one !== card))} />
                           {nameOf(card)}
                         </label>
-                        {at > 0 && (
-                          <button type="button" className="underline" aria-label={`Move ${nameOf(card)} up for ${label}`} onClick={() => set(own.cards.map((one, i) => (i === at - 1 ? card : i === at ? own.cards[at - 1]! : one)))}>
-                            Up
-                          </button>
-                        )}
+                        {at >= 0 && <MoveButtons name={`${nameOf(card)} for ${label}`} first={at === 0} last={at === own.cards.length - 1} onMove={(by) => set(moved(own.cards, at, by))} />}
                       </div>
                     );
                   })}

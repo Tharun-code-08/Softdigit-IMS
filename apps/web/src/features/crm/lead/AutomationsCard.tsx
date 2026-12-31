@@ -30,7 +30,7 @@ function Run({ run, mayWrite, withLead }: { run: AutomationRun; mayWrite: boolea
         <Badge variant={tone}>{label}</Badge>
       </div>
       {withLead ? <Link to={`/crm/leads/${run.leadId}`} className="block font-semibold hover:underline">{run.leadName}</Link> : null}
-      <p className="text-xs text-muted-foreground">Started {whenText(run.createdAt)}{run.resumeAt ? ` · goes on ${whenText(run.resumeAt)}` : ''}</p>
+      <p className="text-xs text-muted-foreground">Started: {whenText(run.createdAt)}{run.resumeAt ? ` · Goes on: ${whenText(run.resumeAt)}` : ''}</p>
       {run.steps.length > 0 ? (
         <ol className="list-decimal space-y-0.5 pl-5">
           {run.steps.map((step, at) => <li key={at} className={step.error ? 'text-destructive' : undefined}>{step.error ?? step.note ?? 'Being sent'}{step.state === 'SKIPPED' ? <span className="text-muted-foreground"> (left out)</span> : null}</li>)}

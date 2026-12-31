@@ -139,7 +139,10 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     if (step.kind === 'if') {
       const replied = await repliedSince(tx, run.leadId, run.waitingSince ?? run.createdAt);
       const yes = step.all.every((one) => holds(one, factsOf(lead, replied)));
-      await this.write(tx, here, 'if', 'DONE', `${yes ? 'Yes' : 'No'}: ${step.all.map((one) => inWords(one)).join(' and ')}`);
+      const owners = step.all.filter((one) => one.field === 'owner' && one.value).map((one) => one.value);
+      const people = owners.length ? await tx.user.findMany({ where: { id: { in: owners } }, select: { id: true, name: true } }) : [];
+      const person = (id: string) => people.find((one) => one.id === id)?.name ?? 'somebody who left';
+      await this.write(tx, here, 'if', 'DONE', `${yes ? 'Yes' : 'No'}: ${step.all.map((one) => inWords(one, setup, person)).join(' and ')}`);
       await tx.crmAutomationRun.update({ where: { id: run.id }, data: { at: `${at}.${yes ? 'then' : 'otherwise'}.0`, seq: { increment: 1 }, state: 'RUNNING' } });
       return 'AGAIN';
     }
@@ -222,9 +225,10 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     if (step.action === 'notify') {
       const userId = step.who === 'owner' ? lead.ownerId : step.who;
       if (!userId) return skipped('The lead has no owner to tell');
-      if ((await tx.companyMembership.count({ where: { companyId: lead.companyId, userId, status: 'ACTIVE' } })) === 0) return skipped('This person has left');
+      const member = await tx.companyMembership.findFirst({ where: { companyId: lead.companyId, userId, status: 'ACTIVE' }, select: { user: { select: { name: true, email: true } } } });
+      if (!member) return skipped('This person has left');
       await this.outbox.emit(tx, { eventType: 'crm.automation-notice', eventVersion: 1, aggregateType: 'crm_lead', aggregateId: lead.id, companyId: lead.companyId, payload: { userId, leadId: lead.id, leadName: lead.contact.name, text: step.text } });
-      return done(step.text);
+      return done(`Told ${member.user.name ?? member.user.email}: ${step.text}`);
     }
     if (step.action === 'label') {
       if (lead.labels.includes(step.label)) return skipped('It has this label already');
@@ -255,7 +259,7 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
       data: { companyId: run.companyId, requestedBy: approver.id, assignedTo: approver.id, approvalType: ApprovalType.CRM_AUTOMATION, referenceId: run.leadId, documentNumber: lead.contact.name.slice(0, 60), description: `${automation.name}: ${step.text}`, status: ApprovalStatus.PENDING },
     });
     await this.approvals.notifyRequested(tx, request);
-    await this.write(tx, run, 'approval', 'DONE', `Asked ${approver.name ?? approver.email}`);
+    await this.write(tx, run, 'approval', 'DONE', `Asked ${approver.name ?? approver.email}: ${step.text}`);
     await tx.crmAutomationRun.update({ where: { id: run.id }, data: { at: run.at, state: 'APPROVAL', approvalId: request.id, waitingFor: null, resumeAt: null, seq: { increment: 1 } } });
   }
 

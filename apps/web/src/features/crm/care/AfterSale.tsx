@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { QueryState } from '@/components/shared';
 import { ChoiceSelect } from '@/components/shared/choice-select';
@@ -150,7 +151,19 @@ function Referrers() {
   const referrals = useReferrals();
   return (
     <QueryState query={referrals} what="customers" rows={3} cols={2} isEmpty={(data) => data.length === 0} empty={<None>Nobody noted yet. Note it on the lead, in the card about the person.</None>}>
-      {(data) => <ul className="space-y-2 text-sm">{data.map((one) => <li key={one.customer.id} className="flex flex-wrap items-center gap-2"><Who customer={one.customer} /><span className="text-muted-foreground">sent {one.sent}, {one.became} became customers</span></li>)}</ul>}
+      {(data) => (
+        <ul className="space-y-3 text-sm">
+          {data.map((one) => (
+            <li key={one.customer.id} className="rounded-xl border border-border bg-card p-4">
+              <div className="flex flex-wrap items-center gap-2"><Who customer={one.customer} /><Badge variant={one.became ? 'success' : 'secondary'} className="ml-auto">{one.became ? `${one.became} of ${one.sent} became a customer` : `Sent ${one.sent}`}</Badge></div>
+              <p className="mt-1 flex flex-wrap gap-2 text-muted-foreground">
+                Sent {one.leads.map((lead) => <Link key={lead.id} to={`/crm/leads/${lead.id}`} className="font-medium hover:underline">{lead.name}</Link>)}
+                {one.sent > one.leads.length ? <span>and {one.sent - one.leads.length} more</span> : null}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
     </QueryState>
   );
 }

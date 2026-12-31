@@ -1,3 +1,4 @@
+import type { CrmSetup } from '../setup/crm-setup.schema';
 import type { Condition, Step } from './automation.schema';
 
 /**
@@ -70,5 +71,20 @@ export function holds(condition: Condition, facts: Facts): boolean {
 const FIELD_NAME: Readonly<Record<Condition['field'], string>> = { source: 'Source', status: 'Status', temperature: 'Temperature', city: 'City', product_group: 'Product group', budget: 'Budget', owner: 'Owner', label: 'Label', replied: 'They answered' };
 const IS_NAME = { equals: 'is', not: 'is not', at_least: 'is at least', empty: 'is empty', filled: 'is filled' } as const;
 
-/** A condition in words. With `person`, an owner is named and not shown by id. */
-export const inWords = (one: Condition, person?: (id: string) => string) => `${FIELD_NAME[one.field]} ${IS_NAME[one.is]}${one.value ? ` ${one.field === 'owner' && person ? person(one.value) : one.value}` : ''}`;
+const TEMPERATURE: Readonly<Record<string, string>> = { HOT: 'Hot', WARM: 'Warm', COLD: 'Cold' };
+
+/** The value as people know it: a name instead of a key or an id, a budget as money. */
+function valueInWords({ field, value }: Condition, setup: Pick<CrmSetup, 'sources' | 'statuses'>, person: (id: string) => string): string {
+  if (field === 'owner') return person(value);
+  if (field === 'source') return setup.sources.find((one) => one.key === value)?.name ?? value;
+  if (field === 'status') return setup.statuses.find((one) => one.key === value)?.name ?? value;
+  if (field === 'temperature') return TEMPERATURE[value] ?? value;
+  if (field === 'budget' && Number.isFinite(Number(value))) return `₹${Number(value).toLocaleString('en-IN')}`;
+  return value;
+}
+
+export const inWords = (one: Condition, setup: Pick<CrmSetup, 'sources' | 'statuses'>, person: (id: string) => string) => `${FIELD_NAME[one.field]} ${IS_NAME[one.is]}${one.value ? ` ${valueInWords(one, setup, person)}` : ''}`;
+
+/** The note of a step as this person may read it: which way a choice about the budget went tells what the budget is. */
+export const shownNote = (step: { what: string; note: string | null }, hidden: ReadonlySet<string>): string | null =>
+  step.what === 'if' && hidden.has('budget') && step.note?.includes(`${FIELD_NAME.budget} is`) ? 'A choice was made' : step.note;

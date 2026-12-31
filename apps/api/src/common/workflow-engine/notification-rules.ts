@@ -167,8 +167,9 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
     build: (p) => ({
       alertType: AlertType.PURCHASE_ORDER_CREATED,
       priority: NotificationPriority.HIGH,
-      title: `Approval needed: ${words(p.approvalType, 'request')}`,
-      message: `${str(p.documentNumber, 'A document')} awaits your approval.`,
+      title: `Approval needed: ${words(p.approvalType, 'request').replace(/^crm /, '')}`,
+      // An automation asks a question of its own: without it nobody knows what the yes is for.
+      message: p.approvalType === 'CRM_AUTOMATION' && str(p.description) ? `${str(p.documentNumber, 'A lead')}. ${str(p.description)}` : `${str(p.documentNumber, 'A document')} awaits your approval.`,
       referenceType: 'approval',
       referenceId: uuid(p.approvalId),
       deepLink: uuid(p.approvalId) ? `/approvals/${uuid(p.approvalId)}` : undefined,

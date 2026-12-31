@@ -205,7 +205,7 @@ describe('editing and saving', () => {
     await u.click(screen.getByText('Sales'));
     await u.click(button('Set a page for Sales'));
     await u.click(screen.getByRole('checkbox', { name: 'Show AI score to Sales' }));
-    await u.click(button('Move Qualification up for Sales'));
+    await u.click(button('Move Qualification for Sales up'));
     await u.click(button('Save draft'));
     expect(save.mock.calls[0][2].layouts).toEqual([{ role: 'SALES', cards: ['qualify', 'need', 'person', 'form', 'deals', 'quotations', 'automations', 'comments', 'others'] }]);
     await u.click(button('Back to the usual page for Sales'));

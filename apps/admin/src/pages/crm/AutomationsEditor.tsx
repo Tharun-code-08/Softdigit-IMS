@@ -149,6 +149,7 @@ function Describe({ companyId, setup, onDraft }: { companyId: string; setup: Crm
   });
   return (
     <div className="mt-4">
+      <p className="mb-1 text-sm font-medium text-slate-900">Or say it in words</p>
       <textarea aria-label="Describe an automation in words" placeholder="When a new lead from Instagram arrives, give it to the right person and remind them after two hours" rows={2} maxLength={1000} value={words} onChange={(event) => setWords(event.target.value)} className={inputClass} />
       <button type="button" disabled={draft.isPending || words.trim().length < 10} onClick={() => draft.mutate()} className={`mt-2 ${buttonClass('secondary', 'sm')}`}>
         {draft.isPending ? 'Drafting…' : 'Draft it with AI'}

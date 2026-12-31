@@ -22,10 +22,10 @@ export function hiddenFor(setup: Pick<CrmSetup, 'hidden' | 'fields'>, user: Requ
 export const shownAnswers = (answers: Record<string, unknown>, hidden: Hidden): Record<string, unknown> =>
   hidden.size === 0 ? answers : Object.fromEntries(Object.entries(answers).filter(([key]) => !hidden.has(key)));
 
-/** The setup as this person's screens get it: a hidden field is not offered, and its name is not told. */
+/** The setup as this person's screens get it: a hidden field is not offered, and its name is not told. Nor are the automations: what they ask about the budget would tell it. */
 export function shownSetup(setup: CrmSetup, hidden: Hidden): CrmSetup {
   if (hidden.size === 0) return setup;
-  return { ...setup, fields: setup.fields.filter((one) => !hidden.has(one.key)), questions: setup.questions.filter((one) => !hidden.has(one.key)), hidden: [] };
+  return { ...setup, fields: setup.fields.filter((one) => !hidden.has(one.key)), questions: setup.questions.filter((one) => !hidden.has(one.key)), automations: [], hidden: [] };
 }
 
 /** A history line's list of changed fields, without the names of the hidden ones. */

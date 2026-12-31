@@ -105,13 +105,28 @@ describe('CRM automations (e2e)', () => {
       { what: 'label', state: 'DONE', note: 'Label: walk in' },
       { what: 'if', note: 'Yes: City is Salem' },
       { what: 'task', note: 'Follow-up: Call Salem' },
-      { what: 'notify', note: 'Have a look' },
+      { what: 'notify', note: expect.stringMatching(/^Told .+: Have a look$/) },
     ] }]);
     expect(await runs(other.id)).toEqual([]);
     const after = await stored(fits.id);
     expect(after).toMatchObject({ labels: ['walk in'], statusKey: 'assigned' });
     expect((await crm.call(priya.token, 'get', `/crm/leads/${fits.id}`, 200)).labels).toEqual(['walk in']);
     expect(after.activities.filter((one) => one.body === 'Call Salem')).toHaveLength(1);
+  });
+
+  it('does not tell a hidden budget through the choice it made', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await publish([auto('big', 'lead_created', [{ kind: 'if', all: [{ field: 'budget', is: 'at_least', value: '100000' }], then: [label('call first')], otherwise: [] }])]);
+    const big = await lead({ budget: 450000 });
+    await publish([auto('big', 'lead_created', [{ kind: 'if', all: [{ field: 'budget', is: 'at_least', value: '100000' }], then: [label('call first')], otherwise: [] }])], { hidden: [{ key: 'budget', roles: ['SALES'] }] });
+    await settle();
+    expect((await runs(big.id))[0].steps[0].note).toBe('Yes: Budget is at least ₹1,00,000');
+    for (const path of [`/crm/leads/${big.id}/automation-runs`, '/crm/automation-runs', '/crm/setup']) {
+      const answer = JSON.stringify(await crm.call(priya.token, 'get', path, 200));
+      expect([path, answer]).not.toEqual([path, expect.stringMatching(/1,00,000|100000/)]);
+      if (path !== '/crm/setup') expect([path, answer]).toEqual([path, expect.stringContaining('A choice was made')]);
+    }
+    await publish([], { hidden: [] });
   });
 
   it('waits, goes on when the time has come, and can be stopped by a person', async () => {
