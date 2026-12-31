@@ -37,6 +37,7 @@ import { ShopsModule } from './modules/shops/shops.module';
 import { ProductsModule } from './modules/products/products.module';
 import { PricingModule } from './modules/pricing/pricing.module';
 import { CrmGroupsModule } from './modules/crm-groups/crm-groups.module';
+import { CrmAiModule } from './modules/crm-ai/crm-ai.module';
 import { CrmModule } from './modules/crm/crm.module';
 import { PartyBookModule } from './modules/party-book/party-book.module';
 import { StockModule } from './modules/stock/stock.module';
@@ -254,6 +255,7 @@ const envFileCandidates = resolveEnvFilePaths(__dirname);
     PricingModule,
     CrmGroupsModule,
     CrmModule,
+    CrmAiModule,
     PartyBookModule,
     GoodsReceiptsModule,
     GoodsIssuesModule,

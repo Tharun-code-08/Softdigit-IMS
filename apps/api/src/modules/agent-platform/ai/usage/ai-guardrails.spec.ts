@@ -102,6 +102,12 @@ describe('AiGuardrailsService.gate', () => {
     expect(await globalFull.gate(AiUsagePurpose.SUPPORT, COMPANY)).toEqual({ allowed: false, reason: 'global_budget' });
   });
 
+  it('counts what the CRM spends on leads against the assistant budget', async () => {
+    const service = harness({ controls: { assistantBudgetCents: 100 }, spend: { ASSISTANT: 400_000, CRM: 600_000 } }).service;
+    expect(await service.gate(AiUsagePurpose.CRM, COMPANY)).toEqual({ allowed: false, reason: 'assistant_budget' });
+    expect((await service.budgets()).find((b) => b.scope === 'assistant')).toMatchObject({ spentMicros: 1_000_000 });
+  });
+
   it('uses SUPPORT_AI_MONTHLY_CAP_CENTS for support until an admin sets a support budget', async () => {
     const env = harness({ spend: { SUPPORT: 300_000 }, supportEnvCents: '20' }).service;
     expect(await env.gate(AiUsagePurpose.SUPPORT, COMPANY)).toEqual({ allowed: false, reason: 'support_budget' });

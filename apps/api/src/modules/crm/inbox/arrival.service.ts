@@ -6,7 +6,7 @@ import { parseConsentKeyword } from '../../../common/workflow-engine/consent';
 import { ContactPermissionService, type Agreed } from '../contact/contact-permission.service';
 import { Assigner, holders } from '../leads/lead-assignment';
 import { statusOf } from '../leads/lead-status';
-import { addEvent, applyFact, qualifyIfReady } from '../leads/lead-store';
+import { QUIET_MS, addEvent, applyFact, dueForAi, judgeAgain, qualifyIfReady } from '../leads/lead-store';
 import { LeadsService } from '../leads/leads.service';
 import { findOrMakeContact, findOrMakePerson, lockPerson } from '../people/same-person';
 import { FACT_STATUS, type CrmSetup } from '../setup/crm-setup.schema';
@@ -145,6 +145,7 @@ export class ArrivalService {
         lead = await applyFact(tx, setup, lead, 'answered', null);
         await qualifyIfReady(tx, setup, lead, null);
       }
+      await judgeAgain(tx, setup, lead.id);
       return false;
     }
     // A closed lead stays closed (a person presses "Make it a lead"), and a customer is no lead.
@@ -172,6 +173,8 @@ export class ArrivalService {
       data: {
         companyId, shopId: period.shopId, personId, contactId: contact.id, customerId: contact.customerId, need, statusKey: first.key, statusKind: first.kind,
         sourceKey: source.key, latestSourceKey: source.key, campaign: what.campaign, enquiryAt: what.at, previousLeadId: previous?.id ?? null, createdById: what.actorId,
+        // One that came by itself is judged once the person has finished writing.
+        ...(what.actorId ? {} : dueForAi(setup, new Date(Date.now() + QUIET_MS))),
       },
     });
     await addEvent(tx, lead, 'CREATED', what.actorId, { toStatusKey: first.key, data: { source: source.name, need: clean(need, 200) } });

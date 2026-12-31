@@ -48,6 +48,6 @@ import { PlatformCrmSetupController } from './setup/platform-crm-setup.controlle
   providers: [CrmFeatureGuard, CrmSetupService, ContactPermissionService, LeadsService, ActivitiesService, ConvertService, CrmImportService, CrmDashboardService, FollowUpReminders, FollowUpScheduler, FollowUpProcessor, ArrivalService, WaCaptureService, InboxService, TemplatesService, EmailCaptureService, EmailSendService, InboxScheduler, InboxProcessor, ClamavScannerService, IntakeService, PublicFormsService, FormsService, MetaLeadReader, MetaPagesService, MetaWebhookService],
   // Comments on leads and the AI assistant ask here who may see a lead.
   // The WhatsApp webhook hands the messages of a company's own number to the inbox.
-  exports: [LeadsService, ActivitiesService, WaCaptureService],
+  exports: [LeadsService, ActivitiesService, WaCaptureService, CrmSetupService],
 })
 export class CrmModule {}

@@ -53,6 +53,8 @@ export const ALERT_THRESHOLDS = [70, 85, 100] as const;
 
 /** Assistant purposes: what tenants use and what their allowance counts. */
 export const ASSISTANT_PURPOSES: AiUsagePurpose[] = [AiUsagePurpose.ASSISTANT, AiUsagePurpose.WHATSAPP];
+/** What the assistant budget pays for. CRM scoring too, though it is no part of a company's own cost cap: it has its own monthly number. */
+const ASSISTANT_BUDGET: AiUsagePurpose[] = [...ASSISTANT_PURPOSES, AiUsagePurpose.CRM];
 
 const CONTROLS_TTL_MS = 15_000;
 const SPEND_TTL_MS = 30_000;
@@ -188,7 +190,7 @@ export class AiGuardrailsService {
 
   async budgets(now = new Date()): Promise<BudgetView[]> {
     const [controls, spend] = await Promise.all([this.controls(), this.monthSpend(now)]);
-    const assistantSpent = ASSISTANT_PURPOSES.reduce((sum, p) => sum + spend[p], 0);
+    const assistantSpent = ASSISTANT_BUDGET.reduce((sum, p) => sum + spend[p], 0);
     const total = Object.values(spend).reduce((sum, n) => sum + n, 0);
     const support = this.supportCapMicros(controls);
     const view = (scope: BudgetScope, spentMicros: number, capMicros: number | null, source: BudgetView['source']): BudgetView => ({

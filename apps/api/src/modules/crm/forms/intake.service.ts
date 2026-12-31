@@ -12,7 +12,7 @@ import { INBOX_QUEUE } from '../inbox/inbox.queue';
 import { clean } from '../inbox/wa-payload';
 import { Assigner } from '../leads/lead-assignment';
 import { statusOf } from '../leads/lead-status';
-import { addEvent } from '../leads/lead-store';
+import { addEvent, dueForAi, judgeAgain } from '../leads/lead-store';
 import { LeadsService } from '../leads/leads.service';
 import { findOrMakePerson, lockPerson, personWith, pointsOf, reusable, type Point } from '../people/same-person';
 import { FACT_STATUS, type CrmSetup } from '../setup/crm-setup.schema';
@@ -188,6 +188,7 @@ export class IntakeService {
       // Somebody enquired again: status, owner and what is written on the lead stay as they are.
       await tx.crmLead.update({ where: { id: open.id }, data: { latestSourceKey: sourceKey, ...(open.enquiryAt < row.createdAt ? { enquiryAt: row.createdAt } : {}) } });
       await addEvent(tx, open, 'ENQUIRED_AGAIN', null, { data });
+      await judgeAgain(tx, setup, open.id);
       return open.id;
     }
 
@@ -197,7 +198,7 @@ export class IntakeService {
     const lead = await tx.crmLead.create({
       data: {
         companyId, shopId, personId, contactId: contact.id, customerId: contact.customerId, need, statusKey: first.key, statusKind: first.kind,
-        sourceKey, latestSourceKey: sourceKey, campaign: typed.campaign, enquiryAt: row.createdAt, previousLeadId: previous?.id ?? null,
+        sourceKey, latestSourceKey: sourceKey, campaign: typed.campaign, enquiryAt: row.createdAt, previousLeadId: previous?.id ?? null, ...dueForAi(setup, new Date()),
       },
     });
     await addEvent(tx, lead, 'CREATED', null, { toStatusKey: first.key, data });

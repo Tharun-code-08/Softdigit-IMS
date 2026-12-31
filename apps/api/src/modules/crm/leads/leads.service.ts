@@ -1,3 +1,4 @@
+import { TO_VERIFY } from './lead-verify';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { AuditAction, CrmStatusKind, Prisma, type CrmLead } from '@prisma/client';
 import { OutboxService } from '../../../common/event-platform/outbox.service';
@@ -58,6 +59,10 @@ export function leadJson(row: LeadRow) {
     nextFollowUpAt: row.nextFollowUpAt,
     convertedAt: row.convertedAt,
     createdAt: row.createdAt,
+    temperature: row.temperature,
+    points: row.points,
+    marks: row.marks,
+    verify: row.verify,
   };
 }
 
@@ -112,6 +117,8 @@ export class LeadsService {
     if (filter.status) and.push({ statusKey: filter.status });
     else if (!filter.closed) and.push({ statusKind: OPEN });
     if (filter.source) and.push({ sourceKey: filter.source });
+    if (filter.temperature) and.push({ temperature: filter.temperature });
+    if (filter.verify) and.push({ verify: { in: [...TO_VERIFY] } });
     if (filter.ownerId) and.push({ ownerId: filter.ownerId });
     if (filter.shopId) and.push({ shopId: filter.shopId.toLowerCase() === 'none' ? null : filter.shopId });
     if (filter.q) {
@@ -161,17 +168,19 @@ export class LeadsService {
 
   async get(user: RequestUser, id: string) {
     const { scope, setup, row } = await this.visible(user, id);
-    const [events, activities, permissions, others, knownElsewhere] = await Promise.all([
+    const [events, activities, permissions, others, knownElsewhere, judgement] = await Promise.all([
       this.prisma.crmLeadEvent.findMany({ where: { leadId: id }, orderBy: { createdAt: 'desc' }, take: 200, include: { actor: { select: { name: true, email: true } } } }),
       this.prisma.crmActivity.findMany({ where: { leadId: id }, orderBy: { createdAt: 'desc' }, take: 200, include: { createdBy: { select: { name: true, email: true } } } }),
       this.permissions.forLead(row),
       this.prisma.crmLead.findMany({ where: { AND: [visibleLeads(scope), { personId: row.personId, shopId: row.shopId, id: { not: id } }] }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, need: true, statusKey: true, createdAt: true } }),
       this.knownElsewhere(scope, row.personId, row.shopId),
+      this.prisma.crmLeadScore.findFirst({ where: { leadId: id }, orderBy: { createdAt: 'desc' }, select: { reason: true, facts: true, signals: true, model: true, createdAt: true } }),
     ]);
     const by = (person: { name: string | null; email: string } | null) => person && (person.name ?? person.email);
     const lastStatus = events.find((one) => one.type === 'STATUS' || one.type === 'UNDO');
     return {
       ...leadJson(row),
+      judgement,
       questions: openQuestions(setup, answersOf(row)),
       permissions,
       knownElsewhere,
