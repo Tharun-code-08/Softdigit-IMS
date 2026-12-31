@@ -275,7 +275,7 @@ export class LeadsService {
     return new Assigner(this.prisma, scope.companyId, setup).ownerFor({ shopId, city: dto.city, productGroup: dto.productGroup });
   }
 
-  private async assertAssignable(scope: CrmScope, shopId: string | null, userId: string): Promise<void> {
+  async assertAssignable(scope: CrmScope, shopId: string | null, userId: string): Promise<void> {
     if (!shopId) throw new BadRequestException('Give the lead to a shop first');
     if (userId !== scope.userId && !managesShop(scope, shopId)) throw new ForbiddenException('Only a manager gives leads to others');
     if (!(await assignees(this.prisma, scope.companyId, shopId)).some((one) => one.id === userId)) throw new BadRequestException('This person cannot work leads of this shop');
@@ -286,6 +286,8 @@ export class LeadsService {
     const owner = ownerId ? await tx.user.findUnique({ where: { id: ownerId }, select: { name: true, email: true } }) : null;
     let now = await tx.crmLead.update({ where: { id: lead.id }, data: { ownerId, teamId: await teamOf(tx, lead.companyId, ownerId) } });
     await addEvent(tx, lead, 'OWNER', actorId, { rule, data: { to: owner ? (owner.name ?? owner.email) : null } });
+    // Open deals that went with the lead go on with it.
+    await tx.crmDeal.updateMany({ where: { leadId: lead.id, stageKind: 'OPEN', OR: [{ ownerId: lead.ownerId }, { ownerId: null }] }, data: { ownerId } });
     // The chat of the lead goes with it.
     await tx.crmPeriod.updateMany({ where: { leadId: lead.id, endedAt: null }, data: { ownerId } });
     if (ownerId) now = await applyFact(tx, setup, now, 'given', actorId);
@@ -469,6 +471,7 @@ export class LeadsService {
         const missing = Object.fromEntries((['phone', 'phoneDigits', 'email', 'city', 'organisationId', 'customerId'] as const).filter((field) => !twin[field] && contact[field]).map((field) => [field, contact[field]]));
         await tx.crmContact.update({ where: { id: twin.id }, data: missing });
         await tx.crmPeriod.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
+        await tx.crmDeal.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
         await tx.crmContact.delete({ where: { id: contact.id } });
         for (const lead of leads) await addEvent(tx, lead, 'MERGED', user.id, { data: { from: contact.name, into: twin.name } });
       }

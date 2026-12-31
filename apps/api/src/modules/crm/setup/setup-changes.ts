@@ -45,6 +45,8 @@ const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
     ai.firstTemplate ? 'Writes first to form leads' : 'Does not write first',
     ...questions.flatMap((one) => (one.needed && one.ask ? [`Asks "${one.ask}"`] : [])),
   ] : [])],
+  ['Which sales stages are there?', ({ features, pipelines }) => (features.deals ? pipelines.filter((one) => one.active).map((one) => `${one.name}: ${one.stages.filter((stage) => stage.active).map((stage) => `${stage.name} (${stage.chance}%)`).join(', ')}`) : [])],
+  ['Why can a sale be lost?', ({ features, lostReasons }) => (features.deals ? lostReasons.filter((one) => one.active).map((one) => one.name) : [])],
   ['What may the shop owner change?', (s) => Object.entries(PART).filter(([part]) => (s.ownerMay as string[]).includes(part)).map(([, label]) => label)],
 ];
 

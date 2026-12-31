@@ -830,7 +830,9 @@ model Company {
   crmLeadScores CrmLeadScore[]
   crmAiRuns     CrmAiRun[]
   crmMetaPages          CrmMetaPage[]
-
+  crmDeals              CrmDeal[]
+  crmDealItems          CrmDealItem[]
+  crmDealEvents         CrmDealEvent[]
 
   @@index([companyName])
   @@index([trialEndsAt])
@@ -1260,7 +1262,7 @@ model Shop {
   crmLeads         CrmLead[]
   crmImports       CrmImport[]
   crmPeriods       CrmPeriod[]
-
+  crmDeals         CrmDeal[]
 
   @@index([gstRegistrationId])
   @@index([companyId, shopName])
@@ -1935,7 +1937,7 @@ model User {
   crmPeriodsOwned CrmPeriod[]  @relation("CrmPeriodOwner")
   crmActivities    CrmActivity[]  @relation("CrmActivityAuthor")
   crmLeadEvents    CrmLeadEvent[] @relation("CrmLeadEventActor")
-
+  crmDealsOwned CrmDeal[]      @relation("CrmDealOwner")
 
   @@index([deletedAt])
   @@index([phoneE164])
@@ -2408,6 +2410,7 @@ model Product {
   serialNumbers     SerialNumber[]
 
   priceUpdates ProductPriceUpdate[]
+  crmDealItems CrmDealItem[]
 
   @@unique([companyId, productCode])
   @@index([customFields(ops: JsonbPathOps)], map: "products_custom_fields_idx", type: Gin)
@@ -16752,6 +16755,7 @@ model CrmContact {
   customer     Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
   leads        CrmLead[]
   periods      CrmPeriod[]
+  deals          CrmDeal[]
 
   @@index([companyId, shopId, personId])
   @@index([personId])
@@ -16818,6 +16822,7 @@ model CrmLead {
   periods      CrmPeriod[]
   scores       CrmLeadScore[]
   aiRuns       CrmAiRun[]
+  deals        CrmDeal[]
 
   @@index([aiDueAt])
   @@index([companyId, shopId, statusKind, createdAt])
@@ -17325,4 +17330,100 @@ enum CrmSubmissionState {
   NEW
   DONE
   FAILED
+}
+
+enum CrmStageKind {
+  OPEN
+  WON
+  LOST
+}
+
+/// A sale being worked on (#1094). Made from a lead; who may see it is decided by its own shop and owner.
+model CrmDeal {
+  id          String       @id @default(uuid()) @db.Uuid
+  companyId   String       @map("company_id") @db.Uuid
+  shopId      String       @map("shop_id") @db.Uuid
+  contactId   String       @map("contact_id") @db.Uuid
+  leadId      String?      @map("lead_id") @db.Uuid
+  ownerId     String?      @map("owner_id") @db.Uuid
+  title       String
+  pipelineKey String       @map("pipeline_key")
+  stageKey    String       @map("stage_key")
+  stageKind   CrmStageKind @map("stage_kind")
+  value       Decimal?     @db.Decimal(18, 2)
+  expectedOn  DateTime?    @map("expected_on") @db.Date
+  lostReason  String?      @map("lost_reason")
+  lostNote    String?      @map("lost_note")
+  stageAt     DateTime     @default(now()) @map("stage_at") @db.Timestamptz(6)
+  closedAt    DateTime?    @map("closed_at") @db.Timestamptz(6)
+  createdById String?      @map("created_by_id") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop    Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  /// Never deleted with its contact by accident: whoever removes a contact moves its deals first.
+  contact CrmContact     @relation(fields: [contactId], references: [id], onDelete: NoAction)
+  lead    CrmLead?       @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  owner   User?          @relation("CrmDealOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  items   CrmDealItem[]
+  events  CrmDealEvent[]
+
+  @@index([companyId, shopId, stageKind])
+  @@index([companyId, pipelineKey, stageKey])
+  @@index([leadId])
+  @@index([contactId])
+  @@index([ownerId])
+  @@map("crm_deals")
+}
+
+/// A product of a deal. The name stays when the product is deleted.
+model CrmDealItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  dealId    String   @map("deal_id") @db.Uuid
+  productId String?  @map("product_id") @db.Uuid
+  name      String
+  quantity  Decimal  @db.Decimal(14, 3)
+  price     Decimal? @db.Decimal(14, 2)
+  position  Int      @default(0)
+
+  company Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  deal    CrmDeal  @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([dealId])
+  @@index([productId])
+  @@index([companyId])
+  @@map("crm_deal_items")
+}
+
+/// What happened to a deal. The stage's name, kind and chance are kept as they were, so that a changed stage never
+/// changes a past report.
+model CrmDealEvent {
+  id           String       @id @default(uuid()) @db.Uuid
+  companyId    String       @map("company_id") @db.Uuid
+  dealId       String       @map("deal_id") @db.Uuid
+  /// CREATED | STAGE | CHANGED
+  type         String
+  pipelineKey  String       @map("pipeline_key")
+  fromStageKey String?      @map("from_stage_key")
+  stageKey     String       @map("stage_key")
+  stageName    String       @map("stage_name")
+  stageKind    CrmStageKind @map("stage_kind")
+  chance       Int
+  value        Decimal?     @db.Decimal(18, 2)
+  shopId       String       @map("shop_id") @db.Uuid
+  ownerId      String?      @map("owner_id") @db.Uuid
+  data         Json         @default("{}")
+  actorId      String?      @map("actor_id") @db.Uuid
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  deal    CrmDeal @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  @@index([dealId, createdAt])
+  @@index([companyId, createdAt])
+  @@index([companyId, pipelineKey, stageKey])
+  @@map("crm_deal_events")
 }

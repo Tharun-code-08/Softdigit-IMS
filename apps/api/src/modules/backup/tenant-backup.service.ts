@@ -681,7 +681,7 @@ export class TenantBackupService {
       const soBefore = soIdsNow.get(`${shopId}|${row.soNumber}`);
       if (soBefore) soComments.set(soBefore, saved.id);
     }
-    const leadIds = await restoreCrm(tx, companyId, payload, { shops: shopIdMap, customers: customerIdMap });
+    const leadIds = await restoreCrm(tx, companyId, payload, { shops: shopIdMap, customers: customerIdMap, products: productIdMap });
     // Products are matched by code and keep their ids, unless one had to be made again.
     await repointComments(tx, companyId, {
       PURCHASE_ORDER: poComments,

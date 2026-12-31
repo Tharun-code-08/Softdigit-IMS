@@ -65,6 +65,20 @@ export function visibleLeads(scope: CrmScope): Prisma.CrmLeadWhereInput {
   };
 }
 
+/** The deals this person may see: the rule for leads, on the deal's own shop and owner. */
+export function visibleDeals(scope: CrmScope): Prisma.CrmDealWhereInput {
+  if (scope.company) return { companyId: scope.companyId };
+  const shops = scope.shopIds.length > 0 ? scope.shopIds : [NO_SHOP];
+  return {
+    companyId: scope.companyId,
+    shopId: { in: shops },
+    OR: [{ ownerId: { in: [scope.userId, ...scope.teamUserIds] } }, unownedDeal(scope.companyId), ...(scope.seenShopIds.length > 0 ? [{ shopId: { in: scope.seenShopIds } }] : [])],
+  };
+}
+const unownedDeal = (companyId: string): Prisma.CrmDealWhereInput => ({
+  NOT: { owner: { memberships: { some: { companyId, status: MembershipStatus.ACTIVE } } } },
+});
+
 /**
  * The parts of chats this person may see: the same rule as for leads. A chat without a shop is for those with the
  * company right. After a handover the earlier part keeps its shop, so the new shop does not see it.

@@ -17,6 +17,7 @@ export const FEATURE_NAME = {
   metaLeads: 'Leads from Facebook and Instagram forms',
   aiScore: 'AI scoring of leads',
   aiChat: 'AI answering new enquiries',
+  deals: 'Deals and sales stages',
 } as const;
 export type CrmFeatureKey = keyof typeof FEATURE_NAME;
 

@@ -53,6 +53,10 @@ describe('the CRM in a workspace backup (e2e)', () => {
     await as(crm.owner.companyId, async () => {
       await crm.prisma.crmLead.update({ where: { id: first.id }, data: { temperature: 'WARM', points: 40, marks: ['MISTAKE'], verify: 'NO_ANSWER' } });
       await crm.prisma.crmLeadScore.create({ data: { companyId: crm.owner.companyId, leadId: first.id, temperature: 'WARM', points: 40, reason: 'Asked for chairs', signals: { saidNeed: true }, facts: { need: 'chairs', budget: null, when: null }, marks: ['MISTAKE'], model: 'm', promptVersion: 'judge-1' } });
+      // A sale being worked on, with its product and its history.
+      const lead = await crm.prisma.crmLead.findUniqueOrThrow({ where: { id: first.id } });
+      const stage = { pipelineKey: 'sales', stageKey: 'quoted', stageKind: 'OPEN' as const, shopId: crm.shopA };
+      await crm.prisma.crmDeal.create({ data: { ...stage, companyId: crm.owner.companyId, contactId: lead.contactId, leadId: lead.id, ownerId: priya.id, title: 'Twenty chairs', value: 30000, items: { create: { companyId: crm.owner.companyId, productId: crm.owner.productId, name: 'Chair', quantity: 20, price: 1500 } }, events: { create: { ...stage, companyId: crm.owner.companyId, type: 'CREATED', stageName: 'Quoted', chance: 40, ownerId: priya.id } } } });
     });
 
     const payload = await throughFile();
@@ -69,6 +73,9 @@ describe('the CRM in a workspace backup (e2e)', () => {
     expect(chairs.id).not.toBe(first.id);
     expect(chairs).toMatchObject({ temperature: 'WARM', points: 40, marks: ['MISTAKE'], verify: 'NO_ANSWER', aiDueAt: null });
     expect(await read(() => crm.prisma.crmLeadScore.findMany({ where: { companyId: target } }))).toMatchObject([{ leadId: chairs.id, reason: 'Asked for chairs', signals: { saidNeed: true }, facts: { need: 'chairs' } }]);
+    const deals = await read(() => crm.prisma.crmDeal.findMany({ where: { companyId: target }, include: { items: { include: { product: true } }, events: true, shop: true } }));
+    expect(deals).toMatchObject([{ leadId: chairs.id, contactId: chairs.contactId, title: 'Twenty chairs', stageKey: 'quoted', shop: { companyId: target }, events: [{ type: 'CREATED', stageName: 'Quoted', chance: 40, shopId: deals[0]!.shopId }] }]);
+    expect(deals[0]!.items).toMatchObject([{ name: 'Chair', product: { companyId: target } }]);
     expect(chairs.activities.map((one) => one.type).sort()).toEqual(['CALL', 'FOLLOW_UP']);
     expect(chairs.activities.find((one) => one.type === 'FOLLOW_UP')!.dueAt?.toISOString()).toBe('2027-05-04T10:00:00.000Z');
     expect(chairs.events.find((one) => one.type === 'CONVERTED')!.data).toMatchObject({ customerId: chairs.contact.customer!.id });

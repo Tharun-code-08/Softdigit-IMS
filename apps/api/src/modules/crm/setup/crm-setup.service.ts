@@ -8,7 +8,7 @@ import { assignableNode } from '../../crm-groups/crm-nodes';
 import { assignees, ruleFor } from '../leads/lead-assignment';
 import { isQualified, openQuestions } from '../leads/lead-status';
 import { changesBetween, type Names } from './setup-changes';
-import { MOST_OWNER_FIELDS, STARTER_SETUP, changedKinds, changedTypes, crmSetupSchema, lostKeys, storedSetup, type CrmSetup, type OwnerMay } from './crm-setup.schema';
+import { MOST_OWNER_FIELDS, STARTER_SETUP, changedKinds, changedStageKinds, changedTypes, crmSetupSchema, lostKeys, storedSetup, type CrmSetup, type OwnerMay } from './crm-setup.schema';
 
 type Db = Prisma.TransactionClient | PrismaService;
 export type LiveSetup = { version: number; document: CrmSetup; publishedAt: Date | null };
@@ -109,6 +109,11 @@ export class CrmSetupService {
       sources: kept(old.sources, live.document.sources, (one) => ({ ...one, active: false })),
       fields: kept(old.fields, live.document.fields, (one) => ({ ...one, active: false })),
       questions: kept(old.questions, live.document.questions, (one) => ({ ...one, needed: false })),
+      pipelines: kept(old.pipelines, live.document.pipelines, (one) => ({ ...one, active: false })).map((pipeline) => {
+        const now = live.document.pipelines.find((one) => one.key === pipeline.key);
+        return now ? { ...pipeline, stages: kept(pipeline.stages, now.stages, (one) => ({ ...one, active: false })) } : pipeline;
+      }),
+      lostReasons: kept(old.lostReasons, live.document.lostReasons, (one) => ({ ...one, active: false })),
     });
     await this.check(companyId, live.document, document);
     await this.publishVersion(companyId, live.version, document, actorId, reason);
@@ -166,9 +171,11 @@ export class CrmSetupService {
   /** What a document alone cannot tell: people and shops of this company, and keys that leads use. */
   private async check(companyId: string, live: CrmSetup, next: CrmSetup): Promise<void> {
     const lost = lostKeys(live, next);
-    if (lost.length > 0) throw new BadRequestException(`Switch these off instead of removing them, because leads may use them: ${lost.join(', ')}`);
+    if (lost.length > 0) throw new BadRequestException(`Switch these off instead of removing them, because leads or deals may use them: ${lost.join(', ')}`);
     const kinds = changedKinds(live, next);
     if (kinds.length > 0) throw new BadRequestException(`These statuses must keep their kind: ${kinds.join(', ')}`);
+    const stages = changedStageKinds(live, next);
+    if (stages.length > 0) throw new BadRequestException(`These stages must keep their kind, because deals may stand in them: ${stages.join(', ')}`);
     const types = changedTypes(live, next);
     if (types.length > 0) throw new BadRequestException(`The type of a field cannot change, because leads have answers of it: ${types.join(', ')}. Switch it off and add a new one`);
     const shopIds = [...new Set(next.assignment.flatMap((rule) => rule.shopIds))];

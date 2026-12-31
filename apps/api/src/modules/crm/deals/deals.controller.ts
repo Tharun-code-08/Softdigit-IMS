@@ -1,0 +1,72 @@
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { RequiresModule } from '../../../common/config/requires-module.decorator';
+import { CurrentUser } from '../../../common/decorators/current-user.decorator';
+import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
+import type { RequestUser } from '../../../common/types/request-user';
+import { CrmFeature, CrmFeatureGuard } from '../setup/crm-feature.guard';
+import { ChangeDealDto, CreateDealDto, DealFilterDto, DealListDto, GiveDealDto, MoveDealDto } from './deals.dto';
+import { DealsService } from './deals.service';
+
+const uuid = new ParseUUIDPipe();
+
+/** Deals (#1094). Who reaches which deal is decided in `access/crm-access.ts`, as for leads. */
+@ApiTags('crm')
+@ApiBearerAuth()
+@RequiresModule('crm')
+@UseGuards(CrmFeatureGuard)
+@CrmFeature('deals')
+@Controller('crm')
+export class DealsController {
+  constructor(private readonly deals: DealsService) {}
+
+  @RequirePermission('crm_lead:read')
+  @Get('deals')
+  list(@CurrentUser() user: RequestUser, @Query() query: DealListDto) {
+    return this.deals.list(user, query);
+  }
+
+  @RequirePermission('crm_lead:read')
+  @Get('deals/board')
+  board(@CurrentUser() user: RequestUser, @Query() query: DealFilterDto) {
+    return this.deals.board(user, query);
+  }
+
+  @RequirePermission('crm_lead:read')
+  @Get('deals/:id')
+  get(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
+    return this.deals.get(user, id);
+  }
+
+  @RequirePermission('crm_lead:read')
+  @Get('leads/:id/deals')
+  ofLead(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
+    return this.deals.ofLead(user, id);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Post('leads/:id/deals')
+  create(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: CreateDealDto) {
+    return this.deals.create(user, id, dto);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Patch('deals/:id')
+  change(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: ChangeDealDto) {
+    return this.deals.change(user, id, dto);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Post('deals/:id/stage')
+  @HttpCode(200)
+  move(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: MoveDealDto) {
+    return this.deals.move(user, id, dto);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Post('deals/:id/owner')
+  @HttpCode(200)
+  give(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() { ownerId }: GiveDealDto) {
+    return this.deals.give(user, id, ownerId);
+  }
+}
