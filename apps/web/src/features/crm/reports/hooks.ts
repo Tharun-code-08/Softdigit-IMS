@@ -17,7 +17,9 @@ export function useReportList(enabled = true) {
 
 export function useReport(report: ReportKey | undefined, period: Period = {}) {
   const key = useCrmKey();
-  return useQuery({ queryKey: key('report', report, period), queryFn: () => get<Report>(`/crm/reports/${report}`, period), enabled: report !== undefined, placeholderData: keepPreviousData });
+  return useQuery({ queryKey: key('report', report, period), queryFn: () => get<Report>(`/crm/reports/${report}`, period), enabled: report !== undefined,
+    // Kept while other days are read, never under the title of another report.
+    placeholderData: (before) => (before?.key === report ? before : undefined) });
 }
 
 export type Behind = Period & { report: ReportKey; row: string; column: string; title: string };

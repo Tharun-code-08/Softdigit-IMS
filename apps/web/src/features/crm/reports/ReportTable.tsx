@@ -6,10 +6,15 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatMoney } from '@/lib/format-money';
 import type { Report, ReportRecords } from '../types';
-import { useReportRecords, type Behind, type Period } from './hooks';
+import { useReportRecords, type Behind } from './hooks';
+
+/** How the figures are counted, and which days. */
+export const HowCounted = ({ report }: { report: Report }) => (
+  <div className="mb-3 text-muted-foreground"><p className="text-sm">{report.formula}</p><p className="text-xs">{report.from ? `Days: ${report.from} to ${report.to}` : `As on ${report.asOf}`}</p></div>
+);
 
 /** The figures of one report. Each opens the records it was counted from. */
-export function ReportTable({ report, period = {} }: { report: Report; period?: Period }) {
+export function ReportTable({ report }: { report: Report }) {
   const [behind, setBehind] = useState<Behind | null>(null);
   if (report.rows.length === 0) return <p className="text-sm text-muted-foreground">Nothing to count yet.</p>;
   return (
@@ -28,7 +33,7 @@ export function ReportTable({ report, period = {} }: { report: Report; period?: 
                 return (
                   <TableCell key={column.key} className="text-right tabular-nums">
                     {column.opens && value ? (
-                      <button type="button" className="rounded underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${row.label}, ${column.label}: ${text}`} onClick={() => setBehind({ ...period, report: report.key, row: row.key, column: column.key, title: `${row.label}: ${column.label}` })}>{text}</button>
+                      <button type="button" className="rounded underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${row.label}, ${column.label}: ${text}`} onClick={() => setBehind({ from: report.from ?? undefined, to: report.to ?? undefined, report: report.key, row: row.key, column: column.key, title: `${row.label}: ${column.label}` })}>{text}</button>
                     ) : text}
                   </TableCell>
                 );

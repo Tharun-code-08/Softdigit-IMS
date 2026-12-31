@@ -133,7 +133,7 @@ export class CrmReadToolsService implements OnModuleInit {
       },
       handler: async (ctx, input) => {
         const { user, setup } = await this.start(ctx.user);
-        assertFeature(setup, 'deals');
+        if (!setup.features.deals) return { problem: 'Deals are switched off for this company' };
         const page = await this.deals.list(user, { q: text(input.search), closed: input.include_closed === true, limit: typeof input.limit === 'number' ? Math.min(20, Math.max(1, Math.trunc(input.limit))) : 10 });
         const stage = (pipelineKey: string, stageKey: string) => setup.pipelines.find((one) => one.key === pipelineKey)?.stages.find((one) => one.key === stageKey)?.name ?? stageKey;
         return fitForModel({

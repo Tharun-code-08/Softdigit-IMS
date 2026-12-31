@@ -10,7 +10,7 @@ import { Chips } from '@/features/crm/components/bits';
 import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
 import { useSetup } from '@/features/crm/hooks';
 import { exportReport, useReport, useReportList, type Period } from '@/features/crm/reports/hooks';
-import { ReportTable } from '@/features/crm/reports/ReportTable';
+import { HowCounted, ReportTable } from '@/features/crm/reports/ReportTable';
 import type { ReportInfo } from '@/features/crm/types';
 
 const PERIODS = [{ value: 'month', label: 'This month' }, { value: 'last', label: 'Last month' }, { value: 'three', label: 'Last 3 months' }, { value: 'year', label: 'Since April' }] as const;
@@ -56,15 +56,11 @@ function Reports({ list, mayExport }: { list: ReportInfo[]; mayExport: boolean }
       <Chips quiet label="Report" options={list.map((one) => ({ value: one.key, label: one.title }))} value={chosen.key} onChange={(key) => setParams({ report: key }, { replace: true })} />
       {chosen.periodic ? <Chips quiet label="Days" options={PERIODS} value={periodKey} onChange={setPeriodKey} /> : null}
       <Card className="p-4">
-        <div className="mb-3 flex flex-wrap items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <h2 className="font-semibold">{chosen.title}</h2>
-            <p className="text-sm text-muted-foreground">{chosen.formula}</p>
-            {report.data ? <p className="text-xs text-muted-foreground">{report.data.from ? `Days: ${report.data.from} to ${report.data.to}` : `As on ${report.data.asOf}`}</p> : null}
-          </div>
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <h2 className="min-w-0 flex-1 font-semibold">{chosen.title}</h2>
           {access.export && mayExport ? <Button type="button" variant="outline" size="sm" onClick={() => void exportReport(chosen.key, period).catch((error: Error) => toast.error(error.message))}>Export</Button> : null}
         </div>
-        <QueryState query={report} what="report" rows={4} cols={3} isEmpty={() => false}>{(data) => <ReportTable report={data} period={period} />}</QueryState>
+        <QueryState query={report} what="report" rows={4} cols={3} isEmpty={() => false}>{(data) => <><HowCounted report={data} /><ReportTable report={data} /></>}</QueryState>
       </Card>
     </div>
   );

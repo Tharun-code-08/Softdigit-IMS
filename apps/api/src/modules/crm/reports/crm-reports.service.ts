@@ -37,6 +37,7 @@ export class CrmReportsService {
   async run(user: RequestUser, key: string, period: Period = {}) {
     const { report, ctx, rows } = await this.build(user, key, period);
     const values = await Promise.all(rows.map((row) => this.values(ctx.setup, row)));
+    const columns = report.columns.filter((column) => !column.deals || ctx.setup.features.deals);
     return {
       key: key as ReportKey,
       title: report.title,
@@ -44,12 +45,12 @@ export class CrmReportsService {
       from: report.periodic ? ctx.fromDay : null,
       to: report.periodic ? ctx.toDay : null,
       asOf: ctx.today,
-      columns: report.columns.map((column) => ({ key: column.key, label: column.label, money: column.money === true, opens: column.ratio === undefined })),
+      columns: columns.map((column) => ({ key: column.key, label: column.label, money: column.money === true, opens: column.ratio === undefined })),
       rows: rows.map((row, i) => ({
         key: row.key,
         label: row.label,
         money: row.money === true,
-        values: Object.fromEntries(report.columns.map((column) => {
+        values: Object.fromEntries(columns.map((column) => {
           if (!column.ratio) return [column.key, values[i]![column.key] ?? 0];
           const [part, whole] = column.ratio.map((of) => values[i]![of] ?? 0);
           return [column.key, whole! > 0 ? Math.round((part! / whole!) * 1000) / 10 : null];
@@ -62,7 +63,9 @@ export class CrmReportsService {
   /** The leads or deals behind one figure. */
   async records(user: RequestUser, key: string, query: Period & { row: string; column: string; page?: number }) {
     const { rows } = await this.build(user, key, query);
-    const cell = rows.find((row) => row.key === query.row)?.cells[query.column];
+    const cells = rows.find((row) => row.key === query.row)?.cells;
+    // Only a column of the report: a name every object has, such as "constructor", would list without a filter.
+    const cell = cells && Object.prototype.hasOwnProperty.call(cells, query.column) ? cells[query.column] : undefined;
     if (!cell) throw new NotFoundException('There are no records behind this');
     const page = query.page ?? 1;
     const paged = { orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }], skip: (page - 1) * PAGE, take: PAGE };

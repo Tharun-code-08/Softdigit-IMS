@@ -116,16 +116,8 @@ export type PersonRow = {
 };
 export type OrganisationRow = { id: string; name: string; gstin: string | null; city: string | null; shop: Named | null; people: Named[]; leads: number };
 
-export type Compared = { now: number; before: number };
 export type Dashboard = Summary & {
-  days: number;
-  added: Compared;
-  converted: Compared;
-  conversionRate: number | null;
-  averageHoursToFirstContact: number | null;
   statuses: { key: string; name: string; kind: StatusKind; leads: number }[];
-  sources: { key: string; name: string; leads: number; converted: number }[];
-  people: { id: string | null; name: string; leads: number; converted: number }[];
 };
 
 export type SetupStatus = { key: string; name: string; kind: StatusKind; active: boolean };

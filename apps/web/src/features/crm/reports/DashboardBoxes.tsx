@@ -5,7 +5,7 @@ import { Panel } from '../components/bits';
 import type { ReportKey, Setup } from '../types';
 import { useReport, useReportList } from './hooks';
 import { reportName } from './names';
-import { ReportTable } from './ReportTable';
+import { HowCounted, ReportTable } from './ReportTable';
 
 /** The reports the setup puts on the dashboard, in its order, as far as this person may open them. */
 export function DashboardBoxes({ setup }: { setup: Setup }) {
@@ -26,7 +26,7 @@ function Box({ report }: { report: ReportKey }) {
   const found = useReport(report);
   return (
     <Panel title={reportName(report)}>
-      <QueryState query={found} what="report" rows={3} cols={2} isEmpty={() => false}>{(data) => <ReportTable report={data} />}</QueryState>
+      <QueryState query={found} what="report" rows={3} cols={2} isEmpty={() => false}>{(data) => <><HowCounted report={data} /><ReportTable report={data} /></>}</QueryState>
     </Panel>
   );
 }

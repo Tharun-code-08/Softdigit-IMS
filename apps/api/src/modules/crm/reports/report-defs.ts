@@ -8,7 +8,7 @@ import type { ReportKey } from './report-keys';
 export type Cell = { of: 'leads'; where: Prisma.CrmLeadWhereInput } | { of: 'deals'; where: Prisma.CrmDealWhereInput; sum?: 'value' | 'weighted' };
 export type ReportRow = { key: string; label: string; money?: boolean; cells: Record<string, Cell> };
 /** `ratio` is a share of two other columns, in percent, and opens nothing. */
-export type Column = { key: string; label: string; money?: boolean; ratio?: [string, string] };
+export type Column = { key: string; label: string; money?: boolean; ratio?: [string, string]; /** Left out while deals are switched off. */ deals?: boolean };
 export type ReportContext = {
   prisma: PrismaService;
   setup: CrmSetup;
@@ -107,10 +107,13 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
     periodic: false,
     deals: true,
     columns: WITH_WEIGHTED,
-    rows: async (ctx) =>
-      stages(ctx.setup).flatMap(({ pipeline, stage, label }) =>
-        stage.kind === CrmStageKind.OPEN ? [{ key: `${pipeline.key}:${stage.key}`, label: label(stage.name), cells: moneyCells(ctx, { pipelineKey: pipeline.key, stageKey: stage.key, stageKind: CrmStageKind.OPEN }) }] : [],
-      ),
+    rows: async (ctx) => {
+      const held = await ctx.prisma.crmDeal.groupBy({ by: ['pipelineKey', 'stageKey'], where: { AND: [ctx.deals, { stageKind: CrmStageKind.OPEN }] }, _count: { _all: true }, orderBy: [{ pipelineKey: 'asc' }, { stageKey: 'asc' }] });
+      return stages(ctx.setup).flatMap(({ pipeline, stage, label }) => {
+        const shown = stage.kind === CrmStageKind.OPEN && (stage.active || held.some((one) => one.pipelineKey === pipeline.key && one.stageKey === stage.key));
+        return shown ? [{ key: `${pipeline.key}:${stage.key}`, label: label(stage.name), cells: moneyCells(ctx, { pipelineKey: pipeline.key, stageKey: stage.key, stageKind: CrmStageKind.OPEN }) }] : [];
+      });
+    },
   },
   won_lost: {
     title: 'Won and lost',
@@ -197,7 +200,7 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
     deals: false,
     columns: [
       { key: 'added', label: 'Leads' }, { key: 'contacted', label: 'Talked to' }, { key: 'converted', label: 'Customers' },
-      { key: 'won', label: 'Deals won' }, { key: 'wonValue', label: 'Worth won', money: true }, { key: 'late', label: 'Late follow-ups' },
+      { key: 'won', label: 'Deals won', deals: true }, { key: 'wonValue', label: 'Worth won', money: true, deals: true }, { key: 'late', label: 'Late follow-ups' },
     ],
     rows: async (ctx) => {
       const added = { createdAt: between(ctx) };
@@ -218,8 +221,7 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
             added: leads(ctx, added, { ownerId }),
             contacted: leads(ctx, added, { ownerId }, { firstContactAt: { not: null } }),
             converted: leads(ctx, added, { ownerId }, { statusKind: CrmStatusKind.CONVERTED }),
-            won: deals(ctx, { ...won, ownerId }),
-            wonValue: deals(ctx, { ...won, ownerId }, 'value'),
+            ...(ctx.setup.features.deals ? { won: deals(ctx, { ...won, ownerId }), wonValue: deals(ctx, { ...won, ownerId }, 'value') } : {}),
             late: leads(ctx, late, { ownerId }),
           } as Record<string, Cell>,
         }))

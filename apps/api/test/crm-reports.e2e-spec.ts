@@ -1,5 +1,8 @@
 import { RequestMethod, type INestApplication } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { resolveRequestUser } from '../src/common/auth/membership-resolver';
+import { TenantContext } from '../src/common/tenant/tenant-context';
+import { ToolRegistry } from '../src/modules/agent-platform/ai/tools/tool-registry';
 import { CrmReportsController } from '../src/modules/crm/reports/crm-reports.controller';
 import { REPORT_KEYS } from '../src/modules/crm/reports/report-keys';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
@@ -105,6 +108,8 @@ describe('CRM reports (e2e)', () => {
         for (const row of found.rows) for (const column of found.columns.filter((one: Json) => one.opens)) expect(JSON.stringify(await records(who, key, row.key, column.key))).not.toMatch(/Secret|99111/);
       }
     }
+    // Only a report's own columns list anything.
+    for (const column of ['constructor', 'toString', '__proto__']) await records(arun.token, 'won_lost', 'won', column, 404);
     // A row that is Priya's, asked for by name, holds nothing for Arun.
     await records(arun.token, 'salesperson', priya.id, 'added', 404);
     // Exporting is a right of its own, and its file holds the same figures.
@@ -122,6 +127,8 @@ describe('CRM reports (e2e)', () => {
     await crm.publish({ features: on, pipelines: [{ ...pipeline, stages: pipeline.stages.map((one) => (one.key === 'quoted' ? { ...one, name: 'Price given', chance: 55, active: false } : one)) }] });
     try {
       expect((await report(priya.token, 'funnel')).rows).toEqual(before.rows);
+      // A stage deals may use cannot be taken out of the setup, only switched off.
+      await expect(crm.publish({ features: on, pipelines: [{ ...pipeline, stages: pipeline.stages.filter((one) => one.key !== 'quoted') }] })).rejects.toThrow('Switch these off');
     } finally {
       await crm.publish({ features: on, pipelines: STARTER_SETUP.pipelines });
     }
@@ -148,6 +155,24 @@ describe('CRM reports (e2e)', () => {
     expect((await crm.call(priya.token, 'get', '/crm/setup', 200)).document.dashboardBoxes).toEqual(['money', 'month']);
     await change(['money', 'money'], 400);
     await crm.call(priya.token, 'patch', '/crm/setup', 403, { version: 1, changes: { dashboardBoxes: [] } });
+  });
+
+  it('keeps the assistant to what the person may see', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const asked = async (who: Person) => (await resolveRequestUser(crm.prisma, await crm.prisma.user.findUniqueOrThrow({ where: { id: who.id }, include: { role: true } }), crm.owner.companyId))!;
+    const run = async (who: Person, name: string, input: Json = {}): Promise<Json> =>
+      TenantContext.run({ companyId: crm.owner.companyId, inRLSTx: false, systemAccess: false }, async () => await (app.get(ToolRegistry, { strict: false }).get(name)!.handler({ user: await asked(who) }, input) as Promise<Json>));
+
+    expect(await run(priya, 'find_deals')).toMatchObject({ total: 2 });
+    expect(await run(priya, 'sales_report', { report: 'won_lost' })).toMatchObject({ report: 'Won and lost', rows: [{ name: 'Won', values: [1, 7000] }, { name: 'Lost', values: [1, 3000] }] });
+    expect(JSON.stringify(await run(arun, 'find_deals', { include_closed: true }))).not.toMatch(/Secret|99111/);
+    for (const key of REPORT_KEYS) expect(JSON.stringify(await run(arun, 'sales_report', { report: key }))).not.toMatch(/Secret|99111|Priya/);
+    await crm.publish({ features: on, staffReports: ['funnel'] });
+    try {
+      await expect(run(priya, 'sales_report', { report: 'won_lost' })).rejects.toThrow('not shown to you');
+    } finally {
+      await crm.publish({ features: on });
+    }
   });
 
   it('puts follow-ups and expected deals on a calendar', async () => {

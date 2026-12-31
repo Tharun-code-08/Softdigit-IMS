@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { SALES_RIGHTS, answerGet, deal, ok, setup, show, signIn } from '@/features/crm/test-kit';
+import { SALES_RIGHTS, answerGet, deal, setup, show, signIn } from '@/features/crm/test-kit';
 import type { Report } from '@/features/crm/types';
 import { CrmCalendarPage } from './CrmCalendarPage';
 import { CrmDashboardPage } from './CrmDashboardPage';
@@ -67,7 +67,7 @@ describe('Reports', () => {
 });
 
 describe('Dashboard boxes', () => {
-  const figures = { days: 30, added: { now: 0, before: 0 }, converted: { now: 0, before: 0 }, conversionRate: null, averageHoursToFirstContact: null, statuses: [], sources: [], people: [], open: 0, qualified: 0, today: 0, overdue: 0 };
+  const figures = { statuses: [], open: 0, qualified: 0, today: 0, overdue: 0, newThisWeek: 0 };
 
   it('shows the reports the setup names that this person may open, in its order', async () => {
     const base = setup().document;

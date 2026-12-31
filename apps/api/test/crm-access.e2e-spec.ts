@@ -131,9 +131,9 @@ describe('who reaches which lead (e2e)', () => {
   it('figures count only what the person sees', async () => {
     if (!E2E_DB_ENABLED) return;
     expect((await crm.call(arun.token, 'get', '/crm/leads/summary', 200)).open).toBe(0);
-    expect(await crm.call(arun.token, 'get', '/crm/dashboard', 200)).toMatchObject({ added: { now: 0 }, people: [] });
+    expect(await crm.call(arun.token, 'get', '/crm/dashboard', 200)).toMatchObject({ open: 0, statuses: expect.not.arrayContaining([expect.objectContaining({ leads: 1 })]) });
     expect((await crm.call(priya.token, 'get', '/crm/leads/summary', 200)).open).toBe(1);
-    expect((await crm.call(crm.owner.token, 'get', '/crm/dashboard', 200)).people).toEqual([{ id: priya.id, name: 'Priya', leads: 1, converted: 0 }]);
+    expect(await crm.call(crm.owner.token, 'get', '/crm/dashboard', 200)).toMatchObject({ open: 1 });
   });
 
   it('a colleague is told that somebody works with the person; another shop only that the person is known', async () => {
