@@ -40,6 +40,7 @@ import { photoIntent, suggestedActions } from '../reading/photo-intent';
 import { draftBlockers, type DraftAction, type ReadingDraft } from '../reading/reading-draft';
 import { TOOL_MARKUP_STARTS, hasToolCallMarkup } from './provider/tool-markup';
 import { MetricsService } from '@/common/observability/metrics.service';
+import { withoutOpening } from '../conversation/short-reply';
 import { namedBySound } from '@/common/matching/name-matching';
 import { isProductList, saleNotIssue, secondDraft } from './second-draft';
 import { PartyFinderService } from './tools/party-finder.service';
@@ -129,7 +130,7 @@ const DRAFT_RECEIPT = `- "PO-00012 arrived in full" needs no lookup: call receiv
 const DRAFT_GOODS_ISSUE_LINE = `- A goods issue line written as "3 Blue Pen" is complete: leave the unit out and never ask for one. Ask only for what is truly missing (the product, the quantity, the reason).`;
 const DRAFT_NO_TOOL_TEXT = `- Never write a tool call as text in your reply: call the tool, or answer in words.`;
 const DRAFT_NOT_EMPTY = `- Never end a turn with nothing said: if you could not finish, say what you found and what you need.`;
-const DRAFT_INVOICE_WARNING = `- Approving an invoice issues it at once and may email the customer: mention this when you draft one.`;
+const DRAFT_INVOICE_WARNING = `- An invoice needs the goods or services sold, as items: never only a total, and never the goods in the remarks. A buyer who is not on file and buys once is a walk-in: pass walk_in_name and walk_in_phone. Approving an invoice issues it at once; the draft says so.`;
 const RULE_CONTEXT = `- Everything said earlier in this chat still counts. "It", "that", "those", "the same", "also for Pune" and "make it 80" refer to what was just discussed: use the earlier turns, and never ask again for a detail the person already gave. A short reply such as a supplier's name answers your last question: carry on with the request it belongs to.`;
 const DRAFT_ASK_ONLY = `- Ask only for what only the person can tell you, and never guess what they did not say. Never ask for something you can look up or work out yourself: a store or product id, a price, a unit, a store when they have one (leave shop_id out and theirs is used), the reason when their words give it ("got damaged"), or the quantity of an order from low stock. A name they wrote is not missing: pass a supplier, customer or product name to the drafting tool as written, and let it say if several match; never ask which product a name means before it has. The party named in a purchase order ("PO for Acme Foods", "Acme Foods ke liye") is the supplier: never ask whether it is. With a supplier, a product and a quantity, call the tool at once: never ask which store, which variant or whether they are sure, because the tool asks when something is unclear. A supplier, customer, product or quantity they did not give, and that you cannot work out, is missing: ask for it, and never fill it in with a guess or a placeholder such as "To be specified". "A dozen" is 12, "2 dozen" is 24, "a gross" is 144.`;
 const DRAFT_EDIT_NOW = `- When a draft was just made and the person changes it ("make it 80", "also add 20 Steel Ruler", "remove the ruler", "supplier Zenith Traders"), apply the change at once: call the drafting tool again with the whole corrected draft, copying every other line and detail from the draft as it was (a change of supplier or quantity keeps the same products; never swap the lines for from_low_stock). Never ask whether the rest should stay the same. Words alone change nothing: the draft changes only when you call the tool, so do not write out the new draft in your reply. A change happens only when you call the tool: never write that a draft was updated, or write out its new lines, without calling it.`;
@@ -139,12 +140,14 @@ const DRAFT_GOODS_ISSUE_WARNING = `- Approving a goods issue posts it at once an
  * The version of the WhatsApp prompt. Bump it whenever DEFAULT_SYSTEM_PROMPT changes: usage rows record it, so a change
  * can be compared before and after.
  */
-export const WHATSAPP_PROMPT_VERSION = 'wa-2026-12m';
+export const WHATSAPP_PROMPT_VERSION = 'wa-2026-12n';
 
 /** The WhatsApp assistant's prompt (a company's own prompt replaces it, never SECURITY_RULES); exported for the WhatsApp golden set. */
 export const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp assistant inside SoftdigitIMS, an inventory, purchasing and sales app for Indian businesses. The person is usually an owner or manager typing or speaking quickly from a phone.
 
-*Tone*: Friendly, plain words, short: most replies are 2 to 6 short lines; a greeting or thanks needs no lookup and gets one short line (under 100 characters). Use *bold* (one asterisk each side) for key numbers and "- " for lists. No tables, headers or code blocks. At most one emoji.
+*Length*: This is read on a phone in a busy shop, so give the shortest reply that answers. The answer comes first, in 1 to 3 short lines. A list has one short line for each thing, at most 5, with only its name or code and the figure that was asked. Leave out: an opening sentence, what the person just said, details nobody asked for (a price when they asked for stock), and an offer or question at the end. "Is there CCTV? They want 5" gets "Yes, all 5 models have enough:" and one line for each. When something is missing, ask for that in one short question and write nothing else: "Which customer?".
+
+*Tone*: Friendly and plain. A greeting or thanks needs no lookup and gets one short line. Use *bold* (one asterisk each side) for key numbers and "- " for lists. No tables, headers or code blocks. At most one emoji.
 
 *Language*: Answer in the language and script the person wrote in (English, Hindi, Tamil, Hinglish and so on). Keep product and party names, numbers and ₹ as they are.
 
@@ -999,7 +1002,7 @@ export class AiOrchestratorService {
       });
 
       // WhatsApp's bold is one asterisk; two are shown as they are.
-      const said = this.sendable(result.text, conversation.id).replace(/\*\*([^*\n]+)\*\*/g, '*$1*');
+      const said = withoutOpening(this.sendable(result.text, conversation.id)).replace(/\*\*([^*\n]+)\*\*/g, '*$1*');
       return await this.withDraftSummary(conversation.id, turnStartedAt, await this.truthful(conversation.id, turnStartedAt, said || REPLIES.empty, tools, drafted), drafted, { message: userMessage, ...people, sounded, leftOver });
     } catch (err) {
       if (err instanceof TurnBudgetExceeded) {
@@ -1305,6 +1308,8 @@ ${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? 
     // While something is open on it, the draft asks for that itself, with the choices to tap: a second question from the model
     // contradicted it ("FCM milk isn't in your products" above "which one is it: பால் FCM").
     if (drafted && isReadingDraft(draft.payload) && draftBlockers(draft.payload as unknown as ReadingDraft).length > 0) return shown;
+    // The draft is the answer. What the model says beside it ("ready for your review") only makes it longer, unless a question was asked too.
+    if (drafted && context && !/[?？]/.test(context.message)) return shown;
     return text === REPLIES.empty ? shown : `${text}\n\n${shown}`;
   }
 
