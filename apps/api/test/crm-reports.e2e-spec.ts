@@ -144,7 +144,7 @@ describe('CRM reports (e2e)', () => {
       await records(priya.token, 'won_lost', 'won', 'count', 403);
       await report(crm.owner.token, 'won_lost');
     } finally {
-      await crm.publish({ features: on });
+      await crm.publish({ features: on, staffReports: [...REPORT_KEYS] });
     }
   });
 
@@ -171,7 +171,7 @@ describe('CRM reports (e2e)', () => {
     try {
       await expect(run(priya, 'sales_report', { report: 'won_lost' })).rejects.toThrow('not shown to you');
     } finally {
-      await crm.publish({ features: on });
+      await crm.publish({ features: on, staffReports: [...REPORT_KEYS] });
     }
   });
 
