@@ -46,7 +46,8 @@ vi.mock('@/hooks/use-pos-shifts', () => ({
   useCloseShift: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock('@/lib/pos-receipt', () => ({ printReceipt: vi.fn(() => true) }));
-vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1', shopId: 's-1' } }) }));
+const authState = { shopId: 's-1' };
+vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1', shopId: authState.shopId } }) }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 const moduleState = { serials: false };
@@ -58,7 +59,8 @@ vi.mock('@/hooks/use-serial-numbers', async (importOriginal) => ({
 }));
 
 const toastError = vi.fn();
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: (...args: unknown[]) => toastError(...args) } }));
+const toastInfo = vi.fn();
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), info: (...args: unknown[]) => toastInfo(...args), error: (...args: unknown[]) => toastError(...args) } }));
 
 // A walk-in sale needs the buyer's name: these tests sell to one named "Ravi" unless told otherwise.
 const renderPage = (walkInName: string | null = 'Ravi') => {
@@ -336,8 +338,10 @@ describe('PosPage totals', () => {
 describe('PosPage on the Guest house template', () => {
   beforeEach(() => {
     templateState.template = 'guest-house';
+    authState.shopId = 's-1';
     post.mockReset();
     toastError.mockReset();
+    toastInfo.mockReset();
     post.mockResolvedValue({ data: { data: { invoice: { id: 'inv-1', invoiceNumber: 'INV-1' } } } });
     profileState.profiles = [];
     shiftState.shifts = [];
@@ -433,5 +437,43 @@ describe('PosPage on the Guest house template', () => {
     unmount();
     renderMenu();
     expect(screen.getByRole('button', { name: /^Vadai/ })).toHaveTextContent('₹8.50');
+  });
+
+  it('changes a price only in the branch it was edited in', () => {
+    const till = () => <MemoryRouter><PosPage /></MemoryRouter>;
+    const { rerender } = render(till());
+    const workIn = (shopId: string) => { authState.shopId = shopId; rerender(till()); };
+    fireEvent.click(screen.getByRole('button', { name: 'Edit menu' }));
+    const price = screen.getByLabelText('Price of Tea');
+    fireEvent.change(price, { target: { value: '12' } });
+    fireEvent.blur(price);
+
+    // The other branch opens on its own price, also when the menu was still being edited.
+    workIn('s-2');
+    expect(screen.getByRole('button', { name: /^Tea/ })).toHaveTextContent('₹7.07');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit menu' }));
+    expect(screen.getByLabelText('Price of Tea')).toHaveValue(7.07);
+    fireEvent.blur(screen.getByLabelText('Price of Tea'));
+
+    workIn('s-1');
+    expect(screen.getByRole('button', { name: /^Tea/ })).toHaveTextContent('₹12.00');
+    workIn('s-2');
+    expect(screen.getByRole('button', { name: /^Tea/ })).toHaveTextContent('₹7.07');
+  });
+
+  it('takes menu items out of the cart when the branch changes, and keeps typed items', () => {
+    const till = () => <MemoryRouter><PosPage /></MemoryRouter>;
+    const { rerender } = render(till());
+    fireEvent.click(screen.getByRole('button', { name: /^Tea/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Other item' }));
+    fireEvent.change(screen.getByLabelText('Service description'), { target: { value: 'Parcel cover' } });
+    expect(screen.getAllByTestId('pos-service-line')).toHaveLength(2);
+    expect(toastInfo).not.toHaveBeenCalled();
+
+    authState.shopId = 's-2';
+    rerender(till());
+    expect(screen.getAllByTestId('pos-service-line')).toHaveLength(1);
+    expect(screen.getByLabelText('Service description')).toHaveValue('Parcel cover');
+    expect(toastInfo).toHaveBeenCalledTimes(1);
   });
 });
