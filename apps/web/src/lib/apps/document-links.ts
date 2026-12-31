@@ -25,6 +25,8 @@ const ROUTES: Record<string, (id: string) => string> = {
   INVENTORY_ADJUSTMENT: (id) => `/stocktakes/${encodeURIComponent(id)}`,
   /** B3.3: a material request's approval. */
   MATERIAL_REQUEST: (id) => `/material-requests?record=${encodeURIComponent(id)}`,
+  /** CRM step 4: a move of a deal waiting for approval. */
+  CRM_DEAL: (id) => `/crm/deals/${encodeURIComponent(id)}`,
 };
 
 /** The page that shows a document, or null for a type with no page (system vouchers, opening entries…). */

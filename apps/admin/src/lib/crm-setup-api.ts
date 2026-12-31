@@ -8,7 +8,9 @@ export type CrmFieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice';
 export type CrmField = { key: string; label: string; type: CrmFieldType; choices: string[]; active: boolean };
 /** All conditions that are filled in must fit. The people get the leads in turn. */
 export type CrmStageKind = 'OPEN' | 'WON' | 'LOST';
-export type CrmStage = { key: string; name: string; kind: CrmStageKind; chance: number; active: boolean };
+/** What a deal must have before it may enter the stage. */
+export type CrmStageNeed = 'value' | 'expectedOn' | 'products' | 'quotation' | 'approval';
+export type CrmStage = { key: string; name: string; kind: CrmStageKind; chance: number; active: boolean; needs: Record<CrmStageNeed, boolean> };
 /** A way of selling: its stages in order. A deal stays in its pipeline. */
 export type CrmPipeline = { key: string; name: string; active: boolean; stages: CrmStage[] };
 export type CrmLostReason = { key: string; name: string; active: boolean };
@@ -38,6 +40,8 @@ export type CrmSetup = {
   ai: CrmAi;
   pipelines: CrmPipeline[];
   lostReasons: CrmLostReason[];
+  /** Who says yes to a move into a stage that needs approval. */
+  dealApproverId: string | null;
 };
 
 /** What of the CRM can be switched off for a company. */

@@ -36,6 +36,8 @@ type PortalQuotation = {
   customerRequestedTotal?: string | null;
   customerRequestNote?: string | null;
   canRespond: boolean;
+  canDecline?: boolean;
+  declined?: boolean;
   customer: { customerName: string; email?: string | null };
   shop: { shopName: string; shopNumber?: string };
   items: Array<{
@@ -67,7 +69,10 @@ function formatAmount(value?: string | number | null): string {
   }).format(n);
 }
 
-function statusMessage(status: string): string {
+function statusMessage(status: string, declined?: boolean): string {
+  if (declined) {
+    return 'You said no to this quotation. Thank you for letting us know.';
+  }
   if (status === 'ACCEPTED') {
     return 'You have accepted this quotation. Our team will follow up with the next steps.';
   }
@@ -91,6 +96,7 @@ export function QuotationPortalPage() {
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
   const [revisionOpen, setRevisionOpen] = useState(false);
+  const [declineOpen, setDeclineOpen] = useState(false);
   const [requestedTotal, setRequestedTotal] = useState('');
   const [note, setNote] = useState('');
 
@@ -134,6 +140,23 @@ export function QuotationPortalPage() {
       toast.success(result.message);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Unable to accept quotation');
+    } finally {
+      setActing(false);
+    }
+  }
+
+  async function handleDecline() {
+    if (!token) return;
+    setActing(true);
+    try {
+      const result = await portalPost<{ message: string; quotation: PortalQuotation }>(
+        `/quotation-portal/quotes/${encodeURIComponent(token)}/decline`,
+      );
+      setQuote(result.quotation);
+      setDeclineOpen(false);
+      toast.success(result.message);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Unable to decline the quotation');
     } finally {
       setActing(false);
     }
@@ -226,7 +249,7 @@ export function QuotationPortalPage() {
                       : 'border-border bg-muted text-foreground',
                   )}
                 >
-                  {statusMessage(quote.status)}
+                  {statusMessage(quote.status, quote.declined)}
                 </div>
               )}
 
@@ -308,11 +331,30 @@ export function QuotationPortalPage() {
                   <MessageSquare className="mr-2 h-4 w-4" />
                   Request revised pricing
                 </Button>
+                {quote.canDecline ? (
+                  <Button variant="ghost" className="max-sm:min-h-11" disabled={acting} onClick={() => setDeclineOpen(true)}>
+                    <XCircle className="mr-2 h-4 w-4" />
+                    Say no
+                  </Button>
+                ) : null}
               </div>
             )}
           </div>
         )}
       </main>
+
+      <Dialog open={declineOpen} onOpenChange={setDeclineOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Say no to this quotation?</DialogTitle>
+            <DialogDescription>It is closed, and cannot be accepted afterwards.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeclineOpen(false)}>Keep it</Button>
+            <Button variant="destructive" loading={acting} onClick={handleDecline}>Yes, say no</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={revisionOpen} onOpenChange={setRevisionOpen}>
         <DialogContent className="sm:max-w-md">

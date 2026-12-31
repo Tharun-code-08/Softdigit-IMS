@@ -25,6 +25,12 @@ export class QuotationPortalController {
     return this.portal.accept(token);
   }
 
+  @Post('quotes/:token/decline')
+  @Throttle({ global: { limit: 10, ttl: 60_000 } })
+  decline(@Param('token') token: string) {
+    return this.portal.decline(token);
+  }
+
   @Post('quotes/:token/request-revision')
   @Throttle({ global: { limit: 10, ttl: 60_000 } })
   requestRevision(@Param('token') token: string, @Body() dto: RequestQuotationRevisionDto) {

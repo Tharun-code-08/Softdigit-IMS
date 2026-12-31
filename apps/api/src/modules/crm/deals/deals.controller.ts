@@ -5,7 +5,8 @@ import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
 import { CrmFeature, CrmFeatureGuard } from '../setup/crm-feature.guard';
-import { ChangeDealDto, CreateDealDto, DealFilterDto, DealListDto, GiveDealDto, MoveDealDto } from './deals.dto';
+import { DealQuotationsService } from './deal-quotations.service';
+import { ChangeDealDto, CreateDealDto, DealFilterDto, DealListDto, GiveDealDto, MoveDealDto, QuoteDealDto } from './deals.dto';
 import { DealsService } from './deals.service';
 
 const uuid = new ParseUUIDPipe();
@@ -18,7 +19,24 @@ const uuid = new ParseUUIDPipe();
 @CrmFeature('deals')
 @Controller('crm')
 export class DealsController {
-  constructor(private readonly deals: DealsService) {}
+  constructor(
+    private readonly deals: DealsService,
+    private readonly quotations: DealQuotationsService,
+  ) {}
+
+  /** Needs quotations switched on too, which the service checks: a route has one feature. */
+  @RequirePermission('crm_lead:quote')
+  @Post('deals/:id/quotations')
+  quote(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: QuoteDealDto) {
+    return this.quotations.make(user, id, dto);
+  }
+
+  @RequirePermission('crm_lead:quote')
+  @Post('deals/:id/quotations/:quotationId/send')
+  @HttpCode(200)
+  send(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Param('quotationId', uuid) quotationId: string) {
+    return this.quotations.send(user, id, quotationId);
+  }
 
   @RequirePermission('crm_lead:read')
   @Get('deals')

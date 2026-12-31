@@ -4188,15 +4188,23 @@ model SalesQuotationHeader {
   updatedAt              DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById            String?              @map("created_by") @db.Uuid
   updatedById            String?              @map("updated_by") @db.Uuid
+  /// The CRM deal it was made for. No relation: a deal that is gone is simply not found.
+  crmDealId              String?              @map("crm_deal_id") @db.Uuid
+  /// Credited with the order made from it, before the customer's own sales person.
+  salesPersonId          String?              @map("sales_person_id") @db.Uuid
+  /// The customer said no on the portal. The status is then CANCELLED.
+  refusedAt              DateTime?            @map("refused_at") @db.Timestamptz(6)
 
   customer   Customer             @relation(fields: [customerId], references: [id])
   shop       Shop                 @relation(fields: [shopId], references: [id])
   salesOrder SalesOrderHeader?    @relation(fields: [salesOrderId], references: [id])
   items      SalesQuotationItem[]
+  salesPerson SalesPerson?        @relation(fields: [salesPersonId], references: [id], onDelete: SetNull)
 
   @@unique([shopId, quoteNumber])
   @@index([shopId, quoteDate])
   @@index([customerId])
+  @@index([crmDealId])
   @@index([status])
   @@index([shopId, createdAt])
 
@@ -5848,6 +5856,8 @@ enum ApprovalType {
   PAYMENT_ENTRY
   /// B3.3: a material request waiting to be approved; referenceId is the request.
   MATERIAL_REQUEST
+  /// CRM step 4: moving a deal into a stage that needs approval; referenceId is the deal.
+  CRM_DEAL
 }
 
 enum DevicePlatform {
@@ -12105,6 +12115,7 @@ model SalesPerson {
   user           User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
   customers      Customer[]
   salesOrders    SalesOrderHeader[]
+  salesQuotations SalesQuotationHeader[]
   invoices       InvoiceHeader[]
 
   @@unique([companyId, name])
@@ -17357,6 +17368,9 @@ model CrmDeal {
   stageAt     DateTime     @default(now()) @map("stage_at") @db.Timestamptz(6)
   closedAt    DateTime?    @map("closed_at") @db.Timestamptz(6)
   createdById String?      @map("created_by_id") @db.Uuid
+  /// The request a move is waiting on, and the stage it asks for.
+  approvalId      String?  @unique @map("approval_id") @db.Uuid
+  pendingStageKey String?  @map("pending_stage_key")
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -17404,7 +17418,7 @@ model CrmDealEvent {
   id           String       @id @default(uuid()) @db.Uuid
   companyId    String       @map("company_id") @db.Uuid
   dealId       String       @map("deal_id") @db.Uuid
-  /// CREATED | STAGE | CHANGED
+  /// CREATED | STAGE | CHANGED | QUOTATION | APPROVAL
   type         String
   pipelineKey  String       @map("pipeline_key")
   fromStageKey String?      @map("from_stage_key")
@@ -17417,11 +17431,14 @@ model CrmDealEvent {
   ownerId      String?      @map("owner_id") @db.Uuid
   data         Json         @default("{}")
   actorId      String?      @map("actor_id") @db.Uuid
+  /// What it was written from, so the same news is never written twice.
+  sourceKey    String?      @map("source_key")
   createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   deal    CrmDeal @relation(fields: [dealId], references: [id], onDelete: Cascade)
 
+  @@unique([companyId, sourceKey])
   @@index([dealId, createdAt])
   @@index([companyId, createdAt])
   @@index([companyId, pipelineKey, stageKey])

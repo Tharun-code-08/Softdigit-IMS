@@ -14,6 +14,7 @@ export const APPROVAL_TYPES = [
   'JOURNAL_ENTRY',
   'PAYMENT_ENTRY',
   'MATERIAL_REQUEST',
+  'CRM_DEAL',
 ] as const;
 
 export type ApprovalType = (typeof APPROVAL_TYPES)[number];
@@ -46,6 +47,7 @@ const LABELS: Record<ApprovalType, string> = {
   JOURNAL_ENTRY: 'Journal entry',
   PAYMENT_ENTRY: 'Payment entry',
   MATERIAL_REQUEST: 'Material request',
+  CRM_DEAL: 'Sales deal',
 };
 
 /** A type the server added after this app version still shows, in readable words. */

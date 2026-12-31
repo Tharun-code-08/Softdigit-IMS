@@ -1,11 +1,15 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { CrmStageKind, CrmStatusKind, MembershipStatus, Prisma, type CrmDeal } from '@prisma/client';
+import { CrmStageKind, CrmStatusKind, MembershipStatus, Prisma, type CrmDeal, type CrmDealItem } from '@prisma/client';
+import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { type CrmScope, managesShop, visibleDeals } from '../access/crm-access';
 import { LeadsService } from '../leads/leads.service';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { addDealEvent } from './deal-events';
+import { assertNeeds, moveIn } from './deal-move';
+import { DealApprovalService } from './deal-approval.service';
+import { quotationsOfDeal } from './deal-quotations.service';
 import type { ChangeDealDto, CreateDealDto, DealFilterDto, DealItemDto, DealListDto, MoveDealDto } from './deals.dto';
 
 type Tx = Prisma.TransactionClient;
@@ -49,6 +53,7 @@ export class DealsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly leads: LeadsService,
+    private readonly approvals: DealApprovalService,
   ) {}
 
   // ── reading ───────────────────────────────────────────────────────────────
@@ -98,7 +103,9 @@ export class DealsService {
     const who = new Map(actors.map((one) => [one.id, one.name ?? one.email]));
     return {
       ...dealJson(row),
-      items: row.items.map((one) => ({ id: one.id, productId: one.productId, name: one.name, quantity: one.quantity.toString(), price: one.price?.toString() ?? null })),
+      items: await this.withStock(user, row.shopId, row.items),
+      quotations: await quotationsOfDeal(this.prisma, row),
+      approval: await this.approvals.waiting(user, row),
       events: row.events.map((one) => ({ id: one.id, type: one.type, stageName: one.stageName, stageKind: one.stageKind, fromStageKey: one.fromStageKey, chance: one.chance, data: one.data, actor: one.actorId ? (who.get(one.actorId) ?? null) : null, createdAt: one.createdAt })),
     };
   }
@@ -124,6 +131,7 @@ export class DealsService {
           items: { create: items.map((one) => ({ ...one, companyId: scope.companyId })) },
         },
       });
+      await assertNeeds(tx, deal, stage);
       await addDealEvent(tx, setup, deal, 'CREATED', user.id);
       return deal;
     });
@@ -160,12 +168,10 @@ export class DealsService {
       if (stage.key === deal.stageKey) return;
       const lost = stage.kind === CrmStageKind.LOST;
       if (lost && !setup.lostReasons.some((one) => one.active && one.key === dto.lostReason)) throw new BadRequestException({ code: 'LOST_REASON', message: 'Say why the sale was lost' });
-      const now = new Date();
-      const moved = await tx.crmDeal.update({
-        where: { id },
-        data: { stageKey: stage.key, stageKind: stage.kind, stageAt: now, closedAt: stage.kind === CrmStageKind.OPEN ? null : now, lostReason: lost ? dto.lostReason! : null, lostNote: lost ? (dto.lostNote ?? null) : null },
-      });
-      await addDealEvent(tx, setup, moved, 'STAGE', user.id, { fromStageKey: deal.stageKey, data: lost ? { lostReason: dto.lostReason! } : {} });
+      await assertNeeds(tx, deal, stage);
+      // The approver moving it is the approval; anybody else asks, and the deal waits.
+      if (stage.needs.approval && setup.dealApproverId && setup.dealApproverId !== user.id) return this.approvals.ask(tx, setup, deal, stage, setup.dealApproverId, user.id);
+      await moveIn(tx, setup, deal, stage, user.id, { lostReason: dto.lostReason, lostNote: dto.lostNote });
     });
     return this.get(user, id);
   }
@@ -189,6 +195,18 @@ export class DealsService {
   }
 
   // ── inside ────────────────────────────────────────────────────────────────
+
+  /** The products of a deal, with what the shop has free of each for who may see the shop's stock. */
+  private async withStock(user: RequestUser, shopId: string, items: CrmDealItem[]) {
+    const may = holdsPermission(user.shopPermissions?.[shopId] ?? user.permissions, 'shop:read');
+    const productIds = items.flatMap((one) => one.productId ?? []);
+    const stock = may && productIds.length > 0 ? await this.prisma.stockSummary.findMany({ where: { shopId, productId: { in: productIds } }, select: { productId: true, currentStock: true, reservedQty: true } }) : [];
+    const free = new Map(stock.map((one) => [one.productId, one.currentStock.sub(one.reservedQty)]));
+    return items.map((one) => ({
+      id: one.id, productId: one.productId, name: one.name, quantity: one.quantity.toString(), price: one.price?.toString() ?? null,
+      stock: may && one.productId ? (free.get(one.productId)?.toString() ?? '0') : null,
+    }));
+  }
 
   /** Changes one deal this person may see, kept from others until it is written. */
   private async locked(user: RequestUser, id: string, work: (tx: Tx, deal: CrmDeal, opened: { scope: CrmScope; setup: CrmSetup }) => Promise<void>): Promise<void> {

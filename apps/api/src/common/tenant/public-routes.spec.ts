@@ -75,6 +75,7 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'PublicMetaController.verify': 'none',
   'PublicPlansController.plans': 'system',
   'QuotationPortalController.accept': 'system',
+  'QuotationPortalController.decline': 'system',
   'QuotationPortalController.getQuote': 'system',
   'QuotationPortalController.requestRevision': 'system',
   'ReturnsController.acknowledgeSupplierPublic': 'system',
