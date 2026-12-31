@@ -74,7 +74,7 @@ export class CampaignsService {
   }
 
   private assertBlanks(template: Pick<CrmWaTemplate, 'variables'>): void {
-    if (!valuesFor(template.variables, { name: 'x', shop: 'x' })) throw new BadRequestException('A campaign can only fill {{name}} and {{shop}}. Choose another message.');
+    if (!valuesFor(template.variables, { name: 'x', company: 'x', shop: 'x' })) throw new BadRequestException('A campaign can only fill {{name}}, {{company}} and {{shop}}. Choose another message.');
   }
 
   async create(user: RequestUser, dto: CampaignDto) {

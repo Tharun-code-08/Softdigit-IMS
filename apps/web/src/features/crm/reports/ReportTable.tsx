@@ -7,10 +7,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { formatMoney } from '@/lib/format-money';
 import type { Report, ReportRecords } from '../types';
 import { useReportRecords, type Behind } from './hooks';
+import { formatRegionalDate } from '@/lib/format-money';
 
 /** How the figures are counted, and which days. */
 export const HowCounted = ({ report }: { report: Report }) => (
-  <div className="mb-3 text-muted-foreground"><p className="text-sm">{report.formula}</p><p className="text-xs">{report.from ? `Days: ${report.from} to ${report.to}` : `As on ${report.asOf}`}</p></div>
+  <div className="mb-3 text-muted-foreground"><p className="text-sm">{report.formula}</p><p className="text-xs">{report.from ? `Days: ${formatRegionalDate(report.from)} to ${formatRegionalDate(report.to!)}` : `As on ${formatRegionalDate(report.asOf)}`}</p></div>
 );
 
 /** The figures of one report. Each opens the records it was counted from. */

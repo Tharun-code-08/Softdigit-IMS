@@ -23,9 +23,10 @@ export class FeedbackService {
   private async open(token: string) {
     const row = token.length > 64 ? null : await TenantContext.runWithSystemAccess(async () => await this.prisma.crmFeedback.findUnique({ where: { tokenHash: hashOfToken(token) } }));
     if (!row || row.answeredAt || row.expiresAt < new Date() || (await isCompanySuspended(this.prisma, row.companyId)) || !(await this.modules.isEnabled(row.companyId, null, 'crm'))) throw closed();
-    const [{ document }, shop] = await this.in(row.companyId, () => Promise.all([this.setups.live(row.companyId), this.prisma.shop.findUnique({ where: { id: row.shopId }, select: { shopName: true } })]));
+    const [{ document }, shop] = await this.in(row.companyId, () => Promise.all([this.setups.live(row.companyId), this.prisma.shop.findUnique({ where: { id: row.shopId }, select: { shopName: true, company: { select: { companyName: true } } } })]));
     if (!document.features.care || !shop) throw closed();
-    return { row, shop: shop.shopName };
+    // The name of a branch alone may say nothing to a customer.
+    return { row, shop: shop.company && shop.company.companyName !== shop.shopName ? `${shop.company.companyName}, ${shop.shopName}` : shop.shopName };
   }
 
   private in<T>(companyId: string, work: () => Promise<T>): Promise<T> {

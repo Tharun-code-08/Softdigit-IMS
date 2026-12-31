@@ -1,8 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 
 /** What a blank of a message can stand for: nobody fills them in by hand. */
-type Blank = 'name' | 'shop' | 'about' | 'date' | 'link';
-const BLANKS: Record<string, Blank> = { name: 'name', customer: 'name', 'customer name': 'name', shop: 'shop', 'shop name': 'shop', product: 'about', about: 'about', date: 'date', link: 'link' };
+type Blank = 'name' | 'company' | 'shop' | 'about' | 'date' | 'link';
+const BLANKS: Record<string, Blank> = { name: 'name', customer: 'name', 'customer name': 'name', company: 'company', business: 'company', shop: 'shop', 'shop name': 'shop', product: 'about', about: 'about', date: 'date', link: 'link' };
 export type Known = Partial<Record<Blank, string>>;
 
 /** The words for each blank, or null when a blank asks for something that is not known here. */

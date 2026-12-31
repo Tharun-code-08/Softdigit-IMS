@@ -106,7 +106,7 @@ export class ArrivalService {
         given: word === 'OPT_IN', basis: 'PERMISSION', text: word === 'OPT_IN' ? 'Wrote to start messages again' : 'Wrote to stop messages', source: 'WhatsApp', proof: message.body.slice(0, 200),
       });
     }
-    if (!period.contactId) period = await this.contactFor(tx, setup, period, personId, arriving);
+    if (!period.contactId) period = await this.contactFor(tx, setup, period, personId, arriving, campaign);
     const told = quiet ? false : await this.leadFor(tx, setup, period, personId, arriving);
     if (!quiet) await chatArrived(tx, setup, period.id);
     if (firstWaiting && !told) await this.tell(tx, companyId, period.id, isNew || reopened);
@@ -155,8 +155,10 @@ export class ArrivalService {
     return placed;
   }
 
-  private async contactFor(tx: Tx, setup: CrmSetup, period: CrmPeriod, personId: string, { companyId, from, profileName }: Arriving): Promise<CrmPeriod> {
-    const contact = await findOrMakeContact(tx, { companyId, shopId: period.shopId, personId, ownerId: period.ownerId, shared: setup.shopSeesAll }, { name: clean(profileName?.trim(), 120) || from, phone: from });
+  private async contactFor(tx: Tx, setup: CrmSetup, period: CrmPeriod, personId: string, { companyId, from, profileName }: Arriving, wrote: CrmCampaignRecipient | null): Promise<CrmPeriod> {
+    const contact = await findOrMakeContact(tx, { companyId, shopId: period.shopId, personId, ownerId: period.ownerId, shared: setup.shopSeesAll }, { name: wrote?.name ?? (clean(profileName?.trim(), 120) || from), phone: from });
+    // We wrote to a customer of ours: staff see who answers, not only what they call themselves on WhatsApp.
+    if (wrote?.customerId && wrote.shopId === period.shopId && !contact.customerId) await tx.crmContact.update({ where: { id: contact.id }, data: { customerId: wrote.customerId } });
     return tx.crmPeriod.update({ where: { id: period.id }, data: { contactId: contact.id } });
   }
 

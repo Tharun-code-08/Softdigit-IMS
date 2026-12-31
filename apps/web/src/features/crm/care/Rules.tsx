@@ -40,7 +40,7 @@ export function Rules() {
                   <Button type="button" size="sm" variant="ghost" className="ml-auto" aria-label={`Change ${rule.name}`} onClick={() => setEditing(rule)}>Change</Button>
                   <Button type="button" size="sm" variant="ghost" aria-label={`Delete ${rule.name}`} onClick={() => void drop(rule)}>Delete</Button>
                 </div>
-                <p className="mt-1 text-muted-foreground">{rule.days} days {KIND[rule.kind].when}{rule.category ? `, ${rule.category} only` : ''}. {rule.template ? `Sends "${rule.template.title}" to those who agreed, a task for the others.` : 'A task for staff.'}</p>
+                <p className="mt-1 text-muted-foreground">{rule.days} days {KIND[rule.kind].when}{rule.category ? `, ${rule.category} only` : ''}. {rule.template ? `Sends "${rule.template.title}" to those who agreed${rule.kind === 'FEEDBACK' ? '. The others are not asked.' : ', a task for the others.'}` : 'A task for staff.'}</p>
                 {rule.stopReason ? <Notice warn title="It was switched off">{rule.stopReason}</Notice> : null}
               </li>
             ))}
@@ -69,16 +69,16 @@ function RuleForm({ rule, onDone }: { rule: CareRule | null; onDone: () => void 
     save.mutate({ id: rule?.id, name: name.trim(), shopId, kind, category: category.trim(), days, templateId: templateId || null, active }, { onSuccess: () => { toast.success('Saved'); onDone(); }, onError: (error) => failed(error, 'Could not save the reminder') });
   };
   return (
-    <Panel title={rule ? 'Change the reminder' : 'New reminder'}>
+    <Panel title={rule ? 'Change the reminder' : 'New reminder'} className="max-w-2xl">
       <form className="space-y-4" onSubmit={send}>
         <label className="block text-sm font-medium"><span className="mb-1 block">Name</span><Input maxLength={80} value={name} placeholder="Warranty ends soon" onChange={(event) => setName(event.target.value)} /></label>
-        {!rule && access.shops.length > 1 ? <ChoiceSelect aria-label="Shop" value={shopId} onValueChange={setShopId} options={access.shops.map((one) => ({ value: one.id, label: one.name }))} /> : null}
-        {rule ? <p className="text-sm">{KIND[kind].name}</p> : <ChoiceSelect aria-label="What about" value={kind} onValueChange={(next) => { setKind(next as CareKind); setDays(DAYS[next as CareKind]); }} options={(Object.keys(KIND) as CareKind[]).map((one) => ({ value: one, label: KIND[one].name }))} />}
+        {!rule && access.shops.length > 1 ? <div className="text-sm font-medium"><span className="mb-1 block">Shop</span><ChoiceSelect aria-label="Shop" value={shopId} onValueChange={setShopId} options={access.shops.map((one) => ({ value: one.id, label: one.name }))} /></div> : null}
+        {rule ? <p className="text-sm">{KIND[kind].name}</p> : <div className="text-sm font-medium"><span className="mb-1 block">What about</span><ChoiceSelect aria-label="What about" value={kind} onValueChange={(next) => { setKind(next as CareKind); setDays(DAYS[next as CareKind]); }} options={(Object.keys(KIND) as CareKind[]).map((one) => ({ value: one, label: KIND[one].name }))} /></div>}
         <label className="flex flex-wrap items-center gap-2 text-sm"><Input type="number" min={0} max={1100} className="w-24" aria-label="Days" value={days} onChange={(event) => setDays(Math.min(1100, Math.max(0, Math.round(Number(event.target.value) || 0))))} /> days {KIND[kind].when}</label>
         {kind === 'RENEWAL' ? null : <label className="block text-sm font-medium"><span className="mb-1 block">Only for this product category (optional)</span><Input maxLength={200} value={category} onChange={(event) => setCategory(event.target.value)} /></label>}
         <div className="text-sm font-medium"><span className="mb-1 block">WhatsApp message</span>
           <ChoiceSelect aria-label="WhatsApp message" value={templateId} onValueChange={setTemplateId} emptyLabel={kind === 'FEEDBACK' ? 'Choose a message' : 'None: a task for staff'} options={approved.map((one) => ({ value: one.id, label: one.title }))} />
-          <p className="mt-1 font-normal text-muted-foreground">{`{{name}}, {{shop}}, {{product}} and {{date}} are filled in.${kind === 'FEEDBACK' ? ' {{link}} takes the customer to the question.' : ''} It goes only to people who agreed to ${kind === 'REPEAT' || approved.find((one) => one.id === templateId)?.category === 'MARKETING' ? 'offers' : 'service messages'}. WhatsApp charges for each one.`}</p>
+          <p className="mt-1 font-normal text-muted-foreground">{`{{name}}, {{company}}, {{shop}}, {{product}} and {{date}} are filled in.${kind === 'FEEDBACK' ? ' {{link}} takes the customer to the question.' : ''} It goes only to people who agreed to ${kind === 'REPEAT' || approved.find((one) => one.id === templateId)?.category === 'MARKETING' ? 'offers' : 'service messages'}. WhatsApp charges for each one.`}</p>
         </div>
         <div className="flex items-center justify-between gap-2 text-sm"><span className="font-medium">It is on</span><Switch aria-label="It is on" checked={active} onCheckedChange={setActive} /></div>
         <div className="flex gap-2"><Button type="submit" loading={save.isPending} disabled={!name.trim() || !shopId || (kind === 'FEEDBACK' && !templateId)}>Save</Button><Button type="button" variant="ghost" onClick={onDone}>Cancel</Button></div>

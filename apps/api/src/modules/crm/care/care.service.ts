@@ -76,7 +76,7 @@ export class CareService {
     const template = dto.templateId ? await this.prisma.crmWaTemplate.findFirst({ where: { id: dto.templateId, companyId: scope.companyId } }) : null;
     if (dto.templateId && !template) throw new NotFoundException('Message not found');
     const feedback = dto.kind === 'FEEDBACK';
-    if (template && !valuesFor(template.variables, { name: 'x', shop: 'x', about: 'x', date: 'x', ...(feedback ? { link: 'x' } : {}) })) throw new BadRequestException(`This message has a blank nobody can fill. Use {{name}}, {{shop}}, {{product}}, {{date}}${feedback ? ' and {{link}}' : ''}.`);
+    if (template && !valuesFor(template.variables, { name: 'x', company: 'x', shop: 'x', about: 'x', date: 'x', ...(feedback ? { link: 'x' } : {}) })) throw new BadRequestException(`This message has a blank nobody can fill. Use {{name}}, {{company}}, {{shop}}, {{product}}, {{date}}${feedback ? ' and {{link}}' : ''}.`);
     if (feedback) {
       if (!template?.variables.some((one) => one.trim().toLowerCase() === 'link')) throw new BadRequestException('Choose a message with {{link}}: it takes the customer to the question');
       if (dto.active && !this.sweep.base()) throw new BadRequestException('Feedback cannot be asked yet: SoftDigit has to set the address of the page');
@@ -123,7 +123,7 @@ export class CareService {
   async items(user: RequestUser, view: 'todo' | 'all' = 'todo') {
     const { where } = await this.open(user);
     const rows = await this.prisma.crmCareItem.findMany({
-      where: { ...where, ...(view === 'todo' ? { state: 'TASK' } : { state: { not: 'WAITING' } }) }, orderBy: view === 'todo' ? [{ aboutDate: 'asc' }, { id: 'asc' }] : [{ updatedAt: 'desc' }, { id: 'desc' }], take: 200,
+      where: { ...where, ...(view === 'todo' ? { state: 'TASK' } : { state: { notIn: ['WAITING', 'TASK'] } }) }, orderBy: view === 'todo' ? [{ aboutDate: 'asc' }, { id: 'asc' }] : [{ updatedAt: 'desc' }, { id: 'desc' }], take: 200,
       include: { customer: CUSTOMER, messages: { orderBy: { createdAt: 'desc' }, take: 1, select: { sentAt: true, deliveredAt: true, readAt: true, answeredAt: true } } },
     });
     return rows.map((row) => ({ id: row.id, kind: row.kind, state: row.state, about: row.about, aboutDate: row.aboutDate, note: row.note, doneAt: row.doneAt, customer: who(row.customer), message: row.messages[0] ?? null }));

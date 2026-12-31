@@ -18,7 +18,7 @@ import type { CrmSetup } from '../setup/crm-setup.schema';
 import { dueFor } from './care-due';
 import { CARE_LIMITS, LATE_DAYS, LINK_DAYS, purposeOf, unsent } from './care-kinds';
 
-const ITEM = { rule: { include: { template: true, shop: { select: { shopName: true } } } }, customer: { select: { customerName: true, phone: true } } } satisfies Prisma.CrmCareItemInclude;
+const ITEM = { rule: { include: { template: true, shop: { select: { shopName: true } }, company: { select: { companyName: true } } } }, customer: { select: { customerName: true, phone: true } } } satisfies Prisma.CrmCareItemInclude;
 type Item = Prisma.CrmCareItemGetPayload<{ include: typeof ITEM }>;
 /** What it is about is over, or it waited through a pause or behind a full day: a message now would only puzzle. */
 const late = (item: Pick<Item, 'kind' | 'aboutDate' | 'createdAt'>, now: Date, today: Date) =>
@@ -93,6 +93,11 @@ export class CareSweep {
     const asked = new Map<string, CrmWaTemplate>();
     for (const item of waiting) {
       const address = item.customer.phone ? toE164(item.customer.phone) : null;
+      // Meant for staff from the start: there is nothing to explain.
+      if (item.rule && !item.rule.template) {
+        await this.pass(item, null);
+        continue;
+      }
       const why = late(item, now, today) ? 'It waited too long to be sent' : await this.cannot(item, setup, account, address);
       if (why) {
         await this.pass(item, why);
@@ -121,16 +126,15 @@ export class CareSweep {
   /** Why this customer is not written to by the program, or null. */
   private async cannot(item: Item, setup: CrmSetup, account: Account | null, address: string | null): Promise<string | null> {
     if (!item.rule) return 'The reminder was deleted';
-    if (!item.rule.template) return 'No message was chosen';
     if (!setup.features.inbox) return 'The WhatsApp inbox is switched off';
-    if (!account || account.businessAccountId !== item.rule.template.wabaId) return 'No WhatsApp number is connected for this message';
+    if (!account || account.businessAccountId !== item.rule.template!.wabaId) return 'No WhatsApp number is connected for this message';
     if (!address) return 'No mobile number';
-    return this.sender.notAllowed({ companyId: item.companyId, shopId: item.shopId, address }, purposeOf(item.kind, item.rule.template.category));
+    return this.sender.notAllowed({ companyId: item.companyId, shopId: item.shopId, address }, purposeOf(item.kind, item.rule.template!.category));
   }
 
   /** Over to staff, or to nobody. */
-  private async pass(item: CrmCareItem, note: string): Promise<void> {
-    await this.prisma.crmCareItem.updateMany({ where: { id: item.id, state: 'WAITING' }, data: { state: unsent(item.kind, note.startsWith('Asked for no more')), note } });
+  private async pass(item: CrmCareItem, note: string | null): Promise<void> {
+    await this.prisma.crmCareItem.updateMany({ where: { id: item.id, state: 'WAITING' }, data: { state: unsent(item.kind, note?.startsWith('Asked for no more')), note } });
   }
 
   /** False when this round should end. */
@@ -153,7 +157,7 @@ export class CareSweep {
     });
     if (!recipient) return true;
     const date = item.aboutDate?.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-    const result = await this.sender.deliver(recipient, template, account, { name: item.customer.customerName, shop: item.rule!.shop.shopName, about: item.about, ...(date ? { date } : {}), ...(token ? { link: `${base}/api/v1/public/crm/feedback/${token}` } : {}) });
+    const result = await this.sender.deliver(recipient, template, account, { name: item.customer.customerName, company: item.rule!.company.companyName, shop: item.rule!.shop.shopName, about: item.about, ...(date ? { date } : {}), ...(token ? { link: `${base}/api/v1/public/crm/feedback/${token}` } : {}) });
     const settle = (state: string, note: string | null) => this.prisma.crmCareItem.updateMany({ where: { id: item.id, state: 'SENDING' }, data: { state, note } });
     if (result.went === 'sent') {
       await settle('SENT', null);

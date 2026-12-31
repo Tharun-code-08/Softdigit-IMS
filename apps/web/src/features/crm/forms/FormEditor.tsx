@@ -37,7 +37,7 @@ function nextTick(ticks: Tick[]): Tick | null {
 const choicesOf = (question: Question) => question.choices.split(',').map((choice) => choice.trim()).filter(Boolean);
 /** The answers a question can depend on: those of the questions above it that are always asked. */
 const answersAbove = (questions: Question[], at: number) =>
-  questions.slice(0, at).flatMap((one, i) => (one.label.trim() && !one.showIf ? choicesOf(one).map((is, nth) => ({ value: `${i}:${nth}`, question: i, is, label: `When "${one.label}" is "${is}"` })) : []));
+  questions.slice(0, at).flatMap((one, i) => (one.label.trim() && !one.showIf ? choicesOf(one).map((is, nth) => ({ value: `${i}:${nth}`, question: i, is, label: `Only after "${is}" (${one.label})` })) : []));
 
 /** Empty rows are left out, so a condition is pointed at where its question ends up. One on an answer that is gone is dropped. */
 function sentQuestions(questions: Question[]) {

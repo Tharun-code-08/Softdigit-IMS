@@ -9,7 +9,7 @@ vi.mock('@/api/client', () => ({ api }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 
 const data: InsightsData = {
-  sales: { enough: true, month: '2027-01', value: 50000, missed: 12, simpleMissed: 8, past: [{ month: '2026-12', said: 40000, was: 45000 }] },
+  sales: { enough: true, month: '2027-01', value: 50012.34, missed: 12, simpleMissed: 8, past: [{ month: '2026-12', said: 40000, was: 45000 }] },
   stages: [{ name: 'Sales', stages: [{ key: 'new', name: 'New', chance: 10, closed: 5, won: null }] }],
   risk: { total: 1, customers: [{ id: 'k1', name: 'Asha', phone: null, usualGap: 20, away: 90, lastYear: 4000 }], check: { enough: true, marked: 30, stayedAway: 80, others: 50, othersStayedAway: 10 } },
   worth: { enough: false, people: 3 }, patterns: [],
@@ -26,6 +26,8 @@ describe('estimates', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Estimates' }));
     expect(await screen.findByText(/that simple guess did better/)).toBeInTheDocument();
     expect(screen.getByText(/of 30 customers this would have marked, 80% did not buy since/)).toBeInTheDocument();
+    // Not exact to the rupee: it is an estimate.
+    expect(screen.getByText(/About .*50,000$/)).toBeInTheDocument();
     expect(screen.getByText('Too few yet')).toBeInTheDocument();
     expect(screen.getByText(/There are 3\./)).toBeInTheDocument();
   });

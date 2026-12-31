@@ -94,7 +94,7 @@ export function ReportForm({ report, deals, maySchedule, onDone }: { report: Sav
               </div>
             );
           })}
-          {definition.filters.length < 8 ? <Button type="button" variant="outline" size="sm" onClick={() => change({ filters: [...definition.filters, { field: fields[0]?.key ?? 'name', op: 'is', value: '' }] })}>Add a test</Button> : null}
+          {definition.filters.length < 8 ? <Button type="button" variant="outline" size="sm" onClick={() => change({ filters: [...definition.filters, { field: fields[0]?.key ?? 'name', op: 'is', value: '' }] })}>Add a condition</Button> : null}
         </fieldset>
 
         <div className="flex flex-wrap items-end gap-3">

@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { SALES_RIGHTS, answerGet, ok, setup, show, signIn } from '@/features/crm/test-kit';
 import type { Definition } from '@/features/crm/builder/types';
 import { CrmReportsPage } from './CrmReportsPage';
+import { formatRegionalDate } from '@/lib/format-money';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('@/api/client', () => ({ api }));
@@ -40,7 +41,7 @@ describe('Your reports', () => {
     signIn();
     open();
     expect(await screen.findByRole('cell', { name: 'New' })).toBeInTheDocument();
-    expect(screen.getByText('Days: 2026-12-01 to 2026-12-31')).toBeInTheDocument();
+    expect(screen.getByText(`Days: ${formatRegionalDate('2026-12-01')} to ${formatRegionalDate('2026-12-31')}`)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New report' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Excel' })).not.toBeInTheDocument();
   });

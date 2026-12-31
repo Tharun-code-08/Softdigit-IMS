@@ -55,7 +55,7 @@ export class CampaignSender {
         if (!setup.features.campaigns || !setup.features.inbox || !(await this.modules.isEnabled(companyId, null, 'crm'))) return;
         if (nextWorkingMoment(now, setup.workingHours, await companyTimeZone(this.prisma, companyId)).getTime() > now.getTime()) return;
         const account = await this.business.ownSender(companyId);
-        for (const campaign of await this.prisma.crmCampaign.findMany({ where: { companyId, state: 'RUNNING' }, include: { template: true, shop: { select: { shopName: true } } }, orderBy: { approvedAt: 'asc' } })) {
+        for (const campaign of await this.prisma.crmCampaign.findMany({ where: { companyId, state: 'RUNNING' }, include: { template: true, company: { select: { companyName: true } }, shop: { select: { shopName: true } } }, orderBy: { approvedAt: 'asc' } })) {
           if (!account) await this.halt(campaign.id, 'No WhatsApp number is connected');
           else if (!(await this.round(campaign, account, setup.whatsapp.campaignsADay, now))) return;
         }
@@ -70,7 +70,7 @@ export class CampaignSender {
   }
 
   /** One round of one campaign. False when the company's number should rest until the next one. */
-  private async round(campaign: { id: string; companyId: string; shopId: string; template: CrmWaTemplate | null; shop: { shopName: string } }, account: Account, aDay: number, now: Date): Promise<boolean> {
+  private async round(campaign: { id: string; companyId: string; shopId: string; template: CrmWaTemplate | null; company: { companyName: string }; shop: { shopName: string } }, account: Account, aDay: number, now: Date): Promise<boolean> {
     const stored = campaign.template;
     if (!stored || stored.wabaId !== account.businessAccountId) {
       await this.halt(campaign.id, stored ? 'Its message was approved for another number' : 'Its message was deleted');
@@ -99,7 +99,7 @@ export class CampaignSender {
         continue;
       }
       left -= 1;
-      const went = await this.send(recipient, template, account, campaign.shop.shopName);
+      const went = await this.send(recipient, template, account, { company: campaign.company.companyName, shop: campaign.shop.shopName });
       if (went !== 'on') return went === 'halted';
     }
     return true;
@@ -134,8 +134,8 @@ export class CampaignSender {
     return asked!.state === 'YES' ? null : missing;
   }
 
-  private async send(recipient: CrmCampaignRecipient, template: CrmWaTemplate, account: Account, shop: string): Promise<'on' | 'rest' | 'halted'> {
-    const result = await this.deliver(recipient, template, account, { name: recipient.name, shop });
+  private async send(recipient: CrmCampaignRecipient, template: CrmWaTemplate, account: Account, from: { company: string; shop: string }): Promise<'on' | 'rest' | 'halted'> {
+    const result = await this.deliver(recipient, template, account, { name: recipient.name, ...from });
     if (result.went === 'sent') return 'on';
     // The next one would most likely wait in vain too.
     if (result.went === 'unknown') return 'rest';
