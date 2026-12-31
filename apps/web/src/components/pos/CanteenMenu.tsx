@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Plus, Trash2 } from '@/components/ui/icons';
@@ -8,21 +8,26 @@ const money = (value: number) => `₹${value.toFixed(2)}`;
 
 /**
  * The till's canteen menu: tap an item to add it to the cart. "Add item" puts a new one on the menu; "Edit menu"
- * changes prices or takes items off. Saved in this browser for the company. `counts`: how many of each item are in
- * the cart, by its line name, shown on its tile.
+ * changes prices or takes items off. Saved in this browser for the branch, so a change here leaves the other branches
+ * as they are. `counts`: how many of each item are in the cart, by its line name, shown on its tile.
  */
-export function CanteenMenu({ companyId, search, onPick, counts }: { companyId: string; search: string; onPick: (item: MenuItem) => void; counts?: ReadonlyMap<string, number> }) {
-  const [items, setItems] = useState<MenuItem[]>(() => loadMenu(companyId));
+export function CanteenMenu(props: CanteenMenuProps) {
+  // A fresh menu for each branch: a price box still open from the last branch must not save its price into this one.
+  return <BranchMenu key={`${props.companyId}:${props.shopId ?? ''}`} {...props} />;
+}
+
+type CanteenMenuProps = { companyId: string; shopId: string | null | undefined; search: string; onPick: (item: MenuItem) => void; counts?: ReadonlyMap<string, number> };
+
+function BranchMenu({ companyId, shopId, search, onPick, counts }: CanteenMenuProps) {
+  const [items, setItems] = useState<MenuItem[]>(() => loadMenu({ companyId, shopId }));
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState({ name: '', portion: '', price: '' });
   const [problem, setProblem] = useState<string | null>(null);
 
-  useEffect(() => setItems(loadMenu(companyId)), [companyId]);
-
   const update = (next: MenuItem[]) => {
     setItems(next);
-    saveMenu(companyId, next);
+    saveMenu({ companyId, shopId }, next);
   };
 
   const addItem = () => {
