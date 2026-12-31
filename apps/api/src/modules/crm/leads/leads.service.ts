@@ -18,6 +18,7 @@ import { digitsOf, findOrMakeContact, findOrMakePerson, lockPerson, organisation
 import { FACT_STATUS, type CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import { cleanAnswers } from './answers';
+import { calculated } from './calculated';
 import { Assigner, assignees, teamOf } from './lead-assignment';
 import { openQuestions, statusOf } from './lead-status';
 import { changedSince, emptied, keysOf, plannedByProgram, touches, undoOf, withoutUndo, type Undo } from './take-back';
@@ -192,6 +193,7 @@ export class LeadsService {
     const lastStatus = events.find((one) => one.type === 'STATUS' || (one.type === 'UNDO' && one.toStatusKey));
     return {
       ...leadJson(row, hidden),
+      answers: { ...leadJson(row, hidden).answers, ...calculated(setup, row, hidden) },
       // The AI's words may repeat what is hidden.
       judgement: judgement && hidden.size > 0 ? { ...judgement, reason: '', facts: { ...(judgement.facts as object), ...(hidden.has('budget') ? { budget: null } : {}) } } : judgement,
       questions: openQuestions(setup, answersOf(row)).filter((one) => !hidden.has(one.key)),

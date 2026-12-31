@@ -7,7 +7,7 @@ export type SetupChange = { question: string; live: string; draft: string };
 /** Names of the people, shops and customer groups a setup speaks of, by id. */
 export type Names = ReadonlyMap<string, string>;
 
-const FIELD_TYPE = { text: 'text', number: 'number', date: 'date', yes_no: 'yes or no', choice: 'choice' } as const;
+const FIELD_TYPE = { text: 'text', number: 'number', date: 'date', yes_no: 'yes or no', choice: 'choice', money: 'money', phone: 'phone number', email: 'email address', link: 'web address', calculated: 'worked out' } as const;
 const NEEDS = { value: 'what it is worth', expectedOn: 'a date', products: 'products', quotation: 'a quotation', approval: 'an approval' } as const;
 const PART = { statuses: 'Status names and order', sources: 'Lead sources', fields: 'Simple fields', assignment: 'Who receives which lead', questions: 'When a lead is qualified', scoring: 'What the AI\'s points are worth', automations: 'Automations' } as const;
 

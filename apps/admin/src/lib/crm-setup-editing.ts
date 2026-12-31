@@ -296,6 +296,7 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
   if (!setup.statuses.some((one) => one.active && one.kind === 'CLOSED')) add('statuses', 'Keep at least one status on that closes a lead.');
   if (blank(setup.fields.map((one) => one.label))) add('fields', 'Give every field a name.');
   for (const field of setup.fields) if (field.type === 'choice' && field.choices.length === 0) add('fields', `Give "${field.label}" at least one choice.`);
+  for (const field of setup.fields) if (field.type === 'calculated' && !field.formula?.trim()) add('fields', `Say how "${field.label}" is worked out.`);
   // The owner added a field that got the key of a question added here meanwhile.
   for (const field of setup.fields) if (setup.questions.some((one) => one.key === field.key)) add('fields', `"${field.label}" is a question and a field at once. Remove the new one and add it under another name.`);
   setup.assignment.forEach((rule, i) => {

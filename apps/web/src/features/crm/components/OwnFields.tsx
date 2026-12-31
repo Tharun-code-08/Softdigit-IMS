@@ -5,20 +5,24 @@ import { Label } from '@/components/ui/label';
 import type { Answer, SetupDocument } from '../types';
 import { answerText, ownFields } from '../words';
 
+/** A calculated field is read only: the server works it out. */
+const typedFields = (document: SetupDocument | undefined) => ownFields(document).filter((one) => one.type !== 'calculated');
+const INPUT = { text: 'text', number: 'number', date: 'date', yes_no: 'text', choice: 'text', money: 'number', phone: 'tel', email: 'email', link: 'url', calculated: 'text' } as const;
+
 /** What is typed, as text; `yes` and `no` for a yes-or-no field. */
 export type TypedAnswers = Record<string, string>;
 
 export const typedFrom = (document: SetupDocument | undefined, answers: Record<string, unknown>): TypedAnswers =>
-  Object.fromEntries(ownFields(document).map(({ key, type }) => [key, type === 'yes_no' && typeof answers[key] === 'boolean' ? (answers[key] ? 'yes' : 'no') : answerText(answers[key])]));
+  Object.fromEntries(typedFields(document).map(({ key, type }) => [key, type === 'yes_no' && typeof answers[key] === 'boolean' ? (answers[key] ? 'yes' : 'no') : answerText(answers[key])]));
 
 /** What was typed, each answer in the type the server checks; an emptied one becomes null. Left out when `before` had the same. */
 export function answersFrom(document: SetupDocument | undefined, typed: TypedAnswers, before: TypedAnswers = {}): Record<string, Answer> {
   return Object.fromEntries(
-    ownFields(document).flatMap(({ key, type }): [string, Answer][] => {
+    typedFields(document).flatMap(({ key, type }): [string, Answer][] => {
       const text = (typed[key] ?? '').trim();
       if (text === (before[key] ?? '').trim()) return [];
       if (!text) return [[key, null]];
-      return [[key, type === 'yes_no' ? text === 'yes' : type === 'number' ? Number(text) : text]];
+      return [[key, type === 'yes_no' ? text === 'yes' : type === 'number' || type === 'money' ? Number(text) : text]];
     }),
   );
 }
@@ -28,7 +32,7 @@ export function OwnFields({ document, value, onChange }: { document: SetupDocume
   const id = useId();
   return (
     <>
-      {ownFields(document).map((field) => {
+      {typedFields(document).map((field) => {
         const set = (text: string) => onChange({ ...value, [field.key]: text });
         const common = { id: `${id}-${field.key}`, value: value[field.key] ?? '' };
         const choices = field.type === 'yes_no' ? [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] : field.choices.map((one) => ({ value: one, label: one }));
@@ -37,7 +41,7 @@ export function OwnFields({ document, value, onChange }: { document: SetupDocume
             <Label htmlFor={common.id}>{field.label}</Label>
             {field.type === 'choice' || field.type === 'yes_no'
               ? <ChoiceSelect {...common} options={choices} emptyLabel="Not known" onValueChange={set} />
-              : <Input {...common} type={field.type === 'text' ? 'text' : field.type} step={field.type === 'number' ? 'any' : undefined} maxLength={500} onChange={(e) => set(e.target.value)} />}
+              : <Input {...common} type={INPUT[field.type]} step={field.type === 'number' ? 'any' : field.type === 'money' ? '0.01' : undefined} maxLength={500} onChange={(e) => set(e.target.value)} />}
           </div>
         );
       })}

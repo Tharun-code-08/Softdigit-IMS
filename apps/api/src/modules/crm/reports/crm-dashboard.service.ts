@@ -4,6 +4,7 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import type { LeadFilterDto } from '../leads/leads.dto';
+import { calculated } from '../leads/calculated';
 import { LEAD_ROW, LeadsService, leadJson } from '../leads/leads.service';
 
 export const MOST_EXPORTED = 10_000;
@@ -39,9 +40,9 @@ export class CrmDashboardService {
     await this.audit.logTenant(user, { action: AuditAction.EXPORT, entityType: 'crm_lead', metadata: { rows: rows.length } });
     return [
       ['Name', 'Company', 'Phone', 'Email', 'City', 'Needs', 'Quantity', ...money('Budget'), 'Needed by', 'Status', 'Source', 'Owner', 'Shop', 'Next follow-up', 'Added', ...fields.map((one) => one.label)],
-      ...rows.map((row) => leadJson(row, hidden)).map((one) => [
+      ...rows.map((row) => ({ ...leadJson(row, hidden), worked: calculated(setup, row, hidden) })).map((one) => [
         one.name, one.organisation, one.phone, one.email, one.city, one.need, one.quantity, ...money(one.budget), one.neededBy, name(setup.statuses, one.statusKey), name(setup.sources, one.sourceKey), one.owner?.name ?? '', one.shop?.name ?? '', time(one.nextFollowUpAt), time(one.createdAt),
-        ...fields.map((field) => String(one.answers[field.key] ?? '')),
+        ...fields.map((field) => String((field.type === 'calculated' ? one.worked[field.key] : one.answers[field.key]) ?? '')),
       ].map((cell) => cell ?? '')),
     ];
   }

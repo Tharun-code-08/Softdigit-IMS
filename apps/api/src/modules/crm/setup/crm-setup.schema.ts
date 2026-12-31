@@ -1,5 +1,6 @@
 import { CrmStageKind, CrmStatusKind } from '@prisma/client';
 import { z } from 'zod';
+import { formulaRefs, parseFormula } from '../../../common/utils/formula';
 import { STARTING_HOURS, automationSchema, workingHoursSchema } from '../automations/automation.schema';
 import { REPORT_KEYS, STARTING_BOXES } from '../reports/report-keys';
 
@@ -22,8 +23,10 @@ export const questionSchema = z.strictObject({ key, label: name, needed: z.boole
 export const fieldSchema = z.strictObject({
   key,
   label: name,
-  type: z.enum(['text', 'number', 'date', 'yes_no', 'choice']),
+  type: z.enum(['text', 'number', 'date', 'yes_no', 'choice', 'money', 'phone', 'email', 'link', 'calculated']),
   choices: z.array(z.string().trim().min(1).max(60)).max(30).default([]),
+  /** Only of a calculated field: numbers, + - * / and brackets over number fields, money fields and `budget`. */
+  formula: z.string().trim().max(200).optional(),
   active: z.boolean(),
 });
 export const ruleSchema = z.strictObject({
@@ -164,6 +167,16 @@ export const crmSetupSchema = z
     if (!setup.pipelines.some((one) => one.active)) problem('pipelines', 'Keep at least one pipeline on');
     if (!setup.lostReasons.some((one) => one.active)) problem('lostReasons', 'Keep at least one reason for a lost sale on');
     if (!setup.dealApproverId && setup.pipelines.some((pipeline) => pipeline.active && pipeline.stages.some((one) => one.active && one.needs.approval))) problem('dealApproverId', 'Name who approves deals');
+    const counted = new Set(['BUDGET', ...setup.fields.filter((one) => one.type === 'number' || one.type === 'money').map((one) => one.key.toUpperCase())]);
+    for (const field of setup.fields.filter((one) => one.type === 'calculated')) {
+      if (setup.questions.some((one) => one.key === field.key)) problem('questions', `"${field.label}" is worked out, so it cannot be asked`);
+      try {
+        const unknown = [...formulaRefs(parseFormula(field.formula ?? ''))].filter((code) => !counted.has(code));
+        if (unknown.length > 0) problem('fields', `${field.label}: "${unknown[0]!.toLowerCase()}" is not a number field`);
+      } catch (error) {
+        problem('fields', `${field.label}: ${(error as Error).message}`);
+      }
+    }
     // One left over from a field that is gone does nothing, and hides it again should the field come back.
     for (const one of setup.hidden) if (one.key === 'need' || one.key === 'needed_by') problem('hidden', 'The need and the delivery date are always shown');
     if (!unique(setup.hidden)) problem('hidden', 'A field is listed twice');

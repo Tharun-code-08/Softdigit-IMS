@@ -20,7 +20,12 @@ export function NeedCard({ lead, setup, mayWrite }: { lead: LeadDetail; setup: S
   const [editing, setEditing] = useState(false);
   const own = ownFields(setup?.document).map((field) => {
     const text = answerText(lead.answers[field.key]);
-    return { label: field.label, value: text && field.type === 'date' ? plainDayText(text) : text };
+    if (!text) return { label: field.label, value: text };
+    if (field.type === 'date') return { label: field.label, value: plainDayText(text) };
+    if (field.type === 'money') return { label: field.label, value: formatMoney(Number(text)) };
+    // Only an http address becomes a link: an old answer may be anything.
+    if (field.type === 'link' && /^https?:\/\//i.test(text)) return { label: field.label, value: <a href={text} target="_blank" rel="noopener noreferrer" className="underline">{text}</a> };
+    return { label: field.label, value: text };
   });
   return (
     <Panel title="What they need" action={mayWrite && !editing ? <Button type="button" size="sm" variant="ghost" aria-label="Edit what they need" onClick={() => setEditing(true)}>Edit</Button> : null}>

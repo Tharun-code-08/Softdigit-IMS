@@ -55,6 +55,26 @@ describe('hidden fields (e2e)', () => {
     expect((await crm.call(priya.token, 'get', '/crm/setup', 200)).hiddenFields.sort()).toEqual(['budget', 'margin']);
   });
 
+  it('checks each type of field, works out a calculated one, and hides it with what it reads', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const field = (key: string, label: string, type: string, formula?: string) => ({ key, label, type, choices: [], active: true, ...(formula ? { formula } : {}) });
+    await crm.publish({
+      features: STARTER_SETUP.features,
+      fields: [field('margin', 'Margin asked', 'text'), field('colour', 'Colour', 'text'), field('cost', 'Cost', 'money'), field('mail', 'Their email', 'email'), field('phone_two', 'Second phone', 'phone'), field('site', 'Website', 'link'), field('gain', 'Gain', 'calculated', 'budget - cost'), field('twice', 'Twice the cost', 'calculated', 'cost * 2')],
+      hidden: [{ key: 'margin', roles: ['SALES'] }, { key: 'budget', roles: ['SALES'] }],
+    });
+    for (const answers of [{ cost: '1.234' }, { mail: 'nobody' }, { phone_two: '12' }, { site: 'javascript:alert(1)' }, { gain: 1 }]) await crm.call(crm.owner.token, 'patch', `/crm/leads/${lead.id}`, 400, { answers });
+    await crm.call(crm.owner.token, 'patch', `/crm/leads/${lead.id}`, 200, { answers: { cost: '7654.5', mail: 'A@Example.com', phone_two: '+91 98765-43210', site: 'https://ravi.example' } });
+    expect((await crm.call(crm.owner.token, 'get', `/crm/leads/${lead.id}`, 200)).answers).toMatchObject({ cost: 7654.5, mail: 'a@example.com', phone_two: '+919876543210', gain: 79999.5, twice: 15309 });
+    const seen = (await crm.call(priya.token, 'get', `/crm/leads/${lead.id}`, 200)).answers;
+    expect(seen).toMatchObject({ cost: 7654.5, twice: 15309 });
+    expect(seen).not.toHaveProperty('gain');
+    expect((await crm.send(priya.token, 'get', '/crm/leads/export').expect(200)).text).not.toMatch(/Gain|79999/);
+    expect((await crm.send(crm.owner.token, 'get', '/crm/leads/export').expect(200)).text).toContain('79999.5');
+    // A formula that reads something that is not a number field is refused before it is published.
+    await expect(crm.publish({ features: STARTER_SETUP.features, fields: [field('colour', 'Colour', 'text'), field('bad', 'Bad', 'calculated', 'colour * 2')] })).rejects.toThrow();
+  });
+
   it('refuses to write them, and leaves what is there', async () => {
     if (!E2E_DB_ENABLED) return;
     for (const body of [{ budget: 1 }, { answers: { margin: 'x' } }]) expect(await crm.call(priya.token, 'patch', `/crm/leads/${lead.id}`, 403, body)).toMatchObject({ code: 'FIELD_HIDDEN' });

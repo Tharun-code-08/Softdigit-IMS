@@ -1,5 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { RequestUser } from '../../../common/types/request-user';
+import { inputsOf } from '../leads/calculated';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 
 /**
@@ -9,9 +10,12 @@ import type { CrmSetup } from '../setup/crm-setup.schema';
  */
 export type Hidden = ReadonlySet<string>;
 
-export function hiddenFor(setup: Pick<CrmSetup, 'hidden'>, user: RequestUser): Hidden {
+export function hiddenFor(setup: Pick<CrmSetup, 'hidden' | 'fields'>, user: RequestUser): Hidden {
   if (user.permissions.includes('crm_config:write')) return new Set();
-  return new Set(setup.hidden.filter((one) => (one.roles as readonly string[]).includes(user.role)).map((one) => one.key));
+  const hidden = new Set(setup.hidden.filter((one) => (one.roles as readonly string[]).includes(user.role)).map((one) => one.key));
+  // A field worked out from a hidden one would give it away.
+  for (const field of setup.fields) if (field.type === 'calculated' && inputsOf(field.formula).some((key) => hidden.has(key))) hidden.add(field.key);
+  return hidden;
 }
 
 /** The answers without the ones the person may not see. */
