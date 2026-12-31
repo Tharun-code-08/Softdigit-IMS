@@ -5,13 +5,15 @@ import { useAuthStore } from '@/store/authStore';
 import { getWebOrigin, refreshSessionOnce } from '@/api/client';
 import { logoutSession } from '@/lib/session';
 import { needsSetup, setupCopy } from '@/lib/auth/start-route';
+import { PLANS_ON_WEBSITE } from '@/lib/plan-wording';
 import { Button, Card, IconCircle, Muted, Screen, Subtitle, Title } from '@/components/ui';
 import { spacing } from '@/theme';
 
 /**
  * Shown while the person still has a set-up step (sign-up plan, two-step for their role).
  * The server refuses everything else until it is done. The phone gets its own set-up screens
- * later (P6, P12); until then the step is finished on the website.
+ * later (P6, P12); until then the step is finished on the website. Only two-step set-up has a
+ * button to the website: the other steps lead to the plans, and the app links to none.
  */
 export default function FinishSetupScreen() {
   const user = useAuthStore((s) => s.user);
@@ -23,7 +25,7 @@ export default function FinishSetupScreen() {
   if (!needsSetup(user)) return <Redirect href="/(app)/(tabs)" />;
 
   const copy = setupCopy(user.onboardingStage);
-  const path = user.onboardingStage === 'SECURITY' ? '/security-setup' : '/welcome/plan';
+  const twoStep = user.onboardingStage === 'SECURITY';
 
   const checkAgain = async () => {
     setChecking(true);
@@ -50,7 +52,10 @@ export default function FinishSetupScreen() {
           <Subtitle>Signed in as</Subtitle>
           <Muted>{user.email}</Muted>
         </Card>
-        <Button label="Open the website" icon="open-outline" onPress={() => void Linking.openURL(`${getWebOrigin()}${path}`)} />
+        {twoStep ? (
+          <Button label="Open the website" icon="open-outline" onPress={() => void Linking.openURL(`${getWebOrigin()}/security-setup`)} />
+        ) : null}
+        {user.onboardingStage === 'PLAN' ? <Muted style={styles.center}>{PLANS_ON_WEBSITE}</Muted> : null}
         <Button label="I’ve finished" variant="secondary" loading={checking} onPress={() => void checkAgain()} />
         {note ? <Muted style={styles.center}>{note}</Muted> : null}
         <Button label="Sign out" variant="ghost" onPress={() => void logoutSession().then(() => router.replace('/(auth)/sign-in' as Href))} />

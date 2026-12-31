@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OfflineQueue, type OfflineOperation } from './offline-queue';
+import { configFingerprint, OfflineQueue, type OfflineOperation } from './offline-queue';
 const intent = (id = 'key'): OfflineOperation => ({ id, owner: 'a', shopId: 'shop', config: 'v1', path: '/goods-issues', payload: { items: [{ quantity: 2 }] }, state: 'pending' });
 function setup() {
   const data = new Map<string, string>();
@@ -32,6 +32,18 @@ describe('durable warehouse intent queue', () => {
     await queue.retry('key', 'a', version);
     await queue.sync('a', version, async () => { calls++; });
     expect(calls).toBe(1); expect((await queue.list())[0].state).toBe('done');
+  });
+  it('keeps a document waiting when this build is too old to send it', async () => {
+    const { queue } = setup();
+    await queue.enqueue(intent());
+    await queue.sync('a', 'v1', async () => { throw Object.assign(new Error('Update the app'), { response: { status: 426 } }); });
+    expect((await queue.list())[0].state).toBe('pending');
+  });
+  it('does not count switching a phone section on or off as a change of rules', () => {
+    const config = { version: 3, modules: { 'goods-issues': { usable: true } } };
+    expect(configFingerprint({ ...config, phoneOff: ['pos'] })).toBe(configFingerprint(config));
+    expect(configFingerprint({ ...config, phoneOff: [] })).toBe(JSON.stringify(config));
+    expect(configFingerprint({ ...config, version: 4 })).not.toBe(configFingerprint(config));
   });
   it('never replays another signed-in account\'s operations', async () => {
     const { queue } = setup(); await queue.enqueue(intent());

@@ -8,14 +8,15 @@ import { getWelcomePlan, refreshStage, startTrialWithGoogle, startTrialWithVerif
 import { trialPath, type WelcomePlan } from '@/lib/welcome-rules';
 import { setupRoute } from '@/lib/auth/start-route';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { PLANS_ON_WEBSITE } from '@/lib/plan-wording';
 import { logoutSession } from '@/lib/session';
 import { useAuthStore } from '@/store/authStore';
 import { spacing } from '@/theme';
 
 /**
  * Sign-up set-up, step 2 (mobile roadmap P6): the free trial in the app, with the number proved
- * at sign-up as the proof (no second code), or the linked Google account. The paid plans are
- * chosen on the website until buying in the app exists (Android, R1/P16).
+ * at sign-up as the proof (no second code), or the linked Google account. Nothing is sold here:
+ * no button or link leads to the paid plans (lib/plan-wording).
  */
 export default function PlanScreen() {
   const [plan, setPlan] = useState<WelcomePlan | null>(null);
@@ -54,14 +55,14 @@ export default function PlanScreen() {
     }
   }
 
-  async function checkWebsite() {
+  async function checkAgain() {
     setBusy(true);
     setError(null);
     try {
       const stage = await refreshStage();
       if (stage === 'DONE') done();
       else if (stage !== 'PLAN') goOn();
-      else setError('Not finished yet. Choose a plan on the website, then try again.');
+      else setError('Your sign-up is not finished yet.');
     } catch {
       setError('Could not check right now. Check your connection and try again.');
     } finally {
@@ -125,18 +126,16 @@ export default function PlanScreen() {
             <Subtitle>{path === 'used' ? 'Your free trial has been used' : 'Free trial'}</Subtitle>
             <Muted>
               {path === 'used'
-                ? 'This account or number has already had a free trial. Choose a paid plan on the website to continue.'
-                : 'Start the free trial on the website, then come back here.'}
+                ? 'This account or number has already had a free trial.'
+                : 'Start the free trial on our website, then come back and tap “Check again”.'}
             </Muted>
           </Card>
         )}
 
         <Card style={styles.card}>
           <Subtitle>Paid plans</Subtitle>
-          <Muted>Paid plans are chosen on the website for now. Then come back and tap “I’ve finished”.</Muted>
-          <Muted style={styles.small}>Created your account in this app? On the website’s sign-in page, use “Forgot password” to set a password first.</Muted>
-          <Button label="Open the website" variant="secondary" icon="open-outline" onPress={() => void Linking.openURL(`${getWebOrigin()}/welcome/plan`)} />
-          <Button label="I’ve finished" variant="ghost" onPress={() => void checkWebsite()} disabled={busy} />
+          <Muted>{PLANS_ON_WEBSITE}</Muted>
+          <Button label="Check again" variant="ghost" onPress={() => void checkAgain()} disabled={busy} />
           {!inAppTrial && error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
         </Card>
 
@@ -156,5 +155,4 @@ const styles = StyleSheet.create({
   checkText: { flex: 1, color: colors.text, fontSize: 14, lineHeight: 20 },
   link: { color: colors.primaryText, fontWeight: '600' },
   error: { color: colors.dangerSolid, fontSize: 14, textAlign: 'center' },
-  small: { fontSize: 12 },
 });

@@ -1,5 +1,8 @@
+import { Platform } from 'react-native';
 import * as Device from 'expo-device';
 import { api } from '@/api/client';
+import { appVersion } from '@/lib/app-info';
+import { deviceRegistrationBody } from '@/lib/device-registration';
 import { unwrapData } from '@/lib/envelope';
 import { getDeviceId } from '@/lib/device-id';
 import { useAuthStore } from '@/store/authStore';
@@ -35,19 +38,17 @@ export async function getDeviceInfo(): Promise<{
   };
 }
 
-export async function registerDevice(pushToken: string): Promise<void> {
+/**
+ * Tells the server about this phone and the app version on it, with the push token when there is
+ * one (a phone that refused notifications is listed too).
+ */
+export async function registerDevice(pushToken?: string): Promise<void> {
   try {
-    const info = await getDeviceInfo();
-    const platform = Device.osName === 'iOS' ? 'IOS' : 'ANDROID';
-    await api.post('/devices/register', {
-      deviceId: info.deviceId,
-      deviceName: info.deviceName,
-      platform,
-      pushToken,
-      osVersion: info.osVersion,
-    });
+    const { deviceId, deviceName, osVersion } = await getDeviceInfo();
+    const platform = Platform.OS === 'ios' ? 'IOS' : 'ANDROID';
+    await api.post('/devices/register', deviceRegistrationBody({ deviceId, deviceName, platform, osVersion, appVersion: appVersion(), pushToken }));
   } catch {
-    // Non-critical (e.g. push unavailable on this build) — ignore silently.
+    // Not worth interrupting the person: it is sent again the next time the app opens.
   }
 }
 
@@ -73,12 +74,8 @@ export async function getActiveDevices(): Promise<RegisteredDevice[]> {
 }
 
 export async function revokeDevice(deviceId: string): Promise<void> {
-  try {
-    await api.delete(`/devices/${deviceId}`, { data: { deviceId } });
-  } catch (err) {
-    console.error('Failed to revoke device:', err);
-    throw err;
-  }
+  // Nothing about a failure is logged here: the error object carries the request with its sign-in token.
+  await api.delete(`/devices/${deviceId}`, { data: { deviceId } });
 }
 
 /** Session id (`sid`) carried in this device's refresh token, or null. */

@@ -13,6 +13,11 @@ import { Badge, Button, Card, IconCircle, ListRow, Muted, Screen, Subtitle } fro
 import { DetailField } from '@/components/DetailField';
 import { colors, radius, spacing, typography } from '@/theme';
 import { confirmAlert } from '@/components/ConfirmSheet';
+import { showToast } from '@/components/Toast';
+import { appVersion, currentVariant } from '@/lib/app-info';
+import { showsTestLabel } from '@/lib/build-variant';
+import { crashReportingOn } from '@/lib/crash-reporting';
+import { reportError } from '@/lib/error-reporting';
 
 export default function SettingsScreen() {
   const user = useAuthStore((s) => s.user);
@@ -137,8 +142,20 @@ export default function SettingsScreen() {
 
         <Subtitle>About</Subtitle>
         <Card>
-          <DetailField label="Version" value={Constants.expoConfig?.version ?? '0.0.1'} />
+          <DetailField label="Version" value={appVersion() ?? 'unknown'} />
           <DetailField label="API" value={Constants.expoConfig?.extra?.apiUrl ?? '—'} />
+          {/* Test builds only: to see that a report from this phone reaches the crash service. */}
+          {crashReportingOn && showsTestLabel(currentVariant()) ? (
+            <Button
+              label="Send a test error report"
+              variant="ghost"
+              size="sm"
+              onPress={() => {
+                reportError(new TypeError('Test report from Settings'));
+                showToast('Test report sent', 'info');
+              }}
+            />
+          ) : null}
         </Card>
 
         <View style={styles.signOutWrap}>

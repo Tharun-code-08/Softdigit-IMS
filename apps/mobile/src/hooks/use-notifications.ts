@@ -84,14 +84,19 @@ export function useSaveNotificationPreferences() {
   });
 }
 
-/** Asks for permission and gives the server this phone's push token (sent only while signed in). */
+/**
+ * Registers this phone with its app version, asks for permission and gives the server the push
+ * token (sent only while signed in). Again after a change of person or workspace.
+ */
 export function useNotificationSetup() {
+  const userId = useAuthStore((s) => s.user?.id);
+  const companyId = useAuthStore((s) => s.user?.companyId);
   useEffect(() => {
     void (async () => {
       await setupNotifications();
       await registerPushToken();
     })();
-  }, []);
+  }, [userId, companyId]);
 }
 
 /**

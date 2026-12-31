@@ -45,7 +45,7 @@ describe('till payments', () => {
   });
 
   it('explains a plan without the point of sale', () => {
-    expect(tillRefusal({ response: { data: { error: { code: 'PLAN_FEATURE_REQUIRED', message: 'x' } } } }, 'f')).toMatch(/paid plans/);
+    expect(tillRefusal({ response: { data: { error: { code: 'PLAN_FEATURE_REQUIRED', message: 'x' } } } }, 'f')).toBe('The point of sale is part of the paid plans. Plans are bought on our website.');
     expect(tillRefusal({ response: { data: { message: 'Open a shift' } } }, 'f')).toBe('Open a shift');
     expect(tillRefusal(null, 'fallback')).toBe('fallback');
   });

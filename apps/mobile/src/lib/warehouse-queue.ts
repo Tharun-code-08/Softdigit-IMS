@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { fetchMobileConfig, type MobileConfig } from '@/hooks/use-mobile-config';
-import { OfflineQueue } from './offline-queue';
+import { configFingerprint, OfflineQueue } from './offline-queue';
 import { newIdempotencyKey } from './idempotency';
 import { queryClient } from './query-client';
 
@@ -18,7 +18,7 @@ export class QueuedOfflineError extends Error {
 }
 
 export const warehouseQueue = new OfflineQueue(AsyncStorage, 'warehouse-intents-v1');
-export const configFingerprint = (config: MobileConfig) => JSON.stringify(config);
+export { configFingerprint };
 export const queueOwner = () => {
   const user = useAuthStore.getState().user;
   if (!user) throw new Error('Sign in to reconcile warehouse operations');

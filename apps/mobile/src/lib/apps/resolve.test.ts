@@ -3,7 +3,7 @@ import { PHONE_APPS, section, type PhoneLink } from './manifest';
 import { linkVisible, otherApps, redirectFrom, startApp, usableApps } from './resolve';
 
 const link = (extra: Partial<PhoneLink> = {}): PhoneLink => ({ id: 'x', label: 'X', icon: 'cube-outline', route: '/x' as never, ...extra });
-const ctx = (extra: Partial<Parameters<typeof linkVisible>[1]> = {}) => ({ config: null, can: () => true, features: {}, ...extra });
+const ctx = (extra: Partial<Parameters<typeof linkVisible>[1]> = {}) => ({ config: null, can: () => true, ...extra });
 
 describe('App switcher on the phone (mobile 2.1)', () => {
   it('hides a link whose module the server says is not usable', () => {
@@ -14,10 +14,11 @@ describe('App switcher on the phone (mobile 2.1)', () => {
     expect(linkVisible(link({ module: 'invoices' }), ctx())).toBe(true);
   });
 
-  it('follows permissions and feature flags', () => {
+  it('follows permissions and the phone switches', () => {
     expect(linkVisible(link({ permission: 'supplier:read' }), ctx({ can: (p) => p !== 'supplier:read' }))).toBe(false);
-    expect(linkVisible(link({ feature: 'mobileReports' }), ctx({ features: { mobileReports: false } }))).toBe(false);
-    expect(linkVisible(link({ feature: 'mobileReports' }), ctx({ features: { mobileReports: true } }))).toBe(true);
+    expect(linkVisible(link({ phoneSwitch: 'pos' }), ctx({ phoneOff: ['pos'] }))).toBe(false);
+    expect(linkVisible(link({ phoneSwitch: 'pos' }), ctx({ phoneOff: ['quotations'] }))).toBe(true);
+    expect(linkVisible(link({ phoneSwitch: 'pos' }), ctx())).toBe(true);
   });
 
   it('offers the phone apps the server allows, in order, never Compliance or Admin', () => {

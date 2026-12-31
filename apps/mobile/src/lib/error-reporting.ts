@@ -2,9 +2,8 @@
  * Single place every unexpected error goes through: render errors caught by
  * ErrorBoundary, uncaught JS errors, and anything code reports by hand.
  *
- * No crash-reporting service is configured yet. To add one (for example
- * Sentry), call `setErrorReporter` once at startup with a function that
- * forwards the report; nothing else in the app needs to change.
+ * lib/crash-reporting plugs the crash service in here, when the build has one:
+ * `setErrorReporter` takes a function that forwards the report.
  */
 export type ErrorSource = 'boundary' | 'global' | 'manual';
 
@@ -19,7 +18,8 @@ export type ErrorReport = {
   context?: Record<string, unknown>;
 };
 
-type Reporter = (report: ErrorReport) => void;
+/** `error` is the thing that was thrown, for a reporter that reads it itself. */
+type Reporter = (report: ErrorReport, error: unknown) => void;
 
 const MAX_RECENT = 20;
 const recent: ErrorReport[] = [];
@@ -60,7 +60,7 @@ export function reportError(
     recent.unshift(report);
     if (recent.length > MAX_RECENT) recent.length = MAX_RECENT;
     if (reporter) {
-      reporter(report);
+      reporter(report, error);
     } else if (__DEV__) {
       console.error(`[${report.source}] ${report.message}`);
     }

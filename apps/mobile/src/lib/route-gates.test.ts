@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { PHONE_APPS } from '@/lib/apps/manifest';
+import { PHONE_SWITCHES } from '@/lib/phone-switches';
+import { gateFor, ROUTE_RULES, type GateInput } from './route-gates';
+
+const input = (over: Partial<GateInput> = {}): GateInput => ({ config: { modules: {} }, phoneOff: [], loading: false, refused: false, ...over });
+const firstPart = (route: string) => route.split('?')[0].split('/').filter(Boolean)[0] ?? '';
+
+describe('route rules', () => {
+  it('give every listed page the module and the switch its link names', () => {
+    const links = PHONE_APPS.flatMap((app) => app.sections.flatMap((s) => s.links));
+    const problems: string[] = [];
+    for (const link of links) {
+      const key = firstPart(String(link.route));
+      // Accounting's tabs hold both kinds of bill: the tab itself shows only what may be seen.
+      if (key === 'accounting') continue;
+      const rule = ROUTE_RULES[key];
+      if (link.module && rule?.module !== link.module) problems.push(`${link.id}: module ${link.module} on the link, ${rule?.module} on the page`);
+      if (link.phoneSwitch !== rule?.phoneSwitch) problems.push(`${link.id}: switch ${link.phoneSwitch} on the link, ${rule?.phoneSwitch} on the page`);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('cover every switch that names a page', () => {
+    const covered = Object.values(ROUTE_RULES).flatMap((rule) => (rule.phoneSwitch ? [rule.phoneSwitch] : []));
+    // The others are parts of a page: money approvals, the chat's list and photo drafts, sign-up.
+    const parts = ['money-approvals', 'assistant-lists', 'assistant-photos', 'sign-up'];
+    expect([...covered].sort()).toEqual(PHONE_SWITCHES.filter((key) => !parts.includes(key)).sort());
+  });
+});
+
+describe('gateFor', () => {
+  it('leaves pages without a rule open', () => {
+    for (const route of ['(tabs)', 'settings', 'notifications', 'toString', '']) expect(gateFor(route, input({ refused: true }))).toEqual({ kind: 'open' });
+  });
+
+  it('closes a switched-off page before anything else', () => {
+    for (const route of ['pos', 'returns', 'quotations', 'supplier-returns', 'eway-bills', 'assistant']) {
+      const key = ROUTE_RULES[route].phoneSwitch!;
+      expect(gateFor(route, input({ phoneOff: [key], config: undefined, loading: true }))).toEqual({ kind: 'switched-off' });
+    }
+    // Customer returns and supplier returns share a module but not a switch.
+    expect(gateFor('returns', input({ phoneOff: ['supplier-returns'] }))).toEqual({ kind: 'open' });
+  });
+
+  it('closes a page whose module is not usable, and says which', () => {
+    const module = { usable: false, blockedBy: 'plan', label: 'Stock transfers' };
+    expect(gateFor('stock-transfers', input({ config: { modules: { 'stock-transfers': module } } }))).toEqual({ kind: 'blocked', module });
+    expect(gateFor('credit-notes', input({ config: { modules: { invoices: { usable: true } } } }))).toEqual({ kind: 'open' });
+  });
+
+  it('waits for the first answer, and lets the page open when there is none to be had', () => {
+    expect(gateFor('pos', input({ config: undefined, loading: true }))).toEqual({ kind: 'loading' });
+    expect(gateFor('pos', input({ config: undefined }))).toEqual({ kind: 'open' });
+    expect(gateFor('pos', input({ refused: true }))).toEqual({ kind: 'blocked' });
+  });
+
+  it('leaves Accounting’s tabs to their own checks', () => {
+    expect(gateFor('accounting', input({ config: { modules: { accounting: { usable: false } } } }))).toEqual({ kind: 'open' });
+  });
+});

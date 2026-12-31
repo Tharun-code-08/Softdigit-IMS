@@ -29,6 +29,16 @@ describe('reportError', () => {
     expect(reporter.mock.calls[0][0].stack).toContain('boom');
   });
 
+  it('hands the reporter the thrown value too', () => {
+    const reporter = vi.fn();
+    setErrorReporter(reporter);
+    const error = new TypeError('boom');
+
+    reportError(error);
+
+    expect(reporter.mock.calls[0][1]).toBe(error);
+  });
+
   it('accepts values that are not Error objects', () => {
     reportError('plain text');
     expect(getRecentErrors()[0]).toMatchObject({ message: 'plain text', source: 'manual' });

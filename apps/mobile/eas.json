@@ -1,16 +1,39 @@
 {
   "cli": {
-    "version": ">= 13.0.0",
+    "version": ">= 16.0.0",
     "appVersionSource": "remote"
   },
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
-    },
-    "preview": {
       "distribution": "internal",
+      "channel": "development",
+      "environment": "development",
+      "node": "26.15.1",
       "env": {
+        "APP_VARIANT": "development"
+      }
+    },
+    "test": {
+      "distribution": "internal",
+      "channel": "test",
+      "environment": "preview",
+      "node": "26.15.1",
+      "env": {
+        "APP_VARIANT": "test",
+        "EXPO_NO_METRO_WORKSPACE_ROOT": "1"
+      },
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "robot": {
+      "distribution": "internal",
+      "channel": "robot",
+      "environment": "preview",
+      "node": "26.15.1",
+      "env": {
+        "APP_VARIANT": "robot",
         "EXPO_NO_METRO_WORKSPACE_ROOT": "1"
       },
       "android": {
@@ -19,7 +42,11 @@
     },
     "production": {
       "autoIncrement": true,
+      "channel": "production",
+      "environment": "production",
+      "node": "26.15.1",
       "env": {
+        "APP_VARIANT": "production",
         "EXPO_NO_METRO_WORKSPACE_ROOT": "1"
       }
     }

@@ -12,6 +12,7 @@ import { colors, spacing, typography } from '@/theme';
 import { formatCurrency } from '@/lib/format';
 import { showToast } from '@/components/Toast';
 import { confirmAlert } from '@/components/ConfirmSheet';
+import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 
 /**
  * Approvals waiting on you (mobile roadmap P14): every type the server has. Tap one for its page
@@ -22,7 +23,11 @@ export default function ApprovalsScreen() {
   const approve = useApproveApproval();
   const [rejecting, setRejecting] = useState<ApprovalRequest | null>(null);
 
-  const approvals = query.data ?? [];
+  // With money approvals switched off for phones, journal and payment entries are not listed here.
+  const moneyOff = usePhoneSwitchedOff('money-approvals');
+  const all = query.data ?? [];
+  const approvals = moneyOff ? all.filter((a) => !isMoneyApproval(a.approvalType)) : all;
+  const hidden = all.length - approvals.length;
   const overdueCount = approvals.filter((a) => isOverdue(a)).length;
   const open = (a: ApprovalRequest) => router.push(`/approvals/${a.id}` as Href);
 
@@ -49,6 +54,7 @@ export default function ApprovalsScreen() {
         <StatCard label="Pending" value={approvals.length} tone="warning" />
         <StatCard label="Overdue" value={overdueCount} tone="danger" />
       </View>
+      {hidden > 0 ? <Muted style={styles.hidden}>Money approvals are not available on the phone right now.</Muted> : null}
 
       <FlatList
         data={approvals}
@@ -61,7 +67,7 @@ export default function ApprovalsScreen() {
           ) : query.isError ? (
             <ErrorState message="Could not load approvals." onRetry={() => query.refetch()} />
           ) : (
-            <EmptyState message="No pending approvals" icon="checkmark-circle-outline" />
+            <EmptyState message={hidden > 0 ? 'Nothing else to approve' : 'No pending approvals'} icon="checkmark-circle-outline" />
           )
         }
         renderItem={({ item }) => {
@@ -128,6 +134,7 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 const styles = StyleSheet.create({
   screen: { paddingBottom: 0 },
   stats: { flexDirection: 'row', gap: spacing.md, marginBottom: spacing.lg },
+  hidden: { marginBottom: spacing.md, textAlign: 'center' },
   statCard: { flex: 1, padding: spacing.md, borderRadius: 8, alignItems: 'center' },
   statLabel: { fontSize: typography.size.xs, textTransform: 'uppercase', marginBottom: spacing.xs },
   statValue: { fontSize: typography.size.lg, fontWeight: '700' as const },

@@ -2,6 +2,8 @@
  * The phone till's own logic (mobile 3.1, S1). The total always comes from the server's preview; these only shape the
  * request, split a payment exactly to the paisa, and work out the change handed back.
  */
+import { PLANS_ON_WEBSITE } from '@/lib/plan-wording';
+
 export type CartLine = { productId: string; label: string; uom: string; quantity: string; discount: string; /** Mobile 3.4: serials of a serial-numbered product. */ serials?: string[] };
 export type TillLine = { productId: string; quantity: number; discountAmount?: number; serialNumbers?: string[] };
 export type TillPayment = { method: string; amount: number };
@@ -76,10 +78,10 @@ export function changeDue(cashPart: number, received: string): number | null {
   return back >= 0 ? back / 100 : null;
 }
 
-/** Why the server refused the till, in plain words (a plan without the point of sale gets the upgrade note). */
+/** Why the server refused the till, in plain words (a plan without the point of sale says where plans are bought). */
 export function tillRefusal(error: unknown, fallback: string): string {
   const body = (error as { response?: { data?: { error?: { code?: string; message?: string }; code?: string; message?: string } } } | null)?.response?.data;
   const code = body?.error?.code ?? body?.code;
-  if (code === 'PLAN_FEATURE_REQUIRED') return 'The point of sale is part of the paid plans. The owner can upgrade on the website.';
+  if (code === 'PLAN_FEATURE_REQUIRED') return `The point of sale is part of the paid plans. ${PLANS_ON_WEBSITE}`;
   return body?.error?.message ?? (typeof body?.message === 'string' ? body.message : fallback);
 }

@@ -1,18 +1,44 @@
 import type { ExpoConfig } from 'expo/config';
 
-// Default to the production API so shipped/EAS builds work without a .env
-// (EXPO_PUBLIC_API_URL in .env overrides this for local dev against localhost).
-const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'https://softdigitconsulting.com';
+const EAS_PROJECT_ID = '4b48c460-018d-41ec-bd1b-29e0a752bbff';
 
-// http:// API URLs (LAN IP or 10.0.2.2) are for dev/preview builds only;
-// EAS production builds must talk to the HTTPS API.
-const allowCleartext = apiUrl.startsWith('http://') && process.env.EAS_BUILD_PROFILE !== 'production';
+// Which build this is: set by each profile in eas.json. Empty for local development and checks.
+// (Not EAS_BUILD_PROFILE: that is not set when an over-the-air update is published.)
+const variant = process.env.APP_VARIANT?.trim() ?? '';
+const isTest = variant === 'test' || variant === 'robot';
+const isRelease = isTest || variant === 'production';
+
+// A test or robot build must never fall back to the live server.
+const givenApiUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+if (isTest && !givenApiUrl) {
+  throw new Error(`EXPO_PUBLIC_API_URL must be set for the ${variant} build (in its EAS environment).`);
+}
+const apiUrl = givenApiUrl || 'https://api.softdigitconsulting.com';
+// The website, for the pages the app opens there (terms, privacy, two-step set-up).
+const webUrl = process.env.EXPO_PUBLIC_WEB_URL?.trim() || 'https://app.softdigitconsulting.com';
+if (isRelease && ![apiUrl, webUrl].every((url) => url.startsWith('https://'))) {
+  throw new Error(`The ${variant} build takes https:// addresses only (EXPO_PUBLIC_API_URL, EXPO_PUBLIC_WEB_URL).`);
+}
+
+// http:// API URLs (LAN IP or 10.0.2.2) are for development only.
+const allowCleartext = apiUrl.startsWith('http://') && !isRelease;
+
+// The Firebase file is kept in EAS as a file variable, never in the repository.
+const googleServicesFile = process.env.GOOGLE_SERVICES_JSON?.trim();
+
+// Source maps for the crash service are uploaded only by a build that says where to.
+const sentryOrganization = process.env.SENTRY_ORG?.trim();
+const sentryProject = process.env.SENTRY_PROJECT?.trim();
+const sentryPlugin: [string, Record<string, string>][] =
+  process.env.EXPO_PUBLIC_SENTRY_DSN?.trim() && sentryOrganization && sentryProject
+    ? [['@sentry/react-native/expo', { organization: sentryOrganization, project: sentryProject }]]
+    : [];
 
 const config: ExpoConfig = {
   name: 'SoftdigitIMS',
   slug: 'retail-ims-mobile',
   owner: 'tharuncode',
-  version: '0.0.1',
+  version: '1.0.0',
   orientation: 'portrait',
   // PNGs are rendered from assets/favicon.svg by scripts/render-icons.mjs.
   icon: './assets/icon.png',
@@ -37,6 +63,26 @@ const config: ExpoConfig = {
       foregroundImage: './assets/adaptive-icon.png',
       backgroundColor: '#2D2BB8',
     },
+    // What is kept on the phone is left out of its backup to the Google account.
+    allowBackup: false,
+    // The app reads no text messages or contacts, records no sound and asks for no location.
+    blockedPermissions: [
+      'android.permission.READ_SMS',
+      'android.permission.RECEIVE_SMS',
+      'android.permission.SEND_SMS',
+      'android.permission.RECEIVE_MMS',
+      'android.permission.RECEIVE_WAP_PUSH',
+      'android.permission.READ_CONTACTS',
+      'android.permission.WRITE_CONTACTS',
+      'android.permission.GET_ACCOUNTS',
+      'android.permission.READ_CALL_LOG',
+      'android.permission.WRITE_CALL_LOG',
+      'android.permission.RECORD_AUDIO',
+      'android.permission.ACCESS_FINE_LOCATION',
+      'android.permission.ACCESS_COARSE_LOCATION',
+      'android.permission.ACCESS_BACKGROUND_LOCATION',
+    ],
+    ...(googleServicesFile ? { googleServicesFile } : {}),
   },
   plugins: [
     'expo-router',
@@ -84,19 +130,27 @@ const config: ExpoConfig = {
     // Continue with Google opens in the phone's secure browser tab (mobile P5).
     'expo-web-browser',
     ['./plugins/with-cleartext-traffic', { enabled: allowCleartext }],
+    ...sentryPlugin,
   ],
   experiments: {
     typedRoutes: true,
   },
+  // Fixes without the store. An update only reaches builds whose native side matches it exactly
+  // (the fingerprint), so it can never ask an older build for something it does not have.
+  runtimeVersion: { policy: 'fingerprint' },
   updates: {
-    enabled: false,
+    url: `https://u.expo.dev/${EAS_PROJECT_ID}`,
+    enabled: true,
+    // Looked for at each start without holding it up: a new one is used from the next start.
+    checkAutomatically: 'ON_LOAD',
+    fallbackToCacheTimeout: 0,
   },
   extra: {
     apiUrl,
-    // The website, for steps the app sends people to (finish sign-up, two-step set-up).
-    webUrl: process.env.EXPO_PUBLIC_WEB_URL ?? apiUrl,
+    webUrl,
+    appVariant: variant,
     eas: {
-      projectId: '4b48c460-018d-41ec-bd1b-29e0a752bbff',
+      projectId: EAS_PROJECT_ID,
     },
   },
 };

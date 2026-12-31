@@ -27,7 +27,10 @@ try {
   // keep the legacy nested fallback path above
 }
 
-const config = getDefaultConfig(projectRoot);
+// With crash reporting on, Sentry's wrapper adds the debug ids its source maps are matched by.
+const config = process.env.EXPO_PUBLIC_SENTRY_DSN?.trim()
+  ? require('@sentry/react-native/metro').getSentryExpoConfig(projectRoot)
+  : getDefaultConfig(projectRoot);
 
 // In the monorepo, resolve the phone app's own React and React Native (the Expo SDK's) first, never another copy.
 config.resolver.disableHierarchicalLookup = true;
@@ -70,6 +73,13 @@ if (fs.existsSync(rootVirtualizedLists) && mobileHasOwnVirtualizedLists) {
 
 const defaultResolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  // The phone's crash reporting has its own Sentry libraries, in an older version than the server's at the
+  // monorepo root. Resolve each from the package that imports it, as Node does, not from the root first.
+  if (moduleName.startsWith('@sentry/')) {
+    const nearest = { ...context, disableHierarchicalLookup: false };
+    return (defaultResolveRequest ?? context.resolveRequest)(nearest, moduleName, platform);
+  }
+
   // bwip-js default-imports react-zlib-js/buffer.js expecting the Buffer
   // constructor, but that file exports the whole module object — see the shim.
   if (moduleName === 'react-zlib-js/buffer.js' || moduleName === 'react-zlib-js/buffer') {
