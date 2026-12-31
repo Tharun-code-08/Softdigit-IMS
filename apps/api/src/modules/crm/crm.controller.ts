@@ -259,6 +259,8 @@ export class CrmController {
   }
 
   @Post('leads/:id/verify')
+  @HttpCode(200)
+  @CrmFeature('aiScore')
   @RequirePermission('crm_lead:write')
   @ApiOperation({ summary: 'What the call to a doubtful lead found' })
   verify(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: VerifyLeadDto) {

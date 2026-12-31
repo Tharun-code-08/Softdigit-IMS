@@ -2,6 +2,7 @@ import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { removeStaleJobSchedulers } from '../../common/queue/job-schedulers';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import { CrmJudgeService } from './judge.service';
 
 /** Its own queue: the model may be slow, and messages and forms are not to wait for it. */
@@ -31,6 +32,7 @@ export class CrmJudgeProcessor extends WorkerHost {
   }
 
   process() {
-    return this.judge.sweep();
+    // Work across companies; the sweep takes each company's own context for its leads.
+    return TenantContext.runWithSystemAccess(() => this.judge.sweep());
   }
 }

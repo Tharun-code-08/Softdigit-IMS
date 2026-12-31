@@ -3,6 +3,8 @@ import { AiModelRole, AiUsagePurpose, type Prisma } from '@prisma/client';
 import { ModuleAccessService } from '../../common/config/module-access.service';
 import { isCompanySuspended } from '../../common/auth/company-suspension';
 import { TenantContext } from '../../common/tenant/tenant-context';
+import { DEFAULT_TIME_ZONE, calendarDateIn, toDateOnly } from '../../common/utils/business-date';
+import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformHealthService } from '../agent-platform/ai/platform-health.service';
 import type { AiCallUsage, AiProvider } from '../agent-platform/ai/provider/ai-provider.interface';
@@ -98,8 +100,10 @@ export class CrmJudgeService {
       take: 20,
       select: { direction: true, body: true },
     });
+    const timeZone = (await companyTimeZone(this.prisma, companyId)) ?? DEFAULT_TIME_ZONE;
     const enquiry: Enquiry = {
       about: setup.ai.about,
+      today: toDateOnly(calendarDateIn(now, timeZone)).toISOString().slice(0, 10),
       need: lead.need,
       budget: lead.budget?.toString() ?? null,
       neededBy: lead.neededBy?.toISOString().slice(0, 10) ?? null,

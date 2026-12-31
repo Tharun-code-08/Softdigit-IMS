@@ -1,7 +1,7 @@
 import { api, unwrap } from './api';
 
-export type AiPurpose = 'ASSISTANT' | 'SUPPORT' | 'WHATSAPP';
-export const PURPOSE_LABEL: Record<AiPurpose, string> = { ASSISTANT: 'Assistant (in-app)', WHATSAPP: 'WhatsApp assistant', SUPPORT: 'Support bot' };
+export type AiPurpose = 'ASSISTANT' | 'SUPPORT' | 'WHATSAPP' | 'CRM';
+export const PURPOSE_LABEL: Record<AiPurpose, string> = { ASSISTANT: 'Assistant (in-app)', WHATSAPP: 'WhatsApp assistant', SUPPORT: 'Support bot', CRM: 'CRM lead scoring' };
 export const AI_RANGES = [7, 30, 90] as const;
 export type AiRange = (typeof AI_RANGES)[number];
 

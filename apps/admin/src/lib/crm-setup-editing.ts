@@ -273,7 +273,7 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
   if (!Object.values(points).every((one) => whole(one, -100, 100))) add('scoring', 'Give each sign a whole number from -100 to 100.');
   if (!whole(hotFrom, 1, 700) || !whole(warmFrom, 0, 700)) add('scoring', 'Type where Hot and Warm start as whole numbers.');
   else if (warmFrom > hotFrom) add('scoring', 'Warm has to start below Hot.');
-  if (!whole(setup.ai.monthlyRuns, 0, 100_000)) add('ai', 'Type how many leads a month as a whole number up to 100000.');
+  if (!whole(setup.ai.monthlyRuns, 0, 100_000)) add('ai', 'Type the AI checks a month as a whole number up to 100000.');
   const { customerGroupId } = setup.conversion;
   if (customerGroupId && !customerGroups.some((one) => one.id === customerGroupId)) add('conversion', 'New customers are put in a group that can no longer be used. Choose another one.');
   return problems;

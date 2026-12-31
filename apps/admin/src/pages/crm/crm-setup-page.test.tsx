@@ -265,7 +265,7 @@ describe('editing and saving', () => {
     expect(screen.getByRole('region', { name: /AI score a lead/ })).toHaveTextContent('AI scoring is off');
     await u.type(screen.getByRole('textbox', { name: 'What the shop sells' }), 'Office furniture');
     await u.click(toggle('Looks like junk'));
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Leads judged in a month, at most' }), { target: { value: '500' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'AI checks in a month, at most' }), { target: { value: '500' } });
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Asked the price or whether it is in stock' }), { target: { value: '30' } });
     await u.click(button('Save draft'));
     expect(save.mock.calls[0][2].ai).toEqual({ about: 'Office furniture', marks: { company: true, mistake: true, junk: false }, monthlyRuns: 500 });

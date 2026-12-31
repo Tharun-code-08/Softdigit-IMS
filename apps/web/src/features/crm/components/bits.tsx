@@ -2,6 +2,7 @@ import { useId, type ReactNode } from 'react';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
+import { useSetup } from '../hooks';
 import type { Lead, Setup, StatusKind, Temperature } from '../types';
 import { isOverdue, whenText } from '../when';
 import { initials, statusName, temperatureName, toVerify } from '../words';
@@ -18,7 +19,9 @@ export const HeatPill = ({ temperature }: { temperature: Temperature }) => <Badg
 
 /** The AI's score of a lead and whether it is still to be checked by a call. Nothing for one it did not judge. */
 export function AiPills({ lead }: { lead: Pick<Lead, 'temperature' | 'verify'> }) {
-  if (!lead.temperature && !toVerify(lead.verify)) return null;
+  // Switched off, nothing of it shows, also not what was judged before.
+  const on = useSetup().data?.document.features.aiScore;
+  if (!on || (!lead.temperature && !toVerify(lead.verify))) return null;
   return (
     <span className="flex flex-wrap gap-1.5">
       {lead.temperature ? <HeatPill temperature={lead.temperature} /> : null}

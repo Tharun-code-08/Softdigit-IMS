@@ -18,8 +18,8 @@ import { Table } from '@/components/OpsBits';
 import { Section } from '@/components/ui/Section';
 import { rowOpenProps } from '@/lib/row-open';
 
-const PURPOSE_COLOUR: Record<AiPurpose, string> = { ASSISTANT: 'bg-chart-1', WHATSAPP: 'bg-chart-2', SUPPORT: 'bg-chart-3' };
-const PURPOSES: AiPurpose[] = ['ASSISTANT', 'WHATSAPP', 'SUPPORT'];
+const PURPOSE_COLOUR: Record<AiPurpose, string> = { ASSISTANT: 'bg-chart-1', WHATSAPP: 'bg-chart-2', SUPPORT: 'bg-chart-3', CRM: 'bg-chart-4' };
+const PURPOSES: AiPurpose[] = ['ASSISTANT', 'WHATSAPP', 'SUPPORT', 'CRM'];
 const BUDGET_LABEL: Record<Budget['scope'], string> = { global: 'All AI', assistant: 'Tenant assistant', support: 'Support bot' };
 const th = 'px-3 py-2 font-medium';
 const thNum = 'px-3 py-2 text-right font-medium';

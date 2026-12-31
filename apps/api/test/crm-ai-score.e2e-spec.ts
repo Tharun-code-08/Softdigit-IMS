@@ -90,6 +90,7 @@ describe('CRM AI scoring of leads (e2e)', () => {
     const usage = await inCompany(crm, () => crm.prisma.aiUsageLog.findMany({ where: { companyId: crm.owner.companyId, purpose: 'CRM' } }));
     expect(usage.length).toBeGreaterThan(0);
     expect(await listed(crm, 'temperature=HOT')).toContain(id);
+    expect(asked[0]!.userMessage).toMatch(/"today":"\d{4}-\d{2}-\d{2}"/);
     // The stranger's name and number never go to the model.
     expect(asked.map((one) => `${one.system} ${one.userMessage}`).join(' ')).not.toMatch(/Asha|\+91/);
     expect(asked.every((one) => one.tools.length === 0)).toBe(true);
@@ -101,8 +102,8 @@ describe('CRM AI scoring of leads (e2e)', () => {
     const [interested, unheard] = [await arrived(crm), await arrived(crm)];
     await judge();
     expect(await listed(crm, 'verify=true')).toEqual(expect.arrayContaining([interested, unheard]));
-    await crm.call(crm.owner.token, 'post', `/crm/leads/${interested}/verify`, 201, { result: 'INTERESTED' });
-    await crm.call(crm.owner.token, 'post', `/crm/leads/${unheard}/verify`, 201, { result: 'NO_ANSWER' });
+    await crm.call(crm.owner.token, 'post', `/crm/leads/${interested}/verify`, 200, { result: 'INTERESTED' });
+    await crm.call(crm.owner.token, 'post', `/crm/leads/${unheard}/verify`, 200, { result: 'NO_ANSWER' });
     expect(await detail(crm, interested)).toMatchObject({ verify: 'INTERESTED', marks: [], statusKey: 'contacted' });
     expect(await detail(crm, unheard)).toMatchObject({ verify: 'NO_ANSWER', marks: ['MISTAKE'], statusKey: 'attempting' });
     const open = await listed(crm, 'verify=true');
@@ -111,7 +112,40 @@ describe('CRM AI scoring of leads (e2e)', () => {
     await crm.call(crm.owner.token, 'post', `/crm/leads/${interested}/verify`, 400, { result: 'INTERESTED' });
     await crm.call(crm.owner.token, 'post', `/crm/leads/${unheard}/verify`, 400, { result: 'NO_ANSWER', followUpAt: 'tomorrow' });
     await crm.call(crm.owner.token, 'post', `/crm/leads/${unheard}/verify`, 400, { result: 'TRY_AGAIN' });
-    await crm.call(crm.owner.token, 'post', `/crm/leads/${unheard}/verify`, 201, { result: 'TRY_AGAIN', followUpAt: new Date(Date.now() + 86_400_000).toISOString() });
+    await crm.call(crm.owner.token, 'post', `/crm/leads/${unheard}/verify`, 200, { result: 'TRY_AGAIN', followUpAt: new Date(Date.now() + 86_400_000).toISOString() });
+    expect(await detail(crm, unheard)).toMatchObject({ verify: 'TRY_AGAIN', statusKey: 'attempting' });
+  });
+
+  it('moves no status for a lead that was a mistake or is to be tried again', async () => {
+    if (!E2E_DB_ENABLED) return;
+    says = read({ junk: true });
+    const [mistake, later] = [await arrived(crm), await arrived(crm)];
+    await judge();
+    await crm.call(crm.owner.token, 'post', `/crm/leads/${mistake}/verify`, 200, { result: 'MISTAKE' });
+    await crm.call(crm.owner.token, 'post', `/crm/leads/${later}/verify`, 200, { result: 'TRY_AGAIN', followUpAt: new Date(Date.now() + 86_400_000).toISOString() });
+    expect(await detail(crm, mistake)).toMatchObject({ verify: 'MISTAKE', marks: ['JUNK'], statusKey: 'new' });
+    expect(await detail(crm, later)).toMatchObject({ verify: 'TRY_AGAIN', statusKey: 'new', nextFollowUpAt: expect.any(String) });
+  });
+
+  it('settles a doubtful lead from the ordinary call form too', async () => {
+    if (!E2E_DB_ENABLED) return;
+    says = read({ mistake: true });
+    const [wants, silent] = [await arrived(crm), await arrived(crm)];
+    await judge();
+    await crm.call(crm.owner.token, 'post', `/crm/leads/${wants}/calls`, 200, { outcome: 'WANTS_PRICE' });
+    await crm.call(crm.owner.token, 'post', `/crm/leads/${silent}/calls`, 200, { outcome: 'NO_ANSWER' });
+    expect(await detail(crm, wants)).toMatchObject({ verify: 'INTERESTED', marks: [] });
+    expect(await detail(crm, silent)).toMatchObject({ verify: 'NO_ANSWER', marks: ['MISTAKE'] });
+  });
+
+  it('closes the call check while scoring is off', async () => {
+    if (!E2E_DB_ENABLED) return;
+    says = read({ mistake: true });
+    const id = await arrived(crm);
+    await judge();
+    await crm.publish({ features: { ...on, aiScore: false } });
+    await crm.call(crm.owner.token, 'post', `/crm/leads/${id}/verify`, 403, { result: 'INTERESTED' });
+    await crm.publish({ features: on });
   });
 
   it('says not judged, and does not ask again and again, when the model answers nonsense', async () => {

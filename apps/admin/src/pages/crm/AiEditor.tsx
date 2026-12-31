@@ -45,7 +45,7 @@ export function AiEditor({ setup, change }: EditorProps) {
       </Rows>
 
       <h3 className="mt-5 text-sm font-semibold text-slate-900">How much may it do?</h3>
-      <Rows>{number('Leads judged in a month, at most', ai.monthlyRuns, (monthlyRuns) => set({ monthlyRuns }), 'Over this, a new lead shows as not judged')}</Rows>
+      <Rows>{number('AI checks in a month, at most', ai.monthlyRuns, (monthlyRuns) => set({ monthlyRuns }), 'A lead checked again after a new message counts again. Over this, a new lead shows as not judged')}</Rows>
       <InWords>The AI reads the enquiry and says what it sees. The points decide Hot, Warm or Cold. It changes no status and sends nothing.</InWords>
     </>
   );

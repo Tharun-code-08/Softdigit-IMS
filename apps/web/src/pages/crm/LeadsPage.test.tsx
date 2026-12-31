@@ -275,9 +275,12 @@ describe('AI scores in the lead list', () => {
     await waitFor(() => expect(asked('/crm/leads').at(-1)).not.toHaveProperty('verify'));
   });
 
-  it('offers no such filter while scoring is off', async () => {
+  it('offers no such filter while scoring is off, and shows no old score', async () => {
+    answerGet(api.get, { ...answers(), '/crm/leads': page([lead({ temperature: 'HOT', verify: 'PENDING' })]) });
     open();
-    await screen.findByRole('link', { name: 'Ravi Kumar' });
+    const row = (await screen.findByRole('link', { name: 'Ravi Kumar' })).closest('tr')!;
+    expect(row).not.toHaveTextContent('Hot');
+    expect(row).not.toHaveTextContent('Check by call');
     expect(screen.queryByRole('combobox', { name: 'AI score' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Check by call' })).toBeNull();
   });

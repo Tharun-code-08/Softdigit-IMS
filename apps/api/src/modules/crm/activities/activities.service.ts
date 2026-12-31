@@ -11,6 +11,8 @@ import { TO_VERIFY } from '../leads/lead-verify';
 
 /** A check by phone is a call like any other, with what the caller found. */
 const VERIFY_CALL: Record<VerifyResult, CallOutcome> = { INTERESTED: 'INTERESTED', MISTAKE: 'NOT_INTERESTED', NO_ANSWER: 'NO_ANSWER', TRY_AGAIN: 'CALL_BACK' };
+/** What an ordinary call to a doubtful lead says about the doubt. Other results leave it for a person to settle. */
+const CALL_VERIFY: Partial<Record<CallOutcome, VerifyResult>> = { INTERESTED: 'INTERESTED', WANTS_PRICE: 'INTERESTED', CALL_BACK: 'TRY_AGAIN', NO_ANSWER: 'NO_ANSWER' };
 
 @Injectable()
 export class ActivitiesService {
@@ -34,16 +36,18 @@ export class ActivitiesService {
     await this.prisma.$transaction(async (tx) => {
       const lead = await this.leads.lockVisible(tx, scope, leadId);
       const now = new Date();
-      if (verified) {
-        if (!lead.verify || !TO_VERIFY.includes(lead.verify)) throw new BadRequestException('This lead is not waiting to be checked by a call');
-        // Spoken to and interested: the doubt is settled.
-        await tx.crmLead.update({ where: { id: leadId }, data: { verify: verified, ...(verified === 'INTERESTED' ? { marks: [] } : {}) } });
-      }
+      const doubtful = Boolean(lead.verify && TO_VERIFY.includes(lead.verify));
+      if (verified && !doubtful) throw new BadRequestException('This lead is not waiting to be checked by a call');
+      const found = verified ?? (doubtful ? CALL_VERIFY[dto.outcome] : undefined);
+      // Spoken to and interested: the doubt is settled.
+      if (found) await tx.crmLead.update({ where: { id: leadId }, data: { verify: found, ...(found === 'INTERESTED' ? { marks: [] } : {}) } });
       await tx.crmActivity.create({ data: { companyId: lead.companyId, leadId, type: 'CALL', outcome: dto.outcome, body: dto.note || null, doneAt: now, createdById: user.id } });
       // The follow-up that was due is this call.
       await tx.crmActivity.updateMany({ where: { leadId, type: 'FOLLOW_UP', doneAt: null, dueAt: { lte: now } }, data: { doneAt: now } });
       if (dto.followUpAt) await this.plan(tx, lead.companyId, leadId, user.id, dto.followUpAt);
       await refreshFollowUp(tx, leadId);
+      // "A mistake" and "try again" from the call list move nothing: the person closes the lead, or calls later.
+      if (verified === 'MISTAKE' || verified === 'TRY_AGAIN') return;
       const moved = await applyFact(tx, setup, lead, spokenTo(dto.outcome) ? 'answered' : 'tried', user.id);
       await qualifyIfReady(tx, setup, moved, user.id);
     });
