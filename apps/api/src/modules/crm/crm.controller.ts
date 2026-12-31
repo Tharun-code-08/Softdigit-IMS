@@ -249,6 +249,14 @@ export class CrmController {
   }
 
   @RequirePermission('crm_lead:write')
+  @Post('leads/:id/history/:eventId/undo')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Takes back one change the program made by itself' })
+  takeBack(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Param('eventId', uuid) eventId: string) {
+    return this.leads.takeBack(user, id, eventId);
+  }
+
+  @RequirePermission('crm_lead:write')
   @Post('leads/:id/permissions')
   @HttpCode(200)
   setPermission(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: PermissionDto) {

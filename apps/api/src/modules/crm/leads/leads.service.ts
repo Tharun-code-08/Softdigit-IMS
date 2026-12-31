@@ -20,6 +20,8 @@ import { CrmSetupService } from '../setup/crm-setup.service';
 import { cleanAnswers } from './answers';
 import { Assigner, assignees, teamOf } from './lead-assignment';
 import { openQuestions, statusOf } from './lead-status';
+import { changedSince, emptied, undoOf, withoutUndo, type Undo } from './take-back';
+import { scoreOf } from './temperature';
 import { addEvent, answersOf, applyFact, judgeAgain, lockLead, qualifyIfReady, refreshFollowUp, setStatus } from './lead-store';
 import type { CheckPersonDto, CreateLeadDto, LeadFilterDto, LeadListDto, MergePeopleDto, PermissionDto, SetStatusDto, ChangeLeadDto } from './leads.dto';
 
@@ -184,7 +186,8 @@ export class LeadsService {
       this.prisma.crmLeadScore.findFirst({ where: { leadId: id }, orderBy: { createdAt: 'desc' }, select: { reason: true, facts: true, signals: true, model: true, createdAt: true } }),
     ]);
     const by = (person: { name: string | null; email: string } | null) => person && (person.name ?? person.email);
-    const lastStatus = events.find((one) => one.type === 'STATUS' || one.type === 'UNDO');
+    // Something else taken back is no status.
+    const lastStatus = events.find((one) => one.type === 'STATUS' || (one.type === 'UNDO' && one.toStatusKey));
     return {
       ...leadJson(row),
       judgement,
@@ -196,7 +199,7 @@ export class LeadsService {
       undo: lastStatus?.type === 'STATUS' && lastStatus.rule && lastStatus.toStatusKey === row.statusKey && row.statusKind !== CrmStatusKind.CONVERTED ? { statusKey: lastStatus.fromStatusKey, rule: lastStatus.rule } : null,
       steps: Object.fromEntries([...events].reverse().filter((one) => one.toStatusKey && !one.undoneAt).map((one) => [one.toStatusKey, one.createdAt])),
       timeline: [
-        ...events.map((one) => ({ kind: 'EVENT' as const, id: one.id, type: one.type, at: one.createdAt, by: by(one.actor), fromStatusKey: one.fromStatusKey, toStatusKey: one.toStatusKey, rule: one.rule, undone: one.undoneAt !== null, data: one.data })),
+        ...events.map((one) => ({ kind: 'EVENT' as const, id: one.id, type: one.type, at: one.createdAt, by: by(one.actor), fromStatusKey: one.fromStatusKey, toStatusKey: one.toStatusKey, rule: one.rule, undone: one.undoneAt !== null, data: withoutUndo(one.data), canUndo: undoOf(one) !== undefined })),
         ...activities.map((one) => ({ kind: 'ACTIVITY' as const, id: one.id, type: one.type, at: one.createdAt, by: by(one.createdBy), outcome: one.outcome, body: one.body, dueAt: one.dueAt, doneAt: one.doneAt })),
       ].sort((a, b) => b.at.getTime() - a.at.getTime()),
     };
@@ -290,10 +293,14 @@ export class LeadsService {
   }
 
   /** Writes the owner, the event, the status and the notice, in the caller's transaction. */
-  async giveIn(tx: Prisma.TransactionClient, setup: CrmSetup, lead: CrmLead, ownerId: string | null, actorId: string | null, rule?: string, quiet = false): Promise<CrmLead> {
+  async giveIn(tx: Prisma.TransactionClient, setup: CrmSetup, lead: CrmLead, ownerId: string | null, actorId: string | null, rule?: string, quiet = false, takingBack = false): Promise<CrmLead> {
     const owner = ownerId ? await tx.user.findUnique({ where: { id: ownerId }, select: { name: true, email: true } }) : null;
     let now = await tx.crmLead.update({ where: { id: lead.id }, data: { ownerId, teamId: await teamOf(tx, lead.companyId, ownerId) } });
-    await addEvent(tx, lead, 'OWNER', actorId, { rule, data: { to: owner ? (owner.name ?? owner.email) : null } });
+    const to = owner ? (owner.name ?? owner.email) : null;
+    // Taken back is told as that, so that no automation hears of somebody being given a lead.
+    const byProgram = (actorId === null || rule !== undefined) && lead.ownerId !== ownerId;
+    if (takingBack) await addEvent(tx, lead, 'UNDO', actorId, { data: { what: 'owner', to } });
+    else await addEvent(tx, lead, 'OWNER', actorId, { rule, data: { to, ...(byProgram ? { undo: { ownerFrom: lead.ownerId, ownerTo: ownerId } } : {}) } });
     // Open deals that went with the lead go on with it.
     for (const deal of await tx.crmDeal.findMany({ where: { leadId: lead.id, stageKind: 'OPEN', OR: [{ ownerId: lead.ownerId }, { ownerId: null }] } })) {
       if (deal.ownerId === ownerId) continue;
@@ -302,7 +309,7 @@ export class LeadsService {
     }
     // The chat of the lead goes with it.
     await tx.crmPeriod.updateMany({ where: { leadId: lead.id, endedAt: null }, data: { ownerId } });
-    if (ownerId) now = await applyFact(tx, setup, now, 'given', actorId);
+    if (ownerId && !takingBack) now = await applyFact(tx, setup, now, 'given', actorId);
     if (ownerId && ownerId !== actorId && !quiet) await this.tellOwner(tx, lead.companyId, ownerId, 1, lead.id, lead.contactId);
     return now;
   }
@@ -417,12 +424,52 @@ export class LeadsService {
     const { scope, setup } = await this.visible(user, id);
     await this.prisma.$transaction(async (tx) => {
       const lead = await this.lockVisible(tx, scope, id);
-      const last = await tx.crmLeadEvent.findFirst({ where: { leadId: id, type: { in: ['STATUS', 'UNDO'] } }, orderBy: { createdAt: 'desc' } });
+      const last = await tx.crmLeadEvent.findFirst({ where: { leadId: id, OR: [{ type: 'STATUS' }, { type: 'UNDO', toStatusKey: { not: null } }] }, orderBy: { createdAt: 'desc' } });
       if (last?.type !== 'STATUS' || !last.rule || last.toStatusKey !== lead.statusKey || lead.statusKind === CrmStatusKind.CONVERTED) throw new ConflictException({ code: 'NOTHING_TO_UNDO', message: 'There is nothing to take back' });
       await tx.crmLeadEvent.update({ where: { id: last.id }, data: { undoneAt: new Date() } });
       await setStatus(tx, setup, lead, last.fromStatusKey!, { actorId: user.id, type: 'UNDO' });
     });
     return this.get(user, id);
+  }
+
+  /** Takes back one change the program made by itself, while the lead still holds what it wrote. */
+  async takeBack(user: RequestUser, id: string, eventId: string) {
+    const { scope, setup } = await this.visible(user, id);
+    await this.prisma.$transaction(async (tx) => {
+      const lead = await this.lockVisible(tx, scope, id);
+      const line = await tx.crmLeadEvent.findFirst({ where: { id: eventId, leadId: id } });
+      const undo = line ? undoOf(line) : undefined;
+      if (!line || !undo) throw new ConflictException({ code: 'NOTHING_TO_UNDO', message: 'There is nothing to take back' });
+      await tx.crmLeadEvent.update({ where: { id: eventId }, data: { undoneAt: new Date() } });
+      await this.restore(tx, scope, setup, lead, undo);
+    });
+    return this.getIfStillSeen(user, id);
+  }
+
+  private async restore(tx: Prisma.TransactionClient, scope: CrmScope, setup: CrmSetup, lead: CrmLead, undo: Undo): Promise<void> {
+    const takenBack = (what: string) => addEvent(tx, lead, 'UNDO', scope.userId, { data: { what } });
+    if ('ownerTo' in undo) {
+      if (lead.ownerId !== undo.ownerTo) throw changedSince();
+      if (lead.ownerId && lead.ownerId !== scope.userId && !managesShop(scope, lead.shopId)) throw new ForbiddenException('Only a manager takes a lead away');
+      if (undo.ownerFrom) await this.assertAssignable(scope, lead.shopId, undo.ownerFrom);
+      await this.giveIn(tx, setup, lead, undo.ownerFrom, scope.userId, undefined, true, true);
+      return;
+    }
+    if ('label' in undo) {
+      if (!lead.labels.includes(undo.label)) throw changedSince();
+      await tx.crmLead.update({ where: { id: lead.id }, data: { labels: lead.labels.filter((one) => one !== undo.label) } });
+      await takenBack('label');
+      return;
+    }
+    if ('points' in undo) {
+      const addedPoints = lead.addedPoints - undo.points;
+      const judged = await tx.crmLeadScore.findFirst({ where: { leadId: lead.id }, orderBy: { createdAt: 'desc' }, select: { points: true } });
+      await tx.crmLead.update({ where: { id: lead.id }, data: { addedPoints, ...scoreOf(judged?.points ?? null, addedPoints, setup.scoring) } });
+      await takenBack('points');
+      return;
+    }
+    await tx.crmLead.update({ where: { id: lead.id }, data: emptied(lead, undo.filled) });
+    await takenBack('answers');
   }
 
   async setPermission(user: RequestUser, id: string, dto: PermissionDto) {

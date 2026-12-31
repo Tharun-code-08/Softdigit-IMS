@@ -50,6 +50,14 @@ describe('the address of the list', () => {
 describe('the history', () => {
   const event = (id: string, type: string, moment: string, more: object = {}): TimelineEntry => ({ kind: 'EVENT', id, type, at: moment, by: 'Priya S', fromStatusKey: null, toStatusKey: null, rule: null, undone: false, data: {}, ...more });
 
+  it('names what was taken back, and offers it only where the program can still undo', () => {
+    const items = historyOf([
+      event('back', 'UNDO', at(12, 29, 10), { data: { what: 'label' } }),
+      event('made', 'CHANGED', at(12, 29, 9), { data: { fields: 'labels' }, canUndo: true }),
+    ], setup());
+    expect(items.map((one) => [one.title, one.canUndo])).toEqual([['Label taken back', false], ['Details changed', true]]);
+  });
+
   it('says what happened to a quotation made without a deal', () => {
     const items = historyOf([
       event('told', 'QUOTATION', at(12, 29, 10), { data: { number: 'SQT-2', state: 'ACCEPTED' } }),

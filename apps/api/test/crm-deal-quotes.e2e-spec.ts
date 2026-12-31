@@ -210,6 +210,9 @@ describe('CRM deals and quotations (e2e)', () => {
       await eventually(async () => { await sweep(); return (await labels(leadId)).length === heard.length; });
       expect([...(await labels(leadId))].sort()).toEqual([...heard].sort());
       expect((await told(leadId)).filter((state) => state === 'EXPIRED')).toHaveLength(1);
+      // Two quotations were sent, each other thing happened once.
+      const started = await crm.prisma.crmAutomationRun.findMany({ where: { leadId }, select: { automationKey: true } });
+      expect(started.map((run) => run.automationKey).sort()).toEqual(['order_created', 'quotation_accepted', 'quotation_expired', 'quotation_sent', 'quotation_sent']);
 
       // With a deal the news goes to the deal, and starts the automation from there only.
       const withDeal = await quotable();

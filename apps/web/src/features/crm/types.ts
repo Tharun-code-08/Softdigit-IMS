@@ -69,6 +69,8 @@ export type LeadEvent = {
   rule: string | null;
   undone: boolean;
   data: Record<string, unknown> | null;
+  /** A change the program made that can still be taken back. */
+  canUndo?: boolean;
 };
 export type Activity = {
   kind: 'ACTIVITY';

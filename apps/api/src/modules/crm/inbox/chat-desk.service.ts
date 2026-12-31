@@ -274,7 +274,15 @@ export class ChatDeskService {
       }
       if (filled.length === 0) return [];
       const changed = await tx.crmLead.update({ where: { id: leadId }, data });
-      await addEvent(tx, lead, 'CHANGED', null, { data: { fields: filled.map((key) => (key === 'needed_by' ? 'neededBy' : key)).join(', ') } });
+      const theirs = changed.answers as Record<string, string>;
+      const asked = filled.filter((key) => !(BUILTIN_QUESTIONS as readonly string[]).includes(key));
+      const wrote = {
+        ...(filled.includes('need') ? { need: changed.need } : {}),
+        ...(filled.includes('budget') ? { budget: changed.budget!.toString() } : {}),
+        ...(filled.includes('needed_by') ? { neededBy: changed.neededBy!.toISOString().slice(0, 10) } : {}),
+        ...(asked.length > 0 ? { answers: Object.fromEntries(asked.map((key) => [key, theirs[key]!])) } : {}),
+      };
+      await addEvent(tx, lead, 'CHANGED', null, { data: { fields: filled.map((key) => (key === 'needed_by' ? 'neededBy' : key)).join(', '), undo: { filled: wrote } } });
       await tx.crmPeriod.update({ where: { id: periodId }, data: { aiFilled: { push: filled } } });
       await qualifyIfReady(tx, setup, changed, null);
       return filled;

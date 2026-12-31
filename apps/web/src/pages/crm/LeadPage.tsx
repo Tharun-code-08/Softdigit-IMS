@@ -139,7 +139,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
           <div className="min-w-0 space-y-4">
             <NextFollowUp lead={lead} mayWrite={access.write} />
             {access.write ? <WorkCard lead={lead} tab={tab} onTab={setTab} /> : null}
-            <History lead={lead} setup={setup} />
+            <History lead={lead} setup={setup} mayWrite={access.write} />
           </div>
           <div className="min-w-0 space-y-4">
             {on?.aiScore || lead.addedPoints ? <ScoreCard lead={lead} judging={Boolean(on?.aiScore)} mayWrite={access.write} onMistake={() => setChanging(true)} /> : null}

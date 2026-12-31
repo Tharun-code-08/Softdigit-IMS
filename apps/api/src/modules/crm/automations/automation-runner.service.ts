@@ -229,7 +229,7 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     if (step.action === 'label') {
       if (lead.labels.includes(step.label)) return skipped('It has this label already');
       await tx.crmLead.update({ where: { id: lead.id }, data: { labels: { push: step.label } } });
-      await addEvent(tx, lead, 'CHANGED', null, { rule, data: { fields: 'labels' } });
+      await addEvent(tx, lead, 'CHANGED', null, { rule, data: { fields: 'labels', undo: { label: step.label } } });
       return done(`Label: ${step.label}`);
     }
     if (step.action === 'points') {
@@ -238,7 +238,7 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
       const judged = await tx.crmLeadScore.findFirst({ where: { leadId: lead.id }, orderBy: { createdAt: 'desc' }, select: { points: true } });
       const score = scoreOf(judged?.points ?? null, addedPoints, setup.scoring);
       await tx.crmLead.update({ where: { id: lead.id }, data: { addedPoints, ...score } });
-      await addEvent(tx, lead, 'CHANGED', null, { rule, data: { fields: 'points' } });
+      await addEvent(tx, lead, 'CHANGED', null, { rule, data: { fields: 'points', undo: { points: addedPoints - lead.addedPoints } } });
       return done(`Points: ${score.points ?? 0}`);
     }
     throw new BadRequestException(`Unknown action ${step.action}`);
