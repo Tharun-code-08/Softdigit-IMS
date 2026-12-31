@@ -1,5 +1,5 @@
 import { AgentTaskStatus } from '@prisma/client';
-import { APPROVAL_WORDS, asksForApproval, asksWhichStore, claimsDone, claimsDraftMade, honestReply, plainWords, quantityOneNeverSaid, statedFigures, statesFiguresWithoutLookup, ungroundedFigures, ungroundedNumbers, wrongScript } from './reply-guard';
+import { APPROVAL_WORDS, asksForApproval, asksWhichStore, claimsDone, claimsDraftMade, honestReply, plainWords, quantityOneNeverSaid, statedFigures, statesFiguresWithoutLookup, ungroundedFigures, ungroundedNumbers, withoutFailures, wrongScript } from './reply-guard';
 
 const FALSE_SUCCESS = 'Task #23 approved. Added 57 new products: GEN033–GEN089';
 
@@ -55,6 +55,25 @@ describe('reply guard', () => {
 
   it('takes tool names out of a reply', () => {
     expect(plainWords('I can draft new products (create_product) or use update_product.', ['create_product', 'update_product'])).toBe('I can draft new products or use update product.');
+  });
+});
+
+describe('a draft that was never made, in the person’s language', () => {
+  it.each(['कुमार एजेंसीज़ से 40 ब्लू पेन का पर्चेज़ ऑर्डर ड्राफ्ट कर दिया है। अप्रूव करें।', 'Draft kar diya hai, approve karo', 'வரைவு உருவாக்கப்பட்டது. அப்ரூவ் செய்யுங்கள்'])('knows %j', (text) => {
+    expect([claimsDraftMade(text), asksForApproval(text)]).toEqual([true, true]);
+  });
+  it.each(['Aapka order deliver ho gaya hai', '3 PO अप्रूव के लिए बाकी हैं', 'ऑर्डर #5 डिलीवर हो गया'])('does not take %j for one', (text) => {
+    expect([claimsDraftMade(text), asksForApproval(text)]).toEqual([false, false]);
+  });
+});
+
+describe('withoutFailures', () => {
+  const turn = (role: string, text: string) => ({ role, text });
+  it('drops the assistant’s old "not found", in any language, and keeps the rest', () => {
+    const kept = [turn('user', 'blue pen stock'), turn('user', 'கடுகு'), turn('assistant', 'Steel Ruler: 12 pcs.'), turn('assistant', '📋 *Draft #4*: the pencil is not in your products yet'), turn('user', 'maggi'), turn('assistant', 'Maggi isn’t in your product list. Add it?')];
+    const chat = [kept[0]!, turn('assistant', "I couldn't find Blue Pen. Give me the exact name."), kept[1]!, turn('assistant', 'கடுகு பட்டியலில் இல்லை.'), turn('assistant', 'The product was not found.'), ...kept.slice(2)];
+    // The last one stays: "yes, add it" answers it.
+    expect(withoutFailures(chat)).toEqual(kept);
   });
 });
 

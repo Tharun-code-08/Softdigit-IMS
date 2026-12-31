@@ -11,7 +11,7 @@ jest.mock('./reading-draft', () => {
 const link = { id: 'link-1', companyId: 'c1' } as never;
 const conversation = { id: 'conv-1' } as never;
 const user = { id: 'u1', companyId: 'c1', permissions: [] };
-const pending = (extra: Record<string, unknown> = {}) => ({ id: 't1', taskNumber: 8, summary: 'S', payload: { kind: 'list', action: 'purchase_order', version: 3, blockers: [], ...extra } }) as never;
+const pending = (extra: Record<string, unknown> = {}) => ({ id: 't1', taskNumber: 8, summary: 'S', payload: { kind: 'list', action: 'purchase_order', version: 3, lines: [], blockers: [], ...extra } }) as never;
 
 function harness() {
   const links = { buildRequestUser: jest.fn().mockResolvedValue(user) };
@@ -82,9 +82,9 @@ describe('ListDraftChatService', () => {
 
   it('"line 2 is X" picks the one product that name means, else renames the line and says it is new', async () => {
     const h = harness();
-    h.prisma.product.findMany.mockResolvedValueOnce([{ id: 'p9', description: 'Parle-G 100g', productCode: 'PG' }]);
+    h.prisma.product.findMany.mockResolvedValueOnce([{ id: 'p9', description: 'Parle-G 100g', productCode: 'PG', uom: 'pcs', barcodes: [] }]);
     await h.service.handle(link, conversation, 'line 2 is Parle-G 100g', pending());
-    expect(h.drafts.edit.mock.calls[0]![2]).toEqual([{ op: 'use_product', line: 2, productId: 'p9', label: 'Parle-G 100g' }]);
+    expect(h.drafts.edit.mock.calls[0]![2]).toEqual([{ op: 'use_product', line: 2, productId: 'p9', label: 'Parle-G 100g (PG)' }]);
 
     const out = await h.service.handle(link, conversation, 'line 4 is Mystery Biscuit', pending());
     expect(h.drafts.edit.mock.calls[1]![2]).toEqual([{ op: 'set', line: 4, field: 'name', value: 'Mystery Biscuit' }]);

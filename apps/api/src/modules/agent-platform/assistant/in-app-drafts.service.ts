@@ -7,7 +7,8 @@ import { assertStepUp } from '@/common/auth/step-up';
 import { ToolRegistry } from '../ai/tools/tool-registry';
 import { AgentTaskService, type AgentTaskWithSteps } from '../tasks/agent-task.service';
 import { TaskFlowService, TASK_REPLIES } from '../tasks/task-flow.service';
-import { DraftEditError, draftView, parseDraftEdits, type DraftView } from '../reading/reading-draft';
+import { DraftEditError, draftView, parseDraftEdits, type ReadingDraft, type DraftView } from '../reading/reading-draft';
+import { asShown } from '../reading/draft-units';
 import { ReadingDraftService, isReadingDraft } from '../reading/reading-draft.service';
 
 /** A draft as the app shows it: what will happen, and whether it still waits for a decision. */
@@ -133,7 +134,7 @@ export class InAppDraftsService {
     if (task.status !== AgentTaskStatus.WAITING_APPROVAL) throw new BadRequestException({ code: 'DRAFT_DECIDED', message: TASK_REPLIES.alreadyDecided(task.taskNumber) });
     if (!this.readingDrafts) throw new BadRequestException({ code: 'NOT_A_LIST_DRAFT', message: 'This draft has no list to edit.' });
     try {
-      await this.readingDrafts.edit(user, task, parseDraftEdits(edits), version);
+      await this.readingDrafts.edit(user, task, asShown(task.payload as unknown as ReadingDraft, parseDraftEdits(edits)), version);
     } catch (err) {
       if (err instanceof DraftEditError) throw new BadRequestException({ code: 'DRAFT_EDIT_INVALID', message: err.message });
       throw err;

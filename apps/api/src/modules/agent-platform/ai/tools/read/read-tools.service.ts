@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit, HttpException } from '@nestjs/common';
+import { Injectable, OnModuleInit, HttpException, Inject, Optional } from '@nestjs/common';
 import { InvoiceStatus, PurchaseOrderStatus, SalesOrderStatus } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -13,6 +13,7 @@ import { ShopsService } from '@/modules/shops/shops.service';
 import { SuppliersService } from '@/modules/suppliers/suppliers.service';
 import { ToolRegistry } from '../tool-registry';
 import { accessibleShopIds, assertShopScope } from '@/common/utils/shop-scope';
+import { ProductFinderService, productIdOf } from '../product-finder.service';
 
 /** Pick only known keys, tolerating absent ones — keeps tool output compact. */
 function pick(source: unknown, keys: string[]): Record<string, unknown> {
@@ -72,7 +73,19 @@ export class ReadToolsService implements OnModuleInit {
     private readonly purchaseOrders: PurchaseOrdersService,
     private readonly salesOrders: SalesOrdersService,
     private readonly invoices: InvoicesService,
+    @Optional() @Inject(ProductFinderService) private readonly finder: ProductFinderService | null = null,
   ) {}
+
+  /** Products by the words as they stand in a name or code; when none has them so, by what they mean (misspelt, turned round, a barcode). */
+  private async lookUp(user: RequestUser, search: string, options: { shopId?: string; category?: string; limit: number }) {
+    const query = { category: options.category, shop_id: options.shopId, limit: options.limit };
+    const direct = await this.products.list(user, { ...query, search: search || undefined });
+    if (direct.data.length || !search.trim() || !this.finder) return direct.data;
+    const close = (await this.finder.open(user)).search(search, options.limit);
+    // Read again by code, so the stock shown is the same the Products page shows.
+    const rows = await Promise.all(close.map(async (p) => (await this.products.list(user, { shop_id: options.shopId, search: p.productCode, limit: 5 })).data.find((row) => row.id === p.id)));
+    return rows.filter((row): row is NonNullable<typeof row> => Boolean(row));
+  }
 
   onModuleInit(): void {
     this.registry.register({
@@ -90,12 +103,8 @@ export class ReadToolsService implements OnModuleInit {
       requiredPermission: 'product:read',
       featureFlag: 'stock',
       handler: async ({ user }, input) => {
-        const result = await this.products.list(user, {
-          search: String(input.query ?? ''),
-          shop_id: typeof input.shop_id === 'string' ? input.shop_id : undefined,
-          limit: 5,
-        });
-        return result.data.map((p) => pick(p, PRODUCT_KEYS));
+        const rows = await this.lookUp(user, String(input.query ?? ''), { shopId: typeof input.shop_id === 'string' ? input.shop_id : undefined, limit: 10 });
+        return rows.map((p) => pick(p, PRODUCT_KEYS));
       },
     });
 
@@ -115,19 +124,18 @@ export class ReadToolsService implements OnModuleInit {
       requiredPermission: 'product:read',
       featureFlag: 'stock',
       handler: async ({ user }, input) => {
-        const result = await this.products.list(user, {
-          search: typeof input.search === 'string' ? input.search : undefined,
+        const rows = await this.lookUp(user, typeof input.search === 'string' ? input.search : '', {
           category: typeof input.category === 'string' ? input.category : undefined,
-          shop_id: typeof input.shop_id === 'string' ? input.shop_id : undefined,
+          shopId: typeof input.shop_id === 'string' ? input.shop_id : undefined,
           limit: typeof input.limit === 'number' ? input.limit : 10,
         });
-        return result.data.map((p) => pick(p, PRODUCT_KEYS));
+        return rows.map((p) => pick(p, PRODUCT_KEYS));
       },
     });
 
     this.registry.register({
       name: 'product_details',
-      description: 'Full details of one product by its id (use check_stock/search_products first to find the id).',
+      description: 'Full details of one product: its id, or its name or code as the person wrote it.',
       inputSchema: {
         type: 'object',
         properties: { product_id: { type: 'string' } },
@@ -136,7 +144,7 @@ export class ReadToolsService implements OnModuleInit {
       requiredPermission: 'product:read',
       featureFlag: 'stock',
       handler: async ({ user }, input) => {
-        const product = await this.products.get(user, String(input.product_id ?? ''));
+        const product = await this.products.get(user, (await productIdOf(this.finder, user, input.product_id)) ?? '');
         return pick(product, [...PRODUCT_KEYS, 'hsnCode', 'gstRate', 'isActive', 'barcodes']);
       },
     });

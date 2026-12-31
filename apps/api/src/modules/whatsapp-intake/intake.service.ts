@@ -52,6 +52,7 @@ import {
   type IntakeJob,
 } from './intake.constants';
 import type { ExtractedData, PaymentReceiptData, PurchaseBillData } from './intake.schemas';
+import { needsRecords, nextFix, parseFix, withFix, type FixAnswer } from './intake-questions';
 
 /** A message as Meta's webhook delivers it (only the fields the engine reads). */
 export type IntakeWebhookMessage = {
@@ -175,7 +176,7 @@ export class IntakeService {
     }
     if (message.type === 'interactive') {
       const id = message.interactive?.list_reply?.id ?? message.interactive?.button_reply?.id;
-      return parseChoice(id) ? { kind: 'inbound', type: 'choice', choiceId: id } : null;
+      return parseChoice(id) || parseFix(id ?? '') ? { kind: 'inbound', type: 'choice', choiceId: id } : null;
     }
     if (message.type === 'button') return null;
     if (message.type === 'text' && message.text?.body) {
@@ -243,6 +244,8 @@ export class IntakeService {
   }
 
   private async onChoice(job: IntakeInboundJob, sender: IntakeSender, session: { id: string; pendingDocumentId: string | null }): Promise<void> {
+    const fix = parseFix(job.choiceId ?? '');
+    if (fix) return this.onFix(job, sender, fix.documentId, fix.answer);
     const choice = parseChoice(job.choiceId);
     if (!choice) return;
     if (choice.action === 'read') return this.onReadChoice(job, sender, session, choice.read);
@@ -275,12 +278,14 @@ export class IntakeService {
 
     const doc = await this.prisma.whatsAppIntakeDocument.findFirst({ where: { id: choice.documentId, companyId: job.companyId, phoneNumber: job.from } });
     if (!doc) return;
-    if (doc.status !== WhatsAppIntakeStatus.AWAITING_CONFIRMATION) {
+    // Cancel also stands under a question, while the document still needs a check.
+    const cancellable = choice.action === 'no' && doc.status === WhatsAppIntakeStatus.NEEDS_REVIEW;
+    if (doc.status !== WhatsAppIntakeStatus.AWAITING_CONFIRMATION && !cancellable) {
       await this.reply(job, `That document is already ${statusWords(doc.status)}.`);
       return;
     }
     if (choice.action === 'no') {
-      await this.transition(doc.id, WhatsAppIntakeStatus.REJECTED, { note: 'Cancelled on WhatsApp', actorUserId: sender.userId, from: [WhatsAppIntakeStatus.AWAITING_CONFIRMATION], patch: { rejectedReason: 'Cancelled by the sender' } });
+      await this.transition(doc.id, WhatsAppIntakeStatus.REJECTED, { note: 'Cancelled on WhatsApp', actorUserId: sender.userId, from: [WhatsAppIntakeStatus.AWAITING_CONFIRMATION, WhatsAppIntakeStatus.NEEDS_REVIEW], patch: { rejectedReason: 'Cancelled by the sender' } });
       await this.reply(job, 'Cancelled: nothing was changed.');
       return;
     }
@@ -292,6 +297,22 @@ export class IntakeService {
     // Confirm: only staff apply documents (a customer's always goes through the Inbox).
     if (sender.kind !== WhatsAppIntakeSenderKind.STAFF || !sender.userId) return;
     await this.enqueueApply({ kind: 'apply', companyId: job.companyId, documentId: doc.id, actorUserId: sender.userId, via: 'WHATSAPP' });
+  }
+
+  /** An answer to a question about a document that needs a check: kept as the Inbox keeps it, then the next question or Confirm. */
+  private async onFix(job: IntakeInboundJob, sender: IntakeSender, documentId: string, answer: FixAnswer): Promise<void> {
+    if (sender.kind !== WhatsAppIntakeSenderKind.STAFF) return;
+    const doc = await this.prisma.whatsAppIntakeDocument.findFirst({ where: { id: documentId, companyId: job.companyId, phoneNumber: job.from } });
+    if (!doc) return;
+    if (doc.status !== WhatsAppIntakeStatus.NEEDS_REVIEW) {
+      await this.reply(job, `That document is already ${statusWords(doc.status)}.`);
+      return;
+    }
+    const manual = (doc.matches as { manual?: ManualChoices } | null)?.manual ?? {};
+    const data = (doc.corrected ?? doc.extracted) as { lines?: unknown[] } | null;
+    await this.check(doc.id, withFix(manual, answer, data?.lines?.length ?? 0));
+    const again = await this.transition(doc.id, WhatsAppIntakeStatus.VALIDATED, { from: [WhatsAppIntakeStatus.NEEDS_REVIEW], note: 'Answered on WhatsApp', actorUserId: sender.userId });
+    if (again) await this.evaluateAndAsk(doc.id, true);
   }
 
   private async onMedia(job: IntakeInboundJob, sender: IntakeSender, session: { id: string; pendingDocType: WhatsAppIntakeDocType | null; pendingDocumentId: string | null; pendingReadAction?: string | null }): Promise<void> {
@@ -481,6 +502,14 @@ export class IntakeService {
       const updated = await this.transition(doc.id, WhatsAppIntakeStatus.NEEDS_REVIEW, { from: [WhatsAppIntakeStatus.VALIDATED], note: errors ? 'Needs a check' : doc.senderKind === WhatsAppIntakeSenderKind.CUSTOMER ? 'Sent by a customer' : 'Low confidence' });
       if (updated && notify) {
         const reasons = issues.filter((i) => i.severity === 'error').slice(0, 3).map((i) => `• ${i.message}`);
+        const question = doc.senderKind === WhatsAppIntakeSenderKind.STAFF ? await this.question(doc, issues) : null;
+        if (question) {
+          const text = `${summary}\n\n👉 ${question.text}`;
+          const cancel = { id: `wi:no:${doc.id}`, title: 'Cancel' };
+          const short = question.options.length <= 2 && question.options.every((o) => o.title.length <= 20);
+          await this.channels.send(doc.companyId, doc.channelKey, doc.phoneNumber, short ? { text, buttons: [...question.options, cancel] } : { text, list: { button: 'Choose', rows: [...question.options.slice(0, 9), cancel] } });
+          return updated;
+        }
         await this.reply(
           doc_(doc),
           doc.senderKind === WhatsAppIntakeSenderKind.CUSTOMER
@@ -511,6 +540,21 @@ export class IntakeService {
       });
     }
     return updated;
+  }
+
+  /** The next thing a tap can settle on a document that needs a check. */
+  private async question(doc: WhatsAppIntakeDocument, issues: IntakeIssue[]) {
+    const matches = doc.matches as unknown as IntakeMatches | null;
+    if (!matches) return null;
+    const list = needsRecords(doc.docType, issues);
+    const [suppliers, customers] = await Promise.all([
+      list === 'suppliers' ? this.prisma.supplier.findMany({ where: { companyId: doc.companyId, isActive: true }, select: { id: true, supplierName: true }, orderBy: { updatedAt: 'desc' }, take: 8 }) : [],
+      // Who owes money is who may have paid.
+      list === 'customers'
+        ? this.prisma.customer.findMany({ where: { shop: { companyId: doc.companyId }, isActive: true, invoices: { some: { status: { in: ['ISSUED', 'PARTIALLY_PAID'] } } } }, select: { id: true, customerName: true }, orderBy: { updatedAt: 'desc' }, take: 9 })
+        : [],
+    ]);
+    return nextFix(doc.id, (doc.corrected ?? doc.extracted) as unknown as ExtractedData, matches, issues, { suppliers: suppliers.map((s) => ({ id: s.id, name: s.supplierName })), customers: customers.map((c) => ({ id: c.id, name: c.customerName })) });
   }
 
   /** The same bill (or payment reference) already sent in another WhatsApp message that is not finished or dropped. */
@@ -641,7 +685,7 @@ export class IntakeService {
 
   private doneText(type: WhatsAppIntakeDocType, refs: AppliedRefs): string {
     if (type === WhatsAppIntakeDocType.PURCHASE_BILL) {
-      return `Done. Stock received on goods receipt ${refs.goodsReceiptNumber ?? ''} and bill ${refs.supplierBillNumber ?? ''} entered${refs.supplierCreated ? ' (new supplier added)' : ''}.\n${this.channels.webUrl(`/supplier-bills/${refs.supplierBillId}`)}`;
+      return `Done. Stock received on goods receipt ${refs.goodsReceiptNumber ?? ''} and bill ${refs.supplierBillNumber ?? ''} entered${refs.supplierCreated ? ' (new supplier added)' : ''}.${refs.productCodes?.length ? ` New products: ${refs.productCodes.join(', ')}; their selling price is the cost until you change it.` : ''}\n${this.channels.webUrl(`/supplier-bills/${refs.supplierBillId}`)}`;
     }
     if (type === WhatsAppIntakeDocType.PAYMENT_RECEIPT) {
       return `Done. Payment ${refs.receiptNumber ?? ''} recorded.\n${this.channels.webUrl(`/payments/${refs.paymentId}`)}`;

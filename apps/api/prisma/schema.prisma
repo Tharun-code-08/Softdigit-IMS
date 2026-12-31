@@ -729,6 +729,7 @@ model Company {
   partyContacts               PartyContact[]
   posProfiles                 PosProfile[]
   posShifts                   PosShift[]
+  posMenus                    PosMenu[]
   uoms                        Uom[]
   productUoms                 ProductUom[]
   productAttributes           ProductAttribute[]
@@ -1248,6 +1249,7 @@ model Shop {
   bankMatchingRules BankMatchingRule[]
   posProfiles       PosProfile[]
   posShifts         PosShift[]
+  posMenu           PosMenu?
 
   landedCostVouchers LandedCostVoucher[]
 
@@ -15386,6 +15388,26 @@ enum PosReceiptFormat {
   A4
   THERMAL_80
   THERMAL_58
+}
+
+/// The canteen menu a branch sells at its till (Guest house template), the same on every computer of the branch.
+model PosMenu {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  /// One menu per branch.
+  shopId      String   @unique @map("shop_id") @db.Uuid
+  /// The items in order: id, name, portion and price each.
+  items       Json
+  /// Goes up with each save; a save made on an older version is refused.
+  version     Int      @default(1)
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop        Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("pos_menus")
 }
 
 /// B4: a till's settings (a counter of a shop): the price list it sells from, the payment methods it
