@@ -2,12 +2,13 @@ import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AiConversationRequest, AiProvider } from '../../src/modules/agent-platform/ai/provider/ai-provider.interface';
 import { E2E_DB_ENABLED } from '../helpers/e2e-bootstrap';
-import { anyText, WhatsAppShop, type ShopSetup } from './harness';
+import { ProductsService } from '../../src/modules/products/products.service';
+import { anyText, asSystem, WhatsAppShop, type ShopSetup } from './harness';
 import type { MessageCase } from './messages';
 
 /**
  * Whole messages through the real chat model, as production sends them: `npm run test:aws -- --real-ai` (`--real-ai=few` for two of
- * each file, `--real-ai=po-hindi,po-tamil` for these, three times each: a model does not answer the same way every time). Without WHATSAPP_REAL_AI every case is skipped, so the usual runs never pay for a model.
+ * each file, `--real-ai=po-hindi,hist-` for these (a name ending in "-" is all that start so), three times each: a model does not answer the same way every time). Without WHATSAPP_REAL_AI every case is skipped, so the usual runs never pay for a model.
  *
  * What the model did for each message (its tools, their answers, the tokens) is written beside the test report.
  */
@@ -18,9 +19,9 @@ const FILE_LIMIT = Number(process.env.WHATSAPP_REAL_AI_LIMIT ?? 1);
 type Call = { tool: string; input: unknown; answer: string; isError: boolean };
 type Turn = { calls: Call[]; text: string; inputTokens: number; outputTokens: number; rounds: number };
 
-export function checkWithRealAi(name: string, setup: ShopSetup, all: MessageCase[]): void {
+export function checkWithRealAi(name: string, setup: ShopSetup, all: MessageCase[], stock: Record<string, number>): void {
   const chosen = MODE.split(',');
-  const cases = MODE === 'all' ? all : MODE === 'few' ? all.slice(0, 2) : all.filter((c) => chosen.includes(c.id)).flatMap((c) => [c, c, c]);
+  const cases = MODE === 'all' ? all : MODE === 'few' ? all.slice(0, 2) : all.filter((c) => chosen.some((x) => x === c.id || (x.endsWith('-') && c.id.startsWith(x)))).flatMap((c) => [c, c, c]);
   const shop = new WhatsAppShop(setup);
   let turns: Turn[] = [];
   let spent = 0;
@@ -30,6 +31,7 @@ export function checkWithRealAi(name: string, setup: ShopSetup, all: MessageCase
     beforeAll(async () => {
       await shop.open();
       if (!shop.realProvider.isConfigured()) throw new Error('WHATSAPP_REAL_AI needs a chat provider in the environment (AI_PROVIDER, AI_MODEL and its key).');
+      await asSystem(() => shop.app.get(ProductsService).setStockOnHand(shop.user, shop.ctx.shopId, Object.entries(stock).map(([code, quantity]) => ({ productId: shop.id(code), quantity })), 'Counted'));
       shop.orchestrator().provider = watched(shop.realProvider);
     }, 300_000);
     afterAll(() => shop.close());
@@ -60,6 +62,12 @@ export function checkWithRealAi(name: string, setup: ShopSetup, all: MessageCase
     for (const c of cases) {
       it(`${c.id}: ${c.said.join(' > ').replace(/\s+/g, ' ')}`, async () => {
         await shop.freshChat();
+        const started = Date.now() - 3_600_000;
+        const earlier = (c.before ?? []).flatMap(([person, assistant], i) => [
+          { conversationId: shop.conversation.id, direction: 'IN' as const, body: person, createdAt: new Date(started + i * 60_000) },
+          { conversationId: shop.conversation.id, direction: 'OUT' as const, body: assistant, createdAt: new Date(started + i * 60_000 + 5_000) },
+        ]);
+        if (earlier.length) await asSystem(() => shop.prisma.message.createMany({ data: earlier }));
         turns = [];
         const before = spent;
         const replies: string[] = [];
